@@ -1,0 +1,1264 @@
+{
+  "$corpus": 1,
+  "description": "The digest of a workflow (`R8WD`), the declarations that it reaches with the own digest of each, and its hash (`R8WH`).",
+  "ir": [
+    {
+      "$ir": 1,
+      "namespace": "R8",
+      "traits": [
+        {
+          "name": "map",
+          "description": "`f` of each item of `x`, in the container of its return type.",
+          "methods": [
+            {
+              "name": "map",
+              "description": "`f` of each item of `x`, in the container of its return type.",
+              "params": [
+                {
+                  "name": "x",
+                  "dispatch": true
+                },
+                {
+                  "name": "f",
+                  "dispatch": true
+                },
+                {
+                  "name": "by",
+                  "type": {
+                    "kind": "option",
+                    "inner": {
+                      "kind": "vec",
+                      "element": {
+                        "kind": "character"
+                      }
+                    }
+                  },
+                  "default": null
+                },
+                {
+                  "name": "args",
+                  "type": {
+                    "kind": "option",
+                    "inner": {
+                      "kind": "host_class",
+                      "host": "r",
+                      "class": "list",
+                      "system": "implicit"
+                    }
+                  },
+                  "default": null
+                },
+                {
+                  "name": "n_threads",
+                  "type": {
+                    "kind": "integer",
+                    "min": 1
+                  },
+                  "decided_default": true,
+                  "description": "The threads that the work in Rust may use; `NULL` takes the setting `n_threads` (`r8setting()`), the option `r8.n_threads` or the built-in count."
+                },
+                {
+                  "name": "verbosity",
+                  "type": {
+                    "kind": "integer",
+                    "min": 0,
+                    "whole_doubles": true
+                  },
+                  "default": 1
+                }
+              ],
+              "positional": 2
+            }
+          ],
+          "generic": true
+        }
+      ]
+    },
+    {
+      "$ir": 1,
+      "namespace": "flow",
+      "types": [
+        {
+          "kind": "struct",
+          "name": "Dose",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "mg",
+              "type": {
+                "kind": "double"
+              },
+              "description": ""
+            },
+            {
+              "name": "note",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              },
+              "default": null,
+              "description": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "Node",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "after",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "named",
+                  "name": "flow::Node"
+                }
+              },
+              "description": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "Left",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "right",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "named",
+                  "name": "flow::Right"
+                }
+              },
+              "description": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "Right",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "left",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "named",
+                  "name": "flow::Left"
+                }
+              },
+              "description": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "Drawn",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "shapes",
+              "type": {
+                "kind": "vec",
+                "element": {
+                  "kind": "dyn",
+                  "trait": "flow::Shape"
+                }
+              },
+              "description": ""
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "Unread",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "a",
+              "type": {
+                "kind": "double"
+              },
+              "description": ""
+            }
+          ]
+        },
+        {
+          "kind": "enum",
+          "name": "Kernel",
+          "description": "",
+          "tag": "type",
+          "version": 1,
+          "variants": [
+            {
+              "name": "flat",
+              "description": "",
+              "kind": "unit"
+            },
+            {
+              "name": "wide",
+              "description": "",
+              "kind": "struct",
+              "fields": [
+                {
+                  "name": "dose",
+                  "type": {
+                    "kind": "named",
+                    "name": "flow::Dose"
+                  },
+                  "description": ""
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "table",
+          "name": "Cohort",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "age",
+              "type": {
+                "kind": "double"
+              },
+              "description": ""
+            },
+            {
+              "name": "dose",
+              "type": {
+                "kind": "double"
+              },
+              "description": ""
+            }
+          ]
+        }
+      ],
+      "traits": [
+        {
+          "name": "Sized",
+          "description": "",
+          "methods": [
+            {
+              "name": "size_of",
+              "description": "",
+              "params": [
+                "x"
+              ],
+              "return_type": {
+                "kind": "double"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Shape",
+          "description": "",
+          "methods": [
+            {
+              "name": "area",
+              "description": "",
+              "params": [
+                "x"
+              ],
+              "return_type": {
+                "kind": "double"
+              }
+            },
+            {
+              "name": "grown",
+              "description": "",
+              "params": [
+                "x",
+                {
+                  "name": "by",
+                  "type": {
+                    "kind": "named",
+                    "name": "flow::Node"
+                  }
+                }
+              ],
+              "return_type": "Self"
+            }
+          ],
+          "required_fields": [
+            {
+              "name": "at",
+              "type": {
+                "kind": "named",
+                "name": "flow::Dose"
+              },
+              "description": ""
+            }
+          ],
+          "supertraits": [
+            "flow::Sized"
+          ]
+        }
+      ],
+      "functions": [
+        {
+          "name": "fit",
+          "description": "",
+          "params": [
+            "x",
+            {
+              "name": "by",
+              "type": {
+                "kind": "double"
+              },
+              "default": 1.0
+            },
+            {
+              "name": "dose",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "named",
+                  "name": "flow::Dose"
+                }
+              },
+              "default": null
+            }
+          ],
+          "return_type": {
+            "kind": "double"
+          }
+        },
+        {
+          "name": "clean",
+          "description": "",
+          "params": [
+            "x",
+            "..."
+          ],
+          "return_type": {
+            "kind": "double"
+          }
+        },
+        {
+          "name": "walk",
+          "description": "",
+          "params": [
+            {
+              "name": "node",
+              "type": {
+                "kind": "named",
+                "name": "flow::Node"
+              }
+            },
+            {
+              "name": "left",
+              "type": {
+                "kind": "named",
+                "name": "flow::Left"
+              }
+            }
+          ],
+          "return_type": {
+            "kind": "double"
+          }
+        },
+        {
+          "name": "draw",
+          "description": "",
+          "params": [
+            {
+              "name": "one",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "dyn",
+                  "trait": "flow::Shape"
+                }
+              },
+              "default": null
+            }
+          ],
+          "return_type": {
+            "kind": "named",
+            "name": "flow::Drawn"
+          }
+        },
+        {
+          "name": "flag",
+          "description": "",
+          "params": [
+            "x"
+          ],
+          "return_type": {
+            "kind": "logical"
+          }
+        },
+        {
+          "name": "Zed",
+          "description": "",
+          "params": [
+            "x"
+          ],
+          "return_type": {
+            "kind": "double"
+          }
+        },
+        {
+          "name": "abc",
+          "description": "",
+          "params": [
+            "x"
+          ],
+          "return_type": {
+            "kind": "double"
+          }
+        },
+        {
+          "name": "unread",
+          "description": "",
+          "params": [
+            "x"
+          ],
+          "return_type": {
+            "kind": "double"
+          }
+        }
+      ],
+      "workflows": [
+        {
+          "name": "every",
+          "description": "Every kind of step, callee, argument, and constant.",
+          "params": [
+            {
+              "name": "cohort",
+              "type": {
+                "kind": "named",
+                "name": "flow::Cohort"
+              },
+              "description": "A cohort."
+            },
+            {
+              "name": "strict",
+              "type": {
+                "kind": "logical"
+              },
+              "default": true
+            }
+          ],
+          "positional": 1,
+          "return_type": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          },
+          "rules": [
+            {
+              "id": "STRICT",
+              "invariant": {
+                "val": [
+                  "strict"
+                ]
+              }
+            }
+          ],
+          "steps": [
+            {
+              "name": "asked",
+              "value": {
+                "kind": "question",
+                "type": {
+                  "kind": "logical"
+                },
+                "show": [
+                  "cohort",
+                  "age"
+                ]
+              }
+            },
+            {
+              "name": "bare",
+              "value": {
+                "kind": "question",
+                "type": {
+                  "kind": "named",
+                  "name": "flow::Kernel"
+                }
+              }
+            },
+            {
+              "name": "fitted",
+              "value": {
+                "kind": "call",
+                "callee": {
+                  "kind": "function",
+                  "name": "flow::fit"
+                },
+                "args": [
+                  {
+                    "name": "x",
+                    "value": {
+                      "kind": "source",
+                      "path": [
+                        "cohort",
+                        "age"
+                      ]
+                    }
+                  },
+                  {
+                    "name": "by",
+                    "value": {
+                      "kind": "constant",
+                      "constant": {
+                        "kind": "value",
+                        "type": {
+                          "kind": "double"
+                        },
+                        "value": 2.5
+                      }
+                    }
+                  },
+                  {
+                    "name": "dose",
+                    "value": {
+                      "kind": "constant",
+                      "constant": {
+                        "kind": "value",
+                        "type": {
+                          "kind": "option",
+                          "inner": {
+                            "kind": "named",
+                            "name": "flow::Dose"
+                          }
+                        },
+                        "value": null
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "name": "made",
+              "value": {
+                "kind": "call",
+                "callee": {
+                  "kind": "struct",
+                  "name": "flow::Dose"
+                },
+                "args": [
+                  {
+                    "name": "mg",
+                    "value": {
+                      "kind": "source",
+                      "path": [
+                        "fitted"
+                      ]
+                    }
+                  },
+                  {
+                    "name": "note",
+                    "value": {
+                      "kind": "constant",
+                      "constant": {
+                        "kind": "value",
+                        "type": {
+                          "kind": "character"
+                        },
+                        "value": "é"
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "name": "kernel",
+              "value": {
+                "kind": "call",
+                "callee": {
+                  "kind": "variant",
+                  "name": "flow::Kernel",
+                  "variant": "wide"
+                },
+                "args": [
+                  {
+                    "name": "dose",
+                    "value": {
+                      "kind": "source",
+                      "path": [
+                        "made"
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "name": "cleaned",
+              "value": {
+                "kind": "call",
+                "callee": {
+                  "kind": "function",
+                  "name": "flow::clean"
+                },
+                "args": [
+                  {
+                    "name": "x",
+                    "value": {
+                      "kind": "source",
+                      "path": [
+                        "cohort"
+                      ]
+                    }
+                  },
+                  {
+                    "name": "where",
+                    "value": {
+                      "kind": "constant",
+                      "constant": {
+                        "kind": "rule",
+                        "rule": {
+                          "id": "YOUNG",
+                          "invariant": {
+                            "<": [
+                              {
+                                "val": [
+                                  "a"
+                                ]
+                              },
+                              {
+                                "$integer": 9
+                              }
+                            ]
+                          },
+                          "when": {
+                            "val": [
+                              "b"
+                            ]
+                          },
+                          "description": "Young."
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "name": "new",
+                    "value": {
+                      "kind": "constant",
+                      "constant": {
+                        "kind": "calc",
+                        "expr": {
+                          "call": [
+                            "flow::flag",
+                            "x",
+                            {
+                              "val": [
+                                "a"
+                              ]
+                            }
+                          ]
+                        },
+                        "type": {
+                          "kind": "logical"
+                        },
+                        "names": [
+                          "young",
+                          "old"
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "name": "bare",
+                    "value": {
+                      "kind": "constant",
+                      "constant": {
+                        "kind": "calc",
+                        "expr": {
+                          "<": [
+                            {
+                              "val": [
+                                "a"
+                              ]
+                            },
+                            {
+                              "$integer": 9
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "name": "columns",
+                    "value": {
+                      "kind": "constant",
+                      "constant": {
+                        "kind": "each",
+                        "expr": {
+                          "<": [
+                            {
+                              "val": [
+                                "a"
+                              ]
+                            },
+                            {
+                              "$integer": 9
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "name": "type",
+                    "value": {
+                      "kind": "constant",
+                      "constant": {
+                        "kind": "type",
+                        "type": {
+                          "kind": "table_of",
+                          "of": "flow::Dose"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "name": "list",
+                    "value": {
+                      "kind": "constant",
+                      "constant": {
+                        "kind": "list",
+                        "items": [
+                          {
+                            "name": "a",
+                            "constant": {
+                              "kind": "value",
+                              "type": {
+                                "kind": "double"
+                              },
+                              "value": 1.5
+                            }
+                          },
+                          {
+                            "constant": {
+                              "kind": "list",
+                              "items": []
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "name": "mapped",
+              "value": {
+                "kind": "call",
+                "callee": {
+                  "kind": "generic",
+                  "name": "R8::map"
+                },
+                "args": [
+                  {
+                    "name": "x",
+                    "value": {
+                      "kind": "source",
+                      "path": [
+                        "cohort"
+                      ]
+                    }
+                  },
+                  {
+                    "name": "f",
+                    "value": {
+                      "kind": "function",
+                      "name": "flow::fit"
+                    }
+                  },
+                  {
+                    "name": "args",
+                    "value": {
+                      "kind": "named",
+                      "args": [
+                        {
+                          "name": "by",
+                          "value": {
+                            "kind": "source",
+                            "path": [
+                              "fitted"
+                            ]
+                          }
+                        },
+                        {
+                          "name": "dose",
+                          "value": {
+                            "kind": "source",
+                            "path": [
+                              "made"
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "name": "chosen",
+              "value": {
+                "kind": "if",
+                "condition": {
+                  "val": [
+                    "asked"
+                  ]
+                },
+                "then": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "flow::fit"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "cohort"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                "otherwise": {
+                  "kind": "earlier",
+                  "path": [
+                    "made",
+                    "mg"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "last",
+              "value": {
+                "kind": "if",
+                "condition": {
+                  "val": [
+                    "asked"
+                  ]
+                },
+                "then": {
+                  "kind": "question",
+                  "type": {
+                    "kind": "character"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "cycles",
+          "description": "",
+          "params": [
+            {
+              "name": "node",
+              "type": {
+                "kind": "named",
+                "name": "flow::Node"
+              }
+            },
+            {
+              "name": "left",
+              "type": {
+                "kind": "named",
+                "name": "flow::Left"
+              }
+            }
+          ],
+          "steps": [
+            {
+              "name": "a",
+              "value": {
+                "kind": "call",
+                "callee": {
+                  "kind": "function",
+                  "name": "flow::walk"
+                },
+                "args": [
+                  {
+                    "name": "node",
+                    "value": {
+                      "kind": "source",
+                      "path": [
+                        "node"
+                      ]
+                    }
+                  },
+                  {
+                    "name": "left",
+                    "value": {
+                      "kind": "source",
+                      "path": [
+                        "left"
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "traits",
+          "description": "",
+          "params": [],
+          "steps": [
+            {
+              "name": "a",
+              "value": {
+                "kind": "call",
+                "callee": {
+                  "kind": "function",
+                  "name": "flow::draw"
+                }
+              }
+            },
+            {
+              "name": "b",
+              "value": {
+                "kind": "call",
+                "callee": {
+                  "kind": "generic",
+                  "name": "flow::area"
+                },
+                "args": [
+                  {
+                    "name": "x",
+                    "value": {
+                      "kind": "source",
+                      "path": [
+                        "a"
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "order",
+          "description": "",
+          "params": [
+            {
+              "name": "x",
+              "type": {
+                "kind": "double"
+              }
+            }
+          ],
+          "steps": [
+            {
+              "name": "b",
+              "value": {
+                "kind": "call",
+                "callee": {
+                  "kind": "function",
+                  "name": "flow::abc"
+                },
+                "args": [
+                  {
+                    "name": "x",
+                    "value": {
+                      "kind": "source",
+                      "path": [
+                        "x"
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "name": "a",
+              "value": {
+                "kind": "call",
+                "callee": {
+                  "kind": "function",
+                  "name": "flow::Zed"
+                },
+                "args": [
+                  {
+                    "name": "x",
+                    "value": {
+                      "kind": "source",
+                      "path": [
+                        "b"
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "name": "c",
+              "value": {
+                "kind": "call",
+                "callee": {
+                  "kind": "generic",
+                  "name": "flow::size_of"
+                },
+                "args": [
+                  {
+                    "name": "x",
+                    "value": {
+                      "kind": "source",
+                      "path": [
+                        "a"
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "name": "d",
+              "value": {
+                "kind": "call",
+                "callee": {
+                  "kind": "generic",
+                  "name": "flow::area"
+                },
+                "args": [
+                  {
+                    "name": "x",
+                    "value": {
+                      "kind": "source",
+                      "path": [
+                        "a"
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "alone",
+          "description": "",
+          "params": [],
+          "steps": [
+            {
+              "name": "a",
+              "value": {
+                "kind": "question",
+                "type": {
+                  "kind": "character"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "every",
+      "description": "A workflow of every kind of step, callee, argument, and constant. The functions that an expression calls and that `map` is given are reached, and the declarations that no step names are not.",
+      "op": "identity",
+      "input": {
+        "workflow": "flow::every"
+      },
+      "expect": {
+        "preimage": "52385744050000000000000065766572790200000000000000010600000000000000636f686f72740001190c00000000000000666c6f773a3a436f686f727400000000000106000000000000007374726963740001010101010000000001010000000000000001160500000100000000000000060100000000000000060000000000000073747269637400010600000000000000535452494354000900000000000000050000000000000061736b65640001010102000000000000000600000000000000636f686f72740300000000000000616765000400000000000000626172650001190c00000000000000666c6f773a3a4b65726e656c000006000000000000006669747465640000000900000000000000666c6f773a3a66697403000000000000000100000000000000780002000000000000000600000000000000636f686f72740300000000000000616765020000000000000062790100040000000000000300000000000004400400000000000000646f7365010016190a00000000000000666c6f773a3a446f73650004000000000000006d6164650000020a00000000000000666c6f773a3a446f7365020000000000000002000000000000006d67000100000000000000060000000000000066697474656404000000000000006e6f74650100050000040200000000000000c3a906000000000000006b65726e656c0000030c00000000000000666c6f773a3a4b65726e656c04000000000000007769646501000000000000000400000000000000646f736500010000000000000004000000000000006d6164650700000000000000636c65616e65640000000b00000000000000666c6f773a3a636c65616e07000000000000000100000000000000780001000000000000000600000000000000636f686f72740500000000000000776865726501010701000000000000003c0200000000000000060100000000000000010000000000000061020900000001060100000000000000010000000000000062010500000000000000594f554e47010600000000000000596f756e672e03000000000000006e6577010207040000000000000063616c6c0300000000000000040a00000000000000666c6f773a3a666c61670401000000000000007806010000000000000001000000000000006101010102000000000000000500000000000000796f756e6703000000000000006f6c6404000000000000006261726501020701000000000000003c0200000000000000060100000000000000010000000000000061020900000000000700000000000000636f6c756d6e7301030701000000000000003c020000000000000006010000000000000001000000000000006102090000000400000000000000747970650104120a00000000000000666c6f773a3a446f736504000000000000006c6973740105020000000000000001010000000000000061000400000000000003000000000000f83f0005000000000000000006000000000000006d6170706564000001070000000000000052383a3a6d617003000000000000000100000000000000780001000000000000000600000000000000636f686f7274010000000000000066020900000000000000666c6f773a3a6669740400000000000000617267730302000000000000000200000000000000627900010000000000000006000000000000006669747465640400000000000000646f736500010000000000000004000000000000006d616465060000000000000063686f73656e01060100000000000000050000000000000061736b656400000900000000000000666c6f773a3a66697401000000000000000100000000000000780001000000000000000600000000000000636f686f72740102020000000000000004000000000000006d61646502000000000000006d6704000000000000006c61737401060100000000000000050000000000000061736b656401050000000000",
+        "hash": "sha256:71fae7a742f0217a940a9649e3e7e67586331a4ad21fa95c97c876436deeff96",
+        "reached": [
+          {
+            "kind": "type",
+            "name": "flow::Cohort",
+            "digest": "sha256:5fe2df544fdaf95b57648142ad3ea87d33ac7e67cfcbbc749ed6f9cd7c0be73e"
+          },
+          {
+            "kind": "type",
+            "name": "flow::Dose",
+            "digest": "sha256:e54b157456e793e6f75fa5f91ff590a374c4ca6b6eef23a7e89bce1871c47d90"
+          },
+          {
+            "kind": "type",
+            "name": "flow::Kernel",
+            "digest": "sha256:8e09f9f035c91f5a64968211faed11949b837a763d35caee6deeaca3bfe3d38d"
+          },
+          {
+            "kind": "function",
+            "name": "flow::clean",
+            "digest": "sha256:8f5fa1a05793a5c0de3da08a6067d3d42396c16809530da3245bb7068b556f4b"
+          },
+          {
+            "kind": "function",
+            "name": "flow::fit",
+            "digest": "sha256:3bd31a7a75b45f76adba4275d8de87c6da8ffccbdf693947f94da2eed93217d2"
+          },
+          {
+            "kind": "function",
+            "name": "flow::flag",
+            "digest": "sha256:0f04e8352ecfd7b50d79f93b6b0751f6dd7df3159d3520bd4d774e95dab98d78"
+          },
+          {
+            "kind": "generic",
+            "name": "R8::map",
+            "digest": "sha256:1057bc25dcba750758fa882f19fc73b9c95a29dc506589a77decd253d8cbc6f6"
+          }
+        ]
+      }
+    },
+    {
+      "id": "cycles",
+      "description": "A type that holds itself and two types that hold each other are reached once each.",
+      "op": "identity",
+      "input": {
+        "workflow": "flow::cycles"
+      },
+      "expect": {
+        "preimage": "5238574406000000000000006379636c657302000000000000000104000000000000006e6f64650001190a00000000000000666c6f773a3a4e6f646500000000000104000000000000006c6566740001190a00000000000000666c6f773a3a4c65667400000000000000000000000000000001000000000000000100000000000000610000000a00000000000000666c6f773a3a77616c6b020000000000000004000000000000006e6f646500010000000000000004000000000000006e6f646504000000000000006c65667400010000000000000004000000000000006c656674",
+        "hash": "sha256:0d8057f5bf6ff426cd7810378410aa1542d9fd89c587455251ff20bae016110a",
+        "reached": [
+          {
+            "kind": "type",
+            "name": "flow::Left",
+            "digest": "sha256:fd4af05420e71321d9aa0045450a71f89ef56d0c4bf674af34b19bf8b5b6c472"
+          },
+          {
+            "kind": "type",
+            "name": "flow::Node",
+            "digest": "sha256:89b78b820394be8d818147df27cc6d4b8f4e635ec89d34afcfbc606ed7fc3be4"
+          },
+          {
+            "kind": "type",
+            "name": "flow::Right",
+            "digest": "sha256:4fd47d0d4493ce0d4aa41e113c91ab09f538edece6604c3bd4e4d1ef570d6319"
+          },
+          {
+            "kind": "function",
+            "name": "flow::walk",
+            "digest": "sha256:369648c025daae8c1dfc66124283476e03347c22f81997807d691008a81dbbf5"
+          }
+        ]
+      }
+    },
+    {
+      "id": "traits",
+      "description": "A trait that a type names inside an option and a vector is reached with its supertrait and what its fields and its methods name, and a generic without its trait.",
+      "op": "identity",
+      "input": {
+        "workflow": "flow::traits"
+      },
+      "expect": {
+        "preimage": "52385744060000000000000074726169747300000000000000000000000000000000000002000000000000000100000000000000610000000a00000000000000666c6f773a3a6472617700000000000000000100000000000000620000010a00000000000000666c6f773a3a617265610100000000000000010000000000000078000100000000000000010000000000000061",
+        "hash": "sha256:66c085d5648f0cd80f811b76448953f0eb9ad9e1b92e87e1cdbf0496b78a187d",
+        "reached": [
+          {
+            "kind": "type",
+            "name": "flow::Dose",
+            "digest": "sha256:e54b157456e793e6f75fa5f91ff590a374c4ca6b6eef23a7e89bce1871c47d90"
+          },
+          {
+            "kind": "type",
+            "name": "flow::Drawn",
+            "digest": "sha256:d34012414d8881bd4526294ac2fb4d7234533d8b165ad1b72dd9da75aa05b2c6"
+          },
+          {
+            "kind": "type",
+            "name": "flow::Node",
+            "digest": "sha256:89b78b820394be8d818147df27cc6d4b8f4e635ec89d34afcfbc606ed7fc3be4"
+          },
+          {
+            "kind": "function",
+            "name": "flow::draw",
+            "digest": "sha256:87bb17b2f439b4ca3d99f93a1e80e522e1cfe9929fe774eb33ee04d487cc2ef1"
+          },
+          {
+            "kind": "generic",
+            "name": "flow::area",
+            "digest": "sha256:991d2e6aeafea15f52ad556b5823c01cfc00f6224ef416e1e0a90fb20972818b"
+          },
+          {
+            "kind": "trait",
+            "name": "flow::Shape",
+            "digest": "sha256:e3e2e4e6a5e3122495aaedce9cc3097a2a28714137ad04a2e2f5b6117cd851cc"
+          },
+          {
+            "kind": "trait",
+            "name": "flow::Sized",
+            "digest": "sha256:113460a736c8f968f2b9a7b102dd326b2d2c4361c8669c5d780ae7691bfa305d"
+          }
+        ]
+      }
+    },
+    {
+      "id": "order",
+      "description": "What is reached is in the order of its kind and then of the bytes of its name, whatever the order of the steps.",
+      "op": "identity",
+      "input": {
+        "workflow": "flow::order"
+      },
+      "expect": {
+        "preimage": "5238574405000000000000006f7264657201000000000000000101000000000000007800010400000000000000000000000000000000000000000004000000000000000100000000000000620000000900000000000000666c6f773a3a61626301000000000000000100000000000000780001000000000000000100000000000000780100000000000000610000000900000000000000666c6f773a3a5a656401000000000000000100000000000000780001000000000000000100000000000000620100000000000000630000010d00000000000000666c6f773a3a73697a655f6f6601000000000000000100000000000000780001000000000000000100000000000000610100000000000000640000010a00000000000000666c6f773a3a617265610100000000000000010000000000000078000100000000000000010000000000000061",
+        "hash": "sha256:1677cd89054539fe166285d855bd295a29b2fc7f0c626011ad89b4ddb739145f",
+        "reached": [
+          {
+            "kind": "function",
+            "name": "flow::Zed",
+            "digest": "sha256:130f36f3f0694a0ae4c040ed620526b403757ccc08981ac3c80d3d8f9cb21e61"
+          },
+          {
+            "kind": "function",
+            "name": "flow::abc",
+            "digest": "sha256:f4e09bf090a169d9c4373af137e0607e3b51580b10c1e123b2ac1ba75f30a496"
+          },
+          {
+            "kind": "generic",
+            "name": "flow::area",
+            "digest": "sha256:991d2e6aeafea15f52ad556b5823c01cfc00f6224ef416e1e0a90fb20972818b"
+          },
+          {
+            "kind": "generic",
+            "name": "flow::size_of",
+            "digest": "sha256:840697848ad806dc1f7dd81842f6acea3b4e68bff9be506c098e0584d7dc2662"
+          }
+        ]
+      }
+    },
+    {
+      "id": "alone",
+      "description": "A workflow that reaches nothing.",
+      "op": "identity",
+      "input": {
+        "workflow": "flow::alone"
+      },
+      "expect": {
+        "preimage": "523857440500000000000000616c6f6e65000000000000000000000000000000000000010000000000000001000000000000006100010500000000",
+        "hash": "sha256:145795aa7ea1018e60a51b4d166842129137524fa587182d0c959a28d9d03765",
+        "reached": []
+      }
+    }
+  ]
+}

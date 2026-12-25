@@ -1,0 +1,1270 @@
+{
+  "$corpus": 1,
+  "description": "The steps of a workflow against the declarations that they name: the callees, the sources, the arguments, and the constants.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "flow",
+    "types": [
+      {
+        "kind": "struct",
+        "name": "Dose",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "mg",
+            "type": {
+              "kind": "double"
+            },
+            "description": ""
+          },
+          {
+            "name": "note",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "default": null,
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Cohort",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "age",
+            "type": {
+              "kind": "double"
+            },
+            "description": ""
+          },
+          {
+            "name": "dose",
+            "type": {
+              "kind": "double"
+            },
+            "description": ""
+          }
+        ]
+      }
+    ],
+    "traits": [
+      {
+        "name": "area",
+        "description": "",
+        "methods": [
+          {
+            "name": "area",
+            "description": "",
+            "params": [
+              "x"
+            ],
+            "return_type": {
+              "kind": "double"
+            }
+          }
+        ],
+        "generic": true
+      }
+    ],
+    "functions": [
+      {
+        "name": "fit",
+        "description": "",
+        "params": [
+          "x",
+          {
+            "name": "by",
+            "type": {
+              "kind": "double"
+            },
+            "default": 1.0
+          },
+          {
+            "name": "dose",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "named",
+                "name": "flow::Dose"
+              }
+            },
+            "default": null
+          }
+        ],
+        "return_type": {
+          "kind": "double"
+        }
+      },
+      {
+        "name": "log_it",
+        "description": "",
+        "params": [
+          "x"
+        ]
+      },
+      {
+        "name": "pair",
+        "description": "",
+        "params": [
+          "x",
+          "y"
+        ],
+        "return_type": {
+          "kind": "double"
+        }
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "valid",
+      "description": "A call, a constructor, a generic, and a condition whose `otherwise` is an earlier step.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "flow::fit"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "x"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "b",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "struct",
+                    "name": "flow::Dose"
+                  },
+                  "args": [
+                    {
+                      "name": "mg",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "a"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "c",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "generic",
+                    "name": "flow::area"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "b"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "d",
+                "value": {
+                  "kind": "if",
+                  "condition": {
+                    ">": [
+                      {
+                        "val": [
+                          "a"
+                        ]
+                      },
+                      0
+                    ]
+                  },
+                  "then": {
+                    "kind": "call",
+                    "callee": {
+                      "kind": "function",
+                      "name": "flow::fit"
+                    },
+                    "args": [
+                      {
+                        "name": "x",
+                        "value": {
+                          "kind": "source",
+                          "path": [
+                            "x"
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  "otherwise": {
+                    "kind": "earlier",
+                    "path": [
+                      "b",
+                      "mg"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "function-undeclared",
+      "description": "A function that is not declared.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "flow::gone"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "x"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "workflow_callee",
+            "path": "/workflows/0/steps/0/value/callee"
+          }
+        ]
+      }
+    },
+    {
+      "id": "generic-undeclared",
+      "description": "A generic that is not declared.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "generic",
+                    "name": "flow::gone"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "x"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "workflow_callee",
+            "path": "/workflows/0/steps/0/value/callee"
+          }
+        ]
+      }
+    },
+    {
+      "id": "function-without-result",
+      "description": "A function that states no return type.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "flow::log_it"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "x"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "workflow_callee",
+            "path": "/workflows/0/steps/0/value/callee"
+          }
+        ]
+      }
+    },
+    {
+      "id": "table-constructor",
+      "description": "A table type is no constructor of a step.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "struct",
+                    "name": "flow::Cohort"
+                  },
+                  "args": []
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "workflow_callee",
+            "path": "/workflows/0/steps/0/value/callee"
+          }
+        ]
+      }
+    },
+    {
+      "id": "source-unknown",
+      "description": "A source that names no parameter and no step.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "flow::fit"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "y"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "workflow_source",
+            "path": "/workflows/0/steps/0/value/args/0/value"
+          }
+        ]
+      }
+    },
+    {
+      "id": "source-later",
+      "description": "A source that names a later step.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "flow::fit"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "b"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "b",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "flow::fit"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "x"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "workflow_source",
+            "path": "/workflows/0/steps/0/value/args/0/value"
+          }
+        ]
+      }
+    },
+    {
+      "id": "source-itself",
+      "description": "A step that reads itself.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "flow::fit"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "a"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "workflow_source",
+            "path": "/workflows/0/steps/0/value/args/0/value"
+          }
+        ]
+      }
+    },
+    {
+      "id": "argument-unknown",
+      "description": "An argument that the function does not take.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "flow::fit"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "x"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "size",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "x"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "workflow_argument",
+            "path": "/workflows/0/steps/0/value/args/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "argument-twice",
+      "description": "An argument given twice.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "flow::fit"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "x"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "x"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "workflow_argument",
+            "path": "/workflows/0/steps/0/value/args/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "argument-missing",
+      "description": "A required argument that is not given.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "flow::fit"
+                  },
+                  "args": [
+                    {
+                      "name": "by",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "value",
+                          "type": {
+                            "kind": "double"
+                          },
+                          "value": 2
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "workflow_argument",
+            "path": "/workflows/0/steps/0/value"
+          }
+        ]
+      }
+    },
+    {
+      "id": "constant-of-another-type",
+      "description": "A constant that its parameter does not take.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "flow::fit"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "x"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "by",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "value",
+                          "type": {
+                            "kind": "character"
+                          },
+                          "value": "a"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "workflow_constant",
+            "path": "/workflows/0/steps/0/value/args/1/value/constant/value"
+          }
+        ]
+      }
+    },
+    {
+      "id": "map-of-a-function",
+      "description": "`map` gives its function the arguments of `args` after the first.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "generic",
+                    "name": "R8::map"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "x"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "f",
+                      "value": {
+                        "kind": "function",
+                        "name": "flow::pair"
+                      }
+                    },
+                    {
+                      "name": "args",
+                      "value": {
+                        "kind": "named",
+                        "args": [
+                          {
+                            "name": "y",
+                            "value": {
+                              "kind": "source",
+                              "path": [
+                                "x"
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "map-argument-missing",
+      "description": "`map` of a function whose second parameter has no value.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "generic",
+                    "name": "R8::map"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "x"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "f",
+                      "value": {
+                        "kind": "function",
+                        "name": "flow::pair"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "workflow_argument",
+            "path": "/workflows/0/steps/0/value"
+          }
+        ]
+      }
+    },
+    {
+      "id": "question-type-undeclared",
+      "description": "A question whose type is not declared.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "question",
+                  "type": {
+                    "kind": "named",
+                    "name": "flow::Gone"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "workflow_argument",
+            "path": "/workflows/0/steps/0/value/type"
+          }
+        ]
+      }
+    },
+    {
+      "id": "two-workflows",
+      "description": "The problems of the second of two workflows, with its place in the document.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "v",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "question",
+                  "type": {
+                    "kind": "logical"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "flow::gone"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "x"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "workflow_callee",
+            "path": "/workflows/1/steps/0/value/callee"
+          }
+        ]
+      }
+    },
+    {
+      "id": "step-name-of-a-parameter",
+      "description": "A step that takes the name of a parameter.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "x",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "flow::fit"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "x"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "workflow_step_name",
+            "path": "/workflows/0/steps/0/name"
+          }
+        ]
+      }
+    },
+    {
+      "id": "step-name-twice",
+      "description": "Two steps of one name.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "question",
+                  "type": {
+                    "kind": "logical"
+                  }
+                }
+              },
+              {
+                "name": "a",
+                "value": {
+                  "kind": "question",
+                  "type": {
+                    "kind": "logical"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "workflow_step_name",
+            "path": "/workflows/0/steps/1/name"
+          }
+        ]
+      }
+    },
+    {
+      "id": "no-steps",
+      "description": "A workflow without a step.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ],
+            "steps": []
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "workflow_form",
+            "path": "/workflows/0/steps"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -106,6 +106,7 @@
         "op": {
           "enum": [
             "declare",
+            "declare_workflow",
             "decode",
             "document_read",
             "conform",
@@ -214,6 +215,28 @@
                   }
                 }
               ]
+            }
+          },
+          "not": {
+            "required": [
+              "type"
+            ]
+          }
+        },
+        {
+          "description": "The check of the workflows of the IR document `input` against the declarations of the suite's `ir` and of R8's own namespace.",
+          "properties": {
+            "op": {
+              "const": "declare_workflow"
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "workflows"
+              ]
+            },
+            "expect": {
+              "$ref": "#/$defs/errors"
             }
           },
           "not": {
@@ -439,7 +462,7 @@
           }
         },
         {
-          "description": "The identity of a declaration: of the type `type`, the preimage of its own digest (`R8TD`) and its declaration hashes (`R8DH`, `R8VH`); of `input.function` or `input.trait`, the preimage and the hash (`R8FH`, `R8TH`). A preimage is written in lowercase hexadecimal.",
+          "description": "The identity of a declaration: of the type `type`, the preimage of its own digest (`R8TD`) and its declaration hashes (`R8DH`, `R8VH`); of `input.function` or `input.trait`, the preimage and the hash (`R8FH`, `R8TH`); of `input.workflow`, the preimage of its digest (`R8WD`), its hash (`R8WH`), and each declaration that it reaches with its own digest, in the order of the hash. A preimage is written in lowercase hexadecimal.",
           "properties": {
             "op": {
               "const": "identity"
@@ -472,6 +495,18 @@
                       "$ref": "#/$defs/qualified"
                     }
                   }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "workflow"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "workflow": {
+                      "$ref": "#/$defs/qualified"
+                    }
+                  }
                 }
               ]
             },
@@ -494,6 +529,38 @@
                 "value_hash": {
                   "type": "string",
                   "pattern": "^sha256:[0-9a-f]{64}$"
+                },
+                "reached": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "kind",
+                      "name",
+                      "digest"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "type",
+                          "function",
+                          "generic",
+                          "trait"
+                        ]
+                      },
+                      "name": {
+                        "$ref": "#/$defs/qualified"
+                      },
+                      "digest": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "pattern": "^sha256:[0-9a-f]{64}$"
+                      }
+                    }
+                  }
                 }
               }
             }

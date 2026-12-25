@@ -1,0 +1,382 @@
+{
+  "$corpus": 1,
+  "description": "Workflows as a document holds them: their names, their parameters, and their form. The steps are checked by `declare_workflow`.",
+  "cases": [
+    {
+      "id": "workflow",
+      "description": "A workflow of one question.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "question",
+                  "type": {
+                    "kind": "logical"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "name-of-a-function",
+      "description": "A workflow and a function of one name: each is refused.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "functions": [
+          {
+            "name": "w",
+            "version": 1,
+            "params": [
+              "x"
+            ],
+            "return_type": {
+              "kind": "double"
+            }
+          }
+        ],
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "question",
+                  "type": {
+                    "kind": "logical"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "duplicate_function",
+            "path": "/functions/0/name"
+          },
+          {
+            "code": "duplicate_function",
+            "path": "/workflows/0/name"
+          }
+        ]
+      }
+    },
+    {
+      "id": "name-of-a-type",
+      "description": "A workflow and a type of one name: each is refused.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "w",
+            "version": 1,
+            "fields": [
+              {
+                "name": "a",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ]
+          }
+        ],
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "question",
+                  "type": {
+                    "kind": "logical"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "duplicate_type",
+            "path": "/types/0/name"
+          },
+          {
+            "code": "duplicate_function",
+            "path": "/workflows/0/name"
+          }
+        ]
+      }
+    },
+    {
+      "id": "two-of-one-name",
+      "description": "Two workflows of one name: the later one is refused.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "question",
+                  "type": {
+                    "kind": "logical"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "question",
+                  "type": {
+                    "kind": "logical"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "duplicate_function",
+            "path": "/workflows/1/name"
+          }
+        ]
+      }
+    },
+    {
+      "id": "parameter-twice",
+      "description": "Two parameters of one name.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              },
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "question",
+                  "type": {
+                    "kind": "logical"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "duplicate_param",
+            "path": "/workflows/0/params/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "parameter-dispatch",
+      "description": "A parameter that dispatches.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                },
+                "dispatch": true
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "question",
+                  "type": {
+                    "kind": "logical"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "function_dispatch",
+            "path": "/workflows/0/params/0/dispatch"
+          }
+        ]
+      }
+    },
+    {
+      "id": "action-unknown",
+      "description": "A step whose value is of no known kind.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "loop"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "parse_error": true
+      }
+    },
+    {
+      "id": "callee-unknown",
+      "description": "A callee of no known kind.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "macro",
+                    "name": "flow::f"
+                  },
+                  "args": []
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "parse_error": true
+      }
+    }
+  ]
+}

@@ -222,6 +222,38 @@ fn run_declare(input: &Value, expect: &Value) -> Option<String> {
     }
 }
 
+/// Runs one `declare_workflow` case: each workflow of the input declared in a
+/// registry of the suite's declarations.
+fn run_declare_workflow(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
+    let docs = ir.cloned().unwrap_or_default();
+    let doc = match IrDocument::from_json(&case["input"].to_string(), &docs) {
+        Ok(doc) => doc,
+        Err(e) => return Some(format!("did not read: {e}")),
+    };
+    let r = match identity_cases::registry(&docs) {
+        Ok(r) => r,
+        Err(e) => return Some(e),
+    };
+    let mut found = Vec::new();
+    for (i, w) in doc.workflows.into_iter().enumerate() {
+        match r.declare_workflow(&doc.namespace, w) {
+            Ok(out) => found.extend((out.problems.into_iter()).map(|p| {
+                (
+                    format!("/workflows/{i}{}", p.path),
+                    p.code.to_string(),
+                    None,
+                )
+            })),
+            Err(e) => return Some(e.to_string()),
+        }
+    }
+    let (got, want) = (
+        sorted_errors(found.into_iter()),
+        expected_errors(&case["expect"]),
+    );
+    (got != want).then(|| format!("errors {got:?}, expected {want:?}"))
+}
+
 /// The kind of a dispatched argument, as a case of `resolve` writes it.
 fn dispatched(a: &Value) -> Option<Arg> {
     let host = || {
@@ -713,6 +745,7 @@ fn conformance_corpus() {
             }
             let outcome = match op {
                 "declare" => run_declare(&case["input"], &case["expect"]),
+                "declare_workflow" => run_declare_workflow(ir.as_ref(), case),
                 "decode" => run_decode(ir.as_ref(), &case["type"], &case["input"], &case["expect"]),
                 "document_read" => run_document_read(ir.as_ref(), case),
                 "conform" => run_conform(ir.as_ref(), case),

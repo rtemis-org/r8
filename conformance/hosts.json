@@ -10,6 +10,7 @@
           "path": "rust/crates/rtemis-r8-tests/tests/conformance.rs",
           "runs": [
             "declare",
+            "declare_workflow",
             "decode",
             "document_read",
             "conform",

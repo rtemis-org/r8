@@ -4,6 +4,8 @@
 // hash (R8PH), and the content hash (R8V2, with the digests R8C2, R8T2, R8M2,
 // and R8S2), written from the specification in
 // rust/crates/rtemis-r8/src/canonical.rs, rust/crates/rtemis-r8/src/identity.rs,
+// rust/crates/rtemis-r8/src/identity/workflow.rs,
+// rust/crates/rtemis-r8/src/identity/reached.rs,
 // rust/crates/rtemis-r8/src/plan/hash.rs, and rust/crates/rtemis-r8/src/hash.rs.
 // It fills the `expect` of every `canonical`, `hash`, `identity`, and
 // `plan_hash` case of the suites given, the `plan_hash` of the plan of each
@@ -620,6 +622,68 @@ class Form extends Bytes {
     this.u8(t.extra_type_params ?? 0);
   }
 
+  // A workflow (identity/workflow.rs, the module's layout).
+  workflow(w) {
+    this.str(w.name);
+    this.seq(w.params ?? [], (p) => this.param(p));
+    this.opt(w.positional, (k) => this.count(k));
+    this.opt(w.return_type, (t) => this.fieldType(t));
+    this.seq(w.rules ?? [], (r) => this.rule(r));
+    this.seq(w.steps, (s) => {
+      this.str(s.name);
+      if (s.value.kind !== "if") { this.u8(0); return this.side(s.value); }
+      this.u8(1); this.logic(s.value.condition); this.side(s.value.then);
+      this.opt(s.value.otherwise, (x) => this.side(x));
+    });
+  }
+
+  // An action, or a step before it.
+  side(x) {
+    switch (x.kind) {
+      case "call":
+        this.u8(0);
+        this.u8({ function: 0, generic: 1, struct: 2, variant: 3 }[x.callee.kind]);
+        this.str(x.callee.name);
+        if (x.callee.kind === "variant") this.str(x.callee.variant);
+        return this.args(x.args);
+      case "question":
+        this.u8(1); this.fieldType(x.type);
+        this.opt(x.show, (p) => this.strs(p));
+        return this.u8(0);
+      case "earlier": this.u8(2); return this.strs(x.path);
+    }
+    throw new Error(`no reference form of the action ${x.kind}`);
+  }
+
+  args(xs) { this.seq(xs ?? [], (a) => { this.str(a.name); this.argument(a.value); }); }
+
+  argument(a) {
+    switch (a.kind) {
+      case "source": this.u8(0); return this.strs(a.path);
+      case "constant": this.u8(1); return this.constantOf(a.constant);
+      case "function": this.u8(2); return this.str(a.name);
+      case "named": this.u8(3); return this.args(a.args);
+    }
+    throw new Error(`no reference form of the argument ${a.kind}`);
+  }
+
+  constantOf(c) {
+    switch (c.kind) {
+      case "value": this.u8(0); this.fieldType(c.type); return this.literal(c.type, c.value);
+      case "rule": this.u8(1); return this.rule(c.rule);
+      case "calc":
+        this.u8(2); this.logic(c.expr);
+        this.opt(c.type, (t) => this.fieldType(t));
+        return this.opt(c.names, (xs) => this.strs(xs));
+      case "each": this.u8(3); return this.logic(c.expr);
+      case "type": this.u8(4); return this.fieldType(c.type);
+      case "list":
+        this.u8(5);
+        return this.seq(c.items, (i) => { this.opt(i.name, (n) => this.str(n)); this.constantOf(i.constant); });
+    }
+    throw new Error(`no reference form of the constant ${c.kind}`);
+  }
+
   // A set of reached types: each qualified name, in the order of its UTF-8
   // bytes, then 0, or 1 and the type's own digest.
   reached(set) {
@@ -694,6 +758,106 @@ function traitPreimage(t, find) {
   return w.done();
 }
 
+// What a workflow reaches (identity/reached.rs), in the order of the hash:
+// each entry its kind (0 a type, 1 a function, 2 a generic, 3 a trait), its
+// qualified name, and its own digest, `null` where the documents do not declare it.
+function workflowReached(w, find, docs) {
+  const found = [new Map(), new Map(), new Map(), new Map()];
+  const own = (magic, write) => { const f = new Form(magic, "declaration", find); write(f); return digest(f.done()); };
+  const meet = (kind, q) => {
+    if (found[kind].has(q)) return;
+    found[kind].set(q, null);
+    const [ns, name] = q.split("::");
+    if (kind === 0) {
+      const t = find(q);
+      if (!t) return;
+      found[0].set(q, digest(ownPreimage(t, "declaration", find)));
+      [...(t.fields ?? []), ...(t.columns ?? [])].forEach((f) => type(f.type));
+      (t.variants ?? []).forEach((v) => {
+        (v.fields ?? []).forEach((f) => type(f.type));
+        if (v.kind === "newtype") meet(0, v.of);
+      });
+      return;
+    }
+    if (kind === 3) {
+      const t = declared(docs, "traits", q);
+      if (!t) return;
+      found[3].set(q, digest(traitPreimage(t, find)));
+      (t.supertraits ?? []).forEach((s) => meet(3, s));
+      (t.required_fields ?? []).forEach((f) => type(f.type));
+      t.methods.forEach(signature);
+      return;
+    }
+    const traits = docs.filter((d) => d.namespace === ns).flatMap((d) => d.traits ?? []);
+    const def = kind === 1 ? declared(docs, "functions", q)
+      : traits.flatMap((t) => t.methods).find((m) => m.name === name);
+    if (!def) return;
+    found[kind].set(q, kind === 1 ? own("R8FD", (f) => f.function(def)) : own("R8GD", (f) => { f.str(q); f.method(def); }));
+    signature(def);
+  };
+  const type = (t) => {
+    if (t === undefined || t === "Self") return;
+    if (t.kind === "subtype") return meet(0, t.of);
+    if (t.kind === "dyn") return meet(3, t.trait);
+    if (t.kind === "table") return t.columns.forEach((c) => type(c.type));
+    const inner = t.element ?? t.inner ?? t.value;
+    if (inner) return type(inner);
+    namedTypes(t, []).forEach((q) => meet(0, q));
+  };
+  const signature = (f) => { (f.params ?? []).forEach((p) => type(p.type)); type(f.return_type); };
+  const logic = (x) => {
+    if (Array.isArray(x)) return x.forEach(logic);
+    if (x === null || typeof x !== "object" || isInteger(x) || x.val) return;
+    if (x.call) meet(1, x.call[0]);
+    Object.values(x).forEach(logic);
+  };
+  const rule = (r) => { logic(r.invariant); logic(r.when ?? null); };
+  const constant = (c) => {
+    if (c.type) type(c.type);
+    if (c.expr !== undefined) logic(c.expr);
+    if (c.rule) rule(c.rule);
+    (c.items ?? []).forEach((i) => constant(i.constant));
+  };
+  const args = (xs) => (xs ?? []).forEach(({ value: a }) => {
+    if (a.kind === "constant") constant(a.constant);
+    if (a.kind === "function") meet(1, a.name);
+    if (a.kind === "named") args(a.args);
+  });
+  const side = (x) => {
+    if (x?.kind === "question") type(x.type);
+    if (x?.kind !== "call") return;
+    meet({ function: 1, generic: 2 }[x.callee.kind] ?? 0, x.callee.name);
+    args(x.args);
+  };
+  signature(w);
+  (w.rules ?? []).forEach(rule);
+  w.steps.forEach(({ value: v }) => {
+    if (v.kind !== "if") return side(v);
+    logic(v.condition); side(v.then); side(v.otherwise);
+  });
+  return found.flatMap((m, kind) => [...m.keys()].sort(byUtf8).map((name) => ({ kind, name, digest: m.get(name) })));
+}
+
+// The expectation of an `identity` case of a workflow: the preimage of its
+// digest (`R8WD`), what it reaches, and its hash (`R8WH`).
+function workflowIdentity(w, find, docs) {
+  const form = new Form("R8WD", "declaration", find);
+  form.workflow(w);
+  const preimage = form.done(), reached = workflowReached(w, find, docs);
+  const h = new Form("R8WH", "declaration", find);
+  h.raw(digest(preimage));
+  h.seq(reached, (r) => { h.u8(r.kind); h.str(r.name); h.opt(r.digest, (d) => h.raw(d)); });
+  return {
+    preimage: preimage.toString("hex"),
+    hash: sha256(h.done()),
+    reached: reached.map((r) => ({
+      kind: ["type", "function", "generic", "trait"][r.kind],
+      name: r.name,
+      digest: r.digest ? "sha256:" + r.digest.toString("hex") : null,
+    })),
+  };
+}
+
 function ruleDigest(r, find) {
   const w = new Form("R8RL", "declaration", find);
   w.rule(r);
@@ -707,7 +871,7 @@ function typeDigest(t, find) {
 }
 
 // The declaration of the qualified name `q` among the members `key`
-// (`functions`, `traits`) of the documents `docs`.
+// (`functions`, `traits`, `workflows`) of the documents `docs`.
 function declared(docs, key, q) {
   const [ns, name] = q.split("::");
   return docs.find((d) => d.namespace === ns)?.[key]?.find((x) => x.name === name);
@@ -715,7 +879,7 @@ function declared(docs, key, q) {
 
 // The expectation of an `identity` case: the preimage of a type's own digest
 // and its two declaration hashes, or the preimage and the hash of a function
-// or a trait.
+// or a trait, or those of a workflow with what it reaches.
 function identity(c, find, docs) {
   if (c.input?.function) {
     const p = functionPreimage(declared(docs, "functions", c.input.function), find);
@@ -725,6 +889,7 @@ function identity(c, find, docs) {
     const p = traitPreimage(declared(docs, "traits", c.input.trait), find);
     return { preimage: p.toString("hex"), hash: sha256(p) };
   }
+  if (c.input?.workflow) return workflowIdentity(declared(docs, "workflows", c.input.workflow), find, docs);
   return {
     preimage: ownPreimage(find(c.type), "declaration", find).toString("hex"),
     hash: sha256(declarationPreimage(c.type, find, "declaration")),

@@ -28,6 +28,7 @@ use serde_json::Value;
 /// no document. A case that `requires` facts, other than a `conform` case, holds
 /// a host's form.
 const NOT_VALUES: &[&str] = &[
+    "declare_workflow",
     "resolve",
     "upcast",
     "conversion",
