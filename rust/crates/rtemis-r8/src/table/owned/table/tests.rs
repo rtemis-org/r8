@@ -62,7 +62,7 @@ fn one(
             columns,
             types,
         ),
-        None => Table::of_parts(2, names, columns, types).map_err(TableError::parts),
+        None => Table::of_parts(2, names, columns, types).map_err(Error::parts),
     }
 }
 
@@ -113,7 +113,7 @@ fn a_table_whose_counts_disagree_is_refused() {
     let new = |rows, names: &[&str], columns, types: usize| {
         let names = Arc::new(names.iter().copied().collect());
         let made = Table::of_parts(rows, names, columns, metadata(&vec![None; types]));
-        made.err().map(TableError::parts)
+        made.err().map(Error::parts)
     };
     let x = || vec![doubles(&[1.0, 2.0])];
     assert_eq!(new(2, &["x"], x(), 1), None);
@@ -418,7 +418,7 @@ fn a_cell_beyond_the_limits_of_its_kind_is_refused() {
         for column in beyond {
             // A slice without the cell is within them.
             assert!(new(column.clone()).is_err() && column.slice(0..1).within_limits());
-            match new(column) {
+            match new(column).map_err(TableError::from) {
                 Err(TableError::Invalid(e)) => {
                     assert_eq!((e.len(), e[0].code, &*e[0].path), (1, code, "/x/1"));
                 }
@@ -447,7 +447,7 @@ fn a_new_table_is_a_raven_and_is_checked() {
             .get(0),
         "b"
     );
-    match made(["a", "a"]) {
+    match made(["a", "a"]).map_err(TableError::from) {
         Err(TableError::Invalid(e)) => assert_eq!(e[0].code, "duplicate_column"),
         other => panic!("{other:?}"),
     }

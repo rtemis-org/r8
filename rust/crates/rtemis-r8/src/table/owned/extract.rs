@@ -7,7 +7,7 @@ use super::assign::not_computed;
 use super::call::{Notes, Settings};
 use super::host::gathered;
 use super::results::{checked, table};
-use super::{ColumnNames, OwnedColumn, OwnedView, Table, TableError};
+use super::{ColumnNames, Error, OwnedColumn, OwnedView, Table, TableError};
 use crate::diagnostic::tables::{IndexRefusal, Part};
 use crate::diagnostic::{Object, Received};
 use crate::index::{IndexFault, positions_found};
@@ -49,11 +49,15 @@ impl Table {
     /// that order, of the type and with the metadata of the table. A row may repeat
     /// where that repeats no value of a `unique` column.
     ///
-    /// The refusals: a row that the table lacks ([`TableError::Index`]); a repeated
-    /// value of a `unique` column, at its row of the result
-    /// ([`TableError::Invalid`]), found before another column is copied; and the
-    /// memory of the columns.
-    pub fn take(&self, rows: &[u32], settings: &Settings) -> Result<(Table, Notes), TableError> {
+    /// The refusals: a row that the table lacks; a repeated value of a `unique`
+    /// column, at its row of the result (`value_problems`), found before another
+    /// column is copied; and the memory of the columns.
+    pub fn take(&self, rows: &[u32], settings: &Settings) -> Result<(Table, Notes), Error> {
+        self.done("R8::take", self.rows_at(rows, settings))
+    }
+
+    /// The result of [`Table::take()`].
+    fn rows_at(&self, rows: &[u32], settings: &Settings) -> Result<(Table, Notes), TableError> {
         self.has_rows(rows)?;
         self.rows_of(Rows::At(rows), ExtractCall::Index, settings)
     }
@@ -71,6 +75,16 @@ impl Table {
         rows: &[u32],
         columns: &[&str],
         settings: &Settings,
+    ) -> Result<(Table, Notes), Error> {
+        self.done("R8::index", self.cells_at(rows, columns, settings))
+    }
+
+    /// The result of [`Table::index()`].
+    fn cells_at(
+        &self,
+        rows: &[u32],
+        columns: &[&str],
+        settings: &Settings,
     ) -> Result<(Table, Notes), TableError> {
         let columns = self.columns_at(columns, "columns")?;
         self.has_rows(rows)?;
@@ -82,9 +96,14 @@ impl Table {
     /// every row shares the columns.
     ///
     /// The notes hold the aggregates of the rule whose value is missing. The
-    /// refusals: a rule that does not fit the columns, or that has no value in a row
-    /// ([`TableError::NotChosen`]), and the memory of the columns.
-    pub fn filter(&self, rule: &Logic, settings: &Settings) -> Result<(Table, Notes), TableError> {
+    /// refusals: a rule that does not fit the columns, or that has no value in a
+    /// row, and the memory of the columns.
+    pub fn filter(&self, rule: &Logic, settings: &Settings) -> Result<(Table, Notes), Error> {
+        self.done("R8::filter", self.filtered(rule, settings))
+    }
+
+    /// The result of [`Table::filter()`].
+    fn filtered(&self, rule: &Logic, settings: &Settings) -> Result<(Table, Notes), TableError> {
         let x = self;
         let chosen = choose_rows(OwnedView::new(x), self.def(), rule, self.table_type())
             .map_err(|why| TableError::NotChosen(Box::new(why)))?;
@@ -107,25 +126,27 @@ impl Table {
     /// order asked. The result is of the type of the table, and a raven where it lacks
     /// a column that the type requires.
     ///
-    /// The notes hold the rules that read a column left out, and the change of type.
-    /// The refusal is that of a name that no column has or that `columns` repeats
-    /// ([`TableError::Index`]).
-    pub fn select(
-        &self,
-        columns: &[&str],
-        _settings: &Settings,
-    ) -> Result<(Table, Notes), TableError> {
+    /// The notes hold the rules that read a column left out, and the change of
+    /// type. The refusal is that of a name that no column has or that `columns`
+    /// repeats.
+    pub fn select(&self, columns: &[&str], _settings: &Settings) -> Result<(Table, Notes), Error> {
+        self.done("R8::select", self.selected(columns))
+    }
+
+    /// The result of [`Table::select()`].
+    fn selected(&self, columns: &[&str]) -> Result<(Table, Notes), TableError> {
         let at = self.columns_at(columns, "columns")?;
         self.columns_of(&at, ExtractCall::Select)
     }
 
     /// `(table, columns) -> (table, notes)`: the table without the columns named, as
     /// [`Table::select()`] gives the others.
-    pub fn drop(
-        &self,
-        columns: &[&str],
-        _settings: &Settings,
-    ) -> Result<(Table, Notes), TableError> {
+    pub fn drop(&self, columns: &[&str], _settings: &Settings) -> Result<(Table, Notes), Error> {
+        self.done("R8::drop", self.without(columns))
+    }
+
+    /// The result of [`Table::drop()`].
+    fn without(&self, columns: &[&str]) -> Result<(Table, Notes), TableError> {
         let at = self.columns_at(columns, "columns")?;
         let kept = kept_columns(&at, self.names().len());
         self.columns_of(&kept, ExtractCall::Drop)
@@ -136,10 +157,19 @@ impl Table {
     /// `descending` names. Rows of equal keys keep their order, and missing cells are
     /// last in both directions.
     ///
-    /// The refusals: a name that no column has or that an argument repeats
-    /// ([`TableError::Index`]); a name of `descending` that `by` lacks
-    /// ([`TableError::Refused`]); and the memory of the columns.
+    /// The refusals: a name that no column has or that an argument repeats; a name
+    /// of `descending` that `by` lacks; and the memory of the columns.
     pub fn sort(
+        &self,
+        by: &[&str],
+        descending: &[&str],
+        settings: &Settings,
+    ) -> Result<(Table, Notes), Error> {
+        self.done("R8::sort", self.sorted(by, descending, settings))
+    }
+
+    /// The result of [`Table::sort()`].
+    fn sorted(
         &self,
         by: &[&str],
         descending: &[&str],

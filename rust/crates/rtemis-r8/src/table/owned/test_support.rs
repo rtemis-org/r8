@@ -54,7 +54,7 @@ pub(super) fn made(
         panic!("`{ty}` is a table type")
     };
     Table::of_type(
-        docs.table_type(&ty),
+        docs.find_table_type(&ty),
         &def.columns,
         rows,
         names,

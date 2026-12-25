@@ -111,7 +111,7 @@ impl OtherDeclaration {
         })
     }
 
-    /// The most changes that [`OtherDeclaration::what`] names.
+    /// The most changes that a sentence names.
     const SHOWN: usize = 4;
 
     /// Whether the value's fields mean the same under both declarations.
@@ -124,13 +124,22 @@ impl OtherDeclaration {
     /// most four of them, and the number of the others.
     pub fn what(&self) -> String {
         let q = &self.name;
-        if !self.read {
-            return format!(
+        match self.differences(Effect::Form) {
+            _ if !self.read => format!(
                 "made under another declaration of `{q}` than the registered one, which this version of R8 does not read"
-            );
+            ),
+            lines => {
+                format!("made under another declaration of `{q}` than the registered one: {lines}")
+            }
         }
+    }
+
+    /// The changes of the effect `least` or a greater one, the greatest first, at
+    /// most four of them, and the number of the others.
+    pub(crate) fn differences(&self, least: Effect) -> String {
+        let q = &self.name;
         let mut found: Vec<&Change> = self.changes.iter().collect();
-        found.retain(|c| c.effect > Effect::None);
+        found.retain(|c| c.effect >= least);
         found.sort_by_key(|c| std::cmp::Reverse(c.effect));
         let mut lines: Vec<String> = found
             .iter()
@@ -146,10 +155,7 @@ impl OtherDeclaration {
         if found.len() > Self::SHOWN {
             lines.push(crate::problem::more(found.len() - Self::SHOWN));
         }
-        format!(
-            "made under another declaration of `{q}` than the registered one: {}",
-            lines.join("; ")
-        )
+        lines.join("; ")
     }
 
     /// Why `update` does not convert the value.
@@ -650,7 +656,11 @@ impl Comparison<'_> {
             self.report("fill_changed", of, Effect::Form, message);
         }
         if was.sensitive != is.sensitive {
-            let message = format!("whether `{at}{name}` is shown differs");
+            let (before, now) = match was.sensitive {
+                true => ("", "is not"),
+                false => ("not ", "is"),
+            };
+            let message = format!("`{at}{name}` was {before}`sensitive`, and {now}");
             self.report("field_changed", of, Effect::None, message);
         }
     }

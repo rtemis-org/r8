@@ -1,44 +1,78 @@
 //! The records of the messages and of the refusals of an operation over a table of
 //! the core, which every host raises as its conditions.
 
-use super::{Notes, OwnedView, Table, TableError};
-use crate::diagnostic::Diagnostic;
+use super::{Notes, Table, TableError};
 use crate::diagnostic::conversions::{Conversions, Named, Subject};
 use crate::diagnostic::problems::{Context, NoObjects, Site, record};
+use crate::diagnostic::relations::Relation;
 use crate::diagnostic::tables::{
     CalcRefusal, Check, ExpressionNoValue, Internal, calc_refusal, expression_problems,
 };
-use crate::name::QualifiedName;
+use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
+use crate::memory::CallMemory;
+use crate::name::{QualifiedName, nearest_clause};
 use crate::problem::Syntax;
 use crate::r8d::FileRefused;
-use crate::rules::NotChosen;
-use crate::rules::key_cells::group_shown;
+use crate::rules::key_cells::group_text;
+use crate::rules::{NoLookup, NotChosen, Shown, TypeLookup};
+use crate::table_type::TableType;
+
+impl Table {
+    /// The result `made` of the call of `function` over the table, whose notes and
+    /// whose error hold the facts of their messages.
+    pub(super) fn done(
+        &self,
+        function: &'static str,
+        made: Result<(Table, Notes), TableError>,
+    ) -> Result<(Table, Notes), super::Error> {
+        match made {
+            Ok((made, notes)) => Ok((made, notes.of(self.type_name()))),
+            Err(why) => Err(why.of_call(function, self)),
+        }
+    }
+}
 
 impl Notes {
-    /// The messages of the notes of an operation over a table of the type `ty`, in
-    /// the order in which a host raises them, worded in the syntax `s`.
-    pub fn records(self, ty: &QualifiedName, s: &dyn Syntax) -> Vec<Diagnostic> {
+    /// The notes of a call over a table of the type `ty`; notes without a message
+    /// hold no type.
+    pub(super) fn of(self, ty: &QualifiedName) -> Notes {
+        match self.is_empty() {
+            true => self,
+            false => Notes {
+                of: Some(ty.clone()),
+                ..self
+            },
+        }
+    }
+
+    /// `notes -> bool`: whether the call has nothing to state.
+    pub fn is_empty(&self) -> bool {
+        *self == Notes::default()
+    }
+
+    /// `(notes, syntax) -> diagnostics`: the messages of the call, in the order in
+    /// which a host raises them, worded in the syntax `s`.
+    pub fn diagnostics(&self, s: &dyn Syntax) -> Vec<Diagnostic> {
         let mut changes = Conversions::default();
-        changes.add(
-            Subject::given_values(Named::Type(ty.to_string())),
-            self.changes,
-        );
+        let name = self.of.as_ref().map(ToString::to_string);
+        let subject = Subject::given_values(Named::Type(name.unwrap_or_default()));
+        changes.add(subject, self.changes.clone());
         [
             changes.record(s, false),
-            self.default_keys.map(|d| d.record(s)),
-            self.pivot_by_default.map(|d| d.record(s)),
-            self.aggregates_na.map(|a| a.record(s)),
-            self.endpoints_missing.map(|m| m.record(s)),
-            self.sort_memory.map(|m| m.record(s)),
-            self.rules_dropped.and_then(|r| r.record(s)),
-            self.join_rules.and_then(|r| r.record(s)),
-            self.join_types.and_then(|t| t.record(s)),
-            self.unpivot_types.and_then(|t| t.record(s)),
-            self.pivot_types.and_then(|t| t.record(s)),
-            self.replaced.and_then(|r| r.record(s)),
-            self.type_changed.map(|t| t.record(s)),
+            self.default_keys.as_ref().map(|d| d.record(s)),
+            self.pivot_by_default.as_ref().map(|d| d.record(s)),
+            self.aggregates_na.as_ref().map(|a| a.record(s)),
+            self.endpoints_missing.as_ref().map(|m| m.record(s)),
+            self.sort_memory.as_ref().map(|m| m.record(s)),
+            self.rules_dropped.as_ref().and_then(|r| r.record(s)),
+            self.join_rules.as_ref().and_then(|r| r.record(s)),
+            self.join_types.as_ref().and_then(|t| t.record(s)),
+            self.unpivot_types.as_ref().and_then(|t| t.record(s)),
+            self.pivot_types.as_ref().and_then(|t| t.record(s)),
+            self.replaced.as_ref().and_then(|r| r.record(s)),
+            self.type_changed.as_ref().map(|t| t.record(s)),
             self.facts_dropped.record(s),
-            self.memory_share.map(|m| m.record(s)),
+            self.memory_share.as_ref().map(|m| m.record(s)),
         ]
         .into_iter()
         .flatten()
@@ -46,32 +80,62 @@ impl Notes {
     }
 }
 
-impl TableError {
-    /// The sentence of a refusal without a record ([`TableError::record()`]) in the
-    /// syntax `s`; `None` for one with a record.
-    pub fn sentence(&self, s: &dyn Syntax) -> Option<String> {
-        match self {
-            TableError::Memory(m) => Some(m.headline("The result", s)),
-            TableError::Parts(why) => Some(format!("{why}.")),
-            TableError::Other(o) => Some(o.difference(s).sentence(s)),
-            _ => None,
-        }
-    }
+/// The parts that disagree, `why`, as a sentence.
+fn sentence(why: &str) -> String {
+    let mut chars = why.chars();
+    let first = chars.next().map(|c| c.to_ascii_uppercase());
+    let first = first.map(String::from).unwrap_or_default();
+    format!("{first}{}.", chars.as_str())
+}
 
-    /// The record of the refusal of an operation over `x`, worded in the syntax `s`;
-    /// `None` for the memory, whose code is that of the operation, for the parts that
-    /// disagree, and for a table of another declaration.
-    pub fn record(&self, x: &Table, s: &dyn Syntax) -> Option<Diagnostic> {
-        Some(match self {
-            TableError::Memory(_) | TableError::Parts(_) | TableError::Other(_) => return None,
+impl TableError {
+    /// The record of the refusal of the call of `function` over a table of the type
+    /// `name`, whose definition is `of`, worded in the syntax `s`. `group` holds the
+    /// keys of the first group in which an expression has no value.
+    pub(super) fn record(
+        &self,
+        function: Option<&str>,
+        name: &QualifiedName,
+        of: Option<&TableType>,
+        group: Option<&[(String, Shown)]>,
+        s: &dyn Syntax,
+    ) -> Diagnostic {
+        match self {
+            TableError::Memory(memory) => Diagnostic::refusal(&CallMemory { function, memory }, s),
+            TableError::Parts(why) => Diagnostic::new(
+                "value_problems_argument",
+                Kind::Argument,
+                Severity::Error,
+                sentence(why),
+            ),
+            TableError::Other(o) => o.record(s),
             TableError::Invalid(errors) => {
-                let name = x.type_name();
                 let context = Context::of(Site::Value, &name.to_string());
-                record(errors, &context, &NoObjects, x.table_type(), s)
+                let docs = of.map_or(&NoLookup as &dyn TypeLookup, |of| of);
+                record(errors, &context, &NoObjects, docs, s)
             }
             TableError::Index(r) => r.record(s),
             TableError::Write(r) => r.diagnostic(s),
-            TableError::Rename(r) => return r.record(s),
+            // A refusal without a record of its own holds problems, which
+            // `TableError::Invalid` states.
+            TableError::Rename(r) => r.record(s).expect("a rename refused by its names"),
+            TableError::UnknownType { name, nearest } => {
+                let mut d = Diagnostic::refusal(&Relation::unknown_type(name), s);
+                if let Some(near) = nearest {
+                    let clause = nearest_clause(name, near);
+                    let near = Suggestion::words(format!("use the type `{near}`, {clause}"));
+                    d.suggestions.insert(0, near);
+                }
+                d
+            }
+            TableError::NotTableType { name, given } => Diagnostic::new(
+                "value_problems_argument",
+                Kind::Argument,
+                Severity::Error,
+                format!("`{name}` must be a table type, not {given}."),
+            ),
+            TableError::Declaration(o) => o.refusal(s).expect("a declaration with problems"),
+            TableError::Registry(e) => e.record(s),
             TableError::Refused(r) => Diagnostic::refusal(&**r, s),
             TableError::Join(r) => Diagnostic::refusal(&**r, s),
             TableError::Pivot(r) => Diagnostic::refusal(&**r, s),
@@ -79,9 +143,9 @@ impl TableError {
             TableError::File(e) => FileRefused::of_bytes(e).record(s),
             TableError::NotComputed {
                 columns,
-                groups,
                 why,
                 no_rows,
+                ..
             } => match calc_refusal((**why).clone(), columns, s) {
                 CalcRefusal::Record(d) => *d,
                 CalcRefusal::NoValue {
@@ -90,8 +154,7 @@ impl TableError {
                     count,
                     cause,
                 } => {
-                    let by: Vec<&str> = groups.iter().map(|g| &**g).collect();
-                    let group = group_shown(OwnedView::new(x), x.def(), &by, row, s);
+                    let group = group.map(|g| group_text(g, s));
                     let no_value = ExpressionNoValue {
                         name: Some(column),
                         groups: group.is_some(),
@@ -118,6 +181,6 @@ impl TableError {
                 }
                 NotChosen::Table(why) => Internal::record_of(&Check::from(why.clone()), s),
             },
-        })
+        }
     }
 }

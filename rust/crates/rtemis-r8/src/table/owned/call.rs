@@ -5,6 +5,7 @@ use crate::diagnostic::join_rules::JoinRules;
 use crate::diagnostic::rules_dropped::RulesDropped;
 use crate::diagnostic::types::TypeChanged;
 use crate::memory::{MemoryLimit, MemoryShare};
+use crate::name::QualifiedName;
 use crate::rules::AggregatesNa;
 use crate::settings::builtin_threads;
 use crate::table::convert::Replaced;
@@ -63,11 +64,13 @@ impl Default for Settings {
 }
 
 /// What a call did to its result beside what it was asked for: the facts from
-/// which a host words the call's messages. Each part is empty where the call has
-/// nothing to state.
+/// which [`Notes::diagnostics()`] words the call's messages. Each part is empty
+/// where the call has nothing to state.
 #[derive(Debug, Clone, Default, PartialEq)]
 #[non_exhaustive]
 pub struct Notes {
+    /// The type of the table of the call, which the changes of storage name.
+    pub(super) of: Option<QualifiedName>,
     /// The changes of storage ([`crate::diagnostic::conversions`]).
     pub changes: Vec<Change>,
     /// The facts of columns that the result lacks, for `facts_dropped`.

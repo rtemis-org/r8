@@ -11,7 +11,7 @@ use crate::diagnostic::call::{CallExpr, call, field_type, reference};
 use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
 use crate::ir::FieldType;
 use crate::ir::notation::notation;
-use crate::memory::MemoryRefusal;
+use crate::memory::{MemoryRefusal, refusal_of};
 use crate::message::{group_digits, pluralize};
 use crate::metadata::ColumnKind;
 use crate::problem::{Lit, Syntax, and_list, column_levels, hides_content};
@@ -281,7 +281,7 @@ impl Refusal for UnpivotRefusal {
             UnpivotRefusal::Zones { .. } => "unpivot_zones",
             UnpivotRefusal::Levels { .. } => "unpivot_levels",
             UnpivotRefusal::Rows { .. } => "unpivot_rows",
-            UnpivotRefusal::Memory { .. } => "unpivot_memory",
+            UnpivotRefusal::Memory { .. } => refusal_of("R8::unpivot").0,
         }
         .to_string()
     }

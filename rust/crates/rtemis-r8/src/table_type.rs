@@ -3,9 +3,12 @@
 use std::sync::{Arc, LazyLock, OnceLock};
 
 use crate::compiled::{CompiledType, Snapshot};
+use crate::diagnostic::call::{call, reference};
+use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
 use crate::identity::{Digest, declaration_hash};
 use crate::ir::dispatch::RAVEN;
 use crate::ir::{TableDef, TypeDef};
+use crate::message::group_digits;
 use crate::name::QualifiedName;
 use crate::problem::{Neutral, Syntax};
 use crate::rules::TypeLookup;
@@ -39,7 +42,8 @@ impl TableType {
         static TYPE: LazyLock<TableType> = LazyLock::new(|| {
             let name = QualifiedName::parse(RAVEN).expect("a qualified name");
             let own = crate::registry::own_declarations();
-            own.table_type(&name).expect("the table type of a raven")
+            own.find_table_type(&name)
+                .expect("the table type of a raven")
         });
         &TYPE
     }
@@ -102,11 +106,12 @@ impl TableType {
             Some(_) => {}
         }
         let changes = changes(self.name(), self, docs, &Neutral);
-        match docs.table_type(self.name()) {
+        match docs.find_table_type(self.name()) {
             Some(now) if changes.iter().all(|c| c.effect == Effect::None) => Ok(now),
             now => Err(Redeclared {
                 made: self.clone(),
                 other: now,
+                beside: Beside::Registered,
             }),
         }
     }
@@ -114,7 +119,8 @@ impl TableType {
     /// The refusal of a table of the type `other` beside one of this type, where
     /// both name one type and declare it otherwise. A `sensitive` column of one
     /// alone is a difference, so that the result of both hides it or is refused.
-    pub(crate) fn same(&self, other: &TableType) -> Result<(), Redeclared> {
+    /// `beside` says what the two types are of.
+    pub(crate) fn same(&self, other: &TableType, beside: Beside) -> Result<(), Redeclared> {
         let same = self.name() != other.name()
             || self.is_defined_by(other.shared())
             || changes(other.name(), other, self, &Neutral).is_empty();
@@ -123,6 +129,7 @@ impl TableType {
             false => Err(Redeclared {
                 made: other.clone(),
                 other: Some(self.clone()),
+                beside,
             }),
         }
     }
@@ -148,6 +155,24 @@ impl TypeLookup for TableType {
     }
 }
 
+fn declaration_changed(headline: String) -> Diagnostic {
+    let code = "declaration_changed";
+    Diagnostic::new(code, Kind::OtherDeclaration, Severity::Error, headline)
+}
+
+/// The two declarations of one type that a call meets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Beside {
+    /// That of a table, and the registered one.
+    Registered,
+    /// Those of the first of several tables and of the table at this place, from 1.
+    First(usize),
+    /// Those of the tables `x` and `y`.
+    XAndY,
+    /// That of a table, and that of the type to convert it to.
+    To,
+}
+
 /// Two declarations of one table type that differ.
 #[derive(Debug, Clone)]
 pub struct Redeclared {
@@ -155,9 +180,37 @@ pub struct Redeclared {
     made: TableType,
     /// The type that it was held to; `None` for a name that is no table type.
     other: Option<TableType>,
+    beside: Beside,
 }
 
 impl Redeclared {
+    /// The record of the refusal, worded in the syntax `s`.
+    pub(crate) fn record(&self, s: &dyn Syntax) -> Diagnostic {
+        let found = self.difference(s);
+        let q = self.made.name();
+        let (table, other) = match self.beside {
+            Beside::Registered => return declaration_changed(found.sentence(s)),
+            Beside::First(k) => (
+                format!("Table {}", group_digits(k as u64)),
+                "table 1".into(),
+            ),
+            Beside::XAndY => (s.name("y"), s.name("x")),
+            Beside::To => ("The table".into(), "the type to convert it to".into()),
+        };
+        let differences = found.differences(Effect::None);
+        let update = Suggestion::call(
+            call("R8::update", &[("x", reference("x"))]),
+            "gives each table the registered declaration of its type",
+        );
+        Diagnostic {
+            suggestions: vec![update],
+            ..declaration_changed(format!(
+                "{table} was made under another declaration of `{q}` than {other}: {differences}."
+            ))
+        }
+        .checked()
+    }
+
     /// What differs, whose types are written in the notation of `s`.
     pub fn difference(&self, s: &dyn Syntax) -> OtherDeclaration {
         let name = self.made.name();

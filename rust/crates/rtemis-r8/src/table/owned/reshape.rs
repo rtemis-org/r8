@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use super::assign::{not_computed, without_calls};
 use super::host::{OwnedColumns, gathered, unpivoted};
 use super::results::table;
-use super::{Notes, OwnedColumn, OwnedView, Settings, Table, TableError};
+use super::{Error, Notes, OwnedColumn, OwnedView, Settings, Table, TableError};
 use crate::ir::build::with_na;
 use crate::memory::Budget;
 use crate::rules::calc::{Computed, NoFunctions, NotComputed, OwnColumns};
@@ -31,13 +31,22 @@ impl Table {
     /// The notes hold the id columns taken by default, the rules left, the types
     /// that change, and the changes of storage of `fill`.
     ///
-    /// The refusals: the call and the table ([`TableError::Pivot`]); the expressions
-    /// that compute no column ([`TableError::NotComputed`]); an aggregate that its
-    /// stated type does not take ([`TableError::Invalid`]); a `fill` of another number
-    /// of cells ([`TableError::Parts`]); and the memory of the columns
-    /// ([`TableError::Memory`]), which the limit of the call covers beside the rows
-    /// and the aggregates that it holds.
+    /// The refusals: the call and the table; the expressions that compute no
+    /// column; an aggregate that its stated type does not take (`value_problems`);
+    /// a `fill` of another number of cells (`value_problems_argument`); and the
+    /// memory of the columns ([`Error::is_out_of_memory()`]), which the limit of
+    /// the call covers beside the rows and the aggregates that it holds.
     pub fn pivot(
+        &self,
+        call: &Pivot<'_>,
+        fill: Option<&OwnedColumn>,
+        settings: &Settings,
+    ) -> Result<(Table, Notes), Error> {
+        self.done("R8::pivot", self.pivoted(call, fill, settings))
+    }
+
+    /// The result of [`Table::pivot()`].
+    fn pivoted(
         &self,
         call: &Pivot<'_>,
         fill: Option<&OwnedColumn>,
@@ -135,10 +144,19 @@ impl Table {
     ///
     /// The notes hold the rules left and the types that the value columns widen.
     ///
-    /// The refusals: the call and the table ([`TableError::Unpivot`]); and the memory
-    /// of the columns ([`TableError::Memory`]), which the limit of the call covers
-    /// beside the rows kept.
+    /// The refusals: the call and the table; and the memory of the columns
+    /// ([`Error::is_out_of_memory()`]), which the limit of the call covers beside
+    /// the rows kept.
     pub fn unpivot(
+        &self,
+        call: &Unpivot<'_>,
+        settings: &Settings,
+    ) -> Result<(Table, Notes), Error> {
+        self.done("R8::unpivot", self.unpivoted(call, settings))
+    }
+
+    /// The result of [`Table::unpivot()`].
+    fn unpivoted(
         &self,
         call: &Unpivot<'_>,
         settings: &Settings,

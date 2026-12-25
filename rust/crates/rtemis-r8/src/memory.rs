@@ -19,7 +19,7 @@
 //! | below [`FLOOR`], under the built-in limit | the call runs; nothing is read |
 //! | at most half the limit | the call runs |
 //! | above half the limit, at most the limit | the call runs, with the message `memory_share` of the kind `cost` |
-//! | above the limit | the refusal of the operation (`pivot_memory`, `join_memory`, `unpivot_memory`, `summarize_memory`, `map_memory`, `set_memory`) |
+//! | above the limit | the refusal of the operation (`pivot_memory`, `join_memory`, `unpivot_memory`, `summarize_memory`, `map_memory`, `set_memory`, and `table_memory` for every other function) |
 //! | above the address space of the target | the same refusal, whatever the setting |
 //!
 //! A limit that the setting states applies at every size; the floor keeps a
@@ -47,7 +47,9 @@
 use std::borrow::Cow;
 
 use crate::diagnostic::call::call;
-use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
+use crate::diagnostic::{
+    Diagnostic, Kind, Object, PairKind, Received, Refusal, Severity, Suggestion,
+};
 use crate::metadata::ColumnKind;
 use crate::problem::{Lit, Syntax};
 use crate::text::format_size;
@@ -395,6 +397,65 @@ pub enum MemoryRefusal {
         /// Its bytes.
         bytes: u64,
     },
+}
+
+/// `function -> (code, subject)`: the code of the refusal of the memory of a call of
+/// `function`, a qualified name, and its work as the headline names it, such as
+/// `join_memory` and "The join". `table_memory` is the code of every function
+/// without one of its own, which the field `function` of the record names.
+pub(crate) fn refusal_of(function: &str) -> (&'static str, &'static str) {
+    match function {
+        "R8::join" => ("join_memory", "The join"),
+        "R8::pivot" => ("pivot_memory", "The pivot"),
+        "R8::unpivot" => ("unpivot_memory", "The unpivot"),
+        "R8::summarize" => ("summarize_memory", "The summary"),
+        "R8::map" => ("map_memory", "The map"),
+        "R8::set" => ("set_memory", "The computation"),
+        _ => ("table_memory", "The result"),
+    }
+}
+
+/// The memory of the table that a call of `function` makes, which is refused.
+#[derive(Debug)]
+pub(crate) struct CallMemory<'a> {
+    /// The qualified name of the function, `None` for a column made by itself.
+    pub function: Option<&'a str>,
+    /// The refusal, with the need by part.
+    pub memory: &'a MemoryRefusal,
+}
+
+impl Refusal for CallMemory<'_> {
+    fn code(&self) -> String {
+        refusal_of(self.function.unwrap_or_default()).0.to_string()
+    }
+
+    fn kind(&self) -> PairKind {
+        PairKind::Value
+    }
+
+    fn headline(&self, s: &dyn Syntax) -> String {
+        self.memory
+            .headline(refusal_of(self.function.unwrap_or_default()).1, s)
+    }
+
+    fn expected(&self, s: &dyn Syntax) -> String {
+        self.memory.expected(s)
+    }
+
+    fn received(&self, _s: &dyn Syntax) -> Received {
+        Received {
+            text: Some(self.memory.need_text()),
+            ..Received::of(Object::Other)
+        }
+    }
+
+    fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
+        self.memory.setting_suggestion(s).into_iter().collect()
+    }
+
+    fn function(&self) -> Option<String> {
+        self.function.map(str::to_string)
+    }
 }
 
 impl MemoryRefusal {

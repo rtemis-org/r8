@@ -85,7 +85,7 @@ fn what_a_conversion_refuses() {
         let x = raven(&docs, w, unit);
         x.convert(&to(name), &Settings::default()).unwrap_err()
     };
-    let problems = |e: TableError| match e {
+    let problems = |e: Error| match e.into() {
         TableError::Invalid(e) => e
             .into_iter()
             .map(|e| (e.code, e.path, e.rule_index))
@@ -98,7 +98,7 @@ fn what_a_conversion_refuses() {
     assert_eq!(violated.len(), 1);
     assert_eq!((violated[0].0, violated[0].2), ("rule_violation", Some(1)));
     let unit = refused(&[3, 4], Some("g"), "t::Open");
-    assert_eq!(unit.code().as_deref(), Some("unit_differs"));
+    assert_eq!(unit.code(), "unit_differs");
     // A closed type lists each column that it does not admit.
     let columns = problems(refused(&[3, 4], None, "t::Closed"));
     assert!(columns.len() == 2, "{columns:?}");

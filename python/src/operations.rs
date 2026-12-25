@@ -9,6 +9,7 @@
 use pyo3::prelude::*;
 use pyo3::types::{PyDelta, PyDeltaAccess, PyDict, PyList};
 use pythonize::Depythonizer;
+use rtemis_r8::Error;
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, value_refusal};
 use rtemis_r8::diagnostic::tables::{IndexRefusal, Part, expression_problems};
 use rtemis_r8::diagnostic::{Diagnostic, Object, Received};
@@ -25,7 +26,7 @@ use rtemis_r8::table::join::{
     AsOf, Bounds, How, Join, MaxDistance, MustMatch, Ordered, Overlap, Relationship,
     SearchDirection,
 };
-use rtemis_r8::table::owned::{self, Assignment, Notes, OwnedColumn, Settings, TableError, Values};
+use rtemis_r8::table::owned::{self, Assignment, Notes, OwnedColumn, Settings, Values};
 use rtemis_r8::table::reshape::pivot::MAX_COLUMNS;
 use rtemis_r8::table::reshape::{Aggregate, Columns, Group, Pivot, RowOrder, Unpivot};
 use rtemis_r8::validate::{Options, RuleCache, check_argument_access};
@@ -33,14 +34,14 @@ use rtemis_r8::validate::{Options, RuleCache, check_argument_access};
 use crate::capture::{Node, Zone};
 use crate::table::{Column, Table};
 use crate::view::PyView;
-use crate::{argument, captured, recorded, refusal, without_record, word};
+use crate::{argument, captured, recorded, refusal, refused, word};
 
 /// The table of an operation, and its messages, each a dictionary of its code and
 /// its text.
 type Made<'py> = (Table, Bound<'py, PyList>);
 
 /// The table or the refusal of an operation of the core.
-type Done = Result<(owned::Table, Notes), TableError>;
+type Done = Result<(owned::Table, Notes), Error>;
 
 /// A column of a call by its name, its value or its expression, and the type that
 /// the call states for it.
@@ -162,7 +163,7 @@ fn cells(value: &Bound<'_, PyAny>, name: &str, ty: Option<&FieldType>) -> PyResu
     let FieldType::Vec { element, .. } = &whole else {
         unreachable!()
     };
-    OwnedColumn::from_access(v, element, value.len()?).map_err(|e| without_record(value.py(), &e))
+    OwnedColumn::from_access(v, element, value.len()?).map_err(|e| refused(value.py(), &e))
 }
 
 /// The messages `records`, each a dictionary of its code and its text.
@@ -215,11 +216,8 @@ impl Table {
         f: impl FnOnce(&owned::Table) -> Done,
     ) -> PyResult<Made<'py>> {
         let x = &self.cells;
-        let (cells, notes) = f(x).map_err(|e| match e.record(x, &Neutral) {
-            Some(d) => recorded(py, &d),
-            None => without_record(py, &e),
-        })?;
-        let messages = messages(py, &notes.records(x.type_name(), &Neutral))?;
+        let (cells, notes) = f(x).map_err(|e| refused(py, &e))?;
+        let messages = messages(py, &notes.diagnostics(&Neutral))?;
         let declarations = self.declarations.clone_ref(py);
         Ok((
             Table {
@@ -379,10 +377,7 @@ impl Table {
         let declarations = self.declarations.get();
         let to = declarations.named(py, r#type)?;
         let found = declarations.snapshot().table_type(&to);
-        self.made(py, |x| match found {
-            Some(to) => x.convert(&to, &Settings::default()),
-            None => Err(TableError::unknown_type(&to)),
-        })
+        self.made(py, |x| x.convert(&found?, &Settings::default()))
     }
 
     /// The rows of `tables`, one table after another, as a table of the type of the
@@ -393,7 +388,7 @@ impl Table {
         let bind = || owned::Table::bind(&cells, &Settings::default(), &Neutral);
         match tables.first() {
             Some(first) => first.get().made(py, |_| bind()),
-            None => Err(bind().map_or_else(|e| without_record(py, &e), |_| unreachable!())),
+            None => Err(bind().map_or_else(|e| refused(py, &e), |_| unreachable!())),
         }
     }
 

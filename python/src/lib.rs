@@ -12,11 +12,10 @@ use std::io::Cursor;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use pyo3::create_exception;
-use pyo3::exceptions::{
-    PyBufferError, PyIndexError, PyMemoryError, PyNotImplementedError, PyValueError,
-};
+use pyo3::exceptions::{PyBufferError, PyIndexError, PyNotImplementedError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyList};
+use rtemis_r8::Error;
 use rtemis_r8::arguments;
 use rtemis_r8::canonical::{canonical_access, document_access};
 use rtemis_r8::compiled::Snapshot;
@@ -31,7 +30,7 @@ use rtemis_r8::problem::Neutral;
 use rtemis_r8::r8d::{Contents, FileLookup, FileRefused, R8dError, Reader, write};
 use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::{DocumentSet, NoLookup, TypeLookup};
-use rtemis_r8::table::owned::{self, OwnedView, TableError};
+use rtemis_r8::table::owned::{self, OwnedView};
 use rtemis_r8::validate::{Change, Checked, Options, RuleCache, ValueError, check_access};
 
 mod capture;
@@ -61,15 +60,10 @@ fn refusal(py: Python<'_>, code: &str, message: String) -> PyErr {
     }
 }
 
-/// `TableError -> exception`: a refusal without a record
-/// ([`TableError::sentence()`]), a `MemoryError` for the memory, and otherwise
-/// `R8Error` with its code.
-fn without_record(py: Python<'_>, e: &TableError) -> PyErr {
-    let text = e.sentence(&Neutral).unwrap_or_default();
-    match e.code() {
-        Some(code) => refusal(py, &code, text),
-        None => PyMemoryError::new_err(text),
-    }
+/// `Error -> R8Error`: the refusal of an operation of the core, its code and its
+/// rendering in the neutral syntax.
+fn refused(py: Python<'_>, e: &Error) -> PyErr {
+    recorded(py, &e.diagnostic(&Neutral))
 }
 
 /// `object -> Node`: the tree of `x`, or `R8Error` of the core's record of
@@ -106,31 +100,6 @@ fn buffer_refusal(why: String) -> PyErr {
 /// The refusal of a slice whose step is not 1.
 fn step_refusal() -> PyErr {
     PyNotImplementedError::new_err("step")
-}
-
-/// `TableError -> exception`: the refusal of the table of a value at the site
-/// `context`: `MemoryError` where the allocator refuses its columns, and
-/// otherwise `R8Error` of the core's code and words.
-fn table_refusal(
-    py: Python<'_>,
-    e: &TableError,
-    context: &Context,
-    lookup: &dyn TypeLookup,
-) -> PyErr {
-    match e {
-        TableError::Invalid(errors) => {
-            let (code, text) = value_refusal(errors, context, &NoObjects, lookup, &Neutral);
-            refusal(py, &code, text)
-        }
-        TableError::Memory(m) => PyMemoryError::new_err(m.headline(&context.label, &Neutral)),
-        TableError::Other(o) => refusal(
-            py,
-            &e.code().unwrap_or_default(),
-            o.difference(&Neutral).sentence(&Neutral),
-        ),
-        // A table of a value has no other refusal.
-        _ => unreachable!(),
-    }
 }
 
 /// Refuses `value`, the argument `name` of a call, unless it is a value of the
@@ -373,7 +342,7 @@ impl Declarations {
         {
             let docs = self.snapshot();
             if let Err(e) = t.get().cells.with_registered_type(docs) {
-                return Err(table_refusal(py, &e, &context, docs));
+                return Err(refused(py, &e));
             }
             return Ok((q, n));
         }
@@ -474,14 +443,19 @@ impl Declarations {
             ..Options::default()
         };
         let docs = this.snapshot();
-        let (cells, changes) = viewed!(&x, |v| owned::Table::from_access(v, &q, docs, options))
-            .map_err(|e| table_refusal(py, &e, &context, docs))?;
+        let (cells, notes) = viewed!(&x, |v| owned::Table::from_access(v, &q, docs, options))
+            .map_err(|e| {
+                // A value's refusal has the code of its first problem.
+                let d = e.diagnostic(&Neutral);
+                let code = d.problems.first().map_or(&d.code, |p| &p.code);
+                refusal(py, code, d.render(&Neutral))
+            })?;
         let declarations = slf.clone().unbind();
         let made = Table {
             cells,
             declarations,
         };
-        Ok((made, changes_list(py, &changes)?))
+        Ok((made, changes_list(py, &notes.changes)?))
     }
 
     /// The RFC 8785 canonical text of a valid value.

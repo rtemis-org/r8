@@ -59,11 +59,9 @@ fn the_limit_covers_the_rows_and_the_columns_of_a_join() {
     let need = (100..20_000).find(|&bytes| made(bytes).is_ok()).unwrap();
     assert!(made(need).unwrap().1.memory_share.is_some());
     assert_eq!(made(1 << 30).unwrap().1.memory_share, None);
-    match made(need - 1).unwrap_err() {
-        TableError::Memory(_) => {}
-        TableError::Join(why) => assert_eq!(TableError::Join(why).code().unwrap(), "join_memory"),
-        why => panic!("{why:?}"),
-    }
+    let refused = made(need - 1).unwrap_err();
+    assert_eq!(refused.code(), "join_memory");
+    assert!(refused.is_out_of_memory());
 }
 
 /// The type `t::<name>`, of the integers `id` and the column `value`, open.
@@ -122,10 +120,6 @@ fn a_join_of_two_types_states_its_keys_its_rules_and_its_types() {
         by: Some(&["ident"]),
         ..named
     };
-    let code = x
-        .join(&y, &unknown, &Settings::default())
-        .unwrap_err()
-        .code()
-        .unwrap();
-    assert_eq!(code, "join_key_unknown");
+    let refused = x.join(&y, &unknown, &Settings::default()).unwrap_err();
+    assert_eq!(refused.code(), "join_key_unknown");
 }

@@ -11,7 +11,7 @@ use crate::metadata::TableMetadata;
 use crate::r8d::{R8dError, write};
 use crate::rules::NoLookup;
 
-type Read = Result<(Table, Notes), TableError>;
+type Read = Result<(Table, Notes), Error>;
 
 /// The file of `x`, of its type in `docs`.
 fn file(x: &Table, docs: &Snapshot) -> Vec<u8> {
@@ -119,7 +119,7 @@ fn some_columns_read_as_a_selection() {
     }
     for asked in [&["gone"][..], &["w", "w"]] {
         let refused = read(file(&x, &docs), Some(asked), &docs).unwrap_err();
-        assert!(matches!(refused, TableError::Index(_)), "{refused:?}");
+        assert!(matches!(refused.why(), TableError::Index(_)), "{refused:?}");
     }
 }
 
@@ -136,7 +136,7 @@ fn another_declaration_is_the_files_own() {
     let other = types(10);
     let (x, _) = read(bytes.clone(), None, &other).unwrap();
     let refused = x.with_registered_type(&other).unwrap_err();
-    assert!(matches!(refused, TableError::Other(_)), "{refused:?}");
+    assert!(matches!(refused.why(), TableError::Other(_)), "{refused:?}");
     // The table of a type that is not registered is used under the file's own.
     let none = snapshot([]);
     let (x, _) = read(bytes.clone(), None, &none).unwrap();
@@ -160,7 +160,7 @@ fn an_invalid_table_is_refused() {
     let docs = types(100);
     for (w, code) in [([5.0, 500.0], "above_max"), ([5.0, 1.0], "rule_violation")] {
         let refused = read(file(&dose(&docs, &w), &docs), None, &docs).unwrap_err();
-        let TableError::Invalid(errors) = refused else {
+        let TableError::Invalid(errors) = refused.why() else {
             panic!("{refused:?}")
         };
         assert_eq!((errors[0].code, &*errors[0].path), (code, "/w/1"));
@@ -174,11 +174,11 @@ fn no_table_is_read_from_another_file() {
     let mut bytes = file(&dose(&docs, &[5.0, 6.0]), &docs);
     let end = bytes.len();
     let refused = read(bytes[..end - 1].to_vec(), None, &docs).unwrap_err();
-    assert_eq!(refused.code().unwrap(), "r8d_truncated");
+    assert_eq!(refused.code(), "r8d_truncated");
     // A byte of the first column, after the 16 of the head.
     bytes[16] ^= 1;
     let refused = read(bytes.clone(), None, &docs).unwrap_err();
-    let TableError::File(e) = &refused else {
+    let TableError::File(e) = refused.why() else {
         panic!("{refused:?}")
     };
     assert_eq!(**e, R8dError::Checksum(Some("column `id`".into())));

@@ -4,13 +4,15 @@ use std::sync::Arc;
 
 use super::{ColumnNames, OwnedColumn, Settings, Table, TableError};
 use crate::ir::{ColumnDef, FieldDef, StructDef, TableDef, TypeDef, build};
+use crate::memory::MemoryRefusal;
 use crate::metadata::TableMetadata;
 use crate::name::{Name, QualifiedName};
-use crate::problem::RSyntax;
+use crate::problem::{Neutral, RSyntax};
 use crate::registry::Registry;
 use crate::rules::fault::ExprPlace;
 use crate::rules::parse::parse;
 use crate::rules::session::NoSession;
+use crate::table::join::{How, Join, MustMatch, Relationship};
 use crate::table_type::TableType;
 use crate::update::OtherDeclaration;
 
@@ -37,6 +39,19 @@ fn visits(facts: impl Fn(&mut ColumnDef), open: bool, rules: &[&str]) -> TypeDef
         columns: vec![dose],
         open,
         rules: rules.iter().map(rule).collect(),
+        extensions: Default::default(),
+    })
+}
+
+/// A struct type `name` without fields.
+fn structure(name: &str) -> TypeDef {
+    TypeDef::Struct(StructDef {
+        name: Name::new(name).unwrap(),
+        description: String::new(),
+        version: 1,
+        fields: Vec::new(),
+        extends: None,
+        rules: Vec::new(),
         extensions: Default::default(),
     })
 }
@@ -139,14 +154,10 @@ fn a_table_takes_a_definition_that_changes_no_value() {
 
 /// The codes of what differs where the table `x` meets `now`.
 fn differs(x: &Table, now: &Registry) -> OtherDeclaration {
-    match x.with_registered_type(&now.snapshot()) {
-        Err(e @ TableError::Other(_)) => {
-            assert_eq!(e.code().as_deref(), Some("declaration_changed"));
-            let TableError::Other(e) = e else {
-                unreachable!()
-            };
-            e.difference(&RSyntax)
-        }
+    let refused = x.with_registered_type(&now.snapshot()).unwrap_err();
+    assert_eq!(refused.code(), "declaration_changed");
+    match refused.into() {
+        TableError::Other(e) => e.difference(&RSyntax),
         other => panic!("{other:?}"),
     }
 }
@@ -164,16 +175,7 @@ fn a_table_of_another_definition_is_refused_with_what_differs() {
     let found = differs(&open, &registered(visits(plain, false, &[])));
     assert_eq!(codes(&found), ["constraint_changed"]);
     assert!(found.keeps_meaning());
-    let of_struct = StructDef {
-        name: Name::new("Visits").unwrap(),
-        description: String::new(),
-        version: 1,
-        fields: Vec::new(),
-        extends: None,
-        rules: Vec::new(),
-        extensions: Default::default(),
-    };
-    let found = differs(&x, &registered(TypeDef::Struct(of_struct)));
+    let found = differs(&x, &registered(structure("Visits")));
     assert_eq!(codes(&found), ["type_changed"]);
 }
 
@@ -185,7 +187,10 @@ fn an_operation_reads_the_definition_of_the_table() {
     let x = table(&registry);
     declare(&registry, visits(in_grams, false, &[]));
     let minus = OwnedColumn::Double(vec![-1.0].into());
-    match x.write_cells(&[0], &[("dose", &minus)], &Settings::default()) {
+    match x
+        .write_cells(&[0], &[("dose", &minus)], &Settings::default())
+        .map_err(TableError::from)
+    {
         Err(TableError::Invalid(e)) => assert_eq!(e[0].code, "rule_violation"),
         other => panic!("{other:?}"),
     }
@@ -200,19 +205,106 @@ fn two_tables_of_two_definitions_of_a_type_are_refused() {
     let x = table(&registered(visits(plain, false, &[])));
     let now = registered(visits(hidden, false, &[]));
     let y = table(&now);
-    let settings = Default::default();
+    let settings = Settings::default();
+    let call = Join {
+        by: Some(&["dose"]),
+        by_y: None,
+        how: How::Left,
+        relationship: Relationship::ManyToMany,
+        must_match: MustMatch::None,
+        suffix_y: None,
+        memory_limit: settings.memory_limit,
+        threads: settings.threads,
+        ordered: None,
+    };
     let refused = [
-        Table::bind(&[&x, &y], &settings, &RSyntax).map(|_| ()),
-        x.convert(y.table_type(), &Settings::default()).map(|_| ()),
+        Table::bind(&[&x, &y], &settings, &RSyntax),
+        x.join(&y, &call, &settings),
+        x.convert(y.table_type(), &settings),
     ];
-    for r in refused {
-        match r {
-            Err(TableError::Other(e)) => {
-                assert_eq!(e.difference(&RSyntax).changes[0].code, "field_changed");
-            }
-            other => panic!("{other:?}"),
-        }
+    let texts = refused.map(|r| r.unwrap_err().diagnostic(&RSyntax).render(&RSyntax));
+    let update =
+        "\n  Suggestion: r8update(x) gives each table the registered declaration of its type";
+    for (text, first) in texts.iter().zip(["Table 2", "`y`", "The table"]) {
+        assert!(
+            text.starts_with(&format!("{first} was made under another")),
+            "{text}"
+        );
+        assert!(text.ends_with(update), "{text}");
     }
+    let differs = "than table 1: `dose` was `sensitive`, and is not.";
+    assert!(texts[0].contains(differs), "{}", texts[0]);
     let x = x.with_registered_type(&now.snapshot()).unwrap();
     assert!(Table::bind(&[&x, &y], &settings, &RSyntax).is_ok());
+}
+
+/// A name that no table type has is refused with the nearest one, and a name of
+/// another type as such.
+#[test]
+fn a_name_of_no_table_type_is_refused() {
+    let registry = registered(visits(plain, false, &[]));
+    let of = |name: &str| registry.table_type(&QualifiedName::parse(name).unwrap());
+    let unknown = of("t::Visit").unwrap_err();
+    assert_eq!(unknown.code(), "unknown_type");
+    let text = format!("{unknown:#}");
+    assert!(text.contains("use the type `t::Visits`"), "{text}");
+    declare(&registry, structure("One"));
+    let other = of("t::One").unwrap_err();
+    assert_eq!(other.code(), "value_problems_argument");
+    let text = "`t::One` must be a table type, not a struct type.";
+    assert!(format!("{other}").starts_with(text), "{other}");
+}
+
+/// An error is printed by `{}` as its first line and by `{:?}` as its whole
+/// message, and the notes of a call without a message are empty.
+#[test]
+fn an_error_prints_itself_and_empty_notes_say_so() {
+    let x = table(&registered(visits(plain, false, &[LOW])));
+    let minus = OwnedColumn::Double(vec![-1.0].into());
+    let refused = x.write_cells(&[0], &[("dose", &minus)], &Settings::default());
+    let refused = refused.unwrap_err();
+    let whole = refused.diagnostic(&Neutral).render(&Neutral);
+    assert_eq!(format!("{refused:?}"), whole);
+    assert_eq!(format!("{refused}"), whole.lines().next().unwrap());
+    assert!(
+        whole.lines().count() > 1 && whole.contains("dose >= 0"),
+        "{whole}"
+    );
+    assert!(!refused.is_out_of_memory());
+    let (_, notes) = x.take(&[0], &Settings::default()).unwrap();
+    assert!(notes.is_empty() && notes.diagnostics(&Neutral).is_empty());
+    let whole = OwnedColumn::Integer(vec![3].into());
+    let (_, notes) = x
+        .write_cells(&[0], &[("dose", &whole)], &Settings::default())
+        .unwrap();
+    assert!(!notes.is_empty());
+    let said = notes.diagnostics(&Neutral);
+    assert!(said[0].headline.contains("t::Visits"), "{:?}", said[0]);
+}
+
+/// The refusal of the memory of a result has the code of its function, or
+/// `table_memory` for a function without one.
+#[test]
+fn a_refusal_of_memory_has_the_code_of_its_function() {
+    let x = table(&registered(visits(plain, false, &[])));
+    let failed = |function| {
+        let part = "columns";
+        TableError::Memory(MemoryRefusal::Failed {
+            part,
+            bytes: 1 << 40,
+        })
+        .of_call(function, &x)
+    };
+    for (function, code, subject) in [
+        ("R8::join", "join_memory", "The join"),
+        ("R8::set", "set_memory", "The computation"),
+        ("R8::sort", "table_memory", "The result"),
+    ] {
+        let refused = failed(function);
+        assert!(refused.is_out_of_memory());
+        assert_eq!(refused.code(), code);
+        assert_eq!(refused.diagnostic(&Neutral).code, code);
+        let text = format!("{subject} could not allocate 1.00 TiB for columns.");
+        assert!(refused.to_string().starts_with(&text), "{refused}");
+    }
 }

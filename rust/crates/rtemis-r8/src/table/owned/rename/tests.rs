@@ -78,7 +78,10 @@ fn a_column_that_takes_a_declared_name_is_checked() {
     let docs = doses();
     let problems = |m: &[i32]| {
         let x = table(&docs, integers(m));
-        match x.rename(&["m"], &["w"], &Settings::default()) {
+        match x
+            .rename(&["m"], &["w"], &Settings::default())
+            .map_err(TableError::from)
+        {
             Err(TableError::Invalid(e)) => e
                 .into_iter()
                 .map(|e| (e.code, e.path, e.rule_index))
@@ -99,7 +102,7 @@ fn what_a_rename_refuses() {
     let x = table(&docs, integers(&[1, 2]));
     let code = |from: &[&str], to: &[&str]| {
         let refused = x.rename(from, to, &Settings::default()).unwrap_err();
-        refused.code().unwrap().to_string()
+        refused.code().to_string()
     };
     assert_eq!(code(&["z"], &["k"]), "unknown_column");
     assert_eq!(code(&["m", "m"], &["k", "l"]), "index_repeated");

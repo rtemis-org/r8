@@ -35,7 +35,7 @@ fn document() -> Value {
     })
 }
 
-fn read(x: &Value, docs: &Snapshot) -> Result<Table, TableError> {
+fn read(x: &Value, docs: &Snapshot) -> Result<Table, Error> {
     let ty = QualifiedName::parse("t::Doses").unwrap();
     Table::from_access(Json::new(x), &ty, docs, Options::default()).map(|m| m.0)
 }
@@ -81,13 +81,13 @@ fn an_invalid_value_gives_no_table() {
     ] {
         let mut x = document();
         x[at] = cells;
-        match read(&x, &docs) {
+        match read(&x, &docs).map_err(TableError::from) {
             Err(TableError::Invalid(e)) => assert_eq!(e[0].code, code, "{at}"),
             other => panic!("{at}: {other:?}"),
         }
     }
     let refused = read(&document(), &snapshot([])).unwrap_err();
-    assert!(matches!(refused, TableError::Invalid(e) if e[0].code == "unknown_type"));
+    assert!(matches!(refused.why(), TableError::Invalid(e) if e[0].code == "unknown_type"));
 }
 
 /// A table of no type, made of columns, takes the type that the caller states,
@@ -111,9 +111,9 @@ fn a_table_of_no_type_takes_the_type_stated() {
     let (made, _) = of(&columns(vec![1.0, 2.0]), "t::Dose").unwrap();
     assert_eq!(made.type_name().to_string(), "t::Dose");
     let below = of(&columns(vec![1.0, -2.0]), "t::Dose").unwrap_err();
-    assert_eq!(below.code().unwrap(), "value_problems");
+    assert_eq!(below.code(), "value_problems");
     let other = of(&made, "R8::Raven").unwrap_err();
-    assert!(matches!(other, TableError::Invalid(e) if e[0].code == "type_mismatch"));
+    assert!(matches!(other.why(), TableError::Invalid(e) if e[0].code == "type_mismatch"));
 }
 
 /// A cell without a form in the storage of the type is refused where no

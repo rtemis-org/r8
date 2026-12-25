@@ -41,7 +41,9 @@ fn a_declaration_registers_or_leaves_the_registry_unchanged() {
     assert!(!r.declare_type(&ns(), ty(GOOD)).unwrap().changed);
     assert_eq!(r.generation(), g1);
     // A declaration with problems is undone; its paths are relative to it.
-    let out = r.declare_type(&ns(), ty(BAD)).unwrap();
+    let refused = r.declare_type(&ns(), ty(BAD)).unwrap_err();
+    assert_eq!(refused.code(), "declaration_failed");
+    let out = r.declare_type_for(&ns(), "", ty(BAD)).unwrap();
     assert!(!out.changed);
     assert!(!out.problems.is_empty());
     assert!(
@@ -208,9 +210,10 @@ fn a_record_holds_the_type_and_the_types_it_reaches() {
 fn declare(r: &Registry, json: &str) -> Vec<String> {
     let doc = IrDocument::from_json(json, &rtemis_r8::rules::NoLookup).unwrap();
     let ns = &doc.namespace;
-    r.claim(ns.as_str(), &format!("pkg_{ns}"));
+    let package = format!("pkg_{ns}");
+    r.claim(ns.as_str(), &package);
     let mut out = Vec::new();
-    out.extend((doc.types.into_iter()).map(|t| r.declare_type(ns, t)));
+    out.extend((doc.types.into_iter()).map(|t| r.declare_type_for(ns, &package, t)));
     out.extend((doc.traits.into_iter()).map(|t| r.declare_trait(ns, t)));
     out.extend((doc.impls.into_iter()).map(|i| r.declare_impl(ns, i)));
     (out.into_iter())
@@ -405,7 +408,7 @@ fn the_declarations_of_r8_are_its_package_s_alone() {
     let out = r.declare_type_for(&r8, "R8", other.clone());
     assert_eq!(out.unwrap_err(), refused("Raven"));
     let out = r.declare_type(&r8, other);
-    assert_eq!(out.unwrap_err(), refused("Raven"));
+    assert_eq!(out.unwrap_err().code(), "internal");
     let docs = r.snapshot();
     let mut display = docs.trait_of(&q("R8::Display")).unwrap().clone();
     display.methods.pop();
@@ -957,7 +960,7 @@ fn a_name_is_of_a_workflow_or_of_another_declaration() {
         ),
         (
             "duplicate_type",
-            Box::new(|r| r.declare_type(&ns, struct_of()).unwrap()),
+            Box::new(|r| r.declare_type_for(&ns, "", struct_of()).unwrap()),
         ),
         (
             "duplicate_type",

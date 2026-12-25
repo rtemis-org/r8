@@ -654,6 +654,7 @@ pub static ENTRIES: &[Entry] = &[
     record("summarize_memory", Value, Severity::Error),
     record("map_memory", Value, Severity::Error),
     record("set_memory", Value, Severity::Error),
+    record("table_memory", Value, Severity::Error),
     record("object_altered", Value, Severity::Error),
     record("too_deep", Value, Severity::Error),
     record("record_version_differs", Value, Severity::Error),

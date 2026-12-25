@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use super::results::{part_table, store_checked, table};
-use super::{Notes, OwnedView, Settings, Table, TableError};
+use super::{Error, Notes, OwnedView, Settings, Table, TableError};
 use crate::diagnostic::tables::{IndexRefusal, Part as IndexPart};
 use crate::diagnostic::{Object, Received};
 use crate::index::positions_found;
@@ -22,17 +22,21 @@ impl Table {
     /// integers, texts as the levels of a factor, and missing logicals as missing
     /// cells. The notes hold those changes.
     ///
-    /// The refusals: a name of `from` that is no column or repeats
-    /// ([`TableError::Index`]); the names of `to`, the rename of a declared column,
-    /// and a column in another unit than the one whose name it takes
-    /// ([`TableError::Rename`]); the problems of the columns that take a declared name
-    /// ([`TableError::Invalid`]); and the memory of a column in a new storage.
+    /// The refusals: a name of `from` that is no column or repeats; the names of
+    /// `to`, the rename of a declared column, and a column in another unit than the
+    /// one whose name it takes; the problems of the columns that take a declared
+    /// name (`value_problems`); and the memory of a column in a new storage.
     pub fn rename(
         &self,
         from: &[&str],
         to: &[&str],
         _settings: &Settings,
-    ) -> Result<(Table, Notes), TableError> {
+    ) -> Result<(Table, Notes), Error> {
+        self.done("R8::rename", self.renamed(from, to))
+    }
+
+    /// The result of [`Table::rename()`].
+    fn renamed(&self, from: &[&str], to: &[&str]) -> Result<(Table, Notes), TableError> {
         let (x, def) = (self, self.def());
         let names = x.names();
         let found: Vec<_> = from.iter().map(|n| Some(names.find(n))).collect();

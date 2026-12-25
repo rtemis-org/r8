@@ -5,7 +5,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use super::results::limits;
-use super::{ColumnNames, FactorColumn, OwnedColumn, OwnedView, TableError};
+use super::{ColumnNames, Error, FactorColumn, OwnedColumn, OwnedView, TableError};
 use crate::compiled::Snapshot;
 use crate::ir::{ColumnDef, FieldType, TableDef};
 use crate::memory::MemoryRefusal;
@@ -42,14 +42,14 @@ impl Table {
     /// under the types that `metadata` stores, and the rules of `metadata`;
     /// [`Table::convert()`] gives it a declared type.
     ///
-    /// The refusals: those of the parts ([`Table::of_parts()`]), and the
-    /// problems of the table ([`TableError::Invalid`]).
+    /// The refusals: those of the parts ([`Table::of_parts()`]), and the problems
+    /// of the table (`value_problems`).
     pub fn new(
         rows: usize,
         names: Arc<ColumnNames>,
         columns: Vec<OwnedColumn>,
         metadata: Arc<TableMetadata>,
-    ) -> Result<Table, TableError> {
+    ) -> Result<Table, Error> {
         let raven = TableType::raven();
         let made = Table::of_parts(rows, names, columns, metadata)?;
         let made = made.with_type(raven.clone());
@@ -57,7 +57,7 @@ impl Table {
         let found = check_access(view, raven.name(), raven, cache, Options::default());
         match found.errors.is_empty() {
             true => Ok(made),
-            false => Err(TableError::Invalid(found.errors)),
+            false => Err(TableError::Invalid(found.errors).of_type(None, raven)),
         }
     }
 
@@ -65,14 +65,14 @@ impl Table {
     /// a check over a table that it refuses. [`Table::table_type()`] panics
     /// for one.
     ///
-    /// The refusals: parts that disagree ([`TableError::Parts`]), which are more
-    /// rows than [`MAX_ROWS`], names or metadata of another number of columns, a
-    /// column of another number of cells, and a column of another kind, an
+    /// The refusals: parts that disagree (`value_problems_argument`), which are
+    /// more rows than [`MAX_ROWS`], names or metadata of another number of columns,
+    /// a column of another number of cells, and a column of another kind, an
     /// ordered factor for an unordered one among them, other levels, or another
-    /// zone than its type; and a cell beyond the limits that every type of its
-    /// kind has ([`TableError::Invalid`]), which are the range of a date and of a
-    /// date-time, and a text without a NUL character. The type of a column is the
-    /// one that `metadata` stores, or else the default type of its kind
+    /// zone than its type; and a cell beyond the limits that every type of its kind
+    /// has (`value_problems`), which are the range of a date and of a date-time,
+    /// and a text without a NUL character. The type of a column is the one that
+    /// `metadata` stores, or else the default type of its kind
     /// ([`ColumnKind::default_type()`]), whose zone is unset and of which a factor
     /// has none. No refusal quotes a level or a cell.
     ///
@@ -84,7 +84,7 @@ impl Table {
         names: Arc<ColumnNames>,
         columns: Vec<OwnedColumn>,
         metadata: Arc<TableMetadata>,
-    ) -> Result<Table, TableError> {
+    ) -> Result<Table, Error> {
         let made = Table::of_type(None, &[], rows, names, columns, metadata);
         let made = made.map_err(TableError::Parts)?;
         for (name, column) in made.names.iter().zip(&*made.columns) {
@@ -213,13 +213,14 @@ impl Table {
     /// of its type, which shares its columns. A host whose declarations can change
     /// calls it where a table enters a call.
     ///
-    /// The table is returned as it is where `docs` defines its type alike, and where
-    /// `docs` holds no such type, which contradicts nothing. Where the definitions
-    /// differ in nothing that a value holds, the result has the registered one: a
-    /// column that it marks `sensitive` is hidden from then on. Any other difference
-    /// is refused ([`TableError::Other`]).
-    pub fn with_registered_type(&self, docs: &Snapshot) -> Result<Table, TableError> {
-        let of = self.table_type().registered(docs)?;
+    /// The table is returned as it is where `docs` defines its type alike, and
+    /// where `docs` holds no such type, which contradicts nothing. Where the
+    /// definitions differ in nothing that a value holds, the result has the
+    /// registered one: a column that it marks `sensitive` is hidden from then on.
+    /// Any other difference is refused (`declaration_changed`).
+    pub fn with_registered_type(&self, docs: &Snapshot) -> Result<Table, Error> {
+        let of = self.table_type().registered(docs);
+        let of = of.map_err(TableError::from)?;
         Ok(self.clone().with_type(of))
     }
 

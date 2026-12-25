@@ -165,7 +165,9 @@ fn the_lowering_refuses_what_a_child_cannot_change() {
 }
 
 fn codes_of(r: &Registry, t: StructDef) -> Vec<&'static str> {
-    let out = r.declare_type(&name("ns"), TypeDef::Struct(t)).unwrap();
+    let out = r
+        .declare_type_for(&name("ns"), "", TypeDef::Struct(t))
+        .unwrap();
     assert!(!out.changed);
     out.problems.iter().map(|p| p.code).collect()
 }

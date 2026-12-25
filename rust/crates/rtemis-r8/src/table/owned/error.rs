@@ -1,26 +1,165 @@
 //! Why the core makes no table or column of its own.
 
 use std::borrow::Cow;
+use std::fmt;
 
-use crate::diagnostic::Refusal;
+use super::{OwnedView, Table};
+use crate::compiled::Snapshot;
 use crate::diagnostic::tables::{
     CalcRefusal, Check, IndexRefusal, Internal, TableRefusal, calc_refusal, expression_problems,
 };
-use crate::memory::MemoryRefusal;
-use crate::name::QualifiedName;
-use crate::problem::Neutral;
+use crate::diagnostic::{Diagnostic, Refusal};
+use crate::ir::TypeDef;
+use crate::memory::{MemoryRefusal, refusal_of};
+use crate::name::{QualifiedName, nearest};
+use crate::problem::{Neutral, Syntax};
 use crate::r8d::R8dError;
-use crate::rules::NotChosen;
+use crate::registry::{Outcome, RegistryError};
 use crate::rules::calc::NotComputed;
+use crate::rules::key_cells::group_cells;
+use crate::rules::{NotChosen, Shown, TypeLookup};
 use crate::table::assign::WriteRefusal;
 use crate::table::join::JoinRefusal;
 use crate::table::rename::RenameRefusal;
 use crate::table::reshape::{PivotRefusal, UnpivotRefusal};
-use crate::table_type::Redeclared;
+use crate::table_type::{Redeclared, TableType};
 use crate::validate::ValueError;
 
-/// Why the core makes no table or column of its own.
+/// Why the core refuses a call: a file, a table, a column, or an expression that it
+/// does not take, or the memory of the result.
+///
+/// An error holds every fact that its message states, so that it is worded in a
+/// host's syntax after the call has ended. The code ([`Error::code()`]) is that of
+/// the catalog and the same in every host, for a program to branch on.
+///
+/// `{}` writes the first line of the message, `{:#}` the whole message, and `{:?}`
+/// the whole message too, which a `main()` that returns the error prints; each in
+/// the syntax [`Neutral`]. A message can show cells of a table, but for those of a
+/// `sensitive` column; a host that shows none words the error in
+/// [`crate::problem::ValuesHidden`].
+///
+/// ```
+/// use std::sync::Arc;
+/// use rtemis_r8::metadata::TableMetadata;
+/// use rtemis_r8::table::owned::{ColumnNames, OwnedColumn, Settings, Table};
+///
+/// let names = Arc::new(ColumnNames::from_iter(["age"]));
+/// let age = OwnedColumn::Integer(vec![34, 51].into());
+/// let x = Table::new(2, names, vec![age], Arc::new(TableMetadata::empty(1)))?;
+/// let e = x.sort(&["agee"], &[], &Settings::default()).unwrap_err();
+/// assert_eq!(e.code(), "unknown_column");
+/// # Ok::<(), rtemis_r8::Error>(())
+/// ```
+pub struct Error(Box<Refused>);
+
+/// The refusal of a call, with the facts of its message.
+struct Refused {
+    code: Cow<'static, str>,
+    why: TableError,
+    /// The qualified name of the function, `None` for a column made by itself.
+    function: Option<&'static str>,
+    /// The name of the table's type.
+    name: QualifiedName,
+    /// The type, `None` for a name that no table type has.
+    of: Option<TableType>,
+    /// The keys of the first group in which an expression has no value.
+    group: Option<Vec<(String, Shown)>>,
+}
+
+impl Error {
+    /// `error -> code`: the code of the message in the catalog.
+    pub fn code(&self) -> &str {
+        &self.0.code
+    }
+
+    /// `(error, syntax) -> diagnostic`: the parts of the message, worded in the
+    /// syntax `s`.
+    pub fn diagnostic(&self, s: &dyn Syntax) -> Diagnostic {
+        let r = &*self.0;
+        r.why
+            .record(r.function, &r.name, r.of.as_ref(), r.group.as_deref(), s)
+    }
+
+    /// `error -> bool`: whether the memory of the result refuses the call: its limit,
+    /// the address space, or the allocator.
+    pub fn is_out_of_memory(&self) -> bool {
+        match &self.0.why {
+            TableError::Memory(_) => true,
+            TableError::NotComputed { why, .. } => matches!(**why, NotComputed::Memory(_)),
+            why => {
+                let own = refusal_of(self.0.function.unwrap_or_default()).0;
+                own != "table_memory" && why.code() == own
+            }
+        }
+    }
+
+    /// The sentence of the parts that disagree.
+    #[cfg(test)]
+    pub(super) fn parts(self) -> String {
+        match self.0.why {
+            TableError::Parts(why) => why,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// The refusal itself, for the tests of the facts that it holds.
+    #[doc(hidden)]
+    pub fn why(&self) -> &TableError {
+        &self.0.why
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let text = self.diagnostic(&Neutral).render(&Neutral);
+        match f.alternate() {
+            true => f.write_str(&text),
+            false => f.write_str(text.lines().next().unwrap_or_default()),
+        }
+    }
+}
+
+impl fmt::Debug for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{self:#}")
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// The refusal of a column that is made outside a table.
+impl From<TableError> for Error {
+    fn from(why: TableError) -> Error {
+        why.of_named(None, TableType::raven().name(), None)
+    }
+}
+
+impl From<MemoryRefusal> for Error {
+    fn from(refused: MemoryRefusal) -> Error {
+        TableError::from(refused).into()
+    }
+}
+
+/// The refusal of a `.r8d` file.
+impl From<R8dError> for Error {
+    fn from(refused: R8dError) -> Error {
+        let of = TableType::raven();
+        TableError::from(refused).of_named(Some("R8::read"), of.name(), None)
+    }
+}
+
+/// The refusal of a column that an operation makes, which the operation then
+/// states as its own.
+impl From<Error> for TableError {
+    fn from(e: Error) -> TableError {
+        e.0.why
+    }
+}
+
+/// Why the core makes no table or column of its own, as its operations hold it
+/// before [`Error`] adds the facts of the call.
 #[derive(Debug)]
+#[doc(hidden)]
 #[non_exhaustive]
 pub enum TableError {
     /// The refusal of its memory.
@@ -65,39 +204,135 @@ pub enum TableError {
     Pivot(Box<PivotRefusal>),
     /// The refusal of an unpivot.
     Unpivot(Box<UnpivotRefusal>),
+    /// A name that no type has, with the table type of the nearest name.
+    UnknownType {
+        /// The name.
+        name: String,
+        /// The nearest name of a table type.
+        nearest: Option<String>,
+    },
+    /// The name of a type of another kind.
+    NotTableType {
+        /// The name.
+        name: String,
+        /// The kind of the type, as a message names it.
+        given: &'static str,
+    },
+    /// A declaration with problems.
+    Declaration(Box<Outcome>),
+    /// The refusal of the registry itself.
+    Registry(RegistryError),
     /// The refusal of a `.r8d` file, which [`crate::r8d::FileRefused`] words.
     File(Box<R8dError>),
 }
 
 impl TableError {
-    /// The refusal of the name `ty`, which no table type has where a call reads one.
-    pub fn unknown_type(ty: &QualifiedName) -> TableError {
-        ValueError::unknown_type(String::new(), ty).into()
+    /// The refusal of the name `name`, which no table type of `docs` has.
+    pub(crate) fn not_table_type(name: &QualifiedName, docs: &Snapshot) -> Error {
+        let why = if let Some(found) = docs.find(name) {
+            TableError::NotTableType {
+                name: name.to_string(),
+                given: match found {
+                    TypeDef::Struct(_) => "a struct type",
+                    TypeDef::Enum(_) => "an enum",
+                    TypeDef::Table(_) => "a table type",
+                },
+            }
+        } else {
+            let documents = docs.document_set().documents().iter();
+            let tables = documents.flat_map(|d| {
+                let tables = d.types.iter().filter(|t| matches!(t, TypeDef::Table(_)));
+                tables.map(|t| format!("{}::{}", d.namespace, t.name()))
+            });
+            let tables: Vec<String> = tables.collect();
+            let name = name.to_string();
+            let near = nearest(&name, tables.iter().map(String::as_str));
+            TableError::UnknownType {
+                nearest: near.map(str::to_string),
+                name,
+            }
+        };
+        why.of_named(None, name, None)
     }
 
-    /// The code of the refusal in the catalog; `None` for the
-    /// memory, whose code is that of the operation, such as `join_memory`.
-    pub fn code(&self) -> Option<Cow<'static, str>> {
+    /// The error of the call of `function` over `x`.
+    pub(super) fn of_call(self, function: &'static str, x: &Table) -> Error {
+        let group = match &self {
+            TableError::NotComputed { groups, why, .. } => match &**why {
+                NotComputed::Row {
+                    error, first_row, ..
+                } => {
+                    let by: Vec<&str> = groups.iter().map(|g| &**g).collect();
+                    let row = first_row.unwrap_or(error.row);
+                    group_cells(OwnedView::new(x), x.def(), &by, row)
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+        let mut e = self.of_type(Some(function), x.table_type());
+        e.0.group = group;
+        e
+    }
+
+    /// The error of the call of `function` that makes a table of the type `of`.
+    pub(super) fn of_type(self, function: Option<&'static str>, of: &TableType) -> Error {
+        self.of_named(function, of.name(), Some(of.clone()))
+    }
+
+    /// The error of the call of `function` that makes a table of the type `name`,
+    /// which is `of`, `None` for a name that no table type has.
+    pub(super) fn of_named(
+        self,
+        function: Option<&'static str>,
+        name: &QualifiedName,
+        of: Option<TableType>,
+    ) -> Error {
+        let code = match &self {
+            TableError::Memory(_) => refusal_of(function.unwrap_or_default()).0.into(),
+            why => why.code(),
+        };
+        Error(Box::new(Refused {
+            code,
+            why: self,
+            function,
+            name: name.clone(),
+            of,
+            group: None,
+        }))
+    }
+
+    /// The code of the refusal in the catalog, of the memory without the function of
+    /// the call.
+    fn code(&self) -> Cow<'static, str> {
         match self {
-            TableError::Memory(_) => None,
-            TableError::Parts(_) => Some("value_problems_argument".into()),
-            TableError::Invalid(_) => Some("value_problems".into()),
-            TableError::Other(_) => Some("declaration_changed".into()),
-            TableError::Index(r) => Some(r.code().into()),
-            TableError::Write(r) => Some(r.diagnostic(&Neutral).code.into()),
-            TableError::Rename(r) => Some(r.code().into()),
-            TableError::Refused(r) => Some(r.code().into()),
+            TableError::Memory(_) => "table_memory".into(),
+            TableError::Parts(_) => "value_problems_argument".into(),
+            TableError::Invalid(_) => "value_problems".into(),
+            TableError::Other(_) => "declaration_changed".into(),
+            TableError::Index(r) => r.code().into(),
+            TableError::Write(r) => r.diagnostic(&Neutral).code.into(),
+            TableError::Rename(r) => r.code().into(),
+            TableError::Refused(r) => r.code().into(),
             TableError::NotComputed { columns, why, .. } => {
-                Some(match calc_refusal((**why).clone(), columns, &Neutral) {
+                match calc_refusal((**why).clone(), columns, &Neutral) {
                     CalcRefusal::Record(d) => d.code.into(),
                     CalcRefusal::NoValue { .. } => "expression_no_value".into(),
-                })
+                }
             }
-            TableError::Join(r) => Some(r.code().into()),
-            TableError::Pivot(r) => Some(r.code().into()),
-            TableError::Unpivot(r) => Some(r.code().into()),
-            TableError::File(e) => Some(e.code().into()),
-            TableError::NotChosen(why) => Some(match &**why {
+            TableError::Join(r) => r.code().into(),
+            TableError::Pivot(r) => r.code().into(),
+            TableError::Unpivot(r) => r.code().into(),
+            TableError::File(e) => e.code().into(),
+            TableError::UnknownType { .. } => "unknown_type".into(),
+            TableError::NotTableType { .. } => "value_problems_argument".into(),
+            why @ (TableError::Declaration(_) | TableError::Registry(_)) => {
+                let raven = TableType::raven();
+                why.record(None, raven.name(), None, None, &Neutral)
+                    .code
+                    .into()
+            }
+            TableError::NotChosen(why) => match &**why {
                 NotChosen::Rule(errors) => expression_problems(&[(None, errors.clone())], &Neutral)
                     .code
                     .into(),
@@ -105,16 +340,7 @@ impl TableError {
                 NotChosen::Table(why) => Internal::record_of(&Check::from(why.clone()), &Neutral)
                     .code
                     .into(),
-            }),
-        }
-    }
-
-    /// The sentence of the parts that disagree.
-    #[cfg(test)]
-    pub(super) fn parts(self) -> String {
-        match self {
-            TableError::Parts(why) => why,
-            other => panic!("{other:?}"),
+            },
         }
     }
 }

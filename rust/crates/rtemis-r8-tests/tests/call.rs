@@ -222,7 +222,7 @@ fn defaults_problems(doc: Value) -> (Problems, Problems) {
     let ns = &doc.namespace;
     let mut one = Vec::new();
     for t in &doc.types {
-        let o = r.declare_type(ns, t.clone()).unwrap();
+        let o = r.declare_type_for(ns, "", t.clone()).unwrap();
         one.extend(
             o.problems
                 .into_iter()

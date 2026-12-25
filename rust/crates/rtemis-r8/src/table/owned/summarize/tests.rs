@@ -29,7 +29,8 @@ fn a_summary_keeps_its_stated_type() {
     };
     let integer = FieldType::Integer(Default::default());
     for by in [&["t1", "f"][..], &[]] {
-        let Err(TableError::Invalid(found)) = made(by, integer.clone()) else {
+        let Err(TableError::Invalid(found)) = made(by, integer.clone()).map_err(TableError::from)
+        else {
             panic!("a missing cell is refused")
         };
         assert_eq!(found[0].code, "missing_value");
@@ -87,7 +88,10 @@ fn a_summary_shows_the_keys_of_its_groups_and_expands_each() {
         (&[count("k")], &["k"]),
     ] {
         let why = x.summarize(entries, by, &settings).unwrap_err();
-        assert!(matches!(why, TableError::NotComputed { .. }), "{why:?}");
+        assert!(
+            matches!(why.why(), TableError::NotComputed { .. }),
+            "{why:?}"
+        );
     }
 }
 
@@ -109,6 +113,6 @@ fn the_limit_covers_a_summary() {
         x.summarize(&[count], &["i"], &settings)
     };
     let why = made(1_000).unwrap_err();
-    assert_eq!(why.code().unwrap(), "summarize_memory");
+    assert_eq!(why.code(), "summarize_memory");
     assert!(made(1 << 30).unwrap().1.memory_share.is_none());
 }

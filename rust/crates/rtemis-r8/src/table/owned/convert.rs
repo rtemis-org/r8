@@ -1,14 +1,14 @@
 //! The conversion of a table of the core to a table type.
 
 use super::results::{converted_as, part_table, store_checked};
-use super::{Notes, OwnedView, Settings, Table, TableError};
+use super::{Error, Notes, OwnedView, Settings, Table, TableError};
 use crate::access::column_type;
 use crate::diagnostic::tables::Taking;
 use crate::metadata::unit_at;
 use crate::name_index::NameIndex;
 use crate::table::convert::convert;
 use crate::table::part::{check_part, units_refusal};
-use crate::table_type::TableType;
+use crate::table_type::{Beside, TableType};
 use crate::validate::{Options, RuleCache, check_table_access};
 
 impl Table {
@@ -23,17 +23,18 @@ impl Table {
     /// replaces in the table.
     ///
     /// The refusals: another declaration of the table's own type
-    /// ([`TableError::Other`]), the problems of the columns and the rules, a required column
-    /// that the table lacks, and one that a closed type does not admit among them
-    /// ([`TableError::Invalid`]); a column in another unit than its declaration's
-    /// ([`TableError::Refused`]); and the memory of a column in a new storage.
-    pub fn convert(
-        &self,
-        to: &TableType,
-        _settings: &Settings,
-    ) -> Result<(Table, Notes), TableError> {
+    /// (`declaration_changed`), the problems of the columns and the rules, a
+    /// required column that the table lacks, and one that a closed type does not
+    /// admit among them (`value_problems`); a column in another unit than its
+    /// declaration's; and the memory of a column in a new storage.
+    pub fn convert(&self, to: &TableType, _settings: &Settings) -> Result<(Table, Notes), Error> {
+        self.done("R8::convert", self.converted(to))
+    }
+
+    /// The result of [`Table::convert()`].
+    fn converted(&self, to: &TableType) -> Result<(Table, Notes), TableError> {
         let (x, from, def) = (self, self.def(), to.def());
-        self.table_type().same(to)?;
+        to.same(self.table_type(), Beside::To)?;
         let (meta, names) = (x.metadata(), x.names().iter().collect::<Vec<&str>>());
         let index = NameIndex::new(from.columns.len());
         let declared = |i: usize| {

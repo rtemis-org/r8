@@ -1,7 +1,7 @@
 //! The imports of the module `table`: outside `src/table/`, the crate names
 //! `table::keys` and `table::sets` alone, so that every other module of
 //! `table` imports the rest of the crate and the rest of the crate imports
-//! none of them.
+//! none of them. The names that the crate's root exports are no import.
 
 use std::path::{Path, PathBuf};
 
@@ -168,10 +168,16 @@ fn the_crate_imports_the_leaves_of_table_alone() {
     let mut paths = Vec::new();
     files(&src, &src.join("table"), &mut paths);
     assert!(paths.len() > 30, "the files of src/: {}", paths.len());
+    let exports = Regex::new(r"\bpub use\s[^;]*;").unwrap();
     let mut refused = Vec::new();
     for p in &paths {
         let text = std::fs::read_to_string(p).expect("a file");
-        for name in imports(&code(&text)) {
+        let text = code(&text);
+        let text = match p.ends_with("src/lib.rs") {
+            true => exports.replace_all(&text, "").into_owned(),
+            false => text,
+        };
+        for name in imports(&text) {
             refused.push(format!("{}: table::{name}", p.display()));
         }
     }

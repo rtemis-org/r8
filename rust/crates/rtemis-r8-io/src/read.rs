@@ -2172,8 +2172,10 @@ fn finish(
         // what the column takes.
         let mut cells = match cells.finish() {
             Ok(cells) => cells,
-            Err(TableError::Memory(e)) => return Err(e),
-            Err(e) => panic!("a zone and levels checked before the read: {e:?}"),
+            Err(e) => match e.into() {
+                TableError::Memory(e) => return Err(e),
+                e => panic!("a zone and levels checked before the read: {e:?}"),
+            },
         };
         let mut factor = false;
         if (c.spec.kind == Kind::Infer || c.decided.is_some())

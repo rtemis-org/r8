@@ -49,8 +49,8 @@ fn rule(v: Value) -> Logic {
     Logic::from_value(&v).unwrap()
 }
 
-fn code(made: Result<(Table, Notes), TableError>) -> String {
-    made.unwrap_err().code().unwrap().into_owned()
+fn code(made: Result<(Table, Notes), Error>) -> String {
+    made.unwrap_err().code().to_string()
 }
 
 #[test]
@@ -66,7 +66,7 @@ fn a_take_gives_the_rows_in_the_order_asked() {
     assert_eq!(y.type_name(), x.type_name());
     // A row may repeat where its cell of the unique column is missing.
     assert_eq!(notes_of(&take(&[1, 1]).unwrap().0), ["b", "b"]);
-    match take(&[1, 0, 2, 0]) {
+    match take(&[1, 0, 2, 0]).map_err(TableError::from) {
         Err(TableError::Invalid(e)) => {
             assert_eq!((e[0].code, &*e[0].path), ("not_unique", "/id/3"));
         }
@@ -74,7 +74,7 @@ fn a_take_gives_the_rows_in_the_order_asked() {
     }
     // The first row past the end, at its place among many.
     let rows: Vec<u32> = (0..40).map(|i| if i < 33 { 1 } else { i }).collect();
-    match take(&rows) {
+    match take(&rows).map_err(TableError::from) {
         Err(TableError::Index(r)) => {
             let IndexFault::OutOfRange { value, at } = r.fault else {
                 panic!("{r:?}")
@@ -139,7 +139,10 @@ fn a_filter_keeps_the_rows_where_the_rule_is_true() {
         (0, 1)
     );
     let unknown = filter(json!({">": [{"val": ["zz"]}, 0]}));
-    assert!(matches!(unknown, Err(TableError::NotChosen(_))));
+    assert!(matches!(
+        unknown.as_ref().map_err(Error::why),
+        Err(TableError::NotChosen(_))
+    ));
     assert_eq!(code(unknown), "expression_problems");
 }
 

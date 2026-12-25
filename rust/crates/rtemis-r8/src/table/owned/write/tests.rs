@@ -52,8 +52,8 @@ fn table(docs: &Snapshot) -> Table {
 }
 
 /// The code, the path, and the rule of each problem of `e`.
-fn problems(e: TableError) -> Vec<(&'static str, String, Option<usize>)> {
-    match e {
+fn problems(e: Error) -> Vec<(&'static str, String, Option<usize>)> {
+    match e.into() {
         TableError::Invalid(e) => e
             .into_iter()
             .map(|e| (e.code, e.path, e.rule_index))
@@ -116,7 +116,7 @@ fn what_a_write_of_cells_refuses() {
     let code = |rows: &[u32], name: &str, cells: &[f64]| {
         let cells = doubles(cells);
         let refused = x.write_cells(rows, &[(name, &cells)], &Settings::default());
-        refused.unwrap_err().code().unwrap().to_string()
+        refused.unwrap_err().code().to_string()
     };
     assert_eq!(code(&[3], "low", &[1.0]), "index_out_of_range");
     assert_eq!(code(&[0], "new", &[1.0]), "column_added_by_write");

@@ -378,7 +378,7 @@ mod tests {
         let registry = crate::registry::Registry::new();
         let ns = Name::new("pkg").expect("a name");
         let out = registry
-            .declare_type(&ns, def("S", rules()))
+            .declare_type_for(&ns, "", def("S", rules()))
             .expect("a check");
         assert!(!out.problems.is_empty());
         let refused = out.refused.as_ref().expect("the refused type");

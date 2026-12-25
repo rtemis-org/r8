@@ -25,15 +25,16 @@ use crate::table_type::TableType;
 use crate::validate::{Change, ERROR_LIMIT, Options, RuleCache, ValueError, check_column};
 
 impl OwnedColumn {
-    /// The column `name` that an expression computes, `c`, in its zone and in
-    /// the storage of `ty`, the type that the call states for it, or of its own
-    /// kind where the call states none. Integers become doubles, whole doubles
-    /// integers, and texts the levels of a factor that states them; each cell
-    /// is then valid under `ty`, a missing one only where `ty` takes it, or
-    /// within the limits of its kind. The refusal is that of its memory, or of a
-    /// cell or a kind that the type does not take; it withholds each cell found where the column is `sensitive`.
-    /// The doubles of a column of doubles are taken without a copy. A column whose
-    /// cells the host's buffer holds is refused ([`TableError::Parts`]).
+    /// The column `name` that an expression computes, `c`, in its zone and in the
+    /// storage of `ty`, the type that the call states for it, or of its own kind
+    /// where the call states none. Integers become doubles, whole doubles integers,
+    /// and texts the levels of a factor that states them; each cell is then valid
+    /// under `ty`, a missing one only where `ty` takes it, or within the limits of
+    /// its kind. The refusal is that of its memory, or of a cell or a kind that the
+    /// type does not take; it withholds each cell found where the column is
+    /// `sensitive`. The doubles of a column of doubles are taken without a copy. A
+    /// column whose cells the host's buffer holds is refused
+    /// (`value_problems_argument`).
     pub(super) fn from_computed(
         c: Computed,
         name: &str,

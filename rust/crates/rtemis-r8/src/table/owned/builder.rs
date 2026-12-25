@@ -3,7 +3,8 @@
 use std::sync::Arc;
 
 use super::{
-    ArcSlice, DateTimeColumn, FactorColumn, LogicalColumn, OwnedColumn, TableError, TextBuilder,
+    ArcSlice, DateTimeColumn, Error, FactorColumn, LogicalColumn, OwnedColumn, TableError,
+    TextBuilder,
 };
 use crate::abi::NA_DOUBLE_BITS;
 use crate::memory::{MemoryRefusal, try_with_capacity};
@@ -113,9 +114,9 @@ impl ColumnBuilder {
 
     /// The column of the cells, without a copy, or what is wrong with them, as
     /// [`LogicalColumn::new()`], [`DateTimeColumn::new()`], and
-    /// [`FactorColumn::new()`] state it ([`TableError::Parts`]), or the refusal
+    /// [`FactorColumn::new()`] state it (`value_problems_argument`), or the refusal
     /// of the memory of its texts ([`TextBuilder::finish()`]).
-    pub fn finish(self) -> Result<OwnedColumn, TableError> {
+    pub fn finish(self) -> Result<OwnedColumn, Error> {
         let parts = TableError::Parts;
         Ok(match self {
             ColumnBuilder::Logical(x) => {

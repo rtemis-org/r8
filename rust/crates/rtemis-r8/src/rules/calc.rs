@@ -39,8 +39,8 @@ use crate::access::{Access, is_na_real};
 use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
 use crate::ir::{ColumnDef, FieldType, Logic, TableDef};
 use crate::memory::{
-    self, Budget, GROUP_INDEX, GROUPING, MemoryLimit, MemoryRefusal, bytes, try_push, try_reserve,
-    try_vec, try_with_capacity, try_zeros,
+    self, Budget, GROUP_INDEX, GROUPING, MemoryLimit, MemoryRefusal, bytes, refusal_of, try_push,
+    try_reserve, try_vec, try_with_capacity, try_zeros,
 };
 use crate::message::{group_digits, pluralize};
 use crate::metadata::ColumnKind;
@@ -406,9 +406,8 @@ impl From<NotGrouped> for NotComputed {
 /// index of the groups: a need of the grouping above the limit of the call's
 /// budget, or an allocation of the grouping that the allocator refused
 /// ([`groups_of()`]); or a computed column that the allocator refused, which
-/// names no key. It is the refusal of the call's function:
-/// `summarize_memory` of `r8summarize()`, `map_memory` of `r8map()`, and
-/// `set_memory` of `r8set()`, the code of a summary for another function.
+/// names no key. It is the refusal of the call's function, such as
+/// `summarize_memory` of `r8summarize()`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GroupingMemory {
     /// The qualified name of the call's function, such as `R8::summarize`.
@@ -421,26 +420,9 @@ pub struct GroupingMemory {
     pub keys: Vec<String>,
 }
 
-impl GroupingMemory {
-    /// The call's work, as the headline names it: "The map", "The
-    /// computation", "The summary".
-    fn subject(&self) -> &'static str {
-        match self.function.as_str() {
-            "R8::map" => "The map",
-            "R8::set" => "The computation",
-            _ => "The summary",
-        }
-    }
-}
-
 impl Refusal for GroupingMemory {
     fn code(&self) -> String {
-        match self.function.as_str() {
-            "R8::map" => "map_memory",
-            "R8::set" => "set_memory",
-            _ => "summarize_memory",
-        }
-        .to_string()
+        refusal_of(&self.function).0.to_string()
     }
 
     fn kind(&self) -> PairKind {
@@ -448,7 +430,7 @@ impl Refusal for GroupingMemory {
     }
 
     fn headline(&self, s: &dyn Syntax) -> String {
-        self.memory.headline(self.subject(), s)
+        self.memory.headline(refusal_of(&self.function).1, s)
     }
 
     fn expected(&self, s: &dyn Syntax) -> String {
@@ -2742,7 +2724,7 @@ fn not_computed_text(e: &NotComputed) -> String {
         NotComputed::Row { error, .. } => error.cause.text().to_string(),
         NotComputed::Call { message, .. } => message.clone(),
         NotComputed::Key(k) => k.text(),
-        NotComputed::Memory(m) => m.memory.headline(m.subject(), &crate::problem::Neutral),
+        NotComputed::Memory(m) => m.headline(&crate::problem::Neutral),
         NotComputed::Table(t) => t.text(&crate::problem::Neutral),
         NotComputed::Internal(check) => check.text(&crate::problem::Neutral),
     }

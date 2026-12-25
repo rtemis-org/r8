@@ -29,6 +29,7 @@ mod cells;
 mod column;
 mod compact;
 mod convert;
+mod declared;
 mod error;
 mod extract;
 mod file;
@@ -56,6 +57,8 @@ pub use assign::{Assignment, Values};
 pub use builder::ColumnBuilder;
 pub use call::{Notes, Settings};
 pub use column::{ArrayCells, DateTimeColumn, FactorColumn, LogicalColumn, OwnedColumn};
+pub use error::Error;
+#[doc(hidden)]
 pub use error::TableError;
 pub use names::ColumnNames;
 pub use table::Table;

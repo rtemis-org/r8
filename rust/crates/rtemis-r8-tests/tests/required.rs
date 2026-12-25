@@ -51,8 +51,9 @@ fn a_redeclaration_keeps_every_impl_s_required_fields() {
     assert!(codes(&r.declare_impl(&ns, imp).unwrap()).is_empty());
     // The struct without `lo` is refused, and the registry keeps `Range`.
     let out = r
-        .declare_type(
+        .declare_type_for(
             &ns,
+            "",
             range(json!([{"name": "hi", "type": {"kind": "double"}}])),
         )
         .unwrap();

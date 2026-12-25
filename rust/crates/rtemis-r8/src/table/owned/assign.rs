@@ -4,7 +4,7 @@ use std::borrow::Cow;
 
 use super::call::{Notes, Settings};
 use super::results::{assembled, part_table, store_checked};
-use super::{OwnedColumn, OwnedView, Table, TableError};
+use super::{Error, OwnedColumn, OwnedView, Table, TableError};
 use crate::access::{column_type, infer_column_type};
 use crate::diagnostic::tables::Taking;
 use crate::ir::{FieldType, Logic};
@@ -12,10 +12,10 @@ use crate::memory::{Budget, try_zeros};
 use crate::metadata::{ColumnKind, is_default};
 use crate::problem::Segment;
 use crate::rules::calc::{
-    COMPUTED, Data, Functions, Grouping, NoFunctions, NotComputed, Output, compute_grouped_into,
-    kinds,
+    COMPUTED, Data, Grouping, NoFunctions, NotComputed, Output, compute_grouped_into, kinds,
 };
-use crate::rules::calls;
+use crate::rules::fault::{Fault, Part, Shape, phrase};
+use crate::rules::{RuleError, calls};
 use crate::table::assign::{AssignCall, Assigned, GivenColumn, NotAssigned, Source, assign};
 use crate::table::part::{check_part, units_refusal};
 
@@ -74,23 +74,29 @@ impl Expressions<'_> {
     }
 }
 
-/// The refusal of the first of `exprs` that calls a typed function: the core holds
-/// the body of none, and the type of a table, which the expressions are compiled
-/// under, declares none.
+/// The refusal of the first of `exprs` that calls a typed function (`rule_call`):
+/// the core holds the body of none, and the type of a table, which the expressions
+/// are compiled under, declares none.
 pub(super) fn without_calls<'a>(
     exprs: impl IntoIterator<Item = &'a Logic>,
 ) -> Result<(), NotComputed> {
     for (at, e) in exprs.into_iter().enumerate() {
-        if let Some(f) = calls(e).first()
-            && let Err(failed) = NoFunctions.call(f, &[])
-        {
-            return Err(NotComputed::Call {
-                at,
-                function: f.to_string(),
-                group: 0,
-                first_row: None,
-                message: failed.message,
-            });
+        if let Some(f) = calls(e).first() {
+            let f = Part::TypedFunction(f.to_string());
+            let fault = Fault::wrong(
+                Shape::Place,
+                "the expression",
+                "must call",
+                phrase!["the functions of ", Part::Function("R8::calc"), " alone"],
+            )
+            .found(f.clone())
+            .hint(phrase![
+                "call ",
+                f,
+                " first, and use its result as a column"
+            ]);
+            let errors = vec![RuleError::new("rule_call", "", fault)];
+            return Err(NotComputed::Rule { at, errors });
         }
     }
     Ok(())
@@ -129,17 +135,26 @@ impl Table {
     /// An expression that calls a typed function is refused, as
     /// [`Table::summarize()`] refuses it.
     ///
-    /// The refusals: an expression that computes no column
-    /// ([`TableError::NotComputed`]); a computed column in another unit than its
-    /// declaration's ([`TableError::Refused`]); the problems of the names, the types,
-    /// the cells, and the rules, and a given column of another length than the table
-    /// (`column_length`), one cell included ([`TableError::Invalid`]); and the memory
-    /// ([`TableError::Memory`]). `memory_limit` covers the grouping by `by`; the
-    /// allocator alone refuses the memory of the columns.
+    /// The refusals: an expression that computes no column; a computed column in
+    /// another unit than its declaration's; the problems of the names, the types,
+    /// the cells, and the rules, and a given column of another length than the
+    /// table (`column_length`), one cell included (`value_problems`); and the
+    /// memory ([`Error::is_out_of_memory()`]). `memory_limit` covers the grouping
+    /// by `by`; the allocator alone refuses the memory of the columns.
     ///
     /// The notes state no change of storage of a column whose type the assignment
     /// states.
     pub fn assign(
+        &self,
+        assignments: &[Assignment<'_>],
+        by: &[&str],
+        settings: &Settings,
+    ) -> Result<(Table, Notes), Error> {
+        self.done("R8::set", self.assigned(assignments, by, settings))
+    }
+
+    /// The result of [`Table::assign()`].
+    fn assigned(
         &self,
         assignments: &[Assignment<'_>],
         by: &[&str],

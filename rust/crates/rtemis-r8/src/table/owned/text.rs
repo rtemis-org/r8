@@ -7,8 +7,8 @@ use std::ops::Range;
 use std::ptr;
 use std::sync::Arc;
 
-use super::TableError;
 use super::text_cells::WALK;
+use super::{Error, TableError};
 use crate::abi::NA_INTEGER;
 use crate::memory::{MemoryRefusal, try_collect, try_with_capacity, try_zeros};
 use crate::message::group_digits;
@@ -137,19 +137,19 @@ impl TextColumn {
     /// of Arrow hold them. A text may stand twice in `texts`, or in no cell. The
     /// codes become the storage without a copy where the texts repeat.
     ///
-    /// The refusals: a code that is no place in `texts` ([`TableError::Parts`]),
-    /// and the memory of the texts.
+    /// The refusals: a code that is no place in `texts`
+    /// (`value_problems_argument`), and the memory of the texts.
     pub fn from_dictionary<T: AsRef<str>>(
         codes: Vec<i32>,
         texts: &[T],
-    ) -> Result<TextColumn, TableError> {
+    ) -> Result<TextColumn, Error> {
         let n = i32::try_from(texts.len()).unwrap_or(i32::MAX);
         let refused = |at: usize| {
             let (c, texts) = (codes[at], group_digits(n as u64));
             let at = group_digits(at as u64);
-            TableError::Parts(format!(
+            Error::from(TableError::Parts(format!(
                 "`codes` must hold the number of one of the {texts} texts, from 1, or `i32::MIN` for a missing cell, not {c} at position {at}, counted from 0"
-            ))
+            )))
         };
         let part = "the texts";
         if texts.len().saturating_mul(REPEATED) > codes.len() {
@@ -1063,7 +1063,7 @@ mod tests {
                 let why = format!(
                     "`codes` must hold the number of one of the 4 texts, from 1, or `i32::MIN` for a missing cell, not {code} at position 1, counted from 0"
                 );
-                assert!(matches!(refused, TableError::Parts(w) if w == why));
+                assert!(matches!(refused.why(), TableError::Parts(w) if *w == why));
             }
         }
     }

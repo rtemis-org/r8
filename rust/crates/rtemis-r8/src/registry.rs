@@ -28,7 +28,6 @@ use crate::ir::{
 use crate::name::{Name, QualifiedName};
 use crate::record::{self, Declaration, DeclarationRef, Entry};
 use crate::rules::{DocumentSet, TypeLookup};
-use crate::table_type::TableType;
 
 mod base;
 
@@ -972,25 +971,20 @@ impl Registry {
         Arc::clone(&self.state().snapshot)
     }
 
-    /// `name -> table type`: the registered table type `name`
-    /// ([`Snapshot::table_type()`]); `None` where no table type has the name.
-    pub fn table_type(&self, name: &QualifiedName) -> Option<TableType> {
-        self.snapshot().table_type(name)
-    }
-
     /// A number that increases with each change of the documents.
     pub fn generation(&self) -> u64 {
         self.state().generation
     }
 
-    /// Checks the type declaration `def` in the namespace `ns` and registers
-    /// it; a declaration with problems leaves the registry unchanged.
-    pub fn declare_type(&self, ns: &Name, def: TypeDef) -> Result<Outcome, RegistryError> {
+    /// The outcome of the type declaration `def` in the namespace `ns`, of which
+    /// `Registry::declare_type()` makes its answer.
+    pub(crate) fn type_outcome(&self, ns: &Name, def: TypeDef) -> Result<Outcome, RegistryError> {
         self.state().put_type(ns, def)
     }
 
     /// `(namespace, package, declaration) -> outcome`: as
-    /// [`Registry::declare_type`], for the package `package` (`""` for code
+    /// [`Registry::declare_type`], with the problems of a refused declaration in the
+    /// outcome, for the package `package` (`""` for code
     /// outside a package), which claims the namespace in the same operation.
     /// A namespace of another package is [`RegistryError::NamespaceOwned`],
     /// and a declaration with problems claims nothing.

@@ -2,10 +2,11 @@
 
 use super::host::{OwnedColumns, gathered};
 use super::results::table;
-use super::{Notes, OwnedColumn, OwnedView, Settings, Table, TableError};
+use super::{Error, Notes, OwnedColumn, OwnedView, Settings, Table, TableError};
 use crate::memory::Budget;
 use crate::table::gather::FillValue;
 use crate::table::join::{Join, PAIRS, Source, join};
+use crate::table_type::Beside;
 
 impl Table {
     /// `(table, table, call) -> (table, notes)`: the join of the table, `x`, and
@@ -17,11 +18,21 @@ impl Table {
     /// the sorts that memory refused, the rules kept and left, and the types that
     /// change ([`crate::table::join::JoinMessages`]).
     ///
-    /// The refusals: the call and the matches ([`TableError::Join`]); and the
-    /// memory of the columns of the result ([`TableError::Memory`]), which
-    /// `memory_limit` covers beside the rows that the call holds. The join reads both
-    /// settings from `settings`, and those of `call` not.
+    /// The refusals: the call and the matches; and the memory of the columns of the
+    /// result ([`Error::is_out_of_memory()`]), which `memory_limit` covers beside
+    /// the rows that the call holds. The join reads both settings from `settings`,
+    /// and those of `call` not.
     pub fn join(
+        &self,
+        y: &Table,
+        call: &Join<'_>,
+        settings: &Settings,
+    ) -> Result<(Table, Notes), Error> {
+        self.done("R8::join", self.joined(y, call, settings))
+    }
+
+    /// The result of [`Table::join()`].
+    fn joined(
         &self,
         y: &Table,
         call: &Join<'_>,
@@ -33,7 +44,7 @@ impl Table {
             ..*call
         };
         let views = (OwnedView::new(self), OwnedView::new(y));
-        self.table_type().same(y.table_type())?;
+        self.table_type().same(y.table_type(), Beside::XAndY)?;
         let joined = join(views.0, self.def(), views.1, y.def(), call)
             .map_err(|why| TableError::Join(Box::new(why)))?;
         let said = joined.messages(call.how);

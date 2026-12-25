@@ -13,7 +13,7 @@ use crate::diagnostic::call::{CallExpr, call, hole, reference};
 use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
 use crate::ir::FieldType;
 use crate::ir::notation::column_notation;
-use crate::memory::MemoryRefusal;
+use crate::memory::{MemoryRefusal, refusal_of};
 use crate::message::{group_digits, pluralize};
 use crate::metadata::ColumnKind;
 use crate::problem::{Lit, Position, Syntax, ValuesHidden, hides_content};
@@ -236,7 +236,9 @@ impl Refusal for PivotRefusal {
             PivotRefusal::CellsRepeated { .. } => "pivot_cells_repeated",
             PivotRefusal::Fill { .. } => "pivot_fill",
             PivotRefusal::Rows { .. } => "pivot_rows",
-            PivotRefusal::Memory { .. } | PivotRefusal::GroupingMemory { .. } => "pivot_memory",
+            PivotRefusal::Memory { .. } | PivotRefusal::GroupingMemory { .. } => {
+                refusal_of("R8::pivot").0
+            }
         }
         .to_string()
     }

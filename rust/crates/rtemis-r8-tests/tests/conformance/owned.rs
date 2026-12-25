@@ -3,10 +3,10 @@
 //! whose type is a table reads its input into a `Table` and gives, through
 //! `OwnedView`, what the case expects.
 
-use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use rtemis_r8::Error;
 use rtemis_r8::abi::NA_DOUBLE_BITS;
 use rtemis_r8::access::{Access, Json, base64_decode, column_type};
 use rtemis_r8::canonical::canonical_access;
@@ -70,8 +70,10 @@ fn read<'a, A: Access<'a>>(v: A, ty: &QualifiedName, docs: &Snapshot) -> Result<
     let read = |e: rtemis_r8::access::Form| format!("{e:?}");
     let invalid = match Table::from_access(v, ty, docs, Options::default()) {
         Ok((x, _)) => return Ok(x),
-        Err(TableError::Invalid(e)) => e,
-        Err(why) => return Err(format!("{why:?}")),
+        Err(why) => match why.into() {
+            TableError::Invalid(e) => e,
+            why => return Err(format!("{why:?}")),
+        },
     };
     let Some(TypeDef::Table(def)) = docs.find(ty) else {
         return Err(format!("`{ty}` is no table"));
@@ -145,19 +147,15 @@ fn cell(x: &OwnedColumn, i: usize) -> Value {
 /// Whether `why` is the refusal that `expect` states: its code, or the column
 /// of an expression without a value, in a row or over no rows, or of a key or a
 /// typed function that fails.
-fn refused_as(why: &TableError, expect: &Value) -> bool {
+fn refused_as(refused: &Error, expect: &Value) -> bool {
     let TableError::NotComputed {
         columns,
         why,
         no_rows,
         ..
-    } = why
+    } = refused.why()
     else {
-        let code = why.code();
-        // The code of the memory is that of the call's function.
-        let memory = matches!(why, TableError::Memory(_))
-            && (expect["refused"].as_str()).is_some_and(|c| c.ends_with("_memory"));
-        return memory || (code.is_some() && expect["refused"].as_str() == code.as_deref());
+        return expect["refused"] == refused.code();
     };
     match &**why {
         NotComputed::Row { at, .. } => {
@@ -177,7 +175,7 @@ fn refused_as(why: &TableError, expect: &Value) -> bool {
 /// join; or why the table is invalid, as a value of `ty`, the type of the input, or
 /// as a raven.
 fn made_differs(
-    made: Result<(Table, Notes), TableError>,
+    made: Result<(Table, Notes), Error>,
     expect: &Value,
     ty: &QualifiedName,
     docs: &Snapshot,
@@ -254,7 +252,7 @@ fn filtered(x: &Table, docs: &Snapshot, case: &Value) -> Option<String> {
     let rule = Logic::from_value(&case["options"]["rule"]).unwrap();
     let made = x.filter(&rule, &Settings::default());
     let (made, rows) = match (made, rows) {
-        (Err(TableError::NotChosen(_)), None) => return None,
+        (Err(e), None) if matches!(e.why(), TableError::NotChosen(_)) => return None,
         (Ok((made, _)), Some(rows)) => (made, rows),
         (made, rows) => return Some(format!("{made:?}, expected the rows {rows:?}")),
     };
@@ -313,9 +311,9 @@ type Refused = (String, Option<String>);
 /// The refusal `why` of a call whose `options` give the names of its arguments. A
 /// refusal of a position or of a value is worded by the host, whose index states the
 /// position in its own form, and has no headline here.
-fn refused(why: TableError, options: &Value) -> Refused {
-    let code = (why.code()).map_or_else(|| format!("{why:?}"), Cow::into_owned);
-    let record = match why {
+fn refused(why: Error, options: &Value) -> Refused {
+    let code = why.code().to_string();
+    let record = match why.into() {
         TableError::Index(mut r) => {
             let named = options["arguments"][&r.argument].as_str();
             r.argument = named.unwrap_or(&r.argument).to_string();
@@ -341,7 +339,7 @@ fn refused_differs((code, headline): Refused, expect: &Value) -> Option<String> 
 fn kept(op: &str, x: &Table, options: &Value) -> Result<(Table, Notes), Refused> {
     let names: Vec<&str> = x.names().iter().collect();
     let settings = Settings::default();
-    let code = |e: TableError| refused(e, options);
+    let code = |e: Error| refused(e, options);
     let strings = |v: &Value| -> Vec<String> {
         let names = v.as_array().into_iter().flatten();
         names.map(|v| v.as_str().unwrap().to_string()).collect()
@@ -592,11 +590,9 @@ fn renamed_differs(x: &Table, ty: &QualifiedName, docs: &Snapshot, case: &Value)
             return conversions_differ(ty, notes.changes, expect)
                 .or_else(|| value_differs(&made, docs, expect));
         }
-        Err(TableError::Index(r)) => Some(r.record(&RSyntax)),
-        Err(TableError::Rename(r)) => r.record(&RSyntax),
-        Err(why) => return Some(format!("{why:?}")),
+        Err(why) => why.diagnostic(&RSyntax),
     };
-    let got = refused.map(|d| (d.code.to_string(), d.headline));
+    let got = Some((refused.code, refused.headline));
     let want = |k: &str| {
         expect["refused"][k]
             .as_str()
@@ -650,7 +646,9 @@ fn assigned_differs(
     let want = expect["columns"].as_object();
     let made = match x.assign(&assignments, &by, &Settings::default()) {
         Ok((made, _)) if want.is_some() => made,
-        Err(TableError::NotComputed { .. }) if want.is_none() => return Ok(None),
+        Err(e) if want.is_none() && matches!(e.why(), TableError::NotComputed { .. }) => {
+            return Ok(None);
+        }
         other => return Ok(Some(format!("{other:?}, expected {expect}"))),
     };
     let differs = |((new, c), a): ((&String, &Column), &Assignment<'_>)| {
@@ -704,7 +702,7 @@ fn run_convert(
     let x = owned(Json::new(&case["input"]), ty, docs)?;
     let to = super::type_name(&case["options"]["to"]).ok().unwrap();
     let expect = &case["expect"];
-    let Some(to) = docs.table_type(&to) else {
+    let Ok(to) = docs.table_type(&to) else {
         return Err(format!("`{to}` is no table"));
     };
     let (made, notes) = match x.convert(&to, &Settings::default()) {
@@ -869,7 +867,7 @@ fn run_read(docs: &Snapshot, case: &Value) -> Option<Option<String>> {
     let integers = columns.iter().any(|c| c.form.integers);
     let x = match Table::from_file(&mut reader, None, docs) {
         Ok((x, _)) => x,
-        Err(e) => return refused(&e.code().unwrap()),
+        Err(e) => return refused(e.code()),
     };
     let ty = x.type_name();
     let hash = content_hash(OwnedView::new(&x), ty, &own, &HashOptions::default());

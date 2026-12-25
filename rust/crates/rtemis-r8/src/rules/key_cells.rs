@@ -360,19 +360,29 @@ pub fn group_shown<'a, A: Access<'a>>(
     row: usize,
     s: &dyn crate::problem::Syntax,
 ) -> Option<String> {
+    Some(group_text(&group_cells(table, def, by, row)?, s))
+}
+
+/// The keys of [`group_shown()`], each its name and its cell, which
+/// [`group_text()`] writes in the syntax of a host.
+pub(crate) fn group_cells<'a, A: Access<'a>>(
+    table: A,
+    def: &TableDef,
+    by: &[&str],
+    row: usize,
+) -> Option<Vec<(String, Shown)>> {
     if by.is_empty() {
         return None;
     }
     let keys = key_columns(table, def, by).ok()?;
-    if row >= keys.rows {
-        return None;
-    }
-    let shown: Vec<String> = by
-        .iter()
-        .enumerate()
-        .map(|(k, name)| format!("{} = {}", s.name(name), s.shown(&keys.shown_cell(k, row))))
-        .collect();
-    Some(shown.join(", "))
+    let cell = |(k, name): (usize, &&str)| (name.to_string(), keys.shown_cell(k, row));
+    (row < keys.rows).then(|| by.iter().enumerate().map(cell).collect())
+}
+
+/// The keys `cells` of a group ([`group_cells()`]) as a message names it in `s`.
+pub(crate) fn group_text(cells: &[(String, Shown)], s: &dyn crate::problem::Syntax) -> String {
+    let cell = |(name, c): &(String, Shown)| format!("{} = {}", s.name(name), s.shown(c));
+    cells.iter().map(cell).collect::<Vec<_>>().join(", ")
 }
 
 #[cfg(test)]

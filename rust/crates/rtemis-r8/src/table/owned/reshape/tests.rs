@@ -109,7 +109,7 @@ fn a_pivot_of_values_takes_the_fill_and_states_what_it_took_and_changed() {
     let why = x
         .pivot(&call(None), Some(&half), &Settings::default())
         .unwrap_err();
-    assert_eq!(why.code().unwrap(), "pivot_fill");
+    assert_eq!(why.code(), "pivot_fill");
 }
 
 /// An aggregate that is missing over the rows of a cell is refused under a type
@@ -128,7 +128,7 @@ fn an_aggregate_of_a_pivot_keeps_its_stated_type() {
         x.pivot(&call(Some(&[entry])), None, &Settings::default())
     };
     let integer = FieldType::Integer(Default::default());
-    let Err(TableError::Invalid(found)) = made(&integer) else {
+    let Err(TableError::Invalid(found)) = made(&integer).map_err(TableError::from) else {
         panic!("a missing cell is refused")
     };
     let want = "`/most/1` must be a value; found a missing value.";
@@ -157,12 +157,12 @@ fn a_cell_that_no_row_gives_takes_the_aggregate_of_no_rows() {
     let inverse = json!({"as_integer": [{"/": [1, {"n": []}]}]});
     let why = made(&serde_json::from_value(inverse).unwrap()).unwrap_err();
     assert!(
-        matches!(&why, TableError::NotComputed { columns, no_rows: true, .. } if *columns == ["it"]),
+        matches!(why.why(), TableError::NotComputed { columns, no_rows: true, .. } if *columns == ["it"]),
         "{why:?}"
     );
     let why = made(&expr("max", "gone")).unwrap_err();
     assert!(matches!(
-        why,
+        why.why(),
         TableError::NotComputed { no_rows: false, .. }
     ));
 }
@@ -181,7 +181,10 @@ fn a_refused_aggregate_of_a_sensitive_column_is_withheld() {
             expr: &most,
             ty: Some(&with_na(ty, true)),
         };
-        match x.pivot(&call(Some(&[entry])), None, &Settings::default()) {
+        match x
+            .pivot(&call(Some(&[entry])), None, &Settings::default())
+            .map_err(TableError::from)
+        {
             Err(TableError::Invalid(e)) => e[0].message.clone(),
             other => panic!("{other:?}"),
         }
@@ -263,7 +266,7 @@ fn an_unpivot_states_the_types_that_it_widens() {
     let why = x
         .unpivot(&stacked(&["id", "id"], 1), &Settings::default())
         .unwrap_err();
-    assert_eq!(why.code().unwrap(), "unpivot_column_repeated");
+    assert_eq!(why.code(), "unpivot_column_repeated");
 }
 
 /// A typed function's body is the host's, so that a call of one is refused in every
@@ -290,8 +293,9 @@ fn a_call_of_a_typed_function_is_refused() {
         x.pivot(&call(Some(&aggregates)), None, &Settings::default()),
     ] {
         let refused = refused.unwrap_err();
-        let message = refused.record(&x, &RSyntax).unwrap().render(&RSyntax);
-        let why = "`t::f()` is called where the host calls no typed function";
+        let message = refused.diagnostic(&RSyntax).render(&RSyntax);
+        assert_eq!(refused.code(), "expression_problems");
+        let why = "must call the functions of `calc()` alone, not `t::f()`";
         assert!(message.contains(why), "{message}");
     }
 }

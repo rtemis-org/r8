@@ -4,7 +4,7 @@ use super::assign::{Expressions, not_computed, without_calls};
 use super::call::{Notes, Settings};
 use super::host::gathered;
 use super::results::table;
-use super::{OwnedColumn, OwnedView, Table, TableError};
+use super::{Error, OwnedColumn, OwnedView, Table, TableError};
 use crate::memory::Budget;
 use crate::metadata::TableMetadata;
 use crate::rules::calc::{
@@ -31,10 +31,20 @@ impl Table {
     /// the call, which this function takes none of.
     ///
     /// The refusals: an expression that computes no column, a name that two columns
-    /// or a key take, and a key that does not group ([`TableError::NotComputed`]); a
-    /// cell that its stated type does not take ([`TableError::Invalid`]); and the
-    /// memory of the grouping and of the columns, which the limit covers.
+    /// or a key take, and a key that does not group; a cell that its stated type
+    /// does not take (`value_problems`); and the memory of the grouping and of the
+    /// columns, which the limit covers.
     pub fn summarize(
+        &self,
+        aggregates: &[Aggregate<'_>],
+        by: &[&str],
+        settings: &Settings,
+    ) -> Result<(Table, Notes), Error> {
+        self.done("R8::summarize", self.summarized(aggregates, by, settings))
+    }
+
+    /// The result of [`Table::summarize()`].
+    fn summarized(
         &self,
         aggregates: &[Aggregate<'_>],
         by: &[&str],

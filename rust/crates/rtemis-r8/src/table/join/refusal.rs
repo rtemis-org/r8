@@ -12,7 +12,7 @@ use crate::diagnostic::call::{CallExpr, call, field_type, reference};
 use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
 use crate::ir::FieldType;
 use crate::ir::notation::notation;
-use crate::memory::MemoryRefusal;
+use crate::memory::{MemoryRefusal, refusal_of};
 use crate::message::{group_digits, pluralize};
 use crate::metadata::ColumnKind;
 use crate::problem::{
@@ -541,7 +541,7 @@ impl Refusal for JoinRefusal {
             JoinRefusal::Relationship { .. } => "join_relationship",
             JoinRefusal::MustMatch { .. } => "join_must_match",
             JoinRefusal::Rows { .. } => "join_rows",
-            JoinRefusal::Memory { .. } => "join_memory",
+            JoinRefusal::Memory { .. } => refusal_of("R8::join").0,
             JoinRefusal::Filtering { .. } => "join_filtering",
             JoinRefusal::ByNone { .. } => "join_by_none",
             JoinRefusal::ByYAlone => "join_by_y_alone",

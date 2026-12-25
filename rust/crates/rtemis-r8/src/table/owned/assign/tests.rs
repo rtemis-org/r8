@@ -74,8 +74,8 @@ fn admitting(limit: u64) -> Settings {
 }
 
 /// The code and the path of each problem of `e`.
-fn problems(e: TableError) -> Vec<(&'static str, String)> {
-    match e {
+fn problems(e: Error) -> Vec<(&'static str, String)> {
+    match e.into() {
         TableError::Invalid(e) => e.into_iter().map(|e| (e.code, e.path)).collect(),
         other => panic!("{other:?}"),
     }
@@ -126,7 +126,7 @@ fn the_rules_that_read_a_changed_column_are_checked() {
     };
     assert!(assigned(&[2.0, 3.0, 4.0]).is_ok());
     let places = |cells: &[f64]| -> Vec<_> {
-        match assigned(cells) {
+        match assigned(cells).map_err(TableError::from) {
             Err(TableError::Invalid(e)) => e.iter().map(|e| (e.code, e.rule_index)).collect(),
             other => panic!("{other:?}"),
         }
@@ -182,7 +182,7 @@ fn what_an_assignment_refuses() {
         assigned("n", low()),
         assigned("other", low()),
     ]
-    .map(|e| e.code().unwrap().to_string());
+    .map(|e| e.code().to_string());
     assert_eq!(codes[0], "expression_problems");
     assert_eq!(codes[1..], ["value_problems", "value_problems"]);
     assert_eq!(
@@ -217,7 +217,7 @@ fn a_computed_column_keeps_the_declared_unit() {
     let e = expr(json!({"val": ["kg"]}));
     let call = [values("low", Values::Expr(&e))];
     let refused = x.assign(&call, &[], &Settings::default());
-    assert_eq!(refused.unwrap_err().code().as_deref(), Some("unit_differs"));
+    assert_eq!(refused.unwrap_err().code(), "unit_differs");
     // A replaced column loses its facts, which the notes state.
     let cells = doubles(&[2.0, 2.0, 2.0]);
     let call = [values("kg", Values::Cells(&cells))];
@@ -245,7 +245,7 @@ fn an_aggregate_is_over_the_group_of_the_row() {
     let grouped = assigned(&["n"], 1 << 20).unwrap();
     assert_eq!(grouped, (doubles(&[9.0, 9.0, 6.0]), false));
     let refused = assigned(&["n"], 1).unwrap_err();
-    assert_eq!(refused.code().as_deref(), Some("set_memory"));
+    assert_eq!(refused.code(), "set_memory");
 }
 
 /// A given column has a cell for each row of a table that keeps a column; the

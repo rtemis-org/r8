@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use super::extract::columns_at;
 use super::{ColumnBuilder, ColumnNames, Notes, OwnedColumn, OwnedView, Table};
-use super::{TableError, TextColumn};
+use super::{Error, TableError, TextColumn};
 use crate::access::Form;
 use crate::compiled::Snapshot;
 use crate::identity::declaration_hash;
@@ -30,31 +30,32 @@ impl Table {
     ///
     /// The table is made under the declarations of `docs` where they declare its type
     /// as the file does ([`crate::r8d::Contents::declared_alike()`]), and otherwise
-    /// under those of the file, so that
-    /// [`Table::with_registered_type()`] refuses it with what differs. It is checked whole under them, its cells, its rules, and its
-    /// facts. A column of texts keeps the codes of the file where they take less
+    /// under those of the file, so that [`Table::with_registered_type()`] refuses it
+    /// with what differs. It is checked whole under them, its cells, its rules, and
+    /// its facts. A column of texts keeps the codes of the file where they take less
     /// memory ([`TextColumn::from_dictionary()`]).
     ///
-    /// The notes hold the rules that read a column left out, and the change of type.
-    /// The refusals: a value of another type than a table (`type_mismatch`), a name
-    /// that no column has or that `columns` repeats ([`TableError::Index`]), a damaged
-    /// file, or a date or a date-time that is not whole, at its row
-    /// ([`TableError::File`]), the problems of the table ([`TableError::Invalid`]), and
-    /// the memory of the columns.
+    /// The notes hold the rules that read a column left out, and the change of
+    /// type. The refusals: a value of another type than a table (`type_mismatch`),
+    /// a name that no column has or that `columns` repeats, a damaged file, or a
+    /// date or a date-time that is not whole, at its row, the problems of the table
+    /// (`value_problems`), and the memory of the columns.
     pub fn from_file<S: Read + Seek>(
         reader: &mut Reader<S>,
         columns: Option<&[&str]>,
         docs: &Snapshot,
-    ) -> Result<(Table, Notes), TableError> {
+    ) -> Result<(Table, Notes), Error> {
+        const READS: Option<&str> = Some("R8::read");
         let contents = reader.contents();
-        let q = &contents.type_name;
+        let q = &contents.type_name.clone();
+        let refused = |why: TableError| why.of_named(READS, q, None);
         let (TypeDef::Table(def), Some(table)) = (contents.def(), &contents.table) else {
             let found = Form::mismatch(ValueKind::Table, None, &format!("a value of `{q}`"));
-            return Err(ValueError::of_form(found, Vec::new()).into());
+            return Err(refused(ValueError::of_form(found, Vec::new()).into()));
         };
         let names: ColumnNames = table.columns.iter().map(|c| c.name.as_str()).collect();
         let at = match columns {
-            Some(asked) => columns_at(&names, asked, "columns")?,
+            Some(asked) => columns_at(&names, asked, "columns").map_err(refused)?,
             None => (0..names.len()).collect(),
         };
         let Extracted {
@@ -77,18 +78,18 @@ impl Table {
             ExtractCall::Read,
         )
         .expect("the type of a raven finds itself");
-        let hash = |q: &QualifiedName| match docs.table_type(q) {
+        let hash = |q: &QualifiedName| match docs.find_table_type(q) {
             Some(of) => of.hash(),
             None => declaration_hash(q, docs),
         };
         let of = if !keeps_type {
             Some(TableType::raven().clone())
         } else if contents.declared_alike(docs, hash) {
-            docs.table_type(q)
+            docs.find_table_type(q)
         } else {
-            Snapshot::new(Arc::new(contents.lookup.clone())).table_type(q)
+            Snapshot::new(Arc::new(contents.lookup.clone())).find_table_type(q)
         };
-        let of = of.ok_or_else(|| ValueError::unknown_type(String::new(), q))?;
+        let of = of.ok_or_else(|| refused(ValueError::unknown_type(String::new(), q).into()))?;
         let rows = table.rows as usize;
         let names = match keeps_columns {
             true => names,
@@ -96,7 +97,7 @@ impl Table {
         };
         let meta = Arc::new(meta.into_owned());
         let read = order.iter().map(|&k| column(reader.column(k), rows));
-        let columns = read.collect::<Result<Vec<_>, _>>()?;
+        let columns = read.collect::<Result<Vec<_>, _>>().map_err(refused)?;
         let made = Table::of_type(
             Some(of.clone()),
             &of.def().columns,
@@ -105,11 +106,11 @@ impl Table {
             columns,
             meta,
         );
-        let made = made.map_err(TableError::Parts)?;
+        let made = made.map_err(TableError::Parts).map_err(refused)?;
         let (view, cache) = (OwnedView::new(&made), &mut RuleCache::new());
         let found = check_access(view, of.name(), &of, cache, Options::default());
         if !found.errors.is_empty() {
-            return Err(TableError::Invalid(found.errors));
+            return Err(TableError::Invalid(found.errors).of_type(READS, &of));
         }
         let notes = Notes {
             changes: found.changes,
@@ -117,7 +118,7 @@ impl Table {
             type_changed,
             ..Notes::default()
         };
-        Ok((made, notes))
+        Ok((made, notes.of(q)))
     }
 }
 
@@ -173,7 +174,7 @@ fn column(cells: Cells<'_>, rows: usize) -> Result<OwnedColumn, TableError> {
             };
         }
     }
-    out.finish()
+    Ok(out.finish()?)
 }
 
 #[cfg(test)]

@@ -341,7 +341,7 @@ impl Snapshot {
 
     /// `name -> table type`: the table type `name` as the declarations hold it,
     /// made once; `None` where they hold no table type of that name.
-    pub fn table_type(&self, name: &QualifiedName) -> Option<TableType> {
+    pub(crate) fn find_table_type(&self, name: &QualifiedName) -> Option<TableType> {
         let def = self.find(name).filter(|t| matches!(t, TypeDef::Table(_)))?;
         let ty = self.compiled(name)?;
         let made = || {

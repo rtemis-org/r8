@@ -8,7 +8,7 @@ use super::extract::check_unique;
 use super::host::{NEW, NewColumn, TEXTS};
 use super::pools::{Pools, pools};
 use super::table::share_levels;
-use super::{OwnedColumn, OwnedView, Table, TableError, TextBuilder, TextColumn};
+use super::{Error, OwnedColumn, OwnedView, Table, TableError, TextBuilder, TextColumn};
 use crate::access::{HostZone, MISSING_CODE, infer_column_type};
 use crate::diagnostic::{Object, Received};
 use crate::ir::TableDef;
@@ -19,6 +19,7 @@ use crate::problem::Syntax;
 use crate::table::bind::{CombinedLevels, bind_refusal, combined_levels, map_codes};
 use crate::table::gather::{CELLS_FOR_THREADS, beside_host};
 use crate::table::join::MAX_ROWS;
+use crate::table_type::Beside;
 
 /// A column of the result to write: its position, the column of each table, in
 /// order, and the combined levels where the tables' levels differ.
@@ -36,25 +37,36 @@ impl Table {
     /// levels ([`combined_levels()`]). One table gives a table that shares its
     /// columns.
     ///
-    /// The refusals: no table ([`TableError::Parts`]); tables that do not bind
-    /// ([`TableError::Refused`]), whose types and rules that differ are written in
-    /// `syntax`; a value of a `unique` column that two tables hold
-    /// ([`TableError::Invalid`]), found before another column is written; and the
-    /// memory of the columns. Each table is valid, and a `unique` column is the one
-    /// constraint that valid tables can break together, so that the other columns and
-    /// the rules are not checked again.
+    /// The refusals: no table (`value_problems_argument`); tables that do not bind,
+    /// whose types and rules that differ are written in `syntax`; a value of a
+    /// `unique` column that two tables hold (`value_problems`), found before
+    /// another column is written; and the memory of the columns. Each table is
+    /// valid, and a `unique` column is the one constraint that valid tables can
+    /// break together, so that the other columns and the rules are not checked
+    /// again.
     pub fn bind(
         tables: &[&Table],
         settings: &Settings,
         syntax: &dyn Syntax,
-    ) -> Result<(Table, Notes), TableError> {
-        let Some(&first) = tables.first() else {
-            return Err(TableError::Parts(
-                "`tables` must hold at least one table, not none".into(),
-            ));
+    ) -> Result<(Table, Notes), Error> {
+        let Some(first) = tables.first() else {
+            let none = "`tables` must hold at least one table, not none";
+            return Err(TableError::Parts(none.into()).into());
         };
-        for t in tables {
-            first.table_type().same(t.table_type())?;
+        first.done("R8::bind", first.bound(tables, settings, syntax))
+    }
+
+    /// The result of [`Table::bind()`] of `tables`, of which the table is the first.
+    fn bound(
+        &self,
+        tables: &[&Table],
+        settings: &Settings,
+        syntax: &dyn Syntax,
+    ) -> Result<(Table, Notes), TableError> {
+        let first = self;
+        for (k, t) in tables.iter().enumerate() {
+            let beside = Beside::First(k + 1);
+            first.table_type().same(t.table_type(), beside)?;
         }
         let combine = checked_bind(tables, first.def(), syntax).map_err(TableError::Refused)?;
         if tables.len() == 1 {
@@ -305,11 +317,11 @@ mod tests {
         snapshot([def(), other])
     }
 
-    fn bind(tables: &[&Table]) -> Result<Table, TableError> {
+    fn bind(tables: &[&Table]) -> Result<Table, Error> {
         bind_on(tables, 1)
     }
 
-    fn bind_on(tables: &[&Table], threads: usize) -> Result<Table, TableError> {
+    fn bind_on(tables: &[&Table], threads: usize) -> Result<Table, Error> {
         let settings = Settings {
             threads,
             ..Settings::default()
@@ -367,17 +379,17 @@ mod tests {
     fn a_bind_refuses_no_table_a_repeated_cell_and_another_type() {
         let x = visits(&[1, 2], &[None, Some("four")], &[1, 1], &["a"]);
         let y = visits(&[2], &[Some("n")], &[1], &["a"]);
-        match bind(&[&x, &y]) {
+        match bind(&[&x, &y]).map_err(TableError::from) {
             Err(TableError::Invalid(e)) => {
                 assert_eq!((e[0].code, &*e[0].path), ("not_unique", "/id/2"));
             }
             other => panic!("{other:?}"),
         }
-        assert!(matches!(bind(&[]), Err(TableError::Parts(_))));
+        assert!(matches!(bind(&[]).unwrap_err().why(), TableError::Parts(_)));
         let columns = y.columns().to_vec();
         let (names, meta) = (y.names().clone(), y.metadata().clone());
         let y = made("t::Other", &docs(), 1, names, columns, meta);
-        match bind(&[&x, &y.unwrap()]) {
+        match bind(&[&x, &y.unwrap()]).map_err(TableError::from) {
             Err(TableError::Refused(r)) => assert_eq!(r.code(), "bind_type"),
             other => panic!("{other:?}"),
         }
@@ -401,6 +413,9 @@ mod tests {
         let (names, meta) = (x.names().clone(), x.metadata().clone());
         let y = made("t::Visit", &other, 1, names, x.columns().to_vec(), meta).unwrap();
         let made = Table::bind(&[&x, &y], &Settings::default(), &RSyntax);
-        assert!(matches!(made, Err(TableError::Other(_))), "{made:?}");
+        assert!(
+            matches!(made.as_ref().map_err(Error::why), Err(TableError::Other(_))),
+            "{made:?}"
+        );
     }
 }

@@ -2,7 +2,7 @@
 
 use super::extract::taken;
 use super::results::part_table;
-use super::{Notes, OwnedColumn, OwnedView, Settings, Table, TableError};
+use super::{Error, Notes, OwnedColumn, OwnedView, Settings, Table, TableError};
 use crate::access::column_type;
 use crate::diagnostic::relations::{Operation, OperationRefused};
 use crate::name_index::NameIndex;
@@ -27,15 +27,24 @@ impl Table {
     /// rows of the table whether it writes one cell or many. One call that writes
     /// every row copies each column once; one call of each row copies it each time.
     ///
-    /// The refusals: a row that the table lacks ([`TableError::Index`]); a column that
-    /// it lacks, and another number of cells than one or that of `rows`
-    /// ([`TableError::Write`]); the problems of the cells and of the rules, each at its
-    /// row ([`TableError::Invalid`]); and the memory of the columns.
+    /// The refusals: a row that the table lacks; a column that it lacks, and
+    /// another number of cells than one or that of `rows`; the problems of the
+    /// cells and of the rules, each at its row (`value_problems`); and the memory
+    /// of the columns.
     pub fn write_cells(
         &self,
         rows: &[u32],
         cells: &[(&str, &OwnedColumn)],
         _settings: &Settings,
+    ) -> Result<(Table, Notes), Error> {
+        self.done("R8::write_cells", self.written(rows, cells))
+    }
+
+    /// The result of [`Table::write_cells()`].
+    fn written(
+        &self,
+        rows: &[u32],
+        cells: &[(&str, &OwnedColumn)],
     ) -> Result<(Table, Notes), TableError> {
         let (x, def) = (self, self.def());
         self.has_rows(rows)?;
