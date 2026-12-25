@@ -79,6 +79,32 @@ pub(crate) fn nearest_file(path: &str) -> Option<String> {
     Some(path.with_file_name(near).to_str()?.to_string())
 }
 
+/// The paths of the directories, each with `/` after it, and of the table files in
+/// the directory of `path`, as `path` begins, in code-point order.
+pub(crate) fn beside(path: &str) -> impl Iterator<Item = String> {
+    let directory = path.rfind('/').map_or("", |i| &path[..=i]);
+    let place = if directory.is_empty() { "." } else { directory };
+    let entries = std::fs::read_dir(place).into_iter().flatten().flatten();
+    let named = entries.filter_map(|e| {
+        let name = e.file_name().into_string().ok()?;
+        if name.starts_with('.') {
+            return None;
+        }
+        // A link to a directory is one.
+        if e.path().is_dir() {
+            return Some(format!("{directory}{name}/"));
+        }
+        let whole = name.strip_suffix(".gz").unwrap_or(&name);
+        let is_table = [".csv", ".tsv", ".parquet"]
+            .iter()
+            .any(|e| whole.ends_with(e));
+        is_table.then(|| format!("{directory}{name}"))
+    });
+    let mut found: Vec<String> = named.collect();
+    found.sort();
+    found.into_iter()
+}
+
 /// Says what to do with the file `path`, which a read or a write refuses by `error`,
 /// where the core's words leave it open.
 pub(crate) fn advise(error: &mut Diagnostic, path: Option<&str>) {

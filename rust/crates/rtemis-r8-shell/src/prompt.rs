@@ -2,14 +2,16 @@
 
 use std::borrow::Cow;
 use std::io::{self, BufRead, IsTerminal, Write};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use reedline::{
-    Color, EditMode, Emacs, FileBackedHistory, Highlighter, History, HistoryItem, HistoryItemId,
-    HistorySessionId, PromptEditMode, PromptHistorySearch, PromptHistorySearchStatus, Reedline,
-    ReedlineEvent, ReedlineRawEvent, SearchQuery, Signal, StyledText, ValidationResult, Validator,
+    Color, ColumnarMenu, Completer, CompletionResult, EditMode, Emacs, FileBackedHistory,
+    Highlighter, History, HistoryItem, HistoryItemId, HistorySessionId, MenuBuilder,
+    PromptEditMode, PromptHistorySearch, PromptHistorySearchStatus, Reedline, ReedlineEvent,
+    ReedlineMenu, ReedlineRawEvent, SearchQuery, Signal, Span, StyledText, Suggestion,
+    ValidationResult, Validator, default_emacs_keybindings,
 };
 use rtemis_r8_shell::{Highlight, Session};
 
@@ -23,20 +25,37 @@ const FIRST: &str = "r8> ";
 const FURTHER: &str = "  > ";
 /// What stands before a command of the system's shell.
 const SHELL: &str = "shell> ";
+/// The name of the menu of completions, which the key Tab opens.
+const MENU: &str = "completions";
 
 /// What the parts of the editor share: which of the prompt's two modes takes the
-/// line.
+/// line, and what the key Tab completes.
 #[derive(Default)]
 struct Mode {
     /// Whether the line is a command of the system's shell.
     shell: AtomicBool,
     /// Whether the line is empty, as it was last drawn and no key since changed.
     empty: AtomicBool,
+    /// Whether no key was read since the line was last drawn.
+    drawn: AtomicBool,
+    /// The session, and the line and its cursor as they were last drawn.
+    line: Mutex<(Session, String, usize)>,
 }
 
 impl Mode {
     fn is_shell(&self) -> bool {
         self.shell.load(Relaxed)
+    }
+
+    fn line(&self) -> std::sync::MutexGuard<'_, (Session, String, usize)> {
+        self.line.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether the line as it was last drawn has a completion, without which no menu
+    /// opens.
+    fn has_completion(&self) -> bool {
+        let (session, text, cursor) = &*self.line();
+        !session.completions(text, *cursor).is_empty()
     }
 }
 
@@ -68,7 +87,7 @@ fn read_edited() -> io::Result<()> {
     let mut editor = Reedline::create()
         .with_validator(Box::new(Whole(mode.clone())))
         .with_edit_mode(Box::new(Keys {
-            emacs: Emacs::default(),
+            emacs: Emacs::new(keys()),
             mode: mode.clone(),
         }))
         .with_history(Box::new(Lines {
@@ -77,10 +96,21 @@ fn read_edited() -> io::Result<()> {
             shell: FileBackedHistory::default(),
         }))
         .with_ansi_colors(colors(std::env::var_os("NO_COLOR").as_deref()))
+        .with_menu(ReedlineMenu::EngineCompleter(Box::new(
+            ColumnarMenu::default()
+                .with_name(MENU)
+                .with_marker(FIRST)
+                .with_word_chars("_\"./"),
+        )))
+        // The one completion, and the start that all have, need no choice.
+        .with_quick_completions(true)
+        .with_partial_completions(true)
         .use_bracketed_paste(true);
     loop {
         // A copy of a session shares its tables.
         editor = editor.with_highlighter(Box::new(Colors(session.clone(), mode.clone())));
+        editor = editor.with_completer(Box::new(Names(session.clone(), mode.clone())));
+        mode.line().0 = session.clone();
         match editor.read_line(&Marks(mode.clone()))? {
             Signal::Success(text) if mode.is_shell() => system.run(&text),
             Signal::Success(text) if !enter(&mut session, &mut system, &text) => return Ok(()),
@@ -183,6 +213,42 @@ impl Validator for Whole {
     }
 }
 
+/// The keys of Emacs, with Tab for the menu of completions and its next line, and
+/// Shift-Tab for the line before.
+fn keys() -> reedline::Keybindings {
+    let mut keys = default_emacs_keybindings();
+    let open = ReedlineEvent::UntilFound(vec![
+        ReedlineEvent::Menu(MENU.into()),
+        ReedlineEvent::MenuNext,
+    ]);
+    keys.add_binding(KeyModifiers::NONE, KeyCode::Tab, open);
+    keys.add_binding(
+        KeyModifiers::SHIFT,
+        KeyCode::BackTab,
+        ReedlineEvent::MenuPrevious,
+    );
+    keys
+}
+
+/// What the line of r8 can go on with, and none of the system's shell.
+struct Names(Session, Arc<Mode>);
+
+impl Completer for Names {
+    fn complete(&mut self, text: &str, cursor: usize) -> CompletionResult {
+        if self.1.is_shell() {
+            return CompletionResult::fresh(Vec::new());
+        }
+        let suggestion = |c: rtemis_r8_shell::Completion| Suggestion {
+            span: Span::new(c.at.start as usize, c.at.end as usize),
+            value: c.text,
+            description: Some(c.about).filter(|a| !a.is_empty()),
+            ..Suggestion::default()
+        };
+        let found = self.0.completions(text, cursor);
+        CompletionResult::fresh(found.into_iter().map(suggestion).collect::<Vec<_>>())
+    }
+}
+
 /// The keys of the editor, of which `;` at an empty line of r8 goes to the
 /// system's shell, and Backspace at an empty line there goes back.
 struct Keys {
@@ -195,6 +261,7 @@ impl EditMode for Keys {
         let event = Event::from(event);
         // The keys of one read are parsed before the line is drawn again.
         let was_empty = self.mode.empty.swap(false, Relaxed);
+        let was_drawn = self.mode.drawn.swap(false, Relaxed);
         let to = match &event {
             Event::Key(KeyEvent {
                 code,
@@ -211,6 +278,10 @@ impl EditMode for Keys {
             self.mode.shell.store(to, Relaxed);
             self.mode.empty.store(true, Relaxed);
             return ReedlineEvent::Repaint;
+        }
+        let is_tab = matches!(&event, Event::Key(k) if k.code == KeyCode::Tab);
+        if is_tab && (self.mode.is_shell() || was_drawn && !self.mode.has_completion()) {
+            return ReedlineEvent::None;
         }
         match ReedlineRawEvent::try_from(event) {
             Ok(event) => self.emacs.parse_event(event),
@@ -296,6 +367,11 @@ struct Colors(Session, Arc<Mode>);
 impl Highlighter for Colors {
     fn highlight(&self, text: &str, cursor: usize) -> StyledText {
         self.1.empty.store(text.is_empty(), Relaxed);
+        self.1.drawn.store(true, Relaxed);
+        {
+            let mut line = self.1.line();
+            (line.1, line.2) = (text.to_string(), cursor);
+        }
         let mut styled = StyledText::new();
         let parts = match text.trim() {
             _ if self.1.is_shell() => vec![(Highlight::Plain, text)],

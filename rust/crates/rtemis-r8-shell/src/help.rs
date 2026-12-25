@@ -112,6 +112,13 @@ const HELP: [About; 10] = [
     ),
 ];
 
+/// The purpose of `function`, after its name: "keeps the rows where a condition is
+/// true".
+pub(crate) fn purpose(function: &str) -> &'static str {
+    let about = HELP.iter().find(|a| a.name == function);
+    about.map_or("", |a| a.does)
+}
+
 /// An example of `function` that shows the form of its arguments.
 pub(crate) fn example(function: &str) -> Option<&'static str> {
     let about = HELP.iter().find(|a| a.name == function)?;
@@ -192,7 +199,7 @@ impl Session {
 
 /// What the parameter `p` takes, and what stands for it where a call leaves it
 /// out.
-fn takes(function: &str, p: &ParamDef) -> String {
+pub(crate) fn takes(function: &str, p: &ParamDef) -> String {
     let takes = Takes::of(p);
     let (ty, default, is_optional) = match p {
         ParamDef::Full(p) => (p.ty.as_ref(), p.default.as_deref(), p.decided_default),
@@ -313,6 +320,7 @@ A cell without a value is `missing`, and `is_missing(crp)` tests for it.
 Commands:
   :help        prints this text
   :quit        ends r8, as Ctrl-D does
+  Tab          completes a word, or lists what can stand there
   ;            goes to the system's shell; Backspace at an empty line goes back
   Ctrl-C       clears the line, or stops the statement that runs"
 }

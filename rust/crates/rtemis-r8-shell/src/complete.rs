@@ -1,0 +1,597 @@
+//! What a text can go on with at the cursor: functions, columns, names of the
+//! session, arguments, their values, and files.
+
+use rtemis_r8::ir::{FieldType, ParamDef};
+use rtemis_r8::layout::short_type;
+use rtemis_r8::name::{QualifiedName, is_identifier};
+use rtemis_r8_lang::{SourceSpan, StatementKind, parse};
+use rtemis_r8_parser::{Form, Mode, Operator, Token, Tokens, r8_spelling};
+
+use crate::Transcript;
+use crate::call::{FUNCTIONS, Takes};
+use crate::session::{Run, SYNTAX, Session};
+use crate::value::{Table, Value};
+use crate::{files, help};
+
+/// A text that the statement at the cursor can go on with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Completion {
+    /// The text, such as `filter(`, `crp`, or `"left"`.
+    pub text: String,
+    /// The part of the statement that `text` replaces, which ends at the cursor or
+    /// at the quote after it.
+    pub at: SourceSpan,
+    /// What the text names: the type of a column, the purpose of a function, or
+    /// the values that an argument takes; empty where the text says so itself.
+    pub about: String,
+}
+
+/// A bracket that is open at the cursor, or the statement itself.
+struct Open {
+    of: Within,
+    /// Where the value or the argument at the cursor begins.
+    start: usize,
+    /// Where the last `|>` of that value begins.
+    pipe: Option<usize>,
+}
+
+enum Within {
+    /// The statement, a list, or parentheses in a calculation.
+    Value,
+    List,
+    /// Braces, and whether the cursor is after the `:` of an entry.
+    Record {
+        in_entry: bool,
+    },
+    Call(OpenCall),
+}
+
+/// A call of one of the shell's functions, up to the cursor.
+#[derive(Default)]
+struct OpenCall {
+    function: String,
+    /// The text before the `|>` of the call.
+    piped: Option<String>,
+    /// The names and the texts of the arguments before the one at the cursor.
+    before: Vec<(Option<String>, String)>,
+    /// The name of the argument at the cursor.
+    name: Option<String>,
+}
+
+impl OpenCall {
+    /// The parameter of `params` that takes the argument at the cursor.
+    fn parameter<'a>(&self, params: &'a [ParamDef]) -> Option<&'a ParamDef> {
+        match &self.name {
+            Some(n) => params.iter().find(|p| p.name() == n),
+            None => params.get(usize::from(self.piped.is_some()) + self.before.len()),
+        }
+    }
+
+    /// The text that the call gives for the parameter `name` of `params`.
+    fn given(&self, params: &[ParamDef], name: &str) -> Option<&str> {
+        let of_name = |(n, _): &&(Option<String>, String)| n.as_deref() == Some(name);
+        if let Some((_, text)) = self.before.iter().find(of_name) {
+            return Some(text);
+        }
+        let place = params.iter().position(|p| p.name() == name)?;
+        let mut unnamed = self.before.iter().filter(|(n, _)| n.is_none());
+        match (&self.piped, place) {
+            (Some(piped), 0) => Some(piped),
+            (Some(_), place) => unnamed.nth(place - 1).map(|(_, t)| &**t),
+            (None, place) => unnamed.nth(place).map(|(_, t)| &**t),
+        }
+    }
+}
+
+/// The texts of one place and what each names.
+type Found = Vec<(String, String)>;
+
+impl Session {
+    /// `(text, cursor) -> completions`: what `text` can go on with at the byte
+    /// `cursor`, in the order in which a menu shows it: functions, the columns of
+    /// the table that the call at the cursor takes, the names of the session, the
+    /// arguments of the call, the values of an argument that takes a few, and the
+    /// files of a directory. The steps of a pipeline before the cursor run over
+    /// tables without rows, and read and write no file.
+    pub fn completions(&self, text: &str, cursor: usize) -> Vec<Completion> {
+        let Some(before) = text.get(..cursor) else {
+            return Vec::new();
+        };
+        let Some((start, in_string)) = word(before) else {
+            return Vec::new();
+        };
+        let mut end = cursor;
+        if in_string && text[cursor..].starts_with('"') {
+            end += 1;
+        }
+        let typed = before[start..].trim_start_matches('"');
+        let found = self.found(before, start, in_string).unwrap_or_default();
+        let at = SourceSpan {
+            start: start as u32,
+            end: end as u32,
+        };
+        let is_meant = |t: &str| {
+            let of = t.trim_start_matches(['[', '"', '`']);
+            of.starts_with(typed) && t != &before[start..]
+        };
+        let found = found.into_iter().filter(|(t, _)| is_meant(t));
+        let completion = |(text, about)| Completion { text, at, about };
+        found.map(completion).collect()
+    }
+
+    /// What can stand in `text` at the byte `start`, where a word begins, or a
+    /// string where `in_string`.
+    fn found(&self, text: &str, start: usize, in_string: bool) -> Option<Found> {
+        let (open, last) = opened(&text[..start])?;
+        let typed = &text[start..];
+        if last.is("@") {
+            return Some(self.held(|_| true));
+        }
+        if last.is("|>") && !in_string {
+            let steps = FUNCTIONS.iter().filter(|f| **f != "read_table");
+            return Some(steps.map(|f| function(f)).collect());
+        }
+        // An operator, and no value, follows a value.
+        let is_value = match &last {
+            Token::Name(_) | Token::Number(..) | Token::String(_) | Token::QuotedName(_) => true,
+            t => [")", "]", "}", ".", "::"].iter().any(|p| t.is(p)),
+        };
+        if is_value {
+            return None;
+        }
+        let place = open.iter().rposition(|o| matches!(o.of, Within::Call(_)));
+        let Some(place) = place else {
+            let mut found = self.held(|_| true);
+            found.extend(FUNCTIONS.iter().map(|f| function(f)));
+            return (!in_string && open.len() == 1).then_some(found);
+        };
+        let Within::Call(call) = &open[place].of else {
+            return None;
+        };
+        let inside = open.get(place + 1).map(|o| &o.of);
+        // Whether the cursor is where an argument begins.
+        let begins = inside.is_none() && text[open[place].start..start].trim().is_empty();
+        let q = QualifiedName::parse(&format!("R8::{}", call.function)).ok()?;
+        let (params, ..) = self.declared(&q)?;
+        let mut found = match call.parameter(params) {
+            Some(p) => self.of_parameter(call, params, p, inside, begins, typed),
+            None => Vec::new(),
+        };
+        if begins && !in_string && call.name.is_none() {
+            let is_open = |(i, p): &(usize, &ParamDef)| {
+                files::is_carried(&call.function, p)
+                    && !matches!(Takes::of(p), Takes::Unread)
+                    && call.given(params, p.name()).is_none()
+                    && (*i > 0 || call.piped.is_none())
+            };
+            let names = params.iter().enumerate().filter(is_open);
+            let named = |(_, p): (usize, &ParamDef)| {
+                (
+                    format!("{} = ", p.name()),
+                    help::takes(&call.function, p).replace('`', ""),
+                )
+            };
+            found.extend(names.map(named));
+        }
+        Some(found)
+    }
+
+    /// What the parameter `p` of `call` takes at the cursor: `inside` is the first
+    /// bracket that is open in its argument, and `typed` the word at the cursor.
+    fn of_parameter(
+        &self,
+        call: &OpenCall,
+        params: &[ParamDef],
+        p: &ParamDef,
+        inside: Option<&Within>,
+        begins: bool,
+        typed: &str,
+    ) -> Found {
+        let in_string = typed.starts_with('"');
+        let columns = |of: &str| {
+            let table = call.given(params, of).and_then(|t| self.table_of(t));
+            table.map_or_else(Vec::new, |t| columns_of(&t))
+        };
+        let calculation = || {
+            let mut found = columns("x");
+            for (name, _) in &mut found {
+                *name = bare(name);
+            }
+            // The functions are many: they wait for the first letter.
+            if !typed.is_empty() {
+                found.extend(functions());
+            }
+            found
+        };
+        match (Takes::of(p), inside) {
+            (Takes::Table, None) if begins && !in_string => {
+                self.held(|v| matches!(v, Value::Table(_)))
+            }
+            (Takes::Condition, _) if !in_string => calculation(),
+            (Takes::Entries, Some(Within::Record { in_entry: true })) if !in_string => {
+                calculation()
+            }
+            // An entry of `set()` that takes the place of a column.
+            (Takes::Entries, Some(Within::Record { in_entry: false }))
+                if !in_string && call.function == "set" =>
+            {
+                let mut found = columns("x");
+                for (name, _) in &mut found {
+                    *name = format!("{}: ", bare(name));
+                }
+                found
+            }
+            (Takes::Strings { columns: true }, None | Some(Within::List)) => {
+                let of = match p {
+                    ParamDef::Full(p) => p.columns_of.as_deref().unwrap_or("x"),
+                    ParamDef::Name(_) => "x",
+                };
+                let mut found = columns(of);
+                // The keys of a join are columns of both tables.
+                if (&*call.function, p.name()) == ("join", "by")
+                    && let Some(y) = call.given(params, "y").and_then(|t| self.table_of(t))
+                {
+                    found.retain(|(name, _)| y.names().iter().any(|n| n == name));
+                }
+                for (name, _) in &mut found {
+                    *name = match inside {
+                        None => format!("[{}]", SYNTAX.string(name)),
+                        Some(_) => SYNTAX.string(name),
+                    };
+                }
+                match inside {
+                    None if !begins => Vec::new(),
+                    _ => found,
+                }
+            }
+            (Takes::Constant, None) if begins => constants(p, typed),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The names of the session whose values are `wanted`.
+    fn held(&self, wanted: impl Fn(&Value) -> bool) -> Found {
+        let held = self.names().filter_map(|n| Some((n, self.get(n)?)));
+        let held = held.filter(|(_, v)| wanted(v));
+        held.map(|(n, v)| (n.to_string(), v.summary())).collect()
+    }
+
+    /// The table that `text` gives, without its rows: a name, a call, or a
+    /// pipeline that reads and writes no file.
+    fn table_of(&self, text: &str) -> Option<Table> {
+        if ["read_table", "write_table"]
+            .iter()
+            .any(|f| text.contains(f))
+        {
+            return None;
+        }
+        let script = parse(text).ok()?;
+        let [s] = script.statements() else {
+            return None;
+        };
+        let StatementKind::Value(v) = s.kind() else {
+            return None;
+        };
+        let mut empty = self.clone();
+        for name in self.names() {
+            if let Some(Value::Table(t)) = self.get(name) {
+                empty.bind(name, Value::Table(t.slice(0..0)));
+            }
+        }
+        let mut run = Run {
+            text,
+            at: s.span(),
+            sink: &mut Transcript::default(),
+        };
+        match empty.value(v, &mut run) {
+            Ok(Value::Table(t)) => Some(t),
+            _ => None,
+        }
+    }
+}
+
+/// Where the word before the cursor, the end of `text`, begins, and whether it is
+/// a string without its end; `None` in a comment, a number, and a name in
+/// backticks.
+fn word(text: &str) -> Option<(usize, bool)> {
+    // The quote that is open, and its place.
+    let mut quote: Option<(char, usize)> = None;
+    let mut chars = text.char_indices();
+    while let Some((i, c)) = chars.next() {
+        match (quote, c) {
+            (Some(_), '\\') => {
+                chars.next();
+            }
+            (Some((q, _)), _) if c == q => quote = None,
+            (None, '"' | '`') => quote = Some((c, i)),
+            (None, '#') => {
+                chars.find(|(_, c)| *c == '\n')?;
+            }
+            _ => {}
+        }
+    }
+    match quote {
+        Some(('"', at)) => Some((at, true)),
+        Some(_) => None,
+        None => {
+            let is_part = |c: char| c.is_alphanumeric() || c == '_';
+            let start = text.trim_end_matches(is_part).len();
+            (!text[start..].starts_with(|c: char| c.is_ascii_digit())).then_some((start, false))
+        }
+    }
+}
+
+/// The brackets that `text` leaves open, the statement first, and the last token
+/// of `text`; `None` where it has a token that r8 lacks.
+fn opened(text: &str) -> Option<(Vec<Open>, Token)> {
+    let value = |start| Open {
+        of: Within::Value,
+        start,
+        pipe: None,
+    };
+    let mut tokens = Tokens::new(text, Mode::Statements).ok()?;
+    let mut open = vec![value(0)];
+    // The two tokens before the one that is read.
+    let (mut first, mut last) = (Token::LineEnd, Token::LineEnd);
+    loop {
+        let (token, at) = tokens.next();
+        let (start, end) = (at.start as usize, at.end as usize);
+        let top = open.last_mut()?;
+        let go_on = |top: &mut Open| (top.start, top.pipe) = (end, None);
+        match &token {
+            Token::End => return Some((open, last)),
+            // A line that `|>` ends goes on.
+            Token::LineEnd if last.is("|>") => continue,
+            Token::LineEnd => go_on(top),
+            t if t.is("|>") => top.pipe = Some(start),
+            t if t.is("(") => {
+                let of = match &last {
+                    Token::Name(n) if FUNCTIONS.contains(&n.as_str()) => {
+                        let piped = top.pipe.filter(|_| first.is("|>"));
+                        Within::Call(OpenCall {
+                            function: n.clone(),
+                            piped: piped.map(|p| text[top.start..p].trim().to_string()),
+                            ..OpenCall::default()
+                        })
+                    }
+                    _ => Within::Value,
+                };
+                open.push(Open { of, ..value(end) });
+            }
+            t if t.is("[") => open.push(Open {
+                of: Within::List,
+                ..value(end)
+            }),
+            t if t.is("{") => open.push(Open {
+                of: Within::Record { in_entry: false },
+                ..value(end)
+            }),
+            t if [")", "]", "}"].iter().any(|p| t.is(p)) => {
+                open.pop();
+            }
+            t if t.is(",") => {
+                match &mut top.of {
+                    Within::Call(c) => {
+                        let written = text[top.start..start].trim().to_string();
+                        c.before.push((c.name.take(), written));
+                    }
+                    Within::Record { in_entry } => *in_entry = false,
+                    _ => {}
+                }
+                go_on(top);
+            }
+            t if t.is("=") => {
+                if let (Within::Call(c), Token::Name(n)) = (&mut top.of, &last) {
+                    c.name = Some(n.clone());
+                }
+                go_on(top);
+            }
+            t if t.is(":") => {
+                if let Within::Record { in_entry } = &mut top.of {
+                    *in_entry = true;
+                }
+                go_on(top);
+            }
+            _ => {}
+        }
+        first = std::mem::replace(&mut last, token);
+    }
+}
+
+/// The columns of `t` and their types.
+fn columns_of(t: &Table) -> Found {
+    let types = t.columns().iter().map(|c| {
+        // A column of the default type of its kind stores none.
+        let ty = c.stored_type().or_else(|| c.kind().default_type());
+        ty.map_or_else(String::new, |ty| short_type(&ty, None))
+    });
+    t.names().iter().map(str::to_string).zip(types).collect()
+}
+
+/// The name of a column as a calculation writes it.
+fn bare(name: &str) -> String {
+    match is_identifier(name) {
+        true => name.to_string(),
+        false => format!("`{}`", name.replace('\\', "\\\\").replace('`', "\\`")),
+    }
+}
+
+/// The function `name` of the shell and its purpose.
+fn function(name: &str) -> (String, String) {
+    (format!("{name}("), help::purpose(name).to_string())
+}
+
+/// The functions of a calculation.
+fn functions() -> Found {
+    let names = Operator::ALL.iter();
+    let names = names.filter_map(|op| r8_spelling(*op, Form::Function));
+    let mut names: Vec<_> = names.map(|f| (format!("{f}("), String::new())).collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// The values of the parameter `p` where it takes a few, and the files where it
+/// takes a path.
+fn constants(p: &ParamDef, typed: &str) -> Found {
+    let quoted = |v: &str| (SYNTAX.string(v), String::new());
+    match p.ty() {
+        _ if p.name() == "file" => {
+            let files = files::beside(typed.trim_start_matches('"'));
+            let quoted = |path: String| match path.ends_with('/') {
+                // The path goes on.
+                true => format!("\"{path}"),
+                false => SYNTAX.string(&path),
+            };
+            files.map(|f| (quoted(f), String::new())).collect()
+        }
+        Some(FieldType::Character(t)) => t.values.iter().flatten().map(|v| quoted(v)).collect(),
+        Some(FieldType::Logical) => ["true", "false"]
+            .map(|v| (v.to_string(), String::new()))
+            .into(),
+        _ => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The completions of `text` at its `‸`, in a session with two tables, a
+    /// number, and a column whose name is no identifier.
+    fn at(text: &str) -> Vec<String> {
+        let mut session = Session::new();
+        let place = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions/files");
+        let read = format!(
+            "labs = read_table(\"{place}/labs.csv\")
+             sites = read_table(\"{place}/sites.csv\") |> rename([\"beds\"], [\"n beds\"])
+             cutoff = 10"
+        );
+        let read = session.run(&read, &mut Transcript::default());
+        read.unwrap_or_else(|f| panic!("{}", f.error.headline));
+        let cursor = text.find('‸').expect("a cursor");
+        let text = text.replace('‸', &place[..0]);
+        let found = session.completions(&text, cursor);
+        found.into_iter().map(|c| c.text).collect()
+    }
+
+    #[test]
+    fn a_statement_and_a_step_take_a_function() {
+        assert_eq!(at("la‸"), ["labs"]);
+        assert_eq!(at("x = r‸"), ["read_table(", "rename("]);
+        assert_eq!(at("labs |> s‸"), ["select(", "set(", "sort(", "summarize("]);
+        assert_eq!(at("labs |>\n  dr‸"), ["drop("]);
+        assert_eq!(at("labs |> ‸").len(), 9);
+        assert_eq!(at("labs ‸"), [""; 0]);
+        assert_eq!(at("labs |> filter(crp > 1‸"), [""; 0]);
+        assert_eq!(at("labs # l‸"), [""; 0]);
+    }
+
+    /// The columns are those that the steps before the cursor give.
+    #[test]
+    fn a_calculation_takes_the_columns_of_its_own_table() {
+        assert_eq!(at("labs |> filter(ce‸"), ["ceiling("]);
+        assert_eq!(
+            at("filter(labs, crp > 1 && a‸ge)"),
+            [
+                "age",
+                "abs(",
+                "add(",
+                "all(",
+                "and(",
+                "any(",
+                "as_double(",
+                "as_integer("
+            ]
+        );
+        assert_eq!(
+            at("labs |> select([\"id\", \"age\"]) |> filter(‸"),
+            ["id", "age", "rule = ", "n_threads = ", "verbosity = "]
+        );
+        assert_eq!(
+            at("labs |> set({ratio: crp / age}) |> filter(log(ra‸"),
+            ["ratio"]
+        );
+        assert_eq!(
+            at("labs |> join(sites |> filter(‸"),
+            [
+                "site",
+                "city",
+                "`n beds`",
+                "rule = ",
+                "n_threads = ",
+                "verbosity = "
+            ]
+        );
+        assert_eq!(
+            at("labs |> join(sites |> filter(city == \"Oslo\"), by = [\"site\"]) |> filter(ci‸"),
+            ["city"]
+        );
+        assert_eq!(at("labs |> set({log_crp: log(cr‸"), ["crp"]);
+        assert_eq!(at("labs |> set({cr‸"), ["crp: "]);
+        assert_eq!(at("labs |> summarize({m: mean(ag‸"), ["age"]);
+        assert_eq!(at("labs |> filter(crp > @‸"), ["labs", "sites", "cutoff"]);
+        assert_eq!(at("labs |> filter(crp ‸"), [""; 0]);
+        assert_eq!(at("nothing_here |> filter(cr‸"), [""; 0]);
+    }
+
+    #[test]
+    fn a_list_takes_the_names_of_columns_as_strings() {
+        assert_eq!(at("labs |> select([\"id\", \"v‸\"])"), ["\"visit\""]);
+        assert_eq!(at("labs |> select([v‸"), ["\"visit\""]);
+        assert_eq!(at("labs |> summarize({n: n()}, by = s‸"), ["[\"site\"]"]);
+        assert_eq!(at("labs |> join(sites, by = [‸"), ["\"site\""]);
+        assert_eq!(
+            at("labs |> join(sites, by = [\"site\"], by_y = [\"c‸"),
+            ["\"city\""]
+        );
+    }
+
+    #[test]
+    fn a_call_takes_its_arguments_and_their_values() {
+        assert_eq!(at("labs |> join(sites, ho‸"), ["how = "]);
+        assert_eq!(at("labs |> join(sites, how = \"left\", ho‸"), [""; 0]);
+        assert_eq!(at("labs |> join(sites, how = \"s‸\")"), ["\"semi\""]);
+        assert_eq!(at("labs |> join(sites, how = ‸").len(), 6);
+        assert_eq!(at("labs |> join(l‸"), ["labs"]);
+        assert_eq!(
+            at("labs |> write_table(\"a.csv\", overwrite = ‸"),
+            ["true", "false"]
+        );
+    }
+
+    #[test]
+    fn a_path_takes_the_table_files_of_its_directory() {
+        let place = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions");
+        let path = |p: &str| format!("\"{place}/{p}");
+        assert_eq!(at(&format!("read_table({}‸", path("fi"))), [path("files/")]);
+        assert_eq!(
+            at(&format!("read_table({}‸\")", path("files/s"))),
+            [path("files/sites.csv\"")]
+        );
+    }
+
+    /// The part that a completion replaces is the word, or the string with its
+    /// quotes.
+    #[test]
+    fn a_completion_states_its_place() {
+        let session = Session::new();
+        let text = "read_t = 1";
+        let found = session.completions(text, 6);
+        assert_eq!((found[0].at.start, found[0].at.end), (0, 6));
+        assert_eq!(found[0].about, "reads a CSV, TSV, or Parquet file");
+    }
+
+    #[test]
+    fn a_column_states_its_type() {
+        let mut session = Session::new();
+        let place = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions/files/labs.csv");
+        let read = format!("labs = read_table(\"{place}\")");
+        assert!(session.run(&read, &mut Transcript::default()).is_ok());
+        let text = "labs |> join(labs, by = [\"id\"], suffix_y = \"_y\") |> filter(v";
+        let found = session.completions(text, text.len());
+        let found: Vec<_> = found.iter().map(|c| (&*c.text, &*c.about)).collect();
+        assert_eq!(found[..2], [("visit", "Date"), ("visit_y", "Date")]);
+    }
+}

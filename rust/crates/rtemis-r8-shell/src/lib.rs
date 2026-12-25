@@ -17,6 +17,7 @@
 
 mod calculation;
 mod call;
+mod complete;
 mod files;
 mod habits;
 mod help;
@@ -31,6 +32,7 @@ mod suggest;
 mod tables;
 mod value;
 
+pub use complete::Completion;
 pub use highlight::Highlight;
 pub use output::{Output, Sink, Transcript, message_text};
 pub use session::{Failure, Session};
