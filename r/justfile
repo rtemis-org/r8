@@ -359,8 +359,9 @@ update-crates:
     R8_CRATES_PATH= R8_ORACLE= just check --as-cran
     @just _msg "Done"
 
-# The archive leaves out the crates' tests, benchmarks, and examples. The recipe
-# writes LICENSE.note and inst/AUTHORS as well.
+# The archive leaves out the crates' tests, benchmarks, examples, and documents,
+# but for the licenses (tools/trim-vendor.R). The recipe writes LICENSE.note and
+# inst/AUTHORS as well.
 # Vendor the Rust crates into src/rust/vendor.tar.xz
 vendor:
     #!/usr/bin/env bash
