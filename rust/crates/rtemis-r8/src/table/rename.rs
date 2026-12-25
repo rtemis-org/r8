@@ -56,6 +56,7 @@ pub struct Renamed {
 
 /// A rename that the call or the values of `x` refuse.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum RenameRefusal {
     /// `from`, an index that asks for no column of `x` once each: the record
     /// of the index that every call of columns shares.

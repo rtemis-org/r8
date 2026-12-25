@@ -89,6 +89,7 @@ impl<'a, A> std::ops::Deref for NamedKeyColumns<'a, A> {
 /// Why the key columns of a table do not read ([`key_columns()`]): a key, or
 /// the table. A computation states it as [`NotComputed`].
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum KeysNotRead {
     /// A key named twice, that is no column, or whose cells do not read.
     Key(KeyError),

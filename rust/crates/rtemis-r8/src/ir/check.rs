@@ -2396,6 +2396,7 @@ pub fn check_function(doc: &IrDocument, index: usize) -> Vec<DeclError> {
 
 /// A refusal of R's source of a declaration ([`check_r_source`]).
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum RSourceRefusal {
     /// A constant that R's source cannot spell (`rule_constant_unspellable`).
     Constant(crate::diagnostic::messages::r_package::RuleConstantUnspellable),

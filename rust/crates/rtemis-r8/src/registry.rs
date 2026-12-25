@@ -105,6 +105,7 @@ impl Outcome {
 
 /// A problem of the registry itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum RegistryError {
     /// A declaration's check panicked; the registry is unchanged.
     CheckPanicked,

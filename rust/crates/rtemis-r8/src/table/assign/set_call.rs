@@ -108,6 +108,7 @@ pub enum SetColumn {
 
 /// A call of `r8set()` that its reader refuses.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SetFault {
     /// An entry of `values` of another kind than a vector, a `calc()`, or
     /// the host's null (`not_values`).

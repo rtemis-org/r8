@@ -149,6 +149,7 @@ const NA_REAL: u64 = crate::abi::NA_DOUBLE_BITS;
 
 /// Why a `.r8d` file could not be written or read.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum R8dError {
     /// The file system refused a read.
     Io(String),

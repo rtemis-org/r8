@@ -59,6 +59,7 @@ pub fn file(label: &str, rows: u64, columns: u64) -> Received {
 
 /// An argument of a read or a write that does not apply.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum IoRefusal {
     /// A table without columns.
     NoColumns {

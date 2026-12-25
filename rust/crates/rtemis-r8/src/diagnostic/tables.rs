@@ -604,6 +604,7 @@ pub fn expression_problems(
 
 /// What a fact of a column given to a function that sets facts gets wrong.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum FactFault {
     /// A unit that is empty or has surrounding spaces.
     UnitBlank,
@@ -690,6 +691,7 @@ impl FactFault {
 /// Tables that do not bind, a rename, a sort, the facts of a column, or a key
 /// of a summary that the table refuses.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum TableRefusal {
     /// A value to bind of another type than the first.
     BindType {
@@ -1504,6 +1506,7 @@ impl SerializedPart {
 
 /// Why a serialized value does not read.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SerializedFault {
     /// A part of another form than R8 writes.
     Part(SerializedPart),
@@ -1966,6 +1969,7 @@ impl Lent {
 /// The form of a checked value that a decoder does not read
 /// ([`Check::Decoded`]).
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum DecodeFault {
     /// A value of `type_subtype(of)` that holds no text in `$type`.
     SubtypeTypeAbsent {

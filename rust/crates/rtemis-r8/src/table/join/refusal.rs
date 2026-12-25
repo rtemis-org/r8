@@ -135,6 +135,7 @@ pub struct Unmatched {
 
 /// A join that the call's arguments or the tables' rows refuse.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum JoinRefusal {
     /// `by` names no column.
     ByEmpty,

@@ -374,6 +374,7 @@ pub fn repeated(calls: &[(String, u64)], s: &dyn Syntax) -> Option<Diagnostic> {
 
 /// A call that its memory refuses, before it allocates by the data.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum MemoryRefusal {
     /// A need above the limit.
     Over {

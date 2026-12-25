@@ -12,6 +12,7 @@ use crate::rules::Shown;
 
 /// Why a host's object is not read as a table.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Refused {
     /// A data frame has row names other than 1 to n.
     RowNames,

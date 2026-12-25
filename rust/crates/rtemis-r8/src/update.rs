@@ -285,6 +285,7 @@ pub fn ancestors_changed(name: &QualifiedName, before: &[String], after: &[Strin
 
 /// Why a record of the declarations that a value was made under is refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum DeclarationRecordError {
     /// The record is of another format, or does not decode.
     Record(crate::record::RecordError),

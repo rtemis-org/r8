@@ -331,6 +331,7 @@ impl TagFound {
 /// A form of a document of a rule that the reader refuses. The variant gives
 /// the code, and its members are the facts of the message.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum ReadFault {
     /// An object of this number of members, which is no operation
     /// (`rule_operation`).

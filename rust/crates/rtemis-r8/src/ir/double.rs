@@ -27,6 +27,7 @@ pub struct Double(f64);
 /// Its text is that of a number in a value of `type_semi_structured()`, the
 /// refusal that shows it ([`super::literal::Reason::Constant`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum ConstantError {
     /// The number is a NaN.
     Nan,

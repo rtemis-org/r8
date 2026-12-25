@@ -107,6 +107,7 @@ impl NaRmMistake {
 
 /// An argument of a declaration function that does not build.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum BuildError {
     /// A number argument that is not one finite number.
     NotOneNumber {

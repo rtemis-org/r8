@@ -14,6 +14,7 @@ use crate::canonical::civil_from_days;
 
 /// A refusal of a conversion between an instant and a civil date-time.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Refusal {
     /// The zone is no name of the bundled database (`zone::is_known()`).
     UnknownZone,

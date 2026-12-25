@@ -136,6 +136,7 @@ pub struct AmbiguousCall {
 /// Why a call of a trait's method, its continuation, or an upcast is refused,
 /// as facts. A position counts the dispatched arguments from 0.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum DispatchRefusal {
     /// The trait is not registered.
     TraitUnregistered,

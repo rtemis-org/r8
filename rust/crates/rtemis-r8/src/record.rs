@@ -109,6 +109,7 @@ pub enum DeclarationRef<'a> {
 
 /// Why a record could not be read.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum RecordError {
     /// The bytes do not start with [`MAGIC`].
     Magic,

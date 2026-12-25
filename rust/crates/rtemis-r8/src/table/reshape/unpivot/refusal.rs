@@ -20,6 +20,7 @@ use crate::table::join::MAX_ROWS;
 
 /// An unpivot that the call's arguments or the table refuse.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum UnpivotRefusal {
     /// `columns` names no column: an empty selection, a list without
     /// entries, or an entry that names none.

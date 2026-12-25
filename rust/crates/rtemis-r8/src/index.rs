@@ -34,6 +34,7 @@ pub enum Positions<'a> {
 /// What an index asks for that the table does not hold. A place is the
 /// element's position in the index, from 0.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum IndexFault {
     /// A missing position or name.
     Na {

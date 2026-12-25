@@ -62,6 +62,7 @@ impl DefaultContext {
 
 /// Why a default has no R source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum DefaultUnwritable {
     /// The default's type has no R literal of the value, such as a value of a
     /// struct.
@@ -88,6 +89,7 @@ impl DefaultUnwritable {
 /// A part of a declaration that has no R source, which the generation of
 /// `R/r8-types.R` refuses.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum SourceError {
     /// A default without R source.
     Default {

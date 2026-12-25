@@ -98,6 +98,7 @@ pub const ECMASCRIPT_RESERVED: &[&str] = &[
 
 /// Why a string is not a valid name.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum NameError {
     /// Empty, or a character outside `[A-Za-z0-9_]`, or a first character
     /// that is not a letter.

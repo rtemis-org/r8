@@ -32,6 +32,7 @@ pub const NOT_A_FILE: &str = "the path names a directory, or no file";
 
 /// Why a write does not write its file.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum WriteError {
     /// The targets exist, and the write does not overwrite them: each path.
     Exists(Vec<PathBuf>),
@@ -227,6 +228,7 @@ fn flush_directory(target: &Path) {
 /// A file that a write does not write: an error of state of the kind `file`.
 /// Each file is named as the host's call gave it, such as `data/visits.csv`.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum NotWritten {
     /// Files that exist, which a write with `overwrite` set replaces
     /// (`file_exists`).

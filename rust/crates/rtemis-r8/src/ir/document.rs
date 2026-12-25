@@ -61,6 +61,7 @@ pub struct IrDocument {
 
 /// Why a document could not be read.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum ReadError {
     /// The text is not a well-formed IR document.
     Json(serde_json::Error),

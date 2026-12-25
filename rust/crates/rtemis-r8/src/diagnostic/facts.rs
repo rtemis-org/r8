@@ -950,6 +950,7 @@ impl Refusal for RavenInput {
 /// What a list given as the columns of a table holds other than columns each
 /// named once ([`crate::table::list::shape()`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ListFault {
     /// Every element is a list: records, such as a parser of JSON gives, one
     /// list of fields for each row (`list_of_records`).

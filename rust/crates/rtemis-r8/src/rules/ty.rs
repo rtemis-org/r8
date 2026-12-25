@@ -165,6 +165,7 @@ const TAGS_LISTED: usize = 10;
 /// Why a `dyn()` value names no implementor of its trait
 /// ([`TypeLookup::implementor`]), and why a value names no type in `"$type"`.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ImplementorError {
     /// The value has no member `"$type"`.
     TypeMissing,

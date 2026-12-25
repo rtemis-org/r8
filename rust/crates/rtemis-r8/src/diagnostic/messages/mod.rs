@@ -428,6 +428,7 @@ impl std::error::Error for FactError {}
 /// failure of R8's own code, whose record is of the code `internal`
 /// ([`MessageRefusal::record`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum MessageRefusal {
     /// The catalog holds no message of the key.
     Key(String),

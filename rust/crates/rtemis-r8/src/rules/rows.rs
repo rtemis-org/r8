@@ -1376,6 +1376,7 @@ pub(super) enum Values {
 /// Why the evaluator of a rule's or an expression's rows gives no result. Its
 /// `Display` writes the text that a message states after its subject.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum RowsNotEvaluated {
     /// A choice of rows indexes at most `u32::MAX` rows; the table has this
     /// many.
@@ -1403,6 +1404,7 @@ pub enum RowsNotEvaluated {
 /// operator reads, which the compilation of a rule or an expression rules
 /// out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum OperandFault {
     /// A condition gives values of another kind than logical.
     LogicalKind,
@@ -1453,6 +1455,7 @@ impl OperandFault {
 
 /// Why a call of a typed function gives no values.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum CallCause {
     /// The function's error as the host states it: the text of a user's
     /// function, which the host converts and the core carries as given.
@@ -1504,6 +1507,7 @@ impl std::fmt::Display for RowsNotEvaluated {
 /// `unpivot_table_unread`, worded in the syntax of the record
 /// ([`TableNotRead::text()`]).
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum TableNotRead {
     /// The value does not read as the table, its metadata, or a column's
     /// type: the problem of the access.

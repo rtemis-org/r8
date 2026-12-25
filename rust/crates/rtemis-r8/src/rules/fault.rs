@@ -509,6 +509,7 @@ impl<T: Into<Part>> From<T> for Phrase {
 
 /// What a rule's expression gets wrong.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum Fault {
     /// A name that is none of the names where it is looked up.
     Unknown {

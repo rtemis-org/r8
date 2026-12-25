@@ -3775,12 +3775,7 @@ fn calc_of<'a, A: rtemis_r8::access::Access<'a>>(
         }
         Err(NotComputed::Key(m)) => serde_json::json!({"key_error": m.text()}),
         Err(NotComputed::Call { function, .. }) => serde_json::json!({"call_error": function}),
-        Err(
-            e @ (NotComputed::Table(_)
-            | NotComputed::Entry { .. }
-            | NotComputed::Memory(_)
-            | NotComputed::Internal(_)),
-        ) => {
+        Err(e) => {
             return Some(format!("{e:?}"));
         }
     };

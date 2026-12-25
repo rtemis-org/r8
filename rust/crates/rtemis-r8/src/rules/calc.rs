@@ -262,6 +262,7 @@ pub struct CallFailed {
 /// What a call of a typed function gives in place of one value of a column,
 /// which the host states and the call's message words.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub enum NotCallValue {
     /// Another number of values than one.
     Count(usize),
@@ -317,6 +318,7 @@ impl Functions for NoFunctions {
 
 /// Why expressions compute no columns.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum NotComputed {
     /// Entry `at` of [`expand`] is refused: a selection of its `each()`, or
     /// the names of its columns; paths are into its expression.
@@ -379,6 +381,7 @@ impl NotComputed {
 /// key, the table, or the memory of the grouping. A computation states it as
 /// [`NotComputed`].
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum NotGrouped {
     /// A key named twice, that is no column, or whose cells do not read.
     Key(KeyError),
@@ -488,6 +491,7 @@ impl Refusal for GroupingMemory {
 
 /// Why a key column does not group rows.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum KeyError {
     /// A name that the keys hold twice; `at` is its second place, from 0.
     Repeated {

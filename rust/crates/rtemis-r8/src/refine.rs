@@ -93,6 +93,7 @@ const SHOWN: usize = 4;
 
 /// Why the compiled code of a package may not read the fields of a value.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum ReadRefused {
     /// The host does not hold the declaration of the type that the code was
     /// compiled against.

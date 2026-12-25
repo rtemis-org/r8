@@ -302,6 +302,7 @@ pub fn map_signature(def: Option<&FunctionDef>) -> Result<MapSignature<'_>, NotM
 /// What a map over items refuses in the names of its constant arguments
 /// `args` ([`items_arguments`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ArgumentsRefusal {
     /// A name given twice (`name_repeated`).
     Repeated(String),

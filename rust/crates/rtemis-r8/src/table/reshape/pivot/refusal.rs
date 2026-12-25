@@ -33,6 +33,7 @@ pub enum NameProblem {
 
 /// A pivot that the call's arguments or the table refuse.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum PivotRefusal {
     /// Neither `values_from` nor `aggregates`, or one that names nothing.
     ValuesNone {

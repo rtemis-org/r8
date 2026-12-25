@@ -391,6 +391,7 @@ pub fn check_computed(
 /// Why a computed field has no value: its expression does not compile, with
 /// each fault, or its evaluation fails.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum ComputedError {
     /// The expression does not compile in the scope of the fields.
     Compile(Vec<RuleError>),

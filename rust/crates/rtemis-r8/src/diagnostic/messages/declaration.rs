@@ -1799,6 +1799,7 @@ fn type_label(name: &Option<String>) -> CallExpr {
 /// `implement_generic_refused`, as the host gives it: `"read"`, `"write"`,
 /// `"equality"`, `"order"`, or `"operator"`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum GenericRefused {
     /// R8 reads a value's fields through the generic, such as `$`.
     Read,
