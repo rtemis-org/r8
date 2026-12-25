@@ -325,7 +325,7 @@ mod tests {
             ("filter(crpp > 1)", "The table has no column `crpp`."),
             (
                 "filter(crp + 1)",
-                "The rule must be a logical condition, not a number.",
+                "The rule `crp + 1` must be a logical condition, not a number.",
             ),
             (
                 "filter(is_missing(crp, age))",
@@ -335,10 +335,58 @@ mod tests {
                 "set({a: site + 1})",
                 "`a` cannot be computed: `site` must be a number, not a string.",
             ),
+            (
+                "filter(crp.unit > 1)",
+                "`crp` is a number and has no field `unit`.",
+            ),
         ] {
             let failure = run(&mut session(), &format!("labs |> {text}")).expect_err(text);
             assert_eq!(failure.error.headline, sentence, "{text}");
             assert_eq!(failure.error.problems.len(), 1, "{text}");
+        }
+    }
+
+    /// The message of a refusal says what to do in r8's text, where the core has a
+    /// function that the shell lacks.
+    #[test]
+    fn a_refusal_says_what_to_do_in_the_shell() {
+        let kinds = "sites = labs |> set({d: age / 1}) |> select([\"d\"]) |> rename([\"d\"], [\"age\"])\n\
+                     labs |> join(sites, by = [\"age\"], how = \"full\")";
+        for (text, line) in [
+            (
+                "labs |> set({age: age / 2})",
+                "Suggestion: give the result a new name, such as `age_new`, since a column keeps its type",
+            ),
+            (
+                "labs |> set({age_new: age}) |> set({age: age / 2})",
+                "such as `age_new2`,",
+            ),
+            (
+                "labs |> summarize({a: quantile(crp)})",
+                "as in `q90: quantile(x, 0.9)`",
+            ),
+            ("labs |> select()", "write it as in `select([\"crp\"])`"),
+            ("labs |> sort()", "Expected: list of strings: "),
+            ("labs |> filter()", "Expected: a condition on the columns"),
+            (
+                "labs |> join(labs, by = [\"site\"])",
+                "join(labs, y = labs, by = [\"site\"], suffix_y = \"_y\") appends",
+            ),
+            (
+                "labs |> rename([\"age\"], [\"n\"]) |> join(labs, by = [\"site\"])",
+                "Suggestion: join(y = labs, by = [\"site\"], suffix_y = \"_y\") appends",
+            ),
+            (
+                kinds,
+                "a join with `how` = \"left\" takes these keys, and leaves out the rows of `y`",
+            ),
+        ] {
+            let failure = run(&mut session(), text).expect_err(text);
+            let message = message_text(&failure.error);
+            assert!(message.contains(line), "{text}: {message}");
+            for other in ["calc(", "to_raven", "NA", "vector"] {
+                assert!(!message.contains(other), "{text}: {message}");
+            }
         }
     }
 

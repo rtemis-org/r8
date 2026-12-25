@@ -1260,8 +1260,10 @@ impl Compiler<'_> {
                 },
             }
         };
-        for seg in segments {
-            match self.step(&ty, seg, path) {
+        for (i, seg) in segments.iter().enumerate() {
+            // The path read so far, which a refusal of the step names.
+            let of = || FieldPath::new(&[&[first][..], &segments[..i]].concat()).ok();
+            match self.step(&ty, seg, path, &of) {
                 Some((s, t)) => {
                     steps.push(s);
                     ty = t;
@@ -2054,7 +2056,13 @@ impl Compiler<'_> {
         )
     }
 
-    fn step(&mut self, ty: &Ty, seg: &str, path: &str) -> Option<(Step, Ty)> {
+    fn step(
+        &mut self,
+        ty: &Ty,
+        seg: &str,
+        path: &str,
+        of: &dyn Fn() -> Option<FieldPath>,
+    ) -> Option<(Step, Ty)> {
         let member = |t: Ty| Some((Step::Field(seg.to_string(), None), t));
         let column = |t: Ty| Some((Step::Column(seg.to_string()), t));
         self.no_value = NoValue::Unstated;
@@ -2114,7 +2122,7 @@ impl Compiler<'_> {
                             columns: t.columns.iter().map(|c| c.field.clone()).collect(),
                             open: t.open,
                         };
-                        self.step(&table, seg, path)
+                        self.step(&table, seg, path, of)
                     }
                     _ => member(Ty::Any),
                 },
@@ -2197,17 +2205,12 @@ impl Compiler<'_> {
                 }
             },
             other => {
-                self.error(
-                    "rule_field",
-                    path,
-                    Fault::wrong(
-                        Shape::Operand,
-                        name(seg),
-                        "reads",
-                        "a field of a struct, a table, or a map",
-                    )
-                    .found(other),
-                );
+                let fault = Fault::NoFields {
+                    of: phrase![expr(&of().map_or(Logic::Null, Logic::Path))],
+                    held: phrase![other],
+                    name: seg.to_string(),
+                };
+                self.error("rule_field", path, fault);
                 None
             }
         }
@@ -3407,7 +3410,11 @@ pub fn compile_rows(
         place,
     );
     let (expr, ty) = c.whole(invariant, "/invariant");
-    c.expect_bool(&ty, "/invariant", "the rule");
+    c.expect_bool(
+        &ty,
+        "/invariant",
+        phrase!["the rule ", super::fault::expr(invariant)],
+    );
     let when = when.map(|w| {
         let (e, ty) = c.whole(w, "/when");
         c.expect_bool(&ty, "/when", when_condition());

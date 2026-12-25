@@ -560,7 +560,7 @@ pub fn computed_type_problem(
             sensitive,
         }),
         found: Some(crate::rules::Shown::Kind(format!(
-            "{kind} computed by `calc()`"
+            "{kind} computed by the expression"
         ))),
         ..Default::default()
     })

@@ -5,10 +5,10 @@
 //! The parameter decides what a bare name means: a value of the session for a
 //! table, and a column in a condition or a calculation.
 
-use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::call::CallExpr;
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, record};
 use rtemis_r8::diagnostic::relations::{Relation, Unmatched, unmatched_received};
+use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
 use rtemis_r8::ir::{FieldType, Literal, LiteralRef, Logic, ParamDef};
 use rtemis_r8::name::{QualifiedName, is_identifier};
 use rtemis_r8::rules::{ExprPlace, TypeLookup, from_parsed, parse};
@@ -151,6 +151,21 @@ impl Takes {
             (None, _) => Takes::Unread,
         }
     }
+
+    /// What the parameter `name` takes in words, and an example of it, where its
+    /// declaration has no type that says so.
+    fn form(&self, name: &str) -> Option<(&'static str, &'static str)> {
+        let calculations = "names and calculations in braces";
+        Some(match (self, name) {
+            (Takes::Condition, _) => ("a condition on the columns", "filter(crp > 10)"),
+            (Takes::Entries, "values") => (calculations, "set({log_crp: log(crp)})"),
+            (Takes::Entries, _) => (calculations, "summarize({mean_crp: mean(crp)})"),
+            (Takes::Strings { .. }, "columns") => {
+                ("a list of the names of columns", "select([\"crp\"])")
+            }
+            _ => return None,
+        })
+    }
 }
 
 /// An argument before it is read: written in the call, or the value before
@@ -170,23 +185,50 @@ impl Session {
         run: &mut Run<'_>,
     ) -> Result<Value, Refusal> {
         let input = piped.as_ref().map(|(_, at)| *at);
-        let ran = self.called(c, piped, run);
-        ran.map_err(|mut refused| {
+        let params = match QualifiedName::parse(&format!("R8::{}", c.name().name())) {
+            Ok(q) => self.declared(&q).map_or(&[][..], |(params, ..)| params),
+            Err(_) => &[],
+        };
+        let text = run.text;
+        let words = |d: &mut Diagnostic| {
+            self.keep_runnable(d, &|name| written(c, input, params, name, text));
+        };
+        let (value, notes) = self.called(c, piped, run).map_err(|mut refused| {
             if let Refusal::Record { error, .. } = &mut refused {
-                self.keep_runnable(error, &|name| written(c, input, name, run.text));
+                words(error);
             }
             refused
-        })
+        })?;
+        for mut note in notes {
+            words(&mut note);
+            run.sink.message(&note, run.at);
+        }
+        Ok(value)
     }
 
-    /// [`Session::call`], with the suggestions of its refusal as the core gives
-    /// them.
+    /// The parameters of R8's function `q`, or of the one method of the generic
+    /// `q`, how many of them take an argument by position, and the method's
+    /// name.
+    fn declared(&self, q: &QualifiedName) -> Option<(&[ParamDef], Option<usize>, Option<&str>)> {
+        if let Some(f) = self.declarations.function_of(q) {
+            return Some((&f.params, f.positional, None));
+        }
+        let method = self.declarations.trait_of(q)?.methods.first()?;
+        Some((
+            &method.params,
+            method.positional,
+            Some(method.name.as_str()),
+        ))
+    }
+
+    /// The value of the call `c` and the notes of its operation, with the
+    /// suggestions of each and of a refusal as the core gives them.
     fn called(
         &self,
         c: &Call,
         piped: Option<(Value, SourceSpan)>,
         run: &mut Run<'_>,
-    ) -> Result<Value, Refusal> {
+    ) -> Result<(Value, Vec<Diagnostic>), Refusal> {
         let arguments = self.arguments(c, piped, run)?;
         for (name, given, at) in &arguments.given {
             if let Given::Value(v @ (Value::Constant(_) | Value::Rule(_))) = given {
@@ -204,12 +246,11 @@ impl Session {
         };
         let (table, notes) =
             made.map_err(|(error, x)| tables::refused(&error, x, c.name().name(), at))?;
-        if arguments.integer("verbosity") != Some(0) {
-            for m in notes.records(table.type_name(), SYNTAX) {
-                run.sink.message(&m, run.at);
-            }
-        }
-        Ok(Value::Table(table))
+        let notes = match arguments.integer("verbosity") {
+            Some(0) => Vec::new(),
+            _ => notes.records(table.type_name(), SYNTAX),
+        };
+        Ok((Value::Table(table), notes))
     }
 
     /// The arguments of the call `c`, each read as its parameter takes it, or
@@ -236,15 +277,7 @@ impl Session {
         };
         let declarations = &*self.declarations;
         let qualified = QualifiedName::parse(&format!("R8::{function}")).expect("a name");
-        // A function, or the one method of a generic.
-        let (params, positional, method) = match declarations.function_of(&qualified) {
-            Some(f) => (&f.params, f.positional, None),
-            None => {
-                let generic = declarations.trait_of(&qualified).expect("a declaration");
-                let method = &generic.methods[0];
-                (&method.params, method.positional, Some(*function))
-            }
-        };
+        let (params, positional, method) = self.declared(&qualified).expect("a declaration");
         let mut given = matched(c, piped, params, positional, &qualified, run.text)?;
         let mut read: Vec<(String, Given, SourceSpan)> = Vec::with_capacity(params.len());
         for (p, given) in params.iter().zip(&mut given) {
@@ -262,8 +295,14 @@ impl Session {
             } else if !matches!(p, ParamDef::Full(d) if d.decided_default || d.host_default.is_some())
             {
                 let missing = argument_missing(declarations, &qualified, method, p.name(), SYNTAX);
+                let mut error = missing.expect("a declared parameter");
+                if let Some((expected, example)) = Takes::of(p).form(p.name()) {
+                    error.expected = Some(expected.to_string());
+                    let example = format!("write it as in `{example}`");
+                    error.suggestions = vec![Suggestion::words(example)];
+                }
                 return Err(Refusal::Record {
-                    error: Box::new(missing.expect("a declared parameter")),
+                    error: Box::new(error),
                     at: c.name().span(),
                 });
             }
@@ -283,15 +322,8 @@ impl Session {
     ) -> Result<Given, Refusal> {
         let name = p.name();
         let takes = Takes::of(p);
-        let condition =
-            || refuse::argument(name, at, "a condition on the columns", "filter(crp > 10)");
-        let entries = || {
-            let example = if name == "values" {
-                "set({log_crp: log(crp)})"
-            } else {
-                "summarize({mean_crp: mean(crp)})"
-            };
-            let expected = "names and calculations in braces";
+        let form = || {
+            let (expected, example) = takes.form(name).expect("a form");
             refuse::argument(name, at, expected, example)
         };
         let expression = |v: &Written, place| match v.kind() {
@@ -316,12 +348,12 @@ impl Session {
                     ValueKind::Rule(e) => Some(from_parsed(e, ExprPlace::Filter, self)),
                     _ => expression(v, ExprPlace::Filter),
                 };
-                return Ok(Given::Condition(read.ok_or_else(condition)??));
+                return Ok(Given::Condition(read.ok_or_else(form)??));
             }
-            (Takes::Condition, Source::Piped(_)) => return Err(condition()),
+            (Takes::Condition | Takes::Entries, Source::Piped(_)) => return Err(form()),
             (Takes::Entries, Source::Written(v)) => {
                 let ValueKind::Record(items) = v.kind() else {
-                    return Err(entries());
+                    return Err(form());
                 };
                 let mut read = Vec::with_capacity(items.len());
                 for e in items {
@@ -334,7 +366,6 @@ impl Session {
                 }
                 return Ok(Given::Entries(read));
             }
-            (Takes::Entries, Source::Piped(_)) => return Err(entries()),
             (Takes::Strings { columns }, Source::Written(v)) => {
                 self.strings(name, v, at, *columns, before, run)?
             }
@@ -413,25 +444,29 @@ impl Session {
     }
 }
 
-/// The text that the call `c` of `text` gives for the parameter `name`: the
-/// argument of that name, and for the first parameter the argument without a
-/// name or the value before `|>`, `input`, where that is a name.
-fn written(c: &Call, input: Option<SourceSpan>, name: &str, text: &str) -> Option<String> {
+/// The text that the call `c` of `text` gives for the parameter `name` of
+/// `params`: the argument of that name or of its position, and for the first
+/// parameter the value before `|>`, `input`, where that is a name.
+fn written(
+    c: &Call,
+    input: Option<SourceSpan>,
+    params: &[ParamDef],
+    name: &str,
+    text: &str,
+) -> Option<String> {
     let of = |at: SourceSpan| text[at.start as usize..at.end as usize].to_string();
     let named = |a: &&rtemis_r8_lang::Argument| a.name().is_some_and(|n| n.name() == name);
     if let Some(a) = c.arguments().iter().find(named) {
         return Some(of(a.value().span()));
     }
-    if name != "x" {
-        return None;
-    }
-    match input {
-        Some(at) => Some(of(at)).filter(|t| is_identifier(t)),
-        None => {
-            let first = c.arguments().iter().find(|a| a.name().is_none());
-            first.map(|a| of(a.value().span()))
-        }
-    }
+    let position = params.iter().position(|p| p.name() == name)?;
+    let position = match input {
+        Some(at) if position == 0 => return Some(of(at)).filter(|t| is_identifier(t)),
+        Some(_) => position - 1,
+        None => position,
+    };
+    let mut unnamed = c.arguments().iter().filter(|a| a.name().is_none());
+    unnamed.nth(position).map(|a| of(a.value().span()))
 }
 
 /// The span from the start of `a` to the end of `b`.
@@ -620,16 +655,19 @@ mod tests {
             ("drop(labs, [\"a\"])", "x", Some("labs")),
             ("drop(columns = [\"a\"], x = labs)", "x", Some("labs")),
             ("drop(labs, columns = [\"a\"])", "columns", Some("[\"a\"]")),
-            ("drop(labs, [\"a\"])", "columns", None),
+            ("drop(labs, [\"a\"])", "columns", Some("[\"a\"]")),
+            ("labs |> drop([\"a\"])", "columns", Some("[\"a\"]")),
+            ("drop(labs)", "columns", None),
         ] {
+            let params = ["x", "columns"].map(|n| ParamDef::Name(n.to_string()));
             let script = parse(text).expect(text);
             let StatementKind::Value(v) = script.statements()[0].kind() else {
                 panic!("{text}")
             };
             let found = match v.kind() {
-                ValueKind::Call(c) => written(c, None, name, text),
+                ValueKind::Call(c) => written(c, None, &params, name, text),
                 ValueKind::Pipeline { input, calls } => {
-                    written(&calls[0], Some(input.span()), name, text)
+                    written(&calls[0], Some(input.span()), &params, name, text)
                 }
                 _ => panic!("{text}"),
             };

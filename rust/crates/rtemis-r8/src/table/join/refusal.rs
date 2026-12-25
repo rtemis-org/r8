@@ -1235,6 +1235,17 @@ impl Refusal for JoinRefusal {
             {
                 Vec::new()
             }
+            JoinRefusal::OuterKinds { .. } | JoinRefusal::OuterLevels { .. }
+                if !s.has("R8::to_raven") =>
+            {
+                vec![Suggestion::words(format!(
+                    "a join with {} = {} takes these keys, and leaves out the rows of {} that match no row of {}",
+                    s.name("how"),
+                    s.lit(&Lit::Str("left".to_string())),
+                    s.name("y"),
+                    s.name("x")
+                ))]
+            }
             // The conversion where its call holds at most `SUGGESTED` values
             // (`call::suggested()`), and in words where it holds more.
             JoinRefusal::OuterKinds { y, x_type, .. }

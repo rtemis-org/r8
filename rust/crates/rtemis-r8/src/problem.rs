@@ -1029,6 +1029,15 @@ pub trait Syntax: std::fmt::Debug {
     /// argument `na_rm`, and the parentheses of an operand
     /// ([`crate::rules::text::text_in`]).
     fn notation(&self) -> Notation;
+    /// Whether the host has R8's function `qualified`. Where it lacks one that a
+    /// message would name, the message says what else to do.
+    fn has(&self, _qualified: &str) -> bool {
+        true
+    }
+    /// The type of a vector of `items`, the notation of its elements' type.
+    fn vector_of(&self, items: &str) -> String {
+        format!("vector of {items}")
+    }
     /// The missing value of an atomic type or a factor type, as the notation of
     /// a type names it after `or`: `NA` in R, and `missing` in the
     /// host-neutral syntax, as r8's rule text writes it.
@@ -1113,6 +1122,8 @@ impl Syntax for ValuesHidden<'_> {
         lit(x: &Lit) -> String;
         name(n: &str) -> String;
         base() -> u64;
+        has(qualified: &str) -> bool;
+        vector_of(items: &str) -> String;
         missing_value() -> &'static str;
         missing_word() -> &'static str;
         call(e: &crate::diagnostic::call::CallExpr) -> String;

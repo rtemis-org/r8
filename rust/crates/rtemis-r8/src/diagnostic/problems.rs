@@ -148,6 +148,9 @@ fn fix_of(
                 call(&vec)?
             ))
         }
+        // Without `calc()` no call states the type of a computed column; the
+        // record of the table's refusal suggests a column of another name.
+        Problem::ColumnType { .. } if !s.has("R8::calc") => None,
         Problem::ColumnType {
             held,
             computed,

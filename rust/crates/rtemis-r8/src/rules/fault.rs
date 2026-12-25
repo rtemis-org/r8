@@ -104,6 +104,16 @@ fn op(op: Operator, args: Vec<Logic>) -> Logic {
     crate::ir::build::call(op, args)
 }
 
+/// The entry `name` of a call that computes columns, of the expression
+/// `value`: `ratio = calc(a / b)` in R, and in r8's text the member of a record,
+/// `ratio: a / b`.
+fn entry(s: &dyn Syntax, name: &str, value: &CallExpr) -> String {
+    match s.has("R8::calc") {
+        true => named_argument(s, name, value),
+        false => format!("{name}: {}", s.call(value)),
+    }
+}
+
 impl Example {
     /// The example's text in the syntax `s`.
     fn text(self, s: &dyn Syntax) -> String {
@@ -114,7 +124,7 @@ impl Example {
                 Operator::Mean,
                 vec![op(Operator::NaRm, vec![var("x")])],
             )),
-            Example::Quantile90 => named_argument(
+            Example::Quantile90 => entry(
                 s,
                 "q90",
                 &CallExpr::Expression(op(Operator::Quantile, vec![var("x"), double(0.9)])),
@@ -136,7 +146,7 @@ impl Example {
                     CallExpr::Expression(op(Operator::Median, vec![op(Operator::Each, vec![])])),
                 )],
             )),
-            Example::Ratio => named_argument(
+            Example::Ratio => entry(
                 s,
                 "ratio",
                 &call(
@@ -541,6 +551,16 @@ pub enum Fault {
         /// How to write the expression instead.
         hint: Option<Phrase>,
     },
+    /// A field read of a value whose type has none, such as `crp.unit` of a
+    /// number.
+    NoFields {
+        /// The value, as the expression reads it.
+        of: Phrase,
+        /// Its type.
+        held: Phrase,
+        /// The name of the field.
+        name: String,
+    },
     /// A form of a document of a rule that the reader refuses.
     Read(ReadFault),
 }
@@ -707,6 +727,12 @@ impl Fault {
                 }
                 out
             }
+            Fault::NoFields { of, held, name } => format!(
+                "{} is {} and has no field {}",
+                of.text(s),
+                held.text(s),
+                s.name(name)
+            ),
             Fault::Read(r) => r.fault().sentence(s),
         }
     }
@@ -750,6 +776,7 @@ impl Fault {
                 }
                 bare.sentence(s)
             }
+            Fault::NoFields { .. } => self.sentence(s),
             Fault::Read(r) => r.fault().first_sentence(s),
         }
     }
@@ -783,6 +810,7 @@ impl Fault {
                 format!("{what}: {}", listed(among, known, *total, s))
             }
             Fault::Wrong { expected, .. } => expected.text(s),
+            Fault::NoFields { .. } => "a struct, a table, or a map".to_string(),
             Fault::Read(r) => r.fault().expected(s),
         }
     }
@@ -802,6 +830,7 @@ impl Fault {
             } => format!("`{name}`"),
             Fault::Unknown { name, .. } => s.name(name),
             Fault::Wrong { subject, found, .. } => found.as_ref().unwrap_or(subject).text(s),
+            Fault::NoFields { held, .. } => held.text(s),
             Fault::Read(r) => r.fault().received(s),
         }
     }
@@ -810,7 +839,7 @@ impl Fault {
     pub fn hint_text(&self, s: &dyn Syntax) -> Option<String> {
         match self {
             Fault::Wrong { hint, .. } => hint.as_ref().map(|h| h.text(s)),
-            Fault::Unknown { .. } => None,
+            Fault::Unknown { .. } | Fault::NoFields { .. } => None,
             Fault::Read(r) => r.fault().hint_text(s),
         }
     }
@@ -824,7 +853,7 @@ impl Fault {
                 operator: name,
                 nearest,
             }) => nearest.as_deref().map(|n| (name.as_str(), n)),
-            Fault::Wrong { .. } | Fault::Read(_) => None,
+            Fault::Wrong { .. } | Fault::NoFields { .. } | Fault::Read(_) => None,
         }
     }
 

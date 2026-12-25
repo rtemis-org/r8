@@ -8,11 +8,11 @@ use crate::compiled::Snapshot;
 use crate::diagnostic::tables::{
     CalcRefusal, Check, IndexRefusal, Internal, TableRefusal, calc_refusal, expression_problems,
 };
-use crate::diagnostic::{Diagnostic, Refusal};
+use crate::diagnostic::{Diagnostic, Refusal, Suggestion};
 use crate::ir::TypeDef;
 use crate::memory::{MemoryRefusal, refusal_of};
 use crate::name::{QualifiedName, nearest};
-use crate::problem::{Neutral, Syntax};
+use crate::problem::{Neutral, Problem, Segment, Syntax};
 use crate::r8d::R8dError;
 use crate::registry::{Outcome, RegistryError};
 use crate::rules::calc::NotComputed;
@@ -67,6 +67,29 @@ struct Refused {
     of: Option<TableType>,
     /// The keys of the first group in which an expression has no value.
     group: Option<Vec<(String, Shown)>>,
+    /// A name that the table does not have for each column whose new values are of
+    /// another type than its own.
+    new_names: Vec<String>,
+}
+
+/// A name that `x` does not have for each computed column of `errors` whose type is
+/// another than that of the column of `x` which it replaces: `age_new`, then
+/// `age_new2`, and so on.
+fn new_names(errors: &[ValueError], x: &Table) -> Vec<String> {
+    let replaced = errors
+        .iter()
+        .filter_map(|e| match (&e.problem, &*e.segments) {
+            (Some(Problem::ColumnType { .. }), [Segment::Column(name)]) => Some(name),
+            _ => None,
+        });
+    let free = |name: &String| {
+        let first = format!("{name}_new");
+        let numbered = (2..).map(|i| format!("{first}{i}"));
+        let mut names = std::iter::once(first.clone()).chain(numbered);
+        let free = names.find(|n| !x.names().iter().any(|held| held == n));
+        free.unwrap_or(first)
+    };
+    replaced.map(free).collect()
 }
 
 impl Error {
@@ -79,8 +102,18 @@ impl Error {
     /// syntax `s`.
     pub fn diagnostic(&self, s: &dyn Syntax) -> Diagnostic {
         let r = &*self.0;
-        r.why
-            .record(r.function, &r.name, r.of.as_ref(), r.group.as_deref(), s)
+        let of = r.of.as_ref();
+        let mut d = (r.why).record(r.function, &r.name, of, r.group.as_deref(), s);
+        // A host with `calc()` states a type there.
+        if !s.has("R8::calc") {
+            d.suggestions.extend(r.new_names.iter().map(|name| {
+                Suggestion::words(format!(
+                    "give the result a new name, such as {}, since a column keeps its type",
+                    s.name(name)
+                ))
+            }));
+        }
+        d
     }
 
     /// `error -> bool`: whether the memory of the result refuses the call: its limit,
@@ -285,8 +318,13 @@ impl TableError {
             },
             _ => None,
         };
+        let new_names = match &self {
+            TableError::Invalid(errors) => new_names(errors, x),
+            _ => Vec::new(),
+        };
         let mut e = self.of_type(Some(function), x.table_type());
         e.0.group = group;
+        e.0.new_names = new_names;
         e
     }
 
@@ -314,6 +352,7 @@ impl TableError {
             name: name.clone(),
             of,
             group: None,
+            new_names: Vec::new(),
         }))
     }
 

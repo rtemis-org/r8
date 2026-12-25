@@ -66,7 +66,7 @@ fn written(t: &FieldType, withheld: bool, s: &dyn Syntax) -> String {
                 (None, None) => String::new(),
             };
             let distinct = if *unique { ", distinct" } else { "" };
-            format!("vector of {}{length}{distinct}", item(element, s))
+            format!("{}{length}{distinct}", s.vector_of(&item(element, s)))
         }
         FieldType::Option { inner } => format!("optional {}", written(inner, withheld, s)),
         FieldType::BtreeMap { value, keys } => map("map", value, keys, s),

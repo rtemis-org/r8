@@ -5,6 +5,7 @@ use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::call::{CallExpr, source};
 use rtemis_r8::rules::{ExprPlace, from_parsed};
 use rtemis_r8_lang::{StatementKind, Value as Written, ValueKind, parse};
+use rtemis_r8_parser::ParsedExprKind;
 
 use crate::call::FUNCTIONS;
 use crate::session::{SYNTAX, Session};
@@ -51,9 +52,24 @@ impl Session {
     /// names.
     fn reads(&self, v: &Written) -> bool {
         let expression = |e| from_parsed(e, ExprPlace::Calculation, self).is_ok();
+        // A name alone is a value of the session, but for a condition, whose
+        // names are columns.
+        let held = |a: &rtemis_r8_lang::Argument| match a.value().kind() {
+            ValueKind::Expression(e) if a.name().is_none_or(|n| n.name() != "rule") => {
+                match e.kind() {
+                    ParsedExprKind::Path(names) => {
+                        matches!(&**names, [(name, _)] if self.get(name).is_some())
+                    }
+                    _ => true,
+                }
+            }
+            _ => true,
+        };
         let call = |c: &rtemis_r8_lang::Call| {
             FUNCTIONS.contains(&c.name().name())
-                && c.arguments().iter().all(|a| self.reads(a.value()))
+                && c.arguments()
+                    .iter()
+                    .all(|a| self.reads(a.value()) && held(a))
         };
         match v.kind() {
             ValueKind::Expression(e) | ValueKind::Rule(e) => expression(e),
@@ -79,7 +95,7 @@ mod tests {
     /// user wrote `labs` for `x` if `named`.
     fn kept(calls: Vec<CallExpr>, named: bool) -> Vec<String> {
         let mut session = Session::new();
-        let ran = session.run("cutoff = 10", &mut Transcript::default());
+        let ran = session.run("cutoff = 10\nlabs = 0", &mut Transcript::default());
         ran.expect("a binding");
         let mut error = Diagnostic::new("unknown_column", Kind::Argument, Severity::Error, "No.");
         error.suggestions = calls
@@ -125,6 +141,7 @@ mod tests {
             call("R8::set", &[("x", raven())]),
             call("R8::filter", &[x(), ("rule", hole("a rule"))]),
             call("R8::val", &[("x", reference("crpp"))]),
+            call("R8::join", &[x(), ("y", reference("y"))]),
         ];
         assert_eq!(kept(calls, true), ["use `crp`"]);
     }
