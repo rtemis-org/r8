@@ -209,7 +209,17 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
             ],
         )
         .hint(phrase!["write ", Part::Token("floor_div(a, b)")]),
-        K::EscapeInvalid { .. } => must(
+        K::EscapeInvalid { in_name: true } => must(
+            "a backslash in a name",
+            "must stand",
+            "before another backslash or a backtick",
+        )
+        .hint(phrase![
+            "write ",
+            Part::Token("\\\\"),
+            " for a backslash itself"
+        ]),
+        K::EscapeInvalid { in_name: false } => must(
             phrase!["a backslash in a string"],
             "must start",
             phrase!["one of the escapes ", Part::Token(ESCAPES)],
@@ -227,7 +237,12 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
                 Part::Token("\\u{e9}")
             ],
         ),
-        K::ControlCharacterUnescaped => must(
+        K::ControlCharacterUnescaped { in_name: true } => must(
+            "a name in backticks",
+            "must hold",
+            "no tab, no line break, and no other control character",
+        ),
+        K::ControlCharacterUnescaped { in_name: false } => must(
             "a tab, a line break, or another control character",
             "must be",
             "written in a string as an escape",

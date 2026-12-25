@@ -135,8 +135,11 @@ pub enum ParseErrorKind {
     /// `\u{...}` that names no Unicode scalar value.
     UnicodeEscapeInvalid,
     /// A control character in a string or a name in backticks, other than by
-    /// an escape.
-    ControlCharacterUnescaped,
+    /// an escape, which a name does not take.
+    ControlCharacterUnescaped {
+        /// Whether the character is in a name in backticks.
+        in_name: bool,
+    },
     /// A string or a name in backticks has no closing quote.
     QuoteUnclosed,
     /// A token other than the one the grammar takes.
@@ -381,7 +384,7 @@ impl ParseErrorKind {
             | K::SlashesDoubled
             | K::EscapeInvalid { .. }
             | K::UnicodeEscapeInvalid
-            | K::ControlCharacterUnescaped
+            | K::ControlCharacterUnescaped { .. }
             | K::QuoteUnclosed
             | K::Unexpected { .. }
             | K::IfOperandUnparenthesized { .. }
@@ -428,7 +431,8 @@ mod tests {
             ("\"\\q\"", |k| *k == K::EscapeInvalid { in_name: false }, "\"\\n\""),
             ("`a\\q`", |k| *k == K::EscapeInvalid { in_name: true }, "`a\\``"),
             ("\"\\u{zz}\"", |k| *k == K::UnicodeEscapeInvalid, "\"\\u{e9}\""),
-            ("\"a\u{1}\"", |k| *k == K::ControlCharacterUnescaped, "\"a\\u{1}\""),
+            ("`a \u{1}`", |k| *k == K::ControlCharacterUnescaped { in_name: true }, "`a b`"),
+            ("\"a\u{1}\"", |k| *k == K::ControlCharacterUnescaped { in_name: false }, "\"a\\u{1}\""),
             ("\"abc", |k| *k == K::QuoteUnclosed, "\"abc\""),
             ("a b", |k| matches!(k, K::Unexpected { expected: Expected::OperatorOrEnd, found: TokenFound::Name(n) } if &**n == "b"), "a + b"),
             ("(a", |k| matches!(k, K::Unexpected { expected: Expected::ClosingParenthesis, found: TokenFound::EndOfText }), "(a)"),

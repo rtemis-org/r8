@@ -270,7 +270,9 @@ fn quoted(text: &str, start: usize) -> Parse<(String, usize)> {
             }
             c if c.is_control() => {
                 return Err(bad(
-                    ParseErrorKind::ControlCharacterUnescaped,
+                    ParseErrorKind::ControlCharacterUnescaped {
+                        in_name: quote == '`',
+                    },
                     k,
                     c.len_utf8(),
                 ));
