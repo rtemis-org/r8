@@ -94,7 +94,7 @@ variable \code{R8_OUTPUT_TYPE}.
 
 Each function of R8 with optional parameters takes an empty \code{...}
 after its required parameters, which marks the end of its positional
-parameters, as Python's bare \code{*} does: \code{r8set(x, values, ..., by = NULL, n_threads = NULL, reorder_levels = FALSE, round_to_microsecond = FALSE, verbosity = 1L)}.
+parameters, as Python's bare \code{*} does: \code{r8set(x, values, ..., by = NULL, n_threads = NULL, reorder_levels = FALSE, round_to_microsecond = FALSE, convert_zones = FALSE, verbosity = 1L)}.
 \itemize{
 \item A parameter before \code{...} takes its argument by position or by name, and R
 matches a prefix of its name: \code{r8set(r, val = v)} gives \code{values}.

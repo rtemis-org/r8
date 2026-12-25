@@ -10,6 +10,7 @@ r8convert(
   ...,
   reorder_levels = FALSE,
   round_to_microsecond = FALSE,
+  convert_zones = FALSE,
   verbosity = 1L
 )
 }
@@ -31,6 +32,11 @@ message states (\code{levels_reordered}); otherwise it is refused
 microsecond is rounded to the nearest microsecond, a tie to the even
 count, which a message states (\code{datetime_rounded}); otherwise it is
 refused (\code{not_microsecond}).}
+
+\item{convert_zones}{Logical: If TRUE, a date-time in another zone than its
+type's takes the zone of the type and keeps its instant, which a message
+states (\code{zone_converted}); otherwise it is refused (\code{zone_mismatch}). A
+zone and an unset zone are two zones.}
 
 \item{verbosity}{Integer [0, Inf): 0 writes no message and signals none, 1
 the summary of the changes that the call makes to the values given,
@@ -86,8 +92,8 @@ those of \code{x}, and of the columns that the rules to check read.
 
 The changes of storage that the type determines, such as a whole double
 stored as an integer, are made without a message: the call names the type.
-The changes that \code{reorder_levels} and \code{round_to_microsecond} permit are
-stated in one message.
+The changes that \code{reorder_levels}, \code{round_to_microsecond}, and
+\code{convert_zones} permit are stated in one message.
 }
 
 \examples{

@@ -16,7 +16,9 @@
 //! its zone, unless a declared type decides: the column type that
 //! `calc(type = )` states is the result's, its zone included, unless the
 //! operands supply one other zone, whose change is refused (`zone_mismatch`),
-//! as the check of a vector against that type refuses it; and
+//! as the check of a vector against that type refuses it, unless the call
+//! converts zones, which leaves the column the operands' zone for that check
+//! to convert; and
 //! `type_posixct_open()`, stated for the result or declared for a parameter
 //! of `type_vec()`, takes the operands' one zone and leaves the zone unset
 //! where they supply two.
@@ -61,8 +63,10 @@ pub(super) enum Decides<'t> {
     /// Nothing: the operands' one zone, refused where they supply two.
     Operands,
     /// The type that `calc(type = )` states for the result, whose zone the
-    /// result takes; refused where the operands supply one other zone.
-    Stated(&'t Zone),
+    /// result takes. Where the operands supply one other zone, the result
+    /// keeps it under the call's `convert_zones = TRUE`, and is refused
+    /// otherwise; `None` where the call has no such argument.
+    Stated(&'t Zone, Option<bool>),
     /// A declaration of any zone, `type_posixct_open()`: the operands' one
     /// zone, unset where they supply two.
     Any,
@@ -73,9 +77,12 @@ impl<'t> Decides<'t> {
     /// zone for `type_posixct()`, any zone for `type_posixct_open()`. A
     /// stated type of another kind decides nothing here; the host's check of
     /// the computed column against it refuses the column.
-    pub(super) fn from_stated_type(ty: Option<&'t FieldType>) -> Decides<'t> {
+    pub(super) fn from_stated_type(
+        ty: Option<&'t FieldType>,
+        convert_zones: Option<bool>,
+    ) -> Decides<'t> {
         match ty.map(unwrap_option) {
-            Some(FieldType::Posixct { zone, .. }) => Decides::Stated(zone),
+            Some(FieldType::Posixct { zone, .. }) => Decides::Stated(zone, convert_zones),
             Some(FieldType::PosixctOpen { .. }) => Decides::Any,
             _ => Decides::Operands,
         }
@@ -110,8 +117,8 @@ enum Source {
 /// `cells` and, for a column of `type_posixct_open()`, the zone of its value,
 /// `held(k)`; the code and the fault where its operands fix no zone and
 /// `decides` decides none (`rule_zone`), and where `decides` states another
-/// zone than the one that they supply (`zone_mismatch`). `stateable` is whether the place takes a stated type, which the
-/// fault's hint then suggests.
+/// zone than the one that they supply (`zone_mismatch`). `stateable` is whether
+/// the place takes a stated type, which the fault's hint then suggests.
 pub(super) fn zone_of(
     e: &Expr,
     cells: &[Cell],
@@ -121,11 +128,13 @@ pub(super) fn zone_of(
 ) -> Result<Zone, (&'static str, Box<Fault>)> {
     let mut found: Vec<(Supply, Source)> = Vec::new();
     collect_supplies(e, cells, held, &mut found);
-    if let Decides::Stated(z) = decides {
+    if let Decides::Stated(z, convert_zones) = decides {
         return match found.as_slice() {
-            [(Supply::One(of), _)] if of != z => {
-                Err(("zone_mismatch", Box::new(other_zone(&found[0], z))))
-            }
+            [(Supply::One(of), _)] if of != z && convert_zones == Some(true) => Ok(of.clone()),
+            [(Supply::One(of), _)] if of != z => Err((
+                "zone_mismatch",
+                Box::new(other_zone(&found[0], z, convert_zones.is_some())),
+            )),
             _ => Ok(z.clone()),
         };
     }
@@ -202,8 +211,9 @@ fn operand((s, from): &(Supply, Source)) -> Part {
 }
 
 /// The refusal of a stated type of the zone `stated` for an expression whose
-/// one zone, `found`, is another.
-fn other_zone(found: &(Supply, Source), stated: &Zone) -> Fault {
+/// one zone, `found`, is another. `converts` is whether the call, `R8::set`,
+/// takes `convert_zones`, which the hint then names.
+fn other_zone(found: &(Supply, Source), stated: &Zone, converts: bool) -> Fault {
     let expected = match stated {
         Some(z) => phrase!["the zone of the stated type, ", Part::Str(z.to_string())],
         None => phrase!["the zone of the stated type, which is unset"],
@@ -215,13 +225,22 @@ fn other_zone(found: &(Supply, Source), stated: &Zone) -> Fault {
         expected,
     )
     .found(operand(found))
-    .hint(phrase![
-        "state no other zone in ",
-        Part::Function("R8::calc"),
-        "; ",
-        Part::Function("R8::with_zone"),
-        " gives a vector of date-times another zone and keeps its instants"
-    ])
+    .hint(if converts {
+        phrase![
+            "convert them to that zone, their instants kept, with ",
+            Part::Argument("convert_zones", Box::new(CallExpr::from(true))),
+            " in ",
+            Part::Function("R8::set")
+        ]
+    } else {
+        phrase![
+            "state no other zone in ",
+            Part::Function("R8::calc"),
+            "; ",
+            Part::Function("R8::with_zone"),
+            " gives a vector of date-times another zone and keeps its instants"
+        ]
+    })
 }
 
 /// The refusal of an expression whose operands supply the zones `found`.

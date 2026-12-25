@@ -556,6 +556,40 @@ test_that("zone_mismatch: a map of date-times held as one vector in another zone
   )
 })
 
+test_that("zone_mismatch and zone_converted: date-times in another zone, a stated or an unset one", {
+  permit <- list(convert_zones = TRUE)
+  at <- function(zone, cells) .POSIXct(cells, tz = zone)
+  for (cells in list(some = c(0, NA, 60), none = numeric())) {
+    for (case in list(
+      c("Asia/Tokyo", "UTC"),
+      c("", "UTC"),
+      c("UTC", "")
+    )) {
+      type <- type_posixct(
+        zone = if (nzchar(case[2L])) case[2L],
+        na = TRUE
+      )
+      ns <- paste0("ep16z", length(cells), nchar(case[1L]), nchar(case[2L]))
+      given <- at(case[1L], cells)
+      ok <- at(case[2L], cells)
+      expect_paths(
+        field_paths(ns, type_vec(type), given, ok, permit),
+        fields_expect("refused:zone_mismatch", "zone_converted"),
+        ok
+      )
+      expect_paths(
+        column_paths(ns, type, given, ok, permit),
+        columns_expect(
+          "refused:zone_mismatch",
+          "zone_converted",
+          r8set = "zone_converted"
+        ),
+        ok
+      )
+    }
+  }
+})
+
 test_that("unknown_attributes and attributes_removed: attributes beyond the stored form", {
   type <- type_vec(type_double())
   expect_paths(

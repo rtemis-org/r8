@@ -159,7 +159,7 @@ impl Call {
         let calls = !self.functions.is_null();
         let long = crate::interrupt::long(self.x);
         crate::interrupt::interruptible_if(calls || long, || {
-            let _mode = Mode::of_call(self.verbosity, false, false);
+            let _mode = Mode::of_call(self.verbosity, false, false, false);
             with_threads(self.threads, f)
         })
     }

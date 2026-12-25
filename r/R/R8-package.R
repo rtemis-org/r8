@@ -84,7 +84,7 @@
 #' after its required parameters, which marks the end of its positional
 #' parameters, as Python's bare `*` does: `r8set(x, values, ..., by = NULL,
 #' n_threads = NULL, reorder_levels = FALSE, round_to_microsecond = FALSE,
-#' verbosity = 1L)`.
+#' convert_zones = FALSE, verbosity = 1L)`.
 #'
 #' - A parameter before `...` takes its argument by position or by name, and R
 #'   matches a prefix of its name: `r8set(r, val = v)` gives `values`.

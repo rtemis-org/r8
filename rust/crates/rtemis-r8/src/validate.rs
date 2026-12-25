@@ -350,6 +350,10 @@ pub struct Options {
     /// Rounds each date-time below the microsecond to the nearest microsecond
     /// (`datetime_rounded`), which is refused otherwise (`not_microsecond`).
     pub round_to_microsecond: bool,
+    /// Gives each date-time in another zone than its type's the zone of the
+    /// type, which keeps its instant (`zone_converted`), and is refused
+    /// otherwise (`zone_mismatch`).
+    pub convert_zones: bool,
     /// Reads each factor as the stored form of a value made under an earlier
     /// declaration of its type, whose levels the update re-codes by label
     /// (`r8update()`): its cells are checked against the declared levels, and
@@ -454,6 +458,14 @@ pub enum Converted {
         /// Whether the factor is ordered, its order its order relation.
         ordered: bool,
     },
+    /// Date-times given the zone of their type, their instants kept
+    /// (`zone_converted`); `None` is an unset zone.
+    Zone {
+        /// The zone given.
+        given: Option<String>,
+        /// The zone of the type.
+        declared: Option<String>,
+    },
     /// The attributes of a host form beyond those of its stored form,
     /// removed (`attributes_removed`).
     Attributes {
@@ -489,8 +501,8 @@ pub enum Converted {
 
 impl Converted {
     /// The number of items that the change converts, `None` for a change of
-    /// a factor's levels, of attributes, of members, of the order of a map's
-    /// names, or of a table's form. A change of no item, such as `list()` given for a
+    /// a factor's levels, of a zone, of attributes, of members, of the order of a
+    /// map's names, or of a table's form. A change of no item, such as `list()` given for a
     /// `type_btree_map()` or `integer()` for a vector of doubles, converts no
     /// value: the host stores the value in its declared storage, and the
     /// message of the call's changes omits it
@@ -504,6 +516,7 @@ impl Converted {
             | Converted::Rounded { count }
             | Converted::Class { count, .. } => Some(*count),
             Converted::Levels { .. }
+            | Converted::Zone { .. }
             | Converted::Attributes { .. }
             | Converted::Member
             | Converted::Sorted(_)
@@ -532,9 +545,9 @@ pub struct Change {
 
 impl Change {
     /// Whether a permission argument of the call asked for the change
-    /// (`reorder_levels`, `round_to_microsecond`, `remove_attributes`,
-    /// `drop_members`): a reorder of a factor's levels, a rounding to the
-    /// microsecond, a removal of attributes, or a member dropped, which every
+    /// (`reorder_levels`, `round_to_microsecond`, `convert_zones`,
+    /// `remove_attributes`, `drop_members`): a reorder of a factor's levels, a
+    /// rounding to the microsecond, another zone, a removal of attributes, or a member dropped, which every
     /// call reports. A change of storage, which the type determines, a sort
     /// of a map's names, which changes only the order in which they print, and
     /// a table stored as a data frame, which keeps every column and row, are
@@ -546,6 +559,7 @@ impl Change {
             self.converted,
             Converted::Levels { .. }
                 | Converted::Rounded { .. }
+                | Converted::Zone { .. }
                 | Converted::Attributes { .. }
                 | Converted::Member
         )
@@ -2889,13 +2903,24 @@ impl<'l> Validator<'l, '_> {
     /// that states a zone (`Access::datetime_zone()`) states a zone of the
     /// bundled IANA database ([`Validator::known_zone`]) and the type's,
     /// compared as text; a form that states none, as JSON, takes the
-    /// type's. The instants are not read.
+    /// type's. Another zone is refused (`zone_mismatch`), or converted to the
+    /// type's where the options ask for it. The instants are not read.
     fn zone<'a, A: Access<'a>>(&mut self, zone: Option<&str>, v: A, path: &P) {
         let Some(found) = self.known_zone(v, path) else {
             return;
         };
         if found.name() == zone {
             return;
+        }
+        if self.options.convert_zones {
+            return self.change(
+                "zone_converted",
+                path,
+                Converted::Zone {
+                    given: found.name().map(str::to_string),
+                    declared: zone.map(str::to_string),
+                },
+            );
         }
         self.report(
             "zone_mismatch",

@@ -3428,13 +3428,17 @@ pub struct Calc {
 /// Compiles an expression that computes a column of a table. A summary reads
 /// cells within aggregates only. `stated` is the column type that the call
 /// states for the column, `calc(type = )`, which decides the zone of a
-/// column of date-times and is refused where they have one other zone. The paths of errors are into the expression.
+/// column of date-times and is refused where they have one other zone, or, where
+/// `convert_zones`, leaves them that zone
+/// ([`super::calc::StatedTypes::convert_zones`]). The paths of errors are into
+/// the expression.
 pub fn compile_calc(
     logic: &Logic,
     columns: &dyn RowScope,
     lookup: &dyn TypeLookup,
     summary: bool,
     stated: Option<&FieldType>,
+    convert_zones: Option<bool>,
 ) -> Result<Calc, Vec<RuleError>> {
     let mut c = compiler(
         Names::Columns {
@@ -3491,7 +3495,11 @@ pub fn compile_calc(
     }
     let mut zone = None;
     if c.errors.is_empty() && ty == Ty::Posixct {
-        match c.zone_of(&expr, Decides::from_stated_type(stated), true) {
+        match c.zone_of(
+            &expr,
+            Decides::from_stated_type(stated, convert_zones),
+            true,
+        ) {
             Ok(z) => zone = z,
             Err((code, fault)) => {
                 c.error(code, "", *fault);

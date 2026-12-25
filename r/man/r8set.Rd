@@ -16,6 +16,7 @@ r8set(
   n_threads = NULL,
   reorder_levels = FALSE,
   round_to_microsecond = FALSE,
+  convert_zones = FALSE,
   verbosity = 1L
 )
 }
@@ -61,6 +62,12 @@ message (\code{levels_reordered}). If FALSE, it is refused (\code{levels_order})
 microsecond is rounded to the nearest microsecond, a tie to the even count,
 with a message (\code{datetime_rounded}). If FALSE, it is refused
 (\code{not_microsecond}).}
+
+\item{convert_zones}{Logical: If TRUE, a column of date-times in another zone
+than its type's, given in \code{values}, converted by \code{types}, or computed by an
+expression with a stated type, takes the zone of the type and keeps its
+instants, with a message (\code{zone_converted}). If FALSE, it is refused
+(\code{zone_mismatch}). A zone and an unset zone are two zones.}
 
 \item{verbosity}{Integer [0, Inf): 0 writes no message. 1 writes one message
 that summarizes the conversions made to the values given, and one that

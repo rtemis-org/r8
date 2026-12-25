@@ -178,6 +178,10 @@ fields_bare <- function(x) {
 #'   microsecond is rounded to the nearest microsecond, a tie to the even
 #'   count, which a message states (`datetime_rounded`); otherwise it is
 #'   refused (`not_microsecond`).
+#' @param convert_zones Logical: If TRUE, a date-time in another zone than its
+#'   type's takes the zone of the type and keeps its instant, which a message
+#'   states (`zone_converted`); otherwise it is refused (`zone_mismatch`). A
+#'   zone and an unset zone are two zones.
 #' @param remove_attributes Logical: If TRUE, the attributes of a value beyond
 #'   those of its stored form, such as the names of a vector given for a
 #'   vector of numbers, are removed, which a message states
@@ -207,6 +211,7 @@ r8conform <- function(
   ...,
   reorder_levels = FALSE,
   round_to_microsecond = FALSE,
+  convert_zones = FALSE,
   remove_attributes = FALSE,
   drop_members = FALSE,
   verbosity = 1L
@@ -226,6 +231,7 @@ r8conform <- function(
     TRUE, # explicit
     reorder_levels,
     round_to_microsecond,
+    convert_zones,
     remove_attributes,
     drop_members
   )

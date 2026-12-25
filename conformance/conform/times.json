@@ -260,6 +260,193 @@
       }
     },
     {
+      "id": "another-zone-is-converted",
+      "description": "With convert_zones, a date-time in another zone takes the type's zone and keeps its instant.",
+      "op": "conform",
+      "type": "conform_times::Event",
+      "requires": [
+        "zone"
+      ],
+      "options": {
+        "convert_zones": true
+      },
+      "input": {
+        "local": {
+          "$datetime": {
+            "seconds": 0,
+            "zone": "UTC"
+          }
+        }
+      },
+      "expect": {
+        "changes": [
+          {
+            "code": "zone_converted",
+            "path": "/local"
+          }
+        ],
+        "value": {
+          "local": "1970-01-01T00:00:00.000000Z"
+        }
+      }
+    },
+    {
+      "id": "an-unset-zone-is-converted-to-a-stated-zone",
+      "description": "With convert_zones, a date-time whose zone is unset takes the zone that the type states.",
+      "op": "conform",
+      "type": "conform_times::Event",
+      "requires": [
+        "zone"
+      ],
+      "options": {
+        "convert_zones": true
+      },
+      "input": {
+        "local": {
+          "$datetime": {
+            "seconds": 0,
+            "zone": null
+          }
+        }
+      },
+      "expect": {
+        "changes": [
+          {
+            "code": "zone_converted",
+            "path": "/local"
+          }
+        ],
+        "value": {
+          "local": "1970-01-01T00:00:00.000000Z"
+        }
+      }
+    },
+    {
+      "id": "a-stated-zone-is-converted-to-an-unset-zone",
+      "description": "With convert_zones, a date-time in a stated zone takes the unset zone of the type.",
+      "op": "conform",
+      "type": "conform_times::Event",
+      "requires": [
+        "zone"
+      ],
+      "options": {
+        "convert_zones": true
+      },
+      "input": {
+        "unset": {
+          "$datetime": {
+            "seconds": 0,
+            "zone": "UTC"
+          }
+        }
+      },
+      "expect": {
+        "changes": [
+          {
+            "code": "zone_converted",
+            "path": "/unset"
+          }
+        ],
+        "value": {
+          "unset": "1970-01-01T00:00:00.000000Z"
+        }
+      }
+    },
+    {
+      "id": "a-vector-in-another-zone-is-one-change",
+      "description": "With convert_zones, a vector in another zone makes one change, whatever its length.",
+      "op": "conform",
+      "type": "conform_times::Event",
+      "requires": [
+        "zone"
+      ],
+      "options": {
+        "convert_zones": true
+      },
+      "input": {
+        "at": {
+          "$datetime": {
+            "seconds": [
+              0,
+              1
+            ],
+            "zone": "Asia/Tokyo"
+          }
+        }
+      },
+      "expect": {
+        "changes": [
+          {
+            "code": "zone_converted",
+            "path": "/at"
+          }
+        ],
+        "value": {
+          "at": [
+            "1970-01-01T00:00:00.000000Z",
+            "1970-01-01T00:00:01.000000Z"
+          ]
+        }
+      }
+    },
+    {
+      "id": "an-empty-vector-in-another-zone-is-converted",
+      "description": "With convert_zones, a vector without items takes the type's zone too.",
+      "op": "conform",
+      "type": "conform_times::Event",
+      "requires": [
+        "zone"
+      ],
+      "options": {
+        "convert_zones": true
+      },
+      "input": {
+        "at": {
+          "$datetime": {
+            "seconds": [],
+            "zone": "Asia/Tokyo"
+          }
+        }
+      },
+      "expect": {
+        "changes": [
+          {
+            "code": "zone_converted",
+            "path": "/at"
+          }
+        ],
+        "value": {
+          "at": []
+        }
+      }
+    },
+    {
+      "id": "the-type-s-zone-is-no-change",
+      "description": "With convert_zones, a date-time in the type's zone makes no change.",
+      "op": "conform",
+      "type": "conform_times::Event",
+      "requires": [
+        "zone"
+      ],
+      "options": {
+        "convert_zones": true
+      },
+      "input": {
+        "local": {
+          "$datetime": {
+            "seconds": 0,
+            "zone": "Asia/Tokyo"
+          }
+        }
+      },
+      "expect": {
+        "changes": [],
+        "value": {
+          "local": "1970-01-01T00:00:00.000000Z"
+        }
+      }
+    },
+    {
       "id": "an-unset-zone",
       "description": "A date-time whose zone is unset is stored as given for a type whose zone is unset.",
       "op": "conform",

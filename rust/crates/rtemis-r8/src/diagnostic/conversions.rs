@@ -117,6 +117,11 @@ pub fn what(c: &Converted, s: &dyn Syntax) -> String {
             levels(given, *ordered, s),
             levels(declared, *ordered, s)
         ),
+        Converted::Zone { given, declared } => format!(
+            "date-times in {} converted to {}, their instants kept",
+            zone_text(given.as_deref(), s),
+            zone_text(declared.as_deref(), s)
+        ),
         Converted::Attributes { attributes } => format!(
             "{} removed",
             crate::problem::attributes_phrase(attributes, s)
@@ -155,6 +160,14 @@ pub fn what(c: &Converted, s: &dyn Syntax) -> String {
                 format!("{items} of class {given}, stored as class {stored}")
             }
         }
+    }
+}
+
+/// A zone with its noun: `the zone "UTC"`, or "an unset zone".
+fn zone_text(zone: Option<&str>, s: &dyn Syntax) -> String {
+    match zone {
+        Some(z) => format!("the zone {}", s.lit(&Lit::Str(z.to_string()))),
+        None => "an unset zone".to_string(),
     }
 }
 
@@ -228,6 +241,7 @@ pub fn kind_text(c: &Converted) -> &'static str {
         } => "named vectors stored as named lists",
         Converted::Rounded { .. } => "date-times rounded to the nearest microsecond",
         Converted::Levels { .. } => "levels reordered to the declared order",
+        Converted::Zone { .. } => "date-times converted to the zone of their type",
         Converted::Attributes { .. } => "attributes removed",
         Converted::Member => "members that are not fields, dropped",
         Converted::Sorted(NameOrder::CodePoint) => "names of maps sorted by code point",
@@ -261,6 +275,10 @@ pub fn from_to(c: &Converted, s: &dyn Syntax) -> (String, String) {
             declared,
             ordered,
         } => (levels(given, *ordered, s), levels(declared, *ordered, s)),
+        Converted::Zone { given, declared } => {
+            let zone = |z: &Option<String>| z.clone().unwrap_or_else(|| "unset".to_string());
+            (zone(given), zone(declared))
+        }
         Converted::Attributes { attributes } => (
             attributes
                 .iter()

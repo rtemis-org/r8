@@ -106,6 +106,7 @@ conform_run <- function(case) {
     FALSE,
     flag("reorder_levels"),
     flag("round_to_microsecond"),
+    flag("convert_zones"),
     flag("remove_attributes"),
     flag("drop_members")
   )

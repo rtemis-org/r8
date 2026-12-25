@@ -709,6 +709,7 @@ test_that("each standard trait is declared as its documentation states", {
         {"name": "rules", "host_default": {"host": "r", "text": "NULL"}},
         {"name": "reorder_levels", "type": {"kind": "logical"}, "default": false},
         {"name": "round_to_microsecond", "type": {"kind": "logical"}, "default": false},
+        {"name": "convert_zones", "type": {"kind": "logical"}, "default": false},
         {"name": "verbosity", "type": {"kind": "integer", "min": 0, "whole_doubles": true},
          "default": 1}]}]',
     Table = '"description": "A value of a table type.", "methods": []'

@@ -7,7 +7,7 @@
 //! of a type that admit NaN and infinite values ([`flags_closing()`]).
 
 use crate::access::HostAttribute;
-use crate::diagnostic::call::logical;
+use crate::diagnostic::call::{CallExpr, call, logical, reference};
 use crate::diagnostic::messages::named_argument;
 use crate::problem::action::HostAction;
 use crate::problem::{Problem, Syntax, ValueKind, and_list};
@@ -41,6 +41,9 @@ pub struct GivenContext {
     /// Whether `conform()` gave the values, whose permission arguments the
     /// suggestions name.
     pub conform: bool,
+    /// The function of the call, by its qualified name, where it takes the
+    /// argument `convert_zones`, which a suggestion then names.
+    pub converts_zones: Option<&'static str>,
     /// Whether the type is that of an argument of R8's own functions, which
     /// the user does not declare: the suggestions that change the type
     /// (`nan_value`, `na_value`, `missing_value`) are left out.
@@ -66,18 +69,50 @@ pub fn is_time_nan(e: &ValueError) -> bool {
         )
 }
 
+/// The functions that take the permission arguments of a conversion.
+pub(crate) const CONVERTERS: [&str; 4] = ["R8::convert", "R8::conform", "R8::to_raven", "R8::set"];
+
 /// The functions that take the permission argument `argument`,
 /// `reorder_levels` or `round_to_microsecond`, written as the host calls
 /// them: the functions of conversion, and `R8::as_civil`, which reads
 /// date-times alone.
 fn converters(s: &dyn Syntax, argument: &str) -> String {
     let civil = (argument == "round_to_microsecond").then_some("R8::as_civil");
-    let names: Vec<String> = ["R8::convert", "R8::conform", "R8::to_raven", "R8::set"]
+    let names: Vec<String> = CONVERTERS
         .into_iter()
         .chain(civil)
         .map(|f| format!("`{}`", s.function(f)))
         .collect();
     crate::problem::or_list(&names)
+}
+
+/// The repairs of date-times in the zone `found` for a type of the zone
+/// `zone`, each `None` where it is unset: the zone of the type for the same
+/// instants, with `convert_zones = TRUE` where the call takes it and with
+/// `R8::with_zone()` elsewhere; and, between two stated zones, the same clock
+/// times read in the type's zone.
+fn zone_repair(
+    zone: Option<&str>,
+    found: Option<&str>,
+    context: &GivenContext,
+    s: &dyn Syntax,
+) -> String {
+    let x = || ("x", reference("x"));
+    let of = |z: Option<&str>| ("zone", z.map_or(CallExpr::Null, CallExpr::from));
+    let instants = match context.converts_zones {
+        Some(f) => format!("`{}` in `{}`", on(s, "convert_zones"), s.function(f)),
+        None => format!("`{}`", s.call(&call("R8::with_zone", &[x(), of(zone)]))),
+    };
+    let words = format!("keep the instants and give them the zone of the type with {instants}");
+    if zone.is_none() || found.is_none() {
+        return words;
+    }
+    let civil = call("R8::as_civil", &[x()]);
+    let clock = call("R8::as_instant", &[("x", civil), of(zone)]);
+    format!(
+        "{words}, or keep the clock times and read them in the zone of the type with `{}`",
+        s.call(&clock)
+    )
 }
 
 /// The argument `name = TRUE` in the host's syntax.
@@ -215,6 +250,16 @@ fn of_code(e: &ValueError, context: &GivenContext, s: &dyn Syntax) -> Option<Opt
             converters(s, "round_to_microsecond"),
             arg = on(s, "round_to_microsecond")
         )),
+        "zone_mismatch" => {
+            let Some(Problem::Zone(zone)) = &e.problem else {
+                return Some(None);
+            };
+            let found = match &e.found {
+                Some(crate::rules::Shown::Zone(z)) => z.as_deref(),
+                _ => None,
+            };
+            Some(zone_repair(zone.as_deref(), found, context, s))
+        }
         // The levels' code where the problem lists them all, and the words
         // alone where it lists a part.
         "levels_absent" | "levels_undeclared" => Some(match declared_levels(e) {
@@ -333,8 +378,8 @@ fn of_object(
 ///   conversion for the latter;
 /// - R's rounding, `round_to_microsecond = TRUE`, and the type's flag for a
 ///   date-time below the microsecond; the sort of a map's names by code
-///   point; the repairs of a zone outside the IANA database; one zone for
-///   date-times in several;
+///   point; the repairs of a zone outside the IANA database, and of another
+///   zone than the type's; one zone for date-times in several;
 /// - for the object given: the other ordered flag of a factor, a factor's
 ///   labels, a plain data frame, the removal of attributes that leave the
 ///   values (`remove_attributes = TRUE` within `conform()`), `drop_members
@@ -483,6 +528,7 @@ mod tests {
     const NONE: GivenContext = GivenContext {
         table: false,
         conform: false,
+        converts_zones: None,
         own_type: false,
     };
 
@@ -577,6 +623,40 @@ mod tests {
                 ]
             );
         }
+    }
+
+    /// Another zone takes `convert_zones` where the call's function takes it,
+    /// and `with_zone()` elsewhere; the clock times are a choice between two
+    /// stated zones alone.
+    #[test]
+    fn another_zone_names_the_flag_where_the_function_takes_it() {
+        let zones = |given: Option<&str>, declared: Option<&str>| ValueError {
+            found: Some(crate::rules::Shown::Zone(given.map(Into::into))),
+            ..problem(
+                "zone_mismatch",
+                Some(Problem::Zone(declared.map(Into::into))),
+            )
+        };
+        let set = GivenContext {
+            converts_zones: Some("R8::set"),
+            ..NONE
+        };
+        let two = zones(Some("Asia/Tokyo"), Some("UTC"));
+        let flag = one(two.clone(), None, set, &RSyntax).unwrap();
+        assert!(
+            flag.contains("`convert_zones = TRUE` in `r8set()`"),
+            "{flag}"
+        );
+        assert!(flag.contains("r8as_civil(x)"), "{flag}");
+        let without = one(two, None, NONE, &RSyntax).unwrap();
+        assert!(
+            without.contains("`r8with_zone(x, zone = \"UTC\")`"),
+            "{without}"
+        );
+        assert!(!without.contains("convert_zones"), "{without}");
+        let unset = one(zones(Some("UTC"), None), None, NONE, &RSyntax).unwrap();
+        assert!(unset.contains("`r8with_zone(x, zone = NULL)`"), "{unset}");
+        assert!(!unset.contains("r8as_civil"), "{unset}");
     }
 
     /// A type of R8's own functions, which the user does not declare, takes

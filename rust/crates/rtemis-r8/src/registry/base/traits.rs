@@ -134,6 +134,7 @@ fn to_raven() -> Vec<Param> {
             bare("rules").or_null(),
             flag("reorder_levels"),
             flag("round_to_microsecond"),
+            flag("convert_zones"),
             verbosity(),
         ],
     )

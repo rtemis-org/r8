@@ -195,6 +195,7 @@ r8update <- function(x, ..., verbosity = 1L) {
     TRUE, # explicit
     FALSE, # reorder_levels
     FALSE, # round_to_microsecond
+    FALSE, # convert_zones
     FALSE, # remove_attributes
     FALSE # drop_members
   )
@@ -632,6 +633,8 @@ type_diagnostic_problems <- NULL
 #'   declare, takes none.
 #' @param conform Logical: Whether `r8conform()` gave the fields, whose
 #'   permission arguments the suggestions name.
+#' @param converts_zones Optional character: The qualified name of the function
+#'   of the call where it takes `convert_zones`, which the suggestions name.
 #' @param own_type Logical: Whether the type is that of an argument of R8's own
 #'   functions, which the user does not declare: the suggestions that change
 #'   the type are left out.
@@ -663,6 +666,7 @@ value_abort <- function(
   input_hints = TRUE,
   conform = FALSE,
   own_type = FALSE,
+  converts_zones = NULL,
   hide_values = FALSE
 ) {
   facts <- list(
@@ -678,6 +682,7 @@ value_abort <- function(
     table = table,
     conform = conform,
     own_type = own_type,
+    converts_zones = converts_zones,
     type_name = type_name,
     variant = variant,
     flags = flags,
@@ -750,7 +755,8 @@ construct_error <- function(
   conform = FALSE,
   hide_values = FALSE,
   label = NULL,
-  attempt = NULL
+  attempt = NULL,
+  converts_zones = NULL
 ) {
   value_abort(
     res[["errors"]],
@@ -767,6 +773,7 @@ construct_error <- function(
     column_of = column_of,
     fun = fun,
     conform = conform,
+    converts_zones = converts_zones,
     hide_values = hide_values
   )
 } # /R8::construct_error

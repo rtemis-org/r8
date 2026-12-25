@@ -379,6 +379,7 @@ test_that("each function of conversion refuses a verbosity or a permission of an
     "verbosity",
     "reorder_levels",
     "round_to_microsecond",
+    "convert_zones",
     "remove_attributes",
     "drop_members"
   )
@@ -403,7 +404,7 @@ test_that("each function of conversion refuses a verbosity or a permission of an
   }
   # verbosity on six functions, the two permissions on four, and the two of
   # r8conform() alone.
-  expect_identical(n, 6L * 2L + 8L * 3L + 2L * 3L)
+  expect_identical(n, 6L * 2L + 12L * 3L + 2L * 3L)
 })
 
 test_that("a conversion to a type that the call names makes the changes the type determines silently", {
@@ -490,7 +491,12 @@ test_that("a permission argument's change is stated, and refused without it", {
   )
   for (f in list(r8convert, r8conform, r8set, r8to_raven)) {
     expect_true(all(
-      c("reorder_levels", "round_to_microsecond", "verbosity") %in%
+      c(
+        "reorder_levels",
+        "round_to_microsecond",
+        "convert_zones",
+        "verbosity"
+      ) %in%
         names(formals(f))
     ))
   }
@@ -1012,4 +1018,121 @@ test_that("a method of a package and a body in R run without the permissions of 
     r8set(cm_table(), calcs(z = f(v)), by = "g", reorder_levels = TRUE)
   )
   expect_s3_class(tried, "r8_error")
+})
+
+test_that("convert_zones states one change for each column, and none at verbosity 0", {
+  utc <- type_posixct(zone = "UTC", na = TRUE)
+  x <- data.frame(
+    a = .POSIXct(c(0, NA), tz = "Asia/Tokyo"),
+    b = .POSIXct(c(0, 1), tz = "")
+  )
+  types <- list(a = utc, b = utc)
+  got <- conversion_lines(r8to_raven(x, types = types, convert_zones = TRUE))
+  expect_identical(
+    got[["lines"]],
+    "  `a` and `b`: date-times converted to the zone of their type [zone_converted]"
+  )
+  got <- conversion_lines(
+    r8to_raven(x, types = types, convert_zones = TRUE, verbosity = 2L)
+  )
+  expect_identical(
+    got[["lines"]],
+    c(
+      "  `a`: date-times in the zone \"Asia/Tokyo\" converted to the zone \"UTC\", their instants kept [zone_converted]",
+      "  `b`: date-times in an unset zone converted to the zone \"UTC\", their instants kept [zone_converted]"
+    )
+  )
+  expect_length(
+    signaled(r8to_raven(
+      x,
+      types = types,
+      convert_zones = TRUE,
+      verbosity = 0L
+    )),
+    0L
+  )
+})
+
+test_that("a refusal of a zone suggests convert_zones only in a function that takes it", {
+  utc <- type_posixct(zone = "UTC", na = TRUE)
+  types <- declare_in("cm31", {
+    list(
+      Tb = new_table_type("Tb", columns = list(t = utc)),
+      S = new_struct("S", fields = list(t = utc))
+    )
+  })
+  tokyo <- .POSIXct(0, tz = "Asia/Tokyo")
+  frame <- data.frame(t = tokyo)
+  raven <- r8to_raven(frame)
+  said <- function(call) {
+    conditionMessage(expect_error(call, "zone_mismatch", class = "r8_error"))
+  }
+  takes <- list(
+    r8convert = said(r8convert(frame, types[["Tb"]])),
+    r8conform = said(r8conform(list(t = tokyo), types[["S"]])),
+    r8to_raven = said(r8to_raven(frame, types = list(t = utc))),
+    r8set = said(r8set(raven, types = list(t = utc))),
+    r8set = said(r8set(raven, list(v = calc(t, type = utc))))
+  )
+  for (i in seq_along(takes)) {
+    expect_match(
+      takes[[i]],
+      sprintf("`convert_zones = TRUE` in `%s()`", names(takes)[[i]]),
+      fixed = TRUE
+    )
+  }
+  lacks <- list(
+    said(types[["Tb"]](t = tokyo)),
+    said(types[["S"]](t = tokyo)),
+    said(r8set_types(raven, types = list(t = utc))),
+    said(r8summarize(raven, list(v = calc(max(t), type = utc))))
+  )
+  for (m in lacks) {
+    expect_no_match(m, "convert_zones", fixed = TRUE)
+    expect_match(m, "r8with_zone(", fixed = TRUE)
+  }
+})
+
+test_that("a construction inside a call with convert_zones is without it", {
+  types <- declare_in("cm32", {
+    list(
+      S = new_struct("S", fields = list(t = type_posixct(zone = "UTC"))),
+      Own = new_struct("Own", fields = list(n = type_integer()))
+    )
+  })
+  tried <- NULL
+  try_tokyo <- function() {
+    tried <<- tryCatch(
+      types[["S"]](t = .POSIXct(0, tz = "Asia/Tokyo")),
+      error = identity
+    )
+  }
+  declare_in(
+    "cm32",
+    impl(
+      Tabular,
+      target = types[["Own"]],
+      methods = list(columns = function(x) {
+        try_tokyo()
+        list(n = x$n)
+      })
+    )
+  )
+  x <- types[["Own"]](n = 1L)
+  r8to_raven(x, convert_zones = TRUE)
+  expect_s3_class(tried, "r8_error")
+  expect_identical(tried$problems$code, "zone_mismatch")
+})
+
+test_that("a column converted to an unset zone is that of a vector whose zone is unset", {
+  open <- list(t = type_posixct(na = TRUE))
+  cells <- c(0, NA, 60)
+  given <- data.frame(t = .POSIXct(cells, tz = "UTC"))
+  unset <- r8to_raven(data.frame(t = .POSIXct(cells, tz = "")))
+  for (x in list(given, r8to_raven(given))) {
+    got <- converted(r8to_raven(x, types = open, convert_zones = TRUE))
+    expect_identical(attr(got$t, "tzone"), "")
+    expect_true(got == unset)
+    expect_identical(r8hash(got), r8hash(unset))
+  }
 })

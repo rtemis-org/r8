@@ -335,6 +335,9 @@
                 "round_to_microsecond": {
                   "type": "boolean"
                 },
+                "convert_zones": {
+                  "type": "boolean"
+                },
                 "remove_attributes": {
                   "type": "boolean"
                 },

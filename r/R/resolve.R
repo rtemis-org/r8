@@ -65,6 +65,7 @@ r8resolve <- function(x, ..., context = list(), verbosity = 1L) {
     FALSE, # explicit
     FALSE, # reorder_levels
     FALSE, # round_to_microsecond
+    FALSE, # convert_zones
     FALSE, # remove_attributes
     FALSE # drop_members
   )

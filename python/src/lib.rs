@@ -416,7 +416,8 @@ impl Declarations {
     /// object that R8 reads in no form, before any check: a key that is not a
     /// `str` (`type_mismatch`) and a value that nests without end
     /// (`too_deep`).
-    #[pyo3(signature = (r#type, value, *, reorder_levels = false, round_to_microsecond = false, drop_members = false))]
+    #[pyo3(signature = (r#type, value, *, reorder_levels = false, round_to_microsecond = false, convert_zones = false, drop_members = false))]
+    #[allow(clippy::too_many_arguments)]
     fn check<'py>(
         &self,
         py: Python<'py>,
@@ -424,6 +425,7 @@ impl Declarations {
         value: &Bound<'py, PyAny>,
         reorder_levels: bool,
         round_to_microsecond: bool,
+        convert_zones: bool,
         drop_members: bool,
     ) -> PyResult<(Bound<'py, PyList>, Bound<'py, PyList>)> {
         let q = self.named(py, r#type)?;
@@ -431,6 +433,7 @@ impl Declarations {
         let options = Options {
             reorder_levels,
             round_to_microsecond,
+            convert_zones,
             drop_members,
             ..Options::default()
         };
@@ -446,7 +449,7 @@ impl Declarations {
     /// memory of the core, and the changes that its stored form makes, each a
     /// dictionary. The value is checked whole first. Raises `R8Error` for a
     /// value that is not valid and for a type that is no table type.
-    #[pyo3(signature = (r#type, value, *, reorder_levels = false, round_to_microsecond = false))]
+    #[pyo3(signature = (r#type, value, *, reorder_levels = false, round_to_microsecond = false, convert_zones = false))]
     fn table<'py>(
         slf: &Bound<'py, Self>,
         py: Python<'py>,
@@ -454,6 +457,7 @@ impl Declarations {
         value: &Bound<'py, PyAny>,
         reorder_levels: bool,
         round_to_microsecond: bool,
+        convert_zones: bool,
     ) -> PyResult<(Table, Bound<'py, PyList>)> {
         let this = slf.get();
         let q = this.named(py, r#type)?;
@@ -462,6 +466,7 @@ impl Declarations {
         let options = Options {
             reorder_levels,
             round_to_microsecond,
+            convert_zones,
             ..Options::default()
         };
         let docs = this.snapshot();

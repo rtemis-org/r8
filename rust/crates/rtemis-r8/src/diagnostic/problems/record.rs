@@ -14,7 +14,7 @@ use super::{
 use crate::diagnostic::call::{CallExpr, call, logical, reference, variable};
 use crate::diagnostic::facts::{Takes, WrongKind, implementor_expected};
 use crate::diagnostic::given::{
-    GivenContext, GivenFacts, flags_closing, is_time_nan, suggestions_of_given,
+    CONVERTERS, GivenContext, GivenFacts, flags_closing, is_time_nan, suggestions_of_given,
 };
 use crate::diagnostic::messages::{FactError, FactProblem, FactSource, named_argument};
 use crate::diagnostic::{Diagnostic, ProblemRow, Received, Suggestion, catalog};
@@ -294,16 +294,27 @@ fn text(src: &dyn FactSource, name: &str) -> Result<Option<String>, FactError> {
 }
 
 /// The context of the suggestions that the objects given decide, from the
-/// facts `input_hints`, `table`, `conform`, and `own_type`, each false where
-/// the host leaves it out ([`optional_flag()`]); `None` without
-/// `input_hints`.
+/// facts `input_hints`, `table`, `conform`, `assign_op`, `own_type`, and
+/// `converts_zones`, the qualified name of the call's function where it takes
+/// `convert_zones`, each false or absent where the host leaves it out
+/// ([`optional_flag()`]); `None` without `input_hints`.
 pub fn given_context(src: &dyn FactSource) -> Result<Option<GivenContext>, FactError> {
     if !optional_flag(src, "input_hints")? {
         return Ok(None);
     }
+    // The function that takes `convert_zones`: the one that the host names,
+    // `r8set()` by the operation of its message, or `r8conform()`.
+    let conform = optional_flag(src, "conform")?;
+    let named = text(src, "converts_zones")?;
+    let converts_zones = match text(src, "assign_op")?.as_deref() {
+        Some("r8set") => Some("R8::set"),
+        _ if conform => Some("R8::conform"),
+        _ => named.and_then(|f| CONVERTERS.into_iter().find(|n| **n == *f)),
+    };
     Ok(Some(GivenContext {
         table: optional_flag(src, "table")?,
-        conform: optional_flag(src, "conform")?,
+        conform,
+        converts_zones,
         own_type: optional_flag(src, "own_type")?,
     }))
 }

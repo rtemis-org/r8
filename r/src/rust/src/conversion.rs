@@ -372,7 +372,7 @@ thread_local! {
     static MODE: Cell<i32> = const { Cell::new(0) };
     /// The permission arguments of the running call, one bit each:
     /// [`REORDER_LEVELS`], [`ROUND_TO_MICROSECOND`], [`REMOVE_ATTRIBUTES`],
-    /// and [`DROP_MEMBERS`].
+    /// [`DROP_MEMBERS`], and [`CONVERT_ZONES`].
     static PERMIT: Cell<i32> = const { Cell::new(0) };
 }
 
@@ -384,6 +384,8 @@ const ROUND_TO_MICROSECOND: i32 = 2;
 const REMOVE_ATTRIBUTES: i32 = 4;
 /// The bit of `drop_members`.
 const DROP_MEMBERS: i32 = 8;
+/// The bit of `convert_zones`.
+const CONVERT_ZONES: i32 = 16;
 
 /// The options of validation of the running call: the permission arguments
 /// that a function of R8 entered (`r8_conversion_enter()`); none otherwise.
@@ -394,6 +396,7 @@ pub(crate) fn options() -> rtemis_r8::validate::Options {
         round_to_microsecond: p & ROUND_TO_MICROSECOND != 0,
         remove_attributes: p & REMOVE_ATTRIBUTES != 0,
         drop_members: p & DROP_MEMBERS != 0,
+        convert_zones: p & CONVERT_ZONES != 0,
         ..Default::default()
     }
 }
@@ -578,8 +581,9 @@ pub(crate) fn note_memory_share(m: MemoryShare) {
 /// call add, 1 the changes that a permission argument asked for, 2 none, and
 /// 0 every change, and the permission arguments of its validation
 /// ([`options()`]), each nonzero where given: `reorder_levels`,
-/// `round_to_microsecond`, `remove_attributes`, and `drop_members`. Within
-/// another call's, the stricter mode and each permission of either hold. Returns the state before, which
+/// `round_to_microsecond`, `convert_zones`, `remove_attributes`, and
+/// `drop_members`. Within another call's, the stricter mode and each
+/// permission of either hold. Returns the state before, which
 /// [`r8_conversion_leave()`] restores. C calls it (`r8_c_enter()` in
 /// `view.c`), so that the entry of each call of R8 costs one `.Call()`.
 #[unsafe(no_mangle)]
@@ -587,6 +591,7 @@ pub extern "C" fn r8_conversion_enter(
     mode: c_int,
     reorder_levels: c_int,
     round_to_microsecond: c_int,
+    convert_zones: c_int,
     remove_attributes: c_int,
     drop_members: c_int,
 ) -> c_int {
@@ -599,6 +604,7 @@ pub extern "C" fn r8_conversion_enter(
             permit
                 | bit(reorder_levels, REORDER_LEVELS)
                 | bit(round_to_microsecond, ROUND_TO_MICROSECOND)
+                | bit(convert_zones, CONVERT_ZONES)
                 | bit(remove_attributes, REMOVE_ATTRIBUTES)
                 | bit(drop_members, DROP_MEMBERS),
         )

@@ -13,6 +13,7 @@ r8to_raven(
   rules = NULL,
   reorder_levels = FALSE,
   round_to_microsecond = FALSE,
+  convert_zones = FALSE,
   verbosity = 1L
 )
 }
@@ -55,6 +56,11 @@ microsecond is rounded to the nearest microsecond, a tie to the even
 count, which a message states (\code{datetime_rounded}); otherwise it is
 refused (\code{not_microsecond}).}
 
+\item{convert_zones}{Logical: If TRUE, a date-time in another zone than its
+type's takes the zone of the type and keeps its instant, which a message
+states (\code{zone_converted}); otherwise it is refused (\code{zone_mismatch}). A
+zone and an unset zone are two zones.}
+
 \item{verbosity}{Integer [0, Inf): 0 writes no message and signals none, 1
 the rules that the raven leaves out and the summary of the changes that the
 call makes to the values given, grouped by kind, and 2 and above a line for
@@ -73,8 +79,9 @@ the default, the raven of those columns. A value of a type without an impl of
 \code{Tabular} and no impl of \code{From} of its class to \link{Raven} has no method
 (\code{method_missing}). A value of a class with such an impl, such as a named
 list of columns, R8's impl of \code{From("list")}, is converted by it, as
-\code{r8convert(x, Raven)} converts it, under \code{reorder_levels} and
-\code{round_to_microsecond}, and the raven then takes the other arguments.
+\code{r8convert(x, Raven)} converts it, under \code{reorder_levels},
+\code{round_to_microsecond}, and \code{convert_zones}, and the raven then takes the other
+arguments.
 }
 \details{
 An R8 table of a declared type keeps the types, the units, and the descriptions

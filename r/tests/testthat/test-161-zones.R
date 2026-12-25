@@ -442,6 +442,31 @@ test_that("a computed date-time of operands in two zones is refused unless calc(
     e <- refuses(eval(call), "expression_problems")
     expect_match(conditionMessage(e), "`z` [zone_mismatch]", fixed = TRUE)
   }
+  # `convert_zones` gives the result the zone of the stated type, by row, by
+  # group, and over no row; an expression over two zones needs no flag.
+  z <- converted(r8set(
+    r,
+    list(z = calc(t1, type = tokyo)),
+    convert_zones = TRUE
+  ))
+  expect_identical(z$z, .POSIXct(as.numeric(r$t1), tz = "Asia/Tokyo"))
+  z <- converted(r8set(
+    r,
+    list(z = calc(max(t1), type = tokyo)),
+    by = "late",
+    convert_zones = TRUE
+  ))
+  expect_identical(attr(z$z, "tzone"), "Asia/Tokyo")
+  z <- converted(r8set(
+    r8filter(r, rule(t1 < t1)),
+    list(z = calc(t1, type = type_posixct())),
+    convert_zones = TRUE
+  ))
+  expect_identical(z$z, .POSIXct(numeric(), tz = ""))
+  planned <- r8dry_run(
+    r8set(r, list(z = calc(t1, type = tokyo)), convert_zones = TRUE)
+  )
+  expect_s3_class(planned, "R8::Changes")
   e <- refuses(
     r8set(r, list(z = r$t1), types = list(z = tokyo)),
     "value_problems"

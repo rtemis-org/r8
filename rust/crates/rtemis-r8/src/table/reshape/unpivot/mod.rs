@@ -726,6 +726,7 @@ fn check<'a, A: Access<'a>>(
                 return Err(UnpivotRefusal::Zones {
                     entry,
                     zones: parts(&zones),
+                    missing: (keys.iter()).any(|c| matches!(c.ty, FieldType::Option { .. })),
                 });
             }
         }

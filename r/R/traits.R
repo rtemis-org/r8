@@ -96,8 +96,8 @@
 # Rust routines that may change the values given to it, bound when the
 # package loads: `enter`, which checks the function's arguments `verbosity`,
 # `explicit` (whether the function converts to a type that it names), and the
-# permissions `reorder_levels`, `round_to_microsecond`, `remove_attributes`,
-# and `drop_members`, given in this order, enters the mode of the changes that
+# permissions `reorder_levels`, `round_to_microsecond`, `convert_zones`,
+# `remove_attributes`, and `drop_members`, given in this order, enters the mode of the changes that
 # the function adds, and returns the state before; `leave`, which restores that
 # state on exit; and `inform`, which raises the message of the function's
 # changes once the routines have returned (`r8_inform()`).
@@ -1385,8 +1385,8 @@ r8_find_impl <- function(
 #' @param source_key Character: The key of the impl of `R8::From`.
 #' @param declared_by_r8 Logical: Whether R8 declares that impl.
 #'
-#' @return Function: It converts the value under the call's `reorder_levels`
-#'   and `round_to_microsecond`, refuses a result that is no value of the
+#' @return Function: It converts the value under the call's `reorder_levels`,
+#'   `round_to_microsecond`, and `convert_zones`, refuses a result that is no value of the
 #'   impl's type (`convert_from()`), and calls `impl` with the converted value
 #'   and every other argument.
 #'
@@ -1407,7 +1407,8 @@ converted_first <- function(impl, source_key, declared_by_r8) {
       x,
       a[["verbosity"]] %||% 1L,
       isTRUE(a[["reorder_levels"]]),
-      isTRUE(a[["round_to_microsecond"]])
+      isTRUE(a[["round_to_microsecond"]]),
+      isTRUE(a[["convert_zones"]])
     )
     impl(converted, ...)
   }

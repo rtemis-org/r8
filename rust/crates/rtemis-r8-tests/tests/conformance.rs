@@ -501,6 +501,7 @@ fn run_conform(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     let options = Options {
         reorder_levels: flag("reorder_levels"),
         round_to_microsecond: flag("round_to_microsecond"),
+        convert_zones: flag("convert_zones"),
         remove_attributes: flag("remove_attributes"),
         drop_members: flag("drop_members"),
         ..Options::default()

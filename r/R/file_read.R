@@ -660,6 +660,7 @@ raven_of_read <- function(
       rules = NULL,
       reorder_levels = FALSE,
       round_to_microsecond = FALSE,
+      convert_zones = FALSE,
       verbosity = verbosity,
       file = file
     )
@@ -697,6 +698,7 @@ keep_type_rules <- function(x, rules, verbosity) {
     FALSE, # explicit
     FALSE, # reorder_levels
     FALSE, # round_to_microsecond
+    FALSE, # convert_zones
     FALSE, # remove_attributes
     FALSE # drop_members
   )

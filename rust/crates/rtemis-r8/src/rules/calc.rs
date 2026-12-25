@@ -2188,20 +2188,53 @@ fn with_row_scope<'a, A: Access<'a>, R, E: From<NotGrouped>>(
     then(&held, rows, groups, begun)
 }
 
+/// The column types that a call states for its expressions, `calc(type = )` in
+/// R, by position, shorter than the expressions or empty where none states
+/// one; and what the call does with date-times whose one zone is another than
+/// that of the type stated for them.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct StatedTypes<'t> {
+    /// The type of each expression, `None` where the call states none.
+    pub types: &'t [Option<FieldType>],
+    /// Whether the column keeps the zone of its operands, which the check
+    /// against the stated type then converts
+    /// ([`crate::validate::Options::convert_zones`]); refused otherwise
+    /// (`zone_mismatch`). `None` for a call without the argument
+    /// `convert_zones`, whose refusal does not suggest it.
+    pub convert_zones: Option<bool>,
+}
+
+impl<'t> StatedTypes<'t> {
+    /// The type stated for the expression at `at`.
+    fn of(&self, at: usize) -> Option<&'t FieldType> {
+        self.types.get(at).and_then(Option::as_ref)
+    }
+}
+
+/// The types of a call without the argument `convert_zones`.
+impl<'t, T: AsRef<[Option<FieldType>]> + ?Sized> From<&'t T> for StatedTypes<'t> {
+    fn from(types: &'t T) -> StatedTypes<'t> {
+        StatedTypes {
+            types: types.as_ref(),
+            convert_zones: None,
+        }
+    }
+}
+
 /// Every expression of a call compiled, before any is evaluated, and what
 /// each computes; `types` holds the column type that the call states for
 /// each expression, by position.
 fn compile_exprs(
     exprs: &[&Logic],
-    types: &[Option<FieldType>],
+    types: StatedTypes<'_>,
     scope: &dyn RowScope,
     lookup: &dyn TypeLookup,
     summary: bool,
 ) -> Result<Vec<(Calc, ExprWork)>, NotComputed> {
     let mut out = Vec::with_capacity(exprs.len());
     for (at, e) in exprs.iter().enumerate() {
-        let stated = types.get(at).and_then(Option::as_ref);
-        let calc: Calc = compile_calc(e, scope, lookup, summary, stated)
+        let stated = types.of(at);
+        let calc: Calc = compile_calc(e, scope, lookup, summary, stated, types.convert_zones)
             .map_err(|errors| NotComputed::Rule { at, errors })?;
         let mut w = ExprWork::default();
         work(&calc.rows.invariant, &mut w);
@@ -2238,17 +2271,18 @@ impl Output for OwnColumns {
 /// states one; a stated type decides the zone of a column of date-times
 /// (`rules::zones`).
 #[allow(clippy::too_many_arguments)]
-pub fn compute<'a, A: Access<'a>>(
+pub fn compute<'a, 't, A: Access<'a>>(
     table: A,
     def: &TableDef,
     by: &[&str],
     exprs: &[&Logic],
-    types: &[Option<FieldType>],
+    types: impl Into<StatedTypes<'t>>,
     lookup: &dyn TypeLookup,
     functions: &dyn Functions,
     summary: bool,
     threads: usize,
 ) -> Result<Outcome, NotComputed> {
+    let types = types.into();
     compute_into(
         table,
         def,
@@ -2356,12 +2390,12 @@ impl Timer {
 /// before it evaluates any, stamps the times of its stages, and leaves the
 /// plan in `trace`, whether the run completes or fails.
 #[allow(clippy::too_many_arguments)]
-pub fn compute_into<'a, A: Access<'a>>(
+pub fn compute_into<'a, 't, A: Access<'a>>(
     table: A,
     def: &TableDef,
     by: &[&str],
     exprs: &[&Logic],
-    types: &[Option<FieldType>],
+    types: impl Into<StatedTypes<'t>>,
     lookup: &dyn TypeLookup,
     functions: &dyn Functions,
     summary: bool,
@@ -2369,6 +2403,7 @@ pub fn compute_into<'a, A: Access<'a>>(
     out: &mut dyn Output,
     trace: Option<&mut Trace<'_>>,
 ) -> Result<Outcome, NotComputed> {
+    let types = types.into();
     compute_grouped_into(
         table,
         def,
@@ -2404,12 +2439,12 @@ pub enum Grouping<'g> {
 
 /// [`compute_into`] over the groups of `grouping`.
 #[allow(clippy::too_many_arguments)]
-pub fn compute_grouped_into<'a, A: Access<'a>>(
+pub fn compute_grouped_into<'a, 't, A: Access<'a>>(
     table: A,
     def: &TableDef,
     grouping: Grouping<'_>,
     exprs: &[&Logic],
-    types: &[Option<FieldType>],
+    types: impl Into<StatedTypes<'t>>,
     lookup: &dyn TypeLookup,
     functions: &dyn Functions,
     summary: bool,
@@ -2417,6 +2452,7 @@ pub fn compute_grouped_into<'a, A: Access<'a>>(
     out: &mut dyn Output,
     trace: Option<&mut Trace<'_>>,
 ) -> Result<Outcome, NotComputed> {
+    let types = types.into();
     let entered = Instant::now();
     let mut timer: Option<Timer> = None;
     let function = match &grouping {
@@ -2754,17 +2790,18 @@ pub struct Planned {
 /// numbered within `budget` ([`Grouping::By`]), and each expression is
 /// compiled, with the errors of [`compute`] and its `types`.
 #[allow(clippy::too_many_arguments)]
-pub fn plan<'a, A: Access<'a>>(
+pub fn plan<'a, 't, A: Access<'a>>(
     table: A,
     def: &TableDef,
     by: &[&str],
     exprs: &[&Logic],
-    types: &[Option<FieldType>],
+    types: impl Into<StatedTypes<'t>>,
     lookup: &dyn TypeLookup,
     summary: bool,
     threads: usize,
     budget: Option<&Budget<'_>>,
 ) -> Result<Planned, NotComputed> {
+    let types = types.into();
     with_row_scope(
         table,
         def,
@@ -2796,14 +2833,15 @@ pub fn plan<'a, A: Access<'a>>(
 /// the table's columns, and no cell is read. The type is the one that `types`
 /// states for the expression, or else the default type of its kind
 /// ([`Kind::column_type`]), of a column of date-times in their zone.
-pub fn kinds<'a, A: Access<'a>>(
+pub fn kinds<'a, 't, A: Access<'a>>(
     table: A,
     def: &TableDef,
     exprs: &[&Logic],
-    types: &[Option<FieldType>],
+    types: impl Into<StatedTypes<'t>>,
     lookup: &dyn TypeLookup,
     summary: bool,
 ) -> Result<Vec<(FieldType, Option<String>)>, NotComputed> {
+    let types = types.into();
     with_row_scope(
         table,
         def,
@@ -2821,7 +2859,7 @@ pub fn kinds<'a, A: Access<'a>>(
                         Ty::Number { unit, .. } => unit.clone(),
                         _ => None,
                     };
-                    let stated = types.get(at).and_then(Option::as_ref);
+                    let stated = types.of(at);
                     (kind_type(kind_of(&calc.ty), &calc.zone, stated), unit)
                 })
                 .collect())

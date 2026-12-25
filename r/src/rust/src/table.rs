@@ -4353,7 +4353,7 @@ fn calc_run(
         h.def(),
         rtemis_r8::rules::calc::Grouping::By(c.keys, budget.as_ref()),
         &refs,
-        &c.computed.types,
+        c.computed.stated(),
         &*h.docs,
         &host,
         c.summary,
@@ -4515,7 +4515,7 @@ fn calc_plan(
         h.def(),
         keys,
         &refs,
-        &computed.types,
+        computed.stated(),
         &*h.docs,
         summary,
         threads,
@@ -4735,13 +4735,19 @@ struct Mode(std::os::raw::c_int);
 impl Mode {
     /// The mode of a call at the verbosity `verbosity`, 0 adding no change to
     /// the call's message and any other every change, with the permissions
-    /// `reorder_levels` and `round_to_microsecond`.
-    fn of_call(verbosity: i32, reorder_levels: bool, round_to_microsecond: bool) -> Mode {
+    /// `reorder_levels`, `round_to_microsecond`, and `convert_zones`.
+    fn of_call(
+        verbosity: i32,
+        reorder_levels: bool,
+        round_to_microsecond: bool,
+        convert_zones: bool,
+    ) -> Mode {
         let mode = if verbosity == 0 { 2 } else { 0 };
         Mode(crate::conversion::r8_conversion_enter(
             mode,
             reorder_levels.into(),
             round_to_microsecond.into(),
+            convert_zones.into(),
             0,
             0,
         ))
@@ -4751,7 +4757,7 @@ impl Mode {
     /// call's: the changes that a permission argument asks for, as
     /// `r8to_raven(types = )` converts.
     fn explicit() -> Mode {
-        Mode(crate::conversion::r8_conversion_enter(1, 0, 0, 0, 0))
+        Mode(crate::conversion::r8_conversion_enter(1, 0, 0, 0, 0, 0))
     }
 }
 
@@ -4877,9 +4883,21 @@ struct CallColumns {
     /// The column that each column's `each()` stands for, `None` for an entry
     /// without `each()`.
     from: Vec<Option<String>>,
+    /// The `convert_zones` of the call, `None` for a call without the
+    /// argument: whether a column of date-times in another zone than its
+    /// type's is computed in its own zone, which its storage converts.
+    convert_zones: Option<bool>,
 }
 
 impl CallColumns {
+    /// The types of the columns, as the computation takes them.
+    fn stated(&self) -> rtemis_r8::rules::calc::StatedTypes<'_> {
+        rtemis_r8::rules::calc::StatedTypes {
+            types: &self.types,
+            convert_zones: self.convert_zones,
+        }
+    }
+
     /// The columns of the entries `entries` of a call over the columns of the
     /// table value `x`, held as `h`, with the keys `keys`: each `each()`
     /// resolved against the table's columns and their base types, each
@@ -4956,6 +4974,7 @@ impl CallColumns {
             types: Vec::with_capacity(expansion.columns.len()),
             selections: expansion.selections,
             from: Vec::with_capacity(expansion.columns.len()),
+            convert_zones: None,
         };
         for c in expansion.columns {
             out.types.push(stated.get(c.entry).cloned().flatten());
@@ -5048,7 +5067,7 @@ fn calc_kinds(
         RView::Whole(x),
         h.def(),
         &refs,
-        &computed.types,
+        computed.stated(),
         &*h.docs,
         summary,
     )

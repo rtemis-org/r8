@@ -193,6 +193,8 @@
             "decode/tables:order-absent": "a dictionary states the order of its columns",
             "conform/times:an-unset-zone-for-a-stated-zone-is-refused": "Python holds no such value: an aware `datetime` whose zone is unset",
             "conform/times:an-unset-zone-and-a-stated-one-in-a-map-are-refused": "Python holds no such value: an aware `datetime` whose zone is unset",
+            "conform/times:an-unset-zone-is-converted-to-a-stated-zone": "Python holds no such value: an aware `datetime` whose zone is unset",
+            "conform/times:an-empty-vector-in-another-zone-is-converted": "Python holds no such value: an empty list of a stated zone",
             "r8d/write:a-host-only-value": "Python holds no such value: an object of R",
             "conform/factors:texts-that-name-levels-are-stored-as-a-factor": "Python holds texts as a list, the form of the factor's labels in its document, so the texts make no change of storage",
             "conform/factors:a-text-that-names-no-level-is-refused": "Python holds texts as a list, the form of the factor's labels in its document, so the texts make no change of storage",

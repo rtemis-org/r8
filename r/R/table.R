@@ -241,6 +241,7 @@ table_value <- function(qname, args, type) {
 #' @param type Function: The constructor.
 #' @param verbosity Integer [0, Inf): As [r8convert()] takes it.
 #' @param from An R8 table, converted to the type, or `NULL`.
+#' @param converts_zones Optional character: As `value_abort()` takes it.
 #'
 #' @return The value; signals `r8_value_error` with every problem of the
 #'   columns, whose function is the table type's constructor, or with the
@@ -248,7 +249,14 @@ table_value <- function(qname, args, type) {
 #'
 #' @keywords internal
 #' @noRd
-table_new <- function(qname, given, type, verbosity = 1L, from = NULL) {
+table_new <- function(
+  qname,
+  given,
+  type,
+  verbosity = 1L,
+  from = NULL,
+  converts_zones = NULL
+) {
   make <- function() {
     if (!is.null(from)) {
       return(r8_table_convert(from, qname))
@@ -278,6 +286,7 @@ table_new <- function(qname, given, type, verbosity = 1L, from = NULL) {
       inputs = if (is.null(from)) given[["columns"]] else as.list(from),
       table = TRUE,
       fun = qname,
+      converts_zones = converts_zones,
       # A table whose type marks a column `sensitive` shows no cell of any
       # column, since the marks of the target type are not those of `from`.
       hide_values = !is.null(from) && length(r8_table_sensitive(from)) > 0L
@@ -551,6 +560,7 @@ declare_tabular <- function() {
       rules,
       reorder_levels,
       round_to_microsecond,
+      convert_zones,
       verbosity
     ) {
       raven_from(
@@ -562,6 +572,7 @@ declare_tabular <- function() {
         rules,
         reorder_levels,
         round_to_microsecond,
+        convert_zones,
         verbosity
       )
     }
@@ -620,7 +631,7 @@ default_rownames <- function(x) {
 #'
 #' @param x A value of `type_dyn(Tabular)`.
 #' @param kind Character: `"table"`, `"data_frame"`, or `"columns"`.
-#' @param rownames_to,drop_rownames,types,rules,reorder_levels,round_to_microsecond,verbosity
+#' @param rownames_to,drop_rownames,types,rules,reorder_levels,round_to_microsecond,convert_zones,verbosity
 #'   As [r8to_raven()] takes them.
 #' @param file Optional character: As `raven_error()` takes it.
 #'
@@ -637,6 +648,7 @@ raven_from <- function(
   rules,
   reorder_levels,
   round_to_microsecond,
+  convert_zones,
   verbosity,
   file = NULL
 ) {
@@ -653,6 +665,7 @@ raven_from <- function(
     !is.null(types), # explicit
     reorder_levels,
     round_to_microsecond,
+    convert_zones,
     FALSE, # remove_attributes
     FALSE # drop_members
   )
@@ -883,7 +896,8 @@ raven_error <- function(res, columns, file = NULL) {
     table = TRUE,
     flags = "raven",
     label = file,
-    attempt = if (!is.null(file)) "read"
+    attempt = if (!is.null(file)) "read",
+    converts_zones = if (is.null(file)) "R8::to_raven"
   )
 } # /R8::raven_error
 
@@ -2337,6 +2351,11 @@ subset.r8_table <- function(x, ...) {
 #'   microsecond is rounded to the nearest microsecond, a tie to the even count,
 #'   with a message (`datetime_rounded`). If FALSE, it is refused
 #'   (`not_microsecond`).
+#' @param convert_zones Logical: If TRUE, a column of date-times in another zone
+#'   than its type's, given in `values`, converted by `types`, or computed by an
+#'   expression with a stated type, takes the zone of the type and keeps its
+#'   instants, with a message (`zone_converted`). If FALSE, it is refused
+#'   (`zone_mismatch`). A zone and an unset zone are two zones.
 #' @param verbosity Integer [0, Inf): 0 writes no message. 1 writes one message
 #'   that summarizes the conversions made to the values given, and one that
 #'   names the typed functions with a body in R that an expression called
@@ -2399,6 +2418,7 @@ r8set <- function(
   n_threads = NULL,
   reorder_levels = FALSE,
   round_to_microsecond = FALSE,
+  convert_zones = FALSE,
   verbosity = 1L
 ) {
   if (...length() > 0L) {

@@ -80,7 +80,7 @@ unsafe extern "C" fn rename_body(
         arity(&RENAME, n)?;
         let (x, from, to) = unsafe { (arg(argv, 0), arg(argv, 1), arg(argv, 2)) };
         let verbosity = crate::rview::int_elt(unsafe { arg(argv, 3) }, 0);
-        let _mode = super::Mode::of_call(verbosity, false, false);
+        let _mode = super::Mode::of_call(verbosity, false, false, false);
         Ok(settled(renamed(x, from, to)?))
     })
 }
@@ -139,7 +139,7 @@ unsafe extern "C" fn clean_names_body(
             Ok(c) => c,
             Err(refused) => return Ok(Err(refused)),
         };
-        let _mode = super::Mode::of_call(call.verbosity, false, false);
+        let _mode = super::Mode::of_call(call.verbosity, false, false, false);
         let (cleaning, out) = match call.clean(call.keep_names)? {
             Ok(c) => c,
             Err(refused) => return Ok(Err(refused)),

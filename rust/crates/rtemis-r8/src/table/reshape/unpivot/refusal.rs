@@ -137,6 +137,8 @@ pub enum UnpivotRefusal {
         /// Each zone, `None` for the unset zone, and its columns, in the order
         /// of the first column of each.
         zones: Vec<(Option<String>, Vec<String>)>,
+        /// Whether the type of a column admits missing cells.
+        missing: bool,
     },
     /// Stacked factors, or the factors of an entry, of other levels: of a type
     /// that states its levels, or ordered.
@@ -407,7 +409,7 @@ impl Refusal for UnpivotRefusal {
                 columns_text(entry, s),
                 group_digits(units.len() as u64)
             ),
-            UnpivotRefusal::Zones { entry, zones } => format!(
+            UnpivotRefusal::Zones { entry, zones, .. } => format!(
                 "{} are date-times of {} zones.",
                 columns_text(entry, s),
                 group_digits(zones.len() as u64)
@@ -588,11 +590,17 @@ impl Refusal for UnpivotRefusal {
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
         // A conversion of the columns `columns` of `x` to the type `t`, where
         // its call holds at most `SUGGESTED` values (`call::suggested()`), and
-        // in words where it holds more.
+        // in words where it holds more; with `convert_zones = TRUE` for a type
+        // of date-times.
         let convert = |columns: &[String], t: &FieldType, gloss: String| {
             field_type(t).map(|written| {
+                let zones = ColumnKind::of(t) == Some(ColumnKind::DateTime);
                 let types = CallExpr::record(columns.iter().map(|c| (c.clone(), written.clone())));
-                let c = call("R8::to_raven", &[("x", reference("x")), ("types", types)]);
+                let mut args = vec![("x", reference("x")), ("types", types)];
+                if zones {
+                    args.push(("convert_zones", true.into()));
+                }
+                let c = call("R8::to_raven", &args);
                 match crate::diagnostic::call::suggested(c) {
                     Some(c) => Suggestion::call(c, gloss),
                     None => Suggestion::words(format!(
@@ -605,7 +613,7 @@ impl Refusal for UnpivotRefusal {
                         names_text(columns, s),
                         s.name("x"),
                         crate::ir::notation::notation(t, s),
-                        s.call(&call("R8::to_raven", &[]))
+                        s.call(&call("R8::to_raven", &args[2..]))
                     )),
                 }
             })
@@ -717,16 +725,30 @@ impl Refusal for UnpivotRefusal {
                     )],
                 }
             }
-            UnpivotRefusal::Zones { zones, .. } => {
-                let first = zones.first().map(|(z, _)| z.clone()).unwrap_or_default();
-                vec![Suggestion::words(format!(
-                    "give the instants of each column {} with {}",
-                    match first {
-                        Some(z) => format!("the zone {} of the first column", s.lit(&Lit::Str(z))),
-                        None => "the unset zone of the first column".to_string(),
+            UnpivotRefusal::Zones { zones, missing, .. } => {
+                let first = zones.first().and_then(|(z, _)| z.clone());
+                let others: Vec<String> =
+                    (zones.iter().skip(1)).flat_map(|(_, c)| c.clone()).collect();
+                let gloss = format!(
+                    "gives the instants of {} {} of the first column",
+                    if others.len() == 1 {
+                        "the other column"
+                    } else {
+                        "the other columns"
                     },
-                    s.call(&call("R8::with_zone", &[]))
-                ))]
+                    match &first {
+                        Some(z) => format!("the zone {}", s.lit(&Lit::Str(z.clone()))),
+                        None => "the unset zone".to_string(),
+                    }
+                );
+                let mut ty = FieldType::Posixct {
+                    zone: first.map(Into::into),
+                    round_to_microsecond: false,
+                };
+                if *missing {
+                    ty = FieldType::Option { inner: Box::new(ty) };
+                }
+                convert(&others, &ty, gloss).into_iter().collect()
             }
             UnpivotRefusal::Levels {
                 ordered: false,
@@ -873,6 +895,7 @@ mod tests {
                     (Some("UTC".into()), vec!["a".into()]),
                     (None, vec!["b".into()]),
                 ],
+                missing: true,
             },
             UnpivotRefusal::Levels {
                 entry: None,

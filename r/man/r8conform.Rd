@@ -10,6 +10,7 @@ r8conform(
   ...,
   reorder_levels = FALSE,
   round_to_microsecond = FALSE,
+  convert_zones = FALSE,
   remove_attributes = FALSE,
   drop_members = FALSE,
   verbosity = 1L
@@ -33,6 +34,11 @@ message states (\code{levels_reordered}); otherwise it is refused
 microsecond is rounded to the nearest microsecond, a tie to the even
 count, which a message states (\code{datetime_rounded}); otherwise it is
 refused (\code{not_microsecond}).}
+
+\item{convert_zones}{Logical: If TRUE, a date-time in another zone than its
+type's takes the zone of the type and keeps its instant, which a message
+states (\code{zone_converted}); otherwise it is refused (\code{zone_mismatch}). A
+zone and an unset zone are two zones.}
 
 \item{remove_attributes}{Logical: If TRUE, the attributes of a value beyond
 those of its stored form, such as the names of a vector given for a

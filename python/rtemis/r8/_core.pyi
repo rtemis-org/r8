@@ -146,6 +146,7 @@ class Declarations:
         *,
         reorder_levels: bool = False,
         round_to_microsecond: bool = False,
+        convert_zones: bool = False,
         drop_members: bool = False,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]: ...
     def table(
@@ -155,6 +156,7 @@ class Declarations:
         *,
         reorder_levels: bool = False,
         round_to_microsecond: bool = False,
+        convert_zones: bool = False,
     ) -> tuple[Table, list[dict[str, Any]]]: ...
     def canonical(self, type: str, value: Any) -> str: ...
     def document(self, type: str, value: Any) -> str: ...

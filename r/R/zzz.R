@@ -132,8 +132,9 @@ r8partial_cmp <- NULL
 #' `Tabular` and no impl of `From` of its class to [Raven] has no method
 #' (`method_missing`). A value of a class with such an impl, such as a named
 #' list of columns, R8's impl of `From("list")`, is converted by it, as
-#' `r8convert(x, Raven)` converts it, under `reorder_levels` and
-#' `round_to_microsecond`, and the raven then takes the other arguments.
+#' `r8convert(x, Raven)` converts it, under `reorder_levels`,
+#' `round_to_microsecond`, and `convert_zones`, and the raven then takes the other
+#' arguments.
 #'
 #' An R8 table of a declared type keeps the types, the units, and the descriptions
 #' of its columns, and the rules of the type become the raven's own. `types` and
@@ -191,6 +192,10 @@ r8partial_cmp <- NULL
 #'   microsecond is rounded to the nearest microsecond, a tie to the even
 #'   count, which a message states (`datetime_rounded`); otherwise it is
 #'   refused (`not_microsecond`).
+#' @param convert_zones Logical: If TRUE, a date-time in another zone than its
+#'   type's takes the zone of the type and keeps its instant, which a message
+#'   states (`zone_converted`); otherwise it is refused (`zone_mismatch`). A
+#'   zone and an unset zone are two zones.
 #' @param verbosity Integer [0, Inf): 0 writes no message and signals none, 1
 #'   the rules that the raven leaves out and the summary of the changes that the
 #'   call makes to the values given, grouped by kind, and 2 and above a line for
@@ -286,8 +291,8 @@ From <- function(source) {
 #' @section Changes of storage:
 #' The changes of storage that the type determines, such as a whole double
 #' stored as an integer, are made without a message: the call names the type.
-#' The changes that `reorder_levels` and `round_to_microsecond` permit are
-#' stated in one message.
+#' The changes that `reorder_levels`, `round_to_microsecond`, and
+#' `convert_zones` permit are stated in one message.
 #'
 #' @param x The value to convert.
 #' @param type An R8 type object.
@@ -302,6 +307,10 @@ From <- function(source) {
 #'   microsecond is rounded to the nearest microsecond, a tie to the even
 #'   count, which a message states (`datetime_rounded`); otherwise it is
 #'   refused (`not_microsecond`).
+#' @param convert_zones Logical: If TRUE, a date-time in another zone than its
+#'   type's takes the zone of the type and keeps its instant, which a message
+#'   states (`zone_converted`); otherwise it is refused (`zone_mismatch`). A
+#'   zone and an unset zone are two zones.
 #' @param verbosity Integer [0, Inf): 0 writes no message and signals none, 1
 #'   the summary of the changes that the call makes to the values given,
 #'   grouped by kind, and what a table type replaces, and 2 and above a line for
@@ -329,6 +338,7 @@ r8convert <- function(
   ...,
   reorder_levels = FALSE,
   round_to_microsecond = FALSE,
+  convert_zones = FALSE,
   verbosity = 1L
 ) {
   if (...length() > 0L) {
@@ -339,12 +349,14 @@ r8convert <- function(
   }
   check_flag(reorder_levels, "reorder_levels")
   check_flag(round_to_microsecond, "round_to_microsecond")
+  check_flag(convert_zones, "convert_zones")
   mode <- .Call(
     .r8_c_enter,
     verbosity,
     FALSE, # explicit
     FALSE, # reorder_levels
     FALSE, # round_to_microsecond
+    FALSE, # convert_zones
     FALSE, # remove_attributes
     FALSE # drop_members
   )
@@ -370,7 +382,8 @@ r8convert <- function(
       x,
       verbosity,
       reorder_levels,
-      round_to_microsecond
+      round_to_microsecond,
+      convert_zones
     ),
     to_raven = r8to_raven(x, verbosity = verbosity),
     to_table = {
@@ -385,6 +398,7 @@ r8convert <- function(
         TRUE, # explicit
         reorder_levels,
         round_to_microsecond,
+        convert_zones,
         FALSE, # remove_attributes
         FALSE # drop_members
       )
@@ -393,7 +407,8 @@ r8convert <- function(
         given,
         type,
         verbosity,
-        from = if (table) x
+        from = if (table) x,
+        converts_zones = "R8::convert"
       )
       .Call(.r8_c_leave, explicit)
       out
@@ -451,8 +466,8 @@ conversion_to <- function(x, type) {
 #' @param declared_by_r8 Logical: Whether R8 declares the impl, which then
 #'   converts under the permissions of the call.
 #' @param x The value to convert.
-#' @param verbosity,reorder_levels,round_to_microsecond As [r8convert()] takes
-#'   them.
+#' @param verbosity,reorder_levels,round_to_microsecond,convert_zones As
+#'   [r8convert()] takes them.
 #'
 #' @return A value of the type `target`.
 #'
@@ -465,13 +480,21 @@ convert_from <- function(
   x,
   verbosity,
   reorder_levels,
-  round_to_microsecond
+  round_to_microsecond,
+  convert_zones
 ) {
   fn <- .r8_impls[[key]][["from"]]
   # An impl of another package is the code of that package and runs without the
   # permissions of the call.
   out <- if (declared_by_r8) {
-    from_call(fn, x, verbosity, reorder_levels, round_to_microsecond)
+    from_call(
+      fn,
+      x,
+      verbosity,
+      reorder_levels,
+      round_to_microsecond,
+      convert_zones
+    )
   } else {
     fn(x)
   }
@@ -486,25 +509,33 @@ convert_from <- function(
 #' Call an impl of `From` that R8 declares
 #'
 #' An impl that R8 declares, such as `From("list")` for [Raven], converts
-#' under the permissions of the call, `reorder_levels` and
-#' `round_to_microsecond`, as an explicit conversion.
+#' under the permissions of the call, `reorder_levels`, `round_to_microsecond`,
+#' and `convert_zones`, as an explicit conversion.
 #'
 #' @param fn The function of an impl that R8 declares.
 #' @param x The value to convert.
-#' @param verbosity,reorder_levels,round_to_microsecond As [r8convert()] takes
-#'   them.
+#' @param verbosity,reorder_levels,round_to_microsecond,convert_zones As
+#'   [r8convert()] takes them.
 #'
 #' @return The impl's result.
 #'
 #' @keywords internal
 #' @noRd
-from_call <- function(fn, x, verbosity, reorder_levels, round_to_microsecond) {
+from_call <- function(
+  fn,
+  x,
+  verbosity,
+  reorder_levels,
+  round_to_microsecond,
+  convert_zones
+) {
   mode <- .Call(
     .r8_c_enter,
     verbosity,
     TRUE, # explicit
     reorder_levels,
     round_to_microsecond,
+    convert_zones,
     FALSE, # remove_attributes
     FALSE # drop_members
   )
@@ -628,7 +659,7 @@ display_format_line <- function(x, ...) {
 #' The raven of the columns that the method `columns` gives (`raven_from()`).
 #' R8's impls for tables and data frames define their own (`declare_tabular()`).
 #'
-#' @param x,rownames_to,drop_rownames,types,rules,reorder_levels,round_to_microsecond,verbosity
+#' @param x,rownames_to,drop_rownames,types,rules,reorder_levels,round_to_microsecond,convert_zones,verbosity
 #'   The arguments of [r8to_raven()].
 #'
 #' @return A value of [Raven].
@@ -643,6 +674,7 @@ tabular_to_raven <- function(
   rules,
   reorder_levels,
   round_to_microsecond,
+  convert_zones,
   verbosity
 ) {
   raven_from(
@@ -654,6 +686,7 @@ tabular_to_raven <- function(
     rules,
     reorder_levels,
     round_to_microsecond,
+    convert_zones,
     verbosity
   )
 } # /R8::tabular_to_raven

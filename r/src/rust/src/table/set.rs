@@ -5,8 +5,8 @@
 //! three bodies read the call alike (`read_call()`). The body computes the
 //! columns of the `calc()` entries (`super::calc_run()`) and sets them with the
 //! vectors of the call, in the order of the entries (`super::set_columns()`),
-//! under the permissions of the call (`reorder_levels`, `round_to_microsecond`)
-//! and the mode of its messages (`crate::conversion`). The facts that the call
+//! under the permissions of the call (`reorder_levels`, `round_to_microsecond`,
+//! and `convert_zones`) and the mode of its messages (`crate::conversion`). The facts that the call
 //! states, `unit`, `description`, and `of`, apply to the columns of the result
 //! (`rtemis_r8::table::facts`). While `r8bench()` collects plans, a call that
 //! computes columns runs its computation traced and records its plan with the
@@ -58,6 +58,7 @@ pub(crate) const SET: crate::exports::Own = crate::exports::Own {
         "n_threads",
         "reorder_levels",
         "round_to_microsecond",
+        "convert_zones",
         "verbosity",
     ],
     body: set_body,
@@ -155,8 +156,8 @@ unsafe extern "C" fn set_explain(
 /// and their names, `""` for an unnamed `calc()`, followed by the columns of
 /// `x` that `types` converts; the call as the core reads it (`set`); the key
 /// columns; the facts that it states, those of `unit`, of `description`, and
-/// of `of`; the threads of the call; the permissions `reorder_levels` and
-/// `round_to_microsecond`; the call's `verbosity`; and the typed functions
+/// of `of`; the threads of the call; the permissions `reorder_levels`,
+/// `round_to_microsecond`, and `convert_zones`; the call's `verbosity`; and the typed functions
 /// that the `calc()` entries call, a list by qualified name, `NULL` for none.
 struct Call {
     x: SEXP,
@@ -173,6 +174,7 @@ struct Call {
     threads: i32,
     reorder_levels: bool,
     round_to_microsecond: bool,
+    convert_zones: bool,
     verbosity: i32,
     functions: Robj,
 }
@@ -214,6 +216,7 @@ impl Call {
                 self.verbosity,
                 self.reorder_levels,
                 self.round_to_microsecond,
+                self.convert_zones,
             );
             with_threads(self.threads, f)
         })
@@ -230,6 +233,18 @@ impl Call {
                 .filter(|(_, k)| **k == ValueEntry::Calc)
                 .map(|((t, &c), _)| (t.as_str(), c)),
         )
+    }
+
+    /// The columns that the entries `entries` compute by the keys `keys`,
+    /// under the call's `convert_zones`.
+    fn call_columns(
+        &self,
+        entries: &CalcEntries,
+        keys: &[&str],
+    ) -> std::result::Result<CallColumns, Robj> {
+        let mut out = CallColumns::of_entries(self.x, &self.h, entries, keys, false)?;
+        out.convert_zones = Some(self.convert_zones);
+        Ok(out)
     }
 
     /// Whether an entry is a `calc()` value.
@@ -356,7 +371,7 @@ impl Call {
         }
         let keys = self.keys();
         let computed = if self.computes() {
-            match CallColumns::of_entries(self.x, &self.h, &self.entries(), &keys, false) {
+            match self.call_columns(&self.entries(), &keys) {
                 Ok(c) => Some(c),
                 Err(refused) => return Ok(Err(self.with_by(refused))),
             }
@@ -561,11 +576,10 @@ impl Call {
         let mut kinds = Vec::new();
         let mut selections: Robj = ().into();
         if self.computes() {
-            let computed =
-                match CallColumns::of_entries(self.x, &self.h, &self.entries(), &keys, false) {
-                    Ok(c) => c,
-                    Err(refused) => return Ok(Err(self.with_by(refused))),
-                };
+            let computed = match self.call_columns(&self.entries(), &keys) {
+                Ok(c) => c,
+                Err(refused) => return Ok(Err(self.with_by(refused))),
+            };
             kinds = match calc_kinds(self.x, &self.h, &computed, false) {
                 Ok(k) => k,
                 Err(refused) => return Ok(Err(self.with_by(refused))),
@@ -726,7 +740,7 @@ impl Call {
         } else {
             self.entries()
         };
-        let computed = match CallColumns::of_entries(self.x, &self.h, &entries, &keys, false) {
+        let computed = match self.call_columns(&entries, &keys) {
             Ok(c) => c,
             Err(refused) => return Ok(Err(self.with_by(refused))),
         };
@@ -1007,7 +1021,7 @@ fn read_call(
         Err(refused) => return Ok(Err(refused)),
     };
     let flag = |k: usize| unsafe { extendr_ffi::LOGICAL_ELT(arg(k), 0) } == 1;
-    let verbosity = unsafe { extendr_ffi::INTEGER_ELT(arg(10), 0) };
+    let verbosity = unsafe { extendr_ffi::INTEGER_ELT(arg(11), 0) };
     let functions = typed_functions(
         values
             .iter()
@@ -1047,6 +1061,7 @@ fn read_call(
         types,
         reorder_levels: flag(8),
         round_to_microsecond: flag(9),
+        convert_zones: flag(10),
         verbosity,
         functions,
     }))

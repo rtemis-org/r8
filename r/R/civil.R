@@ -137,6 +137,7 @@ r8as_civil <- function(
     TRUE, # explicit
     FALSE, # reorder_levels
     round_to_microsecond,
+    FALSE, # convert_zones
     FALSE, # remove_attributes
     FALSE # drop_members
   )

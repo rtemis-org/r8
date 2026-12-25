@@ -367,6 +367,8 @@ fn columns(own: &mut Own) {
                 .described("Re-codes a factor whose levels are its type's levels in another order to the declared order."),
             flag("round_to_microsecond", false)
                 .described("Rounds a date-time below the microsecond to the nearest microsecond."),
+            flag("convert_zones", false)
+                .described("Gives each date-time in another zone than its type's the zone of the type, which keeps its instant."),
             verbosity().described("0 writes no message; 1 the summary of the changes of the values given and the calls of typed functions whose body is R code; 2 and above a line for each change."),
         ],
     );
