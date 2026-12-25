@@ -398,3 +398,48 @@ fn an_each_gives_a_column_for_each_column_that_it_selects() {
     );
     assert_eq!(refused.unwrap_err().code(), "expression_problems");
 }
+
+/// Each column takes the place, the values, and the stated type of its own
+/// assignment, among expressions with an `each()`, plain ones, and cells.
+#[test]
+fn an_each_leaves_the_other_columns_of_the_call_their_own() {
+    let docs = doses(true);
+    let x = table("t::Doses", &docs, TableMetadata::empty(3));
+    let top = expr(json!({"max": [{"each": ["names", ["low", "high"]]}]}));
+    let twice = expr(json!({"*": [{"val": ["low"]}, 2.0]}));
+    let cells = doubles(&[1.0, 2.0, 3.0]);
+    let integer = FieldType::Integer(Default::default());
+    let call = [
+        Assignment {
+            ty: Some(&integer),
+            ..values("top", Values::Expr(&top))
+        },
+        values("twice", Values::Expr(&twice)),
+        values("w", Values::Cells(&cells)),
+    ];
+    let (y, _) = x.assign(&call, &[], &Settings::default()).unwrap();
+    let names: Vec<&str> = y.names().iter().skip(3).collect();
+    assert_eq!(names, ["low_top", "high_top", "twice", "w"]);
+    assert_eq!(y.columns()[3], integers(&[3; 3]));
+    assert_eq!(y.columns()[4], integers(&[6; 3]));
+    assert_eq!(y.columns()[5], doubles(&[2.0, 4.0, 6.0]));
+    assert_eq!(y.columns()[6], cells);
+}
+
+/// An `each()` that selects no column is refused, and the table is not returned
+/// unchanged.
+#[test]
+fn an_each_of_no_column_is_refused() {
+    let docs = doses(true);
+    let x = table("t::Doses", &docs, TableMetadata::empty(3));
+    let none = expr(json!({"max": [{"each": ["starts_with", ["z"]]}]}));
+    let refused = x.assign(
+        &[values("top", Values::Expr(&none))],
+        &[],
+        &Settings::default(),
+    );
+    let refused = refused.unwrap_err();
+    assert_eq!(refused.code(), "expression_problems");
+    let text = format!("{refused:#}");
+    assert!(text.contains("each_none"), "{text}");
+}
