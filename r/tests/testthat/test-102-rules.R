@@ -507,8 +507,16 @@ test_that("an argument that is TRUE or FALSE takes nothing else", {
 
 test_that("a comparison with a missing constant is refused, in R and in JSONLogic", {
   refused <- function(e) tryCatch(e, error = conditionMessage)
-  expect_match(refused(rule(v == -NA)), "must not compare with NA", fixed = TRUE)
-  expect_match(refused(rule(v == NA + 1)), "must not compare with NA", fixed = TRUE)
+  expect_match(
+    refused(rule(v == -NA)),
+    "must not compare with NA",
+    fixed = TRUE
+  )
+  expect_match(
+    refused(rule(v == NA + 1)),
+    "must not compare with NA",
+    fixed = TRUE
+  )
   expect_match(
     refused(rule(v %in% c(1, NA))),
     "c() in a rule must not hold NA",
