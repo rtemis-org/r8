@@ -23,7 +23,7 @@ use rtemis_r8_parser::ParsedExprKind;
 
 use crate::calculation::{bare_names, over_rows, with_names};
 use crate::files;
-use crate::habits::{Habit, habit, is_descending};
+use crate::habits::{Habit, all_left_out, habit, is_descending};
 use crate::refusal::{self as refuse, Refusal};
 use crate::session::{Run, SYNTAX, Session};
 use crate::tables;
@@ -308,6 +308,23 @@ impl Session {
                 let hint = format!("write `{near}`, the nearest name of a file there");
                 error.suggestions.push(Suggestion::words(hint));
             }
+            if let Refusal::Record { error, .. } = &mut refused
+                && let Some(second) = second_step(c, run.text)
+                && let Some(Given::Value(Value::Table(x))) = arguments.get("x")
+                && !x.names().iter().any(|n| n == second.1)
+            {
+                error.suggestions = vec![Suggestion::words(refuse::in_a_second_step(
+                    second.0, second.1, second.2,
+                ))];
+            }
+            if let Refusal::Record { error, .. } = &mut refused
+                && error.suggestions.is_empty()
+                && error.code == "expression_problems"
+                && let Some(date) = subtracted_date(c, run.text)
+            {
+                let write = format!("write the date in double quotes, `\"{date}\"`");
+                error.suggestions = vec![Suggestion::words(write)];
+            }
             if let Refusal::Record { error, .. } = &mut refused {
                 files::advise(error, arguments.string("file"));
             }
@@ -457,6 +474,64 @@ impl Session {
         phrase.text(SYNTAX)
     }
 
+    /// The columns of the table that `c` takes, from a pipeline or by its name.
+    fn columns_of(&self, c: &Call, piped: Option<&Value>) -> Vec<String> {
+        let named = || {
+            let first = c.arguments().first().filter(|a| a.name().is_none())?;
+            let ValueKind::Expression(e) = first.value().kind() else {
+                return None;
+            };
+            match e.kind() {
+                ParsedExprKind::Path(names) => self.get(&names[0].0),
+                _ => None,
+            }
+        };
+        match piped.or_else(named) {
+            Some(Value::Table(x)) => x.names().iter().map(str::to_string).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Gives `error`, of an argument that `function` lacks, the call that `c`
+    /// means, or an example of the function's own form.
+    #[allow(clippy::too_many_arguments)]
+    fn own_form(
+        &self,
+        c: &Call,
+        function: &str,
+        params: &[ParamDef],
+        columns: &[String],
+        piped: bool,
+        text: &str,
+        error: &mut Diagnostic,
+    ) {
+        let is_param = |n: &str| params.iter().any(|p| p.name() == n);
+        let other = c.arguments().iter().filter_map(|a| a.name());
+        let mut other = other.map(|n| n.name()).filter(|n| !is_param(n)).peekable();
+        // `filter(crp = 10)` compares a column, and `na_rm = true` names none.
+        let is_column = |n: &str| columns.iter().any(|c| c == n);
+        let is_meant = function != "filter" || other.clone().all(is_column);
+        let call = match function {
+            "rename" => renamed(c, columns, piped, text),
+            _ if is_meant => self.rewritten(c, (function, None), piped, text),
+            _ => None,
+        };
+        if let Some(call) = call {
+            error.suggestions = vec![Suggestion::words(format!("write `{call}`"))];
+            return;
+        }
+        // The core's nearest name is that of a typing error alone.
+        let is_typed = |n: &&str| params.iter().any(|p| is_one_edit(n, p.name()));
+        if other.peek().is_some() && !other.all(|n| is_typed(&n)) {
+            let example = match crate::help::example(function) {
+                Some(example) => format!("write it as in `{example}`; "),
+                None => String::new(),
+            };
+            let help = format!("{example}`:help {function}` at the prompt explains each argument");
+            error.suggestions = vec![Suggestion::words(help)];
+        }
+    }
+
     /// The arguments of the call `c`, each read as its parameter takes it, or
     /// the refusal of the first that does not match or does not read.
     pub(crate) fn arguments(
@@ -483,13 +558,11 @@ impl Session {
         let qualified = QualifiedName::parse(&format!("R8::{function}")).expect("a name");
         let (params, positional, method) = self.declared(&qualified).expect("a declaration");
         let is_piped = piped.is_some();
+        let columns = self.columns_of(c, piped.as_ref().map(|(v, _)| v));
         let mut given = matched(c, piped, params, positional, &qualified, run.text).map_err(
             |mut refused| {
-                if let Refusal::Record { error, .. } = &mut refused
-                    && let Some(call) = self.rewritten(c, (function, None), is_piped, run.text)
-                {
-                    let write = Suggestion::words(format!("write `{call}`"));
-                    error.suggestions = vec![write];
+                if let Refusal::Record { error, .. } = &mut refused {
+                    self.own_form(c, function, params, &columns, is_piped, run.text, error);
                 }
                 refused
             },
@@ -511,6 +584,20 @@ impl Session {
                     .map_err(|refused| {
                         let is_list = matches!(Takes::of(p), Takes::Strings { .. });
                         let down = given.filter(|v| is_list && is_descending(v, run.text));
+                        // `select(-visit)` leaves the column out.
+                        if let Some(v) = given
+                            && *function == "select"
+                            && let Some(names) = all_left_out(v, run.text)
+                        {
+                            return refuse::descending(p.name(), at, &format!("drop({names})"));
+                        }
+                        // `rename({patient: id})` gives both lists as one.
+                        if given.is_some_and(|v| matches!(v.kind(), ValueKind::Record(_)))
+                            && *function == "rename"
+                            && let Some(call) = renamed(c, &columns, is_piped, run.text)
+                        {
+                            return refuse::descending(p.name(), at, &call);
+                        }
                         down.and_then(|_| self.rewritten(c, (function, None), is_piped, run.text))
                             .map_or(refused, |call| refuse::descending(p.name(), at, &call))
                     })?;
@@ -729,6 +816,10 @@ impl Session {
             let example = refuse::list(&[if columns { "crp" } else { "a" }]);
             return Err(refuse::not_a_list(name, at, columns, None, example));
         }
+        if matches!(v.kind(), ValueKind::Record(_)) {
+            let example = refuse::list(&[if columns { "crp" } else { "a" }]);
+            return Err(refuse::not_a_list(name, at, columns, None, example));
+        }
         let value = self.value(v, run)?;
         let write = match &value {
             Value::Constant(Logic::Array(items))
@@ -855,6 +946,105 @@ fn faulty(c: &Call, x: &Table, error: &Error) -> Option<SourceSpan> {
     });
     let entry = entries.find(|e| *e.name().name() == **column);
     entry.map(|e| e.value().span())
+}
+
+/// The date in the call `c` that stands without quotes, `2026-12-15`, which reads
+/// as two subtractions.
+fn subtracted_date<'a>(c: &Call, text: &'a str) -> Option<&'a str> {
+    let call = &text[c.span().start as usize..c.span().end as usize];
+    let is_part = |c: char| c.is_ascii_digit() || c == '-';
+    // Every second part of a split at the quotes is outside a string.
+    let outside = call.split('"').step_by(2);
+    let mut words = outside.flat_map(|t| t.split(|c| !is_part(c)));
+    words.find(|w| {
+        let digits = |(i, c): (usize, char)| matches!(i, 4 | 7) == (c == '-');
+        w.len() == 10 && w.char_indices().all(digits)
+    })
+}
+
+/// The first entry of `c` that reads the column of an entry before it, that
+/// column, and, for a `set()` of the entries alone, the call in two steps.
+fn second_step<'a>(c: &'a Call, text: &str) -> Option<(&'a str, &'a str, Option<String>)> {
+    let of = |a: SourceSpan, b: SourceSpan| &text[a.start as usize..b.end as usize];
+    for a in c.arguments() {
+        let ValueKind::Record(entries) = a.value().kind() else {
+            continue;
+        };
+        for (i, e) in entries.iter().enumerate() {
+            let mut names = Vec::new();
+            match e.value().kind() {
+                ValueKind::Expression(e) => bare_names(e, &mut names),
+                ValueKind::Call(c) => c
+                    .expression()
+                    .iter()
+                    .for_each(|e| bare_names(e, &mut names)),
+                _ => {}
+            }
+            let before = entries[..i].iter().map(|b| b.name().name());
+            let mut before = before.filter(|b| names.iter().any(|(n, _)| n == b));
+            let Some(read) = before.next() else { continue };
+            let alone = c.name().name() == "set"
+                && c.arguments()
+                    .last()
+                    .is_some_and(|l| l.value().span() == a.value().span());
+            let steps = alone.then(|| {
+                let first =
+                    &text[c.span().start as usize..entries[i - 1].value().span().end as usize];
+                let last = entries.last().expect("an entry");
+                format!(
+                    "{first}}}) |> set({{{}}})",
+                    of(e.name().span(), last.value().span())
+                )
+            });
+            return Some((e.name().name(), read, steps));
+        }
+    }
+    None
+}
+
+/// `rename(patient = id)`, `rename(id = "patient")`, or `rename({patient: id})` as
+/// r8 writes it, where one of the two names is a column.
+fn renamed(c: &Call, columns: &[String], piped: bool, text: &str) -> Option<String> {
+    let is_column = |n: &str| columns.iter().any(|c| c == n);
+    let mut arguments = c.arguments().iter();
+    let table = match piped {
+        true => String::new(),
+        false => {
+            let at = arguments.next()?.value().span();
+            format!("{}, ", &text[at.start as usize..at.end as usize])
+        }
+    };
+    let mut pairs = Vec::new();
+    for a in arguments {
+        match (a.name(), a.value().kind()) {
+            (Some(n), _) => pairs.push((n.name(), a.value())),
+            (None, ValueKind::Record(entries)) => {
+                pairs.extend(entries.iter().map(|e| (e.name().name(), e.value())));
+            }
+            _ => return None,
+        }
+    }
+    let (mut from, mut to) = (Vec::new(), Vec::new());
+    for (given, v) in pairs {
+        let ValueKind::Expression(e) = v.kind() else {
+            return None;
+        };
+        let value = match e.kind() {
+            ParsedExprKind::String(s) => s.to_string(),
+            ParsedExprKind::Path(names) if names.len() == 1 => names[0].0.to_string(),
+            _ => return None,
+        };
+        match (is_column(given), is_column(&value)) {
+            (true, false) => (from.push(given.to_string()), to.push(value)),
+            (false, true) => (from.push(value), to.push(given.to_string())),
+            _ => return None,
+        };
+    }
+    let list = |names: &[String]| {
+        let names: Vec<&str> = names.iter().map(|n| &**n).collect();
+        SYNTAX.call(&refuse::list(&names))
+    };
+    Some(format!("rename({table}{}, {})", list(&from), list(&to)))
 }
 
 /// The span from the start of `a` to the end of `b`.

@@ -173,6 +173,13 @@ pub(crate) fn is_descending(v: &Written, text: &str) -> bool {
     strings(&[v], text, &mut down).is_some() && !down.is_empty()
 }
 
+/// The list of the columns that `v` leaves out, each after `-`.
+pub(crate) fn all_left_out(v: &Written, text: &str) -> Option<String> {
+    let mut down = Vec::new();
+    let all = strings(&[v], text, &mut down)?;
+    (!down.is_empty() && all == list(&down)).then_some(all)
+}
+
 fn of<'a>(v: &Written, text: &'a str) -> &'a str {
     part(v.span(), text)
 }

@@ -112,6 +112,17 @@ const HELP: [About; 10] = [
     ),
 ];
 
+/// An example of `function` that shows the form of its arguments.
+pub(crate) fn example(function: &str) -> Option<&'static str> {
+    let about = HELP.iter().find(|a| a.name == function)?;
+    // The second of `sort()` shows both of its lists.
+    match function {
+        "read_table" => None,
+        "sort" => Some(about.examples[1]),
+        _ => Some(about.examples[0]),
+    }
+}
+
 impl Session {
     /// The help of the function `topic`, or that of the prompt where `topic` is
     /// empty; the error is the sentence of a topic without help and its suggestion.

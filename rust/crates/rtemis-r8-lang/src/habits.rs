@@ -37,6 +37,21 @@ const WRITTEN: [(&str, &str); 14] = [
     ("or", "||"),
 ];
 
+/// The date without quotes, `2026-01-15`, whose month or day begins at the byte
+/// `at` of `text`, where the parser stops at its zero.
+fn date_at(text: &str, at: usize) -> Option<Range<usize>> {
+    let is_date = |s: &str| {
+        let shape = |(i, c): (usize, char)| match i {
+            4 | 7 => c == '-',
+            _ => c.is_ascii_digit(),
+        };
+        s.len() == 10 && s.char_indices().all(shape)
+    };
+    let starts = [5, 8].into_iter().filter_map(|n| at.checked_sub(n));
+    let mut dates = starts.map(|i| i..i + 10);
+    dates.find(|d| text.get(d.clone()).is_some_and(is_date) && is_word(text, d.clone()))
+}
+
 /// The habit that `text` holds at the byte `at`, where the parser stops.
 pub(crate) fn habit(text: &str, at: usize) -> Option<Habit> {
     let of = |at: Range<usize>, fault, new: Option<String>| Some(Habit { at, fault, new });
@@ -75,6 +90,12 @@ pub(crate) fn habit(text: &str, at: usize) -> Option<Habit> {
             ]),
         );
         return of(at..at + digits + 1, fault, Some(rest[..digits].to_string()));
+    }
+    if let Some(date) = date_at(text, at) {
+        let written = &text[date.clone()];
+        let fault = must(code(written), "must be written", "in double quotes");
+        let new = format!("\"{written}\"");
+        return of(date, fault, Some(new));
     }
     let grouped = rest.trim_start_matches(|c: char| c.is_ascii_digit() || c == '_');
     let number = &rest[..rest.len() - grouped.len()];

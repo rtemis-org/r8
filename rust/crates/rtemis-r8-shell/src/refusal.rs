@@ -175,6 +175,20 @@ pub(crate) fn descending(name: &str, at: SourceSpan, call: &str) -> Refusal {
     hinted(refusal, write(call))
 }
 
+/// The column `name`, whose calculation reads `reads`, another column of the same
+/// call; `steps` is the call in two steps where they are written so.
+pub(crate) fn in_a_second_step(name: &str, reads: &str, steps: Option<String>) -> String {
+    let (name, reads) = (SYNTAX.name(name), SYNTAX.name(reads));
+    match steps {
+        Some(steps) => format!(
+            "write `{steps}`, with {name} in a second `set()`, which reads the column {reads}"
+        ),
+        None => format!(
+            "write {name} in a `set()` after this call, which reads the column {reads} that the call makes"
+        ),
+    }
+}
+
 /// The suggestion to write `text`.
 pub(crate) fn write(text: &str) -> Phrase {
     phrase([Part::Words("write "), code(text)])

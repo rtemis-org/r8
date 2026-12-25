@@ -82,6 +82,11 @@ fn refused_again(typed: &str, failure: &Failure, hint: &str, session: &Session) 
         {
             continue;
         }
+        // A command of the prompt is no statement.
+        if let Some(topic) = piece.strip_prefix(":help ") {
+            session.help(topic).expect(piece);
+            continue;
+        }
         // The mark of an argument that a name gives is under its value.
         let named = piece.split_once(" = ").map(|(n, _)| format!("{n} = "));
         let before = &typed[..start];

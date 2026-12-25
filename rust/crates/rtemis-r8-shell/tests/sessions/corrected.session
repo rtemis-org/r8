@@ -124,3 +124,115 @@ r8> labs |> summarize({a: mean(crpp)}, by = ["site"])
     Expected: a column of the table: `id`, `site`, `visit`, `crp`, `age`
     Received: `crpp`
   Suggestion: use `crp`, whose name is nearest
+r8> labs |> join(sites, by = ["site"], how = "outer")
+`how` must be one of "left", "inner", "right", "full", "semi", or "anti", not "outer". [value_problems_argument]
+    labs |> join(sites, by = ["site"], how = "outer")
+                                             ^^^^^^^
+  `how` [not_in_values]
+    Expected: one of "left", "inner", "right", "full", "semi", or "anti"
+    Received: "outer"
+r8> labs |> filter(visit > 2026-01-15)
+`2026-01-15` must be written in double quotes. [rule_syntax]
+    labs |> filter(visit > 2026-01-15)
+                           ^^^^^^^^^^
+  Suggestion: labs |> filter(visit > "2026-01-15")
+r8> labs |> set({a: crp * 2, b: a + 1})
+`b` cannot be computed: the table has no column `a`. [expression_problems]
+    labs |> set({a: crp * 2, b: a + 1})
+                                ^
+    Expected: a column of the table: `id`, `site`, `visit`, `crp`, `age`
+    Received: `a`
+  Suggestion: write `set({a: crp * 2}) |> set({b: a + 1})`, with `b` in a second `set()`, which reads the column `a`
+r8> labs |> join(sites, on = "site")
+`on` is not a parameter of `join()`. [call_arguments_unmatched]
+    labs |> join(sites, on = "site")
+                        ^^^^^^^^^^^
+    Expected: arguments of `x` and `y` by position or by name, and of `by`, `by_y`, `how`, `relationship`, `must_match`, `suffix_y`, `n_threads`, and `verbosity` by their full names
+    Received: the argument `on = "site"`
+  Suggestion: write it as in `labs |> join(sites, by = ["site"])`; `:help join` at the prompt explains each argument
+r8> labs |> rename(patient = id)
+`patient` is not a parameter of `rename()`. [call_arguments_unmatched]
+    labs |> rename(patient = id)
+                   ^^^^^^^^^^^^
+    Expected: arguments of `x`, `from`, and `to` by position or by name, and of `verbosity` by their full names
+    Received: the argument `patient = id`
+  Suggestion: write `rename(["id"], ["patient"])`
+r8> labs |> rename({patient: id})
+`from` must be a list of names of columns. [argument_form]
+    labs |> rename({patient: id})
+                   ^^^^^^^^^^^^^
+  Suggestion: write `rename(["id"], ["patient"])`
+r8> labs |> select(-visit)
+`columns` must be a list of names of columns. [argument_form]
+    labs |> select(-visit)
+                   ^^^^^^
+  Suggestion: write `drop(["visit"])`
+r8> labs |> summarize({m: mean(crp, skipna = true)})
+An argument of this function must be given without a name; only `skip_missing = true` has one, and it comes last. [rule_syntax]
+    labs |> summarize({m: mean(crp, skipna = true)})
+                                    ^^^^^^^^^^^^^
+  Suggestion: labs |> summarize({m: mean(crp, skip_missing = true)})
+r8> labs |> filter(crp > 10, na_rm = true)
+`na_rm` is not a parameter of `filter()`. [call_arguments_unmatched]
+    labs |> filter(crp > 10, na_rm = true)
+                             ^^^^^^^^^^^^
+    Expected: arguments of `x` and `rule` by position or by name, and of `n_threads` and `verbosity` by their full names
+    Received: the argument `na_rm = true`
+  Suggestion: write it as in `labs |> filter(crp > 10)`; `:help filter` at the prompt explains each argument
+r8> labs |> sort(["crp"], ascending = false)
+`ascending` is not a parameter of `sort()`. [call_arguments_unmatched]
+    labs |> sort(["crp"], ascending = false)
+                          ^^^^^^^^^^^^^^^^^
+    Expected: arguments of `x` and `by` by position or by name, and of `descending`, `n_threads`, and `verbosity` by their full names
+    Received: the argument `ascending = false`
+  Suggestion: write it as in `labs |> sort(["crp"], descending = ["crp"])`; `:help sort` at the prompt explains each argument
+r8> read_table("labs.csv", sep = ";")
+`sep` is not a parameter of `read_table()`. [call_arguments_unmatched]
+    read_table("labs.csv", sep = ";")
+                           ^^^^^^^^^
+    Expected: arguments of `file` by position or by name, and of `infer_types`, `na_strings`, `na_strings_in`, `format`, `delimiter`, `encoding`, `time_zone`, `descriptor`, and `verbosity` by their full names
+    Received: the argument `sep = ";"`
+  Suggestion: `:help read_table` at the prompt explains each argument
+r8> labs |> set({a: crp * 2, b: a + 1}, by = ["site"])
+`b` cannot be computed: the table has no column `a`. [expression_problems]
+    labs |> set({a: crp * 2, b: a + 1}, by = ["site"])
+                                ^
+    Expected: a column of the table: `id`, `site`, `visit`, `crp`, `age`
+    Received: `a`
+  Suggestion: write `b` in a `set()` after this call, which reads the column `a` that the call makes
+r8> labs |> summarize({m: mean(crp), d: m * 2})
+`d` cannot be computed: the table has no column `m`. [expression_problems]
+    labs |> summarize({m: mean(crp), d: m * 2})
+                                        ^
+    Expected: a column of the table: `id`, `site`, `visit`, `crp`, `age`
+    Received: `m`
+  Suggestion: write `d` in a `set()` after this call, which reads the column `m` that the call makes
+r8> rename(labs, crp = "crp_mg_l")
+`crp` is not a parameter of `rename()`. [call_arguments_unmatched]
+    rename(labs, crp = "crp_mg_l")
+                 ^^^^^^^^^^^^^^^^
+    Expected: arguments of `x`, `from`, and `to` by position or by name, and of `verbosity` by their full names
+    Received: the argument `crp = "crp_mg_l"`
+  Suggestion: write `rename(labs, ["crp"], ["crp_mg_l"])`
+r8> labs |> filter(crp = 18.5)
+`crp` is not a parameter of `filter()`. [call_arguments_unmatched]
+    labs |> filter(crp = 18.5)
+                   ^^^^^^^^^^
+    Expected: arguments of `x` and `rule` by position or by name, and of `n_threads` and `verbosity` by their full names
+    Received: the argument `crp = 18.5`
+  Suggestion: write `filter(crp == 18.5)`
+r8> labs |> filter(visit > 2026-12-15)
+`visit > 2026 - 12 - 15` must compare two numbers, two dates, or two date-times: `visit` is a date, and `2026 - 12 - 15` is a number. [expression_problems]
+    labs |> filter(visit > 2026-12-15)
+                   ^^^^^^^^^^^^^^^^^^
+  Suggestion: write the date in double quotes, `"2026-12-15"`
+r8> labs |> select([-id, -visit])
+`columns` must be a list of names of columns. [argument_form]
+    labs |> select([-id, -visit])
+                   ^^^^^^^^^^^^^
+  Suggestion: write `drop(["id", "visit"])`
+r8> labs |> select({a: id})
+`columns` must be a list of names of columns. [argument_form]
+    labs |> select({a: id})
+                   ^^^^^^^
+  Suggestion: write `columns = ["crp"]`

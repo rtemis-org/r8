@@ -239,6 +239,15 @@ fn edit(e: &SyntaxError, text: &str, at: Range<usize>) -> Option<(Range<usize>, 
                 ticked(name)
             }
             P::NameBackticksUnnecessary { name } => name.to_string(),
+            // `skipna = true` of pandas, and `na_rm = true`.
+            P::ArgumentNameNotAllowed { .. } => {
+                let (name, value) = held.split_once('=')?;
+                let is_missing = ["na", "null", "miss"].iter().any(|w| name.contains(w));
+                if !is_missing || value.trim() != "true" {
+                    return None;
+                }
+                "skip_missing = true".into()
+            }
             P::FunctionUnknown { .. } => {
                 let fault = ParseFault::of(e, ExprPlace::Calculation).fault;
                 fault.nearest()?.1.to_string()
