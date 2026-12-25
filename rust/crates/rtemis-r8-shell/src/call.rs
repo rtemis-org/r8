@@ -10,7 +10,7 @@ use rtemis_r8::diagnostic::call::CallExpr;
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, record};
 use rtemis_r8::diagnostic::relations::{Relation, Unmatched, unmatched_received};
 use rtemis_r8::ir::{FieldType, Literal, LiteralRef, Logic, ParamDef};
-use rtemis_r8::name::QualifiedName;
+use rtemis_r8::name::{QualifiedName, is_identifier};
 use rtemis_r8::rules::{ExprPlace, TypeLookup, from_parsed, parse};
 use rtemis_r8::table::argument_missing;
 use rtemis_r8::validate::{Options, RuleCache, check_argument_access};
@@ -99,6 +99,24 @@ impl Session {
     /// The value of the call `c`, a part of `text`, whose first argument is
     /// `piped` where a pipeline gives it.
     pub(crate) fn call(
+        &self,
+        c: &Call,
+        piped: Option<(Value, SourceSpan)>,
+        text: &str,
+    ) -> Result<Value, Refusal> {
+        let input = piped.as_ref().map(|(_, at)| *at);
+        let ran = self.called(c, piped, text);
+        ran.map_err(|mut refused| {
+            if let Refusal::Record { error, .. } = &mut refused {
+                self.keep_runnable(error, &|name| written(c, input, name, text));
+            }
+            refused
+        })
+    }
+
+    /// [`Session::call`], with the suggestions of its refusal as the core gives
+    /// them.
+    fn called(
         &self,
         c: &Call,
         piped: Option<(Value, SourceSpan)>,
@@ -319,6 +337,27 @@ impl Session {
     }
 }
 
+/// The text that the call `c` of `text` gives for the parameter `name`: the
+/// argument of that name, and for the first parameter the argument without a
+/// name or the value before `|>`, `input`, where that is a name.
+fn written(c: &Call, input: Option<SourceSpan>, name: &str, text: &str) -> Option<String> {
+    let of = |at: SourceSpan| text[at.start as usize..at.end as usize].to_string();
+    let named = |a: &&rtemis_r8_lang::Argument| a.name().is_some_and(|n| n.name() == name);
+    if let Some(a) = c.arguments().iter().find(named) {
+        return Some(of(a.value().span()));
+    }
+    if name != "x" {
+        return None;
+    }
+    match input {
+        Some(at) => Some(of(at)).filter(|t| is_identifier(t)),
+        None => {
+            let first = c.arguments().iter().find(|a| a.name().is_none());
+            first.map(|a| of(a.value().span()))
+        }
+    }
+}
+
 /// The span from the start of `a` to the end of `b`.
 fn join(a: SourceSpan, b: SourceSpan) -> SourceSpan {
     SourceSpan {
@@ -492,6 +531,31 @@ mod tests {
         );
         let select = read("labs |> select([\"site\"])");
         assert_eq!(select[1], "columns = List([Character(\"site\")])");
+    }
+
+    #[test]
+    fn a_suggestion_takes_the_text_that_the_call_gives() {
+        for (text, name, expected) in [
+            ("labs |> drop([\"a\"])", "x", Some("labs")),
+            ("filter(labs, a > 1) |> drop([\"a\"])", "x", None),
+            ("drop(labs, [\"a\"])", "x", Some("labs")),
+            ("drop(columns = [\"a\"], x = labs)", "x", Some("labs")),
+            ("drop(labs, columns = [\"a\"])", "columns", Some("[\"a\"]")),
+            ("drop(labs, [\"a\"])", "columns", None),
+        ] {
+            let script = parse(text).expect(text);
+            let StatementKind::Value(v) = script.statements()[0].kind() else {
+                panic!("{text}")
+            };
+            let found = match v.kind() {
+                ValueKind::Call(c) => written(c, None, name, text),
+                ValueKind::Pipeline { input, calls } => {
+                    written(&calls[0], Some(input.span()), name, text)
+                }
+                _ => panic!("{text}"),
+            };
+            assert_eq!(found.as_deref(), expected, "{text}");
+        }
     }
 
     /// Every function that the shell names is declared, and the shell reads

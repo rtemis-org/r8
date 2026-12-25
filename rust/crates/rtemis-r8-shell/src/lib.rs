@@ -19,6 +19,7 @@ mod call;
 mod output;
 mod refusal;
 mod session;
+mod suggest;
 mod value;
 
 pub use output::{Output, Sink, Transcript, message_text};
