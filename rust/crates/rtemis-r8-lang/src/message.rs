@@ -5,9 +5,11 @@
 use std::ops::Range;
 
 use rtemis_r8::diagnostic::{Condition, Diagnostic, Severity, StateKind, Suggestion};
+use rtemis_r8::layout::display_width;
 use rtemis_r8::name::{is_one_edit, nearest};
 use rtemis_r8::problem::Syntax;
 use rtemis_r8::rules::{ExprPlace, Fault, ParseFault, Part, Phrase, Shape};
+use rtemis_r8::text::escape_controls;
 use rtemis_r8_parser::{
     Form, Operator, ParseErrorKind as P, SourceSpan, TokenFound, is_expression_function,
     r8_spelling,
@@ -151,6 +153,16 @@ impl Condition for Worded<'_> {
     }
 }
 
+/// A part of a user's text as a message shows it, which holds nothing that a
+/// terminal obeys: a tab as one space, and every other character that R8
+/// escapes in a text of the data ([`escape_controls()`]) as that escape, but for
+/// a line break.
+pub fn shown(text: &str) -> String {
+    let text = text.replace('\t', " ");
+    let lines: Vec<_> = text.split('\n').map(escape_controls).collect();
+    lines.join("\n")
+}
+
 /// The line of `text` that holds the start of `at`, with a mark under the part
 /// of `at` on it, and with its number where the text has several lines. The
 /// end of the text is marked after its last character.
@@ -159,21 +171,11 @@ pub fn marked(text: &str, at: SourceSpan) -> String {
     let start = (at.start as usize).min(text.len());
     let (number, column) = line_column(text, start as u32);
     let line = text.lines().nth(number - 1).unwrap_or("");
-    let shown: String = line
-        .chars()
-        .map(|c| {
-            if c.is_control() && c != '\t' {
-                '\u{FFFD}'
-            } else {
-                c
-            }
-        })
-        .collect();
-    // A tab before the mark keeps the mark under its place.
-    let pad = line.chars().take(column - 1);
-    let pad: String = pad.map(|c| if c == '\t' { c } else { ' ' }).collect();
+    let before: String = line.chars().take(column - 1).collect();
+    let pad = " ".repeat(display_width(&shown(&before)));
     let rest = &text[start..(at.end as usize).clamp(start, text.len())];
-    let width = rest.lines().next().map_or(0, |l| l.chars().count());
+    let width = rest.lines().next().map_or(0, |l| display_width(&shown(l)));
+    let line = shown(line);
     let mark = "^".repeat(width.max(1));
     let (label, under) = if text.contains('\n') {
         let label = format!("{number} | ");
@@ -182,7 +184,7 @@ pub fn marked(text: &str, at: SourceSpan) -> String {
     } else {
         Default::default()
     };
-    format!("    {label}{shown}\n    {under}{pad}{mark}")
+    format!("    {label}{line}\n    {under}{pad}{mark}")
 }
 
 /// The lines of `text` that one edit corrects, corrected, where the parser
@@ -195,7 +197,7 @@ fn corrected(text: &str, at: Range<usize>, new: &str) -> Option<String> {
     }
     let first = whole[..at.start].rfind('\n').map_or(0, |i| i + 1);
     let last = whole[end..].find('\n').map_or(whole.len(), |i| end + i);
-    Some(whole[first..last].trim().to_string())
+    Some(shown(whole[first..last].trim()))
 }
 
 /// The bytes of `text` that the correction of `e` replaces, and their text.

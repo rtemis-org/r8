@@ -125,16 +125,27 @@ fn a_message_marks_the_place_and_corrects_the_line() {
 }
 
 /// Of several lines, the message shows the one of the place, with its number;
-/// a tab stays before the mark, and another control character is replaced.
+/// a tab is one space.
 #[test]
 fn a_message_of_several_lines_numbers_its_line() {
     prints(
         "a = 1\n\nf(\n\t\"é\" b)\n",
         "The text must go on with `,` or `)`, not `b`. [token_unexpected]\n    \
-         4 | \t\"é\" b)\n      | \t    ^",
+         4 |  \"é\" b)\n      |      ^",
     );
-    let shown = record("f(\u{1}").detail.unwrap();
-    assert!(!shown.contains('\u{1}'), "{shown:?}");
+}
+
+/// The marked line and the corrected one write a character that a terminal obeys
+/// as its escape, and the mark stands under its place after one and after a
+/// character of two columns.
+#[test]
+fn a_message_holds_nothing_that_a_terminal_obeys() {
+    prints(
+        "f(\"\u{202e}東\", a & b) # \u{1b}[2J\u{7}",
+        "`&` must be written `&&`. [rule_syntax]\n    \
+         f(\"\\u{202e}東\", a & b) # \\u{1b}[2J\\u{7}\n                      ^\n  \
+         Suggestion: f(\"\\u{202e}東\", a && b) # \\u{1b}[2J\\u{7}",
+    );
 }
 
 /// A comparison with the missing value is corrected by `is_missing()`, and
@@ -144,4 +155,17 @@ fn a_comparison_with_na_is_no_corrected_line() {
     let of = |text| record(text).suggestions[0].gloss.clone();
     assert!(of("filter(labs, crp == NA)").contains("`is_missing(x)`"));
     assert_eq!(of("f(x = NA)"), "f(x = missing)");
+}
+
+/// A name in backticks takes fewer escapes than a string, and each message states
+/// its own.
+#[test]
+fn a_name_in_backticks_names_its_two_escapes() {
+    let of = |text: &str| record(text).render(&rtemis_r8::problem::R8Syntax);
+    assert!(of("f(`a\\t`)").starts_with(
+        "A backslash in a name must stand before another backslash or a backtick. [rule_syntax]"
+    ));
+    let tab = of("f(`a\tb`)");
+    assert!(tab.starts_with("A name in backticks must hold no tab, no line break,"));
+    assert!(!tab.contains("Suggestion"), "{tab}");
 }

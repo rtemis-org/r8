@@ -3,7 +3,7 @@
 use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::diagnostic::{Diagnostic, Severity};
 use rtemis_r8::problem::Syntax;
-use rtemis_r8_lang::SourceSpan;
+use rtemis_r8_lang::{SourceSpan, shown};
 
 use crate::session::SYNTAX;
 use crate::value::Value;
@@ -71,9 +71,10 @@ impl Sink for Transcript {
 }
 
 /// The text of a message on a terminal: information without its code, and an
-/// error or a warning with it.
+/// error or a warning with it. A part of the statement that the message repeats
+/// holds nothing that a terminal obeys ([`shown()`]).
 pub fn message_text(m: &Diagnostic) -> String {
-    let text = m.render(SYNTAX);
+    let text = shown(&m.render(SYNTAX));
     if m.severity != Severity::Info {
         return text;
     }

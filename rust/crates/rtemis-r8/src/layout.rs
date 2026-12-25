@@ -158,7 +158,7 @@ impl LayoutOptions {
 
 /// The display width of a text: two columns for a wide character, none for a
 /// combining mark.
-pub(crate) fn display_width(s: &str) -> usize {
+pub fn display_width(s: &str) -> usize {
     unicode_width::UnicodeWidthStr::width(s)
 }
 
