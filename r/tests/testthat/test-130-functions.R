@@ -602,6 +602,22 @@ test_that("a typed function's version is an integer from 1", {
   )
 })
 
+test_that("a function that the session lacks prints no type for a parameter", {
+  token <- r8_registry_save()
+  on.exit(r8_registry_restore(token))
+  f <- declare_in("fn7u", new_function("f", function(x, n = 2) x))
+  expect_identical(
+    capture.output(print(f)),
+    c("<r8 function fn7u::f v1>", "f(x, n = 2)", "  x  any", "  n  any")
+  )
+  r8_registry_restore(token)
+  token <- r8_registry_save()
+  expect_identical(
+    capture.output(print(f)),
+    c("<r8 function fn7u::f>", "f(x, n = 2)")
+  )
+})
+
 test_that("a typed function registers its record in another process", {
   # The other process loads the installed R8.
   skip_if_not(nzchar(Sys.getenv("R8_PACKAGE_TESTS")))

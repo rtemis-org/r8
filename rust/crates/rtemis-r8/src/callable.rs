@@ -600,7 +600,8 @@ pub fn generic_text(name: &str, sig: &Signature, methods: &[Method], width: usiz
 /// the registry holds it, `<r8 function name v2>`: its signature `sig`, its `rules`
 /// and its guarantees `ensures`, each with its ID where it has one and its
 /// text, and, for a body in compiled code, the package that holds it, wrapped
-/// at `width` columns.
+/// at `width` columns. A function that the registry lacks has no row for its
+/// parameters, whose types are unknown: `any` states a parameter without one.
 #[allow(clippy::too_many_arguments)]
 pub fn function_text(
     name: &str,
@@ -629,7 +630,9 @@ pub fn function_text(
             )],
         ));
     }
-    lines.extend(rows(sig, 1));
+    if version.is_some() {
+        lines.extend(rows(sig, 1));
+    }
     lines.extend(rule_lines(1, "rule", rules, s));
     lines.extend(rule_lines(1, "ensures", ensures, s));
     Text { lines }
@@ -995,12 +998,11 @@ mod tests {
             ]
         );
         assert_eq!(
-            &function_text("ns::draw", None, &sig, &[], &[], None, 24, &RSyntax).plain_lines()
-                [1..4],
+            function_text("ns::draw", None, &sig, &[], &[], None, 24, &RSyntax).plain_lines(),
             [
+                "<r8 function ns::draw>",
                 "draw(x, n = 10L,",
                 "     seed = NULL, ...)",
-                "  x     vector of double"
             ]
         );
         let named = |id: Option<&str>, op: &str, right: &str| -> RuleDef {
