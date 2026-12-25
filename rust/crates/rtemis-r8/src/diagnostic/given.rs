@@ -98,7 +98,7 @@ fn zone_repair(
     s: &dyn Syntax,
 ) -> String {
     let x = || ("x", reference("x"));
-    let of = |z: Option<&str>| ("zone", z.map_or(CallExpr::Null, CallExpr::from));
+    let of = |z: Option<&str>| ("zone", z.map_or(CallExpr::Nothing, CallExpr::from));
     let instants = match context.converts_zones {
         Some(f) => format!("`{}` in `{}`", on(s, "convert_zones"), s.function(f)),
         None => format!("`{}`", s.call(&call("R8::with_zone", &[x(), of(zone)]))),

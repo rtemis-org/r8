@@ -119,7 +119,7 @@ impl SiteSuggestion {
                 "sets the option",
             ),
             SiteSuggestion::OptionDefault { option } => {
-                Suggestion::call(options(option, CallExpr::Null), "uses the default")
+                Suggestion::call(options(option, CallExpr::Nothing), "uses the default")
             }
             SiteSuggestion::Compression { gzip } => {
                 let (value, gloss) = if *gzip {
@@ -203,7 +203,7 @@ impl SiteSuggestion {
                 Suggestion::words(format!("write the codes as text: {code}"))
             }
             SiteSuggestion::NoTimeZone => {
-                let code = named_argument(s, "time_zone", &CallExpr::Null);
+                let code = named_argument(s, "time_zone", &CallExpr::Nothing);
                 Suggestion::words(format!(
                     "leave `time_zone` out, or give {code}, to read the date-times without an offset as civil date-times"
                 ))

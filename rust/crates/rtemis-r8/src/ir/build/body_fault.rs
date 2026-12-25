@@ -210,7 +210,7 @@ impl ConstantFault {
             ConstantFault::Null(ty) => (
                 ty.as_ref()
                     .map_or("a value".to_string(), |t| Requires::Type(t.clone()).text(s)),
-                format!("not {}", s.call(&CallExpr::Null)),
+                format!("not {}", s.call(&CallExpr::Nothing)),
                 format!("give a value, or leave {param} out where it has a default"),
             ),
             ConstantFault::Mixed(kinds) => {

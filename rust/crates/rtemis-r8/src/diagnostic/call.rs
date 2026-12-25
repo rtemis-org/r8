@@ -69,9 +69,10 @@ pub enum CallExpr {
     Expression(Logic),
     /// The type object of the declared type of this qualified name.
     Type(String),
-    /// The null value.
+    /// The absent value, such as an argument left out: `NULL` in R, and
+    /// `nothing` in r8's text.
     #[default]
-    Null,
+    Nothing,
     /// A logical value.
     Logical(bool),
     /// A whole number.
@@ -235,7 +236,7 @@ impl<T: Into<CallExpr> + Clone> From<&[T]> for CallExpr {
 
 impl<T: Into<CallExpr>> From<Option<T>> for CallExpr {
     fn from(x: Option<T>) -> CallExpr {
-        x.map_or(CallExpr::Null, Into::into)
+        x.map_or(CallExpr::Nothing, Into::into)
     }
 }
 
@@ -520,7 +521,7 @@ pub fn field_type(ty: &FieldType) -> Option<CallExpr> {
 pub fn is_scalar(v: &CallExpr) -> bool {
     matches!(
         v,
-        CallExpr::Null
+        CallExpr::Nothing
             | CallExpr::Logical(_)
             | CallExpr::Integer(_)
             | CallExpr::Double(_)
@@ -570,8 +571,8 @@ pub trait Writer {
     }
     /// A logical literal.
     fn boolean(&self, b: bool) -> String;
-    /// The null literal.
-    fn null(&self) -> String;
+    /// The literal of the absent value.
+    fn nothing(&self) -> String;
     /// A hole for the caller to fill, described by `what`.
     fn hole(&self, what: &str) -> String;
     /// The type object of the declared type `qualified`.
@@ -623,7 +624,7 @@ pub trait Writer {
     /// one-line text ([`Writer::write_line`]).
     fn written(&self, e: &CallExpr, line: bool) -> String {
         match e {
-            CallExpr::Null => self.null(),
+            CallExpr::Nothing => self.nothing(),
             CallExpr::Logical(b) => self.boolean(*b),
             CallExpr::Integer(n) => self.integer(*n),
             CallExpr::Double(x) => self.number(*x),
@@ -752,7 +753,7 @@ impl CallExpr {
             CallExpr::Hole(_)
             | CallExpr::Expression(_)
             | CallExpr::Type(_)
-            | CallExpr::Null
+            | CallExpr::Nothing
             | CallExpr::Logical(_)
             | CallExpr::Integer(_)
             | CallExpr::Double(_)
@@ -770,7 +771,7 @@ impl CallExpr {
 /// [`suggested`] reads.
 pub fn leaves(e: &CallExpr) -> usize {
     match e {
-        CallExpr::Null
+        CallExpr::Nothing
         | CallExpr::Logical(_)
         | CallExpr::Integer(_)
         | CallExpr::Double(_)
@@ -885,8 +886,8 @@ impl Writer for crate::problem::Neutral {
     fn boolean(&self, b: bool) -> String {
         b.to_string()
     }
-    fn null(&self) -> String {
-        "null".to_string()
+    fn nothing(&self) -> String {
+        "nothing".to_string()
     }
     fn hole(&self, _what: &str) -> String {
         "?".to_string()
@@ -1141,7 +1142,7 @@ mod tests {
                             ("a".into(), vec![1, 2].into()),
                             (
                                 "c".into(),
-                                CallExpr::Vector(vec![2.5.into(), CallExpr::Null]),
+                                CallExpr::Vector(vec![2.5.into(), CallExpr::Nothing]),
                             ),
                             ("d".into(), hole("value")),
                         ],

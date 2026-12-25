@@ -1435,7 +1435,7 @@ impl Refusal for Relation {
                     "a name of the IANA time zone database, spelled as it spells it, such as {}",
                     s.lit(&Lit::Str("America/New_York".to_string()))
                 );
-                let null = s.call(&CallExpr::Null);
+                let null = s.call(&CallExpr::Nothing);
                 match (function.as_str(), of_values) {
                     (_, true) | ("R8::as_instant", _) => named,
                     ("R8::as_civil", _) => {
@@ -1654,7 +1654,7 @@ impl Refusal for Relation {
                 s.lit(&Lit::Str("America/New_York".to_string()))
             ),
             Relation::ZoneNotApplicable { .. } => {
-                format!("{} for civil date-times", s.call(&CallExpr::Null))
+                format!("{} for civil date-times", s.call(&CallExpr::Nothing))
             }
         }
     }

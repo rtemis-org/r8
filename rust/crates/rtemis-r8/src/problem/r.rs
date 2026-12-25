@@ -1328,7 +1328,7 @@ impl Writer for RSyntax {
     fn boolean(&self, b: bool) -> String {
         (if b { "TRUE" } else { "FALSE" }).to_string()
     }
-    fn null(&self) -> String {
+    fn nothing(&self) -> String {
         "NULL".to_string()
     }
     fn hole(&self, _what: &str) -> String {
@@ -2109,7 +2109,7 @@ mod tests {
             "c(3000000000, -2147483648)"
         );
         assert_eq!(
-            s.call(&CallExpr::Vector(vec!["a".into(), CallExpr::Null])),
+            s.call(&CallExpr::Vector(vec!["a".into(), CallExpr::Nothing])),
             "c(\"a\", NULL)"
         );
         assert_eq!(

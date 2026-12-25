@@ -704,7 +704,7 @@ impl CallExpr {
                 ("unit", CallExpr::from(unit.name())),
             ])
             .to_document(),
-            CallExpr::Null => Value::Null,
+            CallExpr::Nothing => Value::Null,
             CallExpr::Logical(b) => Value::Bool(*b),
             CallExpr::Integer(n) => Value::from(*n),
             CallExpr::Double(x) => Value::from(*x),

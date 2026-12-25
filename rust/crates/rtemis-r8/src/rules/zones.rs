@@ -245,7 +245,7 @@ fn other_zone(found: &(Supply, Source), stated: &Zone, converts: bool) -> Fault 
                     CallExpr::Text(z.to_string()),
                     vec![" the zone ".into(), Part::Str(z.to_string())],
                 ),
-                None => (CallExpr::Null, vec![" an unset zone".into()]),
+                None => (CallExpr::Nothing, vec![" an unset zone".into()]),
             };
             let with = call("R8::with_zone", &[("x", reference(column)), ("zone", zone)]);
             parts.extend([", or give ".into(), name(&**column)]);
