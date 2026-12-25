@@ -1,8 +1,9 @@
 //! The tree of a text of statements, each node with its place in the text.
 //!
 //! Only the parser builds a tree, so every tree holds its invariants: a name
-//! bound is an identifier, no call repeats an argument's name, and an argument
-//! by position stands before those by name.
+//! bound is an identifier, no call repeats an argument's name, no record
+//! repeats an entry's, an argument by position stands before those by name, and
+//! a namespace is the first statement.
 
 use rtemis_r8_parser::{ParsedExpr, SourceSpan};
 
@@ -42,6 +43,9 @@ impl Statement {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum StatementKind {
+    /// `namespace name`, the first statement of a text, whose declarations
+    /// belong to the namespace.
+    Namespace(Identifier),
     /// `name = value`, which binds the name in the session.
     Binding {
         /// The name.
@@ -101,6 +105,16 @@ pub enum ValueKind {
     Expression(ParsedExpr),
     /// A call of a function that is no function of the dialect.
     Call(Call),
+    /// `[value, value]`, a list that stands as a whole value, of any values: a
+    /// list of constants is one as well. A list that is an operand,
+    /// `site in ["a", "b"]`, is a part of its expression.
+    List(Box<[Value]>),
+    /// `{name: value, name: value}`, its entries in the text's order.
+    Record(Box<[Entry]>),
+    /// `rule { expression }`, a rule without a name.
+    Rule(ParsedExpr),
+    /// `nothing`, the value of an argument or a field left out.
+    Nothing,
     /// `value |> call |> call`: each call takes the value before it as its
     /// first argument.
     Pipeline {
@@ -109,6 +123,25 @@ pub enum ValueKind {
         /// The calls, at least one, in order.
         calls: Box<[Call]>,
     },
+}
+
+/// An entry `name: value` of a record.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Entry {
+    pub(crate) name: Identifier,
+    pub(crate) value: Value,
+}
+
+impl Entry {
+    /// The name, which the text writes in backticks where it is no identifier.
+    pub fn name(&self) -> &Identifier {
+        &self.name
+    }
+
+    /// The value.
+    pub fn value(&self) -> &Value {
+        &self.value
+    }
 }
 
 /// A call `name(...)` or `namespace::name(...)`, and its place.

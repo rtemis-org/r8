@@ -23,7 +23,9 @@ mod tree;
 pub use error::{Expected, SyntaxError, SyntaxErrorKind};
 pub use parse::parse;
 pub use rtemis_r8_parser::{ParseError, ParsedExpr, SourceSpan, TokenFound};
-pub use tree::{Argument, Call, Identifier, Script, Statement, StatementKind, Value, ValueKind};
+pub use tree::{
+    Argument, Call, Entry, Identifier, Script, Statement, StatementKind, Value, ValueKind,
+};
 
 /// The line and the column of the byte `offset` of `text`, each from 1, the
 /// column counted in characters. An offset past the text is its end.

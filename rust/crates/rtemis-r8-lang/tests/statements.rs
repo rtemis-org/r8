@@ -14,6 +14,7 @@ fn tree(text: &str) -> String {
             format!("{} = {}", name.name(), show(text, value))
         }
         StatementKind::Value(value) => show(text, value),
+        StatementKind::Namespace(name) => format!("namespace {}", name.name()),
         other => panic!("{other:?}"),
     };
     let lines: Vec<String> = script.statements().iter().map(line).collect();
@@ -24,6 +25,19 @@ fn show(text: &str, value: &Value) -> String {
     match value.kind() {
         ValueKind::Expression(_) => format!("<{}>", at(text, value.span())),
         ValueKind::Call(call) => show_call(text, call),
+        ValueKind::List(items) => {
+            let items: Vec<String> = items.iter().map(|v| show(text, v)).collect();
+            format!("[{}]", items.join(", "))
+        }
+        ValueKind::Record(entries) => {
+            let entry = |e: &rtemis_r8_lang::Entry| {
+                format!("{}: {}", e.name().name(), show(text, e.value()))
+            };
+            let entries: Vec<String> = entries.iter().map(entry).collect();
+            format!("{{{}}}", entries.join(", "))
+        }
+        ValueKind::Rule(e) => format!("rule <{}>", at(text, e.span())),
+        ValueKind::Nothing => "nothing".into(),
         ValueKind::Pipeline { input, calls } => {
             let calls = calls.iter().map(|c| format!(" |> {}", show_call(text, c)));
             show(text, input) + &calls.collect::<String>()
@@ -98,6 +112,8 @@ fn a_call_takes_values_by_position_and_then_by_name() {
 fn a_function_of_the_dialect_is_an_expression() {
     assert_eq!(tree("log(crp) + 1"), "<log(crp) + 1>");
     assert_eq!(tree("f(mean(crp))"), "f(<mean(crp)>)");
+    let text = "if (a) { 1 } else { 2 }";
+    assert_eq!(tree(text), format!("<{text}>"));
 }
 
 #[test]
@@ -153,14 +169,109 @@ fn a_statement_and_its_parts_state_their_places() {
     assert_eq!(places, ["a = 1", "b = f(x) |> g()"]);
 }
 
+/// `a` and then `- b` would read as two statements; `-1` alone is a value.
 #[test]
-fn an_operator_starts_no_statement() {
-    for (text, operator) in [("a\n|> f()", "|>"), ("a\n- b", "-"), ("a\n&& b", "&&")] {
+fn an_operator_continues_no_statement() {
+    for (text, operator) in [
+        ("a\n|> f()", "|>"),
+        ("a\n- b", "-"),
+        ("a\n&& b", "&&"),
+        ("* b", "*"),
+    ] {
         let kind = K::OperatorAtStart {
             operator: operator.into(),
         };
         refused(text, kind, operator);
     }
+    assert_eq!(tree("-1"), "<-1>");
+    assert_eq!(tree("# a comment\n\n-x + 2\n!a"), "<-x + 2>\n<!a>");
+}
+
+/// A list alone is a list of values, and before an operator an operand.
+#[test]
+fn a_list_holds_any_values() {
+    assert_eq!(tree("[]"), "[]");
+    assert_eq!(
+        tree("f([\"sex\", \"site\",], [1, [g(2)], nothing])"),
+        "f([<\"sex\">, <\"site\">], [<1>, [g(<2>)], nothing])"
+    );
+    assert_eq!(tree("[1, 2] == a"), "<[1, 2] == a>");
+    assert_eq!(tree("f([a] == b, 1)"), "f(<[a] == b>, <1>)");
+    let K::Expression(_) = refusal("[f(1)] == a").kind() else {
+        panic!("the refusal of an expression");
+    };
+}
+
+#[test]
+fn a_record_names_its_values() {
+    assert_eq!(tree("{}"), "{}");
+    assert_eq!(
+        tree("set({\n  log_crp: log(crp),\n  `a b`: {c: f()},\n})"),
+        "set({log_crp: <log(crp)>, a b: {c: f()}})"
+    );
+    let name = |n: &str| n.into();
+    refused("{a: 1, a: 2}", K::EntryRepeated { name: name("a") }, "a");
+    refused(
+        "{`a`: 1}",
+        K::EntryBackticksUnnecessary { name: name("a") },
+        "`a`",
+    );
+    refused(
+        "{true: 1}",
+        K::EntryBackticksRequired { name: name("true") },
+        "true",
+    );
+    refused(
+        "{`$a`: 1}",
+        K::EntryNameInvalid { name: name("$a") },
+        "`$a`",
+    );
+}
+
+/// `nothing` is a whole value, and no operand of an expression.
+#[test]
+fn nothing_is_a_value() {
+    assert_eq!(tree("f(x = nothing)"), "f(x = nothing)");
+    assert_eq!(tree("a = nothing"), "a = nothing");
+    let K::Expression(_) = refusal("nothing + 1").kind() else {
+        panic!("the refusal of an expression");
+    };
+}
+
+/// A rule without a name is a value of a call; with one, it is declared.
+#[test]
+fn a_rule_without_a_name_is_no_binding() {
+    assert_eq!(
+        tree("filter(labs, rule { crp > 1.0 })"),
+        "filter(<labs>, rule <crp > 1.0>)"
+    );
+    let name = "adult".into();
+    refused(
+        "adult = rule { age >= 18 }",
+        K::RuleBound { name },
+        "rule { age >= 18 }",
+    );
+    assert_eq!(tree("rule + 1"), "<rule + 1>");
+}
+
+#[test]
+fn a_namespace_is_the_first_statement() {
+    assert_eq!(
+        tree("# types\nnamespace trial\n\na = 1"),
+        "namespace trial\na = <1>"
+    );
+    assert_eq!(
+        tree("namespace = 1\nnamespace in [1]"),
+        "namespace = <1>\n<namespace in [1]>"
+    );
+    refused("a = 1\nnamespace trial", K::NamespaceNotFirst, "namespace");
+    refused(
+        "namespace true",
+        K::NameNotIdentifier {
+            name: "true".into(),
+        },
+        "true",
+    );
 }
 
 #[test]
@@ -171,14 +282,14 @@ fn a_binding_takes_an_identifier() {
     refused("f(x) = 1", K::BindingTargetInvalid, "f(x)");
     refused(
         "true = 1",
-        K::BindingNameInvalid {
+        K::NameNotIdentifier {
             name: "true".into(),
         },
         "true",
     );
     refused(
         "`a b` = 1",
-        K::BindingNameInvalid { name: "a b".into() },
+        K::NameNotIdentifier { name: "a b".into() },
         "`a b`",
     );
 }
@@ -216,6 +327,11 @@ fn a_token_out_of_place_is_refused_with_what_the_grammar_takes() {
     assert_eq!(kind("f(g(1) 2)"), Expected::CommaOrClosingParenthesis);
     assert_eq!(kind("io::1"), Expected::FunctionName);
     assert_eq!(kind("io::f"), Expected::OpeningParenthesis);
+    assert_eq!(kind("[1 2]"), Expected::CommaOrClosingBracket);
+    assert_eq!(kind("{a: 1 b: 2}"), Expected::CommaOrClosingBrace);
+    assert_eq!(kind("{1: 2}"), Expected::EntryName);
+    assert_eq!(kind("{a = 1}"), Expected::ColonAfterEntryName);
+    assert_eq!(kind("rule { a b }"), Expected::ClosingBraceOfRule);
 }
 
 /// A prompt reads another line while the statement is open, and an empty line
@@ -235,6 +351,14 @@ fn an_open_statement_is_incomplete() {
         "f(1\n",
         "f(x =",
         "f(g(1)",
+        "[",
+        "[1,",
+        "{",
+        "{a",
+        "{a:",
+        "{a: 1",
+        "rule {",
+        "rule { a",
         "(a + 1",
         "a in [1,",
         "f(io::",
@@ -275,6 +399,10 @@ fn calls_nest_to_a_limit() {
     assert!(parse(&nested(limit)).is_ok());
     assert_eq!(refusal(&nested(limit + 1)).kind(), &K::TooDeep);
     assert_eq!(refusal(&nested(100_000)).kind(), &K::TooDeep);
+    for (open, close) in [("[", "]"), ("{a: ", "}"), ("{a: [f(", ")]}")] {
+        let text = open.repeat(100_000) + &close.repeat(100_000);
+        assert_eq!(refusal(&text).kind(), &K::TooDeep, "{open}");
+    }
     let qualified = "a::f(".repeat(100_000) + &")".repeat(100_000);
     assert!(parse(&qualified).is_err());
 }

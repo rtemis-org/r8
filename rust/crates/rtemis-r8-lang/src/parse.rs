@@ -3,20 +3,23 @@
 //!
 //! `name(...)` is an expression where `name` is a function of the dialect, and
 //! a call otherwise. A call stands as a whole value alone: `log(crp) + 1` is an
-//! expression, and `read_table("a.csv") + 1` is refused.
+//! expression, and `read_table("a.csv") + 1` is refused. A list stands as a
+//! whole value or as an operand, which the token after its bracket decides.
 
 use rtemis_r8_parser::{
-    MAX_EXPRESSION_DEPTH, Mode, SourceSpan, Token, Tokens, is_expression_function, is_identifier,
-    is_infix,
+    MAX_EXPRESSION_DEPTH, Mode, SourceSpan, Token, Tokens, is_column_name, is_expression_function,
+    is_identifier, is_infix,
 };
 
 use crate::error::{Expected, SyntaxError, SyntaxErrorKind as K};
-use crate::tree::{Argument, Call, Identifier, Script, Statement, StatementKind, Value, ValueKind};
+use crate::tree::{
+    Argument, Call, Entry, Identifier, Script, Statement, StatementKind, Value, ValueKind,
+};
 
 type Parse<T> = Result<T, SyntaxError>;
 
-/// The statements of `text`, or its first refusal. Calls nest at most
-/// [`MAX_EXPRESSION_DEPTH`] levels, beside the levels of each expression.
+/// The statements of `text`, or its first refusal. Calls, lists, and
+/// records nest at most [`MAX_EXPRESSION_DEPTH`] levels, beside the levels of each expression.
 pub fn parse(text: &str) -> Result<Script, SyntaxError> {
     read(text).map_err(|e| {
         // Another line can complete the text where the end of its last line
@@ -42,7 +45,7 @@ fn read(text: &str) -> Parse<Script> {
             Token::LineEnd => {
                 p.tokens.next();
             }
-            _ => statements.push(p.statement()?),
+            _ => statements.push(p.statement(statements.is_empty())?),
         }
     }
 }
@@ -90,9 +93,10 @@ impl Parser {
         }
     }
 
-    fn statement(&mut self) -> Parse<Statement> {
+    /// The statement at the position, `alone` where none stands before it.
+    fn statement(&mut self, alone: bool) -> Parse<Statement> {
         let (first, start) = self.tokens.peek();
-        if first.is("|>") || is_infix(first) {
+        if (first.is("|>") || is_infix(first)) && !(alone && first.is("-")) {
             let operator = match first {
                 Token::Punctuation(p) => (*p).into(),
                 Token::Name(n) => n.as_str().into(),
@@ -101,19 +105,31 @@ impl Parser {
             return Err(refuse(K::OperatorAtStart { operator }, start));
         }
         self.arrow_binding()?;
-        let kind = if self.tokens.peek_nth(1).0.is("=") {
+        let second = self.tokens.peek_nth(1).0;
+        let named = matches!(second, Token::Name(_) | Token::QuotedName(_)) && !is_infix(second);
+        let kind = if first.is("namespace") && named {
+            if !alone {
+                return Err(refuse(K::NamespaceNotFirst, start));
+            }
+            self.tokens.next();
+            StatementKind::Namespace(self.bound_name()?)
+        } else if second.is("=") {
             let name = self.bound_name()?;
             self.tokens.next();
             self.next_line();
             let value = self.pipeline()?;
+            if matches!(value.kind, ValueKind::Rule(_)) {
+                return Err(refuse(K::RuleBound { name: name.name }, value.span));
+            }
             StatementKind::Binding { name, value }
         } else {
             StatementKind::Value(self.pipeline()?)
         };
-        let value = match &kind {
+        let last = match &kind {
+            StatementKind::Namespace(name) => name.span,
             StatementKind::Binding { value, .. } | StatementKind::Value(value) => value.span,
         };
-        let span = join(start, value);
+        let span = join(start, last);
         match self.tokens.peek().0 {
             Token::LineEnd | Token::End => Ok(Statement { kind, span }),
             t if t.is("=") => Err(refuse(K::BindingTargetInvalid, span)),
@@ -136,7 +152,7 @@ impl Parser {
         Ok(())
     }
 
-    /// The name before the `=` of a binding.
+    /// The name of a binding or a namespace.
     fn bound_name(&mut self) -> Parse<Identifier> {
         match self.tokens.next() {
             (Token::Name(n), span) if is_identifier(&n) => Ok(Identifier {
@@ -144,7 +160,7 @@ impl Parser {
                 span,
             }),
             (Token::Name(n) | Token::QuotedName(n), span) => {
-                Err(refuse(K::BindingNameInvalid { name: n.into() }, span))
+                Err(refuse(K::NameNotIdentifier { name: n.into() }, span))
             }
             (_, span) => Err(refuse(K::BindingTargetInvalid, span)),
         }
@@ -185,7 +201,7 @@ impl Parser {
         self.call()
     }
 
-    /// A call or an expression.
+    /// A list, a record, a rule, `nothing`, a call, or an expression.
     fn value(&mut self) -> Parse<Value> {
         let (token, at) = self.tokens.peek();
         if matches!(token, Token::LineEnd | Token::End) {
@@ -194,7 +210,23 @@ impl Parser {
         let after = self.tokens.peek_nth(1).0;
         let qualified = matches!(token, Token::Name(_)) && after.is("::");
         let called = matches!(token, Token::Name(n)
-            if after.is("(") && !is_expression_function(n));
+            if after.is("(") && is_identifier(n) && !is_expression_function(n));
+        if token.is("[") {
+            let start = self.tokens.position();
+            let list = self.list()?;
+            if !is_infix(self.tokens.peek().0) {
+                return Ok(list);
+            }
+            self.tokens.set_position(start);
+        } else if token.is("{") {
+            return self.record();
+        } else if token.is("rule") && after.is("{") {
+            return self.rule();
+        } else if token.is("nothing") && !after.is("(") && !after.is(".") && !is_infix(after) {
+            self.tokens.next();
+            let kind = ValueKind::Nothing;
+            return Ok(Value { kind, span: at });
+        }
         if qualified {
             // A typed function's call is an operand of the dialect too:
             // `stats::scaled(x = crp) > 1.0`.
@@ -228,6 +260,92 @@ impl Parser {
         Ok(expression(e))
     }
 
+    /// `[ [value { "," value } [","]] ]`.
+    fn list(&mut self) -> Parse<Value> {
+        let start = self.tokens.next().1;
+        let items = self.items("]", start, |p, items| {
+            items.push(p.value()?);
+            Ok(())
+        })?;
+        let end = self.expect("]", Expected::CommaOrClosingBracket)?;
+        let kind = ValueKind::List(items.into());
+        let span = join(start, end);
+        Ok(Value { kind, span })
+    }
+
+    /// `{ [name ":" value { "," name ":" value } [","]] }`.
+    fn record(&mut self) -> Parse<Value> {
+        let start = self.tokens.next().1;
+        let entries = self.items("}", start, |p, entries: &mut Vec<Entry>| {
+            let name = p.entry_name()?;
+            if entries.iter().any(|e| e.name.name == name.name) {
+                return Err(refuse(K::EntryRepeated { name: name.name }, name.span));
+            }
+            p.expect(":", Expected::ColonAfterEntryName)?;
+            let value = p.value()?;
+            entries.push(Entry { name, value });
+            Ok(())
+        })?;
+        let end = self.expect("}", Expected::CommaOrClosingBrace)?;
+        let kind = ValueKind::Record(entries.into());
+        let span = join(start, end);
+        Ok(Value { kind, span })
+    }
+
+    /// The name of an entry, a column's or a field's, written as an expression
+    /// writes it: an identifier bare, and any other name in backticks.
+    fn entry_name(&mut self) -> Parse<Identifier> {
+        let (name, ticked) = match self.tokens.peek().0 {
+            Token::Name(n) => (Box::<str>::from(n.as_str()), false),
+            Token::QuotedName(n) => (n.as_str().into(), true),
+            _ => return Err(self.unexpected(Expected::EntryName)),
+        };
+        let span = self.tokens.next().1;
+        let kind = match (is_identifier(&name), ticked) {
+            (true, false) => return Ok(Identifier { name, span }),
+            (true, true) => K::EntryBackticksUnnecessary { name },
+            (false, false) => K::EntryBackticksRequired { name },
+            (false, true) if is_column_name(&name) => return Ok(Identifier { name, span }),
+            (false, true) => K::EntryNameInvalid { name },
+        };
+        Err(refuse(kind, span))
+    }
+
+    /// `rule { expression }`.
+    fn rule(&mut self) -> Parse<Value> {
+        let start = self.tokens.next().1;
+        self.tokens.next();
+        let e = self.tokens.expression()?;
+        let end = self.expect("}", Expected::ClosingBraceOfRule)?;
+        let kind = ValueKind::Rule(e);
+        let span = join(start, end);
+        Ok(Value { kind, span })
+    }
+
+    /// The items up to the bracket `close`, each added by `read`, a comma after
+    /// the last accepted. `at` is the place of a refusal of the depth.
+    fn items<T>(
+        &mut self,
+        close: &str,
+        at: SourceSpan,
+        read: impl Fn(&mut Parser, &mut Vec<T>) -> Parse<()>,
+    ) -> Parse<Vec<T>> {
+        self.depth += 1;
+        if self.depth > MAX_EXPRESSION_DEPTH {
+            return Err(refuse(K::TooDeep, at));
+        }
+        let mut items = Vec::new();
+        while !self.tokens.peek().0.is(close) {
+            read(self, &mut items)?;
+            if !self.tokens.peek().0.is(",") {
+                break;
+            }
+            self.tokens.next();
+        }
+        self.depth -= 1;
+        Ok(items)
+    }
+
     /// Refuses an operator after `call`, which stands as a whole value.
     fn ends(&self, call: &Call) -> Parse<()> {
         if is_infix(self.tokens.peek().0) {
@@ -248,12 +366,7 @@ impl Parser {
             name = self.function_name()?;
         }
         self.expect("(", Expected::OpeningParenthesis)?;
-        self.depth += 1;
-        if self.depth > MAX_EXPRESSION_DEPTH {
-            return Err(refuse(K::TooDeep, name.span));
-        }
-        let arguments = self.arguments()?;
-        self.depth -= 1;
+        let arguments = self.items(")", name.span, Parser::argument)?;
         let end = self.expect(")", Expected::CommaOrClosingParenthesis)?;
         Ok(Call {
             namespace,
@@ -275,34 +388,8 @@ impl Parser {
         }
     }
 
-    /// The arguments up to the closing parenthesis, a comma after the last
-    /// accepted.
-    fn arguments(&mut self) -> Parse<Vec<Argument>> {
-        let mut out: Vec<Argument> = Vec::new();
-        while !self.tokens.peek().0.is(")") {
-            let argument = self.argument()?;
-            let named = |a: &Argument| a.name.as_ref().map(|n| n.name.clone());
-            match &argument.name {
-                Some(n) if out.iter().any(|a| named(a).as_ref() == Some(&n.name)) => {
-                    let name = n.name.clone();
-                    return Err(refuse(K::ArgumentRepeated { name }, n.span));
-                }
-                None if out.last().is_some_and(|a| a.name.is_some()) => {
-                    let at = argument.value.span;
-                    return Err(refuse(K::ArgumentPositionalAfterNamed, at));
-                }
-                _ => out.push(argument),
-            }
-            if !self.tokens.peek().0.is(",") {
-                break;
-            }
-            self.tokens.next();
-        }
-        Ok(out)
-    }
-
-    /// `[name "="] value`.
-    fn argument(&mut self) -> Parse<Argument> {
+    /// `[name "="] value`, added to the `arguments` before it.
+    fn argument(&mut self, arguments: &mut Vec<Argument>) -> Parse<()> {
         let named = self.tokens.peek_nth(1).0.is("=");
         let name = match self.tokens.peek().0 {
             Token::Name(_) if named => {
@@ -313,7 +400,17 @@ impl Parser {
             _ => None,
         };
         let value = self.value()?;
-        Ok(Argument { name, value })
+        if let Some(n) = &name {
+            let same = |a: &Argument| a.name.as_ref().is_some_and(|b| b.name == n.name);
+            if arguments.iter().any(same) {
+                let name = n.name.clone();
+                return Err(refuse(K::ArgumentRepeated { name }, n.span));
+            }
+        } else if arguments.last().is_some_and(|a| a.name.is_some()) {
+            return Err(refuse(K::ArgumentPositionalAfterNamed, value.span));
+        }
+        arguments.push(Argument { name, value });
+        Ok(())
     }
 }
 

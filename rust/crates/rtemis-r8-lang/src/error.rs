@@ -95,8 +95,10 @@ pub enum SyntaxErrorKind {
         /// The token found.
         found: TokenFound,
     },
-    /// A statement that begins with `|>` or a binary operator, `- b` on a line
-    /// of its own, which the line before does not take as its continuation.
+    /// A statement that begins with `|>` or a binary operator, which the line
+    /// before does not take as its continuation. `-` begins the first statement
+    /// of a text, `-1`, and none after another, where `a` and then `- b` would
+    /// read as two statements.
     OperatorAtStart {
         /// The operator.
         operator: Box<str>,
@@ -109,12 +111,19 @@ pub enum SyntaxErrorKind {
     },
     /// A binding of anything but a name: `a.b = 1`, `@a = 1`, or `f(x) = 1`.
     BindingTargetInvalid,
-    /// A binding of a name that is no identifier of r8's text: a reserved word,
-    /// or a name in backticks.
-    BindingNameInvalid {
+    /// A binding, or a namespace, of a name that is no identifier of r8's text:
+    /// a reserved word, or a name in backticks.
+    NameNotIdentifier {
         /// The name.
         name: Box<str>,
     },
+    /// `name = rule { ... }`, for `rule name { ... }`.
+    RuleBound {
+        /// The name.
+        name: Box<str>,
+    },
+    /// `namespace name` after another statement.
+    NamespaceNotFirst,
     /// `value |> name`, without the parentheses of a call.
     PipedNameWithoutCall {
         /// The name.
@@ -133,7 +142,28 @@ pub enum SyntaxErrorKind {
         /// The name.
         name: Box<str>,
     },
-    /// Calls nested deeper than [`crate::parse()`] reads.
+    /// An entry's name that r8's text writes in backticks.
+    EntryBackticksRequired {
+        /// The name.
+        name: Box<str>,
+    },
+    /// An entry's identifier in backticks, which r8's text writes without them.
+    EntryBackticksUnnecessary {
+        /// The name.
+        name: Box<str>,
+    },
+    /// An entry's name that names no column: an empty name, one that begins
+    /// with `$`, or one with a control character.
+    EntryNameInvalid {
+        /// The name.
+        name: Box<str>,
+    },
+    /// Two entries of one name in a record.
+    EntryRepeated {
+        /// The name.
+        name: Box<str>,
+    },
+    /// Calls, lists, and records nested deeper than [`crate::parse()`] reads.
     TooDeep,
 }
 
@@ -151,6 +181,16 @@ pub enum Expected {
     OpeningParenthesis,
     /// `,` or `)` after an argument.
     CommaOrClosingParenthesis,
+    /// `,` or `]` after an item of a list.
+    CommaOrClosingBracket,
+    /// `,` or `}` after an entry of a record.
+    CommaOrClosingBrace,
+    /// The name of a record's entry.
+    EntryName,
+    /// `:` after the name of a record's entry.
+    ColonAfterEntryName,
+    /// `}` after the expression of a rule.
+    ClosingBraceOfRule,
     /// The end of the line, or `|>`, after a statement's value.
     EndOfStatement,
 }
