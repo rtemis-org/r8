@@ -12,7 +12,7 @@
 # measure, and its median. The library holds a release build of R8, and the
 # Python one of rtemis.r8, both of this checkout. Run from the repository root:
 #   sh bench/hosts.sh <library> <python>
-# with PARTS ("start empty small large"), WORKERS of the tables ("core R
+# with PARTS ("start empty small sizes large"), WORKERS of the tables ("core R
 # Python"), STARTS (20), CALLS (10000), and ROUNDS (7, of the large table) in the
 # environment.
 
@@ -31,10 +31,11 @@ mkdir "$work/tmp" "$work/empty"
 cp "$here/worker.c" "$work/"
 (cd "$work" && R CMD SHLIB worker.c > /dev/null 2>&1)
 Rscript --vanilla -e 'suppressPackageStartupMessages(library(R8))' -e 'a <- commandArgs(TRUE)' -e '
-  for (d in list(c(1000, 10), c(10000, 3000))) {
+  for (d in list(c(1000, 10), c(10000, 13), c(10000, 50), c(10000, 200), c(10000, 800),
+                 c(10000, 3000))) {
     set.seed(1)
     x <- as.data.frame(matrix(rnorm(prod(d)), d[1L]))
-    file <- file.path(a, paste0(d[1L], ".r8d"))
+    file <- file.path(a, paste0(d[2L], ".r8d"))
     r8write(r8to_raven(x, verbosity = 0), file, verbosity = 0)
   }' "$work"
 
@@ -50,7 +51,7 @@ table() {
   case " ${WORKERS:-core R Python} " in *" ${1%% *} "*) "$hosts" table "$@" ;; esac
 }
 
-for part in ${PARTS:-start empty small large}; do
+for part in ${PARTS:-start empty small sizes large}; do
   case $part in
   start)
     for loaded in bare R8; do "$hosts" start "R $loaded" "${STARTS:-20}" $r_worker $loaded; done
@@ -64,8 +65,16 @@ for part in ${PARTS:-start empty small large}; do
       "$hosts" empty "core $over" "${CALLS:-10000}" $over "$hosts"
     done
     ;;
+  # Tables of 10,000 rows that take about 1, 4, 16, and 64 MB.
+  sizes)
+    for columns in 13 50 200 800; do
+      for way in pipe stream file; do
+        table "core $columns columns $way there" 30 $way there "$work/$columns.r8d" "$hosts"
+      done
+    done
+    ;;
   *)
-    if [ "$part" = small ]; then file=1000 rounds=200; else file=10000 rounds=${ROUNDS:-7}; fi
+    if [ "$part" = small ]; then file=10 rounds=200; else file=3000 rounds=${ROUNDS:-7}; fi
     file=$work/$file.r8d
     for back in there back; do
       for way in pipe stream file kept-file mapped-file mapped-memory; do
