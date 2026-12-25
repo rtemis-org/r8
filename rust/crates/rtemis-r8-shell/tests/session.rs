@@ -401,6 +401,25 @@ fn an_unknown_function_names_those_that_the_shell_has() {
     }
 }
 
+/// A file with a descriptor beside it is read where the call takes its cells
+/// alone, since the shell reads no types from a file.
+#[test]
+fn a_file_with_a_descriptor_is_not_read_in_silence() {
+    let file = std::env::temp_dir().join(format!("r8-described-{}.csv", std::process::id()));
+    let beside = file.with_extension("csv.r8h");
+    std::fs::write(&file, "x\n1\n").expect("a file");
+    std::fs::write(&beside, "").expect("a file");
+    let path = file.to_str().expect("a path").replace('\\', "/");
+    let refused = run(&mut Session::new(), &format!("read_table(\"{path}\")"));
+    let alone = format!("read_table(\"{path}\", descriptor = false)");
+    let read = run(&mut Session::new(), &alone);
+    std::fs::remove_file(&file).expect("the file");
+    std::fs::remove_file(&beside).expect("the file");
+    let shown = message_text(&refused.1.expect_err("a refusal").error);
+    assert!(shown.contains("descriptor = false"), "{shown}");
+    read.1.expect("a table");
+}
+
 /// A text with a syntax error runs none of its statements.
 #[test]
 fn a_text_is_read_whole_before_it_runs() {

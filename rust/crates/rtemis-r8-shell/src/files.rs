@@ -14,7 +14,10 @@ use crate::value::Value;
 
 /// The table of the file `file`, a raven whose column types are those of its cells.
 pub(crate) fn read(a: &Arguments) -> Made {
-    let mut options = ReadTableOptions::default().descriptor(a.flag("descriptor"));
+    // A file with a descriptor, whose types this version does not read, is refused
+    // unless the call takes its cells alone.
+    let counts = !a.is_written("descriptor") || a.flag("descriptor");
+    let mut options = ReadTableOptions::default().descriptor(counts);
     if let Some(f) = a.string("format").and_then(Format::from_name) {
         options = options.format(f);
     }
