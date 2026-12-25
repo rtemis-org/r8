@@ -125,8 +125,9 @@ fn is_constant(l: &Logic) -> bool {
 /// The fault of a name, or of a member of a value, that the session lacks.
 fn unknown(names: &[&str], values: &dyn SessionValues) -> Fault {
     let (first, members) = names.split_at(1);
-    let wrong =
-        |expected: Phrase| Fault::wrong(Shape::Form, phrase![mark(names)], "must name", expected);
+    let wrong = |expected: Phrase| {
+        Fault::required(Shape::Form, phrase![mark(names)], "must name", expected)
+    };
     if !members.is_empty()
         && let Some(held) = values.value(first)
     {
@@ -154,7 +155,7 @@ fn unknown(names: &[&str], values: &dyn SessionValues) -> Fault {
 
 /// The fault of a value that an expression does not take.
 fn not_constant(names: &[&str], found: Part) -> Fault {
-    Fault::wrong(
+    Fault::required(
         Shape::Form,
         phrase![mark(names)],
         "must hold",
@@ -171,7 +172,7 @@ fn conditional(names: &[&str], when: Logic, invariant: Logic) -> Fault {
         Operator::Or,
         vec![call(Operator::Not, vec![when]), invariant],
     );
-    Fault::wrong(
+    Fault::required(
         Shape::Form,
         phrase![mark(names)],
         "must hold",
@@ -229,7 +230,7 @@ fn not_strings(e: &ParsedExpr, held: Logic, expected: &'static str) -> Box<Parse
         ParsedExprKind::SessionValue(names) => names.iter().map(|(n, _)| &**n).collect(),
         _ => Vec::new(),
     };
-    let fault = Fault::wrong(
+    let fault = Fault::required(
         Shape::Form,
         phrase![mark(&names), " in ", Operator::Each],
         "must hold",

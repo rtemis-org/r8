@@ -152,7 +152,7 @@ fn conditions_take_logicals_only() {
     );
     assert_eq!(
         err.sentence(&rtemis_r8::problem::Neutral),
-        "an operand of `&&` is a logical, found 1"
+        "an operand of `&&` must be a logical, not 1"
     );
 }
 
@@ -395,7 +395,7 @@ fn refused(doc: &IrDocument, index: usize, rule: Value) -> Vec<rtemis_r8::rules:
     CompiledRule::compile(&rule, &s.fields, doc).unwrap_err()
 }
 
-/// `is.null()` takes a field, and the names of a matrix, which it may leave out;
+/// `is.null()` must take a field, and the names of a matrix, which it may leave out;
 /// `is_subsequence()` takes two vectors of one element type.
 #[test]
 fn the_operands_of_is_null_and_is_subsequence_are_checked() {
@@ -404,15 +404,15 @@ fn the_operands_of_is_null_and_is_subsequence_are_checked() {
     for (invariant, text) in [
         (
             json!({"is_null": [{"length": [{"val": ["weights"]}]}]}),
-            "`is.null()` takes a field, `colnames()`, or `rownames()`",
+            "`is.null()` must take a field, `colnames()`, or `rownames()`",
         ),
         (
             json!({"===": [{"column_types": [{"val": ["cost"]}]}, {"val": ["cost"]}]}),
-            "`column_types()` takes a table, found a number",
+            "`column_types()` must take a table, not a number",
         ),
         (
             json!({"is_subsequence": [{"val": ["cost"]}, {"val": ["weights"]}]}),
-            "`is_subsequence()` takes two vectors, found a number",
+            "`is_subsequence()` must take two vectors, not a number",
         ),
     ] {
         let e = refused(&doc, 1, json!({"invariant": invariant}));
@@ -527,7 +527,7 @@ fn val_takes_an_array_of_names() {
     );
     assert_eq!(
         e[0].message(&rtemis_r8::problem::Neutral),
-        "`.result` is the function's value, which `ensures` reads and `rules` does not"
+        "`.result` must be the function's value, which `ensures` reads and `rules` does not"
     );
     // A name with a period is one name.
     let e = refused(
@@ -655,7 +655,7 @@ fn an_if_without_else_raises_one_condition_with_its_forms() {
     let r = rtemis_r8::problem::r::RSyntax;
     assert_eq!(
         e[0].fault.sentence(&r),
-        "`if` takes a final value after its conditions and values, found 2 operands; \
+        "`if` must take a final value after its conditions and values, not 2 operands; \
          write `rule(cost < 10, when = cost > 0)` or `if (cost > 0) cost < 10 else TRUE`"
     );
     let e = refused(

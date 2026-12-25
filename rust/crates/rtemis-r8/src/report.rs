@@ -472,7 +472,7 @@ pub fn check_table<'a, A: Access<'a>, C: Column>(
                             Fault::wrong(
                                 Shape::Form,
                                 "a rule",
-                                "reads",
+                                "must read",
                                 "columns whose cells read",
                             )
                             .found(phrase![
@@ -546,7 +546,7 @@ fn rule_line<'a, A: Access<'a>>(
             Fault::wrong(
                 Shape::Form,
                 "the table",
-                "is",
+                "must be",
                 "a table whose cells the rule reads",
             )
             .found(Part::Cause(e.to_string())),

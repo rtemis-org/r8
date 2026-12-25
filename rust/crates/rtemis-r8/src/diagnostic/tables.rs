@@ -2859,7 +2859,7 @@ mod tests {
     fn one_error_of_an_expression_is_the_first_sentence() {
         use crate::rules::{Among, Shape};
         let logical = || {
-            let fault = Fault::wrong(Shape::Operand, "the rule", "is", "a logical condition");
+            let fault = Fault::wrong(Shape::Operand, "the rule", "must be", "a logical condition");
             RuleError::new("rule_not_logical", "", fault.found("a number"))
         };
         let unknown = || {

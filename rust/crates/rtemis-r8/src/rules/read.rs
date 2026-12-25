@@ -412,10 +412,13 @@ impl ReadFault {
             })
         };
         match self {
-            ReadFault::Members(n) => {
-                Fault::wrong(Shape::Form, "an operation", "is", "an object of one member")
-                    .found(phrase!["an object of ", count(*n, "member", "members")])
-            }
+            ReadFault::Members(n) => Fault::wrong(
+                Shape::Form,
+                "an operation",
+                "must be",
+                "an object of one member",
+            )
+            .found(phrase!["an object of ", count(*n, "member", "members")]),
             ReadFault::Var(operand) => {
                 let val = |names: &[&str]| {
                     operation(
@@ -449,7 +452,7 @@ impl ReadFault {
                 Fault::wrong(
                     Shape::Form,
                     "a path in R8 rules",
-                    "is",
+                    "must be",
                     phrase![key("val"), " of an array of names"],
                 )
                 .found(phrase![key("var"), ", JSONLogic's operator of a path"])
@@ -465,7 +468,7 @@ impl ReadFault {
             ReadFault::TruncatedRemainder => Fault::wrong(
                 Shape::Form,
                 "the remainder in R8 rules",
-                "is",
+                "must be",
                 phrase!["floored, ", key("floor_mod")],
             )
             .found(phrase![key("%"), ", JSONLogic's truncated remainder"])
@@ -492,7 +495,7 @@ impl ReadFault {
                 Fault::wrong(
                     Shape::Form,
                     phrase!["the operands of ", key(operator)],
-                    "are",
+                    "must be",
                     "an array",
                 )
                 .found(found.phrase())
@@ -524,19 +527,19 @@ impl ReadFault {
                 Fault::wrong(
                     Shape::Form,
                     "a path of a rule",
-                    "holds",
+                    "must hold",
                     "one or more column names",
                 )
                 .found(found)
             }
             ReadFault::NotFinite(x) => {
-                Fault::wrong(Shape::Form, "a number of a rule", "is", "finite")
+                Fault::wrong(Shape::Form, "a number of a rule", "must be", "finite")
                     .found(Part::Double(*x))
             }
             ReadFault::Whole(w) => Fault::wrong(
                 Shape::Form,
                 "a whole number of a rule",
-                "is",
+                "must be",
                 "an integer from -2147483647 to 2147483647",
             )
             .found(Part::Integer(*w))
@@ -549,7 +552,7 @@ impl ReadFault {
                         key(crate::semi_structured::INTEGER_TAG),
                         " in a rule"
                     ],
-                    "is",
+                    "must be",
                     "a whole number from -2147483647 to 2147483647",
                 );
                 // A plain number of R8's JSON form is a double, which the

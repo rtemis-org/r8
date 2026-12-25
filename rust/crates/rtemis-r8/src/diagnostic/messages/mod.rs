@@ -1295,14 +1295,14 @@ mod tests {
         };
         assert_eq!(
             headline("rule_operation", HashMap::from([("members", vec!["2"])])),
-            "An operation is an object of one member, found an object of 2 members."
+            "An operation must be an object of one member, not an object of 2 members."
         );
         assert_eq!(
             headline(
                 "rule_operator",
                 HashMap::from([("operator", vec!["var"]), ("operand", vec!["visit.sbp"])])
             ),
-            "A path in R8 rules is `val` of an array of names, found `var`, JSONLogic's operator of a path; write `{\"val\": [\"visit\", \"sbp\"]}` for the field `sbp` of `visit`, or `{\"val\": [\"visit.sbp\"]}` for the name `visit.sbp`."
+            "A path in R8 rules must be `val` of an array of names, not `var`, JSONLogic's operator of a path; write `{\"val\": [\"visit\", \"sbp\"]}` for the field `sbp` of `visit`, or `{\"val\": [\"visit.sbp\"]}` for the name `visit.sbp`."
         );
         assert_eq!(
             headline(
@@ -1313,7 +1313,7 @@ mod tests {
         );
         assert_eq!(
             headline("rule_truncated_remainder", HashMap::new()),
-            "The remainder in R8 rules is floored, `floor_mod`, found `%`, JSONLogic's truncated remainder; write `{\"floor_mod\": [x, y]}`, `x %% y` in a rule's text."
+            "The remainder in R8 rules must be floored, `floor_mod`, not `%`, JSONLogic's truncated remainder; write `{\"floor_mod\": [x, y]}`, `x %% y` in a rule's text."
         );
         assert_eq!(
             headline(
@@ -1324,21 +1324,21 @@ mod tests {
                     ("operand", vec!["age"]),
                 ])
             ),
-            "The operands of `val` are an array, found a string; write `{\"val\": [\"age\"]}`, the operand in an array."
+            "The operands of `val` must be an array, not a string; write `{\"val\": [\"age\"]}`, the operand in an array."
         );
         assert_eq!(
             headline(
                 "rule_path",
                 HashMap::from([("found", vec![]), ("name", vec!["$a"])])
             ),
-            "A path of a rule holds one or more column names, found \"$a\", which begins with `$`."
+            "A path of a rule must hold one or more column names, not \"$a\", which begins with `$`."
         );
         assert_eq!(
             headline(
                 "rule_path",
                 HashMap::from([("found", vec!["number"]), ("position", vec!["1"])])
             ),
-            "A path of a rule holds one or more column names, found a number at position 1."
+            "A path of a rule must hold one or more column names, not a number at position 1."
         );
         assert_eq!(
             headline(
@@ -1349,28 +1349,28 @@ mod tests {
                     ("number", vec!["3000000000"])
                 ])
             ),
-            "A whole number of a rule is an integer from -2147483647 to 2147483647, found 3000000000; write `3000000000.0`, a double."
+            "A whole number of a rule must be an integer from -2147483647 to 2147483647, not 3000000000; write `3000000000.0`, a double."
         );
         assert_eq!(
             headline(
                 "rule_number",
                 HashMap::from([("tag", vec!["3000000000"]), ("found", vec![])])
             ),
-            "The value of `$integer` in a rule is a whole number from -2147483647 to 2147483647, found 3000000000; write `3000000000`, a double."
+            "The value of `$integer` in a rule must be a whole number from -2147483647 to 2147483647, not 3000000000; write `3000000000`, a double."
         );
         assert_eq!(
             headline(
                 "rule_number",
                 HashMap::from([("tag", vec!["1.5"]), ("found", vec![])])
             ),
-            "The value of `$integer` in a rule is a whole number from -2147483647 to 2147483647, found 1.5; write `1.5`, a double."
+            "The value of `$integer` in a rule must be a whole number from -2147483647 to 2147483647, not 1.5; write `1.5`, a double."
         );
         assert_eq!(
             headline(
                 "rule_number",
                 HashMap::from([("tag", vec![]), ("found", vec!["string"])])
             ),
-            "The value of `$integer` in a rule is a whole number from -2147483647 to 2147483647, found a string."
+            "The value of `$integer` in a rule must be a whole number from -2147483647 to 2147483647, not a string."
         );
     }
 
@@ -1759,7 +1759,7 @@ mod tests {
                 HashMap::from([("found", vec![""]), ("name", vec![""])])
             )
             .expect("its facts"),
-            "A path of a rule holds one or more column names, found an empty name."
+            "A path of a rule must hold one or more column names, not an empty name."
         );
         assert_eq!(
             read(
@@ -1767,7 +1767,7 @@ mod tests {
                 HashMap::from([("found", vec!["NA"]), ("name", vec![])])
             )
             .expect("its facts"),
-            "A path of a rule holds one or more column names, found no name."
+            "A path of a rule must hold one or more column names, not no name."
         );
         let e = read(
             "rule_path",

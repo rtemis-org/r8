@@ -526,7 +526,7 @@ fn a_constant_fits_the_columns_of_a_step() {
             &filter("all", &text),
             &format!("{constant}/rule/invariant/===")
         ),
-        "`rule` of `r8filter()` in step `x` must fit the columns of `all`: `==` compares two values of one type, found a number and a string, which are never equal"
+        "`rule` of `r8filter()` in step `x` must fit the columns of `all`: `==` must compare two values of one type, not a number and a string, which are never equal"
     );
     let each = constant_of("each", r#""expr": {"each": ["names", ["dose"]]}"#);
     let each = over("generic", "drop", "all", &[("columns", &each)]);

@@ -84,7 +84,7 @@ pub(super) fn without_calls<'a>(
     for (at, e) in exprs.into_iter().enumerate() {
         if let Some(f) = calls(e).first() {
             let f = Part::TypedFunction(f.to_string());
-            let fault = Fault::wrong(
+            let fault = Fault::required(
                 Shape::Place,
                 "the expression",
                 "must call",

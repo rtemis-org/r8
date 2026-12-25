@@ -255,3 +255,24 @@ A command of the prompt must be typed at r8's prompt, not in a file or a pipe. [
     :help filter
     ^
   Suggestion: leave the line out, or start r8 without a file and type it there
+r8> labs |> filter(site in 5)
+`in` must search an array or a string, not a number. [expression_problems]
+    labs |> filter(site in 5)
+                   ^^^^^^^^^
+r8> labs |> set({z: cat(crp, visit)})
+`z` cannot be computed: `cat()` must join strings and numbers, not a date. [expression_problems]
+    labs |> set({z: cat(crp, visit)})
+                    ^^^^^^^^^^^^^^^
+r8> labs |> set({z: is_nothing(crp)})
+`z` cannot be computed: `is_nothing()` must test a field, not a cell of a row. [expression_problems]
+    labs |> set({z: is_nothing(crp)})
+                    ^^^^^^^^^^^^^^^
+  Suggestion: `is_missing()` tests a cell
+r8> labs |> filter(crp > "a")
+`crp > "a"` must compare two numbers, two dates, or two date-times: `crp` is a number, and `"a"` is a string. [expression_problems]
+    labs |> filter(crp > "a")
+                   ^^^^^^^^^
+r8> labs |> set({z: length(crp)})
+`z` cannot be computed: `length()` must read a whole field, not a cell of a row. [expression_problems]
+    labs |> set({z: length(crp)})
+                    ^^^^^^^^^^^

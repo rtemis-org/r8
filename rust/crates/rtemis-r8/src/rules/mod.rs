@@ -129,7 +129,7 @@ pub(crate) fn too_deep_fault() -> Fault {
     Fault::wrong(
         Shape::Form,
         "an expression",
-        "nests",
+        "must nest",
         phrase![
             "at most ",
             Part::Count(MAX_EXPRESSION_DEPTH as usize, "level", "levels")

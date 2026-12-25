@@ -60,7 +60,7 @@ fn must(
     verb: &'static str,
     expected: impl Into<Phrase>,
 ) -> Refusal {
-    let fault = Box::new(Fault::wrong(Shape::Form, subject, verb, expected));
+    let fault = Box::new(Fault::required(Shape::Form, subject, verb, expected));
     Refusal::Fault(Box::new(ParseFault { code, at, fault }))
 }
 
@@ -680,7 +680,7 @@ fn result(
     at: SourceSpan,
 ) -> Refusal {
     let subject = code(written);
-    let fault = Fault::wrong(Shape::Form, subject, "must have", expected);
+    let fault = Fault::required(Shape::Form, subject, "must have", expected);
     let fault = match found {
         Some(found) => fault.found(found),
         None => fault,

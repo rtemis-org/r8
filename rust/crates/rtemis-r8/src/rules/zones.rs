@@ -261,7 +261,7 @@ fn other_zone(found: &(Supply, Source), stated: &Zone, converts: bool) -> Fault 
     Fault::wrong(
         Shape::Operand,
         "the date-times of a calculation",
-        "have",
+        "must have",
         expected,
     )
     .found(operand(found))
@@ -290,7 +290,7 @@ fn fault(found: &[(Supply, Source)], stateable: bool) -> Fault {
     } else {
         phrase!["convert one operand to the zone of the other"]
     };
-    Fault::wrong(
+    Fault::required(
         Shape::Operand,
         "the date-times of an expression",
         "must be",

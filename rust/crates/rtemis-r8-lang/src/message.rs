@@ -406,7 +406,7 @@ pub(crate) fn must(
     verb: &'static str,
     expected: impl Into<Phrase>,
 ) -> Fault {
-    Fault::wrong(Shape::Form, subject, verb, expected)
+    Fault::required(Shape::Form, subject, verb, expected)
 }
 
 /// `(labs |> filter(crp > 10))`: a pipeline in parentheses that are no call's.

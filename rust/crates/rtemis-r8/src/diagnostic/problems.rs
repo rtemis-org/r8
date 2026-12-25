@@ -1383,7 +1383,7 @@ mod tests {
         let fault = Fault::wrong(
             Shape::Form,
             crate::rules::fault::Part::Function("R8::set"),
-            "is",
+            "must be",
             "a call",
         );
         let e = ValueError {
@@ -1396,7 +1396,7 @@ mod tests {
         assert_eq!(Item::of(&e, &RSyntax).note, Some(fault.sentence(&RSyntax)));
         assert_ne!(Some(e.message.clone()), Item::of(&e, &RSyntax).note);
         // A requirement is a sentence, and its hint a suggestion.
-        let fault = Fault::wrong(Shape::Place, "a rule of a table", "must read", "one row")
+        let fault = Fault::required(Shape::Place, "a rule of a table", "must read", "one row")
             .hint("use the rule in a filter");
         let e = ValueError {
             code: "rule_aggregate",

@@ -1820,11 +1820,11 @@ mod tests {
         let text = |e: BuildError| e.text(&crate::problem::Neutral);
         assert_eq!(
             text(path(&["a", ""]).unwrap_err()),
-            "A path of a rule holds one or more column names, found an empty name."
+            "A path of a rule must hold one or more column names, not an empty name."
         );
         assert_eq!(
             text(path(&["a", "$a"]).unwrap_err()),
-            "A path of a rule holds one or more column names, found \"$a\", which begins with `$`."
+            "A path of a rule must hold one or more column names, not \"$a\", which begins with `$`."
         );
     }
 }

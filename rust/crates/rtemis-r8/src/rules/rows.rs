@@ -721,7 +721,7 @@ pub fn when_refusal() -> RuleError {
         Fault::wrong(
             Shape::Form,
             "a rule that chooses rows",
-            "is",
+            "must be",
             phrase!["one condition, without ", name("when")],
         )
         .hint(phrase!["join the parts with ", crate::ir::Operator::And]),

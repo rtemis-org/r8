@@ -150,21 +150,21 @@ pub enum Takes {
 impl Takes {
     fn text(self) -> &'static str {
         match self {
-            Takes::Numbers => "takes numbers",
-            Takes::NumberArray | Takes::NumberElements => "takes an array of numbers",
-            Takes::Array => "takes an array",
-            Takes::Arrays => "takes arrays",
-            Takes::String => "takes a string",
-            Takes::Factor => "takes a factor",
-            Takes::OneValue => "takes one value",
-            Takes::TableOrMatrix => "takes a table or a matrix",
-            Takes::Matrix => "takes a matrix",
-            Takes::Table => "takes a table",
-            Takes::Joinable => "joins strings and numbers",
-            Takes::Searchable => "searches an array",
-            Takes::Needle => "over a string takes a string",
-            Takes::Countable => "counts the elements of an array",
-            Takes::Elements => "takes an array whose elements are scalars or arrays",
+            Takes::Numbers => "must take numbers",
+            Takes::NumberArray | Takes::NumberElements => "must take an array of numbers",
+            Takes::Array => "must take an array",
+            Takes::Arrays => "must take arrays",
+            Takes::String => "must take a string",
+            Takes::Factor => "must take a factor",
+            Takes::OneValue => "must take one value",
+            Takes::TableOrMatrix => "must take a table or a matrix",
+            Takes::Matrix => "must take a matrix",
+            Takes::Table => "must take a table",
+            Takes::Joinable => "must join strings and numbers",
+            Takes::Searchable => "must search an array",
+            Takes::Needle => "over a string must take a string",
+            Takes::Countable => "must count the elements of an array",
+            Takes::Elements => "must take an array whose elements are scalars or arrays",
         }
     }
 }
@@ -279,7 +279,7 @@ impl EvalError {
                 takes,
                 found,
             } => {
-                let mut t = format!("{} {}, found ", op(*o), takes.text());
+                let mut t = format!("{} {}, not ", op(*o), takes.text());
                 if *takes == Takes::NumberElements {
                     t.push_str("the element ");
                 }
@@ -301,7 +301,7 @@ impl EvalError {
             }
             EvalError::NotLogical { at, found } => {
                 format!(
-                    "{} is a logical, found {}",
+                    "{} must be a logical, not {}",
                     at.text(s),
                     found_text(found, s)
                 )
@@ -345,7 +345,7 @@ impl EvalError {
                 }
             }
             EvalError::Probability(found) => format!(
-                "the probability of {} is a number from 0 to 1, found {}",
+                "the probability of {} must be a number from 0 to 1, not {}",
                 op(Operator::Quantile),
                 found_text(found, s)
             ),
@@ -367,7 +367,7 @@ impl EvalError {
             }
             EvalError::Read(f) => f.sentence(s),
             EvalError::Computed { field, found } => format!(
-                "computed field {} takes a scalar or an array of scalars, found {}",
+                "computed field {} must take a scalar or an array of scalars, not {}",
                 s.name(field),
                 found_text(found, s)
             ),

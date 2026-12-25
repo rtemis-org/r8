@@ -229,7 +229,7 @@ pub(crate) fn if_without_else(args: &[&Logic], place: ExprPlace) -> Fault {
     Fault::wrong(
         Shape::Arity,
         Operator::If,
-        "takes",
+        "must take",
         "a final value after its conditions and values",
     )
     .found(Part::Count(args.len(), "operand", "operands"))
@@ -543,13 +543,13 @@ pub enum Fault {
         nearest: Option<String>,
     },
     /// A part of the expression other than what its place takes. The sentence
-    /// is `subject verb expected, found found; hint`.
+    /// is `subject must verb expected, not found; hint`.
     Wrong {
         /// The fault's shape.
         shape: Shape,
         /// The operator, operand, or part that the sentence is about.
         subject: Phrase,
-        /// The verb of the sentence, such as `takes` or `is`.
+        /// The verb of the sentence with its "must", such as `must take`.
         verb: &'static str,
         /// What the place takes, such as `a string`.
         expected: Phrase,
@@ -557,6 +557,9 @@ pub enum Fault {
         found: Option<Phrase>,
         /// How to write the expression instead.
         hint: Option<Phrase>,
+        /// Whether the sentence says all that the lines Expected and Received
+        /// would, so that a message leaves them out.
+        is_whole: bool,
     },
     /// A field read of a value whose type has none, such as `crp.unit` of a
     /// number.
@@ -607,13 +610,16 @@ impl Fault {
         }
     }
 
-    /// A fault of the shape `shape`: `subject verb expected`.
+    /// A fault of the shape `shape`: `subject verb expected`, whose `verb` begins
+    /// with "must". A message of several faults lists it with the lines Expected
+    /// and Received.
     pub fn wrong(
         shape: Shape,
         subject: impl Into<Phrase>,
         verb: &'static str,
         expected: impl Into<Phrase>,
     ) -> Fault {
+        debug_assert!(verb.starts_with("must "), "a requirement: {verb}");
         Fault::Wrong {
             shape,
             subject: subject.into(),
@@ -621,7 +627,23 @@ impl Fault {
             expected: expected.into(),
             found: None,
             hint: None,
+            is_whole: false,
         }
+    }
+
+    /// The fault of [`Fault::wrong()`] whose sentence stands alone: every message
+    /// prints it in place of the lines Expected and Received.
+    pub fn required(
+        shape: Shape,
+        subject: impl Into<Phrase>,
+        verb: &'static str,
+        expected: impl Into<Phrase>,
+    ) -> Fault {
+        let mut fault = Fault::wrong(shape, subject, verb, expected);
+        if let Fault::Wrong { is_whole, .. } = &mut fault {
+            *is_whole = true;
+        }
+        fault
     }
 
     /// The fault with what the expression holds.
@@ -724,11 +746,7 @@ impl Fault {
                     // "`id` must be a number, not a string", and, of a clause,
                     // "... two numbers: `id` is a string, and `2` is a number".
                     let clause = f.0.iter().any(|p| matches!(p, Part::Words(" is ")));
-                    out.push_str(match (verb.starts_with("must"), clause) {
-                        (true, true) => ": ",
-                        (true, false) => ", not ",
-                        (false, _) => ", found ",
-                    });
+                    out.push_str(if clause { ": " } else { ", not " });
                     out.push_str(&f.text(s));
                 }
                 if let Some(h) = hint {
@@ -751,10 +769,10 @@ impl Fault {
     /// `subject must be expected`, without its hint: a message prints it in
     /// place of the lines Expected and Received. `None` for another fault.
     pub fn requirement(&self, s: &dyn Syntax) -> Option<String> {
-        let Fault::Wrong { verb, .. } = self else {
+        let Fault::Wrong { is_whole: true, .. } = self else {
             return None;
         };
-        let mut bare = verb.starts_with("must").then(|| self.clone())?;
+        let mut bare = self.clone();
         if let Fault::Wrong { hint, .. } = &mut bare {
             *hint = None;
         }
@@ -779,10 +797,10 @@ impl Fault {
                 }
                 bare.sentence(s)
             }
-            Fault::Wrong { verb, .. } => {
+            Fault::Wrong { .. } => {
                 let mut bare = self.clone();
-                if let Fault::Wrong { verb: v, hint, .. } = &mut bare {
-                    (*v, *hint) = (required(verb), None);
+                if let Fault::Wrong { hint, .. } = &mut bare {
+                    *hint = None;
                 }
                 bare.sentence(s)
             }
@@ -900,23 +918,6 @@ impl Fault {
     }
 }
 
-/// The verb of a fault as a requirement: `takes` as `must take`. A verb that is
-/// one, or that this list lacks, stays.
-fn required(verb: &'static str) -> &'static str {
-    match verb {
-        "is" => "must be",
-        "has" => "must have",
-        "compares" => "must compare",
-        "gives" => "must give",
-        "holds" => "must hold",
-        "names" => "must name",
-        "reads" => "must read",
-        "selects" => "must select",
-        "takes" => "must take",
-        v => v,
-    }
-}
-
 /// The names `known` of `total` as Expected lists them: a level as a string,
 /// another name as the host writes it, and the number of the others.
 fn listed(among: &Among, known: &[String], total: usize, s: &dyn Syntax) -> String {
@@ -958,18 +959,43 @@ mod tests {
 
     #[test]
     fn a_wrong_operand_states_what_it_takes_and_found() {
-        let f =
-            Fault::wrong(Shape::Operand, Operator::Nchar, "takes", "a string").found(&Ty::Number {
+        let f = Fault::wrong(Shape::Operand, Operator::Nchar, "must take", "a string").found(
+            &Ty::Number {
                 unit: None,
                 exact: false,
                 int: false,
-            });
+            },
+        );
         assert_eq!(
             f.sentence(&Neutral),
-            "`nchar()` takes a string, found a number"
+            "`nchar()` must take a string, not a number"
         );
         assert_eq!(f.expected(&Neutral), "a string");
         assert_eq!(f.received(&Neutral), "a number");
+    }
+
+    /// Every fault states a requirement in its first sentence; the constructor
+    /// alone decides whether a message leaves Expected and Received out.
+    #[test]
+    fn a_fault_that_stands_alone_leaves_the_lists_out() {
+        type New = fn(Shape, Operator, &'static str, &'static str) -> Fault;
+        let sentence = "`nchar()` must take a string, not a number";
+        for (new, alone) in [
+            (Fault::wrong as New, None),
+            (Fault::required as New, Some(sentence.to_string())),
+        ] {
+            let f = new(Shape::Operand, Operator::Nchar, "must take", "a string");
+            let f = f.found("a number").hint("write a string");
+            assert_eq!(f.first_sentence(&Neutral), sentence);
+            assert_eq!(f.requirement(&Neutral), alone);
+        }
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "a requirement: takes")]
+    fn a_verb_without_must_is_no_requirement() {
+        Fault::wrong(Shape::Operand, Operator::Nchar, "takes", "a string");
     }
 
     /// An infix operator is written bare, and a function of the dialect with
@@ -979,13 +1005,13 @@ mod tests {
         let f = Fault::wrong(
             Shape::Operand,
             Operator::StrictEq,
-            "compares",
+            "must compare",
             "two numbers",
         )
         .hint(phrase![Operator::IsNa, " tests a missing cell"]);
         assert_eq!(
             f.sentence(&Neutral),
-            "`==` compares two numbers; `is_missing()` tests a missing cell"
+            "`==` must compare two numbers; `is_missing()` tests a missing cell"
         );
     }
 

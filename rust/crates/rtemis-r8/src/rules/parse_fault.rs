@@ -74,7 +74,7 @@ pub(crate) fn word_kind(
 /// A requirement of the text's form, `subject verb expected`, under
 /// `rule_syntax`; the verb begins with "must".
 fn must(subject: impl Into<Phrase>, verb: &'static str, expected: impl Into<Phrase>) -> Fault {
-    Fault::wrong(Shape::Form, subject, verb, expected)
+    Fault::required(Shape::Form, subject, verb, expected)
 }
 
 /// The hint that writes `code` in place of the text.
@@ -196,7 +196,7 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
             "a name, a number, a string, an operator, or a bracket",
         )
         .found("another character"),
-        K::SlashesDoubled => Fault::wrong(
+        K::SlashesDoubled => Fault::required(
             Shape::Form,
             Part::Token("//"),
             "must be",
@@ -301,7 +301,7 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
             must(Operator::If, "must have", last).hint_of(hint)
         }
         K::TooDeep | K::RecursionLimitExceeded => crate::rules::too_deep_fault(),
-        K::ValCall => Fault::wrong(
+        K::ValCall => Fault::required(
             Shape::Form,
             "a session's value",
             "must be",
@@ -327,7 +327,7 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
                 _ => *op,
             };
             let example = call(written_op, logics(args, place)?);
-            Fault::wrong(
+            Fault::required(
                 Shape::Form,
                 Part::Token(given),
                 "must be",
@@ -335,7 +335,7 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
             )
             .hint(phrase!["write ", Part::Expr(Box::new(example))])
         }
-        K::NothingAsOperand => Fault::wrong(
+        K::NothingAsOperand => Fault::required(
             Shape::Form,
             "an expression",
             "must give",
@@ -350,7 +350,7 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
             " around its name, such as ",
             Part::Token("is_nothing(note)")
         ]),
-        K::MissingWordForeign { word } => Fault::wrong(
+        K::MissingWordForeign { word } => Fault::required(
             Shape::Form,
             Part::Name(word.to_string()),
             "must be",
@@ -370,7 +370,7 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
                 Operator::Sum,
                 vec![call(Operator::NaRm, logics(args, place)?)],
             );
-            Fault::wrong(
+            Fault::required(
                 Shape::Form,
                 Part::Token(name),
                 "must be",
@@ -398,7 +398,7 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
                 ParsedExprKind::Bool(false) => call(*op, operands),
                 _ => call(*op, vec![call(Operator::NaRm, operands)]),
             };
-            Fault::wrong(
+            Fault::required(
                 Shape::Form,
                 Part::Token("na_rm"),
                 "must be",
@@ -468,7 +468,7 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
                 one => [one].into(),
             };
             let each = vec![Logic::String("names".into()), Logic::Array(names)];
-            Fault::wrong(
+            Fault::required(
                 Shape::Form,
                 phrase!["the names of ", Operator::Each],
                 "must be",
@@ -482,7 +482,7 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
         K::EachValueWithoutBrackets { key, value } => {
             let value = logic(value, place)?;
             let list = Logic::Array([value.clone()].into());
-            Fault::wrong(
+            Fault::required(
                 Shape::Form,
                 phrase![Part::Name(key.to_string()), " of ", Operator::Each],
                 "must be",
@@ -491,7 +491,7 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
             .found(Part::Expr(Box::new(value)))
             .hint(phrase!["write ", Part::Expr(Box::new(list))])
         }
-        K::TypedCallArgumentPositional => Fault::wrong(
+        K::TypedCallArgumentPositional => Fault::required(
             Shape::Form,
             "an argument of a typed function",
             "must be",
@@ -500,13 +500,13 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
                 Part::Token("scaled(x = age)")
             ],
         ),
-        K::TypedCallNameInvalid { name, .. } => Fault::wrong(
+        K::TypedCallNameInvalid { name, .. } => Fault::required(
             Shape::Form,
             Part::Name(name.to_string()),
             "must be",
             "a name of letters, digits, and underscores that starts with a letter",
         ),
-        K::IntegerOutOfRange => Fault::wrong(
+        K::IntegerOutOfRange => Fault::required(
             Shape::Form,
             "an integer",
             "must be",
@@ -527,13 +527,13 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
         ),
         K::NameBackticksUnnecessary { name } if &**name == ".x" => dotted_ticked(".x"),
         K::NameBackticksUnnecessary { name } if &**name == ".result" => dotted_ticked(".result"),
-        K::NameBackticksUnnecessary { name } => Fault::wrong(
+        K::NameBackticksUnnecessary { name } => Fault::required(
             Shape::Form,
             Part::Name(name.to_string()),
             "must be",
             "written without backticks",
         ),
-        K::NameBackticksRequired { name } => Fault::wrong(
+        K::NameBackticksRequired { name } => Fault::required(
             Shape::Form,
             Part::Name(name.to_string()),
             "must be",
@@ -578,7 +578,7 @@ fn na_rm_fault(
     expected: impl Into<Phrase>,
     found: Option<(Logic, Option<Phrase>)>,
 ) -> Fault {
-    let mut fault = Fault::wrong(
+    let mut fault = Fault::required(
         Shape::Form,
         phrase![Part::Token("skip_missing"), " of ", op],
         verb,
@@ -593,7 +593,7 @@ fn na_rm_fault(
 /// `a < b < c`, refused with `a < b && b < c` as its suggestion.
 fn chained(first: Logic, op2: Operator, b: Logic, last: Logic) -> Fault {
     let example = call(Operator::And, vec![first, call(op2, vec![b, last])]);
-    Fault::wrong(
+    Fault::required(
         Shape::Form,
         "a comparison of a comparison",
         "must have",
@@ -614,7 +614,7 @@ fn negation_ambiguous(negation: Logic, op: Operator, right: Logic) -> Fault {
     let x = args[0].clone();
     let outer = call(Operator::Not, vec![call(op, vec![x, right.clone()])]);
     let inner = call(op, vec![negation.clone(), right]);
-    Fault::wrong(
+    Fault::required(
         Shape::Form,
         phrase![
             Part::Expr(Box::new(negation)),
@@ -634,7 +634,7 @@ fn negation_ambiguous(negation: Logic, op: Operator, right: Logic) -> Fault {
 
 /// The fault of `name`, `.x` or `.result`, in backticks.
 fn dotted_ticked(name: &'static str) -> Fault {
-    Fault::wrong(
+    Fault::required(
         Shape::Form,
         Part::Token(name),
         "must be",

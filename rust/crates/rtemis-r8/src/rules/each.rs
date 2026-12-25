@@ -426,7 +426,7 @@ pub fn expand(
                 Fault::wrong(
                     Shape::Form,
                     phrase!["the column ", name(&c.name)],
-                    "is",
+                    "must be",
                     "no key of the call",
                 )
                 .found(phrase!["the key ", name(&c.name)])
@@ -457,7 +457,7 @@ pub fn expand(
                 Fault::wrong(
                     Shape::Form,
                     phrase!["the name ", name(&c.name)],
-                    "names",
+                    "must name",
                     "one column of the result",
                 )
                 .found(found)
@@ -534,7 +534,7 @@ fn expand_entry(
             Fault::wrong(
                 Shape::Form,
                 "an expression",
-                "expands over",
+                "must expand over",
                 "one selection of several columns",
             )
             .found(phrase![
@@ -558,7 +558,7 @@ fn expand_entry(
             Fault::wrong(
                 Shape::Form,
                 "an expression",
-                "names its columns by",
+                "must name its columns by",
                 "one selection",
             )
             .found(phrase![
@@ -667,7 +667,7 @@ fn names_of(
             Fault::wrong(
                 Shape::Place,
                 "the expression of a map",
-                "reads",
+                "must read",
                 phrase!["the columns it maps as ", Operator::Each],
             )
             .hint(phrase![
@@ -687,7 +687,7 @@ fn names_of(
                 Fault::wrong(
                     Shape::Form,
                     name("names"),
-                    "names",
+                    "must name",
                     "the columns of an entry without a name",
                 )
                 .found(phrase!["the entry ", name(entry_name)])
@@ -704,7 +704,7 @@ fn names_of(
             }
             return fail(
                 "calc_names",
-                Fault::wrong(Shape::Operand, name("names"), "gives", expected).found(count(
+                Fault::wrong(Shape::Operand, name("names"), "must give", expected).found(count(
                     given.len(),
                     "name",
                     "names",
@@ -714,8 +714,13 @@ fn names_of(
         if given.iter().any(String::is_empty) {
             return fail(
                 "calc_names",
-                Fault::wrong(Shape::Operand, name("names"), "holds", "non-empty names")
-                    .found("an empty name"),
+                Fault::wrong(
+                    Shape::Operand,
+                    name("names"),
+                    "must hold",
+                    "non-empty names",
+                )
+                .found("an empty name"),
             );
         }
         return Ok(given.to_vec());
@@ -727,7 +732,7 @@ fn names_of(
                 Fault::wrong(
                     Shape::Form,
                     "a map",
-                    "names",
+                    "must name",
                     "each column after the column it reads",
                 )
                 .found(phrase!["the name ", name(entry_name)]),
@@ -748,7 +753,7 @@ fn names_of(
             Fault::wrong(
                 Shape::Form,
                 "an entry without a name",
-                "has",
+                "must have",
                 "one outermost function, which names its columns",
             )
             .found(expr(entry.expr))
@@ -772,7 +777,7 @@ fn names_of(
                 Fault::wrong(
                     Shape::Form,
                     "an entry without a name",
-                    "reads",
+                    "must read",
                     phrase!["the columns of ", Operator::Each, " alone"],
                 )
                 .found(names(read.iter().map(String::as_str), "and"))
@@ -794,7 +799,7 @@ fn names_of(
             Fault::wrong(
                 Shape::Form,
                 "an entry without a name",
-                "reads",
+                "must read",
                 phrase!["one column, or the columns of ", Operator::Each],
             )
             .found(names(several.iter().map(String::as_str), "and"))
@@ -887,7 +892,7 @@ fn selector(call: &Logic, path: &str) -> Result<Selector, Vec<RuleError>> {
             Fault::wrong(
                 Shape::Form,
                 Operator::Each,
-                "takes",
+                "must take",
                 phrase![
                     "pairs of an argument, one of ",
                     names(ARGUMENTS, "or"),
@@ -935,7 +940,7 @@ fn selector(call: &Logic, path: &str) -> Result<Selector, Vec<RuleError>> {
                             Fault::wrong(
                                 Shape::Operand,
                                 Operator::Each,
-                                "names",
+                                "must name",
                                 "each column once",
                             )
                             .found(phrase![name(v), " twice"]),
@@ -973,7 +978,7 @@ fn selector(call: &Logic, path: &str) -> Result<Selector, Vec<RuleError>> {
                                 Fault::wrong(
                                     Shape::Operand,
                                     name("base_type"),
-                                    "is",
+                                    "must be",
                                     phrase!["one of ", strings(ColumnKind::BASE_TYPES, "or")],
                                 )
                                 .found(Part::Str(v.clone()))
@@ -997,7 +1002,7 @@ fn selector(call: &Logic, path: &str) -> Result<Selector, Vec<RuleError>> {
                             Fault::wrong(
                                 Shape::Operand,
                                 name("matches"),
-                                "takes",
+                                "must take",
                                 "a regular expression of the syntax of the Rust crate regex",
                             )
                             .found(Part::Str(v.clone())),
@@ -1103,7 +1108,7 @@ fn resolve(
                         Fault::wrong(
                             Shape::Operand,
                             Operator::Each,
-                            "selects",
+                            "must select",
                             "columns other than the keys of a grouped call",
                         )
                         .found(phrase!["the key ", super::fault::name(name)]),
@@ -1114,7 +1119,7 @@ fn resolve(
                         Fault::wrong(
                             Shape::Operand,
                             Operator::Each,
-                            "selects",
+                            "must select",
                             satisfying(&s, why),
                         )
                         .found(match why {
@@ -1176,7 +1181,13 @@ fn resolve(
         return Err(vec![RuleError::new(
             "each_none",
             path,
-            Fault::wrong(Shape::Operand, expr(call), "selects", "one column or more").found(found),
+            Fault::wrong(
+                Shape::Operand,
+                expr(call),
+                "must select",
+                "one column or more",
+            )
+            .found(found),
         )]);
     }
     Ok((selected, considered))
@@ -1419,7 +1430,7 @@ mod tests {
         let (_, errors) = expand(&[entry(&e)], &table(), &["g"], Naming::Entries).unwrap_err();
         assert_eq!(
             errors[0].message(&crate::problem::Neutral),
-            "`each(base_type = [\"date\"])` selects one column or more, found none, among columns \
+            "`each(base_type = [\"date\"])` must select one column or more, not none, among columns \
              of the base types \"double\" and \"integer\""
         );
     }
