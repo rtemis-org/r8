@@ -59,9 +59,10 @@
 #'   default and [question()] in its body. A bare call of either is refused where
 #'   it finds a function of that name other than R8's (`word_ambiguous`): write
 #'   `R8::arg()` or `R8::question()`.
-#' @param ... Must be empty. Marks the end of the positional parameters:
-#'   every parameter after it is passed by its full name; an entry here is
-#'   refused, naming the parameter to use.
+#' @param ... In `new_workflow()`, must be empty. Marks the end of the positional
+#'   parameters: every parameter after it is passed by its full name; an entry
+#'   here is refused, naming the parameter to use. In `print()` and `format()`,
+#'   passed to [format.r8_text()]: `output_type` and `theme`.
 #' @param rules List of [rule()]: The rules over the parameters.
 #'   `r words_help("rules")`
 #' @param return_type Optional: The type of the workflow's result, which the last
@@ -76,6 +77,8 @@
 #'   print states for each step its call, its condition, the type of each
 #'   argument and of the result, and the rules and guarantees of what it calls.
 #'   An argument that its type does not decide reads `checked when it runs`.
+#'   `print()` returns the workflow, invisibly. `format()` returns the lines of
+#'   the print, or the flowchart as one string.
 #'
 #' @examples
 #' op <- options(r8.namespace = "demo")

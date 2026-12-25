@@ -30,9 +30,10 @@ default and \code{\link[=question]{question()}} in its body. A bare call of eith
 it finds a function of that name other than R8's (\code{word_ambiguous}): write
 \code{R8::arg()} or \code{R8::question()}.}
 
-\item{...}{Must be empty. Marks the end of the positional parameters:
-every parameter after it is passed by its full name; an entry here is
-refused, naming the parameter to use.}
+\item{...}{In \code{new_workflow()}, must be empty. Marks the end of the positional
+parameters: every parameter after it is passed by its full name; an entry
+here is refused, naming the parameter to use. In \code{print()} and \code{format()},
+passed to \code{\link[=format.r8_text]{format.r8_text()}}: \code{output_type} and \code{theme}.}
 
 \item{rules}{List of \code{\link[=rule]{rule()}}: The rules over the parameters.
 A call of \code{\link[=rule]{rule()}} written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::rule()} states R8's.}
@@ -65,6 +66,8 @@ The workflow, of class \code{r8_workflow}, with the formals of \code{fn}. Its
 print states for each step its call, its condition, the type of each
 argument and of the result, and the rules and guarantees of what it calls.
 An argument that its type does not decide reads \verb{checked when it runs}.
+\code{print()} returns the workflow, invisibly. \code{format()} returns the lines of
+the print, or the flowchart as one string.
 }
 \description{
 \code{new_workflow()} declares a workflow: a function whose body R8 reads as steps
