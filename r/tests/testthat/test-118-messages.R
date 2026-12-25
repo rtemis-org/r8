@@ -2214,7 +2214,7 @@ test_that("a refusal names the side, the way to a value, and the document's writ
     ))
     has(
       extended,
-      "- element `[[\"k\"]]` of the value of extension `a:b` must be NULL, a list, "
+      "- field `v`: element `[[\"k\"]]` of the value of extension `a:b` must be NULL, a list, "
     )
     has(extended, ", not Inf [extension_value_invalid]")
   })

@@ -417,11 +417,8 @@ impl Message for BuildError {
             }
             BuildError::NotStrings { arg } => format!("`{arg}` is a character vector."),
             BuildError::NotFieldType => format!(
-                "A field type is a type_*(), {}, {}, {}, or {} call, or an R8 type.",
-                s.function("R8::vec"),
-                s.function("R8::option"),
-                s.function("R8::btree_map"),
-                s.function("R8::index_map")
+                "The type must be a field type, such as {}, or an R8 type.",
+                s.function("R8::double")
             ),
             BuildError::OptionAtomic { inner, admits } => {
                 use crate::diagnostic::call::{field_type, suggested};
@@ -463,7 +460,7 @@ impl Message for BuildError {
                 "A variant's rules read its fields; a variant without fields takes no rules."
                     .to_string()
             }
-            BuildError::VariantOf => "A newtype variant's `of` is an R8 struct type.".to_string(),
+            BuildError::VariantOf => "`of` must be a struct type.".to_string(),
             BuildError::RuleIndex { expr } => format!(
                 "`{expr}` indexes a field; a rule reads whole fields: `all()` and `any()` test each element of a vector, and `$` reads a field of a field."
             ),
@@ -541,13 +538,13 @@ impl Message for BuildError {
                 "the default of a field of an R8 type must be a value of that type".to_string()
             }
             BuildError::ColumnOutsideTable => format!(
-                "{} declares a column of {}; a field of a struct or variant is {}.",
-                s.function("R8::column"),
-                s.function("R8::table"),
-                s.function("R8::field")
+                "A field must be declared with {}, not {}, which declares a column of a table.",
+                s.function("R8::field"),
+                s.function("R8::column")
             ),
             BuildError::NotVariant { name } => {
-                format!("Variant `{name}` is a {} call.", s.function("R8::variant"))
+                let variant = s.function("R8::variant");
+                format!("Variant `{name}` must be a call of {variant}, as in `{name} = {variant}`.")
             }
             BuildError::VariantName => format!(
                 "is_variant() names the variant as a string: is_variant(kernel, {}).",

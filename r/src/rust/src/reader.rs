@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use extendr_api::prelude::*;
 use extendr_ffi::{SEXP, SEXPTYPE, VECTOR_ELT};
+use rtemis_r8::diagnostic::Object;
 use rtemis_r8::ir::build::{
     BuildError, Members, ParentSpec, TypeCall, check_parent, check_type_members,
 };
@@ -23,6 +24,7 @@ use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::TypeLookup;
 
+use crate::diagnostic::given_of;
 use crate::fieldtype::field_type;
 use crate::rview::{
     attr, attr_string, inherits, is_null, sexptype, string_elt, sym_names, sym_r8_name,
@@ -120,8 +122,8 @@ pub(crate) fn default_value(
             })
             .collect::<Read<Vec<_>>>()
             .map(|v| Literal::List(v.into_boxed_slice())),
-        FieldType::Named { .. } if !crate::value::is_value(x) => {
-            Err(DeclError::of_build(path, BuildError::DefaultNotValue))
+        FieldType::Named { name: ty } if !crate::value::is_value(x) => {
+            Err(DeclError::default_not_value(path, name, ty).with_received(given_of(x)))
         }
         FieldType::HostClass { .. } => Err(DeclError::default_host_class(path, name, ty)),
         _ => {
@@ -140,6 +142,21 @@ pub(crate) fn default_value(
             }
         }
     }
+}
+
+/// The field type or the R8 type `x` at `path`, or its refusal, which states
+/// what `x` is and, for a function of R8 that builds a type, its call.
+fn type_at(x: SEXP, path: &str) -> Read<FieldType> {
+    field_type(x).map_err(|e| {
+        let mut given = given_of(x);
+        if matches!(given.object, Object::Function) {
+            let call = lang!("type_call_of", unsafe { Robj::from_sexp(x) });
+            given.text = evaluated("asNamespace(\"R8\")")
+                .and_then(|ns| crate::params::try_eval(unsafe { call.get() }, unsafe { ns.get() }))
+                .and_then(|text| one_string(unsafe { text.get() }));
+        }
+        DeclError::of_build(path, e).with_received(given)
+    })
 }
 
 /// A field from its name and the user's object; `column` admits a
@@ -162,10 +179,9 @@ fn field_def(
     };
     let type_path = format!("{path}/type");
     if !inherits(x, "r8_field") {
-        let ty = field_type(x).map_err(|e| DeclError::of_build(type_path, e))?;
-        return Ok(FieldDef::new(n, ty));
+        return Ok(FieldDef::new(n, type_at(x, &type_path)?));
     }
-    let ty = field_type(member(x, "type")).map_err(|e| DeclError::of_build(type_path, e))?;
+    let ty = type_at(member(x, "type"), &type_path)?;
     let d = member(x, "default");
     // `NA` is the default of a field of an option of a scalar type; `NULL`
     // is no default of a type that admits it, and refused at another
@@ -242,7 +258,8 @@ fn field_members(
     path: &str,
 ) -> impl Iterator<Item = (String, Read<FieldDef>)> {
     entries(x).into_iter().enumerate().map(move |(i, (n, f))| {
-        let field = field_def(&n, f, lookup, &format!("{path}/{i}"), false, false);
+        let field = field_def(&n, f, lookup, &format!("{path}/{i}"), false, false)
+            .map_err(|e| e.of_member(&n));
         (n, field)
     })
 }
@@ -361,7 +378,8 @@ pub(crate) fn columns(
     for (i, (n, c)) in items.into_iter().enumerate() {
         let p = format!("{path}/{}", first + i);
         let column = inherits(c, "r8_column");
-        let field = field_def(&n, c, lookup, &p, column, true)?;
+        let named = |e: DeclError| e.of_member(&n);
+        let field = field_def(&n, c, lookup, &p, column, true).map_err(named)?;
         out.push(rtemis_r8::ir::ColumnDef::from_field(
             field,
             column && is_true(member(c, "unique")),
@@ -398,11 +416,10 @@ fn variants(x: SEXP, lookup: &impl TypeLookup) -> Read<Vec<VariantDef>> {
         .map(|(i, (n, v))| {
             let path = format!("/variants/{i}");
             if !inherits(v, "r8_variant") {
-                return Err(DeclError::of_build(
-                    path,
-                    BuildError::NotVariant { name: n },
-                ));
+                let e = BuildError::NotVariant { name: n };
+                return Err(DeclError::of_build(path, e).with_received(given_of(v)));
             }
+            let named = |e: DeclError| e.of_member(&n);
             let of = member(v, "of");
             let of = if is_null(of) {
                 None
@@ -411,16 +428,20 @@ fn variants(x: SEXP, lookup: &impl TypeLookup) -> Read<Vec<VariantDef>> {
                     attr_string(of, sym_r8_name())
                         .and_then(|q| QualifiedName::parse(&q).ok())
                         .ok_or_else(|| {
-                            DeclError::of_build(format!("{path}/of"), BuildError::VariantOf)
+                            named(DeclError::of_build(
+                                format!("{path}/of"),
+                                BuildError::VariantOf,
+                            ))
+                            .with_received(given_of(of))
                         })?,
                 )
             };
             let kind = rtemis_r8::ir::build::variant_kind(
-                fields(member(v, "fields"), lookup, &format!("{path}/fields"))?,
-                rules(member(v, "rules"), &format!("{path}/rules"))?,
+                fields(member(v, "fields"), lookup, &format!("{path}/fields")).map_err(named)?,
+                rules(member(v, "rules"), &format!("{path}/rules")).map_err(named)?,
                 of,
             )
-            .map_err(|e| DeclError::of_build(path.as_str(), e))?;
+            .map_err(|e| named(DeclError::of_build(path.as_str(), e)))?;
             Ok(VariantDef {
                 name: name(&n, &format!("{path}/name"))?,
                 description: one_string(member(v, "description")).unwrap_or_default(),

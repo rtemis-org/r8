@@ -665,7 +665,7 @@ pub(super) fn params_within<'a, V: Access<'a>>(
         };
         match fill(&mut p, s, &format!("{at}/{i}"), observed, lookup) {
             Ok(()) => params.push(ParamDef::from(p)),
-            Err(e) => found.push(e),
+            Err(e) => found.push(e.of_member(name)),
         }
     }
     none_of(found)?;
@@ -766,8 +766,8 @@ fn literal<'a, V: Access<'a>>(
         FieldType::Option { inner } => {
             return literal(value, inner, lookup, path, name).map_err(DeclError::of_option);
         }
-        FieldType::Named { .. } => {
-            return Err(DeclError::of_build(path, BuildError::DefaultNotValue));
+        FieldType::Named { name: ty } => {
+            return Err(DeclError::default_not_value(path, name, ty));
         }
         ty => {
             if let Some(e) = DeclError::default_of_type(path, name, ty) {

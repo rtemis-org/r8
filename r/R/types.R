@@ -53,6 +53,31 @@ check_flag <- function(x, arg) {
   argument_value(x, arg, "flag")
 } # /R8::check_flag
 
+# %% type_call_of ----
+#' The call of a function that builds a field type
+#'
+#' @param f Function.
+#'
+#' @return Character: The call, such as `"type_double()"`, or
+#'   `"type_vec(...)"` for one with a required argument; NULL for a function
+#'   that is no `type_*()` of R8.
+#'
+#' @keywords internal
+#' @noRd
+type_call_of <- function(f) {
+  own <- grep("^type_", getNamespaceExports("R8"), value = TRUE)
+  name <- Find(\(n) identical(f, getExportedValue("R8", n)), own)
+  if (is.null(name)) {
+    return(NULL)
+  }
+  given <- formals(f)[names(formals(f)) != "..."]
+  required <- vapply(
+    names(given),
+    \(n) identical(given[[n]], quote(expr = )),
+    NA
+  )
+  paste0(name, if (any(required)) "(...)" else "()")
+} # /R8::type_call_of
 
 # %% type_logical ----
 #' Logical field type

@@ -216,11 +216,14 @@ fn the_host_s_null_is_the_default_of_an_option_that_its_null_spells() {
 fn a_build_error_is_worded_in_the_syntax_of_the_host() {
     let e = DeclError::of_build("/fields/0/type", BuildError::NotFieldType);
     assert_eq!(e.code, "field_type");
-    assert!(e.message_in(&RSyntax).contains(" type_vec(), optional(), "));
-    assert!(
-        e.message_in(&Neutral)
-            .contains(" R8::vec(), R8::option(), ")
-    );
+    let text = |f: &str| format!("The type must be a field type, such as {f}, or an R8 type.");
+    assert_eq!(e.message_in(&RSyntax), text("type_double()"));
+    assert_eq!(e.message_in(&Neutral), text("R8::double()"));
+    // A member whose name the host gives is the subject of the sentence.
+    let e = e.of_member("a");
+    let text = |f: &str| format!("field `a` must have a field type, such as {f}, or an R8 type");
+    assert_eq!(e.message_in(&RSyntax), text("type_double()"));
+    assert_eq!(e.message_in(&Neutral), text("R8::double()"));
     let e = DeclError::of_name("/fields/0/name", Name::new("if").expect_err("reserved"));
     assert_eq!(
         fact(&e),

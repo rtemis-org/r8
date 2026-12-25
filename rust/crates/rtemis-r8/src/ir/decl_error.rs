@@ -13,6 +13,7 @@ use super::types::FieldType;
 use crate::diagnostic::conversions::indefinite_article;
 use crate::diagnostic::messages::Message;
 use crate::diagnostic::messages::declaration::StaleNames;
+use crate::diagnostic::{Object, Received};
 use crate::name::NameError;
 use crate::problem::action::HostAction;
 use crate::problem::{Held, Notation, Problem, Segment, Syntax, and_list, neutral_string};
@@ -540,7 +541,22 @@ pub(crate) enum DeclErrorKind {
     /// read, such as its extensions, with the reason in the host's syntax.
     MemberNotRead { why: String },
     /// An argument of a declaration function that does not build.
-    Build { error: BuildError },
+    Build {
+        /// The mistake of the argument.
+        error: BuildError,
+        /// What the host was given in its place.
+        given: Option<Received>,
+    },
+    /// A default of a field or a parameter of an R8 type that is no value of
+    /// an R8 type.
+    DefaultNotValue {
+        /// The field or the parameter.
+        name: String,
+        /// The type.
+        ty: String,
+        /// What the host was given.
+        given: Option<Received>,
+    },
     /// A name of a declaration outside the grammar of its names.
     Name { error: NameError },
     /// A default of a type whose values no declaration holds: a host's class,
@@ -703,7 +719,8 @@ impl DeclErrorKind {
             K::ImplementorFieldIsTag { .. } => "field_is_tag",
             K::DuplicateTag { .. } => "duplicate_tag",
             K::NotRead { .. } | K::MemberNotRead { .. } => "declaration_not_read",
-            K::Build { error } => match error {
+            K::DefaultNotValue { .. } => "field_default",
+            K::Build { error, .. } => match error {
                 BuildError::NotFieldType => "field_type",
                 BuildError::DefaultNotValue => "field_default",
                 BuildError::ColumnOutsideTable => "column_position",
@@ -1279,7 +1296,11 @@ impl DeclErrorKind {
             },
             K::NotRead { why } => format!("the declaration does not read: {why}"),
             K::MemberNotRead { why } => why.clone(),
-            K::Build { error } => error.text(s),
+            K::Build { error, given } => build_sentence(error, None, given.as_ref(), s),
+            K::DefaultNotValue { name, ty, given } => format!(
+                "the default of `{name}` must be a value of `{ty}`{}",
+                not_given(given.as_ref(), s)
+            ),
             K::Name { error } => error.to_string(),
             K::DefaultUnheld {
                 name,
@@ -1330,6 +1351,47 @@ impl DeclErrorKind {
             }
             K::Argument { refusal, .. } => refusal.text(s),
         }
+    }
+}
+
+/// The end of a sentence that states what a declaration was given: `, not 1`;
+/// a function that builds a type, whose call the host gives as the text, ends
+/// in the call to write.
+fn not_given(given: Option<&Received>, s: &dyn Syntax) -> String {
+    given.map_or_else(String::new, |r| match (&r.object, &r.text) {
+        (Object::Function, Some(call)) => format!(", not a function; write `{call}`"),
+        _ => format!(", not {}", r.words(s)),
+    })
+}
+
+/// `(mistake, member, object, syntax) -> sentence`: the sentence of a member of
+/// a declaration that does not build: of the member `of`, such as
+/// `` field `a` ``, where the problem names it, and that was `given`.
+pub(crate) fn build_sentence(
+    error: &BuildError,
+    of: Option<&str>,
+    given: Option<&Received>,
+    s: &dyn Syntax,
+) -> String {
+    let not = not_given(given, s);
+    match (error, of) {
+        (BuildError::NotFieldType, Some(of)) => format!(
+            "{of} must have a field type, such as {}, or an R8 type{not}",
+            s.function("R8::double")
+        ),
+        (BuildError::ColumnOutsideTable, Some(of)) => format!(
+            "{of} must be declared with {}, not {}, which declares a column of a table",
+            s.function("R8::field"),
+            s.function("R8::column")
+        ),
+        (BuildError::VariantOf, Some(of)) => {
+            format!("`of` of {of} must be a struct type{not}")
+        }
+        (BuildError::NotVariant { name }, _) => {
+            let variant = s.function("R8::variant");
+            format!("variant `{name}` must be a call of {variant}, as in `{name} = {variant}`{not}")
+        }
+        _ => error.text(s),
     }
 }
 
@@ -2334,16 +2396,19 @@ mod tests {
             (
                 K::Build {
                     error: BuildError::VariantOf,
+                    given: None,
                 },
                 "declaration_argument",
-                "A newtype variant's `of` is an R8 struct type.",
+                "`of` must be a struct type.",
             ),
             (
-                K::Build {
-                    error: BuildError::DefaultNotValue,
+                K::DefaultNotValue {
+                    name: s("a"),
+                    ty: s("demo::P"),
+                    given: None,
                 },
                 "field_default",
-                "the default of a field of an R8 type must be a value of that type",
+                "the default of `a` must be a value of `demo::P`",
             ),
             (
                 K::Name {

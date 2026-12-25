@@ -37,6 +37,10 @@ pub struct DeclError {
     /// [`DeclError::message_in`] words each problem from one of them.
     /// spec: R8/cleanup#typed-messages
     pub(crate) kind: Option<Box<DeclErrorKind>>,
+    /// The names of the variant, the field, the column, or the parameter that
+    /// `path` is in, outermost first, which the message in R's syntax states;
+    /// empty where the problem's finder does not know them.
+    pub(crate) names: Vec<String>,
 }
 
 /// What the names of a declaration's rules read.
@@ -67,6 +71,7 @@ impl DeclError {
             path: path.into(),
             fault: None,
             kind: Some(Box::new(kind)),
+            names: Vec::new(),
         }
     }
 
@@ -78,6 +83,7 @@ impl DeclError {
             path,
             fault: Some(e.fault),
             kind: None,
+            names: Vec::new(),
         }
     }
 
@@ -104,7 +110,32 @@ impl DeclError {
     /// spec: R8/cleanup#typed-messages
     #[doc(hidden)]
     pub fn of_build(path: impl Into<String>, e: super::build::BuildError) -> DeclError {
-        DeclError::of_kind(path, K::Build { error: e })
+        DeclError::of_kind(
+            path,
+            K::Build {
+                error: e,
+                given: None,
+            },
+        )
+    }
+
+    /// `field_default` at `path`: the default of `name`, of the R8 type `ty`,
+    /// that is no value of an R8 type.
+    #[doc(hidden)]
+    pub fn default_not_value(path: &str, name: &str, ty: &QualifiedName) -> DeclError {
+        let name = name.to_string();
+        let ty = ty.to_string();
+        let given = None;
+        DeclError::of_kind(path, K::DefaultNotValue { name, ty, given })
+    }
+
+    /// The problem in the member `name` of a declaration, a variant, a field, a
+    /// column, or a parameter, which holds the members that the problem names
+    /// already.
+    #[doc(hidden)]
+    pub fn of_member(mut self, name: &str) -> DeclError {
+        self.names.insert(0, name.to_string());
+        self
     }
 
     /// A name at `path` of a declaration read from a host's objects that is
@@ -266,7 +297,8 @@ impl DeclError {
 
     /// The refusal of an argument with `received`, the host's description of
     /// the object at its path, which its record states with the position that
-    /// the path gives an element; another problem unchanged.
+    /// the path gives an element, and the sentence of a member that does not
+    /// build; another problem unchanged.
     pub fn with_received(mut self, received: crate::diagnostic::Received) -> DeclError {
         if let Some(K::Argument {
             refusal,
@@ -280,6 +312,10 @@ impl DeclError {
                 .filter(|_| refusal.is_of_element());
             let at = i.and_then(|i| i.parse().ok()).or(received.at);
             *r = Some(crate::diagnostic::Received { at, ..received });
+        } else if let Some(K::Build { given, .. } | K::DefaultNotValue { given, .. }) =
+            self.kind.as_deref_mut()
+        {
+            *given = Some(received);
         }
         self
     }
@@ -287,14 +323,27 @@ impl DeclError {
     /// The message in the syntax `s`: the fault's sentence for a rule's
     /// expression, and the kind's sentence in `s` for a typed problem, such
     /// as R's `` `&&`(...) `` where the host-neutral text writes `and(...)`.
+    /// R's message states the members that hold the problem, where it knows
+    /// their names: `` field `a`: ... ``.
     pub fn message_in(&self, s: &dyn crate::problem::Syntax) -> String {
-        match (&self.fault, &self.kind) {
+        let message = match (&self.fault, &self.kind) {
             (Some(f), _) => f.sentence(s),
-            (None, Some(k)) => k.sentence(s),
+            (None, Some(k)) => match &**k {
+                K::Build { error, given } => {
+                    let of = places(&self.path, &self.names).pop();
+                    let of = of.and_then(|(noun, _, _, name)| Some(format!("{noun} `{}`", name?)));
+                    super::decl_error::build_sentence(error, of.as_deref(), given.as_ref(), s)
+                }
+                k => k.sentence(s),
+            },
             // A struct literal outside these constructors could hold
             // neither; the crate builds none, and `kind` is private to it.
             (None, None) => unreachable!("a DeclError holds a fault or a kind"),
+        };
+        if self.names.is_empty() || s.notation() != crate::problem::Notation::R {
+            return message;
         }
+        placed_message(&message, &self.path, &self.names)
     }
 }
 
@@ -337,44 +386,86 @@ pub(crate) fn problem_line_in(
     if s.notation() != crate::problem::Notation::R {
         return problem_line(message, code, path);
     }
-    problem_line(&placed_message(message, path), code, "")
+    problem_line(&placed_message(message, path, &[]), code, "")
 }
 
-/// `(message, path) -> message`: the message of the problem at `path` of a
-/// declaration with its place in R's words, counted from 1
-/// ([`problem_line_in`]).
-fn placed_message(message: &str, path: &str) -> String {
+/// `key -> (noun, named)`: what a member of the list `key` of a declaration is,
+/// and whether it has a name; `None` for another key.
+fn member_noun(key: &str) -> Option<(&'static str, bool)> {
+    Some(match key {
+        "rules" => ("rule", false),
+        "ensures" => ("guarantee", false),
+        "variants" => ("variant", true),
+        "fields" | "required_fields" => ("field", true),
+        "columns" => ("column", true),
+        "params" => ("parameter", true),
+        _ => return None,
+    })
+}
+
+/// `(path, names) -> (noun, position from 0, named, name)`: the members of a
+/// declaration that `path` is in, outermost first, with the names that
+/// [`DeclError::names`] holds.
+fn places<'a>(
+    path: &str,
+    names: &'a [String],
+) -> Vec<(&'static str, u64, bool, Option<&'a String>)> {
     let tokens: Vec<&str> = path.split('/').skip(1).collect();
-    let mut places: Vec<String> = Vec::new();
+    let mut names = names.iter();
+    let mut out = Vec::new();
     for pair in tokens.windows(2) {
-        let Ok(at) = pair[1].parse::<u64>() else {
+        let (Some((noun, named)), Ok(at)) = (member_noun(pair[0]), pair[1].parse()) else {
             continue;
         };
-        let (noun, named) = match pair[0] {
-            "rules" => ("rule", false),
-            "ensures" => ("guarantee", false),
-            "variants" => ("variant", true),
-            "fields" => ("field", true),
-            "columns" => ("column", true),
-            "params" => ("parameter", true),
-            _ => continue,
-        };
-        let place = format!("{noun} {}", at + 1);
-        // A message that names its rule states the position itself.
-        let own = [" ", ","].map(|after| format!("{place}{after}"));
-        let states = noun == "rule" && own.iter().any(|p| message.contains(p));
-        if !(states || named && message.contains('`')) {
-            places.push(place);
-        }
+        let name = if named { names.next() } else { None };
+        out.push((noun, at, named, name.filter(|n| !n.is_empty())));
         // What an expression holds is no place of the declaration.
         if !named {
             break;
         }
     }
-    if places.is_empty() {
+    out
+}
+
+/// `(path, declaration) -> names`: the names of the members of the declaration
+/// of the form `def` that `path` is in ([`DeclError::names`]).
+pub(crate) fn names_in(path: &str, def: &serde_json::Value) -> Vec<String> {
+    let tokens: Vec<&str> = path.split('/').collect();
+    let named = |n: &usize| member_noun(tokens[n - 2]).is_some_and(|(_, named)| named);
+    let ends = (3..=tokens.len()).filter(named);
+    ends.filter_map(|n| def.pointer(&tokens[..n].join("/")))
+        // A parameter without a type is its name.
+        .map(|m| m.get("name").unwrap_or(m).as_str().unwrap_or_default())
+        .map(str::to_string)
+        .collect()
+}
+
+/// `(message, path, names) -> message`: the message of the problem at `path` of
+/// a declaration with its place in R's words ([`problem_line_in`]): a member by
+/// its name in `names`, which a message that states the name leaves out, and
+/// by its position, counted from 1, otherwise.
+fn placed_message(message: &str, path: &str, names: &[String]) -> String {
+    let mut out: Vec<String> = Vec::new();
+    for (noun, at, named, name) in places(path, names) {
+        let at = name.map_or((at + 1).to_string(), |n| format!("`{n}`"));
+        let place = format!("{noun} {at}");
+        let states = match name {
+            Some(_) => message.contains(&at),
+            None if named => message.contains('`'),
+            // A message that names its rule states the position itself.
+            None => {
+                let own = [" ", ",", ":"].map(|after| format!("{place}{after}"));
+                noun == "rule" && own.iter().any(|p| message.contains(p))
+            }
+        };
+        if !states {
+            out.push(place);
+        }
+    }
+    if out.is_empty() {
         message.to_string()
     } else {
-        format!("{}: {message}", places.join(", "))
+        format!("{}: {message}", out.join(", "))
     }
 }
 
@@ -386,7 +477,7 @@ pub(crate) fn problem_rows(
     s: &dyn crate::problem::Syntax,
 ) -> Vec<crate::diagnostic::ProblemRow> {
     let message = |e: &DeclError| match s.notation() {
-        crate::problem::Notation::R => placed_message(&e.message_in(s), &e.path),
+        crate::problem::Notation::R => placed_message(&e.message_in(s), &e.path, &[]),
         _ => e.message_in(s),
     };
     errors
@@ -2501,6 +2592,33 @@ mod tests {
             line("the defaults violate rule 1 at n = 0", "/methods/0/rules/0"),
             "the defaults violate rule 1 at n = 0 [code]"
         );
+    }
+
+    /// A problem states the members that hold it by the names that it holds,
+    /// outermost first, and leaves out one that its sentence names.
+    #[test]
+    fn a_problem_in_rs_syntax_names_the_members_that_hold_it() {
+        use crate::problem::r::RSyntax;
+        let at = |m: &str, path: &str, names: &[&str]| {
+            let names: Vec<String> = names.iter().map(|n| n.to_string()).collect();
+            placed_message(m, path, &names)
+        };
+        let path = "/variants/0/fields/1/type";
+        assert_eq!(at("`m`", path, &["A", "x"]), "variant `A`, field `x`: `m`");
+        assert_eq!(at("no `x`", path, &["A", "x"]), "variant `A`: no `x`");
+        assert_eq!(at("no", path, &["A"]), "variant `A`, field 2: no");
+        assert_eq!(at("no", path, &["", "x"]), "variant 1, field `x`: no");
+        let placed = at("no", "/variants/0/rules/1", &["A"]);
+        assert_eq!(placed, "variant `A`, rule 2: no");
+        // The line of a message that states its places adds none.
+        let line = problem_line_in(&placed, "code", "/variants/0/rules/1", &RSyntax);
+        assert_eq!(line, "variant `A`, rule 2: no [code]");
+        let def = serde_json::json!({"variants": [{"name": "A", "fields": [{"name": "x"}]}],
+            "params": ["p", {"name": "q"}]});
+        assert_eq!(names_in("/variants/0/fields/0/type", &def), ["A", "x"]);
+        assert_eq!(names_in("/params/0", &def), ["p"]);
+        assert_eq!(names_in("/params/1/type", &def), ["q"]);
+        assert!(names_in("/rules/0", &def).is_empty());
     }
 
     #[test]

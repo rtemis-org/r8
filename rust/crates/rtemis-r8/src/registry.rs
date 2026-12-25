@@ -19,9 +19,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use crate::compiled::Snapshot;
 use crate::ir::build::held_by_generic;
 use crate::ir::{
-    DeclError, FunctionDef, ImplDef, IrDocument, TraitDef, TypeDef, check_default_cycles,
+    DeclError, FunctionDef, ImplDef, IrDocument, Mirrored, TraitDef, TypeDef, check_default_cycles,
     check_defaults, check_document_records, check_extends, check_function, check_tags, check_trait,
-    check_type, trait_defaults,
+    check_type, names_in, trait_defaults,
 };
 use crate::name::{Name, QualifiedName};
 use crate::record::{self, Declaration, DeclarationRef, Entry};
@@ -386,9 +386,9 @@ impl State {
                 })
             }
             Ok(p) => {
-                let rules = docs.undo_put(placed).into();
-                let problems = relative(p, &format!("/types/{index}"));
-                Ok(Outcome::refused(q, problems, rules))
+                let def = docs.undo_put(placed);
+                let problems = relative(p, &format!("/types/{index}"), &def, docs);
+                Ok(Outcome::refused(q, problems, def.into()))
             }
             Err(e) => {
                 docs.undo_put(placed);
@@ -442,9 +442,10 @@ impl State {
                 })
             }
             Ok(p) => {
-                let methods = (&docs.document(d).traits[index]).into();
+                let def = &docs.document(d).traits[index];
+                let problems = relative(p, &format!("/traits/{index}"), def, docs);
+                let methods = def.into();
                 docs.undo_put_trait(placed);
-                let problems = relative(p, &format!("/traits/{index}"));
                 Ok(Outcome::refused(tq, problems, methods))
             }
             Err(e) => {
@@ -495,7 +496,7 @@ impl State {
                     namespace: ns.clone(),
                     name: def.name.clone(),
                 };
-                let problems = relative(p, &format!("/functions/{index}"));
+                let problems = relative(p, &format!("/functions/{index}"), &def, docs);
                 Ok(Outcome::refused(name, problems, def.into()))
             }
             Err(e) => {
@@ -689,12 +690,21 @@ fn refresh_stale(docs: &mut DocumentSet, q: &QualifiedName) -> Vec<QualifiedName
     out
 }
 
-/// Paths of a document's problems, relative to the declaration at `prefix`.
-fn relative(problems: Vec<DeclError>, prefix: &str) -> Vec<DeclError> {
+/// The problems of a document with their paths relative to the declaration at
+/// `prefix`, and with the names of the members of `def`, that declaration, that hold them.
+fn relative(
+    problems: Vec<DeclError>,
+    prefix: &str,
+    def: &impl Mirrored,
+    lookup: &dyn TypeLookup,
+) -> Vec<DeclError> {
+    let form = def.to_form(lookup).ok();
+    let form = form.and_then(|f| serde_json::to_value(f).ok());
     problems
         .into_iter()
         .map(|mut e| {
             if let Some(rest) = e.path.strip_prefix(prefix) {
+                e.names = form.as_ref().map_or_else(Vec::new, |f| names_in(rest, f));
                 e.path = rest.to_string();
             }
             e
