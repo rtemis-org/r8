@@ -34,6 +34,7 @@
 ^src/rust/\.cargo-lock\.d$
 ^tests/testthat/packages/[^/]+/src/.*\.(o|so|dll)$
 ^tests/testthat/packages/[^/]+/src/rust/target$
+^tests/testthat/_problems$
 ^_pkgdown\.yml$
 ^pkgdown$
 ^docs$
