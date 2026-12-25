@@ -22,9 +22,12 @@ scenario(
       lib,
       c(
         "suppressPackageStartupMessages(library(r8pkgB))",
-        "cat('loaded', 'r8pkgA' %in% loadedNamespaces(), round(r8pkgA::area(Circle(r = 1)), 4), '\\n')"
+        "cat('loaded', 'r8pkgA' %in% loadedNamespaces(), round(r8pkgA::area(Circle(r = 1)), 4), '\\n')",
+        "cat('type', identical(R8::r8schema(Circle(r = 1)), Circle), '\\n')"
       )
     )
+    # The type object of an installed package is a binding of its namespace.
+    expect_true("type TRUE " %in% out, info = paste(out, collapse = "\n"))
     expect_true(
       "loaded TRUE 3.1416 " %in% out,
       info = paste(out, collapse = "\n")

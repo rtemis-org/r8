@@ -17,7 +17,9 @@
 # increasing order, and `calls=` runs the calls whose names match the regular
 # expression `<pattern>`: `widths=16000,64000,500000 "calls=declared type"`
 # runs the two calls of a declared type at those widths; one width gives its
-# times alone, without ratios or the check. Each call's table is built at its
+# times alone, without ratios or the check. The call on factors binds two tables
+# whose factor columns each hold a level that the other table's lack, so that
+# every column of the result takes combined levels. Each call's table is built at its
 # first use, outside the timed calls.
 
 # The value of the argument `key=` of the command line, or `default`.
@@ -36,15 +38,22 @@ wide <- function(k, prefix = "m") {
   do.call(Raven, c(list(id = 1:3, g = c("a", "b", "a")), cols))
 }
 
-# The declared type of a table of `k` columns of doubles beside `id`.
-declared <- function(k) {
+# The declared type `name` of a table of `k` columns of the type `of`, `m1`,
+# `m2`, ..., beside `id`.
+declared <- function(k, name = "Wide", of = type_double()) {
   new_table_type(
-    paste0("Wide", k),
+    paste0(name, k),
     columns = c(
       list(id = type_integer()),
-      stats::setNames(replicate(k, type_double(), simplify = FALSE), paste0("m", seq_len(k)))
+      stats::setNames(replicate(k, of, simplify = FALSE), paste0("m", seq_len(k)))
     )
   )
+}
+
+# A value of the declared type `type` whose `k` columns beside `id` are `x`.
+filled <- function(type, k, x) {
+  cols <- stats::setNames(replicate(k, x, simplify = FALSE), paste0("m", seq_len(k)))
+  do.call(type, c(list(id = 1:3), cols))
 }
 
 calls <- list(
@@ -62,6 +71,7 @@ calls <- list(
   `r8dry_run() of r8unpivot()` = function(D) r8dry_run(r8unpivot(D$v, D$m, verbosity = 0L)),
   `A value of a declared type` = function(D) do.call(D$W, D$cols),
   `rbind() of a declared type` = function(D) rbind(D$w, D$w),
+  `rbind() of factors whose levels differ` = function(D) rbind(D$f, D$h),
   `r8hash()` = function(D) r8hash(D$v),
   `r8equal()` = function(D) r8equal(D$v, D$v)
 )
@@ -94,6 +104,9 @@ for (j in seq_along(widths)) {
     assign.env = D
   )
   delayedAssign("w", do.call(D$W, D$cols), assign.env = D)
+  delayedAssign("Fs", declared(k, "Factors", type_factor_open()), assign.env = D)
+  delayedAssign("f", filled(D$Fs, k, factor(c("a", "b", "a"))), assign.env = D)
+  delayedAssign("h", filled(D$Fs, k, factor(c("a", "c", "c"))), assign.env = D)
   for (n in names(calls)) {
     ms[n, j] <- suppressMessages(time_of(function() calls[[n]](D))) * 1e3
   }

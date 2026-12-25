@@ -4,11 +4,11 @@
 
 ## Essentials
 
-What each feature does, in 115 files of 1550 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 115 files of 1551 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
-| `test-101-declare.R` | Declarations: structs, enums, traits, and impls written in R. | 40 |
+| `test-101-declare.R` | Declarations: structs, enums, traits, and impls written in R. | 41 |
 | `test-102-rules.R` | Rules: conditions that a value as a whole satisfies, such as lo <= hi. | 24 |
 | `test-103-extends.R` | Structs that extend another struct. | 7 |
 | `test-104-dyn.R` | Fields that hold a value of any type that implements a trait, type_dyn(Trait), or of any struct that extends another, type_subtype(Struct). | 9 |
