@@ -343,8 +343,12 @@ pub fn found_cached(
 /// interned strings, one object for each distinct text, and passes their
 /// addresses, so that a name is a key where their addresses are equal. R's
 /// cache of strings holds one `CHARSXP` for each ASCII text, whatever its mark,
-/// and R's binding passes the addresses of ASCII names and keys. Python interns
-/// a `str` on `sys.intern()`, after which `id()` gives its address. Up to
+/// and R's binding passes the addresses of ASCII names and keys. In CPython,
+/// `id()` of a `str` is its address, and `sys.intern()`, which takes an exact
+/// `str` and no subclass, gives the one object of its text: a Python host
+/// interns each name as it stores it, one lookup in the interpreter's table
+/// for each name, and each key of a call. Another implementation of Python
+/// gives no address by `id()`, and its host finds names by their text. Up to
 /// [`SCAN_LEN`] keys, the names are scanned against each key
 /// ([`found_forms()`]); more keys are mapped by their addresses, and a key
 /// given twice takes what its first finds.
