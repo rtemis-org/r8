@@ -344,7 +344,7 @@ impl Refusal for MemoryRefused {
     }
 
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
-        self.memory.setting_suggestion(s).into_iter().collect()
+        self.memory.suggestion(s).into_iter().collect()
     }
 
     fn function(&self) -> Option<String> {

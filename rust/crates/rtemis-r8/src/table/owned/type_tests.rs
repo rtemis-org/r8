@@ -232,7 +232,7 @@ fn two_tables_of_two_definitions_of_a_type_are_refused() {
         );
         assert!(text.ends_with(update), "{text}");
     }
-    let differs = "than table 1: `dose` was `sensitive`, and is not.";
+    let differs = "than table 1: `dose` was marked sensitive and no longer is.";
     assert!(texts[0].contains(differs), "{}", texts[0]);
     let x = x.with_registered_type(&now.snapshot()).unwrap();
     assert!(Table::bind(&[&x, &y], &settings).is_ok());

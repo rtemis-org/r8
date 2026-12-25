@@ -450,7 +450,7 @@ impl Refusal for CallMemory<'_> {
     }
 
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
-        self.memory.setting_suggestion(s).into_iter().collect()
+        self.memory.suggestion(s).into_iter().collect()
     }
 
     fn function(&self) -> Option<String> {
@@ -542,7 +542,9 @@ impl MemoryRefusal {
                 "at most {}, the address space of this platform",
                 format_size(ADDRESS_SPACE)
             ),
-            MemoryRefusal::Failed { .. } => "an allocation that the allocator grants".to_string(),
+            MemoryRefusal::Failed { bytes, .. } => {
+                format!("{} of free memory", format_size(*bytes))
+            }
         }
     }
 
@@ -564,12 +566,16 @@ impl MemoryRefusal {
         }
     }
 
-    /// The suggestion of the setting that admits the call, where one does:
-    /// for a need above the limit, or an allocation that failed.
-    pub fn setting_suggestion(&self, s: &dyn Syntax) -> Option<Suggestion> {
+    /// The suggestion for the refusal: for a need above the limit, the setting that
+    /// admits the call; for an allocation that failed, which no setting grants, a
+    /// smaller call or more free memory; none for a need above the address space.
+    pub fn suggestion(&self, s: &dyn Syntax) -> Option<Suggestion> {
         match self {
             MemoryRefusal::AddressSpace { .. } => None,
-            _ => Some(Suggestion::words(format!(
+            MemoryRefusal::Failed { .. } => Some(Suggestion::words(
+                "use fewer rows or columns, or close other programs that hold much memory",
+            )),
+            MemoryRefusal::Over { .. } => Some(Suggestion::words(format!(
                 "raise the setting {} to the bytes that the call may take, or set it to `Inf`, which leaves the address space as the only bound; {} lists its sources",
                 setting_name(s),
                 s.call(&call(
@@ -1533,7 +1539,7 @@ mod tests {
             stated.expected(&RSyntax),
             "at most 1000 B, the setting \"memory_limit\""
         );
-        let s = stated.setting_suggestion(&RSyntax).unwrap();
+        let s = stated.suggestion(&RSyntax).unwrap();
         assert!(
             s.gloss.starts_with("raise the setting \"memory_limit\""),
             "{}",

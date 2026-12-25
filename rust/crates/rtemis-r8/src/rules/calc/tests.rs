@@ -347,7 +347,7 @@ fn a_failed_reservation_of_the_index_is_the_refusal_of_the_index_of_the_groups()
     assert!(
         d.suggestions[0]
             .gloss
-            .starts_with("raise the setting \"memory_limit\"")
+            .starts_with("use fewer rows or columns")
     );
 }
 

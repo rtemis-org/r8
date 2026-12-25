@@ -655,7 +655,7 @@ impl Refusal for PivotRefusal {
                     )),
                     Suggestion::words(format!("group by fewer id columns with {}", s.name("by"))),
                 ];
-                out.extend(memory.setting_suggestion(s));
+                out.extend(memory.suggestion(s));
                 out
             }
             PivotRefusal::GroupingMemory { memory, x_rows } => {
@@ -666,7 +666,7 @@ impl Refusal for PivotRefusal {
                     )),
                     Suggestion::words(format!("group by fewer id columns with {}", s.name("by"))),
                 ];
-                out.extend(memory.setting_suggestion(s));
+                out.extend(memory.suggestion(s));
                 out
             }
             _ => Vec::new(),

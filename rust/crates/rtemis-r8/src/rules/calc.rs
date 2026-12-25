@@ -462,7 +462,7 @@ impl Refusal for GroupingMemory {
                 s.name("by")
             )));
         }
-        out.extend(self.memory.setting_suggestion(s));
+        out.extend(self.memory.suggestion(s));
         out
     }
 

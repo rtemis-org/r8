@@ -983,11 +983,13 @@ impl Registry {
     }
 
     /// `(namespace, package, declaration) -> outcome`: as
-    /// [`Registry::declare_type`], with the problems of a refused declaration in the
-    /// outcome, for the package `package` (`""` for code
+    /// [`Registry::declare_type`], for the package `package` (`""` for code
     /// outside a package), which claims the namespace in the same operation.
     /// A namespace of another package is [`RegistryError::NamespaceOwned`],
     /// and a declaration with problems claims nothing.
+    ///
+    /// A declaration with problems is an `Ok`: [`Outcome::problems`] holds them, and
+    /// the registry stays unchanged.
     pub fn declare_type_for(
         &self,
         ns: &Name,
@@ -1000,6 +1002,9 @@ impl Registry {
 
     /// Checks the trait declaration `def` and registers it, replacing a
     /// trait of the same name.
+    ///
+    /// A declaration with problems is an `Ok`: [`Outcome::problems`] holds them, and
+    /// the registry stays unchanged.
     pub fn declare_trait(&self, ns: &Name, def: TraitDef) -> Result<Outcome, RegistryError> {
         self.state().put_trait(ns, def)
     }
@@ -1007,6 +1012,9 @@ impl Registry {
     /// `(namespace, package, declaration) -> outcome`: as
     /// [`Registry::declare_trait`], with the claim of the namespace for
     /// `package`, as [`Registry::declare_type_for`] states it.
+    ///
+    /// A declaration with problems is an `Ok`: [`Outcome::problems`] holds them, and
+    /// the registry stays unchanged.
     pub fn declare_trait_for(
         &self,
         ns: &Name,
@@ -1019,6 +1027,9 @@ impl Registry {
 
     /// Checks the function declaration `def` and registers it, replacing a
     /// function of the same name.
+    ///
+    /// A declaration with problems is an `Ok`: [`Outcome::problems`] holds them, and
+    /// the registry stays unchanged.
     pub fn declare_function(&self, ns: &Name, def: FunctionDef) -> Result<Outcome, RegistryError> {
         self.state().put_function(ns, def)
     }
@@ -1026,6 +1037,9 @@ impl Registry {
     /// `(namespace, package, declaration) -> outcome`: as
     /// [`Registry::declare_function`], with the claim of the namespace for
     /// `package`, as [`Registry::declare_type_for`] states it.
+    ///
+    /// A declaration with problems is an `Ok`: [`Outcome::problems`] holds them, and
+    /// the registry stays unchanged.
     pub fn declare_function_for(
         &self,
         ns: &Name,
@@ -1039,6 +1053,9 @@ impl Registry {
     /// `(namespace, declaration) -> outcome`: declares a workflow, whose steps
     /// call functions, generics, and constructors that the registry holds
     /// ([`check_workflow`]).
+    ///
+    /// A declaration with problems is an `Ok`: [`Outcome::problems`] holds them, and
+    /// the registry stays unchanged.
     pub fn declare_workflow(&self, ns: &Name, def: WorkflowDef) -> Result<Outcome, RegistryError> {
         self.state().put_workflow(ns, def)
     }
@@ -1046,6 +1063,9 @@ impl Registry {
     /// `(namespace, package, declaration) -> outcome`: as
     /// [`Registry::declare_workflow`], with the claim of the namespace for
     /// `package`, as [`Registry::declare_type_for`] states it.
+    ///
+    /// A declaration with problems is an `Ok`: [`Outcome::problems`] holds them, and
+    /// the registry stays unchanged.
     pub fn declare_workflow_for(
         &self,
         ns: &Name,
@@ -1200,6 +1220,9 @@ impl Registry {
 
     /// Registers an impl, replacing one of the same trait for the same
     /// target; whether the documents changed.
+    ///
+    /// A declaration with problems is an `Ok`: [`Outcome::problems`] holds them, and
+    /// the registry stays unchanged.
     pub fn declare_impl(&self, ns: &Name, def: ImplDef) -> Result<Outcome, RegistryError> {
         self.state().put_impl(ns, def)
     }
@@ -1207,6 +1230,9 @@ impl Registry {
     /// `(namespace, package, declaration) -> outcome`: as
     /// [`Registry::declare_impl`], with the claim of the namespace for
     /// `package`, as [`Registry::declare_type_for`] states it.
+    ///
+    /// A declaration with problems is an `Ok`: [`Outcome::problems`] holds them, and
+    /// the registry stays unchanged.
     pub fn declare_impl_for(
         &self,
         ns: &Name,

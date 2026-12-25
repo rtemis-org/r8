@@ -725,10 +725,8 @@ impl SortMemory {
             detail.push(format!("  {}", refusal.headline(&subject, s)));
         }
         let refusal = self.y.as_ref().map(|p| &p.refusal).or(self.x.as_ref());
-        let mut suggestions: Vec<Suggestion> = refusal
-            .and_then(|r| r.setting_suggestion(s))
-            .into_iter()
-            .collect();
+        let mut suggestions: Vec<Suggestion> =
+            refusal.and_then(|r| r.suggestion(s)).into_iter().collect();
         let names = |columns: &[String]| -> String {
             and_list(&columns.iter().map(|c| s.name(c)).collect::<Vec<_>>())
         };

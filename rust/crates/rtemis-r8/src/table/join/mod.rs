@@ -3529,10 +3529,7 @@ mod tests {
             r.headline(&RSyntax),
             "The join could not allocate 16.0 GiB for the rows of `x` and `y` of each row."
         );
-        assert_eq!(
-            r.expected(&RSyntax),
-            "an allocation that the allocator grants"
-        );
+        assert_eq!(r.expected(&RSyntax), "16.0 GiB of free memory");
         let received = format!("{:?}", r.received(&RSyntax));
         assert!(
             received.contains("16.0 GiB for the rows of `x` and `y` of each row; 2,000,000,000 rows of the result from the 1,000,000 rows of `x`"),
@@ -3541,7 +3538,7 @@ mod tests {
         assert!(
             r.suggestions(&RSyntax)
                 .iter()
-                .any(|s| s.gloss.starts_with("raise the setting \"memory_limit\""))
+                .any(|s| s.gloss.starts_with("use fewer rows or columns"))
         );
     }
 }

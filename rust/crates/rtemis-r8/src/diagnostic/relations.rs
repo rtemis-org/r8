@@ -1498,7 +1498,7 @@ impl Refusal for Relation {
                 format!("a type declared since `{parent}` last changed")
             }
             Relation::UnknownType { lookup, .. } => match lookup {
-                LookupKind::Registry => "a type that the registry holds",
+                LookupKind::Registry => "a type that a loaded package or this session declares",
                 LookupKind::Documents => "a type of the IR documents given",
                 LookupKind::File => "a type of the file's declarations",
             }
@@ -2804,7 +2804,7 @@ mod tests {
         assert_eq!(
             Diagnostic::refusal(&r, &s).render(&s),
             "`geo::Point` is not registered. [unknown_type]\n    \
-             Expected: a type that the registry holds\n    \
+             Expected: a type that a loaded package or this session declares\n    \
              Received: the R8 type `geo::Point`\n  \
              Suggestion: load the package that declares `geo::Point`, or declare it"
         );

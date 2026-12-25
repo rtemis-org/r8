@@ -1358,7 +1358,7 @@ impl Refusal for JoinRefusal {
                         s.name("y")
                     )));
                 }
-                out.extend(memory.setting_suggestion(s));
+                out.extend(memory.suggestion(s));
                 out
             }
             _ => Vec::new(),

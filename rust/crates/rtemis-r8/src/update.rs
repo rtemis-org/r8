@@ -657,10 +657,10 @@ impl Comparison<'_> {
         }
         if was.sensitive != is.sensitive {
             let (before, now) = match was.sensitive {
-                true => ("", "is not"),
-                false => ("not ", "is"),
+                true => ("", "no longer is"),
+                false => ("not ", "now is"),
             };
-            let message = format!("`{at}{name}` was {before}`sensitive`, and {now}");
+            let message = format!("`{at}{name}` was {before}marked sensitive and {now}");
             self.report("field_changed", of, Effect::None, message);
         }
     }

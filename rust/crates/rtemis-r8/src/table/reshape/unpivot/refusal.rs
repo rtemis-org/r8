@@ -796,7 +796,7 @@ impl Refusal for UnpivotRefusal {
                     s.name("x"),
                     s.call(&call("R8::filter", &[]))
                 ))];
-                out.extend(memory.setting_suggestion(s));
+                out.extend(memory.suggestion(s));
                 out
             }
             _ => Vec::new(),
