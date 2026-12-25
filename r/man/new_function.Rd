@@ -128,6 +128,16 @@ every parameter has a type and there is no \code{...}, which the declaration che
 \code{...} itself takes no type and no default (\code{params_dots_typed}).
 }
 
+\section{Declared again}{
+
+A name has one declaration, the last. A copy of a function whose declaration
+another with other parameters, defaults, rules, or guarantees, or another
+return type, has replaced is refused at its call (\code{function_declared_again}),
+before its body runs; one that differs in its body and descriptions alone runs
+its own body. A function without types and rules checks nothing at a call, so an
+old copy of it runs as it is.
+}
+
 \section{A body in Rust}{
 
 A function of a package whose body is exactly \code{\link[=rust]{rust()}}, alone or after the

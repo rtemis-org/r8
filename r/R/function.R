@@ -71,6 +71,14 @@
 #' every parameter has a type and there is no `...`, which the declaration checks.
 #' `...` itself takes no type and no default (`params_dots_typed`).
 #'
+#' @section Declared again:
+#' A name has one declaration, the last. A copy of a function whose declaration
+#' another with other parameters, defaults, rules, or guarantees, or another
+#' return type, has replaced is refused at its call (`function_declared_again`),
+#' before its body runs; one that differs in its body and descriptions alone runs
+#' its own body. A function without types and rules checks nothing at a call, so an
+#' old copy of it runs as it is.
+#'
 #' @section A body in Rust:
 #' A function of a package whose body is exactly [rust()], alone or after the
 #' statement that refuses the entries of `...` (`if (...length() > 0L)

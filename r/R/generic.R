@@ -199,6 +199,13 @@ generic_formals <- function(f) {
 #' belong to the generic's call: [r8method()] and [r8next_impl()] call a
 #' method without them.
 #'
+#' A generic declared again takes the new types and rules in each copy of it. A
+#' copy whose parameters have other names, another order, or other defaults
+#' than the last declaration's is refused at its call
+#' (`function_declared_again`). A generic without typed parameters and rules
+#' checks no argument at a call, so an old copy of it runs with its own
+#' defaults.
+#'
 #' A replacement generic, `generic("labels<-", params(x, value))`, is called
 #' as `labels(x) <- value`, which rebinds `x` to the method's result; the
 #' original value is unchanged. Its last argument is `value`, and each
