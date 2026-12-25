@@ -2882,7 +2882,7 @@ mod tests {
         let TypeDef::Table(t) = &mut doc.types[0] else {
             panic!("a table");
         };
-        t.columns[0].field.resolve = Some(Resolve::Context);
+        std::sync::Arc::make_mut(t).columns[0].field.resolve = Some(Resolve::Context);
         let errors = check_document(&doc);
         let got: Vec<(&str, &str)> = errors.iter().map(|e| (e.code, e.path.as_str())).collect();
         assert_eq!(got, [("resolve_position", "/types/0/columns/0/resolve")]);

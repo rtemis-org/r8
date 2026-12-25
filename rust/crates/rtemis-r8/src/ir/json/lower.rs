@@ -75,7 +75,7 @@ impl Lower<'_> {
         match t {
             TypeForm::Struct(s) => TypeDef::Struct(self.struct_def(s, path)),
             TypeForm::Enum(e) => TypeDef::Enum(self.enum_def(e, path)),
-            TypeForm::Table(t) => TypeDef::Table(self.table_def(t, path)),
+            TypeForm::Table(t) => self.table_def(t, path).into(),
         }
     }
 

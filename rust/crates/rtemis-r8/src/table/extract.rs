@@ -167,7 +167,7 @@ pub fn extract<'m, 'n>(
     }
     let raven = QualifiedName::parse(RAVEN).expect("a qualified name");
     let raven = match lookup.find(&raven) {
-        Some(TypeDef::Table(t)) => Some(t),
+        Some(TypeDef::Table(t)) => Some(&**t),
         _ => None,
     };
     let s = select(def, raven.unwrap_or(def), &|i| names.name(i), meta, columns);
@@ -430,7 +430,7 @@ mod tests {
         let raven = table("Raven", Vec::new(), true, Vec::new());
         Types(vec![(
             QualifiedName::parse(RAVEN).expect("a name"),
-            TypeDef::Table(raven),
+            raven.into(),
         )])
     }
 

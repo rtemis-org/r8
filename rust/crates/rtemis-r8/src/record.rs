@@ -2164,7 +2164,7 @@ pub(crate) fn r_type_def(r: &mut R) -> Res<TypeDef> {
     Ok(match r.u8()? {
         0 => TypeDef::Struct(r_struct(r)?),
         1 => TypeDef::Enum(r_enum(r)?),
-        2 => TypeDef::Table(r_table(r)?),
+        2 => r_table(r)?.into(),
         t => return Err(RecordError::Tag("type", t)),
     })
 }

@@ -9,9 +9,7 @@ use crate::diagnostic::{Kind, Object};
 use crate::ir::build::{
     Bounds, character, double, host_class, integer, logical, named_type, option, vec, with_na,
 };
-use crate::ir::{
-    ClassSystem, ColumnDef, FieldDef, FieldType, Literal, StructDef, TableDef, TypeDef,
-};
+use crate::ir::{ClassSystem, ColumnDef, FieldDef, FieldType, Literal, StructDef, TableDef};
 use crate::metadata::ColumnKind;
 use crate::name::Name;
 
@@ -123,8 +121,8 @@ fn described(name: &str, ty: FieldType, description: &str) -> ColumnDef {
 }
 
 /// A closed table type without rules.
-fn table(name: &str, description: &str, columns: Vec<ColumnDef>) -> TypeDef {
-    TypeDef::Table(TableDef {
+fn table(name: &str, description: &str, columns: Vec<ColumnDef>) -> TableDef {
+    TableDef {
         name: Name::new(name).expect("a name"),
         description: description.into(),
         version: 1,
@@ -132,7 +130,7 @@ fn table(name: &str, description: &str, columns: Vec<ColumnDef>) -> TypeDef {
         open: false,
         rules: Vec::new(),
         extensions: BTreeMap::new(),
-    })
+    }
 }
 
 /// A struct type without rules, whose fields are its own.
@@ -155,9 +153,7 @@ fn raven(own: &mut Own) {
         "R8's data frame: each column has one type, which R8 checks.",
         Vec::new(),
     );
-    if let TypeDef::Table(t) = &mut raven {
-        t.open = true;
-    }
+    raven.open = true;
     own.put_type(raven);
 }
 

@@ -247,7 +247,7 @@ impl Core {
         let doc = IrDocument::from_json(&ir.to_string(), &NoLookup).expect("the types");
         let docs = DocumentSet::from(vec![doc]);
         let def = |name: &str| match docs.find(&QualifiedName::parse(name).expect("a name")) {
-            Some(TypeDef::Table(t)) => t.clone(),
+            Some(TypeDef::Table(t)) => (**t).clone(),
             _ => panic!("a table"),
         };
         Core {

@@ -622,9 +622,9 @@ fn assigned_differs(
     };
     let def = TableDef {
         open: true,
-        ..def.clone()
+        ..(**def).clone()
     };
-    open.put_type(&ty.namespace, TypeDef::Table(def.clone()));
+    open.put_type(&ty.namespace, def.clone().into());
     let open = Snapshot::new(Arc::new(open));
     let x = owned(Json::new(&case["input"]), ty, &open)?;
     let (options, expect) = (&case["options"], &case["expect"]);

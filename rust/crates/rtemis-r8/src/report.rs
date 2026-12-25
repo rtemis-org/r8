@@ -920,7 +920,7 @@ mod text_tests {
         }]});
         let doc = crate::ir::IrDocument::from_json(&doc.to_string(), &NoLookup).unwrap();
         match doc.types.into_iter().next() {
-            Some(crate::ir::TypeDef::Table(t)) => t,
+            Some(crate::ir::TypeDef::Table(t)) => std::sync::Arc::unwrap_or_clone(t),
             _ => unreachable!("the document holds one table"),
         }
     }

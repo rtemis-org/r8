@@ -1226,6 +1226,7 @@ fn cleared(def: &TypeDef, strip: bool) -> TypeDef {
             }
         }
         TypeDef::Table(t) => {
+            let t = std::sync::Arc::make_mut(t);
             if strip {
                 t.description.clear();
                 t.extensions.clear();

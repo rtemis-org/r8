@@ -38,7 +38,7 @@ impl From<TypeDef> for RulesOf {
                 ..RulesOf::default()
             },
             TypeDef::Table(t) => RulesOf {
-                rules: t.rules,
+                rules: std::sync::Arc::unwrap_or_clone(t).rules,
                 ..RulesOf::default()
             },
             TypeDef::Enum(e) => RulesOf {

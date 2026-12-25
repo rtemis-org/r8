@@ -19,7 +19,7 @@ pub(super) fn snapshot(defs: impl IntoIterator<Item = TableDef>) -> Snapshot {
     let document = |namespace: &str, types: Vec<TableDef>| IrDocument {
         ir_version: IR_VERSION,
         namespace: name(namespace),
-        types: types.into_iter().map(TypeDef::Table).collect(),
+        types: types.into_iter().map(TypeDef::from).collect(),
         traits: Vec::new(),
         impls: Vec::new(),
         functions: Vec::new(),

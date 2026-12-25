@@ -347,7 +347,7 @@ fn raven(description: Option<&str>) -> TypeDef {
         panic!("a table type");
     };
     if let Some(d) = description {
-        raven.description = d.into();
+        std::sync::Arc::make_mut(&mut raven).description = d.into();
     }
     TypeDef::Table(raven)
 }

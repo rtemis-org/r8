@@ -16,8 +16,8 @@ use rtemis_r8_io::arguments::{
 };
 use rtemis_r8_io::memory::{Layout, MemoryRefused, ReadMemory, Source};
 use rtemis_r8_io::{
-    Categoricals, ColumnSpec, Csv, CsvError, Encoding, Kind, Limits, Options, Placed, Read, ReadOptions,
-    Replacement, Scalar, Zone, decode, number_text, read_stored,
+    Categoricals, ColumnSpec, Csv, CsvError, Encoding, Kind, Limits, Options, Placed, Read,
+    ReadOptions, Replacement, Scalar, Zone, decode, number_text, read_stored,
 };
 
 use super::declared::Declaring;

@@ -3,6 +3,8 @@
 //! packages and hosts carry declarations as typed values and the binary
 //! record of [`crate::record`].
 
+use std::sync::Arc;
+
 use super::check::DeclError;
 use super::decl::{EnumDef, FunctionDef, ImplDef, StructDef, TableDef, TraitDef};
 use super::workflow::WorkflowDef;
@@ -19,8 +21,15 @@ pub enum TypeDef {
     Struct(StructDef),
     /// An enum.
     Enum(EnumDef),
-    /// A table.
-    Table(TableDef),
+    /// A table. The definition is shared, so that a table of the type and a
+    /// copy of the declarations hold it without a copy of its columns.
+    Table(Arc<TableDef>),
+}
+
+impl From<TableDef> for TypeDef {
+    fn from(def: TableDef) -> TypeDef {
+        TypeDef::Table(Arc::new(def))
+    }
 }
 
 impl TypeDef {

@@ -49,7 +49,7 @@ fn document() -> IrDocument {
                 variants: Vec::new(),
                 extensions: BTreeMap::new(),
             }),
-            TypeDef::Table(TableDef {
+            TypeDef::from(TableDef {
                 name: name("T"),
                 description: String::new(),
                 version: 1,

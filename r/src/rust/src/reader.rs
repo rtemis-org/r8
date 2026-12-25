@@ -537,7 +537,7 @@ fn r8_declare(
                 extensions: BTreeMap::new(),
             })
         } else if kind == "table" || kind == "open_table" {
-            TypeDef::Table(TableDef {
+            TypeDef::from(TableDef {
                 name: n,
                 description: description.to_string(),
                 version,

@@ -79,7 +79,8 @@ impl Own {
         accepted(self.state.put_trait(&namespace(), def), &name);
     }
 
-    fn put_type(&mut self, def: TypeDef) {
+    fn put_type(&mut self, def: impl Into<TypeDef>) {
+        let def = def.into();
         let name = def.name().to_string();
         accepted(self.state.put_type(&namespace(), def), &name);
     }

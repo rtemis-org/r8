@@ -39,9 +39,9 @@ pub fn table(path: &Path) -> Typed {
         columns: Vec::new(),
         rules: Vec::new(),
         open: true,
-        ..def.clone()
+        ..(**def).clone()
     };
-    docs.put_type(&raven.namespace, TypeDef::Table(any));
+    docs.put_type(&raven.namespace, any.into());
     let docs = Snapshot::new(Arc::new(docs));
     let x = OwnedTable::from_file(&mut reader, None, &docs).expect("a table").0;
     Typed { x, ty, docs }

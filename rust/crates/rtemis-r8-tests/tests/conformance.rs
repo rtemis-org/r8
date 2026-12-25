@@ -2383,7 +2383,7 @@ fn run_bind(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         let Some(TypeDef::Table(def)) = docs.find(&q) else {
             return Some(format!("`{q}` is not a table of the suite's `ir`"));
         };
-        types.push((q, def));
+        types.push((q, &**def));
     }
     let documents: Vec<&Value> = inputs.iter().map(|t| &t["document"]).collect();
     if case.get("requires").is_some() {
