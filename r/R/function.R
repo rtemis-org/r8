@@ -1396,39 +1396,56 @@ register_function_record <- function(key, env, ...) {
     right = TRUE
   )
   f <- if (!is.na(frame)) sys.function(frame)
+  register_carried(key, f, function(record) register_records(list(record)))
+} # /R8::register_function_record
+
+
+# %% register_carried ----
+#' Register the declaration of an object that the session lacks
+#'
+#' @param key Character: The qualified name of the function or the workflow.
+#' @param f Function: The object, or `NULL`.
+#' @param register Function: Registers the record that the object carries.
+#'
+#' @return `NULL`, invisibly. An object without a record loads the package that
+#'   declares it; signals `r8_dispatch_error` where none registers it.
+#'
+#' @keywords internal
+#' @noRd
+register_carried <- function(key, f, register) {
   record <- attr(f, "r8_record")
-  if (is.null(record)) {
-    # The package that declares the function: the namespace of its closure,
-    # or the owner of its R8 namespace, whose name may differ from the
-    # package's (`Config/R8/namespace`).
-    pkg <- if (is.function(f)) declaring_package(environment(f)) else ""
-    if (!nzchar(pkg)) {
-      pkg <- r8_namespace_owner(sub("::.*$", "", key))
-    }
-    if (nzchar(pkg)) {
-      loaded <- tryCatch(
-        {
-          loadNamespace(pkg)
-          TRUE
-        },
-        error = function(e) e
-      )
-      if (isTRUE(loaded)) {
-        return(invisible(NULL))
-      }
-      r8_fail(
-        "function_package_load_failed",
-        key_text = key,
-        pkg = pkg,
-        condition = conditionMessage(loaded),
-        data = list(parent = loaded)
-      )
-    }
+  if (!is.null(record)) {
+    register(record)
+    return(invisible(NULL))
+  }
+  # The package that declares the object: the namespace of its closure, or the
+  # owner of its R8 namespace, whose name may differ from the package's
+  # (`Config/R8/namespace`).
+  pkg <- if (is.function(f)) declaring_package(environment(f)) else ""
+  if (!nzchar(pkg)) {
+    pkg <- r8_namespace_owner(sub("::.*$", "", key))
+  }
+  if (!nzchar(pkg)) {
     unregistered_function_abort(key)
   }
-  register_records(list(record))
+  loaded <- tryCatch(
+    {
+      loadNamespace(pkg)
+      TRUE
+    },
+    error = function(e) e
+  )
+  if (!isTRUE(loaded)) {
+    r8_fail(
+      "function_package_load_failed",
+      key_text = key,
+      pkg = pkg,
+      condition = conditionMessage(loaded),
+      data = list(parent = loaded)
+    )
+  }
   invisible(NULL)
-} # /R8::register_function_record
+} # /R8::register_carried
 
 
 # %% function_text ----

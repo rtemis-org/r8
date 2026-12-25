@@ -10,7 +10,10 @@ use extendr_api::prelude::*;
 use extendr_ffi::backports::get_closure_env;
 use extendr_ffi::{CAR, CDR, R_BaseEnv, R_compute_identical, Rboolean, SEXP, SEXPTYPE};
 use rtemis_r8::diagnostic::Diagnostic;
-use rtemis_r8::diagnostic::messages::declaration::{QuestionOutsideWorkflow, WorkflowNotRun};
+use rtemis_r8::diagnostic::messages::declaration::{
+    QuestionOutsideWorkflow, WorkflowNotRun, WorkflowRechecked,
+};
+use rtemis_r8::diagnostic::records::RecordHolder;
 use rtemis_r8::ir::build::{
     Body, ConstantKind, ConstantSpec, DefaultValue, Form, Found, GivenArgument, Line, Observed,
     OtherForm, UnheldConstant, WorkflowSpec, check_workflow_call, condition_failed,
@@ -19,10 +22,12 @@ use rtemis_r8::ir::build::{
 use rtemis_r8::ir::{CalcDef, DeclError, Logic};
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::problem::RSyntax;
+use rtemis_r8::registry::Recheck;
 
 use crate::builders::{
     Raised, body_spec, namespace_spec, refused_call, rules_spec, text_spec, type_spec, type_value,
 };
+use crate::declare::{ok_or_return, records_declared, refused, registry, registry_to_change};
 use crate::diagnostic::received_of;
 use crate::fieldtype::{deparse, field_type, in_dialect, is_atomic, logic, symbol_name};
 use crate::irde::from_r;
@@ -704,16 +709,77 @@ fn r8_new_workflow(call: Robj, reader: Robj) -> extendr_api::Result<Robj> {
     .into())
 }
 
-/// The refusal of a call of a workflow, `workflow_not_run`.
+/// The declaration record of a registered workflow, with those of the session's
+/// own declarations that it reaches (`Registry::workflow_record()`), or `NULL`.
 ///
 /// @param qname Character: The workflow's qualified name.
-/// @return The `r8_refused` list.
+/// @return Raw: The record.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_workflow_run_refusal(qname: &str) -> Robj {
+fn r8_workflow_record(qname: &str) -> Robj {
+    let q = QualifiedName::parse(qname).ok();
+    let record = q.and_then(|q| registry().workflow_record(&q));
+    record.map_or_else(Robj::default, |bytes| Robj::from(bytes.as_slice()))
+}
+
+/// Declares the record of a workflow that another session gave
+/// (`Registry::declare_workflow_record()`).
+///
+/// @param record Raw: The record.
+/// @return `NULL`, or the `r8_refused` list of the first problem.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_declare_workflow_record(record: &[u8]) -> extendr_api::Result<Robj> {
+    let entries = match rtemis_r8::record::decode(record) {
+        Ok(entries) => entries,
+        Err(e) => return Ok(refusal(&RecordHolder::TypeObject.record(&e, &RSyntax))),
+    };
+    records_declared(registry_to_change().declare_workflow_record(entries))
+}
+
+/// What the use of a workflow says: the message of the declarations that
+/// changed after it was declared and that its steps fit
+/// (`Registry::recheck_workflow()`), and the refusal of the use,
+/// `workflow_changed` or `workflow_not_run`.
+///
+/// @param qname Character: The workflow's qualified name.
+/// @return List: `messages`, the records of the messages, and `refusal`, the
+///   `r8_refused` list; `NULL` for a workflow that the session has not
+///   registered.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_workflow_use(qname: &str) -> extendr_api::Result<Robj> {
+    let Ok(q) = QualifiedName::parse(qname) else {
+        return Ok(Robj::default());
+    };
+    let checked = registry_to_change().recheck_workflow(&q);
+    let found = ok_or_return!(checked, refused);
+    let mut messages: Vec<Robj> = Vec::new();
     let qname = qname.to_string();
-    refusal(&Diagnostic::message(&WorkflowNotRun { qname }, &RSyntax))
+    let not_run = WorkflowNotRun {
+        qname: qname.clone(),
+    };
+    let said = match found {
+        None => return Ok(Robj::default()),
+        Some(Recheck::Refused(refused)) => refused.refusal(&RSyntax),
+        Some(Recheck::Changed(changed)) if !changed.is_empty() => {
+            let changed = changed.iter().map(ToString::to_string).collect();
+            let m = WorkflowRechecked { qname, changed };
+            let d = Diagnostic::message(&m, &RSyntax);
+            messages.push(crate::diagnostic::record_r(&d).into());
+            None
+        }
+        Some(_) => None,
+    };
+    let said = said.unwrap_or_else(|| Diagnostic::message(&not_run, &RSyntax));
+    Ok(list!(
+        messages = List::from_values(messages),
+        refusal = refusal(&said)
+    )
+    .into())
 }
 
 /// The refusal of `question()` outside a workflow, `question_outside_workflow`.
@@ -729,6 +795,8 @@ fn r8_question_refusal() -> Robj {
 extendr_module! {
     mod workflow;
     fn r8_new_workflow;
-    fn r8_workflow_run_refusal;
+    fn r8_workflow_record;
+    fn r8_declare_workflow_record;
+    fn r8_workflow_use;
     fn r8_question_refusal;
 }

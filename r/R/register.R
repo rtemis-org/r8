@@ -144,7 +144,7 @@ register_package <- function(ns, warn = TRUE) {
   # another kind, so the declarations replay in their order.
   pending <- list()
   for (e in entries) {
-    if (e[["kind"]] %in% c("type", "function")) {
+    if (e[["kind"]] %in% c("type", "function", "workflow")) {
       pending[[length(pending) + 1L]] <- e[["record"]]
       next
     }

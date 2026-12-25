@@ -297,6 +297,21 @@ impl State {
             })
     }
 
+    /// Whether the registry holds a declaration of the entry's name, equal to
+    /// the entry's or another.
+    fn holds_name(&self, e: &Entry) -> bool {
+        let docs = self.docs();
+        let of = |name: &Name| QualifiedName::new(e.namespace.clone(), name.clone());
+        match &e.declaration {
+            Declaration::Type(t) => TypeLookup::find(docs, &of(t.name())).is_some(),
+            Declaration::Trait(t) => TypeLookup::trait_of(docs, &of(&t.name)).is_some(),
+            Declaration::Function(f) => TypeLookup::function_of(docs, &of(&f.name)).is_some(),
+            Declaration::Impl(_) => self.holds(e),
+            Declaration::Workflow(w) => (docs.namespace(&e.namespace))
+                .is_some_and(|doc| doc.workflows.iter().any(|h| h.name == w.name)),
+        }
+    }
+
     fn bump_generation(&mut self) {
         self.generation += 1;
     }
@@ -1205,6 +1220,31 @@ impl Registry {
             }));
         }
         Ok((changed, problems))
+    }
+
+    /// Declares the entries of the record of a workflow that another session
+    /// gave ([`Registry::workflow_record`]). A declaration whose name the
+    /// registry holds stays as the registry holds it, and any other passes its
+    /// check. The workflow enters with the digests that its record holds and
+    /// without a check of its steps, so that [`Registry::recheck_workflow`] names
+    /// what differs between the sessions. Returns as
+    /// [`Registry::declare_records`].
+    pub fn declare_workflow_record(
+        &self,
+        mut entries: Vec<Entry>,
+    ) -> Result<(bool, Vec<BatchProblem>), RegistryError> {
+        {
+            let state = self.state();
+            entries.retain(|e| !state.holds_name(e));
+        }
+        let is_workflow = |e: &Entry| matches!(e.declaration, Declaration::Workflow(_));
+        let (workflows, others) = entries.into_iter().partition(is_workflow);
+        let (changed, problems) = self.declare_records(others, "", true)?;
+        if !problems.is_empty() {
+            return Ok((changed, problems));
+        }
+        let (put, _) = self.declare_records(workflows, "", false)?;
+        Ok((changed || put, problems))
     }
 
     /// The problems of whole namespaces, each document checked once: what a

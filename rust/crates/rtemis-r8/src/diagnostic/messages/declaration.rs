@@ -1555,8 +1555,27 @@ messages! {
             "The workflow `{}` does not fit the current {} of {}, which changed after the workflow was declared:\n{}\nDeclare the workflow again with steps that fit.",
             one_line(m.qname.clone()),
             if m.changed.len() == 1 { "declaration" } else { "declarations" },
-            crate::problem::and_list(&crate::problem::listed_names(&m.changed, s)),
+            one_line(crate::problem::and_list(&crate::problem::listed_qualified(&m.changed))),
             lines.join("\n")
+        )
+    };
+
+    /// A workflow whose steps fit declarations that changed after it was
+    /// declared.
+    WorkflowRechecked = "info_workflow_rechecked" {
+        /// The workflow's qualified name.
+        qname: String,
+        /// The qualified names of what changed, one at least.
+        changed: Vec<String>,
+    }
+    |m, _s| {
+        let one = m.changed.len() == 1;
+        format!(
+            "The workflow `{}` uses the current {} of {}, which changed after the workflow was declared. Its steps fit {}, and its hash changed.",
+            one_line(m.qname.clone()),
+            if one { "declaration" } else { "declarations" },
+            one_line(crate::problem::and_list(&crate::problem::listed_qualified(&m.changed))),
+            if one { "it" } else { "them" }
         )
     };
 

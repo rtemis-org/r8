@@ -903,7 +903,17 @@ pub fn or_list(items: &[String]) -> String {
 /// [`LISTED_NAMES`], then the number of the others (`3 others`), for
 /// [`and_list`] or an `or` list to join.
 pub fn listed_names(names: &[String], s: &dyn Syntax) -> Vec<String> {
-    let mut items: Vec<String> = names.iter().take(LISTED_NAMES).map(|n| s.name(n)).collect();
+    listed(names, |n| s.name(n))
+}
+
+/// [`listed_names`] for the qualified names of declarations, each written as it
+/// is.
+pub(crate) fn listed_qualified(names: &[String]) -> Vec<String> {
+    listed(names, |n| format!("`{n}`"))
+}
+
+fn listed(names: &[String], write: impl Fn(&String) -> String) -> Vec<String> {
+    let mut items: Vec<String> = names.iter().take(LISTED_NAMES).map(write).collect();
     if names.len() > LISTED_NAMES {
         items.push(others(names.len() - LISTED_NAMES));
     }

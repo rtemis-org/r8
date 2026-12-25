@@ -666,3 +666,79 @@ scenario(
     )
   }
 )
+
+scenario(
+  "E28",
+  "a package is updated and changes a function that a workflow calls",
+  situation = "A workflow of pb calls a function of pa. pa 2.0.0 adds a parameter with a default to the function, gives its parameter another name, or leaves the function out. pb is not installed again.",
+  risk = "pb does not load, or its workflow reads the function as it was and fails in the middle of a run.",
+  result = "pb loads in each case. The first use of the workflow names the function that changed: where the steps fit it, in a message, and where they do not, in the refusal.",
+  how = "installed",
+  code = {
+    pa <- function(formals, version) {
+      code <- if (!is.null(formals)) {
+        sprintf(
+          "half <- R8::new_function('half', function(%s) 1, return_type = R8::type_double())",
+          formals
+        )
+      }
+      path <- write_package(
+        tempfile("src"),
+        "pa",
+        c("other <- function() 1", code),
+        c("other", if (!is.null(formals)) "half"),
+        version = version
+      )
+      install_version(path)
+    }
+    x <- "x = R8::arg(R8::type_double())"
+    first <- pa(x, "1.0.0")
+    # `::` alone, so that pb loads beside a pa without the function.
+    pb <- install_version(
+      write_package(
+        tempfile("src"),
+        "pb",
+        c(
+          "w <- R8::new_workflow('w', function(x = R8::arg(R8::type_double())) {",
+          "  a <- pa::half(x = x)",
+          "})"
+        ),
+        "w"
+      ),
+      first
+    )
+    use <- c(
+      "say('load', { library(pb); 'loaded' })",
+      "use <- function() tryCatch(pb::w(1), error = function(e) class(e)[[1L]])",
+      "say('first', withCallingHandlers(use(), message = function(m) say('message', conditionMessage(m))))",
+      "say('second', use())",
+      "say('text', tryCatch(pb::w(1), error = conditionMessage))"
+    )
+    of <- function(lib) said(c(pb, lib), use)
+    not_run <- "^r8_error_workflow_not_run$"
+    same <- of(first)
+    expect_said(same, load = "^loaded$", first = not_run, second = not_run)
+    expect_false("message" %in% names(same))
+    expect_said(
+      of(pa(paste0(x, ", n = R8::arg(R8::type_double(), 2)"), "2.0.0")),
+      load = "^loaded$",
+      message = "`pa::half`, which changed after the workflow was declared",
+      first = not_run,
+      second = not_run
+    )
+    changed <- "^r8_error_workflow_changed$"
+    expect_said(
+      of(pa("y = R8::arg(R8::type_double())", "2.0.0")),
+      load = "^loaded$",
+      first = changed,
+      second = changed,
+      text = "`pa::half`.*\\[workflow_argument\\]"
+    )
+    expect_said(
+      of(pa(NULL, "2.0.0")),
+      load = "^loaded$",
+      first = changed,
+      text = "`pa::half`.*\\[workflow_callee\\]"
+    )
+  }
+)

@@ -437,6 +437,7 @@ pub static ENTRIES: &[Entry] = &[
     record("package_leaves_stale", Stale, Severity::Warning),
     record("text_roles_dropped", Kind::Text, Severity::Warning),
     record("print_implemented", Declaration, Severity::Info),
+    record("workflow_rechecked", OtherDeclaration, Severity::Info),
     record("path_empty", Argument, Severity::Error),
     record("value_problems_option", Value, Severity::Error),
     record("column_exists", Argument, Severity::Error),

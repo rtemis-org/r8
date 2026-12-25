@@ -546,3 +546,142 @@ test_that("`...` as an argument says to write each argument", {
     fixed = TRUE
   )
 })
+
+# Workflows of another session, and the second check.
+
+# The value of `expr`, which declares in the namespace `other`.
+in_other <- function(expr) {
+  op <- options(r8.namespace = "other")
+  on.exit(options(op))
+  expr
+}
+
+# The workflow `other::w` of the body `fn` over what `declare()` declares.
+workflow_over <- function(fn, declare) {
+  in_other({
+    environment(fn) <- list2env(declare(), parent = globalenv())
+    new_workflow("w", fn)
+  })
+}
+
+# The same, declared in a session that ends: the object as a file gives it to a
+# session that holds what `held()` declares.
+of_another_session <- function(fn, declare, held = function() NULL) {
+  token <- r8_registry_save()
+  w <- workflow_over(fn, declare)
+  file <- tempfile(fileext = ".rds")
+  on.exit(unlink(file))
+  # R warns that the search path of the test's functions holds R8.
+  suppressWarnings(saveRDS(w, file))
+  r8_registry_restore(token)
+  in_other(held())
+  readRDS(file)
+}
+
+# The declarations of the session that ends, and `half()` with another
+# parameter or another default.
+half_of <- function(fn) {
+  function() {
+    list(half = new_function("half", fn, return_type = type_double()))
+  }
+}
+half <- half_of(function(x = arg(type_double())) x / 2)
+half_twice <- half_of(function(
+  x = arg(type_double()),
+  n = arg(type_double(), 2)
+) {
+  x / n
+})
+half_renamed <- half_of(function(y = arg(type_double())) y / 2)
+halves <- function(x = arg(type_double())) {
+  a <- half(x = x)
+}
+
+test_that("a workflow of a saved session registers at its first use", {
+  token <- r8_registry_save()
+  on.exit(r8_registry_restore(token))
+  w <- of_another_session(halves, half)
+  expect_null(r8_workflow_ir("other::w"))
+  expect_error(w(1), class = "r8_error_workflow_not_run")
+  expect_identical(r8_workflow_ir("other::w")[["name"]], "w")
+  expect_identical(r8_function_ir("other::half")[["name"]], "half")
+  # The record holds the declarations that the workflow reaches, and no more.
+  expect_identical(attr(w, "r8_record"), r8_workflow_record("other::w"))
+})
+
+test_that("a first use names the declarations that differ in this session", {
+  token <- r8_registry_save()
+  on.exit(r8_registry_restore(token))
+  w <- of_another_session(halves, half, half_twice)
+  message <- expect_message(
+    expect_error(w(1), class = "r8_error_workflow_not_run"),
+    class = "r8_info_workflow_rechecked"
+  )
+  expect_match(conditionMessage(message), "`other::half`", fixed = TRUE)
+  # The session's own declaration stays, and the second use says nothing.
+  expect_length(r8_function_ir("other::half")[["params"]], 2L)
+  expect_no_message(expect_error(w(1), class = "r8_error_workflow_not_run"))
+})
+
+test_that("a use whose steps do not fit this session's declarations is refused", {
+  token <- r8_registry_save()
+  on.exit(r8_registry_restore(token))
+  w <- of_another_session(halves, half, half_renamed)
+  for (use in 1:2) {
+    e <- expect_error(w(1), class = "r8_error_workflow_changed")
+    expect_match(conditionMessage(e), "`other::half`", fixed = TRUE)
+    expect_match(conditionMessage(e), "[workflow_argument]", fixed = TRUE)
+  }
+  # Declared again, the workflow has its earlier use back.
+  in_other(half())
+  expect_error(w(1), class = "r8_error_workflow_not_run")
+})
+
+test_that("a declaration changed in one session is checked at the next use", {
+  token <- r8_registry_save()
+  on.exit(r8_registry_restore(token))
+  w <- workflow_over(halves, half)
+  expect_no_message(expect_error(w(1), class = "r8_error_workflow_not_run"))
+  in_other(half_twice())
+  expect_message(
+    expect_error(w(1), class = "r8_error_workflow_not_run"),
+    class = "r8_info_workflow_rechecked"
+  )
+  in_other(half_renamed())
+  expect_error(w(1), class = "r8_error_workflow_changed")
+})
+
+test_that("the record of a workflow holds the types and the traits of its session", {
+  token <- r8_registry_save()
+  on.exit(r8_registry_restore(token))
+  declare <- function() {
+    Dose <- new_struct("Dose", fields = list(mg = type_double()))
+    list(
+      Dose = Dose,
+      dose_of = new_function(
+        "dose_of",
+        function(x = arg(Dose)) x[["mg"]],
+        return_type = type_double()
+      )
+    )
+  }
+  fn <- function(mg = arg(type_double())) {
+    dose <- Dose(mg = mg)
+    out <- dose_of(dose)
+  }
+  w <- of_another_session(fn, declare)
+  expect_false(r8_is_registered("other::Dose"))
+  expect_error(w(1), class = "r8_error_workflow_not_run")
+  expect_true(r8_is_registered("other::Dose"))
+})
+
+test_that("a damaged record and an object without one are refused", {
+  token <- r8_registry_save()
+  on.exit(r8_registry_restore(token))
+  w <- of_another_session(halves, half)
+  damaged <- w
+  attr(damaged, "r8_record") <- as.raw(1:9)
+  expect_error(damaged(1), class = "r8_error")
+  attr(w, "r8_record") <- NULL
+  expect_error(w(1), class = "r8_error_function_unregistered")
+})

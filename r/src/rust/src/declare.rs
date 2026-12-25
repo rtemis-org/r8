@@ -18,7 +18,7 @@ use rtemis_r8::diagnostic::records::RecordHolder;
 use rtemis_r8::ir::TypeDef;
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::problem::RSyntax;
-use rtemis_r8::registry::{Registry, SaveToken};
+use rtemis_r8::registry::{BatchProblem, Registry, RegistryError, SaveToken};
 use rtemis_r8::rules::DocumentSet;
 
 use crate::construct::{record_dispatch_change, record_registry_change};
@@ -62,7 +62,7 @@ fn r8_declare_type(ir: Robj, namespace: crate::utf8::Utf8, qname: &str) -> Resul
 /// namespace where a snapshot holds them, so the snapshots that the binding keeps
 /// for its constructions and its checks of calls end first; a call that runs
 /// keeps its own.
-fn registry_to_change() -> &'static Registry {
+pub(crate) fn registry_to_change() -> &'static Registry {
     crate::construct::end_handles();
     crate::signature::end_snapshots();
     registry()
@@ -1252,10 +1252,15 @@ fn r8_declare_records(records: List, source: crate::utf8::Utf8, check: bool) -> 
         };
         all.extend(entries);
     }
-    let (c, problems) = ok_or_return!(
-        registry_to_change().declare_records(all, source, check),
-        refused
-    );
+    records_declared(registry_to_change().declare_records(all, source, check))
+}
+
+/// What the registry's declaration of records gives R: `NULL`, or the
+/// `r8_refused` list of `declaration_failed` or of the registry's refusal.
+pub(crate) fn records_declared(
+    declared: std::result::Result<(bool, Vec<BatchProblem>), RegistryError>,
+) -> Result<Robj> {
+    let (c, problems) = ok_or_return!(declared, refused);
     if c {
         record_dispatch_change();
     }

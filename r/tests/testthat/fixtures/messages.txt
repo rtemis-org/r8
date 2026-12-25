@@ -4296,3 +4296,30 @@ class: r8_error_rule_braces_not_one_expression r8_declaration_error r8_error err
 kind: declaration
 `{` in a rule must hold one expression, not 2; join conditions with `&&`, or write a rule for each. [rule_braces_not_one_expression]
 
+## workflow_changed (error)
+class: r8_error_workflow_changed r8_other_declaration_error r8_value_error r8_error error condition
+kind: other_declaration
+The workflow `pkg::w` does not fit the current declarations of `pkg::f` and `pkg::g`, which changed after the workflow was declared: [workflow_changed]
+- in step `a`, `x` is not a parameter of `f()` [workflow_argument]
+Declare the workflow again with steps that fit.
+
+## info_workflow_rechecked (info)
+class: r8_info_workflow_rechecked r8_info message condition
+kind: other_declaration
+The workflow `pkg::w` uses the current declaration of `pkg::f`, which changed after the workflow was declared. Its steps fit it, and its hash changed. [workflow_rechecked]
+
+## info_workflow_rechecked (info)
+class: r8_info_workflow_rechecked r8_info message condition
+kind: other_declaration
+The workflow `pkg::w` uses the current declarations of `pkg::f` and `pkg::g`, which changed after the workflow was declared. Its steps fit them, and its hash changed. [workflow_rechecked]
+
+## workflow_not_run (error)
+class: r8_error_workflow_not_run r8_declaration_error r8_error error condition
+kind: declaration
+`pkg::w()` did not run: this version of R8 declares workflows and does not run them. Run the lines of its body one by one. [workflow_not_run]
+
+## question_outside_workflow (error)
+class: r8_error_question_outside_workflow r8_declaration_error r8_error error condition
+kind: declaration
+`question()` works only in the body of a workflow. In the console, write the answer itself in place of the call, such as `agreed <- TRUE`. [question_outside_workflow]
+

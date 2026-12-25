@@ -697,6 +697,38 @@ fn a_loaded_workflow_is_checked_at_its_first_use() {
     assert_eq!(refused.problems[0].code, "workflow_callee");
 }
 
+/// The record of another session's workflow declares what this session lacks,
+/// leaves what it holds, and keeps the digests of the workflow, so that the
+/// second check names what differs.
+#[test]
+fn the_record_of_another_session_replaces_no_declaration() {
+    let ns = Name::new("pa").unwrap();
+    let built = Registry::new();
+    built.declare_function(&ns, function("count")).unwrap();
+    built.declare_workflow(&ns, workflow("w", COUNT)).unwrap();
+    let bytes = built.workflow_record(&q("pa::w")).unwrap();
+    let entries = || record::decode(&bytes).unwrap();
+    let again = |r: &Registry| r.recheck_workflow(&q("pa::w")).unwrap().unwrap();
+
+    let empty = Registry::new();
+    let (changed, problems) = empty.declare_workflow_record(entries()).unwrap();
+    assert!(changed && problems.is_empty());
+    assert!(matches!(again(&empty), Recheck::Same));
+    assert!(!empty.declare_workflow_record(entries()).unwrap().0);
+
+    let other = Registry::new();
+    let mut raised = function("count");
+    raised.version = 2;
+    other.declare_function(&ns, raised.clone()).unwrap();
+    assert!(other.declare_workflow_record(entries()).unwrap().0);
+    let docs = other.snapshot();
+    assert_eq!(docs.namespace(&ns).unwrap().functions, [raised]);
+    let Recheck::Changed(names) = again(&other) else {
+        panic!("the steps fit");
+    };
+    assert_eq!(names, [q("pa::count")]);
+}
+
 /// The record of a session's workflow holds the session's own declarations
 /// that it reaches, each before what names it, and leaves out a package's, so
 /// that another session declares it whole.

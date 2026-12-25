@@ -3735,13 +3735,36 @@ r8_words_of <- function(argument) .Call(wrap__r8_words_of, argument)
 #' @noRd
 r8_new_workflow <- function(call, reader) .Call(wrap__r8_new_workflow, call, reader)
 
-#' The refusal of a call of a workflow, `workflow_not_run`.
+#' The declaration record of a registered workflow, with those of the session's
+#' own declarations that it reaches (`Registry::workflow_record()`), or `NULL`.
 #'
 #' @param qname Character: The workflow's qualified name.
-#' @return The `r8_refused` list.
+#' @return Raw: The record.
 #' @keywords internal
 #' @noRd
-r8_workflow_run_refusal <- function(qname) .Call(wrap__r8_workflow_run_refusal, qname)
+r8_workflow_record <- function(qname) .Call(wrap__r8_workflow_record, qname)
+
+#' Declares the record of a workflow that another session gave
+#' (`Registry::declare_workflow_record()`).
+#'
+#' @param record Raw: The record.
+#' @return `NULL`, or the `r8_refused` list of the first problem.
+#' @keywords internal
+#' @noRd
+r8_declare_workflow_record <- function(record) .Call(wrap__r8_declare_workflow_record, record)
+
+#' What the use of a workflow says: the message of the declarations that
+#' changed after it was declared and that its steps fit
+#' (`Registry::recheck_workflow()`), and the refusal of the use,
+#' `workflow_changed` or `workflow_not_run`.
+#'
+#' @param qname Character: The workflow's qualified name.
+#' @return List: `messages`, the records of the messages, and `refusal`, the
+#'   `r8_refused` list; `NULL` for a workflow that the session has not
+#'   registered.
+#' @keywords internal
+#' @noRd
+r8_workflow_use <- function(qname) .Call(wrap__r8_workflow_use, qname)
 
 #' The refusal of `question()` outside a workflow, `question_outside_workflow`.
 #'
