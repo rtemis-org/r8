@@ -285,9 +285,21 @@ fn stored(x: &Literal, want: &FieldType) -> Literal {
     }
 }
 
+/// Whether `x` is one of the values that [`Never`] leaves out: a missing value,
+/// an empty container, or a container of these alone.
+fn is_empty_or_missing(x: &Literal) -> bool {
+    match x {
+        Literal::Null => true,
+        Literal::List(xs) => xs.iter().all(is_empty_or_missing),
+        Literal::Map(m) => m.iter().all(|(_, x)| is_empty_or_missing(x)),
+        Literal::Dense { data, .. } => data.iter().all(is_empty_or_missing),
+        _ => false,
+    }
+}
+
 /// The validator as the oracle: of the values that a type admits, every one
 /// satisfies the types that it always connects to, and none a type that it
-/// never does.
+/// never does, but for those of [`is_empty_or_missing`].
 #[test]
 fn the_validator_admits_what_a_connection_states() {
     let (types, values) = (types(), values());
@@ -302,12 +314,15 @@ fn the_validator_admits_what_a_connection_states() {
         for want in &types {
             let passed = (of.iter())
                 .filter(|x| admits(&stored(x, want), want))
-                .count();
+                .collect::<Vec<_>>();
             let found = connection(&NoLookup, have, want);
             counts[found as usize] += 1;
             match found {
-                Always => assert_eq!(passed, of.len(), "{have:?}\n{want:?}"),
-                Never => assert_eq!(passed, 0, "{have:?}\n{want:?}"),
+                Always => assert_eq!(passed.len(), of.len(), "{have:?}\n{want:?}"),
+                Never => assert!(
+                    passed.iter().all(|x| is_empty_or_missing(x)),
+                    "{have:?}\n{want:?}"
+                ),
                 Depends => {}
             }
         }
@@ -341,6 +356,16 @@ fn ranges_and_closed_sets_are_decided() {
         (text(&[]), text(&["b"]), Depends),
         (text(&["a"]), factor(&["b"], false, false), Never),
         (text(&["a"]), factor(&["a"], false, false), Depends),
+        (
+            factor(&["a"], false, true),
+            factor(&["b"], false, true),
+            Never,
+        ),
+        (
+            factor(&["a"], false, false),
+            factor(&["a", "b"], false, false),
+            Depends,
+        ),
         (text(&[]), free(), Never),
         (FieldType::Logical, integer(None, None), Never),
         (FieldType::Date, posixct(None, false), Never),
@@ -350,21 +375,43 @@ fn ranges_and_closed_sets_are_decided() {
     }
 }
 
-/// The null of an option satisfies an option alone, and an empty sequence
-/// every sequence that states no least length.
+/// Two types that only an empty container or a missing value satisfies never
+/// connect, at any depth and in any form of a container.
 #[test]
-fn what_an_absent_and_an_empty_value_satisfy() {
+fn an_empty_and_a_missing_value_connect_no_types() {
     let (a, b) = (FieldType::Logical, FieldType::Date);
+    let map = |t: &FieldType, keys: &[&str]| {
+        let FieldType::Character(keys) = text(keys) else {
+            unreachable!("a text")
+        };
+        FieldType::BtreeMap {
+            value: Box::new(t.clone()),
+            keys,
+        }
+    };
+    let any = |t: &FieldType| vec(t.clone(), None, None);
     for (have, want, expected) in [
         (a.clone(), option(a.clone()), Always),
         (option(a.clone()), a.clone(), Depends),
         (option(a.clone()), b.clone(), Never),
-        (option(a.clone()), option(b.clone()), Depends),
+        (option(a.clone()), option(b.clone()), Never),
+        (any(&option(a.clone())), any(&option(b.clone())), Never),
+        (any(&any(&a)), any(&any(&b)), Never),
+        (option(any(&a)), option(any(&b)), Never),
+        (map(&a, &[]), map(&b, &[]), Never),
+        (map(&a, &["k"]), map(&a, &["l"]), Never),
+        (map(&a, &["k"]), map(&a, &[]), Always),
+        (matrix(a.clone(), None), matrix(b.clone(), None), Never),
+        (any(&a), matrix(b.clone(), None), Never),
+        (any(&a), map(&b, &[]), Never),
+        (any(&a), matrix(a.clone(), None), Depends),
+        (factor(&["a"], false, true), option(b.clone()), Never),
+        (any(&integer(None, None)), any(&double(None, None)), Always),
         (a.clone(), option(b.clone()), Never),
         (
             vec(a.clone(), None, None),
             vec(b.clone(), None, None),
-            Depends,
+            Never,
         ),
         (
             vec(a.clone(), None, None),

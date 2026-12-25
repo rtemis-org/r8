@@ -48,19 +48,21 @@ pub enum Connection {
     Always,
     /// Some values may, so that the value decides.
     Depends,
-    /// No value does.
+    /// No value does, but for an empty container and a missing value, which
+    /// satisfy types that have nothing else in common: an empty sequence of
+    /// dates is a sequence of texts too, at any depth of vectors, maps,
+    /// matrices, arrays, and options. A step that gives dates to one that takes
+    /// texts is a mistake even where a run would meet an empty value.
     Never,
 }
 
 /// Whether a value of type `have` satisfies the type `want`, where a host
 /// passes the value itself, with its class, and not its document.
 ///
-/// [`Connection::Always`] and [`Connection::Never`] hold for every value in
-/// every host. A pair that the types do not decide is
-/// [`Connection::Depends`]:
+/// [`Connection::Always`] holds for every value in every host, and
+/// [`Connection::Never`] for every value but those that it names. A pair that
+/// the types do not decide is [`Connection::Depends`]:
 ///
-/// - A sequence of texts at one of numbers depends, unless a type states that
-///   it holds an item: the empty list of a host such as Python satisfies both.
 /// - One value at a sequence of its type, and a sequence at one value,
 ///   depend: a value of R is a vector of length one, and one of Python is not.
 /// - Two date-time types of other zones depend: a value may state no zone.
@@ -76,17 +78,12 @@ pub fn connection(lookup: &dyn TypeLookup, have: &FieldType, want: &FieldType) -
     }
     match (have, want) {
         // The null of an option satisfies every option.
-        (T::Option { inner: h }, T::Option { inner: w }) => {
-            always_or_depends(connection(lookup, h, w) == Always)
-        }
+        (T::Option { inner: h }, T::Option { inner: w }) => connection(lookup, h, w),
         (T::Option { inner }, w) => match connection(lookup, inner, w) {
-            Never if !w.factor_missing() => Never,
+            Never => Never,
             _ => Depends,
         },
-        (h, T::Option { inner }) => match connection(lookup, h, inner) {
-            Never if holds_missing(h) => Depends,
-            c => c,
-        },
+        (h, T::Option { inner }) => connection(lookup, h, inner),
         (T::SemiStructured | T::HostClass { .. }, _)
         | (_, T::SemiStructured | T::HostClass { .. }) => Depends,
         (T::Integer(_), T::Integer(_)) | (T::Double(_), T::Double(_)) => {
@@ -124,6 +121,11 @@ pub fn connection(lookup: &dyn TypeLookup, have: &FieldType, want: &FieldType) -
                 round_to_microsecond,
             },
         ) => always_or_depends(*round_to_microsecond || !rounds),
+        (T::Factor { levels: h, .. }, T::Factor { levels: w, .. })
+            if !h.iter().any(|l| w.contains(l)) =>
+        {
+            Never
+        }
         (T::Factor { .. }, T::Factor { .. }) => always_or_depends(is_column_within(have, want)),
         (T::FactorOpen { .. }, T::FactorOpen { .. }) => {
             always_or_depends(is_column_within(have, want))
@@ -145,10 +147,7 @@ pub fn connection(lookup: &dyn TypeLookup, have: &FieldType, want: &FieldType) -
             let (h_min, w_min) = (h_min.unwrap_or(0), w_min.unwrap_or(0));
             let below = |max: &Option<u32>, min: u32| max.is_some_and(|m| m < min);
             let items = connection(lookup, h, w);
-            if below(h_max, w_min)
-                || below(w_max, h_min)
-                || (items == Never && h_min.max(w_min) > 0)
-            {
+            if items == Never || below(h_max, w_min) || below(w_max, h_min) {
                 return Never;
             }
             let length = h_min >= w_min && w_max.is_none_or(|w| h_max.is_some_and(|h| h <= w));
@@ -174,7 +173,12 @@ pub fn connection(lookup: &dyn TypeLookup, have: &FieldType, want: &FieldType) -
         ) if w.is_scalar() => one_value(connection(lookup, element, w), *min_length, *max_length),
         (T::BtreeMap { value: h, keys: hk }, T::BtreeMap { value: w, keys: wk })
         | (T::IndexMap { value: h, keys: hk }, T::IndexMap { value: w, keys: wk }) => {
-            always_or_depends(connection(lookup, h, w) == Always && character_within(hk, wk))
+            let apart = (wk.values.as_ref()).is_some_and(|values| excludes(hk, values));
+            match connection(lookup, h, w) {
+                Never => Never,
+                _ if apart => Never,
+                items => always_or_depends(items == Always && character_within(hk, wk)),
+            }
         }
         (
             T::Matrix {
@@ -216,10 +220,26 @@ pub fn connection(lookup: &dyn TypeLookup, have: &FieldType, want: &FieldType) -
             T::Named { .. } | T::Subtype { .. } | T::Dyn { .. },
             T::Named { .. } | T::Subtype { .. } | T::Dyn { .. },
         ) => objects(lookup, have, want),
-        _ => match (Kind::of(lookup, have), Kind::of(lookup, want)) {
-            (Some(h), Some(w)) if !h.shares(w) => Never,
-            _ => Depends,
+        _ => match (items(have), items(want)) {
+            // Two containers of other forms.
+            (Some(h), Some(w)) if connection(lookup, h, w) == Never => Never,
+            _ => match (Kind::of(lookup, have), Kind::of(lookup, want)) {
+                (Some(h), Some(w)) if !h.shares(w) => Never,
+                _ => Depends,
+            },
         },
+    }
+}
+
+/// The type of the items of a container.
+fn items(t: &FieldType) -> Option<&FieldType> {
+    match t {
+        FieldType::Vec { element, .. }
+        | FieldType::Matrix { element, .. }
+        | FieldType::SparseMatrix { element, .. }
+        | FieldType::Array { element, .. } => Some(element),
+        FieldType::BtreeMap { value, .. } | FieldType::IndexMap { value, .. } => Some(value),
+        _ => None,
     }
 }
 
@@ -271,15 +291,6 @@ fn excludes(t: &CharacterType, texts: &[Box<str>]) -> bool {
     (t.values.as_ref()).is_some_and(|values| !values.iter().any(|v| texts.contains(v)))
 }
 
-/// Whether a value of `t`, which is no option, may hold missing values alone,
-/// which a host such as R reads as the null of an option.
-fn holds_missing(t: &FieldType) -> bool {
-    match t {
-        FieldType::Vec { element, .. } => element.admits_missing(),
-        t => t.factor_missing(),
-    }
-}
-
 /// The connection of one value and a sequence of `min` to `max` items, by the
 /// connection of the value and an item.
 fn one_value(item: Connection, min: Option<u32>, max: Option<u32>) -> Connection {
@@ -293,7 +304,8 @@ fn one_value(item: Connection, min: Option<u32>, max: Option<u32>) -> Connection
 /// The connection of two matrices or arrays, by that of their elements and the
 /// extents that each type states.
 fn sized<T: PartialEq>(element: Connection, sizes: &[(&Option<T>, &Option<T>)]) -> Connection {
-    if (sizes.iter()).any(|(h, w)| h.is_some() && w.is_some() && h != w) {
+    let apart = |(h, w): &(&Option<T>, &Option<T>)| h.is_some() && w.is_some() && h != w;
+    if element == Connection::Never || sizes.iter().any(apart) {
         return Connection::Never;
     }
     let within = sizes.iter().all(|(h, w)| w.is_none() || h == w);
