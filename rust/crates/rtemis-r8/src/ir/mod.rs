@@ -51,6 +51,7 @@ pub use decl::{
 };
 pub use document::{IR_VERSION, IrDocument, ReadError, TypeDef};
 pub use double::{ConstantError, Double};
+pub(crate) use failed::workflow_changed_refusal;
 pub use failed::{RulesOf, declaration_refusal};
 pub use fit::{Connection, connection, fits};
 pub use impl_key::ImplKey;

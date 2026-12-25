@@ -16,6 +16,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::compiled::Snapshot;
+use crate::identity::reached::{self, Provider, Reached, ReachedKind};
+use crate::ir::build::generic_trait;
 use crate::ir::build::held_by_generic;
 use crate::ir::{
     DeclError, FunctionDef, Holder, ImplDef, IrDocument, TraitDef, TypeDef, WorkflowDef,
@@ -100,6 +102,51 @@ impl Outcome {
     ) -> Option<crate::diagnostic::Diagnostic> {
         let r = self.refused.as_ref()?;
         crate::ir::declaration_refusal(&r.name.to_string(), &self.problems, Some(&r.rules), syntax)
+    }
+}
+
+/// What the second check of a workflow found, by
+/// [`Registry::recheck_workflow`].
+#[derive(Debug)]
+pub enum Recheck {
+    /// What the workflow reaches is as its check found it.
+    Same,
+    /// What it reaches changed and its steps fit it. The registry holds the
+    /// workflow with what it reaches, and so with another hash. The names are of
+    /// the declarations that changed, in the order of the hash, and none where
+    /// the workflow held no digests or where a provider alone changed.
+    Changed(Vec<QualifiedName>),
+    /// What it reaches changed and its steps do not fit it. The registry holds
+    /// the workflow as it was, to print, and its use is refused.
+    Refused(WorkflowRefused),
+}
+
+/// A workflow whose steps do not fit what changed.
+#[derive(Debug)]
+pub struct WorkflowRefused {
+    /// The workflow's qualified name.
+    pub name: QualifiedName,
+    /// The declarations that changed, in the order of the hash.
+    pub changed: Vec<QualifiedName>,
+    /// The problems of its check, with paths relative to the workflow.
+    pub problems: Vec<DeclError>,
+}
+
+impl WorkflowRefused {
+    /// The refusal `workflow_changed`, or `declaration_failed` where no
+    /// declaration changed; `None` without problems.
+    pub fn refusal(
+        &self,
+        syntax: &dyn crate::problem::Syntax,
+    ) -> Option<crate::diagnostic::Diagnostic> {
+        let (name, problems) = (self.name.to_string(), &self.problems);
+        if self.changed.is_empty() || problems.is_empty() {
+            return crate::ir::declaration_refusal(&name, problems, None, syntax);
+        }
+        let changed = &self.changed;
+        Some(crate::ir::workflow_changed_refusal(
+            &name, changed, problems, syntax,
+        ))
     }
 }
 
@@ -215,6 +262,8 @@ struct State {
     /// The declarations and their compiled types.
     snapshot: Arc<Snapshot>,
     owners: HashMap<String, Owner>,
+    /// The host that loads what is declared here, `None` for `rust`.
+    host: Option<Name>,
     aside: Aside,
     saved: Vec<Saved>,
     generation: u64,
@@ -493,10 +542,69 @@ impl State {
         }
     }
 
-    /// Puts a workflow and checks it whole ([`check_workflow`]), its steps against
-    /// the declarations that the registry holds; a workflow with problems is
-    /// undone.
-    fn put_workflow(&mut self, ns: &Name, def: WorkflowDef) -> Result<Outcome, RegistryError> {
+    /// Who provides the declarations of `namespace`: its owner, loaded by the
+    /// host of this registry, and `r8` for R8's own.
+    fn provider(&self, namespace: &Name) -> Provider {
+        let host = match &self.host {
+            _ if namespace.as_str() == base::NAMESPACE => Name::new("r8"),
+            Some(host) => Ok(host.clone()),
+            None => Name::new("rust"),
+        };
+        Provider {
+            host: host.expect("a valid name"),
+            package: match self.owners.get(namespace.as_str()) {
+                Some(Owner::Package(p)) => Some(p.as_str().into()),
+                _ => None,
+            },
+        }
+    }
+
+    /// What `def` reaches among the declarations that the registry holds.
+    fn reached(&self, def: &WorkflowDef) -> Vec<Reached> {
+        reached::reached(def, self.docs(), &|ns| self.provider(ns))
+    }
+
+    /// The second check of the workflow `q` ([`Registry::recheck_workflow`]).
+    fn recheck_workflow(&mut self, q: &QualifiedName) -> Result<Option<Recheck>, RegistryError> {
+        let docs = self.docs();
+        let Some(doc) = docs.namespace(&q.namespace) else {
+            return Ok(None);
+        };
+        let Some(index) = doc.workflows.iter().position(|w| w.name == q.name) else {
+            return Ok(None);
+        };
+        let held = &doc.workflows[index];
+        let current = self.reached(held);
+        if held.reached == current {
+            return Ok(Some(Recheck::Same));
+        }
+        let changed: Vec<QualifiedName> = (reached::changed(&held.reached, &current).into_iter())
+            .cloned()
+            .collect();
+        let problems = run_check(|| check_workflow(doc, index, docs))?;
+        if !problems.is_empty() {
+            let def = held.clone().signature();
+            let at = format!("/workflows/{index}");
+            return Ok(Some(Recheck::Refused(WorkflowRefused {
+                name: q.clone(),
+                changed,
+                problems: relative(problems, &at, Holder::Function(&def)),
+            })));
+        }
+        let def = WorkflowDef {
+            reached: current,
+            ..held.clone()
+        };
+        let _ = self.docs_mut().put_workflow(&q.namespace, def);
+        self.bump_generation();
+        Ok(Some(Recheck::Changed(changed)))
+    }
+
+    /// Puts a workflow with what it reaches and checks it whole
+    /// ([`check_workflow`]), its steps against the declarations that the registry
+    /// holds; a workflow with problems is undone.
+    fn put_workflow(&mut self, ns: &Name, mut def: WorkflowDef) -> Result<Outcome, RegistryError> {
+        def.reached = self.reached(&def);
         let held = self.docs().namespace(ns);
         if held.is_some_and(|doc| doc.workflows.contains(&def)) {
             return Ok(Outcome::default());
@@ -745,6 +853,36 @@ fn run_check(check: impl FnOnce() -> Vec<DeclError>) -> Result<Vec<DeclError>, R
         .map_err(|_| RegistryError::CheckPanicked)
 }
 
+/// Pushes the trait `found` onto `out` after its supertraits, each once, those
+/// alone whose namespace is `own`; `met` holds the names visited, so that a
+/// cycle ends.
+fn traits_first<'a>(
+    docs: &'a DocumentSet,
+    own: &dyn Fn(&Name) -> bool,
+    found: Option<(&'a Name, &'a TraitDef)>,
+    met: &mut Vec<(&'a Name, &'a Name)>,
+    out: &mut Vec<(&'a Name, &'a TraitDef)>,
+) {
+    let Some((ns, t)) = found.filter(|(ns, _)| own(ns)) else {
+        return;
+    };
+    if met.contains(&(ns, &t.name)) {
+        return;
+    }
+    met.push((ns, &t.name));
+    for s in &t.supertraits {
+        let held = docs.namespace(&s.namespace);
+        let t = held.and_then(|d| {
+            d.traits
+                .iter()
+                .find(|t| t.name == s.name)
+                .map(|t| (&d.namespace, t))
+        });
+        traits_first(docs, own, t, met, out);
+    }
+    out.push((ns, t));
+}
+
 /// One problem of a batch of declarations, with the qualified name of the
 /// declaration it belongs to.
 #[derive(Debug, Clone, PartialEq)]
@@ -778,6 +916,16 @@ impl Registry {
     /// belongs to the package `R8`.
     pub fn new() -> Registry {
         Registry::default()
+    }
+
+    /// `host -> registry`: as [`Registry::new`], for the declarations that
+    /// `host` loads, such as `r` or `python`, which a workflow's record states of
+    /// each declaration that the workflow reaches ([`Provider::host`]). The host
+    /// of [`Registry::new`] is `rust`.
+    pub fn with_host(host: Name) -> Registry {
+        let r = Registry::default();
+        r.state().host = Some(host);
+        r
     }
 
     /// The state; a lock poisoned by a panic elsewhere is recovered, since
@@ -876,6 +1024,77 @@ impl Registry {
     ) -> Result<Outcome, RegistryError> {
         self.state()
             .declare_for(ns, package, |s| s.put_workflow(ns, def))
+    }
+
+    /// `workflow -> what the second check found`: compares what the workflow `q`
+    /// reaches with what its check found, as a host does before the first use of
+    /// a workflow that a package's records or another session gave, and checks
+    /// its steps again where a declaration changed. `None` where the registry
+    /// holds no such workflow.
+    pub fn recheck_workflow(&self, q: &QualifiedName) -> Result<Option<Recheck>, RegistryError> {
+        self.state().recheck_workflow(q)
+    }
+
+    /// The record of the workflow `q`, after the declarations that it reaches
+    /// and that no package provides, so that another session declares them
+    /// first: the types with the types that they reach, the traits of the
+    /// generics, and the functions. A type, a trait, or a function of a package
+    /// is left out, since the package's own records declare it. The impls of a
+    /// generic are left out too.
+    pub fn workflow_record(&self, q: &QualifiedName) -> Option<Vec<u8>> {
+        let state = self.state();
+        let docs = state.docs();
+        let find = |w: &&WorkflowDef| w.name == q.name;
+        let w = (docs.namespace(&q.namespace)?.workflows.iter()).find(find)?;
+        let own = |ns: &Name| !matches!(state.owners.get(ns.as_str()), Some(Owner::Package(_)));
+        let mut types: Vec<QualifiedName> = Vec::new();
+        let mut traits: Vec<(&Name, &TraitDef)> = Vec::new();
+        let mut met = Vec::new();
+        let mut functions = Vec::new();
+        let mut add = |name: &QualifiedName| {
+            for r in docs.reachable_from(name) {
+                if own(&r.namespace) && !types.contains(&r) {
+                    types.push(r);
+                }
+            }
+        };
+        for r in w.reached.iter().filter(|r| own(&r.name.namespace)) {
+            match r.kind {
+                ReachedKind::Type => add(&r.name),
+                ReachedKind::Function => {
+                    let f = TypeLookup::function_of(docs, &r.name);
+                    functions.extend(f.map(|f| (&r.name.namespace, DeclarationRef::Function(f))));
+                }
+                ReachedKind::Generic => {
+                    let t = generic_trait(&r.name, docs);
+                    traits_first(docs, &own, t, &mut met, &mut traits);
+                }
+            }
+        }
+        // A trait declares every method, so the types of each go before it.
+        for (_, t) in &traits {
+            let mut named = Vec::new();
+            let fields = t.required_fields.iter().map(|f| &f.ty);
+            let methods = t.methods.iter().flat_map(|m| {
+                let result = match &m.return_type {
+                    Some(crate::ir::ReturnType::Type(t)) => Some(&**t),
+                    _ => None,
+                };
+                m.params.iter().filter_map(|p| p.ty()).chain(result)
+            });
+            for ty in fields.chain(methods) {
+                ty.collect_named_types(true, &mut named);
+            }
+            named.into_iter().for_each(&mut add);
+        }
+        let types = types.iter().filter_map(|n| {
+            TypeLookup::find(docs, n).map(|d| (&n.namespace, DeclarationRef::Type(d)))
+        });
+        let traits = (traits.into_iter()).map(|(ns, t)| (ns, DeclarationRef::Trait(t)));
+        let workflow = std::iter::once((&q.namespace, DeclarationRef::Workflow(w)));
+        Some(record::encode(
+            types.chain(traits).chain(functions).chain(workflow),
+        ))
     }
 
     /// The record of the function `q`, with the types that its parameters and

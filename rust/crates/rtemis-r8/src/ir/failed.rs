@@ -7,7 +7,8 @@ use super::decl::{FunctionDef, RuleDef, TraitDef, VariantDef, VariantKind};
 use super::document::TypeDef;
 use super::logic::Logic;
 use crate::diagnostic::Diagnostic;
-use crate::diagnostic::messages::declaration::DeclarationFailed;
+use crate::diagnostic::messages::declaration::{DeclarationFailed, WorkflowChanged};
+use crate::name::QualifiedName;
 use crate::problem::Syntax;
 
 /// The rules of a declaration, from which a problem at a rule's path shows
@@ -121,6 +122,28 @@ pub fn declaration_refusal(
         problems: super::check::problem_rows(problems, syntax),
         ..Diagnostic::message(&m, syntax)
     })
+}
+
+/// `(workflow, changed, problems, syntax) -> refusal`: the refusal
+/// `workflow_changed` of the workflow `qname`, whose steps do not fit the
+/// current declarations of `changed`, for the `problems` that its check found.
+pub(crate) fn workflow_changed_refusal(
+    qname: &str,
+    changed: &[QualifiedName],
+    problems: &[DeclError],
+    syntax: &dyn Syntax,
+) -> Diagnostic {
+    let m = WorkflowChanged {
+        qname: qname.to_string(),
+        changed: changed.iter().map(ToString::to_string).collect(),
+        messages: problems.iter().map(|e| e.message_in(syntax)).collect(),
+        codes: problems.iter().map(|e| e.code.to_string()).collect(),
+        paths: problems.iter().map(|e| e.path.clone()).collect(),
+    };
+    Diagnostic {
+        problems: super::check::problem_rows(problems, syntax),
+        ..Diagnostic::message(&m, syntax)
+    }
 }
 
 /// `(path, rules, syntax) -> text`: the expression of a rule that a

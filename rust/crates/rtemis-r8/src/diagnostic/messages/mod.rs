@@ -741,7 +741,7 @@ impl Wording for Requirement {
 
 /// The keys of the messages of several lines, each of which writes the texts
 /// in its lines through [`one_line`].
-const LINES: [&str; 7] = [
+const LINES: [&str; 8] = [
     "declaration_failed",
     "declarations_differ_exports",
     "document_types_unregistered",
@@ -749,6 +749,7 @@ const LINES: [&str; 7] = [
     "impl_signatures_differ",
     "package_declarations_disagree",
     "warn_compiled_against",
+    "workflow_changed",
 ];
 
 /// The keys of the messages that hold the text of an error raised by the code
@@ -1136,7 +1137,7 @@ mod tests {
                 "`{key}` is not a record of the catalog"
             );
         }
-        assert_eq!(seen.len(), 290);
+        assert_eq!(seen.len(), 291);
     }
 
     /// A document's unregistered types are worded by namespace, each in one

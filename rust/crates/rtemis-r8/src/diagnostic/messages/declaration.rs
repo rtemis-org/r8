@@ -1511,6 +1511,37 @@ messages! {
         format!("Declaration of `{}` failed:\n{}", one_line(m.qname.clone()), lines.join("\n"))
     };
 
+    /// A workflow is used after a type, a function, or a generic that it
+    /// reaches changed, and its steps do not fit the current declarations. The
+    /// facts of the problems hold one element for each.
+    WorkflowChanged = "workflow_changed" {
+        /// The workflow's qualified name.
+        qname: String,
+        /// The qualified names of what changed, one at least.
+        changed: Vec<String>,
+        /// The message of each problem.
+        messages: Vec<String>,
+        /// Its code.
+        codes: Vec<String>,
+        /// Its path.
+        paths: Vec<String>,
+    }
+    same_lengths(messages, codes, paths)
+    |m, s| {
+        let lines: Vec<String> = (m.messages.iter().zip(&m.codes).zip(&m.paths))
+            .map(|((text, code), path)| {
+                one_line(format!("- {}", crate::ir::problem_line_in(text, code, path, s)))
+            })
+            .collect();
+        format!(
+            "The workflow `{}` does not fit the current {} of {}, which changed after the workflow was declared:\n{}\nDeclare the workflow again with steps that fit.",
+            one_line(m.qname.clone()),
+            if m.changed.len() == 1 { "declaration" } else { "declarations" },
+            crate::problem::and_list(&crate::problem::listed_names(&m.changed, s)),
+            lines.join("\n")
+        )
+    };
+
     /// A converter's method is declared for an object that names no class.
     ConverterSourceInvalid = "converter_source_invalid" {
         /// The converter's target, by its qualified name.

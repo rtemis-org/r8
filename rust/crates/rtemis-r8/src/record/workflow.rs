@@ -5,6 +5,7 @@ use super::{
     R, RecordError, Res, W, r_literal, r_logic, r_param, r_path, r_positional, r_rule, r_type,
     w_literal, w_logic, w_param, w_rule, w_strs, w_type,
 };
+use crate::identity::{Digest, Provider, Reached, ReachedKind};
 use crate::ir::{
     Action, Argument, Branch, CalcDef, Callee, Constant, QuestionDef, Step, StepCall, StepValue,
     WorkflowDef,
@@ -19,6 +20,7 @@ pub(super) fn w_workflow(w: &mut W, def: &WorkflowDef) {
         return_type,
         rules,
         steps,
+        reached,
     } = def;
     w.name(name);
     w.str(description);
@@ -32,6 +34,29 @@ pub(super) fn w_workflow(w: &mut W, def: &WorkflowDef) {
     }
     w.seq(rules, w_rule);
     w.seq(steps, w_step);
+    w.seq(reached, w_reached);
+}
+
+/// A declaration that the workflow reaches: its kind, its qualified name, a flag
+/// byte, bit 0 where its digest follows and bit 1 where its package does, and
+/// the host.
+fn w_reached(w: &mut W, r: &Reached) {
+    let Reached {
+        kind,
+        name,
+        digest,
+        provider: Provider { host, package },
+    } = r;
+    w.u8(*kind as u8);
+    w.qn(name);
+    w.u8(u8::from(digest.is_some()) | u8::from(package.is_some()) << 1);
+    if let Some(d) = digest {
+        w.0.extend_from_slice(d.bytes());
+    }
+    w.name(host);
+    if let Some(p) = package {
+        w.str(p);
+    }
 }
 
 fn w_step(w: &mut W, step: &Step) {
@@ -184,6 +209,38 @@ pub(super) fn r_workflow(r: &mut R) -> Res<WorkflowDef> {
         return_type,
         rules: r.seq(5, r_rule)?,
         steps: r.seq(3, r_step)?,
+        reached: r.seq(8, r_reached)?,
+    })
+}
+
+fn r_reached(r: &mut R) -> Res<Reached> {
+    let kind = match r.u8()? {
+        0 => ReachedKind::Type,
+        1 => ReachedKind::Function,
+        2 => ReachedKind::Generic,
+        t => return Err(RecordError::Tag("reached", t)),
+    };
+    let name = r.qn()?;
+    let f = r.flags(0b11, "reached")?;
+    let digest = if f & 1 != 0 {
+        let (d, rest) = r.b.split_first_chunk().ok_or(RecordError::Truncated)?;
+        r.b = rest;
+        Some(Digest(*d))
+    } else {
+        None
+    };
+    Ok(Reached {
+        kind,
+        name,
+        digest,
+        provider: Provider {
+            host: r.name()?,
+            package: if f & 2 != 0 {
+                Some(r.str()?.into())
+            } else {
+                None
+            },
+        },
     })
 }
 

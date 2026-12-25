@@ -390,19 +390,38 @@ fn undeclared(lookup: &dyn TypeLookup) -> NoStep {
     NoStep::Undeclared(callables(lookup))
 }
 
+/// The method of `t` that a [`Callee::Generic`] of the name `q` calls.
+fn method_of<'a>(t: &'a TraitDef, q: &QualifiedName) -> Option<&'a MethodDef> {
+    (t.methods.iter()).find(|m| m.name.host_identifier() == q.name.as_str())
+}
+
 /// `(generic, lookup) -> method`: the method that a [`Callee::Generic`] names:
 /// that of the trait of its name, as each generic has, or that of any trait of
 /// the namespace.
-pub(super) fn generic_method<'a>(
+pub(crate) fn generic_method<'a>(
     q: &QualifiedName,
     lookup: &'a dyn TypeLookup,
 ) -> Option<&'a MethodDef> {
-    let of =
-        |t: &'a TraitDef| (t.methods.iter()).find(|m| m.name.host_identifier() == q.name.as_str());
-    lookup.trait_of(q).and_then(of).or_else(|| {
-        (lookup.held_documents().into_iter())
-            .filter(|d| d.namespace == q.namespace)
-            .find_map(|d| d.traits.iter().find_map(of))
+    (lookup.trait_of(q).and_then(|t| method_of(t, q)))
+        .or_else(|| generic_trait(q, lookup).and_then(|(_, t)| method_of(t, q)))
+}
+
+/// `(generic, lookup) -> trait`: the trait whose method [`generic_method`]
+/// finds, with its namespace, among the documents that `lookup` holds.
+pub(crate) fn generic_trait<'a>(
+    q: &QualifiedName,
+    lookup: &'a dyn TypeLookup,
+) -> Option<(&'a Name, &'a TraitDef)> {
+    let docs = lookup.held_documents().into_iter();
+    let mut all = (docs.filter(|d| d.namespace == q.namespace))
+        .flat_map(|d| d.traits.iter().map(move |t| (&d.namespace, t)))
+        .filter(|(_, t)| method_of(t, q).is_some());
+    let first = all.next()?;
+    let named = |(_, t): &(&Name, &TraitDef)| t.name == q.name;
+    Some(if named(&first) {
+        first
+    } else {
+        all.find(named).unwrap_or(first)
     })
 }
 

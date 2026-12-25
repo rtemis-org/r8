@@ -540,6 +540,7 @@ impl Lower<'_> {
             steps: (w.steps.into_iter().enumerate())
                 .map(|(i, s)| self.step(s, &format!("{path}/steps/{i}/value")))
                 .collect(),
+            reached: Vec::new(),
         }
     }
 

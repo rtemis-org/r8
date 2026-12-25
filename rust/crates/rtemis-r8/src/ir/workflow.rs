@@ -10,6 +10,7 @@ use super::decl::{FunctionDef, ParamDef, ReturnType, RuleDef, Typed};
 use super::literal::Literal;
 use super::logic::{FieldPath, Logic};
 use super::types::FieldType;
+use crate::identity::Reached;
 use crate::name::{Name, QualifiedName};
 
 /// `new_workflow()`: a workflow, called by its name with typed arguments.
@@ -35,6 +36,11 @@ pub struct WorkflowDef {
     /// The steps, in the order of the body's lines. The value of the last is
     /// the workflow's result.
     pub steps: Vec<Step>,
+    /// What the workflow reaches, as the check of its steps found it: each
+    /// type, function, and generic with its own digest and who provides it
+    /// ([`crate::identity::reached`]). Empty for a declaration that no registry
+    /// has checked, and left out of a document.
+    pub reached: Vec<Reached>,
 }
 
 impl WorkflowDef {
@@ -257,6 +263,7 @@ mod tests {
                 inherited_from: None,
             }],
             steps: Vec::new(),
+            reached: Vec::new(),
         };
         let f = def.signature();
         assert_eq!((&f.name, &f.description), (&def.name, &def.description));

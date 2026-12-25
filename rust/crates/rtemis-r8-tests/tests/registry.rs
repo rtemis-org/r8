@@ -2,10 +2,11 @@
 //! saved states that restore the documents and the owners, in order.
 
 use rtemis_r8::compiled::Snapshot;
+use rtemis_r8::identity::workflow_hash;
 use rtemis_r8::ir::{FunctionDef, IrDocument, TypeDef, WorkflowDef};
 use rtemis_r8::name::{Name, QualifiedName};
-use rtemis_r8::record::{Declaration, Entry};
-use rtemis_r8::registry::{Outcome, Registry, RegistryError};
+use rtemis_r8::record::{self, Declaration, Entry};
+use rtemis_r8::registry::{Outcome, Recheck, Registry, RegistryError};
 use rtemis_r8::rules::TypeLookup;
 
 fn ty(json: &str) -> TypeDef {
@@ -518,10 +519,9 @@ fn a_workflow_is_checked_against_the_registry() {
     let path = "/steps/0/value/args/0/value";
     assert_eq!(codes(&out), [("workflow_source", path)]);
     let held = r.snapshot();
-    assert_eq!(
-        held.namespace(&ns).unwrap().workflows,
-        [workflow("w", COUNT)]
-    );
+    let held = &held.namespace(&ns).unwrap().workflows;
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0].steps, workflow("w", COUNT).steps);
     // The parameters have the checks of a function's.
     let mut twice = workflow("v", ASK);
     twice.params.push(twice.params[0].clone());
@@ -558,6 +558,211 @@ fn a_batch_declares_its_workflows_last() {
     assert!(!changed);
     assert_eq!(problems[0].name, "pa::v");
     assert_eq!(problems[0].problem.code, "workflow_callee");
+}
+
+/// The provider of each declaration that `pa::w` reaches, `host` and package.
+fn providers(r: &Registry) -> Vec<(String, String, Option<String>)> {
+    let docs = r.snapshot();
+    let w = &docs.namespace(&Name::new("pa").unwrap()).unwrap().workflows[0];
+    (w.reached.iter())
+        .map(|x| {
+            let p = &x.provider;
+            let package = p.package.as_deref().map(str::to_string);
+            (x.name.to_string(), p.host.to_string(), package)
+        })
+        .collect()
+}
+
+/// The registry states who provides what a workflow reaches: its host, and the
+/// package that owns the namespace, none for a session's own.
+#[test]
+fn a_workflow_states_who_provides_what_it_reaches() {
+    let ns = Name::new("pa").unwrap();
+    let entry = |host: &str, package: Option<&str>| {
+        let package = package.map(str::to_string);
+        vec![("pa::count".to_string(), host.to_string(), package)]
+    };
+    let r = Registry::new();
+    r.declare_function(&ns, function("count")).unwrap();
+    r.declare_workflow(&ns, workflow("w", COUNT)).unwrap();
+    assert_eq!(providers(&r), entry("rust", None));
+    let r = Registry::with_host(Name::new("r").unwrap());
+    r.declare_function_for(&ns, "pkg_pa", function("count"))
+        .unwrap();
+    r.declare_workflow_for(&ns, "pkg_pa", workflow("w", COUNT))
+        .unwrap();
+    assert_eq!(providers(&r), entry("r", Some("pkg_pa")));
+}
+
+/// The second check of a workflow: nothing where what it reaches is the same,
+/// its new hash and the names of what changed where its steps fit, and its
+/// refusal where they do not, with the workflow left to print.
+#[test]
+fn a_workflow_is_checked_again_after_what_it_reaches_changed() {
+    let r = Registry::new();
+    let ns = Name::new("pa").unwrap();
+    let w = q("pa::w");
+    assert!(r.recheck_workflow(&w).unwrap().is_none());
+    let count = |param: &str| {
+        let mut f = pa(&format!(
+            r#""functions": [{{"name": "count", "version": 1,
+                "params": [{{"name": "{param}", "type": {{"kind": "double"}}}}],
+                "return_type": {{"kind": "double"}}}}]"#
+        ));
+        f.functions.remove(0)
+    };
+    let hash = || {
+        let docs = r.snapshot();
+        workflow_hash(&docs.namespace(&ns).unwrap().workflows[0])
+    };
+    r.declare_function(&ns, function("count")).unwrap();
+    r.declare_workflow(&ns, workflow("w", COUNT)).unwrap();
+    let (first, generation) = (hash(), r.generation());
+    let again = || r.recheck_workflow(&w).unwrap().unwrap();
+    assert!(matches!(again(), Recheck::Same));
+    assert_eq!(r.generation(), generation);
+
+    r.declare_function(&ns, count("x")).unwrap();
+    assert_eq!(hash(), first);
+    let Recheck::Changed(names) = again() else {
+        panic!("the workflow fits the function");
+    };
+    assert_eq!(names, [q("pa::count")]);
+    let second = hash();
+    assert_ne!(second, first);
+    assert!(matches!(again(), Recheck::Same));
+
+    r.declare_function(&ns, count("y")).unwrap();
+    for _ in 0..2 {
+        let found = again();
+        let Recheck::Refused(refused) = found else {
+            panic!("the function has no parameter `x`: {found:?}");
+        };
+        assert_eq!(refused.changed, [q("pa::count")]);
+        assert_eq!(refused.problems[0].code, "workflow_argument");
+        let d = refused.refusal(&rtemis_r8::problem::Neutral).unwrap();
+        assert_eq!(d.code, "workflow_changed");
+        assert_eq!(
+            d.headline,
+            "The workflow `pa::w` does not fit the current declaration of `pa::count`, which changed after the workflow was declared:"
+        );
+        let detail = d.detail.unwrap();
+        let lines: Vec<&str> = detail.lines().collect();
+        assert_eq!(lines.len(), 2);
+        assert!(lines[0].starts_with("- in step `a`, `x` is not a parameter"));
+        assert_eq!(lines[1], "Declare the workflow again with steps that fit.");
+        assert_eq!(hash(), second);
+    }
+}
+
+/// A package's records are put without a check, with the digests that they
+/// hold, and the second check names each declaration that changed since, in the
+/// order of the hash, one that is gone among them.
+#[test]
+fn a_loaded_workflow_is_checked_at_its_first_use() {
+    let ns = Name::new("pa").unwrap();
+    let built = Registry::new();
+    let two = |f: &str| COUNT.replace("count", f);
+    let mut def = workflow("w", &two("b"));
+    let first = workflow("w", &two("a")).steps.remove(0);
+    def.steps.insert(0, first);
+    def.steps[1].name = Name::new("c").unwrap();
+    for f in ["b", "a"] {
+        built.declare_function(&ns, function(f)).unwrap();
+    }
+    assert!(built.declare_workflow(&ns, def).unwrap().changed);
+    let bytes = built.workflow_record(&q("pa::w")).unwrap();
+    let load = |keep: fn(&Declaration) -> bool, others: &[&str]| {
+        let r = Registry::new();
+        let mut entries = record::decode(&bytes).unwrap();
+        entries.retain(|e| keep(&e.declaration));
+        r.declare_records(entries, "", false).unwrap();
+        for f in others {
+            let mut f = function(f);
+            f.version = 2;
+            r.declare_function(&ns, f).unwrap();
+        }
+        r.recheck_workflow(&q("pa::w")).unwrap().unwrap()
+    };
+    assert!(matches!(load(|_| true, &[]), Recheck::Same));
+    let Recheck::Changed(names) = load(|_| true, &["b", "a"]) else {
+        panic!("the steps fit");
+    };
+    assert_eq!(names, [q("pa::a"), q("pa::b")]);
+    let gone = |d: &Declaration| matches!(d, Declaration::Workflow(_));
+    let Recheck::Refused(refused) = load(gone, &["b"]) else {
+        panic!("`pa::a` is gone");
+    };
+    assert_eq!(refused.changed, [q("pa::a"), q("pa::b")]);
+    assert_eq!(refused.problems[0].code, "workflow_callee");
+}
+
+/// The record of a session's workflow holds the session's own declarations
+/// that it reaches, each before what names it, and leaves out a package's, so
+/// that another session declares it whole.
+#[test]
+fn the_record_of_a_workflow_holds_the_sessions_own_declarations() {
+    let ns = Name::new("pa").unwrap();
+    let r = Registry::new();
+    let doc = pa(r#""types": [
+            {"kind": "struct", "name": "Inner", "version": 1, "fields": []},
+            {"kind": "struct", "name": "T", "version": 1,
+             "fields": [{"name": "i", "type": {"kind": "named", "name": "pa::Inner"}}]},
+            {"kind": "struct", "name": "Unread", "version": 1, "fields": []}],
+        "traits": [
+            {"name": "Super", "methods": [{"name": "s", "params": ["x"]}]},
+            {"name": "Tr", "supertraits": ["pa::Super"],
+             "methods": [{"name": "m", "params": ["x"], "return_type": {"kind": "double"}}]}],
+        "functions": [
+            {"name": "count", "version": 1, "params": ["x"],
+             "return_type": {"kind": "named", "name": "pa::T"}}]"#);
+    for t in doc.types {
+        assert!(r.declare_type(&ns, t).unwrap().changed);
+    }
+    for t in doc.traits {
+        assert!(r.declare_trait(&ns, t).unwrap().changed);
+    }
+    for f in doc.functions {
+        assert!(r.declare_function(&ns, f).unwrap().changed);
+    }
+    let other = Name::new("pb").unwrap();
+    r.declare_function_for(&other, "pkg_pb", function("theirs"))
+        .unwrap();
+    let mut w = workflow("w", COUNT);
+    for (name, callee) in [
+        ("b", COUNT.replace("pa::count", "pb::theirs")),
+        (
+            "c",
+            COUNT.replace(
+                r#""function", "name": "pa::count""#,
+                r#""generic", "name": "pa::m""#,
+            ),
+        ),
+    ] {
+        let mut step = workflow("w", &callee).steps.remove(0);
+        step.name = Name::new(name).unwrap();
+        w.steps.push(step);
+    }
+    let out = r.declare_workflow(&ns, w).unwrap();
+    assert!(out.changed, "{:?}", out.problems);
+    let bytes = r.workflow_record(&q("pa::w")).unwrap();
+    let entries = record::decode(&bytes).unwrap();
+    let names: Vec<_> = (entries.iter())
+        .map(|e| e.declaration.name().unwrap().to_string())
+        .collect();
+    assert_eq!(names, ["Inner", "T", "Super", "Tr", "count", "w"]);
+    let another = Registry::new();
+    another
+        .declare_function_for(&other, "pkg_pb", function("theirs"))
+        .unwrap();
+    assert_eq!(
+        another.declare_records(entries, "", true),
+        Ok((true, vec![]))
+    );
+    let again = another.recheck_workflow(&q("pa::w")).unwrap().unwrap();
+    assert!(matches!(again, Recheck::Same));
+    assert_eq!(another.workflow_record(&q("pa::w")).unwrap(), bytes);
+    assert!(r.workflow_record(&q("pa::count")).is_none());
 }
 
 /// A workflow shares its name with no function, type, trait, or generic of its

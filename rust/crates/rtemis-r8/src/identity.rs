@@ -138,7 +138,13 @@
 //! - The hash of a trait is the SHA-256 of `"R8TH"` and the trait
 //!   ([`trait_hash`]).
 //! - The digest of a workflow is the SHA-256 of `"R8WD"` and the workflow
-//!   ([`workflow_digest`]), whose form [`workflow`] states.
+//!   ([`workflow_digest`]), whose form [`workflow`] states. The hash of a
+//!   workflow is the SHA-256 of `"R8WH"`, that digest, and the types, the
+//!   functions, and the generics that it reaches, each with its own digest,
+//!   which [`reached`] states ([`workflow_hash`]).
+//! - A function's own digest is the SHA-256 of `"R8FD"` and the function
+//!   ([`function_digest`]); a generic's is that of `"R8GD"`, its qualified name,
+//!   and its method ([`generic_digest`]).
 //! - The digest of a rule is the SHA-256 of `"R8RL"` and the rule, its ID
 //!   and description included ([`rule_digest`]); the digest of what a rule
 //!   requires is that of `"R8RQ"` and its invariant and condition alone
@@ -162,9 +168,14 @@ use crate::ir::{
 use crate::name::QualifiedName;
 use crate::rules::TypeLookup;
 
+pub mod reached;
 #[cfg(test)]
 mod tests;
 pub mod workflow;
+pub use reached::{
+    Provider, Reached, ReachedKind, function_digest, generic_digest, workflow_hash,
+    workflow_hash_preimage,
+};
 pub use workflow::{workflow_digest, workflow_preimage};
 
 /// A SHA-256 digest, written `sha256:<hex>` at export.

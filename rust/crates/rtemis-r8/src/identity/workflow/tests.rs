@@ -45,6 +45,7 @@ fn workflow(steps: Vec<Step>) -> WorkflowDef {
         return_type: None,
         rules: Vec::new(),
         steps,
+        reached: Vec::new(),
     }
 }
 

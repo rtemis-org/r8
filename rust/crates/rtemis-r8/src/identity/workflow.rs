@@ -49,6 +49,7 @@ impl Form {
             return_type,
             rules,
             steps,
+            reached: _,
         } = def;
         self.str(name.as_str());
         self.seq(params, Self::param);

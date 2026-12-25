@@ -42,6 +42,7 @@ mod trait_def;
 mod type_parts;
 
 pub use body::{Body, Form, Found, GivenArgument, Line, OtherForm};
+pub(crate) use body::{generic_method, generic_trait};
 pub use function::{
     BodyDispatch, BodySpec, BuiltDeclaration, DeclarationDiagnostic, FunctionSpec, Instruction,
     NamespaceSpec, ReturnUse, check_function, function,

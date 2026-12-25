@@ -8,7 +8,7 @@ mod common;
 
 use std::path::{Path, PathBuf};
 
-use rtemis_r8::identity::{Digest, declaration_hash};
+use rtemis_r8::identity::{Digest, Provider, Reached, ReachedKind, declaration_hash};
 use rtemis_r8::ir::{
     Action, Argument, BaseElement, BaseShape, Bound, Callee, CharacterType, ClassSystem, ColumnDef,
     Constant, DoubleType, FieldDef, FieldType, HostDefault, ImplDef, ImplMethod, IntegerType,
@@ -727,6 +727,25 @@ fn sample_workflow() -> WorkflowDef {
     .unwrap()
 }
 
+/// What a workflow reaches: an entry of each kind. One has no digest, one has a
+/// package, and one comes from a host that this version does not name.
+fn sample_reached() -> Vec<Reached> {
+    let of = |kind, at: &str, digest: Option<u8>, host: &str, package: Option<&str>| Reached {
+        kind,
+        name: q(at),
+        digest: digest.map(|b| Digest([b; 32])),
+        provider: Provider {
+            host: name(host),
+            package: package.map(Into::into),
+        },
+    };
+    vec![
+        of(ReachedKind::Type, "ns::Sample", Some(1), "r", None),
+        of(ReachedKind::Function, "ns::clip", None, "julia", None),
+        of(ReachedKind::Generic, "R8::map", Some(2), "r8", Some("R8")),
+    ]
+}
+
 fn sample_record() -> (Name, Vec<Entry>) {
     let ns = name("ns");
     let mut entries = vec![
@@ -777,7 +796,10 @@ fn sample_record() -> (Name, Vec<Entry>) {
     }
     entries.push(Entry {
         namespace: ns.clone(),
-        declaration: Declaration::Workflow(sample_workflow()),
+        declaration: Declaration::Workflow(WorkflowDef {
+            reached: sample_reached(),
+            ..sample_workflow()
+        }),
     });
     (ns, entries)
 }
@@ -839,7 +861,13 @@ fn the_golden_record_of_the_current_format_reads_and_writes_back() {
         &rtemis_r8::rules::NoLookup,
     )
     .unwrap();
-    let decoded = record::decode(&golden).unwrap();
+    let mut decoded = record::decode(&golden).unwrap();
+    // A document leaves out what a workflow reaches.
+    for e in &mut decoded {
+        if let Declaration::Workflow(w) = &mut e.declaration {
+            assert_eq!(std::mem::take(&mut w.reached), sample_reached());
+        }
+    }
     assert_eq!(document_of(&name("ns"), &decoded), expected);
     // The header names the writer; the payload from the checksum on is the
     // format's bytes, which the current encoder reproduces.
@@ -1232,12 +1260,14 @@ fn the_reserved_flags_of_a_question_are_refused() {
     )
     .unwrap();
     let ns = name("ns");
-    // The question is the record's last part, and its flags the last byte.
+    // The flags of the question are the last byte before the count of what the
+    // workflow reaches.
     let bytes = record::encode([(&ns, DeclarationRef::Workflow(&def))]);
     assert!(record::decode(&bytes).is_ok());
     for flags in [1, 2] {
         let mut b = bytes.clone();
-        *b.last_mut().unwrap() = flags;
+        let at = b.len() - 2;
+        b[at] = flags;
         assert_eq!(
             record::decode(&reseal(b)),
             Err(RecordError::Tag("question", flags))
@@ -1263,6 +1293,7 @@ fn a_workflow_that_nests_too_deep_is_refused() {
                 args: vec![("x".into(), argument)],
             })),
         }],
+        reached: Vec::new(),
     };
     let mut list = Constant::List(Vec::new());
     let mut named = Argument::Named(Vec::new());
