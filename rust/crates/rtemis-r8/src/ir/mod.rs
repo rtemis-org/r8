@@ -31,6 +31,7 @@ mod tagged;
 mod tags;
 pub(crate) mod types;
 mod variant;
+mod workflow;
 
 pub use check::ambiguity_error;
 pub(crate) use check::extension_value_invalid_error;
@@ -66,3 +67,7 @@ pub use number::{EXACT_DOUBLE, Number};
 pub use references::Reference;
 pub use tags::check_tags;
 pub use types::{Bound, CharacterType, DoubleType, FieldType, IntegerType, Pattern, Resolve};
+pub use workflow::{
+    Action, Argument, Branch, CalcDef, Callee, Constant, QuestionDef, Step, StepCall, StepValue,
+    WorkflowDef,
+};

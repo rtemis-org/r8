@@ -137,6 +137,8 @@
 //!   ([`method_formals_digest`]).
 //! - The hash of a trait is the SHA-256 of `"R8TH"` and the trait
 //!   ([`trait_hash`]).
+//! - The digest of a workflow is the SHA-256 of `"R8WD"` and the workflow
+//!   ([`workflow_digest`]), whose form [`workflow`] states.
 //! - The digest of a rule is the SHA-256 of `"R8RL"` and the rule, its ID
 //!   and description included ([`rule_digest`]); the digest of what a rule
 //!   requires is that of `"R8RQ"` and its invariant and condition alone
@@ -162,6 +164,8 @@ use crate::rules::TypeLookup;
 
 #[cfg(test)]
 mod tests;
+pub mod workflow;
+pub use workflow::{workflow_digest, workflow_preimage};
 
 /// A SHA-256 digest, written `sha256:<hex>` at export.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
