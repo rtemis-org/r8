@@ -20,6 +20,7 @@ use crate::call::FUNCTIONS;
 use crate::log::{FileUse, Log};
 use crate::output::{Bound, Sink};
 use crate::refusal::{self as refuse, Refusal};
+use crate::script::Saved;
 use crate::value::{Value, is_scalar};
 
 /// The syntax in which the shell words its messages.
@@ -66,6 +67,8 @@ impl<'a> Run<'a> {
 pub struct Session {
     bindings: Vec<(Box<str>, Value)>,
     log: Log,
+    /// The files that the session saved.
+    pub(crate) saved: Saved,
     /// The declarations, of r8's functions among them.
     pub(crate) declarations: Arc<Snapshot>,
 }
@@ -82,6 +85,7 @@ impl Session {
         Session {
             bindings: Vec::new(),
             log: Log::default(),
+            saved: Saved::default(),
             declarations: Registry::new().snapshot(),
         }
     }

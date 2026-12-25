@@ -455,9 +455,12 @@ impl Session {
         for name in ["file", "descriptor"] {
             if let (Some(path), Some(at)) = (arguments.string(name), arguments.place(name)) {
                 run.files.push(FileUse {
-                    place: place_of(&files::expanded(path)),
+                    path: path.into(),
+                    from: std::env::current_dir().unwrap_or_default(),
+                    place: place_of(&*files::expanded(path)),
                     at,
                     is_written: c.name().name().starts_with("write"),
+                    is_replaced: arguments.flag("overwrite"),
                 });
             }
         }

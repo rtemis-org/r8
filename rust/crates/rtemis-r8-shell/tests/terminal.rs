@@ -262,6 +262,48 @@ fn a_semicolon_goes_to_the_shell_of_the_system() {
     std::fs::remove_dir_all(&directory).expect("the directory");
 }
 
+/// `:save` writes a relative path as seen from the directory that `; cd` went to, and
+/// Tab gives it a name of the session.
+#[test]
+fn a_saved_file_reads_from_the_directory_at_the_time() {
+    let directory = std::env::temp_dir().join(format!("r8-saved-{}", std::process::id()));
+    std::fs::create_dir_all(directory.join("inner")).expect("a directory");
+    std::fs::write(directory.join("labs.csv"), "id,crp\n1,2.5\n").expect("a file");
+    let mut screen = Screen::new(&directory, 100);
+    for line in [
+        "file = \"labs.csv\"",
+        "labs = read_table(\"labs.csv\")",
+        "; cd inner",
+        "; true",
+        "high = labs |> filter(crp > 1)",
+        ":save clean.r8 high",
+    ] {
+        screen.wait_for("r8> ");
+        screen.press(&format!("{line}\r"));
+    }
+    screen.wait_for("Wrote 2 of 3 statements to clean.r8.");
+    screen.wait_for("and 1 path was rewritten to start there.");
+    screen.wait_for("1 command of the system's shell was left out.");
+    let text = std::fs::read_to_string(directory.join("inner/clean.r8")).expect("the file");
+    let read = "# %% labs\nlabs = read_table(\"../labs.csv\")\n";
+    assert!(text.starts_with(read), "{text}");
+    for line in [
+        "; cd ..",
+        "again = read_table(@file)",
+        "; cd inner",
+        ":save again.r8",
+    ] {
+        screen.wait_for("r8> ");
+        screen.press(&format!("{line}\r"));
+    }
+    screen.wait_for("since statement 4, `again = read_table(@file)`, ran, and");
+    screen.wait_for("r8> ");
+    screen.press(":log\r");
+    screen.wait_for("3  high = labs |> filter(crp > 1)  (reads 2)");
+    drop(screen);
+    std::fs::remove_dir_all(&directory).expect("the directory");
+}
+
 /// Tab lists the functions that have help, also where it comes in one read with
 /// the key before it, and an answer without a completion draws nothing. The help
 /// has its headings in bold, but at a terminal that is `dumb`.

@@ -34,21 +34,32 @@ impl Entry {
     pub fn reads(&self) -> &[usize] {
         &self.reads
     }
+
+    /// The files that the statement read and wrote.
+    pub(crate) fn files(&self) -> &[FileUse] {
+        &self.files
+    }
 }
 
 /// A file that a statement read or wrote.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FileUse {
+    /// The path that the statement gave.
+    pub path: Box<str>,
+    /// The directory of r8 at the time.
+    pub from: PathBuf,
     /// The place of the file, whole, whatever directory r8 goes to later.
     pub place: PathBuf,
     /// The part of the statement's text that gives the path.
     pub at: SourceSpan,
     pub is_written: bool,
+    /// Whether the statement can replace the file, by `overwrite = true`.
+    pub is_replaced: bool,
 }
 
 /// The place of the file `path`, with its links followed where the file exists.
-pub(crate) fn place_of(path: &str) -> PathBuf {
-    let path = Path::new(path);
+pub(crate) fn place_of(path: impl AsRef<Path>) -> PathBuf {
+    let path = path.as_ref();
     let place = path.canonicalize().or_else(|_| std::path::absolute(path));
     place.unwrap_or_else(|_| path.to_path_buf())
 }

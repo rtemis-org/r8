@@ -27,6 +27,7 @@ mod log;
 mod methods;
 mod output;
 mod refusal;
+mod script;
 mod select;
 mod session;
 mod suggest;

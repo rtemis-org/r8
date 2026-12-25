@@ -412,7 +412,9 @@ fn wrapped(lead: &str, text: &str) -> String {
 }
 
 /// The commands and the keys of the prompt, each with what it does.
-const COMMANDS: [(&str, &str); 6] = [
+const COMMANDS: [(&str, &str); 8] = [
+    (":log", "lists the statements that ran"),
+    (":save", "writes them to a file, as in `:save clean.r8`"),
     (":quit", "ends r8, as Ctrl-D does"),
     (
         "Enter",
@@ -519,10 +521,12 @@ mod tests {
         let session = Session::new();
         for topic in FUNCTIONS.iter().chain(&[""]) {
             let text = session.help(topic).expect("a help").to_string();
-            // `join()` takes ten arguments, and `read_table()` thirteen.
+            // `join()` takes ten arguments, and `read_table()` thirteen; the overview
+            // lists every function and command.
             let most = match *topic {
                 "read_table" => 39,
                 "join" => 36,
+                "" => 32,
                 _ => 30,
             };
             assert!(
