@@ -79,7 +79,7 @@ impl<'a> Access<'a> for Columns<'a> {
     fn semi_structured(self) -> Read<SemiNode<'a, Self>> {
         refused()
     }
-    fn host_class(self, _host: &str, _class: &str) -> Read<()> {
+    fn host_class(self, _host: &str, _class: &str, _package: Option<&str>) -> Read<()> {
         refused()
     }
     fn vec(self, _element: &FieldType) -> Read<usize> {
@@ -227,7 +227,7 @@ fn main() {
     let table = Columns::Table(&data);
     let chosen = RowRule::filter(&condition, &fields, &NoLookup)
         .expect("the filter compiles")
-        .choose(table, rows)
+        .choose(table, rows, false)
         .expect("the rows evaluate")
         .expect("no row errs");
     println!("# rows {rows}, chosen {}", chosen.rows.len());
@@ -237,7 +237,7 @@ fn main() {
         }),
         ("filter_call", &|| {
             let f = RowRule::filter(&condition, &fields, &NoLookup).unwrap();
-            black_box(f.choose(table, rows).unwrap().unwrap());
+            black_box(f.choose(table, rows, false).unwrap().unwrap());
         }),
         ("rule_compile", &|| {
             black_box(RowRule::compile(&rule, &fields, &NoLookup).unwrap());

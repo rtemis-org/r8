@@ -273,7 +273,7 @@ impl Core {
 
     /// The rows where the condition holds.
     pub fn choose<L: Layout>(&self, x: &L, v: &[f64], rule: &RowRule) -> Vec<u32> {
-        let rows = rule.choose(Node::Table(Key::Texts(x), v), v.len());
+        let rows = rule.choose(Node::Table(Key::Texts(x), v), v.len(), false);
         rows.expect("the rows evaluate").expect("no row errs").rows
     }
 

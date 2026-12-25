@@ -13,10 +13,10 @@ use rtemis_r8::rules::{ChosenFor, MissingRows};
 use rtemis_r8::table::extract::{ExtractCall, Rows};
 
 use super::{
-    Held, IndexPart, call_threads, choose, chosen_by, dry_run_columns, extracted_value, is_refusal,
-    not_asked_refusal, not_held_refusal_of, refusal, with_threads,
+    Held, IndexPart, Mode, call_threads, choose, chosen_by, dry_run_columns, extracted_value,
+    is_refusal, not_asked_refusal, not_held_refusal_of, refusal, with_threads,
 };
-use crate::rview::inherits;
+use crate::rview::{inherits, int_elt};
 
 /// The row of `r8filter()` among R8's functions whose bodies are in Rust
 /// (`crate::exports::r8_register_own()`): its body, which the routine `native`
@@ -85,21 +85,24 @@ unsafe extern "C" fn filter_dry_run(
 
 /// A call of `r8filter()`, read from its checked arguments: the table value
 /// `x` and its table `h`, the rule, a list of the one `rule()` value as the
-/// reader of rules takes it, and the threads of the call.
+/// reader of rules takes it, and the threads and the verbosity of the call.
 struct Call {
     x: SEXP,
     h: Held,
     rule: Robj,
     threads: i32,
+    verbosity: i32,
 }
 
 impl Call {
     /// `f` on the call's threads, which the user's interrupt and R's time
-    /// limits end where the table is long.
+    /// limits end where the table is long. At `verbosity = 0` the call is marked
+    /// silent while `f` runs, so that it counts no row for a message.
     fn run(
         &self,
         f: impl FnOnce() -> Result<std::result::Result<Robj, Robj>>,
     ) -> Result<std::result::Result<Robj, Robj>> {
+        let _mode = Mode::of_call(self.verbosity, false, false, false);
         crate::interrupt::interruptible(self.x, || with_threads(self.threads, f))
     }
 
@@ -198,5 +201,6 @@ fn read_call(
         h,
         rule,
         threads,
+        verbosity: int_elt(arg(3), 0),
     }))
 }
