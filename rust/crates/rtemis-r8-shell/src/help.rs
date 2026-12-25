@@ -14,7 +14,8 @@ use crate::session::{SYNTAX, Session};
 /// The characters in a line of the help.
 const WIDTH: usize = 80;
 
-/// What a function does, and two calls of it over the tables `labs` and `sites`.
+/// What a function does, and two calls of it over the tables `labs` and `sites`: for
+/// a function that takes a table, the regular call, then the call in a pipeline.
 struct About {
     name: &'static str,
     does: &'static str,
@@ -43,31 +44,28 @@ const HELP: [About; 10] = [
         "write_table",
         "writes a table to a CSV, TSV, or Parquet file",
         [
-            "labs |> write_table(\"copy.csv\")",
+            "write_table(labs, \"copy.csv\")",
             "labs |> write_table(\"copy.csv\", overwrite = true)",
         ],
     ),
     about(
         "filter",
         "keeps the rows where a condition is true",
-        [
-            "labs |> filter(crp > 10)",
-            "labs |> filter(site == \"north\" && !is_missing(crp))",
-        ],
+        ["filter(labs, crp > 10)", "labs |> filter(crp > 10)"],
     ),
     about(
         "select",
         "keeps the columns that a list names",
         [
+            "select(labs, [\"id\", \"crp\"])",
             "labs |> select([\"id\", \"crp\"])",
-            "labs |> select([\"id\"])",
         ],
     ),
     about(
         "drop",
         "leaves out the columns that a list names",
         [
-            "labs |> drop([\"age\"])",
+            "drop(labs, [\"age\", \"visit\"])",
             "labs |> drop([\"age\", \"visit\"])",
         ],
     ),
@@ -75,40 +73,40 @@ const HELP: [About; 10] = [
         "rename",
         "gives columns new names",
         [
-            "labs |> rename([\"id\"], [\"patient\"])",
-            "labs |> rename(from = [\"id\", \"crp\"], to = [\"patient\", \"crp_mg_l\"])",
+            "rename(labs, [\"id\", \"crp\"], [\"patient\", \"crp_mg_l\"])",
+            "labs |> rename([\"id\", \"crp\"], [\"patient\", \"crp_mg_l\"])",
         ],
     ),
     about(
         "set",
         "adds columns, or replaces them, by calculations",
         [
+            "set(labs, {log_crp: log(crp), is_high: crp > 10})",
             "labs |> set({log_crp: log(crp), is_high: crp > 10})",
-            "labs |> set({above_mean: crp - mean(crp, skip_missing = true)}, by = [\"site\"])",
         ],
     ),
     about(
         "sort",
         "orders the rows",
         [
-            "labs |> sort([\"site\", \"age\"])",
-            "labs |> sort([\"crp\"], descending = [\"crp\"])",
+            "sort(labs, [\"site\", \"crp\"], descending = [\"crp\"])",
+            "labs |> sort([\"site\", \"crp\"], descending = [\"crp\"])",
         ],
     ),
     about(
         "summarize",
         "computes one row for each group of rows",
         [
+            "summarize(labs, {n: n(), mean_age: mean(age)}, by = [\"site\"])",
             "labs |> summarize({n: n(), mean_age: mean(age)}, by = [\"site\"])",
-            "labs |> summarize({highest: max(crp, skip_missing = true)})",
         ],
     ),
     about(
         "join",
         "adds the columns of another table to the rows with the same key",
         [
+            "join(labs, sites, by = [\"site\"])",
             "labs |> join(sites, by = [\"site\"])",
-            "labs |> join(sites, by = [\"site\"], how = \"inner\")",
         ],
     ),
 ];
@@ -120,15 +118,12 @@ pub(crate) fn purpose(function: &str) -> &'static str {
     about.map_or("", |a| a.does)
 }
 
-/// An example of `function` that shows the form of its arguments.
-pub(crate) fn example(function: &str) -> Option<&'static str> {
+/// The first example of `function`, which takes a table, as a pipeline writes it;
+/// `None` for a function that takes no table.
+pub(crate) fn example(function: &str) -> Option<String> {
     let about = HELP.iter().find(|a| a.name == function)?;
-    // The second of `sort()` shows both of its lists.
-    match function {
-        "read_table" => None,
-        "sort" => Some(about.examples[1]),
-        _ => Some(about.examples[0]),
-    }
+    let arguments = about.examples[0].strip_prefix(&format!("{function}(labs, "))?;
+    Some(format!("labs |> {function}({arguments}"))
 }
 
 impl Session {
@@ -431,6 +426,7 @@ mod tests {
         let text = help.to_string();
         for line in [
             "filter keeps the rows where a condition is true.",
+            "  filter(labs, crp > 10)",
             "  labs |> filter(crp > 10)",
             "  x          a table, which `|>` can give",
             "  rule       a condition on the columns",
@@ -454,6 +450,22 @@ mod tests {
             ]
         );
         assert_eq!(session.help("\"filter\""), session.help("filter()"));
+    }
+
+    #[test]
+    fn a_function_of_a_table_shows_its_call_then_the_pipeline() {
+        for a in HELP.iter().filter(|a| a.name != "read_table") {
+            let [call, pipeline] = a.examples;
+            assert!(call.starts_with(&format!("{}(labs, ", a.name)), "{call}");
+            let piped = example(a.name).expect("an example");
+            // The second call of `write_table()` writes the file of the first again.
+            let piped = match a.name {
+                "write_table" => piped.replace(')', ", overwrite = true)"),
+                _ => piped,
+            };
+            assert_eq!(pipeline, piped);
+        }
+        assert_eq!(example("read_table"), None);
     }
 
     #[test]
