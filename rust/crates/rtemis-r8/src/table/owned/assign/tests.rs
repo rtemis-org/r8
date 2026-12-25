@@ -366,3 +366,35 @@ fn missing_logicals_take_the_kind_of_their_column() {
     let refused = problems(refused.unwrap_err());
     assert_eq!(refused[0], ("missing_value", "/low/0".to_string()));
 }
+
+/// An expression with an `each()` gives a column for each column of its selection,
+/// in its place among the columns of the call, over the groups of the call.
+#[test]
+fn an_each_gives_a_column_for_each_column_that_it_selects() {
+    let docs = doses(true);
+    let x = table("t::Doses", &docs, TableMetadata::empty(3));
+    let each = json!({"each": ["names", ["low", "high"]]});
+    let top = expr(json!({"max": [each]}));
+    let cells = doubles(&[1.0, 2.0, 3.0]);
+    let call = [
+        values("top", Values::Expr(&top)),
+        values("w", Values::Cells(&cells)),
+    ];
+    let (y, _) = x.assign(&call, &[], &Settings::default()).unwrap();
+    let names: Vec<&str> = y.names().iter().collect();
+    assert_eq!(names, ["low", "high", "n", "low_top", "high_top", "w"]);
+    let OwnedColumn::Double(low) = &x.columns()[0] else {
+        panic!("a column of doubles")
+    };
+    let most = low.iter().copied().fold(f64::MIN, f64::max);
+    assert_eq!(y.columns()[3], doubles(&[most; 3]));
+    assert_eq!(y.columns()[5], cells);
+    // A column that the table lacks is refused.
+    let gone = expr(json!({"max": [{"each": ["names", ["gone"]]}]}));
+    let refused = x.assign(
+        &[values("top", Values::Expr(&gone))],
+        &[],
+        &Settings::default(),
+    );
+    assert_eq!(refused.unwrap_err().code(), "expression_problems");
+}

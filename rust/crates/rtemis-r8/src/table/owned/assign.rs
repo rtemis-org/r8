@@ -12,7 +12,8 @@ use crate::memory::{Budget, try_zeros};
 use crate::metadata::{ColumnKind, is_default};
 use crate::problem::Segment;
 use crate::rules::calc::{
-    COMPUTED, Data, Grouping, NoFunctions, NotComputed, Output, compute_grouped_into, kinds,
+    COMPUTED, Data, Entry, Expansion, Grouping, Naming, NoFunctions, NotComputed, Output,
+    compute_grouped_into, expand, holds_each, kinds,
 };
 use crate::rules::fault::{Fault, Part, Shape, phrase};
 use crate::rules::{RuleError, calls};
@@ -38,9 +39,8 @@ pub struct Assignment<'a> {
 pub enum Values<'a> {
     /// These cells.
     Cells(&'a OwnedColumn),
-    /// The value of this expression in each row, without an `each()`, which
-    /// [`crate::rules::calc::expand()`] replaces by an expression for each column
-    /// of its selection.
+    /// The value of this expression in each row; with an `each()`, a column for each
+    /// column of its selection, named after that column and the assignment's name.
     Expr(&'a Logic),
 }
 
@@ -121,7 +121,9 @@ pub(super) fn not_computed(
 impl Table {
     /// `(table, columns) -> (table, notes)`: the table with each column of
     /// `assignments` replaced or added, a table of the same type that shares the
-    /// other columns.
+    /// other columns. An expression that holds an `each()` gives a column for each
+    /// column of its selection, of the type that the assignment states, as
+    /// [`Table::summarize()`] names them.
     ///
     /// An expression reads the columns of this table, and an aggregate in it is
     /// over the row's group by the columns `by`, or over the table without them.
@@ -160,6 +162,9 @@ impl Table {
         by: &[&str],
         settings: &Settings,
     ) -> Result<(Table, Notes), TableError> {
+        if let Some(expansion) = self.expanded(assignments, by)? {
+            return self.assigned(&columns_of(assignments, &expansion), by, settings);
+        }
         let (x, def) = (self, self.def());
         let name = x.type_name();
         let budget = Budget::new(FUNCTION, settings.memory_limit);
@@ -227,6 +232,33 @@ impl Table {
             ..Notes::default()
         };
         Ok((made, notes))
+    }
+
+    /// The columns of the expressions of `assignments` grouped by `by`, where one of
+    /// them holds an `each()`.
+    fn expanded(
+        &self,
+        assignments: &[Assignment<'_>],
+        by: &[&str],
+    ) -> Result<Option<Expansion>, TableError> {
+        let exprs = expressions(assignments);
+        if !exprs.exprs.iter().any(|e| holds_each(e)) {
+            return Ok(None);
+        }
+        let entry = |(&name, &expr)| Entry {
+            name: Some(name),
+            expr,
+            names: None,
+        };
+        let entries: Vec<_> = exprs.names.iter().zip(&exprs.exprs).map(entry).collect();
+        let made = expand(
+            OwnedView::new(self),
+            self.def(),
+            by,
+            &entries,
+            Naming::Entries,
+        );
+        made.map(Some).map_err(|why| exprs.refused(by, why))
     }
 
     /// The result of the call `call` that writes the columns `given` of the table,
@@ -311,6 +343,29 @@ impl Table {
         };
         Ok(assignments.iter().map(cells).collect())
     }
+}
+
+/// `assignments` with an assignment for each column of `expansion` in place of the
+/// expression that gives it.
+fn columns_of<'a>(assignments: &[Assignment<'a>], expansion: &'a Expansion) -> Vec<Assignment<'a>> {
+    let mut columns = expansion.columns.iter().peekable();
+    let mut out = Vec::with_capacity(assignments.len());
+    let mut entry = 0;
+    for a in assignments {
+        if let Values::Cells(_) = a.values {
+            out.push(*a);
+            continue;
+        }
+        while let Some(c) = columns.next_if(|c| c.entry == entry) {
+            out.push(Assignment {
+                column: &c.name,
+                values: Values::Expr(&c.expr),
+                ty: a.ty,
+            });
+        }
+        entry += 1;
+    }
+    out
 }
 
 /// The expressions of `assignments`.
