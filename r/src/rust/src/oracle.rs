@@ -10,6 +10,8 @@ use extendr_api::Result;
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use rtemis_r8::canonical::read_document;
+use rtemis_r8::ir::TypeDef;
+use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
 use rtemis_r8::validate::{ValueError, validate};
@@ -139,9 +141,10 @@ fn r8_declaration_hash(type_name: crate::utf8::Utf8) -> Result<Raw> {
 }
 
 /// An R-stored value of any type over any fields, unchecked, as one that another
-/// declaration of the type made, or one of a type whose values Rust holds.
+/// declaration of the type made, or one of a type whose values Rust holds; or a
+/// table of the registered declaration, of columns that the type declares.
 ///
-/// @param fields List: The fields, by name.
+/// @param fields List: The fields or the columns, by name.
 /// @param type_name Character: The qualified type name.
 /// @param variant Character: The enum variant, or `""` for a struct.
 /// @param declaration Character: A text whose SHA-256 digest is the declaration
@@ -162,6 +165,14 @@ fn r8_any_value(
     let q = QualifiedName::parse(type_name).map_err(|e| fail(e.to_string()))?;
     let variant = (!variant.is_empty()).then_some(variant);
     let docs = registry().snapshot();
+    if let Some(TypeDef::Table(_)) = docs.find(&q) {
+        let names: Strings = fields.names().into_iter().flatten().collect();
+        let meta = TableMetadata::empty(fields.len());
+        let columns = List::from_values(fields.values());
+        return unsafe {
+            crate::table::value_of_list(&q, columns.get(), names.get(), meta, &*docs, 0)
+        };
+    }
     let (hash, ancestors) = match declaration {
         "" => (registry_declaration_hash(&q, &*docs), docs.ancestors(&q)),
         text => (rtemis_r8::identity::Digest::of(text.as_bytes()), Vec::new()),

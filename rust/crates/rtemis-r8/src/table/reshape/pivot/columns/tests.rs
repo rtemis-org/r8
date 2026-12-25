@@ -275,6 +275,24 @@ fn an_aggregates_cell_without_rows_takes_its_aggregate_of_no_rows_in_its_storage
 }
 
 #[test]
+fn an_aggregate_of_a_factor_type_takes_the_code_of_its_level() {
+    let (def, v) = labs();
+    let x = columns();
+    let p = aggregated(&def, &v, None).unwrap();
+    let codes = Col::Integers(vec![1; p.cells.as_ref().unwrap().count]);
+    let (mut host, na) = (Plain::default(), missing());
+    let levels = [Some(ValueFill::Code(2)), None];
+    // The aggregate of no rows of the first entry, a text, is not read.
+    let (over, none) = ([&codes, &codes], [&Col::Texts(vec!["b"]), &codes]);
+    let columns = p.columns_to_gather_with_levels(&|i| &x[i], &over, &none, None, &levels, &host);
+    let news = gather(&columns, &mut host, 1);
+    for (j, new) in news[1..=p.names.len()].iter().enumerate() {
+        let level = FillValue { integer: 2, ..na };
+        assert_cells(new, expected(&codes, &p.at_name(j), Some(level)));
+    }
+}
+
+#[test]
 fn a_cell_that_its_columns_storage_does_not_keep_panics_and_the_check_refuses_it_first() {
     let (def, v) = labs();
     let x = columns();
@@ -313,4 +331,31 @@ fn a_cell_that_its_columns_storage_does_not_keep_panics_and_the_check_refuses_it
         "fill",
     );
     assert_eq!(na.double.to_bits(), crate::abi::NA_DOUBLE_BITS);
+}
+
+#[test]
+fn a_cell_that_the_host_gives_in_no_array_panics_whatever_holds_its_column() {
+    let (def, v) = labs();
+    let p = pivoted(&def, &v, &["score"], Some(&json!(7)));
+    assert!(p.absent.iter().any(|a| *a), "a cell that no row gives");
+    // `score` in an array of doubles, and in no array, as the fill.
+    for score in [Col::Doubles(vec![1.0; 5]), Col::Unheld(vec![1; 5])] {
+        let mut x = columns();
+        x[3] = score;
+        let said = panic_of(|| {
+            gathered(&p, &x, &[], &[], Some(&Col::Unheld(vec![7])));
+        });
+        assert!(said.contains("gives fill in an array"), "{said}");
+    }
+    // An aggregate of no rows.
+    let p = aggregated(&def, &v, None).unwrap();
+    let cells = p.cells.as_ref().unwrap().count;
+    for n in [Col::Integers(vec![1; cells]), Col::Unheld(vec![1; cells])] {
+        let over = [n, Col::Doubles(vec![0.5; cells])];
+        let no_rows = [Col::Unheld(vec![0]), Col::Doubles(vec![0.0])];
+        let said = panic_of(|| {
+            gathered(&p, &columns(), &over, &no_rows, None);
+        });
+        assert!(said.contains("gives the aggregate of no rows in"), "{said}");
+    }
 }

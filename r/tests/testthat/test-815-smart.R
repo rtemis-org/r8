@@ -48,25 +48,31 @@ test_that("a smart read decides each column's type and writes a message", {
   r8read_table(f, infer_types = "smart", limits = limits(below = 0.5))
   expect_identical(seen[["caller"]], "R8::read_table")
   expect_match(
-    seen[["text"]],
+    untimed(seen[["text"]]),
     "^Read [^ ]+ as a raven: 40 rows x 6 columns\\.\n  text: `id` and `sex`; integer: `age`"
   )
   expect_match(seen[["text"]], "\"pending\" \\(1 cell\\) as missing")
   # A read under "strict" writes the line of the read alone.
   options(op)
-  expect_message(
-    r8read_table(f),
+  m <- expect_message(r8read_table(f), "as a raven")
+  expect_match(
+    untimed(conditionMessage(m)),
     "as a raven: 40 rows x 6 columns\\. \\[r8read_table\\]\n$"
   )
 })
 
-test_that("each line of an inference is a line of the message, and a file name's line break is escaped", {
+test_that("a line break in a file's name is escaped in a message", {
+  # Windows admits no line break in a file's name.
+  skip_on_os("windows")
   f <- file_of("a,n", paste0("x,", 1:12), ext = "a\nb.csv")
   m <- expect_message(r8read_table(f, infer_types = "smart"))
   expect_match(
-    conditionMessage(m),
+    untimed(conditionMessage(m)),
     "a\\\\nb\\.csv[^\n]+2 columns\\.\n  text: `a`; integer: `n`\\. \\[r8read_table\\]\n$"
   )
+})
+
+test_that("each line of an inference is a line of the message", {
   raw <- r8read_table(labs_smart(), infer_types = "none", verbosity = 0L)
   seen <- NULL
   op <- options(r8.progress = list(message = function(event) seen <<- event))
@@ -229,9 +235,19 @@ test_that("a refusal of a function that calls another holds the user's own call"
   )
   expect_match(
     suggestion(r8read_table(f, type = type)),
-    "The table has 1 rule violation.",
+    "Cannot read `",
     fixed = TRUE
   )
+})
+
+test_that("a refused read names its file", {
+  f <- file_of("id,mass", "1,1.5", "4,2")
+  name <- paste0("Cannot read `", f, "`: 1 rule violation. [value_problems]")
+  type <- type_table(
+    columns = list(id = type_integer(), mass = type_double()),
+    rules = list(FEW = rule(id < 3L))
+  )
+  refuses_file(r8read_table(f, type = type), name, "r8_error_value_problems")
 })
 
 test_that("a list by column names each column once, and a refusal names the entry", {
@@ -369,7 +385,7 @@ test_that("an inferred column of few values is categorical where the call asks",
   )
   refuses_file(
     r8read_table(f, categorical_text_max_levels = 0L),
-    "`categorical_text_max_levels` fails its declared type.",
+    "`categorical_text_max_levels` must be an integer at least 1, not 0.",
     "r8_error_value_problems_argument"
   )
 })
@@ -557,10 +573,10 @@ test_that("r8infer() and r8set_types() take a value of type_dyn(Tabular)", {
   expect_identical(
     conditionMessage(e),
     paste0(
-      "`x` is a list, not a data frame or an R8 table. [not_tabular]\n",
-      "    Expected: a data frame or an R8 table (a value of a type that implements `R8::Tabular`)\n",
+      "`x` must be a data frame or an R8 table, not a list. [not_tabular]\n",
+      "    Expected: a data frame or an R8 table\n",
       "    Received: a list of 1 element\n",
-      "  Suggestion: r8to_raven(x) makes a raven, an R8 table, of a named list of columns"
+      "  Suggestion: r8to_raven(list(a = c(\"1\", \"2\"))) makes a raven, an R8 table, of a named list of columns"
     )
   )
   expect_error(

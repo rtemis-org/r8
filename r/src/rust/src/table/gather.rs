@@ -124,6 +124,14 @@ pub(super) fn materialize_unpivoted(u: &Unpivoted, x: &[SEXP], writes: StringWri
     host.out.into_list()
 }
 
+/// `x`, a vector of numbers or of strings, where R holds its elements as an
+/// array, and otherwise a held copy ([`held_copy()`]), protected by `holder`:
+/// a vector whose cells the core reads in place, such as the `fill` of a
+/// pivot, which `as.character(0L)` gives as an ALTREP vector.
+pub(super) fn held_or_copy(x: SEXP, holder: &mut NewColumns) -> SEXP {
+    if is_held(x) { x } else { held_copy(x, holder) }
+}
+
 /// Whether R holds the elements of `x`, a vector of numbers or of strings,
 /// as an array; any other vector is held, and the core refuses its storage.
 fn is_held(x: SEXP) -> bool {

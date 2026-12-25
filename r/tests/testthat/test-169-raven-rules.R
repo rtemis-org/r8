@@ -362,7 +362,7 @@ test_that("r8set() checks the rows, and a change of type that a rule fails is re
   expect_match(conditionMessage(e), "has 1 invalid rule.", fixed = TRUE)
   expect_match(
     conditionMessage(e),
-    "r8to_raven(x, rules = ) replaces the raven's rules before the change",
+    "r8to_raven(bp, rules = ) replaces the raven's rules before the change",
     fixed = TRUE
   )
   s <- r8set(bp, list(note = c("x", "y", "z")))

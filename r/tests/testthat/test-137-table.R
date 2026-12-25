@@ -265,21 +265,25 @@ test_that("an impl of From(Raven) converts every table", {
       fields = list(rows = type_integer(), from = type_character())
     )
     tab <- Tab(a = 1:3)
-    # The refusal names every source that could convert the table.
+    # The refusal names the class of the table.
     e <- expect_error(
       r8convert(tab, Size),
       class = "r8_error_from_impl_missing"
     )
     expect_match(
       conditionMessage(e),
-      "\"tbfrom2::Tab\", \"R8::Raven\"",
+      "No conversion from a `tbfrom2::Tab` to `tbfrom2::Size` is declared.",
       fixed = TRUE
     )
     e <- expect_error(
       r8convert(r8to_raven(tab), Size),
       class = "r8_error_from_impl_missing"
     )
-    expect_match(conditionMessage(e), "for \"R8::Raven\"", fixed = TRUE)
+    expect_match(
+      conditionMessage(e),
+      "No conversion from a raven to `tbfrom2::Size` is declared.",
+      fixed = TRUE
+    )
     as_size <- r8converter(Size)
     implement(as_size, Raven) <- function(x) Size(rows = nrow(x), from = "any")
     expect_identical(r8convert(r8to_raven(tab), Size)$from, "any")
@@ -393,17 +397,17 @@ test_that("r8to_raven() refuses a list that holds no columns each named once", {
     conditionMessage(refuses(Raven(a = 1:2, b = list(1, 2)), "value_problems")),
     conditionMessage(e)
   )
-  # A value without a method lists the classes that convert to a raven
-  # through From, a named list among them.
+  # A value without a method is refused with what converts to a raven, a named
+  # list of columns among them.
   e <- refuses(r8to_raven(1), "method_missing")
   expect_match(
     e$expected,
-    "; or a value of a class that converts to `R8::Raven` through `From`: list",
+    "a data frame, a named list of columns, or an R8 table",
     fixed = TRUE
   )
   # A name repeated.
   e <- refuses(r8to_raven(list(a = 1:2, a = 3:4)), "value_problems")
-  expect_match(conditionMessage(e), "two columns are named `a`", fixed = TRUE)
+  expect_match(conditionMessage(e), "Two columns are named `a`", fixed = TRUE)
   # Elements without a name.
   e <- refuses(r8to_raven(list(1:2, 3:4)), "list_without_names")
   expect_identical(
@@ -441,7 +445,11 @@ test_that("r8to_raven() refuses a list that holds no columns each named once", {
     r8to_raven(list(a = 1:2, b = list(1, 2))),
     "value_problems"
   )
-  expect_match(conditionMessage(e), "column `b` is a list", fixed = TRUE)
+  expect_match(
+    conditionMessage(e),
+    "a POSIXct, or a date-time without a time zone (r8as_civil()), not a list.",
+    fixed = TRUE
+  )
 })
 
 test_that("r8to_raven() is the provided method of Tabular, and a list converts through From", {
@@ -453,7 +461,7 @@ test_that("r8to_raven() is the provided method of Tabular, and a list converts t
   e <- refuses(Tabular@columns(list(a = 1:2)), "method_missing")
   expect_match(
     conditionMessage(e),
-    "Suggestion: r8to_raven(x) converts a named list of columns to a raven",
+    "Suggestion: r8to_raven(list(a = 1:2)) converts a named list of columns to a raven",
     fixed = TRUE
   )
   e <- refuses(r8to_raven(1:3), "method_missing")
@@ -468,25 +476,25 @@ test_that("a function of a table refuses a list and suggests r8to_raven()", {
   e <- refuses(r8check(cols, rules = list(rule(a > 0))), "not_tabular")
   expect_match(
     conditionMessage(e),
-    "Suggestion: r8to_raven(x) makes a raven, an R8 table, of a named list of columns",
+    "Suggestion: r8to_raven(cols) makes a raven, an R8 table, of a named list of columns",
     fixed = TRUE
   )
   e <- refuses(r8filter(cols, rule(a > 0)), "not_r8_table")
   expect_match(
     conditionMessage(e),
-    "Suggestion: r8to_raven(x) makes",
+    "Suggestion: r8to_raven(cols) makes",
     fixed = TRUE
   )
   e <- refuses(r8schema(cols), "not_schema")
   expect_match(
     conditionMessage(e),
-    "Suggestion: r8schema(r8to_raven(x)) gives the schema of its columns",
+    "Suggestion: r8schema(r8to_raven(cols)) gives the schema of its columns",
     fixed = TRUE
   )
   e <- refuses(r8to_json(cols), "not_json")
   expect_match(
     conditionMessage(e),
-    "Suggestion: r8to_json(r8to_raven(x)) writes it as a table",
+    "Suggestion: r8to_json(r8to_raven(cols)) writes it as a table",
     fixed = TRUE
   )
 })
@@ -1683,6 +1691,8 @@ test_that("an error inside the index of a read names the method's call", {
 })
 
 test_that("the refusal of a column read as a variable receives the expression", {
+  # Reading a promise's expression is API from R 4.6.
+  skip_if(getRversion() < "4.6.0", "R before 4.6")
   r <- r8to_raven(iris)
   received <- function(expr) {
     e <- tryCatch(expr, r8_error_index_reads_column = identity)

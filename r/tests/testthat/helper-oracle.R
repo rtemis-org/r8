@@ -11,7 +11,11 @@
 # without it is an error, so that the differential tests run wherever the
 # oracle is expected.
 has_oracle <- function() {
-  found <- is.loaded("wrap__r8_new_value_json", PACKAGE = "R8")
+  found <- exists(
+    "wrap__r8_new_value_json",
+    envir = asNamespace("R8"),
+    inherits = FALSE
+  )
   if (!found && nzchar(Sys.getenv("R8_ORACLE"))) {
     stop("R8_ORACLE is set, and R8 was built without the differential oracle.")
   }
@@ -23,19 +27,18 @@ skip_without_oracle <- function() {
 }
 
 oracle_new_value <- function(fields, type_name, variant) {
-  .Call("wrap__r8_new_value_json", fields, type_name, variant, PACKAGE = "R8")
+  .Call(R8:::wrap__r8_new_value_json, fields, type_name, variant)
 }
 
 # An R-stored value of any type and fields, as another declaration of the type
 # made it, or of a type whose values Rust holds.
 oracle_any_value <- function(fields, type, variant = "", declaration = "") {
   .Call(
-    "wrap__r8_any_value",
+    R8:::wrap__r8_any_value,
     fields,
     type,
     variant,
-    declaration,
-    PACKAGE = "R8"
+    declaration
   )
 }
 
@@ -43,10 +46,10 @@ oracle_any_value <- function(fields, type, variant = "", declaration = "") {
 # R-stored value with the fields of `x`.
 R_STORED <- c(
   "r_stored <- function(x, fields = as.list(x)) {",
-  "  .Call('wrap__r8_any_value', fields, R8:::value_type(x), '', '', PACKAGE = 'R8')",
+  "  .Call(R8:::wrap__r8_any_value, fields, R8:::value_type(x), '', '')",
   "}"
 )
 
 oracle_document_identity <- function(text, type_name) {
-  .Call("wrap__r8_document_identity", text, type_name, PACKAGE = "R8")
+  .Call(R8:::wrap__r8_document_identity, text, type_name)
 }

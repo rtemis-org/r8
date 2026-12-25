@@ -21,7 +21,8 @@ every parameter after it is passed by its full name; an entry here is
 refused, naming the parameter to use.}
 
 \item{target}{For a trait whose methods dispatch on one argument: what the
-trait is implemented for, an R8 type object or a class (\code{\link[=host_class]{host_class()}}).}
+trait is implemented for, an R8 type object or a class (\code{\link[=host_class]{host_class()}}).
+A call of \code{\link[=optional]{optional()}}, \code{\link[=host_class]{host_class()}}, or a \verb{type_*()} function written here is R8's. A function of that name of another package, or that the caller defined, is refused (\code{word_ambiguous}); \code{R8::optional()} states R8's.}
 
 \item{methods}{Named list: One function per method, or \code{\link[=impl_method]{impl_method()}} for
 a method with its own return type.}

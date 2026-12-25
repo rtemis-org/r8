@@ -96,17 +96,23 @@
 #'
 #' @param name Character: The function's name, an R8 name, under which it is
 #'   registered.
-#' @param fn Function: The function, whose formals declare the parameters.
+#' @param fn Function: The function, whose formals declare the parameters. It
+#'   takes [arg()] as a formal's default and [rust()] as the whole body. A bare
+#'   call of either is refused where it finds a function of that name other than
+#'   R8's (`word_ambiguous`): write `R8::arg()` or `R8::rust()`.
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
 #' @param rules List of [rule()]: The rules over the typed parameters. A rule
 #'   that reads only parameters with constant defaults is checked against those
 #'   defaults at the declaration (`default_violates_rule`).
+#'   `r words_help("rules")`
 #' @param ensures List of [rule()]: What the function's value, `.result`, satisfies
 #'   for its arguments; empty for no guarantee.
+#'   `r words_help("ensures")`
 #' @param return_type Optional: The type of the value that the function returns: a
 #'   field type, such as `type_double()`, or an R8 type.
+#'   `r words_help("return_type")`
 #' @param description Character: What the function does.
 #' @param typed Character \{"mixed", "strict"\}: Whether every parameter has a type.
 #' @param version Integer: The function's version, from 1. Raise it where equal
@@ -145,6 +151,7 @@ new_function <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
+  .Call(.r8_c_own_words, environment(), c("rules", "ensures", "return_type"))
   env <- declaring_env(parent.frame())
   declared <- unwrap_declared(r8_new_function(
     function_call(
@@ -198,11 +205,11 @@ new_function <- function(
 #' message of its error; `matched`, `match.call()` or the message of its error;
 #' `texts`, the text of each default; `type_object`, whether a name or
 #' `pkg::name` gives a type; `finish`, a type with an S7 class as its host class
-#' and an R8 type registered, or the condition raised; and base R's `c` and `-`,
-#' which a constant default calls. A helper that evaluates the caller's code
-#' gives the condition of an interrupt, which ends the reading: the reader calls
-#' it at the top level of R's evaluation, where an interrupt that no handler
-#' takes would be an error.
+#' and an R8 type registered, or the condition raised; R8's [arg()]; and
+#' base R's `c` and `-`, which a constant default calls. A helper that evaluates
+#' the caller's code gives the condition of an interrupt, which ends the
+#' reading: the reader calls it at the top level of R's evaluation, where an
+#' interrupt that no handler takes would be an error.
 #'
 #' @return List, as `r8_read_params()` and `r8_new_function()` take it.
 #'
@@ -283,6 +290,7 @@ param_reader <- function() {
         interrupt = identity
       )
     },
+    arg = arg,
     c = base::c,
     minus = base::`-`
   )
@@ -461,6 +469,11 @@ make_function <- function(
       if (ensured) TRUE
     ))
     body <- call("{", check, body)
+  }
+  # Before the check, which evaluates the defaults of the typed parameters.
+  if (!is.null(return_type) && names_tailcall(fn)) {
+    body <- call("{", quote(on.exit(FALSE)), body)
+    prechecked <- call("{", quote(on.exit(FALSE)), prechecked)
   }
   if (!is.null(guard)) {
     body <- call("{", guard, body)
@@ -768,6 +781,31 @@ binds_names <- function(e) {
 } # /R8::binds_names
 
 
+# %% names_tailcall ----
+#' Whether a function may leave its frame through `Tailcall()` or `Exec()`
+#'
+#' `Tailcall()` and `Exec()` replace the frame of the function by their call, past
+#' the check of its value, wherever they stand in the body (R 4.7). R evaluates
+#' them as plain calls in a frame that has an exit expression, so
+#' `make_function()` gives such a function `on.exit(FALSE)`, and the check takes
+#' their value. `do.call()` counts, since it may name either in a string.
+#'
+#' `on.exit()` and `on.exit(NULL)` clear the exit expression: a body that calls
+#' either before `Tailcall()` returns an unchecked value.
+#' spec: R8/class-system#guarantees
+#'
+#' @param fn Function: The function given to `new_function()`.
+#'
+#' @return Logical.
+#'
+#' @keywords internal
+#' @noRd
+names_tailcall <- function(fn) {
+  used <- all.names(as.call(c(list(body(fn)), unname(as.list(formals(fn))))))
+  any(c("Tailcall", "Exec", "do.call") %in% used)
+} # /R8::names_tailcall
+
+
 # %% assigned_names ----
 #' The names that a body assigns in its own frame
 #'
@@ -1068,7 +1106,9 @@ body_dispatch <- function(fn) {
 #'   `"part"`, where the body calls R8's `rust()` elsewhere, outside `quote()`,
 #'   `bquote()`, a function, and a formula, which the core refuses; or `"none"`.
 #'   `rust` alone names R8's function where it names no other in the
-#'   environment of `fn`.
+#'   environment of `fn`; as the whole body, it is refused where it names
+#'   another (`word_ambiguous`), and in a part of the body it is then plain R.
+#'   spec: rule r8-words-in-r8-calls
 #'
 #' @keywords internal
 #' @noRd
@@ -1096,6 +1136,10 @@ rust_place <- function(fn) {
       !is.null(dots_guard(fn))
   ) {
     b <- b[[3L]]
+  }
+  if (is.call(b) && identical(b[[1L]], quote(rust)) && length(b) == 1L) {
+    unwrap(r8_finds_own("fn", quote(rust), rust, environment(fn)))
+    return("whole")
   }
   if (is_rust(b) && length(b) == 1L) {
     return("whole")

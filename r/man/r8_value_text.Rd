@@ -6,6 +6,7 @@
 \alias{print.r8_text}
 \alias{format.r8_value}
 \alias{print.r8_value}
+\alias{summary.r8_value}
 \alias{str.r8_value}
 \title{Text output of R8 values and text}
 \usage{
@@ -30,6 +31,8 @@
 )
 
 \method{print}{r8_value}(x, output_type = NULL, theme = NULL, table_style = NULL, ...)
+
+\method{summary}{r8_value}(object, ...)
 
 \method{str}{r8_value}(object, ...)
 }
@@ -62,7 +65,9 @@ no UTF-8, such as LaTeX of a knitr document, prints the grid.}
 }
 \value{
 \code{format()}: Character, one element per line. \code{print()}: \code{x},
-invisibly. \code{str()}: \code{NULL}, invisibly.
+invisibly. \code{str()}: \code{NULL}, invisibly. \code{summary()}: An \code{r8_text} object,
+the default layout of the value with every field, also where the type has a
+\code{Display} impl; a sensitive field shows \verb{<sensitive>}.
 }
 \description{
 \code{format()} encodes text as plain text unless its caller names another
@@ -83,4 +88,5 @@ format(x)
 format(x, output_type = "html")
 print(x, output_type = "plain")
 str(x)
+summary(x)
 }

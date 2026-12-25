@@ -352,7 +352,7 @@ test_that("a call without by takes the names that both tables share, and names t
       "The join is by `patient_id`, the column that `x` and `y` share. ",
       "[join_by_default]\n",
       "  matched: 4 of 5 rows of `x`\n",
-      "  Suggestion: r8join(x, y = y, by = \"patient_id\") states the key\n"
+      "  Suggestion: r8join(v, y = p, by = \"patient_id\") states the key\n"
     )
   )
   expect_identical(cells(out), cells(r8join(v, p, by = "patient_id")))
@@ -507,6 +507,24 @@ test_that("the key of a full join admits the keys of both tables", {
     r8columns(kept)$type,
     c("integer [1, Inf)", "double", "double or NA")
   )
+})
+
+test_that("the key of a right and a full join states the zone of x where y stores no zone", {
+  at <- as.POSIXct("2026-01-01 08:00", "America/New_York") + c(0, 60, 120)
+  unset <- at[2:3]
+  attr(unset, "tzone") <- NULL
+  x <- Raven(at = at[1:2], a = 1:2)
+  y <- Raven(at = unset, b = 1:2)
+  for (how in c("right", "full")) {
+    z <- r8join(x, y, by = "at", how = how, verbosity = 0L)
+    expect_identical(attr(z$at, "tzone"), "America/New_York", info = how)
+    expect_identical(
+      r8columns(z)$type[[1L]],
+      "date-time in America/New_York or NA",
+      info = how
+    )
+    expect_no_error(r8validate(z))
+  }
 })
 
 test_that("the key of a right and a full join takes the key of y at the rows that only y has", {
@@ -750,9 +768,9 @@ test_that("a join that changes column types lists them, with the rows that match
       "The join changes the type of 1 column. [join_types]\n",
       "  `age` of `y`: double [0, Inf) to double [0, Inf) or NA\n",
       "  1 row of `x` matches no row of `y`.\n",
-      "  Suggestion: r8join(x, y = y, by = \"patient_id\", must_match = \"x\") ",
+      "  Suggestion: r8join(v, y = p, by = \"patient_id\", must_match = \"x\") ",
       "requires every row of `x` to match a row of `y`, and keeps the types;\n",
-      "              r8join(x, y = y, by = \"patient_id\", how = \"inner\") keeps the rows ",
+      "              r8join(v, y = p, by = \"patient_id\", how = \"inner\") keeps the rows ",
       "that match, and the types\n"
     )
   )

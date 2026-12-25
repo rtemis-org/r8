@@ -66,9 +66,13 @@ fn line(around: Around<'_>, members: &[String], noun: Noun, width: usize) -> Str
     escaped_line(&format!("{before}{}{tail}{after}", members[..n].join(", ")))
 }
 
-/// `header, members -> line`: a header, then its members where it has any.
+/// `header, members -> line`: a header, then its members where it has any; a
+/// closed table without columns states `no columns`.
 fn headed(header: &str, members: &[String], noun: Noun, open: bool, width: usize) -> String {
     if members.is_empty() && !open {
+        if noun == COLUMNS {
+            return format!("{header} no columns");
+        }
         return header.to_string();
     }
     let around = Around {
@@ -223,7 +227,8 @@ mod tests {
     fn a_line_shortens_to_whole_members_and_their_count() {
         let h = "<r8 table type ns::T v1>";
         let of = |n, open, width| headed(h, &columns(n), COLUMNS, open, width);
-        assert_eq!(of(0, false, 80), h);
+        assert_eq!(of(0, false, 80), format!("{h} no columns"));
+        assert_eq!(headed(h, &[], FIELDS, false, 80), h);
         assert_eq!(of(2, false, 80), format!("{h} c0: double, c1: double"));
         assert_eq!(
             of(7, false, 200),

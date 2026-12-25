@@ -151,6 +151,29 @@ pub enum Lit {
 // The numbers of a declaration are finite, so equality is reflexive.
 impl Eq for Lit {}
 
+/// The stored form that a type declares for its values, where the form held
+/// keeps the same values ([`Problem::Stored`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StoredForm {
+    /// Integers.
+    Integers,
+    /// Doubles.
+    Doubles,
+    /// The codes and the levels of a factor.
+    Factor,
+}
+
+impl StoredForm {
+    /// The form as a message names it.
+    pub fn noun(self) -> &'static str {
+        match self {
+            StoredForm::Integers => "integers",
+            StoredForm::Doubles => "doubles",
+            StoredForm::Factor => "a factor",
+        }
+    }
+}
+
 /// What a value fails: a requirement it must meet, or a fact about it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Problem {
@@ -286,6 +309,9 @@ pub enum Problem {
     /// A whole number of microseconds, the double of R's civil date-time
     /// (`invalid_civil_datetime`).
     WholeMicroseconds,
+    /// A column or a field stored in the form that its type declares
+    /// ([`crate::validate::Change::problem`]). spec: R8/class-system#validation
+    Stored(StoredForm),
     /// A factor of at least one level (`factor_no_levels`).
     AtLeastOneLevel,
     /// Date-times in one zone, which the vector of a map's values holds
@@ -479,17 +505,27 @@ pub fn present_text(
     every: Option<&str>,
     s: &dyn Syntax,
 ) -> String {
-    let mut out = noun.unwrap_or_else(|| scalar_noun(ty)).to_string();
-    if let Some(e) = every {
-        out.push_str(" in every ");
-        out.push_str(e);
-    }
+    let mut out = present_value(ty, noun, every);
     if let Some(t) = required_type(ty, s) {
         out.push_str(", as ");
         out.push_str(&t);
         out.push_str(" requires");
     }
     out
+}
+
+/// The requirement of [`present_text`] without the type that requires it: "a
+/// number in every row".
+pub(crate) fn present_value(
+    ty: &crate::ir::FieldType,
+    noun: Option<&str>,
+    every: Option<&str>,
+) -> String {
+    let noun = noun.unwrap_or_else(|| scalar_noun(ty));
+    match every {
+        Some(e) => format!("{noun} in every {e}"),
+        None => noun.to_string(),
+    }
 }
 
 /// The type `ty` as [`present_text`] names it: the one-line text of its call
@@ -1120,7 +1156,9 @@ impl Problem {
     /// "a value of `T`", "a whole number of days"), which a requirement states
     /// after "be"; `None` for any other problem.
     fn kind_words(&self, s: &dyn Syntax) -> Option<String> {
-        let value_of = |of: &crate::name::QualifiedName| format!("a value of `{of}`");
+        let value_of = |of: &crate::name::QualifiedName| {
+            crate::diagnostic::facts::value_words(&of.to_string())
+        };
         Some(match self {
             Problem::Kind { kind, form } => kind.noun(*form).into_owned(),
             Problem::ValueOf { of, form, relation } => {
@@ -1230,6 +1268,7 @@ impl Problem {
                 if *ordered { "" } else { ", in this order" }
             ),
             Problem::Microsecond => "be a whole number of microseconds".to_string(),
+            Problem::Stored(f) => format!("be stored as {}, as its type declares", f.noun()),
             Problem::ReservedName { name } => format!("be {}", reserved_map(name)),
             Problem::Present(_) | Problem::PresentCode => "be a value".to_string(),
             Problem::Kind { .. }
@@ -1367,6 +1406,7 @@ impl Problem {
                 if *ordered { "" } else { ", in this order" }
             ),
             Problem::Microsecond => "a date-time of a whole number of microseconds".to_string(),
+            Problem::Stored(f) => format!("{}, as its type declares", f.noun()),
             Problem::ReservedName { name } => reserved_map(name),
             Problem::Present(ty) => present_text(ty, noun, None, s),
             Problem::PresentCode => noun.unwrap_or("a value").to_string(),
@@ -1442,6 +1482,7 @@ impl Problem {
             s.path(segments)
         };
         let near = |what: &str, quoted: String| format!("; the nearest {what} is {quoted}");
+        let action = || suggestion.map_or_else(String::new, |a| format!("; {}", a.text(s)));
         let mut out = match self.requirement(s) {
             Some(r) => {
                 let mut t = format!("{subject} must {r}");
@@ -1467,10 +1508,7 @@ impl Problem {
                     (Problem::KnownZone { .. }, _) | (_, None) => {}
                     (_, Some(n)) => t.push_str(&near("value", s.lit(&Lit::Str(n.to_string())))),
                 }
-                if let Some(a) = suggestion {
-                    t.push_str("; ");
-                    t.push_str(&a.text(s));
-                }
+                t.push_str(&action());
                 t
             }
             None => match self {
@@ -1527,12 +1565,13 @@ impl Problem {
                 Problem::UnknownType(t) => {
                     format!("{subject} has the type `{t}`, which is not registered")
                 }
-                Problem::UnnamedType(e) => format!("{subject}: {e}"),
-                Problem::Text(t) => format!("{subject}: {t}"),
+                Problem::UnnamedType(e) if segments.is_empty() => format!("{subject}: {e}"),
+                Problem::UnnamedType(e) => e.sentence_of(&subject),
+                Problem::Text(t) => format!("{subject}: {t}{}", action()),
                 Problem::Quoted { text, withheld } => {
-                    format!("{subject}: {}", quoted(text, withheld, s))
+                    format!("{subject}: {}{}", quoted(text, withheld, s), action())
                 }
-                Problem::Typed(p) => format!("{subject}: {}", p.text(s)),
+                Problem::Typed(p) => format!("{subject}: {}{}", p.text(s), action()),
                 Problem::ErrorLimit { total, listed } => format!(
                     "{subject} has {} problems; the first {} are listed",
                     crate::message::group_digits(*total),

@@ -18,7 +18,7 @@ pub mod levels;
 pub mod open;
 pub mod probe;
 
-use even::{Batch, Count, Tally};
+use even::{Batch, Count, Score, Tally};
 use finite::{Marks, Reading, Readings, Station};
 use interval::*;
 use open::*;
@@ -191,7 +191,7 @@ impl r8::Display for Resampler {
 r8::exports! {
     package = "r8pkgR",
     namespace = "pkgr",
-    types = [Signal, Resampler, Probe, Interval, Band, Strip, Square, Panel, Count, Batch, Tally, Reading, Readings, Marks, Station],
+    types = [Signal, Resampler, Probe, Interval, Band, Strip, Square, Panel, Count, Batch, Tally, Reading, Readings, Marks, Station, Score],
     traits = [
         Shifted, Meets, WithLabel, Figure, Contents, Moved, Banded, HeldRange, Refit,
     ],
@@ -245,5 +245,6 @@ r8::exports! {
         finite::reading_series,
         finite::marked,
         finite::station,
+        even::score,
     ],
 }

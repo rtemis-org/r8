@@ -19,6 +19,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::access::{Access, JsonOf, Node};
+use crate::diagnostic::facts::type_words;
 use crate::emit::{Emitter, SameSink, Writer};
 
 pub use crate::emit::{facts_object, host_only_paths};
@@ -26,6 +27,7 @@ pub use crate::emit::{facts_object, host_only_paths};
 use crate::ir::{FieldType, TypeDef};
 use crate::name::QualifiedName;
 use crate::rules::TypeLookup;
+use crate::rules::fault::{Part, phrase};
 use crate::tree::{Tree, TreeRef};
 use crate::validate::{RuleCache, ValueError, validate_enveloped};
 
@@ -542,7 +544,7 @@ impl Envelope<'_> {
             document_error(
                 "document_form",
                 &format!("/$declarations/{}", pointer_token(name)),
-                "`$declarations` holds a hash per type, `sha256:` and 64 lowercase hexadecimal digits".to_string(),
+                "`$declarations` must hold a hash per type, `sha256:` and 64 lowercase hexadecimal digits".to_string(),
             )
         };
         for &(name, hash) in listed {
@@ -573,16 +575,13 @@ impl Envelope<'_> {
             // differs is the reason for the rest.
             if errors.is_empty() {
                 let names: Vec<String> = other.iter().map(|(q, _)| format!("`{q}`")).collect();
-                let of = match names.len() {
-                    1 => "another declaration",
-                    _ => "other declarations",
-                };
+                let was = if names.len() == 1 { "was" } else { "were" };
                 errors.push(document_error(
                     "declaration_changed",
                     path,
                     format!(
-                        "the document was written under {of} of {} than the registered, and does not hold it",
-                        names.join(", ")
+                        "{} {was} declared differently when the document was written. The document does not record how, so the difference is not known",
+                        crate::problem::and_list(&names)
                     ),
                 ));
             }
@@ -610,7 +609,7 @@ impl Envelope<'_> {
             errors.push(document_error(
                 "document_form",
                 "/$ir",
-                "`$ir` does not hold the declarations that `$declarations` names".to_string(),
+                "`$ir` must hold the declarations that `$declarations` names".to_string(),
             ));
             return errors;
         };
@@ -622,9 +621,20 @@ impl Envelope<'_> {
                     && c.code != "version_changed"
                     && seen.insert((at.clone(), c.message.clone()))
                 {
+                    let message = format!(
+                        "`{}` was declared differently when the document was written: {}",
+                        c.type_name, c.message
+                    );
+                    let typed = c.typed.map(|p| {
+                        phrase![
+                            Part::TypeName(c.type_name),
+                            " was declared differently when the document was written: ",
+                            Part::Group(p.0),
+                        ]
+                    });
                     errors.push(ValueError {
-                        problem: c.typed.map(crate::problem::Problem::Typed),
-                        ..document_error("declaration_changed", &at, c.message)
+                        problem: typed.map(crate::problem::Problem::Typed),
+                        ..document_error("declaration_changed", &at, message)
                     });
                 }
             }
@@ -697,6 +707,57 @@ pub(crate) fn document_error(code: &'static str, path: &str, message: String) ->
     }
 }
 
+/// `error -> sentence`: the fault of a text that is no JSON document: the end
+/// of the text, with its line and column, where the document is incomplete
+/// there, and otherwise the parser's own words.
+pub(crate) fn json_fault(e: &serde_json::Error) -> String {
+    if e.is_eof() {
+        format!(
+            "the text must be a JSON document, and it ends before the document is complete (line {}, column {})",
+            e.line(),
+            e.column()
+        )
+    } else {
+        format!("the text must be a JSON document: {e}")
+    }
+}
+
+/// The error of a document at `path` that lacks what `must` states, which the
+/// host's function that writes documents gives it.
+fn member_missing(path: &str, must: crate::rules::fault::Phrase) -> ValueError {
+    let mut parts = must.0;
+    parts.extend([
+        Part::Words(", as "),
+        Part::Function("R8::to_json"),
+        Part::Words(" writes it"),
+    ]);
+    let phrase = crate::rules::fault::Phrase(parts);
+    let message = phrase.text(&crate::problem::Neutral);
+    ValueError {
+        problem: Some(crate::problem::Problem::Typed(phrase)),
+        ..document_error("document_form", path, message)
+    }
+}
+
+/// The error of a document that names no type.
+fn type_missing() -> ValueError {
+    member_missing(
+        "/$type",
+        phrase!["a document must name its type in ", Part::Token("$type")],
+    )
+}
+
+/// The error of a document without the versions of its types.
+fn versions_missing() -> ValueError {
+    member_missing(
+        "/$types",
+        phrase![
+            "a document must hold the version of each type in ",
+            Part::Token("$types")
+        ],
+    )
+}
+
 /// Reads a document of type `ty`: checks the envelope, validates the value,
 /// and returns its normalized form. `"$type"` names `ty`, and `"$types"`
 /// holds the current version of every named type the value contains; a
@@ -731,19 +792,14 @@ pub fn read_document_with(
     options: ReadOptions<'_>,
 ) -> Result<Value, Vec<ValueError>> {
     // The tree refuses a member that repeats, of which a `Value` keeps the last.
-    let read: crate::tree::Exact = serde_json::from_str(text).map_err(|e| {
-        vec![document_error(
-            "document_json",
-            "",
-            format!("not a JSON document: {e}"),
-        )]
-    })?;
+    let read: crate::tree::Exact = serde_json::from_str(text)
+        .map_err(|e| vec![document_error("document_json", "", json_fault(&e))])?;
     let mut doc = serde_json::to_value(&read.0).expect("a tree serializes");
     let Some(m) = doc.as_object_mut() else {
         return Err(vec![document_error(
             "document_form",
             "",
-            "a document is a JSON object".to_string(),
+            "a document must be a JSON object".to_string(),
         )]);
     };
     let mut errors = Vec::new();
@@ -752,20 +808,16 @@ pub fn read_document_with(
         Some(t) => errors.push(document_error(
             "document_type",
             "/$type",
-            format!("the document holds a `{t}`, not a `{ty}`"),
+            format!(
+                "the document must hold {}, not {}",
+                type_words(&ty.to_string()),
+                type_words(t)
+            ),
         )),
-        None => errors.push(document_error(
-            "document_form",
-            "/$type",
-            "a document names its type in `$type`".to_string(),
-        )),
+        None => errors.push(type_missing()),
     }
     let Some(Value::Object(versions)) = m.shift_remove("$types") else {
-        errors.push(document_error(
-            "document_form",
-            "/$types",
-            "a document records its types' versions in `$types`".to_string(),
-        ));
+        errors.push(versions_missing());
         return Err(errors);
     };
     let declarations = m.shift_remove("$declarations");
@@ -782,7 +834,7 @@ pub fn read_document_with(
                 errors.push(document_error(
                     "document_form",
                     "/$declarations",
-                    "`$declarations` holds a hash per type".to_string(),
+                    "`$declarations` must hold a hash per type".to_string(),
                 ));
                 None
             }
@@ -1035,18 +1087,13 @@ pub fn read_tree_with(
     cache: &mut crate::validate::RuleCache,
     options: ReadOptions<'_>,
 ) -> Result<Tree, Vec<ValueError>> {
-    let doc: Tree = serde_json::from_str(text).map_err(|e| {
-        vec![document_error(
-            "document_json",
-            "",
-            format!("not a JSON document: {e}"),
-        )]
-    })?;
+    let doc: Tree = serde_json::from_str(text)
+        .map_err(|e| vec![document_error("document_json", "", json_fault(&e))])?;
     let Tree::Object(members) = doc else {
         return Err(vec![document_error(
             "document_form",
             "",
-            "a document is a JSON object".to_string(),
+            "a document must be a JSON object".to_string(),
         )]);
     };
     let mut errors = Vec::new();
@@ -1062,20 +1109,16 @@ pub fn read_tree_with(
         Some(Tree::Str(t)) => errors.push(document_error(
             "document_type",
             "/$type",
-            format!("the document holds a `{t}`, not a `{ty}`"),
+            format!(
+                "the document must hold {}, not {}",
+                type_words(&ty.to_string()),
+                type_words(&t)
+            ),
         )),
-        _ => errors.push(document_error(
-            "document_form",
-            "/$type",
-            "a document names its type in `$type`".to_string(),
-        )),
+        _ => errors.push(type_missing()),
     }
     let Some(versions @ Tree::Object(_)) = take(&mut members, "$types") else {
-        errors.push(document_error(
-            "document_form",
-            "/$types",
-            "a document records its types' versions in `$types`".to_string(),
-        ));
+        errors.push(versions_missing());
         return Err(errors);
     };
     let declarations = take(&mut members, "$declarations");
@@ -1110,7 +1153,7 @@ pub fn read_tree_with(
                 errors.push(document_error(
                     "document_form",
                     "/$declarations",
-                    "`$declarations` holds a hash per type".to_string(),
+                    "`$declarations` must hold a hash per type".to_string(),
                 ));
                 None
             }

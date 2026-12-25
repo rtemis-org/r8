@@ -24,7 +24,8 @@ every parameter after it is passed by its full name; an entry here is
 refused, naming the parameter to use.}
 
 \item{methods}{Named list: The methods, \code{trait_method()} calls; an empty
-list for a trait without methods.}
+list for a trait without methods.
+A call of \code{\link[=trait_method]{trait_method()}} written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::trait_method()} states R8's.}
 
 \item{description}{Character: What the trait is.}
 
@@ -41,7 +42,8 @@ for the same type that admits one; a subtype
 of the struct for \code{type_subtype()}; an implementor of the trait for \code{type_dyn()}. A
 constraint narrows nothing, so a field of \code{type_double(min = 0)} fits
 \code{type_double(min = 0)} only. Code that receives a \code{type_dyn()} value of the
-trait reads these fields.}
+trait reads these fields.
+A call of \code{\link[=field]{field()}}, \code{\link[=optional]{optional()}}, \code{\link[=host_class]{host_class()}}, or a \verb{type_*()} function written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::field()} states R8's.}
 
 \item{object}{A trait object.}
 }

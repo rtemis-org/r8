@@ -366,7 +366,10 @@ fn r8_determine_output(explicit: Robj, facts: Robj) -> Result<Robj> {
 /// in quotes, and `None` for a theme.
 fn value_text(v: SEXP) -> Option<String> {
     match sexptype(v) {
-        SEXPTYPE::INTSXP if xlen(v) == 1 => Some(crate::rview::int_elt(v, 0).to_string()),
+        SEXPTYPE::INTSXP if xlen(v) == 1 => {
+            let n = crate::rview::int_elt(v, 0);
+            Some(u64::try_from(n).map_or_else(|_| n.to_string(), rtemis_r8::message::group_digits))
+        }
         SEXPTYPE::REALSXP if xlen(v) == 1 => Some(rtemis_r8::memory::limit_text(unsafe {
             extendr_ffi::REAL_ELT(v, 0)
         })),
@@ -420,6 +423,28 @@ fn r8_setting_text(key: &str, value: Robj, source: i32) -> Result<Robj> {
         ],
     )?
     .into())
+}
+
+/// The print of a table of `R8::Settings` (`rtemis_r8::settings::table_text()`).
+/// @param x An `R8::Settings`.
+/// @return List: The parts of an `r8_text`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_settings_table_text(x: Robj) -> List {
+    let column = |name: &str| {
+        crate::rview::list_member(unsafe { x.get() }, name)
+            .map(crate::rview::strings)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|s| s.map(|s| s.into_owned()).unwrap_or_default())
+    };
+    let rows: Vec<settings::SettingRow> = (column("key"))
+        .zip(column("value"))
+        .zip(column("source"))
+        .map(|((key, value), source)| settings::SettingRow { key, value, source })
+        .collect();
+    crate::text::text_to_r(&settings::table_text(&rows, "R"))
 }
 
 /// The keys of R8's settings, in the order of the core's list.
@@ -487,6 +512,7 @@ extendr_module! {
     fn r8_setting;
     fn r8_determine_output;
     fn r8_setting_text;
+    fn r8_settings_table_text;
     fn r8_setting_keys;
     fn r8_builtin_threads;
 }

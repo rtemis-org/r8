@@ -4,7 +4,7 @@
 \alias{r8rename}
 \title{Rename columns of a table}
 \usage{
-r8rename(x, from, to)
+r8rename(x, from, to, ..., verbosity = 1L)
 }
 \arguments{
 \item{x}{An R8 table.}
@@ -13,6 +13,14 @@ r8rename(x, from, to)
 
 \item{to}{Character: The new names, one for each column of \code{from}, in the same
 order.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
+\item{verbosity}{Integer [0, Inf): 0 writes no message. 1 writes one message
+that summarizes the conversions of the columns that take a declared name, and
+2 and above lists each conversion.}
 }
 \value{
 A table of the type of \code{x}.
@@ -37,7 +45,8 @@ it under its new name. A column that the type does not declare renames freely.
 A column that takes the name of a column that the type declares, and that \code{x}
 lacks, is checked against that declaration and the rules that read it. It
 takes the declared unit where it has none, and is refused where its unit
-differs (\code{unit_differs}).
+differs (\code{unit_differs}). Integers become doubles, whole doubles integers, and
+texts the levels of a factor, as in a write of the column, with a message.
 }
 
 \examples{

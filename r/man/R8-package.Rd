@@ -122,7 +122,8 @@ the parameters after it take their arguments by their full names.
 R8 exports names that other packages also export. Where both packages are
 attached, the package attached last masks the other, and a call writes the
 qualified form of the function it means: \code{R8::column()} in a declaration of a
-table, \code{shiny::column()} in a layout. A package that imports R8 resolves each
+table, \code{shiny::column()} in a layout. In an argument whose help says so, a bare
+call is R8's function, whatever the other package. A package that imports R8 resolves each
 name by its imports. R8 exports no name that base R or a recommended package
 exports.\tabular{lll}{
    Name in R8 \tab Other packages that export it \tab Qualified forms \cr

@@ -38,17 +38,10 @@ test_that("r8diagnostic() gives the record as a value of R8::Diagnostic", {
 })
 
 test_that("a suggestion in words has no call", {
-  e <- tryCatch(
-    r8to_raven(
-      data.frame(a = 1:2, row.names = c("x", "y")),
-      rownames_to = "id",
-      drop_rownames = TRUE
-    ),
-    error = identity
-  )
+  e <- tryCatch(Raven(age = 1)[["agee"]], error = identity)
   s <- r8diagnostic(e)$suggestions[[1L]]
   expect_identical(s$call, NA_character_)
-  expect_match(s$gloss, "keeps the row names", fixed = TRUE)
+  expect_match(s$gloss, "use the column `age`", fixed = TRUE)
   expect_match(r8to_json(r8diagnostic(e)), "\"call\":null", fixed = TRUE)
 })
 

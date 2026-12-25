@@ -160,6 +160,9 @@ pub trait TypeLookup {
 /// The longest `extends` chain that [`TypeLookup::is_subtype`] follows.
 const MAX_DEPTH: usize = 1024;
 
+/// The most tag values that [`ImplementorError::TagUnknown`] lists.
+const TAGS_LISTED: usize = 10;
+
 /// Why a `dyn()` value names no implementor of its trait
 /// ([`TypeLookup::implementor`]), and why a value names no type in `"$type"`.
 /// spec: R8/class-system#trait-typed-fields
@@ -196,13 +199,13 @@ impl std::fmt::Display for ImplementorError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ImplementorError::TypeMissing => {
-                f.write_str("a value of an implementor of a trait names its type in `$type`")
+                f.write_str("a value of an implementor of a trait must name its type in `$type`")
             }
             ImplementorError::TypeInvalid(e) => write!(f, "{e}"),
             ImplementorError::TagMissing { r#trait, tag } => {
                 write!(
                     f,
-                    "a value of an implementor of `{trait}` names its type in `{tag}`"
+                    "a value of an implementor of `{trait}` must name its type in `{tag}`"
                 )
             }
             ImplementorError::TagUnknown {
@@ -210,17 +213,43 @@ impl std::fmt::Display for ImplementorError {
                 written,
                 known,
             } => {
-                let listed = if known.is_empty() {
-                    "none".to_string()
-                } else {
-                    let quoted: Vec<String> = known.iter().map(|v| format!("`{v}`")).collect();
-                    quoted.join(", ")
-                };
+                if known.is_empty() {
+                    return write!(
+                        f,
+                        "the tag of a value of `{trait}` is `{written}`, and no type that implements `{trait}` is registered"
+                    );
+                }
                 write!(
                     f,
-                    "no registered implementor of `{trait}` has the tag value `{written}`; the registered tag values are {listed}"
+                    "the tag of a value of `{trait}` must be {}, not `{written}`",
+                    tag_list(known)
                 )
             }
+        }
+    }
+}
+
+/// `` `GLMNET` or `Cart` ``: the first [`TAGS_LISTED`] of the tag values `known`,
+/// and the number of the others.
+fn tag_list(known: &[String]) -> String {
+    let quoted = known.iter().take(TAGS_LISTED).map(|v| format!("`{v}`"));
+    let mut listed: Vec<String> = quoted.collect();
+    if known.len() > TAGS_LISTED {
+        listed.push(crate::problem::others(known.len() - TAGS_LISTED));
+    }
+    crate::problem::or_list(&listed)
+}
+
+impl ImplementorError {
+    /// `(self, subject) -> sentence`: the problem of the member `subject`, a path
+    /// as a host writes it, without a final period: `` `algorithm` must name
+    /// `GLMNET` or `Cart`, not `Forest` ``.
+    pub(crate) fn sentence_of(&self, subject: &str) -> String {
+        match self {
+            ImplementorError::TagUnknown { written, known, .. } if !known.is_empty() => {
+                format!("{subject} must name {}, not `{written}`", tag_list(known))
+            }
+            _ => format!("{subject}: {self}"),
         }
     }
 }
@@ -1206,7 +1235,7 @@ mod tests {
         assert_eq!(err, ImplementorError::TypeMissing);
         assert_eq!(
             err.to_string(),
-            "a value of an implementor of a trait names its type in `$type`"
+            "a value of an implementor of a trait must name its type in `$type`"
         );
         let bare: &dyn Fn(&str) -> Option<&'static str> = &|_| Some("Point");
         let err = dollar_type(bare).unwrap_err();
@@ -1214,6 +1243,26 @@ mod tests {
         assert_eq!(
             err.to_string(),
             QualifiedName::parse("Point").unwrap_err().to_string()
+        );
+    }
+
+    /// A tag value that no implementor has names the member that holds it, and
+    /// lists ten of the values that it may name.
+    #[test]
+    fn an_unknown_tag_value_lists_ten_values_at_most() {
+        let e = |n: usize| ImplementorError::TagUnknown {
+            r#trait: QualifiedName::parse("k::Kernel").unwrap(),
+            written: "rbf".to_string(),
+            known: (1..=n).map(|i| format!("k{i}")).collect(),
+        };
+        assert_eq!(
+            e(2).sentence_of("`kernel`"),
+            "`kernel` must name `k1` or `k2`, not `rbf`"
+        );
+        assert!((e(12).sentence_of("`kernel`")).ends_with("`k9`, `k10`, or 2 others, not `rbf`"),);
+        assert_eq!(
+            e(0).sentence_of("`kernel`"),
+            "`kernel`: the tag of a value of `k::Kernel` is `rbf`, and no type that implements `k::Kernel` is registered"
         );
     }
 
@@ -1228,7 +1277,7 @@ mod tests {
         };
         assert_eq!(
             e.to_string(),
-            "no registered implementor of `k::Kernel` has the tag value `rbf`; the registered tag values are none"
+            "the tag of a value of `k::Kernel` is `rbf`, and no type that implements `k::Kernel` is registered"
         );
     }
 }

@@ -156,8 +156,10 @@
 #' the failing elements `.x` of an `all()`. A field declared
 #' `field(..., sensitive = TRUE)` shows as `<sensitive>`, and
 #' `options(r8.show_values = FALSE)` hides the content of every value found in a
-#' refusal of a value, and leaves its length, dimensions, or kind. R itself
-#' keeps and prints the condition's `call`, which holds the data where
+#' refusal of a value, and leaves its length, dimensions, or kind. A suggestion
+#' repeats the code of the user's call, including the values written in it, and
+#' none of the data that its variables hold. R itself keeps and prints the
+#' condition's `call`, which holds the data where
 #' `do.call()` builds the call; `conditionMessage()` gives R8's text alone. The
 #' condition's field
 #' `problems` is a data frame of the problems: `code`, `path`, `rule`,
@@ -847,90 +849,120 @@ each_call <- function(s) {
 #' values of several expressions.
 #'
 #' @section Names:
-#' An entry of a list of `calc()` values is named in Rust when a call runs. A
-#' named entry takes its name, and with [each()] `<column>_<name>` for each
-#' selected column. An unnamed entry is named after its outermost function:
-#' `<column>_<function>` for each column of its [each()], or for the one column
-#' that it reads, such as `sbp_mean` for `calc(mean(sbp))`, and `<function>` for
-#' an expression that reads no column, `n` for `calc(n())`; `.` in a function's
-#' name is written `_`, and a typed function is named without its namespace. An
-#' unnamed entry whose outermost operation is an operator, or that reads several
-#' columns without [each()], is refused: name it. `names` gives the exact names
-#' of an unnamed entry's columns, one for each selected column in selection
-#' order: `calc(mean(each(xs)), names = paste0("avg_", xs))`. A name that
-#' repeats, or that is a key's, is refused.
+#' An entry of a list of `calc()` values is named in Rust when a call runs:
+#'
+#' * A named entry takes its name, and with [each()] `<column>_<name>` for each
+#'   selected column.
+#' * An unnamed entry is named after its outermost function: `<column>_<function>`
+#'   for each column of its [each()], or for the one column that it reads, such as
+#'   `sbp_mean` for `calc(mean(sbp))`, and `<function>` for an expression that
+#'   reads no column, `n` for `calc(n())`. `.` in a function's name is written
+#'   `_`, and a typed function is named without its namespace.
+#' * `names` gives the exact names of an unnamed entry's columns, one for each
+#'   selected column in selection order:
+#'   `calc(mean(each(xs)), names = paste0("avg_", xs))`.
+#' * An unnamed entry whose outermost operation is an operator, or that reads
+#'   several columns without [each()], is refused: name it.
+#' * A name that repeats, or that is a key's, is refused.
 #'
 #' @section Results:
-#' A number's kind follows R's arithmetic and is known before the expression
-#' runs: an integer column, an integer constant (`1L`), `n()`, `count()`,
-#' `n_unique()`, `na_count()`, `as_integer()`, and `+`, `-`, `*`, `%%`,
-#' `abs()`, `sum()`, and a choice (`min()`, `max()`, `first()`, `last()`,
-#' `pmin()`, `pmax()`, `if`, and `coalesce()`) of integers are integers;
-#' a double operand, a double constant (`1`), `/`, `^`, a root, a logarithm,
-#' `exp()`, the roundings, `mean()`, `median()`, `quantile()`, `sd()`,
-#' `var()`, and `as_double()` give a double. An integer outside R's integers
-#' is an error of its row; `as_double(x) * y` computes in doubles. A
-#' logical, a string, a date, and a date-time keep their kinds, and the cell of
-#' a factor is its label. A missing operand gives a missing cell, and `NA` is a
-#' missing constant: `if (d == 0) NA else n / d`. An error in a row, such as a
-#' division by zero, is an `r8_value_error` that counts the rows. The unit of a
-#' result is the one the compiler infers: `sum()`, `mean()`, `median()`,
-#' `quantile()`, `sd()`, `min()`, `max()`, `first()`, `last()`, `+`, `-`,
-#' `abs()`, `floor()`, `ceiling()`, `trunc()`, `round()`, `pmin()`, `pmax()`,
-#' `if`, and `coalesce()` keep the common unit of their operands; `*`, `/`, `^`,
-#' `sqrt()`, the logarithms, `exp()`, `sign()`, `var()`, and the counts give
-#' none.
+#' A number's kind follows R's arithmetic and is known before the expression runs:
+#'
+#' * Integer: an integer column, an integer constant (`1L`), `n()`, `count()`,
+#'   `n_unique()`, `na_count()`, and `as_integer()`; and, of integers, `+`, `-`,
+#'   `*`, `%%`, `abs()`, `sum()`, and a choice (`min()`, `max()`, `first()`,
+#'   `last()`, `pmin()`, `pmax()`, `if`, and `coalesce()`).
+#' * Double: a double operand, a double constant (`1`), `/`, `^`, a root, a
+#'   logarithm, `exp()`, the roundings, `mean()`, `median()`, `quantile()`,
+#'   `sd()`, `var()`, and `as_double()`.
+#' * An integer outside R's integers is an error of its row; `as_double(x) * y`
+#'   computes in doubles.
+#'
+#' Other cells, missing cells, and errors:
+#'
+#' * A logical, a string, a date, and a date-time keep their kinds, and the cell
+#'   of a factor is its label.
+#' * A missing operand gives a missing cell, and `NA` is a missing constant:
+#'   `if (d == 0) NA else n / d`.
+#' * An error in a row, such as a division by zero, is an `r8_value_error` that
+#'   counts the rows.
+#'
+#' The unit of a result is the one the compiler infers:
+#'
+#' * The common unit of the operands: `sum()`, `mean()`, `median()`,
+#'   `quantile()`, `sd()`, `min()`, `max()`, `first()`, `last()`, `+`, `-`,
+#'   `abs()`, `floor()`, `ceiling()`, `trunc()`, `round()`, `pmin()`, `pmax()`,
+#'   `if`, and `coalesce()`.
+#' * No unit: `*`, `/`, `^`, `sqrt()`, the logarithms, `exp()`, `sign()`,
+#'   `var()`, and the counts.
 #'
 #' @section Aggregates:
-#' `n()` is the number of rows, `count(cond)` the rows where `cond` is true,
-#' `na_count(x)` the missing cells of `x`, and `n_unique(x)` its distinct
-#' values, the missing cells counted as one. `sum()`, `mean()`, `median()`,
-#' `quantile(x, p)`, `sd()`, `var()`, `min()`, `max()`, `first()`, and
-#' `last()` read whole columns: over all rows, or over the rows of each group
-#' with `by`. `sum()` of integers is an integer, and of doubles the exact
-#' sum, rounded once; `mean()` that sum over
-#' the count; `median()` the middle value, or the mean of the two middle ones;
-#' `quantile(x, p)` the quantile at one probability `p` from 0 to 1, by R's
-#' type 7 (also written `probs = p`); `sd()` and `var()` the standard deviation
-#' and the variance over `n - 1`; and `first()` and `last()` the cell of the
-#' first and the last row, of the column's kind. An aggregate over a missing
-#' cell is missing, and so are `first()` and `last()` of a missing first or last
-#' cell; `na.rm = TRUE` leaves the missing cells out, and `na_count()` takes
-#' none. With no cell left, `sum()`, `n_unique()`, and `na_count()` are 0, and
-#' the others are missing, as are `sd()` and `var()` of one cell.
+#' An aggregate reads whole columns: over all rows, or over the rows of each group
+#' with `by`.
+#'
+#' * `n()`: the number of rows.
+#' * `count(cond)`: the rows where `cond` is true.
+#' * `na_count(x)`: the missing cells of `x`.
+#' * `n_unique(x)`: the distinct values of `x`, the missing cells counted as one.
+#' * `sum()`: of integers an integer, and of doubles the exact sum, rounded once.
+#' * `mean()`: that sum over the count.
+#' * `median()`: the middle value, or the mean of the two middle ones.
+#' * `quantile(x, p)`: the quantile at one probability `p` from 0 to 1, by R's
+#'   type 7 (also written `probs = p`).
+#' * `sd()` and `var()`: the standard deviation and the variance over `n - 1`.
+#' * `min()` and `max()`: the least and the greatest value.
+#' * `first()` and `last()`: the cell of the first and the last row, of the
+#'   column's kind.
+#'
+#' Missing cells:
+#'
+#' * An aggregate over a missing cell is missing, and so are `first()` and
+#'   `last()` of a missing first or last cell.
+#' * `na.rm = TRUE` leaves the missing cells out, and `na_count()` takes none.
+#' * With no cell left, `sum()`, `n_unique()`, and `na_count()` are 0, and the
+#'   others are missing, as are `sd()` and `var()` of one cell.
 #'
 #' @section Typed functions:
 #' A call of a name that is no function of the dialect calls a typed function of
-#' [new_function()], found where `calc()` is called and matched to its
-#' parameters as R matches a call: `calc(trimmed_mean(sbp, trim = 0.2))`. The
-#' functions of the dialect come first, so a typed function named `mean` is not
-#' called by `mean()`. A parameter of `type_vec(T)` or of a factor takes the
-#' cells of its argument in the rows of each group, or of the table without
-#' `by`; a scalar parameter takes a constant or `val()`; an omitted parameter
-#' takes its constant default, and a default written in R is an error. The
-#' function returns one logical, integer, double, string, date, date-time, or
-#' civil date-time, of a type with `na = TRUE` or without it, and its value has
-#' no unit. Each call is checked as a direct call: a missing cell for a
-#' parameter of `type_vec(type_double())` is the call's error, with the group's
-#' keys, and a parameter of `type_vec(type_double(na = TRUE))` receives the
-#' missing cells. A function whose body is [rust()] is called from R8's Rust
-#' code through the body that its package registers, with the cells of each
-#' group as an R vector, and its body runs at most once for each call: a call
-#' whose arguments the checks refuse runs through the function's closure, which
-#' raises the error of a direct call, and an error or a refused result of the
-#' body is the error that a direct call raises. An R error or an interrupt
-#' inside the body continues as itself. A rule and a computed field call no
-#' function.
+#' [new_function()], found where `calc()` is called and matched to its parameters
+#' as R matches a call: `calc(trimmed_mean(sbp, trim = 0.2))`.
+#'
+#' * The functions of the dialect come first, so a typed function named `mean` is
+#'   not called by `mean()`.
+#' * A parameter of `type_vec(T)` or of a factor takes the cells of its argument
+#'   in the rows of each group, or of the table without `by`; a scalar parameter
+#'   takes a constant or `val()`; an omitted parameter takes its constant default,
+#'   and a default written in R is an error.
+#' * The function returns one logical, integer, double, string, date, date-time,
+#'   or civil date-time, of a type with `na = TRUE` or without it, and its value
+#'   has no unit.
+#' * Each call is checked as a direct call: a missing cell for a parameter of
+#'   `type_vec(type_double())` is the call's error, with the group's keys, and a
+#'   parameter of `type_vec(type_double(na = TRUE))` receives the missing cells.
+#' * A function whose body is [rust()] is called from R8's Rust code through the
+#'   body that its package registers, with the cells of each group as an R vector,
+#'   and its body runs at most once for each call: a call whose arguments the
+#'   checks refuse runs through the function's closure, which raises the error of
+#'   a direct call, and an error or a refused result of the body is the error that
+#'   a direct call raises.
+#' * An R error or an interrupt inside the body continues as itself.
+#' * A rule and a computed field call no function.
 #'
 #' @section Types:
 #' A computed column takes the type of its kind that admits every value of the
-#' kind: `type_logical()`, `type_integer()`, `type_double(infinite = TRUE, nan =
-#' TRUE)`, `type_character()`, `type_date()`, or `type_posixct()`, each with `na
-#' = TRUE`. `type` gives it another column type, against which its cells are
-#' checked as a column written to a table is, and which the table stores:
-#' `calc(weight / height^2, type = type_double(min = 0))`. A column that the
-#' table's type declares takes its declaration, and a `type` other than the
-#' declaration's is refused (`calc_type_declared`).
+#' kind, each with `na = TRUE`:
+#'
+#' * `type_logical()`, `type_integer()`, `type_character()`, `type_date()`, or
+#'   `type_posixct()`.
+#' * `type_double(infinite = TRUE, nan = TRUE)`.
+#'
+#' `type` states another:
+#'
+#' * `type` gives the column another column type, against which its cells are
+#'   checked as a column written to a table is, and which the table stores:
+#'   `calc(weight / height^2, type = type_double(min = 0))`.
+#' * A column that the table's type declares takes its declaration, and a `type`
+#'   other than the declaration's is refused (`calc_type_declared`).
 #'
 #' @param expr Expression: The expression, over the columns of a table.
 #' @param ... Must be empty. Marks the end of the positional parameters:

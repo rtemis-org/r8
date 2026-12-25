@@ -84,10 +84,11 @@ pub struct GBM {
     pub max_depth: i32,
     #[r8(pattern = "^(regression|binary|multiclass)$")]
     pub objective: String,
-    #[r8(min = 2)]
+    #[r8(min = 2, default = None)]
     pub num_class: Option<i32>,
-    #[r8(min = 1)]
+    #[r8(min = 1, default = None)]
     pub early_stopping_rounds: Option<i32>,
+    #[r8(default = None)]
     pub seed: Option<i32>,
     pub verbose: bool,
     #[r8(min = 0)]

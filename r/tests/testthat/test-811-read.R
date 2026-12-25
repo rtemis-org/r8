@@ -93,7 +93,7 @@ test_that("a read writes one message of the file, the value, and its size", {
         invokeRestart("muffleMessage")
       }
     )
-    texts
+    untimed(texts)
   }
   # Without a type, a raven: one line of the time, the text, and the caller.
   m <- messages_of(r8read_table(f))
@@ -166,7 +166,7 @@ test_that("a read writes one message of the file, the value, and its size", {
   expect_identical(seen[[1L]][["phase"]], "end")
   expect_identical(seen[[1L]][["caller"]], "R8::read_table")
   expect_identical(
-    seen[[1L]][["text"]],
+    untimed(seen[[1L]][["text"]]),
     paste0("Read ", name, " as a raven: 3 rows x 2 columns.")
   )
   options(op)
@@ -615,20 +615,20 @@ test_that("the format is the name's, or the argument's", {
   # A name without a dot ends in no format, whatever its text.
   argument("ends in no format of R8", "csv")
   argument(
-    "`format` fails its declared type.",
+    "`format` must be one of ",
     "x.csv",
     format = "xls"
   )
   argument(
-    "`infer_types` fails its declared type.",
+    "`infer_types` must be a string, not a logical vector.",
     "x.csv",
     infer_types = TRUE
   )
   # The encoding is checked before the format of the name is decided.
   for (file in c("x.csv", "x.txt")) {
-    argument("`encoding` fails its declared type.", file, encoding = "utf8")
+    argument("`encoding` must be one of ", file, encoding = "utf8")
   }
-  argument("`file` fails its declared type.", c("a", "b"))
+  argument("`file` has an invalid value.", c("a", "b"))
   argument("not a table type", "x.csv", type = 1)
   argument("not a table type", "x.csv", type = type_vec(type_double()))
   refuses_file(r8read_table("no-such.csv"), "is not a file", "r8_file_error")

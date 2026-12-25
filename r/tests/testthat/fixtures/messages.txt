@@ -192,105 +192,105 @@ kind: called
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
-`stats::mad(weight)`: `stats::mad()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
+`stats::mad(weight)`: calc() cannot call `stats::mad()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]
   Suggestion: mad <- new_function("mad", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE)))) stats::mad(x), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type and the type of `x`
 suggestion: list(call = "mad <- new_function(\"mad\", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE)))) stats::mad(x), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
-`cells(dbl)`: `cells()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
+`cells(dbl)`: calc() cannot call `cells()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]
   Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
 suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
-`cells(int)`: `cells()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
+`cells(int)`: calc() cannot call `cells()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]
   Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_integer(na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
 suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_integer(na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
-`cells(chr)`: `cells()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
+`cells(chr)`: calc() cannot call `cells()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]
   Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_character(na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
 suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_character(na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
-`cells(lgl)`: `cells()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
+`cells(lgl)`: calc() cannot call `cells()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]
   Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_logical(na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
 suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_logical(na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
-`cells(fct)`: `cells()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
+`cells(fct)`: calc() cannot call `cells()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]
   Suggestion: cells <- new_function("cells", function(v = arg(type_factor_open(na = TRUE))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
 suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_factor_open(na = TRUE))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
-`cells(day)`: `cells()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
+`cells(day)`: calc() cannot call `cells()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]
   Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_date(na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
 suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_date(na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
-`cells(at)`: `cells()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
+`cells(at)`: calc() cannot call `cells()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]
   Suggestion: cells <- new_function("cells", function(v = arg(type_vec(type_posixct(zone = "UTC", na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
 suggestion: list(call = "cells <- new_function(\"cells\", function(v = arg(type_vec(type_posixct(zone = \"UTC\", na = TRUE)))) as.double(length(v)), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
-`stats::mad(dbl, constant = 1)`: `stats::mad()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
+`stats::mad(dbl, constant = 1)`: calc() cannot call `stats::mad()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]
   Suggestion: mad <- new_function("mad", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE))), constant = arg(type_double())) stats::mad(x, constant = constant), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
 suggestion: list(call = "mad <- new_function(\"mad\", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE))), constant = arg(type_double())) stats::mad(x, constant = constant), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
-`spread(dbl)`: `spread()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
+`spread(dbl)`: calc() cannot call `spread()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]
   Suggestion: spread <- new_function("spread", function(v = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE))), trim = arg(type_double(), default = 0.1)) sd(v)/mean(v, trim = trim), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
 suggestion: list(call = "spread <- new_function(\"spread\", function(v = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE))), trim = arg(type_double(), default = 0.1)) sd(v)/mean(v, trim = trim), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
-`mad(each(base_type = "double"))`: `mad()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
+`mad(each(base_type = "double"))`: calc() cannot call `mad()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]
   Suggestion: mad <- new_function("mad", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE)))) stats::mad(x), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
 suggestion: list(call = "mad <- new_function(\"mad\", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE)))) stats::mad(x), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
-`stats::mad(dbl)`: `stats::mad()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
+`stats::mad(dbl)`: calc() cannot call `stats::mad()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]
   Suggestion: mad <- new_function("mad", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE)))) stats::mad(x), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type and the type of `x`
 suggestion: list(call = "mad <- new_function(\"mad\", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE)))) stats::mad(x), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
-`mode_of(arm)`: `mode_of()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
+`mode_of(arm)`: calc() cannot call `mode_of()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]
   Suggestion: mode_of <- new_function("mode_of", function(x = arg(type_factor_open(na = TRUE))) names(which.max(table(x))), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
 suggestion: list(call = "mode_of <- new_function(\"mode_of\", function(x = arg(type_factor_open(na = TRUE))) names(which.max(table(x))), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
-`type_double()`: `type_double()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
+`type_double()`: calc() cannot call `type_double()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]
   Suggestion: type_double <- new_function("type_double", function() R8::type_double(), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
 suggestion: list(call = "type_double <- new_function(\"type_double\", function() R8::type_double(), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
 
 ## calc_host_function (error)
 class: r8_error_calc_host_function r8_declaration_error r8_error error condition
 kind: declaration
-`stats::weighted.mean(sbp, trim = 0.1)`: `stats::weighted.mean()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
+`stats::weighted.mean(sbp, trim = 0.1)`: calc() cannot call `stats::weighted.mean()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]
   Suggestion: weighted.mean <- new_function("weighted.mean", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE))), trim = arg(type_double())) stats::weighted.mean(x, trim = trim), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type and the type of `x`
 suggestion: list(call = "weighted.mean <- new_function(\"weighted.mean\", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE))), trim = arg(type_double())) stats::weighted.mean(x, trim = trim), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE))")
 
@@ -505,12 +505,16 @@ kind: file
 ## checksum_missing (error)
 class: r8_error_checksum_missing r8_file_error r8_error error condition
 kind: file
-`/var/folders/cr/lgjpmnv97lg6qtnjt9kph7qw0000gn/T//RtmpUZ42ov/file54b43575b816.rds` has no checksum: it is damaged at its end, or r8write_rds() did not write it. Restore it from a copy, or write it again; readRDS() reads a file of saveRDS() without a check. [checksum_missing]
+`/var/folders/cr/lgjpmnv97lg6qtnjt9kph7qw0000gn/T//RtmpUZ42ov/file54b43575b816.rds` has no checksum that can be read. Either the file is damaged, or it was not written by r8write_rds(). [checksum_missing]
+  Suggestion: restore the file from a copy, or write it again with r8write_rds();
+              readRDS() reads a file that saveRDS() wrote, without a check for damage
 
 ## checksum_missing (error)
 class: r8_error_checksum_missing r8_file_error r8_error error condition
 kind: file
-`/var/folders/cr/lgjpmnv97lg6qtnjt9kph7qw0000gn/T//RtmpUZ42ov/file54b452bdf90c.rds` has no checksum: it is damaged at its end, or r8write_rds() did not write it. Restore it from a copy, or write it again; readRDS() reads a file of saveRDS() without a check. [checksum_missing]
+`/var/folders/cr/lgjpmnv97lg6qtnjt9kph7qw0000gn/T//RtmpUZ42ov/file54b452bdf90c.rds` has no checksum that can be read. Either the file is damaged, or it was not written by r8write_rds(). [checksum_missing]
+  Suggestion: restore the file from a copy, or write it again with r8write_rds();
+              readRDS() reads a file that saveRDS() wrote, without a check for damage
 
 ## codec_missing (error)
 class: r8_error_codec_missing r8_codec_missing_error r8_value_error r8_error error condition
@@ -687,123 +691,123 @@ An argument of the call of `a4::size` (method `size`) is made under another decl
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `demo::class` failed: [declaration_failed]
-- type name `class` is a reserved word of Rust, Python, or ECMAScript, where it becomes a class name; choose another name [name_host_keyword at /name]
+- type name `class` is a reserved word of Rust, Python, or ECMAScript, where it becomes a class name; choose another name [name_host_keyword]
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `demo::S` failed: [declaration_failed]
-- `===` compares two values of one type, found a `demo::K` and a string, which are never equal; to test an enum's variant, write `is_variant(x, "Variant")` for `demo::K` [rule_type at /rules/0/invariant/===]
+- rule 1: `===` compares two values of one type, found a `demo::K` and a string, which are never equal; to test an enum's variant, write `is_variant(x, "Variant")` for `demo::K` [rule_type]
   in `k == "B"`
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `demo::S2` failed: [declaration_failed]
-- `<=` combines operands of one unit, found `mg` and `g`; convert one operand, for example by multiplying it by a factor [rule_unit at /rules/0/invariant/<=]
+- rule 1: `<=` combines operands of one unit, found `mg` and `g`; convert one operand, for example by multiplying it by a factor [rule_unit]
   in `dose_mg <= max_g`
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `demo::S3` failed: [declaration_failed]
-- the default of `x` is invalid: The value must be at least 1; found 0. [default_invalid at /fields/0/default]
+- the default of `x` must be at least 1, not 0 [default_invalid]
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `demo::Dose2` failed: [declaration_failed]
-- `the computed field's value and its target` combines operands of one unit, found `g` and `mg`; convert one operand, for example by multiplying it by a factor [rule_unit at /fields/1/resolve/expr]
+- `the computed field's value and its target` combines operands of one unit, found `g` and `mg`; convert one operand, for example by multiplying it by a factor [rule_unit]
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `regfail::Point` failed: [declaration_failed]
-- the default of `x` is invalid: The value must be at least 0; found -1. [default_invalid at /fields/0/default]
+- the default of `x` must be at least 0, not -1 [default_invalid]
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `regfail::Line` failed: [declaration_failed]
-- the default of `n` is invalid: The value must be at least 1; found 0. [default_invalid at /fields/0/default]
+- the default of `n` must be at least 1, not 0 [default_invalid]
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `regfresh::Bad` failed: [declaration_failed]
-- the default of `n` is invalid: The value must be at least 1; found 0. [default_invalid at /fields/0/default]
+- the default of `n` must be at least 1, not 0 [default_invalid]
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `collide::Size` failed: [declaration_failed]
-- duplicate type or trait `Size` [duplicate_type at /name]
+- duplicate type or trait `Size` [duplicate_type]
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `collide::Figure` failed: [declaration_failed]
-- duplicate type or trait `Figure` [duplicate_type at /name]
+- duplicate type or trait `Figure` [duplicate_type]
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `demo::Reserved` failed: [declaration_failed]
-- `if` is a reserved word in R or Rust; choose another name [name_reserved at /fields/0/name]
+- `if` is a reserved word in R or Rust; choose another name [name_reserved]
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `dftx::Bad` failed: [declaration_failed]
-- the default of `v` is invalid: The value must be a Date; found a character vector. [default_invalid at /fields/0/default]
+- the default of `v` must be a Date, not a character vector [default_invalid]
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `dftx::Bad` failed: [declaration_failed]
-- the default of `v` is invalid: The value must be a raw vector. [default_invalid at /fields/0/default]
+- the default of `v` must be a raw vector [default_invalid]
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `dftx::Bad` failed: [declaration_failed]
-- the default of `v` is invalid: `/0` must be one of the levels "a"; found "b". [default_invalid at /fields/0/default/0]
+- the default of `v` must be one of the levels "a", not "b" [default_invalid]
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `dftx::Bad` failed: [declaration_failed]
-- the default of `v` is invalid: The value must be a value; found a missing value. [default_invalid at /fields/0/default]
+- the default of `v` must be a value, not a missing value [default_invalid]
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `dftx::Bad` failed: [declaration_failed]
-- the default of `v` is invalid: The value carries the attribute "names", which its type does not hold. [default_invalid at /fields/0/default]
+- the default of `v` is invalid: The value carries the attribute "names", which its type does not hold. [default_invalid]
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `dftx::Bad` failed: [declaration_failed]
-- the default of `v` is invalid: The value must be a value of `dftx::Point`; found a value of `dftx::Spot`. [default_invalid at /fields/0/default]
+- the default of `v` must be a value of `dftx::Point`, not a value of `dftx::Spot` [default_invalid]
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `dftx::Bad` failed: [declaration_failed]
-- The default of a field of an R8 type is a value of that type. [field_default at /fields/0/default]
+- field 1: The default of a field of an R8 type is a value of that type. [field_default]
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `dftx::Bad` failed: [declaration_failed]
-- the default of `v` is invalid: a value of a host class has no literal [default_invalid at /fields/0/default]
+- the default of `v` is invalid: a value of a host class has no literal [default_invalid]
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `dftx::Rows` failed: [declaration_failed]
-- the default of `rows` is invalid: a declaration holds no value of `type_table()`: declare `optional(type_table(...))` with the missing value as its default, or give the value where the struct is built or the function is called [default_invalid at /fields/0/default]
+- the default of `rows` is invalid: a declaration holds no value of `type_table()`: declare `optional(type_table(...))` with the missing value as its default, or give the value where the struct is built or the function is called [default_invalid]
 
 ## declarations_differ_exports (error)
 class: r8_error_declarations_differ_exports r8_declaration_error r8_error error condition
@@ -1104,27 +1108,27 @@ kind: operation
 ## from_impl_missing (error)
 class: r8_error_from_impl_missing r8_dispatch_error r8_error error condition
 kind: dispatch
-`hc10::Pct` has no From impl for "vector of integer", "integer". [from_impl_missing]
+No conversion from an integer vector to `hc10::Pct` is declared. [from_impl_missing]
 
 ## from_impl_missing (error)
 class: r8_error_from_impl_missing r8_dispatch_error r8_error error condition
 kind: dispatch
-`demo::MoneyS` has no From impl for "vector of logical", "logical". [from_impl_missing]
+No conversion from a logical vector to `demo::MoneyS` is declared. [from_impl_missing]
 
 ## from_impl_missing (error)
 class: r8_error_from_impl_missing r8_dispatch_error r8_error error condition
 kind: dispatch
-`demo::Count` has no From impl for "vector of double", "double". [from_impl_missing]
+No conversion from a double vector to `demo::Count` is declared. [from_impl_missing]
 
 ## from_impl_missing (error)
 class: r8_error_from_impl_missing r8_dispatch_error r8_error error condition
 kind: dispatch
-`cv2::Window` has no From impl for "vector of character", "character". [from_impl_missing]
+No conversion from a character vector to `cv2::Window` is declared. [from_impl_missing]
 
 ## from_impl_missing (error)
 class: r8_error_from_impl_missing r8_dispatch_error r8_error error condition
 kind: dispatch
-`tb2::Vitals` has no From impl for "vector of integer", "integer". [from_impl_missing]
+No conversion from an integer vector to `tb2::Vitals` is declared. [from_impl_missing]
 
 ## from_impl_result (error)
 class: r8_error_from_impl_result r8_result_error r8_type_error r8_error error condition
@@ -2347,7 +2351,7 @@ class: r8_error_raven_one_table r8_value_error r8_error error condition
 kind: value
 One argument is a table, not a column. [raven_one_table]
     Expected: columns by name, such as Vitals(a = 1:2)
-    Received: a `data.frame` of 3 rows and 4 columns
+    Received: a data frame of 3 rows and 4 columns
   Suggestion: r8convert(x, type = Vitals) converts a data frame or a table
 suggestion: list(call = "r8convert(x, type = Vitals)")
 
@@ -2356,7 +2360,7 @@ class: r8_error_raven_one_table r8_value_error r8_error error condition
 kind: value
 One argument is a table, not a column. [raven_one_table]
     Expected: columns by name, such as Vitals(a = 1:2)
-    Received: a value of `R8::Raven` of 3 rows and 4 columns
+    Received: a raven of 3 rows and 4 columns
   Suggestion: r8convert(x, type = Vitals) converts a data frame or a table
 suggestion: list(call = "r8convert(x, type = Vitals)")
 
@@ -2365,7 +2369,7 @@ class: r8_error_raven_one_table r8_value_error r8_error error condition
 kind: value
 One argument is a table, not a column. [raven_one_table]
     Expected: columns by name, such as Raven(a = 1:2)
-    Received: a `data.frame` of 150 rows and 5 columns
+    Received: a data frame of 150 rows and 5 columns
   Suggestion: r8to_raven(x) converts a data frame or a table
 suggestion: list(call = "r8to_raven(x)")
 
@@ -2399,7 +2403,7 @@ class: r8_error_raven_one_table r8_value_error r8_error error condition
 kind: value
 One argument is a table, not a column. [raven_one_table]
     Expected: columns by name, such as Vitals(a = 1:2)
-    Received: a `data.frame` of 1 row and 1 column
+    Received: a data frame of 1 row and 1 column
   Suggestion: r8convert(x, type = Vitals) converts a data frame or a table
 suggestion: list(call = "r8convert(x, type = Vitals)")
 
@@ -2408,7 +2412,7 @@ class: r8_error_raven_one_table r8_value_error r8_error error condition
 kind: value
 One argument is a table, not a column. [raven_one_table]
     Expected: columns by name, such as Vitals(a = 1:2)
-    Received: a `data.frame` of 150 rows and 5 columns
+    Received: a data frame of 150 rows and 5 columns
   Suggestion: r8convert(x, type = Vitals) converts a data frame or a table
 suggestion: list(call = "r8convert(x, type = Vitals)")
 
@@ -2491,9 +2495,9 @@ kind: value
   PRESSURES  1 row fails (row 2), 1 row without an answer
   rule 2     2 rows fail (rows 2, 5), 1 row without an answer
   young      1 row fails (row 2), 1 row without an answer
-  $problems lists 8 problems
+  the error's `report$problems` lists 8 problems
     Expected: a table that holds its type and its rules
-    Received: a `data.frame` of 5 rows and 6 columns
+    Received: a data frame of 5 rows and 6 columns
 
 ## report_invalid (error)
 class: r8_error_report_invalid r8_value_error r8_error error condition
@@ -2502,9 +2506,9 @@ kind: value
 5 rows checked: 1 of 2 rules holds
   adult     1 row fails (row 4), 1 row without an answer
   mean_age  holds
-  $problems lists 1 problem
+  the error's `report$problems` lists 1 problem
     Expected: a table that holds its type and its rules
-    Received: a `data.frame` of 5 rows and 6 columns
+    Received: a data frame of 5 rows and 6 columns
 
 ## report_invalid (error)
 class: r8_error_report_invalid r8_value_error r8_error error condition
@@ -2512,9 +2516,9 @@ kind: value
 `x` breaks its type or its rules. [report_invalid]
 5 rows checked: the rule does not hold
   typo  is not checked: `agee` is not a column of the table; the nearest column is `age`
-  $problems lists 1 problem
+  the error's `report$problems` lists 1 problem
     Expected: a table that holds its type and its rules
-    Received: a `data.frame` of 5 rows and 6 columns
+    Received: a data frame of 5 rows and 6 columns
 
 ## report_invalid (error)
 class: r8_error_report_invalid r8_value_error r8_error error condition
@@ -2526,9 +2530,9 @@ kind: value
   weight  holds
   site    holds
   rule 1  holds
-  $problems lists 1 problem
+  the error's `report$problems` lists 1 problem
     Expected: a table that holds its type and its rules
-    Received: a value of `R8::Raven` of 2 rows and 2 columns
+    Received: a raven of 2 rows and 2 columns
 
 ## return_type_invalid (error)
 class: r8_error_return_type_invalid r8_declaration_error r8_error error condition
@@ -2545,7 +2549,7 @@ class: r8_error_rownames_refused r8_value_error r8_error error condition
 kind: value
 The data frame has row names other than 1 to n. [rownames_refused]
     Expected: a data frame whose row names are 1 to n
-    Received: a `data.frame` of 32 rows and 11 columns
+    Received: a data frame of 32 rows and 11 columns
   Suggestion: r8to_raven(x, drop_rownames = TRUE) drops them;
               r8to_raven(x, rownames_to = "rowname") keeps them in a column
 suggestion: list(call = "r8to_raven(x, drop_rownames = TRUE)")
@@ -2556,7 +2560,7 @@ class: r8_error_rownames_refused r8_value_error r8_error error condition
 kind: value
 The data frame has row names other than 1 to n. [rownames_refused]
     Expected: a data frame whose row names are 1 to n
-    Received: a `data.frame` of 3 rows and 5 columns
+    Received: a data frame of 3 rows and 5 columns
   Suggestion: r8to_raven(x, drop_rownames = TRUE) drops them;
               r8to_raven(x, rownames_to = "rowname") keeps them in a column
 suggestion: list(call = "r8to_raven(x, drop_rownames = TRUE)")
@@ -3461,7 +3465,7 @@ kind: argument
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
-`min` fails its declared type. [value_problems_argument]
+`min` must be an integer, not NA. [value_problems_argument]
   `min` [na_value]
     Expected: an integer, as type_integer() requires
     Received: NA
@@ -3469,7 +3473,7 @@ kind: argument
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
-`max` fails its declared type. [value_problems_argument]
+`max` must be a number, not NA. [value_problems_argument]
   `max` [na_value]
     Expected: a number, as type_double() requires
     Received: NA
@@ -3477,7 +3481,7 @@ kind: argument
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
-`min` fails its declared type. [value_problems_argument]
+`min` must be an integer, not 1.5. [value_problems_argument]
   `min` [not_integer]
     Expected: an integer
     Received: 1.5
@@ -3485,7 +3489,7 @@ kind: argument
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
-`values` fails its declared type. [value_problems_argument]
+`values` has an invalid value. [value_problems_argument]
   `values`: 1 `NA` value at `values[2]` [missing_value]
     Expected: an integer in every element, as type_integer(whole_doubles = TRUE) requires
     Received: NA
@@ -3493,7 +3497,7 @@ kind: argument
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
-`min` fails its declared type. [value_problems_argument]
+`min` must be a finite number, not Inf. [value_problems_argument]
   `min` [not_finite]
     Expected: a finite number
     Received: Inf
@@ -3519,7 +3523,7 @@ kind: argument
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
-`infinite` fails its declared type. [value_problems_argument]
+`infinite` must be TRUE or FALSE, not NA. [value_problems_argument]
   `infinite` [na_value]
     Expected: TRUE or FALSE, as type_logical() requires
     Received: NA
@@ -3527,7 +3531,7 @@ kind: argument
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
-`nan` fails its declared type. [value_problems_argument]
+`nan` must be TRUE or FALSE, not NA. [value_problems_argument]
   `nan` [na_value]
     Expected: TRUE or FALSE, as type_logical() requires
     Received: NA
@@ -3535,7 +3539,7 @@ kind: argument
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
-`ordered` fails its declared type. [value_problems_argument]
+`ordered` must be TRUE or FALSE, not NA. [value_problems_argument]
   `ordered` [na_value]
     Expected: TRUE or FALSE, as type_logical() requires
     Received: NA
@@ -3543,7 +3547,7 @@ kind: argument
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
-`unique` fails its declared type. [value_problems_argument]
+`unique` must be TRUE or FALSE, not NA. [value_problems_argument]
   `unique` [na_value]
     Expected: TRUE or FALSE, as type_logical() requires
     Received: NA
@@ -3551,7 +3555,7 @@ kind: argument
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
-`sensitive` fails its declared type. [value_problems_argument]
+`sensitive` must be TRUE or FALSE, not NA. [value_problems_argument]
   `sensitive` [na_value]
     Expected: TRUE or FALSE, as type_logical() requires
     Received: NA
@@ -3559,7 +3563,7 @@ kind: argument
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
-`context` fails its declared type. [value_problems_argument]
+`context` must be TRUE or FALSE, not NA. [value_problems_argument]
   `context` [na_value]
     Expected: TRUE or FALSE, as type_logical() requires
     Received: NA
@@ -3567,7 +3571,7 @@ kind: argument
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
-`required` fails its declared type. [value_problems_argument]
+`required` must be TRUE or FALSE, not NA. [value_problems_argument]
   `required` [na_value]
     Expected: TRUE or FALSE, as type_logical() requires
     Received: NA
@@ -3575,7 +3579,7 @@ kind: argument
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
-`open` fails its declared type. [value_problems_argument]
+`open` must be TRUE or FALSE, not NA. [value_problems_argument]
   `open` [na_value]
     Expected: TRUE or FALSE, as type_logical() requires
     Received: NA
@@ -3583,7 +3587,7 @@ kind: argument
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
-`stochastic` fails its declared type. [value_problems_argument]
+`stochastic` must be TRUE or FALSE, not NA. [value_problems_argument]
   `stochastic` [na_value]
     Expected: TRUE or FALSE, as type_logical() requires
     Received: NA
@@ -3591,7 +3595,7 @@ kind: argument
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
-`infinite` fails its declared type. [value_problems_argument]
+`infinite` must be TRUE or FALSE, not a character vector. [value_problems_argument]
   `infinite` [type_mismatch]
     Expected: TRUE or FALSE
     Received: a character vector
@@ -3599,7 +3603,7 @@ kind: argument
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
-`nan` fails its declared type. [value_problems_argument]
+`nan` must be TRUE or FALSE, not a character vector. [value_problems_argument]
   `nan` [type_mismatch]
     Expected: TRUE or FALSE
     Received: a character vector
@@ -3623,62 +3627,68 @@ Cannot read `dates.r8d`: 1 invalid value in 1 column. [value_problems_file]
 ## value_problems_option (error)
 class: r8_error_value_problems_option r8_value_error r8_error error condition
 kind: value
-`r8.n_threads` fails its declared type. [value_problems_option]
+`r8.n_threads` must be an integer at least 1, not -1. [value_problems_option]
   `r8.n_threads` [below_min]
     Expected: an integer at least 1
     Received: -1
   Suggestion: options(r8.n_threads = NULL) uses the default
+suggestion: list(call = "options(r8.n_threads = NULL)")
 
 ## value_problems_option (error)
 class: r8_error_value_problems_option r8_value_error r8_error error condition
 kind: value
-`r8.math` fails its declared type. [value_problems_option]
+`r8.math` must be a string, not a logical vector. [value_problems_option]
   `r8.math` [type_mismatch]
     Expected: a string
     Received: a logical vector
   Suggestion: options(r8.math = "platform") sets the option
+suggestion: list(call = "options(r8.math = \"platform\")")
 
 ## value_problems_option (error)
 class: r8_error_value_problems_option r8_value_error r8_error error condition
 kind: value
-`r8.math` fails its declared type. [value_problems_option]
+`r8.math` must be one of "platform" or "portable", not "fast". [value_problems_option]
   `r8.math` [not_in_values]
     Expected: one of "platform" or "portable"
     Received: "fast"
   Suggestion: options(r8.math = "platform") sets the option
+suggestion: list(call = "options(r8.math = \"platform\")")
 
 ## value_problems_option (error)
 class: r8_error_value_problems_option r8_value_error r8_error error condition
 kind: value
-`r8.n_threads` fails its declared type. [value_problems_option]
+`r8.n_threads` must be an integer at least 1, not 0. [value_problems_option]
   `r8.n_threads` [below_min]
     Expected: an integer at least 1
     Received: 0
   Suggestion: options(r8.n_threads = NULL) uses the default
+suggestion: list(call = "options(r8.n_threads = NULL)")
 
 ## value_problems_option (error)
 class: r8_error_value_problems_option r8_value_error r8_error error condition
 kind: value
-`r8.table_style` fails its declared type. [value_problems_option]
+`r8.table_style` must be one of "box" or "grid", not "boxy". [value_problems_option]
   `r8.table_style` [not_in_values]
     Expected: one of "box" or "grid"
     Received: "boxy"
   Suggestion: replace "boxy" with "box", the nearest allowed value of `r8.table_style`;
               options(r8.table_style = "box") sets the option
+suggestion: list(call = "options(r8.table_style = \"box\")")
 
 ## value_problems_option (error)
 class: r8_error_value_problems_option r8_value_error r8_error error condition
 kind: value
-`r8.html_style` fails its declared type. [value_problems_option]
+`r8.html_style` must be a string, not a numeric vector. [value_problems_option]
   `r8.html_style` [type_mismatch]
     Expected: a string
     Received: a numeric vector
   Suggestion: options(r8.html_style = "inline") sets the option
+suggestion: list(call = "options(r8.html_style = \"inline\")")
 
 ## value_problems_option (error)
 class: r8_error_value_problems_option r8_value_error r8_error error condition
 kind: value
-`R8_OUTPUT_TYPE` fails its declared type. [value_problems_option]
+`R8_OUTPUT_TYPE` must be one of "plain", "ansi", "html", or "markdown", not "rtf". [value_problems_option]
   `R8_OUTPUT_TYPE` [not_in_values]
     Expected: one of "plain", "ansi", "html", or "markdown"
     Received: "rtf"
@@ -3686,16 +3696,17 @@ kind: value
 ## value_problems_option (error)
 class: r8_error_value_problems_option r8_value_error r8_error error condition
 kind: value
-`r8.output_type` fails its declared type. [value_problems_option]
+`r8.output_type` must be one of "plain", "ansi", "html", or "markdown", not "rtf". [value_problems_option]
   `r8.output_type` [not_in_values]
     Expected: one of "plain", "ansi", "html", or "markdown"
     Received: "rtf"
   Suggestion: options(r8.output_type = "plain") sets the option
+suggestion: list(call = "options(r8.output_type = \"plain\")")
 
 ## value_problems_option (error)
 class: r8_error_value_problems_option r8_value_error r8_error error condition
 kind: value
-`R8_MEMORY_LIMIT` fails its declared type. [value_problems_option]
+`R8_MEMORY_LIMIT` must be a number, not a character vector. [value_problems_option]
   `R8_MEMORY_LIMIT` [type_mismatch]
     Expected: a number
     Received: a character vector
@@ -3703,7 +3714,7 @@ kind: value
 ## value_problems_option (error)
 class: r8_error_value_problems_option r8_value_error r8_error error condition
 kind: value
-`r8.memory_limit` fails its declared type. [value_problems_option]
+`r8.memory_limit` must be a number at least 0, not -1. [value_problems_option]
   `r8.memory_limit` [below_min]
     Expected: a number at least 0
     Received: -1
@@ -3711,7 +3722,7 @@ kind: value
 ## value_problems_option (error)
 class: r8_error_value_problems_option r8_value_error r8_error error condition
 kind: value
-`r8.memory_limit` fails its declared type. [value_problems_option]
+`r8.memory_limit` must be a number, not a character vector. [value_problems_option]
   `r8.memory_limit` [type_mismatch]
     Expected: a number
     Received: a character vector
@@ -3719,25 +3730,27 @@ kind: value
 ## value_problems_option (error)
 class: r8_error_value_problems_option r8_value_error r8_error error condition
 kind: value
-`r8.n_threads` fails its declared type. [value_problems_option]
+`r8.n_threads` must be an integer, not a character vector. [value_problems_option]
   `r8.n_threads` [type_mismatch]
     Expected: an integer
     Received: a character vector
   Suggestion: options(r8.n_threads = NULL) uses the default
+suggestion: list(call = "options(r8.n_threads = NULL)")
 
 ## value_problems_option (error)
 class: r8_error_value_problems_option r8_value_error r8_error error condition
 kind: value
-`r8.string_writes` fails its declared type. [value_problems_option]
+`r8.string_writes` must be one of "api" or "direct", not "fast". [value_problems_option]
   `r8.string_writes` [not_in_values]
     Expected: one of "api" or "direct"
     Received: "fast"
   Suggestion: options(r8.string_writes = "api") sets the option
+suggestion: list(call = "options(r8.string_writes = \"api\")")
 
 ## value_problems_option (error)
 class: r8_error_value_problems_option r8_value_error r8_error error condition
 kind: value
-`R8_STRING_WRITES` fails its declared type. [value_problems_option]
+`R8_STRING_WRITES` must be one of "api" or "direct", not "barrier". [value_problems_option]
   `R8_STRING_WRITES` [not_in_values]
     Expected: one of "api" or "direct"
     Received: "barrier"
@@ -3745,7 +3758,7 @@ kind: value
 ## value_problems_option (error)
 class: r8_error_value_problems_option r8_value_error r8_error error condition
 kind: value
-`r8.pivot_max_columns` fails its declared type. [value_problems_option]
+`r8.pivot_max_columns` must be an integer, not a character vector. [value_problems_option]
   `r8.pivot_max_columns` [type_mismatch]
     Expected: an integer
     Received: a character vector
@@ -3753,7 +3766,7 @@ kind: value
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
-The result of `f()` from its method for `ty10::A` fails its return type. [value_problems_result]
+`f()` returned a result from its method for `ty10::A` that fails its return type. The arguments passed their checks; the code of its method for `ty10::A` must return a value of that type. [value_problems_result]
   the result [type_mismatch]
     Expected: an integer
     Received: a character vector
@@ -3761,7 +3774,7 @@ The result of `f()` from its method for `ty10::A` fails its return type. [value_
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
-The result of `f()` from its method for `ty11::A` fails its return type. [value_problems_result]
+`f()` returned a result from its method for `ty11::A` that fails its return type. The arguments passed their checks; the code of its method for `ty11::A` must return a value of that type. [value_problems_result]
   the result [below_min]
     Expected: an integer at least 0
     Received: -1
@@ -3769,7 +3782,7 @@ The result of `f()` from its method for `ty11::A` fails its return type. [value_
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
-The result of `f()` from its method for `ty11::A` fails its return type. [value_problems_result]
+`f()` returned a result from its method for `ty11::A` that fails its return type. The arguments passed their checks; the code of its method for `ty11::A` must return a value of that type. [value_problems_result]
   the result [missing_value]
     Expected: a value of type integer [0, Inf)
     Received: NULL
@@ -3778,7 +3791,7 @@ The result of `f()` from its method for `ty11::A` fails its return type. [value_
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
-The result of `fit()` from its method for `ty12::A` fails its return type. [value_problems_result]
+`fit()` returned a result from its method for `ty12::A` that fails its return type. The arguments passed their checks; the code of its method for `ty12::A` must return a value of that type. [value_problems_result]
   the result [type_mismatch]
     Expected: a value of `ty12::Linear`
     Received: <ty12::Tree> rss = 1
@@ -3786,7 +3799,7 @@ The result of `fit()` from its method for `ty12::A` fails its return type. [valu
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
-The result of `fit()` from its method for `ty12::B` fails its return type. [value_problems_result]
+`fit()` returned a result from its method for `ty12::B` that fails its return type. The arguments passed their checks; the code of its method for `ty12::B` must return a value of that type. [value_problems_result]
   the result [not_subtype]
     Expected: a value of `ty12::Model` or of a struct that extends it
     Received: a numeric vector
@@ -3794,7 +3807,7 @@ The result of `fit()` from its method for `ty12::B` fails its return type. [valu
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
-The result of `fit()` from its method for `"data.frame"` fails its return type. [value_problems_result]
+`fit()` returned a result from its method for `"data.frame"` that fails its return type. The arguments passed their checks; the code of its method for `"data.frame"` must return a value of that type. [value_problems_result]
   the result [type_mismatch]
     Expected: a value of `ty12::Tree`
     Received: <ty12::Linear> rss = 1
@@ -3802,7 +3815,7 @@ The result of `fit()` from its method for `"data.frame"` fails its return type. 
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
-The result of `fit()` from the trait's default implementation fails its return type. [value_problems_result]
+`fit()` returned a result from the trait's default implementation that fails its return type. The arguments passed their checks; the code of the trait's default implementation must return a value of that type. [value_problems_result]
   the result [not_subtype]
     Expected: a value of `ty12::Model` or of a struct that extends it
     Received: a numeric vector
@@ -3810,7 +3823,7 @@ The result of `fit()` from the trait's default implementation fails its return t
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
-The result of `same()` from its method for `ty13::A` fails its return type. [value_problems_result]
+`same()` returned a result from its method for `ty13::A` that fails its return type. The arguments passed their checks; the code of its method for `ty13::A` must return a value of that type. [value_problems_result]
   the result [return_type]
     Expected: a value of `ty13::B`, the type of the first dispatched argument
     Received: <ty13::A> n = 1
@@ -3818,7 +3831,7 @@ The result of `same()` from its method for `ty13::A` fails its return type. [val
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
-The result of `same()` from its method for `vector of double` fails its return type. [value_problems_result]
+`same()` returned a result from its method for `vector of double` that fails its return type. The arguments passed their checks; the code of its method for `vector of double` must return a value of that type. [value_problems_result]
   the result [return_type]
     Expected: a value of `numeric`, the type of the first dispatched argument
     Received: the text "a"
@@ -3826,7 +3839,7 @@ The result of `same()` from its method for `vector of double` fails its return t
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
-The result of `same()` from its method for `"name"` fails its return type. [value_problems_result]
+`same()` returned a result from its method for `"name"` that fails its return type. The arguments passed their checks; the code of its method for `"name"` must return a value of that type. [value_problems_result]
   the result [return_type]
     Expected: a value of `name`, the type of the first dispatched argument
     Received: a number
@@ -3834,7 +3847,7 @@ The result of `same()` from its method for `"name"` fails its return type. [valu
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
-The result of `f()` fails its return type. [value_problems_result]
+`f()` returned a result that fails its return type. The arguments passed their checks; the code of `f()` must return a value of that type. [value_problems_result]
   the result [type_mismatch]
     Expected: an object of class "Classif"
     Received: an object of class "Metrics", "S7_object"
@@ -3842,7 +3855,7 @@ The result of `f()` fails its return type. [value_problems_result]
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
-The result of `pick()` fails its return type. [value_problems_result]
+`pick()` returned a result that fails its return type. The arguments passed their checks; the code of `pick()` must return a value of that type. [value_problems_result]
   the result [type_mismatch]
     Expected: a number
     Received: a character vector
@@ -3850,7 +3863,7 @@ The result of `pick()` fails its return type. [value_problems_result]
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
-The result of `several()` fails its return type. [value_problems_result]
+`several()` returned a result that fails its return type. The arguments passed their checks; the code of `several()` must return a value of that type. [value_problems_result]
   the result: 2 values at elements 1, 3 [below_min]
     Expected: a number at least 0
     Received: -1, -2
@@ -3858,7 +3871,7 @@ The result of `several()` fails its return type. [value_problems_result]
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
-The result of `none()` fails its return type. [value_problems_result]
+`none()` returned a result that fails its return type. The arguments passed their checks; the code of `none()` must return a value of that type. [value_problems_result]
   the result [missing_value]
     Expected: a value of type double
     Received: NULL
@@ -3867,7 +3880,7 @@ The result of `none()` fails its return type. [value_problems_result]
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
-The result of `branch()` fails its return type. [value_problems_result]
+`branch()` returned a result that fails its return type. The arguments passed their checks; the code of `branch()` must return a value of that type. [value_problems_result]
   the result [type_mismatch]
     Expected: a number
     Received: a character vector
@@ -3875,7 +3888,7 @@ The result of `branch()` fails its return type. [value_problems_result]
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
-The result of `early()` fails its return type. [value_problems_result]
+`early()` returned a result that fails its return type. The arguments passed their checks; the code of `early()` must return a value of that type. [value_problems_result]
   the result [type_mismatch]
     Expected: a number
     Received: a character vector
@@ -3883,7 +3896,7 @@ The result of `early()` fails its return type. [value_problems_result]
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
-The result of `g()` fails its return type. [value_problems_result]
+`g()` returned a result that fails its return type. The arguments passed their checks; the code of `g()` must return a value of that type. [value_problems_result]
   the result [not_integer]
     Expected: an integer
     Received: 4.5
@@ -3891,7 +3904,7 @@ The result of `g()` fails its return type. [value_problems_result]
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
-The result of `f()` fails its return type. [value_problems_result]
+`f()` returned a result that fails its return type. The arguments passed their checks; the code of `f()` must return a value of that type. [value_problems_result]
   the result [unknown_attributes]
     Expected: a value without attributes beyond those of its type
     Received: the attribute "names"
@@ -3899,7 +3912,7 @@ The result of `f()` fails its return type. [value_problems_result]
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
-The result of `h()` fails its return type. [value_problems_result]
+`h()` returned a result that fails its return type. The arguments passed their checks; the code of `h()` must return a value of that type. [value_problems_result]
   the result [nan_value]
     Expected: a date
     Received: NaN
@@ -3908,7 +3921,7 @@ The result of `h()` fails its return type. [value_problems_result]
 ## value_problems_result (error)
 class: r8_error_value_problems_result r8_result_error r8_type_error r8_error error condition
 kind: result
-The result of `h()` fails its return type. [value_problems_result]
+`h()` returned a result that fails its return type. The arguments passed their checks; the code of `h()` must return a value of that type. [value_problems_result]
   the result [nan_value]
     Expected: a date-time
     Received: NaN

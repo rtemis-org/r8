@@ -6,7 +6,7 @@
 //! spec: R8/cleanup#typed-messages
 
 use crate::diagnostic::Suggestion;
-use crate::diagnostic::call::{CallExpr, call, variable};
+use crate::diagnostic::call::{CallExpr, call, member, reference};
 use crate::diagnostic::messages::named_argument;
 use crate::ir::{CharacterType, FieldType};
 use crate::name::QualifiedName;
@@ -15,7 +15,9 @@ use crate::problem::{LISTED, Segment, Syntax};
 use crate::validate::ValueError;
 
 /// A suggestion of the site of a value's problems, with the facts that its
-/// words read, which the core words through the host's [`Syntax`].
+/// words read, which the core words through the host's [`Syntax`]. Its calls
+/// refer to the arguments of the failed call ([`reference()`]), for which a
+/// host writes the caller's expressions.
 /// spec: R8/cleanup#typed-messages
 #[derive(Debug, Clone, PartialEq)]
 pub enum SiteSuggestion {
@@ -73,6 +75,24 @@ pub enum SiteSuggestion {
     RownamesTo {
         /// The column of the row names.
         column: String,
+    },
+    /// `set()` of the table `of` with its own columns `columns`, which stores
+    /// each as its type declares.
+    StoreAsDeclared {
+        /// The parameter of the failed call that takes the table.
+        of: String,
+        /// The columns stored in another form.
+        columns: Vec<String>,
+    },
+    /// A report to the author of the package whose compiled code made the
+    /// value, with the fault that the author repairs: the Rust type of each of
+    /// `fields` gives the host another form in `Field::to_r()` than its
+    /// `FieldValue::field_type()` declares.
+    ReportToAuthor {
+        /// The qualified name of the value's type.
+        of: String,
+        /// The fields, as a message names them.
+        fields: Vec<String>,
     },
     /// The argument `argument`, the texts that stand for a missing value,
     /// given numbers, with the numbers written as texts.
@@ -136,7 +156,7 @@ impl SiteSuggestion {
                 call(
                     function,
                     &[
-                        ("", variable("x")),
+                        ("", reference("x")),
                         ("", call("calcs", &[("n", call("n", &[]))])),
                         ("by", CallExpr::from("ward")),
                     ],
@@ -147,12 +167,34 @@ impl SiteSuggestion {
                 call(
                     "R8::to_raven",
                     &[
-                        ("", variable("x")),
+                        ("", reference("x")),
                         ("rownames_to", CallExpr::from(column.as_str())),
                     ],
                 ),
                 format!("keeps the row names in the column {}", s.name(column)),
             ),
+            SiteSuggestion::StoreAsDeclared { of, columns } => {
+                let table = || reference(of);
+                let own: Vec<(&str, CallExpr)> = columns
+                    .iter()
+                    .map(|c| (c.as_str(), member(table(), c)))
+                    .collect();
+                Suggestion::call(
+                    call("R8::set", &[("x", table()), ("values", call("list", &own))]),
+                    if own.len() == 1 {
+                        "stores it as its type declares"
+                    } else {
+                        "stores them as their types declare"
+                    },
+                )
+            }
+            SiteSuggestion::ReportToAuthor { of, fields } => {
+                let named: Vec<String> = fields.iter().map(|f| format!("`{f}`")).collect();
+                Suggestion::words(format!(
+                    "report this error to the author of the package: in its Rust code, `to_r()` of {} of `{of}` gives another form than `field_type()` declares",
+                    crate::problem::and_list(&named)
+                ))
+            }
             SiteSuggestion::CodesAsText {
                 argument,
                 column,
@@ -442,6 +484,27 @@ mod tests {
                     index: None,
                 },
                 "names(x)[i] gives the names of the columns at these positions",
+            ),
+            (
+                SiteSuggestion::ReportToAuthor {
+                    of: "pkgr::Score".into(),
+                    fields: vec!["points".into(), "grade".into()],
+                },
+                "report this error to the author of the package: in its Rust code, `to_r()` of `points` and `grade` of `pkgr::Score` gives another form than `field_type()` declares",
+            ),
+            (
+                SiteSuggestion::StoreAsDeclared {
+                    of: "d".into(),
+                    columns: vec!["w".into()],
+                },
+                "r8set(d, values = list(w = d$w)) stores it as its type declares",
+            ),
+            (
+                SiteSuggestion::StoreAsDeclared {
+                    of: "d".into(),
+                    columns: vec!["w".into(), "a b".into()],
+                },
+                "r8set(d, values = list(w = d$w, `a b` = d$`a b`)) stores them as their types declare",
             ),
             (
                 SiteSuggestion::ColumnsByName {

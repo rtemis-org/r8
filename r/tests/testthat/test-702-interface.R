@@ -237,7 +237,7 @@ test_that("R8Api builds a value from fields and replaces the fields of one", {
       "suppressPackageStartupMessages({ library(R8); loadNamespace('r8pkgR') })",
       "say <- function(...) cat(..., '\\n')",
       "of <- r8pkgAbi:::of_fields; with <- r8pkgAbi:::with_fields",
-      "hash <- function(q) .Call('wrap__r8_declaration_hash', q, PACKAGE = 'R8')",
+      "hash <- function(q) .Call(R8:::wrap__r8_declaration_hash, q)",
       "x <- of('pkgr::Interval', list(1, 2, NULL), hash('pkgr::Interval'))",
       "say('struct', class(x)[1], x$lo, x$hi, r8pkgR::width(x), r8equal(x, r8pkgR::Interval(lo = 1, hi = 2)))",
       "k <- of('pkgr::Resampler', list(3L, 1L), hash('pkgr::Resampler'), 'KFold')",

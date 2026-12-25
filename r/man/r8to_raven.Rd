@@ -35,13 +35,15 @@ the rows of a value of another class, \code{1:n}; \code{NULL} for no such column
 atomic type or a factor type, with \code{na = TRUE} where its cells may be
 missing. The other columns of an R8
 table keep their types. The changes of storage that these types determine
-are made without a message.}
+are made without a message.
+A call of \code{\link[=optional]{optional()}}, \code{\link[=host_class]{host_class()}}, or a \verb{type_*()} function written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::optional()} states R8's.}
 
 \item{rules}{Optional list of \code{\link[=rule]{rule()}}: The raven's rules, each over one row,
 such as \code{list(rule(lo <= hi))}; a name in the list is the rule's ID. A
 rule that reads whole columns, such as \code{mean(x)}, is refused
 (\code{rule_aggregate}). They replace the rules of an R8 table; \code{NULL} keeps
-them, and \code{list()} removes them.}
+them, and \code{list()} removes them.
+A call of \code{\link[=rule]{rule()}} written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::rule()} states R8's.}
 
 \item{reorder_levels}{Logical: If TRUE, a factor whose levels are its
 type's levels in another order is re-coded to the declared order, which a

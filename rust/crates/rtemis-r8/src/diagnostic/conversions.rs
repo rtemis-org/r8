@@ -102,10 +102,10 @@ pub fn what(c: &Converted, s: &dyn Syntax) -> String {
         ),
         Converted::Map {
             from_list: true, ..
-        } => "a map held as a list, stored as a vector of its values".to_string(),
+        } => "a named list stored as a named vector".to_string(),
         Converted::Map {
             from_list: false, ..
-        } => "a map held as a vector, stored as a list".to_string(),
+        } => "a named vector stored as a named list".to_string(),
         Converted::Rounded { count } => format!(
             "{} to the nearest microsecond",
             article_or_count(*count, "a date-time rounded", "date-times rounded")
@@ -224,10 +224,10 @@ pub fn kind_text(c: &Converted) -> &'static str {
         Converted::Factor { .. } => "texts stored as levels of factors",
         Converted::Map {
             from_list: true, ..
-        } => "maps held as lists, stored as vectors of their values",
+        } => "named lists stored as named vectors",
         Converted::Map {
             from_list: false, ..
-        } => "maps held as vectors, stored as lists",
+        } => "named vectors stored as named lists",
         Converted::Rounded { .. } => "date-times rounded to the nearest microsecond",
         Converted::Levels { .. } => "levels reordered to the declared order",
         Converted::Attributes { .. } => "attributes removed",
@@ -352,6 +352,11 @@ pub struct Subject {
 }
 
 impl Subject {
+    /// Whether the values were given to a raven.
+    fn is_raven(&self) -> bool {
+        !self.returned && matches!(&self.name, Named::Type(q) if q == super::facts::RAVEN)
+    }
+
     /// The values given to `name`.
     pub fn given_values(name: Named) -> Subject {
         Subject {
@@ -368,9 +373,12 @@ impl Subject {
         }
     }
 
-    /// "given to `demo::Visit`" or "returned by `fit()`".
+    /// "given to `demo::Visit`", "given to the raven", or "returned by
+    /// `fit()`".
     fn phrase(&self, s: &dyn Syntax) -> String {
-        if self.returned {
+        if self.is_raven() {
+            "given to the raven".to_string()
+        } else if self.returned {
             format!("returned by {}", self.name.text(s))
         } else {
             format!("given to {}", self.name.text(s))
@@ -477,9 +485,22 @@ impl Conversions {
         self.subjects.is_empty()
     }
 
-    /// The number of the values changed, one for each line of the message.
+    /// The number of the changes, one for each line of the message at a
+    /// host's higher verbosity.
     pub fn len(&self) -> usize {
         self.subjects.iter().map(|(_, c)| c.len()).sum()
+    }
+
+    /// The number of the values changed: a value of two changes counts once.
+    fn values(&self) -> usize {
+        self.subjects
+            .iter()
+            .map(|(_, c)| {
+                let paths: std::collections::HashSet<&str> =
+                    c.iter().map(|c| c.path.as_str()).collect();
+                paths.len()
+            })
+            .sum()
     }
 
     /// The message of the call's changes, `None` for a call that made none.
@@ -500,13 +521,20 @@ impl Conversions {
     ///   The value returned by `count_of()`: a whole double stored as an integer [stored_as_integer]
     /// ```
     pub fn record(&self, s: &dyn Syntax, each: bool) -> Option<Diagnostic> {
-        let n = self.len();
+        let n = self.values();
         if n == 0 {
             return None;
         }
         let values = if n == 1 { "value" } else { "values" };
         let n = group_digits(n as u64);
         let headline = match self.subjects.as_slice() {
+            // Each change is of a column, and none of the table as a whole.
+            [(subject, changes)]
+                if subject.is_raven() && changes.iter().all(|c| !c.segments.is_empty()) =>
+            {
+                let columns = if n == "1" { "column" } else { "columns" };
+                format!("Converted {n} {columns} of the table.")
+            }
             [(subject, _)] => format!("Converted {n} {values} {}.", subject.phrase(s)),
             _ => format!("Converted {n} {values}."),
         };
@@ -573,14 +601,22 @@ impl Conversions {
         }
         // A stable sort: the permitted kinds first, each part in its order.
         groups.sort_by_key(|(_, _, _, changes)| !changes[0].is_permitted());
-        groups
-            .into_iter()
-            .map(|(subject, code, text, changes)| match changes.as_slice() {
-                [c] => format!(
-                    "  {}: {} [{code}]",
-                    Self::at(subject, c, one, s),
-                    what(&c.converted, s)
-                ),
+        // The kinds of one change that a value has share its line.
+        let mut of_value: Vec<(&Subject, &str, usize)> = Vec::new();
+        let mut lines: Vec<String> = Vec::new();
+        for (subject, code, text, changes) in groups {
+            let line = match changes.as_slice() {
+                [c] => {
+                    let change = format!("{} [{code}]", what(&c.converted, s));
+                    if let Some((.., k)) =
+                        (of_value.iter()).find(|(g, p, _)| *g == subject && *p == c.path)
+                    {
+                        lines[*k].push_str(&format!("; {change}"));
+                        continue;
+                    }
+                    of_value.push((subject, &c.path, lines.len()));
+                    format!("  {}: {change}", Self::at(subject, c, one, s))
+                }
                 _ => {
                     // Each path once: the changes of one path that differ,
                     // such as tables of two forms in the calls of a loop.
@@ -602,8 +638,10 @@ impl Conversions {
                     };
                     format!("  {}{whose}: {text} [{code}]", series(&shown, "and"))
                 }
-            })
-            .collect()
+            };
+            lines.push(line);
+        }
+        lines
     }
 
     /// Every change as data, in the order of the changes of each subject.
@@ -969,7 +1007,7 @@ mod tests {
         );
         assert_eq!(
             c.record(&Neutral, false).unwrap().render(&Neutral),
-            "Converted 2 values given to `demo::Trial`. [converted]\n  \
+            "Converted 1 value given to `demo::Trial`. [converted]\n  \
              `/t`: tables stored as data frames [stored_as_data_frame]"
         );
     }
@@ -1108,7 +1146,7 @@ mod tests {
         assert_eq!(
             c.record(&Neutral, true).unwrap().render(&Neutral),
             "Converted 1 value given to `demo::M`. [converted]\n  \
-             `/h`: a map held as a list, stored as a vector of its values [stored_as_map]"
+             `/h`: a named list stored as a named vector [stored_as_map]"
         );
     }
 

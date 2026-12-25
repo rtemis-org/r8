@@ -24,7 +24,7 @@ use extendr_ffi::{R_xlen_t, STRING_ELT};
 /// companion calls through the routine `companion`.
 pub(crate) const RENAME: crate::exports::Own = crate::exports::Own {
     name: "R8::rename",
-    params: &["x", "from", "to"],
+    params: &["x", "from", "to", "verbosity"],
     body: rename_body,
     dry_run: Some(rename_dry_run),
     explain: None,
@@ -81,6 +81,8 @@ unsafe extern "C" fn rename_body(
     crate::exports::own_status(&RENAME, result, err, || {
         arity(&RENAME, n)?;
         let (x, from, to) = unsafe { (arg(argv, 0), arg(argv, 1), arg(argv, 2)) };
+        let verbosity = crate::rview::int_elt(unsafe { arg(argv, 3) }, 0);
+        let _mode = super::Mode::of_call(verbosity, false, false);
         Ok(settled(renamed(x, from, to)?))
     })
 }
@@ -226,7 +228,8 @@ impl CleanCall {
             let like = like.map(|l| (l.def(), &*l.meta, &given[..]));
             let at = |t: &str| h.position(t);
             let options = (self.style, self.ascii, keep_names);
-            let check = super::values_check(h);
+            let mut taken = super::Taken::default();
+            let check = super::values_check(h, &mut taken);
             let c = match clean_names(h.def(), &h.q, &h.meta, &names, &at, options, like, check) {
                 Ok(c) => c,
                 Err(r) => return super::rename_refusal(r).map(Err),
@@ -237,7 +240,7 @@ impl CleanCall {
             let order = r.columns.clone();
             let new_name =
                 |i: usize| crate::construct::mkchar(&c.cleaning.names[c.from[i] as usize]);
-            let out = super::renamed_value(h, &c.from, r, None, new_name)?;
+            let out = super::renamed_value(h, &c.from, r, taken, None, new_name)?;
             Ok(Ok((c.cleaning, Some((out, order)))))
         })
     }

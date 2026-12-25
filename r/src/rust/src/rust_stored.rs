@@ -18,9 +18,11 @@ use rtemis_r8::diagnostic::messages::services::{
     CodecStateBuildFailed, CodecVariant, FieldCountDiffers, FieldsNotList, FieldsOf,
     HostCallFailed, PointerNull, TypeMismatch, TypeRead, VariantMismatch, ViewLengthExceeded,
 };
+use rtemis_r8::diagnostic::problems::SiteSuggestion;
 use rtemis_r8::diagnostic::relations::Relation;
 use rtemis_r8::name::{NameError, QualifiedName};
 use rtemis_r8::problem::RSyntax;
+use rtemis_r8::problem::r::r_path;
 use rtemis_r8::rules::TypeLookup;
 
 use crate::declare::registry;
@@ -1097,23 +1099,38 @@ fn constrains(q: &QualifiedName, lookup: &dyn TypeLookup) -> bool {
 }
 
 /// Validates `x`, a value of the type `q` that Rust code made, when its type
-/// constrains it: every problem, as the record of `value_problems`, or an R
+/// constrains it: every problem, as the record of `value_problems`, a field
+/// among them whose `Field::to_r()` gives another storage than its
+/// `FieldValue::field_type()` declares, such as integers for a double, or an R
 /// error raised while a field was read, such as the build of a replaced
 /// `type_subtype()` field.
 fn validate(x: SEXP, q: &QualifiedName, lookup: &dyn TypeLookup) -> Result<(), Failed> {
     if !constrains(q, lookup) {
         return Ok(());
     }
-    let errors = catch_jump_and_message(|| unsafe {
+    let (mut errors, stored) = catch_jump_and_message(|| unsafe {
         extendr_ffi::Rf_protect(x);
         let found = catch_unwind(AssertUnwindSafe(|| {
             assert!(
                 !PANIC_IN_VALIDATION.load(Ordering::Relaxed),
                 "R8_TEST_PANIC_IN_VALIDATION"
             );
-            crate::construct::with_cache(|cache| {
-                crate::checks::validate_access(crate::rview::RView::Whole(x), q, lookup, cache)
-            })
+            let checked = crate::construct::with_cache(|cache| {
+                let options = rtemis_r8::validate::Options::default();
+                crate::checks::check_access(
+                    crate::rview::RView::Whole(x),
+                    q,
+                    lookup,
+                    cache,
+                    options,
+                )
+            });
+            // A read of a Rust-stored value's field runs the package's code
+            // again, so no conversion here would reach the reader.
+            let stored: Vec<_> = (checked.changes.iter())
+                .filter_map(|c| c.problem())
+                .collect();
+            (checked.errors, stored)
         }));
         extendr_ffi::Rf_unprotect(1);
         found.unwrap_or_else(|p| resume_unwind(p))
@@ -1121,10 +1138,18 @@ fn validate(x: SEXP, q: &QualifiedName, lookup: &dyn TypeLookup) -> Result<(), F
     .map_err(|_| {
         jumped("R raised an error, or a handler of R left the call, while a field was read")
     })?;
+    let fault = (!stored.is_empty()).then(|| {
+        let fields = stored.iter().map(|e| r_path(&e.segments)).collect();
+        let of = q.to_string();
+        SiteSuggestion::ReportToAuthor { of, fields }.suggestion(&RSyntax)
+    });
+    errors.extend(stored);
     if errors.is_empty() {
         return Ok(());
     }
-    Err(value_refused(&errors, &q.to_string(), lookup))
+    let mut refusal = value_refusal(&errors, &q.to_string(), lookup);
+    refusal.suggestions.extend(fault);
+    Err(refusal.into())
 }
 
 /// `R8Api.value_of_fields`: builds a value of a registered struct, or of a
@@ -1405,19 +1430,23 @@ fn lend(
         return Err(pointer_null(service, &["type_name", "state"]));
     }
     let x: SEXP = value.cast();
-    if let Some(o) = crate::value::other(x) {
-        return Err(Failed::from((
-            "declaration_changed",
-            format!("the value was {}", o.message(&RSyntax)),
-        )));
-    }
-    if let Some(d) = crate::value::refusal(x) {
-        // A held jump is the protocol signal `unwind`, not the record.
-        return Err(if is_jump_held() {
-            jumped(&d.headline)
-        } else {
-            Failed::Record(d)
-        });
+    // One read of the identity settles a current value; any other object is
+    // checked, or refused.
+    if !crate::value::is_current(x) {
+        if let Some(o) = crate::value::other(x) {
+            return Err(Failed::from((
+                "declaration_changed",
+                format!("the value was {}", o.message(&RSyntax)),
+            )));
+        }
+        if let Some(d) = crate::value::refusal(x) {
+            // A held jump is the protocol signal `unwind`, not the record.
+            return Err(if is_jump_held() {
+                jumped(&d.headline)
+            } else {
+                Failed::Record(d)
+            });
+        }
     }
     let name = unsafe { CStr::from_ptr(type_name) };
     if let Some((s, vt)) = state_of(x) {

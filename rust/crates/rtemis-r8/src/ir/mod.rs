@@ -34,6 +34,7 @@ mod variant;
 
 pub use check::ambiguity_error;
 pub(crate) use check::extension_value_invalid_error;
+pub(crate) use check::problem_line_in;
 pub use check::{
     DeclError, RSourceRefusal, check_column_type, check_document, check_document_records,
     check_function, check_r_source, check_trait, check_type, is_column_type, problem_line,

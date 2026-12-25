@@ -27,7 +27,7 @@ Dose(drug = "aspirin", mg = -5, route = "oral")
 
 ## Installation from a checkout
 
-The build needs R 4.5 or later, Rust 1.89 or later, `xz`, and [`just`](https://just.systems).
+The build needs R 4.5 or later, Rust 1.89 or later, `xz`, and [`just`](https://just.systems). On Windows with Rtools45, Rust must be earlier than 1.101: `rustup toolchain install 1.100.1 --target x86_64-pc-windows-gnu`, then `Sys.setenv(RUSTUP_TOOLCHAIN = "1.100.1")` in R.
 
 ```sh
 git clone https://github.com/rtemis-org/r8

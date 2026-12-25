@@ -131,6 +131,7 @@ arg_default <- function(default) {
 #' `arg(host_class("data.frame"))` an object of that class.
 #'
 #' @param type An `r8_field_type` or an R8 type: The parameter's type.
+#'   `r words_help("type")`
 #' @param default Optional: The default: a value of the type, `NA` at an
 #'   option of a scalar type, or `NULL` (see Defaults).
 #' @param ... Must be empty. Marks the end of the positional parameters:
@@ -267,6 +268,10 @@ called_function <- function(head, env) {
 # %% calls_arg ----
 #' Whether an expression calls `arg()`
 #'
+#' A bare `arg` that names no function in `env` is R8's; one that names another
+#' function is plain R, since a method's formals take no `arg()`.
+#' spec: rule r8-words-in-r8-calls
+#'
 #' @param e An expression.
 #' @param env Environment: Where it is written.
 #'
@@ -278,7 +283,8 @@ calls_arg <- function(e, env) {
   if (!is.call(e)) {
     return(FALSE)
   }
-  if (is_arg(called_function(e[[1L]], env))) {
+  f <- called_function(e[[1L]], env)
+  if (is_arg(f) || (is.null(f) && identical(e[[1L]], quote(arg)))) {
     return(TRUE)
   }
   for (i in seq_along(e)[-1L]) {
@@ -323,7 +329,9 @@ calls_arg <- function(e, env) {
 #' declaration that other languages read ([arg()], Defaults).
 #'
 #' @param ... The parameters. The first is a name, the value that the generic
-#'   or method dispatches on.
+#'   or method dispatches on. A bare call of [arg()] as a parameter's
+#'   declaration is refused where it finds a function of that name other than
+#'   R8's (`word_ambiguous`): write `R8::arg()`.
 #'
 #' @return An `r8_params`, for [generic()] and [trait_method()].
 #'

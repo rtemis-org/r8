@@ -38,7 +38,7 @@ test_that("a constraint names the field in R, the requirement, and the value fou
     m <- conditionMessage(e)
     expect_match(
       m,
-      "`msgform::P` has 4 type failures. [value_problems]\n",
+      "`msgform::P` has 4 invalid values. [value_problems]\n",
       fixed = TRUE
     )
     expect_match(
@@ -368,10 +368,11 @@ test_that("the messages of the types that a call changes withhold levels and cel
   })
   any_levels <- list(v = type_factor_open())
   id <- new_table_type("Id", columns = any_levels, open = TRUE)
+  keys <- Raven(k = c("zq3", "zq5"))
   text <- function(of) {
     x <- of(k = c("zq3", "zq4"), v = factor(c("zq1", "zq2")), i = 1:2)
     m <- capture_messages({
-      r8join(Raven(k = c("zq3", "zq5")), x, by = "k", how = "left")
+      r8join(keys, x, by = "k", how = "left")
       r8pivot(x, "k", values_from = "v", by = "i")
       r8convert(x, id)
     })
@@ -1419,7 +1420,7 @@ test_that("an index, an expression, and an altered object name what is at fault"
   expect_identical(
     conditionMessage(e),
     paste0(
-      "`bmi` does not fit the table's columns. [expression_problems]\n",
+      "`bmi` cannot be computed. [expression_problems]\n",
       "  `bmi` [rule_field]\n",
       "    Expected: a column of the table: `weight`, `height`, `sex`\n",
       "    Received: `wieght`\n",
@@ -1466,17 +1467,25 @@ test_that("an index, an expression, and an altered object name what is at fault"
 })
 
 
-test_that("a call that no method serves names the nearest methods and what differs", {
+test_that("a call that no method serves names each argument that no method takes", {
+  e <- tryCatch(r8map(iris, identity), error = identity)
+  expect_s3_class(e, c("r8_error_method_missing", "r8_dispatch_error"))
+  m <- conditionMessage(e)
+  has <- function(text) expect_match(m, text, fixed = TRUE)
+  has(
+    "`x` must be an R8 table, a list, or a logical, integer, double, or character vector, not a data frame; `f` must be a calc() or a typed function, not a function without declared types. [method_missing]"
+  )
+  has("r8to_raven(iris) makes a raven, an R8 table, of a data frame")
+  has("new_function() declares a typed function")
+  has("calc() writes an expression over a table's columns")
+})
+
+test_that("a call that no method serves states what the argument that differs must be", {
   e <- tryCatch(r8map(as.list(1:3), mean), error = identity)
   expect_s3_class(e, c("r8_error_method_missing", "r8_dispatch_error"))
   expect_match(
     conditionMessage(e),
-    "No method of `r8map()` serves (x: list, f: function). [method_missing]",
-    fixed = TRUE
-  )
-  expect_match(
-    conditionMessage(e),
-    "give `f` of r8_function, which the methods for this `x` take",
+    "`f` must be a typed function, not a function without declared types. [method_missing]",
     fixed = TRUE
   )
   expect_match(
@@ -1498,10 +1507,105 @@ test_that("a call that no method serves names the nearest methods and what diffe
     expect_s3_class(e, "r8_error_method_missing")
     expect_match(
       conditionMessage(e),
-      "(x: matrix of double, f: r8_function)",
+      ", not a double matrix. [method_missing]",
       fixed = TRUE
     )
   })
+})
+
+test_that("a suggestion of a value's problems is a call with the user's arguments", {
+  refuses <- function(call, key) {
+    expect_error(call, class = paste0("r8_error_", key))
+  }
+  called <- function(call, key) {
+    s <- r8diagnostic(refuses(call, key))[["suggestions"]]
+    calls <- vapply(s, `[[`, "", "call")
+    calls[!is.na(calls)][[1L]]
+  }
+  Dose <- declare_in("closings", {
+    new_table_type("Dose", columns = list(w = column(type_double())))
+  })
+  kept <- list(tbl = Raven(k = 1:2, w = c(1, 2)), dose = Dose(w = c(1, 2)))
+  arg <- "value_problems_argument"
+  # The replacement of a column, of the table's own type and of a declared one.
+  expect_identical(
+    called(r8set(kept$tbl, list(k = c("a", "b"))), "value_problems"),
+    "r8set(kept$tbl, list(k = value), types = list(k = T))"
+  )
+  expect_identical(
+    called(r8set(kept$dose, list(w = c("a", "b"))), "value_problems"),
+    "r8set(r8to_raven(kept$dose), list(w = value), types = list(w = T))"
+  )
+  # An assignment writes its object as `x`, for which R holds `*tmp*`.
+  expect_identical(
+    called(kept$tbl$k <- c("a", "b"), "value_problems"),
+    "r8set(x, list(k = value), types = list(k = T))"
+  )
+  expect_identical(
+    called(r8summarize(kept$tbl, calcs(n()), by = calc(n())), arg),
+    "r8summarize(kept$tbl, calcs(n = n()), by = \"ward\")"
+  )
+  # The call runs as it is written.
+  d <- list(cars = mtcars[1:2, 1:2])
+  s <- called(
+    r8to_raven(d$cars, rownames_to = "car", drop_rownames = TRUE),
+    arg
+  )
+  expect_identical(s, "r8to_raven(d$cars, rownames_to = \"car\")")
+  expect_identical(eval(str2lang(s))[["car"]], rownames(d$cars))
+  e <- refuses(r8sort(kept$tbl, 2), arg)
+  s <- "names(kept$tbl)[2]"
+  expect_match(conditionMessage(e), paste("Suggestion:", s), fixed = TRUE)
+  expect_identical(eval(str2lang(s)), "w")
+  expect_identical(
+    called(r8sort(kept$tbl, "w", n_threads = -1L), arg),
+    "options(r8.n_threads = 2L)"
+  )
+})
+
+test_that("a message writes the user's arguments, whatever refusals came before it", {
+  visits <- Raven(patient_id = c(1L, 2L), sbp = c(120, 118))
+  patients <- Raven(patient_id = c(1L, 3L), age = c(40, 50))
+  said <- function(call) {
+    command_end()
+    m <- expect_message(eval(call), class = "r8_default")
+    m[["suggestions"]][[1L]][["call"]]
+  }
+  joined <- quote(r8join(visits, patients))
+  text <- "r8join(visits, y = patients, by = \"patient_id\")"
+  expect_identical(said(joined), text)
+  # The frames of refused calls end by a jump; R gives their memory to the
+  # frames of later calls.
+  for (i in seq_len(2000L)) {
+    try(r8sort(visits, "sbpp"), silent = TRUE)
+  }
+  gc()
+  for (i in seq_len(20L)) {
+    expect_identical(said(joined), text)
+  }
+  # A call inside another function writes the arguments of that function's
+  # code, and a call by do.call() writes no table that it holds.
+  joins <- function(a, b) r8join(a, b)
+  expect_identical(
+    said(quote(joins(visits, patients))),
+    "r8join(a, y = b, by = \"patient_id\")"
+  )
+  expect_identical(
+    said(quote(do.call(r8join, list(visits, patients)))),
+    "r8join(x, y = y, by = \"patient_id\")"
+  )
+  # So does a call that writes more than 50 values.
+  long <- bquote(r8join(
+    Raven(patient_id = .(as.call(c(quote(c), 1:200)))),
+    patients
+  ))
+  expect_identical(
+    said(long),
+    "r8join(x, y = patients, by = \"patient_id\")"
+  )
+  # An assignment gives the function R's own variable `*tmp*`.
+  e <- tryCatch(visits$weight <- 1:2, error = identity)
+  expect_match(conditionMessage(e), "r8set(x, values", fixed = TRUE)
 })
 
 test_that("an argument that is no R8 table reads the same in a plain and a typed export", {
@@ -1509,10 +1613,10 @@ test_that("an argument that is no R8 table reads the same in a plain and a typed
   expect_identical(
     conditionMessage(plain),
     paste0(
-      "`x` is a `data.frame` of 150 rows and 5 columns, not an R8 table. [not_r8_table]\n",
-      "    Expected: an R8 table (a value of an R8 type that implements `R8::Table`)\n",
-      "    Received: a `data.frame` of 150 rows and 5 columns\n",
-      "  Suggestion: r8to_raven(x) makes a raven, an R8 table, of a data frame"
+      "`x` must be an R8 table, not a data frame of 150 rows and 5 columns. [not_r8_table]\n",
+      "    Expected: an R8 table\n",
+      "    Received: a data frame of 150 rows and 5 columns\n",
+      "  Suggestion: r8to_raven(iris) makes a raven, an R8 table, of a data frame"
     )
   )
   typed <- expect_error(r8select(iris, "a"), class = "r8_error_not_r8_table")
@@ -1641,7 +1745,7 @@ test_that("a value with more problems than a validation lists states their numbe
     m <- conditionMessage(e)
     expect_match(
       m,
-      "`msglimit::Positive` has 300 problems; the first 100 are listed: 100 type failures. [value_problems]\n",
+      "`msglimit::Positive` has 300 problems; the first 100 are listed: 100 invalid values. [value_problems]\n",
       fixed = TRUE
     )
     expect_match(m, "100 values at `x[1]`, `x[2]`", fixed = TRUE)
@@ -1710,5 +1814,171 @@ test_that("a table's columns of another kind are invalid columns in the headline
       "`msgcolumns::W` has 2 invalid columns. [value_problems]",
       fixed = TRUE
     )
+  })
+})
+
+test_that("a message states what a value must be, and shows what was given", {
+  # The lines of the refusal of `expr` that name its problem: those after the
+  # headline.
+  lines_of <- function(expr) {
+    e <- expect_error(expr, class = "r8_error")
+    strsplit(conditionMessage(e), "\n", fixed = TRUE)[[1L]][-1L]
+  }
+  column <- "a logical, integer, double, or character vector, a factor, a Date, a POSIXct, or a date-time without a time zone (r8as_civil())"
+  expect_identical(
+    lines_of(Raven(stay = as.difftime(3, units = "days"))),
+    c(
+      "  `stay` [column_type]",
+      paste0(
+        "    Column `stay` must be ",
+        column,
+        ", not an object of class `difftime`."
+      ),
+      "  Suggestion: as.numeric(stay, units = \"hours\") gives numbers, and r8set(unit = ) then records their unit"
+    )
+  )
+  zone <- "America/New_York"
+  expect_identical(
+    lines_of(r8as_instant(r8as_civil("2026-03-08 02:30:00"), zone = zone)),
+    c(
+      "    Expected: times that the clocks of America/New_York show once",
+      "    Received: 2026-03-08 02:30:00 at `x[1]`"
+    )
+  )
+  expect_identical(
+    lines_of(r8summarize(Raven(age = c(1, 2)), calcs(a = age))),
+    c(
+      "  `a` [calc_summary]",
+      "    `age` must be inside an aggregate, such as `mean(age)`.",
+      "  Suggestion: `r8set()` computes a column with a value for every row"
+    )
+  )
+  declare_in("msgmust", {
+    Doses <- new_struct(
+      "Doses",
+      fields = list(doses = type_table(columns = list(d = type_double())))
+    )
+    # A type object given for a table is named.
+    expect_identical(
+      lines_of(Doses(doses = Raven)),
+      c(
+        "  `doses` [type_mismatch]",
+        "    Expected: a data frame",
+        "    Received: the R8 type `R8::Raven`"
+      )
+    )
+    ruled <- r8to_raven(data.frame(d = 1), rules = list(rule(d > 0)))
+    expect_identical(
+      lines_of(Doses(doses = ruled)),
+      c(
+        "  `doses` [table_field_metadata]",
+        "    `doses` must hold columns alone, not a raven with a rule: the field stores a data frame.",
+        "  Suggestion: r8to_data_frame(x) gives the columns alone; to keep the rule, declare the field as a table type that has the rule"
+      )
+    )
+    Resampler <- new_enum(
+      "Resampler",
+      variants = list(
+        KFold = variant(fields = list(n = type_integer())),
+        Bootstrap = variant()
+      )
+    )
+    Search <- new_struct(
+      "Search",
+      fields = list(k = type_double(), by = Resampler),
+      rules = list(rule(k == 1, when = is_variant(by, "Bootstrap")))
+    )
+    expect_identical(
+      lines_of(Search(k = 0.8, by = Resampler@Bootstrap))[[3L]],
+      "    Received: k = 0.8, by = Bootstrap"
+    )
+    Folds <- new_struct(
+      "Folds",
+      fields = list(train = type_vec(type_vec(type_integer()))),
+      rules = list(rule(all(train, all(.x, .x > 5))))
+    )
+    expect_identical(
+      lines_of(Folds(train = list(c(6L, 7L), c(8L, 4L)))),
+      c(
+        "  rule 1: 1 value at `train[[2]][2]` [rule_violation]",
+        "    Expected: all(train, all(.x, .x > 5))",
+        "    Received: 4"
+      )
+    )
+  })
+})
+
+test_that("a refusal names the side, the way to a value, and the document's writer", {
+  said <- function(expr) {
+    conditionMessage(expect_error(expr, class = "r8_error"))
+  }
+  has <- function(text, part) expect_match(text, part, fixed = TRUE)
+  declare_in("msgways", {
+    r <- Raven(id = c("a", "b"), age = c(30, 41))
+    has(
+      said(r8filter(r, rule(id >= 2))),
+      "`id >= 2` must compare two numbers, two dates, or two date-times: `id` is a string, and `2` is a number."
+    )
+    # A data frame given for a table.
+    twice <- new_function(
+      "twice",
+      function(x = arg(type_double())) 2 * x,
+      return_type = type_double()
+    )
+    m <- said(r8map(data.frame(a = 1), twice))
+    has(
+      m,
+      "`x` must be an R8 table, a list, or a logical, integer, double, or character vector, not a data frame. [method_missing]"
+    )
+    has(
+      m,
+      "r8to_raven(data.frame(a = 1)) makes a raven, an R8 table, of a data frame"
+    )
+    # A type of a package: its variants, its constructor, or its conversions.
+    Resampler <- new_enum(
+      "Resampler",
+      variants = list(KFold = variant(fields = list(n = type_integer())))
+    )
+    Size <- new_struct("Size", fields = list(n = type_integer()))
+    has(
+      said(r8convert(5, Resampler)),
+      "Suggestion: make a `msgways::Resampler` with one of its variants, such as `Resampler@KFold`"
+    )
+    has(
+      said(r8convert(5, Size)),
+      "Suggestion: make a `msgways::Size` with its constructor, `Size(...)`"
+    )
+    for (from in list("list", type_vec(type_character()))) {
+      impl(
+        From(from),
+        target = Size,
+        methods = list(from = function(x) Size(n = length(x)))
+      )
+    }
+    has(
+      said(r8convert(5, Size)),
+      "Suggestion: a `msgways::Size` converts from a list or a character vector"
+    )
+    expect_message(
+      r8set(r, list(age = 1:2)),
+      "Converted 1 column of the table. [converted]",
+      fixed = TRUE
+    )
+    # A document without its type and versions: one suggestion.
+    m <- said(r8from_json(Size, "{}"))
+    way <- "r8to_json(x) writes a document that r8from_json() reads"
+    expect_length(gregexpr(way, m, fixed = TRUE)[[1L]], 1L)
+    has(m, way)
+    # A default of one value names no element; one of several names it.
+    low <- function(type, default) {
+      said(new_struct("Low", fields = list(v = field(type, default = default))))
+    }
+    one <- low(type_factor(c("a", "c")), "b")
+    has(
+      one,
+      "- the default of `v` must be one of the levels \"a\" or \"c\", not \"b\" [default_invalid]"
+    )
+    several <- low(type_vec(type_integer(min = 1)), c(1L, 0L))
+    has(several, "- the default of `v` is invalid: `[[2]]` must be at least 1")
   })
 })

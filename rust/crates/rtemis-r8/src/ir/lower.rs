@@ -562,8 +562,7 @@ pub fn check_defaults(
             DeclError::of_kind(
                 format!("{path}/rules/{}", v.index),
                 K::DefaultViolatesRule {
-                    sentence: v.sentence,
-                    read: v.read,
+                    violation: Box::new(v),
                     of: DefaultsOf::Struct {
                         name: name.to_string(),
                         constructor: s.name.to_string(),
@@ -577,16 +576,64 @@ pub fn check_defaults(
 
 /// A rule that a declaration's defaults violate, or over which its evaluation
 /// fails, found by [`rules_over_defaults`].
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct DefaultViolation {
     /// The rule's position among the declaration's rules.
     pub index: usize,
+    /// The rule's ID, or else `None`.
+    pub id: Option<String>,
+    /// The rule's description, where it has one.
+    pub description: Option<String>,
     /// The fields or parameters that the rule reads, in declared order.
     pub read: Vec<String>,
-    /// The violation as the start of a sentence: "the defaults violate rule
-    /// 0 at n = 0", with the rule's ID for its position and its description in
-    /// parentheses, where it has them; or, where the evaluation fails, "rule 0
-    /// does not evaluate over the defaults at n = 0, since division by zero".
-    pub sentence: String,
+    /// Each default that the rule read: its place, its value, and whether its
+    /// type is one value that may be missing, whose null is a missing value.
+    pub values: Vec<(Vec<crate::problem::Segment>, crate::rules::Shown, bool)>,
+    /// The error of an evaluation that fails.
+    pub failed: Option<Box<crate::rules::EvalError>>,
+}
+
+impl DefaultViolation {
+    /// `syntax -> text`: the violation as the start of a sentence: "the
+    /// defaults violate rule 1 at n = 0" in R, with the rule's ID for its
+    /// position and its description in parentheses, where it has them; or,
+    /// where the evaluation fails, "rule 1 does not evaluate over the defaults
+    /// at n = 0, since division by zero".
+    pub fn text(&self, s: &dyn crate::problem::Syntax) -> String {
+        use crate::problem::{Notation, Position};
+        use crate::rules::Shown;
+        let label = match &self.id {
+            Some(id) => format!("`{id}`"),
+            None => Position(self.index as u64).text(s),
+        };
+        let rule = match &self.description {
+            Some(d) => format!("rule {label} ({d})"),
+            None => format!("rule {label}"),
+        };
+        let mut text = match &self.failed {
+            None => format!("the defaults violate {rule}"),
+            Some(_) => format!("{rule} does not evaluate over the defaults"),
+        };
+        let values: Vec<String> = (self.values.iter())
+            .map(|(at, shown, missing)| {
+                let place = s.path(at);
+                let place = place.trim_matches('`').trim_start_matches('/');
+                // R writes the null of one value as its missing value.
+                let shown = match shown {
+                    Shown::Absent if *missing && s.notation() == Notation::R => &Shown::Missing,
+                    shown => shown,
+                };
+                format!("{place} = {}", s.shown(shown))
+            })
+            .collect();
+        if !values.is_empty() {
+            text.push_str(&format!(" at {}", values.join(", ")));
+        }
+        if let Some(e) = &self.failed {
+            text.push_str(&format!(", since {}", e.sentence(s)));
+        }
+        text
+    }
 }
 
 /// Whether `rule` reads a field of `scope` whose type names, or reaches, a type
@@ -627,7 +674,7 @@ pub(crate) fn rules_over_defaults<'a, A: crate::access::Access<'a>>(
     unset: &[&str],
     lookup: &dyn TypeLookup,
 ) -> Vec<DefaultViolation> {
-    use crate::problem::Syntax;
+    use crate::problem::Segment;
     use crate::rules::{CompiledRule, Outcome, Shown};
     let mut out = Vec::new();
     for (index, r) in rules.iter().enumerate() {
@@ -652,43 +699,29 @@ pub(crate) fn rules_over_defaults<'a, A: crate::access::Access<'a>>(
         {
             e.withhold();
         }
-        let values: Vec<String> = fields
-            .iter()
-            .map(|(segments, shown)| {
-                let p = crate::problem::pointer(segments);
-                format!(
-                    "{} = {}",
-                    p.trim_start_matches('/'),
-                    crate::problem::Neutral.shown(shown)
-                )
-            })
-            .collect();
-        let label =
-            r.id.as_ref()
-                .map_or_else(|| index.to_string(), |id| format!("`{id}`"));
-        let described = match r.description.as_deref().filter(|d| !d.is_empty()) {
-            Some(d) => format!("{label} ({d})"),
-            None => label,
+        let missing = |at: &[Segment]| {
+            matches!(at, [Segment::Field(n)] if scope.iter().any(|f| {
+                f.name.as_str() == n
+                    && matches!(&f.ty, FieldType::Option { inner } if inner.is_scalar())
+            }))
         };
-        let mut sentence = match &failed {
-            None => format!("the defaults violate rule {described}"),
-            Some(_) => format!("rule {described} does not evaluate over the defaults"),
-        };
-        if !values.is_empty() {
-            sentence.push_str(&format!(" at {}", values.join(", ")));
-        }
-        if let Some(e) = failed {
-            let cause = e.sentence(&crate::problem::Neutral);
-            sentence.push_str(&format!(", since {cause}"));
-        }
         out.push(DefaultViolation {
             index,
+            id: r.id.as_ref().map(ToString::to_string),
+            description: r.description.clone().filter(|d| !d.is_empty()),
+            values: fields
+                .into_iter()
+                .map(|(at, shown)| {
+                    let missing = missing(&at);
+                    (at, shown, missing)
+                })
+                .collect(),
+            failed,
             read: scope
                 .iter()
                 .filter(|f| rule.reads_field(f.name.as_str()))
                 .map(|f| f.name.to_string())
                 .collect(),
-            sentence,
         });
     }
     out

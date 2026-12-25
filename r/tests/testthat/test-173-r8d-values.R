@@ -381,7 +381,7 @@ scenario(
     expect_match(conditionMessage(e), "`/model`", fixed = TRUE)
     expect_match(
       conditionMessage(e),
-      "r8write_rds(x, file = file)",
+      "r8write_rds(Fit(n = 1L, model = fit), file = file)",
       fixed = TRUE
     )
     expect_false(file.exists(file))
@@ -535,7 +535,10 @@ test_that("a read states each declaration that is not the registered one on a li
   seen <- NULL
   hook <- list(message = function(event) seen <<- event)
   with_opts(list(r8.progress = hook), r8read(file))
-  expect_identical(seen[["text"]], paste0(m$headline, "\n", m$detail))
+  expect_identical(
+    untimed(seen[["text"]]),
+    untimed(paste0(m$headline, "\n", m$detail))
+  )
 })
 
 # `Site` in the namespace `ns`, with the fields `more` beside its `id`, a

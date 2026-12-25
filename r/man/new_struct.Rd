@@ -27,7 +27,8 @@ every parameter after it is passed by its full name; an entry here is
 refused, naming the parameter to use.}
 
 \item{fields}{Named list: The fields, \code{field(...)} calls or bare field
-types. \code{extends} gives the new struct the fields of another.}
+types. \code{extends} gives the new struct the fields of another.
+A call of \code{\link[=field]{field()}}, \code{\link[=optional]{optional()}}, \code{\link[=host_class]{host_class()}}, or a \verb{type_*()} function written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::field()} states R8's.}
 
 \item{description}{Character: What the type is.}
 
@@ -36,7 +37,8 @@ types. \code{extends} gives the new struct the fields of another.}
 \item{rules}{List of \code{\link[=rule]{rule()}}: The rules over the fields, such as
 \code{list(rule(lo <= hi))}. A child's rules add to the rules it inherits. A
 rule that reads no required field is checked against the fields' defaults
-at the declaration (\code{default_violates_rule}).}
+at the declaration (\code{default_violates_rule}).
+A call of \code{\link[=rule]{rule()}} written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::rule()} states R8's.}
 
 \item{extends}{Optional R8 struct type: The parent. The child holds the
 parent's fields, then its own \code{fields}, and the parent's rules, then its

@@ -36,7 +36,8 @@ From(source)
 
 \item{source}{The source converted from: an R8 type object, a field type
 such as \code{type_vec(type_double())}, a class name such as \code{"data.frame"}, a
-\code{\link[=host_class]{host_class()}}, or an S4 class object, as a dispatched position takes it.}
+\code{\link[=host_class]{host_class()}}, or an S4 class object, as a dispatched position takes it.
+A call of \code{\link[=optional]{optional()}}, \code{\link[=host_class]{host_class()}}, or a \verb{type_*()} function written here is R8's. A function of that name of another package, or that the caller defined, is refused (\code{word_ambiguous}); \code{R8::optional()} states R8's.}
 }
 \value{
 A trait object. \code{From()} returns one of the internal class

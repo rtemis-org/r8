@@ -923,6 +923,18 @@ fn an_element_within_an_element_is_withheld_with_either_member() {
         assert_eq!(errors.len(), 1);
         let d = errors[0].diagnosis.as_deref().unwrap();
         let inner = d.inner.as_deref().unwrap();
+        // The message names the element at its place in the value, and a hidden
+        // element at the place of the element of the `all()` alone.
+        let item = Item::of(&errors[0], &RSyntax);
+        let (place, received) = match train || test {
+            true => ("`folds[[1]]`", None),
+            false => (
+                "`folds[[1]]$train[2]`",
+                Some("\"SECRET\", which is also in `.x$test`"),
+            ),
+        };
+        assert_eq!(item.place.as_deref(), Some(place));
+        assert_eq!(item.received.as_deref(), received);
         inner.text(d.invariant.as_ref(), &RSyntax)
     };
     let shown = "\"SECRET\" at `.x$train[2]`, which is also in `.x$test`";

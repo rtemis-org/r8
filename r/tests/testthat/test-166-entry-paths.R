@@ -986,7 +986,7 @@ test_that("table_field_metadata, table_field_type: a table value that holds more
   e <- tryCatch(S(t = ruled), error = identity)
   expect_match(
     conditionMessage(e),
-    "holds a rule, which a data frame of its columns does not keep; give `r8to_data_frame(x)`, or declare the field as a table type that states it",
+    "to keep the rule, declare the field as a table type that has the rule",
     fixed = TRUE
   )
   Labs <- declare_in(
@@ -1009,13 +1009,13 @@ test_that("table_field_metadata, table_field_type: a table value that holds more
   )
   expect_match(
     conditionMessage(e),
-    "holds the facts of a column (`dbp`) and the types of 2 columns (`sbp`, `dbp`), which",
+    "not a raven with the facts of a column (`dbp`) and the types of 2 columns (`sbp`, `dbp`):",
     fixed = TRUE
   )
   e <- tryCatch(S(t = Tb(a = 1, b = "x")), error = identity)
   expect_match(
     conditionMessage(e),
-    "a value of the table type `ep15n::Tb` is given for a table field",
+    "not a value of `ep15n::Tb`",
     fixed = TRUE
   )
 })

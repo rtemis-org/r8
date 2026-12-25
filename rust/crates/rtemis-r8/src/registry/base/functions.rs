@@ -385,7 +385,7 @@ fn columns(own: &mut Own) {
                 .columns_of("x"),
             typed("to", strings()).described("The new names, one for each column of `from`."),
         ],
-        [],
+        [verbosity().described("0 signals no message; 1 the changes of storage of the columns that take a declared name; 2 and above a line for each change.")],
     );
     put(
         own,
@@ -410,7 +410,7 @@ fn columns(own: &mut Own) {
             typed("like", option(any_table()).expect("a type"))
                 .or_null()
                 .described("A table whose names the cleaning takes."),
-            verbosity().described("0 signals no message; 1 the message of the names that lose characters or differ from `like`."),
+            verbosity().described("0 signals no message; 1 the message of the names that lose characters or differ from `like`, and the changes of storage of the columns that take a declared name."),
         ],
     );
     put(

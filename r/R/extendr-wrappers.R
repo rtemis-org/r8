@@ -3021,6 +3021,13 @@ r8_determine_output <- function(explicit, facts) .Call(wrap__r8_determine_output
 #' @noRd
 r8_setting_text <- function(key, value, source) .Call(wrap__r8_setting_text, key, value, source)
 
+#' The print of a table of `R8::Settings` (`rtemis_r8::settings::table_text()`).
+#' @param x An `R8::Settings`.
+#' @return List: The parts of an `r8_text`.
+#' @keywords internal
+#' @noRd
+r8_settings_table_text <- function(x) .Call(wrap__r8_settings_table_text, x)
+
 #' The keys of R8's settings, in the order of the core's list.
 #' @return Character.
 #' @keywords internal
@@ -3069,7 +3076,7 @@ r8_generic_text <- function(trait_name, method, defaults, width) .Call(wrap__r8_
 #' @noRd
 r8_function_text <- function(qname, defaults, rust, width) .Call(wrap__r8_function_text, qname, defaults, rust, width)
 
-#' The text of a trait (`rtemis_r8::callable::trait_text()`).
+#' The text of a trait (`rtemis_r8::callable::trait_text_with_descriptions()`).
 #'
 #' @param trait_name Character: The trait's qualified name.
 #' @param defaults List: For each method, by name, its defaults as
@@ -3151,7 +3158,7 @@ r8_default_formal <- function(x, type) .Call(wrap__r8_default_formal, x, type)
 #' @param key Character or `r8_field_type`: The key of its type, such as
 #'   `"flag"`, or the type.
 #' @param facts Optional list: The facts of the suggestions of the site: `of`,
-#'   the table's name in the call, for the key `"column_names"`.
+#'   the parameter that takes the table, for the key `"column_names"`.
 #' @return The value in its stored form, or the problems, of class
 #'   `r8_problems`, whose problems hold the suggestions of the site.
 #' @keywords internal
@@ -3622,7 +3629,8 @@ r8_values_equal <- function(x, y) .Call(wrap__r8_values_equal, x, y)
 #' @noRd
 r8_value_hash <- function(x, n_threads) .Call(wrap__r8_value_hash, x, n_threads)
 
-#' Validates an R8 value in place.
+#' Validates an R8 value in place: the problems of its type, and each column
+#' or field that is stored in another form than its type declares.
 #'
 #' @param x An R8 value.
 #' @return `NULL`, or `list(errors = <problems>)`.
@@ -3692,5 +3700,41 @@ r8runtime_version <- function() .Call(wrap__r8runtime_version)
 #' @keywords internal
 #' @noRd
 r8_startup_text <- function(r8_version, threads) .Call(wrap__r8_startup_text, r8_version, threads)
+
+#' Whether the bare word `word`, called in the argument `argument` of a
+#' function of R8, finds R8's function where the call is written.
+#'
+#' @param argument Character: The argument, as the table of words names it.
+#' @param word Name: The word.
+#' @param own Function: R8's function of that name.
+#' @param env Environment: Where the call is written.
+#' @return Logical: `FALSE` where R8's function is called as `R8::<word>()`,
+#'   since another package's function masks it or R finds none; or the refusal
+#'   `word_ambiguous`, an `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_finds_own <- function(argument, word, own, env) .Call(wrap__r8_finds_own, argument, word, own, env)
+
+#' The expression of an argument with R8's words called as R8's functions.
+#'
+#' @param argument Character: The argument, as the table of words names it.
+#' @param e Call: The expression.
+#' @param env Environment: Where the expression is written.
+#' @param ns Environment: R8's namespace.
+#' @return The expression to evaluate in place of `e`; `NULL` for `e` itself; or
+#'   the refusal `word_ambiguous`, an `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_scan_words <- function(argument, e, env, ns) .Call(wrap__r8_scan_words, argument, e, env, ns)
+
+#' The words of R8 that an argument takes, for the sentence of its help, which
+#' tools/document.R writes.
+#'
+#' @param argument Character: The argument.
+#' @return List: `words`, Character, `type_*` for every constructor of that
+#'   prefix; and `plain`, Logical: the argument also takes plain values.
+#' @keywords internal
+#' @noRd
+r8_words_of <- function(argument) .Call(wrap__r8_words_of, argument)
 
 # nolint end

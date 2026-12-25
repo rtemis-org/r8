@@ -102,7 +102,7 @@ test_that("the compression is one string, gzip by default", {
   expect_identical(
     conditionMessage(e),
     paste0(
-      "`compression` fails its declared type. [value_problems_argument]\n",
+      "`compression` must be a string, not a logical vector. [value_problems_argument]\n",
       "  `compression` [type_mismatch]\n",
       "    Expected: a string\n",
       "    Received: a logical vector\n",

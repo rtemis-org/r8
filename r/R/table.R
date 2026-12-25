@@ -41,12 +41,14 @@
 #'   and whether the values are distinct. The cells of a column may be missing
 #'   where its type has `na = TRUE`. A column's name is not empty, does not
 #'   begin with `$`, and holds no control character.
+#'   `r words_help("columns")`
 #' @param open Logical: If `TRUE`, a value of the type may hold columns besides
 #'   the declared ones.
 #' @param description Character: The description.
 #' @param version Integer: The type's version, from 1.
 #' @param rules List of [rule()]: The rules that every row satisfies. A rule reads
 #'   the cells of its row by the names of the columns.
+#'   `r words_help("rules")`
 #'
 #' @return The type object, a function that constructs values of the columns
 #'   given by name, `Vitals(age = c(40, 52))`. `r8convert(x, Vitals)` converts a
@@ -74,7 +76,7 @@
 #' `x[i, j]` gives the rows `i` and the columns `j`, always as a table, and `x[j]`
 #' gives columns. `i` is a [rule()], whose names are columns, `x[rule(age > 40), ]`, or
 #' holds positions, all positive or all negative, or is a logical vector with one value
-#' per row; `j` holds names or positions. `NULL` is the empty index, as `integer(0)`
+#' per row; `j` holds names or positions. `r words_help("[$i")` `NULL` is the empty index, as `integer(0)`
 #' is: `x[NULL]` has no columns and `x[NULL, ]` no rows. [r8filter()] and
 #' [r8select()] are functions for the two; [r8sort()] orders rows, [r8join()] pairs
 #' the rows of two tables by the values of key columns, and [r8set()] and the
@@ -122,6 +124,7 @@ new_table_type <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
+  .Call(.r8_c_own_words, environment(), c("columns", "rules"))
   env <- declaring_env(parent.frame())
   namespace <- observed_namespace(env)
   unwrap(r8_check_declared("table", name, namespace))
@@ -165,9 +168,10 @@ new_table_type <- function(
 
 
 # %% Raven ----
-#' A table of any columns
+#' R8's data frame
 #'
-#' `Raven` is a table type that declares no column and takes any, by name:
+#' `Raven` is R8's data frame: each column has one type, which R8 checks. It is
+#' a table type that declares no column and takes any, by name:
 #' `Raven(age = c(40, 52), sex = c("f", "m"))`. [r8to_raven()] converts a data
 #' frame, a data.table, a tibble, a value of another table ([Tabular]), or a
 #' named list of columns.
@@ -621,6 +625,7 @@ default_rownames <- function(x) {
 #' @param kind Character: `"table"`, `"data_frame"`, or `"columns"`.
 #' @param rownames_to,drop_rownames,types,rules,reorder_levels,round_to_microsecond,verbosity
 #'   As [r8to_raven()] takes them.
+#' @param file Optional character: As `raven_error()` takes it.
 #'
 #' @return A value of `R8::Raven`.
 #'
@@ -635,7 +640,8 @@ raven_from <- function(
   rules,
   reorder_levels,
   round_to_microsecond,
-  verbosity
+  verbosity,
+  file = NULL
 ) {
   types <- check_types(types)
   if (!is.null(rules)) {
@@ -742,7 +748,7 @@ raven_from <- function(
     rules
   )
   if (inherits(res, "r8_problems")) {
-    raven_error(res, given[["columns"]])
+    raven_error(res, given[["columns"]], file)
   }
   .Call(.r8_c_inform, verbosity)
   res
@@ -888,19 +894,23 @@ check_typed_columns <- function(types, columns) {
 #'
 #' @param res Object of class `r8_problems`: The problems.
 #' @param columns Named list: The columns given.
+#' @param file Optional character: The file whose read gives the columns, which
+#'   the headline then names.
 #'
 #' @return Signals `r8_value_error`.
 #'
 #' @keywords internal
 #' @noRd
-raven_error <- function(res, columns) {
+raven_error <- function(res, columns, file = NULL) {
   construct_error(
     res,
     "R8::Raven",
     "",
     inputs = columns,
     table = TRUE,
-    flags = "raven"
+    flags = "raven",
+    label = file,
+    attempt = if (!is.null(file)) "read"
   )
 } # /R8::raven_error
 
@@ -1497,6 +1507,7 @@ index_names <- function(e) {
 #'
 #' @param x An R8 table.
 #' @param rule A [rule()] without `when`. Its `id` and `description` are not read.
+#'   `r words_help("R8::filter$rule")`
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
@@ -1506,6 +1517,7 @@ index_names <- function(e) {
 #'   of threads.
 #' @param columns Character, or an [each()]: The columns, by name, each once,
 #'   or the columns that an `each()` selects; `x[, j]` takes positions.
+#'   `r words_help("R8::select|select$columns")`
 #' @param verbosity Integer [0, Inf): 0 writes no message and signals none, and 1
 #'   the message of the rules of `x` that the result leaves (`rules_dropped`)
 #'   and, for `r8filter()`, of the aggregates of `rule` whose value is missing
@@ -1694,7 +1706,8 @@ companion <- function(f, body, which) {
     r8_fail("internal_companion_language", qname = attr(f, "r8_function"))
   }
   # The body of `f` is `{ check; body }`, or the call of the routine `native`,
-  # under the refusal of `...` where `f` has one (`make_function()`).
+  # under the refusal of `...` and the exit expression of `names_tailcall()` where
+  # `f` has them (`make_function()`).
   replaced <- function(e) {
     if (in_rust && routine_called(e) == ".r8_c_native") {
       e[[2L]] <- quote(.r8_c_companion)
@@ -1918,8 +1931,9 @@ generic_companion <- function(g, which) {
 #' Whole doubles for an integer column are stored as integers, integers for a
 #' double column as doubles, and texts that name levels of a factor column as
 #' those levels, each with a message; a text that names no level is refused
-#' with the levels and the nearest one. A logical `NA` is a missing cell of any
-#' column. `NULL` in `i` or `j` is the empty index, as `integer(0)` is:
+#' with the levels and the nearest one. A column of [type_factor_open()] takes
+#' its own levels alone; `x$a <- value` gives it others. A logical `NA` is a
+#' missing cell of any column. `NULL` in `i` or `j` is the empty index, as `integer(0)` is:
 #' `x[NULL, j] <- value` and `x[i, NULL] <- value` write no cell and give `x`.
 #' `x[names] <- list(...)` replaces whole columns.
 #'
@@ -1939,6 +1953,7 @@ generic_companion <- function(g, which) {
 #'
 #' @param x An R8 table.
 #' @param i The rows.
+#'   `r words_help("[$i")`
 #' @param j The columns.
 #' @param ... Not used.
 #' @param value The new cells.
@@ -2322,6 +2337,7 @@ subset.r8_table <- function(x, ...) {
 #' @param x An R8 table.
 #' @param values Optional List: The new values, named by columns, each a vector
 #'   with one element for each row or a [calc()].
+#'   `r words_help("R8::set$values")`
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
@@ -2667,6 +2683,7 @@ threads_of <- function(n_threads) {
 #' @param x An R8 table.
 #' @param aggregates List of [calc()] values: The entries, each named by the name
 #'   of its column or unnamed; [calcs()] gives one.
+#'   `r words_help("R8::summarize$aggregates")`
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
@@ -2826,6 +2843,7 @@ r8summarize <- function(
 #' @param x An R8 table.
 #' @param f A typed function, whose first parameter takes each item, or, for a
 #'   table, a [calc()] whose [each()] selects the columns mapped.
+#'   `r words_help("R8::map|map$f")`
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
@@ -3281,6 +3299,7 @@ map_items_explain <- function(x, f, by, args, n_threads, verbosity) {
 #' @param x An R8 table.
 #' @param columns Character, or an [each()]: The columns to remove, each named
 #'   once.
+#'   `r words_help("R8::drop|drop$columns")`
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
@@ -3413,12 +3432,19 @@ drop_each <- function(
 #' A column that takes the name of a column that the type declares, and that `x`
 #' lacks, is checked against that declaration and the rules that read it. It
 #' takes the declared unit where it has none, and is refused where its unit
-#' differs (`unit_differs`).
+#' differs (`unit_differs`). Integers become doubles, whole doubles integers, and
+#' texts the levels of a factor, as in a write of the column, with a message.
 #'
 #' @param x An R8 table.
 #' @param from Character: The columns to rename, each named once.
 #' @param to Character: The new names, one for each column of `from`, in the same
 #'   order.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
+#' @param verbosity Integer [0, Inf): 0 writes no message. 1 writes one message
+#'   that summarizes the conversions of the columns that take a declared name, and
+#'   2 and above lists each conversion.
 #'
 #' @return A table of the type of `x`.
 #'
@@ -3432,8 +3458,13 @@ drop_each <- function(
 r8rename <- function(
   x,
   from,
-  to
+  to,
+  ...,
+  verbosity = 1L
 ) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   rust()
 } # /R8::r8rename
 
@@ -3517,7 +3548,8 @@ r8rename <- function(
 #'   cleaned and numbered after the names of `like`. A name taken from `like` keeps
 #'   the style of `like`, so `style` given with `like` yields names of mixed styles.
 #' @param verbosity Integer [0, Inf): 0 signals no message; 1 signals the message
-#'   of the names that lose characters or differ from `like`.
+#'   of the names that lose characters or differ from `like`, and that of the
+#'   conversions of the columns that take a declared name.
 #'
 #' @return A value of the type of `x`. A column that the type of `x` declares
 #'   keeps its name, as in [r8rename()]: a style that would change it is refused
@@ -3598,8 +3630,7 @@ r8sort <- function(x, by, ..., descending = NULL, n_threads = NULL) {
     by,
     substitute(by),
     parent.frame(),
-    "by",
-    substitute(x)
+    "by"
   )
   if (!is.null(descending)) {
     descending <- table_columns_arg(
@@ -3607,8 +3638,7 @@ r8sort <- function(x, by, ..., descending = NULL, n_threads = NULL) {
       descending,
       substitute(descending),
       parent.frame(),
-      "descending",
-      substitute(x)
+      "descending"
     )
   }
   table_result(
@@ -3628,26 +3658,17 @@ r8sort <- function(x, by, ..., descending = NULL, n_threads = NULL) {
 #' @param e Language object: The argument as written.
 #' @param env Environment: The caller's.
 #' @param arg Character: The argument's name.
-#' @param of Language object: The table as written, for messages.
 #'
 #' @return Character: The names; signals `r8_argument_error`.
 #'
 #' @keywords internal
 #' @noRd
-table_columns_arg <- function(
-  x,
-  value,
-  e,
-  env,
-  arg = "columns",
-  of = quote(x)
-) {
+table_columns_arg <- function(x, value, e, env, arg = "columns") {
   value <- index_value(value, x, e, env, "names")
   if (is.character(value) && !is.object(value)) {
     return(value)
   }
-  facts <- if (is.symbol(of)) list(of = as.character(of))
-  argument_value(value, arg, "column_names", facts)
+  argument_value(value, arg, "column_names", list(of = "x"))
 } # /R8::table_columns_arg
 
 

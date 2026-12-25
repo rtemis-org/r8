@@ -217,6 +217,7 @@ generic_formals <- function(f) {
 #'   with exactly its arguments, and a call with another argument is an
 #'   error. Removing `"..."` from a generic breaks the methods that add
 #'   arguments.
+#'   `r words_help("params")`
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
@@ -237,10 +238,12 @@ generic_formals <- function(f) {
 #'   first dispatched argument. A method may declare a type that fits it
 #'   ([implement<-]). A replacement generic returns a value of its argument's
 #'   type and declares none.
+#'   `r words_help("return_type")`
 #' @param rules List of [rule()]: The rules over the typed parameters, which
 #'   every call satisfies once each argument satisfies its type, before the method
 #'   is chosen. A rule that reads only parameters with constant defaults is
 #'   checked against those defaults at the declaration (`default_violates_rule`).
+#'   `r words_help("rules")`
 #'
 #' @return `generic()`: The generic, a function of class `r8_generic`. `print()`: `x`, invisibly.
 #'
@@ -283,6 +286,7 @@ generic <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
+  .Call(.r8_c_own_words, environment(), c("params", "return_type", "rules"))
   env <- declaring_env(parent.frame())
   call <- generic_call(
     name,
@@ -508,6 +512,7 @@ known_function <- function(f) {
 #' @param return_type Optional: The type of the value this method returns, an
 #'   `r8_field_type` or an R8 type, which fits the return type that the
 #'   generic declares, as [impl_method()] states.
+#'   `r words_help("return_type")`
 #' @param value Function: The method.
 #'
 #' @return The generic, unchanged.
@@ -537,6 +542,7 @@ known_function <- function(f) {
   # The dots come first, so that R matches an argument named by a prefix of
   # another formal, such as `g`, as a position. `implement_call()` evaluates
   # them after the core has checked the namespace.
+  .Call(.r8_c_own_words, environment(), "return_type")
   env <- declaring_env(parent.frame())
   call <- implement_call(list(...), return_type, value, env)
   given <- list(...)

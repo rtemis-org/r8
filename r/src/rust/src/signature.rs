@@ -1744,7 +1744,7 @@ fn r8_default_formal(x: Robj, r#type: Robj) -> Result<Robj> {
 /// @param key Character or `r8_field_type`: The key of its type, such as
 ///   `"flag"`, or the type.
 /// @param facts Optional list: The facts of the suggestions of the site: `of`,
-///   the table's name in the call, for the key `"column_names"`.
+///   the parameter that takes the table, for the key `"column_names"`.
 /// @return The value in its stored form, or the problems, of class
 ///   `r8_problems`, whose problems hold the suggestions of the site.
 /// @keywords internal
@@ -1767,7 +1767,7 @@ fn r8_argument_value(x: Robj, arg: &str, key: Robj, facts: Robj) -> Result<Robj>
     if !errors.is_empty() {
         let of = crate::rview::list_member(unsafe { facts.get() }, "of")
             .and_then(first_string)
-            .map(|s| s.into_owned());
+            .map(|p| crate::caller::argument_code(&p));
         let given = if k == "texts_by_column" && sexptype(xs) == SEXPTYPE::VECSXP {
             given_entry(xs)
         } else {
@@ -1783,7 +1783,7 @@ fn r8_argument_value(x: Robj, arg: &str, key: Robj, facts: Robj) -> Result<Robj>
 /// type of the key `key` (`rtemis_r8::arguments::field_type()`) does not take:
 /// the problems, of class `r8_problems`, with the suggestions of the site
 /// (`rtemis_r8::diagnostic::problems::argument_suggestions()`, with `of` the
-/// table's name in the call) and
+/// parameter that takes the table) and
 /// `argument`, the argument's name, from which R's `table_result()` raises
 /// `value_problems_argument`. `None` where the type takes `x`.
 pub(crate) fn argument_refusal(
@@ -1799,7 +1799,8 @@ pub(crate) fn argument_refusal(
     if errors.is_empty() {
         return Ok(None);
     }
-    let found = argument_suggestions(key, arg, &ty, &given_argument(x), of);
+    let of = of.map(crate::caller::argument_code);
+    let found = argument_suggestions(key, arg, &ty, &given_argument(x), of.as_deref());
     let errors = crate::caller::problems(&errors);
     let held = crate::value_errors::value_errors_with(&errors, found);
     let mut r: Robj = list!(errors = held, argument = arg).into();
@@ -2107,7 +2108,7 @@ fn r8_function_text(
     Ok(crate::text::text_to_r(&text).into())
 }
 
-/// The text of a trait (`rtemis_r8::callable::trait_text()`).
+/// The text of a trait (`rtemis_r8::callable::trait_text_with_descriptions()`).
 ///
 /// @param trait_name Character: The trait's qualified name.
 /// @param defaults List: For each method, by name, its defaults as
@@ -2136,11 +2137,16 @@ fn r8_trait_text(trait_name: crate::utf8::Utf8, defaults: List, width: i32) -> R
             callable::Signature::of_method(m.name.as_str(), m, &d, &RSyntax)
         })
         .collect();
-    Ok(crate::text::text_to_r(&rtemis_r8::callable::trait_text(
-        &q.to_string(),
-        &methods,
-        usize::try_from(width).unwrap_or(80).max(20),
-    )))
+    let methods: Vec<(&callable::Signature, &str)> = (methods.iter())
+        .zip(t.methods.iter().map(|m| &*m.description))
+        .collect();
+    Ok(crate::text::text_to_r(
+        &callable::trait_text_with_descriptions(
+            &q.to_string(),
+            &methods,
+            usize::try_from(width).unwrap_or(80).max(20),
+        ),
+    ))
 }
 
 /// The text of a converter (`rtemis_r8::callable::converter_text()`): the

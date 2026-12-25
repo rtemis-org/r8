@@ -202,6 +202,7 @@ r8infer <- function(
 #' @param types Optional named list: The types of columns, by name, as
 #'   `columns` of [new_table_type()] takes them, or `$types` of [r8infer()]:
 #'   `list(id = type_integer(), glucose = type_double(min = 0, na = TRUE))`.
+#'   `r words_help("types")`
 #' @param infer_types Character \{"none", "strict", "smart"\}: How the other columns
 #'   of text are read. `"none"` leaves them as they are, and refuses
 #'   `categorical_text_max_levels` and `categorical_integer_max_levels`, which
@@ -250,6 +251,7 @@ r8set_types <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
+  .Call(.r8_c_own_words, environment(), "types")
   verbosity <- verbosity_of(verbosity)
   check_string(infer_types, "infer_types", c("none", "strict", "smart"))
   if (is.data.frame(x) && !default_rownames(x)) {

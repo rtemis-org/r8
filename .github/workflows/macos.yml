@@ -1,0 +1,56 @@
+name: macOS
+
+# R CMD check of devel on a clean macOS, whose version and SDK differ from those
+# of a development machine. The workflow runs each Monday and on demand; no push
+# or pull request runs it, and `just release` does not read it. A submission to
+# CRAN follows a run of its commit that passes. A warning of the check, such as
+# the linker's on an SDK newer than the system, fails the job.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: The branch, tag, or commit to check
+        default: devel
+  schedule:
+    - cron: "47 6 * * 1"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  R8_CRATES_PATH: ${{ github.workspace }}/rust/crates
+
+jobs:
+  check:
+    name: R's release on macOS
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      R_KEEP_PKG_SOURCE: yes
+      _R_CHECK_FORCE_SUGGESTS_: "false"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref || 'devel' }}
+      - uses: r-lib/actions/setup-pandoc@v2
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: r
+          extra-packages: any::rcmdcheck
+          needs: check
+          cache: always
+          cache-version: 1
+      - uses: r-lib/actions/check-r-package@v2
+        with:
+          working-directory: r
+          upload-snapshots: true
+          error-on: '"warning"'
+          args: 'c("--no-manual", "--as-cran", "--ignore-vignettes")'
+          build_args: 'c("--no-manual", "--no-build-vignettes")'

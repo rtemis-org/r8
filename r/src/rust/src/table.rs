@@ -6,7 +6,7 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
-use crate::checks::{check_access, check_table_access, validate_field_access};
+use crate::checks::{check_access, check_field_access, check_table_access, validate_field_access};
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
@@ -274,10 +274,14 @@ pub(crate) struct NewColumns {
 }
 
 impl NewColumns {
-    /// A holder of at most `n` columns.
+    /// A holder of at most `n` columns, which allocates no list for none.
     pub(crate) fn with_capacity(n: usize) -> Self {
+        let holder = match n {
+            0 => unsafe { R_NilValue },
+            n => unsafe { Rf_allocVector(SEXPTYPE::VECSXP, n as R_xlen_t) },
+        };
         Self {
-            holder: own(unsafe { Rf_allocVector(SEXPTYPE::VECSXP, n as R_xlen_t) }),
+            holder: own(holder),
             len: 0,
         }
     }
@@ -942,15 +946,15 @@ fn r8_table_new(
             given,
             unsafe { types.get() },
             unsafe { rules.get() },
+            &|_| {},
         )
     })
 }
 
 /// The problems `errors` of columns of which `types`, a named list or `NULL`,
 /// types some, with the suggestions of `crate::caller::with_stated_types()`,
-/// which reads the user's call from the frame held here, in a refusal alone.
+/// which reads the user's call in a refusal alone.
 fn typed_problems(errors: &[ValueError], types: SEXP) -> Result<Robj> {
-    let _frame = crate::caller::Frame::enter();
     let types = given_types(types)?;
     problems(&crate::caller::with_stated_types(None, errors, &types))
 }
@@ -972,7 +976,9 @@ fn given_types(types: SEXP) -> Result<HashMap<String, FieldType>> {
 /// A value of the table `q` of the columns of `columns`, a named list of
 /// vectors, or the problems of one, as [`r8_table_new()`] makes it, with the
 /// facts `facts` and the column types of extra columns `given`, each by the
-/// name of its column; `stated` is the user's list of them, or `NULL`.
+/// name of its column; `stated` is the user's list of them, or `NULL`, and
+/// `place` moves the errors of the check to where the refusal names them.
+#[allow(clippy::too_many_arguments)]
 fn table_new(
     columns: SEXP,
     q: &QualifiedName,
@@ -981,6 +987,7 @@ fn table_new(
     mut given: HashMap<String, FieldType>,
     stated: SEXP,
     rules: SEXP,
+    place: &dyn Fn(&mut [ValueError]),
 ) -> Result<Robj> {
     let docs = registry().snapshot();
     let Some(TypeDef::Table(def)) = docs.find(q) else {
@@ -995,10 +1002,11 @@ fn table_new(
         types_given: true,
         ..crate::conversion::options()
     };
-    let checked = with_cache(|cache| {
+    let mut checked = with_cache(|cache| {
         check_access(RView::Draft(xs, "", Some(&meta)), q, &*docs, cache, options)
     });
     if !checked.errors.is_empty() {
+        place(&mut checked.errors);
         return typed_problems(&checked.errors, stated);
     }
     let out = assemble(xs, q, def, meta, own, &*docs)?;
@@ -2452,12 +2460,24 @@ fn checked_part(
     Err(checked.errors)
 }
 
+/// Whether `ty` is `type_factor_open()`, with or without missing values.
+fn is_open_factor(ty: &FieldType) -> bool {
+    match ty {
+        FieldType::Option { inner } => is_open_factor(inner),
+        _ => matches!(ty.factor_parts(), Some((None, _))),
+    }
+}
+
 /// Under `options(r8.show_values = FALSE)`, withholds in `errors` the levels
 /// of each factor column that neither the type of `h` declares nor the call
-/// states (`stated`). spec: R8/class-system#values-withheld
+/// states (`stated`). The levels of a column declared with `type_factor_open()`
+/// are the value's own. spec: R8/class-system#values-withheld
 fn withhold_own_levels(errors: &mut [ValueError], h: &Held, stated: &dyn Fn(&str) -> bool) {
     if crate::rview::hides_values() {
-        let declares = |k: &str| h.def().columns.iter().any(|c| c.name.as_str() == k);
+        let declares = |k: &str| {
+            let mut columns = h.def().columns.iter();
+            columns.any(|c| c.name.as_str() == k && !is_open_factor(&c.ty))
+        };
         rtemis_r8::table::part::withhold_own_levels(errors, &|k| declares(k) || stated(k));
     }
 }
@@ -2611,8 +2631,8 @@ fn computed_unit_refusal<'a>(
 /// UTF-8 text, or a new string; where every column is renamed in order, the
 /// names are the vector `to` where it can be shared. A column that takes a
 /// declared column's name is checked against that column, with the type's
-/// rules that read it; every other column keeps its values and its type and
-/// is not read.
+/// rules that read it, and is put in its stored form; every other column keeps
+/// its values and its type and is not read.
 /// spec: R8/raven#operations
 fn renamed(x: SEXP, from: SEXP, to: SEXP) -> Result<Robj> {
     crate::interrupt::interruptible(x, || rename(x, from, to))
@@ -2652,6 +2672,7 @@ fn rename(x: SEXP, from: SEXP, to: SEXP) -> Result<Robj> {
     };
     let given = strings(to);
     let given: Vec<Option<&str>> = given.iter().map(|g| g.as_deref()).collect();
+    let mut taken = Taken::default();
     let r = match rtemis_r8::table::rename::rename(
         h.def(),
         &h.q,
@@ -2660,7 +2681,7 @@ fn rename(x: SEXP, from: SEXP, to: SEXP) -> Result<Robj> {
         &|k| h.name(k),
         &at,
         &given,
-        values_check(&h),
+        values_check(&h, &mut taken),
     ) {
         Ok(r) => r,
         Err(r) => return rename_refusal(r),
@@ -2685,37 +2706,64 @@ fn rename(x: SEXP, from: SEXP, to: SEXP) -> Result<Robj> {
         && unsafe { extendr_ffi::ALTREP(to) } == 0
         && crate::rview::attrib_count(to) == 0
         && (0..n).all(|i| crate::utf8::is_utf8_text(unsafe { STRING_ELT(to, i as R_xlen_t) }));
-    renamed_value(&h, &at, r, whole.then_some(to), new_name)
+    renamed_value(&h, &at, r, taken, whole.then_some(to), new_name)
+}
+
+/// What the check of a rename finds of the columns that take a declared name.
+#[derive(Default)]
+struct Taken {
+    /// Each column of `x` that the check reads, by its position, with the
+    /// declaration of the name that it has in the result.
+    columns: Vec<(usize, ColumnDef)>,
+    /// The changes of storage that the declarations make.
+    changes: Vec<Change>,
 }
 
 /// The check of the values of the columns of `h` that a rename gives a
 /// declared name, as `rtemis_r8::table::rename::rename()` takes it: the
-/// problems of a table of those columns alone against the type.
-fn values_check(h: &Held) -> impl FnOnce(&[(usize, &str)], &FieldType) -> Vec<ValueError> + '_ {
+/// problems of a table of those columns alone against the type. `taken` holds
+/// the columns and the changes of their storage, which [`renamed_value()`]
+/// makes. spec: R8/class-system#writes
+fn values_check<'c>(
+    h: &'c Held,
+    taken: &'c mut Taken,
+) -> impl FnOnce(&[(usize, &str)], &FieldType) -> Vec<ValueError> + 'c {
     |pick: &[(usize, &str)], ty: &FieldType| {
         let columns: Vec<SEXP> = pick.iter().map(|&(k, _)| h.column(k)).collect();
         let names: Vec<&str> = pick.iter().map(|&(_, n)| n).collect();
         let draft = named_list(&columns, &names);
         set_rows(unsafe { draft.get() }, h.rows);
-        with_cache(|cache| {
-            validate_field_access(
+        let checked = with_cache(|cache| {
+            check_field_access(
                 RView::Draft(unsafe { draft.get() }, "", None),
+                None, // name
                 ty,
                 &*h.docs,
                 cache,
+                crate::conversion::options(),
             )
-        })
+        });
+        if let FieldType::Table { columns, .. } = ty {
+            let declared = |n: &str| columns.iter().find(|c| c.name.as_str() == n).cloned();
+            let of = pick.iter().filter_map(|&(k, n)| Some((k, declared(n)?)));
+            taken.columns = of.collect();
+        }
+        taken.changes = checked.changes;
+        checked.errors
     }
 }
 
 /// The value of the rename `r` of the columns of `h` at the positions `at`:
 /// the columns in the order of `r`, under the strings of the names of `h` and,
 /// at each renamed column `at[i]`, the string `new_name(i)`; or under the
-/// names `whole`, which hold every new name in order.
+/// names `whole`, which hold every new name in order. Each column of `taken`
+/// is put in the stored form of its declaration, and the changes of storage
+/// are noted for the call's message, as a write notes them.
 fn renamed_value(
     h: &Held,
     at: &[u32],
     r: rtemis_r8::table::rename::Renamed,
+    taken: Taken,
     whole: Option<SEXP>,
     new_name: impl Fn(usize) -> SEXP,
 ) -> Result<Robj> {
@@ -2728,7 +2776,16 @@ fn renamed_value(
     // table copies the list first (`value_Set_elt()`), so the other keeps it.
     // spec: R8/raven#operations
     let moved = r.columns.as_ref();
-    let shared = moved.is_none() && h.columns != h.x;
+    let mut made = NewColumns::with_capacity(taken.columns.len());
+    let mut stored = HashMap::with_capacity(taken.columns.len());
+    for (k, c) in &taken.columns {
+        let (from, name) = (h.column(*k), c.name.as_str());
+        let to = stored_column(from, name, Some(c), None, false, &mut made)?;
+        if to != from {
+            stored.insert(*k, to);
+        }
+    }
+    let shared = moved.is_none() && h.columns != h.x && stored.is_empty();
     let mut place = vec![0; moved.map_or(0, |_| n)];
     unsafe {
         let names = Rf_protect(match (moved, whole) {
@@ -2746,7 +2803,8 @@ fn renamed_value(
                 SET_STRING_ELT(names, j as R_xlen_t, STRING_ELT(h.names_of, k as R_xlen_t));
                 place[k] = j;
             }
-            SET_VECTOR_ELT(columns, j as R_xlen_t, h.column(k));
+            let column = stored.get(&k).copied().unwrap_or_else(|| h.column(k));
+            SET_VECTOR_ELT(columns, j as R_xlen_t, column);
         }
         let place_of = |k: usize| moved.map_or(k, |_| place[k]) as R_xlen_t;
         for (i, &k) in at.iter().enumerate().filter(|_| whole.is_none()) {
@@ -2754,6 +2812,8 @@ fn renamed_value(
         }
         let out = value_of_list(&h.q, columns, names, r.meta, &*h.docs, h.rows);
         Rf_unprotect(2);
+        let of = crate::conversion::given_values_of_type(&h.q.to_string(), "");
+        crate::conversion::note(of, taken.changes);
         out
     }
 }
@@ -4152,6 +4212,24 @@ fn summary_table(
         .filter(|c| matches!(c.origin, TypeOrigin::Kept | TypeOrigin::Stated))
         .filter_map(|c| Some((c.name.to_string(), c.ty.clone()?)))
         .collect();
+    computed_table(columns, facts, given, &|_| {})
+}
+
+/// The raven of `columns`, the columns by name of a call that computes some of
+/// them, with the facts `facts` and the types `given`, each checked and in the
+/// stored form of its type: the one conversion of a computed column to the
+/// type that its `calc()` states, for `r8summarize()`, `r8map()`, and
+/// `r8pivot()`; `r8set()` sets its columns by the same check. The validator
+/// decides what converts and what is refused. The problems are an
+/// `r8_problems` with the `context` that [`summary_table()`] states, each
+/// error where `place` puts it: a pivot's cell in its new column.
+/// spec: R8/raven#summaries, R8/reshape#aggregates
+fn computed_table(
+    columns: Robj,
+    facts: HashMap<String, ColumnFacts>,
+    given: HashMap<String, FieldType>,
+    place: &dyn Fn(&mut [ValueError]),
+) -> Result<std::result::Result<Robj, Robj>> {
     let v = table_new(
         unsafe { columns.get() },
         &raven(),
@@ -4160,6 +4238,7 @@ fn summary_table(
         given,
         unsafe { R_NilValue },
         unsafe { R_NilValue },
+        place,
     )?;
     if !v.inherits("r8_problems") {
         return Ok(Ok(v));

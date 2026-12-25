@@ -22,7 +22,8 @@ r8unpivot(
 
 \item{columns}{Character, \code{r8_each}, or List: The stacked columns: their
 names, an \code{\link[=each]{each()}}, or a named list of either, one value column for each
-entry.}
+entry.
+A call of \code{\link[=each]{each()}} written here is R8's. A function of that name of another package, or that the caller defined, is refused (\code{word_ambiguous}); \code{R8::each()} states R8's.}
 
 \item{...}{Must be empty. Marks the end of the positional parameters:
 every parameter after it is passed by its full name; an entry here is

@@ -37,6 +37,9 @@
 #include <R_ext/Altrep.h>
 #include <R_ext/Rdynload.h>
 
+// The frame of the function that called the running routine (frame.c).
+SEXP r8_current_frame(void);
+
 static R_altrep_class_t view_double;
 static R_altrep_class_t view_integer;
 static R_altrep_class_t view_logical;
@@ -1011,7 +1014,7 @@ static void r8_inform_pending(SEXP ns, int verbosity) {
   if (r8_conversion_collect()) {
     return;
   }
-  if (!count_unheard(R_GetCurrentEnv(), ns)) {
+  if (!count_unheard(r8_current_frame(), ns)) {
     SEXP level = PROTECT(Rf_ScalarInteger(verbosity));
     SEXP call = PROTECT(Rf_lang2(Rf_install("r8_inform"), level));
     Rf_eval(call, ns);
@@ -1991,12 +1994,24 @@ static SEXP given_index(SEXP index) {
   return index == R_NilValue ? Rf_allocVector(INTSXP, 0) : index;
 }
 
+static void own_words(SEXP sym, SEXP name, SEXP frame);
+
 // The rows of `x[i, j] <- value` and of `x[i, j]` as the binding takes them:
 // the parameter `i` of the method's frame `env`, whose expression is `written`,
+// where a bare `rule()` is R8's ([`own_words()`], rule r8-words-in-r8-calls),
 // forced ([`index_forced()`]), `NULL` as no row ([`given_index()`]), and a
 // `rule()` as the list of its rule. spec: R8/class-system#writes
 static SEXP cells_rows(SEXP x, SEXP written, SEXP env) {
-  SEXP i = index_forced(x, Rf_install("i"), written, env, NULL);
+  static SEXP rule = NULL, sym, name;
+  if (rule == NULL) {
+    sym = Rf_install("i");
+    name = Rf_install("[$i");
+    rule = Rf_install("rule");
+  }
+  if (TYPEOF(written) == LANGSXP && CAR(written) == rule) {
+    own_words(sym, name, env);
+  }
+  SEXP i = index_forced(x, sym, written, env, NULL);
   if (!Rf_inherits(i, "r8_rule")) {
     return given_index(i);
   }
@@ -2154,6 +2169,8 @@ static void refuse_declared_again(SEXP key, SEXP dispatch) {
   UNPROTECT(1);
 }
 
+static void own_words_of(SEXP frame, SEXP key);
+
 // Checks the arguments of a call of the typed generic of the method `key`,
 // whose frame is `env` (`frame_of()`), and returns the method's impl for them,
 // as `find_n()` does.
@@ -2301,6 +2318,7 @@ static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find, int ensure
 }
 
 static SEXP r8_call(SEXP env, SEXP key, SEXP dispatch) {
+  own_words_of(frame_of(env), key);
   return checked_call(env, key, dispatch, 1, 0, NULL);
 }
 
@@ -2361,7 +2379,7 @@ static SEXP body_value(SEXP key, SEXP value, int ensured) {
   if (TYPEOF(key) != SYMSXP) {
     r8_fail_arguments("r8_value");
   }
-  SEXP env = R_GetCurrentEnv();
+  SEXP env = r8_current_frame();
   SEXP out = function_result(value, key, R_NilValue, env, ensured);
   if (r8_collecting && records_plan(key)) {
     PROTECT(out);
@@ -2490,6 +2508,7 @@ static SEXP native_arguments(SEXP env, SEXP key, SEXP dispatch, R8MethodFn *call
     // base's list(), whatever `list` names in the function's frame.
     list_fn = Rf_findFun(Rf_install("list"), R_BaseEnv);
   }
+  own_words_of(env, key);
   const SEXP *held = NULL;
   int n = 0;
   native_body(key, dispatch, &held, &n);
@@ -2832,17 +2851,161 @@ static SEXP r8_c_namespace(SEXP ns) {
   return R_NilValue;
 }
 
+// Whether the first binding of `sym` from `env` on is `own`, R8's function of
+// that name: the common case of a word of R8. Any other binding is resolved in
+// Rust (`r8_finds_own()` of words.rs), a missing argument included.
+// spec: rule r8-words-in-r8-calls
+static SEXP r8_c_is_own(SEXP sym, SEXP own, SEXP env) {
+  while (env != R_EmptyEnv && !R_existsVarInFrame(env, sym)) {
+    env = R_ParentEnv(env);
+  }
+#if R_VERSION >= R_Version(4, 6, 0)
+  if (env == R_EmptyEnv || R_GetBindingType(sym, env) == R_BindingTypeMissing) {
+#else
+  if (env == R_EmptyEnv || Rf_findVarInFrame(env, sym) == R_MissingArg) {
+#endif
+    return Rf_ScalarLogical(0);
+  }
+  return Rf_ScalarLogical(r8_get_var(sym, env, R_NilValue) == own);
+}
+
+// The Rust routine that finds R8's words in an expression.
+SEXP wrap__r8_scan_words(SEXP argument, SEXP e, SEXP env, SEXP ns);
+
+// The expression `*e` of the argument `sym` of the function whose frame is
+// `frame`, and the environment `*env` where it is written, both to protect; 0 for
+// an argument that is evaluated, missing, or no call. R has the entry points
+// that read them from 4.6 on. Under an earlier R, `*env` is the function's
+// caller, which holds for an expression that the function's call states
+// (`written_in_call()`). R8_WORDS_R45 compiles the earlier path under every R.
+#if R_VERSION >= R_Version(4, 6, 0) && !defined(R8_WORDS_R45)
+static int argument_call(SEXP sym, SEXP frame, SEXP *e, SEXP *env) {
+  if (R_GetBindingType(sym, frame) != R_BindingTypeDelayed) {
+    return 0;
+  }
+  *e = R_DelayedBindingExpression(sym, frame);
+  *env = R_DelayedBindingEnvironment(sym, frame);
+  return TYPEOF(*e) == LANGSXP;
+}
+
+#define written_in_call(e, frame) 1
+#else
+static SEXP eval_in(const char *f, SEXP arg, SEXP frame) {
+  SEXP args = PROTECT(arg == NULL ? R_NilValue : Rf_cons(arg, R_NilValue));
+  SEXP call = PROTECT(Rf_lcons(Rf_install(f), args));
+  SETCAR(call, PROTECT(Rf_eval(Rf_install(f), R_BaseEnv)));
+  SEXP out = Rf_eval(call, frame);
+  UNPROTECT(3);
+  return out;
+}
+
+static int argument_call(SEXP sym, SEXP frame, SEXP *e, SEXP *env) {
+  *e = PROTECT(eval_in("substitute", sym, frame));
+  *env = eval_in("parent.frame", NULL, frame);
+  UNPROTECT(1);
+  return TYPEOF(*e) == LANGSXP;
+}
+
+static int written_in_call(SEXP e, SEXP frame) {
+  SEXP call = PROTECT(eval_in("sys.call", NULL, frame));
+  int found = 0;
+  for (SEXP a = CDR(call); !found && a != R_NilValue; a = CDR(a)) {
+    found = CAR(a) == e || R_compute_identical(CAR(a), e, 16);
+  }
+  UNPROTECT(1);
+  return found;
+}
+#endif
+
+// Whether `e` calls, at any depth, by a name that R8 binds, a function other than
+// R8's in `env`, or none: the calls among which the Rust scan finds the words.
+// `met` holds the last two names of R8's functions met.
+static int calls_other(SEXP e, SEXP env, SEXP met[2]) {
+  SEXP f = CAR(e);
+  int other = 0;
+  if (TYPEOF(f) == SYMSXP && f != met[0] && f != met[1] && R_existsVarInFrame(r8_ns, f)) {
+    other = !Rf_asLogical(r8_c_is_own(f, r8_get_var(f, r8_ns, R_NilValue), env));
+    met[1] = met[0];
+    met[0] = f;
+  }
+  for (SEXP a = CDR(e); !other && a != R_NilValue; a = CDR(a)) {
+    other = TYPEOF(CAR(a)) == LANGSXP && calls_other(CAR(a), env, met);
+  }
+  return other;
+}
+
+// Makes each bare call of a word of R8 in the argument `sym` of the function whose
+// frame is `frame` a call of R8's function: an argument whose words R finds
+// elsewhere is bound to the promise of the expression that calls them as
+// `R8::<word>()`. `name` is the argument's in the table of words, both symbols. A
+// word that names a function that may be meant is refused.
+// spec: rule r8-words-in-r8-calls
+static void own_words(SEXP sym, SEXP name, SEXP frame) {
+  SEXP e = R_NilValue, env = R_NilValue, met[2] = {NULL, NULL};
+  if (!argument_call(sym, frame, &e, &env)) {
+    return;
+  }
+  PROTECT(e);
+  PROTECT(env);
+  if (calls_other(e, env, met) && written_in_call(e, frame)) {
+    SEXP own = PROTECT(
+      wrap__r8_scan_words(PROTECT(Rf_ScalarString(PRINTNAME(name))), e, env, r8_ns));
+    if (TYPEOF(own) == LANGSXP) {
+      SEXP to = PROTECT(Rf_ScalarString(PRINTNAME(sym)));
+      Rf_eval(PROTECT(Rf_lang5(Rf_install("delayedAssign"), to, own, env, frame)), R_BaseEnv);
+      UNPROTECT(2);
+    } else if (own != R_NilValue) {
+      SEXP unwrap = r8_get_var(Rf_install("unwrap"), r8_ns, R_NilValue);
+      Rf_eval(PROTECT(Rf_lang2(unwrap, own)), frame);
+      UNPROTECT(1);
+    }
+    UNPROTECT(2);
+  }
+  UNPROTECT(2);
+}
+
+// `own_words()` of each argument of the function `frame` that `arguments` names.
+static SEXP r8_own_words(SEXP frame, SEXP arguments) {
+  for (R_xlen_t i = 0; i < XLENGTH(arguments); i++) {
+    SEXP sym = Rf_installChar(STRING_ELT(arguments, i));
+    own_words(sym, sym, frame);
+  }
+  return R_NilValue;
+}
+
+// The arguments that take words of the functions of R8 that C calls (words.rs).
+int r8_word_params(SEXP *keys, SEXP *params, SEXP *names, int capacity);
+
+// `own_words()` of each such argument of a call of `key`, before R evaluates it.
+static void own_words_of(SEXP frame, SEXP key) {
+  static SEXP keys[24], params[24], names[24];
+  static int n = -1;
+  if (n < 0) {
+    int count = r8_word_params(keys, params, names, 24);
+    if (count > 24) {
+      r8_fail_arguments(__func__);
+    }
+    n = count;
+  }
+  for (int i = 0; i < n; i++) {
+    if (keys[i] == key) {
+      own_words(params[i], names[i], frame);
+    }
+  }
+}
+
 // The C routines that R calls through `.Call()` on a native symbol:
 // list(invoke, exports, construct, find, replaced, find2, find3, call,
 // result, upcast, variant, is_variant, type, variant_of, is_value, names,
 // require, get, fields, check, native, value, heard, enter, leave, inform,
 // companion, set, set_cells, get_cells, namespace, frame_pass, key,
-// current, generation, store, keep, ensured).
+// current, generation, store, keep, ensured,
+// is_own, own_words).
 // R8's `.Call` routines are the Rust code's, registered by extendr; these
 // continue a jump, call R_GetCCallable(), evaluate R code, or read the fields
 // of Rust-stored values from C frames.
 SEXP r8_native_symbols(void) {
-  SEXP out = PROTECT(Rf_allocVector(VECSXP, 38));
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 40));
   SET_VECTOR_ELT(out, 0, native_symbol((DL_FUNC) r8_invoke));
   SET_VECTOR_ELT(out, 1, native_symbol((DL_FUNC) r8_package_exports));
   SET_VECTOR_ELT(out, 2, native_symbol((DL_FUNC) r8_construct_frame));
@@ -2881,7 +3044,9 @@ SEXP r8_native_symbols(void) {
   SET_VECTOR_ELT(out, 35, native_symbol((DL_FUNC) r8_store));
   SET_VECTOR_ELT(out, 36, native_symbol((DL_FUNC) r8_keep));
   SET_VECTOR_ELT(out, 37, native_symbol((DL_FUNC) r8_ensured));
-  SEXP names = PROTECT(Rf_allocVector(STRSXP, 38));
+  SET_VECTOR_ELT(out, 38, native_symbol((DL_FUNC) r8_c_is_own));
+  SET_VECTOR_ELT(out, 39, native_symbol((DL_FUNC) r8_own_words));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 40));
   SET_STRING_ELT(names, 0, Rf_mkChar("invoke"));
   SET_STRING_ELT(names, 1, Rf_mkChar("exports"));
   SET_STRING_ELT(names, 2, Rf_mkChar("construct"));
@@ -2920,6 +3085,8 @@ SEXP r8_native_symbols(void) {
   SET_STRING_ELT(names, 35, Rf_mkChar("store"));
   SET_STRING_ELT(names, 36, Rf_mkChar("keep"));
   SET_STRING_ELT(names, 37, Rf_mkChar("ensured"));
+  SET_STRING_ELT(names, 38, Rf_mkChar("is_own"));
+  SET_STRING_ELT(names, 39, Rf_mkChar("own_words"));
   Rf_setAttrib(out, R_NamesSymbol, names);
   UNPROTECT(2);
   return out;

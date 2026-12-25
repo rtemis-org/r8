@@ -522,6 +522,15 @@ pub fn expression_problems(
     let mut suggestions: Vec<Suggestion> = Vec::new();
     for (name, es) in errors {
         for e in es {
+            let must = e.fault.requirement(s);
+            let hint = e.fault.hint_text(s);
+            // The hint of a requirement is a suggestion of the message.
+            if let (Some(_), Some(h)) = (&must, &hint) {
+                let t = Suggestion::words(h.clone());
+                if !suggestions.contains(&t) {
+                    suggestions.push(t);
+                }
+            }
             items.push(Item {
                 problems_total: None,
                 problems_listed: None,
@@ -531,13 +540,15 @@ pub fn expression_problems(
                 element: false,
                 column: false,
                 code: e.code.to_string(),
-                expected: e.fault.expected(s),
-                received: Some(e.fault.received(s)),
+                expected: must
+                    .as_ref()
+                    .map_or_else(|| e.fault.expected(s), |_| String::new()),
+                received: must.is_none().then(|| e.fault.received(s)),
                 nearest: None,
                 fix: None,
                 rename: false,
                 missing: None,
-                note: e.fault.hint_text(s),
+                note: must.map(|t| super::problems::sentence(&t)).or(hint),
                 reads: Vec::new(),
                 rule: false,
             });
@@ -569,8 +580,15 @@ pub fn expression_problems(
             if let Some(c) = h.get(..1) {
                 h = format!("{}{}", c.to_uppercase(), &h[1..]);
             }
-            format!("{h} does not fit the table's columns.")
+            match n {
+                Some(_) => format!("{h} cannot be computed."),
+                None => format!("{h} does not fit the table's columns."),
+            }
         }
+        _ if errors.iter().all(|(n, _)| n.is_some()) => format!(
+            "{} cannot be computed.",
+            pluralize(named as u64, "column", "columns")
+        ),
         _ => format!(
             "{} do not fit the table's columns.",
             pluralize(named as u64, "expression", "expressions")
@@ -637,20 +655,24 @@ impl FactFault {
     /// The fault of the column `name` in words.
     pub fn message(&self, name: &str) -> String {
         match self {
-            FactFault::UnitBlank => "a unit is not empty and has no surrounding spaces".to_string(),
-            FactFault::DescriptionBlank => "a description is not empty".to_string(),
-            FactFault::SourceNameBlank => "a source name is not empty".to_string(),
+            FactFault::UnitBlank => {
+                "a unit must not be empty or have surrounding spaces".to_string()
+            }
+            FactFault::DescriptionBlank => "a description must not be empty".to_string(),
+            FactFault::SourceNameBlank => "a source name must not be empty".to_string(),
             FactFault::OfUnknown(of) => {
-                format!("`of` names another column of the table; `{of}` is not a column")
+                format!("`of` must name another column of the table, and `{of}` is not a column")
             }
             FactFault::OfItself => {
-                format!("`of` names another column of the table; `{name}` is the column itself")
+                format!("`of` must name another column of the table, not `{name}` itself")
             }
             FactFault::OfNotText => {
-                format!("`of` is a fact of a column of text, and `{name}` holds no texts")
+                format!("`of` must be given to a column of text, and `{name}` holds no text")
             }
             FactFault::OfChained { of, its } => {
-                format!("`of` names a column that holds no `of` of its own; `{of}` is `of` `{its}`")
+                format!(
+                    "`of` must name a column without an `of` of its own, and `{of}` is `of` `{its}`"
+                )
             }
         }
     }
@@ -1541,6 +1563,18 @@ pub fn serialized_refusal(
             s,
         );
     }
+    if let SerializedFault::Column {
+        difference,
+        received,
+    } = fault
+    {
+        let difference = crate::metadata::ColumnDifference {
+            text: difference,
+            expected: None,
+            received,
+        };
+        return columns_changed(type_name, difference, s);
+    }
     let type_name = type_name.map(str::to_string);
     let (why, received) = match fault {
         SerializedFault::Part(part) => (part.why().to_string(), None),
@@ -1548,10 +1582,8 @@ pub fn serialized_refusal(
             (format!("{}: {e}", SerializedPart::Declarations.why()), None)
         }
         SerializedFault::Metadata(e) => (format!("{}: {e}", SerializedPart::Metadata.why()), None),
-        SerializedFault::Column {
-            difference,
-            received,
-        } => (difference, Some(received)),
+        // Refused above by `columns_changed()`.
+        SerializedFault::Column { difference, .. } => (difference, None),
     };
     ObjectAltered {
         object: Altered::Serialized(type_name.clone()),
@@ -1562,6 +1594,49 @@ pub fn serialized_refusal(
         }),
     }
     .record(s)
+}
+
+/// The record of a table value of the type `type_name` whose column differs
+/// from its stored type by `difference`: `object_altered`, which states the
+/// difference and what leads to it. Its fields `expected` and `received` hold
+/// what the type has and what the column holds, for a handler; its text states
+/// both in one sentence.
+///
+/// ```text
+/// The columns of `demo::T` do not match the types stored with it. [object_altered]
+///   Column `f` has the level "c" at position 2, where its type has "b".
+///   This happens when other code changes a table in place, such as data.table's `set()`.
+///   Suggestion: make the table again with r8to_raven(), or restore it from a copy
+/// ```
+pub fn columns_changed(
+    type_name: Option<&str>,
+    difference: crate::metadata::ColumnDifference,
+    s: &dyn Syntax,
+) -> Diagnostic {
+    let of = type_name.map_or_else(|| "the table".to_string(), |t| format!("`{t}`"));
+    let such = match s.notation() {
+        crate::problem::Notation::R => ", such as data.table's `set()`",
+        _ => "",
+    };
+    Diagnostic {
+        detail: Some(
+            super::one_line(format!("  {}", super::problems::sentence(&difference.text)))
+                + &format!("\n  This happens when other code changes a table in place{such}."),
+        ),
+        expected: difference.expected,
+        received: Some(difference.received),
+        suggestions: vec![Suggestion::words(format!(
+            "make the table again with {}, or restore it from a copy",
+            s.function("R8::to_raven")
+        ))],
+        ..Diagnostic::new(
+            "object_altered",
+            super::Kind::Value,
+            Severity::Error,
+            format!("The columns of {of} do not match the types stored with it."),
+        )
+    }
+    .checked()
 }
 
 /// The keys of [`serialized_from_facts`].
@@ -2672,7 +2747,7 @@ mod tests {
         let d = expression_problems(&[(Some("bmi".into()), vec![e])], &RSyntax);
         assert_eq!(
             d.render(&RSyntax),
-            "`bmi` does not fit the table's columns. [expression_problems]\n  \
+            "`bmi` cannot be computed. [expression_problems]\n  \
              `bmi` [rule_field]\n    \
              Expected: a column of the table: `weight`, `height`\n    \
              Received: `wieght`\n  \

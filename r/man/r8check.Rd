@@ -13,10 +13,12 @@ r8check(x, ..., type = NULL, rules = NULL, limit = 1000L, n_threads = NULL)
 every parameter after it is passed by its full name; an entry here is
 refused, naming the parameter to use.}
 
-\item{type}{Optional: A table type, an R8 table type object or \code{\link[=type_table]{type_table()}}.}
+\item{type}{Optional: A table type, an R8 table type object or \code{\link[=type_table]{type_table()}}.
+A call of \code{\link[=optional]{optional()}}, \code{\link[=host_class]{host_class()}}, or a \verb{type_*()} function written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::optional()} states R8's.}
 
 \item{rules}{Optional List of \code{\link[=rule]{rule()}}: Rules, such as
-\code{list(adult = rule(age >= 18))}.}
+\code{list(adult = rule(age >= 18))}.
+A call of \code{\link[=rule]{rule()}} written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::rule()} states R8's.}
 
 \item{limit}{Integer: The problems listed for each rule.}
 

@@ -57,7 +57,8 @@ every parameter after it is passed by its full name; an entry here is
 refused, naming the parameter to use.}
 
 \item{type}{Optional table type: An R8 table type (\code{\link[=new_table_type]{new_table_type()}}), or an
-\code{\link[=type_table]{type_table()}}, of which the result is a \link{Raven}.}
+\code{\link[=type_table]{type_table()}}, of which the result is a \link{Raven}.
+A call of \code{\link[=optional]{optional()}}, \code{\link[=host_class]{host_class()}}, or a \verb{type_*()} function written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::optional()} states R8's.}
 
 \item{infer_types}{Character \{"strict", "smart", "none"\}: How the columns without
 a declared type are read.}
@@ -110,7 +111,8 @@ it has one, \code{FALSE} reads the cells alone, and a path takes that \code{.r8h
 the read (section "Message") and the message of its memory (section
 "Memory").}
 
-\item{against}{A table type: an R8 table type, or an \code{\link[=type_table]{type_table()}}.}
+\item{against}{A table type: an R8 table type, or an \code{\link[=type_table]{type_table()}}.
+A call of \code{\link[=optional]{optional()}}, \code{\link[=host_class]{host_class()}}, or a \verb{type_*()} function written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::optional()} states R8's.}
 
 \item{limit}{Integer: The problems listed for each column and rule.}
 }

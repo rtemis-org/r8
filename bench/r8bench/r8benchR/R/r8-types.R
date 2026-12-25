@@ -84,9 +84,9 @@ GBM <- R8::new_struct(
     n_trees = R8::type_integer(min = 1L),
     max_depth = R8::type_integer(min = 1L, max = 32L),
     objective = R8::type_character(pattern = "^(regression|binary|multiclass)$"),
-    num_class = R8::type_integer(min = 2L, na = TRUE),
-    early_stopping_rounds = R8::type_integer(min = 1L, na = TRUE),
-    seed = R8::type_integer(na = TRUE),
+    num_class = R8::field(R8::type_integer(min = 2L, na = TRUE), default = NA),
+    early_stopping_rounds = R8::field(R8::type_integer(min = 1L, na = TRUE), default = NA),
+    seed = R8::field(R8::type_integer(na = TRUE), default = NA),
     verbose = R8::type_logical(),
     weights = R8::type_vec(R8::type_double(min = 0)),
     feature_idx = R8::type_vec(R8::type_integer(min = 1L))

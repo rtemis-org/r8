@@ -12,7 +12,8 @@ r8select(x, columns, ..., verbosity = 1L)
 \arguments{
 \item{x}{An R8 table.}
 
-\item{rule}{A \code{\link[=rule]{rule()}} without \code{when}. Its \code{id} and \code{description} are not read.}
+\item{rule}{A \code{\link[=rule]{rule()}} without \code{when}. Its \code{id} and \code{description} are not read.
+A call of \code{\link[=rule]{rule()}} written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::rule()} states R8's.}
 
 \item{...}{Must be empty. Marks the end of the positional parameters:
 every parameter after it is passed by its full name; an entry here is
@@ -29,7 +30,8 @@ and, for \code{r8filter()}, of the aggregates of \code{rule} whose value is miss
 (\code{rule_aggregate_na}).}
 
 \item{columns}{Character, or an \code{\link[=each]{each()}}: The columns, by name, each once,
-or the columns that an \code{each()} selects; \code{x[, j]} takes positions.}
+or the columns that an \code{each()} selects; \code{x[, j]} takes positions.
+A call of \code{\link[=each]{each()}} written here is R8's. A function of that name of another package, or that the caller defined, is refused (\code{word_ambiguous}); \code{R8::each()} states R8's.}
 }
 \value{
 A value of the type of \code{x}. \code{r8select()} without a column that the type

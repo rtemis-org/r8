@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 # Checks that the R package R8, its binding crate r8-r, and the workspace crates rtemis-r8, rtemis-r8-parser, rtemis-r8-macros,
-# rtemis-r8-api, and rtemis-r8-io share one major and minor version, that the binding and the
-# crates require that version of their dependencies, that rtemis-r8 and
+# rtemis-r8-api, and rtemis-r8-io share one major and minor version, that the
+# crates require that version of their dependencies, that the binding requires
+# rtemis-r8 and rtemis-r8-io at the workspace's version (X.Y.Z), without which
+# Cargo builds the release that the binding's lock names and leaves out the
+# crates of R8_CRATES_PATH, that rtemis-r8 and
 # rtemis-r8-macros pin rtemis-r8-parser at the workspace's version (`=X.Y.Z`),
 # so that the derive checks a rule's text with the parser that reads it, and
 # that every statement
 # of the minimum Rust version names the workspace's `rust-version`. Patch
 # versions are independent. It reports whether the
 # tree is a release tree: the rtemis-r8, the rtemis-r8-parser, and the rtemis-r8-io of the
-# binding's Cargo.lock and of r/src/rust/vendor.tar.xz are crates.io releases
-# of that version. With
+# binding's Cargo.lock and of r/src/rust/vendor.tar.xz are the crates.io releases
+# of the workspace's version. With
 # --release, it also fails when the tree is not a release tree. Run from the
 # repository root.
 set -euo pipefail
@@ -64,8 +67,17 @@ pinned "rtemis-r8-parser requirement of rtemis-r8" "$parser_req"
 pinned "rtemis-r8-parser requirement of rtemis-r8-macros" "$macros_parser_req"
 check "R package R8 (r/DESCRIPTION)" "$r_package"
 check "binding crate r8-r" "$binding"
-check "binding requirement of rtemis-r8" "$binding_req"
-check "binding requirement of rtemis-r8-io" "$binding_io_req"
+exact() {
+  local name=$1 value=$2
+  if [[ "$value" == "$workspace" ]]; then
+    printf '  ok        %-40s %s\n' "$name" "$value"
+  else
+    printf '  MISMATCH  %-40s %s (expected %s)\n' "$name" "$value" "$workspace"
+    status=1
+  fi
+}
+exact "binding requirement of rtemis-r8" "$binding_req"
+exact "binding requirement of rtemis-r8-io" "$binding_io_req"
 check "rtemis-r8 requirement of rtemis-r8-api" "$api_req"
 check "rtemis-r8-macros requirement of rtemis-r8-api" "$api_macros_req"
 check "rtemis-r8 requirement of rtemis-r8-io" "$io_req"
@@ -101,7 +113,7 @@ for crate in rtemis-r8 rtemis-r8-parser rtemis-r8-io; do
   locked=$(locked_of "$crate")
   vendored=$(vendored_of "$crate")
   echo "$crate of a build from crates.io: ${locked:-none} (Cargo.lock), ${vendored:-none} (vendor.tar.xz)"
-  if [[ -z "$locked" || "$locked" != "$vendored" || "$(major_minor "$locked")" != "$expected" ]]; then
+  if [[ -z "$locked" || "$locked" != "$vendored" || "$locked" != "$workspace" ]]; then
     released=0
   fi
 done

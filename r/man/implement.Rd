@@ -17,7 +17,8 @@ from \code{\link[=r8converter]{r8converter()}} takes an R8 type object or a clas
 
 \item{return_type}{Optional: The type of the value this method returns, an
 \code{r8_field_type} or an R8 type, which fits the return type that the
-generic declares, as \code{\link[=impl_method]{impl_method()}} states.}
+generic declares, as \code{\link[=impl_method]{impl_method()}} states.
+A call of \code{\link[=optional]{optional()}}, \code{\link[=host_class]{host_class()}}, or a \verb{type_*()} function written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::optional()} states R8's.}
 
 \item{value}{Function: The method.}
 }

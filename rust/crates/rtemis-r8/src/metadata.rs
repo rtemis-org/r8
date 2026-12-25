@@ -30,6 +30,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::access::ColumnFacts;
+use crate::diagnostic::{Object, Received};
 use crate::ir::{DoubleType, FieldType, RuleDef, TableDef};
 use crate::name::Name;
 use crate::name_index::{NameIndex, find_at};
@@ -193,6 +194,21 @@ impl ColumnKind {
             ColumnKind::Factor { ordered: true } => "an ordered factor",
         }
     }
+
+    /// What a column of the kind holds: `integers`, `texts`.
+    pub(crate) fn plural(self) -> &'static str {
+        match self {
+            ColumnKind::Logical => "logicals",
+            ColumnKind::Integer => "integers",
+            ColumnKind::Double => "doubles",
+            ColumnKind::Character => "texts",
+            ColumnKind::Date => "dates",
+            ColumnKind::DateTime => "date-times",
+            ColumnKind::CivilDatetime => "civil date-times",
+            ColumnKind::Factor { ordered: false } => "the cells of a factor",
+            ColumnKind::Factor { ordered: true } => "the cells of an ordered factor",
+        }
+    }
 }
 
 /// Whether `ty` is the default of its kind ([`ColumnKind::default_type`]),
@@ -222,16 +238,73 @@ pub fn saved_column_difference(
     levels: &[&str],
     zone: Option<&str>,
 ) -> Option<String> {
+    column_difference(column, ty, kind, levels, zone, false, 0).map(|d| d.text)
+}
+
+/// The difference between a column's vector and its type: the sentence that a
+/// message prints, and its two parts, which a condition holds as fields.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ColumnDifference {
+    /// The difference in words, without its final period.
+    pub text: String,
+    /// What the type of the column has, such as `the level "b"`; `None` where
+    /// the table stores no type.
+    pub expected: Option<String>,
+    /// What the column holds: the level, whose position is counted from 0, or
+    /// the column in words.
+    pub received: Received,
+}
+
+/// [`saved_column_difference()`] without the text of a level, for a column
+/// whose content is withheld: the numbers of levels, and the position of the
+/// first that differs, counted from `base` as the host counts
+/// (`Syntax::base()`). spec: R8/class-system#values-withheld
+pub fn withheld_column_difference(
+    column: &str,
+    ty: Option<&FieldType>,
+    kind: Option<ColumnKind>,
+    levels: &[&str],
+    zone: Option<&str>,
+    base: u64,
+) -> Option<String> {
+    column_difference(column, ty, kind, levels, zone, true, base).map(|d| d.text)
+}
+
+/// [`saved_column_difference()`] with its parts. No text of a level is in it
+/// where `withheld`, and the positions in its sentence are counted from
+/// `base`, as the host counts (`Syntax::base()`).
+pub fn column_difference(
+    column: &str,
+    ty: Option<&FieldType>,
+    kind: Option<ColumnKind>,
+    levels: &[&str],
+    zone: Option<&str>,
+    withheld: bool,
+    base: u64,
+) -> Option<ColumnDifference> {
     let name = format!("column `{column}`");
-    let Some(kind) = kind else {
-        return Some(match ty.and_then(ColumnKind::of) {
-            Some(want) => format!(
-                "{name} holds an object that is not a column vector, and its type is {}",
-                want.noun()
-            ),
-            None => format!("{name} holds an object that is not a column vector"),
-        });
+    let words = |t: String| Received {
+        text: Some(t),
+        ..Received::of(Object::Other)
     };
+    let found = |text: String, expected: Option<String>, received: String| {
+        Some(ColumnDifference {
+            text,
+            expected,
+            received: words(received),
+        })
+    };
+    let Some(kind) = kind else {
+        let want = ty.and_then(ColumnKind::of).map(ColumnKind::noun);
+        let holds = "an object that is not a column vector";
+        let its = want.map_or_else(String::new, |w| format!(", and its type is {w}"));
+        return found(
+            format!("{name} holds {holds}{its}"),
+            want.map(str::to_string),
+            holds.to_string(),
+        );
+    };
+    let vector = format!("{} vector", kind.noun());
     let default;
     let ty = match ty {
         Some(ty) => ty,
@@ -241,10 +314,11 @@ pub fn saved_column_difference(
                 &default
             }
             None => {
-                return Some(format!(
-                    "{name} holds {} vector, and the table stores no type for it",
-                    kind.noun()
-                ));
+                return found(
+                    format!("{name} holds {vector}, and the table stores no type for it"),
+                    None,
+                    vector,
+                );
             }
         },
     };
@@ -254,11 +328,11 @@ pub fn saved_column_difference(
         return None;
     }
     if want != kind {
-        return Some(format!(
-            "{name} holds {} vector, and its type is {}",
-            kind.noun(),
-            want.noun()
-        ));
+        return found(
+            format!("{name} holds {vector}, and its type is {}", want.noun()),
+            Some(want.noun().to_string()),
+            vector,
+        );
     }
     let lit = |t: &str| {
         crate::problem::Syntax::lit(
@@ -266,45 +340,72 @@ pub fn saved_column_difference(
             &crate::problem::Lit::Str(t.to_string()),
         )
     };
-    let listed = |all: &[&str], ordered: bool| {
-        let (shown, total) = crate::problem::listed_values(all);
-        let shown: Vec<crate::problem::Lit> = shown
-            .iter()
-            .map(|l| crate::problem::Lit::Str(l.to_string()))
-            .collect();
-        crate::problem::levels_text(&shown, total, ordered, &|x| {
-            crate::problem::Syntax::lit(&crate::problem::Neutral, x)
-        })
-    };
     let inner = match ty {
         FieldType::Option { inner } => inner,
         other => other,
     };
     match inner {
         FieldType::Factor {
-            levels: declared,
-            ordered,
-            ..
+            levels: declared, ..
         } if declared.len() != levels.len()
             || declared.iter().zip(levels).any(|(a, b)| **a != **b) =>
         {
             let declared: Vec<&str> = declared.iter().map(|l| &**l).collect();
-            Some(format!(
-                "{name} holds a factor of the levels {}, and its type is a factor of the levels {}",
-                listed(levels, *ordered),
-                listed(&declared, *ordered)
-            ))
+            let same = (declared.iter().zip(levels))
+                .take_while(|(a, b)| a == b)
+                .count();
+            let at = crate::message::group_digits(same as u64 + base);
+            if withheld {
+                let count =
+                    |l: &[&str]| format!("a factor of {}", crate::problem::column_levels(l, true));
+                let (holds, its) = (count(levels), count(&declared));
+                return found(
+                    format!(
+                        "{name} holds {holds}, and its type is {its}; the first that differs is at position {at}"
+                    ),
+                    Some(its),
+                    holds,
+                );
+            }
+            let level = |of: &[&str]| of.get(same).map(|l| lit(l));
+            let expected = level(&declared).map_or_else(
+                || format!("no level at position {at}"),
+                |l| format!("the level {l}"),
+            );
+            let received = levels.get(same).map_or_else(
+                || words("no level".to_string()),
+                |l| Received::element(Object::Text, *l, same as u64),
+            );
+            let text = match (level(levels), level(&declared)) {
+                (Some(a), Some(b)) => {
+                    format!("{name} has the level {a} at position {at}, where its type has {b}")
+                }
+                (Some(a), None) => {
+                    format!("{name} has the level {a} at position {at}, where its type has none")
+                }
+                (None, b) => format!(
+                    "{name} has no level at position {at}, where its type has {}",
+                    b.unwrap_or_default()
+                ),
+            };
+            Some(ColumnDifference {
+                text,
+                expected: Some(expected),
+                received,
+            })
         }
         FieldType::Posixct { zone: stated, .. } if stated.as_deref() != zone => {
             let text = |z: Option<&str>| match z {
                 Some(z) => format!("in the zone {}", lit(z)),
                 None => "whose zone is unset".to_string(),
             };
-            Some(format!(
-                "{name} holds date-times {}, and its type is a date-time {}",
-                text(zone),
-                text(stated.as_deref())
-            ))
+            let holds = format!("date-times {}", text(zone));
+            let its = format!("a date-time {}", text(stated.as_deref()));
+            found(
+                format!("{name} holds {holds}, and its type is {its}"),
+                Some(its),
+                holds,
+            )
         }
         _ => None,
     }
@@ -2100,8 +2201,38 @@ mod tests {
         );
         assert_eq!(
             saved_column_difference("f", Some(&f), Some(unordered), &["w", "v"], None).as_deref(),
+            Some("column `f` has the level \"w\" at position 0, where its type has \"u\"")
+        );
+        // The parts of the difference, whose position a handler counts from 0.
+        let parts = |levels: &[&str], withheld| {
+            column_difference("f", Some(&f), Some(unordered), levels, None, withheld, 1)
+                .map(|d| (d.expected.unwrap_or_default(), d.received))
+        };
+        assert_eq!(
+            parts(&["u", "w"], false),
+            Some((
+                "the level \"v\"".to_string(),
+                Received::element(Object::Text, "w", 1)
+            ))
+        );
+        let (expected, received) = parts(&["u", "w"], true).unwrap();
+        assert_eq!(expected, "a factor of 2 levels");
+        assert_eq!(received.text.as_deref(), Some("a factor of 2 levels"));
+        // A withheld column states no level, and the position as a host counts.
+        let withheld = |levels: &[&str], base| {
+            withheld_column_difference("f", Some(&f), Some(unordered), levels, None, base)
+        };
+        assert_eq!(withheld(&["u", "v"], 1), None);
+        assert_eq!(
+            withheld(&["u", "w"], 1).as_deref(),
             Some(
-                "column `f` holds a factor of the levels \"w\", \"v\", and its type is a factor of the levels \"u\", \"v\""
+                "column `f` holds a factor of 2 levels, and its type is a factor of 2 levels; the first that differs is at position 2"
+            )
+        );
+        assert_eq!(
+            withheld(&["u"], 0).as_deref(),
+            Some(
+                "column `f` holds a factor of 1 level, and its type is a factor of 2 levels; the first that differs is at position 1"
             )
         );
         assert_eq!(

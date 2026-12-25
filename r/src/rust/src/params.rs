@@ -28,6 +28,7 @@ use crate::reader::{entries, is_true, member, names_of, one_string};
 use crate::rview::{
     RView, attrib_count, inherits, is_null, list_elt, nil, sexptype, strings, xlen,
 };
+use crate::words::{Called, called, own_words};
 
 /// The classes of an object that is a type.
 const TYPE_CLASSES: [&str; 3] = ["r8_type", "r8_field_type", "r8_trait"];
@@ -138,6 +139,8 @@ thread_local! {
 struct Reader {
     env: SEXP,
     helpers: Vec<(String, SEXP)>,
+    /// `arg()` of R8.
+    arg: SEXP,
     base_c: SEXP,
     base_minus: SEXP,
     /// The functions that the expressions' names call, by name.
@@ -256,13 +259,18 @@ impl Reader {
     }
 
     /// `arg()` and what R8 holds of it, when `e` calls it under any name, or
-    /// `None` (`is_arg()` in R).
+    /// `None` (`is_arg()` in R). A bare `arg` that names no function where the
+    /// parameters are declared is R8's.
     fn arg_call(&mut self, e: SEXP) -> Option<(SEXP, Known)> {
         if !is_call(e) {
             return None;
         }
         let head = unsafe { CAR(e) };
-        let f = self.called_function(head)?;
+        let f = match self.called_function(head) {
+            Some(f) => f,
+            None if is_symbol(head, "arg") => self.arg,
+            None => return None,
+        };
         let k = self.known_function(f, head);
         (k.kind == "arg").then_some((f, k))
     }
@@ -295,7 +303,7 @@ impl Reader {
 
 /// The package, the operator, and the name of a call's head that names a function
 /// of a package by two symbols, `R8::arg` or `R8:::arg`; `None` for another head.
-fn qualified_name(head: SEXP) -> Option<[String; 3]> {
+pub(crate) fn qualified_name(head: SEXP) -> Option<[String; 3]> {
     if sexptype(head) != SEXPTYPE::LANGSXP {
         return None;
     }
@@ -382,6 +390,7 @@ pub(crate) fn capture(
     let helpers = entries(reader);
     let mut r = Reader {
         env,
+        arg: member(reader, "arg"),
         base_c: member(reader, "c"),
         base_minus: member(reader, "minus"),
         helpers,
@@ -436,7 +445,7 @@ pub(crate) fn capture(
                         raised: &mut raised,
                         objects: &mut objects,
                     };
-                    named(n, c.value(*e))
+                    named(n, c.value(n, *e))
                 }
             };
             (s, objects)
@@ -579,8 +588,25 @@ struct Argument<'r> {
 }
 
 impl Argument<'_> {
-    fn value(&mut self, e: SEXP) -> ParamValue<RView<'static>> {
+    /// What the parameter `name` is given by the expression `e`. A call of a
+    /// bare `arg` that finds another function than R8's is refused by the
+    /// binding, whose refusal stands in the place of the core's at the
+    /// argument's path. spec: rule r8-words-in-r8-calls
+    fn value(&mut self, name: &str, e: SEXP) -> ParamValue<RView<'static>> {
         let Some((f, k)) = self.r.arg_call(e) else {
+            if is_call(e) && is_symbol(unsafe { CAR(e) }, "arg") {
+                let word = unsafe { CAR(e) };
+                if let Called::Refused(refusal) =
+                    called("parameter", name, word, self.r.arg, self.r.env)
+                {
+                    let path = self.path.trim_end_matches("/type").to_string();
+                    self.raised.push((path, unsafe { refusal.get() }));
+                    self.r.kept.push(refusal);
+                    return ParamValue::Unmatched {
+                        condition: String::new(),
+                    };
+                }
+            }
             if self.r.calls_arg(e) {
                 return ParamValue::Nested { expr: deparse(e) };
             }
@@ -622,8 +648,36 @@ impl Argument<'_> {
     }
 
     /// The type that the expression `e` gives. An S7 class becomes its host
-    /// class, and an R8 type is registered.
-    fn ty(&mut self, e: SEXP) -> TypeSpec {
+    /// class, and an R8 type is registered. R8's words in it are R8's functions,
+    /// and a refusal of one stands at the argument's path.
+    /// spec: rule r8-words-in-r8-calls
+    fn ty(&mut self, mut e: SEXP) -> TypeSpec {
+        let ns = unsafe { extendr_ffi::backports::get_closure_env(self.r.arg) };
+        // A type constructor of R8 whose call holds no other call has no word to find.
+        let single = is_call(e)
+            && !pairs(unsafe { CDR(e) }).iter().any(|(_, a)| is_call(*a))
+            && self
+                .r
+                .called_function(unsafe { CAR(e) })
+                .is_some_and(|f| self.r.known_function(f, unsafe { CAR(e) }).kind == "type");
+        let scanned = match single {
+            true => Ok(None),
+            false => own_words("type", e, self.r.env, ns),
+        };
+        match scanned {
+            Ok(None) => {}
+            Ok(Some(own)) => {
+                e = unsafe { own.get() };
+                self.r.kept.push(own);
+            }
+            Err(refusal) => {
+                self.raised
+                    .push((self.path.clone(), unsafe { refusal.get() }));
+                self.r.kept.push(refusal);
+                let condition = String::new();
+                return TypeSpec::Failed { condition };
+            }
+        }
         if self.r.calls_arg(e) {
             return TypeSpec::Declaration { expr: deparse(e) };
         }

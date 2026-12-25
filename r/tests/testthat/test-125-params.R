@@ -140,11 +140,13 @@ test_that("arg() is recognized as a function, under any name", {
   )
   expect_identical(p[["types"]][[2L]], type_double(min = 0))
   expect_identical(p[["types"]][[3L]], type_integer(max = 3L))
-  # Another function of the same name declares no type.
+  # Another function of the same name is refused (`test-108-words.R`).
   local({
     arg <- function(...) 7
-    p <- params(x, a = arg(type_double()))
-    expect_null(p[["types"]][[2L]])
+    expect_error(
+      params(x, a = arg(type_double())),
+      class = "r8_error_word_ambiguous"
+    )
   })
 })
 
@@ -163,7 +165,7 @@ test_that("each call of params() reads the functions that its names give then", 
   `::` <- function(pkg, name) function(...) 7
   arg <- function(...) 7
   expect_null(qualified()[["types"]][[2L]])
-  expect_null(bare()[["types"]][[2L]])
+  expect_error(bare(), class = "r8_error_word_ambiguous")
   rm(`::`, arg)
   expect_identical(qualified()[["types"]][[2L]], type_double(min = 0))
   expect_identical(bare()[["types"]][[2L]], type_double())
@@ -362,8 +364,16 @@ test_that("a declaration states every parameter that does not read", {
     ),
     class = "r8_error_declaration_failed"
   )
-  expect_match(conditionMessage(e), "default of `a` is invalid", fixed = TRUE)
-  expect_match(conditionMessage(e), "default of `b` is invalid", fixed = TRUE)
+  expect_match(
+    conditionMessage(e),
+    "default of `a` must be an integer vector, not a character vector",
+    fixed = TRUE
+  )
+  expect_match(
+    conditionMessage(e),
+    "default of `b` must be a character vector, not an integer vector",
+    fixed = TRUE
+  )
 })
 
 test_that("params() refuses a type outside arg() and arg() outside a parameter", {
@@ -434,32 +444,34 @@ test_that("a constant default is checked against its type at the declaration", {
     generic("f1", params(x, n = arg(type_integer(), NULL))),
     "declaration_failed"
   )
-  # The missing value of an option of a scalar is `NA`. The problem is at the
-  # parameter's path in the IR of the declaration.
+  # The missing value of an option of a scalar is `NA`. The problem names
+  # the parameter.
   e <- refused(
     generic("f1", params(x, n = arg(type_integer(na = TRUE), NULL))),
     "declaration_failed"
   )
   expect_match(
     conditionMessage(e),
-    "[default_null at /methods/0/params/1/default]",
+    "[default_null]",
     fixed = TRUE
   )
+  expect_problem_at(e, "default_null at /methods/0/params/1/default")
   expect_match(
     conditionMessage(e),
     "the default of `n` is `NULL`, which the type ",
     fixed = TRUE
   )
-  # The IR leaves out the boundary `"*"`, which holds no place in the path.
+  # A parameter after the boundary `"*"`.
   e <- refused(
     generic("f1", params(x, "*", a = arg(type_integer(), "a"))),
     "declaration_failed"
   )
   expect_match(
     conditionMessage(e),
-    " at /methods/0/params/1/default]",
+    "the default of `a` must be an integer vector, not a character vector",
     fixed = TRUE
   )
+  expect_problem_at(e, "default_invalid at /methods/0/params/1/default")
   e <- refused(
     new_trait(
       "T1",
@@ -472,9 +484,10 @@ test_that("a constant default is checked against its type at the declaration", {
   )
   expect_match(
     conditionMessage(e),
-    "[default_null at /methods/1/params/1/default]",
+    "[default_null]",
     fixed = TRUE
   )
+  expect_problem_at(e, "default_null at /methods/1/params/1/default")
   e <- refused(
     new_function(
       "f3",
@@ -484,9 +497,10 @@ test_that("a constant default is checked against its type at the declaration", {
   )
   expect_match(
     conditionMessage(e),
-    "[default_null at /params/0/default]",
+    "[default_null]",
     fixed = TRUE
   )
+  expect_problem_at(e, "default_null at /params/0/default")
   # An R value of the type: the JSON form of a date is not a Date.
   refused(
     generic("f1", params(x, d = arg(type_date(), "2026-01-01"))),
@@ -529,16 +543,16 @@ test_that("a constant default is checked against its type at the declaration", {
 })
 
 test_that("a rule over constant defaults is checked at the declaration", {
-  refused <- function(expr, at) {
+  refused <- function(expr, says, at = "/rules/0") {
     e <- expect_error(
       declare_in("par5", expr),
       class = "r8_error_declaration_failed"
     )
-    expect_match(
-      conditionMessage(e),
-      paste0("[default_violates_rule at ", at, "]"),
-      fixed = TRUE
-    )
+    expect_match(conditionMessage(e), "[default_violates_rule]", fixed = TRUE)
+    # The rule by its position from 1, without a second name of its place.
+    expect_match(conditionMessage(e), says, fixed = TRUE)
+    expect_problem_at(e, paste("default_violates_rule at", at))
+    expect_no_match(conditionMessage(e), "rule 0|: the defaults")
   }
   refused(
     new_function(
@@ -548,7 +562,7 @@ test_that("a rule over constant defaults is checked at the declaration", {
       },
       rules = list(rule(n > 0))
     ),
-    "/rules/0"
+    "- the defaults violate rule 1 at"
   )
   # A generic's rule over its defaults, which every method takes.
   refused(
@@ -557,7 +571,8 @@ test_that("a rule over constant defaults is checked at the declaration", {
       params(x, lo = arg(type_double(), 1), hi = arg(type_double(), 0)),
       rules = list(rule(lo <= hi))
     ),
-    "/methods/0/rules/0"
+    "- the defaults violate rule 1 at lo = 1, hi = 0",
+    at = "/methods/0/rules/0"
   )
   # The missing value of an atomic option is a constant default.
   refused(
@@ -566,7 +581,7 @@ test_that("a rule over constant defaults is checked at the declaration", {
       function(seed = arg(type_integer(na = TRUE), NA)) seed,
       rules = list(rule(!is.na(seed)))
     ),
-    "/rules/0"
+    "- the defaults violate rule 1 at seed = NA"
   )
   # A rule that does not evaluate over the defaults: a division by 0.
   refused(
@@ -575,7 +590,7 @@ test_that("a rule over constant defaults is checked at the declaration", {
       function(a = arg(type_double(), 1), n = arg(type_double(), 0)) a / n,
       rules = list(rule(a / n > 0))
     ),
-    "/rules/0"
+    "- rule 1 does not evaluate over the defaults"
   )
   # A struct with a required field: its rule over the other fields.
   refused(
@@ -588,7 +603,8 @@ test_that("a rule over constant defaults is checked at the declaration", {
       ),
       rules = list(rule(x >= lo), rule(lo <= hi))
     ),
-    "/rules/1"
+    "- the defaults violate rule 2 at",
+    at = "/rules/1"
   )
   # A rule that reads a required parameter, or a default that the function
   # decides, is checked at each call; a rule that holds over the defaults
@@ -635,7 +651,7 @@ scenario(
     )
     expect_match(
       conditionMessage(e),
-      "the defaults violate rule 0 at n_trees = 0, so a call that omits `n_trees` fails; give `n_trees` a default that satisfies the rule",
+      "the defaults violate rule 1 at n_trees = 0, so a call that omits `n_trees` fails; give `n_trees` a default that satisfies the rule",
       fixed = TRUE
     )
   }

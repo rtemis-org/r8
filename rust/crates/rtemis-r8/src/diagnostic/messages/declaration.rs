@@ -12,7 +12,7 @@ use crate::diagnostic::call::{
     CallExpr, assign, call, elided, function_literal, hole, logical, method, short_name,
     type_object, variable,
 };
-use crate::diagnostic::{Diagnostic, one_line};
+use crate::diagnostic::{Diagnostic, Suggestion, one_line};
 use crate::problem::{Syntax, and_list, listed_names};
 
 messages! {
@@ -313,6 +313,40 @@ messages! {
             "`{}` is masked where the {kind} `{}` is declared; a {kind} calls base R's `{}`, so the function that masks it takes another name.",
             m.n, m.method, m.n
         )
+    };
+
+    /// An argument that takes a function of R8 by its bare name holds a call
+    /// that finds another function of that name.
+    WordAmbiguous = "word_ambiguous" {
+        /// The argument or the parameter that holds the call.
+        argument: String,
+        /// The qualified name of R8's function, such as `R8::arg`.
+        word: String,
+        /// Where the function found is.
+        holder: WordHolder,
+    }
+    |m, s| {
+        let word = s.function(&m.word);
+        let found = m.holder.found("function", &word);
+        format!("`{}` must use R8's `{word}`, not {found}.", m.argument)
+    },
+    suggests {
+        let name = short_name(&m.word);
+        let write = format!("write `R8::{name}()` to call R8's function");
+        let other = match &m.holder {
+            WordHolder::Package(Some(p)) => {
+                Some(format!("write `{p}::{name}()` to call the function of '{p}'"))
+            }
+            WordHolder::Package(None) => None,
+            WordHolder::Namespace(_) => {
+                Some(format!("rename the function `{name}()` of your package"))
+            }
+            WordHolder::Global | WordHolder::Local => {
+                Some(format!("rename your function `{name}()`"))
+            }
+            WordHolder::Attached(a) => Some(format!("rename the function `{name}()` in '{a}'")),
+        };
+        std::iter::once(write).chain(other).collect::<Vec<_>>()
     };
 
     /// A method given for a generic declares a parameter with `arg()`.
@@ -1426,13 +1460,20 @@ messages! {
             .zip(&m.variables)
             .map(|(((((message, code), path), w), method), name)| {
                 let mut text = message.clone();
+                // A rule of the declaration reads its fields.
+                if path.starts_with("/rules/") {
+                    text = text.replace(
+                        "is not a field in scope",
+                        &format!("is not a field of `{}`", m.qname),
+                    );
+                }
                 if !name.is_empty() {
                     text.push_str(&format!(
                         "; if `{name}` is an R variable, write `{}`",
                         s.call(&call("R8::val", &[("", variable(name))]))
                     ));
                 }
-                let mut line = one_line(format!("- {}", crate::ir::problem_line(&text, code, path)));
+                let mut line = one_line(format!("- {}", crate::ir::problem_line_in(&text, code, path, s)));
                 if !w.is_empty() {
                     line.push_str(&format!("\n  in `{}`", one_line(w.clone())));
                 }
@@ -1638,13 +1679,25 @@ impl StaleNames<'_> {
     /// parent before its child.
     pub(crate) fn repair(&self) -> String {
         let t = self.type_name;
+        // The namespace `global` belongs to the session, and no package.
+        let of_package = |q: &str| !q.starts_with("global::");
         if self.through.is_empty() {
-            return format!("declare `{t}` again, or reinstall the package that declares it");
+            let or = if of_package(t) {
+                ", or reinstall the package that declares it"
+            } else {
+                ""
+            };
+            return format!("declare `{t}` again{or}");
         }
         let first = backticked(self.through.iter().rev());
         let comma = if first.len() > 1 { "," } else { "" };
+        let or = if of_package(t) || self.through.iter().any(|q| of_package(q)) {
+            ", or reinstall the packages that declare them"
+        } else {
+            ""
+        };
         format!(
-            "declare {}{comma} and then `{t}` again, or reinstall the packages that declare them",
+            "declare {}{comma} and then `{t}` again{or}",
             first.join(", ")
         )
     }
@@ -1701,6 +1754,100 @@ impl Fact for GenericRefused {
             "equality" => Ok(GenericRefused::Equality),
             "order" => Ok(GenericRefused::Order),
             "operator" => Ok(GenericRefused::Operator),
+            _ => Err(FactError::new(src.key(), name, FactProblem::Unknown)),
+        }
+    }
+}
+
+/// Where the function is that a call of one of R8's words finds in place of
+/// R8's, the fact `holder` of `word_ambiguous`. A host gives a kind, or a kind
+/// and a name joined by `:`: `"package"`, `"package:demo"`,
+/// `"namespace:demo"`, `"global"`, `"local"`, or `"attached:helpers"`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WordHolder {
+    /// Another package, by its name where the host knows it.
+    Package(Option<String>),
+    /// The package whose code makes the call.
+    Namespace(String),
+    /// The global environment.
+    Global,
+    /// The frame of a function, or another environment of the calling code.
+    Local,
+    /// A list or an environment that the caller attached, by its name.
+    Attached(String),
+}
+
+impl WordHolder {
+    /// `(noun, word) -> phrase`: the function or the object `word`, by where it
+    /// is, such as "the function `rule()` of the package 'cli'".
+    fn found(&self, noun: &str, word: &str) -> String {
+        match self {
+            WordHolder::Package(Some(p)) => format!("the {noun} `{word}` of the package '{p}'"),
+            WordHolder::Package(None) => format!("the {noun} `{word}` of another package"),
+            WordHolder::Namespace(p) => format!("the {noun} `{word}` of your package '{p}'"),
+            WordHolder::Global => {
+                format!("the {noun} `{word}` that you defined in the global environment")
+            }
+            WordHolder::Local => {
+                format!("your own {noun} `{word}`, defined in the function that contains this call")
+            }
+            WordHolder::Attached(name) => {
+                format!("the {noun} `{word}` of '{name}', which you attached")
+            }
+        }
+    }
+
+    /// `(name, whether R8's is a function, corrected call) -> suggestion`: R8's
+    /// function or trait `name` in place of the one that the refused call finds
+    /// here: the corrected call, or, without one, the qualified name.
+    /// spec: rule r8-words-in-r8-calls
+    pub fn hint(&self, name: &str, function: bool, call: Option<CallExpr>) -> Suggestion {
+        let (word, noun, purpose) = match function {
+            true => ([name, "()"].concat(), "function", "call R8's function"),
+            false => (name.to_string(), "object", "use R8's trait"),
+        };
+        let gloss = format!("to {purpose}: this call finds {}", self.found(noun, &word));
+        match call {
+            Some(c) => Suggestion::call(c, gloss),
+            None => Suggestion::words(format!("write `R8::{word}` {gloss}")),
+        }
+    }
+}
+
+/// What of R8's a refused argument names, in which another's may stand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HintedWords {
+    /// A trait, by its name alone.
+    Trait,
+    /// Calls of the constructors of types.
+    Type,
+}
+
+/// `code -> (argument, function, what it names)`: the refusals that take the
+/// suggestion [`WordHolder::hint()`], each of an argument that is plain code of
+/// the host or in which the host does not look for R8's words; `function` is the
+/// one whose argument that is, where others that raise the code look for them.
+/// spec: rule r8-words-in-r8-calls
+pub fn hinted_argument(code: &str) -> Option<(&'static str, Option<&'static str>, HintedWords)> {
+    Some(match code {
+        "dyn_of_invalid" | "not_trait" => ("trait", None, HintedWords::Trait),
+        "not_rules_holder" => ("x", None, HintedWords::Type),
+        "not_table_type" => ("type", Some("R8::validate"), HintedWords::Type),
+        "not_column_types" => ("types", Some("R8::set"), HintedWords::Type),
+        _ => return None,
+    })
+}
+
+impl Fact for WordHolder {
+    fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
+        let given = src.string(name)?;
+        match given.split_once(':').unwrap_or((&given, "")) {
+            ("package", "") => Ok(WordHolder::Package(None)),
+            ("package", p) => Ok(WordHolder::Package(Some(p.to_string()))),
+            ("namespace", p) => Ok(WordHolder::Namespace(p.to_string())),
+            ("global", "") => Ok(WordHolder::Global),
+            ("local", "") => Ok(WordHolder::Local),
+            ("attached", l) => Ok(WordHolder::Attached(l.to_string())),
             _ => Err(FactError::new(src.key(), name, FactProblem::Unknown)),
         }
     }

@@ -100,9 +100,8 @@ pub(super) const NA_NUMBER: f64 = f64::from_bits(crate::abi::NA_DOUBLE_BITS);
 /// where `v` is `NaN`, R's missing double if an operand is missing, and `NaN`
 /// otherwise. A missing operand gives a missing cell, in either order, and a
 /// `NaN` operand, or an operation without a real value such as `Inf - Inf`,
-/// gives `NaN`, which a column whose type admits it keeps ([decided]
-/// `decisions.md`, 2026-11-29, "NaN in rules: R's words keep R's meanings, and
-/// NaN keeps its own value"). spec: R8/raven#summaries
+/// gives `NaN`, which a column whose type admits it keeps.
+/// spec: R8/raven#summaries
 #[inline]
 pub(super) fn nan_of(v: f64, a: f64, b: f64) -> f64 {
     if !v.is_nan() {
@@ -2453,8 +2452,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             }
         };
         // A group with a missing cell is missing, and one without, with a
-        // `NaN`, is `NaN` ([decided] `decisions.md`, 2026-11-29, "NaN in
-        // rules: R's words keep R's meanings, and NaN keeps its own value").
+        // `NaN`, is `NaN`. spec: R8/raven#summaries
         for k in 0..g {
             if states[k] != 0 {
                 values[k] = NA_NUMBER;

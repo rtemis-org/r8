@@ -1373,15 +1373,14 @@ pub(crate) fn refuse(refusal: Robj, err: *mut rtemis_r8::abi::Error) -> rtemis_r
 /// refusal in the slot (`refuse()`); the text of an error in the error report,
 /// which R raises as the compiled body's error; and for a panic, a defect of
 /// R8, the record of `internal` (`Check::Body`) for the generic of `own` or
-/// its name, which the report keeps for its carrier (`r8_compiled_record()`). The body's frame is held for its refusals
-/// (`crate::caller::Frame`). spec: R8/cleanup#the-catalog
+/// its name, which the report keeps for its carrier (`r8_compiled_record()`).
+/// spec: R8/cleanup#the-catalog
 pub(crate) fn own_status(
     own: &Own,
     result: *mut rtemis_r8::abi::Sexp,
     err: *mut rtemis_r8::abi::Error,
     f: impl FnOnce() -> Result<std::result::Result<Robj, Robj>>,
 ) -> rtemis_r8::abi::Status {
-    let _frame = crate::caller::Frame::enter();
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
         Ok(Ok(Ok(v))) => {
             unsafe { *result = v.get() as rtemis_r8::abi::Sexp };

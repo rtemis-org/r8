@@ -325,11 +325,10 @@ test_that("r8select() gives columns by name, and x[, j] by position", {
   expect_identical(
     conditionMessage(e),
     paste0(
-      "No method of `r8select()` serves (x: R8::Raven, columns: vector of integer). [method_missing]\n",
-      "    Expected: one of the 2 methods of `r8select()`: (R8::Raven, vector of character), (R8::Raven, r8_each)\n",
-      "    Received: x: R8::Raven, columns: vector of integer\n",
+      "`columns` must be a character vector or an each(), not an integer vector. [method_missing]\n",
+      "    Expected: a character vector or an each()\n",
+      "    Received: an integer vector\n",
       "  Suggestion: columns = c(\"age\", \"row\") names the columns at these positions;\n",
-      "              give `columns` of vector of character or r8_each, which the methods for this `x` take;\n",
       "              each() selects columns by name, base type, or pattern"
     )
   )

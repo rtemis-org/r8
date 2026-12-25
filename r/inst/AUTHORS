@@ -66,9 +66,9 @@ readonly 0.2.14: David Tolnay
 regex 1.13.2: The Rust Project Developers, Andrew Gallant
 regex-automata 0.4.19: The Rust Project Developers, Andrew Gallant
 regex-syntax 0.8.12: The Rust Project Developers, Andrew Gallant
-rtemis-r8 0.7.0: E.D. Gennatas
-rtemis-r8-io 0.7.0: E.D. Gennatas
-rtemis-r8-parser 0.7.0: E.D. Gennatas
+rtemis-r8 0.7.1: E.D. Gennatas
+rtemis-r8-io 0.7.1: E.D. Gennatas
+rtemis-r8-parser 0.7.1: E.D. Gennatas
 rustversion 1.0.23: David Tolnay
 ryu-js 0.2.2: David Tolnay, boa-dev
 seq-macro 0.3.6: David Tolnay

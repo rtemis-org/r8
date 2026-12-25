@@ -184,7 +184,7 @@ fn a_lookup_that_holds_a_tagged_trait_dispatches_by_its_tag_member() {
     );
     assert_eq!(
         untagged.to_string(),
-        "a value of an implementor of `k::Kernel` names its type in `kind`"
+        "a value of an implementor of `k::Kernel` must name its type in `kind`"
     );
     let unknown = found(json!({"kind": "rbf"})).unwrap_err();
     assert_eq!(
@@ -197,6 +197,6 @@ fn a_lookup_that_holds_a_tagged_trait_dispatches_by_its_tag_member() {
     );
     assert_eq!(
         unknown.to_string(),
-        "no registered implementor of `k::Kernel` has the tag value `rbf`; the registered tag values are `linear`"
+        "the tag of a value of `k::Kernel` must be `linear`, not `rbf`"
     );
 }

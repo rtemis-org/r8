@@ -30,7 +30,7 @@ test_that("a value where a type object is taken is a record of its kind", {
       "`type` is a value, not a struct type. [not_struct_type]\n",
       "    Expected: an R8 struct type object\n",
       "    Received: <rec1::Point> x = 1, y = 2\n",
-      "  Suggestion: r8schema(type) gives the type of a value"
+      "  Suggestion: r8schema(p) gives the type of a value"
     )
   )
   expect_identical(e[["code"]], "not_struct_type")
@@ -46,9 +46,9 @@ test_that("a value where a type object is taken is a record of its kind", {
   )
   expect_identical(
     e[["suggestions"]][[1L]][["text"]],
-    "r8schema(type) gives the type of a value"
+    "r8schema(p) gives the type of a value"
   )
-  expect_identical(e[["suggestions"]][[1L]][["call"]], "r8schema(type)")
+  expect_identical(e[["suggestions"]][[1L]][["call"]], "r8schema(p)")
   expect_null(e[["problems"]])
 })
 
@@ -114,7 +114,7 @@ test_that("a table given to a table constructor is a record with a conversion", 
     paste0(
       "One argument is a table, not a column. [raven_one_table]\n",
       "    Expected: columns by name, such as Raven(a = 1:2)\n",
-      "    Received: a `data.frame` of 150 rows and 5 columns\n",
+      "    Received: a data frame of 150 rows and 5 columns\n",
       "  Suggestion: r8to_raven(x) converts a data frame or a table"
     )
   )
@@ -194,7 +194,7 @@ test_that("each suggested call is R's line, which R's parser reads", {
     tryCatch(Vitals(data.frame(age = 1)), error = identity)
   )
   lines <- c(
-    "r8schema(type)",
+    "r8schema(P(x = 1))",
     "r8to_raven(x)",
     "r8to_raven(x)",
     "r8to_raven(as.data.frame(x))",
@@ -245,9 +245,13 @@ test_that("R's syntax writes names and strings that R's parser reads back", {
     expect_identical(str2lang(text)[[3L]], s, info = text)
   }
   # The form of R's print, for the code points that every UTF-8 session
-  # escapes.
+  # escapes. R on Windows prints the noncharacter U+2FFFE as it is.
   if (l10n_info()[["UTF-8"]]) {
-    for (s in c("a\u0001\u007f\a\v", "\u0080\u2028\u0378\U0002FFFE")) {
+    for (s in c(
+      "a\u0001\u007f\a\v",
+      "\u0080\u2028\u0378",
+      if (.Platform$OS.type != "windows") "\U0002FFFE"
+    )) {
       expect_identical(
         written(call("==", quote(x), s)),
         paste("x ==", deparse(s))

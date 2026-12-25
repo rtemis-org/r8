@@ -12,12 +12,15 @@ declare_in <- function(ns, expr) {
     as.list(parent.frame()),
     envir = new.env(parent = globalenv())
   )
-  # A nested call finds the function where the tests run on an installed package
-  # too. Its environment is that of the call: a function declared here is saved
-  # with its environment, which must not hold R8's own on the search path.
-  self <- declare_in
-  environment(self) <- env
-  env[["declare_in"]] <- self
+  # The declarations find these helpers where the tests run on an installed
+  # package too. The environment of each is that of the call: a function declared
+  # here is saved with its environment, which must not hold R8's own on the
+  # search path.
+  for (name in c("declare_in", "expect_problem_at")) {
+    helper <- get(name, mode = "function")
+    environment(helper) <- env
+    env[[name]] <- helper
+  }
   eval(substitute(expr), envir = env)
 }
 

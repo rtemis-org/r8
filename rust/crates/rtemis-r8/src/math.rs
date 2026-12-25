@@ -102,6 +102,47 @@ pub fn log1p(x: f64) -> f64 {
     }
 }
 
+/// The rounding and the precision of the x87 unit of a thread, which a thread
+/// that computes takes from the thread that starts it.
+///
+/// On Windows with the GNU toolchain, `exp()`, `log()`, and `pow()` compute on
+/// the x87 unit. R's main thread runs it at 64 bits of precision, and Windows
+/// starts a new thread at 53, at which a result can differ in its last bit, so
+/// a result would depend on the number of threads. Every other platform
+/// computes doubles without the unit, and the state is empty there.
+#[derive(Debug, Clone, Copy)]
+pub struct FloatControl {
+    #[cfg(all(windows, target_arch = "x86_64", target_env = "gnu"))]
+    x87: u16,
+}
+
+impl FloatControl {
+    /// The state of the calling thread.
+    pub fn current() -> FloatControl {
+        #[cfg(all(windows, target_arch = "x86_64", target_env = "gnu"))]
+        {
+            let mut x87 = 0u16;
+            // SAFETY: `fnstcw` writes the control word, two bytes, to `x87`.
+            unsafe {
+                std::arch::asm!("fnstcw word ptr [{}]", in(reg) &mut x87, options(nostack, preserves_flags));
+            }
+            FloatControl { x87 }
+        }
+        #[cfg(not(all(windows, target_arch = "x86_64", target_env = "gnu")))]
+        FloatControl {}
+    }
+
+    /// Gives the calling thread this state.
+    pub fn apply(self) {
+        #[cfg(all(windows, target_arch = "x86_64", target_env = "gnu"))]
+        // SAFETY: `fldcw` reads a control word that `fnstcw` wrote. The thread
+        // runs R8's work alone, and its end discards the state.
+        unsafe {
+            std::arch::asm!("fldcw word ptr [{}]", in(reg) &self.x87, options(nostack, preserves_flags, readonly));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

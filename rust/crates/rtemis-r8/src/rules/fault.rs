@@ -693,7 +693,14 @@ impl Fault {
                 out.push(' ');
                 out.push_str(&expected.text(s));
                 if let Some(f) = found {
-                    out.push_str(", found ");
+                    // "`id` must be a number, not a string", and, of a clause,
+                    // "... two numbers: `id` is a string, and `2` is a number".
+                    let clause = f.0.iter().any(|p| matches!(p, Part::Words(" is ")));
+                    out.push_str(match (verb.starts_with("must"), clause) {
+                        (true, true) => ": ",
+                        (true, false) => ", not ",
+                        (false, _) => ", found ",
+                    });
                     out.push_str(&f.text(s));
                 }
                 if let Some(h) = hint {
@@ -704,6 +711,20 @@ impl Fault {
             }
             Fault::Read(r) => r.fault().sentence(s),
         }
+    }
+
+    /// The sentence of a fault that states a requirement of the expression, as
+    /// `subject must be expected`, without its hint: a message prints it in
+    /// place of the lines Expected and Received. `None` for another fault.
+    pub(crate) fn requirement(&self, s: &dyn Syntax) -> Option<String> {
+        let Fault::Wrong { verb, .. } = self else {
+            return None;
+        };
+        let mut bare = verb.starts_with("must").then(|| self.clone())?;
+        if let Fault::Wrong { hint, .. } = &mut bare {
+            *hint = None;
+        }
+        Some(bare.sentence(s))
     }
 
     /// What the place takes, the line Expected of the fault's item.

@@ -32,7 +32,8 @@ columns hold; \code{NULL} with \code{aggregates}.}
 
 \item{aggregates}{Optional List of \code{\link[=calc]{calc()}} values: The entries, each
 reduced over the rows of each cell, as in \code{\link[=r8summarize]{r8summarize()}}; \code{\link[=calcs]{calcs()}} gives
-one. \code{NULL} with \code{values_from}.}
+one. \code{NULL} with \code{values_from}.
+A call of \code{\link[=calc]{calc()}} or \code{\link[=calcs]{calcs()}} written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::calc()} states R8's.}
 
 \item{by}{Optional Character: The id columns, whose groups give the rows of
 the result; \code{NULL} takes every column outside \code{names_from}, \code{values_from},

@@ -26,19 +26,25 @@ new_function(
 \item{name}{Character: The function's name, an R8 name, under which it is
 registered.}
 
-\item{fn}{Function: The function, whose formals declare the parameters.}
+\item{fn}{Function: The function, whose formals declare the parameters. It
+takes \code{\link[=arg]{arg()}} as a formal's default and \code{\link[=rust]{rust()}} as the whole body. A bare
+call of either is refused where it finds a function of that name other than
+R8's (\code{word_ambiguous}): write \code{R8::arg()} or \code{R8::rust()}.}
 
 \item{...}{Passed to \code{\link[=format.r8_text]{format.r8_text()}}: \code{output_type} and \code{theme}.}
 
 \item{rules}{List of \code{\link[=rule]{rule()}}: The rules over the typed parameters. A rule
 that reads only parameters with constant defaults is checked against those
-defaults at the declaration (\code{default_violates_rule}).}
+defaults at the declaration (\code{default_violates_rule}).
+A call of \code{\link[=rule]{rule()}} written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::rule()} states R8's.}
 
 \item{ensures}{List of \code{\link[=rule]{rule()}}: What the function's value, \code{.result}, satisfies
-for its arguments; empty for no guarantee.}
+for its arguments; empty for no guarantee.
+A call of \code{\link[=rule]{rule()}} written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::rule()} states R8's.}
 
 \item{return_type}{Optional: The type of the value that the function returns: a
-field type, such as \code{type_double()}, or an R8 type.}
+field type, such as \code{type_double()}, or an R8 type.
+A call of \code{\link[=optional]{optional()}}, \code{\link[=host_class]{host_class()}}, or a \verb{type_*()} function written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::optional()} states R8's.}
 
 \item{description}{Character: What the function does.}
 

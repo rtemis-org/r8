@@ -37,8 +37,10 @@
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
 #' @param type Optional: A table type, an R8 table type object or [type_table()].
+#'   `r words_help("type")`
 #' @param rules Optional List of [rule()]: Rules, such as
 #'   `list(adult = rule(age >= 18))`.
+#'   `r words_help("rules")`
 #' @param limit Integer: The problems listed for each rule.
 #' @param n_threads Optional Integer [1, Inf): The threads that the work in Rust may
 #'   use; `NULL` takes the setting `n_threads` ([r8setting()]), the option
@@ -74,6 +76,7 @@ r8check <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
+  .Call(.r8_c_own_words, environment(), c("type", "rules"))
   threads_of(n_threads)
   if (
     !is.numeric(limit) ||
@@ -108,9 +111,11 @@ r8check <- function(
 #'
 #' `r8validate(x)` checks an R8 value against its own type again, rules included: a
 #' value built by its constructor is valid, and one that other code changed in place
-#' may not be. With `type`, any object is held against a type, and with `rules`, a
-#' table against rules, with a table type too. What does not satisfy them is an
-#' error; [r8check()] reports it instead.
+#' may not be. A column or a field stored in another form than its type declares,
+#' such as integers for a double, is a problem of the value. With `type`, any
+#' object is held against a type, and with `rules`, a table against rules, with a
+#' table type too. What does not satisfy them is an error; [r8check()] reports it
+#' instead.
 #'
 #' @param x An R8 value; with `type`, any object; with `rules`, a value of
 #'   `type_dyn(Tabular)`.
@@ -120,6 +125,7 @@ r8check <- function(
 #' @param type Optional: A field type, such as `type_table(...)` or
 #'   `type_vec(type_double())`, or an R8 type object.
 #' @param rules Optional List of [rule()]: Rules over the rows of a table.
+#'   `r words_help("rules")`
 #' @param complete Logical: Require every context and computed field of an R8 value to
 #'   be present.
 #'
@@ -142,7 +148,14 @@ r8validate <- function(x, ..., type = NULL, rules = NULL, complete = FALSE) {
     .refuse_dots(...)
   }
   check_flag(complete, "complete")
-  if (!is.null(type) || !is.null(rules)) {
+  if (
+    (!missing(rules) &&
+      {
+        .Call(.r8_c_own_words, environment(), "rules")
+        !is.null(rules)
+      }) ||
+      !is.null(type)
+  ) {
     name <- substitute(x)
     name <- if (is.symbol(name)) as.character(name) else "x"
     held <- type_and_rules(type, rules, "r8validate")

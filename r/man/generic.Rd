@@ -31,7 +31,8 @@ value dispatched on. A generic with \code{"..."} lets each method add named
 arguments after the generic's; a generic without it calls its methods
 with exactly its arguments, and a call with another argument is an
 error. Removing \code{"..."} from a generic breaks the methods that add
-arguments.}
+arguments.
+A call of \code{\link[=params]{params()}} written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::params()} states R8's.}
 
 \item{...}{Passed to \code{\link[=format.r8_text]{format.r8_text()}}: \code{output_type} and \code{theme}.}
 
@@ -53,12 +54,14 @@ specific in one position make a call on both ambiguous, an
 returns, an \code{r8_field_type}, an R8 type, or \code{"Self"}, the type of the
 first dispatched argument. A method may declare a type that fits it
 (\link{implement<-}). A replacement generic returns a value of its argument's
-type and declares none.}
+type and declares none.
+A call of \code{\link[=optional]{optional()}}, \code{\link[=host_class]{host_class()}}, or a \verb{type_*()} function written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::optional()} states R8's.}
 
 \item{rules}{List of \code{\link[=rule]{rule()}}: The rules over the typed parameters, which
 every call satisfies once each argument satisfies its type, before the method
 is chosen. A rule that reads only parameters with constant defaults is
-checked against those defaults at the declaration (\code{default_violates_rule}).}
+checked against those defaults at the declaration (\code{default_violates_rule}).
+A call of \code{\link[=rule]{rule()}} written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::rule()} states R8's.}
 
 \item{x}{A generic of class \code{r8_generic}.}
 }

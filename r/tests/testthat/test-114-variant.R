@@ -52,7 +52,7 @@ test_that("r8variant_name() names the variant of a struct, newtype, and unit var
 test_that("the formals of a constructor are the fields of a struct and a newtype variant alone", {
   Resampler <- resampler("variant1f")
   read <- function(type, variant) {
-    .Call("wrap__r8_variant_formals", type, variant, PACKAGE = "R8")
+    .Call(R8:::wrap__r8_variant_formals, type, variant)
   }
   expect_named(read("variant1f::Resampler", "KFold"), "n")
   expect_named(read("variant1f::Resampler", "Custom"), "train")

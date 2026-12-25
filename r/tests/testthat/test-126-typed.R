@@ -98,7 +98,7 @@ test_that("every problem of every argument is in one condition", {
   lines <- strsplit(conditionMessage(e), "\n")[[1L]]
   expect_identical(
     lines[[1L]],
-    "The call has 2 type failures. [value_problems_argument]"
+    "The call has 2 invalid values. [value_problems_argument]"
   )
   expect_identical(lines[[2L]], "  `n` [below_min]")
   expect_identical(lines[[3L]], "    Expected: an integer at least 0")
@@ -107,7 +107,7 @@ test_that("every problem of every argument is in one condition", {
   expect_identical(e[["problems"]][["path"]], c("/n", "/tol"))
   expect_match(
     message_of(f(a, n = -1L, tol = 1)),
-    "^`n` fails its declared type. \\[value_problems_argument\\]\n"
+    "^`n` must be an integer at least 0, not -1. \\[value_problems_argument\\]\n"
   )
 })
 
@@ -540,7 +540,7 @@ test_that("containers, matrices, tables, and host classes go to the validator", 
   )
   expect_message(
     expect_identical(f(a, w = list(a = 1, b = 2))[["w"]], c(a = 1, b = 2)),
-    "`w`: a map held as a list, stored as a vector of its values [stored_as_map]",
+    "`w`: a named list stored as a named vector [stored_as_map]",
     fixed = TRUE,
     class = "r8_conversion"
   )
@@ -696,7 +696,7 @@ test_that("a result is checked, converted, and keeps its visibility", {
   expect_identical(
     conditionMessage(e),
     paste0(
-      "The result of `f()` from its method for `ty11::A` fails its return type. [value_problems_result]\n",
+      "`f()` returned a result from its method for `ty11::A` that fails its return type. The arguments passed their checks; the code of its method for `ty11::A` must return a value of that type. [value_problems_result]\n",
       "  the result [below_min]\n",
       "    Expected: an integer at least 0\n",
       "    Received: -1"
@@ -1022,7 +1022,7 @@ test_that("print() of a generic and of a trait shows types, defaults, and return
     c(
       "<r8 generic ty20::train>",
       "train(x, y, n = 1L, loss, w = NULL, k = length(x), ...)",
-      "  x     dispatched",
+      "  x     its class selects the method",
       "  y     any",
       "  n     integer [0, Inf)",
       "  loss  character {\"sq\", \"log\"}",
@@ -1039,7 +1039,7 @@ test_that("print() of a generic and of a trait shows types, defaults, and return
     c(
       "<r8 generic ty20::plain>",
       "plain(x, y)",
-      "  x  dispatched",
+      "  x  its class selects the method",
       "  y  any",
       "Methods (0)"
     )
@@ -1053,11 +1053,11 @@ test_that("print() of a generic and of a trait shows types, defaults, and return
     c(
       "<r8 trait ty20::Fit>",
       "  fit(x, n = 1)",
-      "    x  dispatched",
+      "    x  its class selects the method",
       "    n  double",
       "    -> ty20::Model",
       "  note(x)",
-      "    x  dispatched"
+      "    x  its class selects the method"
     )
   )
 })

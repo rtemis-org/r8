@@ -2460,14 +2460,16 @@ impl<'a> Access<'a> for RView<'a> {
         ) else {
             return Err(Form::new(
                 "sparse_form",
-                "a dgCMatrix holds the slots Dim, p, i, and x",
+                "a dgCMatrix must have the slots Dim, p, i, and x",
             ));
         };
         let d = ints(dim);
         if d.len() != 2 {
-            return Err(
-                Form::new("matrix_form", "a sparse matrix has two dimensions").at("/shape"),
-            );
+            return Err(Form::new(
+                "matrix_form",
+                format!("a sparse matrix must have two dimensions, not {}", d.len()),
+            )
+            .at("/shape"));
         }
         let shape = [d[0].max(0) as u64, d[1].max(0) as u64];
         let mut problems = Vec::new();
@@ -2512,7 +2514,13 @@ impl<'a> Access<'a> for RView<'a> {
             RView::Draft(..) | RView::Fields(..) | RView::Changed(..)
         ) || is_table_value(x);
         if sexptype(x) != SEXPTYPE::VECSXP || !(named || inherits(x, "data.frame")) {
-            return Err(mismatch(ValueKind::Table));
+            // A type object given for a value is named.
+            let object = crate::diagnostic::received_of(x).object;
+            let found = matches!(object, rtemis_r8::diagnostic::Object::Type);
+            return Err(Form::type_mismatch(
+                r_kind_of(ValueKind::Table),
+                found.then(|| found_object(x)),
+            ));
         }
         let rows = if named {
             list_rows(x)

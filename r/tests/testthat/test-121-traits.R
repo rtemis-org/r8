@@ -355,10 +355,11 @@ test_that("a trait's required fields are checked against each implementor", {
       paste(
         "required field `a` has a type and a description; its default, fill",
         "policy, sensitivity, unit, and extensions belong to a struct's field",
-        "[required_field_form at /required_fields/0]"
+        "[required_field_form]"
       ),
       fixed = TRUE
     )
+    expect_problem_at(e, "required_field_form at /required_fields/0")
     # A redeclared struct keeps the required fields of its impls.
     expect_error(
       new_struct("Range", fields = list(hi = type_double())),

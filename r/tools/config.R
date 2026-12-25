@@ -164,6 +164,30 @@ cfg <- if (is_debug) "debug" else "release"
   ""
 )
 
+# @MACOS_TARGET@: the oldest macOS that a release build's objects run on, which is
+# the one that R is built for: `darwin23` of R's platform is macOS 14, and
+# `darwin25` macOS 26. The linker warns of an object built for a newer macOS than
+# the one it links for, and without MACOSX_DEPLOYMENT_TARGET the crate `cc` builds
+# C code, such as that of zstd-sys, for the version of the SDK. A version that the
+# environment sets stays. A debug build leaves the variable unset, as the cargo
+# commands of the checks do, whose cache it shares, and so does a platform other
+# than `darwin20`, macOS 11, and later.
+darwin <- if (grepl("^darwin[0-9]+([.].*)?$", R.version[["os"]])) {
+  as.integer(sub("^darwin([0-9]+).*$", "\\1", R.version[["os"]]))
+} else {
+  0L
+}
+.macos_target <- if (
+  darwin < 20L || is_debug || nzchar(Sys.getenv("MACOSX_DEPLOYMENT_TARGET"))
+) {
+  ""
+} else {
+  sprintf(
+    "MACOSX_DEPLOYMENT_TARGET=\"%d.0\" ",
+    if (darwin < 25L) darwin - 9L else darwin + 1L
+  )
+}
+
 # @RUN_DOCUMENT@: "yes" runs the `document` binary after the library build,
 # which regenerates R/extendr-wrappers.R. Development builds (NOT_CRAN or
 # DEBUG set) take "yes". CRAN builds (NOT_CRAN unset) take "no" and install the committed
@@ -207,6 +231,7 @@ new_txt <- gsub("@CRAN_FLAGS@", .cran_flags, mv_txt) |>
   gsub("@LIBDIR@", .libdir, x = _) |>
   gsub("@TARGET@", .target, x = _) |>
   gsub("@PANIC_EXPORTS@", .panic_exports, x = _) |>
+  gsub("@MACOS_TARGET@", .macos_target, x = _, fixed = TRUE) |>
   gsub("@RUN_DOCUMENT@", .run_document, x = _, fixed = TRUE) |>
   gsub("@LOCKED@", .locked, x = _, fixed = TRUE)
 

@@ -509,11 +509,9 @@ pub(crate) enum DeclErrorKind {
     /// A default that holds a value leaving the same field to its default,
     /// without end.
     DefaultRecursive { field: String, name: String },
-    /// A rule that the defaults violate: the violation's sentence, the names
-    /// that the rule reads, and whose defaults they are.
+    /// A rule that the defaults violate, and whose defaults they are.
     DefaultViolatesRule {
-        sentence: String,
-        read: Vec<String>,
+        violation: Box<super::lower::DefaultViolation>,
         of: DefaultsOf,
     },
     /// A tag value on an impl of a trait without a tag member.
@@ -1167,7 +1165,8 @@ impl DeclErrorKind {
                     format!("field `{field}` of a child declaration is its own")
                 }
                 OrderCause::ChildRule { index } => {
-                    format!("rule {index} of a child declaration is its own")
+                    let rule = crate::problem::Position(*index as u64).text(s);
+                    format!("rule {rule} of a child declaration is its own")
                 }
                 OrderCause::NoParent { name, what } => {
                     format!("`{name}` extends no struct; its {what} are its own")
@@ -1235,8 +1234,8 @@ impl DeclErrorKind {
             K::DefaultRecursive { field, name } => format!(
                 "the default of `{field}` holds a value of `{name}` that leaves `{field}` to its default, without end; give it in the default, or declare the field without one"
             ),
-            K::DefaultViolatesRule { sentence, read, of } => {
-                default_violation(sentence, read, of)
+            K::DefaultViolatesRule { violation, of } => {
+                default_violation(&violation.text(s), &violation.read, of)
             }
             K::TagWithoutMember { r#trait, target } => format!(
                 "the impl of `{trait}` for `{target}` gives a tag value, but `{trait}` has no tag member"
@@ -1490,6 +1489,16 @@ mod tests {
     /// that its site writes, word for word.
     #[test]
     fn the_kinds_of_the_other_modules_of_the_ir_state_their_sentences() {
+        let violation = |index: usize, read: &[String]| {
+            Box::new(crate::ir::lower::DefaultViolation {
+                index,
+                id: None,
+                description: None,
+                read: read.to_vec(),
+                values: Vec::new(),
+                failed: None,
+            })
+        };
         use DeclErrorKind as K;
         let named = |q: &str| TypeRef::Named {
             name: QualifiedName::parse(q).unwrap(),
@@ -1808,8 +1817,7 @@ mod tests {
             ),
             (
                 K::DefaultViolatesRule {
-                    sentence: s("the defaults violate rule 0"),
-                    read: vec![s("a"), s("b")],
+                    violation: violation(0, &[s("a"), s("b")]),
                     of: DefaultsOf::Struct {
                         name: s("pkg::S"),
                         constructor: s("S"),
@@ -1821,8 +1829,7 @@ mod tests {
             ),
             (
                 K::DefaultViolatesRule {
-                    sentence: s("the defaults violate rule 0"),
-                    read: vec![s("a")],
+                    violation: violation(0, &[s("a")]),
                     of: DefaultsOf::Struct {
                         name: s("pkg::S"),
                         constructor: s("S"),
@@ -1834,8 +1841,7 @@ mod tests {
             ),
             (
                 K::DefaultViolatesRule {
-                    sentence: s("the defaults violate rule 0"),
-                    read: vec![],
+                    violation: violation(0, &[]),
                     of: DefaultsOf::Struct {
                         name: s("pkg::S"),
                         constructor: s("S"),
@@ -1847,8 +1853,7 @@ mod tests {
             ),
             (
                 K::DefaultViolatesRule {
-                    sentence: s("the defaults violate rule 1"),
-                    read: vec![s("n")],
+                    violation: violation(1, &[s("n")]),
                     of: DefaultsOf::Call,
                 },
                 "default_violates_rule",
@@ -1856,8 +1861,7 @@ mod tests {
             ),
             (
                 K::DefaultViolatesRule {
-                    sentence: s("the defaults violate rule 1"),
-                    read: vec![],
+                    violation: violation(1, &[]),
                     of: DefaultsOf::Call,
                 },
                 "default_violates_rule",
@@ -1943,7 +1947,7 @@ mod tests {
                     error: BuildError::DefaultNotValue,
                 },
                 "field_default",
-                "The default of a field of an R8 type is a value of that type.",
+                "the default of a field of an R8 type must be a value of that type",
             ),
             (
                 K::Name {
@@ -1957,7 +1961,7 @@ mod tests {
                     error: NameError::Column(s("$a")),
                 },
                 "column_name",
-                "`$a` is not a name of a column: a name is not empty, does not begin with `$`, and holds no control character",
+                "the name of a column must not be empty, begin with `$`, or hold a control character; received `$a`",
             ),
             (
                 K::ResolvePosition {

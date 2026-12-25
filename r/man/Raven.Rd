@@ -2,7 +2,7 @@
 % Please edit documentation in R/table.R
 \name{Raven}
 \alias{Raven}
-\title{A table of any columns}
+\title{R8's data frame}
 \usage{
 Raven(...)
 }
@@ -13,7 +13,8 @@ Raven(...)
 A value of \code{R8::Raven}.
 }
 \description{
-\code{Raven} is a table type that declares no column and takes any, by name:
+\code{Raven} is R8's data frame: each column has one type, which R8 checks. It is
+a table type that declares no column and takes any, by name:
 \code{Raven(age = c(40, 52), sex = c("f", "m"))}. \code{\link[=r8to_raven]{r8to_raven()}} converts a data
 frame, a data.table, a tibble, a value of another table (\link{Tabular}), or a
 named list of columns.

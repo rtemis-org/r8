@@ -10,7 +10,8 @@ r8drop(x, columns, ..., verbosity = 1L)
 \item{x}{An R8 table.}
 
 \item{columns}{Character, or an \code{\link[=each]{each()}}: The columns to remove, each named
-once.}
+once.
+A call of \code{\link[=each]{each()}} written here is R8's. A function of that name of another package, or that the caller defined, is refused (\code{word_ambiguous}); \code{R8::each()} states R8's.}
 
 \item{...}{Must be empty. Marks the end of the positional parameters:
 every parameter after it is passed by its full name; an entry here is

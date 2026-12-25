@@ -13,16 +13,16 @@ use super::{
     Item, arguments_headline, detail, group, headline, of_result, options_headline,
     replace_rules_suggestion, result_headline, suggestions,
 };
-use crate::diagnostic::call::{CallExpr, call, logical, variable};
+use crate::diagnostic::call::{CallExpr, call, logical, reference, variable};
 use crate::diagnostic::facts::{Takes, WrongKind, implementor_expected};
 use crate::diagnostic::given::{
     GivenContext, GivenFacts, flags_closing, is_time_nan, suggestions_of_given,
 };
-use crate::diagnostic::messages::{FactError, FactProblem, FactSource};
+use crate::diagnostic::messages::{FactError, FactProblem, FactSource, named_argument};
 use crate::diagnostic::{Diagnostic, ProblemRow, Received, Suggestion, catalog};
 use crate::ir::{TypeDef, VariantKind};
 use crate::name::QualifiedName;
-use crate::problem::{Lit, Neutral, Segment, Syntax, ValuesHidden};
+use crate::problem::{Lit, Neutral, Problem, Segment, Syntax, ValuesHidden, and_list};
 use crate::rules::TypeLookup;
 use crate::validate::ValueError;
 
@@ -415,9 +415,20 @@ pub fn record(
         Source::TraitDefault => "the trait's default implementation".to_string(),
     });
     let label = format!("`{}`", context.label);
+    // A headline states the requirement of a missing value without the type
+    // that requires it, which the line `Expected:` names.
+    let stated = || -> Vec<Item> {
+        let mut stated = items.clone();
+        if let ([i], [e]) = (stated.as_mut_slice(), errors)
+            && let Some(Problem::Present(ty)) = &e.problem
+        {
+            i.expected = crate::problem::present_value(ty, e.noun, None);
+        }
+        stated
+    };
     let head = match context.site {
-        Site::Argument => arguments_headline(&label, &items, s),
-        Site::Option => options_headline(&items),
+        Site::Argument => arguments_headline(&label, &stated(), s),
+        Site::Option => options_headline(&stated()),
         Site::Result => result_headline(&label, from.as_deref(), &items),
         Site::Value | Site::File => {
             headline(context.attempt.opening(), &label, from.as_deref(), &items)
@@ -448,23 +459,28 @@ pub fn record(
             Some(Source::Assignment { op, .. }) => Some(op.as_str()),
             _ => None,
         };
-        column_closing(c, errors, op, lookup, s)
+        column_closing(c, errors, op, lookup)
     });
-    let mut texts = suggestions(&groups);
+    let words = |t: Vec<String>| t.into_iter().map(Suggestion::words);
+    let mut suggested: Vec<Suggestion> = words(suggestions(&groups)).collect();
     let given = given_suggestions(errors, context.given.as_ref(), objects, s);
     let admitted = admits.is_some();
     let hints = errors.iter().zip(&given).filter_map(|(e, h)| {
         let covered = admitted && e.code == "nan_value" && !is_time_nan(e);
         h.clone().filter(|_| !covered)
     });
-    for t in hints
+    // A suggestion of a call stays one, in which the host writes the caller's
+    // expressions. spec: R8/cleanup#the-calls-of-suggestions
+    for x in hints
+        .map(Suggestion::words)
         .chain(column_lines)
-        .chain(admits)
+        .chain(admits.map(Suggestion::words))
         .chain(declaration_hint(errors, s))
-        .chain(context.closing.iter().map(|c| c.text(s)))
+        .chain(context.closing.iter().map(|c| c.suggestion(s)))
     {
-        if !t.is_empty() && !texts.contains(&t) {
-            texts.push(t);
+        let text = x.text(s);
+        if !text.is_empty() && !suggested.iter().any(|y| y.text(s) == text) {
+            suggested.push(x);
         }
     }
     let problems = problem_rows(errors, given, hidden, s);
@@ -485,9 +501,8 @@ pub fn record(
         detail: (!lines.is_empty()).then_some(lines),
         expected: None,
         received: None,
-        suggestions: texts
+        suggestions: suggested
             .into_iter()
-            .map(Suggestion::words)
             // A write or a change of columns after which a rule fails its check.
             .chain(
                 from.is_some()
@@ -527,7 +542,13 @@ pub fn problem_rows(
             rule_index: e.rule_index.map(|i| i as u64 + 1),
             message: sentence(e, s),
             neutral_message: sentence(e, &neutral),
-            expected: Item::of(e, s).expected,
+            expected: match &e.problem {
+                // The form alone, which the item's sentence holds a part of.
+                Some(p @ crate::problem::Problem::Stored(_)) => {
+                    p.expected(e.noun, s).unwrap_or_default()
+                }
+                _ => Item::of(e, s).requirement(),
+            },
             place: crate::problem::positioned(&e.segments, hidden),
             suggestion: e.nearest_shown(&neutral).map(str::to_string),
             hint,
@@ -681,8 +702,7 @@ fn column_closing(
     errors: &[ValueError],
     op: Option<&str>,
     lookup: &dyn TypeLookup,
-    s: &dyn Syntax,
-) -> Vec<String> {
+) -> Vec<Suggestion> {
     const OTHER: [&str; 5] = [
         "column_length",
         "column_name",
@@ -703,10 +723,7 @@ fn column_closing(
     // The call that gives the column of the table `x` as one of another type.
     let replace = |x: CallExpr| {
         let of = |what: &str| CallExpr::record([(c.name.as_str(), variable(what))]);
-        s.call(&call(
-            "R8::set",
-            &[("", x), ("", of("value")), ("types", of("T"))],
-        ))
+        call("R8::set", &[("", x), ("", of("value")), ("types", of("T"))])
     };
     if !declared {
         const ANY_TYPE: [&str; 3] = ["column_length", "not_microsecond", "unknown_attributes"];
@@ -722,54 +739,82 @@ fn column_closing(
         {
             return Vec::new();
         }
-        return vec![format!(
-            "{} replaces the column with one of the type T",
-            replace(variable("x"))
+        return vec![Suggestion::call(
+            replace(reference("x")),
+            "replaces the column with one of the type T",
         )];
     }
     if op == Some("[,") {
         return Vec::new();
     }
     vec![
-        format!(
+        Suggestion::words(format!(
             "give a transformed column a name other than `{}`, which `{}` declares",
             c.name, c.of
-        ),
-        format!(
-            "{} replaces the column, in a raven, with one of the type T",
-            replace(call("R8::to_raven", &[("", variable("x"))]))
+        )),
+        Suggestion::call(
+            replace(call("R8::to_raven", &[("", reference("x"))])),
+            "replaces the column, in a raven, with one of the type T",
         ),
     ]
 }
 
 /// The calls that write and read a document of another declaration, where a
 /// problem of `errors` is a document that does not hold its declarations
-/// (`declaration_changed` at `/$declarations`).
-fn declaration_hint(errors: &[ValueError], s: &dyn Syntax) -> Vec<String> {
+/// (`declaration_changed` at `/$declarations`); and for a document that holds
+/// them, the types to declare as they were. A read by the declaration of the
+/// session states its condition, that the values still fit: a number recorded
+/// in `mg` reads as one in `mg/kg` without an error. The `x` of the write is
+/// the value in the session that wrote the document, no argument of the read.
+fn declaration_hint(errors: &[ValueError], s: &dyn Syntax) -> Vec<Suggestion> {
+    let changed = |e: &&ValueError| e.code == "declaration_changed";
     if !errors
         .iter()
-        .any(|e| e.code == "declaration_changed" && e.path == "/$declarations")
+        .filter(changed)
+        .any(|e| e.path == "/$declarations")
     {
-        return Vec::new();
+        let mut types: Vec<String> = Vec::new();
+        for e in errors.iter().filter(changed) {
+            // A qualified name holds no character that a pointer escapes.
+            let name = e.path.strip_prefix("/$declarations/");
+            if let Some(t) = name.map(|t| format!("`{t}`"))
+                && !types.contains(&t)
+            {
+                types.push(t);
+            }
+        }
+        if types.is_empty() {
+            return Vec::new();
+        }
+        let was = if types.len() == 1 {
+            "it was"
+        } else {
+            "they were"
+        };
+        return vec![Suggestion::words(format!(
+            "declare {} as {was} to read the document, or read it with {} if its values still fit",
+            and_list(&types),
+            named_argument(s, "declaration", &CallExpr::from("any"))
+        ))];
     }
     vec![
-        format!(
-            "{} writes a document that holds its declarations",
-            s.call(&call(
+        Suggestion::call(
+            call(
                 "R8::to_json",
-                &[("", variable("x")), ("declarations", logical(true))]
-            ))
+                &[("", variable("x")), ("declarations", logical(true))],
+            ),
+            "writes a document that holds its declarations",
         ),
-        format!(
-            "{} reads it as one of the registered",
-            s.call(&call(
+        Suggestion::call(
+            call(
                 "R8::from_json",
                 &[
-                    ("", variable("type")),
-                    ("", variable("json")),
+                    ("", reference("type")),
+                    ("", reference("json")),
                     ("declaration", CallExpr::from("any")),
-                ]
-            ))
+                ],
+            ),
+            "reads it with the declaration of this session, if its values still fit",
         ),
     ]
 }
@@ -978,7 +1023,7 @@ mod tests {
             })
             .collect();
         let field = "`demo::T` has 1 invalid field.";
-        let argument = "`a` fails its declared type.";
+        let argument = "`a` has an invalid value.";
         assert_eq!(
             got,
             [
@@ -988,7 +1033,7 @@ mod tests {
                 ("value_problems_option", argument),
                 (
                     "value_problems_result",
-                    "The result of `demo::T` fails its return type."
+                    "`demo::T` returned a result that fails its return type. The arguments passed their checks; the code of `demo::T` must return a value of that type."
                 ),
             ]
             .map(|(c, h)| (c.to_string(), h.to_string()))
@@ -1033,9 +1078,9 @@ mod tests {
                 }),
             ],
             [
-                "The result of `demo::T` from the trait's default implementation fails its return type.",
-                "The result of `demo::T` from its method for `demo::A` fails its return type.",
-                "The result of `demo::T` from its method for (`demo::A`, `demo::B`) fails its return type.",
+                "`demo::T` returned a result from the trait's default implementation that fails its return type. The arguments passed their checks; the code of the trait's default implementation must return a value of that type.",
+                "`demo::T` returned a result from its method for `demo::A` that fails its return type. The arguments passed their checks; the code of its method for `demo::A` must return a value of that type.",
+                "`demo::T` returned a result from its method for (`demo::A`, `demo::B`) that fails its return type. The arguments passed their checks; the code of its method for (`demo::A`, `demo::B`) must return a value of that type.",
             ]
         );
         for site in Site::ALL {
@@ -1111,11 +1156,11 @@ mod tests {
             ]
         );
         // The call is written in the host's syntax.
-        let (_, _, suggestions) = lines(&record(&e, &c, &NONE, &types(), &crate::problem::Neutral));
+        let text = record(&e, &c, &NONE, &types(), &Neutral).render(&Neutral);
+        assert!(text.contains("replaces the column"), "{text}");
         assert!(
-            !suggestions[0].contains("r8set"),
-            "R's name in the neutral syntax: {}",
-            suggestions[0]
+            !text.contains("r8set"),
+            "R's name in the neutral syntax: {text}"
         );
         c.column = None;
         let mut e = problem("$declarations", "declaration_changed", "m");
@@ -1123,10 +1168,34 @@ mod tests {
         let (_, _, suggestions) = lines(&record(&[e], &c, &NONE, &types(), &RSyntax));
         for call in [
             "r8to_json(x, declarations = TRUE) writes a document that holds its declarations",
-            "r8from_json(type, json, declaration = \"any\") reads it as one of the registered",
+            "r8from_json(type, json, declaration = \"any\") reads it with the declaration of this session, if its values still fit",
         ] {
             assert!(suggestions.iter().any(|x| x == call), "{suggestions:?}");
         }
+        // Each call refers to the arguments of the failed call, for which a host
+        // writes the caller's; the `x` of the write of a document is none.
+        let of = |name: &str| Some(variable(&format!("my_{name}")));
+        let written = |e: &ValueError, c: &Context| -> Vec<String> {
+            let d = record(std::slice::from_ref(e), c, &NONE, &types(), &RSyntax);
+            let calls = d.suggestions.into_iter().filter_map(|x| x.call);
+            calls
+                .map(|x| RSyntax.call(&x.with_arguments(&of)))
+                .collect()
+        };
+        let mut e = problem("$declarations", "declaration_changed", "m");
+        e.path = "/$declarations".into();
+        c.closing = vec![SiteSuggestion::StoreAsDeclared {
+            of: "x".into(),
+            columns: vec!["w".into()],
+        }];
+        assert_eq!(
+            written(&e, &c),
+            [
+                "r8to_json(x, declarations = TRUE)",
+                "r8from_json(my_type, my_json, declaration = \"any\")",
+                "r8set(my_x, values = list(w = my_x$w))",
+            ]
+        );
         c.column = Some(ColumnWritten {
             name: "z".into(),
             of: "demo::T".into(),
@@ -1166,7 +1235,7 @@ mod tests {
             &RSyntax,
         );
         assert_eq!(d.code, "not_r8_table");
-        assert_eq!(d.headline, "`x` is a list, not an R8 table.");
+        assert_eq!(d.headline, "`x` must be an R8 table, not a list.");
         // Without a description, or at another site, the record is the site's.
         let d = record(std::slice::from_ref(&e), &c, &NONE, &NoLookup, &RSyntax);
         assert_eq!(d.code, "value_problems_argument");

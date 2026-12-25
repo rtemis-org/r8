@@ -121,8 +121,8 @@ trait Nest: Sized {
 
 pub use descriptor::{
     ColumnBuffer, DESCRIPTOR_MAGIC, Described, Descriptor, Differ, Found, KEY_LIMIT, LARGE_KEY,
-    Note, TypeRefused, describe, descriptor_kept_repeated, descriptor_large_repeated, key_message,
-    read_without_descriptor,
+    Note, TypeRefused, describe, descriptor_kept_repeated, descriptor_large_repeated,
+    descriptor_words, key_message, read_without_descriptor,
 };
 pub use read::{Cells, Reader, open_file};
 pub use walk::{Build, TableNode};
@@ -238,7 +238,10 @@ impl R8dError {
     /// the one written. spec: R8/r8d#files-in-r
     pub fn unread_declaration(q: Option<&QualifiedName>) -> R8dError {
         let what = match q {
-            Some(q) => format!("it is a value of `{q}`"),
+            Some(q) => format!(
+                "it is {}",
+                crate::diagnostic::facts::value_words(&q.to_string())
+            ),
             None => "it holds a value".to_string(),
         };
         R8dError::value(what + " made under a declaration that this version of R8 does not read")
@@ -391,10 +394,14 @@ impl R8dError {
                 crate::zone::database_text()
             ),
             R8dError::NotDescriptor(None) => format!(
-                "{file} is not an R8 descriptor: it does not begin with the magic bytes of `.r8h`."
+                "{file} is not an R8 descriptor {}: it does not begin with the magic bytes of `.r8h`.",
+                descriptor::descriptor_words(s)
             ),
             R8dError::NotDescriptor(Some(what)) => {
-                format!("{file} is {what}, not an R8 descriptor.")
+                format!(
+                    "{file} is {what}, not an R8 descriptor {}.",
+                    descriptor::descriptor_words(s)
+                )
             }
             R8dError::Differs(descriptor, differ) => {
                 let d = if descriptor.is_empty() {
@@ -402,7 +409,7 @@ impl R8dError {
                 } else {
                     format!("its descriptor {descriptor}")
                 };
-                differ.text(file, &d)
+                differ.text(file, &d, s)
             }
         }
     }

@@ -283,7 +283,7 @@ scenario(
         "g <- grid(method = Resampler@Loocv, figure = Square(side = 3))",
         "say('compiled', peak(g, x), side(g))",
         "# An R-stored value of the registered declaration.",
-        "value <- function(type, ..., variant = '') .Call('wrap__r8_any_value', list(...), type, variant, '', PACKAGE = 'R8')",
+        "value <- function(type, ..., variant = '') .Call(R8:::wrap__r8_any_value, list(...), type, variant, '')",
         "s <- function(...) value('pkgr::Signal', ...)",
         "a <- 'a'; v <- c(1, 5)",
         "say('r_stored', peak(g, s(name = a, values = v)))",

@@ -16,12 +16,13 @@ use std::sync::Arc;
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::messages::declaration::refused_at_dispatch;
-use rtemis_r8::diagnostic::tables::SerializedFault::{Column, Declarations, Metadata, Part};
+use rtemis_r8::diagnostic::tables::SerializedFault::{Declarations, Metadata, Part};
 use rtemis_r8::diagnostic::tables::{self, SerializedFault, SerializedPart};
 use rtemis_r8::identity::Digest;
 use rtemis_r8::ir::{FieldType, TypeDef};
-use rtemis_r8::metadata::TableMetadata;
+use rtemis_r8::metadata::{ColumnDifference, TableMetadata, column_difference};
 use rtemis_r8::name::QualifiedName;
+use rtemis_r8::name_index::NameIndex;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::update::{Effect, OtherDeclaration};
@@ -754,7 +755,7 @@ pub unsafe extern "C" fn r8_metadata_of_record(
 /// states another kind, other levels, or another zone than the type that the
 /// table's metadata or its type's declaration gives it, as the core's record
 /// of `object_altered` whose cause is that column's difference
-/// (`rtemis_r8::metadata::saved_column_difference()`), which `value.c`
+/// (`rtemis_r8::metadata::column_difference()`), which `value.c`
 /// raises; `R_NilValue` where every column agrees. Unprotected. A column that its type declares
 /// takes the declaration that the value was made under. The cells are not
 /// read: `r8validate()` checks them. A value whose names are not all UTF-8
@@ -771,10 +772,11 @@ pub unsafe extern "C" fn r8_saved_table_check(x: SEXP) -> SEXP {
     let fault = match std::panic::catch_unwind(|| saved_difference(x)) {
         _ if !names_held(x) => Part(SerializedPart::NameText),
         Ok(None) => return unsafe { R_NilValue },
-        Ok(Some(difference)) => Column {
-            difference,
-            received: crate::diagnostic::received_of(x),
-        },
+        Ok(Some(difference)) => {
+            let ty = type_name(x);
+            let d = tables::columns_changed(ty.as_deref(), difference, &RSyntax);
+            return unsafe { crate::diagnostic::record_r(&d).get() };
+        }
         Err(_) => Part(SerializedPart::Table),
     };
     serialized_refused(type_name(x).as_deref(), fault)
@@ -790,45 +792,48 @@ fn names_held(x: SEXP) -> bool {
 }
 
 /// [`r8_saved_table_check`] in Rust.
-fn saved_difference(x: SEXP) -> Option<String> {
+fn saved_difference(x: SEXP) -> Option<ColumnDifference> {
     use crate::rview::{attr, column_kind, host_zone, sym_levels, xlen};
     let id = id(x)?;
     let meta = table_metadata(x);
     let names = names_of(id);
     let columns = fields(x);
-    // The columns that the value's type declares: those of its base identity,
-    // or all of them where the value has its type's identity. The declaration
-    // that the value was made under is read only where one of them is.
+    // The declaration that the value was made under, which is read only where
+    // its type declares a column: the names of the value's base identity, or
+    // all of them where the value has its type's identity.
     let base = unsafe { VECTOR_ELT(id, ID_BASE) };
-    let declared = if base == unsafe { R_NilValue } {
+    let declares = xlen(if base == unsafe { R_NilValue } {
         names
     } else {
         names_of(base)
+    }) > 0;
+    let made = declares.then(|| value_declarations(id)).flatten();
+    let q = QualifiedName::parse(&type_name(x)?).ok()?;
+    let declared: &[rtemis_r8::ir::ColumnDef] = match made.as_deref().and_then(|m| m.find(&q)) {
+        Some(TypeDef::Table(t)) => &t.columns,
+        _ => &[],
     };
-    let declares =
-        |name: &str| (0..xlen(declared)).any(|k| string_elt(declared, k).as_deref() == Some(name));
-    let made = std::cell::OnceCell::new();
-    let declaration = |name: &str| -> Option<rtemis_r8::ir::FieldType> {
-        let m = made.get_or_init(|| value_declarations(id));
-        let q = QualifiedName::parse(&type_name(x)?).ok()?;
-        match m.as_deref()?.find(&q) {
-            Some(TypeDef::Table(t)) => t
-                .columns
-                .iter()
-                .find(|c| c.name.as_str() == name)
-                .map(|c| c.ty.clone()),
-            _ => None,
+    // A column is at its declared position in most tables, and found by its
+    // name in the others.
+    let by_name = std::cell::OnceCell::new();
+    let declaration = |i: usize, name: &str| {
+        let at = |k: usize| declared[k].name.as_str();
+        match declared.get(i) {
+            Some(c) if c.name.as_str() == name => Some(c),
+            _ => by_name
+                .get_or_init(|| NameIndex::new(declared.len()))
+                .find(name, at)
+                .first()
+                .map(|k| &declared[k]),
         }
     };
+    let hidden = crate::rview::hides_values();
     for i in 0..xlen(columns) {
         let col = unsafe { VECTOR_ELT(columns, i as isize) };
         let kind = column_kind(col);
         let name = string_elt(names, i).unwrap_or_default();
-        let ty: Option<Cow<rtemis_r8::ir::FieldType>> = match meta.and_then(|m| m.stored_type(i)) {
-            Some(t) => Some(Cow::Borrowed(t)),
-            None if declares(&name) => declaration(&name).map(Cow::Owned),
-            None => None,
-        };
+        let own = declaration(i, &name);
+        let ty = (meta.and_then(|m| m.stored_type(i))).or(own.map(|c| &c.ty));
         let levels: Vec<Cow<str>> = match kind {
             Some(rtemis_r8::metadata::ColumnKind::Factor { .. }) => {
                 let l = attr(col, sym_levels());
@@ -843,14 +848,13 @@ fn saved_difference(x: SEXP) -> Option<String> {
             Some(rtemis_r8::metadata::ColumnKind::DateTime) => host_zone(col),
             _ => rtemis_r8::access::HostZone::Unset,
         };
-        if let Some(why) = rtemis_r8::metadata::saved_column_difference(
-            &name,
-            ty.as_deref(),
-            kind,
-            &levels,
-            zone.name(),
-        ) {
-            return Some(why);
+        // A column whose declaration is not found counts as sensitive.
+        // spec: R8/class-system#values-withheld
+        let withheld = hidden || own.map_or(declares && declared.is_empty(), |c| c.sensitive);
+        let (zone, base) = (zone.name(), rtemis_r8::problem::Syntax::base(&RSyntax));
+        let why = column_difference(&name, ty, kind, &levels, zone, withheld, base);
+        if why.is_some() {
+            return why;
         }
     }
     None
@@ -958,6 +962,13 @@ fn standing(id: SEXP) -> Standing {
 /// ([`standing()`]).
 pub(crate) fn current(id: SEXP) -> bool {
     standing(id) == Standing::Current
+}
+
+/// Whether `x` is a value of the registered declaration of its type, checked
+/// under the codecs on which it depends: one for which [`other()`] and
+/// [`refusal()`] both give `None`. It reads the identity of `x` once.
+pub(crate) fn is_current(x: SEXP) -> bool {
+    id(x).is_some_and(current)
 }
 
 /// Whether the value `x` is of the registered declaration of its type, and a

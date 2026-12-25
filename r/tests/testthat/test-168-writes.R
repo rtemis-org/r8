@@ -901,6 +901,91 @@ test_that("x[i, j] <- value stores a text that names a level of an ordered facto
   expect_identical(r8columns(r)$type, types)
 })
 
+# A raven and a table of a declared type, each with a column `g` of open levels
+# that holds the levels "a" and "b", and `n`, which admits missing values.
+open_factors <- function(ordered = FALSE) {
+  d <- data.frame(
+    g = factor(c("a", "b", "a"), levels = c("a", "b"), ordered = ordered)
+  )
+  d$n <- d$g
+  types <- list(
+    g = type_factor_open(ordered = ordered),
+    n = type_factor_open(ordered = ordered, na = TRUE)
+  )
+  Arms <- new_table_type("Arms", columns = types)
+  list(
+    raven = r8to_raven(d, types = types),
+    declared = r8convert(d, type = Arms, verbosity = 0)
+  )
+}
+
+test_that("x[i, j] <- value writes a column of type_factor_open() in the column's own levels", {
+  for (ordered in c(FALSE, TRUE)) {
+    for (x in open_factors(ordered)) {
+      types <- r8columns(x)$type
+      as_g <- function(v) factor(v, levels = c("a", "b"), ordered = ordered)
+      converted(x[1, "g"] <- "b")
+      expect_identical(x$g, as_g(c("b", "b", "a")))
+      converted(x[c(1, 3), "g"] <- c("a", "b"))
+      expect_identical(x$g, as_g(c("a", "b", "b")))
+      converted(x[2:3, c("g", "n")] <- "a")
+      expect_identical(x$g, as_g(c("a", "a", "a")))
+      expect_identical(x$n, as_g(c("a", "a", "a")))
+      # A factor of the column's levels has its storage.
+      x[3, "g"] <- as_g("b")
+      expect_identical(x$g, as_g(c("a", "a", "b")))
+      x[2, "n"] <- NA
+      expect_identical(x$n, as_g(c("a", NA, "a")))
+      converted(x[c(1, 3), "n"] <- c(NA, "b"))
+      expect_identical(x$n, as_g(c(NA, NA, "b")))
+      expect_identical(r8columns(x)$type, types)
+    }
+  }
+})
+
+test_that("x[i, j] <- value refuses a cell outside the levels that a column of type_factor_open() holds", {
+  for (x in open_factors()) {
+    refused <- function(value, i = 3L) {
+      e <- refuses_write(x, x[i, "g"] <- value, "value_problems")
+      expect_identical(e[["problems"]][["path"]][[1L]], "/g/2")
+      e
+    }
+    e <- refused("z")
+    expect_identical(codes(e), "not_a_level")
+    expect_match(conditionMessage(e), "\"a\" or \"b\"", fixed = TRUE)
+    # The problem names the row of the one cell that names no level.
+    e <- refused(c("b", "z"), c(1L, 3L))
+    expect_identical(codes(e), "not_a_level")
+    levels_of <- function(value) {
+      codes(refuses_write(x, x[3, "g"] <- value, "value_problems"))
+    }
+    expect_identical(levels_of(factor("b")), "levels_absent")
+    expect_identical(
+      levels_of(factor("a", levels = c("b", "a"))),
+      "levels_order"
+    )
+    expect_identical(
+      levels_of(factor("a", levels = c("a", "b", "c"))),
+      "levels_undeclared"
+    )
+    expect_identical(
+      levels_of(factor("a", c("a", "b"), ordered = TRUE)),
+      "type_mismatch"
+    )
+    expect_identical(levels_of(1), "type_mismatch")
+    expect_identical(levels_of(NA), "missing_value")
+  }
+})
+
+test_that("a refused cell of a column of type_factor_open() states the number of its levels where values are withheld", {
+  withr::local_options(r8.show_values = FALSE)
+  for (x in open_factors()) {
+    e <- refuses_write(x, x[1, "g"] <- "z", "value_problems")
+    expect_match(conditionMessage(e), "2 levels", fixed = TRUE)
+    expect_no_match(conditionMessage(e), "\"[abz]\"")
+  }
+})
+
 test_that("x[i, j] <- value stores a date or a date-time of integer storage, with a message, and refuses another zone of an open column", {
   r <- kinds()
   converted(r[1, "dt"] <- structure(20454L, class = "Date"))

@@ -59,6 +59,9 @@ pub(super) fn over_ranges<T: Send>(
         }
         r
     };
+    // Each thread computes at the precision of the calling thread, so that a
+    // result is the same for any number of threads.
+    let control = crate::math::FloatControl::current();
     std::thread::scope(|s| {
         let others: Vec<_> = bounds[1..]
             .iter()
@@ -67,7 +70,10 @@ pub(super) fn over_ranges<T: Send>(
                 // A platform without threads, such as webR, runs the range on
                 // the calling thread.
                 let handle = std::thread::Builder::new()
-                    .spawn_scoped(s, move || run(lo, hi))
+                    .spawn_scoped(s, move || {
+                        control.apply();
+                        run(lo, hi)
+                    })
                     .ok();
                 (handle, lo, hi)
             })

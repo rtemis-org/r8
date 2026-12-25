@@ -797,7 +797,7 @@ test_that("a call in calc() is checked as a direct call", {
   )
   expect_identical(
     e$suggestions[[1L]]$call,
-    "r8write(do.call(Raven, x), file = file)"
+    "r8write(do.call(Raven, list(1)), file = file)"
   )
   expect_identical(e$suggestions, e$parent$suggestions[1L])
 })
@@ -1152,7 +1152,7 @@ test_that("the calls of a typed function whose body is R code state their cost",
     paste0(
       "`costs::spread()` ran in R, on one thread: 4 calls, over 2 groups and ",
       "2 columns. [calls_in_host]\n",
-      "  Suggestion: use a word of the dialect, or a typed function whose body ",
+      "  Suggestion: use a function of calc(), such as mean(), or a typed function whose body ",
       "is in Rust, which R8 calls without R\n"
     )
   )

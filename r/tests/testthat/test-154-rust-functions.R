@@ -156,7 +156,7 @@ test_that("load compares each Rust body with its declaration", {
       sprintf("source(%s)", deparse(file.path(pkg, "R", "r8-types.R"))),
       # The declarations of R/functions.R with bodies in R, as a session
       # outside the package declares them.
-      "rust_names <- c('pkgr::clip', 'pkgr::level', 'pkgr::tally', 'pkgr::fraction', 'pkgr::unwound', 'pkgr::spread', 'pkgr::portion', 'pkgr::share', 'pkgr::counted', 'pkgr::count_of', 'pkgr::filled', 'pkgr::count_n', 'pkgr::wide', 'pkgr::reading', 'pkgr::readings', 'pkgr::reading_series', 'pkgr::marked', 'pkgr::station')",
+      "rust_names <- c('pkgr::clip', 'pkgr::level', 'pkgr::tally', 'pkgr::fraction', 'pkgr::unwound', 'pkgr::spread', 'pkgr::portion', 'pkgr::share', 'pkgr::counted', 'pkgr::count_of', 'pkgr::filled', 'pkgr::count_n', 'pkgr::wide', 'pkgr::reading', 'pkgr::readings', 'pkgr::reading_series', 'pkgr::marked', 'pkgr::station', 'pkgr::score')",
       "check <- function(in_rust = rust_names, in_r = character()) tryCatch({ R8:::check_functions('r8pkgR', ptr, 'pkgr', in_rust, in_r); 'agree' }, error = conditionMessage)",
       "clip <- new_function('clip', function(x = arg(type_vec(type_double())), lo = arg(type_double()), hi = arg(type_double())) x)",
       "level <- new_function('level', function(x = arg(type_vec(type_double())), lo = arg(type_double(), 0), hi = arg(type_double())) x)",
@@ -447,6 +447,28 @@ test_that("r8explain() states where a body in Rust runs, and calls none", {
   )) {
     expect_true(line %in% out, info = paste(line, info, sep = "\n"))
   }
+})
+
+test_that("a value whose Rust code gives a field another storage than its type is refused", {
+  skip_unless_packages()
+  lib <- install_test_packages()
+  out <- said(
+    lib,
+    c(
+      "library(r8pkgR)",
+      "e <- tryCatch(score(), error = identity)",
+      "say('codes', e$problems$code)",
+      "say('message', gsub(' *\\n *', ' | ', conditionMessage(e)))"
+    )
+  )
+  expect_said(
+    out,
+    codes = "^type_mismatch type_mismatch$",
+    message = paste0(
+      "`points` \\[type_mismatch\\] \\| `points` must be doubles, as its type declares, not integers\\.",
+      ".*`grade` must be a factor, as its type declares, not texts\\..*`to_r\\(\\)` of `points` and `grade` of `pkgr::Score` gives another form than `field_type\\(\\)` declares"
+    )
+  )
 })
 
 test_that("a value that Rust code makes with a number that its type refuses is refused", {

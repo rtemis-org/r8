@@ -351,7 +351,7 @@ pub fn too_deep() -> Form {
     Form::new(
         "too_deep",
         format!(
-            "a value nests at most {max} levels deep, so that every JSON parser reads its document; hold a longer chain in a type_vec()"
+            "a value must nest at most {max} levels deep, so that every JSON parser reads its document; hold a longer chain in a type_vec()"
         ),
     )
 }
@@ -494,7 +494,7 @@ pub struct Sparse<A> {
 pub fn dimnames_form() -> Form {
     Form::new(
         "matrix_form",
-        "`dimnames` holds, per dimension, null or one string per index",
+        "`dimnames` must hold null or one string per index for each dimension",
     )
     .at("/dimnames")
 }
@@ -512,7 +512,7 @@ pub struct Indices<A> {
 
 /// The message of the `sparse_form` problem that [`is_csc_well_formed`]
 /// detects.
-pub const CSC_FORM: &str = "compressed sparse column form: `indptr` has ncol + 1 non-decreasing offsets from 0 to the number of values, and each column's row `indices` increase and lie below nrow";
+pub const CSC_FORM: &str = "a sparse matrix must be in compressed sparse column form: `indptr` holds ncol + 1 non-decreasing offsets from 0 to the number of values, and the row `indices` of each column increase and lie below nrow";
 
 /// The value read for an item of [`Indices`] that is not a non-negative
 /// whole number.
@@ -2326,11 +2326,7 @@ pub fn document_rules<'a, N: Node<'a>>(v: N) -> Read<Vec<crate::ir::RuleDef>> {
         return Ok(Vec::new());
     };
     let n = listed.array_len().ok_or_else(|| {
-        Form::new(
-            "table_form",
-            "`$rules` is an array of rules in the form of the IR",
-        )
-        .at("/$rules")
+        Form::new("table_form", "`$rules` must be an array of rules").at("/$rules")
     })?;
     (0..n)
         .filter_map(|i| listed.item(i).map(|rule| (i, rule)))
@@ -2346,7 +2342,7 @@ pub fn document_rules<'a, N: Node<'a>>(v: N) -> Read<Vec<crate::ir::RuleDef>> {
                 None => Ok(rule),
                 Some(_) => Err(Form::new(
                     "table_form",
-                    "a table's own rule names no type that it is inherited from",
+                    "a rule of a table must not have the member `inherited_from`",
                 )
                 .at(format!("/$rules/{i}/inherited_from"))),
             }
@@ -2467,7 +2463,7 @@ pub fn document_columns<'a, N: Node<'a>, C: crate::ir::Column>(
 /// `"$columns"` does not list, or lists as one of no column.
 pub(crate) fn needs_type_text(name: &str) -> String {
     format!(
-        "column `{name}` of an open table needs its type in `$columns`: an atomic type, the option of one, or a factor type, whose member `missing` admits missing cells"
+        "column `{name}` of an open table must have its type in `$columns`: an atomic type, the option of one, or a factor type, whose member `missing` admits missing cells"
     )
 }
 
@@ -2527,7 +2523,7 @@ fn column_facts<'a, N: Node<'a>>(name: &str, of: Option<N>) -> Read<ColumnFacts>
                 return Err(Form::new(
                     "column_facts",
                     format!(
-                        "`{k}` is not a fact of a column: `unit`, `description`, `of`, or `source_name`"
+                        "a fact of a column must be `unit`, `description`, `of`, or `source_name`, not `{k}`"
                     ),
                 )
                 .at(format!("/$facts/{}", esc(name))));
@@ -2536,7 +2532,7 @@ fn column_facts<'a, N: Node<'a>>(name: &str, of: Option<N>) -> Read<ColumnFacts>
         *fact = match v.as_str() {
             Some(s) => Some(s.to_string()),
             None => {
-                return Err(Form::new("column_facts", format!("`{k}` is a string"))
+                return Err(Form::new("column_facts", format!("`{k}` must be a string"))
                     .at(format!("/$facts/{}/{k}", esc(name))));
             }
         };
@@ -2635,7 +2631,7 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
         } else {
             Err(Form::new(
                 "invalid_base64",
-                "bytes are written in canonical padded base64 (RFC 4648 section 4)",
+                "bytes must be written in canonical padded base64 (RFC 4648 section 4)",
             ))
         }
     }
@@ -2684,7 +2680,7 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
     fn host_class(self, _host: &str, _class: &str, _package: Option<&str>) -> Read<()> {
         Err(Form::new(
             "host_only",
-            "a host-only R value has no JSON form; the member is null or omitted",
+            "a host-only R value has no JSON form; the member must be null or omitted",
         ))
     }
 
@@ -2742,7 +2738,7 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
                 },
                 _ => Err(Form::new(
                     "type_mismatch",
-                    "an ordered map entry is an object with exactly `name` and `value`",
+                    "an entry of an ordered map must be an object with exactly `name` and `value`",
                 )),
             };
             f(i, entry);
@@ -2753,7 +2749,7 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
         let form = || {
             Form::new(
                 "factor_form",
-                "a factor whose levels come from the data is {\"levels\": [...], \"codes\": [...]}",
+                "a factor whose levels come from the data must be {\"levels\": [...], \"codes\": [...]}",
             )
         };
         let v = self.val();
@@ -2806,7 +2802,7 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
                 if len != 2 {
                     problems.push(Form::new(
                         "factor_form",
-                        "a factor holds `levels` and `codes` only",
+                        "a factor must hold `levels` and `codes` only",
                     ));
                 }
                 let n_levels = lv.array_len().unwrap_or(0);
@@ -2818,7 +2814,9 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
                     .iter()
                     .map(|l| l.as_str().map(Cow::Borrowed))
                     .collect::<Option<Vec<_>>>()
-                    .ok_or_else(|| Form::new("factor_form", "levels are strings").at("/levels"))?;
+                    .ok_or_else(|| {
+                        Form::new("factor_form", "levels must be strings").at("/levels")
+                    })?;
                 let n_codes = codes.array_len().unwrap_or(0);
                 let mut out = Vec::with_capacity(n_codes);
                 for i in 0..n_codes {
@@ -2830,7 +2828,7 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
                             problems.push(
                                 Form::new(
                                     "invalid_code",
-                                    format!("a code is an integer from 1 to {n_levels}"),
+                                    format!("a code must be an integer from 1 to {n_levels}"),
                                 )
                                 .at(format!("/codes/{i}")),
                             );
@@ -2847,7 +2845,7 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
             }
             (Some(_), ..) => Err(Form::new(
                 "factor_form",
-                "a factor with declared levels is a string array",
+                "a factor with declared levels must be an array of strings",
             )),
             (None, ..) => Err(form()),
         }
@@ -2868,7 +2866,7 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
             .ok_or_else(|| {
                 Form::new(
                     "matrix_form",
-                    "`shape` is an array of non-negative integers",
+                    "`shape` must be an array of non-negative integers",
                 )
             })?;
         let mut problems = Vec::new();
@@ -2879,13 +2877,13 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
         {
             problems.push(Form::new(
                 "matrix_form",
-                "a matrix holds `shape`, `data`, and optionally `dimnames`",
+                "a matrix must hold `shape`, `data`, and optionally `dimnames`, and no other member",
             ));
         }
         let data = m
             .get("data")
             .filter(|d| d.is_array())
-            .ok_or_else(|| Form::new("matrix_form", "`data` is an array"))?;
+            .ok_or_else(|| Form::new("matrix_form", "`data` must be an array"))?;
         let dimnames = document_dimnames(m, &shape, &mut problems);
         Ok(Dense {
             shape,
@@ -2911,13 +2909,18 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
         let shape = ints("shape").ok_or_else(|| {
             Form::new(
                 "matrix_form",
-                "`shape` is an array of non-negative integers",
+                "`shape` must be an array of non-negative integers",
             )
         })?;
         if shape.len() != 2 {
-            return Err(
-                Form::new("matrix_form", "a sparse matrix has two dimensions").at("/shape"),
-            );
+            return Err(Form::new(
+                "matrix_form",
+                format!(
+                    "a sparse matrix must have two dimensions, not {}",
+                    shape.len()
+                ),
+            )
+            .at("/shape"));
         }
         let shape = [shape[0], shape[1]];
         let array = |k: &str| m.get(k).filter(|d| d.is_array());
@@ -2926,7 +2929,7 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
         else {
             return Err(Form::new(
                 "sparse_form",
-                "a sparse matrix holds `shape`, `indptr`, `indices`, and `data`",
+                "a sparse matrix must hold `shape`, `indptr`, `indices`, and `data`",
             ));
         };
         let len = |v: N| v.array_len().unwrap_or(0);
@@ -2938,7 +2941,7 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
         {
             problems.push(Form::new(
                 "sparse_form",
-                "a sparse matrix holds `shape`, `indptr`, `indices`, `data`, and optionally `dimnames`",
+                "a sparse matrix must hold `shape`, `indptr`, `indices`, `data`, and optionally `dimnames`, and no other member",
             ));
         }
         let dimnames = document_dimnames(m, &shape, &mut problems);
@@ -2965,7 +2968,10 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
             .filter(|v| v.object_len().is_some())
             .ok_or_else(|| self.mismatch(ValueKind::Table))?;
         let rows = m.get("$length").and_then(Node::as_u64).ok_or_else(|| {
-            Form::new("table_form", "a table holds `$length`, its number of rows")
+            Form::new(
+                "table_form",
+                "a table must hold `$length`, its number of rows",
+            )
         })?;
         let mut problems = Vec::new();
         if let Some(t) = m.get("$columns") {
@@ -2973,7 +2979,7 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
                 None => problems.push(
                     Form::new(
                         "table_form",
-                        "`$columns` belongs to an open table and is an object of column types",
+                        "`$columns` must be an object of column types, and only an open table holds it",
                     )
                     .at("/$columns"),
                 ),
@@ -3114,7 +3120,7 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
             out.push(
                 Form::new(
                     "column_order",
-                    "`$order` lists the extra columns of the table, each once",
+                    "`$order` must list the extra columns of the table, each once",
                 )
                 .at("/$order"),
             );
@@ -3188,7 +3194,7 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
                 Some(s) => Ok(Cow::Borrowed(s)),
                 None => Err(Form::new(
                     "missing_tag",
-                    format!("a `{name}` value names its variant in `{tag}`"),
+                    format!("a `{name}` value must name its variant in `{tag}`"),
                 )),
             },
             _ => Err(self.refused(Problem::ValueOf {

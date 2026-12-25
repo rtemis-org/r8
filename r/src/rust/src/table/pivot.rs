@@ -19,26 +19,36 @@
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
-use extendr_ffi::{INTEGER_ELT, R_xlen_t, Rf_protect, Rf_unprotect, SEXPTYPE, VECTOR_ELT};
+use extendr_ffi::{
+    INTEGER_ELT, R_LevelsSymbol, R_xlen_t, Rf_getAttrib, Rf_protect, Rf_unprotect, SEXPTYPE,
+    VECTOR_ELT,
+};
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::conversions::{Named, Subject};
-use rtemis_r8::ir::TypeDef;
+use rtemis_r8::ir::{FieldType, TypeDef};
 use rtemis_r8::plan::Status;
 use rtemis_r8::plan::trace::{finish, stamp, stamp_core};
+use rtemis_r8::problem::{Segment, pointer};
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::rules::calc::Outcome;
 use rtemis_r8::settings::StringWrites;
+use rtemis_r8::table::NONE;
 use rtemis_r8::table::extract::RavenUnregistered;
+use rtemis_r8::table::join::optional;
 use rtemis_r8::table::reshape::pivot::plan::failed_plan;
 use rtemis_r8::table::reshape::pivot::{
-    Aggregate, Pivot, PivotChanges, PivotError, PivotRefusal, Pivoted, PlanCall,
+    Aggregate, Pivot, PivotChanges, PivotError, PivotRefusal, Pivoted, PlanCall, Source, ValueFill,
+    value_fill,
 };
+use rtemis_r8::validate::ValueError;
+use std::collections::HashMap;
 
-use super::gather::RVectors;
+use super::gather::{RVectors, held_or_copy};
 use super::{
-    CalcEntries, CallColumns, Held, Mode, RColumns, calc_settled, call_threads, computed_vector,
-    not_computed_refusal, not_held_refusal_of, raven, refusal, threads, typed_functions, value_of,
-    with_members, with_threads,
+    CalcEntries, CallColumns, Held, Mode, NewColumns, RColumns, calc_settled, call_threads,
+    computed_table, computed_vector, is_refusal, named_list, not_computed_refusal,
+    not_held_refusal_of, raven, refusal, threads, typed_functions, value_of, with_members,
+    with_threads,
 };
 use crate::rview::{RView, element, inherits, is_null, sexptype, string_elt, strings, xlen};
 
@@ -120,7 +130,7 @@ unsafe extern "C" fn pivot_body(
                     Err(e) => return Ok(Err(c.refused(e))),
                 }
             };
-            if inherits(unsafe { out.get() }, "r8_refused") {
+            if is_refusal(&out) {
                 return Ok(Err(out));
             }
             hold.keep();
@@ -527,10 +537,11 @@ fn refused_headline(r: &Robj) -> (String, String) {
 /// that no row gives; each new column of an entry of aggregates gathered from
 /// the entry's values over the cells at the cells of its name, with `fill`, or
 /// the entry's aggregate of no rows, at a cell that no row gives, as the core
-/// decides them ([`Pivoted::columns_to_gather()`]); a new column of a factor
+/// decides them ([`Pivoted::columns_to_gather_with_levels()`]); a new column of a factor
 /// whose `fill` holds a level outside the column's levels takes the level
-/// after them ([`RVectors`]). `aggregated` marks the end of the aggregates for a
-/// traced run. The refusal of a failed computation of the aggregates holds
+/// after them ([`RVectors`]). A `fill` that R holds in no array is read from a
+/// held copy ([`held_or_copy()`]). `aggregated` marks the end of the aggregates
+/// for a traced run. The refusal of a failed computation of the aggregates holds
 /// `by`, the columns of a cell, for R8's `calc_refused()`; a jump of R, which
 /// continues once the frames return, gives `NULL`. spec: R8/reshape#the-wide-form,
 /// R8/reshape#aggregates
@@ -554,7 +565,23 @@ fn pivot_value(run: &Run<'_>, p: Pivoted, aggregated: Option<&mut dyn FnMut()>) 
     let over: Vec<SEXP> = over.iter().map(|v| unsafe { v.get() }).collect();
     let none: Vec<SEXP> = none.iter().map(|v| unsafe { v.get() }).collect();
     let mut host = RVectors::new(p.columns.len(), StringWrites::Api);
-    let columns = p.columns_to_gather(&|i| h.column(i), &over, &none, c.fill, &host);
+    let mut copies = NewColumns::with_capacity(usize::from(c.fill.is_some()) + none.len());
+    let fill = c.fill.map(|f| held_or_copy(f, &mut copies));
+    let none: Vec<SEXP> = none.iter().map(|&v| held_or_copy(v, &mut copies)).collect();
+    // The level of the cell that no row gives, for an entry of a factor type.
+    let levels: Vec<Option<ValueFill>> = over
+        .iter()
+        .enumerate()
+        .map(|(entry, &v)| {
+            let cell = c.fill.or(none.get(entry).copied())?;
+            let levels = inherits(v, "factor")
+                .then(|| strings(unsafe { Rf_getAttrib(v, R_LevelsSymbol) }))?;
+            let levels: Vec<_> = levels.into_iter().flatten().collect();
+            Some(value_fill(RView::Whole(cell), Some(&levels)))
+        })
+        .collect();
+    let columns =
+        p.columns_to_gather_with_levels(&|i| h.column(i), &over, &none, fill, &levels, &host);
     match crate::strings::writes_for(columns.iter().map(|c| c.from))? {
         Ok(w) => host.set_writes(w),
         Err(refused) => return Ok(refused),
@@ -654,6 +681,11 @@ fn aggregate(
             _ => computed_vector(col),
         })
         .collect();
+    let stated = &c.aggregates.as_ref().map_or(&[][..], |a| &a.types);
+    let over = match stored(p, over, names, stated.iter().cloned(), false)? {
+        Ok(over) => over,
+        Err(refused) => return Ok(Err(refused)),
+    };
     host.over_no_rows();
     let of_none = c.with_call(|call| {
         rtemis_r8::table::reshape::pivot::aggregate_of_no_rows(
@@ -673,6 +705,11 @@ fn aggregate(
         Ok(None) => Vec::new(),
         Err(refused) => return Ok(Err(refused)),
     };
+    // A cell that no row gives stores the optional form of its entry's type.
+    let none = match stored(p, none, names, stated.iter().cloned().map(optional), true)? {
+        Ok(none) => none,
+        Err(refused) => return Ok(Err(refused)),
+    };
     // The calls of bodies in R state their cost once the call's work is done.
     crate::conversion::note_host_calls(rtemis_r8::diagnostic::host_calls::HostCalls {
         function: "R8::pivot".to_string(),
@@ -680,6 +717,77 @@ fn aggregate(
         bodies: host.host_calls(),
     });
     Ok(Ok((over, none)))
+}
+
+/// Moves each of `errors` at a cell of an entry of `names` to the new column
+/// and the row of the result that take the cell, or, with `no_rows`, to the
+/// first that take the entry's aggregate of no rows, so that the refusal names
+/// a column and a row of the wide form. An error of a whole entry keeps its
+/// name. spec: R8/reshape#aggregates
+fn place(p: &Pivoted, names: &[&str], no_rows: bool, errors: &mut [ValueError]) {
+    let mut buf = Vec::new();
+    let mut placed = vec![false; errors.len()];
+    for c in &p.columns {
+        let Source::Aggregate { entry, name } = c.source else {
+            continue;
+        };
+        // The first row of each cell, which the last insertion holds.
+        let at = p.positions(name, &mut buf).iter().copied();
+        let rows: HashMap<u32, usize> = at.enumerate().rev().map(|(g, k)| (k, g)).collect();
+        for (e, placed) in errors
+            .iter_mut()
+            .zip(&mut placed)
+            .filter(|(_, placed)| !**placed)
+        {
+            let [Segment::Column(column), Segment::Element(cell, _)] = &mut e.segments[..] else {
+                continue;
+            };
+            let at = if no_rows { NONE } else { *cell as u32 };
+            if let Some(&row) = rows.get(&at).filter(|_| column == names[entry]) {
+                (*column, *cell, *placed) = (c.name.clone(), row as u64, true);
+                e.path = pointer(&e.segments);
+            }
+        }
+    }
+}
+
+/// The vectors `vectors` of the entries `names`, each checked and in the stored
+/// form of its type in `types`, the type that its `calc()` states, `None` for
+/// the default of its kind, as `r8summarize()` converts its columns
+/// ([`computed_table()`]), and `vectors` themselves where no entry states one;
+/// or the problems, at the cells of the new columns ([`place()`]).
+/// spec: R8/reshape#aggregates
+fn stored(
+    p: &Pivoted,
+    vectors: Vec<Robj>,
+    names: &[String],
+    types: impl Iterator<Item = Option<FieldType>>,
+    no_rows: bool,
+) -> Result<std::result::Result<Vec<Robj>, Robj>> {
+    let given: HashMap<String, FieldType> = names
+        .iter()
+        .zip(types)
+        .filter_map(|(name, ty)| Some((name.clone(), ty?)))
+        .collect();
+    if vectors.is_empty() || given.is_empty() {
+        return Ok(Ok(vectors));
+    }
+    // The user states the type, so that its change of storage has no message.
+    let _explicit = Mode::explicit();
+    let columns: Vec<SEXP> = vectors.iter().map(|v| unsafe { v.get() }).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let made = computed_table(
+        named_list(&columns, &names),
+        HashMap::new(),
+        given,
+        &|errors| place(p, &names, no_rows, errors),
+    )?;
+    Ok(made.map(|v| {
+        let fields = crate::value::fields(unsafe { v.get() });
+        (0..columns.len())
+            .map(|i| unsafe { Robj::from_sexp(VECTOR_ELT(fields, i as R_xlen_t)) })
+            .collect()
+    }))
 }
 
 /// The description `d` of a pivot's result, for the dry run

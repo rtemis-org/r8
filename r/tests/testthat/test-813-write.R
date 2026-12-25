@@ -83,7 +83,7 @@ test_that("a file is written as it is read", {
   expect_identical(r8read_table(f, verbosity = 0L)$a, "café")
   refuses_file(
     r8write_table(1, f),
-    "not a data frame or an R8 table",
+    "must be a data frame or an R8 table, not a number",
     "r8_error_not_tabular"
   )
   refuses_file(
@@ -94,12 +94,12 @@ test_that("a file is written as it is read", {
   # A file of R8's own format, or of R's, is written by R8's function of it.
   refuses_file(
     r8write_table(Raven(a = 1), "x.r8d"),
-    'r8write(x, file = "x.r8d") writes R8\'s file of one value',
+    'r8write(Raven(a = 1), file = "x.r8d") writes R8\'s file of one value',
     "r8_error_format_unknown"
   )
   refuses_file(
     r8write_table(Raven(a = 1), "x.rds"),
-    'r8write_rds(x, file = "x.rds")',
+    'r8write_rds(Raven(a = 1), file = "x.rds")',
     "r8_error_format_unknown"
   )
   refuses_file(

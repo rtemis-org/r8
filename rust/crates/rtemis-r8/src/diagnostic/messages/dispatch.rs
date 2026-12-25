@@ -5,9 +5,12 @@
 //!
 //! spec: R8/cleanup#typed-messages
 
-use super::{CodeToWrite, Fact, FactError, FactSource, messages, string_literal};
+use super::{CodeToWrite, Fact, FactError, FactSource, messages};
 use crate::diagnostic::Suggestion;
-use crate::diagnostic::call::{CallExpr, call, elided, short_name, type_object, variable};
+use crate::diagnostic::call::{
+    CallExpr, call, elided, function_literal, short_name, type_object, variable,
+};
+use crate::diagnostic::facts::{RAVEN, class_words};
 use crate::problem::Syntax;
 
 /// The clause of a refusal that names the declared classes of the name given.
@@ -16,6 +19,36 @@ fn of_classes(classes: &Option<Vec<String>>) -> String {
         None | Some([]) => String::new(),
         Some(c) => format!("; for a class of that name, it has {}", c.join(", ")),
     }
+}
+
+/// What a conversion to a raven takes.
+pub(crate) const TO_RAVEN_TAKES: &str = "a data frame, a named list of columns, or an R8 table";
+
+/// `(target, sources) -> suggestion`: the call that declares the conversion of
+/// the first of `sources` to `target`, for a type that the session declares:
+/// the code of a package holds the conversions of its types.
+fn conversion_to_declare(target: &str, sources: &[String]) -> Vec<Suggestion> {
+    let (Some(source), true) = (sources.first(), target.starts_with("global::")) else {
+        return Vec::new();
+    };
+    let given = match source.split_once(" of ") {
+        Some(("vector", element)) => call("R8::vec", &[("", call(&format!("R8::{element}"), &[]))]),
+        Some(_) => return Vec::new(),
+        None if source.contains("::") => type_object(source),
+        None => CallExpr::from(source.as_str()),
+    };
+    let from = function_literal(&[("x", None)], elided());
+    vec![Suggestion::call(
+        call(
+            "R8::impl",
+            &[
+                ("", call("R8::From", &[("", given)])),
+                ("target", type_object(target)),
+                ("methods", CallExpr::record([("from", from)])),
+            ],
+        ),
+        "declares one",
+    )]
 }
 
 messages! {
@@ -237,14 +270,17 @@ messages! {
         classes: Option<Vec<String>>,
     }
     |m, s| {
-        let sources: Vec<String> = m.sources.iter().map(|x| string_literal(s, x)).collect();
-        format!(
-            "`{}` has no From impl for {}{}.",
-            m.target,
-            sources.join(", "),
-            of_classes(&m.classes)
-        )
-    };
+        let source = class_words(m.sources.first().map_or("another object", String::as_str));
+        if m.target == RAVEN {
+            format!("`x` must be {TO_RAVEN_TAKES}, not {source}.")
+        } else {
+            format!(
+                "No conversion from {source} to `{}` is declared{}.",
+                m.target,
+                of_classes(&m.classes)
+            )
+        }
+    }, suggests { conversion_to_declare(&m.target, &m.sources) };
 
     /// A call of a trait method finds two impls, each more specific in one
     /// dispatched position.

@@ -10,7 +10,8 @@ impl_method(fn, return_type)
 \item{fn}{Function: The method.}
 
 \item{return_type}{An \code{r8_field_type} or an R8 type: The type of the value
-it returns.}
+it returns.
+A call of \code{\link[=optional]{optional()}}, \code{\link[=host_class]{host_class()}}, or a \verb{type_*()} function written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::optional()} states R8's.}
 }
 \value{
 An \code{r8_impl_method}.

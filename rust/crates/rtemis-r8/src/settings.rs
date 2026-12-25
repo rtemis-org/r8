@@ -19,6 +19,9 @@
 //! spec: R8/class-system#settings
 
 use crate::diagnostic::{Diagnostic, Kind, Severity};
+use crate::layout::display_width;
+use crate::message::pluralize;
+use crate::text::{Line, Role, Span, Text};
 
 /// A place where a host reads a setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -561,9 +564,103 @@ pub fn message_noted(
     .checked()
 }
 
+/// A row of the table of R8's settings: the key of a setting, its value as the
+/// message writes it ([`Setting::value_text`]), and the source of the value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SettingRow {
+    /// The setting's key.
+    pub key: String,
+    /// The value.
+    pub value: String,
+    /// The source's name.
+    pub source: String,
+}
+
+/// `(rows, host) -> text`: the print of the table of R8's settings in the
+/// language `host`, one line for each setting with its value and its source,
+/// and the call that gives the sources of one.
+/// spec: R8/class-system#settings
+///
+/// ```text
+/// <R8::Settings table> 8 settings
+///   n_threads    2      the option `r8.n_threads`
+///   table_style  "box"  the built-in style
+///   r8setting(key = "n_threads") gives a setting's sources, in order
+/// ```
+pub fn table_text(rows: &[SettingRow], host: &str) -> Text {
+    let width = |of: fn(&SettingRow) -> &str| {
+        let widths = rows.iter().map(|r| display_width(of(r)));
+        widths.max().unwrap_or(0) + 2
+    };
+    let (keys, values) = (width(|r| &r.key), width(|r| &r.value));
+    let padded = |t: &str, to: usize| format!("{t}{}", " ".repeat(to - display_width(t)));
+    let mut lines = vec![Line::new(
+        0,
+        vec![
+            Span::new("<", Role::Bracket),
+            Span::new("R8::", Role::Muted),
+            Span::new("Settings", Role::TypeName),
+            Span::new(" table", Role::Muted),
+            Span::new(">", Role::Bracket),
+            Span::new(
+                format!(" {}", pluralize(rows.len() as u64, "setting", "settings")),
+                Role::Summary,
+            ),
+        ],
+    )];
+    lines.extend(rows.iter().map(|r| {
+        Line::new(
+            1,
+            vec![
+                Span::new(padded(&r.key, keys), Role::FieldName),
+                Span::new(padded(&r.value, values), Role::Scalar),
+                Span::new(r.source.clone(), Role::Plain),
+            ],
+        )
+    }));
+    if let Some(first) = rows.first() {
+        let call = crate::problem::function_as("R8::setting", host);
+        lines.push(Line::new(
+            1,
+            vec![Span::new(
+                format!(
+                    "{call}(key = \"{}\") gives a setting's sources, in order",
+                    first.key
+                ),
+                Role::Muted,
+            )],
+        ));
+    }
+    Text { lines }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The values and the sources of the settings stand in columns, and a
+    /// table without a row has its header alone.
+    #[test]
+    fn the_table_of_settings_has_one_line_for_each() {
+        let row = |key: &str, value: &str, source: &str| SettingRow {
+            key: key.into(),
+            value: value.into(),
+            source: source.into(),
+        };
+        let rows = [
+            row("n_threads", "2", "the option `r8.n_threads`"),
+            row("table_style", "\"box\"", "the built-in style"),
+        ];
+        let lines = |rows: &[SettingRow]| table_text(rows, "R").plain_lines().join("\n");
+        assert_eq!(
+            lines(&rows),
+            "<R8::Settings table> 2 settings\n  \
+             n_threads    2      the option `r8.n_threads`\n  \
+             table_style  \"box\"  the built-in style\n  \
+             r8setting(key = \"n_threads\") gives a setting's sources, in order"
+        );
+        assert_eq!(lines(&[]), "<R8::Settings table> 0 settings");
+    }
 
     #[test]
     fn a_list_of_logical_processors_reads_numbers_and_ranges() {

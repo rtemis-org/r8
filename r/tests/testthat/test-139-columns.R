@@ -85,6 +85,136 @@ test_that("r8set() adds and replaces columns, and leaves its table as it is", {
   expect_identical(s$a, c(1, 2))
 })
 
+# A column that the type declares and the table lacks takes its declared place,
+# before, between, or after the columns that the table holds. The result holds
+# the cells given, checked as that column. spec: R8/class-system#writes
+test_that("r8set() checks a declared column that it adds, at its declared place", {
+  count <- function() column(type_integer(min = 0), required = FALSE)
+  for (open in c(TRUE, FALSE)) {
+    Visit <- declare_in(if (open) "place_open" else "place_closed", {
+      new_table_type(
+        "Visit",
+        columns = list(
+          a = count(),
+          id = column(type_integer()),
+          b = count(),
+          d = column(type_double()),
+          e = count()
+        ),
+        open = open
+      )
+    })
+    x <- Visit(id = 1:3, d = c(1, 2, 3))
+    if (open) {
+      x <- r8set(x, list(q = 7:9))
+    }
+    declared <- c("a", "id", "b", "d", "e")
+    # The result of the columns `values`: each at its place with its cells, the
+    # others as they are, and every column valid.
+    expect_set <- function(y, values) {
+      held <- c(as.list(x)[setdiff(names(x), names(values))], values)
+      expect_identical(
+        names(y),
+        c(intersect(declared, names(held)), if (open) "q")
+      )
+      expect_identical(as.list(y), held[names(y)])
+      expect_no_error(r8validate(y))
+    }
+    refused <- function(expr, name) {
+      e <- refuses(expr, "value_problems")
+      expect_match(
+        conditionMessage(e),
+        paste0("\n  `", name, "`"),
+        fixed = TRUE
+      )
+    }
+    for (at in c("a", "b", "e")) {
+      set <- function(v) r8set(x, stats::setNames(list(v), at))
+      given <- stats::setNames(list(4:6), at)
+      expect_set(set(4:6), given)
+      expect_set(converted(set(c(4, 5, 6))), given)
+      refused(set(c(-1L, 2L, 3L)), at)
+      refused(set(c("x", "y", "z")), at)
+      refused(set(c(NA, 2L, 3L)), at)
+      refused(set(c(1.5, 2, 3)), at)
+    }
+    expect_set(r8set(x, calcs(a = id + 3L)), list(a = 4:6))
+    refused(r8set(x, calcs(a = id - 3L)), "a")
+    refused(r8dry_run(r8set(x, list(a = -1:1))), "a")
+    # Two columns in another order than the declaration's, and a replacement
+    # beside an addition.
+    expect_set(r8set(x, list(e = 4:6, a = 7:9)), list(e = 4:6, a = 7:9))
+    refused(r8set(x, list(e = -1:1, a = 7:9)), "e")
+    refused(r8set(x, list(e = 4:6, a = -1:1)), "a")
+    expect_set(
+      r8set(x, list(d = c(9, 8, 7), a = 4:6)),
+      list(d = c(9, 8, 7), a = 4:6)
+    )
+    refused(r8set(x, list(d = c("x", "y", "z"), a = 4:6)), "d")
+    refused(r8set(x, list(d = c(9, 8, 7), a = -1:1)), "a")
+  }
+})
+
+test_that("r8validate() reports a column stored in another form than its type declares", {
+  skip_without_oracle()
+  Lab <- declare_in("stored", {
+    new_table_type(
+      "Lab",
+      columns = list(
+        id = column(type_integer()),
+        w = column(type_double()),
+        `a b` = column(type_factor(c("f", "m")))
+      )
+    )
+  })
+  good <- list(id = 1:2, w = c(1, 2), `a b` = factor(c("f", "m")))
+  held <- function(...) {
+    oracle_any_value(utils::modifyList(good, list(...)), "stored::Lab")
+  }
+  expect_no_error(r8validate(held()))
+  dat <- held(w = 1:2)
+  e <- refuses(r8validate(dat), "value_problems")
+  expect_identical(e[["problems"]][["code"]], "type_mismatch")
+  expect_identical(
+    conditionMessage(e),
+    paste0(
+      "`stored::Lab` has 1 invalid column. [value_problems]\n",
+      "  `w` [type_mismatch]\n",
+      "    `w` must be doubles, as its type declares, not integers.\n",
+      "  Suggestion: r8set(dat, values = list(w = dat$w)) stores it as its type declares"
+    )
+  )
+  # The form declared is a field of the condition as well.
+  expect_identical(
+    e[["problems"]][["expected"]],
+    "doubles, as its type declares"
+  )
+  # An expression other than a name stands in the call as the user wrote it.
+  visits <- list(lab = dat)
+  expect_match(
+    conditionMessage(refuses(r8validate(visits$lab), "value_problems")),
+    "r8set(visits$lab, values = list(w = visits$lab$w)) stores it",
+    fixed = TRUE
+  )
+  # The call suggested gives a valid table, and its message states the change.
+  y <- converted(r8set(dat, values = list(w = dat$w)))
+  expect_identical(y, Lab(id = 1:2, w = c(1, 2), `a b` = good[["a b"]]))
+  expect_no_error(r8validate(y))
+  two <- held(id = c(1, 2), `a b` = c("f", "m"))
+  e <- refuses(do.call(r8validate, list(two)), "value_problems")
+  expect_identical(e[["problems"]][["code"]], rep("type_mismatch", 2L))
+  expect_match(
+    conditionMessage(e),
+    "r8set(x, values = list(id = x$id, `a b` = x$`a b`)) stores them as their types declare",
+    fixed = TRUE
+  )
+  # Plain data held against the type is valid in every form that a call stores.
+  expect_no_error(r8validate(
+    data.frame(id = c(1, 2), w = 1:2, `a b` = c("f", "m"), check.names = FALSE),
+    type = Lab
+  ))
+})
+
 test_that("r8drop() gives a table without columns", {
   r <- Raven(a = 1:2, b = 3:4, c = 5:6)
   expect_identical(names(r8drop(r, "b")), c("a", "c"))
@@ -147,7 +277,10 @@ test_that("r8rename() gives columns other names, and their facts go with them", 
   refuses(r8rename(r, c("a", "a"), c("x", "y")), "index_repeated")
   refuses(r8rename(r, c("a", "b"), c("x", "x")), "name_repeated")
   refuses(r8rename(r, "a", NA_character_), "value_problems_argument")
-  refuses(r8rename(r, a, "z"), "index_reads_column")
+  # The hint of a bare column reads the promise's expression, API from R 4.6.
+  if (getRversion() >= "4.6.0") {
+    refuses(r8rename(r, a, "z"), "index_reads_column")
+  }
   # A refusal places an element from 1, as R counts, in its message and in
   # `received$at`.
   at_of <- function(expr) {
@@ -189,6 +322,82 @@ test_that("r8rename() gives columns other names, and their facts go with them", 
   refuses(
     r8rename(C(weight = 60, height = 1.6, id = 1L), "id", "number"),
     "rename_declared"
+  )
+})
+
+# A column that takes a declared name is stored as its declaration stores it,
+# with the message of a write. spec: R8/class-system#writes
+test_that("a rename to a declared name stores the column as a write stores it", {
+  Lab <- declare_in("taken", {
+    new_table_type(
+      "Lab",
+      columns = list(
+        id = column(type_integer()),
+        number = column(type_double(na = TRUE), required = FALSE),
+        count = column(type_integer(na = TRUE), required = FALSE),
+        arm = column(type_factor(c("a", "b"), na = TRUE), required = FALSE)
+      ),
+      open = TRUE
+    )
+  })
+  as_factor <- function(x) factor(x, levels = c("a", "b"))
+  cases <- list(
+    list("number", 4:6, c(4, 5, 6)),
+    list("count", c(4, 5, NA), c(4L, 5L, NA)),
+    list("arm", c("b", NA, "a"), as_factor(c("b", NA, "a")))
+  )
+  for (case in cases) {
+    name <- case[[1L]]
+    # A clean name differs from the name before by its case.
+    held <- function(n, v = case[[2L]]) {
+      do.call(
+        Lab,
+        c(list(id = 1:3), stats::setNames(list(v), n), list(z = 7:9))
+      )
+    }
+    z <- do.call(
+      Lab,
+      c(list(id = 1:3), stats::setNames(case[3L], name), list(z = 7:9))
+    )
+    x <- held("other")
+    X <- held(toupper(name))
+    for (call in list(
+      function(...) r8rename(x, "other", name, ...),
+      function(...) r8clean_names(X, ...)
+    )) {
+      messages <- 0L
+      y <- withCallingHandlers(call(), r8_conversion = function(m) {
+        messages <<- messages + 1L
+        invokeRestart("muffleMessage")
+      })
+      expect_identical(messages, 1L)
+      expect_identical(typeof(y[[name]]), typeof(case[[3L]]))
+      expect_identical(y, z)
+      expect_identical(unconverted(call(verbosity = 0L)), z)
+      expect_identical(r8hash(y), r8hash(z))
+      expect_identical(rbind(y, z)[[name]], rep(case[[3L]], 2L))
+      file <- withr::local_tempfile(fileext = ".r8d")
+      r8write(y, file, verbosity = 0L)
+      expect_identical(r8read(file, verbosity = 0L), z)
+    }
+    # `x` keeps its column, and a dry run signals no message.
+    expect_identical(x$other, case[[2L]])
+    unconverted(r8dry_run(r8rename(x, "other", name)))
+    # R's `NA` alone is the missing value of the declared type.
+    none <- unconverted(r8rename(held("other", c(NA, NA, NA)), "other", name))
+    expect_identical(none[[name]], rep(case[[3L]][NA_integer_], 3L))
+  }
+  # Two columns renamed at once have one message.
+  x <- Lab(id = 1:3, m = 4:6, n = c(1, 2, 3))
+  y <- converted(r8rename(x, c("m", "n"), c("number", "count")))
+  expect_identical(y, Lab(id = 1:3, number = c(4, 5, 6), count = 1:3))
+  refuses(
+    r8rename(Lab(id = 1:3, m = c("a", "z", "a")), "m", "arm"),
+    "value_problems"
+  )
+  refuses(
+    r8rename(Lab(id = 1:3, m = c(1.5, 2, 3)), "m", "count"),
+    "value_problems"
   )
 })
 

@@ -17,7 +17,8 @@ refused, naming the parameter to use.}
 \item{type}{Optional: A field type, such as \code{type_table(...)} or
 \code{type_vec(type_double())}, or an R8 type object.}
 
-\item{rules}{Optional List of \code{\link[=rule]{rule()}}: Rules over the rows of a table.}
+\item{rules}{Optional List of \code{\link[=rule]{rule()}}: Rules over the rows of a table.
+A call of \code{\link[=rule]{rule()}} written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::rule()} states R8's.}
 
 \item{complete}{Logical: Require every context and computed field of an R8 value to
 be present.}
@@ -28,9 +29,11 @@ be present.}
 \description{
 \code{r8validate(x)} checks an R8 value against its own type again, rules included: a
 value built by its constructor is valid, and one that other code changed in place
-may not be. With \code{type}, any object is held against a type, and with \code{rules}, a
-table against rules, with a table type too. What does not satisfy them is an
-error; \code{\link[=r8check]{r8check()}} reports it instead.
+may not be. A column or a field stored in another form than its type declares,
+such as integers for a double, is a problem of the value. With \code{type}, any
+object is held against a type, and with \code{rules}, a table against rules, with a
+table type too. What does not satisfy them is an error; \code{\link[=r8check]{r8check()}} reports it
+instead.
 }
 \examples{
 op <- options(r8.namespace = "demo")

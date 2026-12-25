@@ -29,7 +29,7 @@ test_that("a typed function checks and converts its arguments", {
   )
   expect_match(
     conditionMessage(e),
-    "The call has 2 type failures.",
+    "The call has 2 invalid values.",
     fixed = TRUE
   )
   expect_match(conditionMessage(e), "`lo` [type_mismatch]", fixed = TRUE)
@@ -131,7 +131,7 @@ test_that("a return type checks each return() and the last value", {
   e <- expect_error(pick(-1), class = "r8_error_value_problems_result")
   expect_match(
     conditionMessage(e),
-    "The result of `pick()` fails its return type. [value_problems_result]\n  the result [",
+    "`pick()` returned a result that fails its return type. The arguments passed their checks; the code of `pick()` must return a value of that type. [value_problems_result]\n  the result [",
     fixed = TRUE
   )
   # A vector result names its places as elements of the result, under the
@@ -147,7 +147,7 @@ test_that("a return type checks each return() and the last value", {
   expect_match(
     conditionMessage(e),
     paste0(
-      "The result of `several()` fails its return type. [value_problems_result]\n",
+      "`several()` returned a result that fails its return type. The arguments passed their checks; the code of `several()` must return a value of that type. [value_problems_result]\n",
       "  the result: 2 values at elements 1, 3 [below_min]"
     ),
     fixed = TRUE
@@ -1318,7 +1318,7 @@ test_that("a rule compares the column types of two tables", {
   # A list has no type of a column.
   nested <- x
   nested$l <- list(1, 2, 3)
-  expect_error(same(x, nested), "column `l` is a list", fixed = TRUE)
+  expect_error(same(x, nested), "not a list", fixed = TRUE)
 })
 
 test_that("a declared column type is compared with its constraints", {

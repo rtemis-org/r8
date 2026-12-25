@@ -274,7 +274,7 @@ refuse_argument <- function(arg, x, expected, column = NULL) {
 #' @param key Character or `r8_field_type`: The key of its type
 #'   (`rtemis_r8::arguments`), such as `"flag"`, or the type.
 #' @param facts Optional list: The facts of the key's suggestions: `of`, the
-#'   table's name in the call, for `"column_names"`.
+#'   parameter that takes the table, for `"column_names"`.
 #'
 #' @return `x` in its stored form, where the type takes it; otherwise signals
 #'   `value_problems_argument`.
@@ -729,6 +729,7 @@ r8_construct <- function(type_name, fields, variant = "", verbosity = 1L) {
 #'   refused, such as the constructor's.
 #' @param conform Logical: Whether `r8conform()` gave the fields.
 #' @param hide_values Logical: As `value_abort()` takes it.
+#' @param label,attempt Optional character: As `value_abort()` takes them.
 #'
 #' @return Does not return; signals `r8_value_error`.
 #'
@@ -747,10 +748,14 @@ construct_error <- function(
   table = FALSE,
   fun = NULL,
   conform = FALSE,
-  hide_values = FALSE
+  hide_values = FALSE,
+  label = NULL,
+  attempt = NULL
 ) {
   value_abort(
     res[["errors"]],
+    label = label,
+    attempt = attempt,
     inputs = inputs,
     table = table,
     assign_op = assign_op,

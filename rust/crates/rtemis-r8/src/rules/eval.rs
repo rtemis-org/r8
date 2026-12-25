@@ -1456,7 +1456,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
 
     /// The name of the type of `a`, a value of `ft`: the one that `ft` names,
     /// or the one that a value of `dyn()` or `subtype()` states.
-    fn type_name<'f>(&self, a: A, ft: &'f FieldType) -> Option<Cow<'f, QualifiedName>> {
+    pub(super) fn type_name<'f>(&self, a: A, ft: &'f FieldType) -> Option<Cow<'f, QualifiedName>> {
         match unwrap_option(ft) {
             FieldType::Named { name } => Some(Cow::Borrowed(name)),
             ft => Some(Cow::Owned(

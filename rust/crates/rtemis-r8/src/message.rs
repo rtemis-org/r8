@@ -225,9 +225,9 @@ pub fn maps_completed_text(nested: bool, count: u64, wall: f64, cpu: f64, host: 
 
 /// The text of a benchmark's result: its wall time, the CPU time of the
 /// process, its ratio to the wall time, the threads that R8's work may use,
-/// the most memory that the process held, and the languages of R8's work,
+/// the most memory that the process of the host held, and the languages of R8's work,
 /// where the expression ran a table function of R8:
-/// `r8bench(): 3.3 s, CPU 3.2 s (1.0 of 4 threads), memory peak 1.2 GiB, in Rust`.
+/// `r8bench(): 3.3 s, CPU 3.2 s (1.0 of 4 threads), peak memory of the R process 1.2 GiB, in Rust`.
 /// A time under 1 s is in milliseconds. `host` names the host's language.
 pub fn bench_result_text(
     wall: f64,
@@ -239,7 +239,12 @@ pub fn bench_result_text(
 ) -> String {
     let ratio = if wall > 0.0 { cpu / wall } else { 0.0 };
     let memory = peak
-        .map(|p| format!(", memory peak {}", crate::text::format_size(p)))
+        .map(|p| {
+            format!(
+                ", peak memory of the {host} process {}",
+                crate::text::format_size(p)
+            )
+        })
         .unwrap_or_default();
     let place = match engine {
         Some(Engine::Rust) => ", in Rust".to_string(),
@@ -484,7 +489,7 @@ mod tests {
         );
         assert_eq!(
             bench_result_text(3.31, 3.2, 4, Some(1_300_000_000), Some(Engine::Both), "R"),
-            "r8bench(): 3.3 s, CPU 3.2 s (1.0 of 4 threads), memory peak 1.21 GiB, in Rust and R"
+            "r8bench(): 3.3 s, CPU 3.2 s (1.0 of 4 threads), peak memory of the R process 1.21 GiB, in Rust and R"
         );
         assert_eq!(
             bench_result_text(0.05, 0.0, 1, None, None, "R"),

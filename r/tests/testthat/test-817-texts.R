@@ -80,11 +80,11 @@ test_that("keep_text_in names columns of the file", {
   bad(r8read_table(f, keep_text_in = c("crp", "crp")), "names `crp` twice")
   bad(
     r8read_table(f, keep_text_in = 1),
-    "`keep_text_in` fails its declared type."
+    "`keep_text_in` must be a character vector, not a numeric vector."
   )
   bad(
     r8read_table(f, keep_text_in = NA_character_),
-    "`keep_text_in` fails its declared type."
+    "`keep_text_in` has an invalid value."
   )
   g <- file_of("crp,crp.text", "1,a")
   bad(

@@ -12,6 +12,12 @@ file_of <- function(..., ext = ".csv", env = parent.frame()) {
   file
 }
 
+# The text of the line of a read without the time of the read, which the line
+# states from 0.2 s: on a machine in use, a read of a small file takes that long.
+untimed <- function(text) {
+  sub(", in [0-9.]+ m?s(?=\\.)", "", text, perl = TRUE)
+}
+
 labs_type <- function() {
   new_table_type(
     "Labs",

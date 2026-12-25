@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Opens version X.Y.Z on devel: writes it to the workspace crates, the
 # binding crate r8-r, and the R package R8, sets every
-# requirement between them to X.Y, and the pins of rtemis-r8-parser by
+# requirement between them to X.Y, the binding's requirements of rtemis-r8 and
+# rtemis-r8-io to X.Y.Z, so that no build takes the release that its
+# Cargo.lock names in place of the crates of R8_CRATES_PATH, and the pins of rtemis-r8-parser by
 # rtemis-r8 and rtemis-r8-macros to =X.Y.Z, refreshes rust/Cargo.lock, and gives
 # r/NEWS.md the version's heading: the heading of the development version at the
 # top takes the version's name, and a NEWS.md without one gains the heading. The
@@ -27,9 +29,9 @@ edit "s/^\(rtemis-r8 = {.*version = \"\)[^\"]*\"/\1$mm\"/" rust/crates/rtemis-r8
 edit "s/^\(rtemis-r8-macros = {.*version = \"\)[^\"]*\"/\1$mm\"/" rust/crates/rtemis-r8-api/Cargo.toml
 edit "s/^\(rtemis-r8 = {.*version = \"\)[^\"]*\"/\1$mm\"/" rust/crates/rtemis-r8-io/Cargo.toml
 edit "1,/^version = /s/^version = '.*'$/version = '$version'/" r/src/rust/Cargo.toml
-edit "s/^rtemis-r8 = '.*'$/rtemis-r8 = '$mm'/" r/src/rust/Cargo.toml
-edit "s/^\(rtemis-r8 = {.*version = '\)[^']*'/\1$mm'/" r/src/rust/Cargo.toml
-edit "s/^\(rtemis-r8-io = {.*version = '\)[^']*'/\1$mm'/" r/src/rust/Cargo.toml
+edit "s/^rtemis-r8 = '.*'$/rtemis-r8 = '$version'/" r/src/rust/Cargo.toml
+edit "s/^\(rtemis-r8 = {.*version = '\)[^']*'/\1$version'/" r/src/rust/Cargo.toml
+edit "s/^\(rtemis-r8-io = {.*version = '\)[^']*'/\1$version'/" r/src/rust/Cargo.toml
 edit "s/^Version: .*/Version: $version/" r/DESCRIPTION
 # The heading of r/NEWS.md: the development version at the top takes the
 # version's name.

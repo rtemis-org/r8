@@ -76,7 +76,10 @@ test_that("r8check() counts what each rule is in each row, and refuses nothing",
   expect_identical(p$message[1:2], c("dbp < sbp", "Patients are adults."))
   expect_identical(p$message[[4L]], "sbp / dbp > 1: division by zero")
   expect_match(p$message[[5L]], "the nearest column is `age`")
-  expect_match(p$message[[6L]], "found a string and a number")
+  expect_match(
+    p$message[[6L]],
+    "must compare .*: `ward` is a string, and `1` is a number"
+  )
   # The same of a raven, and the data are as they were.
   expect_identical(r8check(r8to_raven(x), rules = rules), r)
   expect_identical(x, visits())
@@ -289,8 +292,8 @@ test_that("foreign data are checked as they are", {
   x$parts <- list(1, "b")
   r <- r8check(x, rules = list(rule(a > 0), rule(wait > 1), rule(parts == 1)))
   expect_identical(r$rules$checked, c(2L, 0L, 0L))
-  expect_match(r$problems$message[[1L]], "is a `difftime`")
-  expect_match(r$problems$message[[2L]], "is a list")
+  expect_match(r$problems$message[[1L]], "not an object of class `difftime`")
+  expect_match(r$problems$message[[2L]], "not a list")
   twice <- setNames(data.frame(1:2, 3:4), c("a", "a"))
   expect_match(
     r8check(twice, rules = list(rule(a > 0)))$problems$message,

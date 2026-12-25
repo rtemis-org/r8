@@ -811,9 +811,10 @@ test_that("a field with a reserved name fails as a declaration, with its code an
   )
   expect_match(
     conditionMessage(e),
-    "name_reserved at /fields/0/name",
+    "choose another name [name_reserved]",
     fixed = TRUE
   )
+  expect_problem_at(e, "name_reserved at /fields/0/name")
 })
 
 test_that("a field's extensions are values of type_semi_structured(), each refused at its place", {
@@ -848,14 +849,20 @@ test_that("a field's extensions are values of type_semi_structured(), each refus
       given = list("a:m" = list(b = factor("a"))),
       at = "extension_value_invalid at /fields/0/extensions/a:m/b"
     ),
-    list(given = list(1), at = "declaration_not_read at /fields/0/extensions"),
-    list(given = TRUE, at = "declaration_not_read at /fields/0/extensions")
+    list(
+      given = list(1),
+      at = "declaration_not_read at /fields/0/extensions"
+    ),
+    list(
+      given = TRUE,
+      at = "declaration_not_read at /fields/0/extensions"
+    )
   )) {
     e <- expect_error(
       extended(bad$given),
       class = "r8_error_declaration_failed"
     )
-    expect_match(conditionMessage(e), bad$at, fixed = TRUE)
+    expect_problem_at(e, bad$at)
   }
   e <- expect_error(extended(list("a:v" = as.Date("2026-12-13"))))
   expect_match(
@@ -947,9 +954,10 @@ test_that("a type's version is a whole number from 1 that R's integers hold", {
         )
         expect_match(
           conditionMessage(e),
-          "a version starts at 1 [version_zero at /version]",
+          "a version starts at 1 [version_zero]",
           fixed = TRUE
         )
+        expect_problem_at(e, "version_zero at /version")
       }
       expect_match(
         r8to_json(declare_type(.Machine$integer.max)),
@@ -1200,10 +1208,11 @@ test_that("a fill policy is a struct field's, whose type admits an absent value"
       conditionMessage(e),
       paste(
         "column `c` has a fill policy, which the fields of a struct or a",
-        "struct variant take [resolve_position at /columns/0/resolve]"
+        "struct variant take [resolve_position]"
       ),
       fixed = TRUE
     )
+    expect_problem_at(e, "resolve_position at /columns/0/resolve")
     C <- new_struct(
       "C",
       fields = list(

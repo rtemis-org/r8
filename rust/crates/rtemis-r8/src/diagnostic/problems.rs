@@ -25,6 +25,7 @@ pub use site::{
     rule_suggestions,
 };
 
+use super::call::{call, reference};
 use crate::message::{group_digits, pluralize};
 use crate::problem::action::HostAction;
 use crate::problem::{Position, Problem, Segment, Syntax, and_list};
@@ -257,6 +258,25 @@ fn is_evaluated(code: &str) -> bool {
     matches!(code, "rule_violation" | "rule_error") || is_of_guarantee(code)
 }
 
+/// The codes of a value whose requirement and whose value given are each one
+/// phrase, which a headline states ([`Item::type_headline`]).
+const STATED: [&str; 14] = [
+    "above_max",
+    "below_min",
+    "missing_value",
+    "na_value",
+    "nan_value",
+    "not_a_level",
+    "not_finite",
+    "not_implementor",
+    "not_in_values",
+    "not_integer",
+    "not_subtype",
+    "out_of_range",
+    "type_mismatch",
+    "unknown_variant",
+];
+
 impl Item {
     /// What the problem is.
     pub fn kind(&self) -> ProblemKind {
@@ -328,7 +348,18 @@ impl Item {
             };
             // A check that the rule fails states the fault in its message.
             if !is_evaluated(e.code) {
-                item.note = Some(note()).filter(|m| !m.is_empty());
+                // A requirement is a sentence, and its hint a suggestion.
+                let must = match &e.problem {
+                    Some(Problem::Rule(f)) => f.requirement(s).map(|t| (t, f.hint_text(s))),
+                    _ => None,
+                };
+                item.note = match must {
+                    Some((text, hint)) => {
+                        item.fix = item.fix.or(hint);
+                        Some(sentence(&text))
+                    }
+                    None => Some(note()).filter(|m| !m.is_empty()),
+                };
                 item.expected = String::new();
                 return item;
             }
@@ -376,7 +407,19 @@ impl Item {
                 }
                 // The element of `all()` that fails, or each field that the rule read.
                 if let Some(x) = &d.inner {
-                    item.received = x.text(d.invariant.as_ref(), s);
+                    // The element's own place in the value, where the test reads
+                    // the failing element; a hidden element keeps no place.
+                    let own = item.place.is_some().then(|| x.path_in(seg)).flatten();
+                    let text = own
+                        .as_ref()
+                        .and_then(|_| x.described("", d.invariant.as_ref(), s));
+                    if let (Some(own), true) = (own, text.is_some()) {
+                        item.place = Some(s.path(&own));
+                        (item.row, item.element) = (false, false);
+                        item.received = text;
+                    } else {
+                        item.received = x.text(d.invariant.as_ref(), s);
+                    }
                 } else if let Some(x) = &d.element {
                     item.received = (!s.hides(x)).then(|| s.shown(x));
                 } else {
@@ -413,6 +456,7 @@ impl Item {
             return item;
         }
         let Some(problem) = &e.problem else {
+            item.state(&e.message, e, s);
             return item;
         };
         // A missing cell states its form: in every row of a column, in every
@@ -426,6 +470,16 @@ impl Item {
             Problem::Present(ty) => Some(crate::problem::present_text(ty, e.noun, every, s)),
             _ => problem.expected(e.noun, s),
         };
+        // One sentence states the form declared and the form held.
+        if let (Problem::Stored(_), Some(x), Some(held)) = (problem, &expected, &item.received) {
+            item.note = Some(sentence(&format!(
+                "{} must be {x}, not {held}",
+                item.subject
+            )));
+            item.expected = String::new();
+            item.received = None;
+            return item;
+        }
         if let Some(x) = expected {
             item.expected = x;
             item.nearest = e
@@ -499,7 +553,7 @@ impl Item {
             }
             Problem::UnknownType(t) => {
                 item.expected = "a value of a registered type".to_string();
-                item.received = Some(format!("a value of `{t}`"));
+                item.received = Some(super::facts::value_words(&t.to_string()));
             }
             Problem::RepeatedValue => {
                 // A cell of a table's column, whose path names the column, or an
@@ -515,19 +569,127 @@ impl Item {
                 }
                 .to_string();
             }
-            Problem::Text(t) => item.expected = t.clone(),
+            Problem::Text(t) => item.state(t, e, s),
             Problem::Quoted { text, withheld } => {
-                item.expected = crate::problem::quoted(text, withheld, s).to_string();
+                item.state(crate::problem::quoted(text, withheld, s), e, s);
             }
-            Problem::Typed(p) => item.expected = p.text(s),
+            Problem::Typed(p) => item.state(&p.text(s), e, s),
+            Problem::UnnamedType(x) => {
+                let text = match host_path(seg, s) {
+                    Some(member) => x.sentence_of(&member),
+                    None => x.to_string(),
+                };
+                item.state(&text, e, s);
+            }
             // A computed field's fault or error of evaluation.
             Problem::Rule(_) | Problem::Evaluation(_) => {
-                item.expected = problem.sentence(&[], None, None, None, s);
+                item.state(&problem.sentence(&[], None, None, None, s), e, s);
             }
             _ => {}
         }
         item
     }
+
+    /// Writes the problem `e`, whose text `text` is a whole sentence, as the
+    /// item's note, which a message prints without a label, and its action as
+    /// the item's fix. The text states what was given, so that the item has no
+    /// line `Expected:` or `Received:`. Beside a value found, the text is what
+    /// the value must be, the line `Expected:`; the class of a refused column
+    /// is a part of the text.
+    /// spec: R8/class-system#validation-messages
+    fn state(&mut self, text: &str, e: &ValueError, s: &dyn Syntax) {
+        if e.found.is_some() && e.code != "column_type" {
+            self.expected = text.to_string();
+            return;
+        }
+        self.note = Some(sentence(text)).filter(|t| !t.is_empty());
+        self.expected = String::new();
+        self.received = None;
+        if self.fix.is_none() {
+            self.fix = (e.suggestion.as_ref().map(|a| a.text(s)))
+                .or_else(|| column_fix(e, s))
+                .or_else(|| document_fix(e, s));
+        }
+    }
+
+    /// The headline of the item alone, a value that fails its declared type:
+    /// what it must be and what was given, `` `min` must be an integer, not
+    /// 1.5. ``, for a code of [`STATED`] of the whole value; otherwise
+    /// `` `min` has an invalid value. ``, whose lines state the rest.
+    /// spec: R8/class-system#validation-messages
+    fn type_headline(&self) -> String {
+        let stated = STATED.contains(&self.code.as_str());
+        if !stated || self.place.is_some() || self.expected.is_empty() {
+            return format!("{} has an invalid value.", self.subject);
+        }
+        let not = (self.received.iter())
+            .map(|r| format!(", not {r}"))
+            .collect::<String>();
+        format!("{} must be {}{not}.", self.subject, self.expected)
+    }
+
+    /// What the value must be, or the whole sentence of a problem that has no
+    /// such part: the column `expected` of the problems of a condition.
+    pub(crate) fn requirement(self) -> String {
+        match self.note {
+            Some(note) if self.expected.is_empty() && !self.rule => note,
+            _ => self.expected,
+        }
+    }
+}
+
+/// `text -> sentence`: `text` with a capital first letter and a final period.
+/// A text that begins with code or a digit keeps its first character.
+pub(super) fn sentence(text: &str) -> String {
+    let mut rest = text.chars();
+    let Some(first) = rest.next() else {
+        return String::new();
+    };
+    let end = if text.ends_with('.') { "" } else { "." };
+    format!("{}{}{end}", first.to_ascii_uppercase(), rest.as_str())
+}
+
+/// `(error, syntax) -> suggestion`: the call that writes a document with the
+/// type and the versions that `e`, of a document without one of them, misses;
+/// `None` for another problem.
+fn document_fix(e: &ValueError, s: &dyn Syntax) -> Option<String> {
+    (e.code == "document_form" && matches!(e.path.as_str(), "/$type" | "/$types")).then(|| {
+        format!(
+            "{} writes a document that {} reads",
+            s.call(&call("R8::to_json", &[("x", reference("x"))])),
+            s.function("R8::from_json")
+        )
+    })
+}
+
+/// `(error, syntax) -> suggestion`: the call that gives a column of the vector
+/// that `e`, a column of no kind that R8 holds, was given; `None` for a class
+/// without one and for another problem.
+pub(crate) fn column_fix(e: &ValueError, s: &dyn Syntax) -> Option<String> {
+    let (Some(Shown::Class(class)), "column_type") = (&e.found, e.code) else {
+        return None;
+    };
+    let last = e.segments.len().saturating_sub(1);
+    let column = s.path(&e.segments[last..]);
+    let plain = column.strip_prefix('`').and_then(|c| c.strip_suffix('`'));
+    let argument = plain.unwrap_or(&column);
+    Some(column_from(class)?.replace("(x", &format!("({argument}")))
+}
+
+/// The words that name the function which gives a column of the vector of
+/// the class `class`; `None` for another class. The classes are R's, which
+/// name no class of another host.
+fn column_from(class: &str) -> Option<&'static str> {
+    Some(match class {
+        "difftime" => {
+            "as.numeric(x, units = \"hours\") gives numbers, and r8set(unit = ) then records their unit"
+        }
+        "integer64" => "as.character(x) gives its digits, and as.numeric(x) its numbers up to 2^53",
+        "units" => "as.numeric(x) gives its numbers, and r8set(unit = ) then records their unit",
+        "POSIXlt" => "as.POSIXct(x) gives a column",
+        "haven_labelled" => "haven::as_factor(x) gives a factor",
+        _ => return None,
+    })
 }
 
 /// A path written as code, without its quotes.
@@ -636,7 +798,11 @@ pub fn group(items: &[Item]) -> Vec<Group> {
     // The headline states the problems that an `error_limit` item counts.
     for it in items.iter().filter(|i| i.problems_total.is_none()) {
         let at = out.iter().position(|g| {
-            g.subject == it.subject && g.code == it.code && g.expected == it.expected
+            g.subject == it.subject
+                && g.code == it.code
+                && g.expected == it.expected
+                // Two sentences of one code differ; the notes of one rule do not.
+                && (it.rule || g.note == it.note)
         });
         let g = match at {
             Some(i) => &mut out[i],
@@ -870,7 +1036,7 @@ pub fn headline(what: Option<&str>, label: &str, from: Option<&str>, items: &[It
         {
             pluralize(t as u64, "invalid field", "invalid fields")
         } else {
-            pluralize(t as u64, "type failure", "type failures")
+            pluralize(t as u64, "invalid value", "invalid values")
         });
     }
     parts.extend(rule_parts(items, if table { "column" } else { "field" }));
@@ -918,7 +1084,7 @@ fn listed(items: &[Item]) -> (Vec<Item>, Option<u64>) {
 
 /// The headline of the problems of a typed function's result, the function
 /// `label` written as code, of the impl `from` where a method gives it: one
-/// sentence, ``The result of `g2()` fails its return type.``, whatever the
+/// sentence, `` `g2()` returned a result that fails its return type.``, whatever the
 /// number or kind of the problems, which the lines of [`detail`] give; and for
 /// the guarantees, checked once the type holds, ``The result of `g2()` breaks
 /// its guarantee `size`.``, or ``breaks 2 of its guarantees.`` Where none is
@@ -927,15 +1093,25 @@ fn listed(items: &[Item]) -> (Vec<Item>, Option<u64>) {
 /// spec: R8/class-system#validation-messages
 pub fn result_headline(label: &str, from: Option<&str>, items: &[Item]) -> String {
     let of = from.map_or_else(|| label.to_string(), |f| format!("{label} from {f}"));
+    let by = from.map_or_else(String::new, |f| format!(" from {f}"));
+    let code = from.unwrap_or(label);
     if !items.iter().any(|i| i.kind() == ProblemKind::Guarantee) {
-        return format!("The result of {of} fails its return type.");
+        return format!(
+            "{label} returned a result{by} that fails its return type. The arguments passed their checks; the code of {code} must return a value of that type."
+        );
     }
     match guarantees(items, "guarantee_violation")[..] {
         [] => {}
-        [one] => return format!("The result of {of} breaks its {one}."),
+        [one] => {
+            return format!(
+                "{label} returned a result{by} that breaks its {one}. The arguments passed their checks; the code of {code} must return a result that meets the guarantee."
+            );
+        }
         ref several => {
             let n = group_digits(several.len() as u64);
-            return format!("The result of {of} breaks {n} of its guarantees.");
+            return format!(
+                "{label} returned a result{by} that breaks {n} of its guarantees. The arguments passed their checks; the code of {code} must return a result that meets each guarantee."
+            );
         }
     }
     let what = guarantees_text(guarantees(items, "guarantee_error").len() as u64);
@@ -975,11 +1151,11 @@ pub fn of_result(items: &mut [Item]) {
 
 /// The headline of the problems `items` of the arguments of a call of the
 /// function `label`, written as code, which names the arguments and the kind of
-/// the problem, and the function for its guarantees alone: `` `n_threads`
-/// fails its declared type. ``, `` `n` is required. `` for a missing argument,
+/// the problem, and the function for its guarantees alone: `` `n_threads` must
+/// be an integer, not 1.5. ``, `` `n` is required. `` for a missing argument,
 /// `` `n` violates a rule. ``, `` `rownames_to` and `drop_rownames` violate a
-/// cross-argument rule. ``, `The call has 2 type failures.`, and `The call has
-/// 3 problems: 1 type failure, 1 missing argument, and 1 rule violation.`
+/// cross-argument rule. ``, `The call has 2 invalid values.`, and `The call has
+/// 3 problems: 1 invalid value, 1 missing argument, and 1 rule violation.`
 pub fn arguments_headline(label: &str, items: &[Item], s: &dyn Syntax) -> String {
     let (listed, found) = listed(items);
     let items = &listed[..];
@@ -995,7 +1171,7 @@ pub fn arguments_headline(label: &str, items: &[Item], s: &dyn Syntax) -> String
     if let [i] = items {
         return match i.kind() {
             ProblemKind::Type if missing(i) => format!("{} is required.", i.subject),
-            ProblemKind::Type => format!("{} fails its declared type.", i.subject),
+            ProblemKind::Type => i.type_headline(),
             ProblemKind::InvalidRule => format!("{} fails its check.", i.subject),
             ProblemKind::Rule => match i.reads.first() {
                 Some(a) => format!("{} violates a rule.", s.name(a)),
@@ -1012,7 +1188,7 @@ pub fn arguments_headline(label: &str, items: &[Item], s: &dyn Syntax) -> String
     let absent = items.iter().filter(|i| missing(i)).count();
     let mut parts = Vec::new();
     if types > 0 {
-        parts.push(pluralize(types as u64, "type failure", "type failures"));
+        parts.push(pluralize(types as u64, "invalid value", "invalid values"));
     }
     if absent > 0 {
         parts.push(pluralize(
@@ -1044,13 +1220,14 @@ pub fn arguments_headline(label: &str, items: &[Item], s: &dyn Syntax) -> String
     }
 }
 
-/// The headline of the problems `items` of options: `` `r8.math` fails its
-/// declared type. `` for one, and `2 options fail their declared types.`
+/// The headline of the problems `items` of options: `` `r8.math` must be a
+/// string, not a logical vector. `` for one, and `2 options have invalid
+/// values.`
 pub fn options_headline(items: &[Item]) -> String {
     match items {
-        [i] => format!("{} fails its declared type.", i.subject),
+        [i] => i.type_headline(),
         _ => format!(
-            "{} fail their declared types.",
+            "{} have invalid values.",
             pluralize(items.len() as u64, "option", "options")
         ),
     }
@@ -1109,6 +1286,42 @@ pub fn suggestions(groups: &[Group]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A problem that is a whole sentence prints without a label, with its action
+    /// as a suggestion; two sentences of one code at one subject are two groups.
+    /// spec: R8/class-system#validation-messages
+    #[test]
+    fn a_whole_sentence_is_a_note_without_a_label() {
+        use crate::problem::r::RSyntax;
+        let e = |text: &str, action: Option<&str>| ValueError {
+            code: "matrix_form",
+            segments: vec![Segment::Field("x".into())],
+            problem: Some(Problem::Text(text.into())),
+            suggestion: action.map(|a| a.to_string().into()),
+            ..Default::default()
+        };
+        let errors = [
+            e("a matrix must have two dimensions, not 3", None),
+            e("`data` must be an array", Some("give an array")),
+        ];
+        let items = errors.each_ref().map(|e| Item::of(e, &RSyntax));
+        let groups = group(&items);
+        assert_eq!(
+            detail(&groups),
+            "  `x` [matrix_form]\n    A matrix must have two dimensions, not 3.\n  \
+             `x` [matrix_form]\n    `data` must be an array."
+        );
+        assert_eq!(suggestions(&groups), ["give an array"]);
+        let [first, _] = items;
+        assert_eq!(
+            first.requirement(),
+            "A matrix must have two dimensions, not 3."
+        );
+        assert_eq!(
+            errors[1].sentence(&RSyntax).as_deref(),
+            Some("`x`: `data` must be an array; give an array.")
+        );
+    }
 
     /// An integer beyond R8's integers in a semi-structured value suggests
     /// a double of its value at its whole path; one of `type_integer()`
@@ -1174,6 +1387,20 @@ mod tests {
         };
         assert_eq!(Item::of(&e, &RSyntax).note, Some(fault.sentence(&RSyntax)));
         assert_ne!(Some(e.message.clone()), Item::of(&e, &RSyntax).note);
+        // A requirement is a sentence, and its hint a suggestion.
+        let fault = Fault::wrong(Shape::Place, "a rule of a table", "must read", "one row")
+            .hint("use the rule in a filter");
+        let e = ValueError {
+            code: "rule_aggregate",
+            problem: Some(Problem::Rule(Box::new(fault))),
+            ..e
+        };
+        let item = Item::of(&e, &RSyntax);
+        assert_eq!(
+            item.note.as_deref(),
+            Some("A rule of a table must read one row.")
+        );
+        assert_eq!(item.fix.as_deref(), Some("use the rule in a filter"));
     }
 
     /// A value with more problems than its validation lists: the headline
@@ -1208,19 +1435,19 @@ mod tests {
         assert_eq!(
             headline(None, "`x`", None, &items),
             format!(
-                "`x` has {n} problems; the first {ERROR_LIMIT} are listed: {ERROR_LIMIT} type failures."
+                "`x` has {n} problems; the first {ERROR_LIMIT} are listed: {ERROR_LIMIT} invalid values."
             )
         );
         assert_eq!(
             headline(Some("Cannot write"), "`x`", None, &items),
             format!(
-                "Cannot write `x`: {n} problems; the first {ERROR_LIMIT} are listed: {ERROR_LIMIT} type failures."
+                "Cannot write `x`: {n} problems; the first {ERROR_LIMIT} are listed: {ERROR_LIMIT} invalid values."
             )
         );
         assert_eq!(
             arguments_headline("`f()`", &items, &crate::problem::Neutral),
             format!(
-                "The call has {n} problems; the first {ERROR_LIMIT} are listed: {ERROR_LIMIT} type failures."
+                "The call has {n} problems; the first {ERROR_LIMIT} are listed: {ERROR_LIMIT} invalid values."
             )
         );
         let groups = group(&items);
@@ -1658,7 +1885,7 @@ mod tests {
         use crate::problem::Neutral;
         assert_eq!(
             arguments_headline("`f()`", &[typed("n_threads")], &Neutral),
-            "`n_threads` fails its declared type."
+            "`n_threads` must be an integer at least 1, not 0."
         );
         assert_eq!(
             arguments_headline("`f()`", &[rule(&["n"], None)], &Neutral),
@@ -1674,7 +1901,7 @@ mod tests {
         );
         assert_eq!(
             arguments_headline("`f()`", &[typed("a"), typed("b")], &Neutral),
-            "The call has 2 type failures."
+            "The call has 2 invalid values."
         );
         assert_eq!(
             arguments_headline(
@@ -1682,7 +1909,7 @@ mod tests {
                 &[typed("a"), rule(&["n"], None), rule(&["lo", "hi"], None)],
                 &Neutral
             ),
-            "The call has 3 problems: 1 type failure, 1 rule violation, and 1 cross-argument rule violation."
+            "The call has 3 problems: 1 invalid value, 1 rule violation, and 1 cross-argument rule violation."
         );
         assert_eq!(
             headline(None, "`global::S`", None, &[rule(&["lo", "hi"], None)]),
@@ -1722,11 +1949,11 @@ mod tests {
         );
         assert_eq!(
             options_headline(&[typed("r8.math")]),
-            "`r8.math` fails its declared type."
+            "`r8.math` must be an integer at least 1, not 0."
         );
         assert_eq!(
             options_headline(&[typed("r8.math"), typed("r8.table_style")]),
-            "2 options fail their declared types."
+            "2 options have invalid values."
         );
     }
 
@@ -1771,11 +1998,11 @@ mod tests {
         );
         assert_eq!(
             result_headline("`g2()`", None, &[]),
-            "The result of `g2()` fails its return type."
+            "`g2()` returned a result that fails its return type. The arguments passed their checks; the code of `g2()` must return a value of that type."
         );
         assert_eq!(
             result_headline("`f()`", Some("its method for `ty11::A`"), &[]),
-            "The result of `f()` from its method for `ty11::A` fails its return type."
+            "`f()` returned a result from its method for `ty11::A` that fails its return type. The arguments passed their checks; the code of its method for `ty11::A` must return a value of that type."
         );
     }
 }

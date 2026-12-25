@@ -31,7 +31,7 @@
   value Pane { window: Window { base: Range { lo: 0.0, hi: 10.0, unit: None }, label: "w" }, number: 1 }
   document {"$type":"demo::Pane","$types":{"demo::Pane":1},"$declarations":{"demo::Pane":"sha256:ce1df8923500c775bc76234cc7a9fce0dbee802861d5ff6ca31a57fc7b444ec6"},"lo":0,"hi":10,"unit":null,"label":"w","number":1}
 == pane label repeated
-  error document_json at "" rule None index None: not a JSON document: members 3 and 4 of an object have one name; the members of an object have distinct names at line 1 column 80
+  error document_json at "" rule None index None: the text must be a JSON document: members 3 and 4 of an object have one name; the members of an object have distinct names at line 1 column 80
     sentence None
     fix None
 == pane number 2.0

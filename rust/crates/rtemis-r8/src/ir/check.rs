@@ -139,6 +139,19 @@ impl DeclError {
         default_invalid_error(path, name, why)
     }
 
+    /// [`DeclError::default_refused`] for a default of one value, whose
+    /// message names no element of it.
+    #[doc(hidden)]
+    pub fn default_of_one_refused(
+        path: &str,
+        name: &str,
+        e: &crate::validate::ValueError,
+    ) -> DeclError {
+        let mut e = e.clone();
+        e.message = e.message.replacen("`/0` ", "The value ", 1);
+        DeclError::default_refused(path, name, &e)
+    }
+
     /// `(path, name, error) -> DeclError`: `default_invalid` for the default at
     /// `path` of the field, the parameter, or the column `name`, which the check
     /// of a host's value refuses with `e`; a value that `type_semi_structured()`
@@ -230,6 +243,122 @@ pub fn problem_line(message: &str, code: &str, path: &str) -> String {
     } else {
         format!("{message} [{code} at {path}]")
     }
+}
+
+/// `(message, code, path, syntax) -> line`: [`problem_line`] in the syntax of
+/// a host. R's gives the place before the message in words, counted from 1:
+/// `rule 1: ` for `/rules/0`, and `field 2: ` for `/fields/1` where the
+/// message names nothing in backticks or its rule by position. A message of an
+/// element of a default or of an extension names the element. Another syntax
+/// gives the pointer.
+pub(crate) fn problem_line_in(
+    message: &str,
+    code: &str,
+    path: &str,
+    s: &dyn crate::problem::Syntax,
+) -> String {
+    if s.notation() != crate::problem::Notation::R {
+        return problem_line(message, code, path);
+    }
+    problem_line(&placed_message(message, path), code, "")
+}
+
+/// `(message, path) -> message`: the message of the problem at `path` of a
+/// declaration with its place in R's words, counted from 1
+/// ([`problem_line_in`]).
+fn placed_message(message: &str, path: &str) -> String {
+    let tokens: Vec<&str> = path.split('/').skip(1).collect();
+    let mut message = message.to_string();
+    // The place within a default or an extension's value, whose own name the
+    // message holds.
+    let within = (tokens
+        .iter()
+        .position(|t| matches!(*t, "default" | "extensions")))
+    .map(|i| i + 1 + usize::from(tokens[i] == "extensions"))
+    .and_then(|i| tokens.get(i..))
+    .unwrap_or_default();
+    if !within.is_empty() {
+        let access: String = within
+            .iter()
+            .map(|t| match t.parse::<u64>() {
+                Ok(at) => format!("[[{}]]", at + 1),
+                Err(_) => format!("[[\"{}\"]]", t.replace("~1", "/").replace("~0", "~")),
+            })
+            .collect();
+        let named = format!("is invalid: `{access}` ");
+        message = message.replacen(&format!("is invalid: `/{}` ", within.join("/")), &named, 1);
+        if tokens.contains(&"extensions") {
+            message = message.replacen("is invalid: The value ", &named, 1);
+        }
+    }
+    // What a default must be, in one clause.
+    if message.starts_with("the default of ")
+        && let Some((of, must)) = message.split_once(" is invalid: The value must ")
+    {
+        let must = must.strip_suffix('.').unwrap_or(must);
+        message = format!("{of} must {}", must.replacen("; found ", ", not ", 1));
+    }
+    let mut places: Vec<String> = Vec::new();
+    for pair in tokens.windows(2) {
+        let Ok(at) = pair[1].parse::<u64>() else {
+            continue;
+        };
+        let (noun, named) = match pair[0] {
+            "rules" => ("rule", false),
+            "ensures" => ("guarantee", false),
+            "variants" => ("variant", true),
+            "fields" => ("field", true),
+            "columns" => ("column", true),
+            "params" => ("parameter", true),
+            _ => continue,
+        };
+        let place = format!("{noun} {}", at + 1);
+        // A message that names its rule states the position itself.
+        let own = [" ", ","].map(|after| format!("{place}{after}"));
+        let states = noun == "rule" && own.iter().any(|p| message.contains(p));
+        if !(states || named && message.contains('`')) {
+            places.push(place);
+        }
+        // What an expression holds is no place of the declaration.
+        if !named {
+            break;
+        }
+    }
+    if places.is_empty() {
+        message
+    } else {
+        format!("{}: {message}", places.join(", "))
+    }
+}
+
+/// The problems `errors` of a declaration as rows of a record, for a handler:
+/// the code, the path, a JSON Pointer into the declaration, and the message in
+/// the syntax `s`, with its place in R's words, and in the neutral syntax.
+pub(crate) fn problem_rows(
+    errors: &[DeclError],
+    s: &dyn crate::problem::Syntax,
+) -> Vec<crate::diagnostic::ProblemRow> {
+    let message = |e: &DeclError| match s.notation() {
+        crate::problem::Notation::R => placed_message(&e.message_in(s), &e.path),
+        _ => e.message_in(s),
+    };
+    errors
+        .iter()
+        .map(|e| crate::diagnostic::ProblemRow {
+            code: e.code.to_string(),
+            path: e.path.clone(),
+            rule: None,
+            rule_index: None,
+            message: message(e),
+            neutral_message: e.message_in(&crate::problem::Neutral),
+            expected: String::new(),
+            place: Vec::new(),
+            suggestion: None,
+            hint: None,
+            diagnosis: None,
+            hidden: false,
+        })
+        .collect()
 }
 
 /// `errors -> text`: the problems `errors` of a declaration, one
@@ -2299,6 +2428,44 @@ mod tests {
     /// Each problem is one line: its message, then its code and its path in
     /// brackets, the path left out where empty; the lines follow the
     /// problems' order.
+    #[test]
+    fn a_line_in_rs_syntax_counts_places_from_1() {
+        use crate::problem::Neutral;
+        use crate::problem::r::RSyntax;
+        let line = |m: &str, path: &str| problem_line_in(m, "code", path, &RSyntax);
+        assert_eq!(
+            line("`m` is no field", "/rules/0"),
+            "rule 1: `m` is no field [code]"
+        );
+        assert_eq!(
+            line("the defaults violate rule 1 at n = 0", "/methods/0/rules/0"),
+            "the defaults violate rule 1 at n = 0 [code]"
+        );
+        // An element of a default or of an extension.
+        let level = "the default of `v` is invalid: `/0` must be a level";
+        assert_eq!(
+            line(level, "/fields/0/default/0"),
+            "the default of `v` is invalid: `[[1]]` must be a level [code]"
+        );
+        assert_eq!(
+            line(
+                "the value of extension `a:m` is invalid: The value must be a text",
+                "/fields/0/extensions/a:m/b"
+            ),
+            "the value of extension `a:m` is invalid: `[[\"b\"]]` must be a text [code]"
+        );
+        // What a default of one value must be, in one clause.
+        let one = "the default of `v` is invalid: The value must be at least 1; found 0.";
+        assert_eq!(
+            line(one, "/fields/0/default"),
+            "the default of `v` must be at least 1, not 0 [code]"
+        );
+        assert_eq!(
+            problem_line_in(level, "code", "/fields/0/default/0", &Neutral),
+            format!("{level} [code at /fields/0/default/0]")
+        );
+    }
+
     #[test]
     fn each_problem_is_one_line_of_its_message_code_and_path() {
         let errors = [

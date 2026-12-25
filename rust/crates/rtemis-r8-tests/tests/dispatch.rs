@@ -894,7 +894,12 @@ fn a_call_without_a_method_names_the_function_and_the_conversions() {
     };
     // R exports `to_raven()` as `r8to_raven()`, which `From` serves too.
     let served = text("to_raven");
-    assert!(served.contains("`r8to_raven()`"), "{served}");
+    assert!(
+        served.starts_with(
+            "`x` must be a data frame, a named list of columns, or an R8 table, not a list."
+        ),
+        "{served}"
+    );
     assert!(served.contains("through `From`: frame"), "{served}");
     assert!(served.contains("Suggestion: r8to_raven(x)"), "{served}");
     let other = text("columns");

@@ -353,7 +353,7 @@ impl Refusal for UnpivotRefusal {
                 s.name("columns")
             ),
             UnpivotRefusal::LabelsRequired { .. } => format!(
-                "{} is required where {} is a list.",
+                "{} must be given where {} is a list.",
                 s.name("labels"),
                 s.name("columns")
             ),
@@ -455,10 +455,14 @@ impl Refusal for UnpivotRefusal {
                 "entries of one length: the stacked columns of one label at one place in each"
                     .to_string()
             }
-            UnpivotRefusal::LabelsRequired { .. } => format!(
-                "{}, a label for each place of the columns of an entry",
-                s.name("labels")
-            ),
+            UnpivotRefusal::LabelsRequired { entries } => {
+                let example = labels_from(entries)
+                    .map(|l| format!(", such as {}", s.call(&CallExpr::from(l))));
+                format!(
+                    "one label for each position in the list's entries{}",
+                    example.unwrap_or_default()
+                )
+            }
             UnpivotRefusal::LabelsLength {
                 columns, entries, ..
             } => format!(
@@ -619,27 +623,20 @@ impl Refusal for UnpivotRefusal {
                 crate::name::nearest_clause(name, n)
             ))],
             UnpivotRefusal::LabelsRequired { entries } => {
-                let mut out = Vec::new();
-                if let Some(labels) = labels_from(entries) {
-                    let columns =
-                        CallExpr::record(entries.iter().map(|(e, c)| (e.clone(), CallExpr::from(c.as_slice()))));
-                    out.push(Suggestion::call(
-                        call(
-                            "R8::unpivot",
-                            &[
-                                ("x", reference("x")),
-                                ("columns", columns),
-                                ("labels", CallExpr::from(labels)),
-                            ],
-                        ),
-                        "labels each place by the end that its columns' names share",
-                    ));
-                }
-                out.push(Suggestion::words(format!(
-                    "give {}, the names of the rows of each place of the entries' columns, in their order, which are the levels of the names column",
-                    s.name("labels")
-                )));
-                out
+                vec![Suggestion::words(match labels_from(entries) {
+                    Some(labels) => format!(
+                        "add {} to the call: the endings that the columns' names share",
+                        crate::diagnostic::messages::named_argument(
+                            s,
+                            "labels",
+                            &CallExpr::from(labels)
+                        )
+                    ),
+                    None => format!(
+                        "add {} to the call, one for each position, which the names column of the result holds",
+                        s.name("labels")
+                    ),
+                })]
             }
             UnpivotRefusal::LabelEmpty { .. } => vec![Suggestion::words(
                 "give each stacked column a label of one character or more",

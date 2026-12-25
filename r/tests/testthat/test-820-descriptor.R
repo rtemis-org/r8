@@ -204,9 +204,9 @@ test_that("a read by a descriptor refuses each option of a read of the cells, an
     expect_match(
       conditionMessage(e),
       paste0(
-        "the read of `",
+        "has no effect where `",
         f,
-        "` takes its descriptor `",
+        "` is read with its descriptor `",
         basename(f),
         ".r8h`"
       ),
@@ -220,7 +220,7 @@ test_that("a read by a descriptor refuses each option of a read of the cells, an
   expect_s3_class(e, "r8_argument_error")
   expect_match(
     conditionMessage(e),
-    "Received: a table type of no name",
+    "Received: a type_table()",
     fixed = TRUE
   )
   expect_message(
@@ -319,13 +319,21 @@ test_that("a write without a descriptor keeps the descriptor beside the file, an
   expect_identical(
     m[[2L]],
     paste0(
-      sprintf("The descriptor `%s.r8h` is kept beside `%s`: ", f, f),
+      sprintf(
+        "The descriptor `%s.r8h` (the column types that an earlier write wrote) is kept beside `%s`: ",
+        f,
+        f
+      ),
       sprintf(
         "a read of `%s` takes it, and refuses cells other than those it ",
         f
       ),
       "describes. [descriptor_kept]\n",
-      sprintf("  Suggestion: r8write_table(x, \"%s\", descriptor = TRUE, ", f),
+      # The path as a string of R code, whose backslashes on Windows are escaped.
+      sprintf(
+        "  Suggestion: r8write_table(x, %s, descriptor = TRUE, ",
+        encodeString(f, quote = "\"")
+      ),
       "overwrite = TRUE) writes the descriptor of these cells;\n",
       sprintf("              remove `%s.r8h`\n", f)
     )

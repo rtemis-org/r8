@@ -1,115 +1,109 @@
-//! The caller's expressions of the arguments of the call that a body of R8
-//! runs, read only when a refusal is written, so that a suggestion writes the
-//! call as the caller wrote it: `r8set(dat, ...)` for `r8set(x, ...)`.
-//!
-//! [`Frame`] holds the frame of the R function whose body runs
-//! (`R_GetCurrentEnv()` as the body starts); [`argument()`] reads it only
-//! while it is the current frame, so a refusal written in another function's
-//! frame, such as an R function that a rule calls, keeps the parameters'
-//! names.
+//! The caller's expressions of the arguments of the user's call of a function
+//! of R8, read only when a refusal or a message is written, so that a
+//! suggestion writes the call as the caller wrote it: `r8set(dat, ...)` for
+//! `r8set(x, ...)`. A record written in the frame of a function outside R8,
+//! such as one that a rule calls, keeps the parameters' names.
 //!
 //! spec: R8/cleanup#the-calls-of-suggestions
 
 use std::borrow::Cow;
-use std::cell::RefCell;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicPtr, Ordering};
 
 use extendr_api::Result;
 use extendr_api::prelude::*;
-use extendr_ffi::{CAR, CDR, R_GetCurrentEnv, R_MissingArg, R_NilValue, SEXP, SEXPTYPE};
+use extendr_ffi::{
+    CAR, CDR, R_BaseEnv, R_MissingArg, R_NilValue, R_compute_identical, Rboolean, SEXP, SEXPTYPE,
+};
 use rtemis_r8::diagnostic::call::{CallExpr, caller_code, data_object, member, variable};
+use rtemis_r8::diagnostic::messages::declaration::{HintedWords, hinted_argument};
 use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
 use rtemis_r8::ir::FieldType;
 use rtemis_r8::problem::r::r_member_object;
-use rtemis_r8::problem::{RSyntax, Segment};
+use rtemis_r8::problem::{RSyntax, Segment, Syntax};
 use rtemis_r8::table::part::Stated;
 use rtemis_r8::validate::ValueError;
 
 use crate::fieldtype::symbol_name;
 use crate::rview::{attr, is_null, sexptype, string_elt, sym_class, sym_names, xlen};
+use crate::words::{TYPES, elsewhere};
 
-thread_local! {
-    static FRAMES: RefCell<Held<SEXP>> = const { RefCell::new(Held(Vec::new())) };
+static CURRENT_FRAME: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
+
+/// Receives the function of `frame.c` from `R_init_R8()`.
+///
+/// # Safety
+///
+/// `current` is `r8_current_frame()`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn r8_set_frame_function(current: *mut ()) {
+    CURRENT_FRAME.store(current, Ordering::Release);
 }
 
-/// The most frames that [`FRAMES`] holds; past it, [`Held::enter`] removes
-/// the older half, so that the frames that jumps leave do not accumulate over
-/// a session. A refusal of a body whose frame is removed names its
-/// parameters, as a refusal outside a body does.
-const HELD: usize = 1024;
-
-/// The frames of the bodies that run, the latest last.
-struct Held<T>(Vec<T>);
-
-impl<T: Copy + PartialEq> Held<T> {
-    /// Holds `frame` -> its position, which [`Held::leave`] takes.
-    fn enter(&mut self, frame: T) -> usize {
-        if self.0.len() >= HELD {
-            self.0.drain(..HELD / 2);
-        }
-        self.0.push(frame);
-        self.0.len() - 1
-    }
-
-    /// Removes the frame at `at` and every frame held after it.
-    fn leave(&mut self, at: usize) {
-        self.0.truncate(at.min(self.0.len()));
-    }
-
-    /// Whether `frame` is held.
-    fn holds(&self, frame: T) -> bool {
-        self.0.iter().rev().any(|&held| held == frame)
-    }
+/// The frame of the R function that called the compiled code that runs, or the
+/// global environment without one (`r8_current_frame()`).
+pub(crate) fn current_frame() -> SEXP {
+    let f = CURRENT_FRAME.load(Ordering::Acquire);
+    // `R_init_R8()` sets it as R loads R8.
+    assert!(!f.is_null());
+    let f: unsafe extern "C" fn() -> SEXP = unsafe { std::mem::transmute(f) };
+    unsafe { f() }
 }
 
-/// The guard of the frame of a body that runs, held from [`Frame::enter`] to
-/// its drop, which removes it and every frame held after it. A frame is valid
-/// only while its call runs, and is read only when a refusal is written and
-/// only while it equals `R_GetCurrentEnv()` ([`current()`]). A jump out of a
-/// body by `longjmp`, such as an interrupt or an error of R's API inside the
-/// body, skips the drop and leaves the frame of the ended call held until the
-/// drop of the body that called it; that rule keeps it unread, since a body
-/// that catches the jump, such as a map that catches an error of the function
-/// it calls, finds its own frame below it, and a refusal outside a body is
-/// written in a frame of a call that still runs. Where the collector has
-/// freed an ended frame and R gives its address to a new frame, a refusal
-/// written outside a body in that new frame reads that frame's own
-/// arguments.
+/// The user's call, whose arguments a message writes: the outermost call of a
+/// function of R8 whose caller is not one, as R's `outer_call()` finds it from
+/// the frame that calls the binding. The frames on R's stack decide it alone,
+/// so a message has one text whether a body, R's code, or `r8_inform()` writes
+/// it.
 /// spec: R8/cleanup#the-calls-of-suggestions
-pub(crate) struct Frame(usize);
+enum Call {
+    /// The call of the function of the current frame, this one.
+    Own(SEXP),
+    /// The call of a function of R8 that called the function of the current
+    /// frame, such as `r8set_types(dat, ...)`, which sets its columns by
+    /// `r8set()`: the list `fn`, the function, and `call`, the call with each
+    /// argument named.
+    Outer(List),
+}
 
-impl Frame {
-    /// The current frame -> the guard that holds it for the body that starts.
-    pub(crate) fn enter() -> Frame {
-        Frame(FRAMES.with(|f| f.borrow_mut().enter(unsafe { R_GetCurrentEnv() })))
+/// What R's `outer_call()` gives in the current frame, with `own` the list also
+/// for the function of that frame.
+fn outer_call(own: bool) -> Option<Robj> {
+    // `R8:::outer_call()`, since the frame may not see R8's namespace.
+    let [r8, name] = ["R8", "outer_call"].map(Symbol::from_string);
+    let call = Language::from_values([lang!(":::", r8, name), own.into()]);
+    crate::params::try_eval(unsafe { call.get() }, current_frame())
+}
+
+/// The user's call ([`Call`]), or `None` where no function of R8 runs in the
+/// current frame, such as a function of the user's that a rule calls.
+fn user_call() -> Option<Call> {
+    let found = outer_call(false)?;
+    if found.as_bool() == Some(true) {
+        return Some(Call::Own(current_frame()));
     }
-}
-
-impl Drop for Frame {
-    fn drop(&mut self) {
-        FRAMES.with(|f| f.borrow_mut().leave(self.0));
-    }
-}
-
-/// The frame of the body that runs, where it is the current frame: a held
-/// frame that equals `R_GetCurrentEnv()`.
-fn current() -> Option<SEXP> {
-    let env = unsafe { R_GetCurrentEnv() };
-    FRAMES.with(|f| f.borrow().holds(env)).then_some(env)
-}
-
-/// The user's call, where a function of R8 called the function whose body
-/// runs, such as `r8set_types(dat, ...)`, which sets its columns by `r8set()`:
-/// the list `name`, the function's qualified name, and `call`, the call with
-/// each argument named, as R's `outer_call()` gives it; `None` where the user
-/// called the function itself.
-/// spec: R8/cleanup#the-calls-of-suggestions
-fn outer() -> Option<List> {
-    let call = Language::from_values([Symbol::from_string("outer_call")]);
     // `as_list()` reads `NULL` as an empty list.
-    crate::params::try_eval(unsafe { call.get() }, current()?)?
-        .as_list()
-        .filter(|l| !l.is_empty())
+    found.as_list().filter(|l| !l.is_empty()).map(Call::Outer)
+}
+
+/// The user's call for one record, which the first argument that it asks for
+/// reads from R's stack and the others take.
+#[derive(Default)]
+struct User(std::cell::OnceCell<Option<Call>>);
+
+impl User {
+    /// The user's call ([`user_call()`]).
+    fn call(&self) -> Option<&Call> {
+        self.0.get_or_init(user_call).as_ref()
+    }
+
+    /// The user's call of [`Call::Outer`].
+    fn outer(&self) -> Option<&List> {
+        match self.call()? {
+            Call::Own(_) => None,
+            Call::Outer(l) => Some(l),
+        }
+    }
 }
 
 /// The problems `errors` of columns of the types `types` with the suggestions
@@ -123,15 +117,16 @@ pub(crate) fn with_stated_types(
     errors: &[ValueError],
     types: &HashMap<String, FieldType>,
 ) -> Vec<ValueError> {
-    let outer = outer();
+    let user = User::default();
+    let outer = user.outer();
     let name = outer
         .as_ref()
-        .and_then(|o| o.dollar("name").ok()?.as_str().map(str::to_string));
+        .and_then(|o| function_name(&o.dollar("fn").ok()?));
     let has = |k: &str| outer.as_ref().is_some_and(|o| given(o, k).is_some());
-    let at = match (&outer, name.as_deref()) {
+    let at = match (outer, name.as_deref()) {
         (None, _) => own.map_or(Stated::Nowhere, Stated::Types),
         (_, Some(f)) if has("x") && has("types") => Stated::Types(f),
-        (_, Some(function)) if has("file") && has("type") => match corrected_type(errors) {
+        (_, Some(function)) if has("file") && has("type") => match corrected_type(errors, &user) {
             Some(ty) => Stated::TableType { function, ty },
             None => Stated::Argument("type"),
         },
@@ -139,10 +134,25 @@ pub(crate) fn with_stated_types(
         _ if has("type") => Stated::Argument("type"),
         _ => Stated::Nowhere,
     };
-    rtemis_r8::table::part::with_stated_types(&at, errors, types, &stated_type, &RSyntax)
+    rtemis_r8::table::part::with_stated_types(
+        &at,
+        errors,
+        types,
+        &|column| stated_type(column, &user),
+        &RSyntax,
+    )
 }
 
-/// The argument `name` of the call that `outer()` gives.
+/// The qualified name of the function `f` of R8, as R's `frame_function()`
+/// gives it.
+fn function_name(f: &Robj) -> Option<String> {
+    let [r8, name] = ["R8", "frame_function"].map(Symbol::from_string);
+    let call = Language::from_values([lang!(":::", r8, name), f.clone()]);
+    let name = crate::params::try_eval(unsafe { call.get() }, unsafe { R_BaseEnv })?;
+    name.as_str().map(str::to_string)
+}
+
+/// The argument `name` of the call of [`Call::Outer`].
 fn given(outer: &List, name: &str) -> Option<Robj> {
     let call = outer.dollar("call").ok()?;
     let arguments = crate::params::pairs(unsafe { CDR(call.get()) });
@@ -150,21 +160,32 @@ fn given(outer: &List, name: &str) -> Option<Robj> {
     Some(unsafe { Robj::from_sexp(x) })
 }
 
-/// `name`, a parameter of the function whose body runs -> the caller's
+/// `name`, a parameter of the function that the user called -> the caller's
 /// expression of its argument as [`expression()`] reads it, or `None` where
-/// no body runs in the current frame, `name` is no parameter, or its argument
-/// is missing. A data object within the expression, such as the table of
+/// no function of R8 runs in the current frame, `name` is no parameter, or its
+/// argument is missing. A data object within the expression, such as the table of
 /// `r8sort(<table>, "v")` in a call that `bquote()` builds, is written by the
 /// parameter's name, `r8sort(x, "v")`, and so is a call whose function is such
 /// an object.
 /// spec: R8/cleanup#the-calls-of-suggestions
-pub(crate) fn argument(name: &str) -> Option<CallExpr> {
-    let e = language(name)?;
-    if of_object(unsafe { e.get() }) {
+fn argument(name: &str, user: &User) -> Option<CallExpr> {
+    let e = language(name, user)?;
+    if of_object(unsafe { e.get() }) || holds_temporary(unsafe { e.get() }) {
         return None;
     }
     let e = without_data(&e, &|_| name.to_string(), &of_object).ok()?;
     expression(unsafe { e.get() })
+}
+
+/// `parameter -> code`: the caller's expression of the argument `parameter` in
+/// R's syntax on one line, such as `visits$lab` in `r8sort(visits$lab, 2)`, or
+/// `parameter` itself where [`argument()`] gives none, for the code of an
+/// action that R alone has, such as `names(visits$lab)[2]`. It reads R's
+/// stack, so a call reads it only to state a failure.
+/// spec: R8/cleanup#the-calls-of-suggestions
+pub(crate) fn argument_code(parameter: &str) -> String {
+    argument(parameter, &User::default())
+        .map_or_else(|| parameter.to_string(), |e| RSyntax.call_line(&e))
 }
 
 /// Whether the value `x` of an expression is a data object, which its text
@@ -192,6 +213,15 @@ fn is_data(x: SEXP) -> bool {
 /// write.
 fn of_object(x: SEXP) -> bool {
     sexptype(x) == SEXPTYPE::LANGSXP && is_data(unsafe { CAR(x) })
+}
+
+/// Whether the expression `x` holds `*tmp*`, the variable that R writes for
+/// the object of an assignment such as `x$age[1] <- 2`, which the user did not
+/// write.
+fn holds_temporary(x: SEXP) -> bool {
+    is_symbol(x, "*tmp*")
+        || (sexptype(x) == SEXPTYPE::LANGSXP
+            && (crate::params::pairs(x).into_iter()).any(|(_, e)| holds_temporary(e)))
 }
 
 /// Whether the call `x` holds a data object ([`is_data()`]). Of `function(...)`
@@ -294,8 +324,8 @@ const COLUMN_CONSTRUCTORS: [&str; 10] = [
 /// `type_factor(levels = lv, na = TRUE)`; `None` for any other expression,
 /// such as `tys$site`, the value that `do.call()` gives, and a call that holds
 /// a data object ([`is_data()`]), whose type the core writes in full. spec: R8/class-system#writes
-fn stated_type(column: &str) -> Option<CallExpr> {
-    let types = language("types")?;
+fn stated_type(column: &str, user: &User) -> Option<CallExpr> {
+    let types = language("types", user)?;
     let x = unsafe { types.get() };
     if sexptype(x) != SEXPTYPE::LANGSXP || !is_symbol(unsafe { CAR(x) }, "list") {
         return None;
@@ -309,8 +339,8 @@ fn stated_type(column: &str) -> Option<CallExpr> {
 /// `list()`, with `na = TRUE` in the type of each column of which `errors`
 /// holds a missing value ([`with_na()`]); `None` for any other expression.
 /// spec: R8/class-system#writes
-fn corrected_type(errors: &[ValueError]) -> Option<CallExpr> {
-    let ty = language("type")?;
+fn corrected_type(errors: &[ValueError], user: &User) -> Option<CallExpr> {
+    let ty = language("type", user)?;
     let x = unsafe { ty.get() };
     if sexptype(x) != SEXPTYPE::LANGSXP || !names_one(unsafe { CAR(x) }, &["type_table"]) {
         return None;
@@ -390,15 +420,15 @@ fn names_one(f: SEXP, names: &[&str]) -> bool {
     sexptype(name) == SEXPTYPE::SYMSXP && names.contains(&&*symbol_name(name))
 }
 
-/// The unevaluated argument `name` of the user's call: of the call whose body
-/// runs, read by `missing()` and `substitute()` in its frame, or, where a
-/// function of R8 made that call, the argument of that name of the user's own
-/// call ([`outer()`]), so that no message names a variable of R8's code.
-fn language(name: &str) -> Option<Robj> {
-    let frame = current()?;
-    if let Some(outer) = outer() {
-        return given(&outer, name);
-    }
+/// The unevaluated argument `name` of the user's call `user`: of
+/// the call of the current frame, read by `missing()` and `substitute()` in
+/// it, or the argument of that name of the call that called it, so that no
+/// message names a variable of R8's code.
+fn language(name: &str, user: &User) -> Option<Robj> {
+    let frame = match user.call()? {
+        Call::Own(frame) => *frame,
+        Call::Outer(outer) => return given(outer, name),
+    };
     let read = |f: &str| {
         let call = Language::from_values([Symbol::from_string(f), Symbol::from_string(name)]);
         crate::params::try_eval(unsafe { call.get() }, frame)
@@ -488,59 +518,82 @@ fn is_symbol(x: SEXP, name: &str) -> bool {
 
 /// The record `d` -> `d` with each call of its suggestions written with the
 /// caller's expressions of the arguments it references
-/// ([`CallExpr::with_arguments`]), where a body runs in the current frame.
+/// ([`CallExpr::with_arguments`]).
+///
+/// The first suggestion of a refused argument in which a name finds another's
+/// function or object than R8's gives R8's ([`hint()`]), in place of each other
+/// suggestion that writes the bare name.
 pub(crate) fn record(d: &Diagnostic) -> Cow<'_, Diagnostic> {
-    if current().is_none() || d.suggestions.iter().all(|x| x.call.is_none()) {
+    let hint = hint(&d.code);
+    if hint.is_none() && d.suggestions.iter().all(|x| x.call.is_none()) {
         return Cow::Borrowed(d);
     }
     let mut d = d.clone();
-    d.suggestions.iter_mut().for_each(written);
+    let user = User::default();
+    (d.suggestions.iter_mut()).for_each(|x| written(x, &user));
+    if let Some((name, hint)) = hint {
+        d.suggestions
+            .retain(|x| !writes_bare(&x.text(&RSyntax), &name));
+        d.suggestions.insert(0, hint);
+    }
     Cow::Owned(d)
+}
+
+/// The code of a refusal -> the suggestion of R8's function or trait where a
+/// name in the refused argument finds another's ([`elsewhere()`]), with the
+/// user's call where it is code of one line that holds no data object.
+/// spec: rule r8-words-in-r8-calls
+fn hint(code: &str) -> Option<(String, Suggestion)> {
+    let (argument, function, named) = hinted_argument(code)?;
+    let words: Option<&[&str]> = match named {
+        HintedWords::Trait => None,
+        HintedWords::Type => Some(TYPES),
+    };
+    let outer = outer_call(true)?.as_list().filter(|l| !l.is_empty())?;
+    if function.is_some() && function_name(&outer.dollar("fn").ok()?).as_deref() != function {
+        return None;
+    }
+    let refused = given(&outer, argument)?;
+    let [env, ns, call] = ["env", "ns", "written"].map(|k| outer.dollar(k).ok());
+    let (env, ns, call) = (env?, ns?, call?);
+    let (name, holder, own) = unsafe { elsewhere(refused.get(), words, env.get(), ns.get()) }?;
+    // `match.call()` copies the arguments.
+    let same = |e: SEXP| unsafe { R_compute_identical(refused.get(), e, 16) } != Rboolean::FALSE;
+    let mut own = Some(own);
+    let parts = crate::params::pairs(unsafe { call.get() });
+    let parts = parts.into_iter().map(|(tag, e)| {
+        let own = if same(e) { own.take() } else { None };
+        (tag, own.unwrap_or_else(|| unsafe { Robj::from_sexp(e) }))
+    });
+    let call = call!("as.call", List::from_pairs(parts.collect::<Vec<_>>())).ok()?;
+    let call = (!holds_temporary(unsafe { call.get() })).then(|| self::code(&call));
+    let hint = holder.hint(&name, words.is_some(), call.flatten());
+    Some((name, hint))
+}
+
+/// Whether the code or the words `text` hold `name` without `R8::`, which the
+/// refused call finds elsewhere.
+fn writes_bare(text: &str, name: &str) -> bool {
+    let of_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '.');
+    text.match_indices(name).any(|(i, _)| {
+        !text[..i].ends_with(|c| of_name(c) || c == ':')
+            && !text[i + name.len()..].starts_with(of_name)
+    })
 }
 
 /// The problems `errors` -> each with the call of its suggestion written as
 /// [`record()`] writes a record's.
 pub(crate) fn problems(errors: &[ValueError]) -> Vec<ValueError> {
     let mut out = errors.to_vec();
-    if current().is_some() {
-        out.iter_mut()
-            .filter_map(|e| e.suggestion.as_mut())
-            .for_each(written);
-    }
+    let user = User::default();
+    out.iter_mut()
+        .filter_map(|e| e.suggestion.as_mut())
+        .for_each(|x| written(x, &user));
     out
 }
 
 /// Writes the call of `s` with the caller's expressions of its arguments.
-fn written(s: &mut Suggestion) {
-    s.call = s.call.take().map(|c| c.with_arguments(&argument));
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A body that catches the jump out of a nested body finds its own frame,
-    /// which the single frame held by the nested body's guard hid; its drop
-    /// removes the nested body's frame.
-    #[test]
-    fn a_body_finds_its_frame_after_a_nested_bodys_jump() {
-        let mut held = Held(Vec::new());
-        let outer = held.enter(1usize);
-        held.enter(2);
-        // The nested body's guard is never dropped: a jump skipped it.
-        assert!(held.holds(1) && held.holds(2));
-        held.leave(outer);
-        assert!(!held.holds(1) && !held.holds(2));
-    }
-
-    /// The frames that jumps leave at the top level are bounded.
-    #[test]
-    fn the_frames_that_jumps_leave_are_bounded() {
-        let mut held = Held(Vec::new());
-        for frame in 0..10 * HELD {
-            held.enter(frame);
-        }
-        assert!(held.0.len() <= HELD);
-        assert!(held.holds(10 * HELD - 1));
-    }
+fn written(s: &mut Suggestion, user: &User) {
+    let of = |name: &str| argument(name, user);
+    s.call = s.call.take().map(|c| c.with_arguments(&of));
 }

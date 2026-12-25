@@ -436,7 +436,7 @@ test_that("a conversion to a type that the call names makes the changes the type
       data.frame(k = c(TRUE, FALSE)),
       types = list(k = type_integer())
     ),
-    "which the type given for it, integer, does not admit",
+    "The type given for `k` must hold logicals, as the column does, not integers.",
     class = "r8_error"
   )
 })

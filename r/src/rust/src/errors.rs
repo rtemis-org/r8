@@ -579,7 +579,8 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
                 received: received()?,
             };
             let mut d = Diagnostic::refusal(&r, &s);
-            let lines = crate::report::report_lines(f.get("report")?, 20);
+            let mut lines = crate::report::report_lines(f.get("report")?, 20);
+            rtemis_r8::report::of_error(&mut lines);
             d.detail = (!lines.is_empty()).then(|| lines.join("\n"));
             return Ok(Some(d));
         }

@@ -2103,7 +2103,7 @@ fn value<'a, A: Access<'a>>(
             let n = x.map(vt, ordered).unwrap_or(0);
             label(
                 line,
-                if ordered { "index_map" } else { "btree_map" },
+                if ordered { "ordered map" } else { "map" },
                 Role::TypeOther,
                 format!("[{}]", group_digits(n as u64)),
             );

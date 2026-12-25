@@ -198,6 +198,33 @@ pub struct Part {
     pub rows: Option<Vec<u32>>,
 }
 
+/// The result `columns` of the metadata `meta` with the column at `order[k]`
+/// moved to each position `k`, and the part that its check reads moved with
+/// them: the position of each column of the part, in order, and the metadata of
+/// the part. The three move in one call, since the check reads the column of
+/// the result that each position of the part names.
+/// spec: R8/class-system#writes
+fn moved(
+    order: &[usize],
+    columns: &[Source],
+    meta: &TableMetadata,
+    part: &mut Part,
+) -> (Vec<Source>, TableMetadata) {
+    let mut place = vec![0; order.len()];
+    for (k, &i) in order.iter().enumerate() {
+        place[i] = k;
+    }
+    let mut at: Vec<(usize, usize)> = part.columns.iter().map(|&i| place[i]).zip(0..).collect();
+    at.sort_unstable();
+    part.columns = at.iter().map(|&(k, _)| k).collect();
+    if let Some(meta) = &mut part.meta {
+        let from: Vec<usize> = at.iter().map(|&(_, j)| j).collect();
+        *meta = meta.gather(&from);
+    }
+    let columns = order.iter().map(|&i| columns[i]).collect();
+    (columns, meta.gather(order))
+}
+
 /// The description of the result of a call that writes whole columns of a
 /// table value ([`assign()`]).
 #[derive(Debug, Clone, PartialEq)]
@@ -491,8 +518,9 @@ pub fn assign<'m, 'n>(
             if order.iter().enumerate().all(|(k, &i)| k == i) {
                 Cow::Owned(composed)
             } else {
-                columns = order.iter().map(|&i| columns[i]).collect();
-                Cow::Owned(composed.gather(&order))
+                let meta;
+                (columns, meta) = moved(&order, &columns, &composed, &mut d.part);
+                Cow::Owned(meta)
             }
         }
     };
@@ -814,7 +842,7 @@ fn calc_type_declared_problem(
 ) -> ValueError {
     use crate::rules::fault::{Part, phrase};
     let what = phrase![
-        "the column's declared type, ",
+        "the type given must be the column's declared type, ",
         Part::Notation(Box::new(declared.clone()), sensitive),
         ", which ",
         Part::TypeName(type_name.to_string()),
@@ -984,6 +1012,34 @@ mod tests {
         assert_eq!(d.code, "column_removed_by_write");
     }
 
+    /// A declared column that the table lacks goes to its declared place, and
+    /// the part names it, and each column that a rule reads with it, there.
+    #[test]
+    fn the_part_of_an_added_declared_column_is_at_its_place_in_the_result() {
+        let mut def = table(&["a", "b"], true, vec![less("ab", "a", "b")]);
+        def.columns.iter_mut().for_each(|c| c.required = false);
+        let own = less("bz", "b", "z");
+        let mut meta = TableMetadata::builder(2);
+        meta.push(Some(FieldType::Date), ColumnFacts::default());
+        meta.push(None, ColumnFacts::default());
+        let meta = meta.finish().with_rules(vec![own]);
+        let set = AssignCall::Set {
+            facts: None,
+            statements: &[],
+        };
+        let names = ["z", "y"];
+        let a = assigned(&def, &meta, &names, &[given("b"), given("a")], true, set)
+            .expect("a description");
+        let (x, g) = (Source::X, Source::Given);
+        assert_eq!(a.columns, vec![g(1), g(0), x(0), x(1)]);
+        assert_eq!(a.part.columns, vec![0, 1, 2]);
+        assert_eq!(a.part.rules.len(), 1);
+        let part = a.part.meta.expect("the metadata of the part");
+        assert_eq!(part.rules().len(), 1);
+        let types: Vec<_> = (0..3).map(|k| part.stored_type(k)).collect();
+        assert_eq!(types, [None, None, Some(&FieldType::Date)]);
+    }
+
     #[test]
     fn a_set_adds_a_column_after_the_others_with_its_type_and_unit() {
         let def = table(&[], true, vec![]);
@@ -1070,7 +1126,7 @@ mod tests {
         assert_eq!(e[0].code, "calc_type_declared");
         assert_eq!(
             e[0].message,
-            "the column's declared type, double, which `pkg::T` gives it"
+            "the type given must be the column's declared type, double, which `pkg::T` gives it"
         );
         // The type in the words of each host: `null` in the message, and `NA`
         // in the item of R's refusal.
@@ -1081,11 +1137,11 @@ mod tests {
         let e = calc_type_declared_problem("a", &admits, false, &q);
         assert_eq!(
             e.message,
-            "the column's declared type, double or null, which `pkg::T` gives it"
+            "the type given must be the column's declared type, double or null, which `pkg::T` gives it"
         );
         assert_eq!(
-            crate::diagnostic::problems::Item::of(&e, &crate::problem::RSyntax).expected,
-            "the column's declared type, double or NA, which `pkg::T` gives it"
+            crate::diagnostic::problems::Item::of(&e, &crate::problem::RSyntax).requirement(),
+            "The type given must be the column's declared type, double or NA, which `pkg::T` gives it."
         );
         // The number of the levels of a column marked `sensitive`.
         let arm = FieldType::Factor {
@@ -1096,7 +1152,7 @@ mod tests {
         let e = calc_type_declared_problem("arm", &arm, true, &q);
         assert_eq!(
             e.message,
-            "the column's declared type, factor of 2 levels, which `pkg::T` gives it"
+            "the type given must be the column's declared type, factor of 2 levels, which `pkg::T` gives it"
         );
         let a = assigned(
             &def,

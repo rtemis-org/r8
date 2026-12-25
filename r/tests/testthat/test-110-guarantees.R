@@ -44,7 +44,7 @@ test_that("a call checks the guarantees over the function's value", {
   text <- conditionMessage(e)
   expect_match(
     text,
-    "The result of `clamp()` breaks 2 of its guarantees.",
+    "`clamp()` returned a result that breaks 2 of its guarantees.",
     fixed = TRUE
   )
   expect_match(text, "guarantee `size` [guarantee_violation]", fixed = TRUE)
@@ -319,15 +319,23 @@ test_that("every return() of the body passes the check, however it is written", 
       info = deparse1(body(fn))
     )
   }
-  # Tailcall() returns its call's value from the function, and is a call whose
-  # value the check takes.
+  # Tailcall() and Exec() return their call's value from the function, and the
+  # check takes that value.
   if (exists("Tailcall", baseenv())) {
     for (fn in list(
       function() eval(quote(Tailcall))(identity, x),
       function() Tailcall(identity, x),
-      function() return(Tailcall(identity, x))
+      function() return(Tailcall(identity, x)),
+      function() do.call("Tailcall", list(identity, x)),
+      function() Exec(quote(identity(x))),
+      function() identity(Tailcall(identity, x))
     )) {
-      expect_error(below(fn)(2), class = "r8_error_value_problems_result")
+      expect_identical(below(fn)(0.5), 0.5, info = deparse1(body(fn)))
+      expect_error(
+        below(fn)(2),
+        class = "r8_error_value_problems_result",
+        info = deparse1(body(fn))
+      )
     }
   }
 })

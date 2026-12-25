@@ -24,7 +24,8 @@ new_enum(
 every parameter after it is passed by its full name; an entry here is
 refused, naming the parameter to use.}
 
-\item{variants}{Named list: The variants, \code{variant()} calls.}
+\item{variants}{Named list: The variants, \code{variant()} calls.
+A call of \code{\link[=variant]{variant()}} written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::variant()} states R8's.}
 
 \item{description}{Character: What the type is.}
 

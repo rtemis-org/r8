@@ -151,7 +151,7 @@ test_that("r8as_civil() reads instants as the clocks of a zone show them", {
   expect_match(conditionMessage(e), "IANA time zone database 20", fixed = TRUE)
   expect_match(
     conditionMessage(e),
-    "r8as_instant(r8as_civil(x, zone = \"UTC\"), zone = \"Asia/Tokyo\")",
+    "r8as_instant(r8as_civil(tokio, zone = \"UTC\"), zone = \"Asia/Tokyo\")",
     fixed = TRUE
   )
   expect_identical(
@@ -216,7 +216,11 @@ test_that("r8as_instant() reads civil date-times in a zone and refuses a skipped
     r8as_instant(.POSIXct(0, tz = "UTC"), zone = "UTC"),
     "not_civil_datetime"
   )
-  expect_match(conditionMessage(e), "r8as_civil(x, zone = ", fixed = TRUE)
+  expect_match(
+    conditionMessage(e),
+    "r8as_civil(.POSIXct(0, tz = \"UTC\"), zone = ",
+    fixed = TRUE
+  )
   refuses(r8as_instant("2024-07-01 12:00", zone = "UTC"), "not_civil_datetime")
 })
 
@@ -256,7 +260,11 @@ test_that("r8with_zone() gives the same instants with another zone", {
     fixed = TRUE
   )
   e <- refuses(r8with_zone(visits(), "UTC"), "not_posixct")
-  expect_match(conditionMessage(e), "r8as_instant(x, zone = ", fixed = TRUE)
+  expect_match(
+    conditionMessage(e),
+    "r8as_instant(visits(), zone = ",
+    fixed = TRUE
+  )
 })
 
 test_that("the methods of the class keep it through subsetting, combination, and order", {
@@ -561,7 +569,7 @@ test_that("rules compare civil date-times with civil date-times and their text",
   expect_match(conditionMessage(e), "two civil date-times", fixed = TRUE)
   expect_match(
     conditionMessage(e),
-    "a civil date-time and a date-time",
+    "is a civil date-time, and `at` is a date-time",
     fixed = TRUE
   )
   refuses(r8filter(r, rule(seen > "2024-03-10")), "expression_problems")

@@ -148,6 +148,48 @@ fn whole(x: f64) -> Option<i32> {
     }
 }
 
+/// `(type, levels) -> type`: the type that the cells written into a factor
+/// column of the type `ty` are checked against. The cells of a column of
+/// `type_factor_open()` share the column's levels, which `levels` gives, so
+/// that a text that names one is stored as that level, a text that names none
+/// is refused (`not_a_level`), and a factor of other levels too
+/// (`levels_absent`, `levels_order`). Any other type is its own, borrowed as
+/// given, and leaves `levels` uncalled, as does a column without levels to
+/// give.
+///
+/// spec: R8/class-system#writes
+pub fn closed_to_levels<'t>(
+    ty: Cow<'t, FieldType>,
+    levels: impl FnOnce() -> Option<Box<[Box<str>]>>,
+) -> Cow<'t, FieldType> {
+    fn closed(
+        ty: &FieldType,
+        levels: impl FnOnce() -> Option<Box<[Box<str>]>>,
+    ) -> Option<FieldType> {
+        let (inner, option) = match ty {
+            FieldType::Option { inner } => (&**inner, true),
+            _ => (ty, false),
+        };
+        let FieldType::FactorOpen { ordered, missing } = *inner else {
+            return None;
+        };
+        let t = FieldType::Factor {
+            levels: levels()?,
+            ordered,
+            missing,
+        };
+        Some(if option {
+            FieldType::Option { inner: Box::new(t) }
+        } else {
+            t
+        })
+    }
+    match closed(&ty, levels) {
+        Some(t) => Cow::Owned(t),
+        None => ty,
+    }
+}
+
 /// The type of the cells of a column of the type `ty`: the cells of a column
 /// of `type_posixct_open()` that holds date-times share the column's zone
 /// `zone`, so that a cell of another zone is refused (`zone_mismatch`); any
@@ -322,6 +364,36 @@ mod tests {
             Some(Cow::Borrowed(&open))
         });
         assert_eq!(other, Some(StoredAs::ByType(Cow::Borrowed(&open))));
+    }
+
+    #[test]
+    fn the_cells_of_an_open_factor_column_take_its_levels() {
+        let levels = || -> Option<Box<[Box<str>]>> { Some(["a", "b"].map(Box::from).into()) };
+        let opt = |t: FieldType| FieldType::Option { inner: Box::new(t) };
+        for (ordered, missing) in [(false, false), (true, false), (false, true)] {
+            let open = FieldType::FactorOpen { ordered, missing };
+            let closed = FieldType::Factor {
+                levels: levels().unwrap(),
+                ordered,
+                missing,
+            };
+            let got = closed_to_levels(Cow::Borrowed(&open), levels);
+            assert_eq!(*got, closed);
+            let given = opt(open.clone());
+            let got = closed_to_levels(Cow::Borrowed(&given), levels);
+            assert_eq!(*got, opt(closed));
+            // A column without levels to give keeps the open type.
+            assert_eq!(*closed_to_levels(Cow::Borrowed(&open), || None), open);
+        }
+        let stated = FieldType::Factor {
+            levels: ["x"].map(Box::from).into(),
+            ordered: false,
+            missing: false,
+        };
+        for ty in [stated, opt(FieldType::Date), int()] {
+            let got = closed_to_levels(Cow::Borrowed(&ty), || panic!("the type reads no levels"));
+            assert_eq!(*got, ty);
+        }
     }
 
     #[test]

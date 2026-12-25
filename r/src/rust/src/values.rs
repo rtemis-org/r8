@@ -22,18 +22,19 @@ use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::diagnostic::messages::declaration::{ChangedValue, DeclarationChanged};
 use rtemis_r8::diagnostic::messages::services::{CodecVariant, VariantMismatch};
+use rtemis_r8::diagnostic::problems::SiteSuggestion;
 use rtemis_r8::diagnostic::tables::{Check, DecodeFault, Internal};
 use rtemis_r8::ir::{FieldDef, FieldType, TypeDef, VariantKind};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::r::{r_path, shown_value};
-use rtemis_r8::problem::{RSyntax, pointer_token};
+use rtemis_r8::problem::{RSyntax, Segment, pointer_token};
 use rtemis_r8::report::field_text;
 use rtemis_r8::resolution::StaleType;
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::validate::ValueError;
 
 use crate::declare::registry;
-use crate::value_errors::value_errors;
+use crate::value_errors::{value_errors, value_errors_with};
 
 pub(crate) fn fail(message: impl std::fmt::Display) -> Error {
     Error::Other(message.to_string())
@@ -1192,7 +1193,8 @@ fn r8_check_object(x: Robj, columns: Robj, r#type: Robj, name: crate::utf8::Utf8
     })
 }
 
-/// Validates an R8 value in place.
+/// Validates an R8 value in place: the problems of its type, and each column
+/// or field that is stored in another form than its type declares.
 ///
 /// @param x An R8 value.
 /// @return `NULL`, or `list(errors = <problems>)`.
@@ -1212,14 +1214,31 @@ fn r8_value_check(x: Robj) -> Result<Robj> {
             let e = rtemis_r8::validate::value_attributes_error(found, q);
             return Ok(list!(errors = value_errors(&[e])).into());
         }
-        let errors = crate::construct::with_cache(|cache| {
-            crate::checks::validate_access(crate::rview::RView::Whole(xs), &q, lookup, cache)
+        let checked = crate::construct::with_cache(|cache| {
+            let options = rtemis_r8::validate::Options::default();
+            let x = crate::rview::RView::Whole(xs);
+            crate::checks::check_access(x, &q, lookup, cache, options)
         });
+        let mut errors = checked.errors;
+        let stored: Vec<_> = (checked.changes.iter())
+            .filter_map(|c| c.problem())
+            .collect();
+        let columns: Vec<String> = (stored.iter())
+            .filter_map(|e| match e.segments.as_slice() {
+                [Segment::Column(name)] => Some(name.clone()),
+                _ => None,
+            })
+            .collect();
+        errors.extend(stored);
         if errors.is_empty() {
-            Ok(().into())
-        } else {
-            Ok(list!(errors = value_errors(&errors)).into())
+            return Ok(().into());
         }
+        let closing = (!columns.is_empty()).then(|| SiteSuggestion::StoreAsDeclared {
+            of: "x".to_string(),
+            columns,
+        });
+        let errors = value_errors_with(&errors, closing.into_iter().collect());
+        Ok(list!(errors = errors).into())
     })
 }
 

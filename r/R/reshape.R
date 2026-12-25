@@ -73,6 +73,7 @@
 #' @param columns Character, `r8_each`, or List: The stacked columns: their
 #'   names, an [each()], or a named list of either, one value column for each
 #'   entry.
+#'   `r words_help("R8::unpivot$columns")`
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
@@ -221,6 +222,7 @@ r8unpivot <- function(
 #' @param aggregates Optional List of [calc()] values: The entries, each
 #'   reduced over the rows of each cell, as in [r8summarize()]; [calcs()] gives
 #'   one. `NULL` with `values_from`.
+#'   `r words_help("R8::pivot$aggregates")`
 #' @param by Optional Character: The id columns, whose groups give the rows of
 #'   the result; `NULL` takes every column outside `names_from`, `values_from`,
 #'   and the columns that `aggregates` reads.

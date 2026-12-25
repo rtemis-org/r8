@@ -835,7 +835,7 @@
           "code": "bind_columns",
           "headline": "Value 2 has other columns than the first.",
           "expected": "the columns `a`, in order",
-          "received": "a value of `R8::Raven` of 1 row and 1 column",
+          "received": "a raven of 1 row and 1 column",
           "suggestions": []
         }
       },

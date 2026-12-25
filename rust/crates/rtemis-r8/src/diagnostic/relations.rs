@@ -163,9 +163,11 @@ fn inclusive_fix(a: &Unmatched, keyword: &[String]) -> Option<Fix> {
 /// one parameter after the positional ones and not given is that parameter's
 /// prefix; a name that begins several names them; another name has the
 /// nearest parameter, if any; an argument without a name takes the next
-/// parameter after the positional ones that the call leaves free.
+/// parameter after the positional ones that the call leaves free, and a text
+/// given to `rule()`, whose only argument of prose is `description`, that one.
 /// spec: R8/class-system#keyword-only-parameters
 fn unmatched_fixes(
+    function: &str,
     parameters: &[String],
     keyword: &[String],
     given: &[String],
@@ -199,10 +201,17 @@ fn unmatched_fixes(
             free.retain(|k| *k != p);
         }
     }
-    let mut next = free.into_iter();
     for (fix, a) in fixes.iter_mut().zip(arguments) {
         if a.name.is_none() {
-            *fix = next.next().map_or(Fix::None, |p| Fix::Name(p.clone()));
+            let prose = function == "R8::rule" && a.shown_text().starts_with('"');
+            let at = free
+                .iter()
+                .position(|p| prose && *p == "description")
+                .unwrap_or(0);
+            *fix = match at < free.len() {
+                true => Fix::Name(free.remove(at).clone()),
+                false => Fix::None,
+            };
         }
     }
     fixes
@@ -1098,7 +1107,8 @@ impl Refusal for Relation {
                 "`by` groups the rows of a table, and `x` is a list or a vector.".to_string()
             }
             Relation::ColumnsOfNoTable { type_name, .. } => format!(
-                "`columns` chooses columns of a table, and `file` holds a value of `{type_name}`."
+                "`columns` chooses columns of a table, and `file` holds {}.",
+                super::facts::value_words(type_name)
             ),
             Relation::ArgsOfTable { .. } => {
                 "`args` holds the constant arguments of a map over the items of a list or a vector, and `x` is a table."
@@ -1344,12 +1354,12 @@ impl Refusal for Relation {
                 let at = element("x", *index, s);
                 let what = match refusal {
                     R::Skipped { before, after } => format!(
-                        "a reading that the clocks of {zone} skip from {} to {}",
+                        "a time that the clocks of {zone} skipped, from UTC{} to UTC{}",
                         offset_text(*before),
                         offset_text(*after)
                     ),
                     R::Repeated { first, second } => format!(
-                        "a reading that the clocks of {zone} show twice, at {} and at {}",
+                        "a time that the clocks of {zone} showed twice, at UTC{} and at UTC{}",
                         offset_text(*first),
                         offset_text(*second)
                     ),
@@ -1583,7 +1593,7 @@ impl Refusal for Relation {
                 "the names {}, or no names",
                 and_list(&names(fields, s))
             ),
-            Relation::FromImplResult { target, .. } => format!("a value of `{target}`"),
+            Relation::FromImplResult { target, .. } => super::facts::value_words(target),
             Relation::IndexReadsColumn { names, form, .. } => form.expected(names, s),
             Relation::UnknownVariant { variants, .. } => {
                 format!("one of the variants {}", or_list(&names(variants, s)))
@@ -1635,8 +1645,8 @@ impl Refusal for Relation {
                 crate::access::POSIXCT_MIN,
                 crate::access::POSIXCT_MAX
             ),
-            Relation::ReadingRefused { .. } => {
-                "civil date-times that the zone's clocks show once".to_string()
+            Relation::ReadingRefused { zone, .. } => {
+                format!("times that the clocks of {zone} show once")
             }
             Relation::CivilTextInvalid { .. } => format!(
                 "a date YYYY-MM-DD, `T` or a space, and a time HH:MM, with seconds :SS and a fraction of at most six digits optional, without an offset, such as {}, from {} to {}",
@@ -1725,10 +1735,20 @@ impl Refusal for Relation {
             | Relation::ColumnWithoutName { received, .. }
             | Relation::TabularColumnsResult { received, .. }
             | Relation::FormatLineResult { received, .. }
-            | Relation::ReadingRefused { received, .. }
             | Relation::CivilTextInvalid { received, .. }
             | Relation::ZoneRequired { received, .. }
             | Relation::ZoneNotApplicable { received, .. } => received.clone(),
+            // The first value refused, at its place; the object's class stays.
+            Relation::ReadingRefused {
+                index,
+                value,
+                received,
+                ..
+            } => Received {
+                object: Object::Value,
+                text: Some(format!("{value} at {}", element("x", *index, s))),
+                ..received.clone()
+            },
         }
     }
 
@@ -1882,12 +1902,13 @@ impl Refusal for Relation {
                 )]
             }
             Relation::CallArgumentsUnmatched {
+                function,
                 parameters,
                 keyword,
                 given,
                 arguments,
                 ..
-            } => unmatched_fixes(parameters, keyword, given, arguments)
+            } => unmatched_fixes(function, parameters, keyword, given, arguments)
                 .into_iter()
                 .zip(arguments)
                 .filter_map(|(fix, a)| {
@@ -2884,8 +2905,12 @@ mod tests {
         let d = Diagnostic::refusal(&f, &Neutral);
         assert_eq!(d.code, "reading_skipped");
         assert_eq!(
+            d.received.map(|r| r.line(&Neutral)).as_deref(),
+            Some("2024-03-10 02:30:00 at `/x/2`")
+        );
+        assert_eq!(
             d.headline,
-            "`/x/2` is 2024-03-10 02:30:00, a reading that the clocks of America/New_York skip from -05:00 to -04:00. 2 values of `x` are refused."
+            "`/x/2` is 2024-03-10 02:30:00, a time that the clocks of America/New_York skipped, from UTC-05:00 to UTC-04:00. 2 values of `x` are refused."
         );
         let f = Relation::ReadingRefused {
             refusal: crate::civil::Refusal::Repeated {
@@ -2901,7 +2926,7 @@ mod tests {
         };
         assert_eq!(
             Diagnostic::refusal(&f, &Neutral).headline,
-            "`/x/0` is 2024-11-03 01:30:00, a reading that the clocks of America/New_York show twice, at -04:00 and at -05:00."
+            "`/x/0` is 2024-11-03 01:30:00, a time that the clocks of America/New_York showed twice, at UTC-04:00 and at UTC-05:00."
         );
         let f = Relation::ZoneRequired {
             function: "R8::as_civil".into(),

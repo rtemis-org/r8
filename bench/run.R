@@ -111,7 +111,7 @@ if (length(unique(stored)) != 1L) {
   stop("the systems store the valid GBM's fields differently:\n", paste(names(stored), stored, collapse = "\n"))
 }
 
-for (s in systems) run_row("values", s)
+for (s in systems) for (m in c("", "dispatch")) run_row("values", s, m)
 for (s in systems) run_row("cold", s, repeat_n = 5L)
 for (s in r_systems) run_row("types", s, repeat_n = 5L)
 if (!is.null(lib_alloc)) for (s in r_systems) run_row("types", s, "memory", first_lib = lib_alloc)

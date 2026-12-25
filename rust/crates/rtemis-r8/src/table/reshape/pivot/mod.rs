@@ -36,6 +36,7 @@
 //! spec: R8/reshape#the-wide-form
 
 mod columns;
+pub use columns::{ValueFill, value_fill};
 pub mod dry_run;
 pub mod plan;
 mod refusal;

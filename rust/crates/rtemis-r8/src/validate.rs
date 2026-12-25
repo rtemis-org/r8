@@ -17,6 +17,7 @@ use std::collections::{HashMap, HashSet};
 
 pub use crate::canonical::{validate, validate_with_cache};
 
+use crate::message::{group_digits, pluralize};
 use crate::name_index::NameIndex;
 use std::sync::Arc;
 
@@ -96,7 +97,11 @@ impl ValueError {
     /// why it is stale.
     /// spec: R8/class-system#registry
     pub fn type_stale(q: &QualifiedName, lookup: &dyn TypeLookup) -> ValueError {
-        ValueError::of_form(Form::new("type_stale", stale_clause(q, lookup)), Vec::new())
+        let (fact, repair) = stale_clause(q, lookup);
+        let mut e = ValueError::of_form(Form::new("type_stale", fact), Vec::new());
+        e.suggestion = Some(repair);
+        e.message = e.sentence(&crate::problem::Neutral).unwrap_or_default();
+        e
     }
 
     /// `(form, segments) -> ValueError`: the problem `form` of a host form at
@@ -325,15 +330,18 @@ impl ValueError {
     }
 }
 
-/// Why the stale type `q` is stale and what to do, as `type_stale` states it.
-fn stale_clause(q: &QualifiedName, lookup: &dyn TypeLookup) -> String {
+/// Why the stale type `q` is stale, and what to do, as `type_stale` states them.
+fn stale_clause(
+    q: &QualifiedName,
+    lookup: &dyn TypeLookup,
+) -> (String, crate::diagnostic::Suggestion) {
     let (type_name, changed, through) = crate::resolution::StaleType::of(q, lookup).names();
-    crate::diagnostic::messages::declaration::StaleNames {
+    let names = crate::diagnostic::messages::declaration::StaleNames {
         type_name: &type_name,
         changed: &changed,
         through: &through,
-    }
-    .clause()
+    };
+    (names.fact(), names.repair().into())
 }
 
 /// What a validation converts, as the functions of conversion ask for it; by
@@ -555,6 +563,31 @@ impl Change {
                 | Converted::Member
         )
     }
+
+    /// The change of storage as a problem of a value that is held already,
+    /// whose stored form is the one that its type declares: `type_mismatch` at
+    /// the place of the change, `None` for another change. R's `r8validate(x)`
+    /// of an R8 value reports it. spec: R8/class-system#validation
+    pub fn problem(&self) -> Option<ValueError> {
+        use crate::problem::{Neutral, StoredForm};
+        let (declared, held) = match self.converted {
+            Converted::Integers { .. } => (StoredForm::Integers, "doubles"),
+            Converted::Doubles { .. } => (StoredForm::Doubles, "integers"),
+            Converted::Factor { .. } => (StoredForm::Factor, "texts"),
+            _ => return None,
+        };
+        let problem = Problem::Stored(declared);
+        let found = Shown::Kind(held.to_string());
+        Some(ValueError {
+            code: "type_mismatch",
+            path: self.path.clone(),
+            message: problem.sentence(&self.segments, Some(&found), None, None, &Neutral),
+            segments: self.segments.clone(),
+            problem: Some(problem),
+            found: Some(found),
+            ..Default::default()
+        })
+    }
 }
 
 /// The problems of a value and the changes that its stored form makes.
@@ -732,7 +765,11 @@ impl RuleCache {
 /// no position: "3 rows, declared 2".
 fn dimension_text(i: usize, found: u64, declared: u32) -> String {
     let part = if i == 0 { "rows" } else { "columns" };
-    format!("{found} {part}, declared {declared}")
+    format!(
+        "the matrix must have {} {part}, as declared, not {}",
+        group_digits(u64::from(declared)),
+        group_digits(found)
+    )
 }
 
 /// A JSON Pointer, built as a chain and rendered for an error only.
@@ -1729,11 +1766,12 @@ impl<'l> Validator<'l, '_> {
             return true;
         };
         if !(ty.namespace.as_str() == "R8" && ty.name.as_str() == "Raven") {
-            self.error(
+            self.columns_alone(
                 "table_field_type",
                 path,
+                format!("a value of `{ty}`"),
                 format!(
-                    "a value of the table type `{ty}` is given for a table field, which holds a data frame of the columns; give `r8to_data_frame(x)`, or declare the field as type `{ty}`"
+                    "gives the columns alone; to keep the type, declare the field as type `{ty}`"
                 ),
             );
             return false;
@@ -1794,19 +1832,41 @@ impl<'l> Validator<'l, '_> {
             return true;
         }
         let them = match held.as_slice() {
+            [(part, _)] if part == "a rule" => "the rule",
             [(_, true)] => "it",
             _ => "them",
         };
         let parts: Vec<String> = held.into_iter().map(|(p, _)| p).collect();
-        self.error(
+        self.columns_alone(
             "table_field_metadata",
             path,
-            format!(
-                "a raven given for a table field holds {}, which a data frame of its columns does not keep; give `r8to_data_frame(x)`, or declare the field as a table type that states {them}",
-                crate::problem::series(&parts, "and")
-            ),
+            format!("a raven with {}", crate::problem::series(&parts, "and")),
+            format!("gives the columns alone; to keep {them}, declare the field as a table type that has {them}"),
         );
         false
+    }
+
+    /// The problem of the table `given` for the table field at `path`, which
+    /// stores the columns alone, with the call that gives them, `gloss` its
+    /// words. spec: R8/class-system#validation
+    fn columns_alone(&mut self, code: &'static str, path: &P, given: String, gloss: String) {
+        let field = match path.segments().pop() {
+            Some(Segment::Field(name)) => format!("`{name}`"),
+            _ => "a table field".to_string(),
+        };
+        let text =
+            format!("{field} must hold columns alone, not {given}: the field stores a data frame");
+        use crate::diagnostic::call::{call, reference};
+        let columns = call("R8::to_data_frame", &[("", reference("x"))]);
+        let suggestion = crate::diagnostic::Suggestion::call(columns, gloss);
+        self.report_with(
+            code,
+            path,
+            Problem::Text(text),
+            None,
+            None,
+            Some(suggestion),
+        );
     }
 
     /// A table field's value checked as a table, which holds no own rules of
@@ -1827,7 +1887,7 @@ impl<'l> Validator<'l, '_> {
             self.error(
                 "table_form",
                 &P::Raw(path, "/$rules"),
-                "a table field holds a data frame, without rules of its own; declare the field as a table type that states the rules".to_string(),
+                "a table field must hold a table without rules of its own; to keep the rules, declare the field as a table type that has them".to_string(),
             );
         }
     }
@@ -2455,8 +2515,8 @@ impl<'l> Validator<'l, '_> {
         }
         if let Some(k) = crate::tree::first_repeated(entries.iter().map(|(k, _)| &**k)) {
             let problem = Problem::Quoted {
-                text: format!("two members are named `{k}`; the names of a map are distinct"),
-                withheld: "two members have one name; the names of a map are distinct".into(),
+                text: format!("two members are named `{k}`; the names of a map must be distinct"),
+                withheld: "two members have one name; the names of a map must be distinct".into(),
             };
             self.report("duplicate_key", path, problem, None, None);
         }
@@ -2935,8 +2995,8 @@ impl<'l> Validator<'l, '_> {
     #[inline(never)]
     fn duplicate_key(&mut self, k: &str, path: &P) {
         let problem = Problem::Quoted {
-            text: format!("two entries are named `{k}`; the keys of a map are distinct"),
-            withheld: "two entries have one name; the keys of a map are distinct".into(),
+            text: format!("two entries are named `{k}`; the keys of a map must be distinct"),
+            withheld: "two entries have one name; the keys of a map must be distinct".into(),
         };
         self.report("duplicate_key", path, problem, None, None);
     }
@@ -3306,7 +3366,7 @@ impl<'l> Validator<'l, '_> {
                 ),
                 format!(
                     "{}, which no cell holds",
-                    crate::message::pluralize(n, "further level", "further levels")
+                    pluralize(n, "further level", "further levels")
                 ),
             );
             self.report("levels_undeclared", path, problem(), Some(found), None);
@@ -3334,7 +3394,7 @@ impl<'l> Validator<'l, '_> {
                 return self.error(
                     "matrix_form",
                     &P::Raw(path, "/shape"),
-                    "a matrix has two dimensions".to_string(),
+                    format!("a matrix must have two dimensions, not {}", shape.len()),
                 );
             }
             for (i, want) in [nrow, ncol].into_iter().enumerate() {
@@ -3355,7 +3415,7 @@ impl<'l> Validator<'l, '_> {
             self.error(
                 "dimension_mismatch",
                 &P::Raw(path, "/shape"),
-                format!("shape {shape:?} differs from the declared {dim:?}"),
+                format!("the shape must be {dim:?}, as declared, not {shape:?}"),
             );
         }
         let n = shape.iter().fold(1u64, |n, &d| n.saturating_mul(d));
@@ -3365,8 +3425,9 @@ impl<'l> Validator<'l, '_> {
                 "matrix_form",
                 &data,
                 format!(
-                    "`data` holds {} values, the shape {shape:?} needs {n}",
-                    d.len
+                    "`data` must hold {} for the shape {shape:?}, not {}",
+                    pluralize(n, "value", "values"),
+                    group_digits(d.len as u64)
                 ),
             );
         }
@@ -3488,7 +3549,9 @@ impl<'l> Validator<'l, '_> {
             self.error(
                 "duplicate_column",
                 path,
-                format!("two columns are named `{k}`; the columns of a table have distinct names"),
+                format!(
+                    "two columns are named `{k}`; the columns of a table must have distinct names"
+                ),
             );
             return None;
         }
@@ -3520,9 +3583,9 @@ impl<'l> Validator<'l, '_> {
                             let what = phrase![
                                 "column ",
                                 Part::TypeName(f.name.to_string()),
-                                " is declared ",
+                                " must have its declared type, ",
                                 Part::Notation(Box::new(f.ty.clone()), withheld),
-                                ", and the table's metadata gives it the type ",
+                                ", not ",
                                 Part::Notation(Box::new(st.clone()), withheld),
                             ];
                             self.typed("column_type", &P::Col(path, f.name.as_str()), what);
@@ -3607,20 +3670,37 @@ impl<'l> Validator<'l, '_> {
                             }
                         });
                     if let Some((_, kind)) = held {
-                        let (before, after) = if given {
-                            (", which the type given for it, ", ", does not admit")
+                        let named = Part::TypeName(k.to_string());
+                        // Two kinds of one noun, such as a type of no kind of
+                        // a column, are told apart by the type's notation.
+                        let stated = crate::metadata::ColumnKind::of(&ft)
+                            .filter(|a| a.plural() != kind.plural())
+                            .map_or_else(
+                                || {
+                                    let hidden = self.sensitive > 0;
+                                    Part::Notation(Box::new(ft.clone().into_owned()), hidden)
+                                },
+                                |a| Part::Words(a.plural()),
+                            );
+                        let what = if given {
+                            phrase![
+                                "the type given for ",
+                                named,
+                                " must hold ",
+                                kind.plural(),
+                                ", as the column does, not ",
+                                stated,
+                            ]
                         } else {
-                            (", and the table's metadata gives it the type ", "")
+                            phrase![
+                                "the type of ",
+                                named,
+                                " in the table must hold ",
+                                kind.plural(),
+                                ", as the column does, not ",
+                                stated,
+                            ]
                         };
-                        let what = phrase![
-                            "column ",
-                            Part::TypeName(k.to_string()),
-                            " holds ",
-                            kind.noun(),
-                            before,
-                            Part::Notation(Box::new(ft.clone().into_owned()), self.sensitive > 0),
-                            after,
-                        ];
                         self.typed("column_type", &P::Col(path, k), what);
                         continue;
                     }
@@ -4199,7 +4279,15 @@ impl<'l> Validator<'l, '_> {
         match lookup.find(name) {
             None => self.unknown_type(name, path),
             Some(TypeDef::Struct(_)) if lookup.is_stale(name) => {
-                self.error("type_stale", path, stale_clause(name, lookup));
+                let (fact, repair) = stale_clause(name, lookup);
+                self.report_with(
+                    "type_stale",
+                    path,
+                    Problem::Text(fact),
+                    None,
+                    None,
+                    Some(repair),
+                );
             }
             Some(TypeDef::Struct(s)) => match v.record(name) {
                 Ok(()) => match lookup.compiled(name).and_then(|c| c.object(0)) {
@@ -4298,7 +4386,11 @@ impl<'l> Validator<'l, '_> {
         match v.implementor(tr, self.lookup) {
             Ok((ty, _)) if self.lookup.find(&ty).is_none() => self.unknown_type(&ty, path),
             Ok((ty, _)) if self.lookup.implements(tr, &ty).is_none() => {
-                self.not_implementor(tr, format!("a value of `{ty}`"), path);
+                self.not_implementor(
+                    tr,
+                    crate::diagnostic::facts::value_words(&ty.to_string()),
+                    path,
+                );
             }
             // The type member names the type; the rest is the type's value.
             Ok((ty, member)) => match &member {
@@ -4342,7 +4434,11 @@ impl<'l> Validator<'l, '_> {
                 None => self.named_type(&ty, v, path, &[]),
             },
             Ok((ty, _)) if self.lookup.find(&ty).is_none() => self.unknown_type(&ty, path),
-            Ok((ty, _)) => self.not_subtype(of, format!("a value of `{ty}`"), path),
+            Ok((ty, _)) => self.not_subtype(
+                of,
+                crate::diagnostic::facts::value_words(&ty.to_string()),
+                path,
+            ),
             Err(Unnamed::Unknown(e)) => {
                 self.report("unknown_type", path, Problem::UnnamedType(e), None, None)
             }

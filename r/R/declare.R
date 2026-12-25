@@ -47,7 +47,9 @@
 #'   `"mg"`; `NULL` for no unit.
 #' @param compute Optional `r8_calc`: For a field that admits an absent value,
 #'   its value as an expression over the other fields, a [calc()], which
-#'   `r8resolve()` fills.
+#'   `r8resolve()` fills. A bare `calc()` here is R8's, also where another
+#'   package has a function of that name; the caller's own function `calc()` is
+#'   refused (`word_ambiguous`).
 #' @param context Logical: For a field that admits an absent value, `r8resolve(x,
 #'   context)` fills the value from `context`. At most one of `compute` and
 #'   `context` is given.
@@ -98,6 +100,10 @@ field <- function(
 # %% calc_call ----
 #' The expression of a calc() argument
 #'
+#' A bare `calc()` is R8's, also where another package's function masks it or R
+#' finds none; the caller's own function of that name is refused
+#' (`word_ambiguous`). spec: rule r8-words-in-r8-calls
+#'
 #' @param e The unevaluated argument.
 #' @param env Environment: Where the function that takes it is called.
 #' @param arg Character: The argument's name, for the message.
@@ -112,7 +118,15 @@ calc_call <- function(e, env, arg) {
   }
   given <- NULL
   if (is.call(e) && is_rule_fn(e[[1L]], "calc")) {
-    given <- eval(e, env)
+    written <- e
+    if (
+      is.name(e[[1L]]) &&
+        !.Call(.r8_native[["is_own"]], quote(calc), calc, env) &&
+        !unwrap(r8_finds_own(arg, quote(calc), calc, env))
+    ) {
+      written[[1L]] <- quote(R8::calc)
+    }
+    given <- eval(written, env)
   } else if (is.name(e)) {
     given <- tryCatch(eval(e, env), error = function(cnd) NULL)
   }
@@ -519,12 +533,14 @@ check_copied_parts <- function(
 #'   refused, naming the parameter to use.
 #' @param fields Named list: The fields, `field(...)` calls or bare field
 #'   types. `extends` gives the new struct the fields of another.
+#'   `r words_help("fields")`
 #' @param description Character: What the type is.
 #' @param version Integer: The type's version, from 1.
 #' @param rules List of [rule()]: The rules over the fields, such as
 #'   `list(rule(lo <= hi))`. A child's rules add to the rules it inherits. A
 #'   rule that reads no required field is checked against the fields' defaults
 #'   at the declaration (`default_violates_rule`).
+#'   `r words_help("rules")`
 #' @param extends Optional R8 struct type: The parent. The child holds the
 #'   parent's fields, then its own `fields`, and the parent's rules, then its
 #'   own `rules`; its values belong to the parent's class, and impls of the
@@ -602,6 +618,7 @@ new_struct <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
+  .Call(.r8_c_own_words, environment(), c("fields", "rules"))
   rust_stored <- identical(match.arg(storage), "rust")
   env <- declaring_env(parent.frame())
   namespace <- observed_namespace(env)
@@ -659,8 +676,10 @@ stale_warning <- function(qname, stale) {
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
 #' @param fields Named list: The fields of a struct variant.
+#'   `r words_help("fields")`
 #' @param description Character: What the variant is.
 #' @param rules List of [rule()]: The rules over the variant's fields.
+#'   `r words_help("rules")`
 #' @param of Optional R8 struct type: The struct a newtype variant holds.
 #'
 #' @return An `r8_variant`.
@@ -709,6 +728,7 @@ variant <- function(
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
 #' @param variants Named list: The variants, `variant()` calls.
+#'   `r words_help("variants")`
 #' @param description Character: What the type is.
 #' @param tag Character: The member of an object variant's JSON form that
 #'   holds the variant's name. A trait's `tag` is another member, which holds
@@ -749,6 +769,7 @@ new_enum <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
+  .Call(.r8_c_own_words, environment(), "variants")
   rust_stored <- identical(match.arg(storage), "rust")
   env <- declaring_env(parent.frame())
   namespace <- observed_namespace(env)
