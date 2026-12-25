@@ -27,7 +27,7 @@ const REFUSED: &[&str] = &[
     "set({`$n`: 1})",
     "set({n: 1, n: 2})",
     "set({n = 1})",
-    "set({1})",
+    "set({, n: 1})",
     "set({n: 1 m: 2})",
     "a = 1 b = 2",
     "stats::1",

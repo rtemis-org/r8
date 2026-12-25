@@ -181,6 +181,11 @@ impl Parser {
     /// `value { "|>" call }`.
     fn pipeline(&mut self) -> Parse<Value> {
         let input = self.value()?;
+        self.piped(input)
+    }
+
+    /// The pipeline that goes on after `input`, or `input` alone.
+    fn piped(&mut self, input: Value) -> Parse<Value> {
         let mut calls = Vec::new();
         while self.tokens.peek().0.is("|>") {
             self.tokens.next();
@@ -244,7 +249,7 @@ impl Parser {
             }
             self.tokens.set_position(start);
         } else if token.is("{") {
-            return self.record();
+            return self.record(false);
         } else if token.is("rule") && after.is("{") {
             return self.rule();
         } else if token.is("nothing") && !after.is("(") && !after.is(".") && !is_infix(after) {
@@ -298,16 +303,24 @@ impl Parser {
         Ok(Value { kind, span })
     }
 
-    /// `{ [name ":" value { "," name ":" value } [","]] }`.
-    fn record(&mut self) -> Parse<Value> {
+    /// `{ [entry { "," entry } [","]] }`, an entry `name ":" value`, or a
+    /// calculation alone where `takes_unnamed`, in an argument of a call.
+    fn record(&mut self, takes_unnamed: bool) -> Parse<Value> {
         let start = self.tokens.next().1;
         let entries = self.items("}", start, |p, entries: &mut Vec<Entry>| {
+            if takes_unnamed && p.is_calculation() {
+                let value = p.item()?;
+                entries.push(Entry { name: None, value });
+                return Ok(());
+            }
             let name = p.entry_name()?;
-            if entries.iter().any(|e| e.name.name == name.name) {
+            let same = |e: &Entry| e.name.as_ref().is_some_and(|n| n.name == name.name);
+            if entries.iter().any(same) {
                 return Err(refuse(K::EntryRepeated { name: name.name }, name.span));
             }
             p.expect(":", ExpectedPart::ColonAfterEntryName)?;
             let value = p.item()?;
+            let name = Some(name);
             entries.push(Entry { name, value });
             Ok(())
         })?;
@@ -315,6 +328,24 @@ impl Parser {
         let kind = ValueKind::Record(entries.into());
         let span = join(start, end);
         Ok(Value { kind, span })
+    }
+
+    /// Whether the entry that begins here is a calculation without a name. A name
+    /// before `=` or before another value, as in `{crp mean(crp)}`, is the name of
+    /// an entry whose colon is missing.
+    fn is_calculation(&self) -> bool {
+        let after = self.tokens.peek_nth(1).0;
+        match self.tokens.peek().0 {
+            Token::Name(_) | Token::QuotedName(_) => {
+                let is_value = matches!(
+                    after,
+                    Token::Name(_) | Token::QuotedName(_) | Token::Number(..) | Token::String(_)
+                );
+                is_infix(after) || !(is_value || after.is(":") || after.is("="))
+            }
+            Token::Number(..) | Token::String(_) => true,
+            t => ["(", "-", "!", "@"].iter().any(|p| t.is(p)),
+        }
     }
 
     /// The name of an entry, a column's or a field's, written as an expression
@@ -424,7 +455,11 @@ impl Parser {
             }
             _ => None,
         };
-        let value = self.pipeline()?;
+        let input = match self.tokens.peek().0.is("{") {
+            true => self.record(true)?,
+            false => self.value()?,
+        };
+        let value = self.piped(input)?;
         if let Some(n) = &name {
             let same = |a: &Argument| a.name.as_ref().is_some_and(|b| b.name == n.name);
             if arguments.iter().any(same) {

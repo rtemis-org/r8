@@ -20,6 +20,8 @@ struct About {
     name: &'static str,
     does: &'static str,
     examples: [&'static str; 2],
+    /// The calls that leave out the names of the entries, and how r8 names them.
+    unnamed: &'static [&'static str],
 }
 
 const fn about(name: &'static str, does: &'static str, examples: [&'static str; 2]) -> About {
@@ -27,6 +29,16 @@ const fn about(name: &'static str, does: &'static str, examples: [&'static str; 
         name,
         does,
         examples,
+        unnamed: &[],
+    }
+}
+
+impl About {
+    const fn unnamed(self, calls: &'static [&'static str]) -> About {
+        About {
+            unnamed: calls,
+            ..self
+        }
     }
 }
 
@@ -100,7 +112,8 @@ const HELP: [About; 14] = [
             "set(labs, {log_crp: log(crp), is_high: crp > 10})",
             "labs |> set({log_crp: log(crp), is_high: crp > 10})",
         ],
-    ),
+    )
+    .unnamed(&["labs |> set({log(crp)})"]),
     about(
         "sort",
         "orders the rows",
@@ -116,7 +129,11 @@ const HELP: [About; 14] = [
             "summarize(labs, {n: n(), mean_age: mean(age)}, by = [\"site\"])",
             "labs |> summarize({n: n(), mean_age: mean(age)}, by = [\"site\"])",
         ],
-    ),
+    )
+    .unnamed(&[
+        "labs |> summarize({n(), mean(age)}, by = [\"site\"])",
+        "labs |> summarize({mean(each(base_type = [\"double\"]))})",
+    ]),
     about(
         "join",
         "adds the columns of another table to the rows with the same key",
@@ -211,6 +228,16 @@ impl Session {
         out.plain("");
         for e in about.examples {
             out.plain(&format!("  {e}"));
+        }
+        if !about.unnamed.is_empty() {
+            out.plain("");
+            out.plain(match about.name {
+                "set" => "Without its name, `log(crp)` gives the column `crp_log`:",
+                _ => "Without names, `mean(age)` gives the column `age_mean`, and `n()` gives `n`:",
+            });
+            for e in about.unnamed {
+                out.plain(&format!("  {e}"));
+            }
         }
         let by_position = |i: &usize| *i < positional.unwrap_or(params.len());
         for (heading, wanted) in [
@@ -423,7 +450,9 @@ impl Page {
 /// a session.
 #[cfg(test)]
 pub(crate) fn examples() -> Vec<&'static str> {
-    HELP.iter().flat_map(|a| a.examples).collect()
+    (HELP.iter())
+        .flat_map(|a| a.examples.iter().chain(a.unnamed).copied())
+        .collect()
 }
 
 #[cfg(test)]

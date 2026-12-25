@@ -21,7 +21,8 @@ use rtemis_r8::rules::calc::NotComputed;
 use rtemis_r8::rules::{ExprPlace, TypeLookup, from_parsed, parse};
 use rtemis_r8::table::argument_missing;
 use rtemis_r8::table::join::How;
-use rtemis_r8::table::owned::{OwnedColumn, TableError};
+use rtemis_r8::table::owned::{Assignment, OwnedColumn, Settings, TableError, Values};
+use rtemis_r8::table::reshape::pivot::Aggregate;
 use rtemis_r8::validate::{Options, RuleCache, check_argument_access};
 use rtemis_r8_lang::{Call, SourceSpan, Value as Written, ValueKind};
 use rtemis_r8_parser::{ParsedExpr, ParsedExprKind, is_expression_function};
@@ -109,8 +110,9 @@ pub(crate) enum Given {
     Value(Value),
     /// A condition on the rows.
     Condition(Logic),
-    /// The columns that a record names, each with its calculation.
-    Entries(Vec<(Box<str>, Logic)>),
+    /// The entries of a record: the name of each, where it has one, and its
+    /// calculation or its strings.
+    Entries(Vec<(Option<Box<str>>, Logic)>),
     /// A constant or a list of constants, of the parameter's type.
     Literal(Literal),
 }
@@ -164,7 +166,7 @@ impl Arguments {
     }
 
     /// The entries of the parameter `name`, none where the call leaves it out.
-    pub fn entries(&self, name: &str) -> &[(Box<str>, Logic)] {
+    pub fn entries(&self, name: &str) -> &[(Option<Box<str>>, Logic)] {
         match self.get(name) {
             Some(Given::Entries(items)) => items,
             _ => &[],
@@ -379,7 +381,7 @@ impl Session {
             if let Refusal::Record { error, at } = &mut refused {
                 let named = error.argument.as_deref().and_then(|p| arguments.place(p));
                 let of = match arguments.get("x") {
-                    Some(Given::Value(Value::Table(x))) => faulty(c, x, &why),
+                    Some(Given::Value(Value::Table(x))) => faulty(c, x, &arguments, &why),
                     _ => None,
                 };
                 let rule = || arguments.place("rule");
@@ -406,6 +408,15 @@ impl Session {
                 error.suggestions = vec![Suggestion::words(refuse::in_a_second_step(
                     second.0, second.1, second.2,
                 ))];
+            }
+            if let (Refusal::Record { error, at }, TableError::NotComputed { why, .. }) =
+                (&mut refused, why.why())
+                && let NotComputed::Entry { errors, .. } = &**why
+                && errors.iter().any(|e| e.code.starts_with("calc_name"))
+                && let Some(Given::Value(Value::Table(x))) = arguments.get("x")
+            {
+                let named = self.named_entry(x, &arguments, *at, run.text);
+                error.suggestions = named.into_iter().map(Suggestion::words).collect();
             }
             if let Refusal::Record { error, .. } = &mut refused
                 && error.suggestions.is_empty()
@@ -832,8 +843,11 @@ impl Session {
                         return Err(refused);
                     }
                     let of = expression(e.value(), ExprPlace::Calculation);
+                    let written = e.name().map(rtemis_r8_lang::Identifier::name);
                     let of = of.ok_or_else(|| {
-                        let name = e.name().name();
+                        let Some(name) = written else {
+                            return form();
+                        };
                         if let ValueKind::Nothing = e.value().kind() {
                             let held =
                                 table(before).is_some_and(|x| x.names().iter().any(|c| c == name));
@@ -841,7 +855,7 @@ impl Session {
                         }
                         refuse::argument(name, e.value().span(), "a calculation", "{n: n()}")
                     })??;
-                    read.push((e.name().name().into(), of));
+                    read.push((written.map(Into::into), of));
                 }
                 return Ok(Given::Entries(read));
             }
@@ -851,9 +865,9 @@ impl Session {
                 };
                 let mut read = Vec::with_capacity(items.len());
                 for e in items {
-                    let name = e.name().name();
+                    let name = e.name().ok_or_else(form)?.name();
                     match self.strings(name, e.value(), e.value().span(), false, before, run)? {
-                        Value::Constant(l) => read.push((name.into(), l)),
+                        Value::Constant(l) => read.push((Some(name.into()), l)),
                         other => unreachable!("strings, not {}", other.text()),
                     }
                 }
@@ -915,6 +929,42 @@ impl Session {
             error: Box::new(error),
             at,
         })
+    }
+
+    /// The suggestion to name the calculation at `at`, an entry of the call of
+    /// `a` over `x`, where the function computes it once it has a name.
+    fn named_entry(&self, x: &Table, a: &Arguments, at: SourceSpan, text: &str) -> Option<String> {
+        const NAME: &str = "new_name";
+        let written = &text[at.start as usize..at.end as usize];
+        let e = rtemis_r8_parser::parse(written).ok()?;
+        let expr = from_parsed(&e, ExprPlace::Calculation, self).ok()?;
+        let (by, settings) = (a.strings("by"), Settings::default());
+        // No row decides whether the expression computes a column.
+        let x = x.slice(0..0);
+        let made = match a.entries("aggregates") {
+            [] => x.assign(
+                &[Assignment {
+                    column: NAME,
+                    values: Values::Expr(&expr),
+                    ty: None,
+                }],
+                &by,
+                &settings,
+            ),
+            _ => x.summarize(
+                &[Aggregate {
+                    name: NAME,
+                    expr: &expr,
+                    ty: None,
+                }],
+                &by,
+                &settings,
+            ),
+        };
+        made.ok()?;
+        Some(format!(
+            "write `{NAME}: {written}`, with a name that says what it holds"
+        ))
     }
 
     /// The list of strings `v`, for the parameter `name`. A bare name, one
@@ -1072,7 +1122,7 @@ fn names_in(c: &Call) -> Vec<(String, SourceSpan)> {
 
 /// The place in `c` of what the refusal `error` of its operation on `x` is
 /// about: the first name that is no column, or the calculation that is refused.
-fn faulty(c: &Call, x: &Table, error: &Error) -> Option<SourceSpan> {
+fn faulty(c: &Call, x: &Table, a: &Arguments, error: &Error) -> Option<SourceSpan> {
     let (TableError::NotComputed { .. } | TableError::NotChosen(_)) = error.why() else {
         return None;
     };
@@ -1083,16 +1133,25 @@ fn faulty(c: &Call, x: &Table, error: &Error) -> Option<SourceSpan> {
     let TableError::NotComputed { columns, why, .. } = error.why() else {
         return None;
     };
-    let (NotComputed::Rule { at, .. } | NotComputed::Row { at, .. }) = &**why else {
-        return None;
-    };
-    let column = columns.get(*at)?;
     let mut entries = c.arguments().iter().flat_map(|a| match a.value().kind() {
         ValueKind::Record(entries) => &entries[..],
         _ => &[],
     });
-    let entry = entries.find(|e| *e.name().name() == **column);
-    entry.map(|e| e.value().span())
+    let column = match &**why {
+        NotComputed::Rule { at, .. } | NotComputed::Row { at, .. } => Some(columns.get(*at)?),
+        // An entry without a name, which the core cannot name.
+        NotComputed::Entry { .. } if columns.is_empty() => None,
+        NotComputed::Entry { at, .. } => return Some(entries.nth(*at)?.value().span()),
+        _ => return None,
+    };
+    let given = a.entries("values").iter().chain(a.entries("aggregates"));
+    let by = a.strings("by");
+    let mut of = entries.zip(given).filter(|(_, (name, expr))| {
+        let own = || x.calculation_name(expr, &by, "R8::set").ok();
+        let name = name.as_ref().map(ToString::to_string).or_else(own);
+        name.as_ref() == column
+    });
+    of.next().map(|(e, _)| e.value().span())
 }
 
 /// The first of `columns` whose name holds a dot, such as `crp.text`, that the call `c`
@@ -1147,7 +1206,8 @@ fn second_step<'a>(c: &'a Call, text: &str) -> Option<(&'a str, &'a str, Option<
                     .for_each(|e| bare_names(e, &mut names)),
                 _ => {}
             }
-            let before = entries[..i].iter().map(|b| b.name().name());
+            let Some(name) = e.name() else { continue };
+            let before = entries[..i].iter().filter_map(|b| Some(b.name()?.name()));
             let mut before = before.filter(|b| names.iter().any(|(n, _)| n == b));
             let Some(read) = before.next() else { continue };
             let alone = c.name().name() == "set"
@@ -1160,10 +1220,10 @@ fn second_step<'a>(c: &'a Call, text: &str) -> Option<(&'a str, &'a str, Option<
                 let last = entries.last().expect("an entry");
                 format!(
                     "{first}}}) |> set({{{}}})",
-                    of(e.name().span(), last.value().span())
+                    of(name.span(), last.value().span())
                 )
             });
-            return Some((e.name().name(), read, steps));
+            return Some((name.name(), read, steps));
         }
     }
     None
@@ -1186,7 +1246,9 @@ fn renamed(c: &Call, columns: &[String], piped: bool, text: &str) -> Option<Stri
         match (a.name(), a.value().kind()) {
             (Some(n), _) => pairs.push((n.name(), a.value())),
             (None, ValueKind::Record(entries)) => {
-                pairs.extend(entries.iter().map(|e| (e.name().name(), e.value())));
+                for e in entries {
+                    pairs.push((e.name()?.name(), e.value()));
+                }
             }
             _ => return None,
         }
@@ -1408,7 +1470,10 @@ mod tests {
                 Given::Value(v) => v.text(),
                 Given::Condition(l) => rule_text(&l),
                 Given::Entries(items) => {
-                    let items = items.iter().map(|(n, l)| format!("{n}: {}", rule_text(l)));
+                    let items = items.iter().map(|(n, l)| {
+                        let name = n.as_ref().map(|n| format!("{n}: "));
+                        name.unwrap_or_default() + &rule_text(l)
+                    });
                     items.collect::<Vec<_>>().join(", ")
                 }
                 Given::Literal(l) => format!("{l:?}"),

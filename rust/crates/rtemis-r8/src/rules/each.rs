@@ -905,7 +905,7 @@ fn names_of(
 /// the name that rules call the function of the dialect by, `.` written `_`,
 /// or a typed function's name without its namespace; `None` where the
 /// outermost operation is an operator, a condition, or no call.
-fn outer_function(e: &Logic) -> Option<String> {
+pub(crate) fn outer_function(e: &Logic) -> Option<String> {
     let Logic::Call { op, args, .. } = e else {
         return None;
     };

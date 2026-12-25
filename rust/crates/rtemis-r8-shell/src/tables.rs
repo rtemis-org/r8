@@ -1,7 +1,10 @@
 //! The functions of tables: each call of the core's operation, and the record
 //! of its refusal.
 
+use std::borrow::Cow;
+
 use rtemis_r8::Error;
+use rtemis_r8::ir::Logic;
 use rtemis_r8::table::join::{How, Join, MustMatch, Relationship};
 use rtemis_r8::table::owned::{Assignment, Notes, Settings, Values};
 use rtemis_r8::table::reshape::pivot::Aggregate;
@@ -31,9 +34,8 @@ pub(crate) fn run(name: &str, a: &Arguments) -> Option<Made> {
         "filter" => x().filter(a.condition("rule"), &settings(a)),
         "set" => set(x(), a),
         "sort" => x().sort(&a.strings("by"), &a.strings("descending"), &settings(a)),
-        "summarize" => {
-            let entries = a.entries("aggregates").iter();
-            let entries: Vec<_> = entries
+        "summarize" => named(x(), a, "aggregates", "R8::summarize").and_then(|entries| {
+            let entries: Vec<_> = (entries.iter())
                 .map(|(name, expr)| Aggregate {
                     name,
                     expr,
@@ -41,7 +43,7 @@ pub(crate) fn run(name: &str, a: &Arguments) -> Option<Made> {
                 })
                 .collect();
             x().summarize(&entries, &a.strings("by"), &settings(a))
-        }
+        }),
         "select" => x().select(&a.strings("columns"), &settings(a)),
         "drop" => x().drop(&a.strings("columns"), &settings(a)),
         "rename" => x().rename(&a.strings("from"), &a.strings("to"), &settings(a)),
@@ -86,8 +88,9 @@ pub(crate) fn settings(a: &Arguments) -> Settings {
 
 /// `x` with the columns of the call's record.
 fn set(x: &Table, a: &Arguments) -> MadeTable {
-    let columns = a.entries("values").iter();
+    let columns = named(x, a, "values", "R8::set")?;
     let columns: Vec<_> = columns
+        .iter()
         .map(|(column, expr)| Assignment {
             column,
             values: Values::Expr(expr),
@@ -95,6 +98,26 @@ fn set(x: &Table, a: &Arguments) -> MadeTable {
         })
         .collect();
     x.assign(&columns, &a.strings("by"), &settings(a))
+}
+
+/// The calculations of the parameter `parameter`, each with the name that the call
+/// writes or that the core gives it.
+fn named<'a>(
+    x: &Table,
+    a: &'a Arguments,
+    parameter: &str,
+    function: &'static str,
+) -> Result<Vec<(Cow<'a, str>, &'a Logic)>, Error> {
+    let by = a.strings("by");
+    let entries = a.entries(parameter).iter();
+    let entries = entries.map(|(name, expr)| {
+        let name = match name {
+            Some(name) => Cow::Borrowed(&**name),
+            None => Cow::Owned(x.calculation_name(expr, &by, function)?),
+        };
+        Ok((name, expr))
+    });
+    entries.collect()
 }
 
 /// The refusal `error` of an operation called at `at`.

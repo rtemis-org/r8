@@ -237,13 +237,18 @@ impl Session {
             (Takes::Entries, Some(Within::Record { in_entry: true })) if !in_string => {
                 calculation()
             }
-            // An entry of `set()` that takes the place of a column.
-            (Takes::Entries, Some(Within::Record { in_entry: false }))
-                if !in_string && call.function == "set" =>
-            {
-                let mut found = columns("x");
+            // An entry of `set()` that takes the place of a column, or a function of
+            // a calculation without a name.
+            (Takes::Entries, Some(Within::Record { in_entry: false })) if !in_string => {
+                let mut found = match call.function == "set" {
+                    true => columns("x"),
+                    false => Vec::new(),
+                };
                 for (name, _) in &mut found {
                     *name = format!("{}: ", bare(name));
+                }
+                if !typed.is_empty() {
+                    found.extend(functions());
                 }
                 found
             }
@@ -386,6 +391,12 @@ fn opened(text: &str) -> Option<(Vec<Open>, Token)> {
         let (start, end) = (at.start as usize, at.end as usize);
         let top = open.last_mut()?;
         let go_on = |top: &mut Open| (top.start, top.pipe) = (end, None);
+        // An entry goes on after its name with `:`, or is a calculation alone.
+        if let Within::Record { in_entry } = &mut top.of
+            && !matches!(token, Token::Name(_) | Token::QuotedName(_) | Token::End)
+        {
+            *in_entry = !token.is(",");
+        }
         match &token {
             Token::End => return Some((open, last)),
             // A line that `|>` ends goes on.
@@ -419,13 +430,9 @@ fn opened(text: &str) -> Option<(Vec<Open>, Token)> {
                 open.pop();
             }
             t if t.is(",") => {
-                match &mut top.of {
-                    Within::Call(c) => {
-                        let written = text[top.start..start].trim().to_string();
-                        c.before.push((c.name.take(), written));
-                    }
-                    Within::Record { in_entry } => *in_entry = false,
-                    _ => {}
+                if let Within::Call(c) = &mut top.of {
+                    let written = text[top.start..start].trim().to_string();
+                    c.before.push((c.name.take(), written));
                 }
                 go_on(top);
             }
@@ -435,12 +442,7 @@ fn opened(text: &str) -> Option<(Vec<Open>, Token)> {
                 }
                 go_on(top);
             }
-            t if t.is(":") => {
-                if let Within::Record { in_entry } = &mut top.of {
-                    *in_entry = true;
-                }
-                go_on(top);
-            }
+            t if t.is(":") => go_on(top),
             _ => {}
         }
         first = std::mem::replace(&mut last, token);
@@ -619,6 +621,9 @@ mod tests {
         );
         assert_eq!(at("labs |> set({log_crp: log(cr‸"), ["crp"]);
         assert_eq!(at("labs |> set({cr‸"), ["crp: "]);
+        assert_eq!(at("labs |> set({log(cr‸"), ["crp"]);
+        assert_eq!(at("labs |> summarize({n(), medi‸"), ["median("]);
+        assert_eq!(at("labs |> summarize({n(), median(cr‸"), ["crp"]);
         assert_eq!(at("labs |> summarize({m: mean(ag‸"), ["age"]);
         assert_eq!(at("labs |> filter(crp > @‸"), ["labs", "sites", "cutoff"]);
         assert_eq!(at("labs |> filter(crp ‸"), [""; 0]);

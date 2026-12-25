@@ -111,7 +111,9 @@ pub(crate) fn read_cells(a: &Arguments) -> Made {
         options = options.na_strings(a.strings("na_strings"));
     }
     for (column, texts) in a.entries("na_strings_in") {
-        let Logic::Array(texts) = texts else { continue };
+        let (Some(column), Logic::Array(texts)) = (column, texts) else {
+            continue;
+        };
         let texts = texts.iter().filter_map(|t| match t {
             Logic::String(t) => Some(&**t),
             _ => None,

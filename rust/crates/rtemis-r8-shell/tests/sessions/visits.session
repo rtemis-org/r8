@@ -102,3 +102,88 @@ r8> labs |> sort(["crp"]) |> select(["crp"])
 │ 7 │      33.4 │
 │ 8 │   missing │
 └───┴───────────┘
+r8> labs |> summarize({n(), mean(crp)}, by = ["site"])
+<raven table> 3 rows × 3 columns
+┌───┬───────────┬─────────┬───────────┐
+│   │ site      │       n │  crp_mean │
+│   │ character │ integer │    double │
+│   │           │         │ 1 missing │
+├───┼───────────┼─────────┼───────────┤
+│ 1 │ east      │       2 │     16.55 │
+│ 2 │ north     │       3 │   missing │
+│ 3 │ south     │       3 │     13.67 │
+└───┴───────────┴─────────┴───────────┘
+r8> labs |> summarize({n: n(), mean(each(base_type = ["double"]), skip_missing = true)})
+<raven table> 1 row × 2 columns
+┌───┬─────────┬──────────┐
+│   │       n │ crp_mean │
+│   │ integer │   double │
+├───┼─────────┼──────────┤
+│ 1 │       8 │    15.96 │
+└───┴─────────┴──────────┘
+r8> labs |> set({log(crp)}) |> select(["id", "crp_log"])
+<raven table> 8 rows × 2 columns
+┌───┬───────────┬───────────┐
+│   │ id        │   crp_log │
+│   │ character │    double │
+│   │           │ 1 missing │
+├───┼───────────┼───────────┤
+│ 1 │ p01       │     1.435 │
+│ 2 │ p02       │     2.918 │
+│ 3 │ p03       │   missing │
+│ 4 │ p04       │     3.300 │
+│ 5 │ p05       │     2.282 │
+│ 6 │ p06       │     3.509 │
+│ 7 │ p07       │     1.792 │
+│ 8 │ p08       │     2.542 │
+└───┴───────────┴───────────┘
+r8> labs |> summarize({n(), crp / 2})
+An entry without a name must have one outermost function, which names its columns, not `crp / 2`. [expression_problems]
+    labs |> summarize({n(), crp / 2})
+                            ^^^^^^^
+r8> labs |> summarize({crp})
+An entry without a name must have one outermost function, which names its columns, not `crp`. [expression_problems]
+    labs |> summarize({crp})
+                       ^^^
+r8> labs |> summarize({mean(crp), median(crp, age)})
+An entry without a name must read one column, or the columns of `each()`, not `crp` and `age`. [expression_problems]
+    labs |> summarize({mean(crp), median(crp, age)})
+                                  ^^^^^^^^^^^^^^^^
+r8> labs |> summarize({mean(crpp)})
+`crpp_mean` cannot be computed: the table has no column `crpp`. [expression_problems]
+    labs |> summarize({mean(crpp)})
+                            ^^^^
+    Expected: a column of the table: `id`, `site`, `visit`, `crp`, `age`
+    Received: `crpp`
+  Suggestion: use `crp`, whose name is nearest
+r8> labs |> summarize({mean(crp), mean(crp)})
+`crp_mean` cannot be computed: the name `crp_mean` must name one column of the result, not `mean(crp)` and `mean(crp)`. [expression_problems]
+    labs |> summarize({mean(crp), mean(crp)})
+                                  ^^^^^^^^^
+  Suggestion: write `new_name: mean(crp)`, with a name that says what it holds
+r8> labs |> summarize({sum(crp)}, by = ["crp_sum"])
+The column `crp_sum` must be no key of the call, not the key `crp_sum`. [expression_problems]
+    labs |> summarize({sum(crp)}, by = ["crp_sum"])
+                       ^^^^^^^^
+r8> labs |> summarize({mean(site)})
+`site_mean` cannot be computed: `site` must be a number, not a string. [expression_problems]
+    labs |> summarize({mean(site)})
+                       ^^^^^^^^^^
+r8> labs |> summarize({nothing})
+`aggregates` must be names and calculations in braces. [argument_form]
+    labs |> summarize({nothing})
+                      ^^^^^^^^^
+  Suggestion: write it as in `summarize({mean_crp: mean(crp)})`
+r8> labs |> summarize({crp mean(crp)})
+The text must go on with `:` after the name, not `mean`. [token_unexpected]
+    labs |> summarize({crp mean(crp)})
+                           ^^^^
+r8> {mean(crp)}
+The text must go on with `:` after the name, not `(`. [token_unexpected]
+    {mean(crp)}
+         ^
+r8> labs |> set({if (crp > 10) { "high" } else { "low" }})
+An entry without a name must have one outermost function, which names its columns, not `if crp > 10 { "high" } else { "low" }`. [expression_problems]
+    labs |> set({if (crp > 10) { "high" } else { "low" }})
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `new_name: if (crp > 10) { "high" } else { "low" }`, with a name that says what it holds
