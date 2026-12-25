@@ -17,6 +17,8 @@ use rtemis_r8::validate::{Options, RuleCache, check_argument_access};
 use rtemis_r8_lang::{Call, SourceSpan, Value as Written, ValueKind};
 use rtemis_r8_parser::ParsedExprKind;
 
+use crate::calculation::{bare_names, with_marks};
+use crate::habits::{Habit, habit};
 use crate::refusal::{self as refuse, Refusal};
 use crate::session::{Run, SYNTAX, Session};
 use crate::tables;
@@ -122,7 +124,7 @@ impl Arguments {
 }
 
 /// What a parameter takes, by its declaration.
-enum Takes {
+pub(crate) enum Takes {
     Table,
     Condition,
     Entries,
@@ -136,7 +138,7 @@ enum Takes {
 }
 
 impl Takes {
-    fn of(p: &ParamDef) -> Takes {
+    pub(crate) fn of(p: &ParamDef) -> Takes {
         let columns = matches!(p, ParamDef::Full(p) if p.columns_of.is_some());
         match (p.ty(), p.name()) {
             // `dyn(Table)`, or the trait of every tabular value.
@@ -209,7 +211,10 @@ impl Session {
     /// The parameters of r8's function `q`, or of the one method of the generic
     /// `q`, how many of them take an argument by position, and the method's
     /// name.
-    fn declared(&self, q: &QualifiedName) -> Option<(&[ParamDef], Option<usize>, Option<&str>)> {
+    pub(crate) fn declared(
+        &self,
+        q: &QualifiedName,
+    ) -> Option<(&[ParamDef], Option<usize>, Option<&str>)> {
         if let Some(f) = self.declarations.function_of(q) {
             return Some((&f.params, f.positional, None));
         }
@@ -244,13 +249,77 @@ impl Session {
         let Some(made) = tables::run(c.name().name(), &arguments) else {
             return Err(refuse::not_run(c.name().name(), at));
         };
-        let (table, notes) =
-            made.map_err(|(error, x)| tables::refused(&error, x, c.name().name(), at))?;
+        let (table, notes) = made.map_err(|(error, x)| {
+            let mut refused = tables::refused(&error, x, c.name().name(), at);
+            if let Refusal::Record { error, .. } = &mut refused
+                && let Some(write) = self.marked(c, x, run.text)
+            {
+                // The core suggests the mark for its name alone as well.
+                error
+                    .suggestions
+                    .retain(|s| !s.text(SYNTAX).starts_with('@'));
+                error.suggestions.insert(0, write);
+            }
+            refused
+        })?;
         let notes = match arguments.integer("verbosity") {
             Some(0) => Vec::new(),
             _ => notes.records(table.type_name(), SYNTAX),
         };
         Ok((Value::Table(table), notes))
+    }
+
+    /// The suggestion of the call `c` with `@` before each name that the table
+    /// `x` has no column of and that the session holds a constant under:
+    /// `filter(crp > @cutoff)`.
+    fn marked(&self, c: &Call, x: &Table, text: &str) -> Option<Suggestion> {
+        fn read(v: &Written, out: &mut Vec<(String, SourceSpan)>) {
+            match v.kind() {
+                ValueKind::Expression(e) | ValueKind::Rule(e) => bare_names(e, out),
+                ValueKind::Call(c) => c.expression().iter().for_each(|e| bare_names(e, out)),
+                ValueKind::Record(entries) => entries.iter().for_each(|e| read(e.value(), out)),
+                _ => {}
+            }
+        }
+        let mut names = Vec::new();
+        c.arguments()
+            .iter()
+            .for_each(|a| read(a.value(), &mut names));
+        names.retain(|(n, _)| {
+            matches!(self.get(n), Some(Value::Constant(_))) && x.names().iter().all(|c| c != n)
+        });
+        let (first, _) = names.first()?;
+        let call = with_marks(c.span(), &names, text);
+        let write = format!("write `{call}` for the value that you named `{first}`");
+        Some(Suggestion::words(write))
+    }
+
+    /// What r8 has in place of the function that `c`, a part of `text`, calls:
+    /// the call as r8 writes it, or an example.
+    fn instead(&self, c: &Call, piped: bool, text: &str) -> Option<rtemis_r8::rules::Phrase> {
+        Some(match habit(c.name().name())? {
+            Habit::Function {
+                name,
+                argument,
+                example,
+            } => match self.rewritten(c, (name, argument), piped, text) {
+                Some(call) => refuse::write(&call),
+                None => {
+                    let end = argument.map_or(")".to_string(), |a| format!(", {a})"));
+                    let example = example.strip_suffix(')').expect("a call");
+                    refuse::write_as_in("write it as in ", &format!("{example}{end}"))
+                }
+            },
+            Habit::Groups => refuse::write_as_in(
+                "name the groups in the function that uses them, as in ",
+                "labs |> summarize({mean_crp: mean(crp)}, by = [\"site\"])",
+            ),
+            Habit::List => match self.as_list(c, text) {
+                Some(list) => refuse::write(&list),
+                None => refuse::write_as_in("write a list in brackets, as in ", "[1, 2]"),
+            },
+            Habit::Loading => "leave this line out, since r8's functions need no loading".into(),
+        })
     }
 
     /// The arguments of the call `c`, each read as its parameter takes it, or
@@ -273,12 +342,24 @@ impl Session {
                 &written,
                 join(at, c.name().span()),
                 &FUNCTIONS,
+                self.instead(c, piped.is_some(), run.text),
             ));
         };
         let declarations = &*self.declarations;
         let qualified = QualifiedName::parse(&format!("R8::{function}")).expect("a name");
         let (params, positional, method) = self.declared(&qualified).expect("a declaration");
-        let mut given = matched(c, piped, params, positional, &qualified, run.text)?;
+        let is_piped = piped.is_some();
+        let mut given = matched(c, piped, params, positional, &qualified, run.text).map_err(
+            |mut refused| {
+                if let Refusal::Record { error, .. } = &mut refused
+                    && let Some(call) = self.rewritten(c, (function, None), is_piped, run.text)
+                {
+                    let write = Suggestion::words(format!("write `{call}`"));
+                    error.suggestions = vec![write];
+                }
+                refused
+            },
+        )?;
         let mut read: Vec<(String, Given, SourceSpan)> = Vec::with_capacity(params.len());
         for (p, given) in params.iter().zip(&mut given) {
             // `nothing` is an argument left out.

@@ -171,7 +171,8 @@ impl Session {
             && let [(name, _)] = &**names
         {
             let held = self.get(name).cloned();
-            return held.ok_or_else(|| refuse::unknown_name(name, e.span(), self.names()));
+            let marked = matches!(e.kind(), ParsedExprKind::SessionValue(_));
+            return held.ok_or_else(|| refuse::unknown_name(name, e.span(), marked, self.names()));
         }
         // No value that a session holds has members.
         if let ParsedExprKind::Path(names) = e.kind() {
@@ -179,6 +180,7 @@ impl Session {
             return Err(refuse::unknown_name(
                 &names.join("."),
                 e.span(),
+                false,
                 self.names(),
             ));
         }

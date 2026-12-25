@@ -41,13 +41,13 @@ pub(crate) fn calculate(
     let mut names = Vec::new();
     bare_names(e, &mut names);
     if let Some((name, at)) = names.iter().find(|(n, _)| session.get(n).is_none()) {
-        return Err(refuse::unknown_name(name, *at, session.names()));
+        return Err(refuse::unknown_name(name, *at, true, session.names()));
     }
     if let Some((name, at)) = names.first() {
         return Err(refuse::unmarked_name(
             name,
             *at,
-            &with_marks(e, &names, text),
+            &with_marks(e.span(), &names, text),
         ));
     }
     let logic = from_parsed(e, ExprPlace::Calculation, session)?;
@@ -125,7 +125,7 @@ fn operands(e: &ParsedExpr) -> &[ParsedExpr] {
 
 /// The names of `e` without the mark `@`, each with its place, in the order of
 /// the text. `.x`, the element of an enclosing `all()` or `any()`, is no name.
-fn bare_names(e: &ParsedExpr, out: &mut Vec<(String, SourceSpan)>) {
+pub(crate) fn bare_names(e: &ParsedExpr, out: &mut Vec<(String, SourceSpan)>) {
     if let ParsedExprKind::Path(names) = e.kind()
         && names.first().is_some_and(|(n, _)| &**n != ".x")
     {
@@ -137,15 +137,15 @@ fn bare_names(e: &ParsedExpr, out: &mut Vec<(String, SourceSpan)>) {
     }
 }
 
-/// The text of `e` with `@` before each of `names`.
-fn with_marks(e: &ParsedExpr, names: &[(String, SourceSpan)], text: &str) -> String {
-    let (mut out, mut from) = (String::new(), e.span().start as usize);
+/// The part `of` of the text with `@` before each of `names`.
+pub(crate) fn with_marks(of: SourceSpan, names: &[(String, SourceSpan)], text: &str) -> String {
+    let (mut out, mut from) = (String::new(), of.start as usize);
     for (_, at) in names {
         out += &text[from..at.start as usize];
         out.push('@');
         from = at.start as usize;
     }
-    out + &text[from..e.span().end as usize]
+    out + &text[from..of.end as usize]
 }
 
 /// The first function of `e` that reads a column of a table or a list whole,

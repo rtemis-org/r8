@@ -1,0 +1,383 @@
+//! What r8 writes for a call as R, dplyr, pandas, or polars writes it: the
+//! suggestion of a refusal alone. Each of these names stays refused, since r8
+//! has one name for each function.
+
+use rtemis_r8::ir::{Operator, ParamDef};
+use rtemis_r8::name::QualifiedName;
+use rtemis_r8_lang::{Call, SourceSpan, Value as Written, ValueKind};
+use rtemis_r8_parser::ParsedExprKind;
+
+use crate::call::Takes;
+use crate::session::{SYNTAX, Session};
+
+/// What r8 has in place of a function of another language.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Habit {
+    /// The function `name`, given `argument` as well where the other function's
+    /// name states it, with an example of its call, which lacks `argument`.
+    Function {
+        name: &'static str,
+        argument: Option<&'static str>,
+        example: &'static str,
+    },
+    /// The argument `by` of `summarize()` and `set()`.
+    Groups,
+    /// A list in brackets.
+    List,
+    /// Nothing: r8's functions need no loading.
+    Loading,
+}
+
+const fn function(name: &'static str, example: &'static str) -> Habit {
+    Habit::Function {
+        name,
+        argument: None,
+        example,
+    }
+}
+
+const fn join(argument: Option<&'static str>) -> Habit {
+    Habit::Function {
+        name: "join",
+        argument,
+        example: "labs |> join(sites, by = [\"site\"])",
+    }
+}
+
+const SET: Habit = function("set", "labs |> set({double: crp * 2})");
+// The example sorts both ways, for a call whose order r8 does not read.
+const SORT: Habit = function(
+    "sort",
+    "labs |> sort([\"site\", \"crp\"], descending = [\"crp\"])",
+);
+const FILTER: Habit = function("filter", "labs |> filter(crp > 10)");
+const SUMMARIZE: Habit = function("summarize", "labs |> summarize({mean_crp: mean(crp)})");
+const READ: Habit = function("read_table", "labs = read_table(\"labs.csv\")");
+const WRITE: Habit = function("write_table", "labs |> write_table(\"labs.csv\")");
+/// Names of functions of R, dplyr, data.table, pandas, and polars that have a
+/// counterpart in r8, in code-point order.
+const HABITS: [(&str, Habit); 37] = [
+    ("agg", SUMMARIZE),
+    ("aggregate", SUMMARIZE),
+    ("anti_join", join(Some("how = \"anti\""))),
+    ("arrange", SORT),
+    ("assign", SET),
+    ("c", Habit::List),
+    ("desc", SORT),
+    ("fread", READ),
+    ("full_join", join(Some("how = \"full\""))),
+    ("fwrite", WRITE),
+    ("group_by", Habit::Groups),
+    ("groupby", Habit::Groups),
+    ("import", Habit::Loading),
+    ("inner_join", join(Some("how = \"inner\""))),
+    ("left_join", join(None)),
+    ("library", Habit::Loading),
+    ("list", Habit::List),
+    ("merge", join(Some("how = \"inner\""))),
+    ("mutate", SET),
+    ("order", SORT),
+    ("order_by", SORT),
+    ("query", FILTER),
+    ("read_csv", READ),
+    ("read_parquet", READ),
+    ("read_tsv", READ),
+    ("require", Habit::Loading),
+    ("right_join", join(Some("how = \"right\""))),
+    ("semi_join", join(Some("how = \"semi\""))),
+    ("sort_values", SORT),
+    ("subset", FILTER),
+    ("summarise", SUMMARIZE),
+    ("to_csv", WRITE),
+    ("transform", SET),
+    ("where", FILTER),
+    ("with_columns", SET),
+    ("write_csv", WRITE),
+    ("write_parquet", WRITE),
+];
+
+/// What r8 has in place of the function `name`.
+pub(crate) fn habit(name: &str) -> Option<Habit> {
+    let at = HABITS.binary_search_by_key(&name, |(n, _)| n).ok()?;
+    Some(HABITS[at].1)
+}
+
+impl Session {
+    /// `(call, r8's function) -> text`: the call `c` of `text` as a call of
+    /// `function`, with `argument` after its own, where the arguments that `c`
+    /// gives read as those of `function`: `mutate(double = crp * 2)` gives
+    /// `set({double: crp * 2})`. A key in `desc()` or after `-` is a descending
+    /// one of `sort()`. `piped` states that a pipeline gives the table.
+    pub(crate) fn rewritten(
+        &self,
+        c: &Call,
+        (function, argument): (&str, Option<&str>),
+        piped: bool,
+        text: &str,
+    ) -> Option<String> {
+        let q = QualifiedName::parse(&format!("R8::{function}")).ok()?;
+        let (params, ..) = self.declared(&q)?;
+        let mut arguments = c.arguments().iter().peekable();
+        let mut out = Vec::new();
+        if !piped && let Some(table) = arguments.next_if(|a| a.name().is_none()) {
+            out.push(of(table.value(), text).to_string());
+        }
+        // The second parameter takes what the call gives by position, and what
+        // it gives under a name that `function` lacks.
+        let second = params.get(1)?;
+        let (mut taken, mut named, mut down) = (Vec::new(), Vec::new(), Vec::new());
+        for a in arguments {
+            // A name in backticks keeps them.
+            let name = a.name().map(|n| part(n.span(), text));
+            match name.and_then(|n| params.iter().find(|p| p.name() == n)) {
+                Some(p) => named.push(format!(
+                    "{} = {}",
+                    p.name(),
+                    argument_of(p, a.value(), text, &mut down)?
+                )),
+                None => taken.push((name, a.value())),
+            }
+        }
+        if !taken.is_empty() {
+            out.push(gathered(second, &taken, text, &mut down)?);
+        }
+        out.append(&mut named);
+        if !down.is_empty() {
+            // Another function than `sort()` reads `-crp` otherwise.
+            params.iter().find(|p| p.name() == "descending")?;
+            out.push(format!("descending = {}", list(&down)));
+        }
+        // `merge(how = "left")` states its kind itself.
+        let states = |a: &&str| {
+            !out.iter()
+                .any(|o| o.starts_with("how = ") && a.starts_with("how"))
+        };
+        let argument = argument.filter(states);
+        out.extend(argument.map(str::to_string));
+        let call = format!("{function}({})", out.join(", "));
+        self.runs(&call).then_some(call)
+    }
+
+    /// The list `[1, 2]` for the call `c(1, 2)` of `text`.
+    pub(crate) fn as_list(&self, c: &Call, text: &str) -> Option<String> {
+        let items = c.arguments().iter();
+        let items = items.map(|a| a.name().is_none().then(|| of(a.value(), text)));
+        let list = format!("[{}]", items.collect::<Option<Vec<_>>>()?.join(", "));
+        self.runs(&list).then_some(list)
+    }
+}
+
+fn of<'a>(v: &Written, text: &'a str) -> &'a str {
+    part(v.span(), text)
+}
+
+fn part(at: SourceSpan, text: &str) -> &str {
+    &text[at.start as usize..at.end as usize]
+}
+
+/// The value `v` as the parameter `p` takes it: a name, a string, and `c()` of
+/// them are a list of strings for a parameter that takes one.
+fn argument_of(p: &ParamDef, v: &Written, text: &str, down: &mut Vec<String>) -> Option<String> {
+    match Takes::of(p) {
+        Takes::Strings { .. } => strings(&[v], text, down),
+        _ => Some(of(v, text).to_string()),
+    }
+}
+
+/// The arguments `given`, each its name and its value, as the one argument that
+/// the parameter `p` takes.
+fn gathered(
+    p: &ParamDef,
+    given: &[(Option<&str>, &Written)],
+    text: &str,
+    down: &mut Vec<String>,
+) -> Option<String> {
+    let unnamed = || given.iter().map(|(n, v)| n.is_none().then_some(*v));
+    match (Takes::of(p), given) {
+        (Takes::Entries, [(None, v)]) if matches!(v.kind(), ValueKind::Record(_)) => {
+            Some(of(v, text).to_string())
+        }
+        (Takes::Entries, _) => {
+            let entries = given
+                .iter()
+                .map(|(n, v)| Some(format!("{}: {}", (*n)?, of(v, text))));
+            let entries: Option<Vec<_>> = entries.collect();
+            Some(format!("{{{}}}", entries?.join(", ")))
+        }
+        // `filter(crp = 10)` compares, and the conditions of several arguments
+        // hold together.
+        (Takes::Condition, _) => {
+            let conditions = given.iter().map(|(n, v)| match n {
+                Some(n) => Some(format!("{n} == {}", of(v, text))),
+                None if !compares(v) => None,
+                None if given.len() > 1 && of(v, text).contains("||") => {
+                    Some(format!("({})", of(v, text)))
+                }
+                None => Some(of(v, text).to_string()),
+            });
+            Some(conditions.collect::<Option<Vec<_>>>()?.join(" && "))
+        }
+        (Takes::Strings { .. }, _) => strings(&unnamed().collect::<Option<Vec<_>>>()?, text, down),
+        (_, [(None, v)]) => Some(of(v, text).to_string()),
+        _ => None,
+    }
+}
+
+/// Whether `v` can be a condition, which a constant, such as the text that
+/// pandas' `query()` takes, is not.
+fn compares(v: &Written) -> bool {
+    match v.kind() {
+        ValueKind::Expression(e) => matches!(
+            e.kind(),
+            ParsedExprKind::Path(_) | ParsedExprKind::Call { .. }
+        ),
+        _ => false,
+    }
+}
+
+/// The list of the strings that `values` write: names, strings, and `c()` of
+/// them, or the one list that they are. `down` takes those that `desc()` or `-`
+/// marks as descending.
+fn strings(values: &[&Written], text: &str, down: &mut Vec<String>) -> Option<String> {
+    fn add(v: &Written, out: &mut Vec<String>, down: &mut Vec<String>) -> Option<()> {
+        match v.kind() {
+            ValueKind::Call(c) if c.name().name() == "desc" => {
+                let [a] = c.arguments() else { return None };
+                let from = out.len();
+                add(a.value(), out, down)?;
+                down.extend_from_slice(&out[from..]);
+            }
+            ValueKind::Expression(e) => match e.kind() {
+                ParsedExprKind::String(s) => out.push(s.to_string()),
+                ParsedExprKind::Path(names) if names.len() == 1 => out.push(names[0].0.to_string()),
+                ParsedExprKind::Call {
+                    op: Operator::Sub,
+                    args,
+                } => match &**args {
+                    [x] => match x.kind() {
+                        ParsedExprKind::Path(names) if names.len() == 1 => {
+                            out.push(names[0].0.to_string());
+                            down.push(names[0].0.to_string());
+                        }
+                        _ => return None,
+                    },
+                    _ => return None,
+                },
+                _ => return None,
+            },
+            ValueKind::List(items) => items.iter().try_for_each(|v| add(v, out, down))?,
+            ValueKind::Call(c) if habit(c.name().name()) == Some(Habit::List) => {
+                let unnamed = c.arguments().iter().all(|a| a.name().is_none());
+                let mut items = c.arguments().iter().take_while(|_| unnamed);
+                items.try_for_each(|a| add(a.value(), out, down))?;
+            }
+            _ => return None,
+        }
+        Some(())
+    }
+    if let [v] = values
+        && let ValueKind::Expression(e) = v.kind()
+        && let ParsedExprKind::SessionValue(_) = e.kind()
+    {
+        return Some(of(v, text).to_string());
+    }
+    let mut out = Vec::new();
+    values.iter().try_for_each(|v| add(v, &mut out, down))?;
+    Some(list(&out))
+}
+
+/// The list of the strings `items`, as r8 writes it.
+fn list(items: &[String]) -> String {
+    let items: Vec<&str> = items.iter().map(|s| &**s).collect();
+    SYNTAX.call(&crate::refusal::list(&items))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::call::FUNCTIONS;
+    use crate::tables::tests::session;
+    use crate::{Transcript, message_text};
+
+    /// The names are sorted, none is a function of r8, and each example runs.
+    #[test]
+    fn each_habit_names_what_r8_has() {
+        assert!(HABITS.is_sorted_by_key(|(n, _)| n));
+        let session = session();
+        for (n, habit) in HABITS {
+            assert!(!FUNCTIONS.contains(&n), "{n}");
+            if let Habit::Function { name, example, .. } = habit {
+                assert!(FUNCTIONS.contains(&name), "{n}");
+                assert!(example.contains(&format!("{name}(")), "{n}");
+                assert!(session.runs(example), "{n}: {example}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_call_of_another_language_is_written_as_r8_writes_it() {
+        for (text, written) in [
+            ("labs |> mutate(double = crp * 2)", "set({double: crp * 2})"),
+            ("mutate(labs, a = crp, b = 1)", "set(labs, {a: crp, b: 1})"),
+            ("labs |> set(double = crp * 2)", "set({double: crp * 2})"),
+            (
+                "labs |> summarise(m = mean(crp), by = site)",
+                "summarize({m: mean(crp)}, by = [\"site\"])",
+            ),
+            ("labs |> arrange(site, crp)", "sort([\"site\", \"crp\"])"),
+            ("labs |> select(site, crp)", "select([\"site\", \"crp\"])"),
+            (
+                "labs |> sort_values(by = c(\"site\", \"crp\"))",
+                "sort(by = [\"site\", \"crp\"])",
+            ),
+            ("labs |> subset(crp > 10)", "filter(crp > 10)"),
+            ("labs |> filter(crp = 10)", "filter(crp == 10)"),
+            (
+                "labs |> filter(crp > 1, age < 50 || age > 60)",
+                "filter(crp > 1 && (age < 50 || age > 60))",
+            ),
+            (
+                "left_join(labs, sites, by = \"site\")",
+                "join(labs, sites, by = [\"site\"])",
+            ),
+            ("labs |> full_join(sites)", "join(sites, how = \"full\")"),
+            (
+                "labs |> full_join(sites, by = join_by(site))",
+                "labs |> join(sites, by = [\"site\"], how = \"full\")",
+            ),
+            ("x = c(1, 2)", "[1, 2]"),
+            // An argument that r8 reads otherwise leaves the example.
+            (
+                "labs |> arrange(desc(crp))",
+                "sort([\"crp\"], descending = [\"crp\"])",
+            ),
+            (
+                "labs |> arrange(site, -crp)",
+                "sort([\"site\", \"crp\"], descending = [\"crp\"])",
+            ),
+            (
+                "arrange(labs, desc(site), crp)",
+                "sort(labs, [\"site\", \"crp\"], descending = [\"site\"])",
+            ),
+            (
+                "labs |> arrange(crp / 2)",
+                "labs |> sort([\"site\", \"crp\"], descending = [\"crp\"])",
+            ),
+            (
+                "labs |> sort(desc(crp))",
+                "labs |> sort([\"site\", \"crp\"], descending = [\"crp\"])",
+            ),
+            (
+                "labs |> group_by(site)",
+                "labs |> summarize({mean_crp: mean(crp)}, by = [\"site\"])",
+            ),
+        ] {
+            let ran = session().run(text, &mut Transcript::default());
+            let message = message_text(&ran.expect_err(text).error);
+            assert!(
+                message.contains(&format!("`{written}`")),
+                "{text}: {message}"
+            );
+        }
+    }
+}

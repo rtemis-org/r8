@@ -73,13 +73,18 @@ fn hinted(mut refusal: Refusal, hint: impl Into<Phrase>) -> Refusal {
     refusal
 }
 
-/// A name that the session, which holds `names`, lacks.
+/// A name that the session, which holds `names`, lacks. The suggestion of a
+/// near name takes the mark `@` where `marked`.
 pub(crate) fn unknown_name<'a>(
     name: &str,
     at: SourceSpan,
+    marked: bool,
     names: impl IntoIterator<Item = &'a str>,
 ) -> Refusal {
-    let near = nearest(name, names).map(|n| Part::Name(n.to_string()));
+    let near = nearest(name, names).map(|n| match marked {
+        true => code(&format!("@{n}")),
+        false => Part::Name(n.to_string()),
+    });
     let refusal = must(
         "session_value_unknown",
         at,
@@ -93,8 +98,14 @@ pub(crate) fn unknown_name<'a>(
     }
 }
 
-/// A call of a function that the shell, whose functions are `names`, lacks.
-pub(crate) fn unknown_function(name: &str, at: SourceSpan, names: &[&'static str]) -> Refusal {
+/// A call of a function that the shell, whose functions are `names`, lacks;
+/// `instead` states what r8 has in its place, where that is known.
+pub(crate) fn unknown_function(
+    name: &str,
+    at: SourceSpan,
+    names: &[&'static str],
+    instead: Option<Phrase>,
+) -> Refusal {
     let refusal = must(
         "function_unknown",
         at,
@@ -102,16 +113,22 @@ pub(crate) fn unknown_function(name: &str, at: SourceSpan, names: &[&'static str
         "must be",
         "a function that the shell has",
     );
-    match nearest(name, names.iter().copied()) {
-        Some(n) => hinted(refusal, phrase([Part::Words("write "), code(n)])),
-        None => {
-            let all = names.iter().map(|n| code(n)).collect();
-            hinted(
-                refusal,
-                phrase([Part::Words("write one of "), Part::Series(all, "or")]),
-            )
-        }
-    }
+    let near = || nearest(name, names.iter().copied()).map(write);
+    let hint = instead.or_else(near).unwrap_or_else(|| {
+        let all = names.iter().map(|n| code(n)).collect();
+        phrase([Part::Words("write one of "), Part::Series(all, "or")])
+    });
+    hinted(refusal, hint)
+}
+
+/// The suggestion to write `text`.
+pub(crate) fn write(text: &str) -> Phrase {
+    phrase([Part::Words("write "), code(text)])
+}
+
+/// The suggestion for a call that r8 writes otherwise, `lead`, with an example.
+pub(crate) fn write_as_in(lead: &'static str, example: &str) -> Phrase {
+    phrase([Part::Words(lead), code(example)])
 }
 
 /// Code of r8, as it is written.

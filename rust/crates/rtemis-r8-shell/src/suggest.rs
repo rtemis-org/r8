@@ -38,7 +38,7 @@ impl Session {
     }
 
     /// Whether the statement `text` runs as far as its names tell.
-    fn runs(&self, text: &str) -> bool {
+    pub(crate) fn runs(&self, text: &str) -> bool {
         let Ok(script) = parse(text) else {
             return false;
         };

@@ -17,6 +17,7 @@
 
 mod calculation;
 mod call;
+mod habits;
 mod highlight;
 mod output;
 mod refusal;

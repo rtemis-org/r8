@@ -14,7 +14,7 @@ r8> x = c(1, 2)
 `c` must be a function that the shell has. [function_unknown]
     x = c(1, 2)
         ^
-  Suggestion: write one of `drop`, `filter`, `join`, `read_table`, `rename`, `select`, `set`, `sort`, `summarize`, or `write_table`
+  Suggestion: write `[1, 2]`
 r8> x = TRUE
 `TRUE` must be written in backticks, since it is a word of r8 or holds other characters than letters, digits, and underscores. [rule_syntax]
     x = TRUE
@@ -54,6 +54,7 @@ r8> labs |> filter(crp = 10)
                    ^^^^^^^^
     Expected: arguments of `x` and `rule` by position or by name, and of `n_threads` and `verbosity` by their full names
     Received: the argument `crp = 10`
+  Suggestion: write `filter(crp == 10)`
 r8> labs |> filter(site == "a" & crp > 5)
 `&` must be written `&&`. [rule_syntax]
     labs |> filter(site == "a" & crp > 5)
@@ -77,29 +78,33 @@ r8> labs |> mutate(double = crp * 2)
 `mutate` must be a function that the shell has. [function_unknown]
     labs |> mutate(double = crp * 2)
             ^^^^^^
-  Suggestion: write one of `drop`, `filter`, `join`, `read_table`, `rename`, `select`, `set`, `sort`, `summarize`, or `write_table`
+  Suggestion: write `set({double: crp * 2})`
 r8> labs |> set(double = crp * 2)
 `double` is not a parameter of `set()`. [call_arguments_unmatched]
     labs |> set(double = crp * 2)
                 ^^^^^^^^^^^^^^^^
     Expected: arguments of `x` and `values` by position or by name, and of `by`, `unit`, `description`, `of`, `types`, `n_threads`, `reorder_levels`, `round_to_microsecond`, `convert_zones`, and `verbosity` by their full names
     Received: the argument `double = crp * 2`
+  Suggestion: write `set({double: crp * 2})`
 r8> labs |> arrange(crp)
 `arrange` must be a function that the shell has. [function_unknown]
     labs |> arrange(crp)
             ^^^^^^^
-  Suggestion: write one of `drop`, `filter`, `join`, `read_table`, `rename`, `select`, `set`, `sort`, `summarize`, or `write_table`
+  Suggestion: write `sort(["crp"])`
 r8> labs |> summarize(mean(crp))
 `aggregates` must be names and calculations in braces. [argument_form]
     labs |> summarize(mean(crp))
                       ^^^^^^^^^
   Suggestion: write it as in `summarize({mean_crp: mean(crp)})`
+r8> cutoff = 10
+cutoff: 10
 r8> labs |> filter(crp > cutoff)
 The table has no column `cutoff`. [expression_problems]
     labs |> filter(crp > cutoff)
             ^^^^^^
     Expected: a column of the table: `site`, `crp`, `age`
     Received: `cutoff`
+  Suggestion: write `filter(crp > @cutoff)` for the value that you named `cutoff`
 r8> head(labs)
 `head` must be a function that the shell has. [function_unknown]
     head(labs)
@@ -109,7 +114,7 @@ r8> library(dplyr)
 `library` must be a function that the shell has. [function_unknown]
     library(dplyr)
     ^^^^^^^
-  Suggestion: write one of `drop`, `filter`, `join`, `read_table`, `rename`, `select`, `set`, `sort`, `summarize`, or `write_table`
+  Suggestion: leave this line out, since r8's functions need no loading
 r8> function(x) x + 1
 `function` is not an operator of R8 rules. [unknown_rule_function]
     function(x) x + 1
@@ -128,3 +133,96 @@ The table has no column `cpr`. [expression_problems]
             ^^^^^^
     Expected: a column of the table: `site`, `crp`, `age`
     Received: `cpr`
+r8> @cutof
+`cutof` must name a value that the session holds. [session_value_unknown]
+    @cutof
+    ^^^^^^
+  Suggestion: write `@cutoff`
+r8> 1 + cutof
+`cutof` must name a value that the session holds. [session_value_unknown]
+    1 + cutof
+        ^^^^^
+  Suggestion: write `@cutoff`
+r8> labs |> filter(crp > @cutof)
+`@cutof` must name a value that the session holds. [session_value_unknown]
+    labs |> filter(crp > @cutof)
+                         ^^^^^^
+  Suggestion: write `@cutoff`
+r8> labs |> filter(crp > cutof)
+The table has no column `cutof`. [expression_problems]
+    labs |> filter(crp > cutof)
+            ^^^^^^
+    Expected: a column of the table: `site`, `crp`, `age`
+    Received: `cutof`
+r8> labs |> filtr(crp > 10)
+`filtr` must be a function that the shell has. [function_unknown]
+    labs |> filtr(crp > 10)
+            ^^^^^
+  Suggestion: write `filter`
+r8> labs |> select(site, crp)
+The argument `crp` follows `columns`, the last parameter of `select()` that takes an argument by position. [call_arguments_unmatched]
+    labs |> select(site, crp)
+                         ^^^
+    Expected: arguments of `x` and `columns` by position or by name, and of `verbosity` by their full names
+    Received: the argument `crp`
+  Suggestion: write `select(["site", "crp"])`
+r8> labs |> arrange(desc(crp))
+`arrange` must be a function that the shell has. [function_unknown]
+    labs |> arrange(desc(crp))
+            ^^^^^^^
+  Suggestion: write `sort(["crp"], descending = ["crp"])`
+r8> labs |> arrange(site, -crp)
+`arrange` must be a function that the shell has. [function_unknown]
+    labs |> arrange(site, -crp)
+            ^^^^^^^
+  Suggestion: write `sort(["site", "crp"], descending = ["crp"])`
+r8> labs |> sort(desc(crp))
+`desc` must be a function that the shell has. [function_unknown]
+    labs |> sort(desc(crp))
+                 ^^^^
+  Suggestion: write it as in `labs |> sort(["site", "crp"], descending = ["crp"])`
+r8> labs |> sort(-crp)
+`crp` must name a value that the session holds. [session_value_unknown]
+    labs |> sort(-crp)
+                  ^^^
+  Suggestion: give the name a value on a line before this one
+r8> labs |> sort_values("crp", ascending = False)
+`sort_values` must be a function that the shell has. [function_unknown]
+    labs |> sort_values("crp", ascending = False)
+            ^^^^^^^^^^^
+  Suggestion: write it as in `labs |> sort(["site", "crp"], descending = ["crp"])`
+r8> labs |> group_by(site) |> summarise(m = mean(crp))
+`group_by` must be a function that the shell has. [function_unknown]
+    labs |> group_by(site) |> summarise(m = mean(crp))
+            ^^^^^^^^
+  Suggestion: name the groups in the function that uses them, as in `labs |> summarize({mean_crp: mean(crp)}, by = ["site"])`
+r8> left_join(labs, sites, by = "site")
+`left_join` must be a function that the shell has. [function_unknown]
+    left_join(labs, sites, by = "site")
+    ^^^^^^^^^
+  Suggestion: write `join(labs, sites, by = ["site"])`
+r8> merge(labs, sites)
+`merge` must be a function that the shell has. [function_unknown]
+    merge(labs, sites)
+    ^^^^^
+  Suggestion: write `join(labs, sites, how = "inner")`
+r8> labs |> query("crp > 10")
+`query` must be a function that the shell has. [function_unknown]
+    labs |> query("crp > 10")
+            ^^^^^
+  Suggestion: write it as in `labs |> filter(crp > 10)`
+r8> read_csv("labs.csv")
+`read_csv` must be a function that the shell has. [function_unknown]
+    read_csv("labs.csv")
+    ^^^^^^^^
+  Suggestion: write `read_table("labs.csv")`
+r8> import("polars")
+`import` must be a function that the shell has. [function_unknown]
+    import("polars")
+    ^^^^^^
+  Suggestion: leave this line out, since r8's functions need no loading
+r8> labs |> subset(crp > 10)
+`subset` must be a function that the shell has. [function_unknown]
+    labs |> subset(crp > 10)
+            ^^^^^^
+  Suggestion: write `filter(crp > 10)`
