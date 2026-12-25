@@ -1,8 +1,8 @@
 //! The trees and the refusals of texts of statements.
 
 use rtemis_r8_lang::{
-    Call, Expected, Script, StatementKind, SyntaxError, SyntaxErrorKind as K, TokenFound, Value,
-    ValueKind, parse,
+    Call, ExpectedPart, Script, StatementKind, SyntaxError, SyntaxErrorKind as K, TokenFound,
+    Value, ValueKind, parse,
 };
 
 /// The tree of `text`, one statement a line: an expression between angle
@@ -338,16 +338,16 @@ fn a_token_out_of_place_is_refused_with_what_the_grammar_takes() {
         K::Unexpected { expected, .. } => *expected,
         other => panic!("{text:?}: {other:?}"),
     };
-    assert_eq!(kind("a = 1 b = 2"), Expected::EndOfStatement);
-    assert_eq!(kind("a |> 1"), Expected::CallAfterPipe);
-    assert_eq!(kind("f(g(1) 2)"), Expected::CommaOrClosingParenthesis);
-    assert_eq!(kind("io::1"), Expected::FunctionName);
-    assert_eq!(kind("io::f"), Expected::OpeningParenthesis);
-    assert_eq!(kind("[1 2]"), Expected::CommaOrClosingBracket);
-    assert_eq!(kind("{a: 1 b: 2}"), Expected::CommaOrClosingBrace);
-    assert_eq!(kind("{1: 2}"), Expected::EntryName);
-    assert_eq!(kind("{a = 1}"), Expected::ColonAfterEntryName);
-    assert_eq!(kind("rule { a b }"), Expected::ClosingBraceOfRule);
+    assert_eq!(kind("a = 1 b = 2"), ExpectedPart::EndOfStatement);
+    assert_eq!(kind("a |> 1"), ExpectedPart::CallAfterPipe);
+    assert_eq!(kind("f(g(1) 2)"), ExpectedPart::CommaOrClosingParenthesis);
+    assert_eq!(kind("io::1"), ExpectedPart::FunctionName);
+    assert_eq!(kind("io::f"), ExpectedPart::OpeningParenthesis);
+    assert_eq!(kind("[1 2]"), ExpectedPart::CommaOrClosingBracket);
+    assert_eq!(kind("{a: 1 b: 2}"), ExpectedPart::CommaOrClosingBrace);
+    assert_eq!(kind("{1: 2}"), ExpectedPart::EntryName);
+    assert_eq!(kind("{a = 1}"), ExpectedPart::ColonAfterEntryName);
+    assert_eq!(kind("rule { a b }"), ExpectedPart::ClosingBraceOfRule);
 }
 
 /// A prompt reads another line while the statement is open, and an empty line

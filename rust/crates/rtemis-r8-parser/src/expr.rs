@@ -25,7 +25,8 @@ pub struct ParsedExpr {
 }
 
 /// The variant of a node of a [`ParsedExpr`]: one for each variant of the
-/// IR's `Logic`, and a session's value.
+/// IR's `Logic`, and a session's value. A reader of the tree handles every
+/// variant, so a further one is a breaking change.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ParsedExprKind {
     /// `missing`, the missing value.

@@ -27,6 +27,7 @@ pub trait Sink {
 
 /// One output of a session.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub enum Output {
     /// A value.
     Value(Value),

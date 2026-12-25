@@ -26,6 +26,7 @@ pub(crate) const SYNTAX: &dyn Syntax = &R8Syntax;
 
 /// The error that ends the run of a text.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct Failure {
     /// The record of the error.
     pub error: Diagnostic,

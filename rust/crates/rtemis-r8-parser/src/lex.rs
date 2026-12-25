@@ -44,7 +44,8 @@ pub enum Mode {
     Statements,
 }
 
-/// A token of the text.
+/// A token of the text. A reader of the tokens handles every variant, so a further
+/// one is a breaking change.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Token {
     /// A number's text and whether it is a double.

@@ -11,7 +11,7 @@ use rtemis_r8_parser::{
     is_identifier, is_infix,
 };
 
-use crate::error::{Expected, SyntaxError, SyntaxErrorKind as K};
+use crate::error::{ExpectedPart, SyntaxError, SyntaxErrorKind as K};
 use crate::tree::{
     Argument, Call, Entry, Identifier, Script, Statement, StatementKind, Value, ValueKind,
 };
@@ -69,14 +69,14 @@ fn join(a: SourceSpan, b: SourceSpan) -> SourceSpan {
 impl Parser {
     /// The refusal of the token at the position, where the grammar takes
     /// `expected`.
-    fn unexpected(&self, expected: Expected) -> SyntaxError {
+    fn unexpected(&self, expected: ExpectedPart) -> SyntaxError {
         let (token, at) = self.tokens.peek();
         let found = token.found();
         refuse(K::Unexpected { expected, found }, at)
     }
 
     /// Passes over the token `p`, or refuses the one found.
-    fn expect(&mut self, p: &str, expected: Expected) -> Parse<SourceSpan> {
+    fn expect(&mut self, p: &str, expected: ExpectedPart) -> Parse<SourceSpan> {
         if self.tokens.peek().0.is(p) {
             Ok(self.tokens.next().1)
         } else {
@@ -143,7 +143,7 @@ impl Parser {
         match self.tokens.peek().0 {
             Token::LineEnd | Token::End => Ok(Statement { kind, span }),
             t if t.is("=") => Err(refuse(K::BindingTargetInvalid, span)),
-            _ => Err(self.unexpected(Expected::EndOfStatement)),
+            _ => Err(self.unexpected(ExpectedPart::EndOfStatement)),
         }
     }
 
@@ -214,7 +214,7 @@ impl Parser {
     fn piped_call(&mut self) -> Parse<Call> {
         let (token, at) = self.tokens.peek();
         let Token::Name(n) = token else {
-            return Err(self.unexpected(Expected::CallAfterPipe));
+            return Err(self.unexpected(ExpectedPart::CallAfterPipe));
         };
         let after = self.tokens.peek_nth(1).0;
         if !after.is("(") && !after.is("::") {
@@ -228,7 +228,7 @@ impl Parser {
     fn value(&mut self) -> Parse<Value> {
         let (token, at) = self.tokens.peek();
         if matches!(token, Token::LineEnd | Token::End) {
-            return Err(self.unexpected(Expected::Value));
+            return Err(self.unexpected(ExpectedPart::Value));
         }
         let after = self.tokens.peek_nth(1).0;
         let qualified = matches!(token, Token::Name(_)) && after.is("::");
@@ -290,7 +290,7 @@ impl Parser {
             items.push(p.item()?);
             Ok(())
         })?;
-        let end = self.expect("]", Expected::CommaOrClosingBracket)?;
+        let end = self.expect("]", ExpectedPart::CommaOrClosingBracket)?;
         let kind = ValueKind::List(items.into());
         let span = join(start, end);
         Ok(Value { kind, span })
@@ -304,12 +304,12 @@ impl Parser {
             if entries.iter().any(|e| e.name.name == name.name) {
                 return Err(refuse(K::EntryRepeated { name: name.name }, name.span));
             }
-            p.expect(":", Expected::ColonAfterEntryName)?;
+            p.expect(":", ExpectedPart::ColonAfterEntryName)?;
             let value = p.item()?;
             entries.push(Entry { name, value });
             Ok(())
         })?;
-        let end = self.expect("}", Expected::CommaOrClosingBrace)?;
+        let end = self.expect("}", ExpectedPart::CommaOrClosingBrace)?;
         let kind = ValueKind::Record(entries.into());
         let span = join(start, end);
         Ok(Value { kind, span })
@@ -321,7 +321,7 @@ impl Parser {
         let (name, ticked) = match self.tokens.peek().0 {
             Token::Name(n) => (Box::<str>::from(n.as_str()), false),
             Token::QuotedName(n) => (n.as_str().into(), true),
-            _ => return Err(self.unexpected(Expected::EntryName)),
+            _ => return Err(self.unexpected(ExpectedPart::EntryName)),
         };
         let span = self.tokens.next().1;
         let kind = match (is_identifier(&name), ticked) {
@@ -339,7 +339,7 @@ impl Parser {
         let start = self.tokens.next().1;
         self.tokens.next();
         let e = self.tokens.expression()?;
-        let end = self.expect("}", Expected::ClosingBraceOfRule)?;
+        let end = self.expect("}", ExpectedPart::ClosingBraceOfRule)?;
         let kind = ValueKind::Rule(e);
         let span = join(start, end);
         Ok(Value { kind, span })
@@ -388,9 +388,9 @@ impl Parser {
             namespace = Some(name);
             name = self.function_name()?;
         }
-        self.expect("(", Expected::OpeningParenthesis)?;
+        self.expect("(", ExpectedPart::OpeningParenthesis)?;
         let arguments = self.items(")", name.span, Parser::argument)?;
-        let end = self.expect(")", Expected::CommaOrClosingParenthesis)?;
+        let end = self.expect(")", ExpectedPart::CommaOrClosingParenthesis)?;
         Ok(Call {
             namespace,
             name,
@@ -407,7 +407,7 @@ impl Parser {
                 let span = self.tokens.next().1;
                 Ok(Identifier { name, span })
             }
-            _ => Err(self.unexpected(Expected::FunctionName)),
+            _ => Err(self.unexpected(ExpectedPart::FunctionName)),
         }
     }
 

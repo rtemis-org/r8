@@ -16,7 +16,7 @@ use rtemis_r8_parser::{
     r8_spelling,
 };
 
-use crate::error::{Expected, SyntaxError, SyntaxErrorKind as K};
+use crate::error::{ExpectedPart, SyntaxError, SyntaxErrorKind as K};
 use crate::habits::habit;
 use crate::line_column;
 use crate::parse::parse;
@@ -247,7 +247,7 @@ fn edit(e: &SyntaxError, text: &str, at: Range<usize>) -> Option<(Range<usize>, 
         K::EntryBackticksRequired { name } => ticked(name),
         K::EntryBackticksUnnecessary { name } => name.to_string(),
         K::Unexpected {
-            expected: Expected::ColonAfterEntryName,
+            expected: ExpectedPart::ColonAfterEntryName,
             found: TokenFound::Punctuation("="),
         } => {
             return Some((spaces(at.start)..at.end, ":".into()));
@@ -571,25 +571,29 @@ fn fault(kind: &K) -> Fault {
 }
 
 /// What the grammar takes, after "must go on with".
-fn expectation(e: Expected) -> Phrase {
+fn expectation(e: ExpectedPart) -> Phrase {
     use Part::{Token, Words};
     match e {
-        Expected::Value => "a value, such as a name, a number, or a call".into(),
-        Expected::CallAfterPipe => phrase([
+        ExpectedPart::Value => "a value, such as a name, a number, or a call".into(),
+        ExpectedPart::CallAfterPipe => phrase([
             Words("a function after "),
             Token("|>"),
             Words(", such as "),
             Token("filter(crp > 10)"),
         ]),
-        Expected::FunctionName => phrase([Words("the name of a function after "), Token("::")]),
-        Expected::OpeningParenthesis => phrase([Token("("), Words(" after the function's name")]),
-        Expected::CommaOrClosingParenthesis => phrase([Token(","), Words(" or "), Token(")")]),
-        Expected::CommaOrClosingBracket => phrase([Token(","), Words(" or "), Token("]")]),
-        Expected::CommaOrClosingBrace => phrase([Token(","), Words(" or "), Token("}")]),
-        Expected::EntryName => phrase([Words("a name and its value, such as "), Token("n: n()")]),
-        Expected::ColonAfterEntryName => phrase([Token(":"), Words(" after the name")]),
-        Expected::ClosingBraceOfRule => phrase([Words("an operator, or "), Token("}")]),
-        Expected::EndOfStatement => phrase([
+        ExpectedPart::FunctionName => phrase([Words("the name of a function after "), Token("::")]),
+        ExpectedPart::OpeningParenthesis => {
+            phrase([Token("("), Words(" after the function's name")])
+        }
+        ExpectedPart::CommaOrClosingParenthesis => phrase([Token(","), Words(" or "), Token(")")]),
+        ExpectedPart::CommaOrClosingBracket => phrase([Token(","), Words(" or "), Token("]")]),
+        ExpectedPart::CommaOrClosingBrace => phrase([Token(","), Words(" or "), Token("}")]),
+        ExpectedPart::EntryName => {
+            phrase([Words("a name and its value, such as "), Token("n: n()")])
+        }
+        ExpectedPart::ColonAfterEntryName => phrase([Token(":"), Words(" after the name")]),
+        ExpectedPart::ClosingBraceOfRule => phrase([Words("an operator, or "), Token("}")]),
+        ExpectedPart::EndOfStatement => phrase([
             Words("an operator, "),
             Token("|>"),
             Words(", or the next line"),

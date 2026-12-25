@@ -53,6 +53,7 @@ impl std::error::Error for ParseError {}
 
 /// A token that the parser found where it expected another.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TokenFound {
     /// A number.
     Number,
@@ -72,6 +73,7 @@ pub enum TokenFound {
 
 /// What the parser expected where it refuses a token.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Expected {
     /// An operator or the end of the text, after a whole expression.
     OperatorOrEnd,
@@ -106,6 +108,7 @@ pub enum Expected {
 /// What a rule text gets wrong, with its facts. [`ParseErrorKind::code`]
 /// gives the code of the catalog.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum ParseErrorKind {
     /// The text is longer than 4,294,967,295 bytes.
     TextTooLong,

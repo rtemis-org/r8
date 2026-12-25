@@ -91,7 +91,7 @@ pub enum SyntaxErrorKind {
     /// A token where the grammar takes another.
     Unexpected {
         /// What the grammar takes.
-        expected: Expected,
+        expected: ExpectedPart,
         /// The token found.
         found: TokenFound,
     },
@@ -174,7 +174,7 @@ pub enum SyntaxErrorKind {
 /// What the grammar of statements takes where it refuses a token.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Expected {
+pub enum ExpectedPart {
     /// A value.
     Value,
     /// A call after `|>`.

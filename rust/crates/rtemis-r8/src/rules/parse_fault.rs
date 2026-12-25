@@ -97,6 +97,8 @@ impl From<&TokenFound> for Part {
             TokenFound::Description => Part::Words("a description"),
             TokenFound::EndOfLine => Part::Words("the end of the line"),
             TokenFound::EndOfText => Part::Words("the end of the text"),
+            // A token that a later version of the parser adds.
+            _ => Part::Words("another part of the text"),
         }
     }
 }
@@ -132,6 +134,7 @@ fn expected(e: Expected) -> Phrase {
             phrase![Part::Token("("), " after the name of a typed function"]
         }
         Expected::Operand => "a value, such as a name, a number, or a string".into(),
+        _ => "another part of an expression".into(),
     }
 }
 
@@ -538,6 +541,8 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
         K::PathNameInvalid { name } => {
             Fault::Read(ReadFault::Path(PathFound::Name(name.to_string())))
         }
+        // An error that a later version of the parser adds.
+        _ => must("the text", "must be", "an expression of r8"),
     })
 }
 
