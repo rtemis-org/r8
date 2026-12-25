@@ -220,23 +220,35 @@ fn plain_text(text: &str) -> String {
     escape_controls(text).into_owned()
 }
 
-/// `text` with each control character of C0, DEL, and C1 (Unicode's general
-/// category Cc), the tab and the line breaks included, written as Rust's
-/// `char::escape_default` writes it: `\t`, `\n`, `\r`, and `\u{1b}` for the
-/// escape that starts an ANSI sequence; every other character as it is. Each
-/// place of R8 that shows a text writes its control characters through this
+/// Whether a text that R8 shows writes the character `c` as an escape: a
+/// control character of C0, DEL, or C1 (Unicode's general category Cc), or a
+/// character that embeds, overrides, or isolates the direction of the text
+/// after it (U+202A to U+202E, and U+2066 to U+2069), by which a terminal
+/// shows characters in another order than the text holds them. The marks
+/// U+200E, U+200F, and U+061C, which text of mixed scripts needs, are written
+/// as they are.
+pub(crate) fn is_escaped(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+/// `text` with each control character of C0, DEL, and C1, the tab and the line
+/// breaks included, and each character that embeds, overrides, or isolates a
+/// direction (U+202A to U+202E, and U+2066 to U+2069) written as Rust's
+/// `char::escape_default` writes it: `\t`, `\n`, `\r`, `\u{1b}` for the escape
+/// that starts an ANSI sequence, and `\u{202e}`; every other character as it
+/// is. Each place of R8 that shows a text writes these characters through this
 /// function: the spans of every encoding, a name of a document
 /// (`call::shown_name()`), a quoted text (`layout::quote()`, `rtemis-r8-io`'s
 /// `message::quote()`), and a label of one line (`layout::escaped_line()`, the
 /// labels of a progress line), so that a terminal shows each character of a
 /// text from a file or a caller as text.
 pub fn escape_controls(text: &str) -> std::borrow::Cow<'_, str> {
-    if !text.chars().any(char::is_control) {
+    if !text.chars().any(is_escaped) {
         return std::borrow::Cow::Borrowed(text);
     }
     let mut out = String::with_capacity(text.len() + 8);
     for c in text.chars() {
-        if c.is_control() {
+        if is_escaped(c) {
             out.extend(c.escape_default());
         } else {
             out.push(c);
@@ -1190,6 +1202,14 @@ mod tests {
         );
         // Quotes, backslashes, and other characters outside ASCII are text.
         assert_eq!(escape_controls("\"\\é\u{200b}"), "\"\\é\u{200b}");
+        // The characters that reorder the text after them, and not the marks
+        // beside them.
+        assert_eq!(
+            escape_controls("a\u{202a}\u{202e}b\u{2066}\u{2069}"),
+            "a\\u{202a}\\u{202e}b\\u{2066}\\u{2069}"
+        );
+        let marks = "\u{200e}\u{200f}\u{61c}\u{2029}\u{202f}\u{2065}\u{206a}";
+        assert_eq!(escape_controls(marks), marks);
         let t = Text {
             lines: vec![
                 vec![

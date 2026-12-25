@@ -178,6 +178,49 @@ test_that("CR, CRLF, and LF start a line, and every other control character is e
   expect_true(startsWith(as.character(r8inspect(d))[[1L]], "<my\\tdf> 1 row"))
 })
 
+test_that("a character that reorders the text after it is escaped wherever R8 prints a text", {
+  # U+202A to U+202E and U+2066 to U+2069 are escaped, and the marks U+200E,
+  # U+200F, and U+061C stay.
+  given <- "a\u202eb\u2066\u200e\u200f\u061c"
+  shown <- "a\\u{202e}b\\u{2066}\u200e\u200f\u061c"
+  holds <- function(x) {
+    out <- paste(x, collapse = "\n")
+    expect_match(out, shown, fixed = TRUE)
+    expect_no_match(out, "[\u202a-\u202e\u2066-\u2069]")
+  }
+  expect_identical(as.character(r8span(given, "user_text")), shown)
+  # A cell, a column's name, and a factor's level.
+  r <- do.call(
+    Raven,
+    setNames(list(given, factor(given), 1L), c("note", "arm", given))
+  )
+  out <- format(r, output_type = "plain")
+  expect_identical(
+    lengths(regmatches(
+      paste(out, collapse = ""),
+      gregexpr(shown, paste(out, collapse = ""), fixed = TRUE)
+    )),
+    3L
+  )
+  holds(out)
+  holds(as.character(r8inspect(r)))
+  # A field.
+  Note <- declare_in(
+    "bidi",
+    new_struct("Note", fields = list(text = type_character()))
+  )
+  holds(format(Note(given)))
+  # A message that quotes a text.
+  message <- conditionMessage(expect_error(r8select(r, paste0(given, "z"))))
+  expect_match(message, "a\\u202eb\\u2066\u200e", fixed = TRUE)
+  expect_no_match(message, "[\u202a-\u202e\u2066-\u2069]")
+  # An R literal escapes the same characters, and R reads it back.
+  text <- format(field(type_character(), default = given))[[1L]]
+  literal <- "\"a\\u202eb\\u2066\u200e\u200f\u061c\""
+  expect_identical(text, paste("<r8 field> character =", literal))
+  expect_identical(eval(str2lang(literal)), given)
+})
+
 test_that("text changed outside R8 encodes without its roles", {
   t <- toupper(r8text("a", r8span("b", "strong")))
   expect_warning(out <- format(t, output_type = "ansi"), "plain copy")

@@ -22,7 +22,8 @@ line: the first line of each piece continues the last line of the text
 before it, and its other lines follow. \code{c()} stacks \code{r8_text} objects as
 lines. A character piece is split and escaped as \code{\link[=r8span]{r8span()}} splits and
 escapes its text: \verb{\\n}, \verb{\\r\\n}, and \verb{\\r} each start a line, and every other
-control character is written escaped, \verb{\\t} and \verb{\\u\{1b\}}.
+control character, and each character that reorders the text after it, is
+written escaped, \verb{\\t}, \verb{\\u\{1b\}}, and \verb{\\u\{202e\}}.
 }
 \details{
 An \code{r8_text} object is a character vector of plain lines, its control

@@ -41,7 +41,10 @@ POSIXct, and r8_civil_datetime), and \code{type_other}.
 other control character, of C0, DEL, and C1, the tab included, is written
 escaped as Rust's \code{escape_default} writes it, \verb{\\t} and \verb{\\u\{1b\}}, in every
 role and every encoding, so that a terminal shows each character of a text
-from a file or a user as text.
+from a file or a user as text. The characters that embed, override, or
+isolate a direction, U+202A to U+202E and U+2066 to U+2069, are escaped too,
+\verb{\\u\{202e\}}, since a terminal shows the text after one in another order; the
+marks U+200E, U+200F, and U+061C are written as they are.
 }
 \examples{
 r8text("GBM ", r8span("trained", "highlight"), " in 12 s")

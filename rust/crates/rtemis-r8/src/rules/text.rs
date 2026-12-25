@@ -283,9 +283,10 @@ pub(crate) fn double(x: f64) -> String {
 
 /// The host-neutral literal of the string `s`, which r8's text reads back as
 /// `s`: in double quotes, with `"`, `\`, a newline, a carriage return, a tab,
-/// and U+0000 as `\"`, `\\`, `\n`, `\r`, `\t`, and `\0`, every other control
-/// character as `\u{...}` in lowercase hexadecimal digits (`\u{7f}`), and
-/// every other character as it is: the escapes that r8's text reads.
+/// and U+0000 as `\"`, `\\`, `\n`, `\r`, `\t`, and `\0`, every other character
+/// that a shown text escapes ([`crate::text::is_escaped`]) as `\u{...}` in
+/// lowercase hexadecimal digits (`\u{7f}`), and every other character as it
+/// is: the escapes that r8's text reads.
 pub(crate) fn string(s: &str) -> String {
     use std::fmt::Write as _;
     let mut out = String::with_capacity(s.len() + 2);
@@ -298,7 +299,7 @@ pub(crate) fn string(s: &str) -> String {
             '\r' => out.write_str("\\r"),
             '\t' => out.write_str("\\t"),
             '\0' => out.write_str("\\0"),
-            c if c.is_control() => write!(out, "\\u{{{:x}}}", u32::from(c)),
+            c if crate::text::is_escaped(c) => write!(out, "\\u{{{:x}}}", u32::from(c)),
             c => out.write_char(c),
         };
     }

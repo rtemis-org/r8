@@ -184,13 +184,17 @@ pub const KNOWN_FUNCTIONS: [KnownFunction; 42] = [
 /// a reserved word, and in backticks otherwise, a backtick and a backslash in
 /// it escaped with a backslash, and a control character of ASCII as
 /// [`r_string`] writes it, so that a name takes one line and R's parser reads
-/// it back.
+/// it back. A character that reorders the text after it (U+202A to U+202E, and
+/// U+2066 to U+2069) is an escape as well, `\u202e`, so that a message shows the
+/// name's characters in their order; R's parser takes such a character in a
+/// string alone, and refuses a name in backticks that holds it.
 pub fn r_name(n: &str) -> String {
     if crate::name::is_syntactic_r_name(n) {
         n.to_string()
     } else {
         let mut out = n.replace('\\', "\\\\").replace('`', "\\`");
-        for c in n.chars().filter(char::is_ascii_control) {
+        let reorders = |c: &char| !c.is_control() && crate::text::is_escaped(*c);
+        for c in (n.chars()).filter(|c| c.is_ascii_control() || reorders(c)) {
             out = out.replace(c, r_string(&c.to_string()).trim_matches('"'));
         }
         format!("`{out}`")
@@ -350,18 +354,20 @@ pub fn r_string(s: &str) -> String {
 
 /// Whether an R string literal writes the character `c`, outside ASCII, as an
 /// escape: a C1 control, U+2028 or U+2029, a zero-width character (U+200B to
-/// U+200D, U+2060, and U+FEFF), a bidirectional control (U+061C, U+200E,
-/// U+200F, U+202A to U+202E, and U+2066 to U+2069), or a code point that
-/// Unicode leaves unassigned. The set is fixed, so that every machine writes
-/// the same literal: R's own `print()` reads its set from the session's locale.
+/// U+200D, U+2060, and U+FEFF), a character that embeds, overrides, or
+/// isolates a direction (U+202A to U+202E, and U+2066 to U+2069), or a code
+/// point that Unicode leaves unassigned. The marks of direction U+200E, U+200F,
+/// and U+061C are written as they are, as in every text that R8 shows
+/// ([`crate::text::escape_controls`]). The set is fixed, so that every machine
+/// writes the same literal: R's own `print()` reads its set from the session's
+/// locale.
 fn escaped(c: char) -> bool {
     static UNASSIGNED: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new(r"^\p{Cn}$").expect("a class of Unicode"));
     matches!(
         c,
         '\u{80}'..='\u{9f}'
-            | '\u{61c}'
-            | '\u{200b}'..='\u{200f}'
+            | '\u{200b}'..='\u{200d}'
             | '\u{2028}'..='\u{202e}'
             | '\u{2060}'
             | '\u{2066}'..='\u{2069}'
@@ -1804,6 +1810,7 @@ mod tests {
             ("größe", "`größe`"),
             ("a`b", "`a\\`b`"),
             ("a\\b", "`a\\\\b`"),
+            ("a\u{202e}\u{200e}b", "`a\\u202e\u{200e}b`"),
             ("", "``"),
         ] {
             assert_eq!(r_name(n), quoted, "{n}");
@@ -1835,15 +1842,20 @@ mod tests {
             assert_eq!(r_string(t), format!("\"{t}\""), "{t}");
         }
         // The fixed set: C1 controls, the separators of lines and paragraphs,
-        // zero-width characters, bidirectional controls, and unassigned code
-        // points, as R's `print()` writes them.
+        // zero-width characters, the characters that reorder a text, and
+        // unassigned code points, as R's `print()` writes them.
         assert_eq!(
             r_string("\u{80}\u{9f}\u{2028}\u{2029}\u{200b}\u{200d}\u{2060}\u{feff}"),
             "\"\\u0080\\u009f\\u2028\\u2029\\u200b\\u200d\\u2060\\ufeff\""
         );
         assert_eq!(
-            r_string("\u{61c}\u{200e}\u{202e}\u{2066}\u{2069}\u{378}"),
-            "\"\\u061c\\u200e\\u202e\\u2066\\u2069\\u0378\""
+            r_string("\u{202a}\u{202e}\u{2066}\u{2069}\u{378}"),
+            "\"\\u202a\\u202e\\u2066\\u2069\\u0378\""
+        );
+        // The marks of direction are written as they are.
+        assert_eq!(
+            r_string("a\u{61c}\u{200e}\u{200f}"),
+            "\"a\u{61c}\u{200e}\u{200f}\""
         );
         // A literal that holds a Unicode escape writes a C0 control as one
         // too, since R's parser refuses a literal that mixes octal and Unicode

@@ -659,6 +659,52 @@
       }
     },
     {
+      "id": "select-a-name-that-reorders-the-text-after-it",
+      "description": "A refusal writes a character that reorders the text after it, U+202A to U+202E and U+2066 to U+2069, as an escape, and the mark U+200E as it is.",
+      "op": "select",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "columns": {
+          "names": [
+            "id",
+            "z\u202e\u2066\u200e"
+          ]
+        },
+        "syntax": "R",
+        "function": "R8::select",
+        "arguments": {
+          "columns": "columns"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "unknown_column",
+          "headline": "``z\\u202e\\u2066\u200e`` is not a column of the table.",
+          "expected": "one of the columns `id`, `w`, or `g`",
+          "received": "the text \"z\\u202e\\u2066\u200e\", at element 2",
+          "suggestions": []
+        }
+      }
+    },
+    {
       "id": "select-a-name-twice",
       "description": "A name asked twice is refused.",
       "op": "select",

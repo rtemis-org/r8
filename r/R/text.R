@@ -199,7 +199,10 @@ stack_parts <- function(parts) {
 #' other control character, of C0, DEL, and C1, the tab included, is written
 #' escaped as Rust's `escape_default` writes it, `\t` and `\u{1b}`, in every
 #' role and every encoding, so that a terminal shows each character of a text
-#' from a file or a user as text.
+#' from a file or a user as text. The characters that embed, override, or
+#' isolate a direction, U+202A to U+202E and U+2066 to U+2069, are escaped too,
+#' `\u{202e}`, since a terminal shows the text after one in another order; the
+#' marks U+200E, U+200F, and U+061C are written as they are.
 #'
 #' @param text Character: One string; `\n`, `\r\n`, and `\r` each start a
 #'   line.
@@ -234,7 +237,8 @@ r8span <- function(text, role) {
 #' before it, and its other lines follow. `c()` stacks `r8_text` objects as
 #' lines. A character piece is split and escaped as [r8span()] splits and
 #' escapes its text: `\n`, `\r\n`, and `\r` each start a line, and every other
-#' control character is written escaped, `\t` and `\u{1b}`.
+#' control character, and each character that reorders the text after it, is
+#' written escaped, `\t`, `\u{1b}`, and `\u{202e}`.
 #'
 #' An `r8_text` object is a character vector of plain lines, its control
 #' characters escaped, so `nchar()` gives the printed width and `cat()` writes
