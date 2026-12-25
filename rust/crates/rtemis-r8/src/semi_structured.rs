@@ -82,9 +82,16 @@ pub(crate) fn reserved_form() -> Form {
     Form::problem("map_name_reserved", problem, Some(found))
 }
 
+/// The double of a value of `type_semi_structured()`: `x` with its sign, `-0.0`
+/// included, where it is finite.
+fn finite(x: f64) -> Result<Double, Reason> {
+    Double::constant(x).map_err(Reason::Constant)?;
+    Ok(Double::value(x))
+}
+
 /// The literal of a value of `type_semi_structured()` in a host's form, whose lists and
-/// maps nest at most `levels` deep: `-0` held as `0`, and the names of each
-/// map in code-point order. A node outside the seven kinds, an integer
+/// maps nest at most `levels` deep: a double with its sign, `-0.0` included,
+/// and the names of each map in code-point order. A node outside the seven kinds, an integer
 /// outside R8's domain (R's `NA_integer_` among them), a map of an empty or
 /// a repeated name, and a map whose only name is `$integer` are refused at
 /// their place.
@@ -93,7 +100,7 @@ pub fn literal<'a, A: Access<'a>>(v: A, levels: u32) -> Result<Literal, LiteralE
         SemiNode::Null => Literal::Null,
         SemiNode::Logical(b) => Literal::Logical(b),
         SemiNode::Integer(x) => Literal::Integer(integer(x)?),
-        SemiNode::Double(x) => Literal::Double(Double::constant(x).map_err(Reason::Constant)?),
+        SemiNode::Double(x) => Literal::Double(finite(x)?),
         SemiNode::Character(s) => Literal::Character(s.into()),
         SemiNode::List(n) => {
             if levels == 0 {
@@ -146,12 +153,25 @@ fn integer(x: i32) -> Result<i32, LiteralError> {
 /// A value of `type_semi_structured()`: a [`Literal`] of the seven kinds in
 /// the stored form, which [`TryFrom<Literal>`] checks. A list and a map nest
 /// at most [`crate::validate::MAX_NESTING`] levels; an integer is one of R8's
-/// integers, -2147483647 to 2147483647; a double is finite, and `-0.0` is
-/// held as `0.0`; the names of each map are non-empty, distinct, and in
-/// code-point order, as given, and a map whose only name is `$integer` is
-/// refused.
-#[derive(Debug, Clone, PartialEq)]
+/// integers, -2147483647 to 2147483647; a double is finite, and keeps its
+/// sign, `-0.0` included; the names of each map are non-empty, distinct, and
+/// in code-point order, as given, and a map whose only name is `$integer` is
+/// refused. Two values are equal where they differ in the sign of a zero
+/// alone, as two doubles are.
+#[derive(Debug, Clone)]
 pub struct SemiStructured(Literal);
+
+impl PartialEq for SemiStructured {
+    fn eq(&self, other: &Self) -> bool {
+        // `Literal` compares a double by its bits.
+        self.0 == other.0 || {
+            let (mut a, mut b) = (self.0.clone(), other.0.clone());
+            a.clear_zero_signs();
+            b.clear_zero_signs();
+            a == b
+        }
+    }
+}
 
 impl SemiStructured {
     /// The value's literal.
@@ -176,27 +196,28 @@ impl TryFrom<Literal> for SemiStructured {
 
     /// The value of `l` where `l` is a value of `type_semi_structured()` in
     /// the stored form; the first departure, at its place, where it is not.
-    fn try_from(mut l: Literal) -> Result<Self, LiteralError> {
-        stored(&mut l, crate::validate::MAX_NESTING)?;
+    fn try_from(l: Literal) -> Result<Self, LiteralError> {
+        stored(&l, crate::validate::MAX_NESTING)?;
         Ok(SemiStructured(l))
     }
 }
 
 /// Checks that `l`, nesting at most `levels` deep, is a value of
-/// `type_semi_structured()` in the stored form, and writes each `-0.0` as
-/// `0.0`.
-fn stored(l: &mut Literal, levels: u32) -> Result<(), LiteralError> {
+/// `type_semi_structured()` in the stored form.
+fn stored(l: &Literal, levels: u32) -> Result<(), LiteralError> {
     match l {
         Literal::Null | Literal::Logical(_) | Literal::Character(_) => {}
         Literal::Integer(x) => {
             integer(*x)?;
         }
-        Literal::Double(d) => *d = Double::constant(d.get()).map_err(Reason::Constant)?,
+        Literal::Double(d) => {
+            finite(d.get())?;
+        }
         Literal::List(xs) => {
             if levels == 0 {
                 return Err(Reason::TooDeep.into());
             }
-            for (i, x) in xs.iter_mut().enumerate() {
+            for (i, x) in xs.iter().enumerate() {
                 stored(x, levels - 1).map_err(|e| e.within(Step::Item(i)))?;
             }
         }
@@ -222,7 +243,7 @@ fn stored(l: &mut Literal, levels: u32) -> Result<(), LiteralError> {
                     .into());
                 }
             }
-            for (k, x) in m.iter_mut() {
+            for (k, x) in m.iter() {
                 stored(x, levels - 1).map_err(|e| e.within(Step::Member(k.clone())))?;
             }
         }
@@ -233,12 +254,15 @@ fn stored(l: &mut Literal, levels: u32) -> Result<(), LiteralError> {
 
 /// The extensions of a field in a host's form: a map whose names are
 /// distinct and non-empty, each with a value of `type_semi_structured()`, or an empty
-/// list, which holds none. Another value is refused (`type_mismatch`), and a
+/// list, which holds none. An extension's value is a constant of its
+/// declaration, so it holds `-0.0` as `0.0`. Another value is refused (`type_mismatch`), and a
 /// value of an extension as [`literal`] refuses it, at its place.
 pub fn extensions<'a, A: Access<'a>>(
     v: A,
 ) -> Result<std::collections::BTreeMap<String, Literal>, LiteralError> {
-    match literal(v, crate::validate::MAX_NESTING + 1)? {
+    let mut l = literal(v, crate::validate::MAX_NESTING + 1)?;
+    l.clear_zero_signs();
+    match l {
         Literal::Map(m) => Ok(m
             .into_vec()
             .into_iter()

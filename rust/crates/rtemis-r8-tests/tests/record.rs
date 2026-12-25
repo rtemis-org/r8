@@ -421,11 +421,11 @@ fn sample_types() -> Vec<FieldType> {
 
 /// A struct holding every sample field type, extensions of every kind without a declared type, and
 /// the edge cases of a literal of `type_semi_structured()` as defaults: each number a double,
-/// `-0.0` written as `0.0`, and a text holding a NUL.
+/// and a text holding a NUL.
 fn sample_struct() -> TypeDef {
     let edge = [
         json!(1.0),
-        json!(-0.0),
+        json!(0.0),
         json!(1e300),
         json!(u64::MAX),
         json!(i64::MIN),
@@ -781,6 +781,36 @@ fn the_golden_record_of_the_current_format_reads_and_writes_back() {
         payload(&golden),
         "set R8_UPDATE_RECORD=1 only for a new layout of the record"
     );
+}
+
+/// A default of `type_semi_structured()` keeps the sign of `-0.0` in the record, as
+/// a default of `type_double()` does, and the declaration's hash takes it as
+/// `0.0`.
+#[test]
+fn a_semi_structured_default_keeps_the_sign_of_zero() {
+    let ty = q("ns::Zero");
+    let entries = |zero: f64| {
+        let mut f = bare_field("j", FieldType::SemiStructured);
+        f.default = Some(Box::new(Literal::List(Box::new([Literal::double(zero)]))));
+        let TypeDef::Struct(mut def) = sample_struct() else {
+            unreachable!()
+        };
+        def.name = name("Zero");
+        def.extends = None;
+        def.rules.clear();
+        def.fields = vec![f];
+        vec![Entry {
+            namespace: name("ns"),
+            declaration: Declaration::Type(TypeDef::Struct(def)),
+        }]
+    };
+    let (negative, zero) = (entries(-0.0), entries(0.0));
+    let bytes = encode_entries(&negative);
+    assert_eq!(record::decode(&bytes).unwrap(), negative);
+    assert_ne!(bytes, encode_entries(&zero));
+    let hash =
+        |e: &[Entry]| declaration_hash(&ty, &DocumentSet::from(vec![document_of(&name("ns"), e)]));
+    assert_eq!(hash(&negative), hash(&zero));
 }
 
 /// The offset of the checksum: the magic bytes, the format, and the writer.

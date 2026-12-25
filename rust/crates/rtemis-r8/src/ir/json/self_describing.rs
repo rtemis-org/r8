@@ -145,13 +145,18 @@ fn tree(l: &Literal) -> Result<Tree, String> {
 }
 
 /// The literal of the tree `t` of a document, in the JSON form of a value
-/// of `type_semi_structured()`, or the first refusal of
+/// of `type_semi_structured()`, a constant of its declaration, which holds
+/// `-0.0` as `0.0` ([`Double::constant`]), or the first refusal of
 /// [`crate::semi_structured::literal`], at its place below the value. A
 /// refusal of a tag's number, a fraction or a whole number beyond R8's
 /// integers, suggests the number as a double.
 fn of_json(t: &Tree) -> Result<Literal, Box<ValueError>> {
     let node = crate::access::JsonOf::V(crate::tree::TreeRef::new(t));
-    crate::semi_structured::literal(node, MAX_NESTING).map_err(|e| {
+    let read = crate::semi_structured::literal(node, MAX_NESTING).map(|mut l| {
+        l.clear_zero_signs();
+        l
+    });
+    read.map_err(|e| {
         let mut e = e.into_value_error();
         if e.path.ends_with(crate::semi_structured::TAG_SUFFIX)
             && let Some(Tree::Num(n)) = node_at(t, &e.path)

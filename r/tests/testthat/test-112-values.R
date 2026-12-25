@@ -542,8 +542,17 @@ test_that("a type_semi_structured() value keeps each kind through equality, the 
   # An integer and a double of the same number are two values.
   expect_false(r8equal(int, dbl))
   expect_false(identical(r8hash(int), r8hash(dbl)))
-  # A negative zero is stored as zero, and a map's names in code-point
-  # order.
+  # A negative zero equals zero, and keeps its sign, through R8's files too.
+  negative <- J(j = list(x = -0))
+  expect_identical(1 / negative$j$x, -Inf)
+  file <- tempfile(fileext = ".r8d")
+  r8write(negative, file, verbosity = 0L)
+  back <- r8read(file, verbosity = 0L)
+  unlink(file)
+  expect_identical(1 / back$j$x, -Inf)
+  expect_true(r8equal(back, negative))
+  expect_identical(r8hash(back), r8hash(negative))
+  # A map's names are stored in code-point order.
   expect_true(r8equal(J(j = list(x = -0)), J(j = list(x = 0))))
   expect_identical(r8hash(J(j = list(x = -0))), r8hash(J(j = list(x = 0))))
   sorted <- converted(J(j = list(b = 1, a = 2L)))

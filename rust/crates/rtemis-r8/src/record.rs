@@ -1724,7 +1724,9 @@ fn r_logic_tree(r: &mut R) -> Res<Logic> {
 }
 
 /// Namespaced extensions, their names in strictly increasing order, as
-/// [`w_extensions`] writes them.
+/// [`w_extensions`] writes them. A value of one is a constant of its
+/// declaration, whose doubles [`crate::ir::Double::constant`] holds, so `-0.0`
+/// is refused.
 fn r_extensions(r: &mut R) -> Res<BTreeMap<String, Literal>> {
     let n = r.len(2)?;
     let mut m = BTreeMap::new();
@@ -1734,6 +1736,11 @@ fn r_extensions(r: &mut R) -> Res<BTreeMap<String, Literal>> {
             return Err(RecordError::Key(k));
         }
         let v = r_self_describing(r)?;
+        let mut constant = v.clone();
+        constant.clear_zero_signs();
+        if constant != v {
+            return Err(RecordError::Number("-0".into()));
+        }
         m.insert(k, v);
     }
     Ok(m)
@@ -1741,9 +1748,8 @@ fn r_extensions(r: &mut R) -> Res<BTreeMap<String, Literal>> {
 
 /// A literal in the kinds without a declared type, at the tags of
 /// [`w_literal`] that those kinds take, in its one encoding: an integer
-/// within R8's domain, a double that [`crate::ir::Double::constant`] holds
-/// (finite, `-0.0` as `0.0`), and the names of a map distinct and in
-/// code-point order. The reader of an extension value and of a value of
+/// within R8's domain, a finite double with its sign, `-0.0` included, and the
+/// names of a map distinct and in code-point order. The reader of an extension value and of a value of
 /// `type_semi_structured()` in a `.r8d` file.
 pub(crate) fn r_self_describing(r: &mut R) -> Res<Literal> {
     r.deeper(|r| {
@@ -1757,10 +1763,10 @@ pub(crate) fn r_self_describing(r: &mut R) -> Res<Literal> {
             },
             4 => {
                 let x = r.f64()?;
-                match crate::ir::Double::constant(x) {
-                    Ok(d) if d.to_bits() == x.to_bits() => Literal::Double(d),
-                    _ => return Err(RecordError::Number(x.to_string())),
+                if !x.is_finite() {
+                    return Err(RecordError::Number(x.to_string()));
                 }
+                Literal::double(x)
             }
             5 => Literal::Character(r.str()?.into()),
             12 => Literal::List(r.seq(1, r_self_describing)?.into_boxed_slice()),
@@ -2591,15 +2597,17 @@ mod tests {
             ("\u{e9}".into(), L::Character("s".into())),
         ]));
         assert_eq!(read(&kinds), Ok(kinds));
-        // A kind with a declared type, a double that is no constant, and the
+        // A double keeps its sign.
+        assert_eq!(read(&L::double(-0.0)), Ok(L::double(-0.0)));
+        // A kind with a declared type, a double that is not finite, and the
         // names of a map out of order are refused.
         assert_eq!(
             read(&L::Date(1)),
             Err(RecordError::Tag("value without a declared type", 7))
         );
         assert_eq!(
-            read(&L::double(-0.0)),
-            Err(RecordError::Number("-0".into()))
+            read(&L::double(f64::INFINITY)),
+            Err(RecordError::Number("inf".into()))
         );
         let unordered = L::Map(Box::new([("b".into(), L::Null), ("a".into(), L::Null)]));
         assert_eq!(read(&unordered), Err(RecordError::Key("a".into())));

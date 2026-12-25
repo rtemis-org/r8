@@ -231,9 +231,8 @@ def read_suite(log):
     members = b'\x12\x02\x01a\x12\x01\x01c\x05\x01d\x01b\x0c'
     assert f.count(members) == 1
     refuse("semi-structured-names-out-of-order", "The names of a map of a semi-structured value out of code-point order.", with_footer(study, f.replace(members, b'\x12\x02\x01b\x12\x01\x01c\x05\x01d\x01a\x0c')), "r8d_cells")
-    zero = d(1.0) + d(0.0)
-    assert f.count(zero) == 1
-    refuse("a-semi-structured-negative-zero", "A double `-0` of a semi-structured value, which the file holds as `0`.", with_footer(study, f.replace(zero, d(1.0) + d(-0.0))), "r8d_cells")
+    # The file keeps the sign of the value's `-0.0`.
+    assert f.count(d(1.0) + d(-0.0)) == 1
     assert f.count(d(1e300)) == 1
     refuse("a-semi-structured-infinity", "An infinite double of a semi-structured value.", with_footer(study, f.replace(d(1e300), d(float('inf')))), "r8d_cells")
     inner = b'\x12\x01\x01c\x05\x01d'

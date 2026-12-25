@@ -17,8 +17,8 @@ values.
 }
 \details{
 An integer and a double are distinct: \code{list(n = 12L)} and \code{list(n = 12)}
-are two values, unequal, with two hashes. A double is finite, and \code{-0} is
-stored as \code{0}. The names of a map are distinct and non-empty, and are
+are two values, unequal, with two hashes. A double is finite, and \code{-0}
+keeps its sign and equals \code{0}. The names of a map are distinct and non-empty, and are
 stored in code-point order: a named list in another order is put into it
 with an \code{r8_conversion} message (\code{names_sorted}), and \code{r8conform()} puts
 it into that order without one. R8's JSON form writes an integer as

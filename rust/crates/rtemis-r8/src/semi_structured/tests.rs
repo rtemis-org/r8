@@ -97,8 +97,8 @@ fn a_document_reads_a_number_as_a_double_and_its_tag_as_an_integer() {
     }
 }
 
-/// The literal of a value keeps an integer an integer, holds `-0` as `0`,
-/// and puts the names of each map into code-point order.
+/// The literal of a value keeps an integer an integer and the sign of
+/// `-0.0`, and puts the names of each map into code-point order.
 #[test]
 fn a_literal_keeps_each_kind_and_sorts_the_names_of_a_map() {
     let v = json!({"é": null, "b": {"$integer": 2}, "a": [-0.0, 1.5, true, "x"]});
@@ -107,7 +107,7 @@ fn a_literal_keeps_each_kind_and_sorts_the_names_of_a_map() {
         (
             "a",
             Literal::List(Box::new([
-                double(0.0),
+                Literal::double(-0.0),
                 double(1.5),
                 Literal::Logical(true),
                 Literal::Character("x".into()),
@@ -117,14 +117,6 @@ fn a_literal_keeps_each_kind_and_sorts_the_names_of_a_map() {
         ("é", Literal::Null),
     ]);
     assert_eq!(l, expected);
-    let Literal::Map(m) = &l else { unreachable!() };
-    let Literal::List(xs) = &m[0].1 else {
-        unreachable!()
-    };
-    let Literal::Double(zero) = &xs[0] else {
-        unreachable!()
-    };
-    assert_eq!(zero.get().to_bits(), 0, "-0 is held as 0");
     // The literal of a literal is itself.
     assert_eq!(literal(LiteralRef::new(&l), 64).unwrap(), l);
 }
@@ -233,7 +225,8 @@ fn a_hosts_extensions_are_refused_at_their_place() {
 }
 
 /// The JSON form writes a double as a number and an integer as
-/// `{"$integer": n}`, and reads back as the value written.
+/// `{"$integer": n}`, and reads back as the value written, less the
+/// sign of `-0.0`, which it writes as `0`.
 #[test]
 fn the_json_form_tags_an_integer_and_reads_back_as_the_value() {
     let (docs, q) = declared();
@@ -245,7 +238,8 @@ fn the_json_form_tags_an_integer_and_reads_back_as_the_value() {
         r#""j":{"l":[0,null],"n":{"$integer":12},"x":12,"é":1.5}}"#
     );
     let read: serde_json::Value = serde_json::from_str(&written).unwrap();
-    let l = literal(Json::new(&v["j"]), 64).unwrap();
+    let mut l = literal(Json::new(&v["j"]), 64).unwrap();
+    l.clear_zero_signs();
     assert_eq!(literal(Json::new(&read["j"]), 64).unwrap(), l);
 }
 
@@ -388,6 +382,7 @@ fn an_integer_and_a_double_have_two_hashes() {
     assert_eq!(hash(double.clone()), hash(json!({"n": 12.0})));
     assert!(equal(double, json!({"n": 12.0})));
     assert_eq!(hash(json!([-0.0])), hash(json!([0])));
+    assert!(equal(json!([-0.0]), json!([0])));
     assert_eq!(
         hash(json!({"x": 1, "y": [true]})),
         hash(json!({"y": [true], "x": 1}))
@@ -426,7 +421,9 @@ fn a_file_holds_the_seven_kinds_and_refuses_what_is_none() {
     let integer = file(json!({"n": {"$integer": 12}, "l": [true, null, "s", 1.5]}));
     open(integer.clone()).unwrap();
     assert_ne!(integer, file(json!({"n": 12, "l": [true, null, "s", 1.5]})));
-    assert_eq!(file(json!([-0.0])), file(json!([0])));
+    // The sign of a zero is kept in the file.
+    open(file(json!([-0.0]))).unwrap();
+    assert_ne!(file(json!([-0.0])), file(json!([0])));
     let reserved = open(patched(
         file(json!({"$integex": 1})),
         b"$integex",
@@ -615,10 +612,13 @@ fn a_semi_structured_value_holds_the_stored_form_of_the_seven_kinds() {
         assert_eq!(x.as_ref(), &l);
         assert_eq!(x.into_literal(), l);
     }
-    // `-0.0` is held as `0.0`, at any depth.
-    let negative_zero = Literal::Double(Double::value(-0.0));
-    let x = SemiStructured::try_from(Literal::List(Box::new([negative_zero]))).unwrap();
-    assert_eq!(x.as_literal(), &Literal::List(Box::new([double(0.0)])));
+    // `-0.0` keeps its sign, at any depth, and equals `0.0`.
+    let zero = |x: f64| Literal::List(Box::new([Literal::double(x)]));
+    let x = SemiStructured::try_from(zero(-0.0)).unwrap();
+    assert_eq!(x.as_literal(), &zero(-0.0));
+    assert_ne!(x.as_literal(), &zero(0.0));
+    assert_eq!(x, SemiStructured::try_from(zero(0.0)).unwrap());
+    assert_ne!(x, SemiStructured::try_from(zero(1.0)).unwrap());
     // A list nests at most `MAX_NESTING` levels.
     let nest = |n: u32| (0..n).fold(Literal::Null, |l, _| Literal::List(Box::new([l])));
     assert!(SemiStructured::try_from(nest(crate::validate::MAX_NESTING)).is_ok());

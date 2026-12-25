@@ -964,10 +964,10 @@ fn labels_of_a_fixed_factor_write_the_codes_of_its_levels() {
     assert!(!e.to_string().contains("mid"), "{e}");
 }
 
-/// A `type_semi_structured()` value writes in one encoding: `-0` as `0` and the names
-/// of a map in code-point order, so that two forms of one value write one
-/// file, which reads back in that order; an integer writes as an integer,
-/// and reads back as `{"$integer": n}`.
+/// A `type_semi_structured()` value writes in one encoding, the names of a map in
+/// code-point order, so that two forms of one value write one file, which
+/// reads back in that order; `-0.0` keeps its sign, and an integer writes as
+/// an integer, and reads back as `{"$integer": n}`.
 #[test]
 fn a_semi_structured_value_writes_one_file_for_one_value() {
     use rtemis_r8::access::Json;
@@ -979,12 +979,14 @@ fn a_semi_structured_value_writes_one_file_for_one_value() {
         "stamps": {"$map": {"entries": [], "storage": "map"}}
     }))
     .unwrap();
-    let b = json!({"grade": ["low"], "extra": {"a": [0, 2.5], "b": 1}, "stamps": {}});
+    let b = json!({"grade": ["low"], "extra": {"a": [-0.0, 2.5], "b": 1}, "stamps": {}});
     let bytes = write(Vec::new(), a.root(), &q, &docs).unwrap();
     assert_eq!(write(Vec::new(), Json::new(&b), &q, &docs).unwrap(), bytes);
     let read = read_value(&bytes, Some(&docs)).unwrap();
     let keys: Vec<&String> = read.value["extra"].as_object().unwrap().keys().collect();
     assert_eq!(keys, ["a", "b"]);
+    let zero = read.value["extra"]["a"][0].as_f64().unwrap();
+    assert!(zero == 0.0 && zero.is_sign_negative());
     assert_eq!(write_value(&read.value, &q, &docs).unwrap().0, bytes);
     let integer = json!({"grade": ["low"], "extra": {"n": {"$integer": 1}}, "stamps": {}});
     let bytes = write(Vec::new(), Json::new(&integer), &q, &docs).unwrap();

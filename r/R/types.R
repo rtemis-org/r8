@@ -633,8 +633,8 @@ type_factor_open <- function(..., ordered = FALSE, na = FALSE) {
 #'
 #' @details
 #' An integer and a double are distinct: `list(n = 12L)` and `list(n = 12)`
-#' are two values, unequal, with two hashes. A double is finite, and `-0` is
-#' stored as `0`. The names of a map are distinct and non-empty, and are
+#' are two values, unequal, with two hashes. A double is finite, and `-0`
+#' keeps its sign and equals `0`. The names of a map are distinct and non-empty, and are
 #' stored in code-point order: a named list in another order is put into it
 #' with an `r8_conversion` message (`names_sorted`), and `r8conform()` puts
 #' it into that order without one. R8's JSON form writes an integer as
