@@ -942,19 +942,13 @@ fn map_takes_a_typed_function() {
     assert!(refused(function("log_it")).contains("which states no `return_type`"));
     assert!(refused(Form::Name("sd".into(), Found::Plain(vec![]))).contains("without types"));
     assert!(refused(name("raw")).contains("`raw`, which is not a function"));
-    let constant = map(vec![
-        ("", name("raw"), "raw"),
-        ("f", Form::Constant(1), "1"),
-    ]);
-    assert_eq!(
-        second(constant, "workflow_argument", "/args/1/value"),
-        "`f` of `r8map()` in step `x` must be a typed function, not a constant"
-    );
+    // Which constant it is, the check of the steps reads.
+    let constant = vec![("", name("raw"), "raw"), ("f", Form::Constant(1), "1")];
+    assert_eq!(refusals(&[raw(), line("x", map(constant))], &RSyntax), []);
     assert!(refused(name("quantify")).contains("`quantify()`, which is not declared"));
 }
 
-/// `question()` takes a type and shows a value, and `r8map_columns()` takes no
-/// function in a workflow.
+/// `question()` takes a type and shows a value.
 #[test]
 fn an_argument_of_another_kind_is_refused() {
     let question = |args| with("question", Found::Question, args);
@@ -979,22 +973,4 @@ fn an_argument_of_another_kind_is_refused() {
         "`show` of `question()` in step `x` must be a parameter, an earlier step, or a field of one, not a constant"
     );
     second(question(vec![]), "workflow_argument", "");
-    let columns = |f| {
-        let found = Found::Function(q("R8::map_columns"));
-        with(
-            "r8map_columns",
-            found,
-            vec![("", name("raw"), "raw"), ("", f, "fit")],
-        )
-    };
-    assert_eq!(
-        second(
-            columns(function("fit")),
-            "workflow_argument",
-            "/args/1/value"
-        ),
-        "`f` of `r8map_columns()` in step `x` must be a calc() value, not a function"
-    );
-    let lines = [raw(), line("x", columns(Form::Constant(1)))];
-    assert_eq!(refusals(&lines, &RSyntax), []);
 }

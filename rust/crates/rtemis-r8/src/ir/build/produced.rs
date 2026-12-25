@@ -20,8 +20,9 @@ use crate::metadata::{ColumnKind, satisfies};
 use crate::name::{Name, QualifiedName};
 use crate::name_index::NameIndex;
 use crate::rules::calc::Kind;
+use crate::rules::declared_cell;
 use crate::rules::each::{Column as Selectable, map_signature, select};
-use crate::rules::{RuleError, TypeLookup};
+use crate::rules::{Cell, RowRule, RowScope, RuleError, TableNotRead, TypeLookup, rule_reads};
 
 use super::body::generic_method;
 
@@ -100,6 +101,15 @@ impl PartialEq for List<'_> {
     }
 }
 
+/// Why a constant does not fit the columns of a table.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Misfit {
+    /// It names a column that the table does not have.
+    Unknown { name: String, columns: Vec<String> },
+    /// An expression over the columns, at the path below the constant.
+    Expression { path: String, error: RuleError },
+}
+
 impl<'a> Columns<'a> {
     fn declared(columns: &'a [ColumnDef], open: bool) -> Columns<'a> {
         let listed = columns.iter().map(|c| Listed {
@@ -127,6 +137,10 @@ impl<'a> Columns<'a> {
         self.known
     }
 
+    fn names(&self) -> impl Iterator<Item = &str> {
+        self.listed.items.iter().map(|c| &*c.name)
+    }
+
     fn find(&self, name: &str) -> Option<&Listed<'a>> {
         let List { items, index } = &*self.listed;
         index
@@ -146,6 +160,18 @@ impl<'a> Columns<'a> {
             .collect()
     }
 
+    /// The first of `names` that the table does not have.
+    fn lacks<'n>(&self, names: impl IntoIterator<Item = &'n str>) -> Option<Misfit> {
+        if !self.known {
+            return None;
+        }
+        let name = names.into_iter().find(|n| self.find(n).is_none())?;
+        Some(Misfit::Unknown {
+            name: name.to_string(),
+            columns: self.names().map(String::from).collect(),
+        })
+    }
+
     /// The names that the `each()` value `each` selects, or its error; `None`
     /// where a column or its type is unknown.
     fn selected(&self, each: &Logic) -> Option<Result<Vec<String>, Vec<RuleError>>> {
@@ -162,6 +188,46 @@ impl<'a> Columns<'a> {
             })
             .collect();
         Some(select(each, &columns?, &[]).map(|(names, _)| names))
+    }
+
+    /// Why the constant `c`, which names columns of the table, does not fit
+    /// it: a text or texts, a `rule()`, an `each()`, or a list of these.
+    pub(crate) fn misfit(&self, c: &Constant, lookup: &dyn TypeLookup) -> Option<Misfit> {
+        match c {
+            Constant::Value { value, .. } => self.lacks(texts(value)?),
+            Constant::Rule(rule) => {
+                let reads = rule_reads(rule);
+                if let Some(lacks) = self.lacks(reads.iter().map(String::as_str)) {
+                    return Some(lacks);
+                }
+                let typed = |n: &String| self.find(n).is_some_and(|c| c.field.is_some());
+                if !reads.iter().all(typed) {
+                    return None;
+                }
+                let errors = RowRule::filter(&rule.invariant, self, lookup).err()?;
+                let error = errors.into_iter().next()?;
+                let path = format!("/rule{}", error.path);
+                Some(Misfit::Expression { path, error })
+            }
+            Constant::Each(each) => {
+                let error = self.selected(each)?.err()?.into_iter().next()?;
+                let path = format!("/expr/each{}", error.path);
+                Some(Misfit::Expression { path, error })
+            }
+            Constant::List(items) => (items.iter()).find_map(|(_, c)| self.misfit(c, lookup)),
+            Constant::Calc(_) | Constant::Type(_) => None,
+        }
+    }
+}
+
+impl RowScope for Columns<'_> {
+    fn column(&self, name: &str) -> Option<Result<(Cell, Option<String>), TableNotRead>> {
+        let field = self.find(name)?.field.as_ref()?;
+        Some(Ok(declared_cell(field)))
+    }
+
+    fn names(&self) -> Box<dyn Iterator<Item = &str> + '_> {
+        Box::new(Columns::names(self))
     }
 }
 
@@ -200,7 +266,7 @@ fn r8_type(name: &str) -> QualifiedName {
 }
 
 /// What `x` of a map is, by its type.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum MapOver {
     Table,
     Items,

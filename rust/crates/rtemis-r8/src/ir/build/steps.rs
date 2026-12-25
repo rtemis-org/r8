@@ -9,6 +9,7 @@ use super::body::{
     Faults, Form, GivenArgument, Target, callee_target, generic_method, matched, no_source,
 };
 use super::body_fault::{BodyFault as Fault, NoSource, NoStep, Place, Requires, Written};
+use super::produced::{Facts, MapOver, Misfit, given as argument_of};
 use crate::ir::check::{DeclError, value_type_problems, workflow_constant_error};
 use crate::ir::{
     Action, Argument, Branch, CalcDef, Callee, Constant, FieldPath, FieldType, IrDocument,
@@ -20,8 +21,8 @@ use crate::validate::{RuleCache, validate_field_access};
 
 /// `(workflow, its document, lookup, path) -> problems`: the refusals of the
 /// steps of `def`, declared at `path`, against the declarations of `lookup`:
-/// those of the first of three phases that has one, the steps' names, what they
-/// call, and their arguments.
+/// those of the first of four phases that has one, the steps' names, what they
+/// call, their arguments, and how these fit what the earlier steps give.
 pub(crate) fn check_steps(
     def: &WorkflowDef,
     doc: &IrDocument,
@@ -34,6 +35,7 @@ pub(crate) fn check_steps(
         lookup,
         params: def.params.iter().map(|p| p.name()).collect(),
         names: def.steps.iter().map(|s| Some(s.name.as_str())).collect(),
+        facts: Facts::of_params(def, lookup),
         faults: Faults::default(),
     };
     c.names(path);
@@ -44,6 +46,12 @@ pub(crate) fn check_steps(
         c.each_action(path, Steps::action);
         c.earlier(path);
     }
+    if c.faults.0.is_empty() {
+        for (i, step) in def.steps.iter().enumerate() {
+            c.each_action_of(i, path, Steps::columns);
+            c.facts.add(step.name.as_str(), &step.value);
+        }
+    }
     c.faults.0
 }
 
@@ -53,6 +61,8 @@ struct Steps<'a> {
     lookup: &'a dyn TypeLookup,
     params: Vec<&'a str>,
     names: Vec<Option<&'a str>>,
+    /// What the parameters give, and the steps before the one checked.
+    facts: Facts<'a>,
     faults: Faults,
 }
 
@@ -100,16 +110,79 @@ impl<'a> Steps<'a> {
     /// Runs `check` over the action of each step and of each side of its
     /// condition, with the step's position and the action's path.
     fn each_action(&mut self, path: &str, check: fn(&mut Self, usize, &'a Action, &str)) {
-        for (i, step) in self.def.steps.iter().enumerate() {
-            let path = format!("{path}/steps/{i}/value");
-            if let StepValue::Always(a) = &step.value {
-                check(self, i, a, &path);
+        (0..self.def.steps.len()).for_each(|i| self.each_action_of(i, path, check));
+    }
+
+    fn each_action_of(
+        &mut self,
+        i: usize,
+        path: &str,
+        check: fn(&mut Self, usize, &'a Action, &str),
+    ) {
+        let value = &self.def.steps[i].value;
+        let path = format!("{path}/steps/{i}/value");
+        if let StepValue::Always(a) = value {
+            check(self, i, a, &path);
+        }
+        for (side, branch) in sides(value) {
+            if let Branch::Action(a) = branch {
+                check(self, i, a, &format!("{path}{side}"));
             }
-            for (side, branch) in sides(&step.value) {
-                if let Branch::Action(a) = branch {
-                    check(self, i, a, &format!("{path}{side}"));
+        }
+    }
+
+    /// The fourth phase, which reads what the earlier steps give: the function
+    /// of a map takes its arguments, a map over items calls a function, and each
+    /// constant that names columns of an argument, or reads them, fits the
+    /// columns that this has. A table that an `if` gives is refused where each
+    /// of its sides is, since the call may stand under the same condition.
+    fn columns(&mut self, i: usize, action: &'a Action, path: &str) {
+        let Action::Call(c) = action else { return };
+        let Ok(t) = callee_target(&c.callee, self.lookup) else {
+            return;
+        };
+        if t.is_map() {
+            self.further(i, &t.function, c, path);
+        }
+        for (j, (name, a)) in c.args.iter().enumerate() {
+            let Argument::Constant(constant) = a else {
+                continue;
+            };
+            let path = format!("{path}/args/{j}/value/constant");
+            if t.is_map() && &**name == "f" {
+                if self.mapped_over(c) == MapOver::Items {
+                    let takes = Requires::Words("a typed function");
+                    self.kind(i, &t.function, name, takes, "a calc() value", &path);
                 }
+                continue;
             }
+            let param = t.params.iter().find(|p| p.name == &**name);
+            // `by` of `map` names columns where `x` is a table.
+            let of_map = (t.is_map() && &**name == "by").then_some("x");
+            let Some(of) = param.and_then(|p| p.columns_of).or(of_map) else {
+                continue;
+            };
+            let Some(Argument::Source(table)) = argument_of(c, of) else {
+                continue;
+            };
+            let misfits: Option<Vec<_>> = (self.facts.source(table).sides.iter())
+                .map(|s| s.columns.misfit(constant, self.lookup))
+                .collect();
+            let Some(why) = misfits.and_then(|m| m.into_iter().next()) else {
+                continue;
+            };
+            let path = match &why {
+                Misfit::Expression { path: at, .. } => format!("{path}{at}"),
+                Misfit::Unknown { .. } => path,
+            };
+            let fault = Fault::Columns {
+                at: self.at(i),
+                function: t.function.clone(),
+                param: name.to_string(),
+                table: table.names().iter().map(|n| n.to_string()).collect(),
+                why,
+            };
+            self.faults.push(&path, fault);
         }
     }
 
@@ -163,23 +236,21 @@ impl<'a> Steps<'a> {
 
     fn call(&mut self, i: usize, t: &Target<'a>, c: &'a StepCall, path: &str) {
         let at = self.at(i);
-        matched(t, &at, &given(&c.args), path, false, &mut self.faults);
+        matched(t, &at, &given(&c.args), path, None, &mut self.faults);
         for (j, (name, a)) in c.args.iter().enumerate() {
             let path = format!("{path}/args/{j}/value");
             if t.is_map() && &**name == "f" {
-                self.mapped(i, a, &path);
+                self.mapped(i, &t.function, a, &path);
             } else {
                 let ty = t.params.iter().find(|p| p.name == &**name);
                 self.argument(i, &t.function, name, ty.and_then(|p| p.ty), a, &path);
             }
         }
-        if t.is_map() {
-            self.further(i, c, path);
-        }
     }
 
-    /// The argument `f` of `map`: a typed function that a step can call.
-    fn mapped(&mut self, i: usize, a: &Argument, path: &str) {
+    /// The argument `f` of the map `map`: a typed function that a step can call,
+    /// or a calc() value, which a map over a table takes.
+    fn mapped(&mut self, i: usize, map: &str, a: &'a Argument, path: &str) {
         let (function, why) = match a {
             Argument::Function(q) => {
                 let callee = Callee::Function(q.clone());
@@ -196,9 +267,12 @@ impl<'a> Steps<'a> {
                 let last = p.names().last().map_or("", |n| &**n);
                 (Written::Host(last.to_string()), NoStep::NoFunction)
             }
+            Argument::Constant(c @ Constant::Calc(_)) => {
+                return self.constant(i, "f", None, c, &format!("{path}/constant"));
+            }
             Argument::Constant(_) | Argument::Named(_) => {
                 let takes = Requires::Words("a typed function");
-                return self.kind(i, "R8::map", "f", takes, "a constant", path);
+                return self.kind(i, map, "f", takes, "a constant", path);
             }
         };
         let fault = Fault::Callee {
@@ -210,10 +284,22 @@ impl<'a> Steps<'a> {
         self.faults.push(path, fault);
     }
 
+    /// What the call `c` of `map` is over, where the values of its `x` agree.
+    fn mapped_over(&self, c: &StepCall) -> MapOver {
+        let x = self.facts.argument(c, "x");
+        let mut over = x.iter().map(|x| x.mapped_over(self.lookup));
+        let first = over.next().unwrap_or(MapOver::Unknown);
+        if over.all(|o| o == first) {
+            first
+        } else {
+            MapOver::Unknown
+        }
+    }
+
     /// The arguments that the call `c` of `map` gives its function through
     /// `args`, matched with the parameters after the first, which takes the
     /// item. An `args` that a parameter or a step gives is known at the run.
-    fn further(&mut self, i: usize, c: &'a StepCall, path: &str) {
+    fn further(&mut self, i: usize, map: &str, c: &'a StepCall, path: &str) {
         let of = |n: &str| c.args.iter().position(|a| &*a.0 == n);
         let Some(Argument::Function(f)) = of("f").map(|j| &c.args[j].1) else {
             return;
@@ -226,12 +312,22 @@ impl<'a> Steps<'a> {
             Some(_) => return,
             None => (&[], path.to_string()),
         };
+        let over = self.mapped_over(c);
+        if over == MapOver::Table && !named.is_empty() {
+            let fault = Fault::ArgsOfTable {
+                at: self.at(i),
+                map: map.to_string(),
+                function: t.function.clone(),
+                params: named.iter().map(|(n, _)| n.to_string()).collect(),
+            };
+            return self.faults.push(&path, fault);
+        }
         let Some(item) = t.params.first() else {
             return;
         };
         let mut args = vec![unwritten(item.name)];
         args.extend(given(named));
-        matched(&t, &self.at(i), &args, &path, true, &mut self.faults);
+        matched(&t, &self.at(i), &args, &path, Some(over), &mut self.faults);
         for (j, (name, a)) in named.iter().enumerate() {
             let ty = t.params.iter().find(|p| p.name == &**name);
             let path = format!("{path}/args/{j}/value");
@@ -270,16 +366,13 @@ impl<'a> Steps<'a> {
                     _ => self.constant(i, param, ty, c, &path),
                 }
             }
-            Argument::Function(_) if (function, param) == ("R8::map_columns", "f") => {
-                let takes = Requires::Words("a calc() value");
-                self.kind(i, function, param, takes, "a function", path);
-            }
             Argument::Function(q) => {
                 let (at, name) = (self.at(i), q.name.to_string());
                 let why = NoSource::Function;
                 self.faults.push(path, Fault::Source { at, name, why });
             }
-            Argument::Named(_) if (function, param) == ("R8::map", "args") => {}
+            Argument::Named(_)
+                if matches!(function, "R8::map" | "R8::map_columns") && param == "args" => {}
             Argument::Named(_) => {
                 let takes =
                     Requires::Words("a parameter, an earlier step, a field of one, or a constant");

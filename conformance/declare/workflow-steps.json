@@ -1265,6 +1265,299 @@
           }
         ]
       }
+    },
+    {
+      "id": "a-column-that-the-table-lacks",
+      "description": "A selection by name from a table of known columns names one of them.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "description": "",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "named",
+                  "name": "flow::Cohort"
+                },
+                "description": ""
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "generic",
+                    "name": "R8::select"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "x"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "columns",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "value",
+                          "type": {
+                            "kind": "vec",
+                            "element": {
+                              "kind": "character"
+                            }
+                          },
+                          "value": [
+                            "age",
+                            "site"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "path": "/workflows/0/steps/0/value/args/1/value/constant",
+            "code": "workflow_argument"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-rule-that-reads-no-column",
+      "description": "The rule of a filter reads columns of the table, where these are known.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "description": "",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "named",
+                  "name": "flow::Cohort"
+                },
+                "description": ""
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "R8::filter"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "x"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "rule",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "rule",
+                          "rule": {
+                            "invariant": {
+                              ">": [
+                                {
+                                  "val": [
+                                    "site"
+                                  ]
+                                },
+                                1.0
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "path": "/workflows/0/steps/0/value/args/1/value/constant",
+            "code": "workflow_argument"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-calc-over-a-table",
+      "description": "A map over a table takes a calc() value.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "description": "",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "named",
+                  "name": "flow::Cohort"
+                },
+                "description": ""
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "generic",
+                    "name": "R8::map"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "x"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "f",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "calc",
+                          "expr": {
+                            "mean": [
+                              {
+                                "each": []
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "a-calc-over-a-vector",
+      "description": "A map over a vector takes a typed function.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "description": "",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "double"
+                  }
+                },
+                "description": ""
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "generic",
+                    "name": "R8::map"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "x"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "f",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "calc",
+                          "expr": {
+                            "mean": [
+                              {
+                                "each": []
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "path": "/workflows/0/steps/0/value/args/1/value/constant",
+            "code": "workflow_argument"
+          }
+        ]
+      }
     }
   ]
 }

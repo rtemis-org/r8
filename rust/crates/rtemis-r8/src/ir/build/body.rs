@@ -9,7 +9,7 @@
 use super::body_fault::{
     BodyFault as Fault, Misplaced, NoSource, NoStep, Place, Requires, Site, Written,
 };
-use super::produced::ResultRule;
+use super::produced::{MapOver, ResultRule};
 use crate::diagnostic::relations::Unmatched;
 use crate::ir::check::DeclError;
 use crate::ir::decl::{FieldDef, MethodDef, ParamDef, TraitDef, VariantKind};
@@ -288,7 +288,7 @@ pub(crate) enum ReadArgument<'a, C> {
     Type(FieldType),
     /// A list of constants, each with its name where it has one.
     List(Vec<(Option<&'a str>, ReadArgument<'a, C>)>),
-    /// The typed function `f` of `map`.
+    /// The typed function `f` of `map` and `map_columns`.
     Function(QualifiedName),
     /// The further arguments of that function, `args` of `map`.
     Named(Vec<(Box<str>, ReadArgument<'a, C>)>),
@@ -317,6 +317,8 @@ pub(super) struct Takes<'a> {
     required: bool,
     /// Its type, where the declaration states one.
     pub(super) ty: Option<&'a FieldType>,
+    /// The parameter whose columns it names.
+    pub(super) columns_of: Option<&'a str>,
 }
 
 impl<'a> Target<'a> {
@@ -337,6 +339,10 @@ impl<'a> Target<'a> {
                     name: p.name(),
                     required: p.is_required(),
                     ty: p.ty(),
+                    columns_of: match p {
+                        ParamDef::Full(p) => p.columns_of.as_deref(),
+                        ParamDef::Name(_) => None,
+                    },
                 })
                 .collect(),
             positional: positional.unwrap_or(before).min(before),
@@ -353,6 +359,7 @@ impl<'a> Target<'a> {
                     name: f.name.as_str(),
                     required: f.is_required(),
                     ty: Some(&f.ty),
+                    columns_of: None,
                 })
                 .collect(),
             positional: fields.len(),
@@ -360,8 +367,9 @@ impl<'a> Target<'a> {
         }
     }
 
+    /// Whether it is `map` or `map_columns`, whose `f` takes a function.
     pub(super) fn is_map(&self) -> bool {
-        self.function == "R8::map"
+        matches!(&*self.function, "R8::map" | "R8::map_columns")
     }
 }
 
@@ -439,6 +447,7 @@ fn target<'a>(found: &Found, lookup: &'a dyn TypeLookup) -> Result<Target<'a>, N
                 name,
                 required,
                 ty: None,
+                columns_of: None,
             };
             Ok(Target {
                 callee: None,
@@ -809,7 +818,7 @@ impl<'a, C> Reader<'a, C> {
         };
         let t = target(found, self.lookup).ok()?;
         let at = self.at(i);
-        let given = matched(&t, &at, args, path, false, &mut self.faults);
+        let given = matched(&t, &at, args, path, None, &mut self.faults);
         let mut out = Vec::with_capacity(given.len());
         for (name, j) in given {
             // The declaration holds the type and what a question shows as
@@ -844,23 +853,11 @@ impl<'a, C> Reader<'a, C> {
         path: &str,
     ) -> Option<ReadArgument<'a, C>> {
         if t.is_map() && param == "f" {
-            return self.mapped(i, form, path).map(ReadArgument::Function);
-        }
-        // `f` of `map_columns` takes an expression of a workflow alone, whose
-        // refusal of a function names the parameter.
-        if let ("R8::map_columns", "f", Form::Name(n, found)) = (&*t.function, param, form)
-            && !self.holds(n)
-            && !matches!(found, Found::Object | Found::Nothing)
-        {
-            let fault = Fault::Kind {
-                at: self.at(i),
-                function: t.function.clone(),
-                param: param.to_string(),
-                takes: Requires::Words("a calc() value"),
-                given: "a function",
+            return match form {
+                // The check of the steps reads which constant it is.
+                Form::Constant(c) => Some(ReadArgument::Constant(c)),
+                form => (self.mapped(i, t, form, path)).map(ReadArgument::Function),
             };
-            self.faults.push(path, fault);
-            return None;
         }
         if let (true, "args", Form::List(items)) = (t.is_map(), param, form) {
             return self.further(i, items, path).map(ReadArgument::Named);
@@ -966,7 +963,13 @@ impl<'a, C> Reader<'a, C> {
     }
 
     /// The typed function that the argument `f` of `map` names.
-    fn mapped(&mut self, i: usize, form: &Form<C>, path: &str) -> Option<QualifiedName> {
+    fn mapped(
+        &mut self,
+        i: usize,
+        t: &Target<'_>,
+        form: &Form<C>,
+        path: &str,
+    ) -> Option<QualifiedName> {
         let (function, why) = match form {
             Form::Name(n, found) if !self.holds(n) => match (found, target(found, self.lookup)) {
                 (Found::Function(q), Ok(_)) => return Some(q.clone()),
@@ -978,7 +981,7 @@ impl<'a, C> Reader<'a, C> {
                 None => {
                     let fault = Fault::Kind {
                         at: self.at(i),
-                        function: "R8::map".to_string(),
+                        function: t.function.clone(),
                         param: "f".to_string(),
                         takes: Requires::Words("a typed function"),
                         given: "a constant",
@@ -1066,15 +1069,15 @@ pub(super) fn no_source(
 /// the argument's position in the call, in the order of the parameters and
 /// then of the arguments of `...`. An argument with a name matches the
 /// parameter of that full name, and one without takes the next positional
-/// parameter that no name gives. Where `mapped` holds, `t` is the function that
-/// `map` calls, the first of `args` is the item that `map` gives it, and the
+/// parameter that no name gives. Where `mapped` states what a map is over, `t` is
+/// the function that `map` calls, the first of `args` is the item that `map` gives it, and the
 /// others are the arguments at `path`.
 pub(super) fn matched<C>(
     t: &Target<'_>,
     at: &Place,
     args: &[GivenArgument<C>],
     path: &str,
-    mapped: bool,
+    mapped: Option<MapOver>,
     out: &mut Faults,
 ) -> Vec<(String, usize)> {
     let function = || t.function.clone();
@@ -1154,7 +1157,7 @@ pub(super) fn matched<C>(
     }
     faults.sort_by_key(|f| f.0);
     for (j, fault) in faults {
-        let j = j - usize::from(mapped);
+        let j = j - usize::from(mapped.is_some());
         out.push(&format!("{path}/args/{j}"), fault);
     }
     let params: Vec<String> = (t.params.iter().zip(&of))

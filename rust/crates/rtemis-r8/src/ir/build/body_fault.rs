@@ -12,6 +12,7 @@ use crate::problem::{Syntax, and_list, listed_names, or_list};
 use crate::rules::TypeLookup;
 
 use super::body::OtherForm;
+use super::produced::{MapOver, Misfit};
 
 /// A line of the body, as a message names it: by its step, or by its number
 /// where it has none.
@@ -216,12 +217,21 @@ pub(crate) enum BodyFault {
         param: String,
     },
     /// The parameters without a default that the call leaves out; where
-    /// `mapped` holds, the call that `map` makes with its `args`.
+    /// `mapped` states what a map is over, the call that `map` makes with its
+    /// `args`.
     Missing {
         at: Place,
         function: String,
         params: Vec<String>,
-        mapped: bool,
+        mapped: Option<MapOver>,
+    },
+    /// The `args` of `map`, with the items `params`, for the call of `function`
+    /// over a table, whose columns give every argument.
+    ArgsOfTable {
+        at: Place,
+        map: String,
+        function: String,
+        params: Vec<String>,
     },
     /// An argument of `function` that must be of another kind: `takes` says
     /// which, and `given` what it is.
@@ -247,6 +257,15 @@ pub(crate) enum BodyFault {
         param: String,
         name: String,
     },
+    /// A constant for `param` of `function` that does not fit the columns of
+    /// `table`, the names of the path of a parameter or a step.
+    Columns {
+        at: Place,
+        function: String,
+        param: String,
+        table: Vec<String>,
+        why: Misfit,
+    },
     /// A type that a step names and that is not declared, by its qualified
     /// name.
     TypeUndeclared { at: Place, name: String },
@@ -257,9 +276,24 @@ fn called(function: &str, s: &dyn Syntax) -> String {
     format!("`{}`", s.call(&call(function, &[])))
 }
 
+/// `f = calc(function(each(), param = ...))`, which gives `function` more than
+/// the column in a map over a table.
+fn as_calc(function: &str, params: &[String], s: &dyn Syntax) -> String {
+    let mut args = vec![("", call("R8::each", &[]))];
+    args.extend(params.iter().map(|p| (p.as_str(), elided())));
+    let calc = call("R8::calc", &[("", call(function, &args))]);
+    format!("`f = {}`", s.call(&calc))
+}
+
 /// The names `names` as `s` writes each, joined by `and`.
 fn all(names: &[String], s: &dyn Syntax) -> String {
     and_list(&names.iter().map(|n| s.name(n)).collect::<Vec<_>>())
+}
+
+/// The path of the names `path` as code in `s`, such as `raw$a`.
+fn path_text(path: &[String], s: &dyn Syntax) -> String {
+    let first = variable(path.first().map_or("", String::as_str));
+    s.call(&(path.iter().skip(1)).fold(first, |x, n| member(x, n)))
 }
 
 /// `code` where it is one short line, `None` otherwise.
@@ -278,9 +312,7 @@ impl Misplaced {
                 );
             }
             Misplaced::Alias(path) => {
-                let first = variable(path.first().map_or("", String::as_str));
-                let path = (path.iter().skip(1)).fold(first, |x, n| member(x, n));
-                let path = s.call(&path);
+                let path = path_text(path, s);
                 return (
                     format!("`{path}` alone"),
                     format!("read `{path}` itself in the lines after it"),
@@ -503,8 +535,10 @@ impl BodyFault {
             | B::DotsUnnamed { .. }
             | B::Twice { .. }
             | B::Missing { .. }
+            | B::ArgsOfTable { .. }
             | B::Kind { .. }
             | B::ItemUnnamed { .. }
+            | B::Columns { .. }
             | B::TypeUndeclared { .. } => "workflow_argument",
             B::Source { .. } => "workflow_source",
             B::ListHolds { .. } => "workflow_constant",
@@ -641,20 +675,31 @@ impl BodyFault {
                 mapped,
             } => {
                 let given: Vec<String> = params.iter().map(|p| format!("`{p} = ...`")).collect();
+                let given = and_list(&given);
+                let fix = match mapped {
+                    None => format!("add {given} to the call"),
+                    Some(MapOver::Table) => format!("write {}", as_calc(function, params, s)),
+                    Some(_) => format!("add {given} to `args` of {}", called("R8::map", s)),
+                };
                 format!(
-                    "{} must give {} to {}, which has no default for {}; add {} to {}",
+                    "{} must give {} to {}, which has no default for {}; {fix}",
                     at.text(s),
                     all(params, s),
                     called(function, s),
                     if params.len() == 1 { "it" } else { "them" },
-                    and_list(&given),
-                    if *mapped {
-                        format!("`args` of {}", called("R8::map", s))
-                    } else {
-                        "the call".to_string()
-                    }
                 )
             }
+            B::ArgsOfTable {
+                at,
+                map,
+                function,
+                params,
+            } => format!(
+                "`args` must be left out of {} in {}, which maps the columns of a table; write {}",
+                called(map, s),
+                at.text(s),
+                as_calc(function, params, s)
+            ),
             B::Kind {
                 at,
                 function,
@@ -687,6 +732,41 @@ impl BodyFault {
                 at.text(s),
                 s.name(name)
             ),
+            B::Columns {
+                at,
+                function,
+                param,
+                table,
+                why,
+            } => {
+                let of = format!(
+                    "{} of {} in {}",
+                    s.name(param),
+                    called(function, s),
+                    at.text(s)
+                );
+                let table = path_text(table, s);
+                match why {
+                    Misfit::Unknown { name, columns } => {
+                        let near = nearest(name, columns.iter().map(String::as_str));
+                        let fix = match near {
+                            Some(n) => format!("use {}, {}", s.name(n), nearest_clause(name, n)),
+                            None if columns.is_empty() => {
+                                format!("`{table}` has no columns")
+                            }
+                            None => format!("use {}", or_list(&listed_names(columns, s))),
+                        };
+                        format!(
+                            "{of} must name columns of `{table}`, not {}; {fix}",
+                            s.name(name)
+                        )
+                    }
+                    Misfit::Expression { error, .. } => format!(
+                        "{of} must fit the columns of `{table}`: {}",
+                        error.message(s)
+                    ),
+                }
+            }
             B::TypeUndeclared { at, name } => format!(
                 "the type in {} must be a declared type, not `{name}`, which is not declared; declare it before the workflow",
                 at.text(s)

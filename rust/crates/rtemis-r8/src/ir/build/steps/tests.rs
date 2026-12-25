@@ -174,32 +174,10 @@ fn a_body_and_a_declaration_have_the_same_refusal_of_a_fault() {
         ),
         ("a step for `f`", (over(file(), vec![]), mapped(&src, ""))),
         (
-            "a constant for `f`",
-            (
-                over(F::Constant(1), vec![]),
-                mapped(&constant("double", "1"), ""),
-            ),
-        ),
-        (
             "an unknown name in `args`",
             (
                 over(function("fit"), vec![("size", name("z"))]),
                 mapped(&function_of("demo::fit"), &step("size", &s("z"))),
-            ),
-        ),
-        (
-            "a function for `map_columns`",
-            (
-                call(
-                    "r8map_columns",
-                    Found::Function(q("R8::map_columns")),
-                    vec![file(), function("fit")],
-                ),
-                calls(
-                    "function",
-                    "R8::map_columns",
-                    &[("x", &src), ("f", &function_of("demo::fit"))],
-                ),
             ),
         ),
         (
@@ -458,4 +436,184 @@ fn an_undeclared_function_has_the_nearest_declared_one() {
     };
     assert!(mapped("cleann").contains("use `demo::clean()`"));
     assert!(!mapped("Dosee").contains("nearest"));
+}
+
+/// `R8::{verb}(x = {x}, {param} = {constant})`, a constant by its document form.
+fn over(kind: &str, verb: &str, x: &str, args: &[(&str, &str)]) -> String {
+    let x = source(x);
+    let mut all = vec![("x", &*x)];
+    all.extend(args);
+    calls(kind, &format!("R8::{verb}"), &all)
+}
+
+/// A constant of the kind `kind` whose other members are `members`.
+fn constant_of(kind: &str, members: &str) -> String {
+    format!(r#"{{"kind": "constant", "constant": {{"kind": "{kind}", {members}}}}}"#)
+}
+
+fn names(names: &str) -> String {
+    constant_of(
+        "value",
+        &format!(
+            r#""type": {{"kind": "vec", "element": {{"kind": "character"}}}}, "value": {names}"#
+        ),
+    )
+}
+
+/// `rule(column > 1)`.
+fn above(column: &str) -> String {
+    constant_of(
+        "rule",
+        &format!(r#""rule": {{"invariant": {{">": [{{"val": ["{column}"]}}, 1]}}}}"#),
+    )
+}
+
+/// The refusals of `steps` after `all`, an answer of the type `demo::Cohort`,
+/// whose one column is `age`, and `any`, one of any table.
+fn over_tables(steps: &[String]) -> Vec<(&'static str, String, String)> {
+    let asked = |ty: &str| format!(r#"{{"kind": "question", "type": {ty}}}"#);
+    let mut all = vec![
+        step(
+            "all",
+            &asked(r#"{"kind": "named", "name": "demo::Cohort"}"#),
+        ),
+        step("any", &asked(r#"{"kind": "dyn", "trait": "R8::Table"}"#)),
+    ];
+    all.extend_from_slice(steps);
+    found(&format!("[{}]", all.join(", ")))
+}
+
+/// The sentence of the one refusal of the step `x` over a table, at `path`
+/// below its value.
+fn over_table(value: &str, path: &str) -> String {
+    let mut all = over_tables(&[step("x", value)]);
+    assert_eq!(all.len(), 1, "{all:?}");
+    let (code, at, text) = all.remove(0);
+    assert_eq!(
+        (code, at),
+        ("workflow_argument", format!("/steps/2/value{path}")),
+        "{text}"
+    );
+    text
+}
+
+/// A constant that names columns, or reads them, fits the columns that the
+/// table has, where these are known.
+#[test]
+fn a_constant_fits_the_columns_of_a_step() {
+    let constant = "/args/1/value/constant";
+    let select = |x: &str, n: &str| over("generic", "select", x, &[("columns", &names(n))]);
+    let filter = |x: &str, rule: &str| over("function", "filter", x, &[("rule", rule)]);
+    assert_eq!(
+        over_table(&select("all", r#"["age", "dose"]"#), constant),
+        "`columns` of `r8select()` in step `x` must name columns of `all`, not `dose`; use `age`"
+    );
+    assert_eq!(
+        over_table(&select("all", r#"["Age"]"#), constant),
+        "`columns` of `r8select()` in step `x` must name columns of `all`, not `Age`; use `age`, whose name is nearest"
+    );
+    assert_eq!(
+        over_table(&filter("all", &above("dose")), constant),
+        "`rule` of `r8filter()` in step `x` must name columns of `all`, not `dose`; use `age`"
+    );
+    let text = constant_of(
+        "rule",
+        r#""rule": {"invariant": {"===": [{"val": ["age"]}, "a"]}}"#,
+    );
+    assert_eq!(
+        over_table(
+            &filter("all", &text),
+            &format!("{constant}/rule/invariant/===")
+        ),
+        "`rule` of `r8filter()` in step `x` must fit the columns of `all`: `==` compares two values of one type, found a number and a string, which are never equal"
+    );
+    let each = constant_of("each", r#""expr": {"each": ["names", ["dose"]]}"#);
+    let each = over("generic", "drop", "all", &[("columns", &each)]);
+    let refused = over_table(&each, &format!("{constant}/expr/each/1/0"));
+    assert!(
+        refused.contains("must fit the columns of `all`: `dose` is not a column"),
+        "{refused}"
+    );
+    let passes = [
+        step("a", &select("all", r#"["age"]"#)),
+        step("b", &filter("all", &above("age"))),
+        step("c", &select("any", r#"["dose"]"#)),
+        step("d", &filter("any", &above("dose"))),
+        step("e", &filter("c", &above("dose"))),
+    ];
+    assert_eq!(over_tables(&passes), []);
+}
+
+/// A table that an `if` gives is refused where each of its values is, since the
+/// step that reads it may stand under the same condition.
+#[test]
+fn a_column_is_refused_where_each_side_lacks_it() {
+    let select = |n: &str| over("generic", "select", "any", &[("columns", &names(n))]);
+    let either = format!(
+        r#"{{"kind": "if", "condition": true, "then": {}, "otherwise": {}}}"#,
+        select(r#"["p"]"#),
+        select(r#"["q"]"#)
+    );
+    let of = |n: &str| over("generic", "select", "a", &[("columns", &names(n))]);
+    let steps = |n: &str| [step("a", &either), step("x", &of(n))];
+    assert_eq!(over_tables(&steps(r#"["q"]"#)), []);
+    let refused = over_tables(&steps(r#"["r"]"#));
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(
+        refused[0]
+            .2
+            .contains("must name columns of `a`, not `r`; use `p`")
+    );
+}
+
+/// A map over a table takes a calc() value or a function of the column alone,
+/// and one over items takes a function.
+#[test]
+fn f_of_a_map_fits_what_the_map_is_over() {
+    let calc = constant_of("calc", r#""expr": {"mean": [{"each": []}]}"#);
+    let fit = r#"{"kind": "function", "name": "demo::fit"}"#;
+    let clean = r#"{"kind": "function", "name": "demo::clean"}"#;
+    let of = |x: &str, f: &str| over("generic", "map", x, &[("f", f)]);
+    let columns = |f: &str| over("function", "map_columns", "all", &[("f", f)]);
+    let passes = [step("a", &of("all", &calc)), step("b", &columns(&calc))];
+    assert_eq!(over_tables(&passes), []);
+    // A vector and a scalar are items.
+    let refused = over_tables(&[step("x", &of("file", &calc))]);
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert_eq!(
+        refused[0].2,
+        "`f` of `r8map()` in step `x` must be a typed function, not a calc() value"
+    );
+    for (map, shown) in [
+        (of("all", &constant("double", "1")), "r8map"),
+        (columns(&constant("double", "1")), "r8map_columns"),
+    ] {
+        assert_eq!(
+            over_table(&map, "/args/1/value"),
+            format!("`f` of `{shown}()` in step `x` must be a typed function, not a constant")
+        );
+    }
+    assert_eq!(
+        over_table(&of("all", fit), ""),
+        "step `x` must give `size` to `fit()`, which has no default for it; write `f = calc(fit(each(), size = ...))`"
+    );
+    let named = format!(
+        r#"{{"kind": "named", "args": [{}]}}"#,
+        step("n", &source("file"))
+    );
+    let args = over("generic", "map", "all", &[("f", clean), ("args", &named)]);
+    assert_eq!(
+        over_table(&args, "/args/2/value"),
+        "`args` must be left out of `r8map()` in step `x`, which maps the columns of a table; write `f = calc(clean(each(), n = ...))`"
+    );
+    let by = over(
+        "generic",
+        "map",
+        "all",
+        &[("f", &calc), ("by", &names(r#"["site"]"#))],
+    );
+    assert_eq!(
+        over_table(&by, "/args/2/value/constant"),
+        "`by` of `r8map()` in step `x` must name columns of `all`, not `site`; use `age`"
+    );
 }
