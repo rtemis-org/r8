@@ -681,7 +681,7 @@ test_that("an if without else in a filter and in a calc suggests the forms of it
     class = "r8_error_expression_problems"
   )
   msg <- conditionMessage(e)
-  expect_match(msg, "rule_if_without_else", fixed = TRUE)
+  expect_identical(e$problems$code, "rule_if_without_else")
   expect_match(
     msg,
     "write `a > 0 && a < 10` or `if (a > 0) a < 10 else FALSE`",
@@ -692,7 +692,7 @@ test_that("an if without else in a filter and in a calc suggests the forms of it
     class = "r8_error_expression_problems"
   )
   msg <- conditionMessage(e)
-  expect_match(msg, "rule_if_without_else", fixed = TRUE)
+  expect_identical(e$problems$code, "rule_if_without_else")
   expect_match(msg, "write `if (a > 0) a * 2 else NA`", fixed = TRUE)
 })
 
