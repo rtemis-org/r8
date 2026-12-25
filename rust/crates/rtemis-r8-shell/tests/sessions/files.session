@@ -166,17 +166,17 @@ r8> read_table("labs.csv", time_zone = "Europe/Oslos")
     Received: the text "Europe/Oslos"
   Suggestion: time_zone = "Europe/Oslo" in the call names the zone nearest to it
 r8> read_table("labs.xlsx")
-The name of `labs.xlsx` ends in no format of R8. [format_unknown]
+The name of `labs.xlsx` must end in .csv, .tsv, or .parquet. [format_unknown]
     read_table("labs.xlsx")
                ^^^^^^^^^^^
     Expected: a name that ends in .csv, .tsv, or .parquet, or .gz after .csv or .tsv
     Received: the text "labs.xlsx"
   Suggestion: save the sheet in Excel as a CSV file, and read that file
 r8> means |> write_table("means.xlsx")
-The name of `means.xlsx` ends in no format of R8. [format_unknown]
+The name of `means.xlsx` must end in .csv, .tsv, or .parquet. [format_unknown]
     means |> write_table("means.xlsx")
                          ^^^^^^^^^^^^
-    Expected: a name that ends in .csv, .tsv, or .parquet, or .gz after .csv or .tsv
+    Expected: a name that ends in .csv, .tsv, or .parquet
     Received: the text "means.xlsx"
   Suggestion: write a CSV file, which Excel opens
 r8> read_table(labs)

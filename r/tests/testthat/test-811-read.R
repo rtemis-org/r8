@@ -239,7 +239,7 @@ test_that("a read names its file as the call gave it", {
   # A path in the home directory is named unexpanded.
   refuses_file(
     r8read_table("~/r8-no-such-dir/x.txt"),
-    "The name of `~/r8-no-such-dir/x.txt` ends in no format of R8.",
+    "The name of `~/r8-no-such-dir/x.txt` must end in .csv, .tsv, or .parquet.",
     class = "r8_argument_error"
   )
   refuses_file(
@@ -583,7 +583,7 @@ test_that("the format is the name's, or the argument's", {
   f <- file_of("a;b", "1;2", ext = ".txt")
   refuses_file(
     r8read_table(f),
-    "ends in no format of R8",
+    "must end in .csv, .tsv, or .parquet.",
     "r8_error_format_unknown"
   )
   refuses_file(
@@ -635,7 +635,7 @@ test_that("the format is the name's, or the argument's", {
   argument("Received: a numeric vector", "x.csv", delimiter = 5)
   argument("a name that does not end in .gz", "x.parquet.gz")
   # A name without a dot ends in no format, whatever its text.
-  argument("ends in no format of R8", "csv")
+  argument("must end in .csv, .tsv, or .parquet.", "csv")
   argument(
     "`format` must be one of ",
     "x.csv",

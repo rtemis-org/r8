@@ -10,9 +10,10 @@ use rtemis_r8::diagnostic::{
     Condition, Diagnostic, Object, PairKind, Received, Refusal, Severity, StateKind, Suggestion,
 };
 use rtemis_r8::message::pluralize;
-use rtemis_r8::problem::{Lit, Syntax, action::HostAction, and_list, listed_names};
+use rtemis_r8::problem::{Lit, Syntax, action::HostAction, and_list, listed_names, series};
 use rtemis_r8::r8d::descriptor_words;
 
+use crate::format::Format;
 use crate::memory::Source;
 use crate::message::quote;
 use crate::read::{ColumnSpec, Kind, Refused};
@@ -313,7 +314,7 @@ impl Refusal for IoRefusal {
                 quote(text)
             ),
             IoRefusal::FormatUnknown { file, .. } => {
-                format!("The name of `{file}` ends in no format of R8.")
+                format!("The name of `{file}` must end in {}.", endings(Format::built()))
             }
             IoRefusal::ArgumentOfDelimited { argument, .. } => format!(
                 "{} is an argument of a CSV or TSV file, and the file is a Parquet file.",
@@ -406,11 +407,15 @@ impl Refusal for IoRefusal {
             }
             IoRefusal::RecodeNotAdmitted { expected, .. } => expected.clone(),
             // The cells of an Excel file are of none of the formats that `format` names.
-            IoRefusal::FormatUnknown { file, .. } => {
-                let ends = "a name that ends in .csv, .tsv, or .parquet, ";
-                match is_excel(file) {
-                    true => format!("{ends}or .gz after .csv or .tsv"),
-                    false => format!("{ends}.gz after .csv or .tsv, or `format`"),
+            IoRefusal::FormatUnknown { file, write, .. } => {
+                let ends = format!("a name that ends in {}", endings(Format::built()));
+                // A read alone takes a compressed file, and a Parquet file is none.
+                let texts = endings(Format::built().filter(|f| *f != Format::Parquet));
+                match (is_excel(file), write) {
+                    (true, true) => ends,
+                    (true, false) => format!("{ends}, or .gz after {texts}"),
+                    (false, true) => format!("{ends}, or `format`"),
+                    (false, false) => format!("{ends}, .gz after {texts}, or `format`"),
                 }
             }
             IoRefusal::ArgumentOfDelimited { argument, .. } => {
@@ -462,10 +467,7 @@ impl Refusal for IoRefusal {
                 } else {
                     format!(
                         "one of the columns that are read: {}",
-                        rtemis_r8::problem::series(
-                            &rtemis_r8::problem::listed_names(read, s),
-                            "or"
-                        )
+                        series(&rtemis_r8::problem::listed_names(read, s), "or")
                     )
                 }
             }
@@ -880,6 +882,12 @@ pub enum FileState {
     },
 }
 
+/// The endings of the names of the files of `formats`: `.csv, .tsv, or .parquet`.
+fn endings(formats: impl Iterator<Item = Format>) -> String {
+    let ends: Vec<_> = formats.map(|f| format!(".{}", f.name())).collect();
+    series(&ends, "or")
+}
+
 /// Whether the name `file` is that of an Excel file.
 fn is_excel(file: &str) -> bool {
     let lower = file.to_ascii_lowercase();
@@ -1067,6 +1075,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "parquet")]
     fn a_refusal_of_r8io_reads_as_a_record() {
         let d = Diagnostic::refusal(
             &IoRefusal::FormatUnknown {
@@ -1078,7 +1087,7 @@ mod tests {
         );
         assert_eq!(
             d.render(&Neutral),
-            "The name of `f.txt` ends in no format of R8. [format_unknown]\n    \
+            "The name of `f.txt` must end in .csv, .tsv, or .parquet. [format_unknown]\n    \
              Expected: a name that ends in .csv, .tsv, or .parquet, .gz after .csv or .tsv, or `format`\n    \
              Received: the text \"f.txt\"\n  \
              Suggestion: give the format, such as format = \"csv\""

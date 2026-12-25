@@ -88,7 +88,7 @@ test_that("a file is written as it is read", {
   )
   refuses_file(
     r8write_table(Raven(a = 1), "x.txt"),
-    "ends in no format of R8",
+    "must end in .csv, .tsv, or .parquet.",
     "r8_error_format_unknown"
   )
   # A file of R8's own format, or of R's, is written by R8's function of it.

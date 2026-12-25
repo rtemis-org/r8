@@ -308,10 +308,10 @@ r8> read_table("few.tsv")
 │ 4 │ p06       │ north     │      33.4 │
 └───┴───────────┴───────────┴───────────┘
 r8> few |> write_table("few.txt")
-The name of `few.txt` ends in no format of R8. [format_unknown]
+The name of `few.txt` must end in .csv, .tsv, or .parquet. [format_unknown]
     few |> write_table("few.txt")
                        ^^^^^^^^^
-    Expected: a name that ends in .csv, .tsv, or .parquet, .gz after .csv or .tsv, or `format`
+    Expected: a name that ends in .csv, .tsv, or .parquet, or `format`
     Received: the text "few.txt"
   Suggestion: give the format, such as format = "csv"
 r8> few |> write_table("few.txt", format = "tsv")

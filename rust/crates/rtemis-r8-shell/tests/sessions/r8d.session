@@ -108,17 +108,17 @@ r8> read()
     Received: none
   Suggestion: write it as in `read("labs.r8d")`
 r8> read_table("labs.r8d")
-The name of `labs.r8d` ends in no format of R8. [format_unknown]
+The name of `labs.r8d` must end in .csv, .tsv, or .parquet. [format_unknown]
     read_table("labs.r8d")
                ^^^^^^^^^^
     Expected: a name that ends in .csv, .tsv, or .parquet, .gz after .csv or .tsv, or `format`
     Received: the text "labs.r8d"
   Suggestion: read("labs.r8d") reads an R8 data file
 r8> write_table(labs, "copy.r8d")
-The name of `copy.r8d` ends in no format of R8. [format_unknown]
+The name of `copy.r8d` must end in .csv, .tsv, or .parquet. [format_unknown]
     write_table(labs, "copy.r8d")
                       ^^^^^^^^^^
-    Expected: a name that ends in .csv, .tsv, or .parquet, .gz after .csv or .tsv, or `format`
+    Expected: a name that ends in .csv, .tsv, or .parquet, or `format`
     Received: the text "copy.r8d"
   Suggestion: write(labs, file = "copy.r8d") writes an R8 data file
 r8> path = "labs.r8d"
