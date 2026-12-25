@@ -397,3 +397,123 @@ r8> filter()
     Expected: a table, which `|>` can give
     Received: none
   Suggestion: write it as in `labs |> filter(crp > 10)`
+r8> labs |> agg(m = mean(crp))
+The shell has no function `agg`. [function_unknown]
+    labs |> agg(m = mean(crp))
+            ^^^
+  Suggestion: labs |> summarize({m: mean(crp)})
+r8> labs |> aggregate(m = mean(crp))
+The shell has no function `aggregate`. [function_unknown]
+    labs |> aggregate(m = mean(crp))
+            ^^^^^^^^^
+  Suggestion: labs |> summarize({m: mean(crp)})
+r8> labs |> anti_join(sites, by = "site")
+The shell has no function `anti_join`. [function_unknown]
+    labs |> anti_join(sites, by = "site")
+            ^^^^^^^^^
+  Suggestion: labs |> join(sites, by = ["site"], how = "anti")
+r8> labs |> assign(double = crp * 2)
+The shell has no function `assign`. [function_unknown]
+    labs |> assign(double = crp * 2)
+            ^^^^^^
+  Suggestion: labs |> set({double: crp * 2})
+r8> fread("labs.csv")
+The shell has no function `fread`. [function_unknown]
+    fread("labs.csv")
+    ^^^^^
+  Suggestion: read_table("labs.csv")
+r8> full_join(labs, sites, by = "site")
+The shell has no function `full_join`. [function_unknown]
+    full_join(labs, sites, by = "site")
+    ^^^^^^^^^
+  Suggestion: join(labs, sites, by = ["site"], how = "full")
+r8> fwrite(labs, "out.csv")
+The shell has no function `fwrite`. [function_unknown]
+    fwrite(labs, "out.csv")
+    ^^^^^^
+  Suggestion: write_table(labs, "out.csv")
+r8> labs |> groupby("site")
+The shell has no function `groupby`. [function_unknown]
+    labs |> groupby("site")
+            ^^^^^^^
+  Suggestion: name the groups in the function that uses them, as in `labs |> summarize({mean_crp: mean(crp)}, by = ["site"])`
+r8> labs |> inner_join(sites, by = "site")
+The shell has no function `inner_join`. [function_unknown]
+    labs |> inner_join(sites, by = "site")
+            ^^^^^^^^^^
+  Suggestion: labs |> join(sites, by = ["site"], how = "inner")
+r8> x = list(1, 2)
+The shell has no function `list`. [function_unknown]
+    x = list(1, 2)
+        ^^^^
+  Suggestion: x = [1, 2]
+r8> labs |> order(crp)
+The shell has no function `order`. [function_unknown]
+    labs |> order(crp)
+            ^^^^^
+  Suggestion: labs |> sort(["crp"])
+r8> labs |> order_by("crp", descending = ["crp"])
+The shell has no function `order_by`. [function_unknown]
+    labs |> order_by("crp", descending = ["crp"])
+            ^^^^^^^^
+  Suggestion: labs |> sort(["crp"], descending = ["crp"])
+r8> require(dplyr)
+The shell has no function `require`. [function_unknown]
+    require(dplyr)
+    ^^^^^^^
+  Suggestion: leave this line out, since r8's functions need no loading
+r8> labs |> right_join(sites, by = "site")
+The shell has no function `right_join`. [function_unknown]
+    labs |> right_join(sites, by = "site")
+            ^^^^^^^^^^
+  Suggestion: labs |> join(sites, by = ["site"], how = "right")
+r8> labs |> semi_join(sites, by = "site")
+The shell has no function `semi_join`. [function_unknown]
+    labs |> semi_join(sites, by = "site")
+            ^^^^^^^^^
+  Suggestion: labs |> join(sites, by = ["site"], how = "semi")
+r8> labs |> to_csv("out.csv")
+The shell has no function `to_csv`. [function_unknown]
+    labs |> to_csv("out.csv")
+            ^^^^^^
+  Suggestion: labs |> write_table("out.csv")
+r8> labs |> transform(double = crp * 2)
+The shell has no function `transform`. [function_unknown]
+    labs |> transform(double = crp * 2)
+            ^^^^^^^^^
+  Suggestion: labs |> set({double: crp * 2})
+r8> labs |> where(crp > 10)
+The shell has no function `where`. [function_unknown]
+    labs |> where(crp > 10)
+            ^^^^^
+  Suggestion: labs |> filter(crp > 10)
+r8> labs |> with_columns(double = crp * 2)
+The shell has no function `with_columns`. [function_unknown]
+    labs |> with_columns(double = crp * 2)
+            ^^^^^^^^^^^^
+  Suggestion: labs |> set({double: crp * 2})
+r8> labs |> summarize({m: mean(crp, na.rm=TRUE)})
+`na.rm=TRUE` must be written `skip_missing = true`. [rule_syntax]
+    labs |> summarize({m: mean(crp, na.rm=TRUE)})
+                                    ^^^^^^^^^^
+  Suggestion: labs |> summarize({m: mean(crp, skip_missing = true)})
+r8> labs |> summarize({m: mean(crp, na.rm = T)})
+`na.rm = T` must be written `skip_missing = true`. [rule_syntax]
+    labs |> summarize({m: mean(crp, na.rm = T)})
+                                    ^^^^^^^^^
+  Suggestion: labs |> summarize({m: mean(crp, skip_missing = true)})
+r8> labs |> summarize({m: mean(crp, na.rm=T)})
+`na.rm=T` must be written `skip_missing = true`. [rule_syntax]
+    labs |> summarize({m: mean(crp, na.rm=T)})
+                                    ^^^^^^^
+  Suggestion: labs |> summarize({m: mean(crp, skip_missing = true)})
+r8> write.csv(labs, "out.csv")
+`write.csv` must be written `write_table`. [token_unexpected]
+    write.csv(labs, "out.csv")
+    ^^^^^^^^^
+  Suggestion: write_table(labs, "out.csv")
+r8> labs |> filter(crp > 10 or age > 60)
+`or` must be written `||`. [token_unexpected]
+    labs |> filter(crp > 10 or age > 60)
+                            ^^
+  Suggestion: labs |> filter(crp > 10 || age > 60)

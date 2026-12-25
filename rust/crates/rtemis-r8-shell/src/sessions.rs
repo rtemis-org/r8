@@ -55,6 +55,23 @@ fn replayed(text: &str, session: &mut Session) -> String {
     out
 }
 
+/// The lines that `tests/sessions` types at the prompt.
+pub(crate) fn typed() -> String {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sessions");
+    let mut out = String::new();
+    for entry in std::fs::read_dir(directory).expect("the directory") {
+        let path = entry.expect("an entry").path();
+        if path.extension().is_some_and(|e| e == "session") {
+            let text = std::fs::read_to_string(&path).expect("a text");
+            let lines = text.lines();
+            for line in lines.filter(|l| l.starts_with("r8> ") || l.starts_with("  > ")) {
+                out += &format!("{}\n", &line[4..]);
+            }
+        }
+    }
+    out
+}
+
 /// The lines and the parts of a line that the suggestion `hint` of `failure`
 /// gives to write and that the session refuses, each on a line of its own: a
 /// line runs alone, and a part in place of the marked part of `typed`, after

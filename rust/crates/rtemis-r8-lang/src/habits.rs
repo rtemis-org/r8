@@ -185,3 +185,29 @@ fn is_word(text: &str, at: Range<usize>) -> bool {
 fn code(text: &str) -> Part {
     Part::Call(Box::new(source(text)))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parse;
+
+    /// Each text of another language is refused, and its corrected line reads.
+    #[test]
+    fn each_text_of_another_language_is_corrected() {
+        for (theirs, ours) in WRITTEN {
+            let text = match theirs {
+                "is.na" | "read.csv" | "write.csv" => format!("x = {theirs}(crp)"),
+                "%>%" => format!("labs {theirs} nrow()"),
+                "TRUE" | "FALSE" => format!("x = {theirs}"),
+                _ if theirs.starts_with("na.rm") => format!("x = mean(crp, {theirs})"),
+                _ => format!("labs |> filter(a {theirs} b)"),
+            };
+            let error = parse(&text)
+                .expect_err(&text)
+                .record(&text, &rtemis_r8::problem::Neutral);
+            let lines: Vec<&str> = error.suggestions.iter().map(|s| &*s.gloss).collect();
+            assert_eq!(lines, [text.replace(theirs, ours)], "{text}");
+            assert!(parse(lines[0]).is_ok(), "{}", lines[0]);
+        }
+    }
+}

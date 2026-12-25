@@ -320,6 +320,21 @@ mod tests {
         }
     }
 
+    /// Each name is called in a statement of `tests/sessions`, whose test runs
+    /// what its refusal suggests.
+    #[test]
+    fn each_habit_is_typed_in_a_session() {
+        let typed = crate::sessions::typed();
+        for (n, _) in HABITS {
+            let calls = |(i, _)| {
+                let before: Option<char> = typed[..i].chars().next_back();
+                !before.is_some_and(|c| c.is_alphanumeric() || "_.".contains(c))
+            };
+            let call = format!("{n}(");
+            assert!(typed.match_indices(&*call).any(calls), "{n}");
+        }
+    }
+
     #[test]
     fn a_call_of_another_language_is_written_as_r8_writes_it() {
         for (text, written) in [
