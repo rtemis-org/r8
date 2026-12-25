@@ -101,13 +101,17 @@ impl Unpivoted {
     /// the host holds as an array, and the sources of a value column share one
     /// storage. A column of texts of which the host holds a source in no array
     /// is written by the host ([`HostColumns::unpivot_unheld()`]); a recoded value column's sources are
-    /// integers. A call that breaks this panics, naming the column. The trap
-    /// it guards: a host that passes a column it holds in no array, such as
-    /// one of R's ALTREP vectors, converts it into a held copy first, since
-    /// the kernels read arrays; and the stacked columns of one kind share one
-    /// storage because R8 stores a value in its type's storage at
-    /// construction, so that a value column of mixed storage is a host's
-    /// error.
+    /// integers. A host that holds a column of numbers in no array, such as one
+    /// of R's ALTREP vectors, passes a held copy of it, since the kernels read
+    /// arrays.
+    ///
+    /// # Panics
+    ///
+    /// Where a source of numbers is held in no array, where a source held as an
+    /// array has another number of cells than `x_rows`, where the sources of a
+    /// value column differ in storage, and where those of a recoded one are not
+    /// integers. The message names the column. R8 stores a value in its type's
+    /// storage at construction, so each is an error of the host.
     pub fn materialize<H: HostColumns>(
         &self,
         x: &[H::Column],
