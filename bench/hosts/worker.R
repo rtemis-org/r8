@@ -36,16 +36,16 @@ while (!is.null(head <- .Call("take_bytes", 9))) {
     send("e")
     next
   }
-  stopifnot(op %in% c("k", "K"))
+  stopifnot(op %in% c("f", "F"))
   parts <- strsplit(rawToChar(body), " ", fixed = TRUE)[[1L]]
   read <- ms(x <- r8read(parts[1L], verbosity = 0))
   unlink(parts[1L])
   wrote <- 0
-  if (op == "K") {
+  if (op == "F") {
     k <- k + 1L
     file <- file.path(tempdir(), paste0(k, ".r8d"))
     wrote <- ms(r8write(x, file, verbosity = 0))
-    send("k", charToRaw(paste(file, parts[2L])))
+    send("f", charToRaw(paste(file, parts[2L])))
   }
   send("a", writeBin(c(read, wrote, .Call("peak_mb")), raw()))
 }

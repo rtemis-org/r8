@@ -68,8 +68,8 @@ fn median(mut x: Vec<f64>) -> f64 {
 /// - `p`, pipe: the whole file in memory, then through the pipe.
 /// - `c`, stream: the file through the pipe while the writer makes it.
 /// - `f`, file: a file on the disk, which the system holds in its cache.
-/// - `k`, kept file: as `f`, flushed to the drive as R8 writes every file
-///   (`write_file()`), the result of a step that a workflow keeps.
+/// - `k`, kept file: as `f`, flushed to the drive, as R8 writes a file that may
+///   replace another (`write_file()` with `overwrite`).
 /// - `m`, mapped file: a file on the disk that both processes map.
 /// - `s`, mapped memory: memory without a file that both processes map.
 /// - `i`, in place: as `s`, where the reader adds up the mapped bytes as doubles

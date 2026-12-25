@@ -8,13 +8,13 @@
 # call over pipes and over a pair of sockets; and a table of doubles there, and
 # there and back, by each way of bench/hosts/src/main.rs. A table on the disk is
 # read back at once, so the system holds it in its cache, and no read waits for
-# the drive. R8 in R reads and writes files alone, and flushes each to the drive.
-# It prints lines of a case, a measure, and its median. The library holds a
-# release build of R8, and the Python one of rtemis.r8, both of this checkout.
-# Run from the repository root:
+# the drive. R8 in R reads and writes files alone. It prints lines of a case, a
+# measure, and its median. The library holds a release build of R8, and the
+# Python one of rtemis.r8, both of this checkout. Run from the repository root:
 #   sh bench/hosts.sh <library> <python>
-# with PARTS ("start empty small large"), STARTS (20), CALLS (10000), and
-# ROUNDS (7, of the large table) in the environment.
+# with PARTS ("start empty small large"), WORKERS of the tables ("core R
+# Python"), STARTS (20), CALLS (10000), and ROUNDS (7, of the large table) in the
+# environment.
 
 set -eu
 
@@ -45,6 +45,11 @@ r_worker="R --no-echo --no-init-file --no-environ --no-restore --no-save --file=
 py_worker="$python -I $here/worker.py"
 echo "# $(sysctl -n machdep.cpu.brand_string 2>/dev/null || uname -m), $(git -C "$here" rev-parse --short HEAD), $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
+# A measurement of a table, where its label names one of the workers asked for.
+table() {
+  case " ${WORKERS:-core R Python} " in *" ${1%% *} "*) "$hosts" table "$@" ;; esac
+}
+
 for part in ${PARTS:-start empty small large}; do
   case $part in
   start)
@@ -64,14 +69,14 @@ for part in ${PARTS:-start empty small large}; do
     file=$work/$file.r8d
     for back in there back; do
       for way in pipe stream file kept-file mapped-file mapped-memory; do
-        "$hosts" table "core $part $way $back" $rounds $way $back "$file" "$hosts"
+        table "core $part $way $back" $rounds $way $back "$file" "$hosts"
       done
-      "$hosts" table "R $part kept-file $back" $rounds kept-file $back "$file" $r_worker R8
+      table "R $part file $back" $rounds file $back "$file" $r_worker R8
       for way in pipe file mapped-file; do
-        "$hosts" table "Python $part $way $back" $rounds $way $back "$file" $py_worker r8
+        table "Python $part $way $back" $rounds $way $back "$file" $py_worker r8
       done
     done
-    "$hosts" table "core $part in-place there" $rounds in-place there "$file" "$hosts"
+    table "core $part in-place there" $rounds in-place there "$file" "$hosts"
     ;;
   esac
 done
