@@ -234,7 +234,8 @@ pub(crate) enum BodyFault {
         params: Vec<String>,
     },
     /// An argument of `function` that must be of another kind: `takes` says
-    /// which, and `given` what it is.
+    /// which, and `given` what it is, with what to do where the requirement does
+    /// not say it.
     Kind {
         at: Place,
         function: String,
@@ -752,7 +753,10 @@ impl BodyFault {
                         let fix = match near {
                             Some(n) => format!("use {}, {}", s.name(n), nearest_clause(name, n)),
                             None if columns.is_empty() => {
-                                format!("`{table}` has no columns")
+                                let shown = s.name(name);
+                                format!(
+                                    "`{table}` has no columns, so change `{table}` to have {shown}"
+                                )
                             }
                             None => format!("use {}", or_list(&listed_names(columns, s))),
                         };

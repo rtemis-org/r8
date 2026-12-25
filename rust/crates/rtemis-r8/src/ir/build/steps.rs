@@ -152,7 +152,9 @@ impl<'a> Steps<'a> {
             if t.is_map() && &**name == "f" {
                 if self.mapped_over(c) == MapOver::Items {
                     let takes = Requires::Words("a typed function");
-                    self.kind(i, &t.function, name, takes, "a calc() value", &path);
+                    let given =
+                        "a calc() value; declare one with new_function(), and give its name";
+                    self.kind(i, &t.function, name, takes, given, &path);
                 }
                 continue;
             }

@@ -534,6 +534,23 @@ fn a_constant_fits_the_columns_of_a_step() {
         refused.contains("must fit the columns of `all`: `dose` is not a column"),
         "{refused}"
     );
+    // The list of the columns of a table, and a table without one.
+    let use_of = |columns: &str| {
+        let first = step("a", &select("any", columns));
+        let all = over_tables(&[first, step("x", &select("a", r#"["dose"]"#))]);
+        assert_eq!(all.len(), 1, "{all:?}");
+        let must = "`columns` of `r8select()` in step `x` must name columns of `a`, not `dose`; ";
+        all[0].2.strip_prefix(must).unwrap().to_string()
+    };
+    assert_eq!(use_of(r#"["p", "q", "r"]"#), "use `p`, `q`, or `r`");
+    assert_eq!(
+        use_of(r#"["p", "q", "r", "s", "t", "u", "v"]"#),
+        "use `p`, `q`, `r`, `s`, `t`, or 2 others"
+    );
+    assert_eq!(
+        use_of("[]"),
+        "`a` has no columns, so change `a` to have `dose`"
+    );
     let passes = [
         step("a", &select("all", r#"["age"]"#)),
         step("b", &filter("all", &above("age"))),
@@ -582,7 +599,7 @@ fn f_of_a_map_fits_what_the_map_is_over() {
     assert_eq!(refused.len(), 1, "{refused:?}");
     assert_eq!(
         refused[0].2,
-        "`f` of `r8map()` in step `x` must be a typed function, not a calc() value"
+        "`f` of `r8map()` in step `x` must be a typed function, not a calc() value; declare one with new_function(), and give its name"
     );
     for (map, shown) in [
         (of("all", &constant("double", "1")), "r8map"),
