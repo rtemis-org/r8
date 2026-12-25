@@ -446,7 +446,7 @@ mod tests {
             ),
             (
                 "if a { nothing } else { b }",
-                "`nothing` must be written `missing` in an expression; write `missing` for a value that is not known, or `is_nothing(x)` to test whether a field was left out",
+                "an expression must give a value or `missing`, not `nothing`; write `missing` for a value that is not known; to test whether a field was left out, write `is_nothing()` around its name, such as `is_nothing(note)`",
                 "if is_nothing(a) { missing } else { b }",
             ),
             (

@@ -223,16 +223,18 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
         }
         K::NothingAsOperand => Fault::wrong(
             Shape::Form,
-            Part::Token("nothing"),
-            "must be",
-            phrase!["written ", Part::Token("missing"), " in an expression"],
+            "an expression",
+            "must give",
+            phrase!["a value or ", Part::Token("missing")],
         )
+        .found(Part::Token("nothing"))
         .hint(phrase![
             "write ",
             Part::Token("missing"),
-            " for a value that is not known, or ",
-            Part::Token("is_nothing(x)"),
-            " to test whether a field was left out"
+            " for a value that is not known; to test whether a field was left out, write ",
+            Part::Token("is_nothing()"),
+            " around its name, such as ",
+            Part::Token("is_nothing(note)")
         ]),
         K::MissingWordForeign { word } => Fault::wrong(
             Shape::Form,

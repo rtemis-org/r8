@@ -887,6 +887,30 @@
       }
     },
     {
+      "id": "a-word-of-missing-values-as-a-name",
+      "description": "A column named `na` or `none` is written in backticks in the host-neutral text, which reads back; R writes each bare.",
+      "op": "text",
+      "input": {
+        "===": [
+          {
+            "val": [
+              "na"
+            ]
+          },
+          {
+            "val": [
+              "a",
+              "none"
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "text": "`na` == a.`none`",
+        "r": "na == a$none"
+      }
+    },
+    {
       "id": "double-beyond-the-integer-range",
       "description": "A whole double beyond the range of an integer is its digits and an exponent in the host-neutral text, where its digits alone are an integer out of range; R writes its digits.",
       "op": "text",
