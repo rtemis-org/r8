@@ -20,7 +20,7 @@
 66	host:r/src/rust/src:codes  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 0	host:r/src/rust/src:descriptions
 86	host:r/src/rust/src:raises  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
-550	host:r/src/rust/src:wording  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
+549	host:r/src/rust/src:wording  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 8	host:r/src:codes  # raised 2026-12-13: The C glue's codes raise the C glue's lines and codes
 0	host:r/src:descriptions
 0	host:r/src:raises
@@ -93,7 +93,7 @@
 1	r/src/rust/src/params.rs
 3	r/src/rust/src/progress.rs
 10	r/src/rust/src/r8d.rs
-18	r/src/rust/src/reader.rs
+17	r/src/rust/src/reader.rs
 2	r/src/rust/src/report.rs
 40	r/src/rust/src/rust_stored.rs
 41	r/src/rust/src/rview.rs

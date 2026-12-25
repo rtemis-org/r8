@@ -150,7 +150,7 @@ fn type_at(x: SEXP, path: &str) -> Read<FieldType> {
     field_type(x).map_err(|e| {
         let mut given = given_of(x);
         if matches!(given.object, Object::Function) {
-            let call = lang!("type_call_of", unsafe { Robj::from_sexp(x) });
+            let call = lang!("type_call_of", Robj::from_sexp(x));
             given.text = evaluated("asNamespace(\"R8\")")
                 .and_then(|ns| crate::params::try_eval(unsafe { call.get() }, unsafe { ns.get() }))
                 .and_then(|text| one_string(unsafe { text.get() }));

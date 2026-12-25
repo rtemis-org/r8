@@ -11,8 +11,8 @@ use std::collections::HashSet;
 use crate::validate::MAX_NESTING;
 
 use super::decl::{
-    ColumnDef, FieldDef, MethodDef, ParamDef, ReturnType, RuleDef, StructDef, TableDef, TraitDef,
-    VariantKind,
+    ColumnDef, FieldDef, FunctionDef, MethodDef, ParamDef, ReturnType, RuleDef, StructDef,
+    TableDef, TraitDef, VariantKind,
 };
 use super::decl_error::{Bounds, DeclErrorKind, DeclErrorKind as K, Item, Owner};
 use super::document::{IrDocument, TypeDef};
@@ -436,17 +436,107 @@ fn places<'a>(
     out
 }
 
+/// A part of a declaration that holds members.
+#[derive(Clone, Copy)]
+pub(crate) enum Holder<'a> {
+    /// A struct, an enum, or a table.
+    Def(&'a TypeDef),
+    Variant(&'a VariantKind),
+    Trait(&'a TraitDef),
+    Method(&'a MethodDef),
+    Function(&'a FunctionDef),
+    Type(&'a FieldType),
+    /// A parameter without a type.
+    Untyped,
+}
+
+impl<'a> Holder<'a> {
+    /// `(key, position from 0) -> (name, member)`: a member of the list `key`,
+    /// with the name `None` for a method, which is no place of a problem.
+    fn member(self, key: &str, at: usize) -> Option<(Option<&'a str>, Holder<'a>)> {
+        let field = |f: &'a FieldDef| (Some(f.name.as_str()), Holder::Type(&f.ty));
+        match (self, key) {
+            (Holder::Def(TypeDef::Struct(s)), "fields") => s.fields.get(at).map(field),
+            (Holder::Def(TypeDef::Enum(e)), "variants") => {
+                let v = e.variants.get(at)?;
+                Some((Some(v.name.as_str()), Holder::Variant(&v.kind)))
+            }
+            (Holder::Def(TypeDef::Table(t)), "columns") => {
+                t.columns.get(at).map(|c| field(&c.field))
+            }
+            (Holder::Type(FieldType::Table { columns, .. }), "columns") => {
+                columns.get(at).map(|c| field(&c.field))
+            }
+            (Holder::Variant(VariantKind::Struct { fields, .. }), "fields") => {
+                fields.get(at).map(field)
+            }
+            (Holder::Trait(t), "required_fields") => {
+                let f = t.required_fields.get(at)?;
+                Some((Some(f.name.as_str()), Holder::Type(&f.ty)))
+            }
+            (Holder::Trait(t), "methods") => Some((None, Holder::Method(t.methods.get(at)?))),
+            (Holder::Method(MethodDef { params, .. }), "params")
+            | (Holder::Function(FunctionDef { params, .. }), "params") => {
+                let p = params.get(at)?;
+                let ty = match p {
+                    ParamDef::Full(p) => p.ty.as_ref(),
+                    ParamDef::Name(_) => None,
+                };
+                Some((Some(p.name()), ty.map_or(Holder::Untyped, Holder::Type)))
+            }
+            _ => None,
+        }
+    }
+
+    /// The type at `key` of a type that holds one, and of what returns one.
+    fn inner(self, key: &str) -> Option<Holder<'a>> {
+        match (self, key) {
+            (Holder::Type(_), "type") => Some(self),
+            (Holder::Type(FieldType::Vec { element: t, .. }), "element")
+            | (Holder::Type(FieldType::Option { inner: t }), "inner")
+            | (
+                Holder::Type(
+                    FieldType::BtreeMap { value: t, .. } | FieldType::IndexMap { value: t, .. },
+                ),
+                "value",
+            ) => Some(Holder::Type(t)),
+            (
+                Holder::Method(MethodDef {
+                    return_type: Some(ReturnType::Type(t)),
+                    ..
+                }),
+                "return_type",
+            )
+            | (
+                Holder::Function(FunctionDef {
+                    return_type: Some(ReturnType::Type(t)),
+                    ..
+                }),
+                "return_type",
+            ) => Some(Holder::Type(t)),
+            _ => None,
+        }
+    }
+}
+
 /// `(path, declaration) -> names`: the names of the members of the declaration
-/// of the form `def` that `path` is in ([`DeclError::names`]).
-pub(crate) fn names_in(path: &str, def: &serde_json::Value) -> Vec<String> {
-    let tokens: Vec<&str> = path.split('/').collect();
-    let named = |n: &usize| member_noun(tokens[n - 2]).is_some_and(|(_, named)| named);
-    let ends = (3..=tokens.len()).filter(named);
-    ends.filter_map(|n| def.pointer(&tokens[..n].join("/")))
-        // A parameter without a type is its name.
-        .map(|m| m.get("name").unwrap_or(m).as_str().unwrap_or_default())
-        .map(str::to_string)
-        .collect()
+/// `holder` that `path` is in, outermost first ([`DeclError::names`]).
+pub(crate) fn names_in(path: &str, mut holder: Holder<'_>) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut tokens = path.split('/').skip(1);
+    while let Some(key) = tokens.next() {
+        if let Some(inner) = holder.inner(key) {
+            holder = inner;
+            continue;
+        }
+        let at = tokens.next().and_then(|t| t.parse().ok());
+        let Some((name, member)) = at.and_then(|at| holder.member(key, at)) else {
+            break;
+        };
+        names.extend(name.map(str::to_string));
+        holder = member;
+    }
+    names
 }
 
 /// `(message, path, names) -> message`: the message of the problem at `path` of
@@ -2614,12 +2704,48 @@ mod tests {
         // The line of a message that states its places adds none.
         let line = problem_line_in(&placed, "code", "/variants/0/rules/1", &RSyntax);
         assert_eq!(line, "variant `A`, rule 2: no [code]");
-        let def = serde_json::json!({"variants": [{"name": "A", "fields": [{"name": "x"}]}],
-            "params": ["p", {"name": "q"}]});
-        assert_eq!(names_in("/variants/0/fields/0/type", &def), ["A", "x"]);
-        assert_eq!(names_in("/params/0", &def), ["p"]);
-        assert_eq!(names_in("/params/1/type", &def), ["q"]);
-        assert!(names_in("/rules/0", &def).is_empty());
+    }
+
+    /// The names of a path are those of the typed declaration, through the
+    /// types that hold a type, and end where the path leaves its members.
+    #[test]
+    fn the_names_of_a_path_are_those_of_its_members() {
+        use crate::ir::{EnumDef, VariantDef};
+        let name = |n: &str| Name::new(n).unwrap();
+        let cell = FieldDef::new(name("c"), FieldType::Logical);
+        let table = FieldType::Table {
+            columns: Box::new([ColumnDef {
+                field: cell,
+                unique: false,
+                required: true,
+            }]),
+            open: false,
+            rules: Box::new([]),
+        };
+        let ty = FieldType::Option {
+            inner: Box::new(table),
+        };
+        let def = TypeDef::Enum(EnumDef {
+            name: name("E"),
+            description: String::new(),
+            tag: name("type"),
+            version: 1,
+            variants: vec![VariantDef {
+                name: name("A"),
+                description: String::new(),
+                kind: VariantKind::Struct {
+                    fields: vec![FieldDef::new(name("x"), ty)],
+                    rules: Vec::new(),
+                },
+            }],
+            extensions: Default::default(),
+        });
+        let at = |path| names_in(path, Holder::Def(&def));
+        assert_eq!(at("/variants/0/fields/0/type"), ["A", "x"]);
+        let cell = "/variants/0/fields/0/type/inner/columns/0/type";
+        assert_eq!(at(cell), ["A", "x", "c"]);
+        assert_eq!(at("/variants/0/rules/1"), ["A"]);
+        assert!(at("/variants/4").is_empty() && at("/tag").is_empty());
     }
 
     #[test]

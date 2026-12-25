@@ -76,7 +76,7 @@ type_call_of <- function(f) {
     \(n) identical(given[[n]], quote(expr = )),
     NA
   )
-  paste0(name, if (any(required)) "(...)" else "()")
+  deparse(as.call(c(as.name(name), if (any(required)) quote(...))))
 } # /R8::type_call_of
 
 # %% type_logical ----

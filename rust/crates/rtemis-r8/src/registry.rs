@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use crate::compiled::Snapshot;
 use crate::ir::build::held_by_generic;
 use crate::ir::{
-    DeclError, FunctionDef, ImplDef, IrDocument, Mirrored, TraitDef, TypeDef, check_default_cycles,
+    DeclError, FunctionDef, Holder, ImplDef, IrDocument, TraitDef, TypeDef, check_default_cycles,
     check_defaults, check_document_records, check_extends, check_function, check_tags, check_trait,
     check_type, names_in, trait_defaults,
 };
@@ -387,7 +387,7 @@ impl State {
             }
             Ok(p) => {
                 let def = docs.undo_put(placed);
-                let problems = relative(p, &format!("/types/{index}"), &def, docs);
+                let problems = relative(p, &format!("/types/{index}"), Holder::Def(&def));
                 Ok(Outcome::refused(q, problems, def.into()))
             }
             Err(e) => {
@@ -443,7 +443,7 @@ impl State {
             }
             Ok(p) => {
                 let def = &docs.document(d).traits[index];
-                let problems = relative(p, &format!("/traits/{index}"), def, docs);
+                let problems = relative(p, &format!("/traits/{index}"), Holder::Trait(def));
                 let methods = def.into();
                 docs.undo_put_trait(placed);
                 Ok(Outcome::refused(tq, problems, methods))
@@ -496,7 +496,7 @@ impl State {
                     namespace: ns.clone(),
                     name: def.name.clone(),
                 };
-                let problems = relative(p, &format!("/functions/{index}"), &def, docs);
+                let problems = relative(p, &format!("/functions/{index}"), Holder::Function(&def));
                 Ok(Outcome::refused(name, problems, def.into()))
             }
             Err(e) => {
@@ -691,20 +691,14 @@ fn refresh_stale(docs: &mut DocumentSet, q: &QualifiedName) -> Vec<QualifiedName
 }
 
 /// The problems of a document with their paths relative to the declaration at
-/// `prefix`, and with the names of the members of `def`, that declaration, that hold them.
-fn relative(
-    problems: Vec<DeclError>,
-    prefix: &str,
-    def: &impl Mirrored,
-    lookup: &dyn TypeLookup,
-) -> Vec<DeclError> {
-    let form = def.to_form(lookup).ok();
-    let form = form.and_then(|f| serde_json::to_value(f).ok());
+/// `prefix`, and with the names of the members of `def`, that
+/// declaration, that hold them.
+fn relative(problems: Vec<DeclError>, prefix: &str, def: Holder<'_>) -> Vec<DeclError> {
     problems
         .into_iter()
         .map(|mut e| {
             if let Some(rest) = e.path.strip_prefix(prefix) {
-                e.names = form.as_ref().map_or_else(Vec::new, |f| names_in(rest, f));
+                e.names = names_in(rest, def);
                 e.path = rest.to_string();
             }
             e
