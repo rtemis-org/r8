@@ -75,7 +75,10 @@ pub(crate) fn calculate(
             Err(refuse::missing_result(&logic, kind, e.span()))
         }
         (Some(value), _) => Ok(value),
-        (None, _) => Err(refuse::not_finite(&logic, e.span())),
+        (None, _) => {
+            let nan = matches!(column, OwnedColumn::Double(x) if x[0].is_nan());
+            Err(refuse::not_finite(&logic, nan, e.span()))
+        }
     }
 }
 

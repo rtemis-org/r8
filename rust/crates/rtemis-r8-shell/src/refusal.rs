@@ -342,13 +342,17 @@ pub(crate) fn reads_many(op: Operator, at: SourceSpan) -> Refusal {
 /// the reason `why` and the suggestion `hint`.
 fn result(
     logic: &Logic,
-    (expected, found): (&'static str, Part),
+    (expected, found): (&'static str, Option<&'static str>),
     why: Option<String>,
     hint: Option<&str>,
     at: SourceSpan,
 ) -> Refusal {
     let subject = Part::Expr(Box::new(logic.clone()));
-    let fault = Fault::wrong(Shape::Form, subject, "must have", expected).found(found);
+    let fault = Fault::wrong(Shape::Form, subject, "must have", expected);
+    let fault = match found {
+        Some(found) => fault.found(found),
+        None => fault,
+    };
     let sentence = format!("{}.", fault.first_sentence(SYNTAX));
     let code = "expression_no_value";
     let error = Diagnostic {
@@ -366,20 +370,27 @@ fn result(
 pub(crate) fn no_value(logic: &Logic, cause: Undefined, at: SourceSpan) -> Refusal {
     let hint = "write a number with a point, such as `2.0`, to calculate in doubles";
     let hint = (cause == Undefined::IntegerOverflow).then_some(hint);
-    let found = ("a value", Part::Words(cause.text()));
-    result(logic, found, None, hint, at)
+    let (expected, found) = match cause {
+        Undefined::DivisionByZero => ("a finite result, and a division by zero has none", None),
+        _ => ("a value", Some(cause.text())),
+    };
+    result(logic, (expected, found), None, hint, at)
 }
 
-/// The calculation `logic`, whose result is infinite.
-pub(crate) fn not_finite(logic: &Logic, at: SourceSpan) -> Refusal {
-    let found = ("a finite result", Part::Words("an infinite one"));
-    result(logic, found, None, None, at)
+/// The calculation `logic`, whose result is infinite, or `NaN` where `nan`, as
+/// the difference of two infinite results is.
+pub(crate) fn not_finite(logic: &Logic, nan: bool, at: SourceSpan) -> Refusal {
+    let found = match nan {
+        true => "one that is not a number",
+        false => "an infinite one",
+    };
+    result(logic, ("a finite result", Some(found)), None, None, at)
 }
 
 /// The calculation `logic`, whose missing result, `kind`, a name, a list, or an
 /// argument would keep.
 pub(crate) fn missing_result(logic: &Logic, kind: &str, at: SourceSpan) -> Refusal {
-    let found = ("a value that can be saved", Part::Words("a missing one"));
+    let found = ("a value that can be saved", Some("a missing one"));
     let why = format!("    A saved `missing` would lose that it is {kind}.");
     let hint =
         "save a value that is not missing, or write the calculation in the call that uses it";
