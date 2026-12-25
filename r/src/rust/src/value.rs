@@ -1586,6 +1586,7 @@ fn r8_update_value(x: Robj, differences: bool) -> Result<List> {
             Some(Err(Refused::Unregistered(q))) => {
                 record(rtemis_r8::diagnostic::Diagnostic::refusal(
                     &rtemis_r8::diagnostic::relations::Relation::TypeObjectNotLoaded {
+                        package: crate::declare::unregistered_package(&q),
                         type_name: q,
                         received: received(),
                     },

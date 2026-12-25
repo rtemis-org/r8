@@ -870,8 +870,9 @@ constructor_body <- function(
 #'
 #' A type declared outside a package registers its own record, which its
 #' constructor carries, when the registry lacks it, then constructs again
-#' from the same frame, whose promises are already forced; any other problem
-#' raises the construction error.
+#' from the same frame, whose promises are already forced. A type without a
+#' record is one of a package that did not register it, which is refused as
+#' `unknown_type`; any other problem raises the construction error.
 #'
 #' @param res The problems, of class `r8_problems`.
 #' @param env Environment: The constructor's frame.
@@ -885,10 +886,8 @@ constructor_body <- function(
 #' @keywords internal
 #' @noRd
 handle_construct_problems <- function(res, env, fn, qname, variant) {
-  if (
-    r8_own_type_unknown(res[["errors"]]) &&
-      ensure_registered(fn)
-  ) {
+  if (r8_own_type_unknown(res[["errors"]])) {
+    require_registered(fn, qname)
     f <- formals(fn)
     res <- .Call(
       .r8_native[["construct"]],
@@ -1746,6 +1745,30 @@ r8_namespace_providers <- function() {
   assign(key, out, envir = .r8_providers)
   out
 } # /R8::r8_namespace_providers
+
+
+# %% unregistered_package ----
+#' The loaded package that declares a type and did not register it
+#'
+#' A package holds the declarations of its installation in the table that
+#' `r8register()` reads when it loads (`record_declaration()`).
+#'
+#' @param qname Character: The qualified type name.
+#'
+#' @return Character: The package, or `NULL` where a package owns the type's
+#'   namespace or no loaded package declares the type.
+#'
+#' @keywords internal
+#' @noRd
+unregistered_package <- function(qname) {
+  declares <- function(pkg) {
+    entries <- asNamespace(pkg)[[".__r8__"]][["entries"]]
+    any(vapply(entries, function(e) identical(e[["name"]], qname), NA))
+  }
+  if (!nzchar(r8_namespace_owner(sub("::.*$", "", qname)))) {
+    Find(declares, loadedNamespaces())
+  }
+} # /R8::unregistered_package
 
 
 # %% r8schema ----

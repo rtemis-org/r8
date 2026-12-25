@@ -442,9 +442,8 @@ test_that("a constructor registers its own type from its record, and no type of 
     expect_identical(e[["problems"]][["path"]], "/x")
     expect_identical(tried, character())
     # The type of the value itself is looked for in the constructor's record.
-    e <- expect_error(gone$One(a = 1), class = "r8_error_value_problems")
-    expect_identical(e[["problems"]][["code"]], "unknown_type")
-    expect_error(gone$Rows(a = 1), class = "r8_error_value_problems")
+    expect_error(gone$One(a = 1), class = "r8_error_unknown_type")
+    expect_error(gone$Rows(a = 1), class = "r8_error_unknown_type")
     expect_identical(tried, c("restoreown::One", "restoreown::Rows"))
   })
   expect_identical(gone$One(a = 1)$a, 1)

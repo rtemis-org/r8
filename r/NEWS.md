@@ -34,6 +34,7 @@
 - `x %% y` in a rule and in `calc()` is 0 for a tiny negative `x`, such as `-1e-17 %% 360`, as in R. R8 0.7.2 gave the divisor, 360, which is no remainder.
 - `nchar()` in `calc()` gives an integer, as in R; R8 0.7.2 gave a double.
 - `r8update()` of a table whose declaration states another time zone suggests the call that converts the table, `r8convert(as.data.frame(x), type = Visits, convert_zones = TRUE)`.
+- The error of a type that its loaded package did not register names the package and what its author adds: "`geo::Point` is not registered: package 'geo' is loaded and did not register its types with R8.", and suggests a call of `R8::r8register()` in the package's `.onLoad()`. The constructor of such a type raises it as `r8_error_unknown_type`, of the class `r8_type_error`, as `r8conform()` and an assignment do. R8 0.7.2 raised `r8_error_value_problems`, of the class `r8_value_error`, without a suggestion.
 
 # R8 0.7.2
 

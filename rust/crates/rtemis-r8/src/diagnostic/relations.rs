@@ -602,6 +602,9 @@ pub enum Relation {
         /// The kind of the lookup consulted, which the headline, Expected,
         /// and the suggestion state.
         lookup: LookupKind,
+        /// The loaded package that declares the type and did not register it,
+        /// where the host has one.
+        package: Option<String>,
         /// The type object, as the host describes it.
         received: Received,
     },
@@ -609,6 +612,8 @@ pub enum Relation {
     TypeObjectNotLoaded {
         /// The type, by its qualified name.
         type_name: String,
+        /// As in [`Relation::UnknownType`].
+        package: Option<String>,
         /// The value, as the host describes it.
         received: Received,
     },
@@ -936,11 +941,22 @@ impl Relation {
         Relation::UnknownType {
             type_name: type_name.to_string(),
             lookup,
+            package: None,
             received: Received {
                 class: Some(type_name.to_string()),
                 ..Received::of(Object::Type)
             },
         }
+    }
+
+    /// The refusal `unknown_type` of `type_name`, with the loaded package
+    /// that declares it and did not register it, where one does.
+    pub fn unregistered_type(type_name: &str, package: Option<String>) -> Relation {
+        let mut r = Relation::unknown_type(type_name);
+        if let Relation::UnknownType { package: held, .. } = &mut r {
+            *held = package;
+        }
+        r
     }
 
     /// The code `unknown_type` and the message of [`Relation::unknown_type`]
@@ -954,6 +970,14 @@ impl Relation {
         let head = head.trim_end_matches('.');
         ("unknown_type", format!("{head}; {}", fix.join("; ")))
     }
+}
+
+/// The suggestion for a type that neither a loaded package nor the session
+/// declares.
+fn load_or_declare(type_name: &str) -> Suggestion {
+    Suggestion::words(format!(
+        "load the package that declares `{type_name}`, or declare it"
+    ))
 }
 
 impl Refusal for Relation {
@@ -1189,6 +1213,18 @@ impl Refusal for Relation {
                 format!("{}.", StaleNames { type_name, changed, through }.fact())
             }
             Relation::UnknownType {
+                type_name,
+                package: Some(p),
+                ..
+            }
+            | Relation::TypeObjectNotLoaded {
+                type_name,
+                package: Some(p),
+                ..
+            } => format!(
+                "`{type_name}` is not registered: package '{p}' is loaded and did not register its types with R8."
+            ),
+            Relation::UnknownType {
                 type_name, lookup, ..
             } => match lookup {
                 LookupKind::Registry => format!("`{type_name}` is not registered."),
@@ -1198,7 +1234,7 @@ impl Refusal for Relation {
                 LookupKind::File => format!("`{type_name}` is not declared in the file."),
             },
             Relation::TypeObjectNotLoaded { type_name, .. } => {
-                format!("The type object of `{type_name}` is in no loaded namespace.")
+                format!("Neither a loaded package nor this session declares `{type_name}`.")
             }
             Relation::ValueWithoutIdentity { .. } => {
                 "`x` has the class of an R8 value and is not one.".to_string()
@@ -1504,7 +1540,7 @@ impl Refusal for Relation {
             }
             .to_string(),
             Relation::TypeObjectNotLoaded { .. } => {
-                "a value whose type object is in a loaded namespace".to_string()
+                "a value of a type that a loaded package or this session declares".to_string()
             }
             Relation::ValueWithoutIdentity { .. } => {
                 "an R8 value, constructed by its type".to_string()
@@ -1993,20 +2029,24 @@ impl Refusal for Relation {
                 vec![Suggestion::words(repair)]
             }
             Relation::UnknownType {
+                package: Some(p), ..
+            }
+            | Relation::TypeObjectNotLoaded {
+                package: Some(p), ..
+            } => vec![Suggestion::words(format!(
+                "if package '{p}' is yours, call R8::r8register() in its .onLoad(); otherwise, ask its author to add that call"
+            ))],
+            Relation::UnknownType {
                 type_name, lookup, ..
             } => match lookup {
-                LookupKind::Registry => vec![Suggestion::words(format!(
-                    "load the package that declares `{type_name}`, or declare it"
-                ))],
+                LookupKind::Registry => vec![load_or_declare(type_name)],
                 LookupKind::Documents => vec![Suggestion::words(format!(
                     "give the IR document that declares `{type_name}`"
                 ))],
                 // A file's declarations are those it was written with.
                 LookupKind::File => Vec::new(),
             },
-            Relation::TypeObjectNotLoaded { type_name, .. } => vec![Suggestion::words(format!(
-                "load the package that declares `{type_name}`"
-            ))],
+            Relation::TypeObjectNotLoaded { type_name, .. } => vec![load_or_declare(type_name)],
             Relation::ValueWithoutIdentity { .. } => vec![Suggestion::words(
                 "construct the value with its type; `dput()`, copied attributes, and a write of its elements in C give a list",
             )],
@@ -2823,6 +2863,43 @@ mod tests {
              Received: the R8 type `geo::Point`\n  \
              Suggestion: load the package that declares `geo::Point`, or declare it"
         );
+    }
+
+    /// A type that a loaded package declares and did not register is refused in
+    /// one wording, whether the registry or the search for its type object
+    /// lacks it.
+    #[test]
+    fn a_type_that_its_loaded_package_did_not_register_names_the_package() {
+        let s = crate::problem::RSyntax;
+        let geo = || Some("geo".to_string());
+        let not_loaded = |package| Relation::TypeObjectNotLoaded {
+            type_name: "geo::Point".to_string(),
+            package,
+            received: Received::of(Object::Value),
+        };
+        for r in [
+            Relation::unregistered_type("geo::Point", geo()),
+            not_loaded(geo()),
+        ] {
+            assert_eq!(
+                r.headline(&s),
+                "`geo::Point` is not registered: package 'geo' is loaded and did not register its types with R8."
+            );
+            let fixes: Vec<String> = r.suggestions(&s).iter().map(|x| x.text(&s)).collect();
+            assert_eq!(
+                fixes,
+                [
+                    "if package 'geo' is yours, call R8::r8register() in its .onLoad(); otherwise, ask its author to add that call"
+                ]
+            );
+        }
+        let r = not_loaded(None);
+        assert_eq!(
+            r.headline(&s),
+            "Neither a loaded package nor this session declares `geo::Point`."
+        );
+        let fix = "load the package that declares `geo::Point`, or declare it";
+        assert_eq!(r.suggestions(&s)[0].text(&s), fix);
     }
 
     /// An index that reads columns as variables gives the form that the

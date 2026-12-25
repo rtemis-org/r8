@@ -445,6 +445,26 @@ ensure_registered <- function(type) {
 } # /R8::ensure_registered
 
 
+# %% require_registered ----
+#' Register a type object's own record, or refuse the type
+#'
+#' @param type An R8 type object, or the constructor of an enum's variant,
+#'   which holds no record, whose type the registry lacks.
+#' @param qname Character: The type's qualified name.
+#'
+#' @return `NULL`, invisibly; signals `unknown_type` for an object without a
+#'   record, such as one of a package that did not register its types.
+#'
+#' @keywords internal
+#' @noRd
+require_registered <- function(type, qname) {
+  if (!ensure_registered(type)) {
+    unwrap(r8_type_document(qname))
+  }
+  invisible(NULL)
+} # /R8::require_registered
+
+
 # %% clear_variants ----
 #' Clear the variants built for enum types
 #'
@@ -464,13 +484,15 @@ clear_variants <- function() {
 #' @param type An R8 type object.
 #'
 #' @return List: The declaration, in the form the declaration functions build,
-#'   from the registry.
+#'   from the registry; signals `unknown_type` for the type of a package that
+#'   did not register it.
 #'
 #' @keywords internal
 #' @noRd
 type_ir <- function(type) {
-  ensure_registered(type)
-  r8_type_ir(attr(type, "r8_name"))
+  qname <- attr(type, "r8_name")
+  require_registered(type, qname)
+  r8_type_ir(qname)
 } # /R8::type_ir
 
 
