@@ -178,6 +178,92 @@ test_that("a check against a type reports a column of another unit", {
   }
 })
 
+test_that("every path that takes a column in another unit refuses it", {
+  ns <- "unit9"
+  declared <- list(
+    id = column(type_integer()),
+    dose = column(type_double(), unit = "mg")
+  )
+  # `Early` is declared again below, with a unit for `dose`.
+  early <- function(...) {
+    columns <- list(id = type_integer(), ...)
+    declare_in(ns, new_table_type("Early", columns = columns, open = TRUE))
+  }
+  open <- early()(id = 1:2)
+  in_unit <- function(x, unit) {
+    r8set(x, list(dose = c(60, 70)), unit = c(dose = unit), verbosity = 0L)
+  }
+  json <- r8to_json(in_unit(open, "kg"))
+  t <- declare_in(ns, {
+    list(
+      Doses = new_table_type("Doses", columns = declared),
+      Trial = new_struct(
+        "Trial",
+        fields = list(doses = type_table(columns = declared))
+      ),
+      given = new_function(
+        "given",
+        function(x = arg(type_table(columns = declared))) x
+      )
+    )
+  })
+  plain <- data.frame(id = 1:2, dose = c(60, 70))
+  Early <- early(dose = column(type_double(), unit = "mg", required = FALSE))
+  # Each path with its code for a column in "kg" and in "mg", "" where it takes
+  # the column. A table field stores vectors alone, so it refuses every unit.
+  field <- c("table_field_metadata", "table_field_metadata")
+  paths <- list(
+    r8convert = list(\(v) r8convert(v, t$Doses), c("unit_differs", "")),
+    construction = list(\(v) t$Trial(doses = v), field),
+    write = list(
+      \(v) {
+        x <- t$Trial(doses = plain)
+        x$doses <- v
+      },
+      field
+    ),
+    argument = list(\(v) t$given(v), field),
+    r8rename = list(
+      \(v) {
+        x <- r8set(
+          Early(id = 1:2),
+          list(mass = v[["dose"]]),
+          unit = c(mass = r8columns(v)$unit[[2L]]),
+          verbosity = 0L
+        )
+        r8rename(x, "mass", "dose")
+      },
+      c("unit_differs", "")
+    )
+  )
+  code_of <- function(expr) {
+    e <- tryCatch(as.null(expr), r8_error = identity)
+    if (is.null(e)) {
+      return("")
+    }
+    e$problems$code %||% sub("^r8_error_", "", class(e)[[1L]])
+  }
+  raven <- Raven(id = 1:2)
+  for (path in names(paths)) {
+    call <- paths[[path]][[1L]]
+    codes <- c(
+      code_of(call(in_unit(raven, "kg"))),
+      code_of(call(in_unit(raven, "mg")))
+    )
+    expect_identical(codes, paths[[path]][[2L]], info = path)
+  }
+  # A table field takes the vectors.
+  expect_identical(t$Trial(doses = plain)$doses$dose, c(60, 70))
+  # A declared column takes its unit from the declaration alone, and a document
+  # of another declaration is refused before its columns are read as values.
+  x <- Early(id = 1:2, dose = c(1, 2))
+  refuses(
+    r8set(x, list(dose = c(60, 70)), unit = c(dose = "kg")),
+    "facts_of_declared"
+  )
+  expect_true("declaration_changed" %in% code_of(r8from_json(Early, json)))
+})
+
 test_that("a computed column refuses an expression of another unit", {
   t <- unit_types("unit5")
   x <- t$Doses(id = 1:2, dose = c(1, 2), weight = c(60, 70))
