@@ -232,7 +232,7 @@ impl Session {
                 if (&*call.function, p.name()) == ("join", "by")
                     && let Some(y) = call.given(params, "y").and_then(|t| self.table_of(t))
                 {
-                    found.retain(|(name, _)| y.names().iter().any(|n| n == name));
+                    found.retain(|(name, _)| y.names().find(name).first().is_some());
                 }
                 for (name, _) in &mut found {
                     *name = match inside {
