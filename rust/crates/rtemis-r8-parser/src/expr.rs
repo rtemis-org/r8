@@ -28,8 +28,8 @@ pub struct ParsedExpr {
 /// IR's `Logic`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ParsedExprKind {
-    /// `null`.
-    Null,
+    /// `missing`, the missing value.
+    Missing,
     /// `true` or `false`.
     Bool(bool),
     /// An integer.

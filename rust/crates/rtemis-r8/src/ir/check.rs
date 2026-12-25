@@ -2882,14 +2882,14 @@ mod tests {
                 row(
                     "ns::S",
                     "/rules/1/when/in/1",
-                    r#"["x", null]"#,
-                    "an array that holds `null`"
+                    r#"["x", missing]"#,
+                    "an array that holds `missing`"
                 ),
                 row(
                     "ns::T",
                     "/rules/0/invariant/in/1",
-                    "[1, null]",
-                    "an array that holds `null`"
+                    "[1, missing]",
+                    "an array that holds `missing`"
                 ),
                 row(
                     "ns::E",

@@ -231,7 +231,7 @@ pub fn r_member_object(object: CallExpr, head: Option<&str>) -> CallExpr {
 pub(crate) enum Unspellable {
     /// An array that holds an array: R's `c()` of vectors is one flat vector.
     NestedArray,
-    /// An array that holds `null`: R's `c(1, NA)` is refused as a rule's
+    /// An array that holds `missing`: R's `c(1, NA)` is refused as a rule's
     /// constant (`rule_array_na`).
     NullInArray,
     /// A string that holds U+0000, which no R string holds.
@@ -243,7 +243,7 @@ impl Unspellable {
     pub(crate) fn noun(self) -> &'static str {
         match self {
             Unspellable::NestedArray => "an array that holds an array",
-            Unspellable::NullInArray => "an array that holds `null`",
+            Unspellable::NullInArray => "an array that holds `missing`",
             Unspellable::NulInString => "a string that holds U+0000",
         }
     }

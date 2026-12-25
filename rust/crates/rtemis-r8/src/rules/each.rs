@@ -1419,7 +1419,7 @@ mod tests {
         let (_, errors) = expand(&[entry(&e)], &table(), &["g"], Naming::Entries).unwrap_err();
         assert_eq!(
             errors[0].message(&crate::problem::Neutral),
-            "`each(base_type = \"date\")` selects one column or more, found none, among columns \
+            "`each(base_type = [\"date\"])` selects one column or more, found none, among columns \
              of the base types \"double\" and \"integer\""
         );
     }

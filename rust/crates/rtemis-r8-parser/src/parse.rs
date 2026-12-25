@@ -15,9 +15,10 @@
 use crate::error::{Expected, ParseError, ParseErrorKind as K, TokenFound};
 use crate::expr::{ParsedExpr, ParsedExprKind};
 use crate::lex::{Parse, SourceSpan, Tok, lex};
-use crate::name::{check_name, is_column_name, is_identifier};
+use crate::name::{check_name, is_column_name, is_foreign_missing, is_identifier};
 use crate::spelling::{
     R8_COMPARISON, R8_INFIX, R8_PREFIX, is_na_rm_allowed, is_variadic, r8_function,
+    renamed_function,
 };
 use crate::{INTEGER_MIN, MAX_EXPRESSION_DEPTH, Operator};
 
@@ -248,7 +249,12 @@ impl Parser {
             Tok::Name(n) if n == "true" || n == "false" => {
                 Ok(leaf(ParsedExprKind::Bool(n == "true"), at))
             }
-            Tok::Name(n) if n == "null" => Ok(leaf(ParsedExprKind::Null, at)),
+            Tok::Name(n) if n == "missing" => Ok(leaf(ParsedExprKind::Missing, at)),
+            Tok::Name(n) if n == "nothing" => Err(refuse(K::NothingAsOperand, at)),
+            Tok::Name(n) if is_foreign_missing(&n) && !self.peek().0.is("(") => {
+                let word = n.into();
+                Err(refuse(K::MissingWordForeign { word }, at))
+            }
             Tok::Name(n) if n == "val" && self.peek().0.is("(") => Err(refuse(K::ValCall, at)),
             Tok::Name(n) if n == "if" => {
                 Err(refuse(K::IfOperandUnparenthesized { found: None }, at))
@@ -382,6 +388,10 @@ impl Parser {
             let args = args.into_iter().map(|a| a.value.0).collect();
             return Err(refuse(K::NaRmAsFunction { args }, whole));
         }
+        if let Some(op) = renamed_function(&name) {
+            let args = args.into_iter().map(|a| a.value.0).collect();
+            return Err(refuse(K::FunctionRenamed { op, args }, whole));
+        }
         let Some(op) = r8_function(&name) else {
             let name = name.into();
             return Err(refuse(K::FunctionUnknown { name }, at));
@@ -438,7 +448,8 @@ impl Parser {
         }
     }
 
-    /// `each(...)`: its names, then each named key in the IR's order.
+    /// `each(...)`: its names, then each named key in the IR's order with its
+    /// list in brackets, also a list of one item.
     fn each(&mut self, args: Vec<Arg>, whole: SourceSpan) -> Parse<Built> {
         let mut names = Vec::new();
         let mut pairs: Vec<Built> = Vec::new();
@@ -464,18 +475,10 @@ impl Parser {
                         ParsedExprKind::Array(items) if k == 0 && !items.is_empty() => {
                             return Err(refuse(K::EachNamesAsArray, a.at));
                         }
-                        ParsedExprKind::Array(items) if items.len() == 1 => {
-                            let key = key.into();
-                            return Err(refuse(K::EachSingletonArray { key }, a.at));
-                        }
                         ParsedExprKind::Array(_) => a.value,
                         _ => {
-                            let (x, d) = a.value;
-                            let span = x.span();
-                            (
-                                ParsedExpr::new(ParsedExprKind::Array(Box::new([x])), span),
-                                d + 1,
-                            )
+                            let (key, value) = (key.into(), a.value.0);
+                            return Err(refuse(K::EachValueWithoutBrackets { key, value }, a.at));
                         }
                     };
                     let key = ParsedExprKind::String(EACH_KEYS[k].into());

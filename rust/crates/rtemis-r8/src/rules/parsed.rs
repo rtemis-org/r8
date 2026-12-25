@@ -22,7 +22,7 @@ pub(crate) fn logic(e: &ParsedExpr, place: ExprPlace) -> Result<Logic, Box<Parse
             .collect::<Result<_, _>>()
     };
     Ok(match e.kind() {
-        ParsedExprKind::Null => Logic::Null,
+        ParsedExprKind::Missing => Logic::Null,
         ParsedExprKind::Bool(b) => Logic::Bool(*b),
         ParsedExprKind::Integer(i) => Logic::Integer(*i),
         ParsedExprKind::Double(x) => Logic::Double(
@@ -102,10 +102,10 @@ mod tests {
         "-2147483647",
         "1.5e-3",
         "true",
-        "null",
+        "missing",
         r#""a\n\"\u{e9}""#,
         "[]",
-        "[1.0, [null], \"x\"]",
+        "[1.0, [missing], \"x\"]",
         "a.b",
         ".x.b",
         "`Sepal.Length` > 5.0",
@@ -126,8 +126,8 @@ mod tests {
         "quantile(x, 0.9, na_rm = true) > 1",
         "pkg::f(p = 1, q = a)",
         "each()",
-        r#"each("alpha", "beta", base_type = "double", exclude = ["a", "b"])"#,
-        r#"each(starts_with = "x")"#,
+        r#"each("alpha", "beta", base_type = ["double"], exclude = ["a", "b"])"#,
+        r#"each(starts_with = ["x"])"#,
         "each(names = [])",
         "and(a, b, c)",
         "!and(a, b, c) || d",

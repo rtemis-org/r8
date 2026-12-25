@@ -207,6 +207,44 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
         )
         .hint("write the value as a constant"),
         K::FunctionUnknown { name } => unknown_function(name),
+        K::FunctionRenamed { op, args } => {
+            let (given, written) = match op {
+                Operator::IsNa => ("is_na()", "is_missing()"),
+                _ => ("is_null()", "is_nothing()"),
+            };
+            let example = call(*op, logics(args, place)?);
+            Fault::wrong(
+                Shape::Form,
+                Part::Token(given),
+                "must be",
+                phrase!["written ", Part::Token(written)],
+            )
+            .hint(phrase!["write ", Part::Expr(Box::new(example))])
+        }
+        K::NothingAsOperand => Fault::wrong(
+            Shape::Form,
+            Part::Token("nothing"),
+            "must be",
+            phrase!["written ", Part::Token("missing"), " in an expression"],
+        )
+        .hint(phrase![
+            "write ",
+            Part::Token("missing"),
+            " for a value that is not known, or ",
+            Part::Token("is_nothing(x)"),
+            " to test whether a field was left out"
+        ]),
+        K::MissingWordForeign { word } => Fault::wrong(
+            Shape::Form,
+            Part::Name(word.to_string()),
+            "must be",
+            phrase!["written ", Part::Token("missing")],
+        )
+        .hint(phrase![
+            "write ",
+            Part::Token("missing"),
+            ", or a column of that name in backticks"
+        ]),
         K::NaRmAsFunction { args } => {
             let example = call(
                 Operator::Sum,
@@ -286,10 +324,25 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
             ],
             Part::Name(key.to_string()),
         ),
-        K::EachNamesAsArray | K::EachSingletonArray { .. } => syntax(
-            "one string without brackets, and a list of names by position",
-            Part::Words("a list of one item"),
-        ),
+        K::EachNamesAsArray => Fault::wrong(
+            Shape::Form,
+            phrase!["the names of ", Operator::Each],
+            "must be",
+            "given by position, without brackets",
+        )
+        .hint(phrase!["write ", Part::Token("each(\"a\", \"b\")")]),
+        K::EachValueWithoutBrackets { key, value } => {
+            let value = logic(value, place)?;
+            let list = Logic::Array([value.clone()].into());
+            Fault::wrong(
+                Shape::Form,
+                phrase![Part::Name(key.to_string()), " of ", Operator::Each],
+                "must be",
+                "a list in brackets",
+            )
+            .found(Part::Expr(Box::new(value)))
+            .hint(phrase!["write ", Part::Expr(Box::new(list))])
+        }
         K::TypedCallArgumentPositional => Fault::wrong(
             Shape::Form,
             "a typed function's call",

@@ -395,7 +395,7 @@ pub fn member(m: &mut [(Box<str>, Literal)], cursor: &mut usize, name: &str) -> 
 /// ```compile_fail
 /// use rtemis_r8::R8;
 /// #[derive(R8)]
-/// #[r8(namespace = "demo", version = 1, rule(id = "SET", invariant = "!is_null(lo"))]
+/// #[r8(namespace = "demo", version = 1, rule(id = "SET", invariant = "!is_nothing(lo"))]
 /// struct Range { lo: Option<f64> }
 /// ```
 ///

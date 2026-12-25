@@ -465,7 +465,7 @@ mod tests {
 
     #[test]
     fn identifiers_follow_rules_one_and_two_outside_r8s_reserved_words() {
-        for ok in ["age", "Sepal_Length", "x1", "lambda", "value", "True", "na"] {
+        for ok in ["age", "Sepal_Length", "x1", "lambda", "value", "True"] {
             assert!(is_identifier(ok), "{ok}");
         }
         for bad in [
@@ -477,6 +477,9 @@ mod tests {
             ".x",
             "if",
             "TRUE",
+            "missing",
+            "nothing",
+            "na",
             "self",
             "\u{e9}t\u{e9}",
             "true",

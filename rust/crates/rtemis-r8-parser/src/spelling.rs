@@ -38,6 +38,7 @@ pub fn r8_spelling(op: Operator, form: Form) -> Option<&'static str> {
             .iter()
             .find(|v| v.0 == op)
             .map(|v| v.1)
+            .or_else(|| R8_NAMES.iter().find(|v| v.0 == op).map(|v| v.1))
             .or_else(|| is_function(op).then(|| op.as_str())),
         Form::Alias => None,
     }
@@ -118,14 +119,27 @@ const VARIADIC: &[(Operator, &str)] = &[
     (Operator::Mul, "mul"),
 ];
 
+/// The functions that r8's text names by other words than their keys in the
+/// IR, each with its name: the tests of a `missing` and of a `nothing` value.
+const R8_NAMES: &[(Operator, &str)] = &[
+    (Operator::IsNa, "is_missing"),
+    (Operator::IsNull, "is_nothing"),
+];
+
+/// The function of [`R8_NAMES`] whose key in the IR is `name`, which r8's text
+/// refuses under that name: `is_na` and `is_null`.
+pub(crate) fn renamed_function(name: &str) -> Option<Operator> {
+    (R8_NAMES.iter().map(|v| v.0)).find(|op| op.as_str() == name)
+}
+
 /// Whether `op` is one of [`VARIADIC`]: `and`, `or`, `+`, or `*`.
 pub(crate) fn is_variadic(op: Operator) -> bool {
     VARIADIC.iter().any(|v| v.0 == op)
 }
 
-/// Whether r8's text calls `op` as a function by its key in the IR (`cat`,
-/// `is_null`, `variance`): each operator that R writes as a function, and
-/// `floor_div`. Every operator takes a side, so that a new operator is
+/// Whether r8's text calls `op` as a function, by its key in the IR (`cat`,
+/// `variance`) or by its name in [`R8_NAMES`]: each operator that R writes as a
+/// function, and `floor_div`. Every operator takes a side, so that a new operator is
 /// classified where it is added.
 fn is_function(op: Operator) -> bool {
     use Operator as O;
@@ -216,7 +230,10 @@ pub(crate) fn r8_function(name: &str) -> Option<Operator> {
     if let Some(v) = VARIADIC.iter().find(|v| v.1 == name) {
         return Some(v.0);
     }
-    Operator::parse(name).filter(|op| is_function(*op))
+    if let Some(v) = R8_NAMES.iter().find(|v| v.1 == name) {
+        return Some(v.0);
+    }
+    Operator::parse(name).filter(|op| is_function(*op) && renamed_function(name).is_none())
 }
 
 /// r8's binary operators, each with its precedence, from `||`, the loosest,
@@ -273,6 +290,14 @@ mod tests {
             r8_spelling(Operator::Variance, Form::Function),
             Some("variance")
         );
+        for (op, name, key) in [
+            (Operator::IsNa, "is_missing", "is_na"),
+            (Operator::IsNull, "is_nothing", "is_null"),
+        ] {
+            assert_eq!(r8_spelling(op, Form::Function), Some(name));
+            assert_eq!((r8_function(key), renamed_function(key)), (None, Some(op)));
+            assert_eq!(renamed_function(name), None);
+        }
         assert_eq!(r8_spelling(Operator::Not, Form::Prefix), Some("!"));
         assert_eq!(r8_spelling(Operator::Not, Form::Infix), None);
         assert!(is_na_rm_allowed(Operator::Quantile));

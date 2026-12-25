@@ -83,10 +83,10 @@ mod tests {
         reads("1e21", json!(1e21));
         reads("1.5e-3", json!(0.0015));
         reads("true", json!(true));
-        reads("null", json!(null));
+        reads("missing", json!(null));
         reads(r#""a\n\"\u{e9}""#, json!("a\n\"é"));
         reads("[]", json!([]));
-        reads("[1.0, [null], \"x\"]", json!([1.0, [null], "x"]));
+        reads("[1.0, [missing], \"x\"]", json!([1.0, [null], "x"]));
         reads("a.b", json!({"val": ["a", "b"]}));
         reads(".x.b", json!({"val": [".x", "b"]}));
         // A name `.` or `.x` reads as written: `.x` after another name in
@@ -166,7 +166,7 @@ mod tests {
             json!({"floor_div": [{"val": ["a"]}, i(2)]}),
         );
         reads("n()", json!({"n": []}));
-        reads("is_null(x)", json!({"is_null": [{"val": ["x"]}]}));
+        reads("is_nothing(x)", json!({"is_null": [{"val": ["x"]}]}));
         reads(
             "sum(x, na_rm = true)",
             json!({"sum": [{"na_rm": [{"val": ["x"]}]}]}),
@@ -185,7 +185,7 @@ mod tests {
         );
         reads("each()", json!({"each": []}));
         reads(
-            r#"each("alpha", "beta", base_type = "double", exclude = ["a", "b"])"#,
+            r#"each("alpha", "beta", base_type = ["double"], exclude = ["a", "b"])"#,
             json!({"each": ["names", ["alpha", "beta"], "base_type", ["double"], "exclude", ["a", "b"]]}),
         );
         reads("each(names = [])", json!({"each": ["names", []]}));
@@ -293,9 +293,11 @@ mod tests {
             "a.",
             "if a { b } else { c } + 1",
             "1 + if a { b } else { c }",
-            "each(\"a\", base_type = [\"x\"])",
-            "each(exclude = \"a\", base_type = \"b\")",
-            "each(base_type = \"b\", \"a\")",
+            "each(\"a\", base_type = \"x\")",
+            "each(exclude = [\"a\"], base_type = [\"b\"])",
+            "each(base_type = [\"b\"], \"a\")",
+            "null",
+            "nothing",
             "sum(x, y = 1)",
             "pkg::f(1)",
         ] {
@@ -429,6 +431,49 @@ mod tests {
             "{:?}",
             e.fault
         );
+    }
+
+    /// The refusal of a word of another language, of a function by its key in
+    /// the IR, and of a list without brackets names r8's own form, which
+    /// parses.
+    #[test]
+    fn a_word_of_another_language_suggests_the_word_of_r8() {
+        for (text, sentence, corrected) in [
+            (
+                "if a { null } else { b }",
+                "`null` must be written `missing`; write `missing`, or a column of that name in backticks",
+                "if a { missing } else { b }",
+            ),
+            (
+                "if a { nothing } else { b }",
+                "`nothing` must be written `missing` in an expression; write `missing` for a value that is not known, or `is_nothing(x)` to test whether a field was left out",
+                "if is_nothing(a) { missing } else { b }",
+            ),
+            (
+                "is_na(x)",
+                "`is_na()` must be written `is_missing()`; write `is_missing(x)`",
+                "is_missing(x)",
+            ),
+            (
+                "is_null(x)",
+                "`is_null()` must be written `is_nothing()`; write `is_nothing(x)`",
+                "is_nothing(x)",
+            ),
+            (
+                "each(exclude = \"a\")",
+                "`exclude` of `each()` must be a list in brackets, not `\"a\"`; write `[\"a\"]`",
+                "each(exclude = [\"a\"])",
+            ),
+            (
+                "each(names = [\"a\"])",
+                "the names of `each()` must be given by position, without brackets; write `each(\"a\", \"b\")`",
+                "each(\"a\")",
+            ),
+        ] {
+            let e = parse(text).expect_err(text);
+            assert_eq!(e.fault.sentence(&crate::problem::Neutral), sentence);
+            assert!(parse(corrected).is_ok(), "{corrected}");
+        }
     }
 
     #[test]
@@ -609,7 +654,7 @@ mod tests {
                 "pmin(x, 1.0) < 2.0",
                 json!({"<": [{"pmin": [v("x"), 1]}, 2]}),
             ),
-            ("!is_na(x)", json!({"!": [{"is_na": [v("x")]}]})),
+            ("!is_missing(x)", json!({"!": [{"is_na": [v("x")]}]})),
             ("nchar(s) < 10.0", json!({"<": [{"nchar": [v("s")]}, 10]})),
             (
                 "mean(v) < sum(v)",
@@ -624,18 +669,21 @@ mod tests {
                 json!({"<": [v("early_stopping_rounds"), v("n_trees")]}),
             ),
             (
-                "!is_null(early_stopping_rounds)",
+                "!is_nothing(early_stopping_rounds)",
                 json!({"!": [{"is_null": [v("early_stopping_rounds")]}]}),
             ),
             (
-                r#"(objective == "multiclass") == !is_null(num_class)"#,
+                r#"(objective == "multiclass") == !is_nothing(num_class)"#,
                 json!({"===": [
                     {"===": [v("objective"), "multiclass"]},
                     {"!": [{"is_null": [v("num_class")]}]}
                 ]}),
             ),
             ("seed < count", json!({"<": [v("seed"), v("count")]})),
-            ("!is_null(seed)", json!({"!": [{"is_null": [v("seed")]}]})),
+            (
+                "!is_nothing(seed)",
+                json!({"!": [{"is_null": [v("seed")]}]}),
+            ),
             (
                 "length(weights) == length(index)",
                 json!({"===": [{"length": [v("weights")]}, {"length": [v("index")]}]}),

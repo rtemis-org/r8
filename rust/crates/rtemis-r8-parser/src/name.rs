@@ -36,7 +36,19 @@ pub const RUST_UNESCAPABLE: &[&str] = &["self", "Self", "super", "crate"];
 
 /// The words that r8's rule text reserves: a name among them is written in
 /// backticks.
-const R8_RESERVED: &[&str] = &["true", "false", "null", "if", "else", "in", "val"];
+const R8_RESERVED: &[&str] = &[
+    "true", "false", "missing", "nothing", "null", "na", "none", "if", "else", "in", "val",
+];
+
+/// The words by which other languages write a missing or an absent value. r8's
+/// text refuses each as a value and names its own word, `missing`.
+const FOREIGN_MISSING: &[&str] = &["null", "na", "none", "NULL", "NA"];
+
+/// Whether `word` is a word of another language for a missing or an absent
+/// value (`FOREIGN_MISSING`).
+pub(crate) fn is_foreign_missing(word: &str) -> bool {
+    FOREIGN_MISSING.contains(&word)
+}
 
 /// The rule of [`check_name`] that a name breaks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -175,12 +187,12 @@ mod tests {
     /// r8's reserved words; every other name is written in backticks.
     #[test]
     fn an_identifier_follows_rules_1_and_2_and_is_no_reserved_word() {
-        for ok in ["a", "sbp", "x1", "kernel_width", "True", "Null"] {
+        for ok in ["a", "sbp", "x1", "kernel_width", "True", "Null", "None"] {
             assert!(is_identifier(ok), "{ok}");
         }
         for no in [
             "", "1a", "_a", "a.b", "a b", "\u{3b1}", "if", "TRUE", "NA", "self", "crate", "true",
-            "false", "null", "else", "in", "val",
+            "false", "missing", "nothing", "null", "na", "none", "else", "in", "val",
         ] {
             assert!(!is_identifier(no), "{no}");
         }

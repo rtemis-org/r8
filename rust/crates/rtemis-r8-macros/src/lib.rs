@@ -22,7 +22,7 @@
 //! `nan`, `whole_doubles`, `integers`, `min_length`, `max_length`, `unique`,
 //! `default = <expr>`, `unit`, `sensitive`, and `context`, for a field of
 //! type `Option<T>` that `r8resolve(x, context = )` fills. Doc comments are
-//! descriptions. A rule is r8's rule text (`lo <= hi`, `!is_na(seed)`),
+//! descriptions. A rule is r8's rule text (`lo <= hi`, `!is_missing(seed)`),
 //! which `rtemis-r8-parser` checks when the crate compiles: a text that the
 //! parser refuses is a compile error at the attribute that gives the parser's
 //! code and byte range, the line of the text with a caret under the place,

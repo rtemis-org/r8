@@ -23,7 +23,7 @@
 //!
 //! A `var` that reaches an absent value (a missing member or `null`) makes
 //! the expression [`Absent`], and so does a comparison with `NaN`. The absence
-//! propagates through every operator except `is_null()`, `is_na()`, and an
+//! propagates through every operator except `is_nothing()`, `is_missing()`, and an
 //! `and` or an `or` that another operand decides, and a rule with an absent
 //! result holds. An operand that decides an `and` or an `or` decides it over
 //! an error of another operand too. Conditional positions take logicals only.

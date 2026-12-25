@@ -10,7 +10,7 @@
 //! ([`Syntax::notation`]) gives the other forms, matched exhaustively:
 //!
 //! - r8's text ([`Notation::R8`]), the host-neutral syntax, which r8's parser
-//!   reads back to the same tree: `true`, `false`, and `null`; `[a, b]`;
+//!   reads back to the same tree: `true`, `false`, and `missing`; `[a, b]`;
 //!   `a.b`; `if a { b } else if c { d } else { e }`, with the nested form
 //!   `else { if c { d } else { e } }`; `sum(x, na_rm = true)`; and the
 //!   parentheses that r8's precedence needs
@@ -473,7 +473,7 @@ impl Writer<'_> {
     fn write(&self, e: &Logic) -> String {
         match e {
             Logic::Null => match self.notation {
-                Notation::R8 => "null",
+                Notation::R8 => "missing",
                 Notation::R => "NA",
             }
             .to_string(),
@@ -560,8 +560,9 @@ impl Writer<'_> {
                         format!("{name}({})", parts.join(", "))
                     }
                     // A selection of columns: the names given, then each other
-                    // argument by its name, one string as itself; an empty
-                    // list of names by its name, which `each()` alone omits.
+                    // argument by its name: in r8 a list in brackets, also of
+                    // one item, and in R one string as itself; an empty list
+                    // of names by its name, which `each()` alone omits.
                     (Operator::Each, n) if n % 2 == 0 => {
                         let mut parts = Vec::with_capacity(n / 2);
                         for pair in args.chunks(2) {
@@ -571,7 +572,7 @@ impl Writer<'_> {
                             };
                             if key == "names" && !values.is_empty() {
                                 parts.extend(values.iter().map(|x| self.write(x)));
-                            } else if let [one] = &**values {
+                            } else if let ([one], Notation::R) = (&**values, self.notation) {
                                 parts.push(format!("{key} = {}", self.write(one)));
                             } else {
                                 parts.push(format!("{key} = {}", self.write(&pair[1])));
@@ -701,7 +702,7 @@ mod tests {
         );
         assert_eq!(
             t(json!({"!": [{"is_null": [{"val": ["x"]}]}]})),
-            "!is_null(x)"
+            "!is_nothing(x)"
         );
         // `!` before an operation looser than `^` groups it, and `!` as the
         // left operand of one is grouped, so that R and r8 read the text alike.
@@ -796,7 +797,7 @@ mod tests {
         );
         assert_eq!(
             t(json!({"each": ["names", [], "base_type", ["double"]]})),
-            "each(names = [], base_type = \"double\")"
+            "each(names = [], base_type = [\"double\"])"
         );
         assert_eq!(t(json!({"each": ["names", []]})), "each(names = [])");
         assert_eq!(
@@ -810,7 +811,7 @@ mod tests {
         );
         assert_eq!(
             t(json!({"if": [{"===": [{"val": ["d"]}, 0]}, null, {"val": ["d"]}]})),
-            "if d == 0.0 { null } else { d }"
+            "if d == 0.0 { missing } else { d }"
         );
         assert_eq!(
             t(json!({"call": ["pkg::trimmed_mean", "x", {"each": []}, "trim", 0.2]})),
@@ -832,7 +833,7 @@ mod tests {
         assert_eq!(t(json!({"val": ["a`b"]})), "`a\\`b`");
         assert_eq!(t(json!({"val": ["a\\b"]})), "`a\\\\b`");
         assert_eq!(t(json!({"val": ["if"]})), "`if`");
-        for word in ["true", "false", "null", "val", "in"] {
+        for word in ["true", "false", "missing", "null", "val", "in"] {
             assert_eq!(t(json!({"val": [word]})), format!("`{word}`"));
             assert_eq!(t(json!({"val": ["a", word]})), format!("a.`{word}`"));
         }
@@ -1025,16 +1026,16 @@ mod tests {
             ("x in [1, 2]", "x %in% c(1L, 2L)"),
             ("a % b", "a %% b"),
             ("floor_div(a, b)", "a %/% b"),
-            ("is_null(a) || is_na(b)", "is.null(a) || is.na(b)"),
+            ("is_nothing(a) || is_missing(b)", "is.null(a) || is.na(b)"),
             ("cat(a, b) == \"ab\"", "paste0(a, b) == \"ab\""),
             ("variance(a) > 0.0", "var(a) > 0"),
             ("is_finite(a)", "is.finite(a)"),
-            ("is_nan(a) && !is_na(b)", "is.nan(a) && !is.na(b)"),
+            ("is_nan(a) && !is_missing(b)", "is.nan(a) && !is.na(b)"),
             ("a == true && b != false", "a == TRUE && b != FALSE"),
             ("sum(x, na_rm = true) > 0", "sum(x, na.rm = TRUE) > 0L"),
             ("if a { b } else { c }", "if (a) b else c"),
             (
-                "if a { null } else if b { 1 } else { if c { 2 } else { 3 } }",
+                "if a { missing } else if b { 1 } else { if c { 2 } else { 3 } }",
                 "if (a) NA else if (b) 1L else (if (c) 2L else 3L)",
             ),
             ("(if a { 1 } else { 2 }) + 1", "(if (a) 1L else 2L) + 1L"),

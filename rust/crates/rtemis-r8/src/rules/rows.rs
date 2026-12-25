@@ -8,9 +8,9 @@
 //! A cell is a value, missing, or an error, such as a division by zero. A
 //! number is missing where it is R's missing double; another `NaN` is a value
 //! of an operation on numbers ([`nan_of`]) and missing to a comparison, a
-//! condition, and `is_na()`. Every operator gives an error for an operand that
+//! condition, and `is_missing()`. Every operator gives an error for an operand that
 //! is one, and otherwise a missing cell for an operand that is missing, except
-//! `is_na()`, and an `and` or an `or` that another operand decides. A check
+//! `is_missing()`, and an `and` or an `or` that another operand decides. A check
 //! fails where its rule is false, and a filter keeps the rows where it is
 //! true.
 

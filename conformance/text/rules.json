@@ -288,7 +288,7 @@
         }]
       },
       "expect": {
-        "text": "!is_null(x)",
+        "text": "!is_nothing(x)",
         "r": "!is.null(x)"
       }
     },
@@ -552,7 +552,7 @@
     },
     {
       "id": "condition-with-a-missing-branch",
-      "description": "`if` with `else`, and the missing constant as `null` in the host-neutral text and `NA` in R's.",
+      "description": "`if` with `else`, and the missing constant as `missing` in the host-neutral text and `NA` in R's.",
       "op": "text",
       "input": {
         "if": [
@@ -575,7 +575,7 @@
         ]
       },
       "expect": {
-        "text": "if d == 0.0 { null } else { d }",
+        "text": "if d == 0.0 { missing } else { d }",
         "r": "if (d == 0) NA else d"
       }
     },
@@ -711,7 +711,7 @@
     },
     {
       "id": "a-selection-of-columns",
-      "description": "`each()` writes the names given, then each other argument by its name, one string as itself and several as an array, `[...]` and R's `c(...)`.",
+      "description": "`each()` writes the names given, then each other argument by its name, in the host-neutral text a list in brackets, also of one string, and in R one string as itself and several as `c(...)`.",
       "op": "text",
       "input": {
         "+": [
@@ -752,7 +752,7 @@
         ]
       },
       "expect": {
-        "text": "mean(each(\"alpha\", \"beta\", base_type = \"double\")) + sum(each(starts_with = [\"x_\", \"y_\"], exclude = \"x_id\"))",
+        "text": "mean(each(\"alpha\", \"beta\", base_type = [\"double\"])) + sum(each(starts_with = [\"x_\", \"y_\"], exclude = [\"x_id\"]))",
         "r": "mean(each(\"alpha\", \"beta\", base_type = \"double\")) + sum(each(starts_with = c(\"x_\", \"y_\"), exclude = \"x_id\"))"
       }
     },
@@ -858,13 +858,13 @@
         ]
       },
       "expect": {
-        "text": "each(names = [], base_type = \"double\")",
+        "text": "each(names = [], base_type = [\"double\"])",
         "r": "each(names = c(), base_type = \"double\")"
       }
     },
     {
       "id": "a-reserved-word-as-a-name",
-      "description": "A field or a column named by one of r8's reserved words, `true`, `false`, `null`, `if`, `else`, `in`, or `val`, is written in backticks in the host-neutral text, in every name of a path; R reads each bare.",
+      "description": "A field or a column named by one of r8's reserved words, `true`, `false`, `missing`, `nothing`, `null`, `na`, `none`, `if`, `else`, `in`, or `val`, is written in backticks in the host-neutral text, in every name of a path; R reads each bare.",
       "op": "text",
       "input": {
         "===": [

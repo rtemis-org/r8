@@ -125,10 +125,10 @@
     },
     {
       "id": "constants",
-      "description": "`true`, `false`, and `null` are the logical constants and the missing value.",
+      "description": "`true`, `false`, and `missing` are the logical constants and the missing value.",
       "op": "parse",
       "input": {
-        "text": "if a { true } else if b { false } else { null }"
+        "text": "if a { true } else if b { false } else { missing }"
       },
       "expect": {
         "ir": {"if": [{"val": ["a"]}, true, {"val": ["b"]}, false, null]}
@@ -194,7 +194,7 @@
       "description": "A function is called by its name in the IR.",
       "op": "parse",
       "input": {
-        "text": "is_null(a) || is_na(b) || is_finite(c)"
+        "text": "is_nothing(a) || is_missing(b) || is_finite(c)"
       },
       "expect": {
         "ir": {"or": [{"or": [{"is_null": [{"val": ["a"]}]}, {"is_na": [{"val": ["b"]}]}]}, {"is_finite": [{"val": ["c"]}]}]}
@@ -315,7 +315,7 @@
       "description": "`each()` takes names, then its keys in order.",
       "op": "parse",
       "input": {
-        "text": "mean(each(\"alpha\", base_type = \"double\"))"
+        "text": "mean(each(\"alpha\", base_type = [\"double\"]))"
       },
       "expect": {
         "ir": {"mean": [{"each": ["names", ["alpha"], "base_type", ["double"]]}]}
@@ -544,6 +544,101 @@
       "expect": {
         "code": "rule_syntax",
         "at": [2, 3]
+      }
+    },
+    {
+      "id": "foreign-word-null",
+      "description": "`null` is refused: r8 writes a missing value as `missing`.",
+      "op": "parse",
+      "input": {
+        "text": "if a { null } else { b }"
+      },
+      "expect": {
+        "code": "rule_syntax",
+        "at": [7, 11]
+      }
+    },
+    {
+      "id": "foreign-word-na",
+      "description": "`na` is refused: r8 writes a missing value as `missing`, and a column of that name in backticks.",
+      "op": "parse",
+      "input": {
+        "text": "na > 1"
+      },
+      "expect": {
+        "code": "rule_syntax",
+        "at": [0, 2]
+      }
+    },
+    {
+      "id": "foreign-word-none",
+      "description": "`none` is refused: r8 writes a missing value as `missing`, and a column of that name in backticks.",
+      "op": "parse",
+      "input": {
+        "text": "[a, none]"
+      },
+      "expect": {
+        "code": "rule_syntax",
+        "at": [4, 8]
+      }
+    },
+    {
+      "id": "nothing-as-an-operand",
+      "description": "`nothing`, the absent value, is no constant of an expression; `is_nothing()` tests for it.",
+      "op": "parse",
+      "input": {
+        "text": "if a { nothing } else { b }"
+      },
+      "expect": {
+        "code": "rule_syntax",
+        "at": [7, 14]
+      }
+    },
+    {
+      "id": "renamed-is-na",
+      "description": "`is_na()` is refused: r8 writes `is_missing()`.",
+      "op": "parse",
+      "input": {
+        "text": "!is_na(x)"
+      },
+      "expect": {
+        "code": "unknown_rule_function",
+        "at": [1, 9]
+      }
+    },
+    {
+      "id": "renamed-is-null",
+      "description": "`is_null()` is refused: r8 writes `is_nothing()`.",
+      "op": "parse",
+      "input": {
+        "text": "is_null(x)"
+      },
+      "expect": {
+        "code": "unknown_rule_function",
+        "at": [0, 10]
+      }
+    },
+    {
+      "id": "each-value-without-brackets",
+      "description": "A key of `each()` takes a list in brackets, also of one item.",
+      "op": "parse",
+      "input": {
+        "text": "mean(each(exclude = \"id\"))"
+      },
+      "expect": {
+        "code": "rule_syntax",
+        "at": [10, 24]
+      }
+    },
+    {
+      "id": "reserved-words-of-missing-values-as-names",
+      "description": "A column named by a word of missing values is written in backticks.",
+      "op": "parse",
+      "input": {
+        "text": "`missing` == `na`"
+      },
+      "expect": {
+        "ir": {"===": [{"val": ["missing"]}, {"val": ["na"]}]}
       }
     },
     {

@@ -521,7 +521,7 @@ pub(crate) fn rule_record<'a>(
 /// argument reads it. A rule that reads a
 /// required parameter, or one whose default the function decides or is
 /// written in a host's language, is checked at each call alone, since a
-/// parameter that the record does not hold is absent and `is_na()` of it is
+/// parameter that the record does not hold is absent and `is_missing()` of it is
 /// true. A rule that does not compile is the problem of the declaration's
 /// other checks.
 pub fn check_param_defaults(

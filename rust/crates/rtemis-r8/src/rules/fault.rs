@@ -177,7 +177,7 @@ pub enum ExprPlace {
 /// value, with the suggestions of its place: in a rule, `rule(b, when = a)`
 /// for one condition and the `if` with `true` as its final value; in a filter,
 /// `a && b` for one condition and the `if` with `false`; in a calculation, the
-/// `if` with `null`.
+/// `if` with the missing value, `missing` in r8's text.
 pub(crate) fn if_without_else(args: &[&Logic], place: ExprPlace) -> Fault {
     let with_final = |last: Logic| {
         Part::Expr(Box::new(op(
@@ -900,7 +900,7 @@ mod tests {
         .hint(phrase![Operator::IsNa, " tests a missing cell"]);
         assert_eq!(
             f.sentence(&Neutral),
-            "`==` compares two numbers; `is_na()` tests a missing cell"
+            "`==` compares two numbers; `is_missing()` tests a missing cell"
         );
     }
 

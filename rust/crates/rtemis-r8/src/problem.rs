@@ -998,7 +998,7 @@ pub trait Syntax: std::fmt::Debug {
     /// form `form`, which the writer of rule text writes; `None` where the
     /// host writes `op` in no such form. The host-neutral syntax writes r8's
     /// spellings ([`rtemis_r8_parser::r8_spelling`]), `in`, `%`,
-    /// `floor_div()`, `is_na()`, and `and(a, b, c)`; R writes R's
+    /// `floor_div()`, `is_missing()`, and `and(a, b, c)`; R writes R's
     /// ([`crate::rules::spelling::r_spelling`]), `%in%`, `%%`, `%/%`,
     /// `is.na()`, and an operator of `rules::spelling::VARIADIC` of another
     /// count of operands than two by R's own name, `` `&&`(a, b, c) ``.
@@ -1014,7 +1014,7 @@ pub trait Syntax: std::fmt::Debug {
     fn notation(&self) -> Notation;
     /// The missing value of an atomic type or a factor type, as the notation of
     /// a type names it after `or`: `NA` in R, and `missing` in the
-    /// host-neutral syntax.
+    /// host-neutral syntax, as r8's rule text writes it.
     fn missing_value(&self) -> &'static str;
     /// The word that counts missing values in a problem's line: `` `NA` `` in
     /// R, "2 `NA` values at rows 4, 272", and `missing` in the host-neutral

@@ -183,6 +183,24 @@ pub enum ParseErrorKind {
         /// The function's name.
         name: Box<str>,
     },
+    /// A function called by its key in the IR, which the text names by another
+    /// word: `is_na(x)` for `is_missing(x)`, and `is_null(x)` for
+    /// `is_nothing(x)`.
+    FunctionRenamed {
+        /// The function's operator, whose name `r8_spelling()` gives.
+        op: Operator,
+        /// Its arguments.
+        args: Vec<ParsedExpr>,
+    },
+    /// `nothing`, the absent value, as an operand. The constants of an
+    /// expression hold the missing value alone.
+    NothingAsOperand,
+    /// A word of another language for a missing or an absent value: `null`,
+    /// `na`, `none`, `NULL`, or `NA`.
+    MissingWordForeign {
+        /// The word.
+        word: Box<str>,
+    },
     /// `na_rm()` written as a function.
     NaRmAsFunction {
         /// Its arguments.
@@ -243,11 +261,13 @@ pub enum ParseErrorKind {
     /// `names = [...]` of `each()` with items, which the text writes by
     /// position.
     EachNamesAsArray,
-    /// A key of `each()` given an array of one item, which the text writes
-    /// without brackets.
-    EachSingletonArray {
+    /// A key of `each()` given one value for its list, which the text writes in
+    /// brackets.
+    EachValueWithoutBrackets {
         /// The key.
         key: Box<str>,
+        /// The value.
+        value: ParsedExpr,
     },
     /// An argument of a typed function's call by position.
     TypedCallArgumentPositional,
@@ -312,7 +332,7 @@ impl ParseErrorKind {
             K::IfWithoutElse { .. } => "rule_if_without_else",
             K::TooDeep | K::RecursionLimitExceeded => "too_deep",
             K::ValCall => "val_in_text",
-            K::FunctionUnknown { .. } => "unknown_rule_function",
+            K::FunctionUnknown { .. } | K::FunctionRenamed { .. } => "unknown_rule_function",
             K::NaRmAsFunction { .. }
             | K::NaRmNotLast { .. }
             | K::NaRmRepeated { .. }
@@ -343,7 +363,9 @@ impl ParseErrorKind {
             | K::EachKeyUnknown { .. }
             | K::EachKeyOutOfOrder { .. }
             | K::EachNamesAsArray
-            | K::EachSingletonArray { .. }
+            | K::EachValueWithoutBrackets { .. }
+            | K::NothingAsOperand
+            | K::MissingWordForeign { .. }
             | K::NameBackticksUnnecessary { .. }
             | K::NameBackticksRequired { .. } => "rule_syntax",
         }
@@ -400,6 +422,15 @@ mod tests {
             ("if a { b } else if c { d }", |k| matches!(k, K::IfWithoutElse { branches } if branches.len() == 2), "if a { b } else if c { d } else { e }"),
             ("val(x)", |k| *k == K::ValCall, "x"),
             ("summ(x)", |k| matches!(k, K::FunctionUnknown { name } if &**name == "summ"), "sum(x)"),
+            ("is_na(x)", |k| matches!(k, K::FunctionRenamed { op: Operator::IsNa, args } if args.len() == 1), "is_missing(x)"),
+            ("is_null(x)", |k| matches!(k, K::FunctionRenamed { op: Operator::IsNull, .. }), "is_nothing(x)"),
+            ("if a { nothing } else { b }", |k| *k == K::NothingAsOperand, "if a { missing } else { b }"),
+            ("[1, null]", |k| matches!(k, K::MissingWordForeign { word } if &**word == "null"), "[1, missing]"),
+            ("a == na", |k| matches!(k, K::MissingWordForeign { word } if &**word == "na"), "a == `na`"),
+            ("none", |k| matches!(k, K::MissingWordForeign { word } if &**word == "none"), "`none`"),
+            ("NA", |k| matches!(k, K::MissingWordForeign { word } if &**word == "NA"), "`NA`"),
+            ("NULL", |k| matches!(k, K::MissingWordForeign { word } if &**word == "NULL"), "`NULL`"),
+            ("a.missing", |k| matches!(k, K::NameBackticksRequired { name } if &**name == "missing"), "a.`missing`"),
             ("na_rm(x, 1)", |k| matches!(k, K::NaRmAsFunction { args } if args.len() == 2), "sum(x, na_rm = true)"),
             ("sum(x, na_rm = true, y)", |k| matches!(k, K::NaRmNotLast { op: Operator::Sum }), "sum(x, y, na_rm = true)"),
             ("sum(x, na_rm = true, na_rm = true)", |k| matches!(k, K::NaRmRepeated { op: Operator::Sum }), "sum(x, na_rm = true)"),
@@ -407,13 +438,14 @@ mod tests {
             ("sum(x, na_rm = false)", |k| matches!(k, K::NaRmNotTrue { op: Operator::Sum, operands, .. } if operands.len() == 1), "sum(x)"),
             ("sum(x, y = 1)", |k| matches!(k, K::ArgumentNameNotAllowed { name } if &**name == "y"), "sum(x)"),
             ("and(a, b)", |k| matches!(k, K::InfixRequired { op: Operator::And, .. }), "a && b"),
-            ("each(base_type = \"x\", \"a\")", |k| *k == K::EachPositionalAfterKey, "each(\"a\", base_type = \"x\")"),
+            ("each(base_type = [\"x\"], \"a\")", |k| *k == K::EachPositionalAfterKey, "each(\"a\", base_type = [\"x\"])"),
             ("each(1)", |k| *k == K::EachNameNotString, "each(\"a\")"),
             ("each(foo = 1)", |k| matches!(k, K::EachKeyUnknown { key } if &**key == "foo"), "each()"),
-            ("each(exclude = \"a\", base_type = \"b\")", |k| matches!(k, K::EachKeyOutOfOrder { key } if &**key == "base_type"), "each(base_type = \"b\", exclude = \"a\")"),
+            ("each(exclude = [\"a\"], base_type = [\"b\"])", |k| matches!(k, K::EachKeyOutOfOrder { key } if &**key == "base_type"), "each(base_type = [\"b\"], exclude = [\"a\"])"),
             ("each(names = [\"a\"])", |k| *k == K::EachNamesAsArray, "each(\"a\")"),
             ("each(names = [\"a\", \"b\"])", |k| *k == K::EachNamesAsArray, "each(\"a\", \"b\")"),
-            ("each(exclude = [\"a\"])", |k| matches!(k, K::EachSingletonArray { key } if &**key == "exclude"), "each(exclude = \"a\")"),
+            ("each(exclude = \"a\")", |k| matches!(k, K::EachValueWithoutBrackets { key, .. } if &**key == "exclude"), "each(exclude = [\"a\"])"),
+            ("each(names = \"a\")", |k| matches!(k, K::EachValueWithoutBrackets { key, .. } if &**key == "names"), "each(\"a\")"),
             ("p::f(1)", |k| *k == K::TypedCallArgumentPositional, "p::f(p = 1)"),
             ("p::f(if = 1)", |k| matches!(k, K::TypedCallNameInvalid { reason: NameErrorKind::Reserved, .. }), "p::f(p = 1)"),
             ("p::f(_a = 1)", |k| matches!(k, K::TypedCallNameInvalid { reason: NameErrorKind::Pattern, .. }), "p::f(a = 1)"),
