@@ -62,6 +62,7 @@ fn document() -> IrDocument {
         traits: Vec::new(),
         impls: Vec::new(),
         functions: Vec::new(),
+        workflows: Vec::new(),
     }
 }
 

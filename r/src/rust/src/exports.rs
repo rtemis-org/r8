@@ -415,10 +415,11 @@ fn record_declarations(e: &Exports, ns: &str) -> Result<Declarations> {
                     i.r#trait
                 )));
             }
-            Declaration::Function(f) => {
+            d @ (Declaration::Function(_) | Declaration::Workflow(_)) => {
+                let (kind, name) = (d.kind(), d.name().map_or("", Name::as_str));
                 return Err(fail(format!(
-                    "the exports table's record declares the function `{}::{}`; functions in Rust are not declared yet",
-                    entry.namespace, f.name
+                    "the exports table's record declares the {kind} `{}::{name}`; {kind}s in Rust are not declared yet",
+                    entry.namespace
                 )));
             }
         }
@@ -626,6 +627,7 @@ pub(crate) fn record_document(ptr: &Robj, ns: &str, traits: bool) -> Result<IrDo
         traits: if traits { t } else { Vec::new() },
         impls: Vec::new(),
         functions: Vec::new(),
+        workflows: Vec::new(),
     })
 }
 

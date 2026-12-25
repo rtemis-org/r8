@@ -78,6 +78,7 @@ fn a_set_built_from_documents_is_indexed() {
             traits: Vec::new(),
             impls: Vec::new(),
             functions: Vec::new(),
+            workflows: Vec::new(),
         }
     };
     let set: DocumentSet = vec![doc("a", &["X", "Y"]), doc("b", &["X"])]

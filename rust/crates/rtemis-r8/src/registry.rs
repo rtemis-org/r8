@@ -206,19 +206,9 @@ struct Saved {
     aside: Aside,
 }
 
-/// The traits and the functions that `set_aside()` took of each package, with
-/// their namespaces.
+/// The traits, the functions, and the workflows that `set_aside()` took of each
+/// package, with their namespaces.
 type Aside = HashMap<String, Vec<(Name, Declaration)>>;
-
-/// The name that `d` declares; an impl declares none.
-fn declared_name(d: &Declaration) -> Option<&Name> {
-    match d {
-        Declaration::Type(t) => Some(t.name()),
-        Declaration::Trait(t) => Some(&t.name),
-        Declaration::Function(f) => Some(&f.name),
-        Declaration::Impl(_) => None,
-    }
-}
 
 #[derive(Default)]
 struct State {
@@ -252,6 +242,7 @@ impl State {
                 Declaration::Trait(t) => doc.traits.contains(t),
                 Declaration::Impl(i) => doc.impls.contains(i),
                 Declaration::Function(f) => doc.functions.contains(f),
+                Declaration::Workflow(w) => doc.workflows.contains(w),
             })
     }
 
@@ -629,6 +620,18 @@ impl State {
                 self.bump_generation();
                 true
             }
+            Declaration::Workflow(w) => {
+                if self
+                    .docs()
+                    .namespace(ns)
+                    .is_some_and(|doc| doc.workflows.contains(&w))
+                {
+                    return false;
+                }
+                self.docs_mut().put_workflow(ns, w);
+                self.bump_generation();
+                true
+            }
         }
     }
 }
@@ -927,6 +930,18 @@ impl Registry {
                     let name = format!("{ns}::{}", f.name);
                     (name, state.put_function(&ns, f)?)
                 }
+                // The registry puts a workflow as given: no check reads its
+                // steps.
+                Declaration::Workflow(w) => {
+                    state.check_own(&ns, &w.name)?;
+                    let name = format!("{ns}::{}", w.name);
+                    let changed = state.put_unchecked(&ns, Declaration::Workflow(w));
+                    let outcome = Outcome {
+                        changed,
+                        ..Outcome::default()
+                    };
+                    (name, outcome)
+                }
             };
             changed |= outcome.changed;
             problems.extend(outcome.problems.into_iter().map(|problem| BatchProblem {
@@ -1177,11 +1192,11 @@ impl Registry {
         impls
     }
 
-    /// `package -> the impls taken`: takes the traits, the functions, and the
-    /// impls of the namespaces that `package` owns out of the registry, for
+    /// `package -> the impls taken`: takes the traits, the functions, the
+    /// workflows, and the impls of the namespaces that `package` owns out of the registry, for
     /// the evaluation of the package's code in a new namespace, which declares
-    /// them again one at a time. The registry holds the traits and the
-    /// functions aside, for `reinstate()`, until the package registers; the
+    /// them again one at a time. The registry holds the traits, the
+    /// functions, and the workflows aside, for `reinstate()`, until the package registers; the
     /// types stay, since live values read them.
     pub fn set_aside(&self, package: &str) -> Vec<ImplDef> {
         let mut state = self.state();
@@ -1189,7 +1204,10 @@ impl Registry {
         for ns in state.namespaces_of(package) {
             let Ok(ns) = Name::new(&ns) else { continue };
             let methods = |d: &IrDocument| {
-                !(d.traits.is_empty() && d.functions.is_empty() && d.impls.is_empty())
+                !(d.traits.is_empty()
+                    && d.functions.is_empty()
+                    && d.workflows.is_empty()
+                    && d.impls.is_empty())
             };
             if !state.docs().namespace(&ns).is_some_and(methods) {
                 continue;
@@ -1200,9 +1218,10 @@ impl Registry {
             state.bump_generation();
             let held = state.aside.entry(package.to_string()).or_default();
             let taken = (doc.traits.into_iter().map(Declaration::Trait))
-                .chain(doc.functions.into_iter().map(Declaration::Function));
+                .chain(doc.functions.into_iter().map(Declaration::Function))
+                .chain(doc.workflows.into_iter().map(Declaration::Workflow));
             for d in taken {
-                held.retain(|(n, h)| !(n == &ns && declared_name(h) == declared_name(&d)));
+                held.retain(|(n, h)| !(n == &ns && h.name() == d.name()));
                 held.push((ns.clone(), d));
             }
             impls.extend(doc.impls);
@@ -1210,8 +1229,8 @@ impl Registry {
         impls
     }
 
-    /// `package -> nothing`: puts back, unchecked, the types, the traits, and
-    /// the functions of `package` that the most recent save holds, and those
+    /// `package -> nothing`: puts back, unchecked, the types, the traits,
+    /// the functions, and the workflows of `package` that the most recent save holds, and those
     /// that `set_aside()` holds, and that its new version lacks: live values,
     /// the structs that extend a type, and the impls of other packages read
     /// them. A name that the new version declares, as whichever kind, stays
@@ -1228,6 +1247,7 @@ impl Registry {
                     (d.types.iter().map(TypeDef::name))
                         .chain(d.traits.iter().map(|t| &t.name))
                         .chain(d.functions.iter().map(|f| &f.name))
+                        .chain(d.workflows.iter().map(|w| &w.name))
                 })
                 .cloned()
                 .collect();
@@ -1238,19 +1258,17 @@ impl Registry {
                     (d.types.iter().map(|t| Declaration::Type(t.clone())))
                         .chain(d.traits.iter().map(|t| Declaration::Trait(t.clone())))
                         .chain(d.functions.iter().map(|f| Declaration::Function(f.clone())))
+                        .chain(d.workflows.iter().map(|w| Declaration::Workflow(w.clone())))
                         .map(|x| (d.namespace.clone(), x))
                 })
                 .collect();
             for (n, d) in aside.iter().filter(|(n, _)| n.as_str() == ns) {
-                if !left
-                    .iter()
-                    .any(|(_, l)| declared_name(l) == declared_name(d))
-                {
+                if !left.iter().any(|(_, l)| l.name() == d.name()) {
                     left.push((n.clone(), d.clone()));
                 }
             }
             for (n, d) in left {
-                if declared_name(&d).is_some_and(|name| !declared.contains(name)) {
+                if d.name().is_some_and(|name| !declared.contains(name)) {
                     state.put_unchecked(&n, d);
                 }
             }

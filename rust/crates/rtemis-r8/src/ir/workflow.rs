@@ -163,10 +163,17 @@ pub enum Argument {
 /// A constant of a workflow's body.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Constant {
-    /// A value: at a typed parameter, a literal of its type, as the
-    /// parameter's default is, and at one without a type, a literal in its own
-    /// kind, a value of an R8 type as [`Literal::Concrete`].
-    Value(Literal),
+    /// A value, with its type. The type is part of the constant's identity,
+    /// so that the digest tells `c(1, 2)` from `list(1, 2)`, an ordered factor
+    /// from an unordered one, and two structs of equal fields, and changes
+    /// when the type of a parameter that takes a constant changes.
+    Value {
+        /// The parameter's type, or, at a parameter without a type, the type
+        /// that is inferred from the value alone.
+        ty: FieldType,
+        /// The value, in the stored form of `ty`.
+        value: Literal,
+    },
     /// `rule()`.
     Rule(RuleDef),
     /// `calc()`.

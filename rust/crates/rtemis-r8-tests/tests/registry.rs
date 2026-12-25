@@ -2,7 +2,7 @@
 //! saved states that restore the documents and the owners, in order.
 
 use rtemis_r8::compiled::Snapshot;
-use rtemis_r8::ir::{IrDocument, TypeDef};
+use rtemis_r8::ir::{IrDocument, TypeDef, WorkflowDef};
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::record::{Declaration, Entry};
 use rtemis_r8::registry::{Registry, RegistryError};
@@ -450,4 +450,48 @@ fn the_records_of_a_package_skip_the_namespaces_of_another() {
         // A type object's record declares what it reaches, whoever owns it.
         assert!(r.declare_records(batch(), "", check).is_ok());
     }
+}
+
+/// A workflow is held, replaced by one of its name, set aside, and put back
+/// beside the functions of its package, and R8's own namespace takes none.
+#[test]
+fn a_workflow_is_registered_by_its_name() {
+    let r = Registry::new();
+    let of = |ns: &str, name: &str, description: &str| Entry {
+        namespace: Name::new(ns).unwrap(),
+        declaration: Declaration::Workflow(WorkflowDef {
+            name: Name::new(name).unwrap(),
+            description: description.into(),
+            params: Vec::new(),
+            positional: None,
+            return_type: None,
+            rules: Vec::new(),
+            steps: Vec::new(),
+        }),
+    };
+    assert_eq!(r.claim("pa", "pkg_pa"), None);
+    let put = |ns: &str, name: &str, description: &str| {
+        let package = if ns == "pa" { "pkg_pa" } else { "" };
+        let (changed, problems) =
+            r.declare_records(vec![of(ns, name, description)], package, true)?;
+        assert!(problems.is_empty());
+        Ok::<bool, RegistryError>(changed)
+    };
+    let held = || -> Vec<(String, String)> {
+        let docs = r.snapshot();
+        let all = declared(&docs).flat_map(|d| &d.workflows);
+        all.map(|w| (w.name.to_string(), w.description.clone()))
+            .collect()
+    };
+    let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+    assert!(put("pa", "clean", "One.").unwrap());
+    assert!(!put("pa", "clean", "One.").unwrap());
+    assert!(put("pa", "clean", "Two.").unwrap());
+    assert_eq!(held(), [pair("clean", "Two.")]);
+    r.set_aside("pkg_pa");
+    assert_eq!(held(), []);
+    assert!(put("pa", "report", "").unwrap());
+    r.reinstate("pkg_pa");
+    assert_eq!(held(), [pair("report", ""), pair("clean", "Two.")]);
+    assert!(put("R8", "clean", "").is_err());
 }

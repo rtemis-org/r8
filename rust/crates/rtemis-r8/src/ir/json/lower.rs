@@ -6,20 +6,24 @@ use std::collections::BTreeMap;
 
 use super::forms::Extensions;
 use super::forms::{
-    ColumnForm, DocumentForm, EnumForm, FieldForm, FieldTypeForm, FunctionForm, ImplForm,
-    ImplMethodForm, MethodForm, ParamDefForm, RequiredFieldForm, ReturnTypeForm, RuleForm,
-    StructForm, TableForm, TraitForm, TypeForm, VariantKindForm,
+    ArgumentForm, BranchForm, CalleeForm, ColumnForm, ConstantForm, DocumentForm, EnumForm,
+    FieldForm, FieldTypeForm, FunctionForm, ImplForm, ImplMethodForm, MethodForm, ParamDefForm,
+    QuestionForm, RequiredFieldForm, ReturnTypeForm, RuleForm, StepArgumentForm, StepCallForm,
+    StepForm, StepValueForm, StructForm, TableForm, TraitForm, TypeForm, VariantKindForm,
+    WorkflowForm,
 };
 use crate::ir::check::{
     extension_value_invalid_error, param_default_error, too_deep_error, type_fits,
+    workflow_constant_error,
 };
 use crate::ir::{
-    ColumnDef, DeclError, EnumDef, FieldDef, FieldType, FunctionDef, ImplDef, ImplMethod,
-    IrDocument, Literal, Logic, MethodDef, Param, ParamDef, RequiredField, ReturnType, RuleDef,
-    StructDef, TableDef, TraitDef, TypeDef, TypedImplMethod, VariantDef, VariantKind,
+    Action, Argument, Branch, CalcDef, Callee, ColumnDef, Constant, DeclError, EnumDef, FieldDef,
+    FieldType, FunctionDef, ImplDef, ImplMethod, IrDocument, Literal, Logic, MethodDef, Param,
+    ParamDef, QuestionDef, RequiredField, ReturnType, RuleDef, Step, StepCall, StepValue,
+    StructDef, TableDef, TraitDef, TypeDef, TypedImplMethod, VariantDef, VariantKind, WorkflowDef,
     field_default,
 };
-use crate::rules::TypeLookup;
+use crate::rules::{NoLookup, TypeLookup};
 use crate::tree::Tree;
 use crate::validate::MAX_NESTING;
 
@@ -55,6 +59,15 @@ impl Lower<'_> {
             functions: (d.functions.into_iter().enumerate())
                 .map(|(i, f)| self.function(f, &format!("/functions/{i}")))
                 .collect(),
+            // The types, the traits, and the functions of a document are the
+            // lookup of its values, so a lowering for the lookup reads no
+            // workflow.
+            workflows: match self.lookup {
+                Some(_) => (d.workflows.into_iter().enumerate())
+                    .map(|(i, w)| self.workflow(w, &format!("/workflows/{i}")))
+                    .collect(),
+                None => Vec::new(),
+            },
         }
     }
 
@@ -130,27 +143,28 @@ impl Lower<'_> {
     /// `path`.
     fn rules_at(&mut self, rules: Vec<RuleForm>, path: &str, list: &str) -> Vec<RuleDef> {
         (rules.into_iter().enumerate())
-            .map(|(i, r)| RuleDef {
-                id: r.id,
-                invariant: self.logic(&r.invariant, (path, list, i, "invariant")),
-                when: (r.when.as_ref()).map(|w| self.logic(w, (path, list, i, "when"))),
-                description: r.description,
-                inherited_from: r.inherited_from,
-            })
+            .map(|(i, r)| self.rule(r, &|| format!("{path}/{list}/{i}")))
             .collect()
     }
 
-    /// The expression of the document tree `t`, the member `member` of the
-    /// rule `i` of the list `list` of the scope at `scope`, its refusals the document's problems;
-    /// a refusal's JSON Pointer is written as text only for a problem.
-    fn logic(
-        &mut self,
-        t: &crate::tree::Tree,
-        (scope, list, i, member): (&str, &str, usize, &str),
-    ) -> Logic {
+    /// The rule of `r`, whose path `at` gives.
+    fn rule(&mut self, r: RuleForm, at: &dyn Fn() -> String) -> RuleDef {
+        RuleDef {
+            id: r.id,
+            invariant: self.logic(&r.invariant, &|| at() + "/invariant"),
+            when: (r.when.as_ref()).map(|w| self.logic(w, &|| at() + "/when")),
+            description: r.description,
+            inherited_from: r.inherited_from,
+        }
+    }
+
+    /// The expression of the document tree `t`, whose path `at` gives, its
+    /// refusals the document's problems; a refusal's JSON Pointer is written
+    /// as text only for a problem.
+    fn logic(&mut self, t: &Tree, at: &dyn Fn() -> String) -> Logic {
         crate::rules::read(t, "").unwrap_or_else(|errors| {
             for e in errors {
-                let path = format!("{scope}/{list}/{i}/{member}{}", e.path);
+                let path = at() + &e.path;
                 self.problems.push((self.doc, DeclError::of_rule(e, path)));
             }
             Logic::Null
@@ -511,6 +525,135 @@ impl Lower<'_> {
                     }),
                 })
                 .collect(),
+        }
+    }
+
+    pub(super) fn workflow(&mut self, w: WorkflowForm, path: &str) -> WorkflowDef {
+        WorkflowDef {
+            name: w.name,
+            description: w.description,
+            params: self.params(w.params, path),
+            positional: w.positional,
+            return_type: (w.return_type)
+                .map(|t| self.field_type(t, &format!("{path}/return_type"))),
+            rules: self.rules(w.rules, path),
+            steps: (w.steps.into_iter().enumerate())
+                .map(|(i, s)| self.step(s, &format!("{path}/steps/{i}/value")))
+                .collect(),
+        }
+    }
+
+    /// The step of `s`, whose value is at `path`.
+    fn step(&mut self, s: StepForm, path: &str) -> Step {
+        let value = match s.value {
+            StepValueForm::Call(c) => StepValue::Always(self.step_call(c, path)),
+            StepValueForm::Question(q) => StepValue::Always(self.question(q, path)),
+            StepValueForm::If {
+                condition,
+                then,
+                otherwise,
+            } => StepValue::If {
+                condition: self.logic(&condition, &|| format!("{path}/condition")),
+                then: self.branch(then, &format!("{path}/then")),
+                otherwise: otherwise.map(|b| self.branch(b, &format!("{path}/otherwise"))),
+            },
+        };
+        Step {
+            name: s.name,
+            value,
+        }
+    }
+
+    fn branch(&mut self, b: BranchForm, path: &str) -> Branch {
+        match b {
+            BranchForm::Call(c) => Branch::Action(self.step_call(c, path)),
+            BranchForm::Question(q) => Branch::Action(self.question(q, path)),
+            BranchForm::Earlier { path } => Branch::Earlier(path.0),
+        }
+    }
+
+    fn step_call(&mut self, c: StepCallForm, path: &str) -> Action {
+        Action::Call(StepCall {
+            callee: match c.callee {
+                CalleeForm::Function { name } => Callee::Function(name),
+                CalleeForm::Generic { name } => Callee::Generic(name),
+                CalleeForm::Struct { name } => Callee::Struct(name),
+                CalleeForm::Variant { name, variant } => Callee::Variant(name, variant),
+            },
+            args: self.arguments(c.args, path),
+        })
+    }
+
+    fn question(&mut self, q: QuestionForm, path: &str) -> Action {
+        Action::Question(QuestionDef {
+            ty: self.field_type(q.ty, &format!("{path}/type")),
+            show: q.show.map(|p| p.0),
+        })
+    }
+
+    /// The arguments of `args`, at `{path}/args`.
+    fn arguments(&mut self, args: Vec<StepArgumentForm>, path: &str) -> Vec<(Box<str>, Argument)> {
+        (args.into_iter().enumerate())
+            .map(|(i, a)| {
+                let path = format!("{path}/args/{i}/value");
+                let argument = match a.value {
+                    ArgumentForm::Source { path } => Argument::Source(path.0),
+                    ArgumentForm::Constant { constant } => {
+                        let at = format!("{path}/constant");
+                        Argument::Constant(self.constant(constant, &a.name, &at))
+                    }
+                    ArgumentForm::Function { name } => Argument::Function(name),
+                    ArgumentForm::Named { args } => Argument::Named(self.arguments(args, &path)),
+                };
+                (a.name, argument)
+            })
+            .collect()
+    }
+
+    /// The constant of `c` at `path`, which a call gives for the parameter
+    /// `param`. A value without a literal of its type is `workflow_constant`
+    /// at its place, and a type that nests deeper than [`MAX_NESTING`] levels
+    /// is `too_deep`; the constant then reads as an empty list, and the read
+    /// returns no document.
+    fn constant(&mut self, c: ConstantForm, param: &str, path: &str) -> Constant {
+        match c {
+            ConstantForm::Value { ty, value } => {
+                let type_path = format!("{path}/type");
+                let ty = self.field_type(ty, &type_path);
+                let refused = if !type_fits(&ty, MAX_NESTING) {
+                    too_deep_error(&type_path)
+                } else {
+                    let lookup = self.lookup.unwrap_or(&NoLookup);
+                    match Literal::from_tree(&value, &ty, lookup) {
+                        Ok(value) => return Constant::Value { ty, value },
+                        Err(e) => workflow_constant_error(&format!("{path}/value"), param, e),
+                    }
+                };
+                self.problems.push((self.doc, refused));
+                Constant::List(Vec::new())
+            }
+            ConstantForm::Rule { rule } => {
+                Constant::Rule(self.rule(rule, &|| format!("{path}/rule")))
+            }
+            ConstantForm::Calc(c) => Constant::Calc(CalcDef {
+                expr: self.logic(&c.expr, &|| format!("{path}/expr")),
+                ty: c.ty.map(|t| self.field_type(t, &format!("{path}/type"))),
+                names: c.names,
+            }),
+            ConstantForm::Each { expr } => {
+                Constant::Each(self.logic(&expr, &|| format!("{path}/expr")))
+            }
+            ConstantForm::Type { ty } => {
+                Constant::Type(self.field_type(ty, &format!("{path}/type")))
+            }
+            ConstantForm::List { items } => Constant::List(
+                (items.into_iter().enumerate())
+                    .map(|(i, item)| {
+                        let at = format!("{path}/items/{i}/constant");
+                        (item.name, self.constant(item.constant, param, &at))
+                    })
+                    .collect(),
+            ),
         }
     }
 }

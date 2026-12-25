@@ -28,6 +28,7 @@ use serde_json::Value;
 use forms::{
     ColumnForm, DocumentForm, EnumForm, FieldForm, FieldTypeForm, FunctionForm, ImplForm,
     MethodForm, ParamDefForm, RequiredFieldForm, StructForm, TableForm, TraitForm, TypeForm,
+    WorkflowForm,
 };
 pub(crate) use lift::Lift;
 use lower::Lower;
@@ -35,7 +36,7 @@ use lower::Lower;
 use super::document::{IR_VERSION, IrDocument, ReadError};
 use super::{
     ColumnDef, DeclError, EnumDef, FieldDef, FieldType, FunctionDef, ImplDef, LiteralError, Logic,
-    MethodDef, ParamDef, RequiredField, StructDef, TableDef, TraitDef, TypeDef,
+    MethodDef, ParamDef, RequiredField, StructDef, TableDef, TraitDef, TypeDef, WorkflowDef,
 };
 use crate::name::QualifiedName;
 use crate::rules::{DocumentSet, NoLookup, TypeLookup};
@@ -124,6 +125,7 @@ mirrored!(MethodDef, MethodForm, method, method);
 mirrored!(ParamDef, ParamDefForm, param, param);
 mirrored!(FunctionDef, FunctionForm, function, function);
 mirrored!(ImplDef, ImplForm, impl_def, impl_def);
+mirrored!(WorkflowDef, WorkflowForm, workflow, workflow);
 
 impl Mirrored for IrDocument {
     type Form = DocumentForm;
@@ -395,6 +397,7 @@ impl DocumentSet {
                     && a.traits == b.traits
                     && a.impls == b.impls
                     && a.functions == b.functions
+                    && a.workflows == b.workflows
                     && a.types.len() == b.types.len()
                     && (a.types.iter().zip(&b.types))
                         .all(|(x, y)| crate::identity::equal_declaration(x, y)))

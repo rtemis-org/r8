@@ -24,8 +24,8 @@ pub use crate::ir::decl::ColumnName;
 use crate::ir::decl::{default_tag, is_false, is_true, is_zero, yes};
 use crate::ir::types::is_default_keys;
 use crate::ir::{
-    CharacterType, ClassSystem, DoubleType, HostDefault, IntegerType, Logic, Resolve, SelfMarker,
-    TypeRef, Typed,
+    CharacterType, ClassSystem, DoubleType, FieldPath, HostDefault, IntegerType, Logic, Resolve,
+    SelfMarker, TypeRef, Typed,
 };
 use crate::name::{MethodName, Name, QualifiedName};
 use crate::tree::Tree;
@@ -115,6 +115,9 @@ pub struct DocumentForm {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     /// The functions.
     pub functions: Vec<FunctionForm>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// The workflows.
+    pub workflows: Vec<WorkflowForm>,
 }
 
 /// A struct, an enum, or a table.
@@ -613,6 +616,346 @@ pub struct FunctionForm {
     pub on: Option<QualifiedName>,
 }
 
+/// `new_workflow()`: a workflow, called by its name with typed arguments.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "WorkflowDef"))]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct WorkflowForm {
+    /// The workflow's name.
+    pub name: Name,
+    #[serde(default)]
+    /// The workflow's description.
+    pub description: String,
+    /// The parameters, in order, each with a type; none dispatches, and none
+    /// is `...`.
+    pub params: Vec<ParamDefForm>,
+    /// The number of parameters, from the first, that an argument matches
+    /// by its position or by its name, as for a function. Absent, every
+    /// parameter is positional.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub positional: Option<usize>,
+    /// The type of the workflow's result as the declaration states it.
+    /// Absent, the result has the type of the last step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub return_type: Option<FieldTypeForm>,
+    /// The rules over the parameters, which every call satisfies after each
+    /// argument satisfies its type.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<RuleForm>,
+    /// The steps, in the order of the body's lines. The value of the last is
+    /// the workflow's result.
+    pub steps: Vec<StepForm>,
+}
+
+/// A step of a workflow: a line of its body, `name <- value`.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "Step"))]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct StepForm {
+    /// The step's name.
+    pub name: Name,
+    /// What gives the step its value.
+    pub value: StepValueForm,
+}
+
+/// What gives a step its value.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "StepValue"))]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    deny_unknown_fields,
+    remote = "Self"
+)]
+pub enum StepValueForm {
+    /// A call.
+    Call(StepCallForm),
+    /// A question.
+    Question(QuestionForm),
+    /// `if (condition) then else otherwise`.
+    If {
+        /// The condition, over the parameters and the earlier steps, which
+        /// gives one logical.
+        #[serde(
+            deserialize_with = "crate::semi_structured::untyped",
+            serialize_with = "crate::semi_structured::serialize_untyped"
+        )]
+        #[cfg_attr(feature = "schema", schemars(with = "crate::ir::Logic"))]
+        condition: Tree,
+        /// What gives the value where the condition holds.
+        then: BranchForm,
+        /// What gives the value where the condition does not hold. Without
+        /// it, the step is then absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        otherwise: Option<BranchForm>,
+    },
+}
+
+/// A side of a condition: what gives the step its value there.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "Branch"))]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    deny_unknown_fields,
+    remote = "Self"
+)]
+pub enum BranchForm {
+    /// A call.
+    Call(StepCallForm),
+    /// A question.
+    Question(QuestionForm),
+    /// The value of an earlier step or of a field of one.
+    Earlier {
+        /// The step's name, then the names of the fields that lead to the
+        /// value.
+        path: PathForm,
+    },
+}
+
+/// A call that a step makes.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "StepCall"))]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct StepCallForm {
+    /// What the step calls.
+    pub callee: CalleeForm,
+    /// The arguments that the call gives, in the order that the callee
+    /// declares; an argument that the callee's `...` takes follows the others.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<StepArgumentForm>,
+}
+
+/// `question(type, show = )`: a step whose value a person or a model gives
+/// during the run, or the caller in advance.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "QuestionDef"))]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct QuestionForm {
+    /// The type of the answer.
+    #[serde(rename = "type")]
+    pub ty: FieldTypeForm,
+    /// What the question shows: the name of a parameter or of an earlier
+    /// step, then the names of the fields that lead to the value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show: Option<PathForm>,
+}
+
+/// What a step calls, by its qualified name.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "Callee"))]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    deny_unknown_fields,
+    remote = "Self"
+)]
+pub enum CalleeForm {
+    /// A typed function.
+    Function {
+        /// The function's qualified name.
+        name: QualifiedName,
+    },
+    /// A generic, by the name of its trait.
+    Generic {
+        /// The trait's qualified name.
+        name: QualifiedName,
+    },
+    /// The constructor of a struct.
+    Struct {
+        /// The struct's qualified name.
+        name: QualifiedName,
+    },
+    /// The constructor of an enum's variant.
+    Variant {
+        /// The enum's qualified name.
+        name: QualifiedName,
+        /// The variant's name.
+        variant: Name,
+    },
+}
+
+/// An argument of a step's call, by its name.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "StepArgument"))]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct StepArgumentForm {
+    /// The full name of the parameter or of the field.
+    pub name: Box<str>,
+    /// What the call gives for it.
+    pub value: ArgumentForm,
+}
+
+/// What a call gives for a parameter.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "Argument"))]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    deny_unknown_fields,
+    remote = "Self"
+)]
+pub enum ArgumentForm {
+    /// The value of a parameter or of an earlier step, or of a field of one.
+    Source {
+        /// The name of the parameter or of the step, then the names of the
+        /// fields that lead to the value.
+        path: PathForm,
+    },
+    /// A constant.
+    Constant {
+        /// The constant.
+        constant: ConstantForm,
+    },
+    /// The typed function that `map` calls for each item.
+    Function {
+        /// The function's qualified name.
+        name: QualifiedName,
+    },
+    /// The further arguments that `map` gives that function.
+    Named {
+        /// The arguments, each by the name of its parameter.
+        args: Vec<StepArgumentForm>,
+    },
+}
+
+/// A constant of a workflow's body.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "Constant"))]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    deny_unknown_fields,
+    remote = "Self"
+)]
+pub enum ConstantForm {
+    /// A value.
+    Value {
+        /// The value's type.
+        #[serde(rename = "type")]
+        ty: FieldTypeForm,
+        /// The value in the document form of its type.
+        #[serde(deserialize_with = "exact")]
+        #[cfg_attr(feature = "schema", schemars(with = "Value"))]
+        value: Tree,
+    },
+    /// `rule()`.
+    Rule {
+        /// The rule.
+        rule: RuleForm,
+    },
+    /// `calc()`.
+    Calc(CalcForm),
+    /// `each()`: a selection of columns, held as the expression that `calc()`
+    /// holds for it.
+    Each {
+        /// The expression.
+        #[serde(
+            deserialize_with = "crate::semi_structured::untyped",
+            serialize_with = "crate::semi_structured::serialize_untyped"
+        )]
+        #[cfg_attr(feature = "schema", schemars(with = "crate::ir::Logic"))]
+        expr: Tree,
+    },
+    /// `type_*()`.
+    Type {
+        /// The type.
+        #[serde(rename = "type")]
+        ty: FieldTypeForm,
+    },
+    /// `list()`.
+    List {
+        /// The items, in order.
+        items: Vec<ConstantItemForm>,
+    },
+}
+
+/// An item of a constant `list()`.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "ConstantItem"))]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct ConstantItemForm {
+    /// The item's name, where it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<Box<str>>,
+    /// The item.
+    pub constant: ConstantForm,
+}
+
+/// `calc(expr, type = , names = )`: an expression that computes columns.
+#[derive(Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schema", schemars(rename = "CalcDef"))]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct CalcForm {
+    /// The expression, over the columns of a table.
+    #[serde(
+        deserialize_with = "crate::semi_structured::untyped",
+        serialize_with = "crate::semi_structured::serialize_untyped"
+    )]
+    #[cfg_attr(feature = "schema", schemars(with = "crate::ir::Logic"))]
+    pub expr: Tree,
+    /// The type of the computed columns, where the declaration states it.
+    #[serde(rename = "type", default, skip_serializing_if = "Option::is_none")]
+    pub ty: Option<FieldTypeForm>,
+    /// The names of the computed columns, where the declaration states them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub names: Option<Vec<Box<str>>>,
+}
+
+/// The value of a member that is present, `null` included, with its numbers
+/// kept as written.
+fn exact<'de, D: Deserializer<'de>>(d: D) -> Result<Tree, D::Error> {
+    crate::tree::Exact::deserialize(d).map(|e| e.0)
+}
+
+/// The path of a value: at least one name, each a name that a column can
+/// take ([`FieldPath`]).
+#[derive(Clone)]
+pub struct PathForm(pub FieldPath);
+
+impl Serialize for PathForm {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.0.names().serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for PathForm {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let names = Vec::<ColumnName>::deserialize(d)?;
+        let names: Vec<&str> = names.iter().map(|n| n.0.as_str()).collect();
+        FieldPath::new(&names)
+            .map(PathForm)
+            .map_err(|_| de::Error::invalid_length(0, &"at least one name"))
+    }
+}
+
+#[cfg(feature = "schema")]
+impl schemars::JsonSchema for PathForm {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "FieldPath".into()
+    }
+    fn json_schema(g: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "description": "The path of a value: a name, then the names of the fields that lead to the value.",
+            "type": "array",
+            "items": g.subschema_for::<ColumnName>(),
+            "minItems": 1
+        })
+    }
+}
+
 /// `impl()`: a trait implemented for a type.
 #[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -1003,5 +1346,18 @@ crate::ir::tagged::map_only!(
     FunctionForm,
     ImplForm,
     TypedImplMethodForm,
-    RuleForm
+    RuleForm,
+    WorkflowForm,
+    StepForm,
+    StepCallForm,
+    QuestionForm,
+    StepArgumentForm,
+    CalcForm,
+    ConstantItemForm
 );
+
+crate::ir::tagged::text_tagged!(StepValueForm, "kind");
+crate::ir::tagged::text_tagged!(BranchForm, "kind");
+crate::ir::tagged::text_tagged!(CalleeForm, "kind");
+crate::ir::tagged::text_tagged!(ArgumentForm, "kind");
+crate::ir::tagged::text_tagged!(ConstantForm, "kind");

@@ -890,6 +890,7 @@ impl DocumentSet {
                     traits: Vec::new(),
                     impls: Vec::new(),
                     functions: Vec::new(),
+                    workflows: Vec::new(),
                 });
                 (self.docs.len() - 1, true)
             }
@@ -1035,6 +1036,17 @@ impl DocumentSet {
         placed
     }
 
+    /// Puts a workflow into the namespace's document, replacing a workflow of
+    /// the same name.
+    pub fn put_workflow(&mut self, ns: &crate::name::Name, def: crate::ir::WorkflowDef) {
+        let d = self.document_position(ns);
+        let workflows = &mut self.docs[d].workflows;
+        match workflows.iter_mut().find(|w| w.name == def.name) {
+            Some(w) => *w = def,
+            None => workflows.push(def),
+        }
+    }
+
     /// The impls of the document at `d`, to add or replace an impl.
     pub fn impls_mut(&mut self, d: usize) -> &mut Vec<crate::ir::ImplDef> {
         &mut self.docs[d].impls
@@ -1101,8 +1113,8 @@ impl DocumentSet {
         Some(doc)
     }
 
-    /// Takes the traits, the functions, and the impls of the namespace `ns`
-    /// out of the set, as a document of these alone; the types stay.
+    /// Takes the traits, the functions, the workflows, and the impls of the
+    /// namespace `ns` out of the set, as a document of these alone; the types stay.
     pub fn take_methods(&mut self, ns: &crate::name::Name) -> Option<crate::ir::IrDocument> {
         let d = self.docs.iter().position(|d| &d.namespace == ns)?;
         let doc = &mut self.docs[d];
@@ -1111,6 +1123,7 @@ impl DocumentSet {
         doc.types = types;
         doc.traits.clear();
         doc.functions.clear();
+        doc.workflows.clear();
         doc.impls.clear();
         self.remove_document_if_empty(d);
         self.reindex();
@@ -1124,6 +1137,7 @@ impl DocumentSet {
             && doc.traits.is_empty()
             && doc.impls.is_empty()
             && doc.functions.is_empty()
+            && doc.workflows.is_empty()
         {
             self.docs.remove(d);
             self.reindex();

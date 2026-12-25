@@ -1,5 +1,7 @@
 use super::*;
-use crate::ir::{FieldType, Literal, Logic, Operator, ParamDef, RuleDef};
+use crate::ir::{
+    Double, DoubleType, FieldType, IntegerType, Literal, Logic, Operator, ParamDef, RuleDef,
+};
 use crate::name::{Name, QualifiedName};
 
 fn name(s: &str) -> Name {
@@ -56,6 +58,22 @@ fn constant(c: Constant) -> WorkflowDef {
     of_argument(Argument::Constant(c))
 }
 
+fn value(ty: FieldType, value: Literal) -> Constant {
+    Constant::Value { ty, value }
+}
+
+fn integer() -> Constant {
+    value(
+        FieldType::Integer(IntegerType::default()),
+        Literal::Integer(1),
+    )
+}
+
+fn double(x: f64) -> Constant {
+    let x = Double::constant(x).unwrap();
+    value(FieldType::Double(DoubleType::default()), Literal::Double(x))
+}
+
 /// Asserts that no two of `defs` have one digest.
 fn distinct(defs: &[WorkflowDef]) {
     for (i, a) in defs.iter().enumerate() {
@@ -92,7 +110,7 @@ fn the_form_of_a_workflow_is_its_tagged_bytes() {
         ("x", Argument::Source(path(&["x", "id"]))),
         (
             "na.rm",
-            Argument::Constant(Constant::Value(Literal::Logical(true))),
+            Argument::Constant(value(FieldType::Logical, Literal::Logical(true))),
         ),
     ];
     let mut def = workflow(vec![
@@ -120,10 +138,10 @@ fn the_form_of_a_workflow_is_its_tagged_bytes() {
         [n(1), vec![0], s("x")].concat(),
         [vec![1], n(1), vec![1, 1], n(0), n(3)].concat(),
         // `a`: always, a call of a function with two arguments, a path of two
-        // names and the constant value `TRUE`.
+        // names and the constant value `TRUE`, its type before its literal.
         [s("a"), vec![0, 0, 0], s("p::f"), n(2)].concat(),
         [s("x"), vec![0], n(2), s("x"), s("id")].concat(),
-        [s("na.rm"), vec![1, 0, 1, 1]].concat(),
+        [s("na.rm"), vec![1, 0, 1, 1, 1]].concat(),
         // `b`: under the condition `x`, a question of a logical that shows
         // `a`, its flags, and no `otherwise`.
         [s("b"), vec![1], x.clone(), vec![1, 1, 1], n(1), s("a")].concat(),
@@ -196,16 +214,13 @@ fn the_kind_of_each_part_is_part_of_the_digest() {
             names: names.map(|n| vec![n.into()]),
         })
     };
-    let integer = || Constant::Value(Literal::Integer(1));
     let source = || Argument::Source(path(&["x"]));
     distinct(&[
         of_argument(source()),
         of_argument(Argument::Function(q("p::g"))),
         of_argument(Argument::Named(vec![("x".into(), source())])),
         constant(integer()),
-        constant(Constant::Value(Literal::Double(
-            crate::ir::Double::constant(1.0).unwrap(),
-        ))),
+        constant(double(1.0)),
         constant(Constant::Rule(rule(expr.clone()))),
         constant(Constant::Each(expr.clone())),
         constant(calc(None, None)),
@@ -215,4 +230,56 @@ fn the_kind_of_each_part_is_part_of_the_digest() {
         constant(Constant::List(vec![(None, integer())])),
         constant(Constant::List(vec![(Some("y".into()), integer())])),
     ]);
+}
+
+/// Two values that print alike and differ in type have two digests: `1L` and
+/// `1`, `c(1, 2)` and `list(1, 2)`, an ordered and an unordered factor of the
+/// same levels, and two structs whose fields hold equal values. One value at
+/// parameters of two types has two digests.
+#[test]
+fn the_type_of_a_constant_is_part_of_the_digest() {
+    let items = || {
+        let of = |x| Literal::Double(Double::constant(x).unwrap());
+        Literal::List([of(1.0), of(2.0)].into())
+    };
+    let vec_of_doubles = |min_length| FieldType::Vec {
+        element: Box::new(FieldType::Double(DoubleType::default())),
+        min_length,
+        max_length: None,
+        unique: false,
+    };
+    let factor = |ordered| {
+        let levels: Box<[Box<str>]> = ["a".into(), "b".into()].into();
+        let ty = FieldType::Factor {
+            levels,
+            ordered,
+            missing: false,
+        };
+        let read = Literal::from_tree(
+            &crate::tree::Tree::Array([crate::tree::Tree::Str("a".into())].into()),
+            &ty,
+            &crate::rules::NoLookup,
+        );
+        value(ty, read.unwrap())
+    };
+    let of_struct = |name| {
+        let ty = FieldType::Named { name: q(name) };
+        value(
+            ty,
+            Literal::Record([("x".into(), Literal::Integer(1))].into()),
+        )
+    };
+    let each = [
+        vec![integer(), double(1.0)],
+        vec![
+            value(vec_of_doubles(None), items()),
+            value(vec_of_doubles(Some(1)), items()),
+            Constant::List(vec![(None, double(1.0)), (None, double(2.0))]),
+        ],
+        vec![factor(true), factor(false)],
+        vec![of_struct("p::A"), of_struct("p::B")],
+    ];
+    for constants in each {
+        distinct(&constants.into_iter().map(constant).collect::<Vec<_>>());
+    }
 }

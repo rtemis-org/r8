@@ -349,6 +349,7 @@ fn r8_type_document(name: crate::utf8::Utf8) -> Result<Robj> {
         traits: Vec::new(),
         impls: Vec::new(),
         functions: Vec::new(),
+        workflows: Vec::new(),
     };
     Ok(doc.to_json(&*reg).map_err(|e| fail(e.to_string()))?.into())
 }
@@ -375,6 +376,7 @@ fn r8_function_document(name: crate::utf8::Utf8) -> Result<String> {
         traits: Vec::new(),
         impls: Vec::new(),
         functions: vec![def],
+        workflows: Vec::new(),
     };
     doc.to_json(&*reg).map_err(|e| fail(e.to_string()))
 }

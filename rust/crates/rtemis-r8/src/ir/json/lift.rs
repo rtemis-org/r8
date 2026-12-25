@@ -3,16 +3,19 @@
 //! the lookup of the writer ([`super::Mirrored::to_form`]).
 
 use super::forms::{
-    ColumnForm, ColumnName, DocumentForm, EnumForm, FieldForm, FieldTypeForm, FunctionForm,
-    ImplForm, ImplMethodForm, MethodForm, ParamDefForm, ParamForm, RequiredFieldForm,
-    ReturnTypeForm, RuleForm, StructForm, TableForm, TraitForm, TypeForm, TypedImplMethodForm,
-    VariantForm, VariantKindForm,
+    ArgumentForm, BranchForm, CalcForm, CalleeForm, ColumnForm, ColumnName, ConstantForm,
+    ConstantItemForm, DocumentForm, EnumForm, FieldForm, FieldTypeForm, FunctionForm, ImplForm,
+    ImplMethodForm, MethodForm, ParamDefForm, ParamForm, PathForm, QuestionForm, RequiredFieldForm,
+    ReturnTypeForm, RuleForm, StepArgumentForm, StepCallForm, StepForm, StepValueForm, StructForm,
+    TableForm, TraitForm, TypeForm, TypedImplMethodForm, VariantForm, VariantKindForm,
+    WorkflowForm,
 };
 use super::self_describing::forms;
 use crate::ir::{
-    ColumnDef, EnumDef, FieldDef, FieldType, FunctionDef, ImplDef, ImplMethod, IrDocument, Literal,
-    LiteralError, MethodDef, ParamDef, RequiredField, ReturnType, StructDef, TableDef, TraitDef,
-    TypeDef, VariantKind,
+    Action, Argument, Branch, Callee, ColumnDef, Constant, EnumDef, FieldDef, FieldType,
+    FunctionDef, ImplDef, ImplMethod, IrDocument, Literal, LiteralError, MethodDef, ParamDef,
+    QuestionDef, RequiredField, ReturnType, Step, StepCall, StepValue, StructDef, TableDef,
+    TraitDef, TypeDef, VariantKind, WorkflowDef,
 };
 use crate::rules::TypeLookup;
 use crate::tree::Tree;
@@ -51,6 +54,9 @@ impl Lift<'_> {
                 .collect::<Lifted<_>>()?,
             functions: (d.functions.iter())
                 .map(|f| self.function(f))
+                .collect::<Lifted<_>>()?,
+            workflows: (d.workflows.iter())
+                .map(|f| self.workflow(f))
                 .collect::<Lifted<_>>()?,
         })
     }
@@ -383,6 +389,132 @@ impl Lift<'_> {
                     })),
                 })
                 .collect::<Lifted<_>>()?,
+        })
+    }
+
+    pub(crate) fn workflow(&self, w: &WorkflowDef) -> Lifted<WorkflowForm> {
+        Ok(WorkflowForm {
+            name: w.name.clone(),
+            description: w.description.clone(),
+            params: self.params(&w.params)?,
+            positional: w.positional,
+            return_type: (w.return_type.as_ref())
+                .map(|t| self.field_type(t))
+                .transpose()?,
+            rules: w.rules.iter().map(RuleForm::of).collect(),
+            steps: (w.steps.iter())
+                .map(|s| self.step(s))
+                .collect::<Lifted<_>>()?,
+        })
+    }
+
+    fn step(&self, s: &Step) -> Lifted<StepForm> {
+        Ok(StepForm {
+            name: s.name.clone(),
+            value: match &s.value {
+                StepValue::Always(Action::Call(c)) => StepValueForm::Call(self.step_call(c)?),
+                StepValue::Always(Action::Question(q)) => {
+                    StepValueForm::Question(self.question(q)?)
+                }
+                StepValue::If {
+                    condition,
+                    then,
+                    otherwise,
+                } => StepValueForm::If {
+                    condition: condition.to_tree(),
+                    then: self.branch(then)?,
+                    otherwise: (otherwise.as_ref()).map(|b| self.branch(b)).transpose()?,
+                },
+            },
+        })
+    }
+
+    fn branch(&self, b: &Branch) -> Lifted<BranchForm> {
+        Ok(match b {
+            Branch::Action(Action::Call(c)) => BranchForm::Call(self.step_call(c)?),
+            Branch::Action(Action::Question(q)) => BranchForm::Question(self.question(q)?),
+            Branch::Earlier(p) => BranchForm::Earlier {
+                path: PathForm(p.clone()),
+            },
+        })
+    }
+
+    fn step_call(&self, c: &StepCall) -> Lifted<StepCallForm> {
+        let name = c.callee.qualified_name().clone();
+        Ok(StepCallForm {
+            callee: match &c.callee {
+                Callee::Function(_) => CalleeForm::Function { name },
+                Callee::Generic(_) => CalleeForm::Generic { name },
+                Callee::Struct(_) => CalleeForm::Struct { name },
+                Callee::Variant(_, variant) => CalleeForm::Variant {
+                    name,
+                    variant: variant.clone(),
+                },
+            },
+            args: self.arguments(&c.args)?,
+        })
+    }
+
+    fn question(&self, q: &QuestionDef) -> Lifted<QuestionForm> {
+        Ok(QuestionForm {
+            ty: self.field_type(&q.ty)?,
+            show: q.show.clone().map(PathForm),
+        })
+    }
+
+    fn arguments(&self, args: &[(Box<str>, Argument)]) -> Lifted<Vec<StepArgumentForm>> {
+        (args.iter())
+            .map(|(name, a)| {
+                Ok(StepArgumentForm {
+                    name: name.clone(),
+                    value: match a {
+                        Argument::Source(p) => ArgumentForm::Source {
+                            path: PathForm(p.clone()),
+                        },
+                        Argument::Constant(c) => ArgumentForm::Constant {
+                            constant: self.constant(c)?,
+                        },
+                        Argument::Function(q) => ArgumentForm::Function { name: q.clone() },
+                        Argument::Named(args) => ArgumentForm::Named {
+                            args: self.arguments(args)?,
+                        },
+                    },
+                })
+            })
+            .collect()
+    }
+
+    fn constant(&self, c: &Constant) -> Lifted<ConstantForm> {
+        Ok(match c {
+            Constant::Value { ty, value } => ConstantForm::Value {
+                ty: self.field_type(ty)?,
+                value: match value.to_tree(ty, self.lookup) {
+                    Err(_) if self.lenient => Tree::Null,
+                    t => t?,
+                },
+            },
+            Constant::Rule(r) => ConstantForm::Rule {
+                rule: RuleForm::of(r),
+            },
+            Constant::Calc(c) => ConstantForm::Calc(CalcForm {
+                expr: c.expr.to_tree(),
+                ty: c.ty.as_ref().map(|t| self.field_type(t)).transpose()?,
+                names: c.names.clone(),
+            }),
+            Constant::Each(e) => ConstantForm::Each { expr: e.to_tree() },
+            Constant::Type(t) => ConstantForm::Type {
+                ty: self.field_type(t)?,
+            },
+            Constant::List(items) => ConstantForm::List {
+                items: (items.iter())
+                    .map(|(name, c)| {
+                        Ok(ConstantItemForm {
+                            name: name.clone(),
+                            constant: self.constant(c)?,
+                        })
+                    })
+                    .collect::<Lifted<_>>()?,
+            },
         })
     }
 }

@@ -385,6 +385,13 @@ pub(crate) enum DeclErrorKind {
     /// `type_semi_structured()` is, with the problem, whose segments start at
     /// the value.
     ExtensionValueInvalid { key: String, error: Box<ValueError> },
+    /// The constant that a step of a workflow gives for the parameter `param`,
+    /// which its type refuses, with the problem, whose segments start at the
+    /// constant.
+    WorkflowConstant {
+        param: String,
+        error: Box<ValueError>,
+    },
     /// Two impls each more specific in one position.
     DispatchAmbiguous {
         r#trait: String,
@@ -678,6 +685,7 @@ impl DeclErrorKind {
             K::ParamDefault { .. } => "param_default",
             K::DefaultInvalid { .. } => "default_invalid",
             K::ExtensionValueInvalid { .. } => "extension_value_invalid",
+            K::WorkflowConstant { .. } => "workflow_constant",
             K::DispatchAmbiguous { .. } => "dispatch_ambiguous",
             K::ImplSealed { .. } => "impl_sealed",
             K::ImplOrphan { .. } => "impl_orphan",
@@ -1096,6 +1104,9 @@ impl DeclErrorKind {
             }
             K::ExtensionValueInvalid { key, error } => {
                 refused_value(&format!("the value of extension `{key}`"), key, error, s)
+            }
+            K::WorkflowConstant { param, error } => {
+                refused_value(&format!("the constant for `{param}`"), param, error, s)
             }
             K::DispatchAmbiguous {
                 r#trait,

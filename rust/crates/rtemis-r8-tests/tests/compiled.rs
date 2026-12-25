@@ -536,6 +536,7 @@ fn the_faults_of_defaults_follow_the_state_of_the_registry() {
         traits: Vec::new(),
         impls: Vec::new(),
         functions: Vec::new(),
+        workflows: Vec::new(),
     }]);
     let outer: TypeDef = common::from_value(json!({
         "kind": "struct", "name": "Outer", "description": "", "version": 1,

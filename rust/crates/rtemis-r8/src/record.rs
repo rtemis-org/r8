@@ -4,9 +4,8 @@
 //! A record is a header and a payload. The header holds the magic bytes
 //! `R8D\0`, the format version, the version of `rtemis-r8` that wrote it,
 //! and the CRC-32C of the payload, four bytes little-endian. The payload is a
-//! sequence of entries, each a declaration (a type, a trait, an impl, or a
-//! function) with
-//! the namespace it belongs to.
+//! sequence of entries, each a declaration (a type, a trait, an impl, a
+//! function, or a workflow) with the namespace it belongs to.
 //!
 //! The writer and the reader are written by hand over the IR types, so the code
 //! is the format. Every struct is destructured without `..`, every enum tag is
@@ -34,10 +33,12 @@ use crate::ir::{
     FieldDef, FieldType, FunctionDef, HostDefault, ImplDef, ImplMethod, IntegerType, Literal,
     Logic, MethodDef, Operator, Param, ParamDef, RequiredField, Resolve, ReturnType, RuleDef,
     SelfMarker, StructDef, TableDef, TraitDef, TypeDef, TypeRef, Typed, TypedImplMethod,
-    VariantDef, VariantKind,
+    VariantDef, VariantKind, WorkflowDef,
 };
 use crate::name::{MethodName, Name, QualifiedName};
 use crate::rules::read::{PathFound, ReadFault};
+
+mod workflow;
 
 /// The magic bytes that open a record.
 pub const MAGIC: [u8; 4] = *b"R8D\0";
@@ -70,6 +71,33 @@ pub enum Declaration {
     Impl(ImplDef),
     /// A function.
     Function(FunctionDef),
+    /// A workflow.
+    Workflow(WorkflowDef),
+}
+
+impl Declaration {
+    /// What the declaration declares: "type", "trait", "impl", "function", or
+    /// "workflow".
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Declaration::Type(_) => "type",
+            Declaration::Trait(_) => "trait",
+            Declaration::Impl(_) => "impl",
+            Declaration::Function(_) => "function",
+            Declaration::Workflow(_) => "workflow",
+        }
+    }
+
+    /// The name that the declaration declares; an impl declares none.
+    pub fn name(&self) -> Option<&Name> {
+        match self {
+            Declaration::Type(t) => Some(t.name()),
+            Declaration::Trait(t) => Some(&t.name),
+            Declaration::Function(f) => Some(&f.name),
+            Declaration::Workflow(w) => Some(&w.name),
+            Declaration::Impl(_) => None,
+        }
+    }
 }
 
 /// One entry of a record: a declaration and its namespace.
@@ -105,6 +133,8 @@ pub enum DeclarationRef<'a> {
     Impl(&'a ImplDef),
     /// A function.
     Function(&'a FunctionDef),
+    /// A workflow.
+    Workflow(&'a WorkflowDef),
 }
 
 /// Why a record could not be read.
@@ -1346,6 +1376,10 @@ pub fn encode<'a>(entries: impl IntoIterator<Item = (&'a Name, DeclarationRef<'a
                 payload.u8(3);
                 w_function(&mut payload, f);
             }
+            DeclarationRef::Workflow(f) => {
+                payload.u8(4);
+                workflow::w_workflow(&mut payload, f);
+            }
         }
     }
     let mut out = W(Vec::with_capacity(payload.0.len() + 24));
@@ -1705,21 +1739,22 @@ fn r_logic_tree(r: &mut R) -> Res<Logic> {
             ),
             5 => Logic::String(r.str()?.into()),
             6 => Logic::Array(r.seq(1, r_logic_tree)?.into_boxed_slice()),
-            // A path: its count of names, then each name.
-            7 => {
-                let names = r.seq(1, |r| r.str())?;
-                let path = crate::ir::FieldPath::new(&names).map_err(|e| match e {
-                    ReadFault::Path(PathFound::Name(n)) => RecordError::Name(n),
-                    _ => RecordError::Tag("path", 7),
-                })?;
-                Logic::Path(path)
-            }
+            7 => Logic::Path(r_path(r)?),
             8 => Logic::Call {
                 op: operator_of(r.u8()?)?,
                 args: r.seq(1, r_logic_tree)?.into_boxed_slice(),
             },
             t => return Err(RecordError::Tag("expression", t)),
         })
+    })
+}
+
+/// A path: its count of names, then each name.
+fn r_path(r: &mut R) -> Res<crate::ir::FieldPath> {
+    let names = r.seq(1, |r| r.str())?;
+    crate::ir::FieldPath::new(&names).map_err(|e| match e {
+        ReadFault::Path(PathFound::Name(n)) => RecordError::Name(n),
+        _ => RecordError::Tag("path", 0),
     })
 }
 
@@ -2370,6 +2405,7 @@ fn r_payload(r: &mut R) -> Res<Vec<Entry>> {
             1 => Declaration::Trait(r_trait(r)?),
             2 => Declaration::Impl(r_impl(r)?),
             3 => Declaration::Function(r_function(r)?),
+            4 => Declaration::Workflow(workflow::r_workflow(r)?),
             t => return Err(RecordError::Tag("declaration", t)),
         };
         Ok(Entry {

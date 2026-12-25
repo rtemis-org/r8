@@ -10,10 +10,11 @@ use std::path::{Path, PathBuf};
 
 use rtemis_r8::identity::{Digest, declaration_hash};
 use rtemis_r8::ir::{
-    BaseElement, BaseShape, Bound, CharacterType, ClassSystem, ColumnDef, DoubleType, FieldDef,
-    FieldType, HostDefault, ImplDef, ImplMethod, IntegerType, IrDocument, Literal, MethodDef,
-    Param, ParamDef, RequiredField, Resolve, ReturnType, RuleDef, SelfMarker, StructDef, TraitDef,
-    TypeDef, TypeRef, TypedImplMethod,
+    Action, Argument, BaseElement, BaseShape, Bound, Callee, CharacterType, ClassSystem, ColumnDef,
+    Constant, DoubleType, FieldDef, FieldType, HostDefault, ImplDef, ImplMethod, IntegerType,
+    IrDocument, Literal, MethodDef, Param, ParamDef, RequiredField, Resolve, ReturnType, RuleDef,
+    SelfMarker, Step, StepCall, StepValue, StructDef, TraitDef, TypeDef, TypeRef, TypedImplMethod,
+    WorkflowDef,
 };
 use rtemis_r8::name::{MethodName, Name, QualifiedName};
 use rtemis_r8::record::{self, Declaration, DeclarationRef, Entry, RecordError};
@@ -91,6 +92,11 @@ fn entries_of(doc: &IrDocument) -> Vec<(&Name, DeclarationRef<'_>)> {
                 .iter()
                 .map(|f| (ns, DeclarationRef::Function(f))),
         )
+        .chain(
+            doc.workflows
+                .iter()
+                .map(|w| (ns, DeclarationRef::Workflow(w))),
+        )
         .collect()
 }
 
@@ -103,6 +109,7 @@ fn document_of(ns: &Name, entries: &[Entry]) -> IrDocument {
         traits: Vec::new(),
         impls: Vec::new(),
         functions: Vec::new(),
+        workflows: Vec::new(),
     };
     for e in entries {
         match &e.declaration {
@@ -110,6 +117,7 @@ fn document_of(ns: &Name, entries: &[Entry]) -> IrDocument {
             Declaration::Trait(t) => doc.traits.push(t.clone()),
             Declaration::Impl(i) => doc.impls.push(i.clone()),
             Declaration::Function(f) => doc.functions.push(f.clone()),
+            Declaration::Workflow(w) => doc.workflows.push(w.clone()),
         }
     }
     doc
@@ -659,6 +667,66 @@ fn sample_table() -> TypeDef {
     .unwrap()
 }
 
+/// A workflow of every kind of step, callee, argument, and constant, with each
+/// optional member present and absent.
+fn sample_workflow() -> WorkflowDef {
+    let x = json!({"kind": "source", "path": ["x"]});
+    let below = json!({"<": [{"val": ["age"]}, {"$integer": 9}]});
+    let double = json!({"kind": "double"});
+    let one = json!({"kind": "value", "type": double, "value": 1});
+    let constant = |name: &str, constant: Value| json!({"name": name, "value": {"kind": "constant", "constant": constant}});
+    let call = |kind: &str, name: &str, args: Value| json!({"kind": "call", "callee": {"kind": kind, "name": name}, "args": args});
+    common::from_value(
+        json!({
+            "name": "clean",
+            "description": "Cleans a table.",
+            "params": [
+                {"name": "x", "type": {"kind": "table", "columns": [], "open": true}},
+                {"name": "strict", "type": {"kind": "logical"}, "default": true}
+            ],
+            "positional": 1,
+            "return_type": {"kind": "option", "inner": double},
+            "rules": [{"invariant": {"val": ["strict"]}, "id": "STRICT"}],
+            "steps": [
+                {"name": "kept", "value": call("function", "ns::clip", json!([
+                    {"name": "x", "value": {"kind": "source", "path": ["x", "age"]}},
+                    constant("na.rm", json!({"kind": "value", "type": {"kind": "logical"}, "value": false})),
+                    constant("none", json!({"kind": "value",
+                        "type": {"kind": "option", "inner": double}, "value": null})),
+                    constant("where", json!({"kind": "rule",
+                        "rule": {"invariant": below, "when": below, "description": "Young."}})),
+                    constant("new", json!({"kind": "calc", "expr": below,
+                        "type": {"kind": "logical"}, "names": ["young"]})),
+                    constant("bare", json!({"kind": "calc", "expr": below})),
+                    constant("columns", json!({"kind": "each", "expr": below})),
+                    constant("type", json!({"kind": "type", "type": double})),
+                    constant("list", json!({"kind": "list", "items": [
+                        {"name": "a", "constant": one},
+                        {"constant": {"kind": "list", "items": []}}
+                    ]}))
+                ]))},
+                {"name": "mapped", "value": call("generic", "R8::map", json!([
+                    {"name": "x", "value": x},
+                    {"name": "f", "value": {"kind": "function", "name": "ns::clip"}},
+                    {"name": "...", "value": {"kind": "named", "args": [
+                        {"name": "lo", "value": x}, constant("hi", one)
+                    ]}}
+                ]))},
+                {"name": "asked", "value": {"kind": "if", "condition": {"val": ["strict"]},
+                    "then": {"kind": "question", "type": {"kind": "logical"}, "show": ["kept"]}}},
+                {"name": "bare", "value": {"kind": "question", "type": {"kind": "logical"}}},
+                {"name": "built", "value": {"kind": "if", "condition": {"val": ["bare"]},
+                    "then": call("struct", "ns::Sample", json!([])),
+                    "otherwise": {"kind": "earlier", "path": ["kept", "age"]}}},
+                {"name": "last", "value": {"kind": "call",
+                    "callee": {"kind": "variant", "name": "ns::E", "variant": "V"}}}
+            ]
+        }),
+        &rtemis_r8::rules::NoLookup,
+    )
+    .unwrap()
+}
+
 fn sample_record() -> (Name, Vec<Entry>) {
     let ns = name("ns");
     let mut entries = vec![
@@ -707,6 +775,10 @@ fn sample_record() -> (Name, Vec<Entry>) {
             ),
         });
     }
+    entries.push(Entry {
+        namespace: ns.clone(),
+        declaration: Declaration::Workflow(sample_workflow()),
+    });
     (ns, entries)
 }
 
@@ -719,6 +791,7 @@ fn encode_entries(entries: &[Entry]) -> Vec<u8> {
                 Declaration::Trait(t) => DeclarationRef::Trait(t),
                 Declaration::Impl(i) => DeclarationRef::Impl(i),
                 Declaration::Function(f) => DeclarationRef::Function(f),
+                Declaration::Workflow(w) => DeclarationRef::Workflow(w),
             },
         )
     }))
@@ -1139,9 +1212,67 @@ fn a_record_of_declarations_is_refused_with_its_reason() {
         traits: Vec::new(),
         impls: Vec::new(),
         functions: Vec::new(),
+        workflows: Vec::new(),
     }]);
     let bytes = declaration_record(&outer, &alone);
     assert_eq!(record::decode(&bytes).unwrap().len(), 1);
     let hash = declaration_hash(&outer, &alone);
     assert!(read_declaration_record(&bytes, &outer, hash).is_ok());
+}
+
+/// A question's flags that this version of the record does not define are
+/// refused, the bits reserved for who answers and for a vote among them.
+#[test]
+fn the_reserved_flags_of_a_question_are_refused() {
+    let def: WorkflowDef = common::from_value(
+        json!({"name": "w", "params": [], "steps": [
+            {"name": "a", "value": {"kind": "question", "type": {"kind": "logical"}}}
+        ]}),
+        &rtemis_r8::rules::NoLookup,
+    )
+    .unwrap();
+    let ns = name("ns");
+    // The question is the record's last part, and its flags the last byte.
+    let bytes = record::encode([(&ns, DeclarationRef::Workflow(&def))]);
+    assert!(record::decode(&bytes).is_ok());
+    for flags in [1, 2] {
+        let mut b = bytes.clone();
+        *b.last_mut().unwrap() = flags;
+        assert_eq!(
+            record::decode(&reseal(b)),
+            Err(RecordError::Tag("question", flags))
+        );
+    }
+}
+
+/// A constant list and the arguments of a map nest at most as deep as every
+/// other tree of a record.
+#[test]
+fn a_workflow_that_nests_too_deep_is_refused() {
+    let of = |argument: Argument| WorkflowDef {
+        name: name("w"),
+        description: String::new(),
+        params: Vec::new(),
+        positional: None,
+        return_type: None,
+        rules: Vec::new(),
+        steps: vec![Step {
+            name: name("a"),
+            value: StepValue::Always(Action::Call(StepCall {
+                callee: Callee::Function(q("ns::f")),
+                args: vec![("x".into(), argument)],
+            })),
+        }],
+    };
+    let mut list = Constant::List(Vec::new());
+    let mut named = Argument::Named(Vec::new());
+    for _ in 0..200 {
+        list = Constant::List(vec![(None, list)]);
+        named = Argument::Named(vec![("x".into(), named)]);
+    }
+    let ns = name("ns");
+    for def in [of(Argument::Constant(list)), of(named)] {
+        let bytes = record::encode([(&ns, DeclarationRef::Workflow(&def))]);
+        assert_eq!(record::decode(&bytes), Err(RecordError::Depth));
+    }
 }

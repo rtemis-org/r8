@@ -40,6 +40,13 @@
         "$ref": "#/$defs/FunctionDef"
       },
       "description": "The functions."
+    },
+    "workflows": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/WorkflowDef"
+      },
+      "description": "The workflows."
     }
   },
   "required": [
@@ -2000,6 +2007,628 @@
         }
       ],
       "description": "What a function requires of its parameters' types."
+    },
+    "WorkflowDef": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/Name",
+          "description": "The workflow's name."
+        },
+        "description": {
+          "type": "string",
+          "description": "The workflow's description.",
+          "default": ""
+        },
+        "params": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ParamDef"
+          },
+          "description": "The parameters, in order, each with a type; none dispatches, and none\nis `...`."
+        },
+        "positional": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0,
+          "description": "The number of parameters, from the first, that an argument matches\nby its position or by its name, as for a function. Absent, every\nparameter is positional."
+        },
+        "return_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FieldType"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The type of the workflow's result as the declaration states it.\nAbsent, the result has the type of the last step."
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RuleDef"
+          },
+          "description": "The rules over the parameters, which every call satisfies after each\nargument satisfies its type."
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Step"
+          },
+          "description": "The steps, in the order of the body's lines. The value of the last is\nthe workflow's result."
+        }
+      },
+      "required": [
+        "name",
+        "params",
+        "steps"
+      ],
+      "description": "`new_workflow()`: a workflow, called by its name with typed arguments."
+    },
+    "Step": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/Name",
+          "description": "The step's name."
+        },
+        "value": {
+          "$ref": "#/$defs/StepValue",
+          "description": "What gives the step its value."
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ],
+      "description": "A step of a workflow: a line of its body, `name <- value`."
+    },
+    "StepValue": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "call"
+            },
+            "callee": {
+              "$ref": "#/$defs/Callee",
+              "description": "What the step calls."
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/StepArgument"
+              },
+              "description": "The arguments that the call gives, in the order that the callee\ndeclares; an argument that the callee's `...` takes follows the others."
+            }
+          },
+          "required": [
+            "kind",
+            "callee"
+          ],
+          "description": "A call."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "question"
+            },
+            "type": {
+              "$ref": "#/$defs/FieldType",
+              "description": "The type of the answer."
+            },
+            "show": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FieldPath"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What the question shows: the name of a parameter or of an earlier\nstep, then the names of the fields that lead to the value."
+            }
+          },
+          "required": [
+            "kind",
+            "type"
+          ],
+          "description": "A question."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "if"
+            },
+            "condition": {
+              "$ref": "#/$defs/Logic",
+              "description": "The condition, over the parameters and the earlier steps, which\ngives one logical."
+            },
+            "then": {
+              "$ref": "#/$defs/Branch",
+              "description": "What gives the value where the condition holds."
+            },
+            "otherwise": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Branch"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What gives the value where the condition does not hold. Without\nit, the step is then absent."
+            }
+          },
+          "required": [
+            "kind",
+            "condition",
+            "then"
+          ],
+          "description": "`if (condition) then else otherwise`."
+        }
+      ],
+      "description": "What gives a step its value."
+    },
+    "Callee": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "function"
+            },
+            "name": {
+              "$ref": "#/$defs/QualifiedName",
+              "description": "The function's qualified name."
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "description": "A typed function."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "generic"
+            },
+            "name": {
+              "$ref": "#/$defs/QualifiedName",
+              "description": "The trait's qualified name."
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "description": "A generic, by the name of its trait."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "struct"
+            },
+            "name": {
+              "$ref": "#/$defs/QualifiedName",
+              "description": "The struct's qualified name."
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "description": "The constructor of a struct."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "variant"
+            },
+            "name": {
+              "$ref": "#/$defs/QualifiedName",
+              "description": "The enum's qualified name."
+            },
+            "variant": {
+              "$ref": "#/$defs/Name",
+              "description": "The variant's name."
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "variant"
+          ],
+          "description": "The constructor of an enum's variant."
+        }
+      ],
+      "description": "What a step calls, by its qualified name."
+    },
+    "StepArgument": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The full name of the parameter or of the field."
+        },
+        "value": {
+          "$ref": "#/$defs/Argument",
+          "description": "What the call gives for it."
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ],
+      "description": "An argument of a step's call, by its name."
+    },
+    "Argument": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "source"
+            },
+            "path": {
+              "$ref": "#/$defs/FieldPath",
+              "description": "The name of the parameter or of the step, then the names of the\nfields that lead to the value."
+            }
+          },
+          "required": [
+            "kind",
+            "path"
+          ],
+          "description": "The value of a parameter or of an earlier step, or of a field of one."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "constant"
+            },
+            "constant": {
+              "$ref": "#/$defs/Constant",
+              "description": "The constant."
+            }
+          },
+          "required": [
+            "kind",
+            "constant"
+          ],
+          "description": "A constant."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "function"
+            },
+            "name": {
+              "$ref": "#/$defs/QualifiedName",
+              "description": "The function's qualified name."
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "description": "The typed function that `map` calls for each item."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "named"
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/StepArgument"
+              },
+              "description": "The arguments, each by the name of its parameter."
+            }
+          },
+          "required": [
+            "kind",
+            "args"
+          ],
+          "description": "The further arguments that `map` gives that function."
+        }
+      ],
+      "description": "What a call gives for a parameter."
+    },
+    "FieldPath": {
+      "description": "The path of a value: a name, then the names of the fields that lead to the value.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ColumnName"
+      },
+      "minItems": 1
+    },
+    "Constant": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "value"
+            },
+            "type": {
+              "$ref": "#/$defs/FieldType",
+              "description": "The value's type."
+            },
+            "value": {
+              "description": "The value in the document form of its type."
+            }
+          },
+          "required": [
+            "kind",
+            "type",
+            "value"
+          ],
+          "description": "A value."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "rule"
+            },
+            "rule": {
+              "$ref": "#/$defs/RuleDef",
+              "description": "The rule."
+            }
+          },
+          "required": [
+            "kind",
+            "rule"
+          ],
+          "description": "`rule()`."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "calc"
+            },
+            "expr": {
+              "$ref": "#/$defs/Logic",
+              "description": "The expression, over the columns of a table."
+            },
+            "type": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FieldType"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The type of the computed columns, where the declaration states it."
+            },
+            "names": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "type": "string"
+              },
+              "description": "The names of the computed columns, where the declaration states them."
+            }
+          },
+          "required": [
+            "kind",
+            "expr"
+          ],
+          "description": "`calc()`."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "each"
+            },
+            "expr": {
+              "$ref": "#/$defs/Logic",
+              "description": "The expression."
+            }
+          },
+          "required": [
+            "kind",
+            "expr"
+          ],
+          "description": "`each()`: a selection of columns, held as the expression that `calc()`\nholds for it."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "type"
+            },
+            "type": {
+              "$ref": "#/$defs/FieldType",
+              "description": "The type."
+            }
+          },
+          "required": [
+            "kind",
+            "type"
+          ],
+          "description": "`type_*()`."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "list"
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ConstantItem"
+              },
+              "description": "The items, in order."
+            }
+          },
+          "required": [
+            "kind",
+            "items"
+          ],
+          "description": "`list()`."
+        }
+      ],
+      "description": "A constant of a workflow's body."
+    },
+    "ConstantItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The item's name, where it has one."
+        },
+        "constant": {
+          "$ref": "#/$defs/Constant",
+          "description": "The item."
+        }
+      },
+      "required": [
+        "constant"
+      ],
+      "description": "An item of a constant `list()`."
+    },
+    "Branch": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "call"
+            },
+            "callee": {
+              "$ref": "#/$defs/Callee",
+              "description": "What the step calls."
+            },
+            "args": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/StepArgument"
+              },
+              "description": "The arguments that the call gives, in the order that the callee\ndeclares; an argument that the callee's `...` takes follows the others."
+            }
+          },
+          "required": [
+            "kind",
+            "callee"
+          ],
+          "description": "A call."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "question"
+            },
+            "type": {
+              "$ref": "#/$defs/FieldType",
+              "description": "The type of the answer."
+            },
+            "show": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FieldPath"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What the question shows: the name of a parameter or of an earlier\nstep, then the names of the fields that lead to the value."
+            }
+          },
+          "required": [
+            "kind",
+            "type"
+          ],
+          "description": "A question."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "earlier"
+            },
+            "path": {
+              "$ref": "#/$defs/FieldPath",
+              "description": "The step's name, then the names of the fields that lead to the\nvalue."
+            }
+          },
+          "required": [
+            "kind",
+            "path"
+          ],
+          "description": "The value of an earlier step or of a field of one."
+        }
+      ],
+      "description": "A side of a condition: what gives the step its value there."
     }
   }
 }

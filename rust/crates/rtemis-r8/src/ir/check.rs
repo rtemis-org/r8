@@ -2116,6 +2116,7 @@ pub fn check_column_type(ty: &FieldType) -> Vec<DeclError> {
         traits: Vec::new(),
         impls: Vec::new(),
         functions: Vec::new(),
+        workflows: Vec::new(),
     };
     let mut c = Checker {
         doc: &doc,
@@ -2323,6 +2324,24 @@ pub(crate) fn extension_value_invalid_error(
         format!("{path}{}", error.path),
         K::ExtensionValueInvalid {
             key: key.to_string(),
+            error: Box::new(error),
+        },
+    )
+}
+
+/// `(path, param, error) -> DeclError`: `workflow_constant` for the constant at
+/// `path` that a step of a workflow gives for the parameter `param`, which has
+/// no literal of its type, at the place of the problem `error` within it.
+pub(crate) fn workflow_constant_error(
+    path: &str,
+    param: &str,
+    error: super::LiteralError,
+) -> DeclError {
+    let error = error.into_value_error();
+    DeclError::of_kind(
+        format!("{path}{}", error.path),
+        K::WorkflowConstant {
+            param: param.to_string(),
             error: Box::new(error),
         },
     )

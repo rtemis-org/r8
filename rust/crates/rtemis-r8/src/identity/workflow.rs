@@ -25,7 +25,7 @@
 //! | | 1 a constant | the constant |
 //! | | 2 a function | its qualified name |
 //! | | 3 named arguments | a count, then each its name and the argument |
-//! | Constant | 0 a value | its literal |
+//! | Constant | 0 a value | its type, then its literal |
 //! | | 1 a rule | the rule |
 //! | | 2 a `calc()` | its expression, its optional type, its optional names (a count, then each) |
 //! | | 3 an `each()` | its expression |
@@ -148,8 +148,9 @@ impl Form {
 
     fn constant(&mut self, constant: &Constant) {
         match constant {
-            Constant::Value(value) => {
+            Constant::Value { ty, value } => {
                 self.u8(0);
+                self.field_type(ty);
                 self.literal(value);
             }
             Constant::Rule(rule) => {

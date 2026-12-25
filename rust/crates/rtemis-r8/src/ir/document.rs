@@ -5,6 +5,7 @@
 
 use super::check::DeclError;
 use super::decl::{EnumDef, FunctionDef, ImplDef, StructDef, TableDef, TraitDef};
+use super::workflow::WorkflowDef;
 use crate::name::Name;
 use crate::rules::TypeLookup;
 
@@ -57,6 +58,8 @@ pub struct IrDocument {
     pub impls: Vec<ImplDef>,
     /// The functions.
     pub functions: Vec<FunctionDef>,
+    /// The workflows.
+    pub workflows: Vec<WorkflowDef>,
 }
 
 /// Why a document could not be read.

@@ -467,6 +467,7 @@ fn ir_documents(
                 traits: Vec::new(),
                 impls: Vec::new(),
                 functions: Vec::new(),
+                workflows: Vec::new(),
             }),
         }
     }

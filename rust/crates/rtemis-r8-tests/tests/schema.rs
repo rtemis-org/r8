@@ -36,6 +36,115 @@ fn with_fields(fields: Value) -> Value {
     })
 }
 
+/// The document of a workflow whose one step, `a`, has the value `value`.
+fn with_step(value: Value) -> Value {
+    json!({
+        "$ir": 1, "namespace": "ns",
+        "workflows": [{"name": "w", "params": [], "steps": [{"name": "a", "value": value}]}]
+    })
+}
+
+/// [`with_step`] of a call that gives `argument` for its parameter `x`.
+fn with_argument(argument: Value) -> Value {
+    with_step(json!({
+        "kind": "call", "callee": {"kind": "function", "name": "ns::f"},
+        "args": [{"name": "x", "value": argument}]
+    }))
+}
+
+/// [`with_argument`] of the constant `constant`.
+fn with_constant(constant: Value) -> Value {
+    with_argument(json!({"kind": "constant", "constant": constant}))
+}
+
+/// Each case is a document of a workflow.
+fn workflow_cases() -> Vec<(&'static str, Value)> {
+    let logical = json!({"kind": "logical"});
+    let question = json!({"kind": "question", "type": logical});
+    let a = json!({"val": ["a"]});
+    vec![
+        ("a question", with_step(question.clone())),
+        (
+            "a question with a member it lacks",
+            with_step(json!({"kind": "question", "type": logical, "voting": "majority"})),
+        ),
+        (
+            "a condition",
+            with_step(json!({"kind": "if", "condition": a, "then": question})),
+        ),
+        (
+            "a condition without a side",
+            with_step(json!({"kind": "if", "condition": a})),
+        ),
+        (
+            "a condition as a side",
+            with_step(json!({"kind": "if", "condition": a,
+                "then": {"kind": "if", "condition": a, "then": question}})),
+        ),
+        (
+            "an earlier step as a side",
+            with_step(json!({"kind": "if", "condition": a, "then": question,
+                "otherwise": {"kind": "earlier", "path": ["b", "x y"]}})),
+        ),
+        (
+            "an earlier step outside a condition",
+            with_step(json!({"kind": "earlier", "path": ["b"]})),
+        ),
+        (
+            "a variant without its name",
+            with_step(json!({"kind": "call", "callee": {"kind": "variant", "name": "ns::E"}})),
+        ),
+        (
+            "a source",
+            with_argument(json!({"kind": "source", "path": ["b"]})),
+        ),
+        (
+            "a path of no name",
+            with_argument(json!({"kind": "source", "path": []})),
+        ),
+        (
+            "a path of a name that no column takes",
+            with_argument(json!({"kind": "source", "path": ["$b"]})),
+        ),
+        (
+            "an argument of an unknown kind",
+            with_argument(json!({"kind": "workflow", "name": "ns::w"})),
+        ),
+        (
+            "a constant value",
+            with_constant(json!({"kind": "value", "type": logical, "value": true})),
+        ),
+        (
+            "a constant null",
+            with_constant(json!({"kind": "value",
+                "type": {"kind": "option", "inner": logical}, "value": null})),
+        ),
+        (
+            "a constant value without its type",
+            with_constant(json!({"kind": "value", "value": true})),
+        ),
+        (
+            "a constant type without its value",
+            with_constant(json!({"kind": "value", "type": logical})),
+        ),
+        (
+            "a constant list",
+            with_constant(json!({"kind": "list", "items": [
+                {"name": "n", "constant": {"kind": "type", "type": logical}},
+                {"constant": {"kind": "calc", "expr": a, "names": ["y"]}}
+            ]})),
+        ),
+        (
+            "a constant list of bare items",
+            with_constant(json!({"kind": "list", "items": [{"kind": "each", "expr": a}]})),
+        ),
+        (
+            "a workflow without steps",
+            json!({"$ir": 1, "namespace": "ns", "workflows": [{"name": "w", "params": []}]}),
+        ),
+    ]
+}
+
 /// Each case is a document and whether the reader accepts it.
 fn cases() -> Vec<(&'static str, Value)> {
     vec![
@@ -286,7 +395,7 @@ fn schema_and_reader_agree() {
     let validator = jsonschema::validator_for(&schema()).expect("the schema compiles");
     let mut disagreements = Vec::new();
     let (mut accepted, mut rejected) = (0, 0);
-    for (label, doc) in cases() {
+    for (label, doc) in cases().into_iter().chain(workflow_cases()) {
         let read = IrDocument::from_json(&doc.to_string(), &rtemis_r8::rules::NoLookup).is_ok();
         let valid = validator.is_valid(&doc);
         if read {
@@ -323,4 +432,55 @@ fn a_default_its_type_refuses_passes_the_schema() {
         }
         other => panic!("expected a refused default, got {other:?}"),
     }
+}
+
+/// A constant that its type refuses passes the schema, and the reader refuses
+/// it as `workflow_constant` at its place, by the name of its parameter; a
+/// refused constant within a list is at its own place.
+#[test]
+fn a_constant_its_type_refuses_passes_the_schema() {
+    let validator = jsonschema::validator_for(&schema()).expect("the schema compiles");
+    let text = json!({"kind": "value", "type": {"kind": "integer"}, "value": "x"});
+    let list = json!({"kind": "list", "items": [{"constant": text}]});
+    let argument = "/workflows/0/steps/0/value/args/0/value/constant";
+    for (constant, below) in [(text, "/value"), (list, "/items/0/constant/value")] {
+        let doc = with_constant(constant);
+        assert!(validator.is_valid(&doc));
+        match IrDocument::from_json(&doc.to_string(), &rtemis_r8::rules::NoLookup) {
+            Err(rtemis_r8::ir::ReadError::Declaration(problems)) => {
+                assert_eq!(problems.len(), 1);
+                assert_eq!(problems[0].code, "workflow_constant");
+                assert_eq!(problems[0].path, format!("{argument}{below}"));
+                let message = problems[0].message_in(&rtemis_r8::problem::Neutral);
+                assert!(
+                    message.starts_with("the constant for `x` must be an integer, not"),
+                    "{message}"
+                );
+            }
+            other => panic!("expected a refused constant, got {other:?}"),
+        }
+    }
+}
+
+/// A whole number written `1` or `1.0` is one constant of `type_double()`, and
+/// a document reads a struct's constant by the type that it declares.
+#[test]
+fn a_constant_reads_in_the_stored_form_of_its_type() {
+    let read =
+        |doc: Value| IrDocument::from_json(&doc.to_string(), &rtemis_r8::rules::NoLookup).unwrap();
+    let of =
+        |x: Value| with_constant(json!({"kind": "value", "type": {"kind": "double"}, "value": x}));
+    let (one, whole) = (read(of(json!(1))), read(of(json!(1.0))));
+    assert_eq!(one, whole);
+    let digest = |d: &IrDocument| rtemis_r8::identity::workflow_digest(&d.workflows[0]);
+    assert_eq!(digest(&one), digest(&whole));
+
+    let mut doc = with_constant(
+        json!({"kind": "value", "type": {"kind": "named", "name": "ns::T"}, "value": {"n": 1}}),
+    );
+    doc["types"] = with_fields(json!([field("n", json!({"kind": "integer"}))]))["types"].clone();
+    let doc = read(doc);
+    let text = doc.to_json(&rtemis_r8::rules::NoLookup).unwrap();
+    let again = IrDocument::from_json(&text, &rtemis_r8::rules::NoLookup).unwrap();
+    assert_eq!(doc, again);
 }
