@@ -18,7 +18,9 @@ use rtemis_r8::text::escape_controls;
 use rtemis_r8_shell::{Highlight, Session, editing};
 use signal_hook::consts::SIGINT;
 
-use crate::interrupt::{Ended, guarded, listen, or_else};
+#[cfg(unix)]
+use crate::interrupt::end_with_terminal;
+use crate::interrupt::{Ended, guarded, listen, or_else, within_terminal};
 use crate::menu::Completions;
 use crate::system::System;
 use crate::{fault_text, print_line, print_message, run};
@@ -137,6 +139,8 @@ impl Mode {
 /// but where `quiet`, at `TERM=dumb`, and where the output is no terminal.
 pub fn prompt(quiet: bool) {
     listen(&[SIGINT]);
+    #[cfg(unix)]
+    end_with_terminal();
     let dumb = std::env::var_os("TERM").is_some_and(|t| t == "dumb");
     if !quiet && !dumb && io::stdout().is_terminal() {
         print_line(crate::banner::banner(crate::width(), crate::colors()));
@@ -259,7 +263,7 @@ fn answer(session: &mut Session, system: &mut System, text: &str) {
             "`{command}` must be a command of the shell, such as `:help` or `:save`."
         )),
         _ => {
-            run(session, text, true);
+            within_terminal(|| run(session, text, true));
         }
     }
 }

@@ -25,8 +25,20 @@ impl Screen {
 
     /// `r8` with `options`, at a terminal of the kind `term`.
     fn of(term: &str, options: &str, directory: &std::path::Path, width: usize) -> Screen {
+        Screen::after("", term, options, directory, width)
+    }
+
+    /// `r8` as [`Screen::of()`] starts it, in the shell that ran `first`, whose process
+    /// r8 takes.
+    fn after(
+        first: &str,
+        term: &str,
+        options: &str,
+        directory: &std::path::Path,
+        width: usize,
+    ) -> Screen {
         let r8 = env!("CARGO_BIN_EXE_r8");
-        let line = format!("stty rows 40 cols {width} && exec '{r8}' {options}");
+        let line = format!("{first}stty rows 40 cols {width} && exec '{r8}' {options}");
         let mut script = Command::new("script");
         match cfg!(target_os = "macos") {
             true => script.args(["-q", "/dev/null", "sh", "-c", &line]),
@@ -151,6 +163,59 @@ fn ctrl_c_ends_a_statement_and_no_session() {
     screen.wait_for("4000");
     screen.press(":quit\n");
     drop(screen);
+    std::fs::remove_dir_all(&directory).expect("the directory");
+}
+
+/// r8 ends with its terminal, also where the program that started it ignores SIGHUP: while
+/// it asks the terminal for the place of the cursor, at the prompt, in an open statement, and while a statement runs.
+#[test]
+fn r8_ends_when_its_terminal_closes() {
+    let directory = std::env::temp_dir().join(format!("r8-closed-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let rows = (0..4_000).map(|i| format!("1,{i}\n"));
+    let text = std::iter::once("k,x\n".to_string()).chain(rows);
+    std::fs::write(directory.join("x.csv"), text.collect::<String>()).expect("a file");
+    let long = "read_table(\"x.csv\") |> join(read_table(\"x.csv\"), by = [\"k\"], \
+                relationship = \"many_to_many\", suffix_y = \"_y\") |> sort([\"x\"])";
+    for first in ["", "trap '' HUP; "] {
+        for term in ["xterm", "dumb"] {
+            for (keys, shown) in [
+                ("", "asks"),
+                ("", ""),
+                ("a = [1,\r", "  > "),
+                (long, "many_to_many"),
+            ] {
+                let first = format!("echo $$ > pid; {first}");
+                let mut screen = Screen::after(&first, term, "-q", &directory, 250);
+                // The terminal gives the place of the cursor where its output is read.
+                if shown != "asks" {
+                    screen.wait_for("r8> ");
+                    screen.press(keys);
+                    screen.wait_for(shown);
+                }
+                if keys == long {
+                    screen.press("\r");
+                }
+                std::thread::sleep(Duration::from_millis(300));
+                let id = std::fs::read_to_string(directory.join("pid")).expect("the process");
+                let signal = |option: &str| {
+                    let mut kill = Command::new("kill");
+                    kill.args([option, id.trim()]).stderr(Stdio::null());
+                    kill.status().expect("the program kill").success()
+                };
+                assert!(signal("-0"), "r8 runs before its terminal closes");
+                drop(screen);
+                let closed = Instant::now();
+                while signal("-0") {
+                    if closed.elapsed() > Duration::from_secs(5) {
+                        signal("-9");
+                        panic!("r8 outlives its terminal: {first:?}, {term}, {keys:?}");
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
+        }
+    }
     std::fs::remove_dir_all(&directory).expect("the directory");
 }
 
