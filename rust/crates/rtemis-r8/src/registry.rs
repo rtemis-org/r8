@@ -978,7 +978,8 @@ impl Registry {
 
     /// The outcome of the type declaration `def` in the namespace `ns`, of which
     /// `Registry::declare_type()` makes its answer.
-    pub(crate) fn type_outcome(&self, ns: &Name, def: TypeDef) -> Result<Outcome, RegistryError> {
+    #[doc(hidden)]
+    pub fn type_outcome(&self, ns: &Name, def: TypeDef) -> Result<Outcome, RegistryError> {
         self.state().put_type(ns, def)
     }
 

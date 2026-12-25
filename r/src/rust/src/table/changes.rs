@@ -121,18 +121,17 @@ fn r8_changes_text(x: Robj, width: i32, unicode: bool, style: &str) -> Result<Ro
     }
     let ty = QualifiedName::parse(&name).map_err(|e| Error::Other(e.to_string()))?;
     let docs = crate::declare::snapshot()?;
-    let options = LayoutOptions {
-        width: width.max(20) as usize,
-        unicode,
-        table_style: TableStyle::parse(style).ok_or_else(|| {
-            Error::Other(format!(
-                "The style of a table is \"box\" or \"grid\"; \"{style}\" is not one: options(r8.table_style = \"grid\")."
-            ))
-        })?,
-        base: 1,
-        syntax: &rtemis_r8::problem::r::RSyntax,
-        ..LayoutOptions::default()
-    };
+    let table_style = TableStyle::parse(style).ok_or_else(|| {
+        Error::Other(format!(
+            "The style of a table is \"box\" or \"grid\"; \"{style}\" is not one: options(r8.table_style = \"grid\")."
+        ))
+    })?;
+    let options = LayoutOptions::default()
+        .width(width.max(20) as usize)
+        .unicode(unicode)
+        .table_style(table_style)
+        .base(1)
+        .syntax(&rtemis_r8::problem::r::RSyntax);
     let text = text_of(crate::rview::RView::Whole(xs), &ty, &*docs, &options);
     Ok(text.map_or_else(|| Robj::from(()), |t| crate::text::text_to_r(&t).into()))
 }

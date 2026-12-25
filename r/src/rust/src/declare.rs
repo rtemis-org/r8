@@ -131,7 +131,7 @@ pub(crate) fn declare_type(
     let ns = Name::new(namespace).map_err(|e| fail(e.to_string()))?;
     let declared = match package {
         Some(p) => registry_to_change().declare_type_for(&ns, p, def),
-        None => registry_to_change().declare_type(&ns, def),
+        None => registry_to_change().type_outcome(&ns, def),
     };
     let out = ok_or_return!(declared, |e| Err(refused(e)));
     if out.changed {

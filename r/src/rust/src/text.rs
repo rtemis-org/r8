@@ -438,10 +438,7 @@ fn r8_format_line(
         let docs = crate::declare::snapshot()?;
         let lookup: &dyn TypeLookup = &*docs;
         let ty = infer_type(xs, false);
-        let listed = LayoutOptions {
-            head: rtemis_r8::problem::LISTED,
-            ..options
-        };
+        let listed = options.clone().head(rtemis_r8::problem::LISTED);
         with_attribute_check_off(|| {
             rtemis_r8::layout::layout_field(
                 &ty,
@@ -701,13 +698,11 @@ fn r8_layout_object(
     unicode: bool,
 ) -> Result<List> {
     let xs = unsafe { x.get() };
-    let options = LayoutOptions {
-        head: head.max(0) as usize,
-        base: 1,
-        syntax: &rtemis_r8::problem::r::RSyntax,
-        unicode,
-        ..LayoutOptions::default()
-    };
+    let options = LayoutOptions::default()
+        .head(head.max(0) as usize)
+        .base(1)
+        .syntax(&rtemis_r8::problem::r::RSyntax)
+        .unicode(unicode);
     if sexptype(xs) != SEXPTYPE::VECSXP {
         let docs = crate::declare::snapshot()?;
         let lookup: &dyn TypeLookup = &*docs;
