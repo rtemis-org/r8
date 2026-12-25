@@ -16,7 +16,9 @@ r8write_table(
 )
 }
 \arguments{
-\item{x}{An R8 table, or a data frame with columns that a table takes.}
+\item{x}{A value of \code{type_dyn(Tabular)}: an R8 table, a data frame, or an object
+of another class that implements \link{Tabular}, which the write converts to a
+raven as \code{\link[=r8to_raven]{r8to_raven()}} does, with its messages.}
 
 \item{file}{Character: The file.}
 
@@ -41,7 +43,7 @@ write, and those of a large descriptor and of a \code{.r8h} file that is kept
 beside the file.}
 }
 \value{
-\code{file}, invisibly.
+Character: \code{file}, without names or a class, invisibly.
 }
 \description{
 Writes the columns of a table as a CSV, TSV, or Parquet file, so that

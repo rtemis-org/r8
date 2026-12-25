@@ -1175,15 +1175,16 @@ r8_clear_functions <- function(package) .Call(wrap__r8_clear_functions, package)
 #'
 #' @return List by the functions' names: `qname`, the qualified name;
 #'   `params`, the parameters (`own_params()`); `digest`, the declaration's
-#'   own digest; and `dry_run` and `explain`, whether the body has the
-#'   companion.
+#'   own digest; `rust`, whether the body is in Rust; `returns`, whether the
+#'   function has a return type; and `dry_run` and `explain`, whether the body
+#'   has the companion.
 #' @keywords internal
 #' @noRd
 r8_own_functions <- function() .Call(wrap__r8_own_functions)
 
-#' Registers the bodies of R8's own functions under the package `R8`. One error
-#' reports each function that the core declares without a row, each row without
-#' a declared function, and each row whose parameters differ from the
+#' Registers the bodies in Rust of R8's own functions under the package `R8`.
+#' One error reports each such function that the core declares without a row,
+#' each row without a declared function, and each row whose parameters differ from the
 #' declaration's in name or order.
 #'
 #' @return `NULL`.

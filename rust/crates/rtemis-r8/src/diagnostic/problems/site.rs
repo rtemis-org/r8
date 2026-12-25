@@ -98,6 +98,9 @@ pub enum SiteSuggestion {
         /// The numbers as texts, at most [`LISTED`].
         codes: Vec<String>,
     },
+    /// The parameter `time_zone` left out or given the null, for a missing
+    /// value.
+    NoTimeZone,
 }
 
 impl SiteSuggestion {
@@ -198,6 +201,12 @@ impl SiteSuggestion {
                 };
                 let code = named_argument(s, argument, &given);
                 Suggestion::words(format!("write the codes as text: {code}"))
+            }
+            SiteSuggestion::NoTimeZone => {
+                let code = named_argument(s, "time_zone", &CallExpr::Null);
+                Suggestion::words(format!(
+                    "leave `time_zone` out, or give {code}, to read the date-times without an offset as civil date-times"
+                ))
             }
         }
     }
@@ -311,16 +320,18 @@ fn codes_of(given: &GivenArgument) -> Option<Vec<String>> {
         .then(|| numbers.iter().map(text).collect())?
 }
 
-/// `(function, errors, by_calc) -> suggestions`: the suggestions of a call of
+/// `(function, errors, by_calc, codes) -> suggestions`: the suggestions of a call of
 /// the typed function `function` whose arguments `errors` refuse, for a
 /// function of R8's own, of the namespace `R8`: the option of the default
-/// threads where a problem is of `n_threads`, and the call with the
+/// threads where a problem is of `n_threads`; the call with the
 /// `calc()` in its list of entries where a problem is of `by` and `by`
-/// received a `calc()` (`by_calc`).
+/// received a `calc()` (`by_calc`); the texts of the numbers `codes` given to
+/// `na_strings`; and the null for a missing `time_zone`.
 pub fn call_suggestions(
     function: &QualifiedName,
     errors: &[ValueError],
     by_calc: bool,
+    codes: &GivenArgument,
 ) -> Vec<SiteSuggestion> {
     if function.namespace.as_str() != "R8" {
         return Vec::new();
@@ -338,6 +349,22 @@ pub fn call_suggestions(
         out.push(SiteSuggestion::ByCalc {
             function: function.to_string(),
         });
+    }
+    if of("na_strings")
+        && let Some(codes) = codes_of(codes)
+    {
+        out.push(SiteSuggestion::CodesAsText {
+            argument: "na_strings".into(),
+            column: None,
+            codes,
+        });
+    }
+    let missing = |e: &ValueError| {
+        matches!(e.segments.as_slice(), [Segment::Field(n)] if n == "time_zone")
+            && e.code == "na_value"
+    };
+    if errors.iter().any(missing) {
+        out.push(SiteSuggestion::NoTimeZone);
     }
     out
 }
@@ -616,15 +643,16 @@ mod tests {
         );
     }
 
-    /// A call of R8's own function suggests the option of the threads and the
-    /// call of a `calc()` given to `by`; a function of another namespace
-    /// gets neither.
+    /// A call of R8's own function suggests the option of the threads, the call
+    /// of a `calc()` given to `by`, and the texts of numbers given to
+    /// `na_strings`; a function of another namespace gets none.
     #[test]
     fn a_call_of_r8s_own_function_suggests_by_its_parameters() {
         let q = |s: &str| QualifiedName::parse(s).unwrap();
         let errors = [of("n_threads"), of("by")];
+        let none = GivenArgument::default();
         assert_eq!(
-            call_suggestions(&q("R8::summarize"), &errors, true),
+            call_suggestions(&q("R8::summarize"), &errors, true, &none),
             [
                 SiteSuggestion::ThreadsOption,
                 SiteSuggestion::ByCalc {
@@ -633,10 +661,36 @@ mod tests {
             ]
         );
         assert_eq!(
-            call_suggestions(&q("R8::summarize"), &errors[1..], false),
+            call_suggestions(&q("R8::summarize"), &errors[1..], false, &none),
             []
         );
-        assert_eq!(call_suggestions(&q("pk::summarize"), &errors, true), []);
+        assert_eq!(
+            call_suggestions(&q("pk::summarize"), &errors, true, &none),
+            []
+        );
+        let numbers = GivenArgument {
+            positions: Some(CallExpr::Double(-99.0)),
+            ..GivenArgument::default()
+        };
+        let errors = [of("na_strings")];
+        let found = call_suggestions(&q("R8::set_types"), &errors, false, &numbers);
+        assert_eq!(
+            found[0].text(&RSyntax),
+            r#"write the codes as text: na_strings = "-99""#
+        );
+        let missing = ValueError {
+            code: "na_value",
+            ..of("time_zone")
+        };
+        let found = call_suggestions(&q("R8::set_types"), &[missing], false, &none);
+        assert_eq!(
+            found[0].text(&RSyntax),
+            "leave `time_zone` out, or give time_zone = NULL, to read the date-times without an offset as civil date-times"
+        );
+        assert_eq!(
+            call_suggestions(&q("R8::set_types"), &[of("time_zone")], false, &none),
+            []
+        );
     }
 
     /// The names of the columns at from one to eight whole positions within

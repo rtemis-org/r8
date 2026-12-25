@@ -610,7 +610,7 @@ test_that("the format is the name's, or the argument's", {
   argument("one ASCII character other than a quote", "x.csv", delimiter = ";;")
   argument("`delimiter`", "x.csv", delimiter = "é")
   argument("`delimiter`", "x.csv", delimiter = "\"")
-  argument("Received: a number", "x.csv", delimiter = 5)
+  argument("Received: a numeric vector", "x.csv", delimiter = 5)
   argument("a name that does not end in .gz", "x.parquet.gz")
   # A name without a dot ends in no format, whatever its text.
   argument("ends in no format of R8", "csv")

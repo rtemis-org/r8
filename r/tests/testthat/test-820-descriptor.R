@@ -211,6 +211,12 @@ test_that("a read by a descriptor refuses each option of a read of the cells, an
       ),
       fixed = TRUE
     )
+    # An option given as its default is given.
+    default <- formals(r8read_table)[arg]
+    refused(
+      do.call(r8read_table, c(list(f), default)),
+      "descriptor_option"
+    )
   }
   e <- refused(
     r8read_table(f, type = type_table(open = TRUE)),

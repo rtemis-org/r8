@@ -962,7 +962,7 @@ pub(crate) fn params_list(c: &Captured, boundary: Boundary) -> Robj {
 /// order of R's formals, `...` included; `formals`, each declared default in
 /// its stored form; `types`, `TRUE` for a parameter with a type; and `closed`,
 /// as [`params_list()`] gives them. R8's own parameter without a type has no
-/// default but `NULL`.
+/// default but `NULL`, `TRUE`, or `FALSE`.
 pub(crate) fn own_params(
     params: &[ParamDef],
     positional: Option<usize>,
@@ -1015,8 +1015,13 @@ fn own_formal(p: &Param, lookup: &dyn TypeLookup) -> extendr_api::Result<Robj> {
             crate::construct::missing_formal(inner)
         }
         (Some(l), Some(ty)) => crate::literal::decode(l, ty, lookup)?,
-        _ if p.decided_default || p.host_default.is_some() => ().into(),
-        _ => unsafe { Robj::from_sexp(missing()) },
+        _ if p.decided_default => ().into(),
+        _ => match p.host_default.as_ref().map(|d| &*d.text) {
+            Some("TRUE") => true.into(),
+            Some("FALSE") => false.into(),
+            Some(_) => ().into(),
+            None => unsafe { Robj::from_sexp(missing()) },
+        },
     })
 }
 

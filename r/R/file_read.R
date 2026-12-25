@@ -307,7 +307,6 @@ r8read_table <- function(
   }
   .Call(.r8_c_own_words, environment(), "type")
   start <- proc.time()[["elapsed"]]
-  verbosity <- verbosity_of(verbosity)
   form <- file_format(file, format, delimiter, encoding)
   place <- descriptor_place(file, form, descriptor)
   opened <- open_parquet(file, form)

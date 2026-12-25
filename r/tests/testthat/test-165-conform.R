@@ -564,3 +564,23 @@ test_that("a type that is not registered is refused", {
     class = "r8_error_unknown_type"
   )
 })
+
+test_that("r8conform() checks its arguments as a typed function", {
+  S <- declare_in("cf16", new_struct("S", fields = list(x = type_double())))
+  expect_s3_class(r8conform, "r8_function")
+  e <- expect_error(
+    r8conform(list(x = 1, y = 2), S, drop_members = "yes"),
+    class = "r8_error_value_problems_argument"
+  )
+  expect_identical(e$function_name, "R8::conform")
+  expect_match(conditionMessage(e), "`drop_members`", fixed = TRUE)
+  expect_identical(
+    converted(r8conform(list(x = 1, y = 2), S, drop_members = TRUE)),
+    S(x = 1)
+  )
+  # A field type is no struct type.
+  expect_error(
+    r8conform(list(x = 1), type_double()),
+    class = "r8_error_not_struct_type"
+  )
+})

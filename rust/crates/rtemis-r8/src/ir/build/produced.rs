@@ -43,6 +43,16 @@ pub(crate) enum ResultRule {
     /// Over a table, a raven of the keys `by` and a value of `f` for each other
     /// column; over a list or a vector, a sequence of the return type of `f`.
     Mapped,
+    /// The type of `x`, whatever value it is, with its columns.
+    SameAsX,
+    /// The type that `type` states.
+    OfType,
+    /// The table that a file holds: a value of the table type that `type`
+    /// names, and a raven where `type` is a type of columns or where the call
+    /// reads no descriptor, which may state another table type.
+    Read,
+    /// A raven of the columns of `x`.
+    AsRaven,
 }
 
 /// The number of values that a step may have, one for each side of its
@@ -500,6 +510,38 @@ impl<'a> Facts<'a> {
             (_, ResultRule::Selected) => of_x(&|x| self.selected(x, c, false)),
             (_, ResultRule::Dropped) => of_x(&|x| self.selected(x, c, true)),
             (_, ResultRule::Mapped) => of_x(&|x| self.mapped(x, c)),
+            (_, ResultRule::SameAsX) => of_x(&|x| Side {
+                ty: x.ty.as_ref().map(|t| present(t).clone()),
+                columns: x.columns.clone(),
+            }),
+            (_, ResultRule::OfType) => vec![match given(c, "type") {
+                Some(Argument::Constant(Constant::Type(t))) => self.side(t),
+                _ => Side::default(),
+            }],
+            (_, ResultRule::Read) => vec![match given(c, "type") {
+                Some(Argument::Constant(Constant::Type(t))) => match table_def(t, self.lookup) {
+                    Some(_) => self.side(t),
+                    None => self.side(&raven()),
+                },
+                None if is_false(given(c, "descriptor")) => self.side(&raven()),
+                _ => self.side(&any_table()),
+            }],
+            (_, ResultRule::AsRaven) => of_x(&|x| {
+                // `types` states other types of columns, and `rownames_to` adds
+                // a column.
+                let same = ["types", "rownames_to"]
+                    .iter()
+                    .all(|p| given(c, p).is_none());
+                let columns = if same {
+                    x.columns.clone()
+                } else {
+                    Columns::default()
+                };
+                Side {
+                    ty: Some(raven()),
+                    columns,
+                }
+            }),
             (Callee::Function(q), ResultRule::Declared) => {
                 let f = self.lookup.function_of(q);
                 self.returned(c, f.and_then(|f| f.return_type.as_ref()), None)
@@ -643,6 +685,17 @@ pub fn step_facts<'a>(
 /// The argument `param` of the call `c`.
 pub(crate) fn given<'c>(c: &'c StepCall, param: &str) -> Option<&'c Argument> {
     c.args.iter().find(|(n, _)| &**n == param).map(|(_, a)| a)
+}
+
+/// Whether the argument is the constant false.
+fn is_false(a: Option<&Argument>) -> bool {
+    matches!(
+        a,
+        Some(Argument::Constant(Constant::Value {
+            value: Literal::Logical(false),
+            ..
+        }))
+    )
 }
 
 /// A sequence of values of the type `element`, of any length.

@@ -33,6 +33,7 @@ use crate::table_type::TableType;
 mod base;
 
 pub(crate) use base::result_rule;
+pub use base::{is_host_body, read_by_body};
 
 /// Who owns a namespace.
 #[derive(Debug, Clone, PartialEq, Eq)]

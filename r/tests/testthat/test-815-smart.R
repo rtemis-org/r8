@@ -976,6 +976,44 @@ test_that("recode_in and limits_in are checked against the type that smart decid
   expect_identical(x$x, rep(12, 12L))
 })
 
+test_that("r8set_types() checks its arguments as a typed function", {
+  raw <- data.frame(g = c("a", "b", "a", "b"))
+  expect_s3_class(r8set_types, "r8_function")
+  refused <- function(expr, argument) {
+    e <- expect_error(expr, class = "r8_error_value_problems_argument")
+    expect_identical(e$function_name, "R8::set_types")
+    expect_match(conditionMessage(e), argument, fixed = TRUE)
+  }
+  refused(r8set_types(raw, infer_types = "sma"), "`infer_types`")
+  refused(
+    r8set_types(raw, time_zone = NA_character_),
+    "leave `time_zone` out, or give time_zone = NULL"
+  )
+  refused(r8set_types(raw, keep_text_in = 1), "`keep_text_in`")
+  expect_error(r8set_types(1), class = "r8_error_not_tabular")
+  # A whole double is stored as an integer, with the message of a conversion.
+  read <- function(n, verbosity) {
+    r8set_types(
+      raw,
+      infer_types = "smart",
+      categorical_text_max_levels = n,
+      verbosity = verbosity
+    )
+  }
+  expect_message(
+    suppressMessages(read(2, 1L), classes = "r8_info_types_inferred"),
+    class = "r8_conversion"
+  )
+  expect_no_message(x <- read(2, 0L))
+  expect_identical(x, read(2L, 0L))
+  # The table that the call names is that of its message.
+  e <- tryCatch(
+    r8set_types(raw, types = list(g = type_integer())),
+    error = identity
+  )
+  expect_match(conditionMessage(e), "raw", fixed = TRUE)
+})
+
 test_that("r8set_types() of an R8 table without a column to read gives its raven", {
   x <- Raven(a = c(1.5, 2), b = c("x", "y"))
   expect_identical(r8set_types(x), x)

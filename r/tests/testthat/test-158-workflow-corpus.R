@@ -50,6 +50,15 @@ logic_code <- function(x) {
   as.call(c(as.name(op), lapply(x[[1L]], logic_code)))
 }
 
+# The R code of a constant that holds a type: the name of a declared type, or the
+# call of the constructor of a type without members.
+type_code <- function(type) {
+  if (identical(type[["kind"]], "named")) {
+    return(as.name(sub("^lab::", "", type[["name"]])))
+  }
+  call(paste0("type_", type[["kind"]]))
+}
+
 # The R code of an argument of a step.
 argument_code <- function(x) {
   if (identical(x[["kind"]], "source")) {
@@ -58,10 +67,24 @@ argument_code <- function(x) {
   if (identical(x[["kind"]], "function")) {
     return(as.name(sub("^lab::", "", x[["name"]])))
   }
-  constant <- x[["constant"]]
+  constant_code(x[["constant"]])
+}
+
+# The R code of a constant.
+constant_code <- function(constant) {
   switch(
     constant[["kind"]],
-    value = as.call(c(quote(c), constant[["value"]])),
+    value = {
+      value <- constant[["value"]]
+      if (is.list(value)) as.call(c(quote(c), value)) else value
+    },
+    type = type_code(constant[["type"]]),
+    list = {
+      items <- constant[["items"]]
+      names <- vapply(items, `[[`, "", "name")
+      items <- lapply(items, function(i) constant_code(i[["constant"]]))
+      as.call(c(quote(list), stats::setNames(items, names)))
+    },
     rule = call("rule", logic_code(constant[["rule"]][["invariant"]])),
     each = {
       each <- constant[["expr"]][["each"]]
@@ -188,6 +211,22 @@ test_that("the result of each verb agrees with the facts of its step", {
   report <- corpus_report("step-facts", "step_facts")
   versions <- corpus_declare(suite[["ir"]])
   functions <- lab_functions(suite[["ir"]])
+  # The steps that write a file name it alone.
+  files <- tempfile("step-facts")
+  dir.create(files)
+  wd <- setwd(files)
+  on.exit({
+    setwd(wd)
+    unlink(files, recursive = TRUE)
+  })
+  # A line names a type by its object.
+  types <- lapply(suite[["ir"]][["types"]], function(t) {
+    make_type(
+      paste0("lab::", t[["name"]]),
+      paste0("r8_", t[["kind"]], "_type")
+    )
+  })
+  names(types) <- vapply(suite[["ir"]][["types"]], `[[`, "", "name")
   for (case in suite[["cases"]]) {
     key <- report[["start"]]("declare/step-facts.json", case)
     w <- case[["input"]][["workflows"]][[1L]]
@@ -207,7 +246,7 @@ test_that("the result of each verb agrees with the facts of its step", {
       vapply(w[["params"]], `[[`, "", "name")
     )
     body(fn) <- as.call(c(quote(`{`), lines))
-    env <- list2env(functions, parent = environment())
+    env <- list2env(c(functions, types), parent = environment())
     environment(fn) <- env
     report[["run"]]({
       in_namespace("lab", new_workflow(w[["name"]], fn))

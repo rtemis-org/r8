@@ -502,7 +502,8 @@ pub(super) fn callee_target<'a>(
                     undeclared(lookup)
                 });
             };
-            if f.return_type.is_none() {
+            // As for a generic, below.
+            if f.return_type.is_none() && result_rule(q) == ResultRule::Declared {
                 return Err(NoStep::NoReturnType);
             }
             let (callee, function) = (callee.clone(), q.to_string());

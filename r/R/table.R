@@ -1527,7 +1527,8 @@ select_names <- function(
 
 # %% OWN_FUNCTIONS ----
 # The name in R8's namespace of each function that the core declares, whose body
-# is in the binding (`bind_own_functions()`).
+# is in the binding, or in R for one that the core declares as the host's
+# (`bind_own_functions()`).
 OWN_FUNCTIONS <- c(
   select_names = "select_names",
   drop_names = "drop_names",
@@ -1544,7 +1545,12 @@ OWN_FUNCTIONS <- c(
   clean_names = "r8clean_names",
   unpivot = "r8unpivot",
   pivot = "r8pivot",
-  map_columns = "map_columns"
+  map_columns = "map_columns",
+  conform = "r8conform",
+  update = "r8update",
+  set_types = "r8set_types",
+  read_table = "r8read_table",
+  write_table = "r8write_table"
 )
 
 
@@ -1562,8 +1568,9 @@ OWN_FUNCTIONS <- c(
 #' Replaces each function of `OWN_FUNCTIONS` in R8's namespace with the typed
 #' function of its declaration, whose parameters and defaults the core states,
 #' registers the bodies in Rust (`r8_register_own()`), and keeps the companions
-#' of each in `.r8_companions`. The function in the package's code gives the
-#' help its usage and, where it takes `...`, the refusal of an entry of it.
+#' of each of these in `.r8_companions`. The function in the package's code gives
+#' the help its usage, where it takes `...` the refusal of an entry of it, and
+#' the body of a function that the core declares as the host's.
 #'
 #' @param ns Environment: R8's namespace, before it is locked.
 #'
@@ -1596,11 +1603,16 @@ bind_own_functions <- function(ns) {
       ns[[bound]],
       o[["params"]],
       rules = list(),
-      return_type = NULL,
-      rust = TRUE,
+      # The routine of a body in Rust checks the result itself, and
+      # `make_function()` reads whether another has a type.
+      return_type = if (!o[["rust"]] && o[["returns"]]) TRUE,
+      rust = o[["rust"]],
       digest = o[["digest"]]
     )
     assign(bound, f, envir = ns)
+    if (!o[["rust"]]) {
+      next
+    }
     of <- function(which) if (o[[which]]) companion(f, quote(rust()), which)
     .r8_companions[[bound]] <- list(
       fn = f,

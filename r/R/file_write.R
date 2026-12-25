@@ -73,7 +73,9 @@
 #' message is a condition of the classes `r8_info_file_written` and
 #' `r8_progress`.
 #'
-#' @param x An R8 table, or a data frame with columns that a table takes.
+#' @param x A value of `type_dyn(Tabular)`: an R8 table, a data frame, or an object
+#'   of another class that implements [Tabular], which the write converts to a
+#'   raven as [r8to_raven()] does, with its messages.
 #' @param file Character: The file.
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
@@ -90,7 +92,7 @@
 #'   write, and those of a large descriptor and of a `.r8h` file that is kept
 #'   beside the file.
 #'
-#' @return `file`, invisibly.
+#' @return Character: `file`, without names or a class, invisibly.
 #'
 #' @examples
 #' file <- tempfile(fileext = ".csv")
@@ -126,26 +128,9 @@ r8write_table <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  verbosity <- verbosity_of(verbosity)
-  if (!isTRUE(descriptor) && !isFALSE(descriptor)) {
-    descriptor <- .argument_value(
-      descriptor,
-      "descriptor",
-      type_logical()
-    )
-  }
-  if (!isTRUE(overwrite) && !isFALSE(overwrite)) {
-    overwrite <- .argument_value(
-      overwrite,
-      "overwrite",
-      type_logical()
-    )
-  }
-  if (is.data.frame(x)) {
-    x <- r8to_raven(x, verbosity = verbosity)
-  }
+  # A table of another class is written as the raven of its columns.
   if (!inherits(x, "r8_table")) {
-    .refuse_argument("x", x, "tabular")
+    x <- r8to_raven(x, verbosity = verbosity)
   }
   form <- file_format(
     file,
@@ -201,5 +186,6 @@ r8write_table <- function(
       .raise_record(res[["kept"]])
     }
   }
-  invisible(file)
+  # A path with names or of a class, as the string that it holds.
+  invisible(as.character(file))
 } # /r8write_table

@@ -829,7 +829,8 @@ fn build(key: SEXP, generation: u64) -> Option<Signature> {
     let docs = crate::declare::registry().snapshot();
     if let Some(q) = function_key(key) {
         let f = docs.function_of(&q)?;
-        let mut sig = build_params(&f.params, &[], &f.return_type, generation)?;
+        let by_body = rtemis_r8::registry::read_by_body(&q);
+        let mut sig = build_params(&f.params, &[], by_body, &f.return_type, generation)?;
         with_rules(&mut sig, &f.rules, f.rule_scope(), &docs);
         if let (false, Some(ReturnType::Type(t))) = (f.ensures.is_empty(), &f.return_type) {
             sig.ensured = Some(Ensured::of(&f.ensures, &f.rule_scope(), t, &docs));
@@ -843,6 +844,7 @@ fn build(key: SEXP, generation: u64) -> Option<Signature> {
     let mut sig = build_params(
         &m.params,
         &m.dispatch_positions(),
+        &[],
         &m.return_type,
         generation,
     )?;
@@ -879,11 +881,12 @@ fn with_rules(
     sig.docs = Some(docs.clone());
 }
 
-/// The signature of parameters, of which those at `dispatched` dispatch, and of
-/// a return type.
+/// The signature of parameters, of which those at `dispatched` dispatch and
+/// those named in `by_body` are read by the body alone, and of a return type.
 fn build_params(
     params: &[ParamDef],
     dispatched: &[usize],
+    by_body: &[&str],
     return_type: &Option<ReturnType>,
     generation: u64,
 ) -> Option<Signature> {
@@ -898,8 +901,11 @@ fn build_params(
         // A parameter without a type is forced where it dispatches, or where
         // it names the columns of another (`columns_of`), so that a bare name
         // of a column in its argument is refused with the names as strings.
+        // One that the body reads itself is forced, so that a call that leaves
+        // it out is refused, and the body checks its argument.
         let names_columns = matches!(p, ParamDef::Full(q) if q.columns_of.is_some());
-        if !is_dispatched && p.ty().is_none() && !names_columns {
+        let read_by_body = by_body.contains(&p.name());
+        if !is_dispatched && p.ty().is_none() && !names_columns && !read_by_body {
             continue;
         }
         if is_dispatched {
@@ -916,7 +922,7 @@ fn build_params(
         };
         forced_columns_of.push(columns_of);
         required.push(p.is_required());
-        if let Some(ty) = p.ty() {
+        if let Some(ty) = p.ty().filter(|_| !read_by_body) {
             slots.push(Slot {
                 at: forced.len(),
                 name: p.name().into(),
@@ -1928,7 +1934,8 @@ fn columns_suggestions(sig: &Signature, list: SEXP) -> Vec<SiteSuggestion> {
 /// The suggestions of a call of the typed function of the key `key` whose
 /// arguments `errors` refuses, among the forced parameters `list` of the
 /// signature `sig`, which the core decides from the function's qualified
-/// name and whether `by` received a `calc()` value
+/// name, whether `by` received a `calc()` value, and the numbers given to
+/// `na_strings`
 /// ([`rtemis_r8::diagnostic::problems::call_suggestions()`]).
 fn call_suggestions(
     key: SEXP,
@@ -1940,10 +1947,13 @@ fn call_suggestions(
     let Ok(function) = QualifiedName::parse(&name) else {
         return Vec::new();
     };
-    let by_calc = (sig.slots.iter().find(|s| &*s.name == "by")).is_some_and(|s| {
-        crate::rview::inherits(unsafe { VECTOR_ELT(list, s.at as isize) }, "r8_calc")
-    });
-    rtemis_r8::diagnostic::problems::call_suggestions(&function, errors, by_calc)
+    let given = |name: &str| {
+        let slot = sig.slots.iter().find(|s| &*s.name == name)?;
+        Some(unsafe { VECTOR_ELT(list, slot.at as isize) })
+    };
+    let by_calc = given("by").is_some_and(|x| crate::rview::inherits(x, "r8_calc"));
+    let codes = given("na_strings").map_or_else(GivenArgument::default, given_argument);
+    rtemis_r8::diagnostic::problems::call_suggestions(&function, errors, by_calc, &codes)
 }
 
 /// The suggestion for the parameter `name`, whose strings name the columns of

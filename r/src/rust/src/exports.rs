@@ -1234,8 +1234,9 @@ pub(crate) fn own_generic(q: &str) -> Option<&'static str> {
 ///
 /// @return List by the functions' names: `qname`, the qualified name;
 ///   `params`, the parameters (`own_params()`); `digest`, the declaration's
-///   own digest; and `dry_run` and `explain`, whether the body has the
-///   companion.
+///   own digest; `rust`, whether the body is in Rust; `returns`, whether the
+///   function has a return type; and `dry_run` and `explain`, whether the body
+///   has the companion.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -1244,7 +1245,8 @@ fn r8_own_functions() -> Result<Robj> {
     let rows = own_rows();
     let mut names = Vec::new();
     let mut out = Vec::new();
-    for (q, f) in own_functions(&snapshot) {
+    for (name, f) in own_functions(&snapshot) {
+        let q = name.to_string();
         let row = rows.iter().find(|r| r.name == q);
         let has = |companion: fn(&Own) -> Option<MethodFn>| row.and_then(companion).is_some();
         let params = crate::params::own_params(&f.params, f.positional, &*snapshot)?;
@@ -1253,6 +1255,8 @@ fn r8_own_functions() -> Result<Robj> {
             qname = q,
             params = params,
             digest = rtemis_r8::identity::function_own_digest(f).hex(),
+            rust = !rtemis_r8::registry::is_host_body(&name),
+            returns = f.return_type.is_some(),
             dry_run = has(|r| r.dry_run),
             explain = has(|r| r.explain)
         ));
@@ -1266,20 +1270,20 @@ fn r8_own_functions() -> Result<Robj> {
 /// qualified names.
 fn own_functions(
     snapshot: &rtemis_r8::compiled::Snapshot,
-) -> impl Iterator<Item = (String, &rtemis_r8::ir::FunctionDef)> {
+) -> impl Iterator<Item = (QualifiedName, &rtemis_r8::ir::FunctionDef)> {
     let own = snapshot.documents().iter();
     let own = own.filter(|d| d.namespace.as_str() == "R8");
     own.flat_map(|d| {
         d.functions.iter().map(|f| {
             let (namespace, name) = (d.namespace.clone(), f.name.clone());
-            (QualifiedName { namespace, name }.to_string(), f)
+            (QualifiedName { namespace, name }, f)
         })
     })
 }
 
-/// Registers the bodies of R8's own functions under the package `R8`. One error
-/// reports each function that the core declares without a row, each row without
-/// a declared function, and each row whose parameters differ from the
+/// Registers the bodies in Rust of R8's own functions under the package `R8`.
+/// One error reports each such function that the core declares without a row,
+/// each row without a declared function, and each row whose parameters differ from the
 /// declaration's in name or order.
 ///
 /// @return `NULL`.
@@ -1288,7 +1292,10 @@ fn own_functions(
 #[extendr]
 fn r8_register_own() -> Result<()> {
     let snapshot = crate::declare::snapshot()?;
-    let declared: Vec<_> = own_functions(&snapshot).collect();
+    let declared: Vec<_> = own_functions(&snapshot)
+        .filter(|(q, _)| !rtemis_r8::registry::is_host_body(q))
+        .map(|(q, f)| (q.to_string(), f))
+        .collect();
     let rows = own_rows();
     let mut problems = Vec::new();
     for (q, _) in &declared {

@@ -603,7 +603,7 @@ test_that("each argument whose help names a word of R8 takes it", {
   # The pages and arguments whose help names a word that they do not take.
   exceptions <- c(
     # A type or an expression of another argument, or of the value.
-    "^r8(check|infer|set_types|to_raven|validate) x$",
+    "^r8(check|infer|set_types|to_raven|validate|write_table) x$",
     "^(column extensions|field (default|extensions)|new_struct defaults)$",
     "^(arg columns_of|calc names|new_trait tag|r8map args|rule id)$",
     "^(r8from_json load|r8to_json_schema closed|type_posixct_open .*)$",

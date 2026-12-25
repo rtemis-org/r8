@@ -1,6 +1,8 @@
-//! The functions of tables and the generics `map`, `select`, and `drop`. The
-//! body of each function is in the host's binding, over [`crate::table`], and
-//! each host writes the impls of the generics.
+//! The functions of tables, those that convert a value to a type, those of table
+//! files, and the generics `map`, `select`, and `drop`. The body of a function of tables is in
+//! the host's binding, over [`crate::table`]; each host writes the bodies of
+//! the conversions and of the functions of files ([`put_host()`]), and the impls
+//! of the generics.
 
 use super::{Arg, Own, Param, bare, built, namespace_spec, own, params, text, typed, verbosity};
 use crate::ir::build::{
@@ -18,6 +20,8 @@ pub(super) fn declare(own: &mut Own) {
     columns(own);
     reshapes(own);
     maps(own);
+    conversions(own);
+    files(own);
 }
 
 /// `(name, description, parameters, result)`: declares a function that takes a
@@ -25,15 +29,44 @@ pub(super) fn declare(own: &mut Own) {
 /// function of tables has is added here, and a member that none has is absent
 /// here.
 fn put(own: &mut Own, name: &str, description: &str, params: Vec<Param>, result: ResultRule) {
+    let returns = Some(any_table());
+    put_function(own, name, description, params, BodySpec::Rust, returns);
+    own.results.insert(name.into(), result);
+}
+
+/// `(name, description, parameters, return type, result)`: declares a function
+/// whose body each host writes in its own language. A function without a
+/// return type states what it gives by the rule of its result alone.
+fn put_host(
+    own: &mut Own,
+    name: &str,
+    description: &str,
+    params: Vec<Param>,
+    returns: Option<FieldType>,
+    result: ResultRule,
+) {
+    put_function(own, name, description, params, BodySpec::Host, returns);
+    own.results.insert(name.into(), result);
+    own.host_bodies.insert(name.into(), &[]);
+}
+
+fn put_function(
+    own: &mut Own,
+    name: &str,
+    description: &str,
+    params: Vec<Param>,
+    body: BodySpec,
+    returns: Option<FieldType>,
+) {
     let spec = FunctionSpec {
         name: Some(name.into()),
         namespace: namespace_spec(),
-        body: BodySpec::Rust,
+        body,
         params: &params,
         refuses_dots: false,
         unchecked_return: None,
         masked: None,
-        return_type: Some(TypeSpec::Type(any_table())),
+        return_type: returns.map(TypeSpec::Type),
         rules: Ok(Vec::new()),
         ensures: Ok(Vec::new()),
         description: text(description),
@@ -42,7 +75,6 @@ fn put(own: &mut Own, name: &str, description: &str, params: Vec<Param>, result:
     };
     let def = built(function(spec, Observed::R, &*own.lookup()), name).decl;
     own.put_function(def);
-    own.results.insert(name.into(), result);
 }
 
 /// `(name, description, parameters, dispatched, result)`: declares a generic
@@ -397,9 +429,14 @@ fn rows(own: &mut Own) {
     );
 }
 
+/// A parameter without a type, whose argument the body reads, absent by
+/// default.
+fn given(name: &'static str, description: &'static str) -> Arg {
+    bare(name).or_null().described(description)
+}
+
 /// `set`, `rename`, and `clean_names`.
 fn columns(own: &mut Own) {
-    let given = |name, description| bare(name).or_null().described(description);
     let set = params(
         [
             table("x"),
@@ -582,4 +619,186 @@ fn maps(own: &mut Own) {
     );
     let description = "`f` of each item of `x`, in the container of its return type.";
     put_generic(own, "map", description, map, ["x", "f"], ResultRule::Mapped);
+}
+
+/// `name`, a value that gives named columns.
+fn tabular(name: &'static str) -> Arg {
+    let tabular = FieldType::Dyn {
+        r#trait: own("Tabular"),
+    };
+    typed(name, tabular).described("A table: a value that gives named columns.")
+}
+
+/// The parameters that every function which reads cells of text takes.
+fn na_strings() -> Arg {
+    let codes = ["", "NA"].map(|s| Literal::Character(s.into()));
+    typed("na_strings", strings())
+        .or(Literal::List(codes.into()))
+        .described("The texts of missing cells.")
+}
+
+fn max_levels(name: &'static str, description: &'static str) -> Arg {
+    typed(name, integer(Some(1.0), None, None, false).expect("a type"))
+        .or_null()
+        .described(description)
+}
+
+fn time_zone() -> Arg {
+    typed("time_zone", string())
+        .or_null()
+        .described("The IANA name of the time zone in which the date-times without an offset are read as instants; `NULL` reads them as civil date-times.")
+}
+
+/// `conform`, `update`, and `set_types`, whose bodies each host writes, since
+/// they walk the host's own objects.
+fn conversions(own: &mut Own) {
+    let conform = params(
+        [
+            bare("x").described("The fields of a value, a list whose members are each named once."),
+            bare("type").described("The struct type of the value."),
+        ],
+        [
+            flag("reorder_levels", false)
+                .described("Re-codes a factor whose levels are its type's levels in another order to the declared order."),
+            flag("round_to_microsecond", false)
+                .described("Rounds a date-time below the microsecond to the nearest microsecond."),
+            flag("convert_zones", false)
+                .described("Gives each date-time in another zone than its type's the zone of the type, which keeps its instant."),
+            flag("remove_attributes", false)
+                .described("Removes the attributes of a value beyond those of its stored form."),
+            flag("drop_members", false)
+                .described("Drops the members of a list that are no fields of its type."),
+            verbosity().described("0 writes no message; 1 the summary of the changes that the permission arguments asked for; 2 and above a line for each change."),
+        ],
+    );
+    put_host(
+        own,
+        "conform",
+        "A value of a struct type made from a list of its fields.",
+        conform,
+        None,
+        ResultRule::OfType,
+    );
+    let update = params(
+        [bare("x").described("An R8 value, or a list that holds R8 values.")],
+        [verbosity().described(
+            "0 and 1 write no message; 2 and above the differences between the declarations.",
+        )],
+    );
+    put_host(
+        own,
+        "update",
+        "A value of an earlier declaration of its type as a value of the registered one.",
+        update,
+        None,
+        ResultRule::SameAsX,
+    );
+    own.host_bodies.insert("conform".into(), &["x", "type"]);
+    own.host_bodies.insert("update".into(), &["x"]);
+    let set_types = params(
+        [tabular("x")],
+        [
+            given("types", "The types of columns, a list of field types named by the columns."),
+            choice("infer_types", ["none", "strict", "smart"])
+                .described("How the other columns of text are read."),
+            na_strings(),
+            given("na_strings_in", "Further texts of missing cells, by column."),
+            given("recode_in", "The values that texts read as, by column."),
+            given("limits", "The factors of the limits of every column of numbers."),
+            given("limits_in", "The factors of the limits of columns, by name."),
+            max_levels("categorical_text_max_levels", "The most levels of an inferred column of text that is read as a factor."),
+            max_levels("categorical_integer_max_levels", "The most levels of an inferred column of integer codes that is read as a factor."),
+            typed("keep_text_in", strings())
+                .or_null()
+                .described("The columns whose original texts are kept, each in a column `<name>.text`."),
+            time_zone(),
+            verbosity().described("0 writes no message; 1 the types that the call inferred and the message of its memory."),
+        ],
+    );
+    let raven = FieldType::Named {
+        name: super::own("Raven"),
+    };
+    // The method of `Tabular`, which the standard traits declare.
+    own.results.insert("to_raven".into(), ResultRule::AsRaven);
+    put_host(
+        own,
+        "set_types",
+        "A table whose columns of text are read as the types given or inferred.",
+        set_types,
+        Some(raven),
+        ResultRule::Declared,
+    );
+}
+
+/// `read_table` and `write_table`, whose bodies each host writes, since the
+/// cells of a file become the host's own vectors.
+fn files(own: &mut Own) {
+    let file = |description| typed("file", string()).described(description);
+    let format = || {
+        one_of("format", ["csv", "tsv", "parquet"])
+            .or_null()
+            .described("The format; `NULL` takes it from the name of the file.")
+    };
+    let delimiter = || {
+        typed("delimiter", string()).or_null().described("The character between two cells of a CSV or TSV file; `NULL` takes it from the format.")
+    };
+    let read_table = params(
+        [file("The file. A CSV or TSV file whose name ends in `.gz` is decompressed.")],
+        [
+            given("type", "The table type of the result; `NULL` infers the types of the columns."),
+            choice("infer_types", ["strict", "smart", "none"])
+                .described("How the columns without a declared type are read."),
+            na_strings(),
+            given("na_strings_in", "Further texts of missing cells, by column."),
+            flag("na_quoted", true).described("Whether a missing code makes a quoted cell of a CSV or TSV file missing, as it does an unquoted one."),
+            given("recode_in", "The values that texts read as, by column."),
+            given("limits", "The factors of the limits of every column of numbers."),
+            given("limits_in", "The factors of the limits of columns, by name."),
+            max_levels("categorical_text_max_levels", "The most levels of an inferred column of text that is read as a factor."),
+            max_levels("categorical_integer_max_levels", "The most levels of an inferred column of integer codes that is read as a factor."),
+            typed("keep_text_in", strings()).or_null().described("The columns whose original texts are kept, each in a column `<name>.text`."),
+            format(),
+            delimiter(),
+            one_of("encoding", ["UTF-8", "latin1", "windows-1252"])
+                .or_null()
+                .described("The encoding of a CSV or TSV file; `NULL` is UTF-8."),
+            time_zone(),
+            bare("descriptor")
+                .or(Literal::Logical(true))
+                .described("`TRUE` takes the file's descriptor where it has one, `FALSE` reads the cells alone, and a path takes that `.r8h` file."),
+            verbosity().described("0 writes no message; 1 the message of the read and the message of its memory."),
+        ],
+    );
+    put_host(
+        own,
+        "read_table",
+        "The table of a CSV, TSV, or Parquet file.",
+        read_table,
+        Some(any_table()),
+        ResultRule::Read,
+    );
+    let write_table = params(
+        [tabular("x"), file("The file.")],
+        [
+            format(),
+            delimiter(),
+            flag("descriptor", false)
+                .described("Whether the write writes the table's descriptor."),
+            flag("overwrite", false)
+                .described("Whether the write replaces the files that exist."),
+            verbosity().described("0 writes no message; 1 the message of the write, and those of a large descriptor and of a `.r8h` file that is kept beside the file."),
+        ],
+    );
+    put_host(
+        own,
+        "write_table",
+        "Writes a table to a CSV, TSV, or Parquet file, and gives the path.",
+        write_table,
+        Some(string()),
+        ResultRule::Declared,
+    );
+    // R's body takes a path with names or of a class, such as `fs_path`.
+    for name in ["read_table", "write_table"] {
+        own.host_bodies.insert(name.into(), &["file"]);
+    }
 }

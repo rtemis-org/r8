@@ -1415,7 +1415,11 @@ test_that("R binds each function and generic that the core declares in the names
     expect_identical(attr(f, "r8_function"), paste0("R8::", name))
     # The help takes the usage from the package's code, whose defaults are those
     # that the core declares.
-    expect_identical(formals(attr(f, "r8_source")), formals(f), label = name)
+    # A default that the code writes as a call, `c("", "NA")`, is its value.
+    written <- lapply(formals(attr(f, "r8_source")), function(default) {
+      if (is.call(default)) eval(default, ns) else default
+    })
+    expect_identical(as.pairlist(written), formals(f), label = name)
   }
   generics <- Filter(function(t) t[["generic"]], r8_own_traits())
   expect_setequal(names(generics), names(OWN_GENERICS))

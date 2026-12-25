@@ -33,27 +33,61 @@ pub(super) const NAMESPACE: &str = "R8";
 /// `() -> declarations`: R8's own namespace, built once, which every registry
 /// shares until a declaration changes its own copy.
 pub(super) fn base() -> &'static Arc<Snapshot> {
-    &own_declarations().0
+    &own_declarations().snapshot
 }
 
 /// `callee -> rule`: the rule of the result of the function or the generic
 /// `q`, stated beside the declaration of each of R8's own. It stands outside
 /// the declaration, so that no digest reads it.
 pub(crate) fn result_rule(q: &QualifiedName) -> ResultRule {
-    let rules = &own_declarations().1;
+    let rules = &own_declarations().results;
     let own = (q.namespace.as_str() == NAMESPACE).then(|| rules.get(q.name.as_str()));
     own.flatten().copied().unwrap_or(ResultRule::Declared)
 }
 
-/// R8's own namespace, with the rules of the results of its functions.
-fn own_declarations() -> &'static (Arc<Snapshot>, BTreeMap<String, ResultRule>) {
-    static BASE: LazyLock<(Arc<Snapshot>, BTreeMap<String, ResultRule>)> = LazyLock::new(|| {
+/// `function -> whether`: whether each host writes the body of R8's own
+/// function `q` in its own language. A host binds every other function of R8
+/// to a body in Rust.
+pub fn is_host_body(q: &QualifiedName) -> bool {
+    q.namespace.as_str() == NAMESPACE
+        && own_declarations().host_bodies.contains_key(q.name.as_str())
+}
+
+/// `function -> parameters`: the parameters of R8's own function `q` whose
+/// arguments the body in the host's language reads and checks itself, where
+/// the host has forms of a value that its type states in one form, such as a
+/// path of a class of R, or where the declaration states no type. A host's
+/// check of a call refuses a call that leaves a required one out, and leaves
+/// its value to the body; the declaration states the types for every other reader. None for a function
+/// whose body is in Rust, and for one of another namespace.
+pub fn read_by_body(q: &QualifiedName) -> &'static [&'static str] {
+    if q.namespace.as_str() != NAMESPACE {
+        return &[];
+    }
+    let bodies = &own_declarations().host_bodies;
+    bodies.get(q.name.as_str()).copied().unwrap_or(&[])
+}
+
+/// R8's own namespace, with the facts of its functions that stand outside
+/// their declarations.
+struct Declared {
+    snapshot: Arc<Snapshot>,
+    results: BTreeMap<String, ResultRule>,
+    host_bodies: BTreeMap<String, &'static [&'static str]>,
+}
+
+fn own_declarations() -> &'static Declared {
+    static BASE: LazyLock<Declared> = LazyLock::new(|| {
         let mut own = Own::default();
         traits::declare(&mut own);
         types::declare(&mut own);
         traits::mark_tables(&mut own);
         functions::declare(&mut own);
-        (own.state.snapshot, own.results)
+        Declared {
+            snapshot: own.state.snapshot,
+            results: own.results,
+            host_bodies: own.host_bodies,
+        }
     });
     &BASE
 }
@@ -66,6 +100,9 @@ struct Own {
     /// The rule of the result of each function of tables and each generic
     /// over them, by its name.
     results: BTreeMap<String, ResultRule>,
+    /// The functions whose bodies each host writes in its own language, each
+    /// with the parameters that the body reads itself ([`read_by_body()`]).
+    host_bodies: BTreeMap<String, &'static [&'static str]>,
 }
 
 impl Own {
@@ -264,9 +301,16 @@ impl OwnDefault {
         let (text, value) = match self {
             OwnDefault::Null => ("NULL", DefaultValue::Null),
             OwnDefault::Literal(l) => {
+                // The one constant of a parameter without a type is a logical,
+                // which the declaration holds as R's text.
+                let text = match l {
+                    Literal::Logical(true) => "TRUE",
+                    Literal::Logical(false) => "FALSE",
+                    _ => "",
+                };
                 let value = LiteralRef::Of(Box::leak(Box::new(l)));
                 let kinds = Vec::new();
-                ("", DefaultValue::Constant { value, kinds })
+                (text, DefaultValue::Constant { value, kinds })
             }
         };
         DefaultSpec {

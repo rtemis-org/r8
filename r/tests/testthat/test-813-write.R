@@ -221,3 +221,64 @@ test_that("r8write_table() states what it wrote, and returns the file invisibly"
     c("v.csv", "v.parquet")
   )
 })
+
+test_that("r8write_table() writes an R8 table, a data frame, and an object that implements Tabular", {
+  f <- tempfile(fileext = ".csv")
+  on.exit(unlink(f))
+  expect_s3_class(r8write_table, "r8_function")
+  lines <- function(x) {
+    expect_identical(r8write_table(x, f, overwrite = TRUE, verbosity = 0L), f)
+    readLines(f)
+  }
+  frame <- data.frame(a = 1:2, b = c("x", "y"))
+  want <- c("a,b", "1,x", "2,y")
+  expect_identical(lines(r8to_raven(frame)), want)
+  expect_identical(lines(frame), want)
+  declare_in(
+    "written_tabular",
+    impl(
+      Tabular,
+      target = host_class("written_assay", package = "written_tabular"),
+      methods = list(columns = function(x) unclass(x)[["cells"]])
+    )
+  )
+  assay <- structure(
+    list(cells = list(a = 1:2, b = c("x", "y"))),
+    class = "written_assay"
+  )
+  expect_identical(lines(assay), want)
+  # The write states the file at verbosity 1, whatever the class of `x`.
+  expect_message(
+    r8write_table(assay, f, overwrite = TRUE),
+    class = "r8_info_file_written"
+  )
+  expect_error(
+    r8write_table(assay, f, overwrite = "yes"),
+    class = "r8_error_value_problems_argument"
+  )
+})
+
+test_that("a file is given by one path, with names or of a class of R", {
+  f <- tempfile(fileext = ".csv")
+  on.exit(unlink(f))
+  x <- Raven(a = 1:2)
+  paths <- list(c(csv = f), structure(f, class = c("fs_path", "character")))
+  for (path in paths) {
+    # The write gives the path as its return type states it.
+    written <- r8write_table(x, path, overwrite = TRUE, verbosity = 0L)
+    expect_identical(written, f)
+    expect_identical(r8read_table(path, verbosity = 0L), x)
+    expect_identical(r8read_table(written, verbosity = 0L), x)
+  }
+  refused <- function(file, text) {
+    refuses_file(r8read_table(file), text, "r8_error_value_problems_argument")
+    refuses_file(
+      r8write_table(x, file),
+      text,
+      "r8_error_value_problems_argument"
+    )
+  }
+  refused(1, "`file` must be a string, not a numeric vector.")
+  refused(c("a.csv", "b.csv"), "`file` must be one value, not length 2.")
+  refused(NA_character_, "`file` must be a string, not NA.")
+})

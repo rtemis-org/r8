@@ -250,8 +250,6 @@ r8set_types <- function(
     .refuse_dots(...)
   }
   .Call(.r8_c_own_words, environment(), "types")
-  verbosity <- verbosity_of(verbosity)
-  check_string(infer_types, "infer_types", c("none", "strict", "smart"))
   if (is.data.frame(x) && !default_rownames(x)) {
     .fail("rownames_refused", received = x)
   }

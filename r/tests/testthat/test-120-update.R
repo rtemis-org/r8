@@ -533,3 +533,16 @@ test_that("a table of another declaration is refused in each place of a call", {
   expect_error(r8columns(x), class = "r8_error_declaration_changed")
   expect_identical(nrow(rbind(y, y)), 2L)
 })
+
+test_that("r8update() checks its arguments as a typed function and gives what it gave", {
+  P <- declare_in("up_typed", new_struct("P", fields = list(x = type_double())))
+  p <- P(x = 1)
+  expect_s3_class(r8update, "r8_function")
+  expect_identical(r8update(p), p)
+  expect_identical(r8update(list(p, 1)), list(p, 1))
+  e <- expect_error(
+    r8update(p, verbosity = "a"),
+    class = "r8_error_value_problems_argument"
+  )
+  expect_identical(e$function_name, "R8::update")
+})
