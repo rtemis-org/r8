@@ -27,6 +27,8 @@ const FIRST: &str = "r8> ";
 const FURTHER: &str = "  > ";
 /// What stands before a command of the system's shell.
 const SHELL: &str = "shell> ";
+/// The commands of the prompt, each with what it does.
+const COMMANDS: [(&str, &str); 2] = [(":help", "explains the functions"), (":quit", "ends r8")];
 /// The name of the menu of completions, which the key Tab opens.
 const MENU: &str = "completions";
 
@@ -62,7 +64,7 @@ impl Mode {
             text.insert(cursor, c);
             cursor += c.len_utf8();
         }
-        or_else(false, || !session.completions(&text, cursor).is_empty())
+        !suggestions(session, &text, cursor).is_empty()
     }
 }
 
@@ -172,7 +174,7 @@ fn enter(session: &mut Session, system: &mut System, text: &str) -> bool {
 fn answer(session: &mut Session, system: &mut System, text: &str) {
     match text.trim() {
         command if let Some(topic) = help_topic(command) => match session.help(topic) {
-            Ok(text) => print_line(text),
+            Ok(text) => print_line(crate::emphasized(&text)),
             Err(text) => print_message(as_asked(command, text)),
         },
         command if let Some(topic) = help_of_r(command) => {
@@ -271,6 +273,37 @@ impl Completer for Names {
         if self.1.is_shell() {
             return CompletionResult::fresh(Vec::new());
         }
+        match suggestions(&self.0, text, cursor) {
+            // The menu draws nothing, where it would state in the editor's words
+            // that an empty answer holds no records.
+            found if found.is_empty() => CompletionResult::Pending,
+            found => CompletionResult::fresh(found),
+        }
+    }
+}
+
+/// What the line `text` of r8 can go on with at the byte `cursor`: the functions
+/// that have help where it asks for help, the commands after `:`, and otherwise
+/// what its statement takes.
+/// A fault of r8 gives none.
+fn suggestions(session: &Session, text: &str, cursor: usize) -> Vec<Suggestion> {
+    or_else(Vec::new(), || {
+        if let Some(found) = help_topics(text, cursor) {
+            return found;
+        }
+        let (before, after) = text.split_at_checked(cursor).unwrap_or_default();
+        let start = before.len() - before.trim_start().len();
+        let typed = &before[start..];
+        if typed.starts_with(':') && after.is_empty() {
+            let command = |(command, about): (&str, &str)| Suggestion {
+                span: Span::new(start, cursor),
+                value: command.to_string(),
+                description: Some(about.to_string()),
+                ..Suggestion::default()
+            };
+            let of = COMMANDS.into_iter().filter(|(c, _)| c.starts_with(typed));
+            return of.map(command).collect();
+        }
         let suggestion = |c: rtemis_r8_shell::Completion| Suggestion {
             span: Span::new(c.at.start as usize, c.at.end as usize),
             display_override: match escape_controls(&c.text) {
@@ -281,9 +314,44 @@ impl Completer for Names {
             description: Some(c.about).filter(|a| !a.is_empty()),
             ..Suggestion::default()
         };
-        let found = or_else(Vec::new(), || self.0.completions(text, cursor));
-        CompletionResult::fresh(found.into_iter().map(suggestion).collect::<Vec<_>>())
-    }
+        let found = session.completions(text, cursor);
+        found.into_iter().map(suggestion).collect()
+    })
+}
+
+/// The functions that the question for help `text` can go on with at the byte
+/// `cursor`, in each form that [`help_topic()`] and [`help_of_r()`] read; `None`
+/// for a text that is no such question.
+fn help_topics(text: &str, cursor: usize) -> Option<Vec<Suggestion>> {
+    let (before, after) = text.split_at_checked(cursor)?;
+    let question = before.trim_start();
+    let of_r = question.strip_prefix("help(");
+    let topic = of_r.or_else(|| help_topic(question))?;
+    let topic = topic.trim_start();
+    let quote = topic.chars().next().filter(|c| of_r.is_some() && *c == '"');
+    let typed = topic.strip_prefix('"').unwrap_or(topic);
+    // A topic stands apart from `:help`.
+    let lead = if question == ":help" { " " } else { "" };
+    let end = match (of_r, quote) {
+        (Some(_), _) if !after.is_empty() => "",
+        (Some(_), Some(_)) => "\")",
+        (Some(_), None) => ")",
+        (None, _) => "",
+    };
+    // A session without names has the functions alone.
+    let functions = Session::new().completions("", 0).into_iter();
+    let found = functions.filter_map(|f| {
+        let name = f.text.trim_end_matches('(');
+        let value = format!("{lead}{name}{end}");
+        (name.starts_with(typed) && value != typed).then(|| Suggestion {
+            span: Span::new(cursor - typed.len(), cursor),
+            display_override: Some(name.to_string()),
+            value,
+            description: Some(f.about),
+            ..Suggestion::default()
+        })
+    });
+    Some(found.collect())
 }
 
 /// The keys of the editor, of which `;` at an empty line of r8 goes to the
@@ -562,6 +630,38 @@ mod tests {
         assert!(mode.has_completion(None));
         assert!(mode.has_completion(Some('e')));
         assert!(!mode.has_completion(Some('é')));
+    }
+
+    /// Each form of a question for help completes alike, and a name that is whole
+    /// has nothing to go on with.
+    #[test]
+    fn a_question_for_help_completes_the_functions() {
+        let lines = |text: &str| -> Vec<String> {
+            let found = suggestions(&Session::new(), text, text.len());
+            let line = |s: Suggestion| {
+                assert!(s.description.is_some_and(|d| !d.is_empty()), "{text}");
+                format!("{}{}", &text[..s.span.start], s.value)
+            };
+            found.into_iter().map(line).collect()
+        };
+        for text in ["?", "? ", "??", ":help", ":help ", "help(", "help(\""] {
+            assert_eq!(lines(text).len(), 10, "{text}");
+        }
+        for (text, expected) in [
+            ("?fil", "?filter"),
+            ("? fil", "? filter"),
+            (":help fil", ":help filter"),
+            ("help(fil", "help(filter)"),
+            ("help(\"fil", "help(\"filter\")"),
+        ] {
+            assert_eq!(lines(text), [expected], "{text}");
+        }
+        assert!(lines(":help").contains(&":help filter".to_string()));
+        assert_eq!(lines(":"), [":help", ":quit"]);
+        assert_eq!(lines(" :q"), [" :quit"]);
+        for text in ["?filter", "?plot", ":helpf", ":quit now"] {
+            assert!(lines(text).is_empty(), "{text}");
+        }
     }
 
     #[test]

@@ -12,7 +12,7 @@ use std::process::ExitCode;
 
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::text::{
-    ColorDepth, Facts, HostKind, OutputType, Theme, determine, encode_ansi, encode_plain,
+    ColorDepth, Facts, HostKind, OutputType, Text, Theme, determine, encode_ansi, encode_plain,
 };
 use rtemis_r8_lang::SourceSpan;
 use rtemis_r8_shell::{Session, Sink, Value, message_text};
@@ -72,6 +72,16 @@ impl Terminal {
             Some(depth) => encode_ansi(&table, &Theme::rtemis(), depth),
             None => encode_plain(&table),
         }
+    }
+}
+
+/// `text` with its emphasis in bold at a terminal, also where `NO_COLOR` leaves
+/// the colors out, and plain at `TERM=dumb` and where the output is no terminal.
+fn emphasized(text: &Text) -> String {
+    let dumb = std::env::var_os("TERM").is_some_and(|t| t == "dumb");
+    match io::stdout().is_terminal() && !dumb {
+        true => encode_ansi(text, &Theme::rtemis(), ColorDepth::Colors256),
+        false => encode_plain(text),
     }
 }
 

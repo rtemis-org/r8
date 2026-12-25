@@ -227,3 +227,34 @@ fn a_semicolon_goes_to_the_shell_of_the_system() {
     drop(screen);
     std::fs::remove_dir_all(&directory).expect("the directory");
 }
+
+/// Tab lists the functions that have help, also where it comes in one read with
+/// the key before it, and an answer without a completion draws nothing. The help
+/// has its headings in bold, but at a terminal that is `dumb`.
+#[test]
+fn a_question_completes_and_its_help_has_bold_headings() {
+    let directory = std::env::temp_dir();
+    let heading = "Arguments, by position or by name:";
+    let mut screen = Screen::of("xterm", "-q", &directory, 100);
+    screen.wait_for("r8> ");
+    screen.press("?\t");
+    screen.wait_for("leaves out the columns that a list names");
+    // The menu closes, and a name that no function has opens none.
+    screen.press("\u{3}");
+    screen.wait_for("r8> ");
+    screen.press("?plot\t\r");
+    let shown = screen.wait_for("r8 has no help for `plot`.");
+    assert!(!shown.contains("NO RECORDS"), "{shown}");
+    screen.wait_for("r8> ");
+    screen.press("? fil");
+    screen.wait_for("fil");
+    screen.press("\t");
+    screen.wait_for("filter");
+    screen.press("\r");
+    screen.wait_for(&format!("\u{1b}[1m{heading}\u{1b}[0m"));
+    let mut screen = Screen::new(&directory, 100);
+    screen.wait_for("r8> ");
+    screen.press("?filter\n");
+    let shown = screen.wait_for(heading);
+    assert!(!shown.contains('\u{1b}'), "{shown}");
+}

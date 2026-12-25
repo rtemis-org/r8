@@ -4,6 +4,7 @@
 use rtemis_r8::ir::{FieldType, Literal, Logic, ParamDef};
 use rtemis_r8::name::{QualifiedName, nearest, sharing_word};
 use rtemis_r8::problem::series;
+use rtemis_r8::text::{Role, Span, Text};
 
 use crate::call::{FUNCTIONS, Takes, is_required};
 use crate::files;
@@ -132,8 +133,10 @@ pub(crate) fn example(function: &str) -> Option<&'static str> {
 
 impl Session {
     /// The help of the function `topic`, or that of the prompt where `topic` is
-    /// empty; the error is the sentence of a topic without help and its suggestion.
-    pub fn help(&self, topic: &str) -> Result<String, String> {
+    /// empty, its headings and the names that it explains in the role
+    /// [`Role::Strong`]; the error is the sentence of a topic without help and its
+    /// suggestion.
+    pub fn help(&self, topic: &str) -> Result<Text, String> {
         // `:help filter()` and `:help "filter"` ask for `filter`.
         let topic = topic.trim().trim_end_matches("()");
         let topic = topic.trim_matches(['"', '`']);
@@ -160,7 +163,7 @@ impl Session {
         ))
     }
 
-    fn of_function(&self, about: &About) -> String {
+    fn of_function(&self, about: &About) -> Text {
         let q = QualifiedName::parse(&format!("R8::{}", about.name)).expect("a name");
         let (params, positional, _) = self.declared(&q).expect("a declaration");
         let read: Vec<_> = params
@@ -171,9 +174,14 @@ impl Session {
             })
             .collect();
         let widest = read.iter().map(|(_, p)| p.name().len()).max().unwrap_or(0);
-        let mut out = format!("{} {}.\n", about.name, about.does);
+        let mut out = Page::default();
+        out.line(vec![
+            Span::new(about.name, Role::Strong),
+            Span::new(format!(" {}.", about.does), Role::Plain),
+        ]);
+        out.plain("");
         for e in about.examples {
-            out += &format!("\n  {e}");
+            out.plain(&format!("  {e}"));
         }
         let by_position = |i: &usize| *i < positional.unwrap_or(params.len());
         for (heading, wanted) in [
@@ -185,15 +193,14 @@ impl Session {
                 .filter(|(i, _)| by_position(i) == wanted)
                 .peekable();
             if of.peek().is_some() {
-                out += &format!("\n\n{heading}");
+                out.plain("");
+                out.heading(heading);
             }
             for (_, p) in of {
-                let lead = format!("  {:widest$}  ", p.name());
-                out.push('\n');
-                out += &wrapped(&lead, &takes(about.name, p));
+                out.entry(p.name(), widest, &takes(about.name, p));
             }
         }
-        out
+        out.0
     }
 }
 
@@ -310,28 +317,75 @@ fn wrapped(lead: &str, text: &str) -> String {
     out.trim_end().to_string()
 }
 
-fn overview() -> String {
-    let mut out = "\
-Read a table, then give it to a function with `|>`:
-  labs = read_table(\"labs.csv\")
-  labs |> filter(crp > 10) |> sort([\"crp\"])
+/// The commands and the keys of the prompt, each with what it does.
+const COMMANDS: [(&str, &str); 5] = [
+    (":help", "prints this text"),
+    (":quit", "ends r8, as Ctrl-D does"),
+    ("Tab", "completes a word, or lists what can stand there"),
+    (
+        ";",
+        "goes to the system's shell; Backspace at an empty line goes back",
+    ),
+    (
+        "Ctrl-C",
+        "clears the line, or stops the statement that runs",
+    ),
+];
 
-Functions, of which `:help filter`, or `?filter` for short, explains one:"
-        .to_string();
+fn overview() -> Text {
+    let mut out = Page::default();
+    out.heading("Read a table, then give it to a function with `|>`:");
+    out.plain("  labs = read_table(\"labs.csv\")");
+    out.plain("  labs |> filter(crp > 10) |> sort([\"crp\"])");
+    out.plain("");
+    out.heading("Functions, of which `:help filter`, or `?filter` for short, explains one:");
     for a in &HELP {
-        out += &format!("\n  {:<12} {}", a.name, a.does);
+        out.entry(a.name, 11, a.does);
     }
-    out + "
+    out.plain("");
+    out.plain("In a calculation, `crp` is a column, and `@limit` is your value named `limit`.");
+    out.plain("A cell without a value is `missing`, and `is_missing(crp)` tests for it.");
+    out.plain("");
+    out.heading("Commands:");
+    for (name, does) in COMMANDS {
+        out.entry(name, 11, does);
+    }
+    out.0
+}
 
-In a calculation, `crp` is a column, and `@limit` is your value named `limit`.
-A cell without a value is `missing`, and `is_missing(crp)` tests for it.
+/// The lines of a help, whose headings and names a terminal shows in bold
+/// ([`Role::Strong`]).
+#[derive(Default)]
+struct Page(Text);
 
-Commands:
-  :help        prints this text
-  :quit        ends r8, as Ctrl-D does
-  Tab          completes a word, or lists what can stand there
-  ;            goes to the system's shell; Backspace at an empty line goes back
-  Ctrl-C       clears the line, or stops the statement that runs"
+impl Page {
+    fn line(&mut self, spans: Vec<Span>) {
+        self.0.lines.push(spans.into());
+    }
+
+    fn plain(&mut self, text: &str) {
+        self.line(vec![Span::new(text, Role::Plain)]);
+    }
+
+    fn heading(&mut self, text: &str) {
+        self.line(vec![Span::new(text, Role::Strong)]);
+    }
+
+    /// `name` in a column of `widest` characters, and the words `text` after it.
+    fn entry(&mut self, name: &str, widest: usize, text: &str) {
+        let lead = format!("  {name:widest$}  ");
+        let text = wrapped(&lead, text);
+        for (i, line) in text.lines().enumerate() {
+            match line.strip_prefix("  ").and_then(|l| l.strip_prefix(name)) {
+                Some(rest) if i == 0 => self.line(vec![
+                    Span::new("  ", Role::Plain),
+                    Span::new(name, Role::Strong),
+                    Span::new(rest, Role::Plain),
+                ]),
+                _ => self.plain(line),
+            }
+        }
+    }
 }
 
 /// Each example over the example files of `tests/sessions/files`, in the order of
@@ -352,7 +406,7 @@ mod tests {
         assert_eq!(names, FUNCTIONS);
         let session = Session::new();
         for topic in FUNCTIONS.iter().chain(&[""]) {
-            let text = session.help(topic).expect("a help");
+            let text = session.help(topic).expect("a help").to_string();
             // `join()` and `read_table()` take ten arguments each.
             let most = if matches!(*topic, "join" | "read_table") {
                 36
@@ -373,7 +427,8 @@ mod tests {
     #[test]
     fn the_help_of_a_function_states_its_declaration() {
         let session = Session::new();
-        let text = session.help("filter").expect("a help");
+        let help = session.help("filter").expect("a help");
+        let text = help.to_string();
         for line in [
             "filter keeps the rows where a condition is true.",
             "  labs |> filter(crp > 10)",
@@ -384,6 +439,20 @@ mod tests {
         ] {
             assert!(text.lines().any(|l| l == line), "{line}\n{text}");
         }
+        let strong = help.lines.iter().flat_map(|l| &l.spans);
+        let strong = strong.filter(|s| s.role == Role::Strong).map(|s| &*s.text);
+        assert_eq!(
+            strong.collect::<Vec<_>>(),
+            [
+                "filter",
+                "Arguments, by position or by name:",
+                "x",
+                "rule",
+                "Arguments, by name alone:",
+                "n_threads",
+                "verbosity"
+            ]
+        );
         assert_eq!(session.help("\"filter\""), session.help("filter()"));
     }
 
