@@ -429,7 +429,7 @@ mod tests {
             "@cutoff < crp < 20.0",
             "rule_comparison_chained",
             (14, 15),
-            "a comparison of a comparison must have parentheses; write `@cutoff < crp && crp < c`",
+            "a comparison of a comparison must have parentheses; write `@cutoff < crp && crp < 20.0`",
         );
         refuses(
             "is_na(@cutoff)",

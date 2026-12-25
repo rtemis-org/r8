@@ -151,7 +151,11 @@ impl Session {
         let argument = argument.filter(states);
         out.extend(argument.map(str::to_string));
         let call = format!("{function}({})", out.join(", "));
-        self.runs(&call).then_some(call)
+        let runs = match piped {
+            true => self.runs_after(&call),
+            false => self.runs(&call),
+        };
+        runs.then_some(call)
     }
 
     /// The list `[1, 2]` for the call `c(1, 2)` of `text`.

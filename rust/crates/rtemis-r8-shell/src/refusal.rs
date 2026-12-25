@@ -115,9 +115,20 @@ pub(crate) fn unknown_name<'a>(
 
 /// A call of a function that the shell lacks, with the suggestion `instead`.
 pub(crate) fn unknown_function(name: &str, at: SourceSpan, instead: String) -> Refusal {
+    no_function(name, at, Some(instead))
+}
+
+/// A call in an expression of a function that r8 lacks, with one string as its
+/// argument where `column` is that string: polars' `col("crp")`.
+pub(crate) fn unknown_operand(name: &str, at: SourceSpan, column: Option<&str>) -> Refusal {
+    let hint = column.map(|c| format!("write a column by its name alone, `{c}`"));
+    no_function(name, at, hint)
+}
+
+fn no_function(name: &str, at: SourceSpan, instead: Option<String>) -> Refusal {
     let sentence = format!("The shell has no function {}.", SYNTAX.name(name));
     let mut error = Diagnostic::new("function_unknown", Kind::Syntax, Severity::Error, sentence);
-    error.suggestions = vec![Suggestion::words(instead)];
+    error.suggestions = instead.map(Suggestion::words).into_iter().collect();
     Refusal::Record {
         error: Box::new(error),
         at,
@@ -235,6 +246,91 @@ pub(crate) fn argument(
         refusal,
         phrase([Part::Words("write it as in "), Part::Token(example)]),
     )
+}
+
+/// `nothing` as the calculation of the column `name`, which the table has where
+/// `held`.
+pub(crate) fn no_calculation(name: &str, at: SourceSpan, held: bool) -> Refusal {
+    let refusal = must(
+        ARGUMENT,
+        at,
+        Part::Name(name.to_string()),
+        "must be",
+        "a calculation",
+    );
+    let refusal = found_as(refusal, Part::Token("nothing"));
+    let name = Part::Name(name.to_string());
+    match held {
+        true => {
+            let Part::Name(column) = &name else {
+                unreachable!()
+            };
+            let drop = format!("drop({})", SYNTAX.call(&list(&[column])));
+            let hint = [
+                Part::Words("write "),
+                code(&drop),
+                Part::Words(" to remove the column"),
+            ];
+            hinted(refusal, phrase(hint))
+        }
+        false => hinted(
+            refusal,
+            phrase([Part::Words("leave "), name, Part::Words(" out")]),
+        ),
+    }
+}
+
+/// A comparison with `missing` outside a table.
+pub(crate) fn compares_missing(at: SourceSpan) -> Refusal {
+    let refusal = must(
+        "rule_missing_constant",
+        at,
+        "a comparison",
+        "must have",
+        "a value on each side",
+    );
+    let refusal = found_as(refusal, Part::Token("missing"));
+    let hint = [
+        Part::Op(Operator::IsNa),
+        Part::Words(" tests whether a value is missing"),
+    ];
+    hinted(refusal, phrase(hint))
+}
+
+/// The table that the session holds as `name`, in a calculation outside a table.
+pub(crate) fn table_in_calculation(name: &str, at: SourceSpan) -> Refusal {
+    let refusal = must(
+        UNSUPPORTED,
+        at,
+        Part::Name(name.to_string()),
+        "must be",
+        "given to a function that takes a table",
+    );
+    let example = format!(
+        "{} |> summarize({{n: n()}})",
+        SYNTAX.name(name).trim_matches('`')
+    );
+    hinted(refusal, write_as_in("write it as in ", &example))
+}
+
+/// `all()` or `any()`, `op`, of the condition `of`, which reads columns, in the
+/// parameter `name`. A filter asks its condition of each row already.
+pub(crate) fn every_row(op: Operator, of: &str, name: &str, at: SourceSpan) -> Refusal {
+    let refusal = must(ARGUMENT, at, Part::Op(op), "must read", "a list");
+    let refusal = found_as(refusal, "the rows of a column");
+    let (write, why) = match (name, op) {
+        ("rule", _) => (of.to_string(), " to keep each row where it is true"),
+        (_, Operator::All) => (
+            format!("count({of}) == n()"),
+            " to ask whether it is true in every row",
+        ),
+        _ => (
+            format!("count({of}) > 0"),
+            " to ask whether it is true in a row",
+        ),
+    };
+    let hint = [Part::Words("write "), code(&write), Part::Words(why)];
+    hinted(refusal, phrase(hint))
 }
 
 /// The path of a file that the call writes as `text`, which is no string.

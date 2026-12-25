@@ -160,6 +160,8 @@ pub enum ParseErrorKind {
         first: ParsedExpr,
         /// The second comparison's operator.
         next_op: Operator,
+        /// Its right operand, where the text goes on with one.
+        last: Option<ParsedExpr>,
     },
     /// `!x` as the left operand of arithmetic, a comparison, or `in`, which
     /// R reads with `!` around the whole operation.

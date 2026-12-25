@@ -57,11 +57,17 @@ pub(crate) fn calculate(
     if let Some((name, at)) = names.iter().find(|(n, _)| session.get(n).is_none()) {
         return Err(refuse::unknown_name(name, *at, true, session.names()));
     }
+    if let Some((name, at)) =
+        (names.iter()).find(|(n, _)| matches!(session.get(n), Some(Value::Table(_))))
+    {
+        return Err(refuse::table_in_calculation(name, *at));
+    }
     if let Some((name, at)) = names.first() {
+        let marks: Vec<_> = names.iter().map(|(n, at)| (format!("@{n}"), *at)).collect();
         return Err(refuse::unmarked_name(
             name,
             *at,
-            &with_marks(e.span(), &names, text),
+            &with_names(e.span(), &marks, text),
         ));
     }
     let logic = from_parsed(e, ExprPlace::Calculation, session)?;
@@ -102,6 +108,14 @@ pub(crate) fn calculate(
 fn not_computed(error: Error, written: &str, at: SourceSpan) -> Refusal {
     if let TableError::NotComputed { why, .. } = error.why() {
         match &**why {
+            // The core words `missing` over the rows of a table, which has none here.
+            NotComputed::Rule { errors, .. }
+                if errors
+                    .first()
+                    .is_some_and(|e| e.code == "rule_missing_constant") =>
+            {
+                return refuse::compares_missing(at);
+            }
             NotComputed::Rule { errors, .. } if !errors.is_empty() => {
                 let (code, fault) = (errors[0].code, errors[0].fault.clone());
                 return Refusal::Fault(Box::new(ParseFault { code, at, fault }));
@@ -129,6 +143,24 @@ pub(crate) fn constant(column: &OwnedColumn) -> Option<Logic> {
     })
 }
 
+/// The first `all()` or `any()` of `e` whose condition reads a column, with the
+/// place of the call and that of the condition.
+pub(crate) fn over_rows(e: &ParsedExpr) -> Option<(Operator, SourceSpan, SourceSpan)> {
+    if let ParsedExprKind::Call {
+        op: op @ (Operator::All | Operator::Any),
+        args,
+    } = e.kind()
+        && let [of, ..] = &**args
+    {
+        let mut names = Vec::new();
+        bare_names(of, &mut names);
+        if !names.is_empty() {
+            return Some((*op, e.span(), of.span()));
+        }
+    }
+    operands(e).iter().find_map(over_rows)
+}
+
 /// The nodes under `e`, none for a leaf.
 fn operands(e: &ParsedExpr) -> &[ParsedExpr] {
     match e.kind() {
@@ -151,12 +183,11 @@ pub(crate) fn bare_names(e: &ParsedExpr, out: &mut Vec<(String, SourceSpan)>) {
     }
 }
 
-/// The part `of` of the text with `@name` for each of `names` at its place.
-pub(crate) fn with_marks(of: SourceSpan, names: &[(String, SourceSpan)], text: &str) -> String {
+/// The part `of` of the text with each of `names` at its place.
+pub(crate) fn with_names(of: SourceSpan, names: &[(String, SourceSpan)], text: &str) -> String {
     let (mut out, mut from) = (String::new(), of.start as usize);
     for (name, at) in names {
         out += &text[from..at.start as usize];
-        out.push('@');
         out += name;
         from = at.end as usize;
     }

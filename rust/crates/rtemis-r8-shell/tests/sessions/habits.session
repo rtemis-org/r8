@@ -119,7 +119,7 @@ cutoff: 10
 r8> labs |> filter(crp > cutoff)
 The table has no column `cutoff`. [expression_problems]
     labs |> filter(crp > cutoff)
-            ^^^^^^
+                         ^^^^^^
     Expected: a column of the table: `id`, `site`, `visit`, `crp`, `age`
     Received: `cutoff`
   Suggestion: write `filter(crp > @cutoff)` for the value that you named `cutoff`
@@ -149,7 +149,7 @@ The table has 1 invalid column. [value_problems]
 r8> labs |> filter(cpr > 10)
 The table has no column `cpr`. [expression_problems]
     labs |> filter(cpr > 10)
-            ^^^^^^
+                   ^^^
     Expected: a column of the table: `id`, `site`, `visit`, `crp`, `age`
     Received: `cpr`
   Suggestion: use `crp`, whose name is nearest
@@ -171,7 +171,7 @@ r8> labs |> filter(crp > @cutof)
 r8> labs |> filter(crp > cutof)
 The table has no column `cutof`. [expression_problems]
     labs |> filter(crp > cutof)
-            ^^^^^^
+                         ^^^^^
     Expected: a column of the table: `id`, `site`, `visit`, `crp`, `age`
     Received: `cutof`
   Suggestion: write `filter(crp > @cutoff)` for the value that you named `cutoff`
@@ -293,9 +293,9 @@ A table must be given to `filter()`, since `subset()` compares two lists. [argum
 r8> labs |> filter(crpp > cutof)
 The rule does not fit the table's columns. [expression_problems]
     labs |> filter(crpp > cutof)
-            ^^^^^^
+                   ^^^^
   the rule [rule_field]
     Expected: a column of the table: `id`, `site`, `visit`, `crp`, `age`
     Received: `crpp`, `cutof`
-  Suggestion: write `filter(crpp > @cutoff)` for the value that you named `cutoff`;
+  Suggestion: write `filter(crp > @cutoff)` for the value that you named `cutoff`;
               use `crp`, whose name is nearest

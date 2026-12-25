@@ -373,15 +373,26 @@ fn a_refusal_shows_each_call_that_may_be_meant() {
 #[test]
 fn an_unknown_function_names_those_that_the_shell_has() {
     for (text, suggestion) in [
-        ("filtr(1)", "Suggestion: filter(1)"),
+        ("filtr(1)", "write `filter`"),
+        (
+            "labs = 0\nfiltr(labs, a > 1)",
+            "Suggestion: filter(labs, a > 1)",
+        ),
         (
             "x = read(\"a.csv\")",
             "Suggestion: x = read_table(\"a.csv\")",
         ),
         ("read_csv(\"a.csv\", sep = 1)", "write `read_table`"),
-        ("stats::filter(1)", "Suggestion: filter(1)"),
-        ("[filtr(1),\n2]", "write `filter(1)`"),
-        ("table(1)", "write `read_table` or `write_table`"),
+        ("stats::filter(1)", "write `filter`"),
+        (
+            "labs = 0\n[filtr(labs, a > 1),\n2]",
+            "write `filter(labs, a > 1)`",
+        ),
+        (
+            "labs = 0\nlabs |> dropna()",
+            "write one of `drop`, `filter`,",
+        ),
+        ("table(1)", "write one of `drop`, `filter`, `join`,"),
         ("stats::scaled(1)", "write one of `drop`, `filter`, `join`,"),
     ] {
         let ran = run(&mut Session::new(), text).1;

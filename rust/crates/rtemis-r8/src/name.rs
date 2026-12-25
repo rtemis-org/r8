@@ -587,32 +587,40 @@ pub fn nearest<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str>) ->
     nearest_keyed(name, &keyed)
 }
 
+/// The edits from the characters `a` to the text `b`: one added, left out, or
+/// replaced, or two neighbors swapped.
+fn distance(a: &[char], b: &str) -> usize {
+    // The rows of the character before the last, of the last, and of this one.
+    let mut earlier = vec![0; a.len() + 1];
+    let mut last: Vec<usize> = (0..=a.len()).collect();
+    let mut row = earlier.clone();
+    let mut before = None;
+    for (i, cb) in b.chars().enumerate() {
+        row[0] = i + 1;
+        for (j, &ca) in a.iter().enumerate() {
+            row[j + 1] = (last[j] + usize::from(ca != cb))
+                .min(row[j] + 1)
+                .min(last[j + 1] + 1);
+            if j > 0 && before == Some(ca) && a[j - 1] == cb {
+                row[j + 1] = row[j + 1].min(earlier[j - 1] + 1);
+            }
+        }
+        before = Some(cb);
+        std::mem::swap(&mut earlier, &mut last);
+        std::mem::swap(&mut last, &mut row);
+    }
+    last[a.len()]
+}
+
+/// Whether one edit of [`nearest()`] gives `b` from `a`, or their keys are equal.
+pub fn is_one_edit(a: &str, b: &str) -> bool {
+    distance(&folded(a).chars().collect::<Vec<_>>(), &folded(b)) <= 1
+}
+
 /// [`nearest()`] over candidates paired with their keys ([`folded()`]), so that
 /// a search of several names folds the candidates once. A candidate equal to
 /// `name` is skipped.
 pub fn nearest_keyed<'a>(name: &str, keyed: &[(&'a str, String)]) -> Option<&'a str> {
-    fn distance(a: &[char], b: &str) -> usize {
-        // The rows of the character before the last, of the last, and of this one.
-        let mut earlier = vec![0; a.len() + 1];
-        let mut last: Vec<usize> = (0..=a.len()).collect();
-        let mut row = earlier.clone();
-        let mut before = None;
-        for (i, cb) in b.chars().enumerate() {
-            row[0] = i + 1;
-            for (j, &ca) in a.iter().enumerate() {
-                row[j + 1] = (last[j] + usize::from(ca != cb))
-                    .min(row[j] + 1)
-                    .min(last[j + 1] + 1);
-                if j > 0 && before == Some(ca) && a[j - 1] == cb {
-                    row[j + 1] = row[j + 1].min(earlier[j - 1] + 1);
-                }
-            }
-            before = Some(cb);
-            std::mem::swap(&mut earlier, &mut last);
-            std::mem::swap(&mut last, &mut row);
-        }
-        last[a.len()]
-    }
     let key = folded(name);
     let candidates = keyed.iter().filter(|(c, _)| *c != name);
     if let Some(&(c, _)) = candidates.clone().find(|(_, k)| *k == key) {
@@ -659,7 +667,7 @@ pub fn nearest_clause(given: &str, near: &str) -> &'static str {
 
 #[cfg(test)]
 mod nearest_tests {
-    use super::{nearest, sharing_word};
+    use super::{is_one_edit, nearest, sharing_word};
 
     /// Two neighbors that are swapped are one edit, which a short name may have.
     #[test]
@@ -669,6 +677,7 @@ mod nearest_tests {
         assert_eq!(nearest("ietms", ["items"]), Some("items"));
         assert_eq!(nearest("rcp", ["crpx"]), None);
         assert_eq!(nearest("pcr", ["crp"]), None);
+        assert!(is_one_edit("fitler", "filter") && !is_one_edit("dropna", "drop"));
         // The nearer of two, by one edit against two.
         assert_eq!(nearest("valeus", ["valves", "values"]), Some("values"));
     }

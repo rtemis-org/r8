@@ -690,12 +690,15 @@ impl Fault {
                         s.function(q),
                         near("parameter")
                     ),
-                    Among::Operators => {
-                        format!(
+                    Among::Operators => match s.notation() {
+                        Notation::R => format!(
                             "`{name}` is not an operator of R8 rules{}",
                             near("operator")
-                        )
-                    }
+                        ),
+                        Notation::R8 => {
+                            format!("`{name}` is not a function of r8{}", near("function"))
+                        }
+                    },
                     Among::Levels(c) => format!(
                         "{} is not a level of {}, whose levels are {}",
                         string_literal(s, name),

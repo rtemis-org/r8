@@ -5,7 +5,7 @@
 use std::ops::Range;
 
 use rtemis_r8::diagnostic::{Condition, Diagnostic, Severity, StateKind, Suggestion};
-use rtemis_r8::name::nearest;
+use rtemis_r8::name::{is_one_edit, nearest};
 use rtemis_r8::problem::Syntax;
 use rtemis_r8::rules::{ExprPlace, Fault, ParseFault, Part, Phrase, Shape};
 use rtemis_r8_parser::{Form, Operator, ParseErrorKind as P, SourceSpan, TokenFound, r8_spelling};
@@ -46,7 +46,11 @@ impl SyntaxError {
                 (e.kind().code(), dollar())
             }
             K::Expression(e) => {
-                let worded = ParseFault::of(e, ExprPlace::Calculation);
+                let place = match e.kind() {
+                    P::FunctionRenamed { .. } if in_rule(text, e.span()) => ExprPlace::Rule,
+                    _ => ExprPlace::Calculation,
+                };
+                let worded = ParseFault::of(e, place);
                 (worded.code, *worded.fault)
             }
             kind => (code(kind), fault(kind)),
@@ -110,7 +114,7 @@ impl Condition for Worded<'_> {
 
     fn headline(&self, s: &dyn Syntax) -> String {
         let requirement = self.fault.requirement(s);
-        let sentence = requirement.unwrap_or_else(|| self.fault.sentence(s));
+        let sentence = requirement.unwrap_or_else(|| self.fault.first_sentence(s));
         let mut chars = sentence.chars();
         let first = chars.next().map(|c| c.to_ascii_uppercase());
         first.into_iter().chain(chars).chain(['.']).collect()
@@ -121,7 +125,13 @@ impl Condition for Worded<'_> {
     }
 
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
-        let line = self.corrected.clone().or_else(|| self.fault.hint_text(s));
+        let near = || {
+            self.fault
+                .nearest()
+                .map(|(_, n)| format!("write {}", s.name(n)))
+        };
+        let line = self.corrected.clone();
+        let line = line.or_else(|| self.fault.hint_text(s)).or_else(near);
         line.map(Suggestion::words).into_iter().collect()
     }
 }
@@ -229,6 +239,10 @@ fn edit(e: &SyntaxError, text: &str, at: Range<usize>) -> Option<(Range<usize>, 
                 ticked(name)
             }
             P::NameBackticksUnnecessary { name } => name.to_string(),
+            P::FunctionUnknown { .. } => {
+                let fault = ParseFault::of(e, ExprPlace::Calculation).fault;
+                fault.nearest()?.1.to_string()
+            }
             _ => return None,
         },
         _ => return None,
@@ -244,13 +258,34 @@ fn is_compared(before: &str) -> bool {
         .any(|op| before.ends_with(op))
 }
 
-/// The function of the dialect whose name is the nearest to `name`.
+/// Whether the part `at` of `text` is in the braces of a `rule`.
+fn in_rule(text: &str, at: SourceSpan) -> bool {
+    let mut before = &text[..at.start as usize];
+    let mut depth = 0;
+    while let Some(i) = before.rfind(['{', '}']) {
+        match (&before[i..=i], depth) {
+            ("}", _) => depth += 1,
+            (_, 0) if before[..i].trim_end().ends_with("rule") => return true,
+            (_, 0) => {}
+            _ => depth -= 1,
+        }
+        before = &before[..i];
+    }
+    false
+}
+
+/// The function of the dialect of which `name` is a typing error, where `name`
+/// has four characters or more: a shorter one is near many.
 fn nearest_function(name: &str) -> Option<&'static str> {
+    if name.chars().count() < 4 {
+        return None;
+    }
     let functions = Operator::ALL.iter();
-    nearest(
+    let near = nearest(
         name,
         functions.filter_map(|op| r8_spelling(*op, Form::Function)),
-    )
+    );
+    near.filter(|f| is_one_edit(name, f))
 }
 
 /// The code of a refusal, an entry of `catalog::LANG_ENTRIES`, or the parser's.

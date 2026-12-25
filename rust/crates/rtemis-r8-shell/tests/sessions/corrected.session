@@ -1,0 +1,126 @@
+Refusals whose suggestion is a line that r8 runs, or names what the line must hold.
+
+r8> labs = read_table("labs.csv")
+labs: 8 rows, 5 columns
+r8> sites = read_table("sites.csv")
+sites: 3 rows, 3 columns
+r8> labs |> filter(6 <= crp <= 20)
+A comparison of a comparison must have parentheses. [rule_comparison_chained]
+    labs |> filter(6 <= crp <= 20)
+                            ^^
+  Suggestion: write `6 <= crp && crp <= 20`
+r8> 1 < 2 < 3
+A comparison of a comparison must have parentheses. [rule_comparison_chained]
+    1 < 2 < 3
+          ^
+  Suggestion: write `1 < 2 && 2 < 3`
+r8> labs |> filter(is_null(crp))
+`is_null()` must be written `is_missing()`. [unknown_rule_function]
+    labs |> filter(is_null(crp))
+                   ^^^^^^^^^^^^
+  Suggestion: write `is_missing(crp)`
+r8> labs |> summarize({n: n()}, by = [site])
+`by` must be a list of names of columns. [argument_form]
+    labs |> summarize({n: n()}, by = [site])
+                                     ^^^^^^
+  Suggestion: write `by = ["site"]`
+r8> labs |> select([site, crp])
+`columns` must be a list of names of columns. [argument_form]
+    labs |> select([site, crp])
+                   ^^^^^^^^^^^
+  Suggestion: write `columns = ["site", "crp"]`
+r8> labs |> filter(col("crp") > 10)
+The shell has no function `col`. [function_unknown]
+    labs |> filter(col("crp") > 10)
+                   ^^^
+  Suggestion: write a column by its name alone, `crp`
+r8> labs |> dropna()
+The shell has no function `dropna`. [function_unknown]
+    labs |> dropna()
+            ^^^^^^
+  Suggestion: write one of `drop`, `filter`, `join`, `read_table`, `rename`, `select`, `set`, `sort`, `summarize`, or `write_table`
+r8> labs |> fitler()
+The shell has no function `fitler`. [function_unknown]
+    labs |> fitler()
+            ^^^^^^
+  Suggestion: write `filter`
+r8> nrow(labs)
+`labs` must be given to a function that takes a table. [statement_unsupported]
+    nrow(labs)
+         ^^^^
+  Suggestion: write it as in `labs |> summarize({n: n()})`
+r8> labs |> merge(sites, on = "site", how = "left")
+The shell has no function `merge`. [function_unknown]
+    labs |> merge(sites, on = "site", how = "left")
+            ^^^^^
+  Suggestion: write it as in `labs |> join(sites, by = ["site"], how = "left")`
+r8> labs |> merge(sites, on = "site")
+The shell has no function `merge`. [function_unknown]
+    labs |> merge(sites, on = "site")
+            ^^^^^
+  Suggestion: write it as in `labs |> join(sites, by = ["site"], how = "inner")`
+r8> 1_000
+`1_000` must be written `1000`. [rule_syntax]
+    1_000
+    ^^^^^
+  Suggestion: 1000
+r8> labs |> set({crp: nothing})
+`crp` must be a calculation, not `nothing`. [argument_form]
+    labs |> set({crp: nothing})
+                      ^^^^^^^
+  Suggestion: write `drop(["crp"])` to remove the column
+r8> missing > 10
+A comparison must have a value on each side, not `missing`. [rule_missing_constant]
+    missing > 10
+    ^^^^^^^^^^^^
+  Suggestion: `is_missing()` tests whether a value is missing
+r8> labs |> filter(missing > 10)
+`>` must compare a value other than `missing`, not `missing`, which is missing in every row. [expression_problems]
+    labs |> filter(missing > 10)
+                   ^^^^^^^^^^^^
+  Suggestion: `is_missing()` tests a missing cell
+r8> labs |> select(each(base_type = ["double"]))
+`columns` must be a list of names of columns. [argument_form]
+    labs |> select(each(base_type = ["double"]))
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `columns = ["crp"]`
+r8> labs |> filter(isna(crp))
+`isna` is not a function of r8. [unknown_rule_function]
+    labs |> filter(isna(crp))
+                   ^^^^
+  Suggestion: write `is_missing`
+r8> labs |> filter(between(crp, 1, 2))
+`between` is not a function of r8. [unknown_rule_function]
+    labs |> filter(between(crp, 1, 2))
+                   ^^^^^^^
+r8> labs |> summarize({c: all(crp > 0)})
+`all()` must read a list, not the rows of a column. [argument_form]
+    labs |> summarize({c: all(crp > 0)})
+                          ^^^^^^^^^^^^
+  Suggestion: write `count(crp > 0) == n()` to ask whether it is true in every row
+r8> 2147483647 + 1
+`2147483647 + 1` must have a value, not an integer outside the range from -2,147,483,647 to 2,147,483,647. [expression_no_value]
+    2147483647 + 1
+    ^^^^^^^^^^^^^^
+  Suggestion: write a number with a point, such as `2.0`, to calculate in doubles
+r8> labs |> filter(crpp > 10)
+The table has no column `crpp`. [expression_problems]
+    labs |> filter(crpp > 10)
+                   ^^^^
+    Expected: a column of the table: `id`, `site`, `visit`, `crp`, `age`
+    Received: `crpp`
+  Suggestion: use `crp`, whose name is nearest
+r8> labs |> set({a: crpp * 2})
+`a` cannot be computed: the table has no column `crpp`. [expression_problems]
+    labs |> set({a: crpp * 2})
+                    ^^^^
+    Expected: a column of the table: `id`, `site`, `visit`, `crp`, `age`
+    Received: `crpp`
+  Suggestion: use `crp`, whose name is nearest
+r8> labs |> summarize({a: mean(crpp)}, by = ["site"])
+`a` cannot be computed: the table has no column `crpp`. [expression_problems]
+    labs |> summarize({a: mean(crpp)}, by = ["site"])
+                               ^^^^
+    Expected: a column of the table: `id`, `site`, `visit`, `crp`, `age`
+    Received: `crpp`
+  Suggestion: use `crp`, whose name is nearest

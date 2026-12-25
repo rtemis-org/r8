@@ -251,7 +251,16 @@ impl Tokens {
                 && compared
             {
                 let first = left.0;
-                return Err(refuse(K::ComparisonChained { first, next_op }, next_at));
+                self.next();
+                let last = self.expr(R8_COMPARISON + 1).ok().map(|x| x.0);
+                return Err(refuse(
+                    K::ComparisonChained {
+                        first,
+                        next_op,
+                        last,
+                    },
+                    next_at,
+                ));
             }
         }
         self.recursion -= 1;

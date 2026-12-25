@@ -8,11 +8,13 @@
 
 use std::path::Path;
 
-use crate::{Session, Transcript, message_text};
+use crate::session::SYNTAX;
+use crate::{Failure, Session, Transcript, message_text};
 
 /// `(file's text, session) -> text`: the text with the output that `session`
 /// gives.
 fn replayed(text: &str, session: &mut Session) -> String {
+    let mut refused = String::new();
     let start = text.find("r8> ").expect("a line of the prompt");
     let mut out = text[..start].to_string();
     let mut lines = text[start..].lines().peekable();
@@ -34,7 +36,66 @@ fn replayed(text: &str, session: &mut Session) -> String {
         let ran = session.run(&typed, &mut printed);
         out += &printed.text();
         if let Err(failure) = ran {
+            for s in &failure.error.suggestions {
+                refused += &refused_again(&typed, &failure, &s.text(SYNTAX), session);
+            }
             out += &format!("{}\n", message_text(&failure.error));
+        }
+    }
+    assert!(
+        refused.is_empty(),
+        "suggestions that are refused:\n{refused}"
+    );
+    out
+}
+
+/// The lines and the parts of a line that the suggestion `hint` of `failure`
+/// gives to write and that the session refuses, each on a line of its own: a
+/// line runs alone, and a part in place of the marked part of `typed`, after
+/// `labs |> `, or as a calculation of its rows.
+fn refused_again(typed: &str, failure: &Failure, hint: &str, session: &Session) -> String {
+    let runs = |line: &str| {
+        let mut session = session.clone();
+        // An example names `labs`, which a session may not have read yet.
+        if session.get("labs").is_none() {
+            let labs = "labs = read_table(\"labs.csv\")";
+            session.run(labs, &mut Transcript::default()).expect(labs);
+        }
+        session.run(line, &mut Transcript::default()).is_ok()
+    };
+    // Words, such as "write `filter`", have their code in backticks.
+    let pieces: Vec<&str> = match hint.contains(" `") {
+        true => hint.split('`').skip(1).step_by(2).collect(),
+        false if rtemis_r8_lang::parse(hint).is_ok() => vec![hint],
+        false => Vec::new(),
+    };
+    let (start, end) = (failure.at.start as usize, failure.at.end as usize);
+    let mut out = String::new();
+    for piece in pieces {
+        let name = piece.trim_end_matches("()");
+        // A name, a mark, and a write of a file, which stays unwritten.
+        if name
+            .chars()
+            .all(|c| c.is_alphanumeric() || "_@=|>".contains(c))
+            || piece.contains("write_table")
+        {
+            continue;
+        }
+        // The mark of an argument that a name gives is under its value.
+        let named = piece.split_once(" = ").map(|(n, _)| format!("{n} = "));
+        let before = &typed[..start];
+        let before = named
+            .and_then(|n| before.strip_suffix(&*n))
+            .unwrap_or(before);
+        let lines = [
+            piece.to_string(),
+            format!("{before}{piece}{}", &typed[end..]),
+            format!("labs |> {piece}"),
+            format!("labs |> filter({piece})"),
+            format!("labs |> summarize({{x: {piece}}})"),
+        ];
+        if !lines.iter().any(|l| runs(l)) {
+            out += &format!("  {typed}\n    {piece}\n");
         }
     }
     out

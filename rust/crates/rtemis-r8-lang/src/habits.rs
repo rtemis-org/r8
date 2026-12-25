@@ -76,6 +76,13 @@ pub(crate) fn habit(text: &str, at: usize) -> Option<Habit> {
         );
         return of(at..at + digits + 1, fault, Some(rest[..digits].to_string()));
     }
+    let grouped = rest.trim_start_matches(|c: char| c.is_ascii_digit() || c == '_');
+    let number = &rest[..rest.len() - grouped.len()];
+    if digits > 0 && number.contains('_') && is_word(text, at..at + number.len()) {
+        let ours = number.replace('_', "");
+        let fault = must(code(number), "must be written", code(&ours));
+        return of(at..at + number.len(), fault, Some(ours));
+    }
     let line = text[..at].rfind(['\n', ';']).map_or(0, |i| i + 1);
     let word = text[line..].trim_start();
     if ["function(", "function ("]

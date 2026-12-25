@@ -479,7 +479,7 @@ fn var_is_refused_with_both_readings_of_its_path() {
     assert_eq!(e[0].fault.nearest(), Some(("lenght", "length")));
     assert_eq!(
         e[0].message(&rtemis_r8::problem::Neutral),
-        "`lenght` is not an operator of R8 rules; the nearest operator is `length`"
+        "`lenght` is not a function of r8; the nearest function is `length`"
     );
 }
 

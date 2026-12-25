@@ -253,12 +253,20 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
         }
         K::PrefixPlus => must(Part::Token("+"), "must stand", "between two values")
             .hint(phrase!["write the value without ", Part::Token("+")]),
-        K::ComparisonChained { first, next_op } => {
+        K::ComparisonChained {
+            first,
+            next_op,
+            last,
+        } => {
             let b = logic(
                 first.at(&[1]).expect("a comparison has two operands"),
                 place,
             )?;
-            chained(logic(first, place)?, *next_op, b)
+            let last = match last {
+                Some(last) => logic(last, place)?,
+                None => Logic::Path(FieldPath::new(&["c"]).expect("a name")),
+            };
+            chained(logic(first, place)?, *next_op, b, last)
         }
         K::NegationAmbiguous {
             negation,
@@ -290,14 +298,20 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
             ],
         )
         .found(Part::Token("val()")),
-        K::FunctionUnknown { name } => unknown_function(name),
+        K::FunctionUnknown { name } => unknown_function(name, place),
         K::FunctionRenamed { op, args } => {
             let (given, written) = match op {
                 Operator::IsNa => ("is_na()", "is_missing()"),
                 Operator::NaCount => ("na_count()", "n_missing()"),
+                // A cell is missing, where a field of a value can be left out.
+                _ if place != ExprPlace::Rule => ("is_null()", "is_missing()"),
                 _ => ("is_null()", "is_nothing()"),
             };
-            let example = call(*op, logics(args, place)?);
+            let written_op = match written {
+                "is_missing()" => Operator::IsNa,
+                _ => *op,
+            };
+            let example = call(written_op, logics(args, place)?);
             Fault::wrong(
                 Shape::Form,
                 Part::Token(given),
@@ -516,17 +530,30 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
     })
 }
 
-fn unknown_function(name: &str) -> Fault {
+fn unknown_function(name: &str, place: ExprPlace) -> Fault {
     let known: Vec<&str> = Operator::ALL
         .iter()
         .filter_map(|op| r8_spelling(*op, Form::Function))
         .collect();
+    // A name near one that r8 writes otherwise, as `isna` is near `is_na`.
+    let renamed = || {
+        let key = nearest(name, Operator::ALL.iter().map(|op| op.as_str()))?;
+        let op = Operator::ALL.iter().find(|op| op.as_str() == key)?;
+        match op {
+            Operator::IsNull if place != ExprPlace::Rule => {
+                r8_spelling(Operator::IsNa, Form::Function)
+            }
+            op => r8_spelling(*op, Form::Function),
+        }
+    };
     Fault::Unknown {
         name: name.to_string(),
         among: Among::Operators,
         known: known.iter().take(8).map(|s| s.to_string()).collect(),
         total: known.len(),
-        nearest: nearest(name, known.iter().copied()).map(str::to_string),
+        nearest: nearest(name, known.iter().copied())
+            .or_else(renamed)
+            .map(str::to_string),
     }
 }
 
@@ -549,17 +576,8 @@ fn na_rm_fault(
 }
 
 /// `a < b < c`, refused with `a < b && b < c` as its suggestion.
-fn chained(first: Logic, op2: Operator, b: Logic) -> Fault {
-    let example = call(
-        Operator::And,
-        vec![
-            first,
-            call(
-                op2,
-                vec![b, Logic::Path(FieldPath::new(&["c"]).expect("a name"))],
-            ),
-        ],
-    );
+fn chained(first: Logic, op2: Operator, b: Logic, last: Logic) -> Fault {
+    let example = call(Operator::And, vec![first, call(op2, vec![b, last])]);
     Fault::wrong(
         Shape::Form,
         "a comparison of a comparison",

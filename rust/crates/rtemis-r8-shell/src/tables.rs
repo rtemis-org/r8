@@ -306,15 +306,17 @@ pub(crate) mod tests {
     #[test]
     fn a_refused_operation_marks_its_place() {
         for (text, called) in [
-            ("labs |> filter(crpp > 10)", "filter"),
-            ("labs |> set({a: crpp})", "set"),
+            ("labs |> filter(crpp > 10)", "crpp"),
+            ("labs |> set({a: crpp})", "crpp"),
+            ("labs |> set({a: 1, b: site * 2})", "site * 2"),
+            ("labs |> filter(crp + 1)", "crp + 1"),
             ("labs |> select([\"crpp\"])", "[\"crpp\"]"),
             (
                 "labs |> sort([\"crp\"], descending = [\"age\"])",
                 "[\"age\"]",
             ),
-            ("labs |> summarize({a: mean(crpp)})", "summarize"),
-            ("labs |> filter(labs > 1) |> drop([\"crpp\"])", "filter"),
+            ("labs |> summarize({a: mean(crpp)})", "crpp"),
+            ("labs |> filter(labs > 1) |> drop([\"crpp\"])", "labs"),
         ] {
             let mut session = session();
             let text = format!("made = {text}");

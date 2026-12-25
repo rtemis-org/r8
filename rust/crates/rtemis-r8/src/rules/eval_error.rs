@@ -69,7 +69,7 @@ impl Undefined {
             Undefined::NonPositiveLog => "a logarithm of a number that is not positive",
             Undefined::NegativePower => "a negative number to a power that is not a whole number",
             Undefined::IntegerOverflow => {
-                "an integer outside the range from -2147483647 to 2147483647"
+                "an integer outside the range from -2,147,483,647 to 2,147,483,647"
             }
             Undefined::NotWhole => "`as_integer` of a number that is not whole",
         }

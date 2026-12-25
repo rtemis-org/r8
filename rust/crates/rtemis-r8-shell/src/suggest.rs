@@ -3,12 +3,23 @@
 
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::call::{CallExpr, source};
+use rtemis_r8::ir::ParamDef;
+use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::{ExprPlace, from_parsed};
-use rtemis_r8_lang::{StatementKind, Value as Written, ValueKind, parse};
+use rtemis_r8_lang::{Call, StatementKind, Value as Written, ValueKind, parse};
 use rtemis_r8_parser::ParsedExprKind;
 
-use crate::call::FUNCTIONS;
+use crate::call::{FUNCTIONS, Takes, is_required};
 use crate::session::{SYNTAX, Session};
+
+/// The arguments of a call by the parameters of a function.
+pub(crate) struct Placed<'a> {
+    pub given: Vec<(&'a ParamDef, &'a Written)>,
+    /// Whether the call gives an argument that the function lacks.
+    pub has_other: bool,
+    /// Whether the call gives each argument that the function needs.
+    pub is_complete: bool,
+}
 
 impl Session {
     /// Writes the calls that `error` suggests with the texts that the user gave,
@@ -31,7 +42,10 @@ impl Session {
                 arguments
                     .retain(|(k, v)| k != "x" || !matches!(v, CallExpr::Reference(n) if n == "x"));
             }
-            let runs = self.runs(&SYNTAX.call(&call));
+            let piped =
+                matches!(&call, CallExpr::Call { arguments, .. } if arguments.iter().all(|(k, _)| k != "x"));
+            let text = SYNTAX.call(&call);
+            let runs = self.runs(&text) || piped && self.runs_after(&text);
             s.call = Some(call);
             runs
         });
@@ -48,35 +62,109 @@ impl Session {
         })
     }
 
-    /// Whether the shell has each function of `v`, and the session each of its
-    /// names.
+    /// Whether the call `text` runs after `|>`, as far as its names tell.
+    pub(crate) fn runs_after(&self, text: &str) -> bool {
+        parse(text).is_ok_and(|script| match script.statements() {
+            [s] => {
+                matches!(s.kind(), StatementKind::Value(v) if matches!(v.kind(), ValueKind::Call(c) if self.fits(c, true)))
+            }
+            _ => false,
+        })
+    }
+
+    /// Whether the function of `c` is one of the shell that takes the arguments
+    /// of `c` and needs no other, the first from a pipeline where `piped`.
+    fn fits(&self, c: &Call, piped: bool) -> bool {
+        let placed = self.placed(c, c.name().name(), piped);
+        placed.is_some_and(|p| !p.has_other && self.is_enough(&p))
+    }
+
+    /// Whether a function that takes the arguments `placed` needs no other, and
+    /// each is written as its parameter takes it.
+    pub(crate) fn is_enough(&self, placed: &Placed) -> bool {
+        let takes = |p: &ParamDef, v: &Written| match (Takes::of(p), v.kind()) {
+            (Takes::Entries | Takes::Texts, kind) => matches!(kind, ValueKind::Record(_)),
+            (Takes::Strings { .. }, ValueKind::Expression(e)) => {
+                matches!(e.kind(), ParsedExprKind::SessionValue(_))
+            }
+            (Takes::Strings { .. }, kind) => matches!(kind, ValueKind::List(_)),
+            (Takes::Condition, _) => true,
+            (Takes::Constant, ValueKind::Expression(e)) if p.name() == "file" => match e.kind() {
+                ParsedExprKind::Path(_) => self.is_held(v),
+                kind => matches!(
+                    kind,
+                    ParsedExprKind::String(_) | ParsedExprKind::SessionValue(_)
+                ),
+            },
+            _ => self.is_held(v),
+        };
+        placed.is_complete
+            && placed
+                .given
+                .iter()
+                .all(|(p, v)| self.reads(v) && takes(p, v))
+    }
+
+    /// The arguments of `c` as those of r8's function `function`.
+    pub(crate) fn placed<'a>(
+        &'a self,
+        c: &'a Call,
+        function: &str,
+        piped: bool,
+    ) -> Option<Placed<'a>> {
+        if !FUNCTIONS.contains(&function) {
+            return None;
+        }
+        let q = QualifiedName::parse(&format!("R8::{function}")).ok()?;
+        let (params, positional, _) = self.declared(&q)?;
+        let mut by_position = params[..positional.unwrap_or(params.len())].iter();
+        by_position.by_ref().take(usize::from(piped)).for_each(drop);
+        let (mut given, mut has_other) = (Vec::new(), false);
+        for a in c.arguments() {
+            let p = match a.name() {
+                None => by_position.next(),
+                Some(n) => params.iter().find(|p| p.name() == n.name()),
+            };
+            match p {
+                Some(p) => given.push((p, a.value())),
+                None => has_other = true,
+            }
+        }
+        let is_given = |p: &ParamDef| given.iter().any(|(q, _)| q.name() == p.name());
+        let mut needed = params.iter().skip(usize::from(piped));
+        let is_complete = needed.all(|p| !is_required(p) || is_given(p));
+        Some(Placed {
+            given,
+            has_other,
+            is_complete,
+        })
+    }
+
+    /// Whether `v` is no name, or one of a value of the session.
+    fn is_held(&self, v: &Written) -> bool {
+        match v.kind() {
+            ValueKind::Expression(e) => match e.kind() {
+                ParsedExprKind::Path(names) => {
+                    matches!(&**names, [(name, _)] if self.get(name).is_some())
+                }
+                _ => true,
+            },
+            _ => true,
+        }
+    }
+
+    /// Whether the shell has each function of `v`, with the arguments that it
+    /// needs, and the session each of its names.
     fn reads(&self, v: &Written) -> bool {
         let expression = |e| from_parsed(e, ExprPlace::Calculation, self).is_ok();
-        // A name alone is a value of the session, but for a condition, whose
-        // names are columns.
-        let held = |a: &rtemis_r8_lang::Argument| match a.value().kind() {
-            ValueKind::Expression(e) if a.name().is_none_or(|n| n.name() != "rule") => {
-                match e.kind() {
-                    ParsedExprKind::Path(names) => {
-                        matches!(&**names, [(name, _)] if self.get(name).is_some())
-                    }
-                    _ => true,
-                }
-            }
-            _ => true,
-        };
-        let call = |c: &rtemis_r8_lang::Call| {
-            FUNCTIONS.contains(&c.name().name())
-                && c.arguments()
-                    .iter()
-                    .all(|a| self.reads(a.value()) && held(a))
-        };
         match v.kind() {
             ValueKind::Expression(e) | ValueKind::Rule(e) => expression(e),
-            ValueKind::List(items) => items.iter().all(|v| self.reads(v)),
+            ValueKind::List(items) => items.iter().all(|v| self.reads(v) && self.is_held(v)),
             ValueKind::Record(entries) => entries.iter().all(|e| self.reads(e.value())),
-            ValueKind::Call(c) => call(c),
-            ValueKind::Pipeline { input, calls } => self.reads(input) && calls.iter().all(call),
+            ValueKind::Call(c) => self.fits(c, false),
+            ValueKind::Pipeline { input, calls } => {
+                self.reads(input) && calls.iter().all(|c| self.fits(c, true))
+            }
             ValueKind::Nothing => true,
             _ => false,
         }

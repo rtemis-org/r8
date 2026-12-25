@@ -1070,7 +1070,7 @@ class: r8_error_expression_no_value r8_value_error r8_error error condition
 kind: value
 `big` has no value in 3 rows. [expression_no_value]
     Expected: a value in every row
-    Received: an integer outside the range from -2147483647 to 2147483647 in row 1, and in 2 other rows
+    Received: an integer outside the range from -2,147,483,647 to 2,147,483,647 in row 1, and in 2 other rows
   Suggestion: compute in doubles with `as_double()` of an operand, as in `as_double(a) * b`
 
 ## expression_no_value (error)

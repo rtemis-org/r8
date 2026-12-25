@@ -5,13 +5,18 @@ use std::sync::Arc;
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::ir::{Logic, RuleDef};
+use rtemis_r8::name::{is_identifier, is_one_edit};
 use rtemis_r8::problem::{R8Syntax, Syntax};
 use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::{ExprPlace, SessionValue, SessionValues, from_parsed};
-use rtemis_r8_lang::{ParsedExpr, SourceSpan, Statement, StatementKind, ValueKind, parse};
-use rtemis_r8_parser::ParsedExprKind;
+use rtemis_r8_lang::{
+    ParsedExpr, SourceSpan, Statement, StatementKind, SyntaxError, SyntaxErrorKind, ValueKind,
+    parse,
+};
+use rtemis_r8_parser::{Form, Operator, ParsedExprKind, r8_spelling};
 
 use crate::calculation::calculate;
+use crate::call::FUNCTIONS;
 use crate::output::{Bound, Sink};
 use crate::refusal::{self as refuse, Refusal};
 use crate::value::{Value, is_scalar};
@@ -77,12 +82,7 @@ impl Session {
     /// so a text with a syntax error runs none. A statement that fails binds no
     /// name and ends the run; the statements before it stay as they ran.
     pub fn run(&mut self, text: &str, sink: &mut dyn Sink) -> Result<(), Box<Failure>> {
-        let script = parse(text).map_err(|e| {
-            Box::new(Failure {
-                error: e.record(text, SYNTAX),
-                at: e.span(),
-            })
-        })?;
+        let script = parse(text).map_err(|e| Box::new(Self::unread(&e, text)))?;
         for s in script.statements() {
             let at = s.span();
             let ran = self.statement(s, &mut Run { text, at, sink });
@@ -185,6 +185,34 @@ impl Session {
             ));
         }
         calculate(e, self, text, kept).map(Value::Constant)
+    }
+}
+
+impl Session {
+    /// The failure of `text`, which the parser refuses for `e`.
+    fn unread(e: &SyntaxError, text: &str) -> Failure {
+        let at = e.span();
+        if let SyntaxErrorKind::CallAsOperand { name } = e.kind()
+            && !FUNCTIONS.contains(&&**name)
+            && !(Operator::ALL.iter())
+                .filter_map(|op| r8_spelling(*op, Form::Function))
+                .any(|f| name.chars().count() > 3 && is_one_edit(name, f))
+        {
+            let call = &text[at.start as usize..at.end as usize];
+            let column = call
+                .split_once("(\"")
+                .and_then(|(_, rest)| rest.strip_suffix("\")"));
+            let column = column.filter(|c| is_identifier(c));
+            let name_at = SourceSpan {
+                start: at.start,
+                end: at.start + name.len() as u32,
+            };
+            return refuse::unknown_operand(name, name_at, column).failure(text);
+        }
+        Failure {
+            error: e.record(text, SYNTAX),
+            at,
+        }
     }
 }
 
