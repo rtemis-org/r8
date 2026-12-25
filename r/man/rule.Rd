@@ -79,8 +79,10 @@ for both, \code{is.nan()} for \code{NaN} alone. An operation on numbers is missi
 operand is missing, and \code{NaN} where an operand is \code{NaN} and none is missing, or
 where it has no real value, such as \code{Inf - Inf}; a column that \code{\link[=calc]{calc()}} computes
 keeps the \code{NaN} where its type admits it. \code{FALSE && NA} is false and \code{TRUE || NA}
-is true, as in R. \code{x \%in\% c(1, 2)} is missing where \code{x} is, where R gives \code{FALSE}. A check fails where the rule is false, and a filter keeps the rows where it is
-true.
+is true, as in R. \code{x \%in\% c(1, 2)} is missing where \code{x} is, where R gives \code{FALSE}.
+One value on the right of \code{\%in\%} is a set of one: \code{x \%in\% "a"} is \code{x \%in\% c("a")}.
+A text column on the right is searched, row by row, for the text on the left as a part.
+A check fails where the rule is false, and a filter keeps the rows where it is true.
 }
 
 \section{Vectors}{

@@ -27,6 +27,7 @@
 - The error of a value whose type was declared again says so: "The value was made with another declaration of `demo::Visit`", with what differs, and whether `r8update()` converts it. The error of `r8update()` (`update_refused`) suggests making the value again from its data.
 - `r8read_table()` decompresses a CSV or TSV file that is a gzip stream, by its first two bytes, also where its name does not end in `.gz`. A stream that is damaged or cut is refused (`file_not_decompressed`).
 - `r8update()` refuses a table with a column in another unit than the one that the current declaration states for it (`unit_differs`). R8 0.7.2 gave the column of a unit that `r8set()` stated, such as `mg`, the declared one, such as `g`, with its numbers unchanged.
+- `%in%` in a rule tests membership where its right side is one value, as in R: `r8filter(x, rule(site %in% "north"))` keeps the rows of "north" alone, and `rule(n %in% 1)` is `rule(n %in% c(1))`. R8 0.7.2 searched the text on the right, so that the rows of "nor" and "" were kept as well, and refused one number. The rule prints as `site %in% c("north")`, and its hash differs from the one that R8 0.7.2 gave it.
 - `r8update()` of a table whose declaration states another time zone suggests the call that converts the table, `r8convert(as.data.frame(x), type = Visits, convert_zones = TRUE)`.
 
 # R8 0.7.2

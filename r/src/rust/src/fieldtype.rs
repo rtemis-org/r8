@@ -1794,6 +1794,19 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
                 if compares && operands.iter().any(build::is_missing_constant) {
                     return Err(BuildError::MissingComparison { expr: deparse(x) });
                 }
+                // R's `%in%` is membership, and a vector of one value is a set
+                // of one: `x %in% "a"` is `x %in% c("a")`. The core's `in`
+                // searches a string on its right for a part of it.
+                if op == Operator::In
+                    && let [_, set] = operands.as_mut_slice()
+                    && matches!(
+                        set,
+                        Logic::Bool(_) | Logic::Integer(_) | Logic::Double(_) | Logic::String(_)
+                    )
+                {
+                    let one = std::mem::replace(set, Logic::Null);
+                    *set = Logic::Array([one].into());
+                }
                 build::function_call(op, operands)
             }
             None => Err(build::unknown_function(

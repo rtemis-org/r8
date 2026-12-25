@@ -59,6 +59,69 @@ test_that("r8filter() keeps the rows where a rule is true", {
   expect_identical(nrow(r8filter(empty, rule(age > mean(age)))), 0L)
 })
 
+test_that("%in% one value is membership, as in R", {
+  site <- c("north", "nor", "", "south", NA, "northern")
+  x <- Raven(
+    row = 1:6,
+    site = site,
+    area = factor(site),
+    day = as.Date("2020-01-01") + 0:5,
+    at = as.POSIXct("2020-01-01", tz = "UTC") + 0:5,
+    n = 1:6,
+    d = c(1, 1.5, 2, 1, NA, 11),
+    ok = c(TRUE, FALSE, NA, TRUE, FALSE, TRUE)
+  )
+  expect_identical(kept(x, rule(site %in% "north")), 1L)
+  expect_identical(kept(x, rule(site %in% ("north"))), 1L)
+  expect_identical(kept(x, rule(area %in% "north")), 1L)
+  expect_identical(x[rule(site %in% "north"), ]$row, 1L)
+  expect_identical(kept(x, rule(!(site %in% "north"))), c(2:4, 6L))
+  expect_identical(kept(x, rule(!(area %in% "north"))), c(2:4, 6L))
+  one <- "north"
+  expect_identical(kept(x, rule(site %in% val(one))), 1L)
+  expect_identical(kept(x, rule(site %in% "")), 3L)
+  since <- as.Date("2020-01-02")
+  expect_identical(kept(x, rule(day %in% "2020-01-02")), 2L)
+  expect_identical(kept(x, rule(day %in% val(since))), 2L)
+  at <- as.POSIXct("2020-01-01 00:00:02", tz = "UTC")
+  expect_identical(kept(x, rule(at %in% val(at))), 3L)
+  expect_identical(kept(x, rule(n %in% 3L)), 3L)
+  expect_identical(kept(x, rule(d %in% 1)), c(1L, 4L))
+  expect_identical(kept(x, rule(d %in% -1)), integer())
+  expect_identical(kept(x, rule(ok %in% TRUE)), c(1L, 4L, 6L))
+  expect_identical(
+    r8set(x, list(hit = calc(site %in% "north")))$hit[1:3],
+    site[1:3] == "north"
+  )
+  # One value and `c()` of it are one rule, which prints as it reads back.
+  r <- rule(site %in% "north", id = "r", description = "d")
+  expect_equal(r, rule(site %in% c("north"), id = "r", description = "d"))
+  expect_output(print(r), "site %in% c(\"north\")", fixed = TRUE)
+  refuses(rule(site %in% NA), "rule_compares_na")
+})
+
+test_that("a type's rule with %in% one value refuses a part of the value", {
+  op <- options(r8.namespace = "filters")
+  on.exit(options(op))
+  only <- rule(kind %in% "north", id = "only", description = "kind is north")
+  Site <- new_struct(
+    "OneSite",
+    fields = list(kind = type_character()),
+    rules = list(only)
+  )
+  expect_identical(Site(kind = "north")$kind, "north")
+  for (part in c("or", "nor", "")) {
+    refuses(Site(kind = part), "value_problems")
+  }
+  Sites <- declared(
+    "OneSiteRows",
+    list(kind = type_character()),
+    rules = list(only)
+  )
+  expect_identical(nrow(Sites(kind = c("north", "north"))), 2L)
+  refuses(Sites(kind = c("north", "or")), "value_problems")
+})
+
 test_that("a rule on numbers keeps what R's condition keeps", {
   set.seed(1)
   n <- 3000L
