@@ -354,3 +354,14 @@ fn a_print_takes_a_width_and_a_number_of_rows() {
     };
     assert!(widest(80) > 50 && widest(40) <= 40);
 }
+
+/// The names of a type's columns are hashed once for all its tables and calls.
+#[test]
+fn the_tables_of_a_type_share_the_index_of_its_names() {
+    let registry = registered(visits(plain, false, &[]));
+    let of = |x: &Table| std::ptr::from_ref(x.table_type().declared_names());
+    let x = table(&registry);
+    let (y, _) = x.take(&[0], &Settings::default()).unwrap();
+    assert_eq!(of(&x), of(&table(&registry)));
+    assert_eq!(of(&x), of(&y));
+}

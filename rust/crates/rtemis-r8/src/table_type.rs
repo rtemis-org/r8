@@ -10,6 +10,7 @@ use crate::ir::dispatch::RAVEN;
 use crate::ir::{TableDef, TypeDef};
 use crate::message::group_digits;
 use crate::name::QualifiedName;
+use crate::name_index::NameIndex;
 use crate::problem::{Neutral, Syntax};
 use crate::rules::TypeLookup;
 use crate::update::{Change, Effect, IN_SESSION, OtherDeclaration, changes, changes_to};
@@ -80,6 +81,12 @@ impl TableType {
     pub fn hash(&self) -> Digest {
         let hash = || declaration_hash(self.name(), self);
         *self.0.hash.get_or_init(hash)
+    }
+
+    /// The index of the names of the declared columns, which every table of the type
+    /// shares.
+    pub(crate) fn declared_names(&self) -> &NameIndex {
+        self.0.compiled.declared_names()
     }
 
     fn shared(&self) -> &Arc<TableDef> {

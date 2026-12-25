@@ -284,6 +284,7 @@ impl Table {
         };
         assign(
             self.def(),
+            self.table_type().declared_names(),
             x.type_name(),
             x.metadata(),
             &|n| x.names().find(n).first(),

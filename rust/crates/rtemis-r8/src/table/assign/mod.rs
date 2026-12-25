@@ -230,6 +230,8 @@ enum Mode<'a> {
 /// The columns of a table value as the core reads them, through its host.
 struct Table<'a> {
     def: &'a TableDef,
+    /// The index of the names of the columns of `def`.
+    declared: &'a NameIndex,
     type_name: &'a QualifiedName,
     meta: &'a TableMetadata,
     position: &'a dyn Fn(&str) -> Option<usize>,
@@ -303,6 +305,7 @@ struct Described {
 
 /// The description of the result of the call `call` that writes the columns
 /// `given` of a table value of the type `type_name`, declared as `def`, whose
+/// names `declared` indexes ([`crate::compiled::CompiledType::declared_names()`]), whose
 /// metadata is `meta`, one entry for each of its columns, or the problems that
 /// refuse it.
 ///
@@ -324,6 +327,7 @@ struct Described {
 #[allow(clippy::too_many_arguments)]
 pub fn assign<'m, 'n>(
     def: &TableDef,
+    declared: &NameIndex,
     type_name: &QualifiedName,
     meta: &'m TableMetadata,
     position: &dyn Fn(&str) -> Option<usize>,
@@ -336,6 +340,7 @@ pub fn assign<'m, 'n>(
 ) -> Result<Assigned<'m>, NotAssigned> {
     let t = Table {
         def,
+        declared,
         type_name,
         meta,
         position,
@@ -362,9 +367,8 @@ pub fn assign<'m, 'n>(
         d.part.rows = Some(rows);
     }
     let width = meta.len();
-    let index = NameIndex::new(def.columns.len());
     let declared = |k: &str| {
-        index
+        t.declared
             .find(k, |j| def.columns[j].name.as_str())
             .first()
             .is_some()
@@ -533,8 +537,10 @@ pub fn assign<'m, 'n>(
 /// against a closed table's columns and the rules that read one of them are
 /// left out; or the problems that refuse it, those of the types that the call
 /// states or computes for the columns of `given` and of `pending` included.
+#[allow(clippy::too_many_arguments)]
 pub fn dry_run(
     def: &TableDef,
+    declared: &NameIndex,
     type_name: &QualifiedName,
     meta: &TableMetadata,
     position: &dyn Fn(&str) -> Option<usize>,
@@ -544,6 +550,7 @@ pub fn dry_run(
 ) -> Result<(Vec<Source>, Part), Vec<ValueError>> {
     let t = Table {
         def,
+        declared,
         type_name,
         meta,
         position,
@@ -632,9 +639,8 @@ fn described(
 ) -> Result<Described, Vec<ValueError>> {
     let (def, meta) = (t.def, t.meta);
     let width = meta.len();
-    let index = NameIndex::new(def.columns.len());
     let declared = |k: &str| {
-        index
+        t.declared
             .find(k, |j| def.columns[j].name.as_str())
             .first()
             .map(|j| &def.columns[j])
@@ -902,6 +908,7 @@ mod tests {
             let meta = TableMetadata::empty(n + 1).with_rules(rules);
             let t = Table {
                 def: &def,
+                declared: &NameIndex::new(0),
                 type_name: &QualifiedName::parse("pkg::T").expect("a name"),
                 meta: &meta,
                 position: &|k| (k == "z").then_some(n),
@@ -986,6 +993,7 @@ mod tests {
         let q = QualifiedName::parse("pkg::T").expect("a name");
         assign(
             def,
+            &NameIndex::new(def.columns.len()),
             &q,
             meta,
             &|k| names.iter().position(|n| *n == k),
@@ -1245,6 +1253,7 @@ mod tests {
         ] {
             let e = dry_run(
                 &def,
+                &NameIndex::new(def.columns.len()),
                 &q,
                 &meta,
                 &|k| names.iter().position(|n| *n == k),
@@ -1257,6 +1266,7 @@ mod tests {
         }
         let (columns, part) = dry_run(
             &def,
+            &NameIndex::new(def.columns.len()),
             &q,
             &meta,
             &|k| names.iter().position(|n| *n == k),
@@ -1315,6 +1325,7 @@ mod tests {
         let names = ["a", "b", "c"];
         let (_, part) = dry_run(
             &def,
+            &NameIndex::new(def.columns.len()),
             &q,
             &meta,
             &|k| names.iter().position(|n| *n == k),

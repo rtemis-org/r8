@@ -15,6 +15,7 @@ use std::sync::{Arc, OnceLock};
 
 use crate::ir::{FieldDef, FieldType, ImplDef, RuleDef, TraitDef, TypeDef};
 use crate::name::{Name, QualifiedName};
+use crate::name_index::NameIndex;
 use crate::rules::{CompiledRule, DocumentSet, RowRule, TypeLookup};
 use crate::table_type::TableType;
 use crate::validate::ValueError;
@@ -186,6 +187,8 @@ pub struct CompiledType {
     /// against the table's declared columns; `None` for a rule that does not
     /// compile, which a validation reports as `rule_invalid`.
     rows: RowRules,
+    /// The names of a table type's declared columns, by which every call finds one.
+    declared: NameIndex,
     /// The type that the tables of a table type hold, made on its first use
     /// ([`Snapshot::table_type()`]).
     table_type: OnceLock<TableType>,
@@ -233,9 +236,14 @@ impl CompiledType {
                 .collect(),
             _ => Box::default(),
         };
+        let declared = match def {
+            TypeDef::Table(t) => t.columns.len(),
+            _ => 0,
+        };
         CompiledType {
             objects: objects.into_boxed_slice(),
             rows,
+            declared: NameIndex::new(declared),
             table_type: OnceLock::new(),
         }
     }
@@ -245,6 +253,13 @@ impl CompiledType {
     /// another kind.
     pub fn row_rules(&self) -> &[Option<Arc<RowRule>>] {
         &self.rows
+    }
+
+    /// The index of the names of a table type's declared columns, in the order of
+    /// the declaration: a wide type's names are hashed once, on the first lookups,
+    /// and not again by each call. It is empty for a type of another kind.
+    pub fn declared_names(&self) -> &NameIndex {
+        &self.declared
     }
 
     /// The object of a struct type, or of the variant at `index` of an enum.
@@ -348,6 +363,7 @@ impl Snapshot {
             let compiled = CompiledType {
                 objects: Box::default(),
                 rows: ty.rows.clone(),
+                declared: NameIndex::new(ty.declared.len()),
                 table_type: OnceLock::new(),
             };
             TableType::new(name, def, compiled)

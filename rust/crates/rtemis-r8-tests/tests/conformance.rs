@@ -2020,6 +2020,7 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     use rtemis_r8::access::ColumnFacts;
     use rtemis_r8::ir::{FieldType, RuleDef, TypeDef};
     use rtemis_r8::metadata::{TableMetadata, is_default};
+    use rtemis_r8::name_index::NameIndex;
     use rtemis_r8::rules::TypeLookup;
     use rtemis_r8::table::assign::{
         AssignCall, GivenColumn, NotAssigned, Source, WriteRefusal, assign, dry_run,
@@ -2132,6 +2133,7 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
                 .collect()
         })
         .unwrap_or_default();
+    let index = NameIndex::new(def.columns.len());
     let call = match options["call"].as_str() {
         Some("write") => AssignCall::Write,
         Some("write_cells") => AssignCall::WriteCells { rows: &rows },
@@ -2140,7 +2142,9 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
             statements: &[],
         },
         Some("dry_run") => {
-            return match dry_run(def, &ty, &meta, &position, &held_type, &given, &pending) {
+            return match dry_run(
+                def, &index, &ty, &meta, &position, &held_type, &given, &pending,
+            ) {
                 Err(e) => errors(e),
                 Ok((columns, part)) => {
                     let got = serde_json::json!({
@@ -2156,7 +2160,7 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     };
     let current = options["current"].as_bool().unwrap_or(true);
     match assign(
-        def, &ty, &meta, &position, &name_at, &held_type, &given, current, true, call,
+        def, &index, &ty, &meta, &position, &name_at, &held_type, &given, current, true, call,
     ) {
         Err(NotAssigned::Problems(e)) => errors(e),
         Err(NotAssigned::Refused(r)) => {

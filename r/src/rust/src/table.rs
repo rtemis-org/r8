@@ -777,8 +777,6 @@ struct Held {
     /// The names of the columns, read from the strings of `x`, which the caller
     /// keeps protected for the call: a `Held` lives within one call.
     names: Names,
-    /// The declared columns of the type, by name.
-    declared: NameIndex,
     /// The character vector of the names.
     names_of: SEXP,
     /// The identity of the value.
@@ -844,10 +842,9 @@ impl Held {
         let name = crate::value::type_name_of(id).ok_or(NotHeld::Kind)?;
         let q = QualifiedName::parse(&name).map_err(|e| NotHeld::Other(e.to_string()))?;
         let docs = registry().snapshot();
-        let Some(TypeDef::Table(def)) = docs.find(&q) else {
+        let Some(TypeDef::Table(_)) = docs.find(&q) else {
             return Err(NotHeld::Kind);
         };
-        let declared = NameIndex::new(def.columns.len());
         if !crate::value::current(id)
             && let Some(o) = crate::value::other(x)
         {
@@ -884,7 +881,6 @@ impl Held {
             q,
             docs,
             names,
-            declared,
             names_of,
             id,
             columns,
@@ -897,6 +893,16 @@ impl Held {
         match self.docs.find(&self.q) {
             Some(TypeDef::Table(t)) => t,
             _ => unreachable!("checked by `of`"),
+        }
+    }
+
+    /// The index of the names of the type's declared columns, which every call
+    /// over its values shares. `of` finds the type in `docs`, so its compiled
+    /// form exists.
+    fn declared_names(&self) -> &NameIndex {
+        match self.docs.compiled(&self.q) {
+            Some(compiled) => compiled.declared_names(),
+            None => unreachable!(),
         }
     }
 
@@ -921,7 +927,12 @@ impl Held {
     /// where the table holds it.
     fn declared(&self, at: Option<usize>, name: &str) -> Option<&ColumnDef> {
         let columns = &self.def().columns;
-        declared_at(&self.declared, columns, at.unwrap_or(usize::MAX), name)
+        declared_at(
+            self.declared_names(),
+            columns,
+            at.unwrap_or(usize::MAX),
+            name,
+        )
     }
 
     /// The first position of each of `names`, found in one pass of the names
@@ -2363,8 +2374,10 @@ fn assigned(
     let (q, def) = (&h.q, h.def());
     let current = crate::value::current(h.id)
         && (matches!(h.meta, Cow::Borrowed(_)) || crate::value::table_metadata(h.x).is_none());
+    let index = h.declared_names();
     let a = match assign(
         def,
+        index,
         q,
         &h.meta,
         &|k| h.position(k),
@@ -2384,7 +2397,6 @@ fn assigned(
     };
     crate::conversion::note_facts_dropped(a.dropped);
     let (width, m) = (h.meta.len(), a.columns.len());
-    let index = NameIndex::new(def.columns.len());
     // Each given column is put in its stored form, held as it is made until
     // the list holds it.
     let mut made = NewColumns::with_capacity(given.len());
@@ -2627,6 +2639,7 @@ fn check_set_columns(
     let given = set_given(keys, columns, types, &[], &[], &[]);
     let (sources, part) = match dry_run(
         h.def(),
+        h.declared_names(),
         &h.q,
         &h.meta,
         &|k| h.position(k),
