@@ -123,6 +123,26 @@
       }
     },
     {
+      "id": "a-list-of-columns-by-position",
+      "description": "A list given to `new_table_type()` by position holds its columns, though `like` precedes `columns`.",
+      "op": "unmatched",
+      "input": {
+        "host": "R",
+        "function": "R8::new_table_type",
+        "parameters": ["name"],
+        "keyword": ["like", "columns", "open"],
+        "given": [],
+        "arguments": [{ "text": "list(a = type_double())" }]
+      },
+      "expect": {
+        "code": "call_arguments_unmatched",
+        "headline": "The argument `list(a = type_double())` follows `name`, the last parameter of `new_table_type()` that takes an argument by position.",
+        "expected": "arguments of `name` by position or by name, and of `like`, `columns`, and `open` by their full names",
+        "received": "the argument `list(a = type_double())`",
+        "suggestions": ["write `columns = list(a = type_double())`: the parameters after `name` take their arguments by name"]
+      }
+    },
+    {
       "id": "arguments-by-position-and-by-a-prefix",
       "description": "Several arguments: a name takes the parameter it begins, and the arguments without a name take the free parameters in order.",
       "op": "unmatched",

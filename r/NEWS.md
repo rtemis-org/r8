@@ -15,6 +15,7 @@
 - `x[1] <- list(v)` of a struct's or an enum's value and of a table is refused as `x[[1]] <- v` is (`not_by_name`), and the error names the field or the column at the position: "The field to replace must be given by its name, not by a number.", with the suggestion "write x["lo"] <- value: field 1 is `lo`". R8 0.7.2 stated the type of `i` (`value_problems_argument`). A write of cells, `x[, 1] <- v`, takes a position.
 - `names(x) <- value` and `colnames(x) <- value` of a table are refused with the call that renames its columns, such as `r8rename(x, from = "b", to = "c")` (`attr_set_of_value`). Where the type of `x` declares the column, the error says that the column keeps its name. The error of a struct's value says that its fields keep the names of its type. R8 0.7.2 suggested `$<-` and `[<-`, and `colnames(x) <- value` raised an error of R.
 - The error of a field or a column read by its position says "The field to read must be given by its name, not by a number."
+- `new_table_type("T", list(a = type_double()))` suggests `columns = list(a = type_double())`. R8 0.7.2 suggested `like = list(a = type_double())`, which takes a table type.
 - A name that two columns of a table have is refused by `r8select()`, `r8drop()`, `r8rename()`, `r8sort()`, and `x[, "a"]` (`index_ambiguous`). R8 0.7.2 took the first of the two columns, and `r8sort()` stated `key_unread`. R8 makes no such table: a saved file that was edited, or the compiled code of another package, gives one.
 
 # R8 0.7.2

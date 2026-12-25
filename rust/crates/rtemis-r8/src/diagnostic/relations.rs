@@ -160,8 +160,9 @@ fn inclusive_fix(a: &Unmatched, keyword: &[String]) -> Option<Fix> {
 /// one parameter after the positional ones and not given is that parameter's
 /// prefix; a name that begins several names them; another name has the
 /// nearest parameter, if any; an argument without a name takes the next
-/// parameter after the positional ones that the call leaves free, and a text
-/// given to `rule()`, whose only argument of prose is `description`, that one.
+/// parameter after the positional ones that the call leaves free, but a text
+/// given to `rule()` takes `description`, its only argument of prose, and a list
+/// given to `new_table_type()` takes `columns`.
 fn unmatched_fixes(
     function: &str,
     parameters: &[String],
@@ -199,11 +200,17 @@ fn unmatched_fixes(
     }
     for (fix, a) in fixes.iter_mut().zip(arguments) {
         if a.name.is_none() {
-            let prose = function == "R8::rule" && a.shown_text().starts_with('"');
-            let at = free
-                .iter()
-                .position(|p| prose && *p == "description")
-                .unwrap_or(0);
+            // A text of `rule()`, and a list of `new_table_type()`, whose first
+            // free parameter takes a type.
+            let text = a.shown_text();
+            let takes = match function {
+                "R8::rule" if text.starts_with('"') => "description",
+                "R8::new_table_type" if text.starts_with("list(") || text.starts_with('{') => {
+                    "columns"
+                }
+                _ => "",
+            };
+            let at = free.iter().position(|p| *p == takes).unwrap_or(0);
             *fix = match at < free.len() {
                 true => Fix::Name(free.remove(at).clone()),
                 false => Fix::None,
