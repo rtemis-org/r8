@@ -348,7 +348,7 @@ impl Session {
             let name = text.get(at).unwrap_or_default().trim_start_matches('@');
             if failure.error.code == "session_value_unknown" && self.get(name).is_some() {
                 failure.error.headline = format!(
-                    "`{name}` must take a value in {label}, which runs without the names of the \
+                    "`{name}` has no value in {label}. A file runs without the names of the \
                      prompt."
                 );
                 let hint = "give the name a value on a line before this one";
@@ -671,10 +671,7 @@ mod tests {
         write("cutoff = 30\nlow = @limit\n");
         let refused = session.run_file(&file, &mut out).expect_err("a refusal");
         assert!(refused.contains("2 | low = @limit"), "{refused}");
-        assert!(
-            refused.starts_with("`limit` must take a value in "),
-            "{refused}"
-        );
+        assert!(refused.starts_with("`limit` has no value in "), "{refused}");
         assert_eq!(session.get("cutoff").map(|v| v.text()), Some("10".into()));
         assert_eq!(session.log().entries().len(), 5);
         let refused = session.run_file(&place.file("claen.r8"), &mut out);
