@@ -1,0 +1,349 @@
+Each option of the functions that a study uses: the kinds of a join, groups, orders, and formats.
+
+r8> labs = read_table("labs.csv")
+labs: 8 rows, 5 columns
+r8> clinics = read_table("clinics.csv")
+clinics: 3 rows, 2 columns
+r8> few = labs |> filter(age > 55) |> select(["id", "site", "crp"])
+few: 4 rows, 3 columns
+r8> few
+<raven table> 4 rows × 3 columns
+┌───┬───────────┬───────────┬───────────┐
+│   │ id        │ site      │       crp │
+│   │ character │ character │    double │
+│   │           │           │ 1 missing │
+├───┼───────────┼───────────┼───────────┤
+│ 1 │ p02       │ south     │      18.5 │
+│ 2 │ p03       │ north     │   missing │
+│ 3 │ p04       │ east      │      27.1 │
+│ 4 │ p06       │ north     │      33.4 │
+└───┴───────────┴───────────┴───────────┘
+r8> few |> join(clinics, by = ["site"], by_y = ["clinic"])
+<raven table> 4 rows × 4 columns
+┌───┬───────────┬───────────┬───────────┬───────────┐
+│   │ id        │ site      │       crp │ country   │
+│   │ character │ character │    double │ character │
+│   │           │           │ 1 missing │ 1 missing │
+├───┼───────────┼───────────┼───────────┼───────────┤
+│ 1 │ p02       │ south     │      18.5 │ missing   │
+│ 2 │ p03       │ north     │   missing │ NO        │
+│ 3 │ p04       │ east      │      27.1 │ LV        │
+│ 4 │ p06       │ north     │      33.4 │ NO        │
+└───┴───────────┴───────────┴───────────┴───────────┘
+r8> few |> join(clinics, by = ["site"], by_y = ["clinic"], how = "inner")
+<raven table> 3 rows × 4 columns
+┌───┬───────────┬───────────┬───────────┬───────────┐
+│   │ id        │ site      │       crp │ country   │
+│   │ character │ character │    double │ character │
+│   │           │           │ 1 missing │           │
+├───┼───────────┼───────────┼───────────┼───────────┤
+│ 1 │ p03       │ north     │   missing │ NO        │
+│ 2 │ p04       │ east      │      27.1 │ LV        │
+│ 3 │ p06       │ north     │      33.4 │ NO        │
+└───┴───────────┴───────────┴───────────┴───────────┘
+r8> few |> join(clinics, by = ["site"], by_y = ["clinic"], how = "right")
+<raven table> 4 rows × 4 columns
+┌───┬───────────┬───────────┬───────────┬───────────┐
+│   │ id        │ site      │       crp │ country   │
+│   │ character │ character │    double │ character │
+│   │ 1 missing │           │ 2 missing │           │
+├───┼───────────┼───────────┼───────────┼───────────┤
+│ 1 │ p03       │ north     │   missing │ NO        │
+│ 2 │ p04       │ east      │      27.1 │ LV        │
+│ 3 │ p06       │ north     │      33.4 │ NO        │
+│ 4 │ missing   │ west      │   missing │ IE        │
+└───┴───────────┴───────────┴───────────┴───────────┘
+r8> few |> join(clinics, by = ["site"], by_y = ["clinic"], how = "full")
+<raven table> 5 rows × 4 columns
+┌───┬───────────┬───────────┬───────────┬───────────┐
+│   │ id        │ site      │       crp │ country   │
+│   │ character │ character │    double │ character │
+│   │ 1 missing │           │ 2 missing │ 1 missing │
+├───┼───────────┼───────────┼───────────┼───────────┤
+│ 1 │ p02       │ south     │      18.5 │ missing   │
+│ 2 │ p03       │ north     │   missing │ NO        │
+│ 3 │ p04       │ east      │      27.1 │ LV        │
+│ 4 │ p06       │ north     │      33.4 │ NO        │
+│ 5 │ missing   │ west      │   missing │ IE        │
+└───┴───────────┴───────────┴───────────┴───────────┘
+r8> few |> join(clinics, by = ["site"], by_y = ["clinic"], how = "semi")
+<raven table> 3 rows × 3 columns
+┌───┬───────────┬───────────┬───────────┐
+│   │ id        │ site      │       crp │
+│   │ character │ character │    double │
+│   │           │           │ 1 missing │
+├───┼───────────┼───────────┼───────────┤
+│ 1 │ p03       │ north     │   missing │
+│ 2 │ p04       │ east      │      27.1 │
+│ 3 │ p06       │ north     │      33.4 │
+└───┴───────────┴───────────┴───────────┘
+r8> few |> join(clinics, by = ["site"], by_y = ["clinic"], how = "anti")
+<raven table> 1 row × 3 columns
+┌───┬───────────┬───────────┬────────┐
+│   │ id        │ site      │    crp │
+│   │ character │ character │ double │
+├───┼───────────┼───────────┼────────┤
+│ 1 │ p02       │ south     │   18.5 │
+└───┴───────────┴───────────┴────────┘
+r8> few |> join(clinics, by = ["site"], by_y = ["clinic"], must_match = "x")
+1 row of `x` matches no row of `y`. [join_must_match]
+    few |> join(clinics, by = ["site"], by_y = ["clinic"], must_match = "x")
+                                                                        ^^^
+    Expected: every row of `x` matching a row of `y`, as `must_match` = "x" states
+    Received: `site` = "south" in row 1
+  Suggestion: join(few, y = clinics, by = ["site"], by_y = ["clinic"], how = "anti") gives the rows of `x` that match no row of `y`
+r8> few |> join(clinics, by = ["site"])
+`by` names `site`, which is not a column of `y`. [join_key_unknown]
+    few |> join(clinics, by = ["site"])
+                              ^^^^^^^^
+    Expected: the name of a column of `y`
+    Received: site
+r8> # Two tables with a column of one name beside the key.
+r8> later = few |> set({crp: crp / 2})
+later: 4 rows, 3 columns
+r8> few |> join(later, by = ["id", "site"])
+`y` has 1 column besides its keys with a name that `x` also has. [join_names]
+    few |> join(later, by = ["id", "site"])
+           ^^^^
+    Expected: columns of `y` besides its keys with names that `x` does not have, or `suffix_y`
+    Received: `crp`
+  Suggestion: join(few, y = later, by = ["id", "site"], suffix_y = "_y") appends `_y` to those names of `y`;
+              drop(later, columns = ["crp"]) leaves those columns out of `y`;
+              name in `by` each column of both tables that is a key
+r8> few |> join(later, by = ["id", "site"], suffix_y = "_later")
+<raven table> 4 rows × 4 columns
+┌───┬───────────┬───────────┬───────────┬───────────┐
+│   │ id        │ site      │       crp │ crp_later │
+│   │ character │ character │    double │    double │
+│   │           │           │ 1 missing │ 1 missing │
+├───┼───────────┼───────────┼───────────┼───────────┤
+│ 1 │ p02       │ south     │      18.5 │      9.25 │
+│ 2 │ p03       │ north     │   missing │   missing │
+│ 3 │ p04       │ east      │      27.1 │     13.55 │
+│ 4 │ p06       │ north     │      33.4 │     16.70 │
+└───┴───────────┴───────────┴───────────┴───────────┘
+r8> few |> join(later, by = ["id", "site"], suffix_y = "")
+With `suffix_y` = "", the result holds the name `crp` twice. [join_suffix_names]
+    few |> join(later, by = ["id", "site"], suffix_y = "")
+                                                       ^^
+    Expected: a suffix after which every column of the result has a name of its own
+    Received: `crp`
+r8> labs |> select(["site", "age", "id"]) |> sort(["site", "age"], descending = ["age"])
+<raven table> 8 rows × 3 columns
+┌───┬───────────┬───────────┬───────────┐
+│   │ site      │       age │ id        │
+│   │ character │   integer │ character │
+│   │           │ 1 missing │           │
+├───┼───────────┼───────────┼───────────┤
+│ 1 │ east      │        70 │ p04       │
+│ 2 │ east      │        35 │ p07       │
+│ 3 │ north     │        66 │ p06       │
+│ 4 │ north     │        58 │ p03       │
+│ 5 │ north     │        41 │ p01       │
+│ 6 │ south     │        63 │ p02       │
+│ 7 │ south     │        52 │ p08       │
+│ 8 │ south     │   missing │ p05       │
+└───┴───────────┴───────────┴───────────┘
+r8> labs |> sort(["site"], descending = ["age"])
+`descending` names `age`, which `by` does not. [descending_not_in_by]
+    labs |> sort(["site"], descending = ["age"])
+                                        ^^^^^^^
+    Expected: columns of `by`: `site`
+    Received: the text "age", at element 1
+r8> labs |> sort([])
+<raven table> 8 rows × 5 columns
+┌───┬───────────┬───────────┬────────────┬───────────┬───────────┐
+│   │ id        │ site      │ visit      │       crp │       age │
+│   │ character │ character │ Date       │    double │   integer │
+│   │           │           │            │ 1 missing │ 1 missing │
+├───┼───────────┼───────────┼────────────┼───────────┼───────────┤
+│ 1 │ p01       │ north     │ 2026-01-12 │       4.2 │        41 │
+│ 2 │ p02       │ south     │ 2026-01-13 │      18.5 │        63 │
+│ 3 │ p03       │ north     │ 2026-01-13 │   missing │        58 │
+│ 4 │ p04       │ east      │ 2026-01-15 │      27.1 │        70 │
+│ 5 │ p05       │ south     │ 2026-01-16 │       9.8 │   missing │
+│ 6 │ p06       │ north     │ 2026-01-19 │      33.4 │        66 │
+│ 7 │ p07       │ east      │ 2026-01-20 │       6.0 │        35 │
+│ 8 │ p08       │ south     │ 2026-01-21 │      12.7 │        52 │
+└───┴───────────┴───────────┴────────────┴───────────┴───────────┘
+r8> labs |> set({is_old: age > 60}) |> summarize({n: n(), mean_crp: mean(crp, skip_missing = true)}, by = ["site", "is_old"])
+<raven table> 7 rows × 4 columns
+┌───┬───────────┬───────────┬─────────┬──────────┐
+│   │ site      │ is_old    │       n │ mean_crp │
+│   │ character │ logical   │ integer │   double │
+│   │           │ 1 missing │         │          │
+├───┼───────────┼───────────┼─────────┼──────────┤
+│ 1 │ east      │ false     │       1 │      6.0 │
+│ 2 │ east      │ true      │       1 │     27.1 │
+│ 3 │ north     │ false     │       2 │      4.2 │
+│ 4 │ north     │ true      │       1 │     33.4 │
+│ 5 │ south     │ false     │       1 │     12.7 │
+│ 6 │ south     │ true      │       1 │     18.5 │
+│ 7 │ south     │ missing   │       1 │      9.8 │
+└───┴───────────┴───────────┴─────────┴──────────┘
+r8> labs |> summarize({mean_crp: mean(crp)}, by = ["site"])
+<raven table> 3 rows × 2 columns
+┌───┬───────────┬───────────┐
+│   │ site      │  mean_crp │
+│   │ character │    double │
+│   │           │ 1 missing │
+├───┼───────────┼───────────┤
+│ 1 │ east      │     16.55 │
+│ 2 │ north     │   missing │
+│ 3 │ south     │     13.67 │
+└───┴───────────┴───────────┘
+r8> labs |> summarize({n: n()}, by = ["sites"])
+`sites` is not a column of the table. [unknown_column]
+    labs |> summarize({n: n()}, by = ["sites"])
+                                     ^^^^^^^^^
+    Expected: one of the columns `id`, `site`, `visit`, `crp`, or `age`
+    Received: the text "sites"
+  Suggestion: use the column `site`, whose name is nearest
+r8> labs |> summarize({n: n()}, by = "site")
+`by` must be a list of names of columns, not `"site"`. [argument_form]
+    labs |> summarize({n: n()}, by = "site")
+                                     ^^^^^^
+  Suggestion: write `by = ["site"]`
+r8> labs |> set({share: crp / sum(crp, skip_missing = true)}) |> select(["id", "share"]) |> filter(share > 0.2)
+<raven table> 2 rows × 2 columns
+┌───┬───────────┬────────┐
+│   │ id        │  share │
+│   │ character │ double │
+├───┼───────────┼────────┤
+│ 1 │ p04       │ 0.2426 │
+│ 2 │ p06       │ 0.2990 │
+└───┴───────────┴────────┘
+r8> labs |> set({crp: null})
+`null` must be written `missing`. [rule_syntax]
+    labs |> set({crp: null})
+                      ^^^^
+r8> labs |> set({crp: missing}) |> select(["id", "crp"])
+The table has 1 invalid column. [value_problems]
+    labs |> set({crp: missing}) |> select(["id", "crp"])
+            ^^^
+  `crp` [column_type_changed]
+    Expected: double [-Inf, Inf] or NaN, the column's type
+    Received: a logical computed by the expression
+  Suggestion: give the result a new name, such as `crp_new`, since a column keeps its type
+r8> labs |> set({age: "old"}) |> select(["id", "age"]) |> filter(id == "p01")
+The table has 1 invalid column. [value_problems]
+    labs |> set({age: "old"}) |> select(["id", "age"]) |> filter(id == "p01")
+            ^^^
+  `age` [column_type_changed]
+    Expected: integer, the column's type
+    Received: a character computed by the expression
+  Suggestion: give the result a new name, such as `age_new`, since a column keeps its type
+r8> labs |> filter(crp > 10, n_threads = 2, verbosity = 0) |> select(["id"])
+<raven table> 4 rows × 1 column
+┌───┬───────────┐
+│   │ id        │
+│   │ character │
+├───┼───────────┤
+│ 1 │ p02       │
+│ 2 │ p04       │
+│ 3 │ p06       │
+│ 4 │ p08       │
+└───┴───────────┘
+r8> labs |> filter(crp > 10, n_threads = 0)
+`n_threads` must be an integer at least 1, not 0. [value_problems_argument]
+    labs |> filter(crp > 10, n_threads = 0)
+                                         ^
+  `n_threads` [below_min]
+    Expected: an integer at least 1
+    Received: 0
+r8> few |> write_table("few.tsv")
+Wrote 4 rows x 3 columns to few.tsv (tsv, 67 B).
+"few.tsv"
+r8> read_table("few.tsv")
+<raven table> 4 rows × 3 columns
+┌───┬───────────┬───────────┬───────────┐
+│   │ id        │ site      │       crp │
+│   │ character │ character │    double │
+│   │           │           │ 1 missing │
+├───┼───────────┼───────────┼───────────┤
+│ 1 │ p02       │ south     │      18.5 │
+│ 2 │ p03       │ north     │   missing │
+│ 3 │ p04       │ east      │      27.1 │
+│ 4 │ p06       │ north     │      33.4 │
+└───┴───────────┴───────────┴───────────┘
+r8> few |> write_table("few.txt")
+The name of `few.txt` ends in no format of R8. [format_unknown]
+    few |> write_table("few.txt")
+                       ^^^^^^^^^
+    Expected: a name that ends in .csv, .tsv, or .parquet, .gz after .csv or .tsv, or `format`
+    Received: the text "few.txt"
+  Suggestion: give the format, such as format = "csv"
+r8> few |> write_table("few.txt", format = "tsv")
+Wrote 4 rows x 3 columns to few.txt (tsv, 67 B).
+"few.txt"
+r8> read_table("few.txt", format = "tsv") |> filter(site == "north")
+<raven table> 2 rows × 3 columns
+┌───┬───────────┬───────────┬───────────┐
+│   │ id        │ site      │       crp │
+│   │ character │ character │    double │
+│   │           │           │ 1 missing │
+├───┼───────────┼───────────┼───────────┤
+│ 1 │ p03       │ north     │   missing │
+│ 2 │ p06       │ north     │      33.4 │
+└───┴───────────┴───────────┴───────────┘
+r8> few |> write_table("semicolons.csv", delimiter = ";")
+Wrote 4 rows x 3 columns to semicolons.csv (csv, 67 B).
+"semicolons.csv"
+r8> read_table("semicolons.csv", delimiter = ";") |> filter(site == "north")
+<raven table> 2 rows × 3 columns
+┌───┬───────────┬───────────┬───────────┐
+│   │ id        │ site      │       crp │
+│   │ character │ character │    double │
+│   │           │           │ 1 missing │
+├───┼───────────┼───────────┼───────────┤
+│ 1 │ p03       │ north     │   missing │
+│ 2 │ p06       │ north     │      33.4 │
+└───┴───────────┴───────────┴───────────┘
+r8> few |> filter(crp > 1000) |> write_table("none.csv")
+Wrote 0 rows x 3 columns to none.csv (csv, 12 B).
+"none.csv"
+r8> read_table("none.csv")
+<raven table> 0 rows × 3 columns
+┌─────────┬─────────┬─────────┐
+│ id      │ site    │ crp     │
+│ logical │ logical │ logical │
+└─────────┴─────────┴─────────┘
+r8> labs |> rename(["id"], ["site"])
+`to` names `site`, a column of the table. [column_exists]
+    labs |> rename(["id"], ["site"])
+                           ^^^^^^^^
+    Expected: the name of a new column
+    Received: the text "site"
+r8> labs |> rename(["id", "crp"], ["patient"])
+`to` holds another number of names than the 2 columns of `from`. [rename_count]
+    labs |> rename(["id", "crp"], ["patient"])
+                                  ^^^^^^^^^^^
+    Expected: 2 names, one for each column of `from`
+    Received: 1 name
+r8> labs |> drop(["id", "site", "visit", "crp", "age"])
+<raven table> 8 rows × 0 columns
+r8> labs |> select(["crp", "crp"])
+`columns` asks for column `crp` twice. [index_repeated]
+    labs |> select(["crp", "crp"])
+                   ^^^^^^^^^^^^^^
+    Expected: each column once
+    Received: the text "crp", at element 2
+r8> labs |> select(["crpp"])
+`crpp` is not a column of the table. [unknown_column]
+    labs |> select(["crpp"])
+                   ^^^^^^^^
+    Expected: one of the columns `id`, `site`, `visit`, `crp`, or `age`
+    Received: the text "crpp", at element 1
+  Suggestion: use the column `crp`, whose name is nearest
+r8> labs |> filter(starts_with(id, "p0") && site != "north") |> select(["id", "site"])
+The shell has no function `starts_with`. [function_unknown]
+    labs |> filter(starts_with(id, "p0") && site != "north") |> select(["id", "site"])
+                   ^^^^^^^^^^^
+r8> labs |> filter(visit > "2026-01-32")
+A text compared with a date must be a date, YYYY-MM-DD, not "2026-01-32". [expression_problems]
+    labs |> filter(visit > "2026-01-32")
+                   ^^^^^^^^^^^^^^^^^^^^
+r8> labs |> filter(crp > "10")
+`crp > "10"` must compare two numbers, two dates, or two date-times: `crp` is a number, and `"10"` is a string. [expression_problems]
+    labs |> filter(crp > "10")
+                   ^^^^^^^^^^

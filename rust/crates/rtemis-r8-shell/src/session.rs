@@ -196,7 +196,16 @@ impl Session {
         if text[at.start as usize..].starts_with(';') && line.is_some_and(|l| l.trim().is_empty()) {
             return refuse::command_outside_prompt(at).failure(text);
         }
-        let error = e.record(text, SYNTAX);
+        let mut error = e.record(text, SYNTAX);
+        // `set({crp: null})`: a column of `missing` alone has no type, so the
+        // corrected line would be refused.
+        let (before, after) = (&text[..at.start as usize], &text[at.end as usize..]);
+        if &text[at.start as usize..at.end as usize] == "null"
+            && before.trim_end().ends_with(':')
+            && after.trim_start().starts_with([',', '}'])
+        {
+            error.suggestions.clear();
+        }
         // R's `read.csv()` is one name, for which the parser has r8's own.
         if error.suggestions.is_empty()
             && let Some(refused) = self.after_point(text, at.start as usize)
