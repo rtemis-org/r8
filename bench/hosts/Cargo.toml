@@ -1,0 +1,18 @@
+[package]
+name = "r8-bench-hosts"
+version = "0.0.1"
+edition = "2024"
+publish = false
+
+# Its own workspace root, inside the R8 checkout: a prototype that measures the
+# calls between two processes, outside the published crates.
+[workspace]
+
+[dependencies]
+libc = "0.2"
+rtemis-r8 = { path = "../../rust/crates/rtemis-r8" }
+
+# The release profile of R's and Python's bindings.
+[profile.release]
+lto = true
+codegen-units = 1
