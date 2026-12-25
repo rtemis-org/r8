@@ -295,7 +295,12 @@ fn a_question_completes_and_its_help_has_bold_headings() {
 
 /// `r8` at a terminal with its editor, whose first line is drawn.
 fn edited() -> Screen {
-    let mut screen = Screen::of("xterm", "-q", &std::env::temp_dir(), 100);
+    edited_in(&std::env::temp_dir())
+}
+
+/// [`edited()`], in `directory`.
+fn edited_in(directory: &std::path::Path) -> Screen {
+    let mut screen = Screen::of("xterm", "-q", directory, 100);
     screen.wait_for("r8> ");
     screen.wait_for("\u{1b}[?25h");
     screen
@@ -390,4 +395,81 @@ fn tab_closes_a_function_and_a_search_takes_its_keys() {
     screen.wait_for("r8> ");
     screen.press("\r");
     screen.wait_for("a: 2 values");
+}
+
+/// Tab leaves one closing quote and the cursor after it, in a line with that quote and in
+/// one without it, and after a directory the cursor stays before it. The character `,`
+/// after the keys shows where the cursor is.
+#[test]
+fn tab_leaves_one_closing_quote() {
+    let directory = std::env::temp_dir().join(format!("r8-tab-{}", std::process::id()));
+    std::fs::create_dir_all(directory.join("data/inner")).expect("a directory");
+    for file in [
+        "one.csv",
+        "data/labs_1.csv",
+        "data/labs_2.csv",
+        "data/inner/penguins.csv",
+    ] {
+        std::fs::write(directory.join(file), "id,c reactive\n1,2\n").expect("a file");
+    }
+    let mut screen = edited_in(&directory);
+    screen.type_text("x = read_table(\"one.csv\")");
+    screen.enters("\r", "x: 1 row");
+    // The typed start, the keys after it, and the line, without a closing half that the
+    // start leaves out.
+    let cases = [
+        ("read_table(\"o", "\t,", "read_table(\"one.csv\",)"),
+        ("read_table(\"d", "\t,", "read_table(\"data/,\")"),
+        (
+            "read_table(\"d",
+            "\ti\tp\t,",
+            "read_table(\"data/inner/penguins.csv\",)",
+        ),
+        (
+            "read_table(\"d",
+            "\ti\t\t,",
+            "read_table(\"data/inner/penguins.csv\",)",
+        ),
+        ("read_table(\"data/l", "\t,", "read_table(\"data/labs_,\")"),
+        (
+            "read_table(\"data/l",
+            "\t\t\r,",
+            "read_table(\"data/labs_2.csv\",)",
+        ),
+        (
+            "read_table(\"data/l",
+            "\t2\t,",
+            "read_table(\"data/labs_2.csv\",)",
+        ),
+        ("join(x, x, how = \"s", "\t,", "join(x, x, how = \"semi\",)"),
+        ("x |> select([\"c", "\t,", "x |> select([\"c reactive\",])"),
+        ("x |> filter(`c", "\t,", "x |> filter(`c reactive`,)"),
+        ("x |> filter(`i", "\t,", "x |> filter(id,)"),
+    ];
+    let mut found = Vec::new();
+    for (start, keys, line) in cases {
+        for is_closed in [true, false] {
+            match is_closed {
+                true => _ = screen.type_text(start),
+                // Keys in one read take no closing half.
+                false => {
+                    screen.press(start);
+                    screen.wait_for("\u{1b}[?25h");
+                }
+            }
+            let drawn = screen.type_text(keys);
+            let shown = drawn.lines().next().unwrap_or_default();
+            let shown = shown.trim_start_matches("r8> ").to_string();
+            let expected = match is_closed {
+                true => line.to_string(),
+                false => line.trim_end_matches([')', ']']).replace(",\"", ","),
+            };
+            found.push((start, is_closed, shown, expected));
+            screen.enters("\u{3}", "");
+        }
+    }
+    drop(screen);
+    std::fs::remove_dir_all(&directory).expect("the directory");
+    let wrong: Vec<_> = found.iter().filter(|(.., a, b)| a != b).collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

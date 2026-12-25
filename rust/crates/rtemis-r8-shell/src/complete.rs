@@ -12,7 +12,7 @@ use crate::Transcript;
 use crate::call::{FUNCTIONS, Takes};
 use crate::session::{Run, SYNTAX, Session};
 use crate::value::{Table, Value};
-use crate::{files, help};
+use crate::{editing, files, help};
 
 /// A text that the statement at the cursor can go on with.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,8 +20,9 @@ use crate::{files, help};
 pub struct Completion {
     /// The text, such as `filter(`, `crp`, or `"left"`.
     pub text: String,
-    /// The part of the statement that `text` replaces, which ends at the cursor or
-    /// at the quote after it.
+    /// The part of the statement that `text` replaces. It ends at the cursor, or after
+    /// the closing quote that stands there, which a directory, whose path goes on,
+    /// leaves where it is.
     pub at: SourceSpan,
     /// What the text names: the type of a column, the purpose of a function, or
     /// the values that an argument takes; empty where the text says so itself.
@@ -105,25 +106,29 @@ impl Session {
         let Some((start, in_string)) = word(before) else {
             return Vec::new();
         };
-        let mut end = cursor;
-        if in_string && text[cursor..].starts_with('"') {
-            end += 1;
-        }
-        let typed = before[start..].trim_start_matches('"');
-        let found = self.found(before, start, in_string).unwrap_or_default();
-        let at = SourceSpan {
-            start: start as u32,
-            end: end as u32,
-        };
-        let mut found = found;
+        let is_closed = editing::is_closed(text, cursor);
+        let typed = before[start..].trim_start_matches(['"', '`']);
+        let mut found = self.found(before, start, in_string).unwrap_or_default();
         found.retain(|(t, _)| *t != before[start..]);
+        // A name in backticks is no function's and no argument's.
+        if before[start..].starts_with('`') {
+            found.retain(|(t, _)| t.starts_with('`') || !(t.ends_with('(') || t.contains(" = ")));
+        }
         let mut matching: Vec<_> = found
             .into_iter()
             .filter_map(|f| Some((!begins_as(&f.0, typed)?, f)))
             .collect();
         // The sort keeps the order of the texts of each kind.
         matching.sort_by_key(|(is_near, _)| *is_near);
-        let completion = |(_, (text, about))| Completion { text, at, about };
+        let completion = |(_, (text, about)): (bool, (String, String))| {
+            let goes_on = text.starts_with('"') && !text.ends_with('"');
+            let end = cursor + usize::from(is_closed && !goes_on);
+            let at = SourceSpan {
+                start: start as u32,
+                end: end as u32,
+            };
+            Completion { text, at, about }
+        };
         matching.into_iter().map(completion).collect()
     }
 
@@ -334,8 +339,8 @@ fn begins_as(text: &str, typed: &str) -> Option<bool> {
 }
 
 /// Where the word before the cursor, the end of `text`, begins, and whether it is
-/// a string without its end; `None` in a comment, a number, and a name in
-/// backticks.
+/// a string without its end; `None` in a comment and a number. A name in backticks
+/// begins at the first one.
 fn word(text: &str) -> Option<(usize, bool)> {
     // The quote that is open, and its place.
     let mut quote: Option<(char, usize)> = None;
@@ -354,8 +359,7 @@ fn word(text: &str) -> Option<(usize, bool)> {
         }
     }
     match quote {
-        Some(('"', at)) => Some((at, true)),
-        Some(_) => None,
+        Some((quote, at)) => Some((at, quote == '"')),
         None => {
             let is_part = |c: char| c.is_alphanumeric() || c == '_';
             let start = text.trim_end_matches(is_part).len();
@@ -654,6 +658,9 @@ mod tests {
     fn a_call_takes_its_arguments_and_their_values() {
         assert_eq!(at("labs |> join(sites, ho‸"), ["how = "]);
         assert_eq!(at("labs |> join(sites, how = \"left\", ho‸"), [""; 0]);
+        // A name in backticks is a column's or the session's.
+        assert_eq!(at("labs |> filter(`cr‸`)"), ["crp"]);
+        assert_eq!(at("labs |> filter(`ce‸"), [""; 0]);
         assert_eq!(at("labs |> join(sites, how = \"s‸\")"), ["\"semi\""]);
         assert_eq!(at("labs |> join(sites, how = ‸").len(), 6);
         assert_eq!(at("labs |> join(l‸"), ["labs"]);
@@ -683,6 +690,14 @@ mod tests {
         let found = session.completions(text, 6);
         assert_eq!((found[0].at.start, found[0].at.end), (0, 6));
         assert_eq!(found[0].about, "reads a CSV, TSV, or Parquet file");
+        // The closing quote that stands is a file's, and a directory leaves it.
+        let place = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions");
+        for (typed, over) in [("files/si", 1), ("fi", 0)] {
+            let text = format!("read_table(\"{place}/{typed}");
+            let found = session.completions(&format!("{text}\")"), text.len());
+            assert_eq!((found[0].at.start, found.len()), (11, 1));
+            assert_eq!(found[0].at.end as usize, text.len() + over);
+        }
     }
 
     /// A directory goes on after its `/`, and a file's extension is read in either

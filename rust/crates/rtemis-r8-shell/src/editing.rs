@@ -130,6 +130,13 @@ pub fn is_typed_over(text: &str, cursor: usize, closing: char) -> bool {
     }
 }
 
+/// Whether the character after `cursor` is the quote that ends the string, or the name in
+/// backticks, that the cursor stands in.
+pub fn is_closed(text: &str, cursor: usize) -> bool {
+    let next = text[cursor..].chars().next();
+    next.is_some_and(|c| matches!(c, '"' | '`') && is_typed_over(text, cursor, c))
+}
+
 /// Whether the removal of the opening half directly before `cursor` takes the closing
 /// half after it along: two halves inside a string are two characters of it.
 pub fn is_removed_as_pair(text: &str, cursor: usize) -> bool {

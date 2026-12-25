@@ -19,6 +19,7 @@ use rtemis_r8_shell::{Highlight, Session, editing};
 use signal_hook::consts::SIGINT;
 
 use crate::interrupt::{Ended, guarded, listen, or_else};
+use crate::menu::Completions;
 use crate::system::System;
 use crate::{fault_text, print_line, print_message, run};
 
@@ -111,7 +112,7 @@ impl Mode {
             KeyCode::Tab if is_plain && editing::takes_closing_half(text, cursor) => {
                 let found = suggestions(session, text, cursor);
                 let [one] = &*found else { return None };
-                if !one.value.ends_with('(') || one.span.end != cursor {
+                if !one.value.ends_with('(') {
                     return None;
                 }
                 let mut edits = removed(text[one.span.start..cursor].chars().count());
@@ -163,12 +164,12 @@ fn read_edited() -> io::Result<()> {
             shell: FileBackedHistory::default(),
         }))
         .with_ansi_colors(colors(std::env::var_os("NO_COLOR").as_deref()))
-        .with_menu(ReedlineMenu::EngineCompleter(Box::new(
+        .with_menu(ReedlineMenu::EngineCompleter(Box::new(Completions(
             ColumnarMenu::default()
                 .with_name(MENU)
                 .with_marker(FIRST)
                 .with_word_chars("_\"./"),
-        )))
+        ))))
         // The one completion, and the start that all have, need no choice.
         .with_quick_completions(true)
         .with_partial_completions(true)
@@ -374,7 +375,8 @@ fn suggestions(session: &Session, text: &str, cursor: usize) -> Vec<Suggestion> 
             return of.map(command).collect();
         }
         let suggestion = |c: rtemis_r8_shell::Completion| Suggestion {
-            span: Span::new(c.at.start as usize, c.at.end as usize),
+            // The menu removes the closing quote after the cursor.
+            span: Span::new(c.at.start as usize, cursor),
             display_override: match escape_controls(&c.text) {
                 Cow::Owned(shown) => Some(shown),
                 Cow::Borrowed(_) => None,
