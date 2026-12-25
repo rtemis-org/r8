@@ -18,9 +18,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use crate::compiled::Snapshot;
 use crate::ir::build::held_by_generic;
 use crate::ir::{
-    DeclError, FunctionDef, Holder, ImplDef, IrDocument, TraitDef, TypeDef, check_default_cycles,
-    check_defaults, check_document_records, check_extends, check_function, check_tags, check_trait,
-    check_type, names_in, trait_defaults,
+    DeclError, FunctionDef, Holder, ImplDef, IrDocument, TraitDef, TypeDef, WorkflowDef,
+    check_default_cycles, check_defaults, check_document_records, check_extends, check_function,
+    check_tags, check_trait, check_type, check_workflow, names_in, trait_defaults,
 };
 use crate::name::{Name, QualifiedName};
 use crate::record::{self, Declaration, DeclarationRef, Entry};
@@ -493,6 +493,39 @@ impl State {
         }
     }
 
+    /// Puts a workflow and checks it whole ([`check_workflow`]), its steps against
+    /// the declarations that the registry holds; a workflow with problems is
+    /// undone.
+    fn put_workflow(&mut self, ns: &Name, def: WorkflowDef) -> Result<Outcome, RegistryError> {
+        let held = self.docs().namespace(ns);
+        if held.is_some_and(|doc| doc.workflows.contains(&def)) {
+            return Ok(Outcome::default());
+        }
+        self.check_own(ns, &def.name)?;
+        let docs = self.docs_mut();
+        let placed = docs.put_workflow(ns, def);
+        let (d, index) = (placed.document, placed.index);
+        match run_check(|| check_workflow(docs.document(d), index, &*docs)) {
+            Ok(p) if p.is_empty() => {
+                self.bump_generation();
+                Ok(Outcome {
+                    changed: true,
+                    ..Outcome::default()
+                })
+            }
+            Ok(p) => {
+                let def = docs.undo_put_workflow(placed).signature();
+                let name = QualifiedName::new(ns.clone(), def.name.clone());
+                let problems = relative(p, &format!("/workflows/{index}"), Holder::Function(&def));
+                Ok(Outcome::refused(name, problems, def.into()))
+            }
+            Err(e) => {
+                docs.undo_put_workflow(placed);
+                Err(e)
+            }
+        }
+    }
+
     /// Puts an impl and checks the tag values of its trait's implementors
     /// (`check_tags()`); an impl with problems is undone.
     fn put_impl(&mut self, ns: &Name, def: ImplDef) -> Result<Outcome, RegistryError> {
@@ -628,7 +661,7 @@ impl State {
                 {
                     return false;
                 }
-                self.docs_mut().put_workflow(ns, w);
+                let _ = self.docs_mut().put_workflow(ns, w);
                 self.bump_generation();
                 true
             }
@@ -825,6 +858,26 @@ impl Registry {
             .declare_for(ns, package, |s| s.put_function(ns, def))
     }
 
+    /// `(namespace, declaration) -> outcome`: declares a workflow, whose steps
+    /// call functions, generics, and constructors that the registry holds
+    /// ([`check_workflow`]).
+    pub fn declare_workflow(&self, ns: &Name, def: WorkflowDef) -> Result<Outcome, RegistryError> {
+        self.state().put_workflow(ns, def)
+    }
+
+    /// `(namespace, package, declaration) -> outcome`: as
+    /// [`Registry::declare_workflow`], with the claim of the namespace for
+    /// `package`, as [`Registry::declare_type_for`] states it.
+    pub fn declare_workflow_for(
+        &self,
+        ns: &Name,
+        package: &str,
+        def: WorkflowDef,
+    ) -> Result<Outcome, RegistryError> {
+        self.state()
+            .declare_for(ns, package, |s| s.put_workflow(ns, def))
+    }
+
     /// The record of the function `q`, with the types that its parameters and
     /// its return type name.
     pub fn function_record(&self, q: &QualifiedName) -> Option<Vec<u8>> {
@@ -879,7 +932,8 @@ impl Registry {
     }
 
     /// Declares the entries of declaration records in order, under one
-    /// lock: each through its check, or, with `check` false, without it, as
+    /// lock, the workflows after the declarations that their steps reach: each
+    /// through its check, or, with `check` false, without it, as
     /// at a package's load, after which `check_namespaces()` checks the
     /// package's namespaces whole. Returns whether the documents changed,
     /// and the problems. The entries come from the records of `package`, `""`
@@ -905,6 +959,7 @@ impl Registry {
         {
             state.check_owner(base::NAMESPACE, "")?;
         }
+        entries.sort_by_key(|e| matches!(e.declaration, Declaration::Workflow(_)));
         let mut changed = false;
         let mut problems = Vec::new();
         for entry in entries {
@@ -930,17 +985,9 @@ impl Registry {
                     let name = format!("{ns}::{}", f.name);
                     (name, state.put_function(&ns, f)?)
                 }
-                // The registry puts a workflow as given: no check reads its
-                // steps.
                 Declaration::Workflow(w) => {
-                    state.check_own(&ns, &w.name)?;
                     let name = format!("{ns}::{}", w.name);
-                    let changed = state.put_unchecked(&ns, Declaration::Workflow(w));
-                    let outcome = Outcome {
-                        changed,
-                        ..Outcome::default()
-                    };
-                    (name, outcome)
+                    (name, state.put_workflow(&ns, w)?)
                 }
             };
             changed |= outcome.changed;

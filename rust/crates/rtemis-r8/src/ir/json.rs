@@ -335,6 +335,12 @@ impl TypeLookup for Chain<'_> {
             .or_else(|| self.then.function_of(f))
     }
 
+    fn held_documents(&self) -> Vec<&IrDocument> {
+        let mut out = self.first.held_documents();
+        out.extend(self.then.held_documents());
+        out
+    }
+
     fn descendants_of(&self, ty: &QualifiedName) -> Vec<QualifiedName> {
         let mut out = self.first.descendants_of(ty);
         out.extend(self.then.descendants_of(ty));

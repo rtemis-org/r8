@@ -1,0 +1,395 @@
+//! The check of the steps of a typed workflow: what they call, the arguments
+//! that they give, and the parameters and the steps that they read.
+//!
+//! The reader of a body ([`super::body`]) and this check find a fault by the
+//! same functions and refuse it as the same [`Fault`], so a declaration that a
+//! document or a record holds has the refusals of one that a host writes.
+
+use super::body::{
+    Faults, Form, GivenArgument, Target, callee_target, generic_method, matched, no_source,
+};
+use super::body_fault::{BodyFault as Fault, NoSource, NoStep, Place, Requires, Written};
+use crate::ir::check::{DeclError, value_type_problems, workflow_constant_error};
+use crate::ir::{
+    Action, Argument, Branch, CalcDef, Callee, Constant, FieldPath, FieldType, IrDocument,
+    LiteralRef, StepCall, StepValue, WorkflowDef,
+};
+use crate::name::QualifiedName;
+use crate::rules::TypeLookup;
+use crate::validate::{RuleCache, validate_field_access};
+
+/// `(workflow, its document, lookup, path) -> problems`: the refusals of the
+/// steps of `def`, declared at `path`, against the declarations of `lookup`:
+/// those of the first of three phases that has one, the steps' names, what they
+/// call, and their arguments.
+pub(crate) fn check_steps(
+    def: &WorkflowDef,
+    doc: &IrDocument,
+    lookup: &dyn TypeLookup,
+    path: &str,
+) -> Vec<DeclError> {
+    let mut c = Steps {
+        def,
+        doc,
+        lookup,
+        params: def.params.iter().map(|p| p.name()).collect(),
+        names: def.steps.iter().map(|s| Some(s.name.as_str())).collect(),
+        faults: Faults::default(),
+    };
+    c.names(path);
+    if c.faults.0.is_empty() {
+        c.each_action(path, Steps::callee);
+    }
+    if c.faults.0.is_empty() {
+        c.each_action(path, Steps::action);
+        c.earlier(path);
+    }
+    c.faults.0
+}
+
+struct Steps<'a> {
+    def: &'a WorkflowDef,
+    doc: &'a IrDocument,
+    lookup: &'a dyn TypeLookup,
+    params: Vec<&'a str>,
+    names: Vec<Option<&'a str>>,
+    faults: Faults,
+}
+
+/// The sides of the value of a step, each with its path below the value.
+fn sides(value: &StepValue) -> Vec<(&'static str, &Branch)> {
+    match value {
+        StepValue::Always(_) => Vec::new(),
+        StepValue::If {
+            then, otherwise, ..
+        } => std::iter::once(("/then", then))
+            .chain(otherwise.iter().map(|o| ("/otherwise", o)))
+            .collect(),
+    }
+}
+
+impl<'a> Steps<'a> {
+    fn at(&self, i: usize) -> Place {
+        Place {
+            line: i + 1,
+            name: self.names[i].map(String::from),
+        }
+    }
+
+    /// The first phase: at least one step, each with a name that is no
+    /// parameter's and no earlier step's.
+    fn names(&mut self, path: &str) {
+        if self.names.is_empty() {
+            self.faults.push(&format!("{path}/steps"), Fault::Empty);
+        }
+        for (i, step) in self.def.steps.iter().enumerate() {
+            let (line, name) = (i + 1, step.name.to_string());
+            let first = self.names[..i].iter().position(|n| *n == self.names[i]);
+            let fault = if self.params.contains(&name.as_str()) {
+                Fault::NameOfParameter { line, name }
+            } else if let Some(first) = first {
+                let first = first + 1;
+                Fault::NameRepeated { line, name, first }
+            } else {
+                continue;
+            };
+            self.faults.push(&format!("{path}/steps/{i}/name"), fault);
+        }
+    }
+
+    /// Runs `check` over the action of each step and of each side of its
+    /// condition, with the step's position and the action's path.
+    fn each_action(&mut self, path: &str, check: fn(&mut Self, usize, &'a Action, &str)) {
+        for (i, step) in self.def.steps.iter().enumerate() {
+            let path = format!("{path}/steps/{i}/value");
+            if let StepValue::Always(a) = &step.value {
+                check(self, i, a, &path);
+            }
+            for (side, branch) in sides(&step.value) {
+                if let Branch::Action(a) = branch {
+                    check(self, i, a, &format!("{path}{side}"));
+                }
+            }
+        }
+    }
+
+    /// The second phase: each call is one that a step can make.
+    fn callee(&mut self, i: usize, action: &'a Action, path: &str) {
+        if let Action::Call(c) = action
+            && let Err(why) = callee_target(&c.callee, self.lookup)
+        {
+            let function = match &c.callee {
+                Callee::Variant(q, v) => format!("{q}@{v}"),
+                c => c.qualified_name().to_string(),
+            };
+            let fault = Fault::Callee {
+                at: self.at(i),
+                function: Written::Qualified(function),
+                mapped: false,
+                why,
+            };
+            self.faults.push(&format!("{path}/callee"), fault);
+        }
+    }
+
+    /// The third phase, for a side that is an earlier step.
+    fn earlier(&mut self, path: &str) {
+        for (i, step) in self.def.steps.iter().enumerate() {
+            for (side, branch) in sides(&step.value) {
+                if let Branch::Earlier(p) = branch {
+                    self.source(i, p, &format!("{path}/steps/{i}/value{side}"));
+                }
+            }
+        }
+    }
+
+    /// The third phase, for an action.
+    fn action(&mut self, i: usize, action: &'a Action, path: &str) {
+        match action {
+            Action::Question(q) => {
+                self.ty(i, &q.ty, &format!("{path}/type"));
+                if let Some(p) = &q.show {
+                    self.source(i, p, &format!("{path}/show"));
+                }
+            }
+            // The phase before refuses a callee without a target.
+            Action::Call(c) => {
+                if let Ok(t) = callee_target(&c.callee, self.lookup) {
+                    self.call(i, &t, c, path);
+                }
+            }
+        }
+    }
+
+    fn call(&mut self, i: usize, t: &Target<'a>, c: &'a StepCall, path: &str) {
+        let at = self.at(i);
+        matched(t, &at, &given(&c.args), path, false, &mut self.faults);
+        for (j, (name, a)) in c.args.iter().enumerate() {
+            let path = format!("{path}/args/{j}/value");
+            if t.is_map() && &**name == "f" {
+                self.mapped(i, a, &path);
+            } else {
+                let ty = t.params.iter().find(|p| p.name == &**name);
+                self.argument(i, &t.function, name, ty.and_then(|p| p.ty), a, &path);
+            }
+        }
+        if t.is_map() {
+            self.further(i, c, path);
+        }
+    }
+
+    /// The argument `f` of `map`: a typed function that a step can call.
+    fn mapped(&mut self, i: usize, a: &Argument, path: &str) {
+        let (function, why) = match a {
+            Argument::Function(q) => {
+                let callee = Callee::Function(q.clone());
+                let Err(why) = callee_target(&callee, self.lookup) else {
+                    return;
+                };
+                let other = matches!(why, NoStep::Undeclared(_))
+                    && (self.lookup.find(q).is_some() || generic_method(q, self.lookup).is_some());
+                let why = if other { NoStep::NotMapped } else { why };
+                let why = why.of_mapped(self.lookup);
+                (Written::Qualified(q.to_string()), why)
+            }
+            Argument::Source(p) => {
+                let last = p.names().last().map_or("", |n| &**n);
+                (Written::Host(last.to_string()), NoStep::NoFunction)
+            }
+            Argument::Constant(_) | Argument::Named(_) => {
+                let takes = Requires::Words("a typed function");
+                return self.kind(i, "R8::map", "f", takes, "a constant", path);
+            }
+        };
+        let fault = Fault::Callee {
+            at: self.at(i),
+            function,
+            mapped: true,
+            why,
+        };
+        self.faults.push(path, fault);
+    }
+
+    /// The arguments that the call `c` of `map` gives its function through
+    /// `args`, matched with the parameters after the first, which takes the
+    /// item. An `args` that a parameter or a step gives is known at the run.
+    fn further(&mut self, i: usize, c: &'a StepCall, path: &str) {
+        let of = |n: &str| c.args.iter().position(|a| &*a.0 == n);
+        let Some(Argument::Function(f)) = of("f").map(|j| &c.args[j].1) else {
+            return;
+        };
+        let Ok(t) = callee_target(&Callee::Function(f.clone()), self.lookup) else {
+            return;
+        };
+        let (named, path): (&'a [_], _) = match of("args").map(|j| (j, &c.args[j].1)) {
+            Some((j, Argument::Named(named))) => (named, format!("{path}/args/{j}/value")),
+            Some(_) => return,
+            None => (&[], path.to_string()),
+        };
+        let Some(item) = t.params.first() else {
+            return;
+        };
+        let mut args = vec![unwritten(item.name)];
+        args.extend(given(named));
+        matched(&t, &self.at(i), &args, &path, true, &mut self.faults);
+        for (j, (name, a)) in named.iter().enumerate() {
+            let ty = t.params.iter().find(|p| p.name == &**name);
+            let path = format!("{path}/args/{j}/value");
+            self.argument(i, &t.function, name, ty.and_then(|p| p.ty), a, &path);
+        }
+    }
+
+    /// The argument `a` of `function` for the parameter `param` of the type
+    /// `ty`, `None` for an argument of `...` and a parameter without a type.
+    fn argument(
+        &mut self,
+        i: usize,
+        function: &str,
+        param: &str,
+        ty: Option<&FieldType>,
+        a: &Argument,
+        path: &str,
+    ) {
+        match a {
+            Argument::Source(p) => self.source(i, p, path),
+            Argument::Constant(c) => {
+                let path = format!("{path}/constant");
+                let given = match c {
+                    Constant::Value { .. } => None,
+                    Constant::Rule(_) => Some("a rule() value"),
+                    Constant::Calc(_) => Some("a calc() value"),
+                    Constant::Each(_) => Some("an each() value"),
+                    Constant::Type(_) => Some("a type"),
+                    Constant::List(_) => Some("a list"),
+                };
+                match (ty, given) {
+                    (Some(t), Some(given)) => {
+                        let takes = Requires::Type(Box::new(t.clone()));
+                        self.kind(i, function, param, takes, given, &path);
+                    }
+                    _ => self.constant(i, param, ty, c, &path),
+                }
+            }
+            Argument::Function(_) if (function, param) == ("R8::map_columns", "f") => {
+                let takes = Requires::Words("a calc() value");
+                self.kind(i, function, param, takes, "a function", path);
+            }
+            Argument::Function(q) => {
+                let (at, name) = (self.at(i), q.name.to_string());
+                let why = NoSource::Function;
+                self.faults.push(path, Fault::Source { at, name, why });
+            }
+            Argument::Named(_) if (function, param) == ("R8::map", "args") => {}
+            Argument::Named(_) => {
+                let takes =
+                    Requires::Words("a parameter, an earlier step, a field of one, or a constant");
+                let given = "the arguments of a function";
+                self.kind(i, function, param, takes, given, path);
+            }
+        }
+    }
+
+    fn kind(
+        &mut self,
+        i: usize,
+        function: &str,
+        param: &str,
+        takes: Requires,
+        given: &'static str,
+        path: &str,
+    ) {
+        let fault = Fault::Kind {
+            at: self.at(i),
+            function: function.to_string(),
+            param: param.to_string(),
+            takes,
+            given,
+        };
+        self.faults.push(path, fault);
+    }
+
+    /// The constant `c` for `param`: a value satisfies its stated type, then
+    /// the type `ty` of the parameter where it has one, which differs from the
+    /// stated one where the callee was declared again.
+    fn constant(
+        &mut self,
+        i: usize,
+        param: &str,
+        ty: Option<&FieldType>,
+        c: &Constant,
+        path: &str,
+    ) {
+        match c {
+            Constant::Value { ty: stated, value } => {
+                if !self.ty(i, stated, &format!("{path}/type")) {
+                    return;
+                }
+                for t in std::iter::once(stated).chain(ty.filter(|t| *t != stated)) {
+                    let view = LiteralRef::new(value);
+                    let found = validate_field_access(view, t, self.lookup, &mut RuleCache::new());
+                    if found.is_empty() {
+                        continue;
+                    }
+                    let at = format!("{path}/value");
+                    let found = found.into_iter();
+                    (self.faults.0).extend(found.map(|e| workflow_constant_error(&at, param, e)));
+                    return;
+                }
+            }
+            Constant::Calc(CalcDef { ty: Some(t), .. }) | Constant::Type(t) => {
+                self.ty(i, t, &format!("{path}/type"));
+            }
+            Constant::List(items) => {
+                for (k, (_, item)) in items.iter().enumerate() {
+                    self.constant(i, param, None, item, &format!("{path}/items/{k}/constant"));
+                }
+            }
+            Constant::Rule(_) | Constant::Calc(_) | Constant::Each(_) => {}
+        }
+    }
+
+    /// Whether the type `ty` at `path` passes the checks of a parameter's type
+    /// and names declared types alone; its refusals otherwise.
+    fn ty(&mut self, i: usize, ty: &FieldType, path: &str) -> bool {
+        let found = value_type_problems(self.doc, ty, path);
+        if !found.is_empty() {
+            self.faults.0.extend(found);
+            return false;
+        }
+        let before = self.faults.0.len();
+        let mut named: Vec<&QualifiedName> = Vec::new();
+        ty.collect_named_types(true, &mut named);
+        for q in named {
+            if self.lookup.find(q).is_none() {
+                let (at, name) = (self.at(i), q.to_string());
+                self.faults.push(path, Fault::TypeUndeclared { at, name });
+            }
+        }
+        self.faults.0.len() == before
+    }
+
+    fn source(&mut self, i: usize, p: &FieldPath, path: &str) {
+        let name = p.first().to_string();
+        if let Some(why) = no_source(i, &name, &self.params, &self.names) {
+            let at = self.at(i);
+            self.faults.push(path, Fault::Source { at, name, why });
+        }
+    }
+}
+
+/// The arguments `args` as [`matched`] reads them, by their names alone.
+fn given(args: &[(Box<str>, Argument)]) -> Vec<GivenArgument<()>> {
+    args.iter().map(|(n, _)| unwritten(n)).collect()
+}
+
+/// The argument `name`, whose value has no text of a host.
+fn unwritten(name: &str) -> GivenArgument<()> {
+    GivenArgument {
+        name: Some(name.to_string()),
+        form: Form::Constant(()),
+        text: "...".to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -626,7 +626,10 @@ impl Lower<'_> {
                     let lookup = self.lookup.unwrap_or(&NoLookup);
                     match Literal::from_tree(&value, &ty, lookup) {
                         Ok(value) => return Constant::Value { ty, value },
-                        Err(e) => workflow_constant_error(&format!("{path}/value"), param, e),
+                        Err(e) => {
+                            let at = format!("{path}/value");
+                            workflow_constant_error(&at, param, e.into_value_error())
+                        }
                     }
                 };
                 self.problems.push((self.doc, refused));

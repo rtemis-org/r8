@@ -1754,12 +1754,37 @@ impl Checker<'_> {
         let doc = self.doc;
         let f = &doc.functions[index];
         let path = format!("/functions/{index}");
-        let name = f.name.as_str();
+        let held = doc.functions[..index].iter().any(|o| o.name == f.name)
+            || doc.workflows.iter().any(|w| w.name == f.name);
+        self.callable_name(&f.name, held, &path);
+        self.signature(f, &path);
+    }
+
+    /// A workflow: its name, which no function, type, trait, or generic of the
+    /// namespace holds, and its parameters, its return type, and its rules, as
+    /// those of a strictly typed function. The steps are the registry's to
+    /// check ([`check_workflow`]).
+    fn workflow_def(&mut self, index: usize) {
+        let doc = self.doc;
+        let w = &doc.workflows[index];
+        let path = format!("/workflows/{index}");
+        let held = doc.workflows[..index].iter().any(|o| o.name == w.name)
+            || doc.functions.iter().any(|f| f.name == w.name);
+        self.callable_name(&w.name, held, &path);
+        self.signature(&w.signature(), &path);
+    }
+
+    /// Reports the name of the function or the workflow at `path` that another
+    /// declaration of the namespace holds: another function or workflow, as
+    /// `held` states, a type, a trait, or a generic.
+    fn callable_name(&mut self, name: &Name, held: bool, path: &str) {
+        let doc = self.doc;
+        let name = name.as_str();
         let generic = doc
             .traits
             .iter()
             .find(|t| t.methods.iter().any(|m| m.name.host_identifier() == name));
-        if doc.functions[..index].iter().any(|o| o.name == f.name)
+        if held
             || doc.types.iter().any(|t| t.name().as_str() == name)
             || doc.traits.iter().any(|t| t.name.as_str() == name)
             || generic.is_some()
@@ -1772,6 +1797,12 @@ impl Checker<'_> {
                 },
             );
         }
+    }
+
+    /// The parameters, the return type, the rules, and the guarantees of the
+    /// function `f` at `path`.
+    fn signature(&mut self, f: &FunctionDef, path: &str) {
+        let name = f.name.as_str();
         self.version(f.version, &format!("{path}/version"));
         let mut seen = HashSet::new();
         for (i, p) in f.params.iter().enumerate() {
@@ -1811,8 +1842,8 @@ impl Checker<'_> {
                 );
             }
         }
-        self.columns_of(&f.params, &path);
-        self.positional(&f.params, f.positional, &path);
+        self.columns_of(&f.params, path);
+        self.positional(&f.params, f.positional, path);
         match &f.return_type {
             Some(ReturnType::SelfType(_)) => self.report(
                 &format!("{path}/return_type"),
@@ -1847,7 +1878,7 @@ impl Checker<'_> {
             Some(ReturnType::Type(t)) => Some(&**t),
             None => None,
         };
-        self.ensures(&f.ensures, &f.rule_scope(), result, name, &path);
+        self.ensures(&f.ensures, &f.rule_scope(), result, name, path);
     }
 
     /// Checks the guarantees `ensures` of the function `name` at
@@ -2037,8 +2068,9 @@ impl Checker<'_> {
         }
     }
 
-    /// Reports every method whose name a method of another trait in the
-    /// document holds: a package namespace has one generic per name.
+    /// Reports every method whose name a method of another trait, a function,
+    /// or a workflow in the document holds: a package namespace has one
+    /// generic per name, and no function of that name.
     fn method_names(&mut self, traits: &[TraitDef]) {
         for i in 0..traits.len() {
             self.trait_method_names(i);
@@ -2151,6 +2183,7 @@ impl Checker<'_> {
         if doc.types[..index].iter().any(|t| t.name().as_str() == name)
             || doc.traits.iter().any(|t| t.name.as_str() == name)
             || doc.functions.iter().any(|f| f.name.as_str() == name)
+            || doc.workflows.iter().any(|w| w.name.as_str() == name)
         {
             self.report(
                 &format!("/types/{index}/name"),
@@ -2170,6 +2203,7 @@ impl Checker<'_> {
         if doc.traits[..index].iter().any(|t| t.name.as_str() == name)
             || doc.types.iter().any(|t| t.name().as_str() == name)
             || doc.functions.iter().any(|f| f.name.as_str() == name)
+            || doc.workflows.iter().any(|w| w.name.as_str() == name)
         {
             // The trait of a replacement generic is named by its method's
             // host identifier, which the message names.
@@ -2196,6 +2230,19 @@ impl Checker<'_> {
         let t = &traits[index];
         for (j, m) in t.methods.iter().enumerate() {
             let id = m.name.host_identifier();
+            // A trait of the identifier's name has the refusal of its own name
+            // (`trait_name()`).
+            let functions = self.doc.functions.iter().map(|f| &f.name);
+            let mut callables = functions.chain(self.doc.workflows.iter().map(|w| &w.name));
+            if t.name.as_str() != id && callables.any(|n| n.as_str() == id) {
+                self.report(
+                    &format!("/traits/{index}/methods/{j}/name"),
+                    K::DuplicateFunction {
+                        name: id.clone(),
+                        namespace: self.doc.namespace.to_string(),
+                    },
+                );
+            }
             if let Some((other, om)) = traits
                 .iter()
                 .enumerate()
@@ -2331,13 +2378,12 @@ pub(crate) fn extension_value_invalid_error(
 
 /// `(path, param, error) -> DeclError`: `workflow_constant` for the constant at
 /// `path` that a step of a workflow gives for the parameter `param`, which has
-/// no literal of its type, at the place of the problem `error` within it.
+/// no value of its type, at the place of the problem `error` within it.
 pub(crate) fn workflow_constant_error(
     path: &str,
     param: &str,
-    error: super::LiteralError,
+    error: crate::validate::ValueError,
 ) -> DeclError {
-    let error = error.into_value_error();
     DeclError::of_kind(
         format!("{path}{}", error.path),
         K::WorkflowConstant {
@@ -2410,6 +2456,51 @@ pub fn check_function(doc: &IrDocument, index: usize) -> Vec<DeclError> {
         r_source: None,
     };
     c.function_def(index);
+    c.errors
+}
+
+/// The problems of the workflow at `index` of `doc`, against the declarations
+/// of `lookup`, which holds `doc`: those that [`check_document`] reports at
+/// `/workflows/{index}` and below, or else those of its rules over the constant
+/// defaults, or else those of its steps. One function checks a workflow for
+/// every caller, so that a workflow that a document or a record holds passes
+/// the checks of one that a host declares.
+pub fn check_workflow(
+    doc: &IrDocument,
+    index: usize,
+    lookup: &dyn crate::rules::TypeLookup,
+) -> Vec<DeclError> {
+    let Some(w) = doc.workflows.get(index) else {
+        return Vec::new();
+    };
+    let mut c = Checker {
+        doc,
+        errors: Vec::new(),
+        defaults: None,
+        r_source: None,
+    };
+    c.workflow_def(index);
+    let mut found = c.errors;
+    let path = format!("/workflows/{index}");
+    if found.is_empty() {
+        found = crate::call::check_param_defaults(&w.params, &w.rules, &path, lookup);
+    }
+    if found.is_empty() {
+        found = super::build::check_steps(w, doc, lookup, &path);
+    }
+    found
+}
+
+/// The problems of the type `t` at `path` as a value of a call, with `doc` as
+/// the document that declares the types of its namespace.
+pub(crate) fn value_type_problems(doc: &IrDocument, t: &FieldType, path: &str) -> Vec<DeclError> {
+    let mut c = Checker {
+        doc,
+        errors: Vec::new(),
+        defaults: None,
+        r_source: None,
+    };
+    c.value_type(t, path);
     c.errors
 }
 
@@ -2520,6 +2611,9 @@ fn check_whole(doc: &IrDocument, defaults: bool) -> Vec<DeclError> {
     for i in 0..doc.functions.len() {
         c.function_def(i);
     }
+    for i in 0..doc.workflows.len() {
+        c.workflow_def(i);
+    }
     // The rules over constant defaults of each function and trait method
     // that passes its other checks.
     if let Some(lookup) = &c.defaults {
@@ -2529,6 +2623,14 @@ fn check_whole(doc: &IrDocument, defaults: bool) -> Vec<DeclError> {
             if !has_errors_at(&c.errors, &path) {
                 found.extend(crate::call::check_param_defaults(
                     &f.params, &f.rules, &path, lookup,
+                ));
+            }
+        }
+        for (i, w) in doc.workflows.iter().enumerate() {
+            let path = format!("/workflows/{i}");
+            if !has_errors_at(&c.errors, &path) {
+                found.extend(crate::call::check_param_defaults(
+                    &w.params, &w.rules, &path, lookup,
                 ));
             }
         }

@@ -5,9 +5,11 @@ use crate::diagnostic::Refusal;
 use crate::diagnostic::call::{assign, call, elided, short_name, source, suggested};
 use crate::diagnostic::call::{member, typed_function, variable};
 use crate::diagnostic::relations::{Relation, Unmatched, unmatched_received};
+use crate::ir::FieldType;
 use crate::ir::decl_error::name_sentence;
-use crate::name::{Name, NameError, nearest_clause};
+use crate::name::{Name, NameError, QualifiedName, nearest, nearest_clause};
 use crate::problem::{Syntax, and_list, listed_names, or_list};
+use crate::rules::TypeLookup;
 
 use super::body::OtherForm;
 
@@ -61,8 +63,10 @@ pub(crate) enum Misplaced {
 /// Why a step cannot call what its line names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum NoStep {
-    /// The name names nothing, or a function that the registry lacks.
-    Undeclared,
+    /// The name names nothing, or a function that the registry lacks, with the
+    /// qualified names of the declared ones, of which a message suggests the
+    /// nearest.
+    Undeclared(Vec<String>),
     /// A function without types, with its parameters and their defaults.
     Plain(Vec<(String, Option<String>)>),
     /// A typed function or a generic that states no return type.
@@ -79,6 +83,61 @@ pub(crate) enum NoStep {
     /// A function that `map` does not call for each item: a generic or a
     /// constructor.
     NotMapped,
+}
+
+impl NoStep {
+    /// The reason for the argument `f` of `map`, which takes a function alone:
+    /// it suggests no generic and no constructor.
+    pub(super) fn of_mapped(mut self, lookup: &dyn TypeLookup) -> NoStep {
+        if let NoStep::Undeclared(names) = &mut self {
+            names.retain(|n| {
+                QualifiedName::parse(n).is_ok_and(|q| lookup.function_of(&q).is_some())
+            });
+        }
+        self
+    }
+}
+
+/// The name of a function in a refusal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Written {
+    /// As the host's code writes it.
+    Host(String),
+    /// The qualified name that the declaration holds.
+    Qualified(String),
+}
+
+impl Written {
+    fn text(&self, s: &dyn Syntax) -> String {
+        match self {
+            Written::Host(text) => text.clone(),
+            Written::Qualified(q) => bare(&s.function(q)).to_string(),
+        }
+    }
+}
+
+/// The function's name in `call`, its call without arguments.
+fn bare(call: &str) -> &str {
+    call.strip_suffix("()").unwrap_or(call)
+}
+
+/// What an argument must be.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Requires {
+    Words(&'static str),
+    /// A value of the parameter's type.
+    Type(Box<FieldType>),
+}
+
+impl Requires {
+    fn text(&self, s: &dyn Syntax) -> String {
+        match self {
+            Requires::Words(w) => (*w).to_string(),
+            Requires::Type(t) => {
+                format!("a value of type {}", crate::ir::notation::notation(t, s))
+            }
+        }
+    }
 }
 
 /// Why a name that a line reads gives no value.
@@ -124,11 +183,11 @@ pub(crate) enum BodyFault {
     },
     /// The name of a parameter.
     NameOfParameter { line: usize, name: String },
-    /// A step that calls `function`, as the line writes it, which no step can;
+    /// A step that calls `function`, which no step can;
     /// or, where `mapped` holds, that gives it as `f` of `map`.
     Callee {
         at: Place,
-        function: String,
+        function: Written,
         mapped: bool,
         why: NoStep,
     },
@@ -154,11 +213,13 @@ pub(crate) enum BodyFault {
         function: String,
         param: String,
     },
-    /// The parameters without a default that the call leaves out.
+    /// The parameters without a default that the call leaves out; where
+    /// `mapped` holds, the call that `map` makes with its `args`.
     Missing {
         at: Place,
         function: String,
         params: Vec<String>,
+        mapped: bool,
     },
     /// An argument of `function` that must be of another kind: `takes` says
     /// which, and `given` what it is.
@@ -166,7 +227,7 @@ pub(crate) enum BodyFault {
         at: Place,
         function: String,
         param: String,
-        takes: &'static str,
+        takes: Requires,
         given: &'static str,
     },
     /// An item without a name of the list `args` of `map`.
@@ -184,6 +245,9 @@ pub(crate) enum BodyFault {
         param: String,
         name: String,
     },
+    /// A type that a step names and that is not declared, by its qualified
+    /// name.
+    TypeUndeclared { at: Place, name: String },
 }
 
 /// The call `f()` of the qualified name `function`, as code in `s`.
@@ -287,10 +351,14 @@ impl NoStep {
     /// `(function, syntax) -> (what the function is, what to do)`.
     fn words(&self, function: &str, s: &dyn Syntax) -> (&'static str, String) {
         match self {
-            NoStep::Undeclared => (
-                "which is not declared",
-                "declare it with new_function() before the workflow".to_string(),
-            ),
+            NoStep::Undeclared(names) => {
+                let declare = "declare it with new_function() before the workflow";
+                let fix = match nearest_declared(function, names, s) {
+                    Some((near, clause)) => format!("use `{near}`, {clause}, or {declare}"),
+                    None => declare.to_string(),
+                };
+                ("which is not declared", fix)
+            }
             NoStep::Plain(params) => {
                 let words = "declare it as a typed function";
                 let declared = short_name(function);
@@ -347,6 +415,25 @@ impl NoStep {
     }
 }
 
+/// `(function, declared, syntax) -> (call, clause)`: the call of the function of
+/// `declared`, qualified names, whose name in the host is nearest to
+/// `function`, among those of its namespace where it states one.
+fn nearest_declared(
+    function: &str,
+    declared: &[String],
+    s: &dyn Syntax,
+) -> Option<(String, &'static str)> {
+    let given = short_name(function);
+    let of = function.strip_suffix(given).filter(|ns| !ns.is_empty());
+    let calls: Vec<String> = (declared.iter())
+        .filter(|q| of.is_none_or(|ns| q.starts_with(ns)))
+        .map(|q| s.function(q))
+        .collect();
+    let near = nearest(given, calls.iter().map(|c| short_name(bare(c))))?;
+    let call = calls.iter().find(|c| short_name(bare(c)) == near)?;
+    Some((call.clone(), nearest_clause(given, near)))
+}
+
 impl NoSource {
     /// `(name, step, syntax) -> (what the name is, what to do)`.
     fn words(&self, name: &str, at: &Place, s: &dyn Syntax) -> (String, String) {
@@ -401,7 +488,8 @@ impl BodyFault {
             | B::Twice { .. }
             | B::Missing { .. }
             | B::Kind { .. }
-            | B::ItemUnnamed { .. } => "workflow_argument",
+            | B::ItemUnnamed { .. }
+            | B::TypeUndeclared { .. } => "workflow_argument",
             B::Source { .. } => "workflow_source",
             B::ListHolds { .. } => "workflow_constant",
         }
@@ -464,6 +552,7 @@ impl BodyFault {
                 mapped,
                 why,
             } => {
+                let function = &function.text(s);
                 let (is, fix) = why.words(function, s);
                 let shown = match why {
                     NoStep::NoFunction | NoStep::TableType | NoStep::Enum(_) => s.name(function),
@@ -532,15 +621,21 @@ impl BodyFault {
                 at,
                 function,
                 params,
+                mapped,
             } => {
                 let given: Vec<String> = params.iter().map(|p| format!("`{p} = ...`")).collect();
                 format!(
-                    "{} must give {} to {}, which has no default for {}; add {} to the call",
+                    "{} must give {} to {}, which has no default for {}; add {} to {}",
                     at.text(s),
                     all(params, s),
                     called(function, s),
                     if params.len() == 1 { "it" } else { "them" },
-                    and_list(&given)
+                    and_list(&given),
+                    if *mapped {
+                        format!("`args` of {}", called("R8::map", s))
+                    } else {
+                        "the call".to_string()
+                    }
                 )
             }
             B::Kind {
@@ -553,7 +648,8 @@ impl BodyFault {
                 "{} of {} in {} must be {takes}, not {given}",
                 s.name(param),
                 called(function, s),
-                at.text(s)
+                at.text(s),
+                takes = takes.text(s)
             ),
             B::ItemUnnamed { at, text } => format!(
                 "each item of `args` in {} must have the name of a parameter of `f`, not `{text}` without a name; write `name = {text}`, with the name that `f` gives it",
@@ -573,6 +669,10 @@ impl BodyFault {
                 s.name(param),
                 at.text(s),
                 s.name(name)
+            ),
+            B::TypeUndeclared { at, name } => format!(
+                "the type in {} must be a declared type, not `{name}`, which is not declared; declare it before the workflow",
+                at.text(s)
             ),
         }
     }

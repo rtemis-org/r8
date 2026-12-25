@@ -2,10 +2,10 @@
 //! saved states that restore the documents and the owners, in order.
 
 use rtemis_r8::compiled::Snapshot;
-use rtemis_r8::ir::{IrDocument, TypeDef, WorkflowDef};
+use rtemis_r8::ir::{FunctionDef, IrDocument, TypeDef, WorkflowDef};
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::record::{Declaration, Entry};
-use rtemis_r8::registry::{Registry, RegistryError};
+use rtemis_r8::registry::{Outcome, Registry, RegistryError};
 use rtemis_r8::rules::TypeLookup;
 
 fn ty(json: &str) -> TypeDef {
@@ -452,6 +452,166 @@ fn the_records_of_a_package_skip_the_namespaces_of_another() {
     }
 }
 
+/// A step that calls nothing.
+const ASK: &str = r#"{"kind": "question", "type": {"kind": "logical"}}"#;
+
+/// A step that calls `pa::count` of the workflow's parameter.
+const COUNT: &str = r#"{"kind": "call", "callee": {"kind": "function", "name": "pa::count"},
+    "args": [{"name": "x", "value": {"kind": "source", "path": ["x"]}}]}"#;
+
+/// The document of the namespace `pa` that holds `members`.
+fn pa(members: &str) -> IrDocument {
+    let text = format!(r#"{{"$ir": 1, "namespace": "pa", {members}}}"#);
+    IrDocument::from_json(&text, &rtemis_r8::rules::NoLookup).unwrap()
+}
+
+/// The workflow `name` of the parameter `x`, whose one step has the value
+/// `step`.
+fn workflow(name: &str, step: &str) -> WorkflowDef {
+    let doc = pa(&format!(
+        r#""workflows": [{{"name": "{name}",
+            "params": [{{"name": "x", "type": {{"kind": "double"}}}}],
+            "steps": [{{"name": "a", "value": {step}}}]}}]"#
+    ));
+    doc.workflows.into_iter().next().unwrap()
+}
+
+/// The function `name` of the parameter `x`.
+fn function(name: &str) -> FunctionDef {
+    let doc = pa(&format!(
+        r#""functions": [{{"name": "{name}", "version": 1, "params": ["x"],
+            "return_type": {{"kind": "double"}}}}]"#
+    ));
+    doc.functions.into_iter().next().unwrap()
+}
+
+fn codes(out: &Outcome) -> Vec<(&str, &str)> {
+    (out.problems.iter())
+        .map(|p| (p.code, p.path.as_str()))
+        .collect()
+}
+
+/// A workflow is declared where its steps call what the registry holds; one
+/// with a problem leaves the registry as it was, with the workflow that it
+/// would replace.
+#[test]
+fn a_workflow_is_checked_against_the_registry() {
+    let r = Registry::new();
+    let ns = Name::new("pa").unwrap();
+    let out = r.declare_workflow(&ns, workflow("w", COUNT)).unwrap();
+    assert_eq!(codes(&out), [("workflow_callee", "/steps/0/value/callee")]);
+    let refusal = out.refusal(&rtemis_r8::problem::Neutral).unwrap();
+    assert!(refusal.headline.contains("pa::w"), "{}", refusal.headline);
+    assert!(r.snapshot().namespace(&ns).is_none());
+    r.declare_function(&ns, function("count")).unwrap();
+    let before = r.generation();
+    let out = r.declare_workflow(&ns, workflow("w", COUNT)).unwrap();
+    assert!(out.changed && out.problems.is_empty());
+    assert!(r.generation() > before);
+    assert!(
+        !r.declare_workflow(&ns, workflow("w", COUNT))
+            .unwrap()
+            .changed
+    );
+    let later = COUNT.replace(r#"["x"]"#, r#"["b"]"#);
+    let out = r.declare_workflow(&ns, workflow("w", &later)).unwrap();
+    let path = "/steps/0/value/args/0/value";
+    assert_eq!(codes(&out), [("workflow_source", path)]);
+    let held = r.snapshot();
+    assert_eq!(
+        held.namespace(&ns).unwrap().workflows,
+        [workflow("w", COUNT)]
+    );
+    // The parameters have the checks of a function's.
+    let mut twice = workflow("v", ASK);
+    twice.params.push(twice.params[0].clone());
+    let out = r.declare_workflow(&ns, twice).unwrap();
+    assert_eq!(out.problems[0].path, "/params/1");
+    // Another package's namespace.
+    r.claim("pb", "pkg_pb");
+    let pb = Name::new("pb").unwrap();
+    let out = r.declare_workflow_for(&pb, "pkg_pa", workflow("w", ASK));
+    assert!(matches!(out, Err(RegistryError::NamespaceOwned { .. })));
+}
+
+/// The records of a batch declare a workflow after the functions that its
+/// steps call, in whatever order they come.
+#[test]
+fn a_batch_declares_its_workflows_last() {
+    let r = Registry::new();
+    let of = |declaration| Entry {
+        namespace: Name::new("pa").unwrap(),
+        declaration,
+    };
+    let entries = || {
+        vec![
+            of(Declaration::Workflow(workflow("w", COUNT))),
+            of(Declaration::Function(function("count"))),
+        ]
+    };
+    assert_eq!(r.declare_records(entries(), "", true), Ok((true, vec![])));
+    let alone = vec![of(Declaration::Workflow(workflow(
+        "v",
+        &COUNT.replace("count", "gone"),
+    )))];
+    let (changed, problems) = r.declare_records(alone, "", true).unwrap();
+    assert!(!changed);
+    assert_eq!(problems[0].name, "pa::v");
+    assert_eq!(problems[0].problem.code, "workflow_callee");
+}
+
+/// A workflow shares its name with no function, type, trait, or generic of its
+/// namespace, whichever is declared first.
+#[test]
+fn a_name_is_of_a_workflow_or_of_another_declaration() {
+    let ns = Name::new("pa").unwrap();
+    let struct_of = || {
+        pa(r#""types": [{"kind": "struct", "name": "w", "version": 1, "fields": []}]"#)
+            .types
+            .remove(0)
+    };
+    let trait_of = |name: &str, method: &str| {
+        pa(&format!(
+            r#""traits": [{{"name": "{name}", "methods": [{{"name": "{method}", "params": ["x"]}}]}}]"#
+        ))
+        .traits
+        .remove(0)
+    };
+    type Declare<'a> = Box<dyn Fn(&Registry) -> Outcome + 'a>;
+    let others: [(&str, Declare<'_>); 4] = [
+        (
+            "duplicate_function",
+            Box::new(|r| r.declare_function(&ns, function("w")).unwrap()),
+        ),
+        (
+            "duplicate_type",
+            Box::new(|r| r.declare_type(&ns, struct_of()).unwrap()),
+        ),
+        (
+            "duplicate_type",
+            Box::new(|r| r.declare_trait(&ns, trait_of("w", "m")).unwrap()),
+        ),
+        (
+            "duplicate_function",
+            Box::new(|r| r.declare_trait(&ns, trait_of("T", "w")).unwrap()),
+        ),
+    ];
+    for (i, (code, declare)) in others.iter().enumerate() {
+        let r = Registry::new();
+        assert!(r.declare_workflow(&ns, workflow("w", ASK)).unwrap().changed);
+        let out = declare(&r);
+        assert_eq!(out.problems.first().map(|p| p.code), Some(*code), "{i}");
+        let r = Registry::new();
+        assert!(declare(&r).changed, "{i}");
+        let out = r.declare_workflow(&ns, workflow("w", ASK)).unwrap();
+        assert_eq!(codes(&out), [("duplicate_function", "/name")], "{i}");
+    }
+    let r = Registry::new();
+    r.declare_function(&ns, function("w")).unwrap();
+    let out = r.declare_trait(&ns, trait_of("T", "w")).unwrap();
+    assert_eq!(codes(&out), [("duplicate_function", "/methods/0/name")]);
+}
+
 /// A workflow is held, replaced by one of its name, set aside, and put back
 /// beside the functions of its package, and R8's own namespace takes none.
 #[test]
@@ -460,13 +620,8 @@ fn a_workflow_is_registered_by_its_name() {
     let of = |ns: &str, name: &str, description: &str| Entry {
         namespace: Name::new(ns).unwrap(),
         declaration: Declaration::Workflow(WorkflowDef {
-            name: Name::new(name).unwrap(),
             description: description.into(),
-            params: Vec::new(),
-            positional: None,
-            return_type: None,
-            rules: Vec::new(),
-            steps: Vec::new(),
+            ..workflow(name, ASK)
         }),
     };
     assert_eq!(r.claim("pa", "pkg_pa"), None);

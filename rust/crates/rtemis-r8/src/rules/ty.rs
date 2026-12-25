@@ -49,6 +49,14 @@ pub trait TypeLookup {
         None
     }
 
+    /// The documents that the lookup holds, those that a search reads first
+    /// before the others: what a search by another key than a declaration's
+    /// name reads, such as that of the function whose name is nearest. Empty
+    /// for a lookup that lists nothing.
+    fn held_documents(&self) -> Vec<&crate::ir::IrDocument> {
+        Vec::new()
+    }
+
     /// The structs that descend from `ty` through `extends`, as far as the
     /// lookup holds them, every parent before its children.
     fn descendants_of(&self, _ty: &QualifiedName) -> Vec<QualifiedName> {
@@ -670,6 +678,19 @@ impl FromIterator<crate::ir::IrDocument> for DocumentSet {
     }
 }
 
+/// Where [`DocumentSet::put_workflow`] put a workflow, and what it replaced, for
+/// [`DocumentSet::undo_put_workflow`].
+#[derive(Debug)]
+#[must_use = "a placed workflow stays or is undone"]
+pub struct PlacedWorkflow {
+    /// The position of the namespace's document.
+    pub document: usize,
+    /// The position of the workflow in the document.
+    pub index: usize,
+    /// The workflow of the same name that the put replaced.
+    pub previous: Option<crate::ir::WorkflowDef>,
+}
+
 /// Where `DocumentSet::put_function()` put a function, and the function it
 /// replaced; [`DocumentSet::undo_put_function`] takes it back.
 #[derive(Debug)]
@@ -1037,14 +1058,34 @@ impl DocumentSet {
     }
 
     /// Puts a workflow into the namespace's document, replacing a workflow of
-    /// the same name.
-    pub fn put_workflow(&mut self, ns: &crate::name::Name, def: crate::ir::WorkflowDef) {
-        let d = self.document_position(ns);
-        let workflows = &mut self.docs[d].workflows;
-        match workflows.iter_mut().find(|w| w.name == def.name) {
-            Some(w) => *w = def,
-            None => workflows.push(def),
+    /// the same name; `undo_put_workflow()` with the result restores the set.
+    pub fn put_workflow(
+        &mut self,
+        ns: &crate::name::Name,
+        def: crate::ir::WorkflowDef,
+    ) -> PlacedWorkflow {
+        let document = self.document_position(ns);
+        let workflows = &mut self.docs[document].workflows;
+        let held = workflows.iter().position(|w| w.name == def.name);
+        let index = held.unwrap_or(workflows.len());
+        let previous = held.map(|i| workflows.remove(i));
+        workflows.insert(index, def);
+        PlacedWorkflow {
+            document,
+            index,
+            previous,
         }
+    }
+
+    /// Undoes a `put_workflow()`; the workflow that the put placed.
+    pub fn undo_put_workflow(&mut self, placed: PlacedWorkflow) -> crate::ir::WorkflowDef {
+        let workflows = &mut self.docs[placed.document].workflows;
+        let def = workflows.remove(placed.index);
+        if let Some(p) = placed.previous {
+            workflows.insert(placed.index, p);
+        }
+        self.remove_document_if_empty(placed.document);
+        def
     }
 
     /// The impls of the document at `d`, to add or replace an impl.
@@ -1173,6 +1214,10 @@ impl TypeLookup for DocumentSet {
     fn trait_of(&self, tr: &QualifiedName) -> Option<&crate::ir::TraitDef> {
         self.namespace(&tr.namespace)
             .and_then(|d| d.traits.iter().find(|t| t.name == tr.name))
+    }
+
+    fn held_documents(&self) -> Vec<&crate::ir::IrDocument> {
+        self.docs.iter().collect()
     }
 
     fn function_of(&self, f: &QualifiedName) -> Option<&crate::ir::FunctionDef> {

@@ -415,6 +415,10 @@ impl TypeLookup for Snapshot {
         self.documents.function_of(f)
     }
 
+    fn held_documents(&self) -> Vec<&crate::ir::IrDocument> {
+        self.documents.held_documents()
+    }
+
     fn descendants_of(&self, ty: &QualifiedName) -> Vec<QualifiedName> {
         self.documents.descendants_of(ty)
     }

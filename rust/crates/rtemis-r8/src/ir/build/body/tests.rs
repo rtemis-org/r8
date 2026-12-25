@@ -4,11 +4,11 @@ use crate::rules::{DocumentSet, NoLookup};
 
 type F = Form<i32>;
 
-fn q(s: &str) -> QualifiedName {
+pub(in crate::ir::build) fn q(s: &str) -> QualifiedName {
     QualifiedName::parse(s).unwrap()
 }
 
-fn docs() -> DocumentSet {
+pub(in crate::ir::build) fn docs() -> DocumentSet {
     DocumentSet::from_json(
         &[r#"{"$ir": 1, "namespace": "demo",
             "types": [
@@ -43,7 +43,7 @@ fn docs() -> DocumentSet {
 }
 
 /// The declarations of `demo` beside R8's own.
-struct Both(DocumentSet, std::sync::Arc<crate::compiled::Snapshot>);
+pub(in crate::ir::build) struct Both(DocumentSet, std::sync::Arc<crate::compiled::Snapshot>);
 
 impl Both {
     fn of(&self, q: &QualifiedName) -> &dyn TypeLookup {
@@ -64,17 +64,22 @@ impl TypeLookup for Both {
     fn function_of(&self, q: &QualifiedName) -> Option<&crate::ir::FunctionDef> {
         self.of(q).function_of(q)
     }
+    fn held_documents(&self) -> Vec<&crate::ir::IrDocument> {
+        let mut out = self.0.held_documents();
+        out.extend(TypeLookup::held_documents(&*self.1));
+        out
+    }
 }
 
-fn both() -> Both {
+pub(in crate::ir::build) fn both() -> Both {
     Both(docs(), crate::registry::Registry::new().snapshot())
 }
 
-fn name(n: &str) -> F {
+pub(in crate::ir::build) fn name(n: &str) -> F {
     Form::Name(n.into(), Found::Nothing)
 }
 
-fn given(form: F) -> GivenArgument<i32> {
+pub(in crate::ir::build) fn given(form: F) -> GivenArgument<i32> {
     GivenArgument {
         name: None,
         form,
@@ -82,7 +87,7 @@ fn given(form: F) -> GivenArgument<i32> {
     }
 }
 
-fn call(function: &str, found: Found, args: Vec<F>) -> F {
+pub(in crate::ir::build) fn call(function: &str, found: Found, args: Vec<F>) -> F {
     Form::Call {
         function: function.into(),
         found,
@@ -91,11 +96,11 @@ fn call(function: &str, found: Found, args: Vec<F>) -> F {
 }
 
 /// `clean(...)`, a call that a step can make.
-fn clean(args: Vec<F>) -> F {
+pub(in crate::ir::build) fn clean(args: Vec<F>) -> F {
     call("clean", Found::Function(q("demo::clean")), args)
 }
 
-fn when(then: F, otherwise: Option<F>) -> F {
+pub(in crate::ir::build) fn when(then: F, otherwise: Option<F>) -> F {
     Form::If {
         condition: Ok(Logic::Null),
         then: Box::new(then),
@@ -103,7 +108,7 @@ fn when(then: F, otherwise: Option<F>) -> F {
     }
 }
 
-fn line(name: &str, form: F) -> Line<i32> {
+pub(in crate::ir::build) fn line(name: &str, form: F) -> Line<i32> {
     Line {
         name: (!name.is_empty()).then(|| name.into()),
         form,
@@ -113,7 +118,10 @@ fn line(name: &str, form: F) -> Line<i32> {
 
 /// The refusals of `lines` in a workflow of the parameter `file`, each as its
 /// code, its path, and its sentence in `s`.
-fn refusals(lines: &[Line<i32>], s: &dyn Syntax) -> Vec<(&'static str, String, String)> {
+pub(in crate::ir::build) fn refusals(
+    lines: &[Line<i32>],
+    s: &dyn Syntax,
+) -> Vec<(&'static str, String, String)> {
     match read_body(lines, &["file".into()], &both()) {
         Ok(_) => Vec::new(),
         Err(e) => (e.into_iter())
@@ -123,7 +131,7 @@ fn refusals(lines: &[Line<i32>], s: &dyn Syntax) -> Vec<(&'static str, String, S
 }
 
 /// The one refusal of `lines` in R, with its code and its path.
-fn one(lines: &[Line<i32>], code: &str, path: &str) -> String {
+pub(in crate::ir::build) fn one(lines: &[Line<i32>], code: &str, path: &str) -> String {
     let mut found = refusals(lines, &RSyntax);
     assert_eq!(found.len(), 1, "{found:?}");
     let (c, p, text) = found.remove(0);
@@ -357,7 +365,8 @@ fn a_callee_has_its_parameters() {
     let docs = docs();
     let of = |found: Found| {
         let t = target(&found, &docs).unwrap();
-        (t.callee, t.function, t.params, t.positional, t.dots)
+        let params: Vec<_> = t.params.iter().map(|p| (p.name, p.required)).collect();
+        (t.callee, t.function, params, t.positional, t.dots)
     };
     let method = |t: &str, m: &str| Found::Generic {
         trait_name: q(t),
@@ -479,7 +488,7 @@ fn a_refusal_has_a_neutral_sentence() {
 
 /// The arguments of a call, each a name (`""` for none), a value, and its
 /// text.
-fn with(function: &str, found: Found, args: Vec<(&str, F, &str)>) -> F {
+pub(in crate::ir::build) fn with(function: &str, found: Found, args: Vec<(&str, F, &str)>) -> F {
     let args = (args.into_iter())
         .map(|(name, form, text)| GivenArgument {
             name: (!name.is_empty()).then(|| name.into()),
@@ -494,11 +503,11 @@ fn with(function: &str, found: Found, args: Vec<(&str, F, &str)>) -> F {
     }
 }
 
-fn fit(args: Vec<(&str, F, &str)>) -> F {
+pub(in crate::ir::build) fn fit(args: Vec<(&str, F, &str)>) -> F {
     with("fit", Found::Function(q("demo::fit")), args)
 }
 
-fn map(args: Vec<(&str, F, &str)>) -> F {
+pub(in crate::ir::build) fn map(args: Vec<(&str, F, &str)>) -> F {
     let found = Found::Generic {
         trait_name: q("R8::map"),
         method: "map".into(),
@@ -506,14 +515,14 @@ fn map(args: Vec<(&str, F, &str)>) -> F {
     with("r8map", found, args)
 }
 
-fn list(items: Vec<(&str, F, &str)>) -> F {
+pub(in crate::ir::build) fn list(items: Vec<(&str, F, &str)>) -> F {
     match with("list", Found::Nothing, items) {
         Form::Call { args, .. } => Form::List(args),
         _ => unreachable!("a call"),
     }
 }
 
-fn function(n: &str) -> F {
+pub(in crate::ir::build) fn function(n: &str) -> F {
     Form::Name(n.into(), Found::Function(q(&format!("demo::{n}"))))
 }
 
@@ -890,7 +899,7 @@ fn an_argument_of_another_kind_is_refused() {
         second(
             question(vec![("", name("raw"), "raw")]),
             "workflow_argument",
-            "/args/0/value"
+            "/type"
         ),
         "`type` of `question()` in step `x` must be a type, such as a struct or an enum, not a value of the workflow"
     );
@@ -898,7 +907,7 @@ fn an_argument_of_another_kind_is_refused() {
         second(
             question(vec![kernel(), ("show", Form::Constant(1), "1")]),
             "workflow_argument",
-            "/args/1/value"
+            "/show"
         ),
         "`show` of `question()` in step `x` must be a parameter, an earlier step, or a field of one, not a constant"
     );

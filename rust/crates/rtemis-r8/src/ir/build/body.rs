@@ -6,10 +6,12 @@
 //! checks in four phases, the forms, the steps' names, what they call, and
 //! their arguments, and gives every refusal of the first phase that has one.
 
-use super::body_fault::{BodyFault as Fault, Misplaced, NoSource, NoStep, Place, Site};
+use super::body_fault::{
+    BodyFault as Fault, Misplaced, NoSource, NoStep, Place, Requires, Site, Written,
+};
 use crate::diagnostic::relations::Unmatched;
 use crate::ir::check::DeclError;
-use crate::ir::decl::{FieldDef, MethodDef, ParamDef, VariantKind};
+use crate::ir::decl::{FieldDef, MethodDef, ParamDef, TraitDef, VariantKind};
 use crate::ir::decl_error::DeclErrorKind;
 use crate::ir::document::TypeDef;
 use crate::ir::{Callee, FieldPath, FieldType, Logic};
@@ -185,18 +187,28 @@ pub(crate) enum ReadArgument<'a, C> {
 const COMPUTED_RESULT: [&str; 3] = ["map", "select", "drop"];
 
 /// What a step calls, with the parameters that its arguments match.
-struct Target<'a> {
+pub(super) struct Target<'a> {
     /// `None` for `question()`.
     callee: Option<Callee>,
     /// The qualified name of the function, for a message.
-    function: String,
-    /// Each parameter but `...`, and whether a call must give it.
-    params: Vec<(&'a str, bool)>,
+    pub(super) function: String,
+    /// Each parameter but `...`.
+    pub(super) params: Vec<Takes<'a>>,
     /// The number of parameters, from the first, that an argument without a
     /// name matches.
     positional: usize,
     /// The function takes further arguments through `...`.
     dots: bool,
+}
+
+/// A parameter of a [`Target`], or a field of its constructor.
+#[derive(Clone, Copy)]
+pub(super) struct Takes<'a> {
+    pub(super) name: &'a str,
+    /// Whether a call must give it.
+    required: bool,
+    /// Its type, where the declaration states one.
+    pub(super) ty: Option<&'a FieldType>,
 }
 
 impl<'a> Target<'a> {
@@ -213,7 +225,11 @@ impl<'a> Target<'a> {
             callee: Some(callee),
             function,
             params: (params.iter().filter(|p| p.name() != "..."))
-                .map(|p| (p.name(), p.is_required()))
+                .map(|p| Takes {
+                    name: p.name(),
+                    required: p.is_required(),
+                    ty: p.ty(),
+                })
                 .collect(),
             positional: positional.unwrap_or(before).min(before),
             dots: dots.is_some(),
@@ -225,93 +241,161 @@ impl<'a> Target<'a> {
             callee: Some(callee),
             function,
             params: (fields.iter())
-                .map(|f| (f.name.as_str(), f.is_required()))
+                .map(|f| Takes {
+                    name: f.name.as_str(),
+                    required: f.is_required(),
+                    ty: Some(&f.ty),
+                })
                 .collect(),
             positional: fields.len(),
             dots: false,
         }
     }
 
-    fn is_map(&self) -> bool {
+    pub(super) fn is_map(&self) -> bool {
         self.function == "R8::map"
     }
+}
+
+/// `lookup -> names`: the qualified names of what a step can call and a name
+/// may stand for: the functions, the generics, and the structs that `lookup`
+/// lists ([`TypeLookup::held_documents`]).
+fn callables(lookup: &dyn TypeLookup) -> Vec<String> {
+    (lookup.held_documents().into_iter())
+        .flat_map(|d| {
+            let functions = d.functions.iter().map(|f| f.name.as_str());
+            let methods = d.traits.iter().flat_map(|t| &t.methods);
+            let structs = (d.types.iter()).filter(|t| matches!(t, TypeDef::Struct(_)));
+            functions
+                .chain(methods.map(|m| m.name.as_str()))
+                .chain(structs.map(|t| t.name().as_str()))
+                .map(|n| format!("{}::{n}", d.namespace))
+        })
+        .collect()
+}
+
+/// The refusal of a name that `lookup` does not declare.
+fn undeclared(lookup: &dyn TypeLookup) -> NoStep {
+    NoStep::Undeclared(callables(lookup))
+}
+
+/// `(generic, lookup) -> method`: the method that a [`Callee::Generic`] names:
+/// that of the trait of its name, as each generic has, or that of any trait of
+/// the namespace.
+pub(super) fn generic_method<'a>(
+    q: &QualifiedName,
+    lookup: &'a dyn TypeLookup,
+) -> Option<&'a MethodDef> {
+    let of =
+        |t: &'a TraitDef| (t.methods.iter()).find(|m| m.name.host_identifier() == q.name.as_str());
+    lookup.trait_of(q).and_then(of).or_else(|| {
+        (lookup.held_documents().into_iter())
+            .filter(|d| d.namespace == q.namespace)
+            .find_map(|d| d.traits.iter().find_map(of))
+    })
 }
 
 /// `(function, lookup) -> target`: what `found` calls, or why no step can.
 fn target<'a>(found: &Found, lookup: &'a dyn TypeLookup) -> Result<Target<'a>, NoStep> {
     match found {
-        Found::Function(q) => {
-            let f = lookup.function_of(q).ok_or(NoStep::Undeclared)?;
-            if f.return_type.is_none() {
-                return Err(NoStep::NoReturnType);
-            }
-            let callee = Callee::Function(q.clone());
-            Ok(Target::of_params(
-                callee,
-                q.to_string(),
-                &f.params,
-                f.positional,
-            ))
-        }
+        Found::Function(q) => callee_target(&Callee::Function(q.clone()), lookup),
         Found::Generic { trait_name, method } => {
             let m: &MethodDef = (lookup.trait_of(trait_name))
                 .and_then(|t| t.methods.iter().find(|m| m.name.as_str() == method))
-                .ok_or(NoStep::Undeclared)?;
-            let ns = &trait_name.namespace;
-            let computed = ns.as_str() == "R8" && COMPUTED_RESULT.contains(&method.as_str());
-            if m.return_type.is_none() && !computed {
+                .ok_or_else(|| undeclared(lookup))?;
+            method_target(&trait_name.namespace, m)
+        }
+        Found::Type(q) => callee_target(&Callee::Struct(q.clone()), lookup),
+        Found::Variant(q, v) => callee_target(&Callee::Variant(q.clone(), v.clone()), lookup),
+        Found::Question => {
+            let takes = |name, required| Takes {
+                name,
+                required,
+                ty: None,
+            };
+            Ok(Target {
+                callee: None,
+                function: "R8::question".to_string(),
+                params: vec![takes("type", true), takes("show", false)],
+                positional: 1,
+                dots: false,
+            })
+        }
+        Found::Workflow(_) => Err(NoStep::Workflow),
+        Found::Plain(params) => Err(NoStep::Plain(params.clone())),
+        Found::Object => Err(NoStep::NoFunction),
+        Found::Nothing => Err(undeclared(lookup)),
+    }
+}
+
+/// The target of the generic of the method `m` in the namespace `ns`.
+fn method_target<'a>(ns: &Name, m: &'a MethodDef) -> Result<Target<'a>, NoStep> {
+    let method = m.name.as_str();
+    let computed = ns.as_str() == "R8" && COMPUTED_RESULT.contains(&method);
+    if m.return_type.is_none() && !computed {
+        return Err(NoStep::NoReturnType);
+    }
+    // The method's identifier names one method of the namespace, where the
+    // trait's name may stand for several.
+    let id = Name::new(m.name.host_identifier()).map_err(|_| NoStep::NoFunction)?;
+    let callee = Callee::Generic(QualifiedName::new(ns.clone(), id));
+    let function = format!("{ns}::{method}");
+    Ok(Target::of_params(callee, function, &m.params, m.positional))
+}
+
+/// `(callee, lookup) -> target`: the parameters of `callee`, or why no step
+/// can call it.
+pub(super) fn callee_target<'a>(
+    callee: &Callee,
+    lookup: &'a dyn TypeLookup,
+) -> Result<Target<'a>, NoStep> {
+    match callee {
+        Callee::Function(q) => {
+            let Some(f) = lookup.function_of(q) else {
+                let mut docs = lookup.held_documents().into_iter();
+                let is_workflow = docs.any(|d| {
+                    d.namespace == q.namespace && d.workflows.iter().any(|w| w.name == q.name)
+                });
+                return Err(if is_workflow {
+                    NoStep::Workflow
+                } else {
+                    undeclared(lookup)
+                });
+            };
+            if f.return_type.is_none() {
                 return Err(NoStep::NoReturnType);
             }
-            // The method's identifier names one method of the namespace, where
-            // the trait's name may stand for several.
-            let id = Name::new(m.name.host_identifier()).map_err(|_| NoStep::Undeclared)?;
-            let q = QualifiedName::new(ns.clone(), id);
-            let function = format!("{ns}::{method}");
-            Ok(Target::of_params(
-                Callee::Generic(q),
-                function,
-                &m.params,
-                m.positional,
-            ))
+            let (callee, function) = (callee.clone(), q.to_string());
+            Ok(Target::of_params(callee, function, &f.params, f.positional))
         }
-        Found::Type(q) => match lookup.find(q).ok_or(NoStep::Undeclared)? {
-            TypeDef::Struct(s) => {
-                let callee = Callee::Struct(q.clone());
-                Ok(Target::of_fields(callee, q.to_string(), &s.fields))
-            }
+        Callee::Generic(q) => match generic_method(q, lookup) {
+            Some(m) => method_target(&q.namespace, m),
+            None => Err(undeclared(lookup)),
+        },
+        Callee::Struct(q) => match lookup.find(q).ok_or_else(|| undeclared(lookup))? {
+            TypeDef::Struct(s) => Ok(Target::of_fields(callee.clone(), q.to_string(), &s.fields)),
             TypeDef::Table(_) => Err(NoStep::TableType),
             TypeDef::Enum(e) => {
                 let built = (e.variants.iter()).find(|v| !matches!(v.kind, VariantKind::Unit));
                 Err(NoStep::Enum(built.map(|v| format!("{q}@{}", v.name))))
             }
         },
-        Found::Variant(q, v) => {
+        Callee::Variant(q, v) => {
             let Some(TypeDef::Enum(e)) = lookup.find(q) else {
-                return Err(NoStep::Undeclared);
+                return Err(undeclared(lookup));
             };
-            let v = (e.variants.iter().find(|d| d.name == *v)).ok_or(NoStep::Undeclared)?;
+            let v = (e.variants.iter().find(|d| d.name == *v)).ok_or_else(|| undeclared(lookup))?;
             let fields = match &v.kind {
                 VariantKind::Unit => return Err(NoStep::NoFunction),
                 VariantKind::Struct { fields, .. } => fields,
                 VariantKind::Newtype { of } => match lookup.find(of) {
                     Some(TypeDef::Struct(s)) => &s.fields,
-                    _ => return Err(NoStep::Undeclared),
+                    _ => return Err(undeclared(lookup)),
                 },
             };
-            let callee = Callee::Variant(q.clone(), v.name.clone());
-            Ok(Target::of_fields(callee, format!("{q}@{}", v.name), fields))
+            let function = format!("{q}@{}", v.name);
+            Ok(Target::of_fields(callee.clone(), function, fields))
         }
-        Found::Question => Ok(Target {
-            callee: None,
-            function: "R8::question".to_string(),
-            params: vec![("type", true), ("show", false)],
-            positional: 1,
-            dots: false,
-        }),
-        Found::Workflow(_) => Err(NoStep::Workflow),
-        Found::Plain(params) => Err(NoStep::Plain(params.clone())),
-        Found::Object => Err(NoStep::NoFunction),
-        Found::Nothing => Err(NoStep::Undeclared),
     }
 }
 
@@ -346,10 +430,10 @@ fn misplaced<C>(form: &Form<C>) -> Misplaced {
 
 /// The refusals of a phase, each at its path.
 #[derive(Default)]
-struct Faults(Vec<DeclError>);
+pub(super) struct Faults(pub(super) Vec<DeclError>);
 
 impl Faults {
-    fn push(&mut self, path: &str, fault: Fault) {
+    pub(super) fn push(&mut self, path: &str, fault: Fault) {
         let kind = DeclErrorKind::WorkflowBody(Box::new(fault));
         self.0.push(DeclError::of_kind(path, kind));
     }
@@ -540,7 +624,7 @@ impl<'a, C> Reader<'a, C> {
                 {
                     let fault = Fault::Callee {
                         at: self.at(i),
-                        function: function.clone(),
+                        function: Written::Host(function.clone()),
                         mapped: false,
                         why,
                     };
@@ -590,10 +674,16 @@ impl<'a, C> Reader<'a, C> {
             return None;
         };
         let t = target(found, self.lookup).ok()?;
-        let given = self.matched(i, &t, args, path);
+        let at = self.at(i);
+        let given = matched(&t, &at, args, path, false, &mut self.faults);
         let mut out = Vec::with_capacity(given.len());
         for (name, j) in given {
-            let path = format!("{path}/args/{j}/value");
+            // The declaration holds the type and what a question shows as
+            // members of the question.
+            let path = match t.callee {
+                Some(_) => format!("{path}/args/{j}/value"),
+                None => format!("{path}/{name}"),
+            };
             if let Some(a) = self.argument(i, &t, &name, &args[j].form, &path) {
                 out.push((Box::from(name), a));
             }
@@ -608,120 +698,6 @@ impl<'a, C> Reader<'a, C> {
             return Some(ReadAction::Question { ty, show });
         };
         Some(ReadAction::Call(callee, out))
-    }
-
-    /// `(target, arguments) -> matches`: the parameter of each argument, with
-    /// the argument's position in the call, in the order of the parameters and
-    /// then of the arguments of `...`. An argument with a name matches the
-    /// parameter of that full name, and one without takes the next positional
-    /// parameter that no name gives.
-    fn matched(
-        &mut self,
-        i: usize,
-        t: &Target<'_>,
-        args: &[GivenArgument<C>],
-        path: &str,
-    ) -> Vec<(String, usize)> {
-        let at = self.at(i);
-        let function = || t.function.clone();
-        let mut of: Vec<Option<usize>> = vec![None; t.params.len()];
-        let mut further: Vec<(String, usize)> = Vec::new();
-        let mut faults: Vec<(usize, Fault)> = Vec::new();
-        let mut unknown: Vec<usize> = Vec::new();
-        for (j, a) in args.iter().enumerate() {
-            let Some(n) = &a.name else { continue };
-            let twice = match t.params.iter().position(|p| p.0 == n) {
-                Some(k) => of[k].replace(j).is_some(),
-                None if t.dots => {
-                    let twice = further.iter().any(|f| f.0 == *n);
-                    further.push((n.clone(), j));
-                    twice
-                }
-                None => {
-                    unknown.push(j);
-                    false
-                }
-            };
-            if twice {
-                let (at, param) = (at.clone(), n.clone());
-                faults.push((
-                    j,
-                    Fault::Twice {
-                        at,
-                        function: function(),
-                        param,
-                    },
-                ));
-            }
-        }
-        for (j, a) in args.iter().enumerate().filter(|(_, a)| a.name.is_none()) {
-            match of[..t.positional].iter().position(Option::is_none) {
-                Some(k) => of[k] = Some(j),
-                None if t.dots => faults.push((
-                    j,
-                    Fault::DotsUnnamed {
-                        at: at.clone(),
-                        function: function(),
-                        text: a.text.clone(),
-                    },
-                )),
-                None => unknown.push(j),
-            }
-        }
-        // The parameters without an argument, from the k-th.
-        let free = |k: usize| -> Vec<String> {
-            (t.params.iter().zip(&of).skip(k))
-                .filter(|(_, j)| j.is_none())
-                .map(|(p, _)| p.0.to_string())
-                .collect()
-        };
-        let any_unknown = !unknown.is_empty();
-        for j in unknown {
-            let a = &args[j];
-            let (positional, free) = match a.name {
-                Some(_) => (Vec::new(), free(0)),
-                None => (
-                    (t.params[..t.positional].iter().map(|p| p.0.to_string())).collect(),
-                    free(t.positional),
-                ),
-            };
-            let argument = Unmatched {
-                name: a.name.clone(),
-                text: a.text.clone(),
-            };
-            let fault = Fault::Unmatched {
-                at: at.clone(),
-                function: function(),
-                positional,
-                free,
-                argument,
-            };
-            faults.push((j, fault));
-        }
-        faults.sort_by_key(|f| f.0);
-        for (j, fault) in faults {
-            self.faults.push(&format!("{path}/args/{j}"), fault);
-        }
-        let params: Vec<String> = (t.params.iter().zip(&of))
-            .filter(|(p, j)| p.1 && j.is_none())
-            .map(|(p, _)| p.0.to_string())
-            .collect();
-        // An argument that matches no parameter may be one that is missing.
-        if !params.is_empty() && !any_unknown {
-            let function = function();
-            self.faults.push(
-                path,
-                Fault::Missing {
-                    at,
-                    function,
-                    params,
-                },
-            );
-        }
-        (t.params.iter().zip(of))
-            .filter_map(|(p, j)| Some((p.0.to_string(), j?)))
-            .chain(further)
-            .collect()
     }
 
     /// The argument `form` for the parameter `param` of `t`.
@@ -746,7 +722,7 @@ impl<'a, C> Reader<'a, C> {
                 at: self.at(i),
                 function: t.function.clone(),
                 param: param.to_string(),
-                takes: "a calc() value",
+                takes: Requires::Words("a calc() value"),
                 given: "a function",
             };
             self.faults.push(path, fault);
@@ -776,7 +752,7 @@ impl<'a, C> Reader<'a, C> {
                 at: self.at(i),
                 function: t.function.clone(),
                 param: param.to_string(),
-                takes,
+                takes: Requires::Words(takes),
                 given,
             };
             self.faults.push(path, fault);
@@ -861,7 +837,7 @@ impl<'a, C> Reader<'a, C> {
             Form::Name(n, found) if !self.holds(n) => match (found, target(found, self.lookup)) {
                 (Found::Function(q), Ok(_)) => return Some(q.clone()),
                 (_, Ok(_)) => (n.clone(), NoStep::NotMapped),
-                (_, Err(why)) => (n.clone(), why),
+                (_, Err(why)) => (n.clone(), why.of_mapped(self.lookup)),
             },
             form => match path_of(form) {
                 Some(names) => (names[names.len() - 1].to_string(), NoStep::NoFunction),
@@ -870,7 +846,7 @@ impl<'a, C> Reader<'a, C> {
                         at: self.at(i),
                         function: "R8::map".to_string(),
                         param: "f".to_string(),
-                        takes: "a typed function",
+                        takes: Requires::Words("a typed function"),
                         given: "a constant",
                     };
                     self.faults.push(path, fault);
@@ -880,7 +856,7 @@ impl<'a, C> Reader<'a, C> {
         };
         let fault = Fault::Callee {
             at: self.at(i),
-            function,
+            function: Written::Host(function),
             mapped: true,
             why,
         };
@@ -907,23 +883,14 @@ impl<'a, C> Reader<'a, C> {
         path: &str,
     ) -> Option<FieldPath> {
         let name = names[0];
-        let why = if self.params.contains(&name) {
-            None
-        } else {
-            match self.step(name) {
-                Some(k) if k < i => None,
-                Some(k) if k == i => Some(NoSource::Itself),
-                Some(_) => Some(NoSource::Later),
-                None => Some(match outermost(form) {
-                    Some(Found::Object) => NoSource::Outside,
-                    Some(Found::Nothing) | None => {
-                        let earlier = self.lines[..i].iter().filter_map(|l| l.name.as_deref());
-                        let known = self.params.iter().copied().chain(earlier);
-                        NoSource::Unknown(nearest(name, known).map(String::from))
-                    }
-                    Some(_) => NoSource::Function,
-                }),
+        let steps: Vec<Option<&str>> = self.lines.iter().map(|l| l.name.as_deref()).collect();
+        let why = match (no_source(i, name, &self.params, &steps), outermost(form)) {
+            (Some(NoSource::Unknown(_)), Some(Found::Object)) => Some(NoSource::Outside),
+            (Some(NoSource::Unknown(near)), Some(Found::Nothing) | None) => {
+                Some(NoSource::Unknown(near))
             }
+            (Some(NoSource::Unknown(_)), Some(_)) => Some(NoSource::Function),
+            (why, _) => why,
         };
         // A field's name that no value holds is that of no source.
         let read = FieldPath::new(names).ok();
@@ -933,6 +900,150 @@ impl<'a, C> Reader<'a, C> {
         self.faults.push(path, Fault::Source { at, name, why });
         None
     }
+}
+
+/// `(step, name, parameters, steps) -> reason`: why the step at `i` reads no
+/// value by `name`, given the names of the parameters and of the steps, or
+/// `None` for a parameter or an earlier step.
+pub(super) fn no_source(
+    i: usize,
+    name: &str,
+    params: &[&str],
+    steps: &[Option<&str>],
+) -> Option<NoSource> {
+    if params.contains(&name) {
+        return None;
+    }
+    match steps.iter().position(|n| *n == Some(name)) {
+        Some(k) if k < i => None,
+        Some(k) if k == i => Some(NoSource::Itself),
+        Some(_) => Some(NoSource::Later),
+        None => {
+            let known = params
+                .iter()
+                .copied()
+                .chain(steps[..i].iter().copied().flatten());
+            Some(NoSource::Unknown(nearest(name, known).map(String::from)))
+        }
+    }
+}
+
+/// `(target, arguments) -> matches`: the parameter of each argument, with
+/// the argument's position in the call, in the order of the parameters and
+/// then of the arguments of `...`. An argument with a name matches the
+/// parameter of that full name, and one without takes the next positional
+/// parameter that no name gives. Where `mapped` holds, `t` is the function that
+/// `map` calls, the first of `args` is the item that `map` gives it, and the
+/// others are the arguments at `path`.
+pub(super) fn matched<C>(
+    t: &Target<'_>,
+    at: &Place,
+    args: &[GivenArgument<C>],
+    path: &str,
+    mapped: bool,
+    out: &mut Faults,
+) -> Vec<(String, usize)> {
+    let function = || t.function.clone();
+    let mut of: Vec<Option<usize>> = vec![None; t.params.len()];
+    let mut further: Vec<(String, usize)> = Vec::new();
+    let mut faults: Vec<(usize, Fault)> = Vec::new();
+    let mut unknown: Vec<usize> = Vec::new();
+    for (j, a) in args.iter().enumerate() {
+        let Some(n) = &a.name else { continue };
+        let twice = match t.params.iter().position(|p| p.name == n) {
+            Some(k) => of[k].replace(j).is_some(),
+            None if t.dots => {
+                let twice = further.iter().any(|f| f.0 == *n);
+                further.push((n.clone(), j));
+                twice
+            }
+            None => {
+                unknown.push(j);
+                false
+            }
+        };
+        if twice {
+            let (at, param) = (at.clone(), n.clone());
+            faults.push((
+                j,
+                Fault::Twice {
+                    at,
+                    function: function(),
+                    param,
+                },
+            ));
+        }
+    }
+    for (j, a) in args.iter().enumerate().filter(|(_, a)| a.name.is_none()) {
+        match of[..t.positional].iter().position(Option::is_none) {
+            Some(k) => of[k] = Some(j),
+            None if t.dots => faults.push((
+                j,
+                Fault::DotsUnnamed {
+                    at: at.clone(),
+                    function: function(),
+                    text: a.text.clone(),
+                },
+            )),
+            None => unknown.push(j),
+        }
+    }
+    // The parameters without an argument, from the k-th.
+    let free = |k: usize| -> Vec<String> {
+        (t.params.iter().zip(&of).skip(k))
+            .filter(|(_, j)| j.is_none())
+            .map(|(p, _)| p.name.to_string())
+            .collect()
+    };
+    let any_unknown = !unknown.is_empty();
+    for j in unknown {
+        let a = &args[j];
+        let (positional, free) = match a.name {
+            Some(_) => (Vec::new(), free(0)),
+            None => (
+                (t.params[..t.positional].iter().map(|p| p.name.to_string())).collect(),
+                free(t.positional),
+            ),
+        };
+        let argument = Unmatched {
+            name: a.name.clone(),
+            text: a.text.clone(),
+        };
+        let fault = Fault::Unmatched {
+            at: at.clone(),
+            function: function(),
+            positional,
+            free,
+            argument,
+        };
+        faults.push((j, fault));
+    }
+    faults.sort_by_key(|f| f.0);
+    for (j, fault) in faults {
+        let j = j - usize::from(mapped);
+        out.push(&format!("{path}/args/{j}"), fault);
+    }
+    let params: Vec<String> = (t.params.iter().zip(&of))
+        .filter(|(p, j)| p.required && j.is_none())
+        .map(|(p, _)| p.name.to_string())
+        .collect();
+    // An argument that matches no parameter may be one that is missing.
+    if !params.is_empty() && !any_unknown {
+        let function = function();
+        out.push(
+            path,
+            Fault::Missing {
+                at: at.clone(),
+                function,
+                params,
+                mapped,
+            },
+        );
+    }
+    (t.params.iter().zip(of))
+        .filter_map(|(p, j)| Some((p.name.to_string(), j?)))
+        .chain(further)
+        .collect()
 }
 
 /// What the first name of a path names in the host's code.
@@ -945,4 +1056,4 @@ fn outermost<C>(form: &Form<C>) -> Option<&Found> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

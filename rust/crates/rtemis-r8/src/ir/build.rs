@@ -37,6 +37,7 @@ mod method;
 mod params;
 mod position;
 mod refusal;
+mod steps;
 mod trait_def;
 mod type_parts;
 
@@ -66,6 +67,7 @@ pub use position::{
     HostClassSpec, PositionSpec, S7Class, checked_host_class, position, positions, s7_host_class,
 };
 pub(crate) use refusal::ArgumentRefusal;
+pub(crate) use steps::check_steps;
 pub(crate) use trait_def::held_by_generic;
 pub use trait_def::{ExistingFunction, TraitMethodSpec, TraitSpec, check_trait, trait_def};
 pub use type_parts::{

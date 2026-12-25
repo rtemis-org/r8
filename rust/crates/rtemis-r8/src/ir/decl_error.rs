@@ -1013,7 +1013,7 @@ impl DeclErrorKind {
                 format!("`{of}` is not declared in namespace `{namespace}`")
             }
             K::DuplicateFunction { name, namespace } => format!(
-                "`{name}` names another function, a type, a trait, or a generic of namespace `{namespace}`"
+                "`{name}` names another function, a workflow, a type, a trait, or a generic of namespace `{namespace}`"
             ),
             K::FunctionDispatch { function } => {
                 format!("function `{function}` dispatches on no parameter; a generic does")
