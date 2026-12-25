@@ -1,0 +1,375 @@
+//! The help of the prompt: the functions, the commands, and how a name reads, and
+//! for one function its arguments, as the core declares them.
+
+use rtemis_r8::ir::{FieldType, Literal, Logic, ParamDef};
+use rtemis_r8::name::{QualifiedName, nearest, sharing_word};
+use rtemis_r8::problem::series;
+
+use crate::call::{FUNCTIONS, Takes, is_required};
+use crate::files;
+use crate::habits::{Habit, habit};
+use crate::session::{SYNTAX, Session};
+
+/// The characters in a line of the help.
+const WIDTH: usize = 80;
+
+/// What a function does, and two calls of it over the tables `labs` and `sites`.
+struct About {
+    name: &'static str,
+    does: &'static str,
+    examples: [&'static str; 2],
+}
+
+const fn about(name: &'static str, does: &'static str, examples: [&'static str; 2]) -> About {
+    About {
+        name,
+        does,
+        examples,
+    }
+}
+
+/// The functions, in the order in which a session uses them.
+const HELP: [About; 10] = [
+    about(
+        "read_table",
+        "reads a CSV, TSV, or Parquet file",
+        [
+            "labs = read_table(\"labs.csv\")",
+            "read_table(\"labs.csv\", na_strings = [\"\", \"NA\", \"unknown\"])",
+        ],
+    ),
+    about(
+        "write_table",
+        "writes a table to a CSV, TSV, or Parquet file",
+        [
+            "labs |> write_table(\"copy.csv\")",
+            "labs |> write_table(\"copy.csv\", overwrite = true)",
+        ],
+    ),
+    about(
+        "filter",
+        "keeps the rows where a condition is true",
+        [
+            "labs |> filter(crp > 10)",
+            "labs |> filter(site == \"north\" && !is_missing(crp))",
+        ],
+    ),
+    about(
+        "select",
+        "keeps the columns that a list names",
+        [
+            "labs |> select([\"id\", \"crp\"])",
+            "labs |> select([\"id\"])",
+        ],
+    ),
+    about(
+        "drop",
+        "leaves out the columns that a list names",
+        [
+            "labs |> drop([\"age\"])",
+            "labs |> drop([\"age\", \"visit\"])",
+        ],
+    ),
+    about(
+        "rename",
+        "gives columns new names",
+        [
+            "labs |> rename([\"id\"], [\"patient\"])",
+            "labs |> rename(from = [\"id\", \"crp\"], to = [\"patient\", \"crp_mg_l\"])",
+        ],
+    ),
+    about(
+        "set",
+        "adds columns, or replaces them, by calculations",
+        [
+            "labs |> set({log_crp: log(crp), is_high: crp > 10})",
+            "labs |> set({above_mean: crp - mean(crp, skip_missing = true)}, by = [\"site\"])",
+        ],
+    ),
+    about(
+        "sort",
+        "orders the rows",
+        [
+            "labs |> sort([\"site\", \"age\"])",
+            "labs |> sort([\"crp\"], descending = [\"crp\"])",
+        ],
+    ),
+    about(
+        "summarize",
+        "computes one row for each group of rows",
+        [
+            "labs |> summarize({n: n(), mean_age: mean(age)}, by = [\"site\"])",
+            "labs |> summarize({highest: max(crp, skip_missing = true)})",
+        ],
+    ),
+    about(
+        "join",
+        "adds the columns of another table to the rows with the same key",
+        [
+            "labs |> join(sites, by = [\"site\"])",
+            "labs |> join(sites, by = [\"site\"], how = \"inner\")",
+        ],
+    ),
+];
+
+impl Session {
+    /// The help of the function `topic`, or that of the prompt where `topic` is
+    /// empty; the error is the sentence of a topic without help and its suggestion.
+    pub fn help(&self, topic: &str) -> Result<String, String> {
+        // `:help filter()` and `:help "filter"` ask for `filter`.
+        let topic = topic.trim().trim_end_matches("()");
+        let topic = topic.trim_matches(['"', '`']);
+        if topic.is_empty() {
+            return Ok(overview());
+        }
+        if let Some(about) = HELP.iter().find(|a| a.name == topic) {
+            return Ok(self.of_function(about));
+        }
+        let near = match habit(topic) {
+            Some(Habit::Function { name, .. }) => vec![name],
+            Some(Habit::Groups) => vec!["summarize", "set"],
+            _ => nearest(topic, FUNCTIONS)
+                .map_or_else(|| sharing_word(topic, FUNCTIONS), |f| vec![f]),
+        };
+        let near: Vec<_> = near.iter().map(|f| format!("`:help {f}`")).collect();
+        let suggestion = match &near[..] {
+            [] => "write `:help` for the functions that have one".to_string(),
+            near => format!("write {}", series(near, "or")),
+        };
+        let topic = SYNTAX.name(topic);
+        Err(format!(
+            "r8 has no help for {topic}.\n  Suggestion: {suggestion}"
+        ))
+    }
+
+    fn of_function(&self, about: &About) -> String {
+        let q = QualifiedName::parse(&format!("R8::{}", about.name)).expect("a name");
+        let (params, positional, _) = self.declared(&q).expect("a declaration");
+        let read: Vec<_> = params
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| {
+                files::is_carried(about.name, p) && !matches!(Takes::of(p), Takes::Unread)
+            })
+            .collect();
+        let widest = read.iter().map(|(_, p)| p.name().len()).max().unwrap_or(0);
+        let mut out = format!("{} {}.\n", about.name, about.does);
+        for e in about.examples {
+            out += &format!("\n  {e}");
+        }
+        let by_position = |i: &usize| *i < positional.unwrap_or(params.len());
+        for (heading, wanted) in [
+            ("Arguments, by position or by name:", true),
+            ("Arguments, by name alone:", false),
+        ] {
+            let mut of = read
+                .iter()
+                .filter(|(i, _)| by_position(i) == wanted)
+                .peekable();
+            if of.peek().is_some() {
+                out += &format!("\n\n{heading}");
+            }
+            for (_, p) in of {
+                let lead = format!("  {:widest$}  ", p.name());
+                out.push('\n');
+                out += &wrapped(&lead, &takes(about.name, p));
+            }
+        }
+        out
+    }
+}
+
+/// What the parameter `p` takes, and what stands for it where a call leaves it
+/// out.
+fn takes(function: &str, p: &ParamDef) -> String {
+    let takes = Takes::of(p);
+    let (ty, default, is_optional) = match p {
+        ParamDef::Full(p) => (p.ty.as_ref(), p.default.as_deref(), p.decided_default),
+        ParamDef::Name(_) => (None, None, false),
+    };
+    let own = match (&takes, ty) {
+        (Takes::Table, _) if p.name() == "x" => "a table, which `|>` can give".to_string(),
+        (Takes::Table, _) => "a table".to_string(),
+        (Takes::Strings { columns: true }, _) => "a list of names of columns".to_string(),
+        (Takes::Strings { .. }, _) => "a list of strings".to_string(),
+        (_, Some(FieldType::Character(t))) if t.values.is_some() => {
+            let values = t.values.iter().flatten().map(|v| SYNTAX.string(v));
+            series(&values.collect::<Vec<_>>(), "or")
+        }
+        (_, Some(FieldType::Integer(t))) => match t.min {
+            Some(min) => format!("a whole number, {min} or more"),
+            None => "a whole number".to_string(),
+        },
+        _ => match takes.form(p.name()) {
+            Some((form, _)) => form.to_string(),
+            None if matches!(ty, Some(FieldType::Character(_))) => "a string".to_string(),
+            None => "`true` or `false`".to_string(),
+        },
+    };
+    let is_optional = is_optional || !is_required(p);
+    let own = match meaning(function, p.name()) {
+        Some(meaning) => format!("{own}: {meaning}"),
+        None => own,
+    };
+    match default.filter(|l| **l != Literal::Null) {
+        Some(l) => format!("{own}; {} if left out", written(l)),
+        None if is_optional && !own.ends_with("if left out") => format!("{own}; optional"),
+        _ => own,
+    }
+}
+
+/// What the argument `name` of `function` does, where its name and its form do
+/// not say so.
+fn meaning(function: &str, name: &str) -> Option<&'static str> {
+    Some(match (function, name) {
+        ("join", "by") => "the keys; the names that both tables have if left out",
+        ("join", "by_y") => "the keys of `y`, where they have other names than in `by`",
+        ("join", "relationship") => "how many rows of the other table a row may match",
+        ("join", "must_match") => "the tables whose rows must all match, or the join is refused",
+        ("join", "suffix_y") => "the end of the new name of a column of `y` whose name `x` has too",
+        ("sort", "descending") => "those of `by` that go from high to low",
+        ("set" | "summarize", "by") => "the groups; all rows are one group if left out",
+        ("write_table", "overwrite") => "whether a file of that name is replaced",
+        ("read_table", "infer_types") => {
+            "a column has the type that all its cells fit, that most fit, or is text"
+        }
+        ("read_table", "na_strings") => "the texts of missing cells",
+        ("read_table", "na_strings_in") => "more texts of missing cells, as in {age: [\"-99\"]}",
+        ("read_table", "time_zone") => {
+            "the zone of the times that state none, such as \"Europe/Oslo\""
+        }
+        ("read_table", "descriptor") => {
+            "`false` reads the cells of a file that has its column types beside it"
+        }
+        ("read_table", "encoding") => "that of the file; UTF-8 if left out",
+        (_, "delimiter") => "the character between two cells; that of the format if left out",
+        (_, "format") => "that of the file's name if left out",
+        (_, "n_threads") => "the most threads that the work takes",
+        (_, "verbosity") => "0 silences the messages",
+        _ => return None,
+    })
+}
+
+/// The constant `l` as r8 writes it.
+fn written(l: &Literal) -> String {
+    fn logic(l: &Literal) -> Logic {
+        match l {
+            Literal::Logical(b) => Logic::Bool(*b),
+            Literal::Integer(i) => Logic::Integer(*i),
+            Literal::Double(x) => Logic::Double(*x),
+            Literal::Character(s) => Logic::String((**s).into()),
+            Literal::List(items) => Logic::Array(items.iter().map(logic).collect()),
+            _ => Logic::Null,
+        }
+    }
+    rtemis_r8::rules::text::text(&logic(l))
+}
+
+/// `lead` and the words `text`, in lines of at most [`WIDTH`] characters, of
+/// which each but the first begins under the first word.
+fn wrapped(lead: &str, text: &str) -> String {
+    let mut out = lead.to_string();
+    let mut width = lead.len();
+    for word in text.split(' ') {
+        if width + word.chars().count() > WIDTH && width > lead.len() {
+            out.truncate(out.trim_end().len());
+            out += &format!("\n{}", " ".repeat(lead.len()));
+            width = lead.len();
+        }
+        out += word;
+        out.push(' ');
+        width += word.chars().count() + 1;
+    }
+    out.trim_end().to_string()
+}
+
+fn overview() -> String {
+    let mut out = "\
+Read a table, then give it to a function with `|>`:
+  labs = read_table(\"labs.csv\")
+  labs |> filter(crp > 10) |> sort([\"crp\"])
+
+Functions, of which `:help filter` explains one:"
+        .to_string();
+    for a in &HELP {
+        out += &format!("\n  {:<12} {}", a.name, a.does);
+    }
+    out + "
+
+In a calculation, `crp` is a column, and `@limit` is your value named `limit`.
+A cell without a value is `missing`, and `is_missing(crp)` tests for it.
+
+Commands:
+  :help        prints this text
+  :quit        ends r8, as Ctrl-D does
+  ;            goes to the system's shell; Backspace at an empty line goes back
+  Ctrl-C       clears the line, or stops the statement that runs"
+}
+
+/// Each example over the example files of `tests/sessions/files`, in the order of
+/// a session.
+#[cfg(test)]
+pub(crate) fn examples() -> Vec<&'static str> {
+    HELP.iter().flat_map(|a| a.examples).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_function_has_help_within_a_screen() {
+        let mut names = HELP.map(|a| a.name);
+        names.sort_unstable();
+        assert_eq!(names, FUNCTIONS);
+        let session = Session::new();
+        for topic in FUNCTIONS.iter().chain(&[""]) {
+            let text = session.help(topic).expect("a help");
+            // `join()` and `read_table()` take ten arguments each.
+            let most = if matches!(*topic, "join" | "read_table") {
+                36
+            } else {
+                28
+            };
+            assert!(
+                text.lines().count() <= most,
+                "{topic}: {}",
+                text.lines().count()
+            );
+            for line in text.lines() {
+                assert!(line.chars().count() <= WIDTH, "{topic}: {line}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_help_of_a_function_states_its_declaration() {
+        let session = Session::new();
+        let text = session.help("filter").expect("a help");
+        for line in [
+            "filter keeps the rows where a condition is true.",
+            "  labs |> filter(crp > 10)",
+            "  x          a table, which `|>` can give",
+            "  rule       a condition on the columns",
+            "  n_threads  a whole number, 1 or more: the most threads that the work takes;",
+            "  verbosity  a whole number, 0 or more: 0 silences the messages; 1 if left out",
+        ] {
+            assert!(text.lines().any(|l| l == line), "{line}\n{text}");
+        }
+        assert_eq!(session.help("\"filter\""), session.help("filter()"));
+    }
+
+    #[test]
+    fn a_topic_without_help_names_the_nearest() {
+        let session = Session::new();
+        for (topic, expected) in [
+            ("fitler", "write `:help filter`"),
+            ("arrange", "write `:help sort`"),
+            ("group_by", "write `:help summarize` or `:help set`"),
+            ("plot", "write `:help` for the functions that have one"),
+        ] {
+            let text = session.help(topic).expect_err(topic);
+            assert!(text.ends_with(expected), "{text}");
+        }
+    }
+}

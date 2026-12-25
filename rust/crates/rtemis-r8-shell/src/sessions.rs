@@ -8,6 +8,7 @@
 
 use std::path::Path;
 
+use crate::help::examples;
 use crate::session::SYNTAX;
 use crate::{Failure, Session, Transcript, message_text};
 
@@ -136,6 +137,15 @@ fn each_session_prints_what_its_file_holds() {
             text.lines().nth(line),
             found.lines().nth(line)
         );
+    }
+    // The examples of the help, in a session with both tables.
+    let mut session = Session::new();
+    for line in ["sites = read_table(\"sites.csv\")"]
+        .into_iter()
+        .chain(examples())
+    {
+        let ran = session.run(line, &mut Transcript::default());
+        ran.unwrap_or_else(|e| panic!("{line}: {}", message_text(&e.error)));
     }
     std::env::set_current_dir(env!("CARGO_MANIFEST_DIR")).expect("the directory");
     std::fs::remove_dir_all(&place).expect("the copies");

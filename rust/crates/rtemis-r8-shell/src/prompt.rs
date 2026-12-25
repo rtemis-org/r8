@@ -118,10 +118,23 @@ fn read_plain(lines: &mut dyn BufRead) {
 fn enter(session: &mut Session, system: &mut System, text: &str) -> bool {
     match text.trim() {
         ":quit" => return false,
+        command if let Some(topic) = help_topic(command) => match session.help(topic) {
+            Ok(text) => println!("{text}"),
+            Err(text) => eprintln!("{text}"),
+        },
+        command if let Some(topic) = help_of_r(command) => {
+            // One name for the command: `:help`.
+            let suggestion = match session.help(topic) {
+                Ok(_) => format!(":help {topic}"),
+                Err(_) => ":help".to_string(),
+            };
+            let suggestion = suggestion.trim();
+            eprintln!("The help must be asked for with `:help`.\n  Suggestion: {suggestion}");
+        }
         // A line that is pasted, or read without the editor.
         command if command.starts_with(';') => system.run(&command[1..]),
         command if command.starts_with(':') => {
-            eprintln!("`{command}` must be a command of the shell, such as `:quit`.");
+            eprintln!("`{command}` must be a command of the shell, such as `:help` or `:quit`.");
         }
         _ => {
             if interruptible(|| run(session, text, true)).is_none() {
@@ -132,10 +145,27 @@ fn enter(session: &mut Session, system: &mut System, text: &str) -> bool {
     true
 }
 
+/// The topic of the command `:help filter`, empty for `:help`.
+fn help_topic(command: &str) -> Option<&str> {
+    let topic = command.strip_prefix(":help")?;
+    (topic.is_empty() || topic.starts_with(char::is_whitespace)).then(|| topic.trim())
+}
+
+/// The topic of `?filter`, `help(filter)`, or `help("filter")`, as R writes them.
+fn help_of_r(text: &str) -> Option<&str> {
+    let topic = match text.strip_prefix('?') {
+        Some(topic) => topic.trim_start_matches('?'),
+        None => text.strip_prefix("help(")?.strip_suffix(')')?,
+    };
+    let topic = topic.trim().trim_matches(['"', '`']);
+    let is_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '.' | ':');
+    topic.chars().all(is_name).then_some(topic)
+}
+
 /// Whether `text` is a command of the prompt, or statements that no further line
 /// continues.
 fn is_whole(text: &str) -> bool {
-    text.trim_start().starts_with([':', ';'])
+    text.trim_start().starts_with([':', ';', '?'])
         || !rtemis_r8_lang::parse(text).is_err_and(|e| e.is_incomplete())
 }
 
@@ -274,6 +304,7 @@ impl Highlighter for Colors {
         let parts = match text.trim() {
             _ if self.1.is_shell() => vec![(Highlight::Plain, text)],
             ":quit" => vec![(Highlight::Word, text)],
+            command if help_topic(command).is_some() => vec![(Highlight::Word, text)],
             command if command.starts_with([':', ';']) => vec![(Highlight::Plain, text)],
             _ => self.0.highlight(text, Some(cursor)),
         };
@@ -362,6 +393,23 @@ mod tests {
             assert_eq!(enter(&mut session, &mut system, text), goes_on, "{text}");
         }
         assert!(session.get("a").is_some());
+    }
+
+    #[test]
+    fn a_question_for_help_is_read_in_the_forms_of_r() {
+        for (text, topic) in [
+            ("?filter", Some("filter")),
+            ("??\"filter\"", Some("filter")),
+            ("help(filter)", Some("filter")),
+            ("help(\"filter\")", Some("filter")),
+            ("help()", Some("")),
+            ("help(a, b)", None),
+            ("help = 1", None),
+        ] {
+            assert_eq!(help_of_r(text), topic, "{text}");
+        }
+        assert_eq!(help_topic(":help  filter "), Some("filter"));
+        assert_eq!(help_topic(":helpful"), None);
     }
 
     #[test]

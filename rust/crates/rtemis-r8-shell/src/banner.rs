@@ -27,8 +27,8 @@ fn about() -> (String, [String; 5]) {
     let lines = [
         format!("rtemis-r8 {}", rtemis_r8::VERSION),
         machine(),
-        String::new(),
-        ":quit to end".into(),
+        ":help for help, :quit to end".into(),
+        "; for the system's shell".into(),
         "https://r8.rtemis.org".into(),
     ];
     (format!("r8 {version}"), lines)
@@ -167,8 +167,8 @@ mod tests {
         let lines = [
             "rtemis-r8 0.8.0",
             machine,
-            "",
-            ":quit to end",
+            ":help for help, :quit to end",
+            "; for the system's shell",
             "https://r8.rtemis.org",
         ];
         ("r8 0.8.0".into(), lines.map(String::from))
@@ -183,8 +183,8 @@ mod tests {
             "r8 0.8.0  the r8 shell, in development",
             "rtemis-r8 0.8.0",
             "macOS 27.3, arm64, 10 cores, 32 GiB",
-            "",
-            ":quit to end",
+            ":help for help, :quit to end",
+            "; for the system's shell",
             "https://r8.rtemis.org",
         ]) {
             let beside: String = line.chars().skip(LOGO_WIDTH + GAP).collect();
@@ -198,12 +198,12 @@ mod tests {
     #[test]
     fn a_narrow_terminal_has_no_logo() {
         let narrow = render(&sample(), 71, None);
-        assert_eq!(narrow.lines().count(), 5);
+        assert_eq!(narrow.lines().count(), 6);
         assert!(narrow.starts_with("r8 0.8.0  the r8 shell"), "{narrow}");
         assert!(render(&sample(), 72, None).lines().count() == 7);
         let mut long = sample();
         long.1[1] = "x".repeat(60);
-        assert_eq!(render(&long, 80, None).lines().count(), 5);
+        assert_eq!(render(&long, 80, None).lines().count(), 6);
     }
 
     /// The colors go from teal to orange, and change no character.

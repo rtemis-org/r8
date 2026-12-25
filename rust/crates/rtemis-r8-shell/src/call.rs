@@ -184,7 +184,7 @@ impl Takes {
 
     /// What the parameter `name` takes in words, and an example of it, where its
     /// declaration has no type that says so.
-    fn form(&self, name: &str) -> Option<(&'static str, &'static str)> {
+    pub(crate) fn form(&self, name: &str) -> Option<(&'static str, &'static str)> {
         let calculations = "names and calculations in braces";
         Some(match (self, name) {
             (Takes::Condition, _) => ("a condition on the columns", "filter(crp > 10)"),
