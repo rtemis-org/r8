@@ -56,6 +56,35 @@ r8> means |> write_table("means.csv")
   Suggestion: overwrite = true in the call replaces it
 r8> means |> write_table("means.csv", overwrite = true, verbosity = 0)
 "means.csv"
+r8> means |> write_table("typed.csv", descriptor = true)
+Wrote 3 rows x 3 columns to typed.csv (csv, 54 B), and its descriptor to typed.csv.r8h (183 B).
+"typed.csv"
+r8> read_table("typed.csv") |> filter(n > 1)
+Read typed.csv as a raven by its descriptor typed.csv.r8h: 3 rows x 3 columns.
+<raven table> 1 row × 3 columns
+┌───┬───────────┬──────────┬─────────┐
+│   │ site      │ mean_crp │       n │
+│   │ character │   double │ integer │
+├───┼───────────┼──────────┼─────────┤
+│ 1 │ south     │     15.6 │       2 │
+└───┴───────────┴──────────┴─────────┘
+r8> means |> write_table("typed.csv", descriptor = true)
+`typed.csv` and `typed.csv.r8h` exist, and a write without `overwrite` leaves them as they are. [file_exists]
+    means |> write_table("typed.csv", descriptor = true)
+                         ^^^^^^^^^^^
+  Suggestion: overwrite = true in the call replaces them
+r8> means |> write_table("typed.csv", descriptor = true, delimiter = ";", overwrite = true)
+`delimiter` must be a comma for a CSV file, and a tab for a TSV file, where the file has a descriptor (the column types that write_table() writes with the table). [descriptor_delimiter]
+    means |> write_table("typed.csv", descriptor = true, delimiter = ";", overwrite = true)
+                                                                     ^^^
+    Expected: the delimiter of the format, or `descriptor = false`
+    Received: the text ";"
+r8> means |> write_table("typed.csv", overwrite = true)
+Wrote 3 rows x 3 columns to typed.csv (csv, 54 B).
+The descriptor `typed.csv.r8h` (the column types that an earlier write wrote) is kept beside `typed.csv`: a read of `typed.csv` takes it, and refuses cells other than those it describes.
+  Suggestion: write_table(means, "typed.csv", descriptor = true, overwrite = true) writes the descriptor of these cells;
+              remove `typed.csv.r8h`
+"typed.csv"
 r8> read_table("lab.csv")
 `lab.csv` is not a file. [file_missing]
     read_table("lab.csv")
@@ -126,7 +155,7 @@ r8> read_table("labs.csv", delimiter = ";")
 r8> read_table("labs.csv", time_zone = "Europe/Oslos")
 `time_zone` is "Europe/Oslos", which names no time zone of the IANA time zone database 2026f. [zone_unknown]
     read_table("labs.csv", time_zone = "Europe/Oslos")
-               ^^^^^^^^^^
+                                       ^^^^^^^^^^^^^^
     Expected: the IANA name of a time zone, such as "America/New_York"
     Received: the text "Europe/Oslos"
   Suggestion: time_zone = "Europe/Oslo" in the call names the zone nearest to it

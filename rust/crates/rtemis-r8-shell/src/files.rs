@@ -58,7 +58,9 @@ pub(crate) fn read(a: &Arguments) -> Made {
 
 /// The path of the file `file`, which takes the cells of the table `x`.
 pub(crate) fn write(a: &Arguments) -> Made {
-    let mut options = WriteTableOptions::default().overwrite(a.flag("overwrite"));
+    let mut options = WriteTableOptions::default()
+        .descriptor(a.flag("descriptor"))
+        .overwrite(a.flag("overwrite"));
     if let Some(f) = a.string("format").and_then(Format::from_name) {
         options = options.format(f);
     }
@@ -137,7 +139,6 @@ pub(crate) fn is_carried(function: &str, p: &ParamDef) -> bool {
             "categorical_integer_max_levels",
             "keep_text_in",
         ],
-        "write_table" => &["descriptor"],
         "set" => &["reorder_levels", "round_to_microsecond", "convert_zones"],
         _ => &[],
     };

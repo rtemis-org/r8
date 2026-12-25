@@ -265,8 +265,7 @@ fn described(dir: &Dir, name: &str) -> (Table, PathBuf) {
     let path = dir.file("source.csv", "id,crp,site\na,0.5,a\nNA,,b\n");
     let (x, _) = read(&path, Some(&labs(true)), options()).unwrap();
     let path = dir.0.join(name);
-    write_table(&x, &path, &WriteTableOptions::default()).unwrap();
-    dir.file(&format!("{name}.r8h"), descriptor(&x));
+    write_table(&x, &path, &WriteTableOptions::default().descriptor(true)).unwrap();
     (x, path)
 }
 
@@ -465,6 +464,52 @@ fn a_written_table_reads_back() {
     }
 }
 
+/// A table of every kind of column written with its descriptor reads as itself, from
+/// each format, and the message names the descriptor.
+#[test]
+fn a_table_written_with_its_descriptor_reads_as_itself() {
+    let dir = Dir::new("itself");
+    let x = every_kind();
+    let o = || WriteTableOptions::default().descriptor(true);
+    let mut formats = vec![("x.csv", "x.csv.r8h"), ("x.tsv", "x.tsv.r8h")];
+    if cfg!(feature = "parquet") {
+        formats.push(("x.parquet", "key `r8`"));
+    }
+    for (name, named) in formats {
+        let path = dir.0.join(name);
+        let notes = write_table(&x, &path, &o()).unwrap();
+        let said = notes.diagnostics(&Neutral);
+        assert_eq!(said.len(), 1);
+        assert!(said[0].headline.contains(named), "{}", said[0].headline);
+        let (y, _) = read(&path, None, options()).unwrap();
+        assert_eq!(descriptor(&y), descriptor(&x), "{name}");
+        assert_eq!(y.metadata(), x.metadata());
+    }
+}
+
+/// A write with a descriptor replaces neither file without the call's word, takes the
+/// format's own delimiter, and writes no cells where the descriptor has no place.
+#[test]
+fn a_write_with_a_descriptor_writes_both_files_or_none() {
+    let dir = Dir::new("both");
+    let x = every_kind();
+    let o = || WriteTableOptions::default().descriptor(true);
+    let path = dir.0.join("x.csv");
+    let code = |o| write_table(&x, &path, &o).unwrap_err().code().to_string();
+    assert_eq!(code(o().delimiter(";")), "descriptor_delimiter");
+    let beside = dir.file("x.csv.r8h", "kept");
+    assert_eq!(code(o()), "file_exists");
+    assert_eq!(std::fs::read(&beside).unwrap(), b"kept");
+    std::fs::remove_file(&beside).unwrap();
+    std::fs::create_dir(&beside).unwrap();
+    assert_eq!(code(o().overwrite(true)), "file_not_written");
+    assert!(!path.exists());
+    std::fs::remove_dir(&beside).unwrap();
+    write_table(&x, &path, &o()).unwrap();
+    write_table(&x, &path, &o().overwrite(true)).unwrap();
+    assert!(read(&path, None, options()).is_ok());
+}
+
 /// A file that exists stays unless the call replaces it, and a descriptor of an
 /// earlier write that stays beside the file is stated.
 #[test]
@@ -481,12 +526,7 @@ fn a_write_replaces_a_file_only_where_the_call_says_so() {
     let said = notes.diagnostics(&Neutral);
     let codes: Vec<&str> = said.iter().map(|d| &*d.code).collect();
     assert_eq!(codes, ["file_written", "descriptor_kept"]);
-    assert_eq!(said[1].suggestions.len(), 1);
-    assert!(
-        said[1].suggestions[0]
-            .text(&Neutral)
-            .starts_with("remove `")
-    );
+    assert_eq!(said[1].suggestions.len(), 2);
     assert!(
         std::fs::read_to_string(&path)
             .unwrap()

@@ -247,6 +247,9 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
         ("join", "suffix_y") => "the end of the new name of a column of `y` whose name `x` has too",
         ("sort", "descending") => "those of `by` that go from high to low",
         ("set" | "summarize", "by") => "the groups; all rows are one group if left out",
+        ("write_table", "descriptor") => {
+            "whether the column types are written too, which `read_table()` then uses"
+        }
         ("write_table", "overwrite") => "whether a file of that name is replaced",
         ("read_table", "infer_types") => {
             "a column has the type that all its cells fit, that most fit, or is text"
@@ -257,7 +260,7 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
             "the zone of the times that state none, such as \"Europe/Oslo\""
         }
         ("read_table", "descriptor") => {
-            "`false` leaves out the column types that a `.r8h` file beside the file holds; the path of another `.r8h` file takes those"
+            "whether the column types of the `.r8h` file beside the file are used, or the path of another `.r8h` file"
         }
         ("read_table", "encoding") => "that of the file; UTF-8 if left out",
         (_, "delimiter") => "the character between two cells; that of the format if left out",

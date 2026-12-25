@@ -219,6 +219,17 @@ pub enum IoRefusal {
 }
 
 impl Refusal for IoRefusal {
+    fn argument(&self) -> Option<&str> {
+        match self {
+            IoRefusal::ArgumentOfDelimited { argument, .. }
+            | IoRefusal::DescriptorOption { argument, .. } => Some(argument),
+            IoRefusal::DescriptorDelimiter { .. } | IoRefusal::DelimiterInvalid { .. } => {
+                Some("delimiter")
+            }
+            IoRefusal::TimeZoneUnknown { .. } => Some("time_zone"),
+            _ => None,
+        }
+    }
     fn code(&self) -> String {
         match self {
             IoRefusal::NoColumns { .. } => "no_columns",
@@ -381,9 +392,10 @@ impl Refusal for IoRefusal {
                     s.call(&CallExpr::Logical(false))
                 )
             }
-            IoRefusal::DescriptorDelimiter { .. } => {
-                "the delimiter of the format, or `descriptor = FALSE`".to_string()
-            }
+            IoRefusal::DescriptorDelimiter { .. } => format!(
+                "the delimiter of the format, or `descriptor = {}`",
+                s.call(&CallExpr::Logical(false))
+            ),
             IoRefusal::DescriptorInvalid { .. } => {
                 "TRUE, FALSE, or the path of a `.r8h` file".to_string()
             }

@@ -4,11 +4,17 @@ use std::io::{BufWriter, Write};
 use std::path::Path;
 
 use rtemis_r8::Error;
+use rtemis_r8::access::base64_encode;
 use rtemis_r8::canonical::{date_text, datetime_text};
 use rtemis_r8::diagnostic::{Object, Received};
-use rtemis_r8::file::{NotWritten, Replacement, WriteError, check, write_message};
-use rtemis_r8::table::owned::{Notes, OwnedColumn, Table, Worded};
+use rtemis_r8::file::{
+    DescriptorWritten, NotWritten, Replacement, WriteError, check, write_message,
+};
+use rtemis_r8::problem::Syntax;
+use rtemis_r8::r8d::{Described, describe, key_message};
+use rtemis_r8::table::owned::{Notes, OwnedColumn, OwnedView, Settings, Table, Worded};
 
+use super::file_refused;
 use crate::descriptor::path_beside;
 use crate::format::{Access, FileForm, FormArguments, Format, file_form};
 use crate::message::descriptor_kept;
@@ -19,13 +25,14 @@ use crate::{Cells, MISSING_DATETIME, MISSING_INTEGER, is_missing_double, number_
 const FUNCTION: &str = "R8::write_table";
 
 /// How [`write_table()`] writes a file, by default as R's `r8write_table()` does:
-/// the format by the file's name, its own delimiter, and no file replaced. A host
-/// builds it from `default()` and its setters.
+/// the format by the file's name, its own delimiter, no descriptor, and no file
+/// replaced. A host builds it from `default()` and its setters.
 #[derive(Debug, Clone, Default)]
 #[non_exhaustive]
 pub struct WriteTableOptions {
     format: Option<Format>,
     delimiter: Option<String>,
+    descriptor: bool,
     overwrite: bool,
 }
 
@@ -42,7 +49,14 @@ impl WriteTableOptions {
         self
     }
 
-    /// With whether the write replaces a file that exists.
+    /// With whether the write writes the descriptor of the table: under the key `r8` of
+    /// a Parquet file, and beside a CSV or TSV file in the file of its name and `.r8h`.
+    pub fn descriptor(mut self, descriptor: bool) -> Self {
+        self.descriptor = descriptor;
+        self
+    }
+
+    /// With whether the write replaces the files that exist.
     pub fn overwrite(mut self, overwrite: bool) -> Self {
         self.overwrite = overwrite;
         self
@@ -50,16 +64,19 @@ impl WriteTableOptions {
 }
 
 /// `(table, path, options) -> notes`: writes the cells of the table `x` to a CSV,
-/// TSV, or Parquet file at `path`, through a new file that takes its place once it
-/// is whole, so that a write that fails leaves the target as it was.
+/// TSV, or Parquet file at `path`, and with [`WriteTableOptions::descriptor()`] its
+/// descriptor. Each file is written as a new one, and they take their places once all
+/// are whole, the cells first, so that a write that fails before leaves every target
+/// as it was.
 ///
-/// The file holds the names and the cells, and not the types, the units, and the
-/// rules: a factor is written as its labels, a date-time as its instant in UTC, and
+/// The cells hold no type, no unit, and no rule, which the descriptor holds, so that
+/// [`super::read_table()`] gives the table written: a factor is written as its labels, a date-time as its instant in UTC, and
 /// a missing cell of a CSV or TSV file as an empty one. The cells of a `sensitive`
 /// column are written.
 ///
-/// The notes state the file with its size, and a descriptor of an earlier write
-/// that is kept beside it. The refusals: a file that exists, without `overwrite`
+/// The notes state the files with their sizes, a descriptor that is large for the key
+/// of a Parquet file, and a descriptor of an earlier write that is kept beside the
+/// file. The refusals: a file that exists, without `overwrite`
 /// (`file_exists`); a file that is not written (`file_not_written`); and an option
 /// or a name that does not apply.
 pub fn write_table(
@@ -82,6 +99,7 @@ fn written(
     let given = FormArguments {
         format: options.format,
         delimiter: options.delimiter.as_deref(),
+        descriptor: options.descriptor,
         ..FormArguments::default()
     };
     let received = |argument: &str| match argument {
@@ -91,17 +109,36 @@ fn written(
     let form =
         file_form(label, Access::Write, given, &received).map_err(|r| Worded::refusal(*r))?;
     let refused = |e: WriteError| {
-        let state = NotWritten::of(&e, |_| label.to_string());
+        let state = NotWritten::of(&e, |p| match p == path {
+            true => label.to_string(),
+            false => path_beside(label),
+        });
         Worded::new(move |s| state.record(None, s))
     };
-    check(&[path], options.overwrite).map_err(refused)?;
+    let beside = path_beside(&path.to_string_lossy());
+    let beside = Path::new(&beside);
+    let is_parquet = form == FileForm::Parquet;
+    let targets = [path, beside];
+    let targets = &targets[..if options.descriptor && !is_parquet {
+        2
+    } else {
+        1
+    }];
+    check(targets, options.overwrite).map_err(refused)?;
     #[cfg(not(feature = "parquet"))]
-    if form == FileForm::Parquet {
+    if is_parquet {
         let label = label.to_string();
         return Err(Worded::new(move |s| {
             crate::records::parquet_not_written(&label, s)
         }));
     }
+    let described = options.descriptor.then(|| {
+        let threads = Settings::default().threads;
+        describe(OwnedView::new(x), x.type_name(), x.table_type(), threads)
+    });
+    let described = described
+        .transpose()
+        .map_err(|e| file_refused(e, format!("`{label}`"), false))?;
     let failed = |why: String| refused(WriteError::Io(path.to_path_buf(), why));
     let (file, new) = Replacement::open(path, options.overwrite).map_err(refused)?;
     let mut out = BufWriter::new(file);
@@ -118,33 +155,50 @@ fn written(
         }
         FileForm::Parquet => {
             #[cfg(feature = "parquet")]
-            parquet_cells(x, &mut out).map_err(|e| failed(e.to_string()))?;
+            parquet_cells(x, described.as_ref(), &mut out).map_err(|e| failed(e.to_string()))?;
             Format::Parquet
         }
     };
     out.flush().map_err(|e| failed(e.to_string()))?;
     drop(out);
+    let mut new_beside = None;
+    if let Some(d) = described.as_ref().filter(|_| !is_parquet) {
+        let (mut file, new) = Replacement::open(beside, options.overwrite).map_err(refused)?;
+        file.write_all(&d.bytes)
+            .map_err(|e| refused(WriteError::Io(beside.to_path_buf(), e.to_string())))?;
+        new_beside = Some(new);
+    }
     let size = new.place().map_err(refused)?;
+    // The cells have their place, which the refusal of the descriptor's states.
+    let descriptor_size = new_beside.map(Replacement::place).transpose();
+    let descriptor_size = descriptor_size.map_err(|e| {
+        let state = NotWritten::of(&e, |_| path_beside(label));
+        let label = label.to_string();
+        Worded::new(move |s| state.record(Some(&label), s))
+    })?;
     let mut notes = Notes::default();
+    if let Some(large) =
+        (described.as_ref().filter(|_| is_parquet)).and_then(|d| key_message(label, FUNCTION, d))
+    {
+        notes.worded.push(Worded::new(move |_| large.clone()));
+    }
     let what = Received {
         rows: Some(x.rows() as u64),
         columns: Some(x.columns().len() as u64),
         ..Received::of(Object::Table)
     };
-    let file = label.to_string();
+    let (file, r8h, has_key) = (label.to_string(), path_beside(label), described.is_some());
     notes.worded.push(Worded::new(move |s| {
-        write_message(&file, &what, format.name(), size, None, s)
+        let descriptor = match descriptor_size {
+            Some(n) => Some(DescriptorWritten::File(&r8h, n)),
+            None => has_key.then_some(DescriptorWritten::Key),
+        };
+        write_message(&file, &what, format.name(), size, descriptor, s)
     }));
-    let beside = path_beside(&path.to_string_lossy());
-    if form != FileForm::Parquet && Path::new(&beside).exists() {
-        let (file, beside) = (label.to_string(), path_beside(label));
-        notes.worded.push(Worded::new(move |_| {
-            // This write has no argument for a descriptor, so that the message keeps
-            // the suggestion to remove the file alone.
-            let mut kept = descriptor_kept(&file, &beside, FUNCTION, format);
-            kept.suggestions.remove(0);
-            kept
-        }));
+    if !options.descriptor && !is_parquet && beside.exists() {
+        let (file, r8h) = (label.to_string(), path_beside(label));
+        let kept = move |_: &dyn Syntax| descriptor_kept(&file, &r8h, FUNCTION, format);
+        notes.worded.push(Worded::new(kept));
     }
     Ok(notes)
 }
@@ -182,10 +236,12 @@ impl Cells for ColumnCells<'_> {
     }
 }
 
-/// Writes the cells of the table `x` as a Parquet file.
+/// Writes the cells of the table `x` as a Parquet file, whose key `r8` holds the
+/// descriptor `described`.
 #[cfg(feature = "parquet")]
 fn parquet_cells(
     x: &Table,
+    described: Option<&Described>,
     out: &mut BufWriter<std::fs::File>,
 ) -> Result<(), crate::parquet::ParquetError> {
     use crate::parquet::{Column, TextCells, write_parquet};
@@ -224,5 +280,7 @@ fn parquet_cells(
         });
     let cells: Vec<Column<'_>> = cells.collect();
     let names: Vec<&str> = x.names().iter().collect();
-    write_parquet(out, &names, &cells, x.rows(), &[])
+    let key = described.map(|d| base64_encode(&d.bytes));
+    let keys: Vec<(&str, &str)> = key.iter().map(|k| ("r8", k.as_str())).collect();
+    write_parquet(out, &names, &cells, x.rows(), &keys)
 }
