@@ -1,4 +1,4 @@
-//! The IR's tree of a parsed rule text: [`read`] converts a [`ParsedExpr`]
+//! The IR's tree of a parsed rule text: [`from_parsed`] converts a [`ParsedExpr`]
 //! node for node, so that `ParsedExpr::at` and `Logic::at` name the same node
 //! at every list of positions, and puts the value of each `@name` in its
 //! place. [`logic`] converts a tree that a message shows, where `@name` stays
@@ -16,9 +16,13 @@ use crate::rules::parse_fault::{ParseFault, word_kind};
 use crate::rules::session::{self, SessionValues};
 use rtemis_r8_parser::{MAX_EXPRESSION_DEPTH, ParseErrorKind, ParsedExpr, ParsedExprKind};
 
-/// The IR's tree of `e`, standing at `place`, with the values of the session,
-/// or the worded refusal of its first node that the IR does not hold.
-pub(crate) fn read(
+/// The IR's tree of `e`, an expression that `rtemis_r8_parser` has read,
+/// standing at `place`, with each `@name` replaced by its value in `values`,
+/// or the worded refusal of its first node that the IR does not hold. A host
+/// whose text holds more than an expression, such as a statement, parses the
+/// text once and converts its expressions here; [`crate::rules::parse`] reads
+/// the text of one expression.
+pub fn from_parsed(
     e: &ParsedExpr,
     place: ExprPlace,
     values: &dyn SessionValues,
@@ -26,7 +30,7 @@ pub(crate) fn read(
     convert(e, place, Some(values), MAX_EXPRESSION_DEPTH)
 }
 
-/// The tree of `e` as a message shows it: [`read`]'s, with `@name` as written.
+/// The tree of `e` as a message shows it: [`from_parsed`]'s, with `@name` as written.
 pub(crate) fn logic(e: &ParsedExpr, place: ExprPlace) -> Result<Logic, Box<ParseFault>> {
     convert(e, place, None, MAX_EXPRESSION_DEPTH)
 }
@@ -125,6 +129,23 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// An expression read on its own gives the tree that its text gives.
+    #[test]
+    fn a_parsed_expression_reads_as_its_text() {
+        use crate::rules::session::NoSession;
+        for t in TEXTS {
+            let read = from_parsed(&parse(t).expect(t), ExprPlace::Rule, &NoSession);
+            assert_eq!(
+                read,
+                crate::rules::parse(t, ExprPlace::Rule, &NoSession),
+                "{t}"
+            );
+        }
+        let unset = parse("crp > @cutoff").expect("a text");
+        let e = from_parsed(&unset, ExprPlace::Rule, &NoSession).expect_err("no value");
+        assert_eq!(e.at.start, 6);
     }
 
     /// The texts of each form of r8's rule text: literals, paths, arrays,

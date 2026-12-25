@@ -78,6 +78,7 @@ pub(crate) use guarantee::kept_parts;
 pub use guarantee::{Guarantees, KeptPart, KeptValues};
 pub use parse::parse;
 pub use parse_fault::ParseFault;
+pub use parsed::from_parsed;
 pub use read::{INTEGER_MIN, READ_CODES, ReadFault, read};
 pub(crate) use rows::Held;
 pub use rows::{

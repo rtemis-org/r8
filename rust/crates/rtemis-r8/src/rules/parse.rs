@@ -5,7 +5,7 @@
 use crate::ir::Logic;
 use crate::rules::fault::ExprPlace;
 use crate::rules::parse_fault::ParseFault;
-use crate::rules::parsed::read;
+use crate::rules::parsed::from_parsed;
 use crate::rules::session::SessionValues;
 
 /// The tree of the rule text `text`, standing at `place`, with each `@name`
@@ -19,7 +19,7 @@ pub fn parse(
     values: &dyn SessionValues,
 ) -> Result<Logic, Box<ParseFault>> {
     let expr = rtemis_r8_parser::parse(text).map_err(|e| ParseFault::of(&e, place))?;
-    read(&expr, place, values)
+    from_parsed(&expr, place, values)
 }
 
 #[cfg(test)]
