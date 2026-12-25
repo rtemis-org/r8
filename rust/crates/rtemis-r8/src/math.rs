@@ -137,6 +137,16 @@ pub fn has_exact_products(x: f64) -> bool {
     (x.abs() >= LEAST) & (x.abs() <= GREATEST)
 }
 
+/// Whether `x` is a number outside the range of [`has_exact_products()`]: 0, an
+/// infinity, or an `|x|` beyond either end. `false` for a `NaN`, whose products
+/// are `NaN`.
+#[inline]
+pub(crate) fn is_beyond_exact_products(x: f64) -> bool {
+    // As many comparisons as in `has_exact_products()`: a loop over cells takes
+    // a missing cell without a test of its own.
+    (x.abs() < LEAST) | (x.abs() > GREATEST)
+}
+
 /// `a * b` as two doubles, the rounded product and its rounding error, whose
 /// sum is the exact product.
 ///

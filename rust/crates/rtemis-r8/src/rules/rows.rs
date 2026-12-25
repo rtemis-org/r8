@@ -41,7 +41,7 @@ use super::{Shown, TypeLookup};
 use crate::access::{Access, Factor, Read, Table, is_na_real};
 use crate::emit::number_text;
 use crate::ir::{FieldType, Logic, RuleDef, TableDef};
-use crate::math::{cube, fourth_power, has_exact_products};
+use crate::math::{cube, fourth_power, is_beyond_exact_products};
 use crate::memory::{self, MemoryRefusal};
 use crate::name::Name;
 use crate::name::QualifiedName;
@@ -1034,12 +1034,14 @@ impl Operand<'_> {
 
     /// `x^k` of each cell, for the exponent 3 or 4, written into `out` as
     /// [`Operand::write_with`] writes it. Neither power has an error. Cells
-    /// that all have exact products take a loop without a branch, which the
-    /// compiler vectorizes.
+    /// that all have exact products, or are `NaN`, take a loop without a branch,
+    /// which the compiler vectorizes: the products of a `NaN` are `NaN`, and
+    /// [`nan_of`] tells a missing cell from it.
     fn write_products(self, k: f64, out: &mut [f64]) -> calc::NonFinite {
+        let takes = |x: f64| !is_beyond_exact_products(x);
         let exact = match self {
-            Operand::Many(x) => x.iter().fold(true, |all, &x| all & has_exact_products(x)),
-            Operand::One(x) => has_exact_products(x),
+            Operand::Many(x) => x.iter().fold(true, |all, &x| all & takes(x)),
+            Operand::One(x) => takes(x),
         };
         let exponent = Operand::One(k);
         if !exact {
