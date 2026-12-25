@@ -112,7 +112,7 @@ const REFUSED: &[(&str, &str, &str, &str)] = &[
         "x = nothing",
         "statement_unsupported",
         "nothing",
-        "`nothing` must be given to a function, for an argument left out.",
+        "`nothing` must be the value of a function's argument, which leaves the argument out.",
     ),
     (
         "namespace trial",
@@ -125,6 +125,62 @@ const REFUSED: &[(&str, &str, &str, &str)] = &[
         "function_unknown",
         "head",
         "`head` must be a function that the shell has.",
+    ),
+    (
+        "cutoff |> filter(crp > 1)",
+        "argument_form",
+        "cutoff",
+        "The value before `|>` must be a table, not `10`.",
+    ),
+    ("cutoff |> filter()", "call_argument_missing", "filter", ""),
+    (
+        "cutoff |> filter([1])",
+        "argument_form",
+        "[1]",
+        "`rule` must be a condition on the columns.",
+    ),
+    (
+        "cutoff |> set([1])",
+        "argument_form",
+        "[1]",
+        "`values` must be names and calculations in braces.",
+    ),
+    // A function that no calculation has is named, at its place.
+    (
+        "cutoff |> set({a: summ(crp)})",
+        "unknown_rule_function",
+        "summ",
+        "",
+    ),
+    (
+        "cutoff |> set({a: 1}, unit = 1)",
+        "statement_unsupported",
+        "1",
+        "`unit` must be left out, since this version of r8 does not read it.",
+    ),
+    (
+        "cutoff |> filter(crp > 1, x = cutoff)",
+        "argument_repeated",
+        "x = cutoff",
+        "The argument `x` must be given once.",
+    ),
+    (
+        "cutoff |> sort([\"crp\"], desc = [\"crp\"])",
+        "call_arguments_unmatched",
+        "desc = [\"crp\"]",
+        "",
+    ),
+    (
+        "cutoff |> sort([\"crp\"], n_threads = 0)",
+        "value_problems_argument",
+        "0",
+        "",
+    ),
+    (
+        "cutoff |> join(cutoff, how = \"lefty\")",
+        "value_problems_argument",
+        "\"lefty\"",
+        "",
     ),
     (
         "x = [1",
@@ -143,9 +199,14 @@ fn a_refusal_marks_its_place_and_binds_nothing() {
         let failure = ran.expect_err(text);
         let at = failure.at.start as usize..failure.at.end as usize;
         assert_eq!(failure.error.code, *code, "{text}");
-        assert_eq!(failure.error.kind, Kind::Syntax, "{text}");
         assert_eq!(&text[at], *marked, "{text}");
-        assert_eq!(failure.error.headline, *sentence, "{text}");
+        // The core words the refusals of its own checks.
+        if !sentence.is_empty() {
+            assert_eq!(failure.error.headline, *sentence, "{text}");
+            assert_eq!(failure.error.kind, Kind::Syntax, "{text}");
+        }
+        let detail = failure.error.detail.as_deref();
+        assert!(detail.is_some_and(|d| d.contains('^')), "{text}");
         assert_eq!((out.as_str(), session.names().count()), ("", 1), "{text}");
     }
 }
@@ -161,6 +222,80 @@ fn a_refusal_prints_its_line_and_a_name_that_is_near() {
          2 | cutof\n      | ^^^^^\n  Suggestion: write `cutoff`"
     );
     assert!(session.get("cutoff").is_some() && session.get("x").is_none());
+}
+
+/// Each argument that takes a list of names, and the list that the refusal
+/// suggests.
+#[test]
+fn a_refused_list_of_names_is_written_as_one() {
+    for (text, suggestion) in [
+        (
+            "sort([\"mean_crp\"], descending = true)",
+            "descending = [\"mean_crp\"]",
+        ),
+        (
+            "sort([\"a\", \"b\"], descending = true)",
+            "descending = [\"crp\"]",
+        ),
+        ("sort(\"site\")", "by = [\"site\"]"),
+        ("sort(site)", "by = [\"site\"]"),
+    ] {
+        let mut session = Session::new();
+        run(&mut session, "labs = 0\nkeys = [\"a\"]")
+            .1
+            .expect("a session");
+        let ran = run(&mut session, &format!("labs |> {text}")).1;
+        let shown = message_text(&ran.expect_err(text).error);
+        assert!(
+            shown.contains("must be a list of names of columns"),
+            "{shown}"
+        );
+        assert!(
+            shown.ends_with(&format!("Suggestion: write `{suggestion}`")),
+            "{shown}"
+        );
+    }
+}
+
+/// A bare name that is a value of the session as well is answered by both
+/// meanings, and an argument given twice by the call that gives it once.
+#[test]
+fn a_refusal_shows_each_call_that_may_be_meant() {
+    for (text, suggestion) in [
+        (
+            "labs |> sort(keys)",
+            "write `by = [\"keys\"]` for the column `keys`, or `by = @keys` for the value that you named `keys`",
+        ),
+        ("labs |> sort(keys, by = [\"a\"])", "write `sort(keys)`"),
+        (
+            "labs |> filter(x = keys, rule = crp > 1)",
+            "write `filter(rule = crp > 1)`",
+        ),
+    ] {
+        let mut session = Session::new();
+        run(&mut session, "labs = 0\nkeys = [\"a\"]")
+            .1
+            .expect("a session");
+        let ran = run(&mut session, text).1;
+        let shown = message_text(&ran.expect_err(text).error);
+        assert!(
+            shown.ends_with(&format!("Suggestion: {suggestion}")),
+            "{shown}"
+        );
+    }
+}
+
+/// A name of no function is answered by the function near it, or by all.
+#[test]
+fn an_unknown_function_names_those_that_the_shell_has() {
+    for (text, suggestion) in [
+        ("filtr(1)", "write `filter`"),
+        ("stats::scaled(1)", "write one of `drop`, `filter`, `join`,"),
+    ] {
+        let ran = run(&mut Session::new(), text).1;
+        let shown = message_text(&ran.expect_err(text).error);
+        assert!(shown.contains(suggestion), "{shown}");
+    }
 }
 
 /// A text with a syntax error runs none of its statements.

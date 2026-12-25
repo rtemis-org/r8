@@ -911,6 +911,7 @@ pub static LANG_ENTRIES: &[Entry] = &[
 /// [`LANG_ENTRIES`] do, and the line of a binding. [`entries()`] gives them
 /// last.
 pub static SHELL_ENTRIES: &[Entry] = &[
+    record("argument_form", Syntax, Severity::Error),
     record("function_unknown", Syntax, Severity::Error),
     record("statement_unsupported", Syntax, Severity::Error),
     record("value_bound", Progress, Severity::Info),

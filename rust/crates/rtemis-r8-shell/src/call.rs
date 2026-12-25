@@ -1,0 +1,523 @@
+//! A call of one of R8's functions: its arguments matched to the parameters
+//! that the core declares, and each read as its parameter takes it.
+//!
+//! The declaration gives the names, the order, the types, and the defaults.
+//! The parameter decides what a bare name means: a value of the session for a
+//! table, and a column in a condition or a calculation.
+
+use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::diagnostic::call::CallExpr;
+use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, record};
+use rtemis_r8::diagnostic::relations::{Relation, Unmatched, unmatched_received};
+use rtemis_r8::ir::{FieldType, Literal, LiteralRef, Logic, ParamDef};
+use rtemis_r8::name::QualifiedName;
+use rtemis_r8::rules::{ExprPlace, TypeLookup, from_parsed, parse};
+use rtemis_r8::table::argument_missing;
+use rtemis_r8::validate::{Options, RuleCache, check_argument_access};
+use rtemis_r8_lang::{Call, SourceSpan, Value as Written, ValueKind};
+use rtemis_r8_parser::ParsedExprKind;
+
+use crate::refusal::{self as refuse, Refusal};
+use crate::session::{SYNTAX, Session};
+use crate::value::{Value, literal};
+
+/// R8's functions that the shell has, in code-point order.
+pub(crate) const FUNCTIONS: [&str; 10] = [
+    "drop",
+    "filter",
+    "join",
+    "read_table",
+    "rename",
+    "select",
+    "set",
+    "sort",
+    "summarize",
+    "write_table",
+];
+
+/// An argument as the function takes it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Given {
+    /// A value of the session or of a call, for a parameter that takes a table.
+    Value(Value),
+    /// A condition on the rows.
+    Condition(Logic),
+    /// The columns that a record names, each with its calculation.
+    Entries(Vec<(Box<str>, Logic)>),
+    /// A constant or a list of constants, of the parameter's type.
+    Literal(Literal),
+}
+
+/// The arguments of a call, each with its parameter's name and its place, in
+/// the order of the parameters: those given, and the constant defaults, whose
+/// place is the call's. A parameter that decides its own default is absent.
+#[derive(Debug)]
+pub(crate) struct Arguments {
+    pub given: Vec<(String, Given, SourceSpan)>,
+}
+
+/// What a parameter takes, by its declaration.
+enum Takes {
+    Table,
+    Condition,
+    Entries,
+    /// A list of strings, the names of columns where `columns`.
+    Strings {
+        columns: bool,
+    },
+    Constant,
+    /// An argument that the shell does not read.
+    Unread,
+}
+
+impl Takes {
+    fn of(p: &ParamDef) -> Takes {
+        let columns = matches!(p, ParamDef::Full(p) if p.columns_of.is_some());
+        match (p.ty(), p.name()) {
+            // `dyn(Table)`, or the trait of every tabular value.
+            (Some(FieldType::Dyn { .. }), _) => Takes::Table,
+            (Some(FieldType::Vec { .. }), _) => Takes::Strings { columns },
+            (Some(_), _) => Takes::Constant,
+            // The first parameter of a generic has the type of its dispatch.
+            (None, "x") => Takes::Table,
+            (None, "rule") => Takes::Condition,
+            (None, "values" | "aggregates") => Takes::Entries,
+            (None, "columns") => Takes::Strings { columns: true },
+            (None, _) => Takes::Unread,
+        }
+    }
+}
+
+/// An argument before it is read: written in the call, or the value before
+/// `|>`.
+enum Source<'a> {
+    Written(&'a Written),
+    Piped(Value),
+}
+
+impl Session {
+    /// The value of the call `c`, a part of `text`, whose first argument is
+    /// `piped` where a pipeline gives it.
+    pub(crate) fn call(
+        &self,
+        c: &Call,
+        piped: Option<(Value, SourceSpan)>,
+        text: &str,
+    ) -> Result<Value, Refusal> {
+        let arguments = self.arguments(c, piped, text)?;
+        for (name, given, at) in &arguments.given {
+            if let Given::Value(v @ (Value::Constant(_) | Value::Rule(_))) = given {
+                return Err(refuse::not_a_table(
+                    name,
+                    at.end <= c.span().start,
+                    *at,
+                    v.text(),
+                ));
+            }
+        }
+        Err(refuse::not_run(c.name().name(), c.name().span()))
+    }
+
+    /// The arguments of the call `c`, each read as its parameter takes it, or
+    /// the refusal of the first that does not match or does not read.
+    pub(crate) fn arguments(
+        &self,
+        c: &Call,
+        piped: Option<(Value, SourceSpan)>,
+        text: &str,
+    ) -> Result<Arguments, Refusal> {
+        let name = c.name().name();
+        let function = FUNCTIONS.iter().find(|f| **f == name);
+        let (Some(function), None) = (function, c.namespace()) else {
+            let written = match c.namespace() {
+                Some(n) => format!("{}::{name}", n.name()),
+                None => name.to_string(),
+            };
+            let at = c.namespace().map_or(c.name().span(), |n| n.span());
+            return Err(refuse::unknown_function(
+                &written,
+                join(at, c.name().span()),
+                &FUNCTIONS,
+            ));
+        };
+        let declarations = &*self.declarations;
+        let qualified = QualifiedName::parse(&format!("R8::{function}")).expect("a name");
+        // A function, or the one method of a generic.
+        let (params, positional, method) = match declarations.function_of(&qualified) {
+            Some(f) => (&f.params, f.positional, None),
+            None => {
+                let generic = declarations.trait_of(&qualified).expect("a declaration");
+                let method = &generic.methods[0];
+                (&method.params, method.positional, Some(*function))
+            }
+        };
+        let mut given = matched(c, piped, params, positional, &qualified, text)?;
+        let mut read: Vec<(String, Given, SourceSpan)> = Vec::with_capacity(params.len());
+        for (p, given) in params.iter().zip(&mut given) {
+            // `nothing` is an argument left out.
+            let left_out = |s: &Source| matches!(s, Source::Written(v) if matches!(v.kind(), ValueKind::Nothing));
+            if let Some((source, at)) = given.take_if(|(s, _)| !left_out(s)) {
+                let argument = self.argument(p, source, at, &read, text)?;
+                read.push((p.name().to_string(), argument, at));
+            } else if let ParamDef::Full(d) = p
+                && let Some(l) = &d.default
+            {
+                if **l != Literal::Null {
+                    read.push((d.name.clone(), Given::Literal((**l).clone()), c.span()));
+                }
+            } else if !matches!(p, ParamDef::Full(d) if d.decided_default || d.host_default.is_some())
+            {
+                let missing = argument_missing(declarations, &qualified, method, p.name(), SYNTAX);
+                return Err(Refusal::Record {
+                    error: Box::new(missing.expect("a declared parameter")),
+                    at: c.name().span(),
+                });
+            }
+        }
+        Ok(Arguments { given: read })
+    }
+
+    /// The argument `source` at `at` as the parameter `p` takes it; `before`
+    /// holds the arguments of the parameters before it.
+    fn argument(
+        &self,
+        p: &ParamDef,
+        source: Source,
+        at: SourceSpan,
+        before: &[(String, Given, SourceSpan)],
+        text: &str,
+    ) -> Result<Given, Refusal> {
+        let name = p.name();
+        let takes = Takes::of(p);
+        let condition =
+            || refuse::argument(name, at, "a condition on the columns", "filter(crp > 10)");
+        let entries = || {
+            let example = if name == "values" {
+                "set({log_crp: log(crp)})"
+            } else {
+                "summarize({mean_crp: mean(crp)})"
+            };
+            let expected = "names and calculations in braces";
+            refuse::argument(name, at, expected, example)
+        };
+        let expression = |v: &Written, place| match v.kind() {
+            ValueKind::Expression(e) => Some(from_parsed(e, place, self)),
+            ValueKind::Call(c) => Some(match c.expression() {
+                // The call of a typed function on columns.
+                Some(e) => from_parsed(e, place, self),
+                // The reader of expressions words the refusal of any other
+                // function, at its place in the text.
+                None => {
+                    let (start, end) = (v.span().start as usize, v.span().end as usize);
+                    let alone = format!("{}{}", " ".repeat(start), &text[start..end]);
+                    parse(&alone, place, self)
+                }
+            }),
+            _ => None,
+        };
+        let value = match (&takes, source) {
+            (Takes::Unread, _) => return Err(refuse::unread(name, at)),
+            (Takes::Condition, Source::Written(v)) => {
+                let read = match v.kind() {
+                    ValueKind::Rule(e) => Some(from_parsed(e, ExprPlace::Filter, self)),
+                    _ => expression(v, ExprPlace::Filter),
+                };
+                return Ok(Given::Condition(read.ok_or_else(condition)??));
+            }
+            (Takes::Condition, Source::Piped(_)) => return Err(condition()),
+            (Takes::Entries, Source::Written(v)) => {
+                let ValueKind::Record(items) = v.kind() else {
+                    return Err(entries());
+                };
+                let mut read = Vec::with_capacity(items.len());
+                for e in items {
+                    let of = expression(e.value(), ExprPlace::Calculation);
+                    let of = of.ok_or_else(|| {
+                        let name = e.name().name();
+                        refuse::argument(name, e.value().span(), "a calculation", "{n: n()}")
+                    })??;
+                    read.push((e.name().name().into(), of));
+                }
+                return Ok(Given::Entries(read));
+            }
+            (Takes::Entries, Source::Piped(_)) => return Err(entries()),
+            (Takes::Strings { columns }, Source::Written(v)) => {
+                self.strings(name, v, at, *columns, before, text)?
+            }
+            (_, Source::Written(v)) => self.value(v, text)?,
+            (_, Source::Piped(v)) => v,
+        };
+        if let Takes::Table = takes {
+            return Ok(Given::Value(value));
+        }
+        let Value::Constant(l) = &value else {
+            return Err(refuse::argument(name, at, "a constant", "10"));
+        };
+        let l = literal(l).expect("a constant");
+        let Some(ty) = p.ty() else {
+            return Ok(Given::Literal(l));
+        };
+        let declarations = &*self.declarations;
+        let mut cache = RuleCache::default();
+        let options = Options::default();
+        let checked = check_argument_access(
+            LiteralRef::new(&l),
+            name,
+            ty,
+            declarations,
+            &mut cache,
+            options,
+        );
+        if checked.errors.is_empty() {
+            return Ok(Given::Literal(l));
+        }
+        let context = Context::of(Site::Argument, "");
+        let error = record(&checked.errors, &context, &NoObjects, declarations, SYNTAX);
+        Err(Refusal::Record {
+            error: Box::new(error),
+            at,
+        })
+    }
+
+    /// The list of strings `v`, for the parameter `name`. A bare name, one
+    /// string, and another constant are refused with the list that the call
+    /// means: the names that the call gives, those of a session's value, or,
+    /// for `descending`, the one column of `by`.
+    fn strings(
+        &self,
+        name: &str,
+        v: &Written,
+        at: SourceSpan,
+        columns: bool,
+        before: &[(String, Given, SourceSpan)],
+        text: &str,
+    ) -> Result<Value, Refusal> {
+        let bare = match v.kind() {
+            ValueKind::Expression(e) => match e.kind() {
+                ParsedExprKind::Path(names) => names.last().map(|(n, _)| &**n),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(bare) = bare {
+            let held = self.get(bare).is_some();
+            return Err(refuse::bare_name(name, at, columns, bare, held));
+        }
+        let value = self.value(v, text)?;
+        let write = match &value {
+            Value::Constant(Logic::Array(items))
+                if items.iter().all(|l| matches!(l, Logic::String(_))) =>
+            {
+                return Ok(value);
+            }
+            Value::Constant(Logic::String(s)) => refuse::list(&[s]),
+            _ if name == "descending" => one_key(before),
+            _ => refuse::list(&[if columns { "crp" } else { "a" }]),
+        };
+        let found = Some(value.text());
+        Err(refuse::not_a_list(name, at, columns, found, write))
+    }
+}
+
+/// The span from the start of `a` to the end of `b`.
+fn join(a: SourceSpan, b: SourceSpan) -> SourceSpan {
+    SourceSpan {
+        start: a.start,
+        end: b.end,
+    }
+}
+
+/// The call at `call` of `text` without its argument at `argument`, and
+/// without the comma beside it.
+fn without(text: &str, call: SourceSpan, argument: SourceSpan) -> String {
+    let before = text[call.start as usize..argument.start as usize].trim_end();
+    let after = text[argument.end as usize..call.end as usize].trim_start();
+    match before.strip_suffix(',') {
+        Some(before) => format!("{before}{after}"),
+        None => format!("{before}{}", after.trim_start_matches(',').trim_start()),
+    }
+}
+
+/// The list of the one column of `by` among `before`, or an example.
+fn one_key(before: &[(String, Given, SourceSpan)]) -> CallExpr {
+    let by = before.iter().find(|(n, ..)| n == "by");
+    if let Some((_, Given::Literal(Literal::List(items)), _)) = by
+        && let [Literal::Character(one)] = &**items
+    {
+        return refuse::list(&[one]);
+    }
+    refuse::list(&["crp"])
+}
+
+/// The arguments of `c` by the positions of `params`: the piped value and the
+/// arguments by position in their order, then those by name. The record of
+/// each argument that matches no parameter is that of a typed function's call.
+fn matched<'a>(
+    c: &'a Call,
+    piped: Option<(Value, SourceSpan)>,
+    params: &[ParamDef],
+    positional: Option<usize>,
+    function: &QualifiedName,
+    text: &str,
+) -> Result<Vec<Option<(Source<'a>, SourceSpan)>>, Refusal> {
+    let positional = positional.unwrap_or(params.len());
+    let mut given: Vec<Option<(Source, SourceSpan)>> = params.iter().map(|_| None).collect();
+    let mut unmatched: Vec<(Unmatched, SourceSpan)> = Vec::new();
+    let mut next = 0;
+    if let Some((value, at)) = piped {
+        given[0] = Some((Source::Piped(value), at));
+        next = 1;
+    }
+    for a in c.arguments() {
+        let v = a.value();
+        let place = match a.name() {
+            None if next < positional => {
+                next += 1;
+                Some(next - 1)
+            }
+            None => None,
+            Some(n) => params.iter().position(|p| p.name() == n.name()),
+        };
+        let at = a.name().map_or(v.span(), |n| join(n.span(), v.span()));
+        match place {
+            Some(i) if given[i].is_some() => {
+                let call = without(text, c.span(), at);
+                return Err(refuse::given_twice(params[i].name(), at, &call));
+            }
+            Some(i) => given[i] = Some((Source::Written(v), v.span())),
+            None => {
+                let text = &text[v.span().start as usize..v.span().end as usize];
+                let argument = Unmatched {
+                    name: a.name().map(|n| n.name().to_string()),
+                    text: text.to_string(),
+                };
+                unmatched.push((argument, at));
+            }
+        }
+    }
+    let Some(&(_, at)) = unmatched.first() else {
+        return Ok(given);
+    };
+    let names = |of: &[ParamDef]| of.iter().map(|p| p.name().to_string()).collect::<Vec<_>>();
+    let (parameters, keyword) = params.split_at(positional);
+    let is_given = |p: &&ParamDef| {
+        let i = params.iter().position(|q| q.name() == p.name());
+        i.is_some_and(|i| given[i].is_some())
+    };
+    let arguments: Vec<Unmatched> = unmatched.into_iter().map(|(a, _)| a).collect();
+    let relation = Relation::CallArgumentsUnmatched {
+        function: function.to_string(),
+        parameters: names(parameters),
+        keyword: names(keyword),
+        given: (keyword.iter().filter(is_given))
+            .map(|p| p.name().to_string())
+            .collect(),
+        received: unmatched_received(&arguments),
+        arguments,
+    };
+    Err(Refusal::Record {
+        error: Box::new(Diagnostic::refusal(&relation, SYNTAX)),
+        at,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtemis_r8::rules::text::text as rule_text;
+    use rtemis_r8_lang::{StatementKind, parse};
+
+    /// A session in which a constant stands for the table `labs`: the arguments
+    /// are read before a call takes its table.
+    fn session() -> Session {
+        let mut session = Session::new();
+        let text = "labs = 0\nsites = 0\ncutoff = 10\nkeys = [\"site\"]";
+        let mut out = crate::Transcript::default();
+        session.run(text, &mut out).expect("a session");
+        session
+    }
+
+    /// The arguments of the call `text`, each as `name = value`.
+    fn read(text: &str) -> Vec<String> {
+        let script = parse(text).expect(text);
+        let StatementKind::Value(v) = script.statements()[0].kind() else {
+            panic!("{text}")
+        };
+        let session = session();
+        let arguments = match v.kind() {
+            ValueKind::Call(c) => session.arguments(c, None, text),
+            ValueKind::Pipeline { input, calls } => {
+                let value = session.value(input, text).expect(text);
+                session.arguments(&calls[0], Some((value, input.span())), text)
+            }
+            _ => panic!("{text}"),
+        };
+        let given = arguments.unwrap_or_else(|r| panic!("{}", r.failure(text).error.headline));
+        let written = |(name, given, _): (String, Given, _)| {
+            let value = match given {
+                Given::Value(v) => v.text(),
+                Given::Condition(l) => rule_text(&l),
+                Given::Entries(items) => {
+                    let items = items.iter().map(|(n, l)| format!("{n}: {}", rule_text(l)));
+                    items.collect::<Vec<_>>().join(", ")
+                }
+                Given::Literal(l) => format!("{l:?}"),
+            };
+            format!("{name} = {value}")
+        };
+        given.given.into_iter().map(written).collect()
+    }
+
+    /// An argument by position, by name, and before `|>` is one argument, a
+    /// constant default is given, and `nothing` leaves an argument out.
+    #[test]
+    fn arguments_match_the_declared_parameters() {
+        let filter = ["x = 0", "rule = crp > 10", "verbosity = Integer(1)"];
+        for text in [
+            "filter(labs, crp > 10)",
+            "labs |> filter(crp > @cutoff)",
+            "labs |> filter(rule { crp > 10 }, n_threads = nothing)",
+            "filter(rule = crp > 10, x = labs)",
+        ] {
+            assert_eq!(read(text), filter, "{text}");
+        }
+        let set = read("labs |> set({log_crp: log(crp), n: 1}, by = @keys)");
+        assert_eq!(set[1], "values = log_crp: log(crp), n: 1");
+        assert_eq!(set[2], "by = List([Character(\"site\")])");
+        let join = read("labs |> join(sites, by = [\"site\"])");
+        assert_eq!(join[1], "y = 0");
+        assert!(
+            join.contains(&"how = Character(\"left\")".to_string()),
+            "{join:?}"
+        );
+        let select = read("labs |> select([\"site\"])");
+        assert_eq!(select[1], "columns = List([Character(\"site\")])");
+    }
+
+    /// Every function that the shell names is declared, and the shell reads
+    /// each of its required parameters.
+    #[test]
+    fn each_function_is_declared() {
+        assert!(FUNCTIONS.is_sorted());
+        let session = session();
+        for f in FUNCTIONS {
+            let q = QualifiedName::parse(&format!("R8::{f}")).expect("a name");
+            let d = &session.declarations;
+            let params = match (d.function_of(&q), d.trait_of(&q)) {
+                (Some(f), _) => &f.params,
+                (None, Some(t)) => &t.methods[0].params,
+                (None, None) => panic!("{f}"),
+            };
+            for p in params {
+                let required = matches!(p, ParamDef::Name(_))
+                    || matches!(p, ParamDef::Full(p) if p.default.is_none()
+                        && p.host_default.is_none() && !p.decided_default);
+                assert!(
+                    !required || !matches!(Takes::of(p), Takes::Unread),
+                    "{f}: {}",
+                    p.name()
+                );
+            }
+        }
+    }
+}

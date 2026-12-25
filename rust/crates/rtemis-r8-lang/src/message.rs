@@ -105,8 +105,7 @@ impl Condition for Worded<'_> {
     }
 
     fn detail(&self, _: &dyn Syntax) -> Option<String> {
-        let at = self.at.start as usize..self.at.end as usize;
-        Some(marked(self.text, at))
+        Some(marked(self.text, self.at))
     }
 
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
@@ -118,9 +117,9 @@ impl Condition for Worded<'_> {
 /// The line of `text` that holds the start of `at`, with a mark under the part
 /// of `at` on it, and with its number where the text has several lines. The
 /// end of the text is marked after its last character.
-fn marked(text: &str, at: Range<usize>) -> String {
+pub fn marked(text: &str, at: SourceSpan) -> String {
     let text = text.trim_end();
-    let start = at.start.min(text.len());
+    let start = (at.start as usize).min(text.len());
     let (number, column) = line_column(text, start as u32);
     let line = text.lines().nth(number - 1).unwrap_or("");
     let shown: String = line
@@ -136,7 +135,7 @@ fn marked(text: &str, at: Range<usize>) -> String {
     // A tab before the mark keeps the mark under its place.
     let pad = line.chars().take(column - 1);
     let pad: String = pad.map(|c| if c == '\t' { c } else { ' ' }).collect();
-    let rest = &text[start..at.end.clamp(start, text.len())];
+    let rest = &text[start..(at.end as usize).clamp(start, text.len())];
     let width = rest.lines().next().map_or(0, |l| l.chars().count());
     let mark = "^".repeat(width.max(1));
     let (label, under) = if text.contains('\n') {
@@ -171,7 +170,17 @@ fn edit(e: &SyntaxError, text: &str, at: Range<usize>) -> Option<(Range<usize>, 
     let spaces = |to: usize| text[..to].trim_end_matches(' ').len();
     let new = match e.kind() {
         K::ArrowBinding { .. } => "=".into(),
-        K::RuleBound { name } => format!("rule {name} {}", &held[held.find('{')?..]),
+        // The rule's body in the call that a rule without a name can stand in.
+        K::RuleBound { .. } => {
+            let line = text[at.start..].lines().next()?;
+            let (open, close) = (line.find('{')?, line.rfind('}')?);
+            if line[..open].contains(" when ") {
+                return None;
+            }
+            let body = line.get(open + 1..close)?.trim();
+            let new = format!("filter(labs, {body})");
+            return Some((at.start..at.start + close + 1, new));
+        }
         K::PipedNameWithoutCall { name } => format!("{name}()"),
         K::EntryBackticksRequired { name } => ticked(name),
         K::EntryBackticksUnnecessary { name } => name.to_string(),
@@ -321,8 +330,12 @@ fn fault(kind: &K) -> Fault {
         K::RuleBound { name: n } => must(
             phrase([Words("the rule "), name(n)]),
             "must be",
-            phrase([Words("written with its name after "), Token("rule")]),
-        ),
+            "written without a name inside a function, since this version of r8 does not read a rule with a name yet",
+        )
+        .hint(phrase([
+            Words("write the rule where it is used, such as "),
+            Token("filter(labs, age >= 18)"),
+        ])),
         K::NamespaceNotFirst => must(Token("namespace"), "must be", "the first line")
             .hint("move the line to the top of the text"),
         K::PipedNameWithoutCall { name: n } => must(

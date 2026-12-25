@@ -238,7 +238,7 @@ fn nothing_is_a_value() {
     };
 }
 
-/// A rule without a name is a value of a call; with one, it is declared.
+/// A rule without a name is a value of a call; one with a name is refused.
 #[test]
 fn a_rule_without_a_name_is_no_binding() {
     assert_eq!(
@@ -250,6 +250,12 @@ fn a_rule_without_a_name_is_no_binding() {
         "adult = rule { age >= 18 }",
         K::RuleBound { name },
         "adult = rule { age >= 18 }",
+    );
+    let name = "adult".into();
+    refused(
+        "rule adult { age >= 18 }",
+        K::RuleBound { name },
+        "rule adult",
     );
     assert_eq!(tree("rule + 1"), "<rule + 1>");
 }

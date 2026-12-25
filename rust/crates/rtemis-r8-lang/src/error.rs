@@ -117,7 +117,8 @@ pub enum SyntaxErrorKind {
         /// The name.
         name: Box<str>,
     },
-    /// `name = rule { ... }`, for `rule name { ... }`.
+    /// `name = rule { ... }` or `rule name { ... }`, a rule with a name, which
+    /// the grammar does not read.
     RuleBound {
         /// The name.
         name: Box<str>,

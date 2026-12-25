@@ -1,10 +1,14 @@
 //! The session: the values that names hold, and the run of a text.
 
+use std::sync::Arc;
+
+use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::ir::{Logic, RuleDef};
 use rtemis_r8::problem::{Neutral, Syntax};
+use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::{ExprPlace, SessionValue, SessionValues, from_parsed};
-use rtemis_r8_lang::{ParsedExpr, SourceSpan, Statement, StatementKind, ValueKind, parse, refusal};
+use rtemis_r8_lang::{ParsedExpr, SourceSpan, Statement, StatementKind, ValueKind, parse};
 use rtemis_r8_parser::ParsedExprKind;
 
 use crate::output::{Bound, Sink};
@@ -25,15 +29,26 @@ pub struct Failure {
 
 /// The names of a session and the values that they hold, in the order in which
 /// the names were first bound.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct Session {
     bindings: Vec<(Box<str>, Value)>,
+    /// The declarations, of R8's functions among them.
+    pub(crate) declarations: Arc<Snapshot>,
+}
+
+impl Default for Session {
+    fn default() -> Session {
+        Session::new()
+    }
 }
 
 impl Session {
     /// A session that holds no value.
     pub fn new() -> Session {
-        Session::default()
+        Session {
+            bindings: Vec::new(),
+            declarations: Registry::new().snapshot(),
+        }
     }
 
     /// The value that `name` holds. A name in a statement and `@name` in an
@@ -60,21 +75,17 @@ impl Session {
             })
         })?;
         for s in script.statements() {
-            self.statement(s, sink).map_err(|r| {
-                Box::new(Failure {
-                    error: refusal(text, r.at, r.code, &r.fault, SYNTAX),
-                    at: r.at,
-                })
-            })?;
+            let ran = self.statement(s, text, sink);
+            ran.map_err(|r| Box::new(r.failure(text)))?;
         }
         Ok(())
     }
 
-    fn statement(&mut self, s: &Statement, sink: &mut dyn Sink) -> Result<(), Refusal> {
+    fn statement(&mut self, s: &Statement, text: &str, sink: &mut dyn Sink) -> Result<(), Refusal> {
         match s.kind() {
-            StatementKind::Value(v) => sink.value(&self.value(v)?),
+            StatementKind::Value(v) => sink.value(&self.value(v, text)?),
             StatementKind::Binding { name, value } => {
-                let value = self.value(value)?;
+                let value = self.value(value, text)?;
                 let bound = Bound {
                     name: name.name(),
                     value: &value,
@@ -95,8 +106,9 @@ impl Session {
         }
     }
 
-    /// The value of `v`, which stands alone or after `=`.
-    fn value(&self, v: &rtemis_r8_lang::Value) -> Result<Value, Refusal> {
+    /// The value of `v`, a part of `text` that stands alone, after `=`, or as
+    /// an argument that takes a value.
+    pub(crate) fn value(&self, v: &rtemis_r8_lang::Value, text: &str) -> Result<Value, Refusal> {
         match v.kind() {
             ValueKind::Expression(e) => self.expression(e),
             ValueKind::Rule(e) => Ok(Value::Rule(Box::new(RuleDef {
@@ -107,18 +119,20 @@ impl Session {
                 inherited_from: None,
             }))),
             ValueKind::List(items) => {
-                let item = |v: &rtemis_r8_lang::Value| match self.value(v)? {
+                let item = |v: &rtemis_r8_lang::Value| match self.value(v, text)? {
                     Value::Constant(l) if is_scalar(&l) => Ok(l),
                     _ => Err(refuse::not_an_item(v.span())),
                 };
                 let items = items.iter().map(item).collect::<Result<_, _>>()?;
                 Ok(Value::Constant(Logic::Array(items)))
             }
-            ValueKind::Call(c) => Err(refuse::unknown_function(c.name().name(), c.name().span())),
+            ValueKind::Call(c) => self.call(c, None, text),
             ValueKind::Pipeline { input, calls } => {
-                self.value(input)?;
-                let name = calls[0].name();
-                Err(refuse::unknown_function(name.name(), name.span()))
+                let mut value = (self.value(input, text)?, input.span());
+                for c in calls {
+                    value = (self.call(c, Some(value), text)?, c.span());
+                }
+                Ok(value.0)
             }
             ValueKind::Record(_) => Err(refuse::record_alone(v.span())),
             ValueKind::Nothing => Err(refuse::nothing_alone(v.span())),

@@ -107,6 +107,15 @@ impl Parser {
         self.arrow_binding()?;
         let second = self.tokens.peek_nth(1).0;
         let named = matches!(second, Token::Name(_) | Token::QuotedName(_)) && !is_infix(second);
+        if first.is("rule")
+            && let Token::Name(name) = second
+            && is_identifier(name)
+            && !is_infix(second)
+        {
+            let name = name.as_str().into();
+            let span = join(start, self.tokens.peek_nth(1).1);
+            return Err(refuse(K::RuleBound { name }, span));
+        }
         let kind = if first.is("namespace") && named {
             if !alone {
                 return Err(refuse(K::NamespaceNotFirst, start));

@@ -1,6 +1,6 @@
 //! The values that a session holds.
 
-use rtemis_r8::ir::{Logic, RuleDef};
+use rtemis_r8::ir::{Literal, Logic, RuleDef};
 use rtemis_r8::rules::SessionValue;
 use rtemis_r8::rules::text::text;
 
@@ -47,4 +47,18 @@ impl Value {
 /// Whether `l` is one constant, no list.
 pub(crate) fn is_scalar(l: &Logic) -> bool {
     !matches!(l, Logic::Array(_) | Logic::Path(_) | Logic::Call { .. })
+}
+
+/// The constant `l`, or the list of constants, as an argument of a declared
+/// type holds it; `None` for an expression.
+pub(crate) fn literal(l: &Logic) -> Option<Literal> {
+    Some(match l {
+        Logic::Null => Literal::Null,
+        Logic::Bool(b) => Literal::Logical(*b),
+        Logic::Integer(i) => Literal::Integer(*i),
+        Logic::Double(x) => Literal::Double(*x),
+        Logic::String(s) => Literal::Character(s.as_ref().into()),
+        Logic::Array(items) => Literal::List(items.iter().map(literal).collect::<Option<_>>()?),
+        Logic::Path(_) | Logic::Call { .. } => return None,
+    })
 }
