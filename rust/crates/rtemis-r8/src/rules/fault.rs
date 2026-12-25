@@ -714,7 +714,7 @@ impl Fault {
     /// The sentence of a fault that states a requirement of the expression, as
     /// `subject must be expected`, without its hint: a message prints it in
     /// place of the lines Expected and Received. `None` for another fault.
-    pub(crate) fn requirement(&self, s: &dyn Syntax) -> Option<String> {
+    pub fn requirement(&self, s: &dyn Syntax) -> Option<String> {
         let Fault::Wrong { verb, .. } = self else {
             return None;
         };

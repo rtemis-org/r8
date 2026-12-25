@@ -50,7 +50,7 @@ impl Entry {
 use Kind::{
     Argument, Called, CodecMissing, Compiled, Conversion, Cost, Declaration, Default, Dispatch,
     File, Internal, Operation, OtherDeclaration, OtherDeclarationDispatch, Panic, Progress, Result,
-    Rules, Setting, Stale, Type, Types, Value,
+    Rules, Setting, Stale, Syntax, Type, Types, Value,
 };
 
 const fn record(code: &'static str, kind: Kind, severity: Severity) -> Entry {
@@ -884,9 +884,32 @@ pub static IO_ENTRIES: &[Entry] = &[
     record("lines_unequal", File, Severity::Error),
 ];
 
-/// Every entry of the catalog: [`ENTRIES`], then [`IO_ENTRIES`].
+/// The messages of r8's statements (`rtemis_r8_lang`), each the code of a
+/// refusal of a text's form; [`entries()`] gives them after [`IO_ENTRIES`]. A
+/// refusal of an expression within a statement has the code that the parser
+/// gives the same mistake in a declaration, of the kind `syntax`.
+pub static LANG_ENTRIES: &[Entry] = &[
+    record("argument_positional_after_named", Syntax, Severity::Error),
+    record("argument_repeated", Syntax, Severity::Error),
+    record("binding_arrow", Syntax, Severity::Error),
+    record("binding_target", Syntax, Severity::Error),
+    record("call_as_operand", Syntax, Severity::Error),
+    record("entry_backticks_required", Syntax, Severity::Error),
+    record("entry_backticks_unnecessary", Syntax, Severity::Error),
+    record("entry_name", Syntax, Severity::Error),
+    record("entry_repeated", Syntax, Severity::Error),
+    record("name_not_identifier", Syntax, Severity::Error),
+    record("namespace_not_first", Syntax, Severity::Error),
+    record("operator_at_start", Syntax, Severity::Error),
+    record("pipe_without_call", Syntax, Severity::Error),
+    record("rule_bound", Syntax, Severity::Error),
+    record("token_unexpected", Syntax, Severity::Error),
+];
+
+/// Every entry of the catalog: [`ENTRIES`], [`IO_ENTRIES`], then
+/// [`LANG_ENTRIES`].
 pub fn entries() -> impl Iterator<Item = &'static Entry> {
-    ENTRIES.iter().chain(IO_ENTRIES)
+    ENTRIES.iter().chain(IO_ENTRIES).chain(LANG_ENTRIES)
 }
 
 /// The entries of the family of refusals of an argument of the wrong kind of

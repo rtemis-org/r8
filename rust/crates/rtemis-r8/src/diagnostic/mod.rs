@@ -34,7 +34,8 @@
 //! A new message of R8 takes six steps, each with the check that holds it.
 //!
 //! 1. **Its code.** An entry of the catalog, [`catalog::ENTRIES`] (that of a
-//!    table file in [`catalog::IO_ENTRIES`]): the code, `[a-z][a-z0-9_]*`, which names the
+//!    table file in [`catalog::IO_ENTRIES`], and that of r8's statements in
+//!    [`catalog::LANG_ENTRIES`]): the code, `[a-z][a-z0-9_]*`, which names the
 //!    condition and is the class `r8_error_<code>` in R, its [`Kind`], and its
 //!    [`Severity`]. The catalog's tests check that each code names one
 //!    message, and [`Diagnostic::checked`] checks each record against its
@@ -142,6 +143,10 @@ pub enum Kind {
     Text,
     /// A damaged file.
     File,
+    /// A mistake in the form of a text of r8, a syntax error, such as a
+    /// bracket without its end. The trait [`crate::problem::Syntax`] is
+    /// another meaning of the word: how a host writes the parts of a message.
+    Syntax,
     /// An error that a package's compiled code returned.
     Compiled,
     /// A panic of a package's compiled code.
@@ -209,6 +214,7 @@ impl Kind {
             Kind::Dispatch => "dispatch",
             Kind::Text => "text",
             Kind::File => "file",
+            Kind::Syntax => "syntax",
             Kind::Compiled => "compiled",
             Kind::Panic => "panic",
             Kind::CodecMissing => "codec_missing",
@@ -229,7 +235,7 @@ impl Kind {
     }
 
     /// Every kind, in the order of this enum.
-    pub const ALL: [Kind; 24] = [
+    pub const ALL: [Kind; 25] = [
         Kind::Declaration,
         Kind::Argument,
         Kind::Value,
@@ -238,6 +244,7 @@ impl Kind {
         Kind::Dispatch,
         Kind::Text,
         Kind::File,
+        Kind::Syntax,
         Kind::Compiled,
         Kind::Panic,
         Kind::CodecMissing,
@@ -288,6 +295,7 @@ impl Kind {
             (Kind::Dispatch, _) => &["r8_dispatch_error"],
             (Kind::Text, _) => &["r8_text_error"],
             (Kind::File, _) => &["r8_file_error"],
+            (Kind::Syntax, _) => &["r8_syntax_error"],
             (Kind::Compiled, _) => &["r8_compiled_error"],
             (Kind::Panic, _) => &["r8_panic", "r8_compiled_error"],
             (Kind::CodecMissing, _) => &["r8_codec_missing_error", "r8_value_error"],
@@ -374,6 +382,8 @@ pub enum StateKind {
     Called,
     /// [`Kind::File`].
     File,
+    /// [`Kind::Syntax`].
+    Syntax,
     /// [`Kind::Internal`].
     Internal,
 }
@@ -387,6 +397,7 @@ impl From<StateKind> for Kind {
             StateKind::Operation => Kind::Operation,
             StateKind::Called => Kind::Called,
             StateKind::File => Kind::File,
+            StateKind::Syntax => Kind::Syntax,
             StateKind::Internal => Kind::Internal,
         }
     }
@@ -939,7 +950,9 @@ impl Diagnostic {
 
     /// The record, checked in a build with debug assertions: its code is an
     /// entry of the catalog of its severity and its kind
-    /// (`catalog::kind_of()`), and the crate's tests check its suggestions,
+    /// (`catalog::kind_of()`), or, of the kind `syntax`, a code of the parser of
+    /// expressions, whose kind is that of the text that holds the expression;
+    /// and the crate's tests check its suggestions,
     /// each of which begins in lowercase, with its imperative verb or its
     /// gloss's verb, and ends without a period. A release build compiles
     /// neither check, so the record passes through unchanged. Every record
@@ -949,7 +962,9 @@ impl Diagnostic {
         {
             let kind = catalog::kind_of(&self.code, self.severity);
             assert!(
-                kind == Some(self.kind),
+                kind == Some(self.kind)
+                    || (self.kind == Kind::Syntax
+                        && rtemis_r8_parser::ParseErrorKind::CODES.contains(&&*self.code)),
                 "the record `{}` ({}) of kind `{}`, where the catalog gives {}",
                 self.code,
                 self.severity.name(),
@@ -1379,6 +1394,7 @@ mod tests {
             StateKind::Operation,
             StateKind::Called,
             StateKind::File,
+            StateKind::Syntax,
             StateKind::Internal,
         ] {
             assert!(!Kind::from(k).requires_pair());

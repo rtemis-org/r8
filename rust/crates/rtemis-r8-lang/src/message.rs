@@ -1,0 +1,405 @@
+//! The record of a syntax error, worded once for every host: the requirement
+//! and what the text holds, the line with a mark under the place, and the
+//! corrected line, or how to write the text instead.
+
+use std::ops::Range;
+
+use rtemis_r8::diagnostic::{Condition, Diagnostic, Severity, StateKind, Suggestion};
+use rtemis_r8::name::nearest;
+use rtemis_r8::problem::Syntax;
+use rtemis_r8::rules::{ExprPlace, Fault, ParseFault, Part, Phrase, Shape};
+use rtemis_r8_parser::{Form, Operator, ParseErrorKind as P, TokenFound, r8_spelling};
+
+use crate::error::{Expected, SyntaxError, SyntaxErrorKind as K};
+use crate::line_column;
+use crate::parse::parse;
+
+impl SyntaxError {
+    /// The record of the refusal of `text`, the text that was read, in the
+    /// host's syntax `s`: its code, of the kind `syntax`; the sentence; the line
+    /// with a mark under the place; and a suggestion, the corrected line where
+    /// one edit corrects the text.
+    pub fn record(&self, text: &str, s: &dyn Syntax) -> Diagnostic {
+        let (code, fault) = self.fault(text);
+        Diagnostic::condition(
+            &Worded {
+                error: self,
+                text,
+                code,
+                fault,
+            },
+            s,
+        )
+    }
+
+    /// The code and the sentence's parts. An expression is worded as a
+    /// calculation, whose suggestions hold in every place of a statement.
+    fn fault(&self, text: &str) -> (&'static str, Fault) {
+        match self.kind() {
+            // R's and other languages' access of a column, `labs$crp`.
+            K::Expression(e) if text[e.span().start as usize..].starts_with('$') => {
+                (e.kind().code(), dollar())
+            }
+            K::Expression(e) => {
+                let worded = ParseFault::of(e, ExprPlace::Calculation);
+                (worded.code, *worded.fault)
+            }
+            kind => (code(kind), fault(kind)),
+        }
+    }
+}
+
+struct Worded<'a> {
+    error: &'a SyntaxError,
+    text: &'a str,
+    code: &'static str,
+    fault: Fault,
+}
+
+impl Condition for Worded<'_> {
+    fn code(&self) -> String {
+        self.code.into()
+    }
+
+    fn kind(&self) -> StateKind {
+        StateKind::Syntax
+    }
+
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+
+    fn headline(&self, s: &dyn Syntax) -> String {
+        let requirement = self.fault.requirement(s);
+        let sentence = requirement.unwrap_or_else(|| self.fault.sentence(s));
+        let mut chars = sentence.chars();
+        let first = chars.next().map(|c| c.to_ascii_uppercase());
+        first.into_iter().chain(chars).chain(['.']).collect()
+    }
+
+    fn detail(&self, _: &dyn Syntax) -> Option<String> {
+        let span = self.error.span();
+        Some(marked(self.text, span.start as usize..span.end as usize))
+    }
+
+    fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
+        let line = corrected(self.error, self.text).map(|c| format!("write: {c}"));
+        let line = line.or_else(|| self.fault.hint_text(s));
+        line.map(Suggestion::words).into_iter().collect()
+    }
+}
+
+/// The line of `text` that holds the start of `at`, with a mark under the part
+/// of `at` on it, and with its number where the text has several lines. The
+/// end of the text is marked after its last character.
+fn marked(text: &str, at: Range<usize>) -> String {
+    let text = text.trim_end();
+    let start = at.start.min(text.len());
+    let (number, column) = line_column(text, start as u32);
+    let line = text.lines().nth(number - 1).unwrap_or("");
+    let shown: String = line
+        .chars()
+        .map(|c| {
+            if c.is_control() && c != '\t' {
+                '\u{FFFD}'
+            } else {
+                c
+            }
+        })
+        .collect();
+    // A tab before the mark keeps the mark under its place.
+    let pad = line.chars().take(column - 1);
+    let pad: String = pad.map(|c| if c == '\t' { c } else { ' ' }).collect();
+    let rest = &text[start..at.end.clamp(start, text.len())];
+    let width = rest.lines().next().map_or(0, |l| l.chars().count());
+    let mark = "^".repeat(width.max(1));
+    let (label, under) = if text.contains('\n') {
+        let label = format!("{number} | ");
+        let under = format!("{:>1$}", "| ", label.len());
+        (label, under)
+    } else {
+        Default::default()
+    };
+    format!("    {label}{shown}\n    {under}{pad}{mark}")
+}
+
+/// The lines of `text` that one edit corrects, corrected, where the parser
+/// then reads past the edit; `None` for a refusal that no one edit corrects.
+fn corrected(e: &SyntaxError, text: &str) -> Option<String> {
+    let span = e.span().start as usize..e.span().end as usize;
+    let (at, new) = edit(e, text, span)?;
+    let whole = [&text[..at.start], &new, &text[at.end..]].concat();
+    let end = at.start + new.len();
+    if parse(&whole).is_err_and(|again| (again.span().start as usize) < end) {
+        return None;
+    }
+    let first = whole[..at.start].rfind('\n').map_or(0, |i| i + 1);
+    let last = whole[end..].find('\n').map_or(whole.len(), |i| end + i);
+    Some(whole[first..last].trim().to_string())
+}
+
+/// The bytes of `text` that the correction of `e` replaces, and their text.
+fn edit(e: &SyntaxError, text: &str, at: Range<usize>) -> Option<(Range<usize>, String)> {
+    let held = &text[at.clone()];
+    let ticked = |name: &str| format!("`{}`", name.replace('\\', "\\\\").replace('`', "\\`"));
+    let spaces = |to: usize| text[..to].trim_end_matches(' ').len();
+    let new = match e.kind() {
+        K::ArrowBinding { .. } => "=".into(),
+        K::RuleBound { name } => format!("rule {name} {}", &held[held.find('{')?..]),
+        K::PipedNameWithoutCall { name } => format!("{name}()"),
+        K::EntryBackticksRequired { name } => ticked(name),
+        K::EntryBackticksUnnecessary { name } => name.to_string(),
+        K::Unexpected {
+            expected: Expected::ColonAfterEntryName,
+            found: TokenFound::Punctuation("="),
+        } => {
+            return Some((spaces(at.start)..at.end, ":".into()));
+        }
+        K::CallAsOperand { name } => {
+            let start = at.start;
+            return Some((start..start + name.len(), nearest_function(name)?.into()));
+        }
+        // The operator ends the line before, unless a comment does.
+        K::OperatorAtStart { .. } => {
+            let before = text[..at.start].trim_end();
+            let line = before
+                .rsplit('\n')
+                .next()
+                .filter(|l| !l.is_empty() && !l.contains('#'))?;
+            let rest =
+                at.end + (text[at.end..].len() - text[at.end..].trim_start_matches(' ').len());
+            return Some((
+                before.len() - line.len()..rest,
+                format!("{line} {held}\n  "),
+            ));
+        }
+        K::Expression(e) => match e.kind() {
+            P::LogicalOperatorIncomplete { op: Operator::And } => "&&".into(),
+            P::LogicalOperatorIncomplete { .. } => "||".into(),
+            P::LeadingDigitMissing => format!("0{held}"),
+            P::FractionDigitsMissing => format!("{held}0"),
+            // A comparison with the missing value takes `is_missing()`.
+            P::MissingWordForeign { .. } if !is_compared(&text[..at.start]) => "missing".into(),
+            P::NameBackticksRequired { name } if !matches!(&**name, "if" | "else" | "in") => {
+                ticked(name)
+            }
+            P::NameBackticksUnnecessary { name } => name.to_string(),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    Some((at, new))
+}
+
+/// Whether `before` ends in an operator of comparison.
+fn is_compared(before: &str) -> bool {
+    let before = before.trim_end();
+    ["==", "!=", "<", "<=", ">", ">="]
+        .iter()
+        .any(|op| before.ends_with(op))
+}
+
+/// The function of the dialect whose name is the nearest to `name`.
+fn nearest_function(name: &str) -> Option<&'static str> {
+    let functions = Operator::ALL.iter();
+    nearest(
+        name,
+        functions.filter_map(|op| r8_spelling(*op, Form::Function)),
+    )
+}
+
+/// The code of a refusal, an entry of `catalog::LANG_ENTRIES`, or the parser's.
+fn code(kind: &K) -> &'static str {
+    match kind {
+        K::Expression(e) => e.kind().code(),
+        K::Unexpected { .. } => "token_unexpected",
+        K::OperatorAtStart { .. } => "operator_at_start",
+        K::ArrowBinding { .. } => "binding_arrow",
+        K::BindingTargetInvalid => "binding_target",
+        K::NameNotIdentifier { .. } => "name_not_identifier",
+        K::RuleBound { .. } => "rule_bound",
+        K::NamespaceNotFirst => "namespace_not_first",
+        K::PipedNameWithoutCall { .. } => "pipe_without_call",
+        K::CallAsOperand { .. } => "call_as_operand",
+        K::ArgumentPositionalAfterNamed => "argument_positional_after_named",
+        K::ArgumentRepeated { .. } => "argument_repeated",
+        K::EntryBackticksRequired { .. } => "entry_backticks_required",
+        K::EntryBackticksUnnecessary { .. } => "entry_backticks_unnecessary",
+        K::EntryNameInvalid { .. } => "entry_name",
+        K::EntryRepeated { .. } => "entry_repeated",
+        K::TooDeep => "too_deep",
+    }
+}
+
+fn must(subject: impl Into<Phrase>, verb: &'static str, expected: impl Into<Phrase>) -> Fault {
+    Fault::wrong(Shape::Form, subject, verb, expected)
+}
+
+fn dollar() -> Fault {
+    use Part::{Token, Words};
+    must(
+        Words("a column"),
+        "must be",
+        phrase([Words("written by its name alone, without "), Token("$")]),
+    )
+    .hint(phrase([
+        Words("give the table to a function and name the column there, such as "),
+        Token("filter(labs, crp > 10)"),
+    ]))
+}
+
+fn phrase<const N: usize>(parts: [Part; N]) -> Phrase {
+    Phrase(parts.into())
+}
+
+fn fault(kind: &K) -> Fault {
+    use Part::{Token, Words};
+    let name = |n: &str| Part::Name(n.to_string());
+    match kind {
+        K::Expression(_) => unreachable!("the core words an expression"),
+        K::Unexpected { expected, found } => {
+            must("the text", "must go on with", expectation(*expected)).found(found)
+        }
+        K::OperatorAtStart { .. } => must(
+            "an operator that continues a line",
+            "must stand",
+            "at the end of that line, not at the start of the next",
+        ),
+        K::ArrowBinding { name: n } => must(
+            name(n),
+            "must be",
+            phrase([Words("given its value with "), Token("=")]),
+        )
+        .found(Token("<-")),
+        K::BindingTargetInvalid => must(
+            phrase([Words("the left side of "), Token("=")]),
+            "must be",
+            "one name",
+        )
+        .hint(phrase([
+            Words("write "),
+            Token("=="),
+            Words(" to compare two values"),
+        ])),
+        K::NameNotIdentifier { name: n } => must(
+            phrase([Words("the name "), name(n)]),
+            "must be",
+            phrase([
+                Words("made of letters, digits, and underscores, start with a letter, and differ from r8's own words, such as "),
+                Token("true"),
+                Words(" and "),
+                Token("if"),
+            ]),
+        )
+        .hint("choose another name"),
+        K::RuleBound { name: n } => must(
+            phrase([Words("the rule "), name(n)]),
+            "must be",
+            phrase([Words("written with its name after "), Token("rule")]),
+        ),
+        K::NamespaceNotFirst => must(Token("namespace"), "must be", "the first line")
+            .hint("move the line to the top of the text"),
+        K::PipedNameWithoutCall { name: n } => must(
+            name(n),
+            "must have",
+            phrase([
+                Words("parentheses after it, as every function after "),
+                Token("|>"),
+            ]),
+        ),
+        K::CallAsOperand { name: n } if let Some(near) = nearest_function(n) => must(
+            name(n),
+            "must be",
+            phrase([
+                Words("a function that an operator can follow, such as "),
+                Token(near),
+            ]),
+        ),
+        K::CallAsOperand { name: n } => must(
+            phrase([Words("the result of "), name(n)]),
+            "must have",
+            "a name before an operator takes it",
+        )
+        .hint(phrase([
+            Words("give the result a name on a line of its own, "),
+            Token("x = ..."),
+            Words(", and write "),
+            Token("@x"),
+            Words(" here"),
+        ])),
+        K::ArgumentPositionalAfterNamed => must(
+            "an argument without a name",
+            "must come",
+            "before the arguments with names",
+        )
+        .hint("move it to the front, or write its name before it"),
+        K::ArgumentRepeated { name: n } => must(
+            phrase([Words("the argument "), name(n)]),
+            "must be",
+            "given once",
+        ),
+        K::EntryBackticksRequired { name: n } => must(
+            name(n),
+            "must be",
+            "written in backticks, since it is a word of r8 or holds other characters than letters, digits, and underscores",
+        ),
+        K::EntryBackticksUnnecessary { name: n } => {
+            must(name(n), "must be", "written without backticks")
+        }
+        K::EntryNameInvalid { .. } => must(
+            "a name in backticks",
+            "must have",
+            phrase([
+                Words("a character, no "),
+                Token("$"),
+                Words(" at its start, and no tab or line break"),
+            ]),
+        ),
+        K::EntryRepeated { name: n } => must(
+            phrase([Words("the name "), name(n)]),
+            "must be",
+            "given once between the braces",
+        ),
+        K::TooDeep => must(
+            "calls and brackets",
+            "must stand",
+            phrase([
+                Words("at most "),
+                Part::Count(
+                    rtemis_r8_parser::MAX_EXPRESSION_DEPTH as usize,
+                    "level",
+                    "levels",
+                ),
+                Words(" inside one another"),
+            ]),
+        )
+        .hint("give an inner value a name on a line of its own"),
+    }
+}
+
+/// What the grammar takes, after "must go on with".
+fn expectation(e: Expected) -> Phrase {
+    use Part::{Token, Words};
+    match e {
+        Expected::Value => "a value, such as a name, a number, or a call".into(),
+        Expected::CallAfterPipe => phrase([
+            Words("a function after "),
+            Token("|>"),
+            Words(", such as "),
+            Token("head(5)"),
+        ]),
+        Expected::FunctionName => phrase([Words("the name of a function after "), Token("::")]),
+        Expected::OpeningParenthesis => phrase([Token("("), Words(" after the function's name")]),
+        Expected::CommaOrClosingParenthesis => phrase([Token(","), Words(" or "), Token(")")]),
+        Expected::CommaOrClosingBracket => phrase([Token(","), Words(" or "), Token("]")]),
+        Expected::CommaOrClosingBrace => phrase([Token(","), Words(" or "), Token("}")]),
+        Expected::EntryName => phrase([Words("a name and its value, such as "), Token("n: n()")]),
+        Expected::ColonAfterEntryName => phrase([Token(":"), Words(" after the name")]),
+        Expected::ClosingBraceOfRule => phrase([Words("an operator, or "), Token("}")]),
+        Expected::EndOfStatement => phrase([
+            Words("an operator, "),
+            Token("|>"),
+            Words(", or the next line"),
+        ]),
+    }
+}

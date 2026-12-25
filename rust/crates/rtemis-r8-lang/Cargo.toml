@@ -12,4 +12,5 @@ readme = "README.md"
 publish = false
 
 [dependencies]
+rtemis-r8 = { path = "../rtemis-r8" }
 rtemis-r8-parser = { path = "../rtemis-r8-parser" }

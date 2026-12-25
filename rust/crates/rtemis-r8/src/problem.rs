@@ -953,7 +953,9 @@ fn one_of(values: &[Lit], total: usize, lit: &dyn Fn(&Lit) -> String) -> String 
 /// literal that [`Syntax::literal()`] writes; `None` refuses the literal.
 pub type NamedText<'a> = &'a dyn Fn(&crate::ir::Literal, &crate::ir::FieldType) -> Option<String>;
 
-/// How a host writes the parts of a message.
+/// How a host writes the parts of a message, its notation. A syntax error, a
+/// mistake in the form of a text, is of the kind
+/// [`crate::diagnostic::Kind::Syntax`].
 pub trait Syntax: std::fmt::Debug {
     /// A path, as the subject of a sentence, quoted as code.
     fn path(&self, segments: &[Segment]) -> String;

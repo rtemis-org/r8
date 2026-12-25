@@ -2,7 +2,7 @@
 //! (`rtemis-r8-parser`).
 //!
 //! [`parse()`] reads a text of statements into a [`Script`], or gives its first
-//! refusal, a [`SyntaxError`] without words. The tree is of the text alone: it
+//! refusal, a [`SyntaxError`], which [`SyntaxError::record`] words. The tree is of the text alone: it
 //! resolves no name and reads no registry, so one text has one tree in every
 //! session.
 //!
@@ -17,6 +17,7 @@
 //! line ends in an operator or in `|>`.
 
 mod error;
+mod message;
 mod parse;
 mod tree;
 

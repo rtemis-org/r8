@@ -119,7 +119,8 @@ impl Parser {
             self.next_line();
             let value = self.pipeline()?;
             if matches!(value.kind, ValueKind::Rule(_)) {
-                return Err(refuse(K::RuleBound { name: name.name }, value.span));
+                let span = join(start, value.span);
+                return Err(refuse(K::RuleBound { name: name.name }, span));
             }
             StatementKind::Binding { name, value }
         } else {

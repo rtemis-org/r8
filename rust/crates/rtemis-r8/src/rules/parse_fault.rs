@@ -91,15 +91,17 @@ fn logics(items: &[ParsedExpr], place: ExprPlace) -> Result<Vec<Logic>, Box<Pars
 }
 
 /// The token as a message names it.
-fn found(t: &TokenFound) -> Part {
-    match t {
-        TokenFound::Number => Part::Words("a number"),
-        TokenFound::String => Part::Words("a string"),
-        TokenFound::Name(n) => Part::Name(n.to_string()),
-        TokenFound::Punctuation(p) => Part::Token(p),
-        TokenFound::Description => Part::Words("a description"),
-        TokenFound::EndOfLine => Part::Words("the end of the line"),
-        TokenFound::EndOfText => Part::Words("the end of the text"),
+impl From<&TokenFound> for Part {
+    fn from(t: &TokenFound) -> Part {
+        match t {
+            TokenFound::Number => Part::Words("a number"),
+            TokenFound::String => Part::Words("a string"),
+            TokenFound::Name(n) => Part::Name(n.to_string()),
+            TokenFound::Punctuation(p) => Part::Token(p),
+            TokenFound::Description => Part::Words("a description"),
+            TokenFound::EndOfLine => Part::Words("the end of the line"),
+            TokenFound::EndOfText => Part::Words("the end of the text"),
+        }
     }
 }
 
@@ -245,7 +247,7 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
         K::Unexpected {
             expected: e,
             found: f,
-        } => must("the text", "must go on with", expected(*e)).found(found(f)),
+        } => must("the text", "must go on with", expected(*e)).found(f),
         K::IfOperandUnparenthesized { .. } => {
             must(if_operand(), "must have", "parentheses").hint(write("(if a { b } else { c })"))
         }
@@ -327,7 +329,11 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
         .hint(phrase![
             "write ",
             Part::Token("missing"),
-            ", or a column of that name in backticks"
+            " for the value, ",
+            Part::Token("is_missing(x)"),
+            " to test whether ",
+            Part::Token("x"),
+            " is missing, or a column of that name in backticks"
         ]),
         K::NaRmAsFunction { args } => {
             let example = call(

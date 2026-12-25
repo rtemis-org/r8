@@ -249,7 +249,7 @@ fn a_rule_without_a_name_is_no_binding() {
     refused(
         "adult = rule { age >= 18 }",
         K::RuleBound { name },
-        "rule { age >= 18 }",
+        "adult = rule { age >= 18 }",
     );
     assert_eq!(tree("rule + 1"), "<rule + 1>");
 }

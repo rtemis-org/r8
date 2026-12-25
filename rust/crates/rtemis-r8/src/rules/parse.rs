@@ -507,7 +507,8 @@ mod tests {
         for (text, sentence, corrected) in [
             (
                 "if a { null } else { b }",
-                "`null` must be written `missing`; write `missing`, or a column of that name in backticks",
+                "`null` must be written `missing`; write `missing` for the value, `is_missing(x)` to test whether `x` is missing, \
+                 or a column of that name in backticks",
                 "if a { missing } else { b }",
             ),
             (
