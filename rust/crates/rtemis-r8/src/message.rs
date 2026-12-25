@@ -366,6 +366,16 @@ pub fn cut_text(t: &str, at: usize) -> String {
     crate::layout::cut(t, at, false)
 }
 
+/// `code` in the backticks that mark code in a sentence. Code that holds a
+/// backtick, as a name such as `` `site.text` `` does, stands as it is, since a
+/// second pair around it would read as the end of the first.
+pub(crate) fn in_backticks(code: &str) -> String {
+    match code.contains('`') {
+        true => code.to_string(),
+        false => format!("`{code}`"),
+    }
+}
+
 /// The digits of `n` in groups of three, separated by commas.
 pub fn group_digits(n: u64) -> String {
     let digits = n.to_string();

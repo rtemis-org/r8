@@ -224,7 +224,10 @@ impl Difference {
     /// its elements: `` the length differs from `b` ``.
     pub fn text(&self, invariant: Option<&Logic>, s: &dyn Syntax) -> String {
         let of = |i| Some(super::text::text_in(side(invariant?, i)?, s));
-        let other = of(1).map_or_else(|| "the other".to_string(), |x| format!("`{x}`"));
+        let other = of(1).map_or_else(
+            || "the other".to_string(),
+            |x| crate::message::in_backticks(&x),
+        );
         let sensitive = (self.elements.iter().flatten()).any(|x| *x == Shown::Sensitive);
         let [Some(a), Some(b)] = &self.elements else {
             if sensitive {
@@ -400,11 +403,11 @@ impl Inner {
         if let Some(Logic::Call { op, args }) = invariant.and_then(|x| x.at(&self.test))
             && let [_, with] = &**args
         {
-            let with = super::text::text_in(with, s);
+            let with = crate::message::in_backticks(&super::text::text_in(with, s));
             match (op, &self.bound) {
-                (Operator::Disjoint, _) => out.push_str(&format!(", which is also in `{with}`")),
+                (Operator::Disjoint, _) => out.push_str(&format!(", which is also in {with}")),
                 (Operator::InBounds, Some(n)) if !hidden(n) => {
-                    out.push_str(&format!(", where `{with}` is {}", s.shown(n)));
+                    out.push_str(&format!(", where {with} is {}", s.shown(n)));
                 }
                 _ => {}
             }

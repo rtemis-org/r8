@@ -372,7 +372,11 @@ impl<'a, A: Access<'a>> KeptValues<A> {
                     });
                 let part = super::text::text_in(&of.parts[at].expr, s);
                 need.part(
-                    format!("the copy of `{part}` that {}", reader.unwrap_or_default()),
+                    format!(
+                        "the copy of {} that {}",
+                        crate::message::in_backticks(&part),
+                        reader.unwrap_or_default()
+                    ),
                     bytes,
                 )
             })

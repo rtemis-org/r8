@@ -402,9 +402,7 @@ pub fn strings<'a>(items: impl IntoIterator<Item = &'a str>, conj: &'static str)
 impl Part {
     fn write(&self, s: &dyn Syntax, out: &mut String) {
         let ticked = |out: &mut String, t: &str| {
-            out.push('`');
-            out.push_str(t);
-            out.push('`');
+            out.push_str(&crate::message::in_backticks(t));
         };
         match self {
             Part::Words(w) => {

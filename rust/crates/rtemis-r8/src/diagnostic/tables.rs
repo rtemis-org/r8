@@ -461,7 +461,7 @@ pub fn entry_problems(
 ) -> Diagnostic {
     let subject = match name {
         Some(n) => format!("the entry {}", s.name(n)),
-        None => format!("`{}`", crate::rules::text::text_in(expr, s)),
+        None => crate::message::in_backticks(&crate::rules::text::text_in(expr, s)),
     };
     let mut items = Vec::new();
     let mut suggestions: Vec<Suggestion> = Vec::new();

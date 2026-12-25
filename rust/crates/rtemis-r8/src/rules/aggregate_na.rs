@@ -4,7 +4,7 @@
 
 use crate::diagnostic::{Diagnostic, MISSING_VALUES, Severity, Suggestion};
 use crate::ir::{Logic, Operator};
-use crate::message::{group_digits, pluralize};
+use crate::message::{group_digits, in_backticks, pluralize};
 use crate::problem::{Syntax, series};
 use crate::rules::rows_missing::{ChosenFor, MissingRows, RowsMissing};
 use crate::rules::text::text_in;
@@ -131,7 +131,7 @@ impl AggregatesNa {
 
     /// The message.
     pub fn record(&self, s: &dyn Syntax) -> Diagnostic {
-        let expr = |a: &AggregateNa| format!("`{}`", text_in(&a.expr, s));
+        let expr = |a: &AggregateNa| in_backticks(&text_in(&a.expr, s));
         let columns = |a: &AggregateNa| {
             let names: Vec<String> = a.columns.iter().map(|c| s.name(c)).collect();
             series(&names, "or")
@@ -168,7 +168,7 @@ impl AggregatesNa {
                 ),
             ),
         };
-        let fixed = |a: &AggregateNa| format!("`{}`", text_in(&a.without_missing(), s));
+        let fixed = |a: &AggregateNa| in_backticks(&text_in(&a.without_missing(), s));
         let suggestion = match self.aggregates.as_slice() {
             [a] => format!("leave out the missing cells with {}", fixed(a)),
             all => format!(

@@ -875,9 +875,9 @@ impl DeclErrorKind {
                 ty,
                 fields,
             } => format!(
-                "{} reads the whole of `{}`, {}, which a call does not copy at its entry; it reads {}",
+                "{} reads the whole of {}, {}, which a call does not copy at its entry; it reads {}",
                 guarantee(id),
-                crate::rules::text::text_in(part, s),
+                crate::message::in_backticks(&crate::rules::text::text_in(part, s)),
                 ty.describe_in(s),
                 if *fields {
                     "a declared field"
@@ -886,9 +886,9 @@ impl DeclErrorKind {
                 }
             ),
             K::EnsuresUndeclared { id, part, param } => format!(
-                "{} reads `{}`, whose type `{param}` does not declare; declare the column in the parameter's type",
+                "{} reads {}, whose type `{param}` does not declare; declare the column in the parameter's type",
                 guarantee(id),
-                crate::rules::text::text_in(part, s),
+                crate::message::in_backticks(&crate::rules::text::text_in(part, s)),
             ),
             K::DispatchKeyword {
                 method,

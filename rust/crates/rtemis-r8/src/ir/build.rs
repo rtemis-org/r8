@@ -523,10 +523,12 @@ impl Message for BuildError {
                 // a vector of numbers; the error does not hold the type.
                 let form = match form.strip_suffix(", .x)") {
                     Some(start) => format!(
-                        "`{start}, .x > 0)`, or `{form}` where `{}` is logical",
-                        start.split_once('(').map_or(start, |(_, vector)| vector)
+                        "{}, or {} where {} is logical",
+                        crate::message::in_backticks(&format!("{start}, .x > 0)")),
+                        crate::message::in_backticks(&form),
+                        crate::message::in_backticks(start.split_once('(').map_or(start, |(_, vector)| vector))
                     ),
-                    None => format!("`{form}`"),
+                    None => crate::message::in_backticks(&form),
                 };
                 format!(
                     "`{word}()` in a rule must have a vector and a condition on each of its elements, `.x`, as in {form}."

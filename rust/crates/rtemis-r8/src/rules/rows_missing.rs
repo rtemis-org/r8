@@ -4,7 +4,7 @@
 
 use crate::diagnostic::{Diagnostic, Kind, MISSING_VALUES, Severity, Suggestion};
 use crate::ir::{Logic, Operator};
-use crate::message::{group_digits, pluralize};
+use crate::message::{group_digits, in_backticks, pluralize};
 use crate::problem::{Syntax, listed_names, or_list};
 use crate::rules::text::text_in;
 
@@ -98,8 +98,8 @@ impl RowsMissing {
         // No cell explains the missing condition, so the message shows it.
         let because = if columns.is_empty() {
             format!(
-                "because the condition `{}` is missing in {them}, though every cell that it reads has a value",
-                text_in(&self.condition, s)
+                "because the condition {} is missing in {them}, though every cell that it reads has a value",
+                in_backticks(&text_in(&self.condition, s))
             )
         } else {
             self.missing.because(s)
@@ -124,7 +124,8 @@ impl RowsMissing {
         let present = call(Operator::Not, std::slice::from_ref(&is_missing));
         let suggest = |what: &str, op, other: Logic| {
             let with = call(op, &[self.condition.clone(), other]);
-            Suggestion::words(format!("{what} with the condition `{}`", text_in(&with, s)))
+            let with = in_backticks(&text_in(&with, s));
+            Suggestion::words(format!("{what} with the condition {with}"))
         };
         Diagnostic {
             function: Some(self.function.clone()),
@@ -213,6 +214,12 @@ mod tests {
         );
         let text = m.record(&Neutral).render(&Neutral);
         assert!(text.contains("is_missing(bill_len)"), "{text}");
+        // A name in backticks stands in a condition without backticks around it.
+        let dotted = json!({"===": [{"val": ["site.text"]}, "north"]});
+        let m = message(dotted, 2, &[("site.text", 2)], ChosenFor::Result);
+        let text = m.record(&Neutral).render(&Neutral);
+        let kept = "with the condition `site.text` == \"north\" || is_missing(`site.text`);";
+        assert!(text.contains(kept), "{text}");
     }
 
     #[test]

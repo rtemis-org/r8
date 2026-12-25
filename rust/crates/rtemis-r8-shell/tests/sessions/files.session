@@ -224,8 +224,8 @@ r8> codes
 └───┴───────────┴───────────┴───────────┴──────────────┘
 r8> codes |> filter(`site.text` == "north") |> select(["country"])
 1 of 2 rows was left out because `site.text` is missing in it.
-  Suggestion: keep it with the condition ``site.text` == "north" || is_missing(`site.text`)`;
-              leave it out without this message with the condition ``site.text` == "north" && !is_missing(`site.text`)`
+  Suggestion: keep it with the condition `site.text` == "north" || is_missing(`site.text`);
+              leave it out without this message with the condition `site.text` == "north" && !is_missing(`site.text`)
 <raven table> 1 row × 1 column
 ┌───┬───────────┐
 │   │ country   │

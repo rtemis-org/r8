@@ -76,7 +76,10 @@ impl Difference {
             } => {
                 let rule = match id {
                     Some(id) => format!("rule `{id}`"),
-                    None => format!("rule `{}`", text_in(invariant, s)),
+                    None => format!(
+                        "rule {}",
+                        crate::message::in_backticks(&text_in(invariant, s))
+                    ),
                 };
                 let scope = match variant {
                     Some(v) => format!(" of the variant `{v}`"),

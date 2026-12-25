@@ -337,8 +337,11 @@ impl EvalError {
                             args: vec![read].into(),
                         };
                         format!(
-                            "`{at}` has no column {name}; a rule that begins with `{} ||` holds for a table without it",
-                            super::text::text_in(&asked, s)
+                            "`{at}` has no column {name}; a rule that begins with {} holds for a table without it",
+                            crate::message::in_backticks(&format!(
+                                "{} ||",
+                                super::text::text_in(&asked, s)
+                            ))
                         )
                     }
                     _ => format!("the table has no column {name}"),

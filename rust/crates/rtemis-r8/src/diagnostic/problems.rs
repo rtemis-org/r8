@@ -216,7 +216,7 @@ fn fix_of(
 
 /// The logic `x` as code in the syntax `s`.
 fn code_text(x: &crate::ir::Logic, s: &dyn Syntax) -> String {
-    format!("`{}`", crate::rules::text::text_in(x, s))
+    crate::message::in_backticks(&crate::rules::text::text_in(x, s))
 }
 
 /// Each part of a guarantee that reads arguments alone with the value that the
