@@ -25,7 +25,12 @@ impl Column for Counted {
 
 /// The columns `c0` to `c<n - 1>` of doubles, and a table of them of two rows.
 fn table(n: usize) -> (Vec<Counted>, Tree) {
-    let double = build::double(Default::default(), true, true, None, false).unwrap();
+    let every = build::DoubleSpec {
+        infinite: true,
+        nan: true,
+        ..Default::default()
+    };
+    let double = build::double(every).unwrap();
     let names = || (0..n).map(|i| format!("c{i}"));
     let column = |n: String| Counted(FieldDef::new(Name::new(&n).unwrap(), double.clone()));
     let rows = ("$length".into(), Tree::Num(crate::ir::Number::I64(2)));

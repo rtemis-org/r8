@@ -315,7 +315,7 @@ fn a_table_names_its_type_and_lends_its_metadata() {
             "The value must be a value of `clinic::Any`; found a value of `clinic::Visits`."
         )
     );
-    let names = Arc::new(ColumnNames::from_iter([]));
+    let names = Arc::new(ColumnNames::from_iter([""; 0]));
     let none = Table::of_parts(3, names, Vec::new(), Arc::new(TableMetadata::empty(0)));
     let none = none.unwrap();
     let v = OwnedView::new(&none);

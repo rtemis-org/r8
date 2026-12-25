@@ -806,9 +806,18 @@ pub fn count(x: f64, arg: &'static str) -> Built<u32> {
     }
 }
 
-/// The numeric bounds of `type_integer()` and `type_double()`, as given.
+/// The arguments of `type_double()`, as given; by default, those of a type of every
+/// finite number.
+///
+/// ```
+/// use rtemis_r8::ir::build::{DoubleSpec, double};
+///
+/// let crp = double(DoubleSpec { min: Some(0.0), ..Default::default() }).unwrap();
+/// # let rtemis_r8::ir::FieldType::Double(crp) = crp else { panic!() };
+/// assert!(crp.admits(0.4) && !crp.admits(-1.0) && !crp.admits(f64::NAN));
+/// ```
 #[derive(Debug, Clone, Copy, Default)]
-pub struct Bounds {
+pub struct DoubleSpec<'v> {
     /// `min`.
     pub min: Option<f64>,
     /// `max`.
@@ -817,15 +826,24 @@ pub struct Bounds {
     pub exclusive_min: Option<f64>,
     /// `exclusive_max`.
     pub exclusive_max: Option<f64>,
+    /// `infinite`: the infinities are values.
+    pub infinite: bool,
+    /// `nan`: `NaN` is a value.
+    pub nan: bool,
+    /// `values`: the admitted values.
+    pub values: Option<&'v [f64]>,
+    /// `integers`: integers are stored as doubles without a message.
+    pub integers: bool,
 }
 
-impl Bounds {
-    fn check(self) -> Built<Bounds> {
-        Ok(Bounds {
+impl DoubleSpec<'_> {
+    fn check(self) -> Built<Self> {
+        Ok(DoubleSpec {
             min: finite(self.min, "min")?,
             max: finite(self.max, "max")?,
             exclusive_min: finite(self.exclusive_min, "exclusive_min")?,
             exclusive_max: finite(self.exclusive_max, "exclusive_max")?,
+            ..self
         })
     }
 }
@@ -862,17 +880,11 @@ pub fn integer(
 
 /// `type_double(min, max, exclusive_min, exclusive_max, infinite, nan, values,
 /// integers)`.
-pub fn double(
-    bounds: Bounds,
-    infinite: bool,
-    nan: bool,
-    values: Option<&[f64]>,
-    integers: bool,
-) -> Built<FieldType> {
-    let b = bounds.check()?;
+pub fn double(spec: DoubleSpec<'_>) -> Built<FieldType> {
+    let b = spec.check()?;
     let lower = side(b.min, b.exclusive_min, ("min", "exclusive_min"))?;
     let upper = side(b.max, b.exclusive_max, ("max", "exclusive_max"))?;
-    if values.is_some_and(|v| v.iter().any(|x| !x.is_finite())) {
+    if b.values.is_some_and(|v| v.iter().any(|x| !x.is_finite())) {
         return Err(BuildError::NotFinite {
             arg: "values".into(),
         });
@@ -880,10 +892,10 @@ pub fn double(
     Ok(FieldType::Double(DoubleType {
         lower,
         upper,
-        infinite,
-        nan,
-        values: values.map(Box::from),
-        integers,
+        infinite: b.infinite,
+        nan: b.nan,
+        values: b.values.map(Box::from),
+        integers: b.integers,
     }))
 }
 
@@ -1433,16 +1445,10 @@ mod tests {
                 assert!(e.text(&RSyntax).ends_with(&end), "{}", e.text(&RSyntax));
             }
         }
-        let bounded = double(
-            Bounds {
-                min: Some(0.0),
-                ..Default::default()
-            },
-            false,
-            false,
-            None,
-            false,
-        )
+        let bounded = double(DoubleSpec {
+            min: Some(0.0),
+            ..Default::default()
+        })
         .unwrap();
         assert_eq!(
             check_option(&bounded).unwrap_err().text(&Neutral),
@@ -1700,28 +1706,25 @@ mod tests {
         }
     }
 
-    fn b(min: Option<f64>, exclusive_min: Option<f64>) -> Bounds {
-        Bounds {
+    fn b(min: Option<f64>, exclusive_min: Option<f64>) -> DoubleSpec<'static> {
+        DoubleSpec {
             min,
             exclusive_min,
-            ..Bounds::default()
+            ..DoubleSpec::default()
         }
     }
 
     #[test]
     fn bounds() {
         assert_eq!(
-            double(b(Some(0.0), Some(0.0)), false, false, None, false)
-                .unwrap_err()
-                .to_string(),
+            double(b(Some(0.0), Some(0.0))).unwrap_err().to_string(),
             "`min` and `exclusive_min` must not both be given: they bound the same side."
         );
         assert_eq!(
-            double(b(Some(f64::INFINITY), None), false, false, None, false).unwrap_err(),
+            double(b(Some(f64::INFINITY), None)).unwrap_err(),
             BuildError::NotOneNumber { arg: "min".into() }
         );
-        let FieldType::Double(d) = double(b(None, Some(0.0)), false, false, None, false).unwrap()
-        else {
+        let FieldType::Double(d) = double(b(None, Some(0.0))).unwrap() else {
             panic!()
         };
         assert_eq!(d.exclusive_min(), Some(0.0));

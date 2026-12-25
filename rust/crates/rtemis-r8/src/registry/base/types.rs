@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use super::Own;
 use crate::diagnostic::{Kind, Object};
 use crate::ir::build::{
-    Bounds, character, double, host_class, integer, logical, named_type, option, vec, with_na,
+    DoubleSpec, character, double, host_class, integer, logical, named_type, option, vec, with_na,
 };
 use crate::ir::{ClassSystem, ColumnDef, FieldDef, FieldType, Literal, StructDef, TableDef};
 use crate::metadata::ColumnKind;
@@ -48,13 +48,13 @@ fn count() -> FieldType {
 /// A number from `min`, up to `max` where it is given; `integers` for a whole
 /// one.
 fn number(min: f64, max: Option<f64>, integers: bool) -> FieldType {
-    let min = Some(min);
-    let bounds = Bounds {
-        min,
+    let spec = DoubleSpec {
+        min: Some(min),
         max,
-        ..Bounds::default()
+        integers,
+        ..DoubleSpec::default()
     };
-    double(bounds, false, false, None, integers).expect("a type")
+    double(spec).expect("a type")
 }
 
 /// `ty` with its missing value.

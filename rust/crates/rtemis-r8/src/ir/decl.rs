@@ -552,6 +552,23 @@ pub struct TableDef {
     pub extensions: BTreeMap<String, Literal>,
 }
 
+impl TableDef {
+    /// The table `name` of the columns `columns`, with the defaults of a table that
+    /// states nothing else: closed, the version 1, the description `""`, and no
+    /// rules or extensions.
+    pub fn new(name: Name, columns: Vec<ColumnDef>) -> TableDef {
+        TableDef {
+            name,
+            description: "".into(),
+            version: 1,
+            columns,
+            open: false,
+            rules: Vec::new(),
+            extensions: BTreeMap::new(),
+        }
+    }
+}
+
 /// The kind of an enum variant.
 #[derive(Debug, Clone, PartialEq)]
 pub enum VariantKind {

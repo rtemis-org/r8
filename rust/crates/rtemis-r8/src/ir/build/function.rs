@@ -408,9 +408,7 @@ pub(super) mod tests {
     type Spec = FunctionSpec<'static, LiteralRef<'static>>;
 
     pub(in crate::ir::build) fn double() -> TypeSpec {
-        TypeSpec::Type(
-            crate::ir::build::double(Default::default(), false, false, None, false).unwrap(),
-        )
+        TypeSpec::Type(crate::ir::build::double(Default::default()).unwrap())
     }
 
     /// `x = arg(type_double(), default)`.

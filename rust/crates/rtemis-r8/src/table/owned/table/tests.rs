@@ -371,7 +371,7 @@ fn a_range_of_rows_copies_a_small_part_and_shares_a_large_one() {
 
 #[test]
 fn a_table_without_columns_has_rows() {
-    let names = Arc::new(ColumnNames::from_iter([]));
+    let names = Arc::new(ColumnNames::from_iter([""; 0]));
     let x = Table::of_parts(5, names, Vec::new(), metadata(&[])).unwrap();
     assert_eq!((x.rows(), x.slice(1..4).rows()), (5, 3));
     assert!(x.names().is_empty());

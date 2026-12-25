@@ -15,7 +15,7 @@
 
 use extendr_api::prelude::*;
 use extendr_ffi::{CAR, CDR, INTEGER, LOGICAL, PRINTNAME, R_CHAR, REAL, SEXP, SEXPTYPE, TAG};
-use rtemis_r8::ir::build::{self, Bounds, BuildError};
+use rtemis_r8::ir::build::{self, BuildError, DoubleSpec};
 use rtemis_r8::ir::{FieldType, Logic, Operator};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::spelling::{SPELLINGS, r_operator};
@@ -326,13 +326,20 @@ pub(crate) fn text_refusal(x: &Robj, arg: &str) -> Option<Robj> {
     })
 }
 
-fn bounds(min: &Robj, max: &Robj, exclusive_min: &Robj, exclusive_max: &Robj) -> Built<Bounds> {
+/// The bounds of `type_double()`, with the defaults of its other arguments.
+fn bounds(
+    min: &Robj,
+    max: &Robj,
+    exclusive_min: &Robj,
+    exclusive_max: &Robj,
+) -> Built<DoubleSpec<'static>> {
     unsafe {
-        Ok(Bounds {
+        Ok(DoubleSpec {
             min: number(min.get(), "min")?,
             max: number(max.get(), "max")?,
             exclusive_min: number(exclusive_min.get(), "exclusive_min")?,
             exclusive_max: number(exclusive_max.get(), "exclusive_max")?,
+            ..Default::default()
         })
     }
 }
@@ -446,13 +453,13 @@ fn r8_ft_double(
     let built = (|| {
         let b = bounds(&min, &max, &exclusive_min, &exclusive_max)?;
         let v = numbers(unsafe { values.get() }, "values")?;
-        build::double(
-            b,
-            flag(unsafe { infinite.get() }, "infinite")?,
-            flag(unsafe { nan.get() }, "nan")?,
-            v.as_deref(),
-            flag(unsafe { integers.get() }, "integers")?,
-        )
+        build::double(DoubleSpec {
+            infinite: flag(unsafe { infinite.get() }, "infinite")?,
+            nan: flag(unsafe { nan.get() }, "nan")?,
+            values: v.as_deref(),
+            integers: flag(unsafe { integers.get() }, "integers")?,
+            ..b
+        })
     })();
     let built = with_na(built, &na);
     built.map_or_else(

@@ -24,13 +24,8 @@ pub(super) fn snapshot(defs: impl IntoIterator<Item = TableDef>) -> Snapshot {
         workflows: Vec::new(),
     };
     let raven = TableDef {
-        name: name("Raven"),
-        description: String::new(),
-        version: 1,
-        columns: Vec::new(),
         open: true,
-        rules: Vec::new(),
-        extensions: Default::default(),
+        ..TableDef::new(name("Raven"), Vec::new())
     };
     let docs = [
         document("R8", vec![raven]),

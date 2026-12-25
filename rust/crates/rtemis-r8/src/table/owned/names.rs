@@ -44,10 +44,10 @@ impl ColumnNames {
     }
 }
 
-impl<'a> FromIterator<&'a str> for ColumnNames {
-    fn from_iter<I: IntoIterator<Item = &'a str>>(names: I) -> Self {
+impl<S: AsRef<str>> FromIterator<S> for ColumnNames {
+    fn from_iter<I: IntoIterator<Item = S>>(names: I) -> Self {
         let mut texts = TextBuilder::default();
-        names.into_iter().for_each(|n| texts.push(n));
+        names.into_iter().for_each(|n| texts.push(n.as_ref()));
         ColumnNames {
             index: NameIndex::new(texts.len()),
             names: texts.finish().expect("the memory of the names"),
