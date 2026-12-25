@@ -23,9 +23,10 @@ generic whose \code{\link[=params]{params()}} declare \code{"*"} calls it in the
 refusal names the calling function by its qualified name and passes to the
 core the parameters before \code{...} and after it, those after it that the call
 gives, and the name and the text of each entry, unevaluated; the core words
-the fix of each entry. Where the function takes \code{aggregates} by position, an
-entry that calls \code{\link[=calc]{calc()}} is refused with the list to move it into
-(\code{calc_after_aggregates}).
+the fix of each entry. An entry without a name that is the name of a struct
+type is an argument of \code{of}, where the function has it. Where the function
+takes \code{aggregates} by position, an entry that calls \code{\link[=calc]{calc()}} is refused with
+the list to move it into (\code{calc_after_aggregates}).
 }
 \details{
 spec: R8/class-system#keyword-only-parameters
