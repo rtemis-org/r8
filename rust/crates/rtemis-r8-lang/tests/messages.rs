@@ -81,16 +81,14 @@ fn an_expression_keeps_its_code_and_takes_the_kind_of_a_statement() {
     }
 }
 
-/// A corrected line is one that the parser reads.
+/// Ten of the texts have a corrected line, each of which the parser reads; the
+/// other suggestions are in words.
 #[test]
 fn a_corrected_line_reads() {
     let mut corrected = 0;
     for text in REFUSED {
         for s in record(text).suggestions {
-            if let Some(line) = s.gloss.strip_prefix("write: ") {
-                assert!(parse(line).is_ok(), "{text:?} -> {line:?}");
-                corrected += 1;
-            }
+            corrected += usize::from(parse(&s.gloss).is_ok());
         }
     }
     assert_eq!(corrected, 10);
@@ -102,7 +100,7 @@ fn a_message_marks_the_place_and_corrects_the_line() {
         "filter(labs, crp > 1 & age > 2)",
         "`&` must be written `&&`. [rule_syntax]\n    \
          filter(labs, crp > 1 & age > 2)\n                         ^\n  \
-         Suggestion: write: filter(labs, crp > 1 && age > 2)",
+         Suggestion: filter(labs, crp > 1 && age > 2)",
     );
     prints(
         "adult = rule { age >= 18 }",
@@ -130,5 +128,5 @@ fn a_message_of_several_lines_numbers_its_line() {
 fn a_comparison_with_na_is_no_corrected_line() {
     let of = |text| record(text).suggestions[0].gloss.clone();
     assert!(of("filter(labs, crp == NA)").contains("`is_missing(x)`"));
-    assert_eq!(of("f(x = NA)"), "write: f(x = missing)");
+    assert_eq!(of("f(x = NA)"), "f(x = missing)");
 }

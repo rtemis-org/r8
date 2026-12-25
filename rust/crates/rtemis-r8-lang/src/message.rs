@@ -83,8 +83,7 @@ impl Condition for Worded<'_> {
     }
 
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
-        let line = corrected(self.error, self.text).map(|c| format!("write: {c}"));
-        let line = line.or_else(|| self.fault.hint_text(s));
+        let line = corrected(self.error, self.text).or_else(|| self.fault.hint_text(s));
         line.map(Suggestion::words).into_iter().collect()
     }
 }
