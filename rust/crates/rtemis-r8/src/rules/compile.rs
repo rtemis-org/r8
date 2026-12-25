@@ -285,6 +285,18 @@ pub struct Cell {
     pub sensitive: bool,
 }
 
+/// The count of the unknown names of a call whose nearest column was sought.
+#[derive(Debug, Default)]
+pub(crate) struct Nearest(std::cell::Cell<usize>);
+
+impl Nearest {
+    /// Whether the next unknown name is one of the first ten.
+    pub(crate) fn seeks_next(&self) -> bool {
+        self.0.set(self.0.get() + 1);
+        self.0.get() <= 10
+    }
+}
+
 /// The columns of the table whose rows an expression reads.
 pub trait RowScope {
     /// The column `name` and its unit, `None` where there is none of the name,
@@ -295,6 +307,12 @@ pub trait RowScope {
     ) -> Option<Result<(Cell, Option<String>), super::rows::TableNotRead>>;
     /// The names of the columns, in order.
     fn names(&self) -> Box<dyn Iterator<Item = &str> + '_>;
+    /// Whether the error of a further name that is no column names the nearest
+    /// column. Each search reads every name, so a scope of the columns of a wide
+    /// table answers `true` for the first errors of a call alone ([`Nearest`]).
+    fn seeks_nearest(&self) -> bool {
+        true
+    }
     /// The zone of the date-times that the column `name` holds, for a column
     /// of `type_posixct_open()`: the zone that its value's host form states,
     /// `None` where it is unset or where the form states none, as a JSON
@@ -1264,7 +1282,12 @@ impl Compiler<'_> {
                         return self.error(
                             "rule_field",
                             path,
-                            Fault::unknown(first, Among::Columns, columns.names()),
+                            Fault::unknown_near(
+                                first,
+                                Among::Columns,
+                                columns.names(),
+                                columns.seeks_nearest(),
+                            ),
                         );
                     }
                 },

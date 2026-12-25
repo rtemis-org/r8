@@ -599,10 +599,22 @@ impl Fault {
         among: Among,
         known: impl IntoIterator<Item = &'a str>,
     ) -> Fault {
-        let near = !matches!(
-            among,
-            Among::Levels(_) | Among::Operators | Among::Functions
-        );
+        Fault::unknown_near(name, among, known, true)
+    }
+
+    /// The fault of [`Fault::unknown()`], which names the nearest where
+    /// `seeks_nearest`: the search reads every name.
+    pub(crate) fn unknown_near<'a>(
+        name: &str,
+        among: Among,
+        known: impl IntoIterator<Item = &'a str>,
+        seeks_nearest: bool,
+    ) -> Fault {
+        let near = seeks_nearest
+            && !matches!(
+                among,
+                Among::Levels(_) | Among::Operators | Among::Functions
+            );
         let mut kept = Vec::new();
         let mut total = 0;
         let names = known.into_iter().inspect(|k| {
@@ -989,6 +1001,19 @@ mod tests {
         );
         assert_eq!(f.expected(&Neutral), "a string");
         assert_eq!(f.received(&Neutral), "a number");
+    }
+
+    /// The first ten unknown names of a call name the nearest, whose search reads
+    /// every name.
+    #[test]
+    fn ten_unknown_names_of_a_call_seek_the_nearest() {
+        let scope = crate::rules::compile::Nearest::default();
+        let near = |_| {
+            let seeks = scope.seeks_next();
+            let f = Fault::unknown_near("agee", Among::Columns, ["age"], seeks);
+            f.nearest().is_some()
+        };
+        assert_eq!((0..15).filter(|i| near(*i)).count(), 10);
     }
 
     /// Every fault states a requirement in its first sentence; the constructor

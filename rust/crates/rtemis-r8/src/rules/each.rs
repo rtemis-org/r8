@@ -1048,7 +1048,7 @@ fn resolve(
                 errors.push(RuleError::new(
                     "each_column",
                     format!("{at}/{j}"),
-                    Fault::unknown(name, Among::NamedColumns, all()),
+                    Fault::unknown_near(name, Among::NamedColumns, all(), errors.len() < 10),
                 ));
             }
         }
@@ -1093,7 +1093,7 @@ fn resolve(
                     errors.push(RuleError::new(
                         "each_column",
                         format!("{at}/{j}"),
-                        Fault::unknown(name, Among::NamedColumns, all()),
+                        Fault::unknown_near(name, Among::NamedColumns, all(), errors.len() < 10),
                     ));
                     continue;
                 };

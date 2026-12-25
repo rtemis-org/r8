@@ -367,25 +367,31 @@ impl Session {
     /// a near name: `filter(crp > @cutoff)`.
     fn marked(&self, c: &Call, x: &Table, text: &str) -> Option<Suggestion> {
         let held = |n: &&str| matches!(self.get(n), Some(Value::Constant(_)));
-        let columns = || x.names().iter();
         let mut first = None;
+        let mut sought = 0;
         let mut names = Vec::new();
         for (n, at) in names_in(c) {
-            if columns().any(|c| c == n) {
+            if x.names().find(&n) != Found::Absent {
                 continue;
             }
-            let near = nearest(&n, self.names().filter(held));
-            let new = match (held(&&*n), nearest(&n, columns()), near) {
-                // A typing error in the name of a column beside the value's.
-                (false, Some(column), _) => column.to_string(),
-                (false, None, None) => return None,
-                (is_held, _, near) => {
-                    let value = near.filter(|_| !is_held).unwrap_or(&n);
-                    first.get_or_insert_with(|| value.to_string());
-                    format!("@{value}")
+            // The value of the name, or a typing error in the name of a column beside
+            // the value's, or in the value's.
+            let value = if held(&&*n) {
+                &*n
+            } else {
+                sought += 1;
+                // Each search reads every name of the table.
+                if sought > 10 {
+                    return None;
                 }
+                if let Some(column) = nearest(&n, x.names().iter()) {
+                    names.push((column.to_string(), at));
+                    continue;
+                }
+                nearest(&n, self.names().filter(held))?
             };
-            names.push((new, at));
+            first.get_or_insert_with(|| value.to_string());
+            names.push((format!("@{value}"), at));
         }
         let call = with_names(c.span(), &names, text);
         let write = format!("write `{call}` for the value that you named `{}`", first?);

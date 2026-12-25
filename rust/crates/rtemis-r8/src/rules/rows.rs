@@ -496,6 +496,7 @@ pub(crate) struct Held<'t, 'a, A, C> {
     t: &'t Table<'a, A>,
     meta: &'t crate::metadata::TableMetadata,
     declared_index: NameIndex,
+    nearest: super::compile::Nearest,
 }
 
 impl<'t, 'a, A: Access<'a>, C: crate::ir::Column> Held<'t, 'a, A, C> {
@@ -508,6 +509,7 @@ impl<'t, 'a, A: Access<'a>, C: crate::ir::Column> Held<'t, 'a, A, C> {
         meta: &'t crate::metadata::TableMetadata,
     ) -> Self {
         Held {
+            nearest: Default::default(),
             declared,
             table,
             t,
@@ -596,6 +598,10 @@ impl<'a, A: Access<'a>, C: crate::ir::Column> RowScope for Held<'_, 'a, A, C> {
         Box::new(self.t.columns.iter().map(|(k, _)| &**k))
     }
 
+    fn seeks_nearest(&self) -> bool {
+        self.nearest.seeks_next()
+    }
+
     fn held_zone(&self, name: &str) -> super::zones::Zone {
         let cells = self.t.column(name)?;
         cells.datetime_zone().and_then(|z| z.name().map(Into::into))
@@ -617,6 +623,7 @@ pub(crate) struct Named<'t, 'a, A, C> {
     whole: std::cell::OnceCell<Result<Table<'a, A>, TableNotRead>>,
     declared_index: NameIndex,
     names_index: NameIndex,
+    nearest: super::compile::Nearest,
 }
 
 impl<'t, 'a, A: Access<'a>, C: crate::ir::Column> Named<'t, 'a, A, C> {
@@ -624,6 +631,7 @@ impl<'t, 'a, A: Access<'a>, C: crate::ir::Column> Named<'t, 'a, A, C> {
     /// `open` admits other columns; an error where the table does not read.
     pub(crate) fn new(declared: &'t [C], open: bool, table: A, names: &'t [&'t str]) -> Read<Self> {
         Ok(Named {
+            nearest: Default::default(),
             declared,
             open,
             table,
@@ -703,6 +711,10 @@ impl<'a, A: Access<'a>, C: crate::ir::Column> RowScope for Named<'_, 'a, A, C> {
             Ok(t) => Box::new(t.columns.iter().map(|(k, _)| &**k)),
             Err(_) => Box::new(std::iter::empty()),
         }
+    }
+
+    fn seeks_nearest(&self) -> bool {
+        self.nearest.seeks_next()
     }
 
     fn held_zone(&self, name: &str) -> super::zones::Zone {
