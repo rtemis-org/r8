@@ -309,7 +309,7 @@ pub trait RowScope {
     fn names(&self) -> Box<dyn Iterator<Item = &str> + '_>;
     /// Whether the error of a further name that is no column names the nearest
     /// column. Each search reads every name, so a scope of the columns of a wide
-    /// table answers `true` for the first errors of a call alone ([`Nearest`]).
+    /// table answers `true` for the first errors of a call alone.
     fn seeks_nearest(&self) -> bool {
         true
     }

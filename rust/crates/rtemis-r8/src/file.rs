@@ -137,7 +137,7 @@ impl Replacement {
         self.new.take().expect("the new file")
     }
 
-    /// Forces the data of the new file, written and closed, to the drive, where it
+    /// Forces the data of the closed new file to the drive, where it
     /// replaces a target: a write of several files does so for each before it
     /// places the first, so that a full drive leaves every target as it was.
     pub fn flush(&self) -> Result<(), WriteError> {
