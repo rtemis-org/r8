@@ -71,8 +71,13 @@ impl TypeLookup for Both {
     }
 }
 
+/// `docs` beside R8's own declarations.
+pub(in crate::ir::build) fn beside(docs: DocumentSet) -> Both {
+    Both(docs, crate::registry::Registry::new().snapshot())
+}
+
 pub(in crate::ir::build) fn both() -> Both {
-    Both(docs(), crate::registry::Registry::new().snapshot())
+    beside(docs())
 }
 
 pub(in crate::ir::build) fn name(n: &str) -> F {

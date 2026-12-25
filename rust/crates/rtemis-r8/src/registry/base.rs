@@ -8,12 +8,14 @@
 //! refuses is an error of this module, and panics where the first registry is
 //! made.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock};
 
 use super::{Outcome, RegistryError, State};
 use crate::compiled::Snapshot;
 use crate::ir::build::{
-    ArgSpec, DefaultSpec, DefaultValue, NamespaceSpec, ParamSpec, ParamValue, TextSpec, TypeSpec,
+    ArgSpec, DefaultSpec, DefaultValue, NamespaceSpec, ParamSpec, ParamValue, ResultRule, TextSpec,
+    TypeSpec,
 };
 use crate::ir::{
     DeclError, FieldType, FunctionDef, ImplDef, Literal, LiteralRef, StructDef, TraitDef, TypeDef,
@@ -31,13 +33,27 @@ pub(super) const NAMESPACE: &str = "R8";
 /// `() -> declarations`: R8's own namespace, built once, which every registry
 /// shares until a declaration changes its own copy.
 pub(super) fn base() -> &'static Arc<Snapshot> {
-    static BASE: LazyLock<Arc<Snapshot>> = LazyLock::new(|| {
+    &own_declarations().0
+}
+
+/// `callee -> rule`: the rule of the result of the function or the generic
+/// `q`, stated beside the declaration of each of R8's own. It stands outside
+/// the declaration, so that no digest reads it.
+pub(crate) fn result_rule(q: &QualifiedName) -> ResultRule {
+    let rules = &own_declarations().1;
+    let own = (q.namespace.as_str() == NAMESPACE).then(|| rules.get(q.name.as_str()));
+    own.flatten().copied().unwrap_or(ResultRule::Declared)
+}
+
+/// R8's own namespace, with the rules of the results of its functions.
+fn own_declarations() -> &'static (Arc<Snapshot>, BTreeMap<String, ResultRule>) {
+    static BASE: LazyLock<(Arc<Snapshot>, BTreeMap<String, ResultRule>)> = LazyLock::new(|| {
         let mut own = Own::default();
         traits::declare(&mut own);
         types::declare(&mut own);
         traits::mark_tables(&mut own);
         functions::declare(&mut own);
-        own.state.snapshot
+        (own.state.snapshot, own.results)
     });
     &BASE
 }
@@ -47,6 +63,9 @@ pub(super) fn base() -> &'static Arc<Snapshot> {
 #[derive(Default)]
 struct Own {
     state: State,
+    /// The rule of the result of each function of tables and each generic
+    /// over them, by its name.
+    results: BTreeMap<String, ResultRule>,
 }
 
 impl Own {

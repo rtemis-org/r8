@@ -5,7 +5,8 @@
 use super::{Arg, Own, Param, bare, built, namespace_spec, own, params, text, typed, verbosity};
 use crate::ir::build::{
     BodySpec, DispatchSpec, FunctionSpec, GenericSpec, MethodParams, MethodSpec, Observed,
-    TypeSpec, character, function, generic_def, host_class, integer, logical, option, vec,
+    ResultRule, TypeSpec, character, function, generic_def, host_class, integer, logical, option,
+    vec,
 };
 use crate::ir::{ClassSystem, FieldType, Literal};
 
@@ -19,10 +20,11 @@ pub(super) fn declare(own: &mut Own) {
     maps(own);
 }
 
-/// `(name, description, parameters)`: declares a function that takes a table
-/// and gives one. A member that every function of tables has, such as a rule of
-/// its result, is added here, and a member that none has is absent here.
-fn put(own: &mut Own, name: &str, description: &str, params: Vec<Param>) {
+/// `(name, description, parameters, result)`: declares a function that takes a
+/// table and gives one, with the rule of its result. A member that every
+/// function of tables has is added here, and a member that none has is absent
+/// here.
+fn put(own: &mut Own, name: &str, description: &str, params: Vec<Param>, result: ResultRule) {
     let spec = FunctionSpec {
         name: Some(name.into()),
         namespace: namespace_spec(),
@@ -40,11 +42,19 @@ fn put(own: &mut Own, name: &str, description: &str, params: Vec<Param>) {
     };
     let def = built(function(spec, Observed::R, &*own.lookup()), name).decl;
     own.put_function(def);
+    own.results.insert(name.into(), result);
 }
 
-/// `(name, description, parameters)`: declares a generic that dispatches on its
-/// first two parameters.
-fn put_generic(own: &mut Own, name: &str, description: &str, params: Vec<Param>, on: [&str; 2]) {
+/// `(name, description, parameters, dispatched, result)`: declares a generic
+/// that dispatches on its first two parameters, with the rule of its result.
+fn put_generic(
+    own: &mut Own,
+    name: &str,
+    description: &str,
+    params: Vec<Param>,
+    on: [&str; 2],
+    result: ResultRule,
+) {
     let spec = GenericSpec {
         name: Some(name.into()),
         namespace: namespace_spec(),
@@ -63,6 +73,7 @@ fn put_generic(own: &mut Own, name: &str, description: &str, params: Vec<Param>,
     };
     let def = built(generic_def(spec, Observed::R, &*own.lookup()), name).decl;
     own.put_trait(def);
+    own.results.insert(name.into(), result);
 }
 
 /// A value of any table type.
@@ -132,38 +143,47 @@ fn selections(own: &mut Own) {
             "select_names",
             "The columns of a table, by name.",
             named("The columns, by name, each once."),
+            ResultRule::Selected,
         ),
         (
             "drop_names",
             "A table without the columns named.",
             named("The columns to leave out, by name, each once."),
+            ResultRule::Dropped,
         ),
         (
             "select_each",
             "The columns of a table that an each() value selects.",
             each("An each() value, which selects the columns."),
+            ResultRule::Selected,
         ),
         (
             "drop_each",
             "A table without the columns that an each() value selects.",
             each("An each() value, which selects the columns to leave out."),
+            ResultRule::Dropped,
         ),
     ];
-    for (name, description, columns) in functions {
+    for (name, description, columns, result) in functions {
         let params = params([table("x"), columns, verbosity_rules()], []);
-        put(own, name, description, params);
+        put(own, name, description, params, result);
     }
     let generics = [
-        ("select", "The columns of a table, by name or by each()."),
+        (
+            "select",
+            "The columns of a table, by name or by each().",
+            ResultRule::Selected,
+        ),
         (
             "drop",
             "A table without the columns named, or selected by each().",
+            ResultRule::Dropped,
         ),
     ];
-    for (name, description) in generics {
+    for (name, description, result) in generics {
         let x = typed("x", any_table());
         let params = params([x, bare("columns").columns_of("x")], [verbosity()]);
-        put_generic(own, name, description, params, ["x", "columns"]);
+        put_generic(own, name, description, params, ["x", "columns"], result);
     }
 }
 
@@ -220,6 +240,7 @@ fn joins(own: &mut Own) {
         "join",
         "The rows of two tables whose keys are equal, paired.",
         equal,
+        ResultRule::Declared,
     );
     let asof = params(
         [
@@ -256,6 +277,7 @@ fn joins(own: &mut Own) {
         "join_asof",
         "Each row of a table paired with the rows of another of the same keys whose ordered value is the nearest before or after its own.",
         asof,
+        ResultRule::Declared,
     );
     let point = |name, table, description| {
         typed(name, string())
@@ -296,6 +318,7 @@ fn joins(own: &mut Own) {
         "join_overlap",
         "Each point of one table paired with the intervals of another of the same keys that hold it.",
         overlap,
+        ResultRule::Declared,
     );
 }
 
@@ -328,6 +351,7 @@ fn rows(own: &mut Own) {
         "filter",
         "The rows of a table where a rule is true.",
         filter,
+        ResultRule::OfX,
     );
     let summarize = params(
         [
@@ -345,6 +369,7 @@ fn rows(own: &mut Own) {
         "summarize",
         "One row for each group of a table's rows by its keys, of the keys and the entries' summaries.",
         summarize,
+        ResultRule::Declared,
     );
 }
 
@@ -377,6 +402,7 @@ fn columns(own: &mut Own) {
         "set",
         "A table with columns added or replaced, each a vector or computed by a calc() value.",
         set,
+        ResultRule::Declared,
     );
     let rename = params(
         [
@@ -393,6 +419,7 @@ fn columns(own: &mut Own) {
         "rename",
         "A table with columns under new names.",
         rename,
+        ResultRule::Declared,
     );
     let styles = [
         "snake",
@@ -419,6 +446,7 @@ fn columns(own: &mut Own) {
         "clean_names",
         "A table with the names of its columns cleaned in a style.",
         clean_names,
+        ResultRule::Declared,
     );
 }
 
@@ -455,6 +483,7 @@ fn reshapes(own: &mut Own) {
         "unpivot",
         "The columns of a table stacked into one column, beside a column of their names.",
         unpivot,
+        ResultRule::Declared,
     );
     let separator = Literal::Character("_".into());
     let pivot = params(
@@ -491,6 +520,7 @@ fn reshapes(own: &mut Own) {
         "pivot",
         "The values of a column spread across new columns, one row for each group of the id columns.",
         pivot,
+        ResultRule::Declared,
     );
 }
 
@@ -514,6 +544,7 @@ fn maps(own: &mut Own) {
         "map_columns",
         "One row for each group of a table's rows by its keys, of the keys and a calc() value or a typed function of each other column.",
         map_columns,
+        ResultRule::Mapped,
     );
     let maybe = |name, ty| typed(name, option(ty).expect("a type")).or_null();
     let map = params(
@@ -526,5 +557,5 @@ fn maps(own: &mut Own) {
         ],
     );
     let description = "`f` of each item of `x`, in the container of its return type.";
-    put_generic(own, "map", description, map, ["x", "f"]);
+    put_generic(own, "map", description, map, ["x", "f"], ResultRule::Mapped);
 }

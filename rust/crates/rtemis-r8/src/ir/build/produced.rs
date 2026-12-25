@@ -1,0 +1,560 @@
+//! What a step of a typed workflow gives, as the declaration alone states it:
+//! its type, whether it may be absent, and the columns of a table.
+//!
+//! A call gives the declared return type of its function, or what the rule of
+//! the result of one of R8's own verbs ([`ResultRule`]) computes from the
+//! arguments. A fact that the declaration does not decide is unknown, and an
+//! unknown fact refuses nothing: the run decides it.
+
+use std::borrow::Cow;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use crate::ir::dispatch::{RAVEN, TABLE};
+use crate::ir::{
+    Action, Argument, Branch, Callee, ColumnDef, Constant, FieldDef, FieldPath, FieldType, Literal,
+    Logic, ReturnType, StepCall, StepValue, TableDef, TypeDef, WorkflowDef,
+};
+use crate::metadata::{ColumnKind, satisfies};
+use crate::name::{Name, QualifiedName};
+use crate::name_index::NameIndex;
+use crate::rules::calc::Kind;
+use crate::rules::each::{Column as Selectable, map_signature, select};
+use crate::rules::{RuleError, TypeLookup};
+
+use super::body::generic_method;
+
+/// The rule of the result of one of R8's own functions and generics, stated
+/// beside its declaration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ResultRule {
+    /// The declared return type.
+    Declared,
+    /// The type and the columns of `x`.
+    OfX,
+    /// The columns of `x` that `columns` selects, in the type of `x` where
+    /// they hold each required column, and in a raven otherwise.
+    Selected,
+    /// The columns of `x` that `columns` does not select, in a type as for
+    /// [`ResultRule::Selected`].
+    Dropped,
+    /// Over a table, a raven of the keys `by` and a value of `f` for each other
+    /// column; over a list or a vector, a sequence of the return type of `f`.
+    Mapped,
+}
+
+/// The number of values that a step may have, one for each side of its
+/// conditions, above which the facts of the step are unknown: the number
+/// doubles with each `if` whose sides both read the step before it.
+const MAX_SIDES: usize = 16;
+
+/// What a step or a parameter gives.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Produced<'a> {
+    /// The distinct values that it may have, one for each side of an `if`.
+    pub sides: Vec<Side<'a>>,
+    /// Whether a run may leave the step out.
+    pub absent: bool,
+}
+
+/// One value that a step may have.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Side<'a> {
+    /// Its type, `None` where the declaration does not decide it.
+    pub ty: Option<FieldType>,
+    /// Its columns, unknown for a value that is no table.
+    pub columns: Columns<'a>,
+}
+
+/// The columns of a table: known where it has no others, open where it holds
+/// at least those listed, and unknown where none is listed.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Columns<'a> {
+    /// The steps that keep the columns of a table share its list, since a type
+    /// may declare thousands.
+    listed: Arc<List<'a>>,
+    /// The table has no column that is not listed.
+    known: bool,
+}
+
+/// A column that a table has, or may have where it is not `required`.
+#[derive(Debug, Clone, PartialEq)]
+struct Listed<'a> {
+    name: Cow<'a, str>,
+    /// Its type, its unit, and its other facts, `None` where they are unknown.
+    field: Option<Cow<'a, FieldDef>>,
+    required: bool,
+}
+
+/// The columns listed, found by their names.
+#[derive(Debug, Default)]
+struct List<'a> {
+    items: Vec<Listed<'a>>,
+    index: NameIndex,
+}
+
+impl PartialEq for List<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other) || self.items == other.items
+    }
+}
+
+impl<'a> Columns<'a> {
+    fn declared(columns: &'a [ColumnDef], open: bool) -> Columns<'a> {
+        let listed = columns.iter().map(|c| Listed {
+            name: Cow::Borrowed(c.field.name.as_str()),
+            field: Some(Cow::Borrowed(&c.field)),
+            required: c.required,
+        });
+        Columns::new(listed.collect(), !open)
+    }
+
+    fn new(items: Vec<Listed<'a>>, known: bool) -> Columns<'a> {
+        let index = NameIndex::new(items.len());
+        let listed = Arc::new(List { items, index });
+        Columns { listed, known }
+    }
+
+    /// Each column with its type, where it is known, and whether every value
+    /// has it.
+    pub fn listed(&self) -> impl Iterator<Item = (&str, Option<&FieldType>, bool)> {
+        (self.listed.items.iter()).map(|c| (&*c.name, c.field.as_ref().map(|f| &f.ty), c.required))
+    }
+
+    /// Whether the table has no other column.
+    pub fn is_known(&self) -> bool {
+        self.known
+    }
+
+    fn find(&self, name: &str) -> Option<&Listed<'a>> {
+        let List { items, index } = &*self.listed;
+        index
+            .find(name, |i| &*items[i].name)
+            .first()
+            .map(|i| &items[i])
+    }
+
+    /// The columns `names` of the table, each of which a result has.
+    fn named(&self, names: &[String]) -> Vec<Listed<'a>> {
+        (names.iter())
+            .map(|n| Listed {
+                name: Cow::Owned(n.clone()),
+                field: self.find(n).and_then(|c| c.field.clone()),
+                required: true,
+            })
+            .collect()
+    }
+
+    /// The names that the `each()` value `each` selects, or its error; `None`
+    /// where a column or its type is unknown.
+    fn selected(&self, each: &Logic) -> Option<Result<Vec<String>, Vec<RuleError>>> {
+        if !self.known {
+            return None;
+        }
+        let columns: Option<Vec<Selectable>> = (self.listed.items.iter())
+            .map(|c| {
+                let field = c.field.as_ref().filter(|_| c.required)?;
+                Some(Selectable {
+                    name: c.name.to_string(),
+                    base_type: ColumnKind::of(&field.ty).map(ColumnKind::base_type),
+                })
+            })
+            .collect();
+        Some(select(each, &columns?, &[]).map(|(names, _)| names))
+    }
+}
+
+/// The texts of a constant that holds nothing else.
+fn texts(value: &Literal) -> Option<Vec<&str>> {
+    match value {
+        Literal::Character(t) => Some(vec![t]),
+        Literal::List(items) => (items.iter())
+            .map(|t| match t {
+                Literal::Character(t) => Some(&**t),
+                _ => None,
+            })
+            .collect(),
+        _ => None,
+    }
+}
+
+/// The texts that an argument states as a constant.
+fn constant_texts(a: &Argument) -> Option<Vec<String>> {
+    let Argument::Constant(Constant::Value { value, .. }) = a else {
+        return None;
+    };
+    Some(texts(value)?.into_iter().map(String::from).collect())
+}
+
+/// The type through `option()`: that of the value that a call takes.
+fn present(ty: &FieldType) -> &FieldType {
+    match ty {
+        FieldType::Option { inner } => present(inner),
+        ty => ty,
+    }
+}
+
+fn r8_type(name: &str) -> QualifiedName {
+    QualifiedName::parse(name).expect("a qualified name")
+}
+
+/// What `x` of a map is, by its type.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MapOver {
+    Table,
+    Items,
+    Unknown,
+}
+
+impl<'a> Side<'a> {
+    /// The declaration of its type, for a value of a declared table type.
+    fn table(&self, lookup: &'a dyn TypeLookup) -> Option<&'a TableDef> {
+        table_def(present(self.ty.as_ref()?), lookup)
+    }
+
+    /// The type of a table made from this one: its own where `keeps` admits
+    /// each column that the type requires, and `or` otherwise; any table where
+    /// its type is not known.
+    fn kept(
+        &self,
+        lookup: &'a dyn TypeLookup,
+        keeps: &dyn Fn(&str) -> bool,
+        or: FieldType,
+    ) -> Option<FieldType> {
+        Some(match (&self.ty, self.table(lookup)) {
+            (Some(ty), Some(def)) if satisfies(def, keeps) => present(ty).clone(),
+            (_, Some(_)) => or,
+            (_, None) => any_table(),
+        })
+    }
+
+    pub(crate) fn mapped_over(&self, lookup: &'a dyn TypeLookup) -> MapOver {
+        use FieldType as T;
+        match self.ty.as_ref().map(present) {
+            Some(t) if *t == any_table() || self.table(lookup).is_some() => MapOver::Table,
+            None | Some(T::Dyn { .. } | T::SemiStructured | T::HostClass { .. }) => {
+                MapOver::Unknown
+            }
+            Some(_) => MapOver::Items,
+        }
+    }
+}
+
+fn table_def<'a>(ty: &FieldType, lookup: &'a dyn TypeLookup) -> Option<&'a TableDef> {
+    match ty {
+        FieldType::Named { name } => match lookup.find(name)? {
+            TypeDef::Table(t) => Some(t),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn any_table() -> FieldType {
+    FieldType::Dyn {
+        r#trait: r8_type(TABLE),
+    }
+}
+
+fn raven() -> FieldType {
+    FieldType::Named {
+        name: r8_type(RAVEN),
+    }
+}
+
+/// The parameters and the steps of a workflow with what each gives, filled in
+/// the order of the lines, since a step reads those before it alone.
+pub(crate) struct Facts<'a> {
+    lookup: &'a dyn TypeLookup,
+    known: Vec<(&'a str, Produced<'a>)>,
+    /// The columns of each table type met, which its values share.
+    types: RefCell<HashMap<*const TableDef, Columns<'a>>>,
+}
+
+impl<'a> Facts<'a> {
+    /// The facts of the parameters of `def`.
+    pub(crate) fn of_params(def: &'a WorkflowDef, lookup: &'a dyn TypeLookup) -> Facts<'a> {
+        let mut facts = Facts {
+            lookup,
+            known: Vec::new(),
+            types: RefCell::default(),
+        };
+        for p in &def.params {
+            let side = p.ty().map_or_else(Side::default, |t| facts.side(t));
+            let sides = vec![side];
+            let absent = false;
+            facts.known.push((p.name(), Produced { sides, absent }));
+        }
+        facts
+    }
+
+    /// A value of the type `ty`.
+    fn side(&self, ty: &FieldType) -> Side<'a> {
+        let columns = table_def(present(ty), self.lookup).map(|t| {
+            let mut types = self.types.borrow_mut();
+            let columns = types.entry(std::ptr::from_ref(t));
+            columns
+                .or_insert_with(|| Columns::declared(&t.columns, t.open))
+                .clone()
+        });
+        Side {
+            ty: Some(ty.clone()),
+            columns: columns.unwrap_or_default(),
+        }
+    }
+
+    /// Adds what the step `name` of the value `value` gives.
+    pub(crate) fn add(&mut self, name: &'a str, value: &'a StepValue) {
+        let mut all = match value {
+            StepValue::Always(a) => Produced {
+                sides: self.action(a),
+                absent: false,
+            },
+            StepValue::If {
+                then, otherwise, ..
+            } => {
+                let mut all = Produced {
+                    sides: Vec::new(),
+                    absent: otherwise.is_none(),
+                };
+                for side in std::iter::once(then).chain(otherwise) {
+                    let given = match side {
+                        Branch::Action(a) => Produced {
+                            sides: self.action(a),
+                            absent: false,
+                        },
+                        Branch::Earlier(p) => self.source(p),
+                    };
+                    all.sides.extend(given.sides);
+                    all.absent |= given.absent;
+                }
+                all
+            }
+        };
+        let mut sides: Vec<Side<'a>> = Vec::new();
+        for side in all.sides {
+            if !sides.contains(&side) {
+                sides.push(side);
+            }
+        }
+        if sides.len() > MAX_SIDES {
+            sides = vec![Side::default()];
+        }
+        all.sides = sides;
+        self.known.push((name, all));
+    }
+
+    /// What the parameter or the step that `path` names gives, or the field of
+    /// it.
+    pub(crate) fn source(&self, path: &FieldPath) -> Produced<'a> {
+        let Some((_, of)) = self.known.iter().find(|(n, _)| *n == path.first()) else {
+            return Produced {
+                sides: vec![Side::default()],
+                absent: false,
+            };
+        };
+        let mut out = of.clone();
+        for name in &path.names()[1..] {
+            for side in &mut out.sides {
+                *side = self.member(side, name);
+            }
+        }
+        out
+    }
+
+    /// The field or the column `name` of a value.
+    fn member(&self, of: &Side<'a>, name: &str) -> Side<'a> {
+        if let Some(c) = of.columns.find(name) {
+            return c.field.as_ref().map_or_else(Side::default, |f| Side {
+                ty: Some(sequence(f.ty.clone())),
+                columns: Columns::default(),
+            });
+        }
+        let def = match of.ty.as_ref().map(present) {
+            Some(FieldType::Named { name } | FieldType::Subtype { of: name }) => {
+                self.lookup.find(name)
+            }
+            _ => None,
+        };
+        let field = match def {
+            Some(TypeDef::Struct(s)) => s.fields.iter().find(|f| f.name.as_str() == name),
+            _ => None,
+        };
+        field.map_or_else(Side::default, |f| self.side(&f.ty))
+    }
+
+    fn action(&self, action: &'a Action) -> Vec<Side<'a>> {
+        match action {
+            Action::Question(q) => vec![self.side(&q.ty)],
+            Action::Call(c) => self.call(c),
+        }
+    }
+
+    fn call(&self, c: &'a StepCall) -> Vec<Side<'a>> {
+        let own = crate::registry::result_rule(c.callee.qualified_name());
+        let of_x = |f: &dyn Fn(&Side<'a>) -> Side<'a>| -> Vec<Side<'a>> {
+            self.argument(c, "x").iter().map(f).collect()
+        };
+        match (&c.callee, own) {
+            (Callee::Struct(q) | Callee::Variant(q, _), _) => {
+                let ty = FieldType::Named { name: q.clone() };
+                vec![self.side(&ty)]
+            }
+            (_, ResultRule::OfX) => of_x(&|x| Side {
+                ty: x.kept(self.lookup, &|_| true, raven()),
+                columns: x.columns.clone(),
+            }),
+            (_, ResultRule::Selected) => of_x(&|x| self.selected(x, c, false)),
+            (_, ResultRule::Dropped) => of_x(&|x| self.selected(x, c, true)),
+            (_, ResultRule::Mapped) => of_x(&|x| self.mapped(x, c)),
+            (Callee::Function(q), ResultRule::Declared) => {
+                let f = self.lookup.function_of(q);
+                self.returned(c, f.and_then(|f| f.return_type.as_ref()), None)
+            }
+            (Callee::Generic(q), ResultRule::Declared) => {
+                let m = generic_method(q, self.lookup);
+                let on = m.and_then(|m| m.params.iter().find(|p| p.is_dispatch()));
+                let returns = m.and_then(|m| m.return_type.as_ref());
+                self.returned(c, returns, on.map(|p| p.name()))
+            }
+        }
+    }
+
+    /// The declared return type; for `Self`, the type of the argument of the
+    /// parameter `on`.
+    fn returned(
+        &self,
+        c: &'a StepCall,
+        returns: Option<&'a ReturnType>,
+        on: Option<&str>,
+    ) -> Vec<Side<'a>> {
+        match (returns, on) {
+            (Some(ReturnType::Type(t)), _) => vec![self.side(t)],
+            (Some(ReturnType::SelfType(_)), Some(on)) => (self.argument(c, on).into_iter())
+                .map(|s| (s.ty).map_or_else(Side::default, |t| self.side(&t)))
+                .collect(),
+            _ => vec![Side::default()],
+        }
+    }
+
+    /// The values that the argument `param` of `c` may have.
+    pub(crate) fn argument(&self, c: &StepCall, param: &str) -> Vec<Side<'a>> {
+        match given(c, param) {
+            Some(Argument::Source(p)) => self.source(p).sides,
+            _ => vec![Side::default()],
+        }
+    }
+
+    /// The columns of `x` that the argument `columns` of `c` selects, or, where
+    /// `drops` holds, the others.
+    fn selected(&self, x: &Side<'a>, c: &StepCall, drops: bool) -> Side<'a> {
+        let names = match given(c, "columns") {
+            Some(Argument::Constant(Constant::Each(e))) => {
+                x.columns.selected(e).and_then(Result::ok)
+            }
+            a => a.and_then(constant_texts),
+        };
+        let Some(names) = names else {
+            // The columns are known at the run: a type that requires a column
+            // may or may not be kept.
+            return Side {
+                ty: x.kept(self.lookup, &|_| false, any_table()),
+                columns: Columns::default(),
+            };
+        };
+        let set: HashSet<&str> = names.iter().map(String::as_str).collect();
+        let columns = if drops {
+            let all = x.columns.listed.items.iter();
+            let left = all.filter(|c| !set.contains(&*c.name)).cloned();
+            Columns::new(left.collect(), x.columns.known)
+        } else {
+            Columns::new(x.columns.named(&names), true)
+        };
+        Side {
+            ty: x.kept(self.lookup, &|n| set.contains(n) != drops, raven()),
+            columns,
+        }
+    }
+
+    /// The map of `f` over `x`.
+    fn mapped(&self, x: &Side<'a>, c: &StepCall) -> Side<'a> {
+        let f = match given(c, "f") {
+            Some(Argument::Function(q)) => self.lookup.function_of(q),
+            _ => None,
+        };
+        let signature = map_signature(f).ok();
+        match x.mapped_over(self.lookup) {
+            MapOver::Unknown => Side::default(),
+            MapOver::Items => match signature.map(|s| s.returns) {
+                Some(ReturnType::Type(t)) => Side {
+                    ty: Some(sequence((**t).clone())),
+                    columns: Columns::default(),
+                },
+                _ => Side::default(),
+            },
+            MapOver::Table => {
+                let keys = match given(c, "by") {
+                    None => Some(Vec::new()),
+                    Some(a) => constant_texts(a),
+                };
+                let columns = keys.map_or_else(Columns::default, |keys| {
+                    let mut out = x.columns.named(&keys);
+                    let Some(kind) = signature.as_ref().map(|s| s.kind()) else {
+                        // The names that a calc() value gives are its own.
+                        return Columns::new(out, false);
+                    };
+                    // The zone of a date-time is the run's.
+                    let ty = kind.filter(|k| *k != Kind::DateTime).map(Kind::column_type);
+                    let keys: HashSet<&str> = keys.iter().map(String::as_str).collect();
+                    let all = x.columns.listed.items.iter();
+                    out.extend(all.filter(|c| !keys.contains(&*c.name)).map(|c| {
+                        Listed {
+                            name: c.name.clone(),
+                            field: (ty.clone().zip(Name::new(&*c.name).ok()))
+                                .map(|(ty, name)| Cow::Owned(FieldDef::new(name, ty))),
+                            required: c.required,
+                        }
+                    }));
+                    Columns::new(out, x.columns.known)
+                });
+                Side {
+                    ty: Some(raven()),
+                    columns,
+                }
+            }
+        }
+    }
+}
+
+/// `(workflow, lookup) -> facts`: each step of `def` with what it gives, in the
+/// order of the lines, for a runner of the corpus. `def` passes the check of its
+/// steps against `lookup`.
+pub fn step_facts<'a>(
+    def: &'a WorkflowDef,
+    lookup: &'a dyn TypeLookup,
+) -> Vec<(&'a str, Produced<'a>)> {
+    let mut facts = Facts::of_params(def, lookup);
+    for s in &def.steps {
+        facts.add(s.name.as_str(), &s.value);
+    }
+    facts.known.split_off(def.params.len())
+}
+
+/// The argument `param` of the call `c`.
+pub(crate) fn given<'c>(c: &'c StepCall, param: &str) -> Option<&'c Argument> {
+    c.args.iter().find(|(n, _)| &**n == param).map(|(_, a)| a)
+}
+
+/// A sequence of values of the type `element`, of any length.
+fn sequence(element: FieldType) -> FieldType {
+    FieldType::Vec {
+        element: Box::new(element),
+        min_length: None,
+        max_length: None,
+        unique: false,
+    }
+}
+
+#[cfg(test)]
+mod tests;

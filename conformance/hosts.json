@@ -11,6 +11,7 @@
           "runs": [
             "declare",
             "declare_workflow",
+            "step_facts",
             "decode",
             "document_read",
             "conform",

@@ -30,6 +30,8 @@ use crate::rules::{DocumentSet, TypeLookup};
 
 mod base;
 
+pub(crate) use base::result_rule;
+
 /// Who owns a namespace.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Owner {

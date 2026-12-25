@@ -29,6 +29,7 @@ use serde_json::Value;
 /// a host's form.
 const NOT_VALUES: &[&str] = &[
     "declare_workflow",
+    "step_facts",
     "resolve",
     "upcast",
     "conversion",

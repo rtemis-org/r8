@@ -36,6 +36,7 @@ mod member;
 mod method;
 mod params;
 mod position;
+mod produced;
 mod refusal;
 mod steps;
 mod trait_def;
@@ -67,6 +68,9 @@ pub use params::{
 pub use position::{
     HostClassSpec, PositionSpec, S7Class, checked_host_class, position, positions, s7_host_class,
 };
+pub(crate) use produced::ResultRule;
+#[doc(hidden)]
+pub use produced::step_facts;
 pub(crate) use refusal::ArgumentRefusal;
 pub(crate) use steps::check_steps;
 pub(crate) use trait_def::held_by_generic;

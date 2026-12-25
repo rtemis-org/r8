@@ -254,6 +254,67 @@ fn run_declare_workflow(ir: Option<&DocumentSet>, case: &Value) -> Option<String
     (got != want).then(|| format!("errors {got:?}, expected {want:?}"))
 }
 
+/// Runs one `step_facts` case: what the declaration of the workflow of the
+/// input states of each step, in a registry of the suite's declarations.
+fn run_step_facts(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
+    use rtemis_r8::ir::FieldType;
+    let docs = ir.cloned().unwrap_or_default();
+    let doc = match IrDocument::from_json(&case["input"].to_string(), &docs) {
+        Ok(doc) => doc,
+        Err(e) => return Some(format!("did not read: {e}")),
+    };
+    let r = match identity_cases::registry(&docs) {
+        Ok(r) => r,
+        Err(e) => return Some(e),
+    };
+    let w = &doc.workflows[0];
+    match r.declare_workflow(&doc.namespace, w.clone()) {
+        Ok(out) if out.problems.is_empty() => {}
+        found => return Some(format!("the workflow is not declared: {found:?}")),
+    }
+    let snapshot = r.snapshot();
+    let ty = |v: &Value| -> Option<FieldType> {
+        serde_json::from_value(v.clone()).expect("the type of a fact")
+    };
+    let steps = rtemis_r8::ir::build::step_facts(w, &*snapshot);
+    let want = case["expect"]["steps"].as_array().expect("steps");
+    if steps.len() != want.len() {
+        return Some(format!("{} steps, expected {}", steps.len(), want.len()));
+    }
+    for ((name, got), want) in steps.iter().zip(want) {
+        let columns = |v: &Value| -> Vec<(String, Option<FieldType>, bool)> {
+            (v["columns"].as_array().expect("columns").iter())
+                .map(|c| {
+                    let name = c["name"].as_str().expect("a name").to_string();
+                    (name, ty(&c["type"]), c["always"] == true)
+                })
+                .collect()
+        };
+        let expected: Vec<_> = (want["values"].as_array().expect("values").iter())
+            .map(|v| (ty(&v["type"]), columns(v), v["known"] == true))
+            .collect();
+        let found: Vec<_> = (got.sides.iter())
+            .map(|s| {
+                let listed = s.columns.listed();
+                let listed = listed.map(|(n, t, always)| (n.to_string(), t.cloned(), always));
+                (
+                    s.ty.clone(),
+                    listed.collect::<Vec<_>>(),
+                    s.columns.is_known(),
+                )
+            })
+            .collect();
+        let same = want["name"] == **name && want["absent"] == got.absent;
+        if !same || found != expected {
+            return Some(format!(
+                "step `{name}`, absent {}: {found:?}, expected {want}",
+                got.absent
+            ));
+        }
+    }
+    None
+}
+
 /// The kind of a dispatched argument, as a case of `resolve` writes it.
 fn dispatched(a: &Value) -> Option<Arg> {
     let host = || {
@@ -746,6 +807,7 @@ fn conformance_corpus() {
             let outcome = match op {
                 "declare" => run_declare(&case["input"], &case["expect"]),
                 "declare_workflow" => run_declare_workflow(ir.as_ref(), case),
+                "step_facts" => run_step_facts(ir.as_ref(), case),
                 "decode" => run_decode(ir.as_ref(), &case["type"], &case["input"], &case["expect"]),
                 "document_read" => run_document_read(ir.as_ref(), case),
                 "conform" => run_conform(ir.as_ref(), case),

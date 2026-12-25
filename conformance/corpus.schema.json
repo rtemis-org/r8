@@ -107,6 +107,7 @@
           "enum": [
             "declare",
             "declare_workflow",
+            "step_facts",
             "decode",
             "document_read",
             "conform",
@@ -239,6 +240,150 @@
               "$ref": "#/$defs/errors"
             }
           },
+          "not": {
+            "required": [
+              "type"
+            ]
+          }
+        },
+        {
+          "description": "What the declaration of the one workflow of the IR document `input` states of each of its steps. `options.args` holds a value of each parameter.",
+          "properties": {
+            "op": {
+              "const": "step_facts"
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "workflows"
+              ]
+            },
+            "options": {
+              "type": "object",
+              "required": [
+                "args"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "args": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "object",
+                    "required": [
+                      "type",
+                      "document"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "type": {
+                        "type": [
+                          "object",
+                          "string"
+                        ]
+                      },
+                      "document": true
+                    }
+                  }
+                }
+              }
+            },
+            "expect": {
+              "type": "object",
+              "required": [
+                "steps"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "steps": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "name",
+                      "absent",
+                      "values"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "absent": {
+                        "type": "boolean"
+                      },
+                      "values": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "type",
+                            "columns",
+                            "known"
+                          ],
+                          "additionalProperties": false,
+                          "properties": {
+                            "type": {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "required": [
+                                    "kind"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "known": {
+                              "type": "boolean"
+                            },
+                            "columns": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": [
+                                  "name",
+                                  "type",
+                                  "always"
+                                ],
+                                "additionalProperties": false,
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "type": {
+                                    "oneOf": [
+                                      {
+                                        "type": "object",
+                                        "required": [
+                                          "kind"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "always": {
+                                    "type": "boolean"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "required": [
+            "options"
+          ],
           "not": {
             "required": [
               "type"

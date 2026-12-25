@@ -1,0 +1,3194 @@
+{
+  "$corpus": 1,
+  "description": "What each step of a workflow gives, as its declaration states it: its type, its columns, and whether a run may leave it out. The result of a run with the values of `options.args` agrees with the facts.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "lab",
+    "types": [
+      {
+        "kind": "table",
+        "name": "Trial",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "character"
+            },
+            "description": ""
+          },
+          {
+            "name": "dose",
+            "type": {
+              "kind": "double"
+            },
+            "description": ""
+          },
+          {
+            "name": "site",
+            "type": {
+              "kind": "character"
+            },
+            "description": "",
+            "required": false
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Wide",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "character"
+            },
+            "description": ""
+          },
+          {
+            "name": "dose",
+            "type": {
+              "kind": "double"
+            },
+            "description": ""
+          }
+        ],
+        "open": true
+      },
+      {
+        "kind": "struct",
+        "name": "Report",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "best",
+            "type": {
+              "kind": "double"
+            },
+            "description": ""
+          },
+          {
+            "name": "rows",
+            "type": {
+              "kind": "named",
+              "name": "lab::Trial"
+            },
+            "description": ""
+          }
+        ]
+      }
+    ],
+    "functions": [
+      {
+        "name": "mean_of",
+        "description": "",
+        "params": [
+          {
+            "name": "x",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "double"
+              }
+            }
+          }
+        ],
+        "return_type": {
+          "kind": "double"
+        }
+      },
+      {
+        "name": "halve",
+        "description": "",
+        "params": [
+          {
+            "name": "x",
+            "type": {
+              "kind": "double"
+            }
+          }
+        ],
+        "return_type": {
+          "kind": "option",
+          "inner": {
+            "kind": "double"
+          }
+        }
+      },
+      {
+        "name": "report",
+        "description": "",
+        "params": [
+          {
+            "name": "x",
+            "type": {
+              "kind": "named",
+              "name": "lab::Trial"
+            }
+          }
+        ],
+        "return_type": {
+          "kind": "named",
+          "name": "lab::Report"
+        }
+      },
+      {
+        "name": "trial_of",
+        "description": "",
+        "params": [
+          {
+            "name": "x",
+            "type": {
+              "kind": "named",
+              "name": "lab::Report"
+            }
+          }
+        ],
+        "return_type": {
+          "kind": "named",
+          "name": "lab::Trial"
+        }
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "filter-keeps-the-type-and-the-columns",
+      "description": "The rows of a table keep its type and its columns, those of an open type and those of any table.",
+      "op": "step_facts",
+      "input": {
+        "$ir": 1,
+        "namespace": "lab",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "trial",
+                "type": {
+                  "kind": "named",
+                  "name": "lab::Trial"
+                }
+              },
+              {
+                "name": "wide",
+                "type": {
+                  "kind": "named",
+                  "name": "lab::Wide"
+                }
+              },
+              {
+                "name": "any",
+                "type": {
+                  "kind": "dyn",
+                  "trait": "R8::Table"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "R8::filter"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "trial"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "rule",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "rule",
+                          "rule": {
+                            "invariant": {
+                              ">": [
+                                {
+                                  "val": [
+                                    "dose"
+                                  ]
+                                },
+                                2
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "b",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "R8::filter"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "wide"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "rule",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "rule",
+                          "rule": {
+                            "invariant": {
+                              ">": [
+                                {
+                                  "val": [
+                                    "dose"
+                                  ]
+                                },
+                                2
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "c",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "R8::filter"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "any"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "rule",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "rule",
+                          "rule": {
+                            "invariant": {
+                              ">": [
+                                {
+                                  "val": [
+                                    "dose"
+                                  ]
+                                },
+                                2
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "args": {
+          "trial": {
+            "type": "lab::Trial",
+            "document": {
+              "$length": 3,
+              "id": [
+                "a",
+                "b",
+                "c"
+              ],
+              "dose": [
+                1.5,
+                2.5,
+                3.5
+              ],
+              "site": [
+                "n",
+                "n",
+                "s"
+              ]
+            }
+          },
+          "wide": {
+            "type": "lab::Wide",
+            "document": {
+              "$length": 2,
+              "id": [
+                "a",
+                "b"
+              ],
+              "dose": [
+                1.5,
+                2.5
+              ],
+              "extra": [
+                true,
+                false
+              ]
+            }
+          },
+          "any": {
+            "type": "lab::Trial",
+            "document": {
+              "$length": 3,
+              "id": [
+                "a",
+                "b",
+                "c"
+              ],
+              "dose": [
+                1.5,
+                2.5,
+                3.5
+              ],
+              "site": [
+                "n",
+                "n",
+                "s"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "steps": [
+          {
+            "name": "a",
+            "absent": false,
+            "values": [
+              {
+                "type": {
+                  "kind": "named",
+                  "name": "lab::Trial"
+                },
+                "columns": [
+                  {
+                    "name": "id",
+                    "type": {
+                      "kind": "character"
+                    },
+                    "always": true
+                  },
+                  {
+                    "name": "dose",
+                    "type": {
+                      "kind": "double"
+                    },
+                    "always": true
+                  },
+                  {
+                    "name": "site",
+                    "type": {
+                      "kind": "character"
+                    },
+                    "always": false
+                  }
+                ],
+                "known": true
+              }
+            ]
+          },
+          {
+            "name": "b",
+            "absent": false,
+            "values": [
+              {
+                "type": {
+                  "kind": "named",
+                  "name": "lab::Wide"
+                },
+                "columns": [
+                  {
+                    "name": "id",
+                    "type": {
+                      "kind": "character"
+                    },
+                    "always": true
+                  },
+                  {
+                    "name": "dose",
+                    "type": {
+                      "kind": "double"
+                    },
+                    "always": true
+                  }
+                ],
+                "known": false
+              }
+            ]
+          },
+          {
+            "name": "c",
+            "absent": false,
+            "values": [
+              {
+                "type": {
+                  "kind": "dyn",
+                  "trait": "R8::Table"
+                },
+                "columns": [],
+                "known": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "select-keeps-the-type-with-every-required-column",
+      "description": "A selection of every required column has the type of the table, and another is a raven.",
+      "op": "step_facts",
+      "input": {
+        "$ir": 1,
+        "namespace": "lab",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "trial",
+                "type": {
+                  "kind": "named",
+                  "name": "lab::Trial"
+                }
+              },
+              {
+                "name": "wide",
+                "type": {
+                  "kind": "named",
+                  "name": "lab::Wide"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "generic",
+                    "name": "R8::select"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "trial"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "columns",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "value",
+                          "type": {
+                            "kind": "vec",
+                            "element": {
+                              "kind": "character"
+                            }
+                          },
+                          "value": [
+                            "dose",
+                            "id"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "b",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "generic",
+                    "name": "R8::select"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "trial"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "columns",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "value",
+                          "type": {
+                            "kind": "vec",
+                            "element": {
+                              "kind": "character"
+                            }
+                          },
+                          "value": [
+                            "id",
+                            "site"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "c",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "generic",
+                    "name": "R8::select"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "wide"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "columns",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "value",
+                          "type": {
+                            "kind": "vec",
+                            "element": {
+                              "kind": "character"
+                            }
+                          },
+                          "value": [
+                            "id",
+                            "dose",
+                            "extra"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "d",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "generic",
+                    "name": "R8::select"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "b"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "columns",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "value",
+                          "type": {
+                            "kind": "vec",
+                            "element": {
+                              "kind": "character"
+                            }
+                          },
+                          "value": [
+                            "site"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "args": {
+          "trial": {
+            "type": "lab::Trial",
+            "document": {
+              "$length": 3,
+              "id": [
+                "a",
+                "b",
+                "c"
+              ],
+              "dose": [
+                1.5,
+                2.5,
+                3.5
+              ],
+              "site": [
+                "n",
+                "n",
+                "s"
+              ]
+            }
+          },
+          "wide": {
+            "type": "lab::Wide",
+            "document": {
+              "$length": 2,
+              "id": [
+                "a",
+                "b"
+              ],
+              "dose": [
+                1.5,
+                2.5
+              ],
+              "extra": [
+                true,
+                false
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "steps": [
+          {
+            "name": "a",
+            "absent": false,
+            "values": [
+              {
+                "type": {
+                  "kind": "named",
+                  "name": "lab::Trial"
+                },
+                "columns": [
+                  {
+                    "name": "dose",
+                    "type": {
+                      "kind": "double"
+                    },
+                    "always": true
+                  },
+                  {
+                    "name": "id",
+                    "type": {
+                      "kind": "character"
+                    },
+                    "always": true
+                  }
+                ],
+                "known": true
+              }
+            ]
+          },
+          {
+            "name": "b",
+            "absent": false,
+            "values": [
+              {
+                "type": {
+                  "kind": "named",
+                  "name": "R8::Raven"
+                },
+                "columns": [
+                  {
+                    "name": "id",
+                    "type": {
+                      "kind": "character"
+                    },
+                    "always": true
+                  },
+                  {
+                    "name": "site",
+                    "type": {
+                      "kind": "character"
+                    },
+                    "always": true
+                  }
+                ],
+                "known": true
+              }
+            ]
+          },
+          {
+            "name": "c",
+            "absent": false,
+            "values": [
+              {
+                "type": {
+                  "kind": "named",
+                  "name": "lab::Wide"
+                },
+                "columns": [
+                  {
+                    "name": "id",
+                    "type": {
+                      "kind": "character"
+                    },
+                    "always": true
+                  },
+                  {
+                    "name": "dose",
+                    "type": {
+                      "kind": "double"
+                    },
+                    "always": true
+                  },
+                  {
+                    "name": "extra",
+                    "type": null,
+                    "always": true
+                  }
+                ],
+                "known": true
+              }
+            ]
+          },
+          {
+            "name": "d",
+            "absent": false,
+            "values": [
+              {
+                "type": {
+                  "kind": "named",
+                  "name": "R8::Raven"
+                },
+                "columns": [
+                  {
+                    "name": "site",
+                    "type": {
+                      "kind": "character"
+                    },
+                    "always": true
+                  }
+                ],
+                "known": true
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "select-of-any-table-has-the-columns-named",
+      "description": "A selection by name from a table of an unknown type has those columns, of unknown types.",
+      "op": "step_facts",
+      "input": {
+        "$ir": 1,
+        "namespace": "lab",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "any",
+                "type": {
+                  "kind": "dyn",
+                  "trait": "R8::Table"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "generic",
+                    "name": "R8::select"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "any"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "columns",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "value",
+                          "type": {
+                            "kind": "vec",
+                            "element": {
+                              "kind": "character"
+                            }
+                          },
+                          "value": [
+                            "id",
+                            "dose"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "args": {
+          "any": {
+            "type": "lab::Trial",
+            "document": {
+              "$length": 3,
+              "id": [
+                "a",
+                "b",
+                "c"
+              ],
+              "dose": [
+                1.5,
+                2.5,
+                3.5
+              ],
+              "site": [
+                "n",
+                "n",
+                "s"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "steps": [
+          {
+            "name": "a",
+            "absent": false,
+            "values": [
+              {
+                "type": {
+                  "kind": "dyn",
+                  "trait": "R8::Table"
+                },
+                "columns": [
+                  {
+                    "name": "id",
+                    "type": null,
+                    "always": true
+                  },
+                  {
+                    "name": "dose",
+                    "type": null,
+                    "always": true
+                  }
+                ],
+                "known": true
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "drop-keeps-the-type-without-an-optional-column",
+      "description": "A drop of an optional column keeps the type of the table, and that of a required one gives a raven.",
+      "op": "step_facts",
+      "input": {
+        "$ir": 1,
+        "namespace": "lab",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "trial",
+                "type": {
+                  "kind": "named",
+                  "name": "lab::Trial"
+                }
+              },
+              {
+                "name": "wide",
+                "type": {
+                  "kind": "named",
+                  "name": "lab::Wide"
+                }
+              },
+              {
+                "name": "any",
+                "type": {
+                  "kind": "dyn",
+                  "trait": "R8::Table"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "generic",
+                    "name": "R8::drop"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "trial"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "columns",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "value",
+                          "type": {
+                            "kind": "vec",
+                            "element": {
+                              "kind": "character"
+                            }
+                          },
+                          "value": [
+                            "site"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "b",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "generic",
+                    "name": "R8::drop"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "trial"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "columns",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "value",
+                          "type": {
+                            "kind": "vec",
+                            "element": {
+                              "kind": "character"
+                            }
+                          },
+                          "value": [
+                            "dose"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "c",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "generic",
+                    "name": "R8::drop"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "wide"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "columns",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "value",
+                          "type": {
+                            "kind": "vec",
+                            "element": {
+                              "kind": "character"
+                            }
+                          },
+                          "value": [
+                            "id"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "d",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "generic",
+                    "name": "R8::drop"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "any"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "columns",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "value",
+                          "type": {
+                            "kind": "vec",
+                            "element": {
+                              "kind": "character"
+                            }
+                          },
+                          "value": [
+                            "id"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "args": {
+          "trial": {
+            "type": "lab::Trial",
+            "document": {
+              "$length": 3,
+              "id": [
+                "a",
+                "b",
+                "c"
+              ],
+              "dose": [
+                1.5,
+                2.5,
+                3.5
+              ],
+              "site": [
+                "n",
+                "n",
+                "s"
+              ]
+            }
+          },
+          "wide": {
+            "type": "lab::Wide",
+            "document": {
+              "$length": 2,
+              "id": [
+                "a",
+                "b"
+              ],
+              "dose": [
+                1.5,
+                2.5
+              ],
+              "extra": [
+                true,
+                false
+              ]
+            }
+          },
+          "any": {
+            "type": "lab::Trial",
+            "document": {
+              "$length": 3,
+              "id": [
+                "a",
+                "b",
+                "c"
+              ],
+              "dose": [
+                1.5,
+                2.5,
+                3.5
+              ],
+              "site": [
+                "n",
+                "n",
+                "s"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "steps": [
+          {
+            "name": "a",
+            "absent": false,
+            "values": [
+              {
+                "type": {
+                  "kind": "named",
+                  "name": "lab::Trial"
+                },
+                "columns": [
+                  {
+                    "name": "id",
+                    "type": {
+                      "kind": "character"
+                    },
+                    "always": true
+                  },
+                  {
+                    "name": "dose",
+                    "type": {
+                      "kind": "double"
+                    },
+                    "always": true
+                  }
+                ],
+                "known": true
+              }
+            ]
+          },
+          {
+            "name": "b",
+            "absent": false,
+            "values": [
+              {
+                "type": {
+                  "kind": "named",
+                  "name": "R8::Raven"
+                },
+                "columns": [
+                  {
+                    "name": "id",
+                    "type": {
+                      "kind": "character"
+                    },
+                    "always": true
+                  },
+                  {
+                    "name": "site",
+                    "type": {
+                      "kind": "character"
+                    },
+                    "always": false
+                  }
+                ],
+                "known": true
+              }
+            ]
+          },
+          {
+            "name": "c",
+            "absent": false,
+            "values": [
+              {
+                "type": {
+                  "kind": "named",
+                  "name": "R8::Raven"
+                },
+                "columns": [
+                  {
+                    "name": "dose",
+                    "type": {
+                      "kind": "double"
+                    },
+                    "always": true
+                  }
+                ],
+                "known": false
+              }
+            ]
+          },
+          {
+            "name": "d",
+            "absent": false,
+            "values": [
+              {
+                "type": {
+                  "kind": "dyn",
+                  "trait": "R8::Table"
+                },
+                "columns": [],
+                "known": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "each-is-resolved-over-known-columns",
+      "description": "An each() value selects among known columns, and its selection from a table that may lack a column is known at the run.",
+      "op": "step_facts",
+      "input": {
+        "$ir": 1,
+        "namespace": "lab",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "trial",
+                "type": {
+                  "kind": "named",
+                  "name": "lab::Trial"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "generic",
+                    "name": "R8::drop"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "trial"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "columns",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "value",
+                          "type": {
+                            "kind": "vec",
+                            "element": {
+                              "kind": "character"
+                            }
+                          },
+                          "value": [
+                            "site"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "b",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "generic",
+                    "name": "R8::select"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "a"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "columns",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "each",
+                          "expr": {
+                            "each": [
+                              "base_type",
+                              [
+                                "double"
+                              ]
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "c",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "generic",
+                    "name": "R8::drop"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "a"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "columns",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "each",
+                          "expr": {
+                            "each": [
+                              "base_type",
+                              [
+                                "double"
+                              ]
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "d",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "generic",
+                    "name": "R8::select"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "trial"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "columns",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "each",
+                          "expr": {
+                            "each": [
+                              "base_type",
+                              [
+                                "double"
+                              ]
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "args": {
+          "trial": {
+            "type": "lab::Trial",
+            "document": {
+              "$length": 3,
+              "id": [
+                "a",
+                "b",
+                "c"
+              ],
+              "dose": [
+                1.5,
+                2.5,
+                3.5
+              ],
+              "site": [
+                "n",
+                "n",
+                "s"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "steps": [
+          {
+            "name": "a",
+            "absent": false,
+            "values": [
+              {
+                "type": {
+                  "kind": "named",
+                  "name": "lab::Trial"
+                },
+                "columns": [
+                  {
+                    "name": "id",
+                    "type": {
+                      "kind": "character"
+                    },
+                    "always": true
+                  },
+                  {
+                    "name": "dose",
+                    "type": {
+                      "kind": "double"
+                    },
+                    "always": true
+                  }
+                ],
+                "known": true
+              }
+            ]
+          },
+          {
+            "name": "b",
+            "absent": false,
+            "values": [
+              {
+                "type": {
+                  "kind": "named",
+                  "name": "R8::Raven"
+                },
+                "columns": [
+                  {
+                    "name": "dose",
+                    "type": {
+                      "kind": "double"
+                    },
+                    "always": true
+                  }
+                ],
+                "known": true
+              }
+            ]
+          },
+          {
+            "name": "c",
+            "absent": false,
+            "values": [
+              {
+                "type": {
+                  "kind": "named",
+                  "name": "R8::Raven"
+                },
+                "columns": [
+                  {
+                    "name": "id",
+                    "type": {
+                      "kind": "character"
+                    },
+                    "always": true
+                  }
+                ],
+                "known": true
+              }
+            ]
+          },
+          {
+            "name": "d",
+            "absent": false,
+            "values": [
+              {
+                "type": {
+                  "kind": "dyn",
+                  "trait": "R8::Table"
+                },
+                "columns": [],
+                "known": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "columns-of-a-parameter-are-known-at-the-run",
+      "description": "The columns that a parameter names are known at the run.",
+      "op": "step_facts",
+      "input": {
+        "$ir": 1,
+        "namespace": "lab",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "trial",
+                "type": {
+                  "kind": "named",
+                  "name": "lab::Trial"
+                }
+              },
+              {
+                "name": "keys",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "character"
+                  }
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "generic",
+                    "name": "R8::select"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "trial"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "columns",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "keys"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "args": {
+          "trial": {
+            "type": "lab::Trial",
+            "document": {
+              "$length": 3,
+              "id": [
+                "a",
+                "b",
+                "c"
+              ],
+              "dose": [
+                1.5,
+                2.5,
+                3.5
+              ],
+              "site": [
+                "n",
+                "n",
+                "s"
+              ]
+            }
+          },
+          "keys": {
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "document": [
+              "id"
+            ]
+          }
+        }
+      },
+      "expect": {
+        "steps": [
+          {
+            "name": "a",
+            "absent": false,
+            "values": [
+              {
+                "type": {
+                  "kind": "dyn",
+                  "trait": "R8::Table"
+                },
+                "columns": [],
+                "known": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "the-functions-of-select-and-drop",
+      "description": "The functions that the generics call have the rules of their results.",
+      "op": "step_facts",
+      "input": {
+        "$ir": 1,
+        "namespace": "lab",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "trial",
+                "type": {
+                  "kind": "named",
+                  "name": "lab::Trial"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "R8::select_names"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "trial"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "columns",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "value",
+                          "type": {
+                            "kind": "vec",
+                            "element": {
+                              "kind": "character"
+                            }
+                          },
+                          "value": [
+                            "id"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "b",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "R8::drop_names"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "trial"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "columns",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "value",
+                          "type": {
+                            "kind": "vec",
+                            "element": {
+                              "kind": "character"
+                            }
+                          },
+                          "value": [
+                            "site"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "args": {
+          "trial": {
+            "type": "lab::Trial",
+            "document": {
+              "$length": 3,
+              "id": [
+                "a",
+                "b",
+                "c"
+              ],
+              "dose": [
+                1.5,
+                2.5,
+                3.5
+              ],
+              "site": [
+                "n",
+                "n",
+                "s"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "steps": [
+          {
+            "name": "a",
+            "absent": false,
+            "values": [
+              {
+                "type": {
+                  "kind": "named",
+                  "name": "R8::Raven"
+                },
+                "columns": [
+                  {
+                    "name": "id",
+                    "type": {
+                      "kind": "character"
+                    },
+                    "always": true
+                  }
+                ],
+                "known": true
+              }
+            ]
+          },
+          {
+            "name": "b",
+            "absent": false,
+            "values": [
+              {
+                "type": {
+                  "kind": "named",
+                  "name": "lab::Trial"
+                },
+                "columns": [
+                  {
+                    "name": "id",
+                    "type": {
+                      "kind": "character"
+                    },
+                    "always": true
+                  },
+                  {
+                    "name": "dose",
+                    "type": {
+                      "kind": "double"
+                    },
+                    "always": true
+                  }
+                ],
+                "known": true
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "map-over-items-gives-the-type-of-the-function",
+      "description": "A map over a vector gives a sequence of the return type of its function.",
+      "op": "step_facts",
+      "input": {
+        "$ir": 1,
+        "namespace": "lab",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "xs",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "double"
+                  }
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "generic",
+                    "name": "R8::map"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "xs"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "f",
+                      "value": {
+                        "kind": "function",
+                        "name": "lab::halve"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "args": {
+          "xs": {
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "double"
+              }
+            },
+            "document": [
+              1.0,
+              2.0
+            ]
+          }
+        }
+      },
+      "expect": {
+        "steps": [
+          {
+            "name": "a",
+            "absent": false,
+            "values": [
+              {
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "option",
+                    "inner": {
+                      "kind": "double"
+                    }
+                  }
+                },
+                "columns": [],
+                "known": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "map-over-a-table-gives-the-keys-and-the-columns",
+      "description": "A map over a table is a raven of the keys and of a value of the function for each other column.",
+      "op": "step_facts",
+      "input": {
+        "$ir": 1,
+        "namespace": "lab",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "trial",
+                "type": {
+                  "kind": "named",
+                  "name": "lab::Trial"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "generic",
+                    "name": "R8::select"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "trial"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "columns",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "value",
+                          "type": {
+                            "kind": "vec",
+                            "element": {
+                              "kind": "character"
+                            }
+                          },
+                          "value": [
+                            "site",
+                            "dose"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "b",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "generic",
+                    "name": "R8::map"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "a"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "f",
+                      "value": {
+                        "kind": "function",
+                        "name": "lab::mean_of"
+                      }
+                    },
+                    {
+                      "name": "by",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "value",
+                          "type": {
+                            "kind": "vec",
+                            "element": {
+                              "kind": "character"
+                            }
+                          },
+                          "value": [
+                            "site"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "c",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "generic",
+                    "name": "R8::select"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "trial"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "columns",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "value",
+                          "type": {
+                            "kind": "vec",
+                            "element": {
+                              "kind": "character"
+                            }
+                          },
+                          "value": [
+                            "dose"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "d",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "generic",
+                    "name": "R8::map"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "c"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "f",
+                      "value": {
+                        "kind": "function",
+                        "name": "lab::mean_of"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "args": {
+          "trial": {
+            "type": "lab::Trial",
+            "document": {
+              "$length": 3,
+              "id": [
+                "a",
+                "b",
+                "c"
+              ],
+              "dose": [
+                1.5,
+                2.5,
+                3.5
+              ],
+              "site": [
+                "n",
+                "n",
+                "s"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "steps": [
+          {
+            "name": "a",
+            "absent": false,
+            "values": [
+              {
+                "type": {
+                  "kind": "named",
+                  "name": "R8::Raven"
+                },
+                "columns": [
+                  {
+                    "name": "site",
+                    "type": {
+                      "kind": "character"
+                    },
+                    "always": true
+                  },
+                  {
+                    "name": "dose",
+                    "type": {
+                      "kind": "double"
+                    },
+                    "always": true
+                  }
+                ],
+                "known": true
+              }
+            ]
+          },
+          {
+            "name": "b",
+            "absent": false,
+            "values": [
+              {
+                "type": {
+                  "kind": "named",
+                  "name": "R8::Raven"
+                },
+                "columns": [
+                  {
+                    "name": "site",
+                    "type": {
+                      "kind": "character"
+                    },
+                    "always": true
+                  },
+                  {
+                    "name": "dose",
+                    "type": {
+                      "kind": "option",
+                      "inner": {
+                        "kind": "double",
+                        "infinite": true,
+                        "nan": true
+                      }
+                    },
+                    "always": true
+                  }
+                ],
+                "known": true
+              }
+            ]
+          },
+          {
+            "name": "c",
+            "absent": false,
+            "values": [
+              {
+                "type": {
+                  "kind": "named",
+                  "name": "R8::Raven"
+                },
+                "columns": [
+                  {
+                    "name": "dose",
+                    "type": {
+                      "kind": "double"
+                    },
+                    "always": true
+                  }
+                ],
+                "known": true
+              }
+            ]
+          },
+          {
+            "name": "d",
+            "absent": false,
+            "values": [
+              {
+                "type": {
+                  "kind": "named",
+                  "name": "R8::Raven"
+                },
+                "columns": [
+                  {
+                    "name": "dose",
+                    "type": {
+                      "kind": "option",
+                      "inner": {
+                        "kind": "double",
+                        "infinite": true,
+                        "nan": true
+                      }
+                    },
+                    "always": true
+                  }
+                ],
+                "known": true
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "other-verbs-have-their-declared-type",
+      "description": "A verb without a rule of its result gives any table.",
+      "op": "step_facts",
+      "input": {
+        "$ir": 1,
+        "namespace": "lab",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "trial",
+                "type": {
+                  "kind": "named",
+                  "name": "lab::Trial"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "R8::rename"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "trial"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "from",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "value",
+                          "type": {
+                            "kind": "vec",
+                            "element": {
+                              "kind": "character"
+                            }
+                          },
+                          "value": [
+                            "site"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "to",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "value",
+                          "type": {
+                            "kind": "vec",
+                            "element": {
+                              "kind": "character"
+                            }
+                          },
+                          "value": [
+                            "place"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "b",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "R8::clean_names"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "trial"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "args": {
+          "trial": {
+            "type": "lab::Trial",
+            "document": {
+              "$length": 3,
+              "id": [
+                "a",
+                "b",
+                "c"
+              ],
+              "dose": [
+                1.5,
+                2.5,
+                3.5
+              ],
+              "site": [
+                "n",
+                "n",
+                "s"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "steps": [
+          {
+            "name": "a",
+            "absent": false,
+            "values": [
+              {
+                "type": {
+                  "kind": "dyn",
+                  "trait": "R8::Table"
+                },
+                "columns": [],
+                "known": false
+              }
+            ]
+          },
+          {
+            "name": "b",
+            "absent": false,
+            "values": [
+              {
+                "type": {
+                  "kind": "dyn",
+                  "trait": "R8::Table"
+                },
+                "columns": [],
+                "known": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-field-and-a-column-have-their-types",
+      "description": "A field of a struct has its declared type, and a column is a sequence of its cells.",
+      "op": "step_facts",
+      "input": {
+        "$ir": 1,
+        "namespace": "lab",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "trial",
+                "type": {
+                  "kind": "named",
+                  "name": "lab::Trial"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "r",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "lab::report"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "trial"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "R8::filter"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "r",
+                          "rows"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "rule",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "rule",
+                          "rule": {
+                            "invariant": {
+                              ">": [
+                                {
+                                  "val": [
+                                    "dose"
+                                  ]
+                                },
+                                2
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "m",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "generic",
+                    "name": "R8::map"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "trial",
+                          "dose"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "f",
+                      "value": {
+                        "kind": "function",
+                        "name": "lab::halve"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "args": {
+          "trial": {
+            "type": "lab::Trial",
+            "document": {
+              "$length": 3,
+              "id": [
+                "a",
+                "b",
+                "c"
+              ],
+              "dose": [
+                1.5,
+                2.5,
+                3.5
+              ],
+              "site": [
+                "n",
+                "n",
+                "s"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "steps": [
+          {
+            "name": "r",
+            "absent": false,
+            "values": [
+              {
+                "type": {
+                  "kind": "named",
+                  "name": "lab::Report"
+                },
+                "columns": [],
+                "known": false
+              }
+            ]
+          },
+          {
+            "name": "a",
+            "absent": false,
+            "values": [
+              {
+                "type": {
+                  "kind": "named",
+                  "name": "lab::Trial"
+                },
+                "columns": [
+                  {
+                    "name": "id",
+                    "type": {
+                      "kind": "character"
+                    },
+                    "always": true
+                  },
+                  {
+                    "name": "dose",
+                    "type": {
+                      "kind": "double"
+                    },
+                    "always": true
+                  },
+                  {
+                    "name": "site",
+                    "type": {
+                      "kind": "character"
+                    },
+                    "always": false
+                  }
+                ],
+                "known": true
+              }
+            ]
+          },
+          {
+            "name": "m",
+            "absent": false,
+            "values": [
+              {
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "option",
+                    "inner": {
+                      "kind": "double"
+                    }
+                  }
+                },
+                "columns": [],
+                "known": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "each-side-of-a-condition-has-its-facts",
+      "description": "A step under a condition has a value for each side, once where they agree, and is absent without an `else`.",
+      "op": "step_facts",
+      "input": {
+        "$ir": 1,
+        "namespace": "lab",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "trial",
+                "type": {
+                  "kind": "named",
+                  "name": "lab::Trial"
+                }
+              },
+              {
+                "name": "on",
+                "type": {
+                  "kind": "logical"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "if",
+                  "condition": {
+                    "==": [
+                      {
+                        "val": [
+                          "on"
+                        ]
+                      },
+                      true
+                    ]
+                  },
+                  "then": {
+                    "kind": "call",
+                    "callee": {
+                      "kind": "generic",
+                      "name": "R8::select"
+                    },
+                    "args": [
+                      {
+                        "name": "x",
+                        "value": {
+                          "kind": "source",
+                          "path": [
+                            "trial"
+                          ]
+                        }
+                      },
+                      {
+                        "name": "columns",
+                        "value": {
+                          "kind": "constant",
+                          "constant": {
+                            "kind": "value",
+                            "type": {
+                              "kind": "vec",
+                              "element": {
+                                "kind": "character"
+                              }
+                            },
+                            "value": [
+                              "id"
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "otherwise": {
+                    "kind": "call",
+                    "callee": {
+                      "kind": "generic",
+                      "name": "R8::select"
+                    },
+                    "args": [
+                      {
+                        "name": "x",
+                        "value": {
+                          "kind": "source",
+                          "path": [
+                            "trial"
+                          ]
+                        }
+                      },
+                      {
+                        "name": "columns",
+                        "value": {
+                          "kind": "constant",
+                          "constant": {
+                            "kind": "value",
+                            "type": {
+                              "kind": "vec",
+                              "element": {
+                                "kind": "character"
+                              }
+                            },
+                            "value": [
+                              "dose"
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "b",
+                "value": {
+                  "kind": "if",
+                  "condition": {
+                    "==": [
+                      {
+                        "val": [
+                          "on"
+                        ]
+                      },
+                      true
+                    ]
+                  },
+                  "then": {
+                    "kind": "call",
+                    "callee": {
+                      "kind": "function",
+                      "name": "R8::filter"
+                    },
+                    "args": [
+                      {
+                        "name": "x",
+                        "value": {
+                          "kind": "source",
+                          "path": [
+                            "trial"
+                          ]
+                        }
+                      },
+                      {
+                        "name": "rule",
+                        "value": {
+                          "kind": "constant",
+                          "constant": {
+                            "kind": "rule",
+                            "rule": {
+                              "invariant": {
+                                ">": [
+                                  {
+                                    "val": [
+                                      "dose"
+                                    ]
+                                  },
+                                  2
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "otherwise": {
+                    "kind": "call",
+                    "callee": {
+                      "kind": "function",
+                      "name": "R8::filter"
+                    },
+                    "args": [
+                      {
+                        "name": "x",
+                        "value": {
+                          "kind": "source",
+                          "path": [
+                            "trial"
+                          ]
+                        }
+                      },
+                      {
+                        "name": "rule",
+                        "value": {
+                          "kind": "constant",
+                          "constant": {
+                            "kind": "rule",
+                            "rule": {
+                              "invariant": {
+                                ">": [
+                                  {
+                                    "val": [
+                                      "dose"
+                                    ]
+                                  },
+                                  2
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "c",
+                "value": {
+                  "kind": "if",
+                  "condition": {
+                    "==": [
+                      {
+                        "val": [
+                          "on"
+                        ]
+                      },
+                      true
+                    ]
+                  },
+                  "then": {
+                    "kind": "call",
+                    "callee": {
+                      "kind": "function",
+                      "name": "R8::filter"
+                    },
+                    "args": [
+                      {
+                        "name": "x",
+                        "value": {
+                          "kind": "source",
+                          "path": [
+                            "trial"
+                          ]
+                        }
+                      },
+                      {
+                        "name": "rule",
+                        "value": {
+                          "kind": "constant",
+                          "constant": {
+                            "kind": "rule",
+                            "rule": {
+                              "invariant": {
+                                ">": [
+                                  {
+                                    "val": [
+                                      "dose"
+                                    ]
+                                  },
+                                  2
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "name": "d",
+                "value": {
+                  "kind": "if",
+                  "condition": {
+                    "==": [
+                      {
+                        "val": [
+                          "on"
+                        ]
+                      },
+                      true
+                    ]
+                  },
+                  "then": {
+                    "kind": "earlier",
+                    "path": [
+                      "c"
+                    ]
+                  },
+                  "otherwise": {
+                    "kind": "earlier",
+                    "path": [
+                      "a"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "args": {
+          "trial": {
+            "type": "lab::Trial",
+            "document": {
+              "$length": 3,
+              "id": [
+                "a",
+                "b",
+                "c"
+              ],
+              "dose": [
+                1.5,
+                2.5,
+                3.5
+              ],
+              "site": [
+                "n",
+                "n",
+                "s"
+              ]
+            }
+          },
+          "on": {
+            "type": {
+              "kind": "logical"
+            },
+            "document": true
+          }
+        }
+      },
+      "expect": {
+        "steps": [
+          {
+            "name": "a",
+            "absent": false,
+            "values": [
+              {
+                "type": {
+                  "kind": "named",
+                  "name": "R8::Raven"
+                },
+                "columns": [
+                  {
+                    "name": "id",
+                    "type": {
+                      "kind": "character"
+                    },
+                    "always": true
+                  }
+                ],
+                "known": true
+              },
+              {
+                "type": {
+                  "kind": "named",
+                  "name": "R8::Raven"
+                },
+                "columns": [
+                  {
+                    "name": "dose",
+                    "type": {
+                      "kind": "double"
+                    },
+                    "always": true
+                  }
+                ],
+                "known": true
+              }
+            ]
+          },
+          {
+            "name": "b",
+            "absent": false,
+            "values": [
+              {
+                "type": {
+                  "kind": "named",
+                  "name": "lab::Trial"
+                },
+                "columns": [
+                  {
+                    "name": "id",
+                    "type": {
+                      "kind": "character"
+                    },
+                    "always": true
+                  },
+                  {
+                    "name": "dose",
+                    "type": {
+                      "kind": "double"
+                    },
+                    "always": true
+                  },
+                  {
+                    "name": "site",
+                    "type": {
+                      "kind": "character"
+                    },
+                    "always": false
+                  }
+                ],
+                "known": true
+              }
+            ]
+          },
+          {
+            "name": "c",
+            "absent": true,
+            "values": [
+              {
+                "type": {
+                  "kind": "named",
+                  "name": "lab::Trial"
+                },
+                "columns": [
+                  {
+                    "name": "id",
+                    "type": {
+                      "kind": "character"
+                    },
+                    "always": true
+                  },
+                  {
+                    "name": "dose",
+                    "type": {
+                      "kind": "double"
+                    },
+                    "always": true
+                  },
+                  {
+                    "name": "site",
+                    "type": {
+                      "kind": "character"
+                    },
+                    "always": false
+                  }
+                ],
+                "known": true
+              }
+            ]
+          },
+          {
+            "name": "d",
+            "absent": true,
+            "values": [
+              {
+                "type": {
+                  "kind": "named",
+                  "name": "lab::Trial"
+                },
+                "columns": [
+                  {
+                    "name": "id",
+                    "type": {
+                      "kind": "character"
+                    },
+                    "always": true
+                  },
+                  {
+                    "name": "dose",
+                    "type": {
+                      "kind": "double"
+                    },
+                    "always": true
+                  },
+                  {
+                    "name": "site",
+                    "type": {
+                      "kind": "character"
+                    },
+                    "always": false
+                  }
+                ],
+                "known": true
+              },
+              {
+                "type": {
+                  "kind": "named",
+                  "name": "R8::Raven"
+                },
+                "columns": [
+                  {
+                    "name": "id",
+                    "type": {
+                      "kind": "character"
+                    },
+                    "always": true
+                  }
+                ],
+                "known": true
+              },
+              {
+                "type": {
+                  "kind": "named",
+                  "name": "R8::Raven"
+                },
+                "columns": [
+                  {
+                    "name": "dose",
+                    "type": {
+                      "kind": "double"
+                    },
+                    "always": true
+                  }
+                ],
+                "known": true
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

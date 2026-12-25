@@ -9,6 +9,7 @@
 use super::body_fault::{
     BodyFault as Fault, Misplaced, NoSource, NoStep, Place, Requires, Site, Written,
 };
+use super::produced::ResultRule;
 use crate::diagnostic::relations::Unmatched;
 use crate::ir::check::DeclError;
 use crate::ir::decl::{FieldDef, MethodDef, ParamDef, TraitDef, VariantKind};
@@ -16,6 +17,7 @@ use crate::ir::decl_error::DeclErrorKind;
 use crate::ir::document::TypeDef;
 use crate::ir::{Callee, FieldPath, FieldType, Logic};
 use crate::name::{Name, QualifiedName, nearest};
+use crate::registry::result_rule;
 use crate::rules::TypeLookup;
 
 /// A line of a workflow's body; `C` is the host's value of a constant.
@@ -292,11 +294,6 @@ pub(crate) enum ReadArgument<'a, C> {
     Named(Vec<(Box<str>, ReadArgument<'a, C>)>),
 }
 
-/// The generics of R8 without a return type whose result follows from their
-/// arguments. They are named here because no declaration holds the rule of
-/// its result; a rule beside each declaration takes the place of this list.
-const COMPUTED_RESULT: [&str; 3] = ["map", "select", "drop"];
-
 /// What a step calls, with the parameters that its arguments match.
 pub(super) struct Target<'a> {
     /// `None` for `question()`.
@@ -460,16 +457,17 @@ fn target<'a>(found: &Found, lookup: &'a dyn TypeLookup) -> Result<Target<'a>, N
 
 /// The target of the generic of the method `m` in the namespace `ns`.
 fn method_target<'a>(ns: &Name, m: &'a MethodDef) -> Result<Target<'a>, NoStep> {
-    let method = m.name.as_str();
-    let computed = ns.as_str() == "R8" && COMPUTED_RESULT.contains(&method);
-    if m.return_type.is_none() && !computed {
-        return Err(NoStep::NoReturnType);
-    }
     // The method's identifier names one method of the namespace, where the
     // trait's name may stand for several.
     let id = Name::new(m.name.host_identifier()).map_err(|_| NoStep::NoFunction)?;
-    let callee = Callee::Generic(QualifiedName::new(ns.clone(), id));
-    let function = format!("{ns}::{method}");
+    let generic = QualifiedName::new(ns.clone(), id);
+    // A generic of R8 without a return type may state how its result follows
+    // from its arguments.
+    if m.return_type.is_none() && result_rule(&generic) == ResultRule::Declared {
+        return Err(NoStep::NoReturnType);
+    }
+    let callee = Callee::Generic(generic);
+    let function = format!("{ns}::{}", m.name.as_str());
     Ok(Target::of_params(callee, function, &m.params, m.positional))
 }
 
