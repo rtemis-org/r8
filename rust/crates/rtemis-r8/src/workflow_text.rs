@@ -1,6 +1,6 @@
 //! The text of a workflow, as lines of spans with roles ([`crate::text`]): its
 //! header, its call, its parameters and its result, as those of a typed
-//! function, and its steps. One reading of a step ([`steps`]) gives its text to
+//! function, and its steps. One reading of a step (`steps`) gives its text to
 //! every form: its lines in the print, its one line in the print of a long
 //! workflow, and the count of the header's line.
 //!
@@ -765,7 +765,7 @@ impl HeldWorkflow {
     }
 
     /// `syntax -> flowchart`: the workflow as a Mermaid flowchart
-    /// ([`mermaid`]).
+    /// (`mermaid`).
     pub fn mermaid(&self, s: &dyn Syntax) -> String {
         let last = self.def.steps.last().map(|l| l.name.as_str());
         let params: Vec<&str> = self.def.params.iter().map(ParamDef::name).collect();
