@@ -5,7 +5,9 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use rtemis_r8::Error;
-use rtemis_r8::access::{ColumnFacts, base64_decode};
+use rtemis_r8::access::ColumnFacts;
+#[cfg(feature = "parquet")]
+use rtemis_r8::access::base64_decode;
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::declared::of_columns;
 use rtemis_r8::diagnostic::{Diagnostic, Object, Received};

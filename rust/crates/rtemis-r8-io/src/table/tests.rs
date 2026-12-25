@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use rtemis_r8::file::Replacement;
 use rtemis_r8::ir::build;
 use rtemis_r8::ir::{ColumnDef, FieldDef, FieldType, TableDef, TypeDef};
 use rtemis_r8::memory::MemoryLimit;
@@ -9,6 +10,7 @@ use rtemis_r8::registry::Registry;
 use rtemis_r8::table::owned::OwnedView;
 
 use super::*;
+use crate::descriptor::path_beside;
 
 /// A new empty directory, which its drop removes.
 struct Dir(PathBuf);
@@ -508,6 +510,46 @@ fn a_write_with_a_descriptor_writes_both_files_or_none() {
     write_table(&x, &path, &o()).unwrap();
     write_table(&x, &path, &o().overwrite(true)).unwrap();
     assert!(read(&path, None, options()).is_ok());
+}
+
+/// Where the descriptor's place fails after the cells have theirs, the new cells stand
+/// alone, or beside the descriptor of an earlier write, which a read refuses them by; the
+/// error states which.
+#[test]
+fn a_descriptor_without_its_place_is_stated_with_what_stands_beside_the_cells() {
+    let dir = Dir::new("unplaced");
+    let place = |path: &Path, overwrite: bool| {
+        let new = |target: &Path| Replacement::open(target, overwrite).unwrap().1;
+        let cells = new(path);
+        std::fs::write(cells.path(), "id\n1\n").unwrap();
+        let descriptor = new(Path::new(&path_beside(path.to_str().unwrap())));
+        std::fs::remove_file(descriptor.path()).unwrap();
+        let refused = write::placed(cells, Some(descriptor), path, "x.csv").unwrap_err();
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "id\n1\n");
+        refused.diagnostic(&Neutral)
+    };
+    let alone = "  `x.csv` is written, without its descriptor.";
+    let path = dir.0.join("new.csv");
+    let d = place(&path, false);
+    assert_eq!(d.code, "file_not_written");
+    assert!(d.headline.starts_with("`x.csv.r8h` is not written: "));
+    assert_eq!(d.detail.as_deref(), Some(alone));
+    assert_eq!(d.suggestions.len(), 1);
+    assert!(!dir.0.join("new.csv.r8h").exists());
+    assert!(read(&path, None, options()).is_ok());
+
+    let (_, path) = described(&dir, "old.csv");
+    let d = place(&path, true);
+    let kept = "\n  The earlier `x.csv.r8h` is still beside it: a read of `x.csv` uses the column types in it, and refuses the file where its cells are not those that it describes.";
+    assert_eq!(d.detail, Some(format!("{alone}{kept}")));
+    let refused = read(&path, None, options()).unwrap_err();
+    assert_eq!(refused.code(), "descriptor_columns");
+    let files = std::fs::read_dir(&dir.0).unwrap();
+    assert!(
+        files
+            .flatten()
+            .all(|f| !f.file_name().to_string_lossy().ends_with(".tmp"))
+    );
 }
 
 /// A file that exists stays unless the call replaces it, and a descriptor of an

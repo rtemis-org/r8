@@ -818,6 +818,36 @@ pub fn descriptor_kept(file: &str, descriptor: &str, caller: &str, format: Forma
     .checked()
 }
 
+/// The record of `state`, a descriptor that a write does not place after it placed the
+/// cells of `file`: the cells are written, and, where `kept`, the `.r8h` file that the
+/// write leaves beside them, which a read of `file` takes.
+///
+/// ```text
+/// `visits.csv.r8h` is not written: Permission denied. [file_not_written]
+///   `visits.csv` is written, without its descriptor.
+///   The earlier `visits.csv.r8h` is still beside it: a read of `visits.csv` uses the column types in it, and refuses the file where its cells are not those that it describes.
+///   Suggestion: overwrite = true in the call writes both files again
+/// ```
+pub(crate) fn descriptor_not_placed(
+    state: &rtemis_r8::file::NotWritten,
+    file: &str,
+    kept: bool,
+    s: &dyn rtemis_r8::problem::Syntax,
+) -> Diagnostic {
+    let mut d = state.record(Some(file), s);
+    if kept {
+        let descriptor = crate::descriptor::path_beside(file);
+        d.detail.get_or_insert_default().push_str(&format!(
+            "\n  The earlier `{descriptor}` is still beside it: a read of `{file}` uses the column types in it, and refuses the file where its cells are not those that it describes."
+        ));
+    }
+    d.suggestions = vec![Suggestion::words(format!(
+        "overwrite = {} in the call writes both files again",
+        s.call(&CallExpr::Logical(true))
+    ))];
+    d
+}
+
 /// The message of a value of `recode_in` of another type than its column's,
 /// without a final period.
 pub fn recode_of_another_type(text: &str, column: &str) -> String {

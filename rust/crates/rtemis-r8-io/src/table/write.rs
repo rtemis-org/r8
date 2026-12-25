@@ -4,6 +4,7 @@ use std::io::{BufWriter, Write};
 use std::path::Path;
 
 use rtemis_r8::Error;
+#[cfg(feature = "parquet")]
 use rtemis_r8::access::base64_encode;
 use rtemis_r8::canonical::{date_text, datetime_text};
 use rtemis_r8::diagnostic::{Object, Received};
@@ -11,13 +12,15 @@ use rtemis_r8::file::{
     DescriptorWritten, NotWritten, Replacement, WriteError, check, write_message,
 };
 use rtemis_r8::problem::Syntax;
-use rtemis_r8::r8d::{Described, describe, key_message};
+#[cfg(feature = "parquet")]
+use rtemis_r8::r8d::Described;
+use rtemis_r8::r8d::{describe, key_message};
 use rtemis_r8::table::owned::{Notes, OwnedColumn, OwnedView, Settings, Table, Worded};
 
 use super::file_refused;
 use crate::descriptor::path_beside;
 use crate::format::{Access, FileForm, FormArguments, Format, file_form};
-use crate::message::descriptor_kept;
+use crate::message::{descriptor_kept, descriptor_not_placed};
 use crate::records::text;
 use crate::{Cells, MISSING_DATETIME, MISSING_INTEGER, is_missing_double, number_text, write};
 
@@ -168,14 +171,7 @@ fn written(
             .map_err(|e| refused(WriteError::Io(beside.to_path_buf(), e.to_string())))?;
         new_beside = Some(new);
     }
-    let size = new.place().map_err(refused)?;
-    // The cells have their place, which the refusal of the descriptor's states.
-    let descriptor_size = new_beside.map(Replacement::place).transpose();
-    let descriptor_size = descriptor_size.map_err(|e| {
-        let state = NotWritten::of(&e, |_| path_beside(label));
-        let label = label.to_string();
-        Worded::new(move |s| state.record(Some(&label), s))
-    })?;
+    let (size, descriptor_size) = placed(new, new_beside, path, label)?;
     let mut notes = Notes::default();
     if let Some(large) =
         (described.as_ref().filter(|_| is_parquet)).and_then(|d| key_message(label, FUNCTION, d))
@@ -201,6 +197,30 @@ fn written(
         notes.worded.push(Worded::new(kept));
     }
     Ok(notes)
+}
+
+/// Puts the new file `cells` in the place of `path`, which messages name `label`, then
+/// that of its descriptor beside it, and gives their sizes. Where the descriptor's place
+/// fails, the cells have theirs: the refusal states it, and the descriptor that this
+/// write leaves beside them, which a read of the cells takes.
+pub(super) fn placed(
+    cells: Replacement,
+    descriptor: Option<Replacement>,
+    path: &Path,
+    label: &str,
+) -> Result<(u64, Option<u64>), Worded> {
+    let size = cells.place().map_err(|e| {
+        let state = NotWritten::of(&e, |_| label.to_string());
+        Worded::new(move |s| state.record(None, s))
+    })?;
+    let descriptor_size = descriptor.map(Replacement::place).transpose();
+    let descriptor_size = descriptor_size.map_err(|e| {
+        let state = NotWritten::of(&e, |_| path_beside(label));
+        let kept = Path::new(&path_beside(&path.to_string_lossy())).exists();
+        let label = label.to_string();
+        Worded::new(move |s| descriptor_not_placed(&state, &label, kept, s))
+    })?;
+    Ok((size, descriptor_size))
 }
 
 /// The cells of a column of the core, each with the text that every host writes.
