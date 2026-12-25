@@ -166,6 +166,19 @@ pub(crate) fn find_at<'n>(
     index.find(name, name_at).first()
 }
 
+/// The first position of each of `asked` among `len` names, the one at `i` named
+/// `name_at(i)`, in time linear in both.
+pub(crate) fn places<'n, 'c>(
+    len: usize,
+    name_at: impl Fn(usize) -> &'n str,
+    asked: impl Iterator<Item = &'c str>,
+) -> Vec<Option<usize>> {
+    let index = NameIndex::new(len);
+    asked
+        .map(|name| index.find(name, &name_at).first())
+        .collect()
+}
+
 /// The column of `columns`, the declared columns that `index` indexes, whose
 /// name is `name`, the name of the column at `at` of a value: the one at `at`
 /// where it has the name, by one comparison, and otherwise by one lookup. A walk
@@ -607,6 +620,15 @@ mod tests {
             );
             assert!(found[6..].iter().all(|f| *f == Some(Found::Absent)));
         }
+    }
+
+    #[test]
+    fn many_names_are_placed_in_time_linear_in_them() {
+        crate::wide::assert_names_linear(|names| {
+            let asked: Vec<String> = (0..names.len()).map(|i| format!("c{i}")).collect();
+            let at = places(names.len(), |i| names.at(i), asked.iter().map(|n| &**n));
+            assert!(at.into_iter().eq((0..names.len()).map(Some)));
+        });
     }
 
     #[test]

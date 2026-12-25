@@ -35,7 +35,7 @@ use crate::metadata::{
     ColumnKind, Part as ColumnPart, TableMetadata, column_order, is_default, retarget_facts,
 };
 use crate::name::{Name, QualifiedName};
-use crate::name_index::NameIndex;
+use crate::name_index::{self, NameIndex};
 use crate::problem::Syntax;
 use crate::rules::rule_reads;
 use crate::table::facts::{Fact, Statement, changed_facts};
@@ -236,6 +236,56 @@ struct Table<'a> {
     held_type: &'a dyn Fn(usize) -> Option<FieldType>,
 }
 
+/// The facts that a call drops from the columns of a table, the first of the
+/// result, whose sources there are `columns`: `meta` holds the facts of the table
+/// and of the result, and `name_at` gives the name of a column. The call gives the
+/// columns `changed` new cells, `converts` states whether it converts the given
+/// column at a position, and `(count, statement)` its statements, each the column
+/// and the fact, which it drops itself.
+fn lost_facts<'n, 's>(
+    columns: &[Source],
+    meta: (&TableMetadata, &TableMetadata),
+    name_at: &dyn Fn(usize) -> Cow<'n, str>,
+    changed: &HashSet<&str>,
+    converts: &dyn Fn(usize) -> bool,
+    (count, statement): (usize, &dyn Fn(usize) -> (&'s str, Fact)),
+) -> Vec<DroppedFacts> {
+    let restated: HashSet<(&str, &str)> = (0..count)
+        .map(statement)
+        .map(|(column, fact)| (column, fact.name()))
+        .collect();
+    let mut dropped = Vec::new();
+    // The result holds the columns of the table first, each at its place, so a
+    // column that the call writes is known by its position.
+    for (i, source) in columns.iter().enumerate() {
+        let Some(held) = meta.0.facts(i) else {
+            continue;
+        };
+        let read = |t: &str| changed.contains(t);
+        if matches!(source, Source::X(_)) && !held.of.as_deref().is_some_and(read) {
+            continue;
+        }
+        let name = name_at(i);
+        let lost: Vec<(Fact, String)> = changed_facts(&name, Some(held), meta.1.facts(i))
+            .filter(|c| c.after.is_none())
+            .filter(|c| !restated.contains(&(c.column, c.fact.name())))
+            .filter_map(|c| Some((c.fact, c.before?.to_string())))
+            .collect();
+        if !lost.is_empty() {
+            dropped.push(DroppedFacts {
+                column: name.to_string(),
+                loss: match *source {
+                    Source::X(_) => Loss::OfReplaced,
+                    Source::Given(j) if converts(j) => Loss::Converted,
+                    Source::Given(_) => Loss::Replaced,
+                },
+                facts: lost,
+            });
+        }
+    }
+    dropped
+}
+
 /// The place of each given column in the result.
 struct Placed {
     /// The source of each column of the result.
@@ -429,38 +479,16 @@ pub fn assign<'m, 'n>(
                 AssignCall::Set { statements, .. } => statements,
                 _ => &[],
             };
-            let restated: HashSet<(&str, &str)> = statements
-                .iter()
-                .map(|s| (s.column.as_str(), s.fact.name()))
-                .collect();
-            // The result holds the columns of `x` first, each at its place, so
-            // a column that the call writes is known by its position.
-            for (i, source) in columns.iter().enumerate().take(width) {
-                let Some(held) = meta.facts(i) else {
-                    continue;
-                };
-                let read = |t: &str| changed.contains(t);
-                if matches!(source, Source::X(_)) && !held.of.as_deref().is_some_and(read) {
-                    continue;
-                }
-                let name = name_at(i);
-                let lost: Vec<(Fact, String)> = changed_facts(&name, Some(held), composed.facts(i))
-                    .filter(|c| c.after.is_none())
-                    .filter(|c| !restated.contains(&(c.column, c.fact.name())))
-                    .filter_map(|c| Some((c.fact, c.before?.to_string())))
-                    .collect();
-                if !lost.is_empty() {
-                    dropped.columns.push(DroppedFacts {
-                        column: name.to_string(),
-                        loss: match *source {
-                            Source::X(_) => Loss::OfReplaced,
-                            Source::Given(j) if given[j].converts => Loss::Converted,
-                            Source::Given(_) => Loss::Replaced,
-                        },
-                        facts: lost,
-                    });
-                }
-            }
+            let stated = |i: usize| (statements[i].column.as_str(), statements[i].fact);
+            let result = &composed;
+            dropped.columns = lost_facts(
+                &columns[..width],
+                (meta, result),
+                name_at,
+                &changed,
+                &|j| given[j].converts,
+                (statements.len(), &stated),
+            );
             if !dropped.is_empty() && matches!(mode, Mode::Set(_)) {
                 dropped.function = Some("R8::set".to_string());
             }
@@ -682,7 +710,8 @@ fn described(
         return Err(kind_problems);
     }
     let pending: HashSet<&str> = pending.iter().map(|g| g.name).collect();
-    let part = part_of(t, given, &placed, &stored_types, &pending)?;
+    let computes = |name: &str| pending.contains(name);
+    let part = part_of(t, given, &placed, &stored_types, &computes)?;
     Ok(Described {
         placed,
         part,
@@ -693,20 +722,19 @@ fn described(
 /// The part of the result that its check reads: the given columns, at their
 /// places `placed`, with the rules that read them, the type's and the
 /// table's own, and the columns that those rules read. A rule that reads a
-/// column of `pending` is left out.
+/// column of which `pending` holds is left out.
 fn part_of(
     t: &Table<'_>,
     given: &[GivenColumn<'_>],
     placed: &Placed,
     stored_types: &[Option<FieldType>],
-    pending: &HashSet<&str>,
+    pending: &dyn Fn(&str) -> bool,
 ) -> Result<Part, Vec<ValueError>> {
     let (def, meta) = (t.def, t.meta);
     let Placed { columns, at } = placed;
     let changed: HashSet<&str> = given.iter().map(|g| g.name).collect();
     let reads_changed = |of: &[String]| {
-        of.iter().any(|n| changed.contains(n.as_str()))
-            && !of.iter().any(|n| pending.contains(n.as_str()))
+        of.iter().any(|n| changed.contains(n.as_str())) && !of.iter().any(|n| pending(n))
     };
     let mut rules = Vec::new();
     let mut own = Vec::new();
@@ -754,12 +782,14 @@ fn part_of(
     // the part declares stores no type, a column of the table keeps its type,
     // and a given column takes that of its vector.
     let part_meta = (!own.is_empty()).then(|| {
-        let declares: HashSet<&str> = declared.iter().map(|c| c.name.as_str()).collect();
+        let name_at = |i: usize| declared[i].name.as_str();
+        let declares = name_index::places(declared.len(), name_at, named.iter().map(|n| n.1));
         meta.compose(
             named
                 .iter()
-                .map(|&(k, n)| match columns[k] {
-                    _ if declares.contains(n) => ColumnPart::new(None, ColumnFacts::default()),
+                .zip(declares)
+                .map(|(&(k, _), declared)| match columns[k] {
+                    _ if declared.is_some() => ColumnPart::new(None, ColumnFacts::default()),
                     Source::X(i) => ColumnPart::At(i),
                     Source::Given(j) => {
                         ColumnPart::new(given[j].inferred_type.clone(), ColumnFacts::default())
@@ -874,6 +904,66 @@ mod tests {
             description: None,
             inherited_from: None,
         }
+    }
+
+    #[test]
+    fn the_rules_of_a_part_are_chosen_in_time_linear_in_them() {
+        crate::wide::assert_linear_at(|n| {
+            let names: Vec<String> = (0..n).map(|i| format!("c{i}")).collect();
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            let rules = names.iter().map(|c| less(&format!("R{c}"), c, "z"));
+            let rules: Vec<RuleDef> = rules.collect();
+            let def = table(&[], true, vec![]);
+            let meta = TableMetadata::empty(n + 1).with_rules(rules);
+            let t = Table {
+                def: &def,
+                type_name: &QualifiedName::parse("pkg::T").expect("a name"),
+                meta: &meta,
+                position: &|k| (k == "z").then_some(n),
+                held_type: &|_| None,
+            };
+            let given: Vec<_> = names.iter().map(|c| given(c)).collect();
+            let placed = Placed {
+                columns: (0..n).map(Source::Given).chain([Source::X(n)]).collect(),
+                at: (0..n).collect(),
+            };
+            let asked = std::cell::Cell::new(0);
+            let pending = |_: &str| {
+                asked.set(asked.get() + 1);
+                false
+            };
+            let part = part_of(&t, &given, &placed, &vec![None; n], &pending).expect("a part");
+            assert_eq!((part.columns.len(), part.places.len()), (n + 1, n));
+            asked.get()
+        });
+    }
+
+    #[test]
+    fn the_facts_that_a_write_drops_are_found_in_time_linear_in_them() {
+        crate::wide::assert_names_linear(|names| {
+            let n = names.len();
+            let mut held = TableMetadata::builder(n);
+            for _ in 0..n {
+                let unit = Some("mg".to_string());
+                let facts = ColumnFacts {
+                    unit,
+                    ..Default::default()
+                };
+                held.push(None, facts);
+            }
+            let held = held.finish();
+            let columns: Vec<_> = (0..n).map(Source::Given).collect();
+            let name_at = |i: usize| Cow::Owned(format!("c{i}"));
+            let lost = |fact: Fact| {
+                let (held, after) = (&held, &TableMetadata::empty(n));
+                let stated = |i: usize| (names.at(i), fact);
+                let changed = HashSet::new();
+                let of = (held, after);
+                lost_facts(&columns, of, &name_at, &changed, &|_| false, (n, &stated)).len()
+            };
+            // A statement of the fact states its loss, and one of another does not.
+            assert_eq!((lost(Fact::Unit), lost(Fact::Description)), (0, n));
+        });
     }
 
     #[test]

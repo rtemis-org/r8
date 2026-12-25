@@ -18,7 +18,7 @@ use crate::diagnostic::tables::TableRefusal;
 use crate::diagnostic::{Diagnostic, Object, Received};
 use crate::ir::ColumnDef;
 use crate::metadata::differing_units;
-use crate::name_index::NameIndex;
+use crate::name_index::{NameIndex, places};
 use crate::problem::Syntax;
 
 /// A fact of a column ([`ColumnFacts`]).
@@ -214,7 +214,8 @@ impl<'n> Facts<'n> {
     /// texts alone has, only where its cells are texts.
     pub fn convert<'c>(&mut self, columns: impl IntoIterator<Item = (&'c str, bool)>) {
         let columns = columns.into_iter().filter(|(_, text)| !text);
-        for i in places(self.names.len(), |i| self.names[i], columns.map(|c| c.0)) {
+        let at = places(self.names.len(), |i| self.names[i], columns.map(|c| c.0));
+        for i in at.into_iter().flatten() {
             self.facts[i].of = None;
         }
     }
@@ -254,9 +255,11 @@ impl<'n> Facts<'n> {
     /// Gives each of `columns`, a name and its facts, those facts in place of
     /// its own; a name that is no column changes nothing.
     pub fn replace(&mut self, columns: impl IntoIterator<Item = (impl AsRef<str>, ColumnFacts)>) {
-        let index = NameIndex::new(self.names.len());
-        for (name, facts) in columns {
-            if let Some(i) = index.find(name.as_ref(), |i| self.names[i]).first() {
+        let columns: Vec<_> = columns.into_iter().collect();
+        let asked = columns.iter().map(|c| c.0.as_ref());
+        let at = places(self.names.len(), |i| self.names[i], asked);
+        for (i, (_, facts)) in at.into_iter().zip(columns) {
+            if let Some(i) = i {
                 self.facts[i] = facts;
             }
         }
@@ -310,19 +313,6 @@ impl<'n> Facts<'n> {
     pub fn into_facts(self) -> Vec<ColumnFacts> {
         self.facts
     }
-}
-
-/// The position of each of `asked` among `len` names, the one at `i` named
-/// `name_at(i)`, without those that are none of them.
-fn places<'n, 'c>(
-    len: usize,
-    name_at: impl Fn(usize) -> &'n str,
-    asked: impl Iterator<Item = &'c str>,
-) -> Vec<usize> {
-    let index = NameIndex::new(len);
-    asked
-        .filter_map(|name| index.find(name, &name_at).first())
-        .collect()
 }
 
 /// The refusal of the first unit of `statements` that differs from the unit of
@@ -460,16 +450,12 @@ mod tests {
     }
 
     #[test]
-    fn the_converted_columns_are_found_in_time_linear_in_them() {
-        crate::wide::assert_names_linear(|names| {
-            let asked: Vec<String> = (0..names.len()).map(|i| format!("c{i}")).collect();
-            let asked = asked.iter().map(String::as_str);
-            assert!(
-                places(names.len(), |i| names.at(i), asked)
-                    .into_iter()
-                    .eq(0..names.len())
-            );
-        });
+    fn a_column_takes_the_facts_given_in_place_of_its_own() {
+        let (names, before) = lab();
+        let mut f = Facts::new(names, before.clone());
+        f.replace([("none", unit("s")), ("weight", unit("g"))]);
+        let after = f.into_facts();
+        assert_eq!((&after[0], &after[1..]), (&unit("g"), &before[1..]));
     }
 
     #[test]
