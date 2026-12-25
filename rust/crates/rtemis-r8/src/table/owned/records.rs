@@ -3,6 +3,7 @@
 
 use super::{Notes, OwnedView, Table, TableError};
 use crate::diagnostic::conversions::{Conversions, Named, Subject};
+use crate::diagnostic::messages::dispatch::UpdateRefused;
 use crate::diagnostic::problems::{Context, NoObjects, Site, record};
 use crate::diagnostic::relations::Relation;
 use crate::diagnostic::tables::{
@@ -146,6 +147,25 @@ impl TableError {
                 Severity::Error,
                 format!("`{name}` must be a table type, not {given}."),
             ),
+            TableError::NotItsType { own, given } => Diagnostic {
+                suggestions: vec![Suggestion::words(format!(
+                    "convert the table to `{given}` with {}",
+                    s.function("R8::convert")
+                ))],
+                ..Diagnostic::new(
+                    "value_problems_argument",
+                    Kind::Argument,
+                    Severity::Error,
+                    format!(
+                        "The type to update the table to must be a declaration of its type `{own}`, not `{given}`."
+                    ),
+                )
+            },
+            TableError::NotUpdated(types) => {
+                let found = types.difference(s);
+                let message = format!("it was {}; {}", found.what(), found.reason());
+                Diagnostic::message(&UpdateRefused { message }, s)
+            }
             TableError::Declaration(o) => o.refusal(s).expect("a declaration with problems"),
             TableError::Registry(e) => e.record(s),
             TableError::Refused(r) => Diagnostic::refusal(&**r, s),

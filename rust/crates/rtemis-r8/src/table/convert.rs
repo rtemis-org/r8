@@ -32,7 +32,8 @@ use crate::problem::{Lit, Syntax};
 use crate::refine::{is_column_within, loosens};
 use crate::rules::rule_reads;
 
-/// The qualified name of the function of a conversion.
+/// The qualified name of the function of a conversion, which an update replaces
+/// with its own.
 const FUNCTION: &str = "R8::convert";
 
 /// The value that a conversion gives, before its check.
@@ -100,6 +101,8 @@ pub struct ReplacedDescription {
 /// default of its kind, states none.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Replaced {
+    /// The qualified name of the function of the call.
+    pub function: &'static str,
     /// The qualified name of the type.
     pub type_name: String,
     /// The columns, in the order of the table.
@@ -174,7 +177,7 @@ impl Replaced {
             what.push(pluralize(rules, "rule", "rules"));
         }
         Some(Diagnostic::checked(Diagnostic {
-            function: Some(FUNCTION.to_string()),
+            function: Some(self.function.to_string()),
             detail: Some(
                 lines
                     .iter()
@@ -401,6 +404,7 @@ pub fn convert<'t>(
         cells,
         dropped: RulesDropped::of(FUNCTION, &rules, lacked, Lacking::Table),
         replaced: Replaced {
+            function: FUNCTION,
             type_name: type_name.to_string(),
             columns,
             descriptions,

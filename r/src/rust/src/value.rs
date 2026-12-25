@@ -1561,7 +1561,7 @@ fn r8_update_value(x: Robj, differences: bool) -> Result<List> {
                 "its fields do not read".to_string(),
             )),
             Some(Ok(None)) => list!(value = x),
-            Some(Ok(Some(v))) => match found.record().filter(|_| differences) {
+            Some(Ok(Some(v))) => match found.record(&RSyntax).filter(|_| differences) {
                 Some(d) => list!(value = v, differences = crate::diagnostic::record_r(&d)),
                 None => list!(value = v),
             },

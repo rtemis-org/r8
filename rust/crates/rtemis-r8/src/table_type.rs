@@ -184,6 +184,16 @@ pub struct Redeclared {
 }
 
 impl Redeclared {
+    /// The declaration `made` of a table's type, and `to`, to which the table is
+    /// updated.
+    pub(crate) fn of_update(made: &TableType, to: &TableType) -> Redeclared {
+        Redeclared {
+            made: made.clone(),
+            other: Some(to.clone()),
+            beside: Beside::To,
+        }
+    }
+
     /// The record of the refusal, worded in the syntax `s`.
     pub(crate) fn record(&self, s: &dyn Syntax) -> Diagnostic {
         let found = self.difference(s);

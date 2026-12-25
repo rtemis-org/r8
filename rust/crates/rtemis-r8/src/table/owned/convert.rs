@@ -81,13 +81,23 @@ impl Table {
         options: &ConvertOptions,
         _settings: &Settings,
     ) -> Result<(Table, Notes), Error> {
-        self.done("R8::convert", self.converted(to, options.of_check()))
+        let made = to.same(self.table_type(), Beside::To);
+        let made = made.map_err(TableError::from);
+        self.done(
+            "R8::convert",
+            made.and_then(|()| self.under(to, options.of_check())),
+        )
     }
 
-    /// The result of [`Table::convert()`].
-    fn converted(&self, to: &TableType, options: Options) -> Result<(Table, Notes), TableError> {
+    /// The table as a value of the type `to`, whose cells the check converts as
+    /// `options` admits: the result of [`Table::convert()`], and that of
+    /// [`Table::update()`] where a declaration changes.
+    pub(super) fn under(
+        &self,
+        to: &TableType,
+        options: Options,
+    ) -> Result<(Table, Notes), TableError> {
         let (x, from, def) = (self, self.def(), to.def());
-        to.same(self.table_type(), Beside::To)?;
         let (meta, names) = (x.metadata(), x.names().iter().collect::<Vec<&str>>());
         let index = NameIndex::new(from.columns.len());
         let declared = |i: usize| {

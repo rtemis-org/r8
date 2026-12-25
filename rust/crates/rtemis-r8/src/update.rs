@@ -778,8 +778,9 @@ impl Updated {
 
     /// The message of information of the code `updated`: a headline that
     /// counts the values, and a line for each difference, which names its type
-    /// and ends with its code; `None` where it holds no value.
-    pub fn record(&self) -> Option<crate::diagnostic::Diagnostic> {
+    /// and ends with its code, with types in the notation of `s`; `None` where it
+    /// holds no value.
+    pub fn record(&self, s: &dyn Syntax) -> Option<crate::diagnostic::Diagnostic> {
         use crate::diagnostic::{Diagnostic, Kind, Severity};
         let n: usize = self.values.iter().map(|(_, n)| n).sum();
         let values = if n == 1 { "value" } else { "values" };
@@ -796,7 +797,11 @@ impl Updated {
         let lines: Vec<String> = self
             .changes
             .iter()
-            .map(|c| format!("  `{}`: {} [{}]", c.type_name, c.message, c.code))
+            .map(|c| {
+                let typed = c.typed.as_ref().map(|t| t.text(s));
+                let what = typed.as_ref().unwrap_or(&c.message);
+                format!("  `{}`: {what} [{}]", c.type_name, c.code)
+            })
             .collect();
         Some(Diagnostic::checked(Diagnostic {
             detail: (!lines.is_empty()).then(|| lines.join("\n")),
@@ -936,9 +941,9 @@ mod tests {
             Effect::Form,
         );
         let mut u = Updated::default();
-        assert_eq!(u.record(), None);
+        assert_eq!(u.record(&Neutral), None);
         u.add("demo::Visit", std::slice::from_ref(&site));
-        let d = u.record().unwrap();
+        let d = u.record(&Neutral).unwrap();
         assert_eq!(d.severity, crate::diagnostic::Severity::Info);
         assert!(d.kind.classes(d.severity).is_empty());
         assert_eq!(
@@ -955,7 +960,7 @@ mod tests {
         u.add("demo::Visit", &[site.clone(), unit.clone()]);
         u.add("demo::Dose", std::slice::from_ref(&unit));
         assert_eq!(
-            u.record().unwrap().render(&Neutral),
+            u.record(&Neutral).unwrap().render(&Neutral),
             "Updated 3 values of 2 types made under other declarations than the registered ones. [updated]\n  \
              `demo::Visit`: `site` was added as optional [field_added]\n  \
              `demo::Dose`: the default of `n` differs [default_changed]"

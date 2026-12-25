@@ -15,6 +15,7 @@ use crate::table::join::types::JoinTypes;
 use crate::table::join::{DefaultKeys, MissingEndpoints, SortMemory};
 use crate::table::reshape::pivot::{PivotByDefault, PivotTypes};
 use crate::table::reshape::unpivot::UnpivotTypes;
+use crate::update::Updated;
 use crate::validate::Change;
 
 /// The settings of a call, as its host reads them. Every operation takes them, also
@@ -85,6 +86,10 @@ pub struct Notes {
     /// What the declaration of a type replaces in the table that a call converts
     /// to it, for `convert_replaced`.
     pub replaced: Option<Replaced>,
+    /// What differs between the two declarations of an update, which
+    /// [`Notes::diagnostics()`] leaves out: [`Updated::record()`] words it for a user
+    /// who asks for it.
+    pub updated: Option<Updated>,
     /// The keys that a join took by default, for `join_by_default`.
     pub default_keys: Option<DefaultKeys>,
     /// The intervals of an overlap join without an endpoint, for

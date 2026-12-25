@@ -49,6 +49,7 @@ mod text;
 mod text_cells;
 #[cfg(test)]
 mod type_tests;
+mod update;
 mod view;
 mod worded;
 mod write;

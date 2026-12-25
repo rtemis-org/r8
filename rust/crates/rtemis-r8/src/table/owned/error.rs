@@ -222,6 +222,15 @@ pub enum TableError {
         /// The kind of the type, as a message names it.
         given: &'static str,
     },
+    /// The type given for an update, of another name than the table's.
+    NotItsType {
+        /// The name of the table's type.
+        own: QualifiedName,
+        /// The name of the type given.
+        given: QualifiedName,
+    },
+    /// An update to a declaration under which the table may mean something else.
+    NotUpdated(Box<Redeclared>),
     /// A declaration with problems.
     Declaration(Box<Outcome>),
     /// The refusal of the registry itself.
@@ -332,7 +341,10 @@ impl TableError {
             TableError::File(e) => e.code().into(),
             TableError::Worded(w) => w.diagnostic(&Neutral).code.into(),
             TableError::UnknownType { .. } => "unknown_type".into(),
-            TableError::NotTableType { .. } => "value_problems_argument".into(),
+            TableError::NotTableType { .. } | TableError::NotItsType { .. } => {
+                "value_problems_argument".into()
+            }
+            TableError::NotUpdated(_) => "update_refused".into(),
             why @ (TableError::Declaration(_) | TableError::Registry(_)) => {
                 let raven = TableType::raven();
                 why.record(None, raven.name(), None, None, &Neutral)
