@@ -61,7 +61,7 @@ fn a_declaration_reads_and_writes_at_the_bound_and_refuses_beyond_it() {
     );
     assert!(
         e[0].message_in(&rtemis_r8::problem::Neutral)
-            .starts_with("an expression nests at most 58 levels"),
+            .starts_with("an expression must nest at most 58 levels"),
         "{e:?}"
     );
 }

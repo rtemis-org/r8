@@ -98,7 +98,7 @@ test_that("extends and defaults refuse what a child cannot declare", {
     )
     expect_match(
       conditionMessage(e),
-      "`o` is required without a default, so that a child removes none; its default in the child is `NA` or another value of its type [default_removed",
+      "the default of the inherited field `o` must be `NA` or another value of its type, not `NULL`: a child changes a default and does not remove it [default_removed",
       fixed = TRUE
     )
     B <- new_struct("B", extends = A, defaults = list(o = NA))

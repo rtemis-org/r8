@@ -421,7 +421,6 @@ pub fn field_default_null(
         path,
         K::DefaultNull {
             param: field.to_string(),
-            ty: Box::new(ty.clone()),
             missing,
             whole: (!missing && !ty.is_scalar() && !in_table).then(|| Box::new(ty.clone())),
         },
@@ -723,7 +722,6 @@ pub fn null_default(
                 path,
                 K::DefaultNull {
                     param: param.to_string(),
-                    ty: Box::new(ty.clone()),
                     missing: true,
                     whole: None,
                 },

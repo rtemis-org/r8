@@ -458,7 +458,7 @@ test_that("a constant default is checked against its type at the declaration", {
   expect_problem_at(e, "default_null at /methods/0/params/1/default")
   expect_match(
     conditionMessage(e),
-    "the default of `n` is `NULL`, which the type ",
+    "the default of `n` must be a value of its type, not `NULL`; leave `default` out, or write `NA` [",
     fixed = TRUE
   )
   # A parameter after the boundary `"*"`.

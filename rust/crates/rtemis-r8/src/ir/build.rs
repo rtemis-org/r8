@@ -380,7 +380,8 @@ impl Message for BuildError {
             BuildError::BothBounds {
                 inclusive,
                 exclusive,
-            } => format!("`{inclusive}` and `{exclusive}` bound the same side; give one of them."),
+            } => format!("`{inclusive}` and `{exclusive}` must not both be given: they bound the same side."
+            ),
             BuildError::Pattern { pattern, .. } => format!(
                 "`pattern` is a regular expression in Rust `regex` syntax; {} does not compile.",
                 string_literal(s, pattern)
@@ -393,19 +394,19 @@ impl Message for BuildError {
                 "`levels` states a factor's levels in order; {} declares a factor whose levels each value carries.",
                 s.function("R8::factor_open")
             ),
-            BuildError::LevelsEmpty => {
-                "`levels` holds at least one level: a factor of no levels admits no value.".to_string()
-            }
+            BuildError::LevelsEmpty => format!(
+                "`levels` must hold at least one level; {} declares a factor whose levels each value carries.",
+                s.function("R8::factor_open")
+            ),
             BuildError::LevelDuplicate { level } => format!(
-                "`levels` names each level once; {} is given twice.",
+                "`levels` must hold each level once; {} is given twice.",
                 string_literal(s, level)
             ),
-            BuildError::LengthOrder => "`min_length` is at most `max_length`.".to_string(),
+            BuildError::LengthOrder => "`min_length` must be at most `max_length`.".to_string(),
             BuildError::Keys => format!("`keys` is a {}.", s.function("R8::character")),
-            BuildError::ComputeContext => format!(
-                "A field is filled by `compute` or from the `context` of {}, not both.",
-                s.function("R8::resolve")
-            ),
+            BuildError::ComputeContext => {
+                "`compute` and `context` must not both be given: each fills the field.".to_string()
+            }
             BuildError::Constant => {
                 "A constant in a rule is one value, not NA; write an array as c(...).".to_string()
             }
@@ -415,7 +416,7 @@ impl Message for BuildError {
                 "c() in a rule holds no NA, which is missing for every value; is.na() tests a missing value."
                     .to_string()
             }
-            BuildError::NotStrings { arg } => format!("`{arg}` is a character vector."),
+            BuildError::NotStrings { arg } => format!("`{arg}` must be a character vector."),
             BuildError::NotFieldType => format!(
                 "The type must be a field type, such as {}, or an R8 type.",
                 s.function("R8::double")
@@ -1648,7 +1649,7 @@ mod tests {
             double(b(Some(0.0), Some(0.0)), false, false, None, false)
                 .unwrap_err()
                 .to_string(),
-            "`min` and `exclusive_min` bound the same side; give one of them."
+            "`min` and `exclusive_min` must not both be given: they bound the same side."
         );
         assert_eq!(
             double(b(Some(f64::INFINITY), None), false, false, None, false).unwrap_err(),

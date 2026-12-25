@@ -3496,7 +3496,7 @@ class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_erro
 kind: argument
 `min` and `exclusive_min` violate a cross-argument rule. [value_problems_argument]
   rule `min_side` [rule_violation]
-    `min` and `exclusive_min` bound the same side; give one of them.
+    `min` and `exclusive_min` must not both be given: they bound the same side.
     Expected: is.na(min) || is.na(exclusive_min)
     Received: min = 0, exclusive_min = 0
 
@@ -3505,7 +3505,7 @@ class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_erro
 kind: argument
 `max` and `exclusive_max` violate a cross-argument rule. [value_problems_argument]
   rule `max_side` [rule_violation]
-    `max` and `exclusive_max` bound the same side; give one of them.
+    `max` and `exclusive_max` must not both be given: they bound the same side.
     Expected: is.na(max) || is.na(exclusive_max)
     Received: max = 1, exclusive_max = 2
 
@@ -3554,7 +3554,7 @@ class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_erro
 kind: argument
 `min_length` and `max_length` violate a cross-argument rule. [value_problems_argument]
   rule `lengths_order` [rule_violation]
-    `min_length` is at most `max_length`.
+    `min_length` must be at most `max_length`.
     Expected: is.na(min_length) || is.na(max_length) || min_length <= max_length
     Received: min_length = 3, max_length = 2
 
@@ -3563,7 +3563,7 @@ class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_erro
 kind: argument
 `compute` and `context` violate a cross-argument rule. [value_problems_argument]
   rule `compute_or_context` [rule_violation]
-    A field is filled by `compute` or from the `context` of r8resolve(), not both.
+    `compute` and `context` must not both be given: each fills the field.
     Expected: !(compute && context)
     Received: compute = TRUE, context = TRUE
 

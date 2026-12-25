@@ -1133,9 +1133,9 @@ test_that("a default outside its type in R is a declaration error", {
   expect_match(
     conditionMessage(e),
     paste(
-      "field `w` is an option of a type other than a scalar, whose one default",
-      "is `NULL`; declare `w` of `type_vec(type_double())` to keep its default,",
-      "or without the default for a value that may be `NULL`"
+      "the default of `w` must be `NULL`, because its type is",
+      "`optional(type_vec(type_double()))`; leave `default` out, or write the type",
+      "as `type_vec(type_double())` to keep the default"
     ),
     fixed = TRUE
   )

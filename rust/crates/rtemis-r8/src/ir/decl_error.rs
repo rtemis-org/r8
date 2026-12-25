@@ -10,7 +10,6 @@ use super::check::{POSITION_COLUMN, RESERVED_VARIANT};
 use super::decl::TypeRef;
 use super::dispatch::tuple_text;
 use super::types::FieldType;
-use crate::diagnostic::conversions::indefinite_article;
 use crate::diagnostic::messages::Message;
 use crate::diagnostic::messages::declaration::StaleNames;
 use crate::diagnostic::{Object, Received};
@@ -183,9 +182,9 @@ pub(crate) enum DeclErrorKind {
         zone: String,
         nearest: Option<String>,
     },
-    /// A matrix or an array of positions (`position`), or of another type
-    /// that is no scalar.
-    MatrixElement { position: bool },
+    /// A matrix or an array of the type `ty`, positions or a type that is no
+    /// scalar.
+    MatrixElement { ty: Box<FieldType> },
     /// `host_class()` outside an option of a field.
     HostOutsideOption {
         /// The field or the parameter; empty for a return type.
@@ -197,8 +196,8 @@ pub(crate) enum DeclErrorKind {
     },
     /// `optional()` of an option.
     OptionOption,
-    /// A sparse matrix of a type other than doubles or logicals.
-    SparseElement,
+    /// A sparse matrix of the type `ty`, other than doubles or logicals.
+    SparseElement { ty: Box<FieldType> },
     /// `type_dyn()` of a trait that dispatches on several parameters.
     DynDispatch { r#trait: String, arity: usize },
     /// A pattern that does not compile.
@@ -293,11 +292,7 @@ pub(crate) enum DeclErrorKind {
     DecidedDescription { param: String },
     /// A default other than `null` at a field or a parameter of an option of
     /// the type `inner`, which is no scalar.
-    OptionDefault {
-        item: Item,
-        name: String,
-        inner: Box<FieldType>,
-    },
+    OptionDefault { name: String, inner: Box<FieldType> },
     /// A default on a column of a table.
     ColumnDefault { column: String },
     /// A column of a table of the type `ty`, which no column takes: positions,
@@ -579,13 +574,11 @@ pub(crate) enum DeclErrorKind {
     /// A required field of a trait that states more than its type and its
     /// description.
     RequiredFieldForm { field: String },
-    /// `NULL` as the default of the parameter or the field `param` of the type
-    /// `ty`, an option of a scalar type where
-    /// `missing`; `whole` is the type of a field whose option is
-    /// `optional(T)`.
+    /// `NULL` as the default of the parameter or the field `param`, whose type
+    /// is an option of a scalar type where `missing`; `whole` is the type of a
+    /// field whose option is `optional(T)`.
     DefaultNull {
         param: String,
-        ty: Box<FieldType>,
         missing: bool,
         whole: Option<Box<FieldType>>,
     },
@@ -627,7 +620,7 @@ impl DeclErrorKind {
             K::MatrixElement { .. } => "matrix_element",
             K::HostOutsideOption { .. } => "host_outside_option",
             K::OptionOption => "option_option",
-            K::SparseElement => "sparse_element",
+            K::SparseElement { .. } => "sparse_element",
             K::DynDispatch { .. } => "dyn_dispatch",
             K::PatternInvalid { .. } => "pattern_invalid",
             K::ColumnsOfType { .. } | K::ColumnsOfTarget { .. } => "param_columns_of",
@@ -774,21 +767,26 @@ impl DeclErrorKind {
             K::ExtensionNamespace { key } => format!(
                 "extension `{key}` is not namespaced; write it as `namespace:name`, such as `rtemis:tunable`"
             ),
-            K::BoundsInverted(b) => match b {
-                Bounds::Integer(lo, hi) => format!("min {lo} exceeds max {hi}"),
-                Bounds::Double(lo, hi) => format!("min {lo} exceeds max {hi}"),
-                Bounds::Length(lo, hi) => format!("min_length {lo} exceeds max_length {hi}"),
-            },
+            K::BoundsInverted(b) => {
+                let (of, lo, hi) = match b {
+                    Bounds::Integer(lo, hi) => ("", lo.to_string(), hi.to_string()),
+                    Bounds::Double(lo, hi) => ("", lo.to_string(), hi.to_string()),
+                    Bounds::Length(lo, hi) => ("_length", lo.to_string(), hi.to_string()),
+                };
+                format!(
+                    "`min{of}` must be at most `max{of}`: `min{of}` is {lo}, and `max{of}` is {hi}"
+                )
+            }
             K::BoundNotFinite { bound } => format!("{bound} must be a finite number"),
             K::ValueNotFinite { index } => {
                 format!("item {} of `values` must be a finite number", index + 1)
             }
             K::InfiniteUnused { listed } => format!(
-                "`infinite` admits no infinity: the {}",
+                "`infinite` must be left out: {}, so it holds no infinite value",
                 if *listed {
-                    "values are listed, and finite"
+                    "`values` lists the values of the type"
                 } else {
-                    "range is bounded on both sides"
+                    "`min` and `max` bound the type"
                 }
             ),
             K::FactorNoLevels => "a factor has at least one level".to_string(),
@@ -801,13 +799,14 @@ impl DeclErrorKind {
                     .map(|n| format!("; the nearest name is {}", neutral_string(n)))
                     .unwrap_or_default()
             ),
-            K::MatrixElement { position: true } => {
+            K::MatrixElement { ty } if super::check::is_position(ty) => {
                 format!("a matrix or array must not have elements of the type {POSITION_COLUMN}")
             }
-            K::MatrixElement { position: false } => {
-                "a matrix or array element is of an atomic type, with `na = TRUE` or without it"
-                    .to_string()
-            }
+            K::MatrixElement { ty } => format!(
+                "the elements of a matrix or an array must have an atomic type, such as {}{}",
+                s.function("R8::double"),
+                not_type(ty, s)
+            ),
             K::HostOutsideOption {
                 name,
                 ty,
@@ -827,13 +826,16 @@ impl DeclErrorKind {
                 )
             }
             K::OptionOption => {
-                "`optional(optional(T))` has two meanings of absent; declare `optional(T)`"
-                    .to_string()
+                let option = s.function("R8::option");
+                let null = absent(s);
+                format!("{option} must not hold {option}, since `{null}` would have two meanings; write {option} once")
             }
-            K::SparseElement => {
-                "a sparse matrix holds doubles or logicals, as `dgCMatrix` and `lgCMatrix` do"
-                    .to_string()
-            }
+            K::SparseElement { ty } => format!(
+                "the elements of a sparse matrix must be of {} or {}{}",
+                s.function("R8::double"),
+                s.function("R8::logical"),
+                not_type(ty, s)
+            ),
             K::DynDispatch { r#trait, arity } => format!(
                 "`{trait}` dispatches on {arity} parameters; `type_dyn()` takes a trait that dispatches on one"
             ),
@@ -949,20 +951,24 @@ impl DeclErrorKind {
                 absent(s)
             ),
             K::DecidedDescription { param } => format!(
-                "the default of parameter `{param}` is decided by the function, and its description states the rule"
+                "parameter `{param}` must have a `description` that says how the function sets it, because its default is `{}`; write `{}`",
+                absent(s),
+                decided_in_r(param, "", false).0
             ),
-            K::OptionDefault { item, name, inner } => {
-                let null = absent(s);
-                let of = written(inner).map_or_else(
-                    || format!("the type without {}", s.function("R8::option")),
-                    |t| format!("`{}`", s.call(&t)),
-                );
+            K::OptionDefault { name, inner } => {
+                let option = option_of(inner, s);
+                let (is, write) = match written(inner) {
+                    Some(t) => (option, format!("the type as `{}`", s.call(&t))),
+                    None => ("an option".into(), format!("the type without {option}")),
+                };
                 format!(
-                    "{} `{name}` is an option of a type other than a scalar, whose one default is `{null}`; declare `{name}` of {of} to keep its default, or without the default for a value that may be `{null}`",
-                    item.noun()
+                    "the default of `{name}` must be `{}`, because its type is {is}; leave `default` out, or write {write} to keep the default",
+                    absent(s)
                 )
             }
-            K::ColumnDefault { column } => format!("column `{column}` of a table has no default"),
+            K::ColumnDefault { column } => format!(
+                "column `{column}` must have no default; leave `default` out, and give the column when the table is built"
+            ),
             K::TableColumn { column, ty } if super::check::is_position(ty) => {
                 format!("column `{column}` must not have the type {POSITION_COLUMN}")
             }
@@ -1065,7 +1071,7 @@ impl DeclErrorKind {
                 "variant name `{RESERVED_VARIANT}` is reserved: `{enum}@{RESERVED_VARIANT}` converts to the enum through its `From` impls"
             ),
             K::TooDeep => format!(
-                "a field type nests at most {} levels deep",
+                "a field type must nest at most {} levels deep",
                 crate::message::group_digits(u64::from(MAX_NESTING))
             ),
             K::ExpressionTooDeep => {
@@ -1073,7 +1079,7 @@ impl DeclErrorKind {
                 use crate::rules::spelling::Form;
                 let f = |op| format!("{}(...)", s.spelling(op, Form::Function).unwrap_or("?"));
                 format!(
-                    "an expression nests at most {} levels, a call, an array, and a value one level each; {}, {}, {}, and {} take any count of operands in one level",
+                    "an expression must nest at most {} levels, a call, an array, and a value one level each; {}, {}, {}, and {} take any count of operands in one level",
                     crate::message::group_digits(u64::from(crate::rules::MAX_EXPRESSION_DEPTH)),
                     f(O::And),
                     f(O::Or),
@@ -1226,12 +1232,13 @@ impl DeclErrorKind {
                 }
             ),
             K::DefaultRemoved { field, missing } => format!(
-                "`{field}` is required without a default, so that a child removes none; its default in the child is {}",
+                "the default of the inherited field `{field}` must be {}, not `{}`: a child changes a default and does not remove it",
                 if *missing {
                     format!("`{}` or another value of its type", s.missing_value())
                 } else {
                     "a value of its type".to_string()
-                }
+                },
+                absent(s)
             ),
             K::ExtendsNotStruct { parent, table } => format!(
                 "`{parent}` is {}; `extends` names a struct",
@@ -1322,30 +1329,16 @@ impl DeclErrorKind {
             ),
             K::DefaultNull {
                 param,
-                ty,
                 missing,
                 whole,
             } => {
-                let notation = super::notation::notation(ty, s);
-                let (ty, then) = match whole.as_deref() {
-                    Some(t) => (
-                        format!("{} {notation}", indefinite_article(&notation)),
-                        may_be_null(t, s),
-                    ),
-                    None => (
-                        format!("the type {notation}"),
-                        format!(
-                            "its default is {}a value of the type",
-                            if *missing {
-                                format!("its missing value, `{}`, or ", s.missing_value())
-                            } else {
-                                String::new()
-                            }
-                        ),
-                    ),
+                let write = match whole {
+                    Some(t) => format!(", or write the type as {}", option_of(t, s)),
+                    None if *missing => format!(", or write `{}`", s.missing_value()),
+                    None => String::new(),
                 };
                 format!(
-                    "the default of `{param}` is `{}`, which {ty} does not admit; {then}",
+                    "the default of `{param}` must be a value of its type, not `{}`; leave `default` out{write}",
                     absent(s)
                 )
             }
@@ -1419,25 +1412,24 @@ fn written(ty: &FieldType) -> Option<crate::diagnostic::call::CallExpr> {
     })
 }
 
-/// `T` -> the clause that names `optional(T)`, with `T` as a declaration writes
-/// it, or in words where the call is not written in full
+/// `T` -> `optional(T)` in backticks, with `T` as a declaration writes it, or
+/// in words where the call is not written in full
 /// ([`crate::diagnostic::call::suggested`]).
-fn may_be_null(ty: &FieldType, s: &dyn Syntax) -> String {
+fn option_of(ty: &FieldType, s: &dyn Syntax) -> String {
     use crate::diagnostic::call;
-    let option =
-        written(ty).and_then(|t| call::suggested(call::call("R8::option", &[("type", t)])));
-    match option {
-        Some(c) => format!(
-            "`{}` declares a field that may be `{}`",
-            s.call(&c),
-            absent(s)
-        ),
-        None => format!(
-            "`{}` of the type declares a field that may be `{}`",
-            s.function("R8::option"),
-            absent(s)
-        ),
-    }
+    written(ty)
+        .and_then(|t| call::suggested(call::call("R8::option", &[("type", t)])))
+        .map_or_else(
+            || format!("an option, by `{}`", s.function("R8::option")),
+            |c| format!("`{}`", s.call(&c)),
+        )
+}
+
+/// The end of a sentence that refuses the type `ty` of an element, as a
+/// declaration writes it: `` , not `type_character()` ``; empty where its call
+/// does not fit a message.
+fn not_type(ty: &FieldType, s: &dyn Syntax) -> String {
+    type_text(ty, s).map_or_else(String::new, |t| format!(", not `{t}`"))
 }
 
 /// The sentence of a rule that the defaults `of` violate: the violation's
@@ -1923,23 +1915,19 @@ mod tests {
     #[test]
     fn a_default_of_an_option_names_the_two_ways_out() {
         use crate::problem::RSyntax;
-        let kind = |item, inner| DeclErrorKind::OptionDefault {
-            item,
+        let kind = |inner| DeclErrorKind::OptionDefault {
             name: "w".to_string(),
             inner: Box::new(inner),
         };
         let doubles: FieldType =
             serde_json::from_str(r#"{"kind": "vec", "element": {"kind": "double"}}"#).unwrap();
         assert_eq!(
-            kind(Item::Field, doubles.clone()).sentence(&RSyntax),
-            "field `w` is an option of a type other than a scalar, whose one default is `NULL`; declare `w` of `type_vec(type_double())` to keep its default, or without the default for a value that may be `NULL`"
+            kind(doubles.clone()).sentence(&RSyntax),
+            "the default of `w` must be `NULL`, because its type is `optional(type_vec(type_double()))`; leave `default` out, or write the type as `type_vec(type_double())` to keep the default"
         );
-        let neutral = kind(Item::Parameter, doubles).sentence(&Neutral);
-        assert!(
-            neutral.starts_with(
-                "parameter `w` is an option of a type other than a scalar, whose one default is `null`; "
-            ),
-            "{neutral}"
+        assert_eq!(
+            kind(doubles).sentence(&Neutral),
+            "the default of `w` must be `null`, because its type is `option(vec(double()))`; leave `default` out, or write the type as `vec(double())` to keep the default"
         );
     }
 
@@ -2199,7 +2187,7 @@ mod tests {
                     missing: false,
                 },
                 "default_removed",
-                "`x` is required without a default, so that a child removes none; its default in the child is a value of its type",
+                "the default of the inherited field `x` must be a value of its type, not `null`: a child changes a default and does not remove it",
             ),
             (
                 K::DefaultRemoved {
@@ -2207,7 +2195,7 @@ mod tests {
                     missing: true,
                 },
                 "default_removed",
-                "`x` is required without a default, so that a child removes none; its default in the child is `null` or another value of its type",
+                "the default of the inherited field `x` must be `null` or another value of its type, not `null`: a child changes a default and does not remove it",
             ),
             (
                 K::ExtendsNotStruct {
@@ -2493,34 +2481,15 @@ mod tests {
             (
                 K::DefaultNull {
                     param: s("n"),
-                    ty: Box::new(FieldType::Option {
-                        inner: Box::new(FieldType::Integer(Default::default())),
-                    }),
-                    missing: true,
-                    whole: None,
-                },
-                "default_null",
-                "the default of `n` is `null`, which the type integer or null does not admit; its default is its missing value, `null`, or a value of the type",
-            ),
-            (
-                K::DefaultNull {
-                    param: s("n"),
-                    ty: Box::new(FieldType::Integer(Default::default())),
                     missing: false,
                     whole: None,
                 },
                 "default_null",
-                "the default of `n` is `null`, which the type integer does not admit; its default is a value of the type",
+                "the default of `n` must be a value of its type, not `null`; leave `default` out",
             ),
             (
                 K::DefaultNull {
                     param: s("w"),
-                    ty: Box::new(FieldType::Vec {
-                        element: Box::new(FieldType::Logical),
-                        min_length: None,
-                        max_length: None,
-                        unique: false,
-                    }),
                     missing: false,
                     whole: Some(Box::new(FieldType::Vec {
                         element: Box::new(FieldType::Logical),
@@ -2530,7 +2499,7 @@ mod tests {
                     })),
                 },
                 "default_null",
-                "the default of `w` is `null`, which a vector of logical does not admit; `option(vec(logical()))` declares a field that may be `null`",
+                "the default of `w` must be a value of its type, not `null`; leave `default` out, or write the type as `option(vec(logical()))`",
             ),
             (
                 K::MemberNotRead {

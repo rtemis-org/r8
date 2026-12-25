@@ -793,7 +793,7 @@ impl Checker<'_> {
             );
             if let Some(d) = &f.default
                 && (matches!(at, FieldsAt::Column)
-                    || !self.option_default(Item::Field, f.name.as_str(), &f.ty, d, &fpath))
+                    || !self.option_default(f.name.as_str(), &f.ty, d, &fpath))
             {
                 // A default whose type lies outside this document is checked
                 // by the registry.
@@ -999,16 +999,9 @@ impl Checker<'_> {
             FieldType::Matrix { element, .. } | FieldType::Array { element, .. } => {
                 let ok = element.is_scalar()
                     || matches!(element.as_ref(), FieldType::Option { inner, .. } if inner.is_scalar());
-                if is_position(element) {
-                    self.report(
-                        &format!("{path}/element"),
-                        K::MatrixElement { position: true },
-                    );
-                } else if !ok {
-                    self.report(
-                        &format!("{path}/element"),
-                        K::MatrixElement { position: false },
-                    );
+                if is_position(element) || !ok {
+                    let ty = element.clone();
+                    self.report(&format!("{path}/element"), K::MatrixElement { ty });
                 }
             }
             FieldType::Table { columns, rules, .. } => self.columns(columns, rules, path),
@@ -1048,7 +1041,8 @@ impl Checker<'_> {
             }
             FieldType::SparseMatrix { element, .. } => {
                 if !matches!(element.as_ref(), FieldType::Double(_) | FieldType::Logical) {
-                    self.report(&format!("{path}/element"), K::SparseElement);
+                    let ty = element.clone();
+                    self.report(&format!("{path}/element"), K::SparseElement { ty });
                 }
             }
             FieldType::IndexMap { value, keys } => {
@@ -1515,7 +1509,7 @@ impl Checker<'_> {
             }
         }
         if let (Some(ty), Some(d)) = (&q.ty, &q.default) {
-            self.option_default(Item::Parameter, &q.name, ty, d, path);
+            self.option_default(&q.name, ty, d, path);
         }
     }
 
@@ -1526,7 +1520,6 @@ impl Checker<'_> {
     /// spec: R8/class-system#declaration-checks
     fn option_default(
         &mut self,
-        item: Item,
         name: &str,
         ty: &FieldType,
         default: &crate::ir::Literal,
@@ -1540,7 +1533,6 @@ impl Checker<'_> {
             self.report(
                 &format!("{path}/default"),
                 K::OptionDefault {
-                    item,
                     name: name.to_string(),
                     inner: inner.clone(),
                 },
