@@ -3,8 +3,6 @@
 //! table or is new: a selection, a drop, a rename, a change of names, a set,
 //! a map, a summary, and a filter. A join and an unpivot describe their
 //! results themselves ([`super::join::dry_run()`], [`super::reshape`]).
-//!
-//! spec: R8/io#a-dry-run-of-a-call
 
 use crate::name_index::NameIndex;
 

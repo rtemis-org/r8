@@ -6,7 +6,6 @@
 # documents that R8 reads, its suite's `ir` and the input of each case of
 # `declare`, `refine`, and `update`, written by jsonlite after jsonlite reads
 # it, reads to the same typed IR, which every declaration hash reads.
-# spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
 
 # The sets of IR documents of a suite, each by its place: `ir`, and
 # `case:<id>`.

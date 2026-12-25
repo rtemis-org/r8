@@ -14,7 +14,6 @@
 //! ([`abi::NA_INTEGER`], [`abi::NA_DOUBLE_BITS`]), and the strings `"NaN"`,
 //! `"Infinity"`, and `"-Infinity"` read as their doubles, as R8 reads a
 //! document into R values.
-//! spec: R8/class-system#c-interface
 
 use std::ffi::{CStr, c_char, c_void};
 
@@ -69,7 +68,7 @@ pub struct TreeReader<'a> {
 impl<'a> TreeReader<'a> {
     /// `(values, syntax) -> TreeReader`: a reader with no lent items, whose
     /// host values are `values` and whose refusals are records in the
-    /// host's syntax `syntax`. spec: R8/class-system#c-interface
+    /// host's syntax `syntax`.
     pub fn new(values: &'a dyn HostValues, syntax: &'a dyn Syntax) -> Self {
         TreeReader {
             items: RefCell::default(),
@@ -128,7 +127,7 @@ fn is_na(x: f64) -> bool {
 /// record of the refusal `m` ([`Error::fill_record()`]), in the syntax of the
 /// reader at `context`, and the neutral syntax for a NULL context; returns
 /// [`abi::ERROR`]. A codec that returns the report unchanged has R8 raise the
-/// record. spec: R8/class-system#c-interface
+/// record.
 fn refuse(context: *mut c_void, err: *mut Error, m: &dyn Message) -> Status {
     if let Some(e) = unsafe { err.as_mut() } {
         let reader = unsafe { context.cast::<TreeReader>().as_ref() };
@@ -736,7 +735,7 @@ mod tests {
                 "pointer_null: `R8Reader.value` received a null pointer for `context` or `name`.",
                 "reader_value_kind_invalid: `R8Reader.value` received the kind 7, which is not an `R8_VALUE_*` constant.",
                 "type_name_not_utf8: The type name given to `R8Reader.value` is not UTF-8 from its byte 6.",
-                "type_name_invalid: A type name is an R8 name, such as \"pkg::Model\" (`A` is not a qualified name of the form `namespace::Name`).",
+                "type_name_invalid: `name` must be one string, a namespace and the name of a type, such as \"pkg::Model\", not the text \"A\".",
             ];
             assert_eq!(found, expected);
         }

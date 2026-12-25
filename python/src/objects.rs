@@ -1,7 +1,5 @@
 //! The Python objects of a value that a `.r8d` file holds, built by the read
 //! walk (`rtemis_r8::r8d::Build`) in the forms that [`crate::capture`] reads.
-//!
-//! spec: R8/python#forms
 
 use pyo3::IntoPyObjectExt;
 use pyo3::prelude::*;
@@ -35,7 +33,6 @@ fn refused(e: PyErr) -> R8dError {
 /// The Python object of `l`, a literal of the seven kinds of `type_semi_structured()`:
 /// `None`, a `bool`, an `int`, a `float`, a `str`, a `list`, and a `dict`,
 /// its keys in the literal's code-point order.
-/// spec: R8/class-system#free-form-values
 fn semi_structured<'py>(py: Python<'py>, l: &Literal) -> Result<Object<'py>, R8dError> {
     let item = |x: &Literal| semi_structured(py, x);
     let object = match l {

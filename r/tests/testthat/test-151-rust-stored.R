@@ -161,7 +161,7 @@ test_that("Rust-stored enums construct, read, change, persist, and cross workers
       "e <- tryCatch(R8::r8is_variant(k, 'KFol'), r8_value_error = conditionMessage)",
       "cat('is_variant', R8::r8is_variant(k, 'KFold'), R8::r8is_variant(k, 'Loocv'), grepl('use `KFold`, whose name is nearest', e, fixed = TRUE), '\\n')",
       "e <- tryCatch(R8::r8variant_name(Signal(name = 'a', values = 1)), r8_type_error = conditionMessage)",
-      "cat('struct', grepl('`x` is a value, not an enum value.', e, fixed = TRUE), '\\n')",
+      "cat('struct', grepl('`x` must be an enum value, not a value of `', e, fixed = TRUE), '\\n')",
       "e <- tryCatch(k$train, error = function(e) 'no_field')",
       "cat('variant_field', e, '\\n')",
       "r <- R8::r8from_json(Resampler, R8::r8to_json(c1))",

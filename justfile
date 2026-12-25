@@ -2,11 +2,6 @@
 # ::r8::
 # 2026- EDG rtemis.org
 
-# The guide that the benchmarks' reports are published in, the default of the
-# recipes `bench-publish`, `bench-files-publish`, and `bench-tables-publish`.
-
-guide := "~/Docs/docs-rtemis/src/r/r8"
-
 # The stem of the run that the report of progress compares with, the default of
 # `bench-tables-progress`.
 
@@ -22,13 +17,13 @@ default:
 
 # The Cargo workspace is in rust/, the R package in r/.
 
-# The allowances of JSON and of host wording, rustfmt, clippy, the documentation
-# with every feature and with the default features, the tests, and the clippy
-# and the build of `rtemis-r8` for wasm32-unknown-emscripten. A warning of
-# clippy or of rustdoc is an error.
+# The allowances of JSON and of host wording, the private names, rustfmt,
+# clippy, the documentation with every feature and with the default features,
+# the tests, and the clippy and the build of `rtemis-r8` for
+# wasm32-unknown-emscripten. A warning of clippy or of rustdoc is an error.
 # Check the workspace crates: allowances, format, clippy, docs, and tests
 [working-directory: "rust"]
-rust-check: prune check-json check-host-wording && ci-wasm32
+rust-check: prune check-json check-host-wording check-private-names && ci-wasm32
     cargo fmt --all --check
     cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
     RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features --locked
@@ -165,13 +160,19 @@ check-host-wording *args:
     python3 tools/test-check-host-wording.py
     python3 tools/check-host-wording.py {{ args }}
 
+# The patterns of a private name, and the lines that pass, are in the script.
+# Check that no tracked file names a private document or path
+check-private-names:
+    python3 tools/test-check-private-names.py
+    python3 tools/check-private-names.py
+
 # Reports whether the tree is a release tree.
 # Check that the crates and the R package share a major and minor version
 check-versions:
     bash tools/check-versions.sh
 
 # Writes the version of every crate and R package, the requirements between
-# them, and a heading in NEWS.md.
+# them, the locks of rust/ and python/, and a heading in NEWS.md.
 # Open version X.Y.Z on devel
 open-version version:
     bash tools/open-version.sh {{ version }}
@@ -246,7 +247,7 @@ bench:
 # Copy a run of `bench` into the R8 user guide
 [arg("commit", help="the commit of the run, HEAD by default")]
 [arg("docs", help="the directory of the guide")]
-bench-publish docs=guide commit="": (_bench-publish docs if commit == "" { `git rev-parse --short HEAD` } else { commit })
+bench-publish docs commit="": (_bench-publish docs if commit == "" { `git rev-parse --short HEAD` } else { commit })
 
 _bench-publish docs commit:
     test -f "bench/results/{{ commit }}.jsonl"
@@ -256,7 +257,7 @@ _bench-publish docs commit:
     cp "bench/results/{{ commit }}.jsonl" {{ docs }}/_data/bench.jsonl
     cp "bench/results/{{ commit }}.meta.json" {{ docs }}/_data/bench-meta.json
     cp "bench/results/{{ commit }}.code.json" {{ docs }}/_data/bench-code.json
-    @echo "Published the run of {{ commit }}; clear {{ docs }}/_freeze/benchmarks and render with just render-r8 in docs-rtemis."
+    @echo "Published the run of {{ commit }}; clear {{ docs }}/_freeze/benchmarks and render the guide."
 
 # The benchmark is in bench/tables/ and runs on a release build of the tree.
 # bench.sh passes every other `key=value` argument to run.R.
@@ -302,7 +303,7 @@ bench-files-report stem out="target/bench-files":
 # _data/bench-files.jsonl and _data/bench-files-meta.json. `stem` is the stem of
 # the run's files.
 # Write the report of a run of `bench-files` into the R8 user guide
-bench-files-publish stem docs=guide:
+bench-files-publish stem docs:
     test -f "{{ stem }}.files.jsonl"
     mkdir -p {{ docs }}/_data
     cp "{{ stem }}.files.jsonl" {{ docs }}/_data/bench-files.jsonl
@@ -359,7 +360,7 @@ bench-tables-peers library label:
 # _data/bench-tables.jsonl and _data/bench-tables-meta.json. `stem` is the stem
 # of the run's files.
 # Write the report of a run of `bench-tables` into the R8 user guide
-bench-tables-publish stem docs=guide:
+bench-tables-publish stem docs:
     test -f "{{ stem }}.tables.jsonl"
     mkdir -p {{ docs }}/_data
     cp "{{ stem }}.tables.jsonl" {{ docs }}/_data/bench-tables.jsonl

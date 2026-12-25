@@ -5,7 +5,6 @@
 //! line a case and operation: `case operation least median repeats`.
 //! Run as `r8-bench-encode [runs]`, 9 runs by default; `alloc` counts the
 //! allocations of the same operations.
-//! spec: R8/cleanup#the-cost-program-of-fieldvalue
 
 mod cases;
 

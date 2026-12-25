@@ -1,7 +1,6 @@
 //! The identity of declarations: a tagged canonical binary form of the
 //! stripped IR, its SHA-256 digests, and the hashes of types, functions, and
 //! traits that hosts compare and persist.
-//! spec: R8/class-system#identity-of-declarations
 //!
 //! # The form
 //!
@@ -296,7 +295,6 @@ impl Form {
     }
 
     /// A double of a constraint or of a literal: its bits, `-0` as `+0`.
-    /// spec: R8/class-system#typed-literals
     pub(crate) fn double(&mut self, x: f64) {
         self.bits(if x == 0.0 { 0 } else { x.to_bits() });
     }
@@ -1028,7 +1026,6 @@ pub struct Reach {
 /// hold, by which a host finds the codecs that a value of `ty` depends on.
 /// The set of [`declaration_hash()`] is `types` alone, since a declaration
 /// does not depend on the types that implement a trait or extend a struct.
-/// spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
 pub fn reach(ty: &QualifiedName, lookup: &dyn TypeLookup) -> Reach {
     let mut found = Reach {
         types: Default::default(),
@@ -1073,7 +1070,6 @@ pub(crate) fn stripped(def: &TypeDef) -> TypeDef {
 /// which a default of `-0` and one of `0` are one declaration, as
 /// [`same_declaration`] holds them, with descriptions, extensions, and the
 /// marks of inheritance compared.
-/// spec: R8/class-system#typed-literals
 pub fn equal_declaration(a: &TypeDef, b: &TypeDef) -> bool {
     a == b || cleared(a, false) == cleared(b, false)
 }

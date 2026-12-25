@@ -1,7 +1,6 @@
 //! The actions that a message suggests whose code a host alone has: each
 //! action typed with its facts ([`HostAction`]), the host's code of it
 //! ([`super::Syntax::action()`]), and its words ([`HostAction::text()`]).
-//! spec: R8/cleanup#typed-messages
 
 use super::{ArrowType, Segment, Syntax};
 use crate::access::HostAttribute;
@@ -10,14 +9,13 @@ use crate::access::HostAttribute;
 /// facts that its code and its words read. Each host writes its code through
 /// [`Syntax::action()`], whose match over the variants is exhaustive, and
 /// [`HostAction::text()`] words it, joined to the code where the host has
-/// some. spec: R8/cleanup#typed-messages
+/// some.
 #[derive(Debug, Clone, PartialEq)]
 pub enum HostAction {
     /// Give the atomic vector at `path`, of a length other than one, given
     /// for a semi-structured value, as the host's list of its items, which
     /// R8 reads as an array, or as a map where the items have names:
     /// `as.list()` in R. An empty path is the value itself.
-    /// spec: R8/class-system#free-form-values
     VectorAsList {
         /// The path of the vector in the value.
         path: Vec<Segment>,
@@ -25,7 +23,6 @@ pub enum HostAction {
     /// Give the integer at `path`, beyond R8's integers in a value of
     /// `type_semi_structured()`, as a double of the same value, which R8 reads
     /// as a number: `as.double()` in R. An empty path is the value itself.
-    /// spec: R8/class-system#free-form-values
     IntegerAsDouble {
         /// The path of the integer in the value.
         path: Vec<Segment>,
@@ -33,14 +30,12 @@ pub enum HostAction {
     /// Map a function over the tables of the groups of `x` by the column
     /// named `key`, for a typed function that returns more than one value of
     /// a column: `r8map(split(x, x[[key]]), f)` in R.
-    /// spec: R8/raven#summaries
     MapOverGroups,
     /// Remove the attributes and the bits `found` from the value `x`, in
     /// place: in R, `unname(x)` for names, `rownames(x) <- NULL` for row
     /// names, `names(dimnames(x)) <- NULL` for the names of a matrix's `dimnames`,
     /// `attr(x, "label") <- NULL` or `attributes(x)[c("a", "b")] <- NULL` for
     /// the others, and `x <- asS3(x)` for the S4 bit.
-    /// spec: R8/class-system#values-in-r
     RemoveAttributes {
         /// The attributes and the bits.
         found: Vec<HostAttribute>,
@@ -50,7 +45,7 @@ pub enum HostAction {
     /// columns read with R's `r8set_types()`: the suggestion of the
     /// refusal of a file with columns that R8 does not read. `left_out` holds
     /// the columns whose Arrow type has no R8 kind ([`ArrowType::has_kind()`]);
-    /// where it is empty, the code reads every column. spec: R8/io#parquet
+    /// where it is empty, the code reads every column.
     ParquetReadExcept {
         /// The file, as the call gives it.
         file: String,
@@ -58,40 +53,36 @@ pub enum HostAction {
         left_out: Vec<(String, ArrowType)>,
     },
     /// Give a factor's labels in place of the factor: `as.character()` in R.
-    /// spec: R8/class-system#validation
     FactorLabels,
     /// Remove the order of an ordered factor, keeping its levels:
-    /// `factor(x, ordered = FALSE)` in R. spec: R8/class-system#validation
+    /// `factor(x, ordered = FALSE)` in R.
     Unorder,
     /// Order the levels of an unordered factor as they stand:
-    /// `as.ordered()` in R. spec: R8/class-system#validation
+    /// `as.ordered()` in R.
     Order,
     /// Keep the columns of a data frame of another class as a plain data
-    /// frame: `as.data.frame(x)` in R. spec: R8/class-system#validation
+    /// frame: `as.data.frame(x)` in R.
     PlainDataFrame,
     /// Make a factor with the declared levels `levels`, in their order, or,
     /// where `levels` is `None`, of the levels that the caller states:
     /// `factor(x, levels = c("a", "b"))` and `factor(x, levels = )` in R.
-    /// spec: R8/class-system#validation
     FactorOfLevels {
         /// The declared levels, in their order.
         levels: Option<Vec<super::Lit>>,
     },
     /// Give the missing value of a date or a date-time for each of its
-    /// NaN: `x[is.nan(x)] <- NA` in R. spec: R8/class-system#values-in-r
+    /// NaN: `x[is.nan(x)] <- NA` in R.
     NanToNa,
     /// Give date-times in several zones one zone, as one vector:
     /// `.POSIXct(unlist(x), tz = attr(x[[1]], "tzone"))` in R.
-    /// spec: R8/class-system#values-in-r
     OneZone,
     /// Round date-times to the nearest microsecond, half to even:
     /// `.POSIXct(round(unclass(x) * 1e6) / 1e6, tz = attr(x, "tzone"))` in
-    /// R. spec: R8/class-system#validation
+    /// R.
     RoundMicroseconds,
     /// Index the columns of the table `x` by their names `names`, as strings:
     /// `x[c("a", "b")]` in R, or `x[, c("a", "b")]` where `matrix` holds, R's
     /// list-style and matrix-style indexing (`` ?`[.data.frame` ``).
-    /// spec: R8/raven#operations
     IndexByNames {
         /// The names of the columns.
         names: Vec<String>,
@@ -99,12 +90,11 @@ pub enum HostAction {
         matrix: bool,
     },
     /// Replace a value's fields by their names: `x[c("a", "b")] <- list(v,
-    /// w)` in R. spec: R8/cleanup#typed-messages
+    /// w)` in R.
     FieldsByName,
     /// Give the names of the columns of the table `of` at the positions
     /// `index`, or at positions to fill where `index` is `None` or its text
     /// takes more than 40 characters: `names(x)[1:2]` in R.
-    /// spec: R8/cleanup#typed-messages
     ColumnNamesAt {
         /// The table's name in the call.
         of: String,

@@ -371,7 +371,6 @@ fn raw(bytes: &[u8]) -> SEXP {
 /// it; R writes both once per stream, as it writes every external pointer
 /// once; and its address holds the declarations once [`value_declarations`]
 /// reads them. Unprotected.
-/// spec: R8/class-system#values-in-r
 fn record_pointer(hash: Digest, ancestors: &[&str]) -> SEXP {
     unsafe {
         let d = Rf_protect(Rf_allocVector(SEXPTYPE::VECSXP, 2));
@@ -528,7 +527,6 @@ fn serialized_refused(type_name: Option<&str>, fault: SerializedFault) -> SEXP {
 /// table whose columns store no type and no fact and that has no rules of its
 /// own holds no metadata, and one of the columns that its type declares, all
 /// of them and no other, has the identity of its type.
-/// spec: R8/class-system#table-metadata
 pub(crate) fn table_identity(
     q: &QualifiedName,
     names: SEXP,
@@ -558,7 +556,7 @@ pub(crate) fn table_identity(
 /// identity of that declaration serves where it holds one; otherwise the
 /// identity holds the declaration record of `q` in `lookup`: the
 /// declarations of `q` and of every type that it reaches, which
-/// [`value_declarations`] reads. spec: R8/r8d#files-in-r
+/// [`value_declarations`] reads.
 pub(crate) fn identity_under(
     q: &QualifiedName,
     variant: Option<&str>,
@@ -586,7 +584,7 @@ pub(crate) fn identity_under(
 /// The identity of a value of the table `q` made under the declarations
 /// `lookup`, in which `q` has the declaration hash `hash`, whose columns are
 /// `names`, a character vector, and whose metadata is `meta`; unprotected, as
-/// [`identity_under`] makes it. spec: R8/r8d#files-in-r
+/// [`identity_under`] makes it.
 pub(crate) fn table_identity_under(
     q: &QualifiedName,
     hash: Digest,
@@ -761,8 +759,7 @@ pub unsafe extern "C" fn r8_metadata_of_record(
 /// read: `r8validate()` checks them. A value whose names are not all UTF-8
 /// text, none missing, is refused (`SerializedPart::NameText`), so that its
 /// identity covers its names, as it does those of a value that R8 makes
-/// ([`names_held()`]). spec: R8/class-system#table-metadata,
-/// R8/class-system#values-in-r
+/// ([`names_held()`]).
 ///
 /// # Safety
 ///
@@ -785,7 +782,6 @@ pub unsafe extern "C" fn r8_saved_table_check(x: SEXP) -> SEXP {
 /// Whether the names of the value `x`, as its identity holds them, are all
 /// UTF-8 text, none missing: the names that `Access::table()` reads, and
 /// that a value's identity covers for `Access::columns_by_name()`.
-/// spec: R8/class-system#values-in-r
 fn names_held(x: SEXP) -> bool {
     let n = id(x).map_or(unsafe { R_NilValue }, names_of);
     crate::rview::names_text(n).is_ok() && crate::rview::strings(n).iter().all(Option::is_some)
@@ -849,7 +845,6 @@ fn saved_difference(x: SEXP) -> Option<ColumnDifference> {
             _ => rtemis_r8::access::HostZone::Unset,
         };
         // A column whose declaration is not found counts as sensitive.
-        // spec: R8/class-system#values-withheld
         let withheld = hidden || own.map_or(declares && declared.is_empty(), |c| c.sensitive);
         let (zone, base) = (zone.name(), rtemis_r8::problem::Syntax::base(&RSyntax));
         let why = column_difference(&name, ty, kind, &levels, zone, withheld, base);
@@ -879,7 +874,6 @@ pub(crate) fn is_of_registered_declaration(
 
 /// What an identity's values are against the registry, which the stamp of the
 /// identity holds as its number at a generation (`value.c`).
-/// spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Standing {
     /// Of another declaration than the registered one of their type.
@@ -1013,7 +1007,6 @@ pub(crate) enum Admission {
 /// jump of R out of it is held for the frame that opened the scope
 /// (`crate::interrupt::interruptible()`), which continues it, and outside a
 /// scope it is the refusal `host_call_failed`.
-/// spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
 pub(crate) fn admit(x: SEXP) -> Admission {
     if is_value(x) && !is_unchecked(x) {
         return Admission::Admitted;
@@ -1233,7 +1226,6 @@ impl Within {
 
 /// The number of the declaration that the value `x` holds, the address of its
 /// record pointer, which the identities of one declaration share.
-/// spec: R8/r8d#files-in-r
 pub(crate) fn declaration_number(x: SEXP) -> Option<usize> {
     Some(unsafe { VECTOR_ELT(id(x)?, ID_RECORD) } as usize)
 }
@@ -1248,7 +1240,7 @@ pub(crate) fn ancestors(x: SEXP) -> Option<Vec<String>> {
 /// hold other than `x`'s own, in the order of a walk from `x`. The walk enters
 /// every list, and the fields of a Rust-stored value are not entered: a codec
 /// builds them by the registered declarations. `None` where a value names no
-/// declaration. spec: R8/r8d#files-in-r
+/// declaration.
 pub(crate) fn declarations_within(x: SEXP) -> Option<Vec<Within>> {
     let mut seen: std::collections::HashSet<usize> = std::collections::HashSet::new();
     if let Some(i) = id(x) {

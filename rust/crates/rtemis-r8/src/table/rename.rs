@@ -17,8 +17,6 @@
 //! ([`crate::name::clean::cleaning()`]) and renames each column whose name
 //! changes by one [`rename()`], by position, so that it is linear in the
 //! columns.
-//!
-//! spec: R8/raven#operations
 
 use hashbrown::{HashMap, HashSet};
 use std::borrow::Cow;
@@ -227,7 +225,6 @@ impl Refusal for Own<'_> {
 /// rules that read one that takes a declared name; `check` gives the problems
 /// of the host's table of those columns against that type. A rename that
 /// takes no declared name does not call it.
-/// spec: R8/raven#operations
 #[allow(clippy::too_many_arguments)]
 pub fn rename<'n>(
     def: &TableDef,
@@ -310,7 +307,7 @@ pub fn rename<'n>(
     }
     // The unit of a column that takes a declared name, the fact that the
     // table holds or the unit of its declaration, is that of the column it
-    // takes, where both state one. spec: R8/raven#operations
+    // takes, where both state one.
     let declared = NameIndex::new(def.columns.len());
     let is_declared = |n: &str| {
         declared
@@ -364,7 +361,6 @@ pub fn rename<'n>(
     };
     // The facts `of` and `source_name` that name a renamed column, and the
     // table's own rules, read each renamed column by its new name.
-    // spec: R8/class-system#a-tables-own-rules
     // The map from old names to new ones is made only where a fact or a rule
     // reads it.
     let meta = if meta.has_facts() || !meta.rules().is_empty() {
@@ -412,7 +408,6 @@ pub struct NamesCleaned {
 /// holds no fact `source_name` takes its name in `x` as that fact. Each
 /// column is found by its position, and the declared names by an index, so
 /// that the call is linear in the columns of `x` and `like`.
-/// spec: R8/io#cleaning-names
 #[allow(clippy::too_many_arguments)]
 pub fn clean_names<'n>(
     def: &TableDef,

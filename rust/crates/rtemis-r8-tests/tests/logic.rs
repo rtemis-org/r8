@@ -120,7 +120,6 @@ fn a_document_writes_back_as_read() {
 /// An operation reads as a call of an operator of the dialect, a path as
 /// `val` of its names, `{"$integer": n}` as an integer, and a plain number as
 /// a double.
-/// spec: R8/class-system#rules
 #[test]
 fn operations_read_as_calls_of_the_dialect() {
     let read = |v: Value| -> Logic { serde_json::from_value(v).unwrap() };
@@ -173,7 +172,6 @@ fn operations_read_as_calls_of_the_dialect() {
 
 /// The reader refuses each form outside the dialect with its code at its JSON
 /// Pointer, and reads on to find every one.
-/// spec: R8/class-system#rules
 #[test]
 fn forms_outside_the_dialect_are_refused_at_their_paths() {
     let refused = |v: Value| -> Vec<(&'static str, String)> {

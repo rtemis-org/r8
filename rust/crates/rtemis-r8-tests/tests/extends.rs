@@ -1,7 +1,6 @@
 //! `extends`: the lowering of a child onto its parent, the checks of a
 //! lowered child, the declaration hash of a flattened declaration, and
 //! `subtype(Parent)` values.
-//! spec: R8/class-system#inheritance
 
 use rtemis_r8::identity::declaration_hash;
 use rtemis_r8::ir::{

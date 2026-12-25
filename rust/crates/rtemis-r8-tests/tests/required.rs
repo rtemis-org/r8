@@ -1,7 +1,6 @@
 //! Required fields of traits in the registry: a redeclared struct or trait
 //! that leaves an impl's struct without a required field is refused, and the
 //! registry keeps its declarations.
-//! spec: R8/class-system#required-fields-of-traits
 
 mod common;
 

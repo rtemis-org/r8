@@ -4,7 +4,6 @@
 
 # The errors of the check of a typed generic's call, which the C routines
 # `call` and `result` (`r/src/view.c`) raise through R.
-# spec: R8/class-system#checks-at-a-call
 
 # %% key_method ----
 #' The method of a key
@@ -76,7 +75,6 @@ unregistered_function_abort <- function(key) {
 #'
 #' One of the two declarations alone has guarantees, which the function's closure
 #' checks or leaves (`make_function()`).
-#' spec: R8/class-system#guarantees
 #'
 #' @param key Character: The function's qualified name.
 #' @param ... Not used.

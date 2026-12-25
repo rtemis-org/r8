@@ -3,8 +3,6 @@
 //! ([`crate::record::RecordError`]), and the action that writes the record
 //! again. The code is the fault's: `record_format`, `record_writer_version`,
 //! or `record_damaged` ([`crate::record::RecordError::code`]).
-//!
-//! spec: R8/class-system#declaration-record
 
 use super::{Condition, Diagnostic, Severity, StateKind, Suggestion};
 use crate::problem::Syntax;

@@ -6,8 +6,6 @@
 //! header's width; otherwise the next line end is tried, up to 10 times. Where fewer
 //! than half of the places are taken, the sample is the first 10,000 rows. The
 //! stored cells of a Parquet file are sampled at the same places by row index.
-//!
-//! spec: R8/io#the-crate
 
 use crate::csv::{Cell, Csv, Rows};
 use crate::read::{ColumnSpec, Kind, ReadOptions, Scalar};

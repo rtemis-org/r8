@@ -6,7 +6,6 @@
 # unevaluated, so the default of an untyped parameter stays an R expression,
 # evaluated at each call that omits the argument; `arg()` declares a
 # parameter's type and default.
-# spec: R8/class-system#parameters
 
 #' @include types.R
 NULL
@@ -270,7 +269,6 @@ called_function <- function(head, env) {
 #'
 #' A bare `arg` that names no function in `env` is R8's; one that names another
 #' function is plain R, since a method's formals take no `arg()`.
-#' spec: rule r8-words-in-r8-calls
 #'
 #' @param e An expression.
 #' @param env Environment: Where it is written.
@@ -364,6 +362,32 @@ read_params <- function(exprs, env) {
 } # /R8::read_params
 
 
+# %% refuse_bare_dots ----
+#' Refuse a call of `params()` that holds `...` as a symbol
+#'
+#' R evaluates `...` before it calls `params()`, and raises an error of its own
+#' where the caller has none, so [generic()] and [trait_method()] read the
+#' unevaluated call.
+#'
+#' @param expr The argument `params`, unevaluated.
+#' @param env Environment: Where `params()` is called.
+#'
+#' @return `NULL`, or the refusal of the arguments of `expr`.
+#'
+#' @keywords internal
+#' @noRd
+refuse_bare_dots <- function(expr, env) {
+  if (
+    is.call(expr) &&
+      list(expr[[1L]]) %in% list(quote(params), quote(R8::params)) &&
+      list(quote(...)) %in% as.list(expr)
+  ) {
+    read_params(as.list(expr)[-1L], env)
+  }
+  NULL
+} # /R8::refuse_bare_dots
+
+
 # %% with_stored_defaults ----
 #' Parameters with their constant defaults in stored form
 #'
@@ -416,5 +440,5 @@ return_type_ir <- function(x, self) {
   if (inherits(x, "r8_field_type")) {
     return(unclass(x))
   }
-  r8_fail("return_type_invalid", self = self)
+  r8_fail("return_type_invalid", self = self, received = x)
 } # /R8::return_type_ir

@@ -6,7 +6,6 @@
 # recommended package, read from each package's NAMESPACE file without loading
 # it, and each name of the section "Names shared with other packages" of `?R8`
 # an export of R8.
-# spec: R8/raven#names-shared-with-other-packages
 
 # The names among `names` that base R or a recommended package exports, as
 # `pkg::name`: an export of the NAMESPACE file, or a name that one of its

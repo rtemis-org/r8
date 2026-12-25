@@ -6,8 +6,6 @@
 //! syntax (`rtemis_r8::rules::text::text_in()`), and defaults are R source, which
 //! [`declared_default`] writes from the IR and [`r8_default_text`] from an R
 //! value; R writes with `deparse()` the default of a kind that neither writes.
-//!
-//! spec: R8/class-system#notation-of-a-type
 
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result, SEXP};
@@ -147,7 +145,7 @@ fn factor_text(xs: SEXP) -> Option<String> {
 /// `(default, type) -> text`: the text of the R value `x`, the default of a
 /// field of the field type `ty`, as the print of a registered type writes it
 /// (`layout::declaration::default_line()`); `None` where `ty` is no field type
-/// or `x` no value of it. spec: R8/class-system#notation-of-a-type
+/// or `x` no value of it.
 fn typed_default_text(x: SEXP, ty: SEXP) -> Option<String> {
     if is_null(ty) {
         return None;
@@ -166,7 +164,7 @@ fn typed_default_text(x: SEXP, ty: SEXP) -> Option<String> {
 /// and a civil date-time; and a logical, integer, double, or character
 /// vector with its names (`problem::r::vector_source()`). Another value is
 /// the text `deparsed`, which R's `deparse()` writes, cut; `NULL` where
-/// `deparsed` is `NULL`. spec: R8/class-system#notation-of-a-type
+/// `deparsed` is `NULL`.
 ///
 /// @param x The value.
 /// @param type Optional: the field type of the default `x`.
@@ -535,7 +533,6 @@ fn r8_format_lines(kind: &str, facts: List) -> Result<Vec<String>> {
 /// another field type, a host class, a rule, and an expression of `calc()` or
 /// `each()`, whose members alone make its text, at any width. `None` for
 /// another object, and for one that does not read or that the registry lacks.
-/// spec: R8/class-system#one-line-text
 pub(crate) fn declaration_line(x: SEXP, width: usize) -> Option<String> {
     use rtemis_r8::layout::declaration_line::{field_type_line, type_line, variant_line};
     let text = |name: &str| attr_string(x, crate::rview::symbol_of(name));

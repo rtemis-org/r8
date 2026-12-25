@@ -6,8 +6,6 @@
 //! factor take the combined levels instead. The checks cost per value and per
 //! column, not per cell, and the host reads its own objects for the
 //! comparisons of its storage and its levels.
-//!
-//! spec: R8/raven#operations
 
 use std::borrow::Cow;
 
@@ -59,7 +57,6 @@ const LISTED_LEVELS: usize = 8;
 /// value, the rows of the values together, each value's `rows(k)`, are at
 /// most `limit`, the most rows of a table of the host, such as R's greatest
 /// integer, in which a data frame counts its rows (`BindRows`).
-/// spec: R8/raven#operations
 #[allow(clippy::too_many_arguments)]
 pub fn bind_refusal<'z, N: AsRef<str>>(
     def: &TableDef,
@@ -79,7 +76,7 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
         return Ok(Vec::new());
     };
     // The declared column of a name, found through the index of the declared
-    // names. spec: R8/raven#tables-of-many-columns
+    // names.
     let index = NameIndex::new(def.columns.len());
     let declared = |name: &str| -> Option<&ColumnDef> {
         index
@@ -164,7 +161,7 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
     // carries and a bind combines; for an ordered column whose levels are the
     // first value's in another order, the first value's type, to which
     // `reorder_levels` re-codes each value; none for other ordered levels,
-    // whose order no call decides. spec: R8/raven#operations
+    // whose order no call decides.
     let levels_repair = |k: usize, i: usize| -> Option<Suggestion> {
         let column = names[i].as_ref();
         let first_ty = type_of(0, i)?;
@@ -234,7 +231,7 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
             }));
         }
         // One list of the tables' own rules, which each table's rows
-        // satisfy. spec: R8/class-system#a-tables-own-rules
+        // satisfy.
         if !crate::ir::same_rules(meta.rules(), first_meta.rules()) {
             return Err(Box::new(TableRefusal::BindRules {
                 k: k as u64 + 1,
@@ -343,7 +340,7 @@ fn rule_texts(rules: &[RuleDef], syntax: &dyn Syntax) -> Vec<(Option<String>, St
 /// value, the map of its codes to the combined levels (`maps[k][c - 1]` is the
 /// new code of the code `c`, from 1), or `None` where each code keeps its
 /// value, as the first value's codes always do. An `NA` level maps to
-/// `missing`. spec: R8/raven#operations
+/// `missing`.
 pub fn combined_levels(levels: &[Vec<Option<String>>], missing: i32) -> CombinedLevels {
     let mut all: Vec<String> = Vec::new();
     let mut index: std::collections::HashMap<&str, i32> = std::collections::HashMap::new();
@@ -385,7 +382,7 @@ pub struct CombinedLevels {
 
 /// Writes into `to` each code of `from` through `map` ([`CombinedLevels`]'s
 /// map of one value): `missing` stays `missing`, and a code outside the map
-/// becomes `missing`. spec: R8/raven#operations
+/// becomes `missing`.
 pub fn map_codes(from: &[i32], to: &mut [i32], map: &[i32], missing: i32) {
     for (t, &c) in to.iter_mut().zip(from) {
         *t = match c {

@@ -7,7 +7,6 @@
 # Tests run in a session that is not interactive, so each test of the line
 # sets the console of R8's tests (`r8_progress_force()`), in which the session
 # draws in ASCII, and reads what the line writes to standard error.
-# spec: R8/raven#summaries
 
 declared <- function(expr) {
   op <- options(r8.namespace = "lines")

@@ -6,8 +6,6 @@
 //! the texts through the host on the calling thread, which the call's other
 //! threads gather ahead of it. A position [`NONE`] takes the column's fill
 //! ([`Fill`]): a value of each storage, or the cell of another column.
-//!
-//! spec: R8/raven#operations, R8/joins#the-result, R8/reshape#the-wide-form
 
 use std::hint::select_unpredictable;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -180,8 +178,7 @@ pub struct GatherColumn<'a, H: HostColumns + ?Sized> {
 
 /// The cells that the positions [`NONE`] of a gathered column take: a value
 /// of the column's storage, the cells of another column of the host, or a
-/// level that a factor's column lacks. spec: R8/raven#operations,
-/// R8/joins#the-result, R8/reshape#the-wide-form
+/// level that a factor's column lacks.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Fill<'a, C, T> {
     /// The value of the column's storage at every position `NONE`.
@@ -847,7 +844,6 @@ fn take_or_column<T: Copy>(
 /// costs no measurable time on 10^6 positions in order, 2.6% on 10^6 at
 /// random, and 1.4% on 10^7 in order after a write of 256 MB; a pass of its
 /// own over the positions costs 15%, 8%, and 19% of the same gathers.
-/// spec: R8/raven#operations
 #[inline(always)]
 fn take<T: Copy>(from: &[T], to: &mut [T], at: &[u32], i: usize) {
     debug_assert_eq!(to.len(), at.len());

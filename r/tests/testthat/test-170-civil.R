@@ -8,7 +8,6 @@
 # `r8as_civil()`, `r8as_instant()`, and `r8with_zone()`, which take a zone of
 # the IANA database; the methods of the class; and the field, argument, column,
 # document, hash, rule, and print of a civil date-time.
-# spec: R8/class-system#values-in-r
 
 refuses <- function(expr, code) {
   expect_error(expr, class = paste0("r8_error_", code))

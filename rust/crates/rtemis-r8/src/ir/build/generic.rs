@@ -1,6 +1,5 @@
 //! The identity of a function given as a generic, as its host observes it, and
 //! what the function that declares a method for one type does with it.
-//! spec: R8/class-system#generics-and-methods-in-r
 
 use super::refusal::refused;
 use crate::diagnostic::messages::declaration::{
@@ -90,7 +89,6 @@ pub enum KnownAs {
 /// name for itself: the methods of its standard traits, and the functions
 /// that read, write, and compare its values, which no trait defines.
 /// `dim` is free: a method of that name maps base R's generic.
-/// spec: R8/class-system#traits-equality-and-conformance-in-r
 pub(super) fn reserved_method(name: &str) -> Option<Option<&'static str>> {
     let known = KNOWN_FUNCTIONS.iter().find(|k| k.name == name)?;
     match known.known_as {
@@ -129,7 +127,6 @@ pub enum GenericTarget {
 /// qualified name of the method's type, where the call names one type, which
 /// the call of a suggestion writes. A function that R8 knows
 /// ([`KnownAs`]) is read as such whatever way it dispatches.
-/// spec: R8/class-system#generics-and-methods-in-r
 pub fn generic_target(
     generic: &GenericIdentity,
     type_name: Option<&str>,

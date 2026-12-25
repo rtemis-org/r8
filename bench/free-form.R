@@ -10,8 +10,7 @@
 # each item by its digest; and, beside them, the construction of a table with a
 # column of 1,000,000 integers with `unique = TRUE`, whose check reads the
 # integers alone. Each measure is the median of reps repetitions. Runs against
-# the installed R8: Rscript bench/free-form.R [reps]. spec:
-# R8/cleanup#the-free-form-field-type
+# the installed R8: Rscript bench/free-form.R [reps].
 
 suppressPackageStartupMessages(library(R8))
 

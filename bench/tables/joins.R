@@ -49,7 +49,6 @@
 # data.table's merge(). Each system writes the join as its users write it,
 # with the check of the relationship where it has one. The shapes of an
 # ordered join give the scenarios of `ordered_join_scenarios(cfg)`.
-# spec: R8/raven#table-benchmarks
 
 join_data <- function(cfg, with_duckdb = FALSE) {
   D <- new.env()

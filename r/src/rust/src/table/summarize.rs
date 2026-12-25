@@ -8,8 +8,6 @@
 //! under the mode of the call's messages (`crate::conversion`). While
 //! `r8bench()` collects plans, the computation runs traced and the call
 //! records its plan with the times of its stages (`crate::bench`).
-//!
-//! spec: R8/raven#summaries
 
 use super::{
     CalcCall, CalcDone, CalcEntries, CallColumns, Held, Mode, calc_kinds, calc_plan,

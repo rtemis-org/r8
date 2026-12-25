@@ -99,7 +99,7 @@ fn members<T: Copy>(b: Option<Bound<T>>) -> (Option<T>, Option<T>) {
 
 /// Constraints of `type_integer()`, whose domain is −2147483647 to
 /// 2147483647. Its bounds are inclusive: an integer above `k` is one at least
-/// `k + 1`. spec: R8/class-system#ir-document
+/// `k + 1`.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct IntegerType {
     /// The smallest value, the IR's `min`.
@@ -110,7 +110,7 @@ pub struct IntegerType {
     pub values: Option<Box<[i32]>>,
     /// A double whose elements are finite, whole, and within the domain is a
     /// form of the value, stored as integers without a change to report: the
-    /// declaration states the conversion. spec: R8/class-system#ir-document
+    /// declaration states the conversion.
     pub whole_doubles: bool,
 }
 
@@ -221,7 +221,6 @@ pub struct DoubleType {
     pub values: Option<Box<[f64]>>,
     /// Integers are a form of the value, stored as doubles without a change to
     /// report: the declaration states the conversion.
-    /// spec: R8/class-system#ir-document
     pub integers: bool,
 }
 
@@ -380,7 +379,6 @@ impl CharacterType {
 /// process's compiled patterns ([`crate::validate::compiled_pattern`]) and
 /// kept with the type, so that a check of a string reads it without a lookup.
 /// Two patterns are equal when their texts are; its JSON form is its text.
-/// spec: R8/class-system#validation
 pub struct Pattern {
     text: Box<str>,
     compiled: std::sync::OnceLock<Option<regex::Regex>>,
@@ -518,8 +516,7 @@ pub enum FieldType {
     /// `type_position()`: the position of an element in a sequence, a whole
     /// number held from 0, which each host reads and writes in its own
     /// convention, from 1 in R and from 0 in Python (`problem::Syntax::base`).
-    /// It takes no bounds: a rule bounds it (`in_bounds()`). spec:
-    /// R8/class-system#positions-held-as-data
+    /// It takes no bounds: a rule bounds it (`in_bounds()`).
     Position,
     /// `type_double()`.
     Double(DoubleType),
@@ -538,8 +535,7 @@ pub enum FieldType {
     /// (`None`), which R holds as `tzone = ""` or no `tzone`. A value of a
     /// stated zone fits only that zone, and an unset value only the unset
     /// type; the instant is the same in every zone, and the zone decides how
-    /// it reads as a date and a time of day. spec:
-    /// R8/class-system#ir-document
+    /// it reads as a date and a time of day.
     Posixct {
         /// The zone's name, or `None` for an unset zone.
         zone: Option<Box<str>>,
@@ -551,7 +547,6 @@ pub enum FieldType {
     /// `type_posixct_open()`: an instant of a stated or an unset zone, which
     /// keeps its zone; the declaration states that the zone is not part of
     /// the type, so equality and the hash compare the instants.
-    /// spec: R8/class-system#ir-document
     PosixctOpen {
         /// A date-time below the microsecond is a form of the value, read as
         /// its nearest whole count of microseconds without a change to
@@ -566,12 +561,11 @@ pub enum FieldType {
     /// 2^52 - 1 microseconds from 1970 (`access::POSIXCT_MICROS`), so that
     /// each reading converts to an instant in UTC within that range. R holds
     /// it as R8's class `r8_civil_datetime`, a double of whole microseconds.
-    /// spec: R8/class-system#ir-document
     CivilDatetime,
     /// `type_factor(levels, ordered = )`: a vector of categorical values whose
     /// levels, in order, unused ones included, and ordered flag are part of
     /// the type. A factor has at least one level (`factor_no_levels`), each
-    /// distinct (`duplicate_level`). spec: R8/class-system#ir-document
+    /// distinct (`duplicate_level`).
     Factor {
         /// The levels, in order.
         levels: Box<[Box<str>]>,
@@ -590,7 +584,7 @@ pub enum FieldType {
     /// typed arguments, items of `type_vec()`, and table columns. In a table,
     /// each value's column has its own levels, and a bind combines them in
     /// the order of R's `c()`: the first value's levels, then each new level
-    /// of a later value in its order. spec: R8/class-system#ir-document
+    /// of a later value in its order.
     FactorOpen {
         /// An ordered factor.
         ordered: bool,
@@ -755,7 +749,6 @@ impl FieldType {
     /// `type_dyn()`, or a descendant of the struct of `type_subtype()`, also
     /// within an option, a vector, or a map. Whether it may hold a value at all
     /// is [`FieldType::may_hold_value()`].
-    /// spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
     pub fn may_hold_unnamed(&self) -> bool {
         match self {
             FieldType::Dyn { .. } | FieldType::Subtype { .. } => true,
@@ -772,7 +765,6 @@ impl FieldType {
     /// a value holds reads such a field alone. Whether it may hold a value of a
     /// type that the declaration does not name is
     /// [`FieldType::may_hold_unnamed()`].
-    /// spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
     pub fn may_hold_value(&self) -> bool {
         let mut named = Vec::new();
         self.collect_named_types(false, &mut named);
@@ -821,7 +813,7 @@ impl FieldType {
     /// `ty -> bool`: whether the type admits a missing value, R's `NA`: an
     /// option of an atomic type, or a factor type whose codes may be missing.
     /// An option of any other type, a factor's included, admits an absent
-    /// value, R's `NULL`. spec: R8/class-system#ir-document
+    /// value, R's `NULL`.
     pub fn admits_missing(&self) -> bool {
         match self {
             FieldType::Option { inner } => inner.is_scalar(),
@@ -863,7 +855,7 @@ impl FieldType {
     /// `true` for the types whose missing value is a host's missing value of
     /// no type of its own, R's logical `NA`: the atomic types, and a factor
     /// type of declared levels. `type_factor_open()`, whose levels each value
-    /// carries, is not one. spec: R8/class-system#values-in-r
+    /// carries, is not one.
     pub fn takes_untyped_missing(&self) -> bool {
         self.is_scalar() || matches!(self, FieldType::Factor { .. })
     }
@@ -918,6 +910,16 @@ impl FieldType {
             FieldType::Subtype { .. } => "subtype",
         }
     }
+}
+
+/// `(class, package) -> name`: the name that `host_class()` takes for the
+/// class of a [`FieldType::HostClass`], which holds an S7 class of a package as
+/// `pkg::Class` and refuses that form as an argument.
+pub(crate) fn host_class_name<'a>(class: &'a str, package: &str) -> &'a str {
+    let of_package = class.strip_prefix(package);
+    of_package
+        .and_then(|c| c.strip_prefix("::"))
+        .unwrap_or(class)
 }
 
 crate::ir::tagged::map_only!(CharacterType);

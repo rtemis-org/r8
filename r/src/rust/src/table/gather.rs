@@ -3,8 +3,6 @@
 //! arrays and writes the numbers of the new vectors, R's thread writes their
 //! strings in the form of the call ([`crate::strings`]), and this host
 //! gathers an ALTREP vector, which R holds in no array, through R's API.
-//!
-//! spec: R8/raven#operations, R8/joins#the-result, R8/reshape#the-wide-form
 
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
@@ -61,8 +59,7 @@ pub(super) fn gather_rows(columns: &[SEXP], at: &[u32], writes: StringWrites) ->
 /// attributes of its vector, in order, through the core's gather on the
 /// call's threads, the strings written in the form `writes`. The positions
 /// lie within the vectors, or are [`NONE`] in a column with a fill: a call
-/// that gives another panics, which R raises as `compiled_panic`. spec:
-/// R8/raven#operations, R8/joins#the-result, R8/reshape#the-wide-form
+/// that gives another panics, which R raises as `compiled_panic`.
 pub(super) fn gather_columns(columns: &[GatherColumn<'_, RVectors>], writes: StringWrites) -> Robj {
     RVectors::new(columns.len(), writes).gather(columns)
 }
@@ -98,8 +95,7 @@ impl RVectors {
 /// holds in no array, an ALTREP vector such as `seq_len(n)`, is read from a
 /// held copy ([`held_copy()`]), since the core's kernels read arrays; a call
 /// with a copy of a character vector writes every string through
-/// `SET_STRING_ELT()`, as R8 writes a column whose source is ALTREP. spec:
-/// R8/reshape#the-long-form, R8/class-system#settings
+/// `SET_STRING_ELT()`, as R8 writes a column whose source is ALTREP.
 pub(super) fn materialize_unpivoted(u: &Unpivoted, x: &[SEXP], writes: StringWrites) -> Robj {
     let mut copies = NewColumns::with_capacity(x.len());
     let mut writes = writes;
@@ -388,7 +384,7 @@ impl HostColumns for RVectors {
 
     /// Copies the attributes of the column's vector, such as its class and
     /// levels, and appends the level of a fill [`Fill::NewLevel`] after the
-    /// levels. spec: R8/reshape#the-wide-form
+    /// levels.
     fn finish(&mut self, new: &mut NewVector, column: &GatherColumn<'_, Self>) {
         let v = new.0;
         // SAFETY: on R's thread; `v` is a new vector of this call, which

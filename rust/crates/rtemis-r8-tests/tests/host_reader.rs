@@ -2,7 +2,6 @@
 //! objects calls: a column's fill policy, a required field's form, `like` of
 //! a table type, the parent that `extends` names, and the host's null as a
 //! parameter's default, each with its code, its path, and its sentence.
-//! spec: R8/cleanup#typed-messages
 
 use std::collections::BTreeMap;
 
@@ -84,7 +83,7 @@ fn a_column_takes_no_fill_policy_and_a_required_field_its_type_and_description()
         (
             "resolve_position",
             "/columns/0/resolve",
-            "column `c` has a fill policy, which the fields of a struct or a struct variant take"
+            "column `c` must have no `compute` and no `context`, which a field of a struct takes"
                 .to_string()
         )
     );
@@ -103,7 +102,7 @@ fn a_column_takes_no_fill_policy_and_a_required_field_its_type_and_description()
 /// A factor column with missing cells is the factor type with its member
 /// `missing`, as a field of the type is, and an atomic column with missing
 /// cells is `option()` of its type; `optional()` of a factor type is no column
-/// type. spec: R8/class-system#ir-document
+/// type.
 #[test]
 fn a_factor_column_with_missing_cells_is_the_factor_type() {
     use rtemis_r8::ir::build::{factor, factor_open, with_na};
@@ -208,7 +207,7 @@ fn the_host_s_null_is_the_default_of_an_option_that_its_null_spells() {
     );
     assert!(
         e.message_in(&RSyntax)
-            .starts_with("the default of `n` is `NULL`, which the type ")
+            .starts_with("the default of `n` must be a value of its type, not `NULL`; ")
     );
 }
 
@@ -216,18 +215,21 @@ fn the_host_s_null_is_the_default_of_an_option_that_its_null_spells() {
 fn a_build_error_is_worded_in_the_syntax_of_the_host() {
     let e = DeclError::of_build("/fields/0/type", BuildError::NotFieldType);
     assert_eq!(e.code, "field_type");
-    assert!(e.message_in(&RSyntax).contains(" type_vec(), optional(), "));
-    assert!(
-        e.message_in(&Neutral)
-            .contains(" R8::vec(), R8::option(), ")
-    );
+    let text = |f: &str| format!("The type must be a field type, such as {f}, or an R8 type.");
+    assert_eq!(e.message_in(&RSyntax), text("type_double()"));
+    assert_eq!(e.message_in(&Neutral), text("R8::double()"));
+    // A member whose name the host gives is the subject of the sentence.
+    let e = e.of_member("a");
+    let text = |f: &str| format!("field `a` must have a field type, such as {f}, or an R8 type");
+    assert_eq!(e.message_in(&RSyntax), text("type_double()"));
+    assert_eq!(e.message_in(&Neutral), text("R8::double()"));
     let e = DeclError::of_name("/fields/0/name", Name::new("if").expect_err("reserved"));
     assert_eq!(
         fact(&e),
         (
             "name_reserved",
             "/fields/0/name",
-            "`if` is a reserved word in R or Rust; choose another name".to_string()
+            "the field name `if` must not be a reserved word of R or Rust".to_string()
         )
     );
 }

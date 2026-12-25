@@ -1,7 +1,6 @@
 //! r8's rule text read into the IR: [`parse`] reads a text through
 //! `rtemis_r8_parser::parse`, converts its tree into [`Logic`]
 //! (`rules::parsed`), and words a refusal (`rules::parse_fault`).
-//! spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 
 use crate::ir::Logic;
 use crate::rules::fault::ExprPlace;
@@ -357,7 +356,7 @@ mod tests {
 
     /// An ungrouped `!x` as the left operand of arithmetic, a comparison, or
     /// `in` is refused; elsewhere `!` binds tighter than every binary
-    /// operator but `^`. spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+    /// operator but `^`.
     #[test]
     fn refuses_an_ungrouped_negation_before_a_looser_operator() {
         assert_eq!(
@@ -502,7 +501,6 @@ mod tests {
     /// `target/conformance/rtemis-r8-rules/report.jsonl`. And each
     /// host-neutral text of the corpus's `text` cases reads back to the case's
     /// tree.
-    /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
     #[test]
     fn the_corpus_reads_in_r8s_text() {
         use serde_json::Value;

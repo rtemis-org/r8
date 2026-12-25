@@ -9,7 +9,6 @@
 # The report's notes on each system's work cite the output. Run from the
 # repository root: Rscript bench/tables/probes.R [library]; the library, such
 # as the one of install.sh, holds R8 and r8benchR.
-# spec: R8/raven#table-benchmarks
 
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) >= 1L) .libPaths(c(args[[1L]], .libPaths()))

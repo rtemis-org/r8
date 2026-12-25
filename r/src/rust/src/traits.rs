@@ -1,7 +1,6 @@
 //! The calls of `trait_method()`, `new_trait()`, `generic()`, and
 //! `implement()`, as R observes them, to the specifications of the core's
 //! builders (`rtemis_r8::ir::build`), and what R binds for each.
-//! spec: R8/class-system#traits-equality-and-conformance-in-r
 
 use extendr_api::prelude::*;
 use extendr_ffi::{SEXP, SEXPTYPE};
@@ -30,7 +29,6 @@ use crate::rview::{RView, inherits, is_null, sexptype, strings, xlen};
 /// function; `defaults`, the text of each, `NA` for none; and `calls_arg`, read
 /// where it is a logical vector that holds the formal, since the list may be
 /// one that R code built.
-/// spec: R8/class-system#traits-equality-and-conformance-in-r
 pub(crate) fn impl_function(x: SEXP) -> ImplFunction {
     let formals = member(x, "formals");
     if is_null(formals) {
@@ -55,7 +53,6 @@ pub(crate) fn impl_function(x: SEXP) -> ImplFunction {
 /// `(call, parameters, conditions, reader) -> MethodSpec`: the call of
 /// `trait_method()` that `method_call()` observes, over its parameters `params`,
 /// each type as `type_of` reads it.
-/// spec: R8/class-system#traits-equality-and-conformance-in-r
 fn method_spec<'p>(
     call: SEXP,
     params: &'p [Spec],
@@ -134,7 +131,6 @@ pub(crate) fn type_call(kind: &str) -> TypeCall {
 /// evaluates the call's other arguments, whose types a refused declaration
 /// leaves unregistered (`rtemis_r8::ir::build::check_trait()`,
 /// `check_generic()`, `check_type_name()`, and `NamespaceSpec::check()`).
-/// spec: R8/class-system#traits-equality-and-conformance-in-r
 ///
 /// @param kind Character: What the call declares: `"trait"`, `"generic"`,
 ///   `"struct"`, `"enum"`, `"table"`, or `"method"`, a call of `implement()` or
@@ -166,7 +162,10 @@ fn r8_check_declared(kind: &str, name: Robj, namespace: Robj) -> extendr_api::Re
     };
     Ok(match checked {
         Ok(()) => ().into(),
-        Err(e) => refused_call("", &[e], &Raised::new()),
+        Err(e) => {
+            let call: Robj = list!(name = unsafe { Robj::from_sexp(given) }).into();
+            refused_call("", &[e], &Raised::new(), &[unsafe { call.get() }])
+        }
     })
 }
 
@@ -186,7 +185,7 @@ fn r8_check_method(call: Robj) -> extendr_api::Result<Robj> {
     let params = specs_of(member(call, "params"), type_kind);
     let spec = method_spec(call, &params, &mut raised, type_kind);
     if let Err(refusals) = check_method(&spec, Observed::R) {
-        return Ok(refused_call("", &refusals, &raised));
+        return Ok(refused_call("", &refusals, &raised, &[call]));
     }
     let flag = member(call, "stochastic");
     let refusal = crate::signature::argument_refusal(flag, "stochastic", "flag", None)?;
@@ -228,7 +227,6 @@ fn declared(
 /// `call -> what R binds`: declares the trait of a call of `new_trait()`
 /// (`rtemis_r8::ir::build::trait_def()`) and registers it with the claim of its
 /// namespace.
-/// spec: R8/class-system#traits-equality-and-conformance-in-r
 ///
 /// @param call List: The call, as `trait_call()` observes it.
 /// @return List: `qname`, the trait's qualified name; `namespace`; and for each
@@ -246,7 +244,7 @@ fn r8_new_trait(call: Robj) -> extendr_api::Result<Robj> {
     let (name, namespace) = (one_string(of("name")), namespace_spec(of("namespace")));
     let qname = match check_trait(name.as_deref(), &namespace, &*snapshot) {
         Ok(qname) => qname,
-        Err(e) => return Ok(refused_call("", &[e], &raised)),
+        Err(e) => return Ok(refused_call("", &[e], &raised, &[call])),
     };
     let package = namespace.package.clone();
     let given = of("methods");
@@ -256,16 +254,32 @@ fn r8_new_trait(call: Robj) -> extendr_api::Result<Robj> {
         .iter()
         .map(|(_, m)| specs_of(member(member(*m, "method"), "params"), type_value))
         .collect();
-    let members = methods.iter().zip(&params).map(|((name, m), params)| {
-        let method = member(*m, "method");
-        let spec = TraitMethodSpec {
-            method: (!is_null(method))
-                .then(|| method_spec(method, params, &mut raised, type_value)),
-            existing: existing_function(member(*m, "existing")),
-            masked: one_string(member(*m, "masked")),
-        };
-        (Some(name.clone()), spec)
-    });
+    // The arguments of each call of `trait_method()`, by its position.
+    let calls = methods
+        .iter()
+        .map(|(_, m)| unsafe { Robj::from_sexp(member(*m, "method")) });
+    let calls: Robj = list!(methods = List::from_values(calls)).into();
+    let members = methods
+        .iter()
+        .zip(&params)
+        .enumerate()
+        .map(|(i, ((name, m), params))| {
+            let method = member(*m, "method");
+            let before = raised.len();
+            let read =
+                (!is_null(method)).then(|| method_spec(method, params, &mut raised, type_value));
+            // The paths of the method within the trait.
+            for (path, _) in &mut raised[before..] {
+                path.insert_str(0, &i.to_string());
+                path.insert_str(0, "/methods/");
+            }
+            let spec = TraitMethodSpec {
+                method: read,
+                existing: existing_function(member(*m, "existing")),
+                masked: one_string(member(*m, "masked")),
+            };
+            (Some(name.clone()), spec)
+        });
     let tag = of("tag");
     let spec = TraitSpec {
         name,
@@ -290,6 +304,10 @@ fn r8_new_trait(call: Robj) -> extendr_api::Result<Robj> {
             &parts,
             &refusals,
             &raised,
+            &match is_list {
+                true => [unsafe { calls.get() }, call],
+                false => [call, call],
+            },
         )),
     }
 }
@@ -297,7 +315,6 @@ fn r8_new_trait(call: Robj) -> extendr_api::Result<Robj> {
 /// `call -> what R binds`: declares the trait of a call of `generic()`
 /// (`rtemis_r8::ir::build::generic_def()`) and registers it with the claim of
 /// its namespace.
-/// spec: R8/class-system#generics-and-methods-in-r
 ///
 /// @param call List: The call, as `generic_call()` observes it.
 /// @return List: As `r8_new_trait()` gives it, for the generic's one method.
@@ -312,7 +329,7 @@ fn r8_new_generic(call: Robj) -> extendr_api::Result<Robj> {
     let (name, namespace) = (one_string(of("name")), namespace_spec(of("namespace")));
     let qname = match check_generic(name.as_deref(), &namespace, &*snapshot) {
         Ok((qname, _)) => qname,
-        Err(e) => return Ok(refused_call("", &[e], &raised)),
+        Err(e) => return Ok(refused_call("", &[e], &raised, &[call])),
     };
     let package = namespace.package.clone();
     let method = of("method");
@@ -326,7 +343,12 @@ fn r8_new_generic(call: Robj) -> extendr_api::Result<Robj> {
     };
     match generic_def(spec, Observed::R, &*snapshot) {
         Ok(built) => declared(built, &qname, package, snapshot),
-        Err(refusals) => Ok(refused_call(&qname.to_string(), &refusals, &raised)),
+        Err(refusals) => Ok(refused_call(
+            &qname.to_string(),
+            &refusals,
+            &raised,
+            &[call, method],
+        )),
     }
 }
 
@@ -385,14 +407,13 @@ fn r8_implement(call: Robj) -> Robj {
             type_name = type_name.to_string()
         )
         .into(),
-        Err(e) => refused_call("", &[e], &Raised::new()),
+        Err(e) => refused_call("", &[e], &Raised::new(), &[call]),
     }
 }
 
 /// What a method of a generic belongs to
 /// (`rtemis_r8::ir::build::generic_target()`), as `r8method()` and `r8rd()` read
 /// it.
-/// spec: R8/class-system#generics-and-methods-in-r
 ///
 /// @param generic What `observed_generic()` gives.
 /// @param type_name Optional Character: The method's type, for messages.
@@ -413,7 +434,7 @@ fn r8_generic_target(generic: Robj, type_name: Robj) -> extendr_api::Result<Robj
             let package = package.unwrap_or_default();
             list!(kind = "s3", name = name, package = package).into()
         }
-        Err(e) => refused_call("", &[e], &Raised::new()),
+        Err(e) => refused_call("", &[e], &Raised::new(), &[]),
     })
 }
 
@@ -431,7 +452,6 @@ fn trait_target(trait_name: &QualifiedName, method: &str) -> Robj {
 /// `() -> what R binds`: the standard traits and the generics that the core
 /// declares in R8's own namespace, as R binds their methods. A trait with a
 /// type parameter, `From`, has no generic.
-/// spec: R8/class-system#registry
 ///
 /// @return List by the traits' names: `qname`, the trait's qualified name;
 ///   `generic`, whether a generic declares it; and `methods`, by name, each the

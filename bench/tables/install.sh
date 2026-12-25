@@ -23,7 +23,6 @@
 # counts the allocations of a call for the pass `allocations` of worker.R, into
 # its own target directory. Run from the repository root:
 # sh bench/tables/install.sh <library> [warm|cold] [checked|unchecked|counted].
-# spec: R8/raven#table-benchmarks
 
 set -eu
 

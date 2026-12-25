@@ -10,8 +10,6 @@
 //! its first rows, and changes no other cell. [`write()`] writes a table as delimited
 //! text, which reads back as it was. A read checks the memory it needs before it
 //! allocates by the file ([`memory`]).
-//!
-//! spec: R8/io
 
 pub mod arguments;
 mod csv;

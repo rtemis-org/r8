@@ -2,8 +2,6 @@
 //! `table::keys` and `table::sets` alone, so that every other module of
 //! `table` imports the rest of the crate and the rest of the crate imports
 //! none of them.
-//!
-//! spec: R8/raven#operations
 
 use std::path::{Path, PathBuf};
 

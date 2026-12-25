@@ -39,8 +39,6 @@
 //! throttle of the messages of conversion: a call whose function's message
 //! the host's command has printed is counted, and one message states the
 //! counted calls when the command ends ([`repeated`]).
-//!
-//! spec: R8/class-system#a-tables-own-rules
 
 use super::{Diagnostic, Kind, Severity};
 use crate::ir::RuleDef;

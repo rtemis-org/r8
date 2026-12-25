@@ -10,7 +10,6 @@
 # times. `run_corpus(system, ops)` returns one row per case, with the
 # expected and the observed acceptance; `stored_fields()` gives the stored
 # fields of the valid GBM as JSON, which run.R compares across systems.
-# spec: R8/class-system#benchmark-against-rs-class-systems
 
 # A field of a value, in each system's idiom.
 get_field <- function(x, name) {

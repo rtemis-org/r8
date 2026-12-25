@@ -17,8 +17,6 @@
 //! `overwrite` places the new file by a link, which the file system refuses
 //! where the target exists, so that a file that appears during the write stays
 //! as it is; it replaces no file, and flushes nothing.
-//!
-//! spec: R8/r8d#writing-a-file
 
 use std::fs::{self, File, OpenOptions};
 use std::io;
@@ -162,8 +160,6 @@ impl Drop for Replacement {
 /// `new`, with no flush. A file system without links takes the rename, after
 /// a check that `target` does not exist. `new` is removed where the write
 /// fails, a failed flush included, which leaves `target` as it was.
-///
-/// spec: R8/r8d#writing-a-file
 pub fn place(new: &Path, target: &Path, overwrite: bool) -> Result<u64, WriteError> {
     let out = put(new, target, overwrite);
     if out.is_err() {
@@ -359,7 +355,6 @@ pub enum DescriptorWritten<'a> {
 /// its descriptor to visits.csv.r8h (1.02 KiB).`, or ``Wrote 150 rows x 5
 /// columns to visits.parquet (parquet, 7.07 KiB), with its descriptor in its
 /// key `r8`.``
-/// spec: R8/r8d#writing-a-file
 pub fn write_message(
     label: &str,
     what: &Received,

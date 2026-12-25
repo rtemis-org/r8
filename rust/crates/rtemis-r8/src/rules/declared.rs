@@ -1,5 +1,4 @@
 //! The rules of a declaration, as `rule()` values of every host.
-//! spec: R8/class-system#the-rules-of-a-declaration
 
 use super::TypeLookup;
 use crate::diagnostic::Received;
@@ -69,7 +68,6 @@ fn type_rules<'l>(
 /// declaration and in a check alike. A name that is not an R8 name is
 /// `rule_name_invalid`, and one beside another ID `rule_named_with_id`;
 /// `received` describes the name as the host holds it.
-/// spec: R8/class-system#the-rules-of-a-declaration
 pub fn id_in_list(
     argument: &str,
     name: Option<&str>,

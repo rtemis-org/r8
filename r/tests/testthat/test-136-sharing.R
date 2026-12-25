@@ -5,8 +5,6 @@
 # What a value shares with the code around it: a vector or a data frame given, and
 # what a read gives, are not copied, and R's own functions and data.table's change
 # no value.
-#
-# spec: R8/class-system#values-in-r
 
 sharing_types <- function(ns) {
   declare_in(ns, {

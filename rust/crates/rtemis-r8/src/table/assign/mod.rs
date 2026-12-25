@@ -17,8 +17,6 @@
 //! the table's columns through the host: the position of a name, and the name
 //! at a position, so that a call that writes one column of a wide table reads
 //! no other name.
-//!
-//! spec: R8/class-system#writes
 
 pub mod cells;
 mod set_call;
@@ -69,7 +67,6 @@ pub enum AssignCall<'a> {
     /// its vector. A column that the table's type does not declare has the
     /// unit that the call gives it as its one fact. `facts`, where the call
     /// states facts, gives those of every column of the result, in order.
-    /// spec: R8/raven#operations
     Set {
         /// The facts of every column of the result, in order, where the call
         /// states them.
@@ -110,7 +107,6 @@ pub struct GivenColumn<'a> {
 /// The refusal of a write ([`AssignCall::Write`], [`AssignCall::WriteCells`])
 /// for the names that it gives, before any column is read. A write replaces
 /// the cells of columns that the table has.
-/// spec: R8/class-system#writes
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WriteRefusal {
     /// The absent value for a name that the table lacks (`unknown_column`).
@@ -194,7 +190,6 @@ pub struct Part {
     /// rule of a table reads one row (`rule_aggregate`, `rule_call`), so a
     /// unique column's distinct cells are the one constraint of the part that
     /// reads another row.
-    /// spec: R8/class-system#writes
     pub rows: Option<Vec<u32>>,
 }
 
@@ -203,7 +198,6 @@ pub struct Part {
 /// them: the position of each column of the part, in order, and the metadata of
 /// the part. The three move in one call, since the check reads the column of
 /// the result that each position of the part names.
-/// spec: R8/class-system#writes
 fn moved(
     order: &[usize],
     columns: &[Source],
@@ -306,7 +300,6 @@ struct Described {
 /// kind than the column that it replaces; `calc_type_declared` for a type
 /// that `r8set()` states for a declared column other than its declaration.
 /// The names of a write are decided before them ([`WriteRefusal`]).
-/// spec: R8/class-system#writes
 #[allow(clippy::too_many_arguments)]
 pub fn assign<'m, 'n>(
     def: &TableDef,
@@ -541,7 +534,6 @@ pub fn assign<'m, 'n>(
 /// against a closed table's columns and the rules that read one of them are
 /// left out; or the problems that refuse it, those of the types that the call
 /// states or computes for the columns of `given` and of `pending` included.
-/// spec: R8/raven#operations
 pub fn dry_run(
     def: &TableDef,
     type_name: &QualifiedName,
@@ -721,7 +713,6 @@ fn described(
 /// places `placed`, with the rules that read them, the type's and the
 /// table's own, and the columns that those rules read. A rule that reads a
 /// column of `pending` is left out.
-/// spec: R8/class-system#a-tables-own-rules
 fn part_of(
     t: &Table<'_>,
     given: &[GivenColumn<'_>],

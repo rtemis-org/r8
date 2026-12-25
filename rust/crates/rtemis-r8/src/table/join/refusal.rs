@@ -5,8 +5,6 @@
 //! holds, and a need of memory above the setting `memory_limit`. Each is a record of the catalog's codes `join_*`; a refusal of a
 //! call whose keys are the names that both tables share also says so
 //! ([`JoinRefusal::SharedKeys`]).
-//!
-//! spec: R8/joins#refusals
 
 use super::ordered::{Arg, Bounds, DistanceProblem};
 use super::{How, MustMatch, Relationship, Side};

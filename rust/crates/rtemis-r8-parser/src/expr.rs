@@ -13,7 +13,6 @@
 //! Only the parser builds a tree, so every tree holds its invariants: an
 //! integer from `INTEGER_MIN` to `i32::MAX`, a finite double other than
 //! `-0.0`, a path of column names, and at most `MAX_EXPRESSION_DEPTH` levels.
-//! spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 
 use crate::Operator;
 use crate::lex::SourceSpan;

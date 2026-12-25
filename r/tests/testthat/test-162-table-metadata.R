@@ -8,7 +8,6 @@
 # column's type, so equality, the hash, `r8columns()`, `r8schema()`,
 # documents, and saved files state them; any other column of a raven holds the
 # default of its kind.
-# spec: R8/class-system#table-metadata
 
 raven <- function(...) r8to_raven(data.frame(...))
 

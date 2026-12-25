@@ -4,7 +4,6 @@
 
 # Keyword-only parameters of the functions of table files.
 # `test-180-keyword-parameters.R` checks every export of R8.
-# spec: R8/class-system#keyword-only-parameters
 
 test_that("a type given by position to r8read_table() is refused with its name", {
   e <- expect_error(

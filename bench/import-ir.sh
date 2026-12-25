@@ -11,7 +11,6 @@
 # tiers of bench/import-ir/src/main.rs. Run from the repository root:
 #   sh bench/import-ir.sh [commit ...]
 # with PASSES (200), RUNS (9), and ROUNDS (2) in the environment.
-# spec: R8/cleanup#the-import-of-ir-documents
 
 set -eu
 

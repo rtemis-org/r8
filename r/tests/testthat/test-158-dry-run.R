@@ -5,7 +5,6 @@
 # What a call of a table function would change, before it runs: r8dry_run(),
 # the type R8::Changes, and its print. The dry run of r8join() is in
 # test-181-join.R.
-# spec: R8/io#a-dry-run-of-a-call
 
 refuses <- function(expr, code) {
   expect_error(expr, class = paste0("r8_error_", code))

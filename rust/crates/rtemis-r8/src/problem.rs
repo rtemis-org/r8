@@ -3,7 +3,6 @@
 //! found, and the nearest name. The wording lives here, once; a host
 //! supplies the subject and its literals in its own syntax, so every host
 //! reads the same.
-//! spec: R8/class-system#validation-messages
 
 use crate::rules::Shown;
 
@@ -36,7 +35,7 @@ pub const LISTED: usize = 5;
 
 /// The most values that a suggested call holds ([`crate::diagnostic::call::suggested`]):
 /// a call of more is no suggestion, since a suggestion is code to run, written
-/// in full. spec: R8/class-system#validation-messages
+/// in full.
 pub const SUGGESTED: usize = 50;
 
 /// The most names that a message lists in one list: an unknown name's
@@ -71,7 +70,7 @@ pub enum Segment {
 /// How a sequence holds its elements, which decides how a host writes the
 /// path to one: R writes an element of an array of unboxed values `w[3]` and
 /// any other element `ps[[2]]`; Python writes both `w[2]`; a JSON Pointer
-/// writes both `/w/2`. spec: R8/class-system#paths
+/// writes both `/w/2`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Held {
     /// In one array of unboxed values: a vector of scalars, the codes of a
@@ -243,10 +242,9 @@ pub enum Problem {
     /// reading.
     CivilDatetimeRange,
     /// A date-time of the zone of its type: a stated zone, or unset (`None`).
-    /// spec: R8/class-system#validation
     Zone(Option<String>),
     /// A date-time in a zone that the bundled IANA database names, or in an
-    /// unset zone (`zone_unknown`). spec: R8/class-system#validation
+    /// unset zone (`zone_unknown`).
     KnownZone {
         /// The database's name nearest to the zone found, which the repairs
         /// of a host name (`diagnostic::relations::zone_repairs()`); `None`
@@ -254,7 +252,7 @@ pub enum Problem {
         nearest: Option<String>,
     },
     /// A column in the unit that a table type declares for it, or without a
-    /// unit (`unit_differs`). spec: R8/raven#operations
+    /// unit (`unit_differs`).
     Unit(String),
     /// The declared dimensions.
     Dims(Vec<u64>),
@@ -264,16 +262,15 @@ pub enum Problem {
     Code(u64),
     /// A value, not a missing one, as the type `.0` requires: a field, an
     /// argument, a result, a cell, or an element of a type other than
-    /// an option, worded by [`present_text`]. spec: R8/class-system#validation
+    /// an option, worded by [`present_text`].
     Present(Box<crate::ir::FieldType>),
     /// A code of one of the levels of a factor, not the missing code, which
     /// the factor type admits with `na = TRUE` ([`missing_code_remedy`]).
-    /// spec: R8/class-system#ir-document
     PresentCode,
     /// A value of the kind `kind`, named in the words of the form in which it
     /// was read, or in R8's words where `form` is `None`
     /// ([`ValueKind::noun`]): a double is "a numeric vector" in an R object
-    /// and "a number" in a JSON document. spec: R8/cleanup#typed-messages
+    /// and "a number" in a JSON document.
     Kind {
         /// The kind expected.
         kind: ValueKind,
@@ -310,7 +307,7 @@ pub enum Problem {
     /// (`invalid_civil_datetime`).
     WholeMicroseconds,
     /// A column or a field stored in the form that its type declares
-    /// ([`crate::validate::Change::problem`]). spec: R8/class-system#validation
+    /// ([`crate::validate::Change::problem`]).
     Stored(StoredForm),
     /// A factor of at least one level (`factor_no_levels`).
     AtLeastOneLevel,
@@ -333,7 +330,6 @@ pub enum Problem {
     /// `vector`, whether the value found is an atomic vector of a length
     /// other than one, whose list of items a message suggests
     /// ([`action::HostAction::VectorAsList`]).
-    /// spec: R8/class-system#free-form-values
     SemiStructured {
         /// The host's forms of the seven kinds.
         forms: String,
@@ -345,7 +341,6 @@ pub enum Problem {
     /// the computation gives a column of the type `computed`; a message
     /// suggests an expression of `held` or `computed` stated with
     /// `calc(type = )`.
-    /// spec: R8/raven#operations
     ColumnType {
         /// The type of the column replaced.
         held: Box<crate::ir::FieldType>,
@@ -363,7 +358,6 @@ pub enum Problem {
     /// ([`crate::validate::value_attributes_error`]): its suggestion removes
     /// them with `r8conform(remove_attributes = TRUE)` or the host's own
     /// statements ([`action::HostAction::RemoveAttributes`]).
-    /// spec: R8/class-system#values-in-r
     ValueAttributes {
         /// The attributes and the bits.
         found: crate::access::HostAttributes,
@@ -405,7 +399,7 @@ pub enum Problem {
     /// A value of a table or a sparse matrix, the type `ty`, within the
     /// member `member` of a value of `of` that a holder of a type declared in
     /// Rust holds (`SubtypeOf`, `ImplementorOf`), whose typed form holds
-    /// neither. spec: R8/class-system#types-declared-in-rust
+    /// neither.
     HolderMemberTypeUnsupported {
         /// The qualified name of the held value's type.
         of: String,
@@ -431,7 +425,6 @@ pub enum Problem {
     /// A type the lookup does not hold.
     UnknownType(String),
     /// A value that names no type, or no implementor of its trait.
-    /// spec: R8/class-system#trait-typed-fields
     UnnamedType(crate::rules::ImplementorError),
     /// A problem of a value's form, as text.
     Text(String),
@@ -448,7 +441,6 @@ pub enum Problem {
     Typed(crate::rules::fault::Phrase),
     /// More problems than a list of problems holds (`error_limit`), which
     /// holds the first [`ERROR_LIMIT`](crate::validate::ERROR_LIMIT).
-    /// spec: R8/cleanup#typed-messages
     ErrorLimit {
         /// The number of problems found.
         total: u64,
@@ -458,7 +450,6 @@ pub enum Problem {
     /// A factor of exactly the declared levels, in their order, of which
     /// `total` exist: a factor whose host form states other levels
     /// (`levels_order`, `levels_absent`, `levels_undeclared`).
-    /// spec: R8/class-system#validation
     Levels {
         /// The first declared levels, at most [`LISTED`]; none where they are
         /// withheld ([`crate::validate::ValueError::withhold_levels()`]).
@@ -475,7 +466,6 @@ pub enum Problem {
     /// value (`map_name_reserved`): `$integer`, the name of the JSON form of
     /// an integer ([`crate::semi_structured::INTEGER_TAG`]). Its remedy is
     /// another name ([`reserved_name_remedy`]).
-    /// spec: R8/class-system#free-form-values
     ReservedName {
         /// The reserved name.
         name: String,
@@ -483,11 +473,9 @@ pub enum Problem {
     /// A rule of a table that does not compile over the table's columns
     /// (`rule_field`, `rule_type`, ...): its fault, whose sentence is the
     /// problem's.
-    /// spec: R8/class-system#validation-messages
     Rule(Box<crate::rules::Fault>),
     /// A rule that fails to evaluate over a value (`rule_error`,
     /// `computed_error`): its error, whose sentence is the problem's.
-    /// spec: R8/class-system#validation-messages
     Evaluation(Box<crate::rules::EvalError>),
 }
 
@@ -531,7 +519,6 @@ pub(crate) fn present_value(
 /// The type `ty` as [`present_text`] names it: the one-line text of its call
 /// in the syntax `s`, such as `type_double()`, a factor of more than
 /// [`LISTED`] levels with its first [`LISTED`] and `and n more`.
-/// spec: R8/class-system#validation-messages
 fn required_type(ty: &crate::ir::FieldType, s: &dyn Syntax) -> Option<String> {
     crate::diagnostic::call::field_type(ty).map(|c| s.call_line(&c))
 }
@@ -554,6 +541,60 @@ pub fn scalar_noun(ty: &crate::ir::FieldType) -> &'static str {
         T::Option { inner, .. } => scalar_noun(inner),
         _ => "a value",
     }
+}
+
+/// The values that the atomic type `ty` admits, in the words of the problems
+/// of a value of it: "one of \"r\" or \"rust\"", "a number above 0 and at most
+/// 1", "a string that matches \"^a\"", or the kind's noun ([`scalar_noun`]);
+/// `None` for a type of another shape.
+fn admitted_words(ty: &crate::ir::FieldType, s: &dyn Syntax) -> Option<String> {
+    use crate::ir::FieldType as T;
+    let num = |x: f64| Lit::Num(x);
+    let stated = |p: &Problem| Some(p.requirement(s)?.trim_start_matches("be ").to_string());
+    let (values, limits): (Option<Vec<Lit>>, Vec<Problem>) = match ty {
+        T::Integer(t) => (
+            (t.values.as_ref()).map(|v| v.iter().map(|x| num(f64::from(*x))).collect()),
+            (t.min
+                .map(|x| Problem::AtLeast(num(f64::from(x))))
+                .into_iter())
+            .chain(t.max.map(|x| Problem::AtMost(num(f64::from(x)))))
+            .collect(),
+        ),
+        T::Double(t) => (
+            (t.values.as_ref()).map(|v| v.iter().map(|x| num(*x)).collect()),
+            (t.min().map(|x| Problem::AtLeast(num(x))).into_iter())
+                .chain(t.exclusive_min().map(|x| Problem::Above(num(x))))
+                .chain(t.max().map(|x| Problem::AtMost(num(x))))
+                .chain(t.exclusive_max().map(|x| Problem::Below(num(x))))
+                .collect(),
+        ),
+        T::Character(t) => (
+            (t.values.as_ref()).map(|v| v.iter().map(|x| Lit::Str(x.to_string())).collect()),
+            (t.pattern.iter().map(|p| Problem::Pattern(p.to_string()))).collect(),
+        ),
+        T::Position => return stated(&Problem::Position),
+        T::Posixct { zone, .. } => {
+            return stated(&Problem::Zone(zone.as_ref().map(|z| z.to_string())));
+        }
+        t if t.is_scalar() => (None, Vec::new()),
+        _ => return None,
+    };
+    let noun = match &values {
+        Some(v) => {
+            let (values, total) = listed_values(v);
+            format!("one of {}", one_of(&values, total, &|x| s.lit(x)))
+        }
+        None => scalar_noun(ty).to_string(),
+    };
+    if let [p @ Problem::Pattern(_)] = &limits[..] {
+        return p.expected(Some(&noun), s);
+    }
+    let limits: Vec<String> = limits.iter().filter_map(stated).collect();
+    Some(match (limits.is_empty(), values.is_some()) {
+        (true, _) => noun,
+        (false, false) => format!("{noun} {}", and_list(&limits)),
+        (false, true) => format!("{noun} that is {}", and_list(&limits)),
+    })
 }
 
 /// The remedy of [`Problem::PresentCode`] in the syntax `s`: the factor
@@ -612,7 +653,7 @@ pub(crate) fn repeated_value_text(found: Option<&Shown>, s: &dyn Syntax) -> Stri
 
 /// `(segments, bool) -> segments`: a path in which each entry of a map is at its
 /// position where `hidden` withholds the content of values, its name included.
-/// A key that a rule names stays. spec: R8/class-system#validation-messages
+/// A key that a rule names stays.
 pub fn positioned(segments: &[Segment], hidden: bool) -> Vec<Segment> {
     let position = |s: &Segment| match s {
         Segment::Key(_, Some(i)) if hidden => Segment::Element(*i, Held::Boxed),
@@ -639,6 +680,11 @@ impl Problem {
 /// `(text, withheld, syntax) -> text`: the text of a [`Problem::Quoted`].
 pub(crate) fn quoted<'t>(text: &'t str, withheld: &'t str, s: &dyn Syntax) -> &'t str {
     if hides_content(s) { withheld } else { text }
+}
+
+/// The clause that names the nearest `what`, the name or the value `quoted`.
+fn nearest_text(what: &str, quoted: String) -> String {
+    format!("; the nearest {what} is {quoted}")
 }
 
 /// The remedy of [`Problem::ReservedName`] of the reserved name `name`.
@@ -702,7 +748,6 @@ fn own_levels(total: usize) -> String {
 }
 
 /// Whether `s` hides the content of values, as [`ValuesHidden`] does.
-/// spec: R8/class-system#validation-messages
 pub fn hides_content(s: &dyn Syntax) -> bool {
     s.hides(&Shown::Bool(true))
 }
@@ -718,7 +763,6 @@ pub fn neutral_of(s: &dyn Syntax) -> ValuesHidden<'static> {
 /// The levels of a factor as a refusal of a table lists them: `the levels "a"
 /// and "b"`, or their number, `2 levels`, where `hidden` withholds them, since
 /// the levels of a column may come from its data.
-/// spec: R8/class-system#validation-messages
 pub fn column_levels<S: AsRef<str> + Clone>(levels: &[S], hidden: bool) -> String {
     let (shown, n) = listed_values(levels);
     if hidden {
@@ -776,7 +820,7 @@ pub fn attribute_text(a: &crate::access::HostAttribute, s: &dyn Syntax) -> Strin
 /// Attributes and bits of the host's object as a message names them, with
 /// the article: `the attribute "label"`, `the attributes "a" and "b"`, `the
 /// S4 bit`, `the attribute "label" and the S4 bit`, and `the attributes "a"
-/// and "b", and the S4 bit`. spec: R8/class-system#values-in-r
+/// and "b", and the S4 bit`.
 pub fn attributes_phrase(found: &[crate::access::HostAttribute], s: &dyn Syntax) -> String {
     let names: Vec<String> = found
         .iter()
@@ -805,7 +849,6 @@ pub fn attributes_phrase(found: &[crate::access::HostAttribute], s: &dyn Syntax)
 /// A position from 0 in the core: of a row, an element, an item of a map, a
 /// column, a dimension, or a rule among a table's rules. A host writes it in
 /// its own convention, from [`Syntax::base`]: row 3 in R is row 2 in Python.
-/// spec: R8/class-system#positions
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Position(pub u64);
 
@@ -822,7 +865,7 @@ impl Position {
 }
 
 /// An ordinal, from 1 in every host: an argument's place in a call, and a
-/// line of a file. spec: R8/class-system#positions
+/// line of a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Ordinal(pub u64);
 
@@ -868,7 +911,7 @@ pub fn listed_names(names: &[String], s: &dyn Syntax) -> Vec<String> {
 }
 
 /// The count `n` of the items a list leaves out after the ones it writes:
-/// `and 195 more`. spec: R8/class-system#validation-messages
+/// `and 195 more`.
 pub fn more(n: usize) -> String {
     format!("and {} more", crate::message::group_digits(n as u64))
 }
@@ -915,7 +958,7 @@ pub trait Syntax: std::fmt::Debug {
     /// A field or column name, quoted as code.
     fn name(&self, n: &str) -> String;
     /// The number from which the host counts positions: 1 in R, 0 in Python
-    /// and in the host-neutral syntax. spec: R8/class-system#positions
+    /// and in the host-neutral syntax.
     fn base(&self) -> u64;
     /// A call, or a value of one, as the host writes it in code
     /// ([`crate::diagnostic::call`]).
@@ -923,38 +966,33 @@ pub trait Syntax: std::fmt::Debug {
     /// `e` -> its one-line text in the host's syntax, which a message writes
     /// in its prose: a vector of more than [`LISTED`] items as its first
     /// [`LISTED`] and `and n more` ([`crate::diagnostic::call::Writer::write_line`]).
-    /// spec: R8/class-system#validation-messages
     fn call_line(&self, e: &crate::diagnostic::call::CallExpr) -> String;
     /// The function of the qualified name `qualified`, named in a sentence, as
     /// the host's code calls it, followed by `()`: in R, R8's
     /// functions by their names in R (`params()`, `type_dyn()`,
     /// `r8register()`), base R's by the bare name (`c()`), and another
     /// package's with its namespace (`S7::new_class()`); in the host-neutral
-    /// syntax, the qualified name. spec: R8/cleanup#typed-messages
+    /// syntax, the qualified name.
     fn function(&self, qualified: &str) -> String;
     /// The literal of the integer constant `i` of an expression of the rule
     /// dialect ([`crate::rules::text::text_in`]): `1L` in R, which R reads
     /// back as an integer, and `1` in the host-neutral syntax.
-    /// spec: R8/raven#summaries
     fn integer(&self, i: i32) -> String;
     /// The literal of the double `x` of an expression of the rule dialect,
     /// which the host's reader of rule text reads back as the double: in the
     /// host-neutral syntax always with a fraction or an exponent, `100.0`,
     /// `3e9`, `1e21` ([`crate::rules::text`]); in R the text of
     /// [`r::r_double`], `100`, which R reads back as the same double.
-    /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
     fn double(&self, x: f64) -> String;
     /// The literal of the string `s` of an expression of the rule dialect, in
     /// double quotes with the host's escapes: in the host-neutral syntax `\n`,
     /// `\r`, `\t`, `\\`, `\"`, `\0`, and `\u{...}`, the escapes of r8's text;
     /// in R the escapes of R's `print()` ([`r::r_string`]).
-    /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
     fn string(&self, s: &str) -> String;
     /// `true` when the host's rule text writes `name`, a name of a field or a
     /// column, without backticks: in the host-neutral syntax an identifier of
     /// r8's text ([`crate::name::is_identifier`]), and in R a syntactic R
     /// name, `Sepal.Length` included ([`crate::name::is_syntactic_r_name`]).
-    /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
     fn is_identifier(&self, name: &str) -> bool;
     /// The host's spelling of the operator `op` of the rule dialect in the
     /// form `form`, which the writer of rule text writes; `None` where the
@@ -964,7 +1002,6 @@ pub trait Syntax: std::fmt::Debug {
     /// ([`crate::rules::spelling::r_spelling`]), `%in%`, `%%`, `%/%`,
     /// `is.na()`, and an operator of `rules::spelling::VARIADIC` of another
     /// count of operands than two by R's own name, `` `&&`(a, b, c) ``.
-    /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
     fn spelling(
         &self,
         op: crate::ir::Operator,
@@ -974,16 +1011,14 @@ pub trait Syntax: std::fmt::Debug {
     /// not one operator's spelling: its constants, arrays, paths, `if`, the
     /// argument `na_rm`, and the parentheses of an operand
     /// ([`crate::rules::text::text_in`]).
-    /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
     fn notation(&self) -> Notation;
     /// The missing value of an atomic type or a factor type, as the notation of
     /// a type names it after `or`: `NA` in R, and `null` in the host-neutral
     /// syntax, as r8's rule text writes it.
-    /// spec: R8/class-system#notation-of-a-type
     fn missing_value(&self) -> &'static str;
     /// The word that counts missing values in a problem's line: `` `NA` `` in
     /// R, "2 `NA` values at rows 4, 272", and `missing` in the host-neutral
-    /// syntax. spec: R8/class-system#validation-messages
+    /// syntax.
     fn missing_word(&self) -> &'static str {
         "missing"
     }
@@ -991,7 +1026,6 @@ pub trait Syntax: std::fmt::Debug {
     /// `the host's language` in the host-neutral syntax, so that a message
     /// of a function of the host, such as `calc_host_function`, names the
     /// language of the host that raises it.
-    /// spec: R8/class-system#validation-messages
     fn host(&self) -> &'static str;
     /// A function written in the host's language, the example that a message
     /// of a refused function gives: `function(x = arg(type_double())) x` in
@@ -1002,14 +1036,13 @@ pub trait Syntax: std::fmt::Debug {
     /// code in R; `None` where the host has none, as in the host-neutral
     /// syntax, whose message words the action alone. Each host's match over
     /// the actions is exhaustive, so that each host decides each new action.
-    /// spec: R8/cleanup#typed-messages
     fn action(&self, a: &action::HostAction) -> Option<String>;
     /// `(literal, type, named) -> text`: the literal `l` of the field type
     /// `ty` as the host writes it in code, such as a declaration's default;
     /// `None` where the host has no literal of it, which the caller writes
     /// another way. `named` writes a value of a named type, `l` itself or one
     /// that `l` holds. The host-neutral syntax has none until the literals of r8-lang
-    /// are decided. spec: R8/class-system#notation-of-a-type
+    /// are decided.
     fn literal(
         &self,
         l: &crate::ir::Literal,
@@ -1025,7 +1058,6 @@ pub trait Syntax: std::fmt::Debug {
 /// number", where `hidden` holds, as `options(r8.show_values = FALSE)` asks. A
 /// length, dimensions, a kind, a zone, a unit, and an absence stay
 /// ([`Shown::content_noun`]), as does every part of a declaration.
-/// spec: R8/class-system#validation-messages
 #[derive(Debug)]
 pub struct ValuesHidden<'a> {
     /// The host's syntax, or the host-neutral one.
@@ -1092,7 +1124,6 @@ impl Syntax for ValuesHidden<'_> {
 /// The notation of a host's rule text ([`Syntax::notation`]), which the
 /// writer of rule text matches exhaustively, so that each notation decides
 /// each form.
-/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Notation {
     /// r8's text, which r8's parser reads back to the same tree
@@ -1113,7 +1144,6 @@ pub enum Notation {
 /// suggestion of the refusal of such a file reads through Arrow every
 /// column whose Arrow type has an R8 kind
 /// ([`action::HostAction::ParquetReadExcept`]).
-/// spec: R8/io#parquet
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArrowType {
     /// A timestamp, of an INT96 column, which converts to a date-time.
@@ -1144,7 +1174,7 @@ impl ArrowType {
 impl Problem {
     /// [`Problem::SemiStructured`]: a value of `type_semi_structured()` in one of the
     /// host's forms, `forms`; `vector`, whether the value found is an atomic
-    /// vector of a length other than one. spec: R8/class-system#free-form-values
+    /// vector of a length other than one.
     pub fn semi_structured(forms: &str, vector: bool) -> Problem {
         Problem::SemiStructured {
             forms: forms.to_string(),
@@ -1172,9 +1202,9 @@ impl Problem {
                 w
             }
             Problem::VariantName(of) => format!("a variant name of `{of}`"),
-            Problem::Type(ft) => {
+            Problem::Type(ft) => admitted_words(ft, s).unwrap_or_else(|| {
                 format!("a value of type {}", crate::ir::notation::notation(ft, s))
-            }
+            }),
             Problem::Implementor(tr) => {
                 crate::diagnostic::facts::implementor_expected(&tr.to_string())
             }
@@ -1226,7 +1256,7 @@ impl Problem {
                 variants,
                 total,
             } => format!("be a variant of `{of}`: {}", one_of(variants, *total, &lit)),
-            Problem::Pattern(p) => format!("match {}", lit(&Lit::Str(p.clone()))),
+            Problem::Pattern(p) => format!("match the pattern {}", lit(&Lit::Str(p.clone()))),
             Problem::LengthAtLeast(n) => format!("have length at least {n}"),
             Problem::LengthAtMost(n) => format!("have length at most {n}"),
             Problem::NoNul => "be a string without U+0000".to_string(),
@@ -1457,6 +1487,20 @@ impl Problem {
         })
     }
 
+    /// The clause that follows the value found for a requirement, after `; `:
+    /// the remedy that the problem decides, the nearest zone of the database,
+    /// or the nearest allowed value, `nearest`; empty where there is none.
+    pub(crate) fn remedy(&self, nearest: Option<&str>, s: &dyn Syntax) -> String {
+        let near = |what, n: &str| nearest_text(what, s.lit(&Lit::Str(n.to_string())));
+        match (self, nearest) {
+            (Problem::PresentCode, _) => format!("; {}", missing_code_remedy(s)),
+            (Problem::ReservedName { name }, _) => format!("; {}", reserved_name_remedy(name)),
+            (Problem::KnownZone { nearest: Some(n) }, _) => near("zone", n),
+            (Problem::KnownZone { .. }, _) | (_, None) => String::new(),
+            (_, Some(n)) => near("value", n),
+        }
+    }
+
     /// The problem's sentence, ending with a period: `subject must
     /// requirement; found value.` for a requirement, and the fact
     /// otherwise; `nearest` is the nearest allowed name or value, and
@@ -1481,7 +1525,7 @@ impl Problem {
         } else {
             s.path(segments)
         };
-        let near = |what: &str, quoted: String| format!("; the nearest {what} is {quoted}");
+        let near = nearest_text;
         let action = || suggestion.map_or_else(String::new, |a| format!("; {}", a.text(s)));
         let mut out = match self.requirement(s) {
             Some(r) => {
@@ -1490,24 +1534,7 @@ impl Problem {
                     t.push_str("; found ");
                     t.push_str(&s.shown(f));
                 }
-                // The remedy that the problem decides, the nearest zone of
-                // the database, or the nearest allowed value; then the action
-                // that the validator decides.
-                match (self, nearest) {
-                    (Problem::PresentCode, _) => {
-                        t.push_str("; ");
-                        t.push_str(&missing_code_remedy(s));
-                    }
-                    (Problem::ReservedName { name }, _) => {
-                        t.push_str("; ");
-                        t.push_str(&reserved_name_remedy(name));
-                    }
-                    (Problem::KnownZone { nearest: Some(n) }, _) => {
-                        t.push_str(&near("zone", s.lit(&Lit::Str(n.clone()))))
-                    }
-                    (Problem::KnownZone { .. }, _) | (_, None) => {}
-                    (_, Some(n)) => t.push_str(&near("value", s.lit(&Lit::Str(n.to_string())))),
-                }
+                t.push_str(&self.remedy(nearest, s));
                 t.push_str(&action());
                 t
             }
@@ -1735,7 +1762,7 @@ mod tests {
 
     /// A value found that names a zone, a unit, or names writes each as a
     /// string literal of the syntax that prints it: R's escapes in R, the
-    /// host-neutral escapes otherwise. spec: R8/cleanup#typed-messages
+    /// host-neutral escapes otherwise.
     #[test]
     fn a_zone_a_unit_and_names_found_are_literals_of_each_syntax() {
         let (r, n) = (&RSyntax as &dyn Syntax, &Neutral as &dyn Syntax);
@@ -1771,7 +1798,7 @@ mod tests {
     /// Where values are hidden, a value shown by its content is written by its
     /// kind, and a length, dimensions, a kind, a zone, a unit, and an absence
     /// stay; every other method, and `shown()` where values are shown, is the
-    /// syntax's own. spec: R8/class-system#validation-messages
+    /// syntax's own.
     #[test]
     fn a_hidden_value_is_written_by_its_kind_and_a_description_stays() {
         let hidden = [
@@ -1865,7 +1892,7 @@ mod tests {
     /// A sentence writes the remedy that its problem decides in each syntax,
     /// the nearest zone of the database, the nearest allowed value, and the
     /// action that the validator decides, each after `; `; an action is no
-    /// nearest value. spec: R8/cleanup#typed-messages
+    /// nearest value.
     #[test]
     fn a_sentence_states_its_remedy_its_nearest_value_and_its_action() {
         let at = [Segment::Field("f".into())];

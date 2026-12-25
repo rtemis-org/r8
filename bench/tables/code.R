@@ -13,7 +13,6 @@
 # of the sweep, takes the code of the last configuration that lists it.
 # bench.sh runs it after run.R. Usage, from the repository root:
 # Rscript --vanilla bench/tables/code.R <stem>.
-# spec: R8/raven#table-benchmarks
 
 stem <- commandArgs(trailingOnly = TRUE)[[1L]]
 bench_dir <- file.path("bench", "tables")

@@ -1,20 +1,20 @@
 //! The dispatched positions that the types of an impl name, and the classes of
 //! other class systems among them.
-//! spec: R8/class-system#host-classes
 
 use super::refusal::{ArgumentRefusal, refused};
-use crate::diagnostic::call;
 use crate::diagnostic::messages::CodeToWrite;
 use crate::diagnostic::messages::declaration::{
     DispatchedPositionConstrained, DispatchedPositionInvalid, DispatchedPositionNull, HostClassAny,
     HostClassClassInvalid, HostClassImplicitPackage, HostClassImplicitSystem, HostClassNotImplicit,
     HostClassPackageInvalid, HostClassQualified, HostClassR8Value, HostClassS4OldClass,
     HostClassS4PackageMissing, HostClassS7Invalid, ImplTypesCount, ImplWithoutType,
+    PositionClassEmpty,
 };
 use crate::diagnostic::messages::dispatch::{
     DispatchedPositionFieldType, DispatchedPositionScalar, ImplArgumentNotDispatched,
     ImplArgumentTwice,
 };
+use crate::diagnostic::{Object, Received, call};
 use crate::ir::check::DeclError;
 use crate::ir::dispatch::{IMPLICIT_CLASSES, NoPosition, base_position, field_type_class};
 use crate::ir::{BaseShape, ClassSystem, FieldType, TypeRef};
@@ -78,14 +78,13 @@ pub struct S7Class {
 /// one of [`IMPLICIT_CLASSES`], where the call states no system. An S4 class
 /// states its package, an implicit class none, and an S7 class of a package is
 /// written `pkg::Class`, as S7 writes it in an object's class vector.
-/// spec: R8/class-system#host-classes
 pub fn checked_host_class(spec: &HostClassSpec) -> Result<FieldType, DeclError> {
     let refuse = |m: ArgumentRefusal| refused("", m);
     let Some(class) = spec.class.clone().filter(|c| !c.is_empty()) else {
-        return Err(refuse(HostClassClassInvalid {}.into()));
+        return Err(refused("/class", HostClassClassInvalid {}));
     };
     let Some(package) = spec.package.as_deref() else {
-        return Err(refuse(HostClassPackageInvalid {}.into()));
+        return Err(refused("/package", HostClassPackageInvalid {}));
     };
     if let Some((first, _)) = class.split_once("::") {
         let last = class.strip_suffix("::").unwrap_or(&class);
@@ -134,7 +133,6 @@ pub fn checked_host_class(spec: &HostClassSpec) -> Result<FieldType, DeclError> 
 /// `class object -> host_class() of it, or refusal`: the class that the object
 /// of an S7 class names, or the refusal of another object that declares types
 /// in S7, a union, a base class, or a class of `S7::new_S3_class()`.
-/// spec: R8/class-system#host-classes
 pub fn s7_host_class(class: Option<&S7Class>) -> Result<FieldType, DeclError> {
     let Some(class) = class else {
         return Err(refused("", HostClassS7Invalid {}));
@@ -152,7 +150,6 @@ pub fn s7_host_class(class: Option<&S7Class>) -> Result<FieldType, DeclError> {
 /// form; or a class of another class system, where one whose objects a field
 /// type states ([`crate::ir::dispatch::FIELD_TYPE_CLASSES`]) is refused with
 /// that field type.
-/// spec: R8/class-system#host-classes
 pub fn position(spec: &PositionSpec) -> Result<TypeRef, DeclError> {
     let refuse = |m: ArgumentRefusal| refused("", m);
     let class = match spec {
@@ -177,6 +174,13 @@ pub fn position(spec: &PositionSpec) -> Result<TypeRef, DeclError> {
                 }
                 NoPosition::Other => refuse(DispatchedPositionConstrained {}.into()),
             });
+        }
+        PositionSpec::Text(class) if class.is_empty() => {
+            let given = Received {
+                text: Some(String::new()),
+                ..Received::of(Object::Text)
+            };
+            return Err(refuse(PositionClassEmpty::default().into()).with_received(given));
         }
         PositionSpec::Text(class) => checked_host_class(&HostClassSpec {
             class: Some(class.clone()),
@@ -225,7 +229,6 @@ pub fn position(spec: &PositionSpec) -> Result<TypeRef, DeclError> {
 /// a call: by name, then those without a name in order. An argument without a
 /// type is any. The names are checked before any position, and the positions of
 /// the named types before the number of the others.
-/// spec: R8/class-system#multiple-dispatch
 pub fn positions(
     types: &[(Option<String>, PositionSpec)],
     dispatch: &[String],
@@ -261,12 +264,14 @@ pub fn positions(
         return Err(refuse(ImplArgumentTwice { label, dispatch }.into()));
     }
     let mut out = vec![TypeRef::Any; dispatch.len()];
+    let of =
+        |at: usize, e: DeclError| e.of_empty_class(|c| c.dispatched = Some(dispatch[at].clone()));
     for (n, spec) in types {
         if let Some(at) = n
             .as_ref()
             .and_then(|n| dispatch.iter().position(|d| d == n))
         {
-            out[at] = position(spec)?;
+            out[at] = position(spec).map_err(|e| of(at, e))?;
         }
     }
     let mut free = (0..dispatch.len()).filter(|&i| !names.contains(&&dispatch[i]));
@@ -281,7 +286,7 @@ pub fn positions(
         return Err(refuse(m.into()));
     }
     for ((_, spec), at) in unnamed().zip(&mut free) {
-        out[at] = position(spec)?;
+        out[at] = position(spec).map_err(|e| of(at, e))?;
     }
     Ok(out)
 }

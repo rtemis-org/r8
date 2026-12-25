@@ -18,15 +18,13 @@
 //! pack into one flag byte per node, whose unused bits are rejected; varints
 //! are canonical; every length is checked against the bytes that remain; trees
 //! have a depth limit; trailing bytes are rejected. One declaration has one
-//! encoding. spec:
-//! R8/class-system#declaration-record
+//! encoding.
 //!
 //! The same primitives encode the metadata of a table value
 //! ([`crate::metadata::TableMetadata`]) in a record of its own: the magic
 //! bytes `R8M\0`, the format version, and the CRC-32C of the payload, with no
 //! version of the writer, so that a value's metadata has one encoding in every
-//! build of one format ([`encode_table_metadata`]). spec:
-//! R8/class-system#table-metadata
+//! build of one format ([`encode_table_metadata`]).
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -49,7 +47,6 @@ pub const MAGIC: [u8; 4] = *b"R8D\0";
 /// which the header of a declaration record and of a record of column types
 /// carries ([`reads_writer`]). The metadata of a table and a `.r8d` file carry
 /// no version of their writer, so that their bytes are equal in every build.
-/// spec: R8/class-system#declaration-record
 pub const FORMAT: u32 = 1;
 
 /// The magic bytes that open a record of a table's metadata.
@@ -245,7 +242,7 @@ impl RecordError {
     /// bytes of another format than this crate reads, `record_writer_version`
     /// for a record that `rtemis-r8` of another major or minor version wrote,
     /// and `record_damaged` for a record of this format and writer that does
-    /// not decode. spec: R8/class-system#declaration-record
+    /// not decode.
     pub fn code(&self) -> &'static str {
         match self {
             RecordError::Magic
@@ -290,7 +287,6 @@ pub fn release(version: &str) -> String {
 /// changes with the minor version, so a record of another patch version reads.
 /// Two builds of one version with different layouts are not told apart: a
 /// package built with one is reinstalled with the other.
-/// spec: R8/class-system#declaration-record
 pub fn reads_writer(writer: &str) -> bool {
     release(writer) == release(env!("CARGO_PKG_VERSION"))
 }
@@ -1683,7 +1679,6 @@ pub(crate) fn r_literal(r: &mut R) -> Res<crate::ir::Literal> {
 
 /// An expression of at most [`crate::rules::MAX_EXPRESSION_DEPTH`] levels, the bound
 /// of the declaration's check.
-/// spec: R8/cleanup#the-depth-of-a-rule
 fn r_logic(r: &mut R) -> Res<Logic> {
     let l = r_logic_tree(r)?;
     if crate::rules::is_within_max_depth(&l) {
@@ -1748,7 +1743,7 @@ fn r_extensions(r: &mut R) -> Res<BTreeMap<String, Literal>> {
 /// within R8's domain, a double that [`crate::ir::Double::constant`] holds
 /// (finite, `-0.0` as `0.0`), and the names of a map distinct and in
 /// code-point order. The reader of an extension value and of a value of
-/// `type_semi_structured()` in a `.r8d` file. spec: R8/class-system#typed-literals
+/// `type_semi_structured()` in a `.r8d` file.
 pub(crate) fn r_self_describing(r: &mut R) -> Res<Literal> {
     r.deeper(|r| {
         Ok(match r.u8()? {

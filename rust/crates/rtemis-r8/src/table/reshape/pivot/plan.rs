@@ -19,8 +19,6 @@
 //! A run records the end of each stage of the core, by its kind, through a
 //! [`crate::plan::trace::Clock`]: `check`, `group`, and `place`; the binding
 //! stamps `aggregate`, `gather`, and `assemble`.
-//!
-//! spec: R8/reshape#the-plan
 
 use super::{Checked, Pivot};
 use crate::access::Access;

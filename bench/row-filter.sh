@@ -11,7 +11,6 @@
 # `rounds` times. Run from the repository root:
 #   sh bench/row-filter.sh [commit | commit+patch ...]
 # with ROWS (5000), PASSES (200), RUNS (9), and ROUNDS (3) in the environment.
-# spec: R8/cleanup#the-depth-of-a-rule
 
 set -eu
 

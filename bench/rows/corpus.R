@@ -6,7 +6,6 @@
 # acceptance differs from the expected one (corpus.R), and the stored
 # fields of the valid GBM. run.R stops when a case differs or when the
 # stored fields differ between systems.
-# spec: R8/class-system#benchmark-against-rs-class-systems
 
 source(file.path(Sys.getenv("R8_BENCH_DIR", "bench"), "rows", "common.R"))
 ops <- load_system()

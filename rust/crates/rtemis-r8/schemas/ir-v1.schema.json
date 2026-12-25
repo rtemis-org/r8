@@ -399,7 +399,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "`type_position()`: the position of an element in a sequence, a whole\nnumber held from 0, which each host reads and writes in its own\nconvention, from 1 in R and from 0 in Python (`problem::Syntax::base`).\nIt takes no bounds: a rule bounds it (`in_bounds()`). spec:\nR8/class-system#positions-held-as-data"
+          "description": "`type_position()`: the position of an element in a sequence, a whole\nnumber held from 0, which each host reads and writes in its own\nconvention, from 1 in R and from 0 in Python (`problem::Syntax::base`).\nIt takes no bounds: a rule bounds it (`in_bounds()`)."
         },
         {
           "type": "object",
@@ -552,7 +552,7 @@
           "required": [
             "kind"
           ],
-          "description": "`type_posixct(zone = )`: an instant, in whole microseconds since\n1970-01-01T00:00:00Z, from 1827-04-16T00:06:12.629505Z to\n2112-09-17T23:53:47.370495Z, at most 2^52 - 1 microseconds from 1970\n(`access::POSIXCT_MICROS`), the range in which a double of seconds\nholds each microsecond. Its zone is a member of the type: a name of\nthe IANA database bundled in the crate (`zone::is_known()`), or unset\n(`None`), which R holds as `tzone = \"\"` or no `tzone`. A value of a\nstated zone fits only that zone, and an unset value only the unset\ntype; the instant is the same in every zone, and the zone decides how\nit reads as a date and a time of day. spec:\nR8/class-system#ir-document"
+          "description": "`type_posixct(zone = )`: an instant, in whole microseconds since\n1970-01-01T00:00:00Z, from 1827-04-16T00:06:12.629505Z to\n2112-09-17T23:53:47.370495Z, at most 2^52 - 1 microseconds from 1970\n(`access::POSIXCT_MICROS`), the range in which a double of seconds\nholds each microsecond. Its zone is a member of the type: a name of\nthe IANA database bundled in the crate (`zone::is_known()`), or unset\n(`None`), which R holds as `tzone = \"\"` or no `tzone`. A value of a\nstated zone fits only that zone, and an unset value only the unset\ntype; the instant is the same in every zone, and the zone decides how\nit reads as a date and a time of day."
         },
         {
           "type": "object",
@@ -570,7 +570,7 @@
           "required": [
             "kind"
           ],
-          "description": "`type_posixct_open()`: an instant of a stated or an unset zone, which\nkeeps its zone; the declaration states that the zone is not part of\nthe type, so equality and the hash compare the instants.\nspec: R8/class-system#ir-document"
+          "description": "`type_posixct_open()`: an instant of a stated or an unset zone, which\nkeeps its zone; the declaration states that the zone is not part of\nthe type, so equality and the hash compare the instants."
         },
         {
           "type": "object",
@@ -584,7 +584,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "description": "`type_civil_datetime()`: a civil date-time, a calendar date and a time\nof day without a zone, the same reading in every zone, in whole\nmicroseconds from the civil reading 1970-01-01T00:00:00. Its range is\nthat of `type_posixct()` read as a civil reading, from\n1827-04-16T00:06:12.629505 to 2112-09-17T23:53:47.370495, at most\n2^52 - 1 microseconds from 1970 (`access::POSIXCT_MICROS`), so that\neach reading converts to an instant in UTC within that range. R holds\nit as R8's class `r8_civil_datetime`, a double of whole microseconds.\nspec: R8/class-system#ir-document"
+          "description": "`type_civil_datetime()`: a civil date-time, a calendar date and a time\nof day without a zone, the same reading in every zone, in whole\nmicroseconds from the civil reading 1970-01-01T00:00:00. Its range is\nthat of `type_posixct()` read as a civil reading, from\n1827-04-16T00:06:12.629505 to 2112-09-17T23:53:47.370495, at most\n2^52 - 1 microseconds from 1970 (`access::POSIXCT_MICROS`), so that\neach reading converts to an instant in UTC within that range. R holds\nit as R8's class `r8_civil_datetime`, a double of whole microseconds."
         },
         {
           "type": "object",
@@ -614,7 +614,7 @@
             "kind",
             "levels"
           ],
-          "description": "`type_factor(levels, ordered = )`: a vector of categorical values whose\nlevels, in order, unused ones included, and ordered flag are part of\nthe type. A factor has at least one level (`factor_no_levels`), each\ndistinct (`duplicate_level`). spec: R8/class-system#ir-document"
+          "description": "`type_factor(levels, ordered = )`: a vector of categorical values whose\nlevels, in order, unused ones included, and ordered flag are part of\nthe type. A factor has at least one level (`factor_no_levels`), each\ndistinct (`duplicate_level`)."
         },
         {
           "type": "object",
@@ -636,7 +636,7 @@
           "required": [
             "kind"
           ],
-          "description": "`type_factor_open(ordered = )`: a factor whose levels each value carries,\nat least one, with the declared ordered flag; a type of struct fields,\ntyped arguments, items of `type_vec()`, and table columns. In a table,\neach value's column has its own levels, and a bind combines them in\nthe order of R's `c()`: the first value's levels, then each new level\nof a later value in its order. spec: R8/class-system#ir-document"
+          "description": "`type_factor_open(ordered = )`: a factor whose levels each value carries,\nat least one, with the declared ordered flag; a type of struct fields,\ntyped arguments, items of `type_vec()`, and table columns. In a table,\neach value's column has its own levels, and a bind combines them in\nthe order of R's `c()`: the first value's levels, then each new level\nof a later value in its order."
         },
         {
           "type": "object",

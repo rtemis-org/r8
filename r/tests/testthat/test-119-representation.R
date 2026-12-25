@@ -4,8 +4,6 @@
 
 # A value as an R object: its identity and fields are in an ALTREP object, where
 # R code does not reach, and its attributes are its names and its class.
-#
-# spec: R8/class-system#values-in-r
 
 representation_types <- function(ns) {
   declare_in(ns, {

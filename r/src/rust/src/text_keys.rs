@@ -10,8 +10,6 @@
 //! ([`scope()`]) holds every `CHARSXP` it makes in character vectors that R
 //! preserves until the scope ends, and a map from each string to its key, so
 //! that each string is translated once in a call.
-//!
-//! spec: R8/joins#keys
 
 use std::cell::RefCell;
 

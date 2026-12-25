@@ -1,6 +1,4 @@
 //! The messages of R8's text objects.
-//!
-//! spec: R8/cleanup#typed-messages
 
 use super::messages;
 

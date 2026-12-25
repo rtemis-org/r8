@@ -6,7 +6,6 @@
 # of a table's rows, and maps of one expression or typed function over
 # columns. The conformance corpus (conformance/summarize/) has the semantics
 # of each aggregate.
-# spec: R8/raven#summaries
 
 refuses <- function(expr, code) {
   expect_error(expr, class = paste0("r8_error_", code))

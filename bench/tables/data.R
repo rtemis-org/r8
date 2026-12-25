@@ -13,7 +13,6 @@
 # gives the columns of the ALTREP rows: `id`, the compact sequence `1:n`;
 # `label`, `as.character(id)`, a deferred string conversion; and `x`,
 # standard normal; or the same values in ordinary vectors.
-# spec: R8/raven#table-benchmarks
 
 KINDS <- c("d", "s", "i", "l", "f")
 

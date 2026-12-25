@@ -475,7 +475,7 @@ impl Writer<'_> {
     /// under a key that no qualified name takes: null, a logical, a double,
     /// a string, an array of values, an integer of R8's domain as
     /// `{"$integer": n}`, and an object of non-empty names other than
-    /// `$integer` alone. spec: R8/class-system#free-form-values
+    /// `$integer` alone.
     fn semi_structured(&mut self) -> Value {
         let node = Value::from_iter([("$ref", format!("#/$defs/{SEMI_STRUCTURED}"))]);
         if !self.defs.contains_key(SEMI_STRUCTURED) {
@@ -528,7 +528,6 @@ impl Writer<'_> {
                         p.insert("$facts".into(), json!({"type": "object"}));
                     }
                     // The value's own rules, each in the form of the IR.
-                    // spec: R8/class-system#table-metadata
                     p.insert(
                         "$rules".into(),
                         json!({"type": "array", "items": {"type": "object", "required": ["invariant"]}}),

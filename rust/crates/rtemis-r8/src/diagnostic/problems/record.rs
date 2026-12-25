@@ -5,8 +5,6 @@
 //! A host reads the call's facts into a [`Context`] and describes the objects
 //! that the call gave through [`Objects`]; [`record()`] decides and words the
 //! rest.
-//!
-//! spec: R8/cleanup#typed-messages
 
 use super::SiteSuggestion;
 use super::{
@@ -128,7 +126,7 @@ fn impl_text(tuple: &[String]) -> String {
 /// The operation that a call attempted on a value whose problems it refuses,
 /// which opens the headline of a value or a file: a check opens none
 /// (`` `T` has 2 invalid fields. ``), and the others state the operation that
-/// failed (`` Cannot read `f`: 2 invalid fields. ``). spec: R8/cleanup#typed-messages
+/// failed (`` Cannot read `f`: 2 invalid fields. ``).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Attempt {
     /// A check of the value, such as construction.
@@ -231,7 +229,7 @@ impl Context {
     /// the value or the argument `label`, a type's qualified name or an
     /// argument's name, with no source, flags, column, closing, or objects
     /// given, as a host without the facts of R's calls states them, such as
-    /// Python's binding. spec: R8/cleanup#pythons-refusals
+    /// Python's binding.
     pub fn of(site: Site, label: &str) -> Context {
         Context {
             site,
@@ -261,7 +259,7 @@ pub trait Objects {
 
 /// The objects of a host that describes none of the objects a call gave,
 /// such as Python's binding, whose view holds no facts of R's objects: no
-/// given facts and no argument's description. spec: R8/cleanup#pythons-refusals
+/// given facts and no argument's description.
 pub struct NoObjects;
 
 impl Objects for NoObjects {
@@ -470,7 +468,7 @@ pub fn record(
         h.clone().filter(|_| !covered)
     });
     // A suggestion of a call stays one, in which the host writes the caller's
-    // expressions. spec: R8/cleanup#the-calls-of-suggestions
+    // expressions.
     for x in hints
         .map(Suggestion::words)
         .chain(column_lines)
@@ -484,7 +482,6 @@ pub fn record(
         }
     }
     let problems = problem_rows(errors, given, hidden, s);
-    // spec: R8/class-system#r8s-own-typed-functions
     if let Some(w) = &wrong {
         let mut d = w.record(s);
         d.problems = problems;
@@ -538,7 +535,7 @@ pub fn problem_rows(
             path: e.path_in(&neutral),
             rule: e.rule.as_ref().map(|r| r.to_string()),
             // The rule's position among its scope's rules, from 1, as
-            // `r8rules()` indexes it. spec: R8/class-system#positions
+            // `r8rules()` indexes it.
             rule_index: e.rule_index.map(|i| i as u64 + 1),
             message: sentence(e, s),
             neutral_message: sentence(e, &neutral),
@@ -594,7 +591,7 @@ fn wrong_kind(
 /// `errors -> (code, message)`: the refusal of a value whose problems are
 /// `errors`, for a host that raises one code: the first problem's code, or
 /// the record's code where `errors` is empty, and the [`record`] of every
-/// problem rendered in the syntax `s`. spec: R8/cleanup#pythons-refusals
+/// problem rendered in the syntax `s`.
 pub fn value_refusal(
     errors: &[ValueError],
     context: &Context,
@@ -696,7 +693,6 @@ fn fields_blocking_rules(
 /// replaces the column and its type, where the problems are of the type and
 /// not of values that no type admits, and not all violations of the table's
 /// rules, which `r8set()` checks as well.
-/// spec: R8/class-system#writes
 fn column_closing(
     c: &ColumnWritten,
     errors: &[ValueError],
@@ -882,7 +878,6 @@ mod tests {
     /// the operands of a rule's error, nor the allowed value nearest to one; the
     /// requirement, the nearest name of a field, and a length that a rule read
     /// stay.
-    /// spec: R8/class-system#validation-messages
     #[test]
     fn a_record_that_hides_values_states_the_requirement_and_no_value() {
         use crate::rules::{Diagnosis, EvalError, Shown};

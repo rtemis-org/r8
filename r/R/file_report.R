@@ -4,8 +4,6 @@
 
 # The report of a file: what R8 reports of its columns and rows, and what does not
 # read.
-#
-# spec: R8/io
 
 # %% the types of a report of a file ----
 # `.onLoad()` binds them (`bind_own_types()`).

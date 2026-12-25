@@ -4,7 +4,6 @@
 
 # Text output in documents, notebooks, and tibbles: methods for generics of
 # knitr, repr, and pillar, registered when those packages load.
-# spec: R8/class-system#text-output
 
 # %% shown_text ----
 #' The text a value shows in a document or a notebook

@@ -423,7 +423,7 @@ test_that("a value that a text reads as is one that the column admits", {
     na_strings_in = list(lab = "hemol")
   )
   argument(list(lab = c("x" = 1, "x" = 2)), "two values")
-  argument(list(lab = 1), "not a named vector")
+  argument(list(lab = 1), "must be a named vector, not a number")
   argument(list(1), "by the names of columns")
   refuses_file(
     r8read_table(f, type = Type, recode_in = list(labs = c("x" = 1))),
@@ -628,9 +628,13 @@ test_that("the format is the name's, or the argument's", {
   for (file in c("x.csv", "x.txt")) {
     argument("`encoding` must be one of ", file, encoding = "utf8")
   }
-  argument("`file` has an invalid value.", c("a", "b"))
-  argument("not a table type", "x.csv", type = 1)
-  argument("not a table type", "x.csv", type = type_vec(type_double()))
+  argument("`file` must be one value, not length 2.", c("a", "b"))
+  argument("must be a table type, not ", "x.csv", type = 1)
+  argument(
+    "must be a table type, not ",
+    "x.csv",
+    type = type_vec(type_double())
+  )
   refuses_file(r8read_table("no-such.csv"), "is not a file", "r8_file_error")
 })
 

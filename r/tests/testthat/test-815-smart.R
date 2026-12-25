@@ -136,7 +136,7 @@ test_that("limits apply to a declared column of numbers", {
   )
   refuses_file(
     r8read_table(f, type = Type, limits = 0.5),
-    "not the result of limits()",
+    "must be the result of limits(), not a number",
     "r8_error_not_limits"
   )
   expect_error(limits(below = -1), class = "r8_error_value_problems")
@@ -269,17 +269,17 @@ test_that("a list by column names each column once, and a refusal names the entr
   refused(
     r8set_types(x, limits_in = list(age = 1, crp = 2)),
     "not_limits",
-    "`limits_in$age` is a number, not the result of limits()."
+    "`limits_in$age` must be the result of limits(), not a number."
   )
   refused(
     r8set_types(x, types = list(age = "integer")),
     "not_column_type",
-    "`types$age` is a text, not a column type."
+    "`types$age` must be a column type, not a text."
   )
   refused(
     r8set_types(x, recode_in = list(crp = list(1))),
     "not_recodes",
-    "`recode_in$crp` is a list, not a named vector."
+    "`recode_in$crp` must be a named vector, not a list."
   )
   e <- expect_error(
     r8set_types(x, na_strings_in = list(age = -99)),
@@ -338,7 +338,7 @@ test_that("a list by column names each column once, and a refusal names the entr
   refused(
     r8set_types(x, types = type_integer()),
     "not_by_column",
-    "`types` is a field type, not a list by column."
+    "`types` must be a list by column, not a field type."
   )
   # An empty list names no column.
   expect_identical(

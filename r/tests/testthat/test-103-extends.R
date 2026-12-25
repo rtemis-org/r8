@@ -7,8 +7,6 @@
 # A child holds the fields and the rules of its parent, then its own. These
 # tests check what it inherits, the defaults that it changes, and the values
 # of each in the place of the other.
-#
-# spec: R8/class-system#inheritance
 
 test_that("a child holds its parent's fields and rules, then its own", {
   declare_in("ext1", {
@@ -98,7 +96,7 @@ test_that("extends and defaults refuse what a child cannot declare", {
     )
     expect_match(
       conditionMessage(e),
-      "`o` is required without a default, so that a child removes none; its default in the child is `NA` or another value of its type [default_removed",
+      "the default of the inherited field `o` must be `NA` or another value of its type, not `NULL`: a child changes a default and does not remove it [default_removed",
       fixed = TRUE
     )
     B <- new_struct("B", extends = A, defaults = list(o = NA))

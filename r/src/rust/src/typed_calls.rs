@@ -40,8 +40,6 @@
 //! frames have returned. `R_tryEval()`, through which extendr's
 //! `Function::call()` evaluates, hides those handlers and restarts and ends
 //! every jump at its own top-level context, as an error.
-//!
-//! spec: R8/raven#summaries
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -326,7 +324,7 @@ impl<'h> RFunctions<'h> {
 
     /// The calls of the functions whose body is R code, for the message of
     /// their cost (`rtemis_r8::diagnostic::host_calls`), in the order of
-    /// their first call. spec: R8/raven#summaries
+    /// their first call.
     pub(crate) fn host_calls(&self) -> Vec<HostBody> {
         self.in_r.borrow().iter().map(|r| r.body.clone()).collect()
     }
@@ -495,7 +493,7 @@ unsafe fn copy_rows<T: Copy>(
 
 /// The cells of `data` in the rows `rows`, as an R vector; a date-time is a
 /// `POSIXct` whose `tzone` is `zone`, the zone that the core fixed for the
-/// cells, `""` where it is unset. spec: R8/raven#summaries
+/// cells, `""` where it is unset.
 fn cells_of(data: &Data, rows: &[u32], zone: Option<&str>) -> Robj {
     let at = |r: &u32| *r as usize;
     match data {
@@ -609,7 +607,6 @@ fn call_value(s: SEXP) -> std::result::Result<CallValue, String> {
         Ok(match sexptype(s) {
             // A `NaN` other than R's missing double is a number, which a
             // return type that admits `NaN` gives to the table.
-            // spec: R8/raven#summaries
             SEXPTYPE::REALSXP => match extendr_ffi::REAL_ELT(s, 0) {
                 x if rtemis_r8::access::is_na_real(x) => V::Missing,
                 x => V::Number(x),
@@ -659,7 +656,7 @@ enum Settle {
 /// code evaluates it (`crate::rust_stored::eval_holding_jump()`): the R code
 /// that it runs sees the handlers of R's conditions and R's restarts around
 /// the table function, and R's jump out of it is held until the Rust frames
-/// have returned (`Called::Held`). spec: R8/raven#summaries
+/// have returned (`Called::Held`).
 fn call_in_r(f: &Function, args: Pairlist) -> Called {
     let call = unsafe { Robj::from_sexp(Rf_lcons(f.get(), args.get())) };
     eval_holding_jump(unsafe { call.get() }, unsafe { R_GlobalEnv })
@@ -990,7 +987,7 @@ impl RFunctions<'_> {
                     // A Rust-stored default reaches the body only through a
                     // declaration's IR, since `arg()` takes a constant or
                     // `NULL`; its codec's refusal fails the call as the
-                    // body's error does. spec: R8/class-system#c-interface
+                    // body's error does.
                     let v = match crate::literal::decode(d, ty, self.docs) {
                         Ok(v) => v,
                         Err(crate::literal::DecodeError::Codec(d)) => {

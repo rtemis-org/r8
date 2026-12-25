@@ -9,8 +9,6 @@
 //! unique, the probe gives each row of `x` its match; where they repeat, the
 //! rows of `y` are bucketed by the first row of their key, and the pairs are
 //! counted, then written, by the ranges of rows of `x`.
-//!
-//! spec: R8/joins#the-kernel
 
 use std::hint::select_unpredictable;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -269,7 +267,6 @@ impl<'k> Index<'k> {
 /// its key whatever the order in which the threads write; a second pass makes
 /// each place the row plus one, and a third gives each row the first row of
 /// its key. The index equals the one that one thread builds.
-/// spec: R8/joins#the-kernel
 fn direct_on_threads(
     keys: &[u64],
     lo: u64,
@@ -718,7 +715,6 @@ pub struct Pairs {
 /// Each column is allocated zeroed ([`try_zeros_with_room()`]), so that no
 /// pass writes the zeros, and a failure is [`MemoryRefusal::Failed`] of
 /// [`super::PAIRS`].
-/// spec: R8/joins#the-kernel
 pub fn pairs(
     m: &Matches,
     unmatched: bool,

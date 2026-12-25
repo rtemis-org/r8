@@ -18,7 +18,6 @@
 # all in one process.
 # Usage: Rscript bench/exports.R lib [rounds] [rows], with the release build of R8
 # installed in the library `lib`; `rows`, 10 by default, the rows of the table.
-# spec: R8/class-system#typed-functions
 
 arg <- commandArgs(trailingOnly = TRUE)
 if (length(arg) == 0L) {

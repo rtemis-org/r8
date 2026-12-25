@@ -8,7 +8,6 @@
 # in both forms; a column whose source is an ALTREP vector is written through
 # `SET_STRING_ELT()`; a result keeps its strings through collections after its
 # inputs are gone.
-# spec: R8/class-system#settings
 
 # Whether this R is at most R 4.6, the newest version on which R8 checked
 # direct stores.

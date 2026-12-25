@@ -10,8 +10,6 @@
 //! ```text
 //! 2026-12-19 06:28:05 Read visits.r8d as labkit::Visits: 1,204 rows x 12 columns. [r8read]
 //! ```
-//!
-//! spec: R8/raven#summaries
 
 use super::{Diagnostic, Kind, Severity};
 

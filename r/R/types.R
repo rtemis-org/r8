@@ -53,6 +53,31 @@ check_flag <- function(x, arg) {
   argument_value(x, arg, "flag")
 } # /R8::check_flag
 
+# %% type_call_of ----
+#' The call of a function that builds a field type
+#'
+#' @param f Function.
+#'
+#' @return Character: The call, such as `"type_double()"`, or
+#'   `"type_vec(...)"` for one with a required argument; NULL for a function
+#'   that is no `type_*()` of R8.
+#'
+#' @keywords internal
+#' @noRd
+type_call_of <- function(f) {
+  own <- grep("^type_", getNamespaceExports("R8"), value = TRUE)
+  name <- Find(\(n) identical(f, getExportedValue("R8", n)), own)
+  if (is.null(name)) {
+    return(NULL)
+  }
+  given <- formals(f)[names(formals(f)) != "..."]
+  required <- vapply(
+    names(given),
+    \(n) identical(given[[n]], quote(expr = )),
+    NA
+  )
+  deparse(as.call(c(as.name(name), if (any(required)) quote(...))))
+} # /R8::type_call_of
 
 # %% type_logical ----
 #' Logical field type
@@ -670,7 +695,8 @@ type_dyn <- function(trait) {
       r8_fail(
         "dyn_generic_dispatch",
         method = attr(trait, "r8_method"),
-        n = length(attr(trait, "r8_dispatch"))
+        n = length(attr(trait, "r8_dispatch")),
+        received = trait
       )
     }
     return(structure(
@@ -687,16 +713,18 @@ type_dyn <- function(trait) {
   if (inherits(trait, "r8_struct_type")) {
     r8_fail(
       "dyn_of_struct",
-      name = attr(trait, "r8_name")
+      name = attr(trait, "r8_name"),
+      received = trait
     )
   }
   if (inherits(trait, "r8_enum_type")) {
     r8_fail(
       "dyn_of_enum",
-      name = attr(trait, "r8_name")
+      name = attr(trait, "r8_name"),
+      received = trait
     )
   }
-  r8_fail("dyn_of_invalid")
+  r8_fail("dyn_of_invalid", received = trait)
 } # /R8::type_dyn
 
 
@@ -726,10 +754,10 @@ type_dyn <- function(trait) {
 #' @export
 type_subtype <- function(struct) {
   if (inherits(struct, "r8_trait") || inherits(struct, "r8_generic")) {
-    r8_fail("subtype_of_trait")
+    r8_fail("subtype_of_trait", received = struct)
   }
   if (!inherits(struct, "r8_struct_type")) {
-    r8_fail("subtype_of_invalid")
+    r8_fail("subtype_of_invalid", received = struct)
   }
   ensure_registered(struct)
   name <- attr(struct, "r8_name")
@@ -1181,7 +1209,7 @@ type_table <- function(
   }
   # A table type is refused with itself and new_table_type(like = ) as the
   # suggestions, another type object as no list of column types; the core
-  # words both. spec: R8/class-system#declaring-types-in-r
+  # words both.
   if (inherits(columns, "r8_type") || inherits(columns, "r8_field_type")) {
     given <- substitute(columns)
     r8_raise(r8_columns_refusal(

@@ -1,7 +1,5 @@
 //! `validate::constrains()`: the types whose values a host validates when
 //! code it does not check, such as Rust code, makes them.
-//!
-//! spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
 
 use rtemis_r8::ir::IrDocument;
 use rtemis_r8::name::QualifiedName;

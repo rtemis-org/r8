@@ -3,7 +3,6 @@
 # and the Quick Look extension in Contents/PlugIns/, each signed. The identity
 # is the first argument, else $R8_SIGN_ID, else ad hoc ("-").
 # Usage: scripts/make-app.sh [identity]
-# spec: R8/quicklook#where-the-code-lives-and-its-build
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

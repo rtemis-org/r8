@@ -8,8 +8,6 @@
 //! ([`ObjectAltered`]), a serialized value among them
 //! ([`serialized_refusal`], [`serialized_from_facts`]); and a failure inside one
 //! of R8's own checks ([`Internal`]).
-//!
-//! spec: R8/class-system#validation-messages
 
 use super::call::{CallExpr, call, hole, reference};
 use super::messages::{FactError, FactProblem, FactSource};
@@ -324,7 +322,6 @@ impl Refusal for ExpressionNoValue {
 
 /// The refusal of a computation over a table's columns that computes no
 /// column, as [`calc_refusal`] gives it.
-/// spec: R8/raven#summaries
 #[derive(Debug, Clone, PartialEq)]
 pub enum CalcRefusal {
     /// The record of the refusal.
@@ -355,7 +352,6 @@ pub enum CalcRefusal {
 /// expression without a value, [`CalcRefusal::NoValue`]; and a call of a
 /// typed function that fails, or a table that does not read, `internal`
 /// ([`Internal`]), whose cause is the core's message.
-/// spec: R8/raven#summaries
 pub fn calc_refusal(
     e: crate::rules::calc::NotComputed,
     names: &[String],
@@ -425,7 +421,6 @@ pub fn calc_refusal(
 /// its columns, or a name that another column or a key takes. The entry is
 /// named `the entry `name``, or by its expression where it has no name; each
 /// problem is the core's code with its Expected and Received, and its hint.
-/// spec: R8/raven#selections
 pub fn entry_problems(
     name: Option<&str>,
     expr: &crate::ir::Logic,
@@ -494,7 +489,7 @@ pub fn entry_problems(
 /// The record of a selection that `r8select()` or `r8drop()` takes and that
 /// does not fit the table's columns (`rules::calc::selection`): the `each()`
 /// call, named by its text, and each of its problems, as [`entry_problems`]
-/// words them. spec: R8/raven#selections
+/// words them.
 pub fn selection_problems(
     each: &crate::ir::Logic,
     errors: &[RuleError],
@@ -1847,7 +1842,7 @@ pub enum Check {
     /// The protection of a long walk against R's jumps, which holds the jump
     /// of the user's interrupt or of a time limit of R under the scope of the
     /// walk's frame; it ran nothing, or a jump ended the walk where none is
-    /// held. spec: R8/class-system#c-interface
+    /// held.
     JumpProtection,
     /// The arguments that R8's routine gives the body in Rust of the function
     /// `function`, which takes `expected` of them.
@@ -1881,7 +1876,7 @@ pub enum Check {
     },
     /// The library of R8's expressions that a host sets, `given`, which the
     /// host's check of its option or argument takes ([`crate::arguments`],
-    /// the key `"math"`). spec: R8/cleanup#pythons-refusals
+    /// the key `"math"`).
     MathLibrary {
         /// The name given.
         given: String,
@@ -1969,7 +1964,7 @@ impl Lent {
 }
 
 /// The form of a checked value that a decoder does not read
-/// ([`Check::Decoded`]). spec: R8/cleanup#typed-messages
+/// ([`Check::Decoded`]).
 #[derive(Debug, Clone, PartialEq)]
 pub enum DecodeFault {
     /// A value of `type_subtype(of)` that holds no text in `$type`.
@@ -2192,7 +2187,7 @@ impl Check {
 impl From<TableNotRead> for Check {
     /// `why`, a table that does not read -> the check that failed: the
     /// operands of the evaluator of rows for [`RowsNotEvaluated::Internal`],
-    /// the reading of the table otherwise. spec: R8/cleanup#typed-messages
+    /// the reading of the table otherwise.
     fn from(why: TableNotRead) -> Check {
         match why {
             TableNotRead::Rows(RowsNotEvaluated::Internal(fault)) => Check::Rows(fault),
@@ -2293,7 +2288,6 @@ impl Internal {
     /// `check -> String`: the headline of [`Internal::record_of()`] with
     /// its cause in one line, for a report that carries one line, such as the
     /// error of `rtemis-r8-api` that a package's compiled code returns.
-    /// spec: R8/class-system#c-interface
     #[doc(hidden)]
     pub fn line_of(check: &Check, s: &dyn Syntax) -> String {
         let headline = Internal::of(check, s).headline(s);
@@ -2955,7 +2949,6 @@ mod tests {
     /// A table that does not read is the record `internal` of the check that
     /// failed, whose cause is the reason in the host's syntax: the reading of
     /// the table, or the operands of the evaluator of rows.
-    /// spec: R8/cleanup#typed-messages
     #[test]
     fn a_table_that_does_not_read_is_the_record_of_its_check() {
         use crate::problem::Neutral;
@@ -3044,7 +3037,7 @@ mod tests {
 
     /// The fact, the unit, and the stated unit that a refusal received are
     /// string literals of the syntax that prints it, as its expected value's
-    /// are. spec: R8/cleanup#typed-messages
+    /// are.
     #[test]
     fn a_received_unit_or_fact_is_a_literal_of_each_syntax() {
         let unit = "c\u{7}m";

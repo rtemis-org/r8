@@ -33,6 +33,6 @@ src/vendor
 src/Makevars
 src/Makevars.win
 
-# Agent skill, held out until R8's API settles (spec: ecosystem/agent-skills)
+# Agent skill, held out until R8's API settles
 inst/skills/
 tests/testthat/test-801-skill.R

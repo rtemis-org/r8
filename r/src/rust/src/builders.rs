@@ -3,7 +3,6 @@
 //! raises it. R states what it alone sees, a function's body, the namespace
 //! of the code, and the value of a type's expression; the core decides every
 //! refusal.
-//! spec: R8/class-system#typed-functions
 
 use extendr_api::prelude::*;
 use extendr_ffi::{R_xlen_t, SEXP, SEXPTYPE, VECTOR_ELT};
@@ -147,7 +146,6 @@ fn version_of(x: SEXP) -> u32 {
 
 /// `(call, conditions) -> FunctionSpec`: the call of `new_function()` that
 /// `function_call()` observes, without its parameters.
-/// spec: R8/class-system#typed-functions
 fn function_spec<'p>(call: SEXP, raised: &mut Raised) -> FunctionSpec<'p, RView<'static>> {
     let of = |key: &str| member(call, key);
     let return_type = of("return_type");
@@ -173,27 +171,54 @@ fn function_spec<'p>(call: SEXP, raised: &mut Raised) -> FunctionSpec<'p, RView<
 }
 
 /// [`refused_parts()`] of a declaration that shows no rule and no method.
-pub(crate) fn refused_call(qname: &str, refusals: &[DeclError], raised: &Raised) -> Robj {
-    refused_parts(qname, &RulesOf::default(), refusals, raised)
+pub(crate) fn refused_call(
+    qname: &str,
+    refusals: &[DeclError],
+    raised: &Raised,
+    given: &[SEXP],
+) -> Robj {
+    refused_parts(qname, &RulesOf::default(), refusals, raised, given)
+}
+
+/// `(refusal, arguments) -> refusal`: the refusal `e` with the description of
+/// the object that it refuses: the one at its path in the first of the lists
+/// `given` that holds the path, each the arguments of the call by name.
+pub(crate) fn described(e: DeclError, given: &[SEXP]) -> DeclError {
+    let at = |x: &SEXP| crate::rview::at_pointer(*x, &e.path);
+    match (given.iter().filter(|_| !e.path.is_empty()).find_map(at)).map(|x| {
+        // A return type as [`type_spec()`] takes it, in a list of one.
+        match e.path.ends_with("/return_type") {
+            true => crate::rview::list_elt(x, 0),
+            false => x,
+        }
+    }) {
+        Some(x) => e.with_received(crate::diagnostic::given_of(x)),
+        None => e,
+    }
 }
 
 /// `(name, parts, refusals, conditions) -> condition or r8_refused list`: what
 /// R raises for a call that a builder refuses: the condition that R raised at
 /// the first refusal's path, or the core's refusal of the declaration `qname`,
-/// which shows its `parts` (`rtemis_r8::ir::declaration_refusal()`); `NULL`
+/// which shows its `parts` (`rtemis_r8::ir::declaration_refusal()`) and the
+/// object that it refuses among the arguments `given` ([`described()`]); `NULL`
 /// for none.
-/// spec: R8/class-system#typed-functions
 pub(crate) fn refused_parts(
     qname: &str,
     parts: &RulesOf,
     refusals: &[DeclError],
     raised: &Raised,
+    given: &[SEXP],
 ) -> Robj {
     let first = refusals.first().map(|e| &e.path);
     if let Some((_, c)) = raised.iter().find(|(path, _)| Some(path) == first) {
         return unsafe { Robj::from_sexp(*c) };
     }
-    let refusal = declaration_refusal(qname, refusals, Some(parts), &RSyntax);
+    let mut refusals = refusals.to_vec();
+    if let Some(e) = refusals.first_mut() {
+        *e = described(e.clone(), given);
+    }
+    let refusal = declaration_refusal(qname, &refusals, Some(parts), &RSyntax);
     crate::declare::refused_or_null(refusal)
 }
 
@@ -201,7 +226,6 @@ pub(crate) fn refused_parts(
 /// `new_function()` (`rtemis_r8::ir::build::function()`) and registers it with
 /// the claim of its namespace. The types of its parameters are evaluated after
 /// the core accepts the parts before them, such as the name and the namespace.
-/// spec: R8/class-system#typed-functions
 ///
 /// @param call List: The call, as `function_call()` observes it.
 /// @param reader List: The helpers that `param_reader()` gives.
@@ -218,7 +242,7 @@ fn r8_new_function(call: Robj, reader: Robj) -> extendr_api::Result<Robj> {
     let mut spec = function_spec(call, &mut raised);
     let name = match check_function(&spec) {
         Ok(name) => name,
-        Err(refusals) => return Ok(refused_call("", &refusals, &raised)),
+        Err(refusals) => return Ok(refused_call("", &refusals, &raised, &[call])),
     };
     let mut c = match capture(
         member(call, "formals"),
@@ -237,7 +261,11 @@ fn r8_new_function(call: Robj, reader: Robj) -> extendr_api::Result<Robj> {
     let snapshot = crate::declare::snapshot()?;
     let built = match function(spec, Observed::R, &*snapshot) {
         Ok(built) => built,
-        Err(refusals) => return Ok(refused_call(&qname, &refusals, &raised)),
+        Err(refusals) => {
+            let given = c.given();
+            let given = [call, unsafe { given.get() }];
+            return Ok(refused_call(&qname, &refusals, &raised, &given));
+        }
     };
     // A function's declaration has one instruction.
     let [Instruction::BindFunction { in_rust, closed }] = built.instructions[..] else {
@@ -276,7 +304,6 @@ fn r8_known_functions() -> List {
 
 /// `observation -> GenericIdentity`: the object given as a generic, as
 /// `observed_generic()` observes it: `NULL` for one that is no function.
-/// spec: R8/class-system#generics-and-methods-in-r
 pub(crate) fn generic_identity(x: SEXP) -> GenericIdentity {
     if is_null(x) {
         return GenericIdentity::NotFunction;

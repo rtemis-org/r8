@@ -334,7 +334,7 @@ fn an_aggregate_reads_every_row_once() {
 /// An aggregate that keeps the missing cells of its column is missing, and the
 /// rows that a rule chooses give it with the columns that it reads: whether
 /// the rule keeps no row or some; `na.rm`, `is.na()`, and a column without a
-/// missing cell give none. spec: R8/raven#summaries
+/// missing cell give none.
 #[test]
 fn a_missing_aggregate_is_given_with_the_rows_chosen() {
     let docs = DocumentSet::from(Vec::new());

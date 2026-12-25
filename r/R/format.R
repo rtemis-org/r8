@@ -8,7 +8,6 @@
 # `r8_format_lines()`), and `print()` writes them. The binding writes rules in
 # the core's syntax of rules and defaults as R source; R passes, for a default
 # of a kind that the binding does not write, the text of `deparse()`.
-# spec: R8/class-system#notation-of-a-type
 
 # %% default_text ----
 #' A default as R writes it, on one line

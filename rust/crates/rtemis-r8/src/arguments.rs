@@ -9,8 +9,6 @@
 //! their types and conflict break a rule over the call's arguments, which
 //! [`rules`] declares for each function, as `new_function(rules = )` declares
 //! rules over a typed function's parameters.
-//!
-//! spec: R8/class-system#declaring-types-in-r
 
 use crate::diagnostic::Received;
 use crate::diagnostic::relations::{ColumnArgument, Relation};
@@ -209,7 +207,7 @@ pub fn field_type(key: &str) -> Option<FieldType> {
 /// `(key, name, value) -> Checked`: the check of `value`, the argument `name`
 /// of a call, against the declared type of the key `key` ([`field_type`]),
 /// its problems at the paths below `/name`; `None` for a key that declares no
-/// type. spec: R8/cleanup#pythons-refusals
+/// type.
 pub fn check<'a, A: crate::access::Access<'a>>(
     key: &str,
     name: &str,
@@ -230,7 +228,7 @@ pub fn check<'a, A: crate::access::Access<'a>>(
 /// another (`name_repeated`), so that each element is the one of its column.
 /// `texts` gives the texts of the element at a position, `None` for one that
 /// holds no texts, and `received` describes it; both are called for a refusal
-/// alone. spec: R8/io#the-package
+/// alone.
 pub fn by_column_refusal<'n>(
     argument: ColumnArgument,
     names: impl IntoIterator<Item = Option<&'n str>>,
@@ -389,7 +387,7 @@ fn or(a: Logic, b: Logic) -> Logic {
 
 /// The rule `id` that one of the arguments `a` and `b` bounds a side.
 fn one_side(id: &str, a: &str, b: &str) -> Result<RuleDef, Fault> {
-    let description = format!("`{a}` and `{b}` bound the same side; give one of them.");
+    let description = format!("`{a}` and `{b}` must not both be given: they bound the same side.");
     Ok(build::rule(
         or(is_na(a)?, is_na(b)?),
         None,
@@ -461,7 +459,7 @@ fn declared_rules(function: &str) -> Result<Option<ArgumentRules>, Fault> {
                     build::call(Operator::Le, vec![arg("min_length")?, arg("max_length")?]),
                 ),
                 None,
-                Some("`min_length` is at most `max_length`."),
+                Some("`min_length` must be at most `max_length`."),
                 Some("lengths_order"),
             )?],
         ),
@@ -479,9 +477,7 @@ fn declared_rules(function: &str) -> Result<Option<ArgumentRules>, Fault> {
                     )],
                 ),
                 None,
-                Some(
-                    "A field is filled by `compute` or from the `context` of r8resolve(), not both.",
-                ),
+                Some("`compute` and `context` must not both be given: each fills the field."),
                 Some("compute_or_context"),
             )?],
         ),
@@ -595,17 +591,17 @@ mod tests {
             (
                 "R8::type_double",
                 json!([
-                    {"id": "min_side", "invariant": {"or": [{"is_na": [{"val": ["min"]}]}, {"is_na": [{"val": ["exclusive_min"]}]}]}, "description": "`min` and `exclusive_min` bound the same side; give one of them."},
-                    {"id": "max_side", "invariant": {"or": [{"is_na": [{"val": ["max"]}]}, {"is_na": [{"val": ["exclusive_max"]}]}]}, "description": "`max` and `exclusive_max` bound the same side; give one of them."}
+                    {"id": "min_side", "invariant": {"or": [{"is_na": [{"val": ["min"]}]}, {"is_na": [{"val": ["exclusive_min"]}]}]}, "description": "`min` and `exclusive_min` must not both be given: they bound the same side."},
+                    {"id": "max_side", "invariant": {"or": [{"is_na": [{"val": ["max"]}]}, {"is_na": [{"val": ["exclusive_max"]}]}]}, "description": "`max` and `exclusive_max` must not both be given: they bound the same side."}
                 ]),
             ),
             (
                 "R8::type_vec",
-                json!([{"id": "lengths_order", "invariant": {"or": [{"or": [{"is_na": [{"val": ["min_length"]}]}, {"is_na": [{"val": ["max_length"]}]}]}, {"<=": [{"val": ["min_length"]}, {"val": ["max_length"]}]}]}, "description": "`min_length` is at most `max_length`."}]),
+                json!([{"id": "lengths_order", "invariant": {"or": [{"or": [{"is_na": [{"val": ["min_length"]}]}, {"is_na": [{"val": ["max_length"]}]}]}, {"<=": [{"val": ["min_length"]}, {"val": ["max_length"]}]}]}, "description": "`min_length` must be at most `max_length`."}]),
             ),
             (
                 "R8::field",
-                json!([{"id": "compute_or_context", "invariant": {"!": [{"and": [{"val": ["compute"]}, {"val": ["context"]}]}]}, "description": "A field is filled by `compute` or from the `context` of r8resolve(), not both."}]),
+                json!([{"id": "compute_or_context", "invariant": {"!": [{"and": [{"val": ["compute"]}, {"val": ["context"]}]}]}, "description": "`compute` and `context` must not both be given: each fills the field."}]),
             ),
         ];
         let opt =

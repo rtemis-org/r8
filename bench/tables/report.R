@@ -6,7 +6,6 @@
 # <stem>.tables.jsonl: for each configuration, the median time of each
 # scenario and system, and the median peak resident memory beyond the input.
 # Usage: Rscript bench/tables/report.R <stem>.
-# spec: R8/raven#table-benchmarks
 
 stem <- commandArgs(trailingOnly = TRUE)[[1L]]
 x <- jsonlite::stream_in(file(paste0(stem, ".tables.jsonl")), verbose = FALSE)

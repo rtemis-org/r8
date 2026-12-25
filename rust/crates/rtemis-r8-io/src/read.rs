@@ -47,7 +47,7 @@ pub fn text_column_name(column: &str) -> String {
 }
 
 /// Whether the text `t` is a limit of a negative number, such as `<-5`, which a
-/// column of numbers does not read under any factor. spec: R8/io#the-package
+/// column of numbers does not read under any factor.
 pub(crate) fn negative_limit(t: &str) -> bool {
     text::limit(text::trim(t)).is_some_and(|(_, v)| v < 0.0)
 }
@@ -72,7 +72,7 @@ pub struct ReadOptions {
     /// The zone of the date-times without an offset, which read as the
     /// instants at which the zone's clocks show them; `None` reads them as
     /// civil date-times ([`Kind::Civil`]). A reading that the zone skips or
-    /// shows twice does not read. spec: R8/io#the-crate
+    /// shows twice does not read.
     pub zone: Option<Zone>,
     /// Whether [`Kind::Smart`] decides on every cell, as for a table in memory,
     /// in place of samples.
@@ -280,24 +280,22 @@ pub struct ColumnSpec {
     /// grammar of a file's cells, as a CSV column's are: a host sets it for its
     /// columns of text in memory. A column of stored texts without it, such as a
     /// Parquet STRING column, keeps the kind of text under [`Kind::Infer`].
-    /// spec: R8/io#stored-cells
     pub infer_texts: bool,
     /// The zone that a column of date-times states ([`Read::column_type`]): the
     /// zone of its declared type, `None` for an unset or an open zone; for a
     /// column whose type is not declared, the zone of the host's stored values,
     /// or else the zone of [`ReadOptions::zone`] where the column reads a text
     /// without an offset, and unset otherwise. The zone of a text without an
-    /// offset is [`ReadOptions::zone`]. spec: R8/io#the-crate
+    /// offset is [`ReadOptions::zone`].
     pub zone: Option<String>,
     /// The zone in which the column's stored instants show the midnight that a
     /// column of dates reads as a date: `UTC` by default, the zone of a file's
     /// instants, and for a host's date-times the zone that they state. A
     /// date-time whose zone is unset (`None`) shows no midnight and reads as no
-    /// date. spec: R8/io#stored-cells
+    /// date.
     pub date_zone: Option<String>,
     /// Whether the column is declared `sensitive`, whose texts
     /// [`Read::withhold()`] removes.
-    /// spec: R8/class-system#values-withheld
     pub sensitive: bool,
 }
 
@@ -420,7 +418,7 @@ impl ColumnSpec {
 /// [`Limits::new()`] refuses a factor outside its bounds, and the fields are
 /// private, so that every value of `Limits` holds factors within them; the
 /// struct `R8::Limits` of the R package declares the same bounds (`LIMITS_BELOW`,
-/// `LIMITS_ABOVE_MIN`). spec: R8/io#the-package
+/// `LIMITS_ABOVE_MIN`).
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Limits {
     below: Option<f64>,
@@ -702,7 +700,7 @@ pub enum Column {
 impl Column {
     /// The column of no cell of the kind `kind`, with `rows` cells reserved by
     /// `try_reserve_exact()`, so that a read of at most `rows` rows copies no
-    /// cell to grow it. spec: R8/io#memory
+    /// cell to grow it.
     fn with_rows(kind: &Kind, rows: usize) -> Result<Column, MemoryRefusal> {
         let part = need::COLUMNS;
         Ok(match kind {
@@ -1172,7 +1170,6 @@ impl Read {
     /// entry of `replaced` for each reason: without its text, with the sum of
     /// the cells and the first rows. A text that the caller gave, a missing
     /// code or a text of [`ColumnSpec::recode`], stays.
-    /// spec: R8/class-system#values-withheld
     pub fn withhold(&mut self, specs: &[ColumnSpec], hidden: bool) {
         self.sensitive = (0..specs.len()).filter(|&k| specs[k].sensitive).collect();
         if !hidden && self.sensitive.is_empty() {
@@ -1227,7 +1224,6 @@ impl Read {
     /// `&Replaced -> Option<Shown>`: what stands in the place of the value of a
     /// limit whose text is removed: the mark of a `sensitive` column, or the
     /// kind of the value; `None` for every other entry.
-    /// spec: R8/class-system#values-withheld
     pub fn withheld_value(&self, r: &Replaced) -> Option<Shown> {
         (r.why == Replacement::Limit && r.text.is_none()).then(|| {
             if self.sensitive.contains(&r.column) {
@@ -1245,7 +1241,7 @@ impl Read {
     /// largest, over the columns in order, of the columns of the read not yet
     /// freed and the vectors and strings built so far. A column of text counts
     /// a string for each cell that is not missing, and a factor a string for
-    /// each level ([`Layout::string()`]). spec: R8/io#memory
+    /// each level ([`Layout::string()`]).
     pub fn result_need(&self, specs: &[ColumnSpec], layout: Layout) -> Need {
         let rows = self.rows;
         let strings = |kind: &Kind| match kind {
@@ -1344,7 +1340,7 @@ impl Read {
     /// ([`Read::kind_of`]): a column of [`Kind::FactorOpen`] whose cells are
     /// all missing, or a factor that a host's vector gives without levels. A
     /// factor of no levels admits no value, and a read refuses it
-    /// ([`crate::records::IoRefusal::FactorNoLevels`]). spec: R8/io#the-crate
+    /// ([`crate::records::IoRefusal::FactorNoLevels`]).
     pub fn factor_without_levels(&self, specs: &[ColumnSpec]) -> Option<usize> {
         (0..self.columns.len()).find(|&k| {
             matches!(&specs[k].kind, Kind::Factor { .. } | Kind::FactorOpen { .. })
@@ -1356,7 +1352,7 @@ impl Read {
     /// states: that of `spec` ([`ColumnSpec::zone`]), or, for a column whose
     /// type is not declared, the zone of [`ReadOptions::zone`] where a text
     /// without an offset or a clock reading was read as an instant
-    /// ([`Read::clock_zones`]); `None` for an unset zone. spec: R8/io#the-crate
+    /// ([`Read::clock_zones`]); `None` for an unset zone.
     pub fn zone_of<'a>(&'a self, k: usize, spec: &'a ColumnSpec) -> Option<&'a str> {
         spec.zone.as_deref().or_else(|| {
             self.clock_zones
@@ -1372,7 +1368,7 @@ impl Read {
     /// one; a date-time of the zone of [`Read::zone_of`]; a civil date-time; a
     /// factor of its levels, in order, with its ordered flag, or the open factor
     /// where it has no level; each within an option where a cell is
-    /// missing. spec: R8/io#the-crate
+    /// missing.
     pub fn column_type(&self, k: usize, spec: &ColumnSpec) -> FieldType {
         use rtemis_r8::ir::DoubleType;
         let cells = &self.columns[k];
@@ -1423,7 +1419,7 @@ impl Read {
 /// `-99.0` each make the whole number -99 and the double -99 missing, and
 /// `false` the logical false. A code that reads as no typed value, such as
 /// `NA` or `.`, matches no typed cell, and costs the read of a typed cell
-/// nothing. spec: R8/io#stored-cells
+/// nothing.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct TypedCode {
     logical: Option<bool>,
@@ -1852,7 +1848,7 @@ impl<'s> Reading<'s> {
     /// factor, or its value is no integer of a declared integer column. A factor
     /// other than 1 moves a negative number to the other side of its limit (`<-5`
     /// times 0.5 is -2.5), so such a limit does not read
-    /// ([`negative_limit()`]). spec: R8/io#the-package
+    /// ([`negative_limit()`]).
     fn limit_cell(&mut self, t: &str, row: u64) -> bool {
         if !matches!(self.cells, Column::Integer(_) | Column::Double(_)) {
             return false;
@@ -2166,7 +2162,7 @@ fn finish(columns: Vec<Reading<'_>>, options: &ReadOptions, out: &mut Read) {
         out.replaced.extend(replaced);
         let mut cells = c.cells;
         // An undeclared column of instants that read a text without an offset
-        // states the zone it was read in. spec: R8/io#the-crate
+        // states the zone it was read in.
         if c.clocked
             && !c.spec.declared
             && matches!(cells, Column::DateTime(_))
@@ -2188,7 +2184,7 @@ fn finish(columns: Vec<Reading<'_>>, options: &ReadOptions, out: &mut Read) {
             factor = true;
         }
         // A column of an open factor takes the distinct texts of its cells as
-        // its levels, in code-point order. spec: R8/io#the-crate
+        // its levels, in code-point order.
         if matches!(c.spec.kind, Kind::FactorOpen { .. })
             && let Column::Text(x) = &cells
         {
@@ -2360,7 +2356,7 @@ fn categorical(cells: &mut Column, limits: Categoricals) -> Option<Vec<String>> 
 /// first of logical, integer, double, date, date-time, and civil date-time that
 /// every cell that is not missing has, and text where a mixture appears or no
 /// cell is other than missing, read again from its first cell. Every column has
-/// `rows` cells. spec: R8/io#stored-cells
+/// `rows` cells.
 pub fn read_stored<'c, I>(
     specs: &[ColumnSpec],
     rows: u64,
@@ -2413,7 +2409,7 @@ where
             ..Read::default()
         };
     }
-    // Each column reserved once for the rows. spec: R8/io#memory
+    // Each column reserved once for the rows.
     let reserved = usize::try_from(rows).unwrap_or(usize::MAX);
     let mut columns: Vec<Reading<'_>> = match specs
         .iter()
@@ -2527,7 +2523,7 @@ impl Csv<'_> {
     /// the file, its bytes and its text decoded ([`crate::memory::text_need()`]);
     /// the columns, each of [`Csv::rows_bound()`] rows at the width of its kind,
     /// an inferred one at the widest ([`crate::memory::row_bytes()`]); and the
-    /// texts of the cells, at most the text. spec: R8/io#memory
+    /// texts of the cells, at most the text.
     pub fn need(&self, specs: &[ColumnSpec], held: u64) -> Need {
         let holds_text = |s: &ColumnSpec| {
             s.keep_text
@@ -2578,7 +2574,7 @@ impl Csv<'_> {
             return Ok(out);
         }
         // Each column reserved once for the bound of the rows, so that no
-        // cell is copied to grow it. spec: R8/io#memory
+        // cell is copied to grow it.
         let rows = usize::try_from(self.rows_bound()).unwrap_or(usize::MAX);
         let mut columns: Vec<Reading<'_>> = match specs
             .iter()

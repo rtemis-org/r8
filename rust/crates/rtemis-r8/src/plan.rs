@@ -10,8 +10,6 @@
 //! is a stage of it, of a kind prefixed `r8.`, whose `meta.inputs` are the
 //! stages that it reads, the arrows of the flow. A stage counts calls and
 //! rows; it is never one group or one call.
-//!
-//! spec: R8/raven#plans
 
 use serde::{Deserialize, Serialize};
 
@@ -28,7 +26,6 @@ pub mod trace;
 
 /// The format of the plan record. It is 1 until the first release of R8 on
 /// CRAN; a plan names its members, so a plan of another layout does not read.
-/// spec: R8/class-system#declaration-record
 pub const FORMAT: u32 = 1;
 
 /// The status of a node: `pending` before it starts, `running`, and
@@ -715,7 +712,6 @@ pub fn stage_texts(plan: &Plan) -> Vec<String> {
 
 /// `headline -> line`: the first line of the print of a plan, and its one-line
 /// text: the header with the plan's [`headline()`].
-/// spec: R8/class-system#one-line-text
 pub fn line(headline: &str) -> String {
     format!("<r8 plan> {headline}")
 }

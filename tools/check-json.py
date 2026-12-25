@@ -20,15 +20,14 @@ the R packages that use JSON, in two kinds:
 
 The numbers only fall. After a change removes uses of JSON, `--lower` writes
 each lower count and drops the files that use none. A raise is written by hand
-on a line that ends `# raised YYYY-MM-DD: <reason>`, which the orchestrating
-session or the user approves: a number above the lowest value that every
+on a line that ends `# raised YYYY-MM-DD: <reason>`, which a maintainer
+approves: a number above the lowest value that every
 committed version of the list has held since the file appeared there fails
 without one, a version that lists the file as `document` holding 0. A file
 that no committed version counts, such as a file moved, takes its number
 without a raise while the total of the numbers is at most the lowest total of
 a committed version. Run from the repository root; `tools/test-check-json.py`
 tests the check.
-spec: R8/cleanup#the-guard-of-json
 """
 
 import re

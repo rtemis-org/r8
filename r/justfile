@@ -194,10 +194,11 @@ manual:
     {{ r }} CMD Rd2pdf . --output={{ pkg }}.pdf
     @just _msg "Done"
 
-# Build pkgdown site
-site:
+# Build the pkgdown site in a directory
+[arg("destination", help="the directory of the site")]
+site destination:
     @just _msg "─── Building pkgdown site for {{ pkg }}... ───"
-    {{ rscript }} -e "pkgdown::build_site()"
+    {{ rscript }} -e "pkgdown::build_site(override = list(destination = '{{ destination }}'))"
     @just _msg "Done"
 
 # The scan reads options(), par(), and setwd() without on.exit(), writes outside

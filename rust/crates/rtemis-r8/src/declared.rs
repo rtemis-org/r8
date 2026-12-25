@@ -3,8 +3,6 @@
 //! that the declaration states. A table type gives them ([`of_columns()`]),
 //! and a table's descriptor gives them with the levels and the zones that its
 //! notes hold ([`crate::r8d::Descriptor::declared_columns()`]).
-//!
-//! spec: R8/io#the-package
 
 use crate::ir::{ColumnDef, FieldType};
 use crate::metadata::ColumnKind;
@@ -33,7 +31,6 @@ pub struct DeclaredColumn<'a> {
     /// and for a column of another kind.
     pub zone: Option<&'a str>,
     /// Whether R8's messages withhold the column's values.
-    /// spec: R8/class-system#values-withheld
     pub sensitive: bool,
     /// The unit.
     pub unit: Option<&'a str>,

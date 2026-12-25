@@ -3,8 +3,6 @@
 //! error report (`R8Error`), as a record that the service keeps
 //! ([`crate::abi::Error::fill_record()`]) and that R8 raises where the
 //! package returns the report unchanged ([`crate::abi::take_if_matches()`]).
-//!
-//! spec: R8/class-system#c-interface, R8/cleanup#the-catalog
 
 use super::{Fact, FactError, FactProblem, FactSource, messages};
 use crate::message::group_digits;

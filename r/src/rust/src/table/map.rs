@@ -15,8 +15,6 @@
 //! collects plans, the call's record holds the call of `r8map()`
 //! (`crate::bench::called()`), and the computation runs traced; a hook with
 //! `stages` takes the plan of the run, which the body keeps and ends.
-//!
-//! spec: R8/raven#summaries
 
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
@@ -450,7 +448,6 @@ fn typed_entry(f: SEXP) -> Result<std::result::Result<(CalcEntries, String, Robj
 /// (`unknown_parameter`), as `rtemis_r8::rules::each::items_arguments()`
 /// orders them; and a constant that the type of its parameter does not take,
 /// checked also where `x` holds no item.
-/// spec: R8/raven#summaries
 ///
 /// @param x The list or the atomic vector.
 /// @param f The typed function.

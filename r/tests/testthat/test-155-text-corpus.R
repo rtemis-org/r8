@@ -11,7 +11,6 @@
 # it, and R's reading of that text back to the same expression, compared as the
 # typed IR. A source package has no corpus, so the test skips outside the
 # repository.
-# spec: R8/class-system#notation-of-a-type
 
 test_that("the text of each expression of the corpus is the core's, and R reads it back", {
   dir <- corpus_dir("text")

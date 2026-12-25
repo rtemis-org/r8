@@ -5,8 +5,6 @@
 //! constructor's call are: their lengths (`column_length`), their names
 //! repeated (`duplicate_column`), and their kinds (`column_type`). A list of
 //! vectors of several lengths is refused, and no vector is recycled.
-//!
-//! spec: R8/raven#values
 
 use crate::diagnostic::facts::ListFault;
 

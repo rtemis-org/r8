@@ -14,11 +14,10 @@
 #' refusal names the calling function by its qualified name and passes to the
 #' core the parameters before `...` and after it, those after it that the call
 #' gives, and the name and the text of each entry, unevaluated; the core words
-#' the fix of each entry. Where the function takes `aggregates` by position, an
-#' entry that calls [calc()] is refused with the list to move it into
-#' (`calc_after_aggregates`).
-#'
-#' spec: R8/class-system#keyword-only-parameters
+#' the fix of each entry. An entry without a name that is the name of a struct
+#' type is an argument of `of`, where the function has it. Where the function
+#' takes `aggregates` by position, an entry that calls [calc()] is refused with
+#' the list to move it into (`calc_after_aggregates`).
 #'
 #' @param ... The entries of the calling function's `...`, unevaluated.
 #'
@@ -49,6 +48,17 @@
         r8_fail("calc_after_aggregates", name = tags[[i]])
       }
     }
+  }
+  # A name alone is read, which runs no call of the user.
+  i <- match("", tags)
+  if (
+    "of" %in%
+      keyword &&
+      !is.na(i) &&
+      is.symbol(entries[[i]]) &&
+      tryCatch(inherits(...elt(i), "r8_struct_type"), error = function(e) FALSE)
+  ) {
+    keyword <- union("of", keyword)
   }
   r8_fail(
     "call_arguments_unmatched",

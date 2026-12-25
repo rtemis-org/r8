@@ -10,8 +10,6 @@
 //! `υ`, or a dialytika on `υ`, keeps the two letters apart (`άυλος` aylos,
 //! `αϋπνία` aypnia). Accents, breathings, and the iota subscript write
 //! nothing.
-//!
-//! spec: R8/io#cleaning-names
 
 use super::transliteration::{GREEK, GREEK_LETTERS};
 

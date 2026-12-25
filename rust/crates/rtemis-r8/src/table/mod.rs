@@ -47,8 +47,6 @@
 //! crate outside `src/table/` imports it, so that the module tree moves to a
 //! crate of its own by a move of files; the test `table_layer.rs` of the crate
 //! `rtemis-r8-tests` checks the imports.
-//!
-//! spec: R8/raven#operations
 
 pub mod assign;
 pub mod bind;
@@ -83,7 +81,6 @@ pub const NONE: u32 = u32::MAX;
 /// `call_argument_missing` otherwise
 /// ([`crate::diagnostic::relations::argument_missing`]). `None` where `docs`
 /// declares no such parameter.
-/// spec: R8/class-system#parameters
 pub fn argument_missing(
     docs: &impl crate::rules::TypeLookup,
     function: &crate::name::QualifiedName,
@@ -118,7 +115,6 @@ pub fn argument_missing(
 /// `counted` holds each call's key ([`crate::diagnostic::summary_key()`]), its
 /// function by its qualified name, and its number of counted calls, and
 /// `host` names the host's language.
-/// spec: R8/raven#summaries
 pub fn summaries(
     counted: &[(String, String, u64)],
     host: &str,

@@ -7,8 +7,6 @@
 //! code: the calls of type constructors, a `description` or `columns_of` that
 //! is no string, and a lookup of the functions that the expressions call,
 //! made once. The core decides each parameter and each refusal.
-//!
-//! spec: R8/class-system#parameters
 
 use extendr_api::prelude::*;
 use extendr_ffi::{
@@ -147,7 +145,7 @@ struct Reader {
     found: Vec<(String, SEXP)>,
     /// The functions that the expressions' `::` calls name, by that text
     /// (`qualified_name()`), each found once in a call, so that another binding of
-    /// the name is read by the next call. spec: R8/class-system#parameters
+    /// the name is read by the next call.
     qualified: Vec<([String; 3], SEXP)>,
     /// What R8 holds of each function met, by its address.
     known: Vec<(SEXP, Known)>,
@@ -369,6 +367,23 @@ struct Objects {
     default: Option<SEXP>,
     /// The value of a default that is a constant.
     constant: Option<SEXP>,
+    /// The values of `description` and `columns_of`.
+    texts: [Option<SEXP>; 2],
+}
+
+impl Captured {
+    /// The arguments of each call of `arg()` that hold an object refused, by
+    /// their paths ([`crate::builders::described()`]).
+    pub(crate) fn given(&self) -> Robj {
+        let of = |o: &Objects| {
+            let parts = [o.ty, o.texts[0], o.texts[1]].map(|x| x.unwrap_or_else(nil));
+            let mut l = list_of(&parts);
+            let _ = l.set_names(["type", "description", "columns_of"]);
+            l
+        };
+        let each: Vec<Robj> = self.objects.iter().map(of).collect();
+        list_of(&each.iter().map(|o| unsafe { o.get() }).collect::<Vec<_>>())
+    }
 }
 
 /// `(arguments, environment, helpers, formals) -> specifications`: `x`, the
@@ -379,7 +394,6 @@ struct Objects {
 /// type of every argument is evaluated once, that of an argument after a
 /// refused one included. The interrupt of an evaluation, a condition of R,
 /// ends the capture.
-/// spec: R8/class-system#parameters
 pub(crate) fn capture(
     x: SEXP,
     env: SEXP,
@@ -484,6 +498,14 @@ fn unnamed(r: &mut Reader, e: SEXP) -> Spec {
         Some(s) if s == "..." && is_constant(e) => ParamSpec::Open,
         Some(s) if s == "*" && is_constant(e) => ParamSpec::Closed,
         Some(s) => ParamSpec::Quoted(s),
+        // A type is suggested as `n = arg(type)`, which declares it.
+        None if visible_type(r, e) => {
+            let declared = lang!("arg", Robj::from_sexp(e));
+            ParamSpec::Unnamed {
+                expr: deparse(unsafe { declared.get() }),
+                calls_arg: false,
+            }
+        }
         None => ParamSpec::Unnamed {
             expr: deparse(e),
             calls_arg: r.calls_arg(e),
@@ -591,7 +613,7 @@ impl Argument<'_> {
     /// What the parameter `name` is given by the expression `e`. A call of a
     /// bare `arg` that finds another function than R8's is refused by the
     /// binding, whose refusal stands in the place of the core's at the
-    /// argument's path. spec: rule r8-words-in-r8-calls
+    /// argument's path.
     fn value(&mut self, name: &str, e: SEXP) -> ParamValue<RView<'static>> {
         let Some((f, k)) = self.r.arg_call(e) else {
             if is_call(e) && is_symbol(unsafe { CAR(e) }, "arg") {
@@ -623,14 +645,13 @@ impl Argument<'_> {
             .filter(|(n, _)| !formal(n))
             .map(|(n, v)| (n.clone(), deparse(*v)))
             .collect();
-        let description = take("description").map(|e| self.text(e));
-        let columns_of = take("columns_of").map(|e| self.text(e));
+        let description = take("description").map(|e| self.text(e, 0));
+        let columns_of = take("columns_of").map(|e| self.text(e, 1));
         let ty = take("type").map(|e| self.ty(e));
         let default = take("default").or_else(|| {
             // A parameter of `optional(T)` without a stated default takes
             // `NULL`, so that `arg(optional(T))` and `arg(optional(T), NULL)`
             // are one declaration. A host other than R states its default.
-            // spec: R8/class-system#parameters
             let whole = self
                 .objects
                 .ty
@@ -650,7 +671,6 @@ impl Argument<'_> {
     /// The type that the expression `e` gives. An S7 class becomes its host
     /// class, and an R8 type is registered. R8's words in it are R8's functions,
     /// and a refusal of one stands at the argument's path.
-    /// spec: rule r8-words-in-r8-calls
     fn ty(&mut self, mut e: SEXP) -> TypeSpec {
         let ns = unsafe { extendr_ffi::backports::get_closure_env(self.r.arg) };
         // A type constructor of R8 whose call holds no other call has no word to find.
@@ -699,13 +719,17 @@ impl Argument<'_> {
     }
 
     /// The string that the expression `e` gives, evaluated where it is not
-    /// one itself.
-    fn text(&mut self, e: SEXP) -> TextSpec {
+    /// one itself, whose value is the text `i` of the objects.
+    fn text(&mut self, e: SEXP, i: usize) -> TextSpec {
+        self.objects.texts[i] = Some(e);
         if let Some(s) = one_string(e) {
             return TextSpec::Text(s);
         }
         match self.r.evaluate(e) {
-            Ok(v) => one_string(v).map_or(TextSpec::Other, TextSpec::Text),
+            Ok(v) => {
+                self.objects.texts[i] = Some(v);
+                one_string(v).map_or(TextSpec::Other, TextSpec::Text)
+            }
             Err(condition) => TextSpec::Failed { condition },
         }
     }
@@ -850,7 +874,10 @@ fn r8_read_params(x: Robj, env: Robj, reader: Robj) -> Robj {
     };
     match check_params(&c.spec, ParamsOf::Method, Observed::R) {
         Ok(boundary) => params_list(&c, boundary),
-        Err(refusals) => refused_call("", &refusals, &c.raised),
+        Err(refusals) => {
+            let given = c.given();
+            refused_call("", &refusals, &c.raised, &[unsafe { given.get() }])
+        }
     }
 }
 
@@ -928,7 +955,6 @@ pub(crate) fn params_list(c: &Captured, boundary: Boundary) -> Robj {
 /// its stored form; `types`, `TRUE` for a parameter with a type; and `closed`,
 /// as [`params_list()`] gives them. R8's own parameter without a type has no
 /// default but `NULL`.
-/// spec: R8/class-system#parameters
 pub(crate) fn own_params(
     params: &[ParamDef],
     positional: Option<usize>,

@@ -3,7 +3,6 @@
 //! `"$ir"` around the deepest envelope, a variant's computed field, and a
 //! table's `"$rules"`, and in a filter's condition. Each is read at the bound
 //! and refused one level beyond it.
-//! spec: R8/cleanup#the-depth-of-a-rule
 
 use rtemis_r8::canonical::{document_with, read_document};
 use rtemis_r8::ir::{IrDocument, TypeDef, check_document};
@@ -61,7 +60,7 @@ fn a_declaration_reads_and_writes_at_the_bound_and_refuses_beyond_it() {
     );
     assert!(
         e[0].message_in(&rtemis_r8::problem::Neutral)
-            .starts_with("an expression nests at most 58 levels"),
+            .starts_with("an expression must nest at most 58 levels"),
         "{e:?}"
     );
 }

@@ -9,7 +9,6 @@
 # and `descriptor_read` of the conformance corpus
 # (`conformance/r8d/descriptor.json`), which the crate's tests run too. A
 # source package has no corpus, so those tests skip outside the repository.
-# spec: R8/r8d#the-descriptor
 
 refuses <- function(expr, code) {
   expect_error(expr, class = paste0("r8_error_", code))

@@ -1,8 +1,6 @@
 //! The write of a `.r8d` file: the buffers, written as the walk of the value
 //! by its type meets them, and the footer, whose description the walk writes
 //! in memory ([`write`]).
-//!
-//! spec: R8/r8d#layout
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -295,7 +293,6 @@ pub(super) fn host_form_error(place: &str, e: HostForm) -> R8dError {
 /// (`too_deep`) are
 /// refused; a value that holds a value in a host-only field is refused with
 /// every such field (`r8d_host_only`).
-/// spec: R8/r8d#layout
 pub fn write<'a, A: Access<'a>, S: Write>(
     sink: S,
     v: A,
@@ -362,7 +359,6 @@ pub fn write<'a, A: Access<'a>, S: Write>(
 /// [`R8dError::NotWritten`], the code `file_not_written` of every writer. A
 /// write that fails, or that a host ends by unwinding ([`crate::progress`]),
 /// removes the new file and leaves `path` as it was.
-/// spec: R8/r8d#files-in-r
 pub fn write_file<'a, A: Access<'a>>(
     path: &Path,
     v: A,
@@ -476,7 +472,6 @@ impl<'l, S: Write> Describe<'l, S> {
     /// The node of an item of a list or a map: a node of no bytes, such as
     /// that of a struct without fields, is the byte 0, so that a count of
     /// items is at most the number of bytes that follow it.
-    /// spec: R8/r8d#layout
     fn item<'a, A: Access<'a>>(&mut self, ft: &'l FieldType, v: A) -> Result<(), R8dError> {
         let start = self.desc.0.len();
         self.node(ft, v)?;
@@ -557,7 +552,6 @@ impl<'l, S: Write> Describe<'l, S> {
             FieldType::BtreeMap { value, .. } => self.map(value, false, v),
             FieldType::IndexMap { value, .. } => self.map(value, true, v),
             // The literal codec, restricted to the seven kinds.
-            // spec: R8/r8d#layout
             FieldType::SemiStructured => {
                 let l =
                     crate::semi_structured::literal(v, MAX_NESTING - self.depth).map_err(|e| {
@@ -902,7 +896,6 @@ impl<'l, S: Write> Describe<'l, S> {
     /// hash, so that one value writes one file whatever order the host gives,
     /// such as R's names in the order given or a dictionary of Python's in its
     /// order of insertion.
-    /// spec: R8/r8d#layout
     fn map<'a, A: Access<'a>>(
         &mut self,
         value: &'l FieldType,
@@ -929,7 +922,6 @@ impl<'l, S: Write> Describe<'l, S> {
         // have no order, or a host's form that the corpus gives directly; the
         // file holds the entries in the order of code points, and the value
         // written stays as it is.
-        // spec: R8/r8d#layout
         let host_order = ordered
             || entries
                 .windows(2)
@@ -1477,7 +1469,7 @@ fn check_zone(place: &str, ty: &FieldType, zone: Option<&HostZone<'_>>) -> Resul
 
 /// The zone `zone` of the date-times at `place`, where the bundled IANA
 /// database names it or it is unset; another name is refused
-/// (`zone_unknown`), as the validator refuses it. spec: R8/r8d#layout
+/// (`zone_unknown`), as the validator refuses it.
 fn known_zone(place: &str, zone: Option<&HostZone<'_>>) -> Result<(), R8dError> {
     match zone.and_then(HostZone::name) {
         Some(z) if !crate::zone::is_known(z) => Err(value_error(
@@ -1549,7 +1541,6 @@ pub(super) fn write_cells<'a, A: Access<'a>, S: Write>(
             // Levels that the host form states are the type's, in order;
             // levels that encode the cells' labels, as a JSON document's
             // labels do, are decoded against the type's levels.
-            // spec: R8/r8d#layout
             let table = if f.levels.len() == levels.len()
                 && f.levels.iter().zip(levels.iter()).all(|(a, b)| **a == **b)
             {
@@ -1569,7 +1560,6 @@ pub(super) fn write_cells<'a, A: Access<'a>, S: Write>(
                     .iter()
                     .map(|l| {
                         // The label is content, which the sentence leaves out.
-                        // spec: R8/class-system#values-withheld
                         index.get(l.as_ref()).copied().ok_or_else(|| {
                             value_error(
                                 "levels_undeclared",
@@ -1887,7 +1877,6 @@ fn write_texts<'a, A: Access<'a>, S: Write>(
 
 /// Writes `n` positions of `cells` from 0, a buffer of `i32` read by region
 /// where the host holds one, and item by item otherwise.
-/// spec: R8/class-system#positions-held-as-data
 fn write_positions<'a, A: Access<'a>, S: Write>(
     w: &mut Writer<S>,
     place: &str,
@@ -1929,7 +1918,7 @@ fn write_positions<'a, A: Access<'a>, S: Write>(
 
 /// Why the levels of an open factor cannot be written or read: none, a
 /// level twice, or a level that holds NUL. The sentence quotes no level, which
-/// is content of the value. spec: R8/class-system#values-withheld
+/// is content of the value.
 pub(super) fn check_levels<T: AsRef<str>>(levels: &[T]) -> Result<(), String> {
     if levels.is_empty() {
         return Err("is a factor of no levels".to_string());
@@ -1953,7 +1942,6 @@ mod tests {
 
     /// A zone of a date-time that a write refuses is a string literal of the
     /// host-neutral syntax, as the validator's messages write it.
-    /// spec: R8/cleanup#typed-messages
     #[test]
     fn a_refused_zone_is_a_string_literal() {
         let why = |e: R8dError| match e {
@@ -2059,7 +2047,6 @@ mod tests {
     /// parent of a parent included, and of no other: of `Site` in a field and
     /// in a field of `Area` and its descendants, of the root, and not of
     /// `Lab`, whose field is absent.
-    /// spec: R8/r8d#layout
     #[test]
     fn a_file_names_the_ancestors_of_the_structs_of_its_values() {
         let docs = docs(
@@ -2119,7 +2106,6 @@ mod tests {
     /// is whole where it holds none. The description of `S` would read as
     /// another value if a list stood before it: variant 0 with the text
     /// "abcd" shifted by a byte is variant 4 with an integer.
-    /// spec: R8/r8d#layout
     #[test]
     fn a_footer_without_the_lists_of_ancestors_is_refused() {
         let docs = docs(

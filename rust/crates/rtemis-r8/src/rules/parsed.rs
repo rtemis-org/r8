@@ -6,7 +6,6 @@
 //! `FieldPath::new`, and refuses a node that fails at the node's place, with
 //! the parser's kinds. A tree of r8's parser passes both checks, since the
 //! parser applies the same predicates.
-//! spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 
 use crate::ir::{Double, FieldPath, Logic};
 use crate::name::is_column_name;

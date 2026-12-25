@@ -3,8 +3,6 @@
 //!
 //! The feature `parquet`, on by default, holds Parquet with its codecs; a
 //! development build may leave it out (`tools/config.R`).
-//!
-//! spec: R8/io#the-package
 
 use extendr_api::prelude::*;
 

@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Opens version X.Y.Z on devel: writes it to the workspace crates, the
-# binding crate r8-r, and the R package R8, sets every
-# requirement between them to X.Y, the binding's requirements of rtemis-r8 and
-# rtemis-r8-io to X.Y.Z, so that no build takes the release that its
-# Cargo.lock names in place of the crates of R8_CRATES_PATH, and the pins of rtemis-r8-parser by
-# rtemis-r8 and rtemis-r8-macros to =X.Y.Z, refreshes rust/Cargo.lock, and gives
-# r/NEWS.md the version's heading: the heading of the development version at the
-# top takes the version's name, and a NEWS.md without one gains the heading. The
-# binding's committed Cargo.lock and vendored crates keep the published
-# rtemis-r8 and rtemis-r8-parser until `just update-crates` in r/. Run from the repository root.
+# Opens version X.Y.Z on devel: writes it to the workspace crates, the binding
+# crate r8-r, and the R package R8, sets every requirement between them to
+# X.Y, the binding's requirements of rtemis-r8 and rtemis-r8-io to X.Y.Z, so
+# that no build takes the release that its Cargo.lock names in place of the
+# crates of R8_CRATES_PATH, and the pins of rtemis-r8-parser by rtemis-r8 and
+# rtemis-r8-macros to =X.Y.Z, refreshes rust/Cargo.lock, python/Cargo.lock,
+# and the locks of the test packages, whose crates are those of this checkout,
+# and gives r/NEWS.md the version's heading: the heading of the development
+# version at the top takes the version's name, and a NEWS.md without one gains
+# the heading. The binding's committed Cargo.lock and vendored crates keep the
+# published rtemis-r8 and rtemis-r8-parser until `just update-crates` in r/.
+# Run from the repository root.
 set -euo pipefail
 
 version=${1:?usage: tools/open-version.sh X.Y.Z}
@@ -42,5 +44,7 @@ if ! grep -q "^# R8 $version\$" r/NEWS.md; then
     printf '# R8 %s\n\n' "$version" | cat - r/NEWS.md > r/NEWS.md.new && mv r/NEWS.md.new r/NEWS.md
   fi
 fi
-(cd rust && cargo update --workspace --offline)
+for d in rust python r/tests/testthat/packages/*/src/rust; do
+  (cd "$d" && cargo update --workspace --offline)
+done
 bash tools/check-versions.sh

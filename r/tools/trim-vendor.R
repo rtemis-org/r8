@@ -9,7 +9,6 @@
 # script. The entries of the removed files leave the crate's
 # .cargo-checksum.json, whose files cargo compares before a build.
 # `just vendor` runs it after vendoring; it runs from the package root.
-# spec: R8/class-system#repository-and-build
 
 archive <- file.path(getwd(), "src/rust/vendor.tar.xz")
 unread <- c("tests", "benches", "examples", "testdata", "bench", "fuzz")

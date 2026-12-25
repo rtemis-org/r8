@@ -4,8 +4,6 @@
 //! of the same shape, so `rtemis_r8::access::JsonOf` reads the containers;
 //! [`PyView`] reads the leaves from Python's own objects: dates, date-times,
 //! bytes, and arrays.
-//!
-//! spec: R8/python#forms
 
 use std::borrow::Cow;
 
@@ -289,7 +287,7 @@ fn not_semi_structured(n: &Node) -> Form {
 }
 
 impl<'a> Access<'a> for PyView<'a> {
-    /// Python counts positions from 0. spec: R8/class-system#positions-held-as-data
+    /// Python counts positions from 0.
     const POSITION_BASE: i64 = 0;
 
     fn is_absent(self) -> bool {
@@ -392,7 +390,6 @@ impl<'a> Access<'a> for PyView<'a> {
     /// or a `tuple`; and a `dict`, a map, its keys in any order. An omitted
     /// member reads as `None`. An `int` beyond R8's integers is refused
     /// (`out_of_range`), and another object as `not_semi_structured`.
-    /// spec: R8/class-system#free-form-values
     fn semi_structured(self) -> Read<SemiNode<'a, Self>> {
         let n = match self.at() {
             None => return Ok(SemiNode::Null),

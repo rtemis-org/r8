@@ -3,8 +3,6 @@
 //! one; texts are equal by their code points in UTF-8. A missing value is no
 //! distinct value. The kernel of R8's set functions, which the counts of
 //! reports use.
-//!
-//! spec: R8/base#the-distinct-counts
 
 use hashbrown::HashSet;
 

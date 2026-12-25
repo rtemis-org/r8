@@ -88,7 +88,6 @@ static API: AtomicPtr<abi::Api> = AtomicPtr::new(std::ptr::null_mut());
 /// `table`, `found` -> the refusal of R8's table whose version or size
 /// differs from the one that this crate reads, `abi_version_differs` or
 /// `abi_size_differs`, which the core words ([`AbiRefused`]).
-/// spec: R8/class-system#c-interface
 pub(crate) fn abi_refused(table: AbiTable, found: usize) -> Error {
     let r = AbiRefused { table, found };
     Error::new(r.code(), r.sentence(&RSyntax))
@@ -96,7 +95,6 @@ pub(crate) fn abi_refused(table: AbiTable, found: usize) -> Error {
 
 /// `name`, `e` -> the refusal `e` of the argument `name`: its code, and its
 /// message after the argument's name, as the core places it ([`placed()`]).
-/// spec: R8/cleanup#the-catalog
 pub(crate) fn argument_error(name: &str, e: Error) -> Error {
     let message = placed(Place::Argument(name), &e.message);
     Error::new(e.code, message)
@@ -105,7 +103,6 @@ pub(crate) fn argument_error(name: &str, e: Error) -> Error {
 /// `name`, `e` -> the refusal `e` of the field `name`, which the code that
 /// `#[derive(R8)]` generates returns: its code, and its message after the
 /// field's name, as the core places it ([`placed()`]).
-/// spec: R8/cleanup#the-catalog
 #[doc(hidden)]
 pub fn field_error(name: &str, e: Error) -> Error {
     let message = placed(Place::Field(name), &e.message);
@@ -115,7 +112,6 @@ pub fn field_error(name: &str, e: Error) -> Error {
 /// `type_name`, `name` -> `unknown_field`: `name` is no field of the
 /// Rust-stored type `type_name`, as the core words the relation
 /// ([`Relation::UnknownField`]), for the code that `#[derive(R8)]` generates.
-/// spec: R8/cleanup#the-catalog
 #[doc(hidden)]
 pub fn unknown_field(type_name: &str, name: &str) -> Error {
     refusal(&Relation::UnknownField {
@@ -129,7 +125,7 @@ pub fn unknown_field(type_name: &str, name: &str) -> Error {
 /// `type_name`, `name` -> `unknown_variant`: `name` is no variant of the
 /// Rust-stored enum `type_name`, as the core words the relation
 /// ([`Relation::UnknownVariant`]), for the code that `#[derive(R8)]`
-/// generates. spec: R8/cleanup#the-catalog
+/// generates.
 #[doc(hidden)]
 pub fn unknown_variant(type_name: &str, name: &str) -> Error {
     refusal(&Relation::UnknownVariant {
@@ -143,7 +139,7 @@ pub fn unknown_variant(type_name: &str, name: &str) -> Error {
 /// `type_name`, `declared`, `given` -> the error `internal` of a codec of
 /// `#[derive(R8)]` that R8 passes `given` fields, where the type
 /// `type_name` declares `declared`: R8 passes one for each declared field,
-/// so another number is a defect of R8. spec: R8/cleanup#the-catalog
+/// so another number is a defect of R8.
 #[doc(hidden)]
 pub fn fields_passed(type_name: &str, declared: usize, given: usize) -> Error {
     internal(Check::FieldsPassed {
@@ -162,14 +158,13 @@ fn refusal(r: &dyn Refusal) -> Error {
 
 /// `check` -> the error `internal` of the failed check `check` of R8's own,
 /// in the one line of the core ([`Internal::line_of()`]): a defect of R8.
-/// spec: R8/cleanup#the-catalog
 pub(crate) fn internal(check: Check) -> Error {
     Error::new("internal", Internal::line_of(&check, &RSyntax))
 }
 
 /// `m` -> the error of the message `m` of the catalog, which the core words:
 /// the record's code and headline, which R8 raises as the package's compiled
-/// error. spec: R8/cleanup#the-catalog
+/// error.
 pub(crate) fn worded(m: &dyn Message) -> Error {
     let d = Diagnostic::message(m, &RSyntax);
     Error::new(d.code, d.headline)
@@ -178,7 +173,7 @@ pub(crate) fn worded(m: &dyn Message) -> Error {
 /// `(reads, type_name) -> Error`: `na_value`, an R value of the R type
 /// `type_name` (as `typeof()` gives it), or an element of a vector of it
 /// where `reads` is `TypeRead::Vector`, that is `NA` where the code reads one
-/// that cannot be missing. spec: R8/cleanup#the-catalog
+/// that cannot be missing.
 pub(crate) fn na_value(
     reads: rtemis_r8::diagnostic::messages::services::TypeRead,
     type_name: &str,
@@ -188,7 +183,7 @@ pub(crate) fn na_value(
 }
 
 /// `bytes` -> `string_length_exceeded`: a string of `bytes` bytes, longer
-/// than an R string. spec: R8/cleanup#the-catalog
+/// than an R string.
 pub(crate) fn string_length_exceeded(bytes: usize) -> Error {
     worded(
         &rtemis_r8::diagnostic::messages::api::StringLengthExceeded {
@@ -201,7 +196,6 @@ pub(crate) fn string_length_exceeded(bytes: usize) -> Error {
 /// `member` -> the error `internal` of a member of R8's API table that is
 /// absent: R8's table of this crate's ABI version and size, which [`api()`]
 /// checks, holds every member, so an absent one is a defect of R8.
-/// spec: R8/cleanup#the-catalog
 pub(crate) fn member_absent(member: &str) -> Error {
     internal(Check::ApiMember {
         member: member.to_string(),
@@ -235,7 +229,6 @@ pub(crate) fn api() -> Result<&'static abi::Api> {
 /// `R_GetCCallable("R8", "r8_api")` under `R_tryCatchError()`: the address
 /// of R8's entry, or `None` where R raises its error, as it does for a
 /// package whose R8 is not loaded. Called on R's main thread.
-/// spec: R8/class-system#c-interface
 fn r8_api_entry() -> Option<*const c_void> {
     // R's error jumps over this frame to `R_tryCatchError()`: it holds no
     // value with a destructor.

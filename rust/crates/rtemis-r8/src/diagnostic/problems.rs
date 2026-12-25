@@ -9,8 +9,6 @@
 //!     Received: -1, -3
 //!   Suggestion: replace "x" with "f", the nearest allowed value of `sex`
 //! ```
-//!
-//! spec: R8/class-system#validation-messages
 
 mod record;
 mod site;
@@ -105,7 +103,6 @@ pub struct Item {
 /// ([`HostAction::VectorAsList`]); and for an integer beyond R8's
 /// integers in such a value, a double of its value
 /// ([`HostAction::IntegerAsDouble`]).
-/// spec: R8/class-system#validation-messages
 fn fix_of(
     p: Option<&Problem>,
     subject: &str,
@@ -122,7 +119,6 @@ fn fix_of(
         })
     };
     match p? {
-        // spec: R8/class-system#free-form-values
         Problem::ReservedName { name } => Some(crate::problem::reserved_name_remedy(name)),
         // The whole path, since the integer may lie deep within a field.
         Problem::IntegerRange {
@@ -174,7 +170,6 @@ fn fix_of(
                 ),
             })
         }
-        // spec: R8/class-system#values-in-r
         Problem::ValueAttributes { found, ty } => {
             use crate::diagnostic::call::{assign, call as doc, logical, reference, type_object};
             let conform = doc(
@@ -208,7 +203,7 @@ fn code_text(x: &crate::ir::Logic, s: &dyn Syntax) -> String {
 
 /// Each part of a guarantee that reads arguments alone with the value that the
 /// call kept at its entry, `length(ids) = 3`, less a value that `s` hides; the
-/// length of a vector as `length(ids)`. spec: R8/class-system#guarantees
+/// length of a vector as `length(ids)`.
 pub fn kept_texts(d: &crate::rules::Diagnosis, s: &dyn Syntax) -> Vec<String> {
     let kept = d.kept.iter().filter(|(_, v)| !s.hides(v));
     kept.map(|(x, v)| {
@@ -243,7 +238,7 @@ pub enum ProblemKind {
     /// The violation of a rule that reads several.
     CrossRule,
     /// A guarantee of a function that its value violates, or that cannot be
-    /// evaluated. spec: R8/class-system#guarantees
+    /// evaluated.
     Guarantee,
 }
 
@@ -260,7 +255,7 @@ fn is_evaluated(code: &str) -> bool {
 
 /// The codes of a value whose requirement and whose value given are each one
 /// phrase, which a headline states ([`Item::type_headline`]).
-const STATED: [&str; 14] = [
+const STATED: [&str; 15] = [
     "above_max",
     "below_min",
     "missing_value",
@@ -273,6 +268,7 @@ const STATED: [&str; 14] = [
     "not_integer",
     "not_subtype",
     "out_of_range",
+    "scalar_length",
     "type_mismatch",
     "unknown_variant",
 ];
@@ -596,7 +592,6 @@ impl Item {
     /// line `Expected:` or `Received:`. Beside a value found, the text is what
     /// the value must be, the line `Expected:`; the class of a refused column
     /// is a part of the text.
-    /// spec: R8/class-system#validation-messages
     fn state(&mut self, text: &str, e: &ValueError, s: &dyn Syntax) {
         if e.found.is_some() && e.code != "column_type" {
             self.expected = text.to_string();
@@ -616,7 +611,6 @@ impl Item {
     /// what it must be and what was given, `` `min` must be an integer, not
     /// 1.5. ``, for a code of [`STATED`] of the whole value; otherwise
     /// `` `min` has an invalid value. ``, whose lines state the rest.
-    /// spec: R8/class-system#validation-messages
     fn type_headline(&self) -> String {
         let stated = STATED.contains(&self.code.as_str());
         if !stated || self.place.is_some() || self.expected.is_empty() {
@@ -893,7 +887,7 @@ impl Group {
     /// The values received, each with its count where one repeats. A
     /// missing value (`missing_value`, `na_value`) is written once, without a
     /// count, which the group's line states; every other value keeps its
-    /// count. spec: R8/class-system#validation-messages
+    /// count.
     fn received(&self) -> Option<String> {
         if self.values.is_empty() {
             return None;
@@ -1067,7 +1061,7 @@ pub fn headline(what: Option<&str>, label: &str, from: Option<&str>, items: &[It
 /// The items of `items` that list problems, and the number of problems that
 /// they stand for where a list closed by an `error_limit` item found more
 /// than it holds: the items listed, and the problems that each such list
-/// counted and does not hold. spec: R8/cleanup#typed-messages
+/// counted and does not hold.
 fn listed(items: &[Item]) -> (Vec<Item>, Option<u64>) {
     let listed: Vec<Item> = items
         .iter()
@@ -1090,7 +1084,6 @@ fn listed(items: &[Item]) -> (Vec<Item>, Option<u64>) {
 /// its guarantee `size`.``, or ``breaks 2 of its guarantees.`` Where none is
 /// broken, and one has no answer or its evaluation fails, ``A guarantee of `g2()`
 /// cannot be evaluated over its result.``
-/// spec: R8/class-system#validation-messages
 pub fn result_headline(label: &str, from: Option<&str>, items: &[Item]) -> String {
     let of = from.map_or_else(|| label.to_string(), |f| format!("{label} from {f}"));
     let by = from.map_or_else(String::new, |f| format!(" from {f}"));
@@ -1140,7 +1133,7 @@ fn guarantees<'a>(items: &'a [Item], code: &str) -> Vec<&'a str> {
 }
 
 /// The items `items` of a typed function's result: the value, and an element
-/// of a vector result, are the result. spec: R8/class-system#validation-messages
+/// of a vector result, are the result.
 pub fn of_result(items: &mut [Item]) {
     for i in items {
         if i.subject == "the value" {
@@ -1237,7 +1230,6 @@ pub fn options_headline(items: &[Item]) -> String {
 /// raven fails its check, such as a rule that compares the numbers of a column
 /// that the change makes a column of strings: the raven's rules replaced, or
 /// removed, before the change. `None` where no item is an invalid rule.
-/// spec: R8/class-system#a-tables-own-rules
 pub fn replace_rules_suggestion(items: &[Item]) -> Option<super::Suggestion> {
     use super::call::{call, hole, reference};
     items
@@ -1289,7 +1281,6 @@ mod tests {
 
     /// A problem that is a whole sentence prints without a label, with its action
     /// as a suggestion; two sentences of one code at one subject are two groups.
-    /// spec: R8/class-system#validation-messages
     #[test]
     fn a_whole_sentence_is_a_note_without_a_label() {
         use crate::problem::r::RSyntax;

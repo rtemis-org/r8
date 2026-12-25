@@ -50,7 +50,6 @@ fn errors(l: &Literal) -> Vec<(&'static str, String)> {
 /// A document reads a number as a double and `{"$integer": n}` as an
 /// integer, and refuses a tag whose member is no integer of R8's domain at
 /// the member.
-/// spec: R8/class-system#free-form-values
 #[test]
 fn a_document_reads_a_number_as_a_double_and_its_tag_as_an_integer() {
     let read = |v: serde_json::Value| -> Read<String> {
@@ -100,7 +99,6 @@ fn a_document_reads_a_number_as_a_double_and_its_tag_as_an_integer() {
 
 /// The literal of a value keeps an integer an integer, holds `-0` as `0`,
 /// and puts the names of each map into code-point order.
-/// spec: R8/class-system#free-form-values
 #[test]
 fn a_literal_keeps_each_kind_and_sorts_the_names_of_a_map() {
     let v = json!({"é": null, "b": {"$integer": 2}, "a": [-0.0, 1.5, true, "x"]});
@@ -134,7 +132,6 @@ fn a_literal_keeps_each_kind_and_sorts_the_names_of_a_map() {
 /// The literal of a value refuses an empty name, a repeated name, a map
 /// whose only name is `$integer`, a double that is not finite, a literal of a
 /// declared type, and a value that nests too deep, each at its place.
-/// spec: R8/class-system#free-form-values
 #[test]
 fn a_literal_refuses_what_is_no_value_of_the_seven_kinds() {
     let of = |l: &Literal| literal(LiteralRef::new(l), 64).unwrap_err();
@@ -183,7 +180,6 @@ fn a_literal_refuses_what_is_no_value_of_the_seven_kinds() {
 /// The extensions of a field are a map of values of `type_semi_structured()`, or an
 /// empty list; another value is refused, and a value of an extension is
 /// refused at its place.
-/// spec: R8/class-system#free-form-values
 #[test]
 fn extensions_are_a_map_of_free_form_values() {
     let x = Literal::List(Box::new([Literal::Integer(1)]));
@@ -211,7 +207,6 @@ fn extensions_are_a_map_of_free_form_values() {
 /// A host's extensions refuse a value at its place within the extension,
 /// `extension_value_invalid`, and a form other than a named list at the
 /// extensions, `declaration_not_read`.
-/// spec: R8/class-system#free-form-values
 #[test]
 fn a_hosts_extensions_are_refused_at_their_place() {
     let read = |v: &Literal| {
@@ -226,9 +221,9 @@ fn a_hosts_extensions_are_refused_at_their_place() {
         (e.code, e.path.as_str()),
         ("extension_value_invalid", "/fields/0/extensions/a:b")
     );
-    assert!(
-        e.message_in(&crate::problem::Neutral)
-            .starts_with("the value of extension `a:b` is invalid: ")
+    assert_eq!(
+        e.message_in(&crate::problem::Neutral),
+        "the value of extension `a:b` must not be a map whose only name is `$integer`, which R8 keeps for its own use when it writes JSON; give the element another name"
     );
     let e = read(&Literal::Logical(true)).unwrap_err();
     assert_eq!(
@@ -239,7 +234,6 @@ fn a_hosts_extensions_are_refused_at_their_place() {
 
 /// The JSON form writes a double as a number and an integer as
 /// `{"$integer": n}`, and reads back as the value written.
-/// spec: R8/class-system#free-form-values
 #[test]
 fn the_json_form_tags_an_integer_and_reads_back_as_the_value() {
     let (docs, q) = declared();
@@ -258,7 +252,6 @@ fn the_json_form_tags_an_integer_and_reads_back_as_the_value() {
 /// The check of a value refuses each departure from the seven kinds at its
 /// place, and reports the names of a map out of code-point order as a change
 /// of storage (`names_sorted`).
-/// spec: R8/class-system#free-form-values
 #[test]
 fn a_check_refuses_each_departure_and_sorts_the_names_of_a_map() {
     let v = json!({"a": {"b": [1, {"$integer": 2}, "s", null, false]}});
@@ -368,7 +361,6 @@ fn declared() -> (DocumentSet, QualifiedName) {
 /// An integer and a double are two values with two hashes, and equality
 /// tells them apart; `-0` and `0` are one value, and so are two orders of
 /// the members of one object.
-/// spec: R8/class-system#free-form-values
 #[test]
 fn an_integer_and_a_double_have_two_hashes() {
     let (docs, q) = declared();
@@ -424,7 +416,6 @@ fn patched(mut bytes: Vec<u8>, from: &[u8], to: &[u8]) -> Vec<u8> {
 /// integer as an integer, and its reader refuses a map whose only name is
 /// `$integer`, a double that is not finite, and names out of code-point
 /// order.
-/// spec: R8/r8d#layout
 #[test]
 fn a_file_holds_the_seven_kinds_and_refuses_what_is_none() {
     let (docs, q) = declared();

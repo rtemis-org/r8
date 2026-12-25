@@ -18,8 +18,6 @@
 //! A run records the end of each stage of the core, by its kind, through a
 //! [`crate::plan::trace::Clock`]: `check`, `encode`, `match`, `verify`
 //! (whether or not the plan has the stage), and `pair`.
-//!
-//! spec: R8/joins#the-plan
 
 use super::{Join, Matched, MustMatch, Ordered, Relationship, ordered};
 use crate::access::Access;

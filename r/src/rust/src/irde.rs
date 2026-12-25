@@ -9,7 +9,6 @@
 //! enum, reads one by its own reader (`rtemis_r8::ir::json::forms`). A
 //! declaration holds no `NA` and no number that is not finite; an error names
 //! the path of the value.
-//! spec: R8/class-system#declaring-types-in-r
 
 use std::fmt;
 
@@ -73,7 +72,6 @@ impl std::error::Error for Error {}
 impl Error {
     /// `declaration_not_read` at `path` of a declaration, with the reader's
     /// text.
-    /// spec: R8/class-system#ir-document
     pub(crate) fn problem_at(self, path: &str) -> rtemis_r8::ir::DeclError {
         rtemis_r8::ir::DeclError::not_read_at(path, self.0)
     }
@@ -99,7 +97,6 @@ pub(crate) fn from_r<T: de::DeserializeOwned>(x: SEXP) -> Result<T, Error> {
 /// `rtemis_r8::ir::DeclError` with its code at its JSON Pointer, which the
 /// declaration's check reports with its own: those of its defaults and its
 /// rules, and `declaration_not_read` for a structure that is no form of the IR.
-/// spec: R8/class-system#ir-document, R8/class-system#rules
 pub(crate) fn declaration_or_problems<T: Mirrored>(
     x: SEXP,
     lookup: &dyn TypeLookup,

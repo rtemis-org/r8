@@ -102,7 +102,7 @@ field <- function(
 #'
 #' A bare `calc()` is R8's, also where another package's function masks it or R
 #' finds none; the caller's own function of that name is refused
-#' (`word_ambiguous`). spec: rule r8-words-in-r8-calls
+#' (`word_ambiguous`).
 #'
 #' @param e The unevaluated argument.
 #' @param env Environment: Where the function that takes it is called.
@@ -134,7 +134,8 @@ calc_call <- function(e, env, arg) {
     r8_fail(
       "argument_not_calc",
       arg = arg,
-      expr = paste(deparse(e), collapse = " ")
+      expr = paste(deparse(e), collapse = " "),
+      received = e
     )
   }
   unclass(given)[["call"]]
@@ -276,7 +277,7 @@ declare <- function(
 ) {
   # R's integer of the version: a number that R's integers do not hold, a
   # fraction, or an `NA` is refused here, and one below 1 by the core's check of
-  # the declaration (`version_zero`). spec: R8/class-system#declaring-types-in-r
+  # the declaration (`version_zero`).
   version <- argument_value(version, "version", "integer_bound")
   package <- namespace[["package"]]
   namespace <- namespace[["ns"]]
@@ -484,7 +485,6 @@ type_ir <- function(type) {
 #' are named lists, and a type object given as either is refused. The binding
 #' checks the object, and the core words the refusal
 #' (`r8_copied_parts_problem()`).
-#' spec: R8/class-system#declaring-types-in-r
 #'
 #' @param x The type object.
 #' @param arg Character \{"like", "columns", "fields"\}: The argument that
@@ -619,7 +619,8 @@ new_struct <- function(
     .refuse_dots(...)
   }
   .Call(.r8_c_own_words, environment(), c("fields", "rules"))
-  rust_stored <- identical(match.arg(storage), "rust")
+  rust_stored <- !missing(storage) &&
+    check_string(storage, "storage", c("r", "rust")) == "rust"
   env <- declaring_env(parent.frame())
   namespace <- observed_namespace(env)
   unwrap(r8_check_declared("struct", name, namespace))
@@ -701,7 +702,12 @@ variant <- function(
     .refuse_dots(...)
   }
   rules <- as_rules(rules)
-  unwrap(r8_variant_problem(!is.null(of), fields, length(rules) > 0L))
+  unwrap(r8_variant_problem(
+    !is.null(of),
+    fields,
+    length(rules) > 0L,
+    description
+  ))
   structure(
     list(
       fields = fields,
@@ -770,7 +776,8 @@ new_enum <- function(
     .refuse_dots(...)
   }
   .Call(.r8_c_own_words, environment(), "variants")
-  rust_stored <- identical(match.arg(storage), "rust")
+  rust_stored <- !missing(storage) &&
+    check_string(storage, "storage", c("r", "rust")) == "rust"
   env <- declaring_env(parent.frame())
   namespace <- observed_namespace(env)
   unwrap(r8_check_declared("enum", name, namespace))

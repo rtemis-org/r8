@@ -152,7 +152,7 @@ fn parquet_close(file: Robj) {
 /// message; the record `file_unreadable` of a file with columns that R8 does
 /// not read, each named with its form, with the code in R that reads the
 /// others and sets their types (`records::columns_unread_record()`); or the
-/// record `read_memory`. spec: R8/io#parquet
+/// record `read_memory`.
 fn parquet_refusal(e: ParquetError, label: &str) -> Robj {
     match e {
         ParquetError::File(m) => unreadable(label, m, false),

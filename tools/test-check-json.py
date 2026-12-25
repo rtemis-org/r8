@@ -8,7 +8,6 @@ A case of `main()` runs on an allowance file in a temporary directory, on
 given counts and floors, in place of the repository's; the floors are read
 from a repository in a temporary directory. Run from the repository root; the
 recipe `check-json` of the justfile runs it first.
-spec: R8/cleanup#the-guard-of-json
 """
 
 import contextlib

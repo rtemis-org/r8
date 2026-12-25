@@ -1,7 +1,5 @@
 //! The report of a check: a table held against a type, rules, or both, as R
 //! vectors.
-//!
-//! spec: R8/raven#checks
 
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result, SEXP};
@@ -26,7 +24,7 @@ fn fail(m: impl Into<String>) -> Error {
 /// problem, `rule`, `row`, `columns`, `found`, `code`, and `message`, as
 /// [`Texts`] words them. `rules` are the rules that the report's lines name,
 /// and `columns` the declared columns. `options(r8.show_values = FALSE)` hides the
-/// content of every value found. spec: R8/class-system#validation-messages
+/// content of every value found.
 fn report_to_list(rows: u64, lines: &[Line], rules: &[RuleDef], columns: &[ColumnDef]) -> Robj {
     let s = ValuesHidden {
         syntax: &RSyntax,
@@ -81,7 +79,6 @@ fn report_to_list(rows: u64, lines: &[Line], rules: &[RuleDef], columns: &[Colum
 /// `(value, lookup) -> columns`: the declared columns of the type of an R8 table,
 /// whose `sensitive` ones a report withholds; `None` where the value is of
 /// another declaration than the registered one.
-/// spec: R8/class-system#validation-messages
 fn own_columns(x: SEXP, lookup: &dyn TypeLookup) -> Option<&[ColumnDef]> {
     let id = crate::value::id(x)?;
     if !crate::value::current(id) && !crate::value::is_unchecked(x) {

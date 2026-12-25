@@ -11,8 +11,6 @@
 //! pays for it once. [`earlier`] gives, for each name of a list, the first
 //! earlier position of the same name, the check of a list whose names are
 //! each once.
-//!
-//! spec: R8/raven#tables-of-many-columns
 
 use std::borrow::Cow;
 use std::cell::{Cell, OnceCell};
@@ -184,7 +182,6 @@ pub(crate) const LOOKUPS: usize = 8;
 /// 3 ms (`r8select()` of 2 names at 10 rows: 4.07 ms reading every name,
 /// 0.70 ms finding both by the addresses of their strings; release builds,
 /// 2026-12-19).
-/// spec: R8/raven#operations
 pub(crate) struct HostNames<'a, 'n> {
     position: &'a dyn Fn(&str) -> Option<usize>,
     name_at: &'a dyn Fn(usize) -> Cow<'n, str>,
@@ -248,7 +245,6 @@ impl<'a, 'n> HostNames<'a, 'n> {
 /// [`Found::Repeated`]: `is(i, k)` is whether the list's name at `i` is the
 /// key `k`. One pass over the list, for a host that compares a name in
 /// constant time, such as by the pointer of an interned string.
-/// spec: R8/raven#operations
 pub fn found_each(len: usize, keys: usize, mut is: impl FnMut(usize, usize) -> bool) -> Vec<Found> {
     let mut found = vec![Found::Absent; keys];
     for i in 0..len {
@@ -271,7 +267,6 @@ pub fn found_each(len: usize, keys: usize, mut is: impl FnMut(usize, usize) -> b
 /// blocks of [`BLOCK`] against every address, a comparison without a branch
 /// that the compiler vectorizes, and a block that holds an address is read
 /// name by name.
-/// spec: R8/raven#operations
 pub fn found_forms(names: &[usize], forms: &[(usize, usize)], keys: usize) -> Vec<Found> {
     let mut found = vec![Found::Absent; keys];
     let mut read = |at: usize, block: &[usize]| {
@@ -308,7 +303,6 @@ pub const BLOCK: usize = 16;
 /// Keys that all have addresses are found by [`found_forms()`] up to
 /// [`SCAN_LEN`] addresses, and by a map of their addresses above it, as
 /// [`found_interned()`] finds them.
-/// spec: R8/raven#operations
 pub fn found_cached(
     names: &[usize],
     keys: &[Option<Vec<usize>>],
@@ -354,7 +348,6 @@ pub fn found_cached(
 /// [`SCAN_LEN`] keys, the names are scanned against each key
 /// ([`found_forms()`]); more keys are mapped by their addresses, and a key
 /// given twice takes what its first finds.
-/// spec: R8/raven#operations
 pub fn found_interned(names: &[usize], keys: &[Option<usize>]) -> Vec<Option<Found>> {
     let found = if keys.len() <= SCAN_LEN {
         let forms: Vec<(usize, usize)> = keys
@@ -403,7 +396,6 @@ pub fn found_interned(names: &[usize], keys: &[Option<usize>]) -> Vec<Option<Fou
 /// data.table's, lies outside that guarantee, and a name held twice then takes
 /// each of its positions as its own, where [`found_interned()`] gives
 /// [`Found::Repeated`].
-/// spec: R8/raven#operations, R8/class-system#values-in-r
 pub fn found_in_order(names: &[usize], keys: &[Option<usize>]) -> Option<Vec<Option<Found>>> {
     let in_order = names.len() == keys.len() && names.iter().zip(keys).all(|(n, k)| *k == Some(*n));
     in_order.then(|| (0..names.len()).map(|i| Some(Found::One(i))).collect())

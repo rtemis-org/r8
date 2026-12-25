@@ -4,7 +4,6 @@
 //! given (`to_document()`, `to_document_in()`) and through [`R8::check_in`],
 //! whose outcome is the same. `R8_UPDATE_BASELINE=1` writes the files from
 //! the current code.
-//! spec: R8/class-system#types-declared-in-rust
 
 // Each test file uses the methods its cases need.
 #![allow(dead_code)]

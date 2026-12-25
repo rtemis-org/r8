@@ -1,9 +1,8 @@
 """The findings about the core that a value of Python shows.
 
-Each test states the behavior that the plan asks for (`spec:
-R8/python#findings`). A test marked `finding` fails until the core has the
-behavior: `strict` reports the test that begins to pass, whose mark is then
-removed.
+Each test states the behavior intended of the core. A test marked `finding`
+fails until the core has the behavior: `strict` reports the test that begins
+to pass, whose mark is then removed.
 """
 
 import io

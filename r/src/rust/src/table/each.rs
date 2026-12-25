@@ -7,8 +7,6 @@
 //! leaves out the columns selected as the methods for names do
 //! (`super::kept()`), over the table that it reads once. The dry-run body of
 //! each describes the result and the columns that the `each()` considers.
-//!
-//! spec: R8/raven#selections
 
 use extendr_api::Result;
 use extendr_api::SEXP;

@@ -1,8 +1,6 @@
 //! The columns of a table as `r8columns()` gives them: one row of the table
 //! type `R8::Columns` for each column, with its base type, its type, its
 //! facts, and whether the table's type declares it.
-//!
-//! spec: R8/raven#values
 
 use std::borrow::Cow;
 
@@ -72,7 +70,6 @@ fn facts_of<'a>(
 /// column has, after its name in `COLUMN_NAMES`, in the order of
 /// [`ColumnRow::facts()`], read without the column's type; a declared column is
 /// found by `NameIndex`.
-/// spec: R8/raven#values
 pub fn column_facts<'m, 'n>(
     def: &'m TableDef,
     names: impl IntoIterator<Item = &'n str>,
@@ -102,7 +99,6 @@ pub fn column_facts<'m, 'n>(
 /// as the rows of `R8::Columns`, in their order, each made as it is read
 /// ([`column_types()`]). An error is a column whose type does not read, or is
 /// of no column type, which a table that R8 has checked never holds.
-/// spec: R8/raven#values
 pub fn columns<'m, 'n, 'a, A: Access<'a> + Copy>(
     def: &'m TableDef,
     names: impl IntoIterator<Item = &'n str>,
@@ -132,7 +128,6 @@ pub fn columns<'m, 'n, 'a, A: Access<'a> + Copy>(
 /// where `def` declares it: the declared type, found by `NameIndex`, or else the effective
 /// type ([`column_type()`]), read from `cells(i)`, the column `i` of the table
 /// `v`. An error is a column whose type does not read.
-/// spec: R8/raven#values
 pub fn column_types<'m, 'n, 'a, A: Access<'a> + Copy>(
     def: &'m TableDef,
     names: impl IntoIterator<Item = &'n str>,
@@ -157,7 +152,6 @@ pub fn column_types<'m, 'n, 'a, A: Access<'a> + Copy>(
 /// unit and the description of the metadata's facts. An error is a column
 /// whose type does not read, or whose name is no name of a column, which a
 /// table that R8 has checked never holds.
-/// spec: R8/raven#values
 pub fn schema<'n, 'a, A: Access<'a> + Copy>(
     def: &TableDef,
     names: impl IntoIterator<Item = &'n str>,

@@ -3,7 +3,6 @@
 //! object, "a number" in a JSON document and in a Python object, and "a
 //! double" in a declaration's literal. The form is a fact of the problem, so
 //! the noun is the same under every syntax of a message.
-//! spec: R8/cleanup#typed-messages
 
 use std::borrow::Cow;
 
@@ -223,7 +222,6 @@ fn json_noun(kind: ValueKind) -> Option<Cow<'static, str>> {
 /// How the R object found where a value of a named type is expected relates
 /// to a value of that type, which the expectation states after it, with the
 /// call that gives the value of the type where one does.
-/// spec: R8/class-system#values-in-r
 #[derive(Debug, Clone, PartialEq)]
 pub enum ValueRelation {
     /// A value of the type made under another declaration than the registered

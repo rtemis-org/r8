@@ -1,7 +1,7 @@
-//! M1's exit test: the JSON Schema that `json_schema()` exports for a type
-//! accepts every valid value of the corpus and the normalized form that
-//! `canonical::normalize` writes, and rejects every invalid value whose error
-//! JSON Schema expresses.
+//! The exported schema of values: the JSON Schema that `json_schema()`
+//! exports for a type accepts every valid value of the corpus and the
+//! normalized form that `canonical::normalize` writes, and rejects every
+//! invalid value whose error JSON Schema expresses.
 
 use std::path::{Path, PathBuf};
 

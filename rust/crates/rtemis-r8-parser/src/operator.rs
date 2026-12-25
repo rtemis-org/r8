@@ -1,6 +1,5 @@
 //! The operators of the rule dialect, each named in the IR's JSONLogic form
 //! by its key.
-//! spec: R8/class-system#rules
 
 macro_rules! operators {
     ($($(#[$doc:meta])* $v:ident = $s:literal),* $(,)?) => {
@@ -65,7 +64,6 @@ operators! {
     /// JSONLogic's `%` is the truncated remainder of JavaScript, of the sign of
     /// the dividend (`-5 % 3` is -2), and a rule that holds `%` is refused
     /// with `rule_truncated_remainder` (`rules::compile`).
-    /// spec: R8/class-system#rules
     FloorMod = "floor_mod",
     /// `floor_div`: floored division, the greatest whole number at most the
     /// quotient, as R's `%/%` and Python's `//`: `floor_div(-5, 3)` is -2. With
@@ -196,12 +194,10 @@ operators! {
     Coalesce = "coalesce",
     /// `in_bounds`: every position of a position or a vector of positions
     /// names one of a count of elements.
-    /// spec: R8/class-system#positions-held-as-data
     InBounds = "in_bounds",
     /// `disjoint`: no element of the first vector is in the second.
     Disjoint = "disjoint",
     /// `as_integer`: a whole number within R's integers, as an integer.
-    /// spec: R8/raven#summaries
     AsInteger = "as_integer",
     /// `as_double`: a number as a double.
     AsDouble = "as_double",

@@ -12,7 +12,6 @@
 //! ([`MAX_EXPRESSION_DEPTH`] and [`INTEGER_MIN`]); and the rules of names
 //! ([`check_name`], [`is_identifier`], and [`is_column_name`]). It depends on
 //! the standard library alone.
-//! spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 
 mod error;
 mod expr;
@@ -42,7 +41,6 @@ pub use spelling::{Form, is_na_rm_allowed, is_r8_parentheses_required, r8_spelli
 /// (`too_deep`), r8's parser, the record's reader, and the compilers of
 /// filters and calculations read it. `rtemis_r8::validate::MAX_NESTING`
 /// bounds a value and a field type.
-/// spec: R8/cleanup#the-depth-of-a-rule
 pub const MAX_EXPRESSION_DEPTH: u32 = 58;
 
 /// The least integer of R8, `-2147483647`: R's integers, whose `i32::MIN` is
@@ -53,5 +51,4 @@ pub const INTEGER_MIN: i32 = -i32::MAX;
 /// parser of the macros, which checks a rule's text, and the parser of the
 /// core, which reads it into the IR, are one version
 /// (`rtemis_r8::derive::assert_parser_version`).
-/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

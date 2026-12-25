@@ -5,7 +5,6 @@
 //! one function that words each problem's suggestion through the host's
 //! [`Syntax`] ([`suggestions_of_given()`]), with the closing line of the flags
 //! of a type that admit NaN and infinite values ([`flags_closing()`]).
-//! spec: R8/cleanup#typed-messages
 
 use crate::access::HostAttribute;
 use crate::diagnostic::call::logical;
@@ -17,7 +16,6 @@ use crate::validate::ValueError;
 /// The facts of the object given for a place that holds a problem, which a
 /// host reads after validation fails, so that a value that passes costs
 /// nothing.
-/// spec: R8/cleanup#typed-messages
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GivenFacts {
     /// The object's facts as a factor, `None` where it is no factor.
@@ -29,7 +27,6 @@ pub struct GivenFacts {
 }
 
 /// The facts of a factor given ([`GivenFacts::factor`]).
-/// spec: R8/cleanup#typed-messages
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GivenFactor {
     /// Whether the factor is ordered.
@@ -37,7 +34,6 @@ pub struct GivenFactor {
 }
 
 /// The context of the call whose problems the suggestions answer.
-/// spec: R8/cleanup#typed-messages
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct GivenContext {
     /// Whether the places are the columns of a table.
@@ -344,8 +340,6 @@ fn of_object(
 ///   values (`remove_attributes = TRUE` within `conform()`), `drop_members
 ///   = TRUE` within `conform()`, `r8set_types()` for a column of
 ///   texts, and `factor(x, levels = )` for texts given for a factor.
-///
-/// spec: R8/cleanup#typed-messages
 pub fn suggestions_of_given(
     errors: &[ValueError],
     given: &[Option<GivenFacts>],
@@ -371,7 +365,6 @@ pub fn suggestions_of_given(
 /// `to_raven(x, types = )` gives, or, where `calc` holds, in the type of a
 /// computed column, `calc(type = )`; `None` where no problem is of these. The
 /// NaN of a date or a date-time, which no flag admits, is left out.
-/// spec: R8/raven#values
 pub fn flags_closing(errors: &[ValueError], calc: bool, s: &dyn Syntax) -> Option<String> {
     let mut columns: Vec<(String, bool, bool)> = Vec::new();
     for e in errors {

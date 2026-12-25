@@ -5,8 +5,6 @@
 //! the line's roles ([`line_text`]) with its theme, and prints the line on its
 //! thread, or hands the event to a host's function. A function builds a
 //! message only at a verbosity of 1 or more.
-//!
-//! spec: R8/raven#summaries
 
 use crate::text::{Line, Role, Span, Text};
 
@@ -210,7 +208,6 @@ pub fn map_end_text(wall: f64, cpu: f64, threads: u64, place: &Place, host: &str
 /// outer otherwise; their count, the sum of their wall times, and the sum of
 /// the CPU time of the process over them:
 /// `999 more nested maps of r8map() completed: 298 s, CPU 297 s`.
-/// spec: R8/raven#summaries
 pub fn maps_completed_text(nested: bool, count: u64, wall: f64, cpu: f64, host: &str) -> String {
     format!(
         "{} more {} {} of {}() completed: {}, CPU {}",

@@ -8,7 +8,6 @@
 # `calc(type = )` states another, and adds a column;
 # `r8drop()` removes one. `calc(type = )` gives a computed column its type.
 # Each refusal leaves the table as it was.
-# spec: R8/class-system#writes
 
 # Asserts that the write `expr`, which assigns to the variable `x` of the
 # caller, is refused with the condition of `code`, and that `x` is unchanged;

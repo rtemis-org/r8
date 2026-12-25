@@ -10,7 +10,6 @@
 # the minimum of `rounds` rounds of a byte-compiled loop, all in one process.
 # Usage:
 # Rscript bench/typed.R [rounds], with the release build of R8 installed.
-# spec: R8/class-system#checks-at-a-call
 
 suppressPackageStartupMessages(library(R8))
 options(r8.namespace = "benchtyped")

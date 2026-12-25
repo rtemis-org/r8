@@ -19,7 +19,6 @@
 # medians of bench::mark() in microseconds at the size of rtemis's tuner. Run
 # against installed release builds of R8 and r8pkgR:
 # `R_LIBS=<library of R8>:<library of r8pkgR> Rscript bench/calls.R`.
-# spec: R8/raven#summaries
 
 suppressPackageStartupMessages({
   library(R8)

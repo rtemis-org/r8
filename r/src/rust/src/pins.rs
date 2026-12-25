@@ -8,7 +8,6 @@
 //! when the registered declaration refines the compiled one
 //! (`rtemis_r8::refine`), which is computed once per type and change of the
 //! registry.
-//! spec: R8/class-system#reads-across-packages
 
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -88,7 +87,6 @@ pub(crate) fn put(package: &str, module: *const c_void, types: Vec<(Name, TypeDe
 /// `record_damaged`; a record that holds an entry of another kind than a type
 /// is `record_entry_not_type`, and a module that R8 does not hold
 /// `module_unregistered`.
-/// spec: R8/class-system#declaration-record
 pub(crate) fn add(module: *const c_void, bytes: &[u8]) -> Result<(), Failed> {
     let entries = record::decode(bytes).map_err(|e| RecordHolder::Pin.fault(&e, &RSyntax))?;
     // The whole record is read before any type is pinned, so that a refused

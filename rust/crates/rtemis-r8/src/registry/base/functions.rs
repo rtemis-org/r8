@@ -1,7 +1,6 @@
 //! The functions of tables and the generics `map`, `select`, and `drop`. The
 //! body of each function is in the host's binding, over [`crate::table`], and
 //! each host writes the impls of the generics.
-//! spec: R8/raven
 
 use super::{Arg, Own, Param, bare, built, namespace_spec, own, params, text, typed, verbosity};
 use crate::ir::build::{
@@ -168,7 +167,7 @@ fn selections(own: &mut Own) {
     }
 }
 
-/// The functions that join two tables. spec: R8/joins
+/// The functions that join two tables.
 fn joins(own: &mut Own) {
     let by = |description| {
         typed("by", strings())

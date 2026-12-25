@@ -15,7 +15,6 @@ impl Literal {
     /// The compile of a type evaluates its rules over its defaults filled so
     /// (`validate::defaults_found()`), as the read of a document fills a
     /// value (`canonical::fill_defaults()`).
-    /// spec: R8/class-system#typed-literals
     pub(crate) fn fill_defaults(&mut self, ft: &FieldType, lookup: &dyn TypeLookup) {
         if matches!(self, Literal::Null) || !crate::canonical::holds_named_type(ft) {
             return;

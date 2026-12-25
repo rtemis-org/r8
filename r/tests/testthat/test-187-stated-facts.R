@@ -4,7 +4,6 @@
 
 # The unit, the description, and the `of` that r8set() states of columns: alone,
 # with values in one call, and against the unit of an expression.
-# spec: R8/raven#operations
 
 refuses <- function(expr, code) {
   expect_error(expr, class = paste0("r8_error_", code))

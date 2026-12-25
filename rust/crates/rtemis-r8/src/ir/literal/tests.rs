@@ -758,7 +758,6 @@ fn a_vector_for_a_free_form_value_suggests_its_list_of_items() {
 
 /// The zones of a literal's date-time and of its type are string literals of
 /// the syntax that prints the message; `Display` writes the host-neutral one.
-/// spec: R8/cleanup#typed-messages
 #[test]
 fn a_literals_zones_are_literals_of_each_syntax() {
     let e = LiteralError::new(Reason::Zone {

@@ -18,7 +18,6 @@
 # idiom does (`:=`, `setnames()`), and `after` restores it. Each R8 call is
 # written as a user writes it, with its rule a value built once and its
 # `calc()` in the call.
-# spec: R8/raven#table-benchmarks
 
 # The systems, each by its name in the records. "R8 column-major" is R8's long
 # form with `row_order = "column_major"` (reshape.R); "R8 R body" and "R8 Rust

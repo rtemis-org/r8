@@ -7,9 +7,6 @@
 //! result, and its plan, `r8explain(r8join(...))`, the core's plan. While
 //! `r8bench()` collects plans, a join runs the core traced and records its
 //! plan with the times of its stages (`crate::bench`).
-//!
-//! spec: R8/joins#the-result, R8/joins#the-dry-run, R8/joins#the-plan,
-//! R8/joins#ordered-joins
 
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
@@ -804,7 +801,7 @@ fn traced_join(
 /// `how`, with the notes of its messages.
 fn join_value(hx: &Held, hy: &Held, how: How, joined: Joined) -> Result<Robj> {
     // The core gives the messages that the call raises; the notes raise them
-    // in the order of `JoinMessages::codes()`. spec: R8/joins#rules
+    // in the order of `JoinMessages::codes()`.
     crate::conversion::note_join(joined.messages(how));
     if how.filters() {
         return rows_of_x(hx, &joined);
@@ -827,7 +824,7 @@ fn rows_of_x(hx: &Held, joined: &Joined) -> Result<Robj> {
 /// rows of the result are the rows of `x`, each once and in order. A row that
 /// only `y` has takes a missing cell in a column of `x` and the key of `y` in
 /// a key; a row of `x` that matches none takes a missing cell in a column of
-/// `y`. spec: R8/joins#the-result
+/// `y`.
 fn joined_value(hx: &Held, hy: &Held, joined: Joined) -> Result<Robj> {
     let x_cols: Vec<SEXP> = (0..hx.names.len()).map(|k| hx.column(k)).collect();
     let y_cols: Vec<SEXP> = (0..hy.names.len()).map(|k| hy.column(k)).collect();

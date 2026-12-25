@@ -1,6 +1,5 @@
 //! What a call of `implement()` declares: a conversion, the impl of a trait's
 //! method, or a method of another package's S3 generic.
-//! spec: R8/class-system#generics-and-methods-in-r
 
 use super::function::NamespaceSpec;
 use super::generic::{GenericIdentity, GenericTarget, generic_target};
@@ -90,7 +89,6 @@ pub enum Implemented {
 /// built, and the source and the function of a conversion are checked where it
 /// is declared. The result claims no namespace: the host claims it for the
 /// declaring package where it registers the method.
-/// spec: R8/class-system#generics-and-methods-in-r
 pub fn implement(spec: &ImplementSpec, lookup: &dyn TypeLookup) -> Result<Implemented, DeclError> {
     let refuse = |m: ArgumentRefusal| refused("", m);
     let namespace = spec.namespace.check()?;
@@ -111,7 +109,9 @@ pub fn implement(spec: &ImplementSpec, lookup: &dyn TypeLookup) -> Result<Implem
     };
     let single = match &spec.types[..] {
         [(None, GivenPosition::Null)] => return Err(refuse(DispatchedPositionNull {}.into())),
-        [(None, GivenPosition::Other)] => return Err(refuse(ImplementTypeInvalid {}.into())),
+        [(None, GivenPosition::Other)] => {
+            return Err(refused("/types/0", ImplementTypeInvalid {}));
+        }
         [(None, p)] => Some(p),
         _ if generic == &GenericIdentity::NotFunction => None,
         _ if !of_r8 => return Err(refuse(S3MethodTypes {}.into())),
@@ -146,7 +146,7 @@ pub fn implement(spec: &ImplementSpec, lookup: &dyn TypeLookup) -> Result<Implem
         GenericIdentity::R(f) => (f.formals.as_ref()).map(|n| n.iter().map(|n| &**n).collect()),
         _ => None,
     };
-    check_formals(&spec.method, formals.as_deref(), &name).map_err(refuse)?;
+    check_formals(&spec.method, formals.as_deref(), &name).map_err(|m| refused("/method", m))?;
     Ok(Implemented::S3Method {
         name,
         package,
@@ -157,7 +157,6 @@ pub fn implement(spec: &ImplementSpec, lookup: &dyn TypeLookup) -> Result<Implem
 /// `generic, type -> ()`: checks that a table type is given no method of `[`,
 /// by which R8 reads the rows and the columns of every table; a struct and an
 /// enum take one.
-/// spec: R8/class-system#generics-and-methods-in-r
 ///
 /// # Errors
 ///
@@ -275,7 +274,13 @@ mod tests {
             let mut s = fit();
             change(&mut s);
             let e = implement(&s, &NoLookup).unwrap_err();
-            assert_eq!((e.code, &*e.path), (code, ""));
+            // The path of the argument that is refused alone.
+            let path = match code {
+                "implement_type_invalid" => "/types/0",
+                "method_formals" => "/method",
+                _ => "",
+            };
+            assert_eq!((e.code, &*e.path), (code, path));
             assert!(!e.message_in(&RSyntax).is_empty());
         }
         // Without a generic, whatever the types are.

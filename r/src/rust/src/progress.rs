@@ -49,8 +49,6 @@
 //! it. A map of a table ends its level when its progress is dropped, as the
 //! Rust frames return before a held jump continues; a map of a list ends its
 //! level at the exit of its frame ([`r8_items_end()`]).
-//!
-//! spec: R8/raven#summaries
 
 use std::cell::RefCell;
 use std::time::Instant;
@@ -345,7 +343,6 @@ fn close_map(id: u64) {
 /// lines. Its drop closes it. A jump of R out of a map of a table is held while
 /// the Rust frames return, so the map closes before the jump continues; a map
 /// of a list or a vector closes at the exit of its frame (`r8_items_end()`).
-/// spec: R8/raven#summaries
 pub(crate) struct Open {
     id: u64,
     nested: bool,
@@ -685,7 +682,6 @@ type ItemsHandle = ExternalPtr<RefCell<Option<Items>>>;
 /// Opens a map over the items of a list or a vector, whose calls R makes: the
 /// option `r8.progress`, read once, and the map's place among the open maps
 /// (`Open`).
-/// spec: R8/raven#summaries
 ///
 /// @param name Character: The typed function's qualified name.
 /// @param f Function: The typed function.

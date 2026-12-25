@@ -4,7 +4,6 @@
 
 # Documents and serialization of a `Probe` value, for R-stored and
 # Rust-stored values alike (helper-conformance.R).
-# spec: R8/class-system#conformance-tests
 
 test_that("a document round trips to an equal value", {
   p <- conformance_provider()

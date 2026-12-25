@@ -458,7 +458,7 @@ test_that("a constant default is checked against its type at the declaration", {
   expect_problem_at(e, "default_null at /methods/0/params/1/default")
   expect_match(
     conditionMessage(e),
-    "the default of `n` is `NULL`, which the type ",
+    "the default of `n` must be a value of its type, not `NULL`; leave `default` out, or write `NA` [",
     fixed = TRUE
   )
   # A parameter after the boundary `"*"`.
@@ -513,7 +513,7 @@ test_that("a constant default is checked against its type at the declaration", {
   )
   expect_match(
     conditionMessage(e),
-    "parameter `d` has a default written in R, `as.Date(\"2026-01-01\")`",
+    "the default of parameter `d` must be a constant, such as 1 or c(1, 2), not the expression `as.Date(\"2026-01-01\")`",
     fixed = TRUE
   )
   expect_match(
@@ -1060,7 +1060,7 @@ test_that("a dispatched parameter may be named by a prefix of an argument of imp
 })
 
 # A declaration ends the snapshots that the checks of calls and constructions
-# keep; a call that runs keeps its own. spec: R8/class-system#registry
+# keep; a call that runs keeps its own.
 test_that("a declaration within a call leaves the call's rules and guarantees", {
   declare_in("par16", {
     Step <- new_struct("Step", fields = list(n = type_integer(min = 0L)))

@@ -8,7 +8,6 @@
 //! both among the call's aggregates over one column. The first use of either
 //! runs the pass, and each part stays until its last use. A column of `min()`
 //! alone or of `max()` alone takes [`parallel::column_states`].
-//! spec: R8/raven#summaries
 
 use std::cell::RefCell;
 use std::collections::HashMap;

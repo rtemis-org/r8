@@ -143,7 +143,7 @@ pub struct Computed {
     /// For a column of date-times, their zone, fixed before any row is
     /// evaluated (`rules::zones`): a name of the IANA database bundled in the
     /// crate, or `None` where it is unset; `None` for a column of another
-    /// kind. spec: R8/raven#summaries
+    /// kind.
     pub zone: Option<Box<str>>,
     /// For a column of doubles in the host's buffer, the values other than
     /// numbers and missing cells that it holds, found in the loops that write
@@ -377,7 +377,7 @@ impl NotComputed {
 
 /// Why the rows of a table are not grouped by its keys ([`groups_of()`]): a
 /// key, the table, or the memory of the grouping. A computation states it as
-/// [`NotComputed`]. spec: R8/cleanup#typed-messages
+/// [`NotComputed`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum NotGrouped {
     /// A key named twice, that is no column, or whose cells do not read.
@@ -405,7 +405,6 @@ impl From<NotGrouped> for NotComputed {
 /// ([`groups_of()`]). It is the refusal of the call's function:
 /// `summarize_memory` of `r8summarize()`, `map_memory` of `r8map()`, and
 /// `set_memory` of `r8set()`, the code of a summary for another function.
-/// spec: R8/raven#summaries
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GroupingMemory {
     /// The qualified name of the call's function, such as `R8::summarize`.
@@ -575,7 +574,6 @@ pub enum AggregatesFault {
 /// [`AggregatesFault::By`] where it is named `by`; and the first entry named
 /// `by`, where its expression is a text. `None` where the argument is a list
 /// of `calc()` values.
-/// spec: R8/raven#summaries
 pub fn aggregates_fault(aggregates: Aggregates<'_>) -> Option<AggregatesFault> {
     let entries = match aggregates {
         Aggregates::OneCalc => return Some(AggregatesFault::OneCalc),
@@ -614,7 +612,7 @@ pub struct Outcome {
 /// [`GROUP_INDEX`]) before it is made. A direct index is admitted at its
 /// places times their width once the keys' range is known, and a hash before
 /// each growth of its table, which `try_reserve()` then reserves. The threads
-/// of a grouping share it. spec: R8/reshape#memory
+/// of a grouping share it.
 struct Index<'b> {
     /// The call's budget.
     budget: &'b Budget<'b>,
@@ -734,7 +732,7 @@ const HOST_BATCH: usize = 256;
 /// most 3/4 of them full, and the table doubles before it is fuller. The index
 /// of the groups admits each table with `more` bytes for each key it can hold,
 /// for the vectors that grow beside it, and holds the table before a growth
-/// while the keys move. spec: R8/reshape#memory
+/// while the keys move.
 struct HostKeys {
     /// The slots.
     slots: Vec<(usize, u32)>,
@@ -901,7 +899,7 @@ const TEXT_RANKS: u64 = 8 + 4 + 4 + 4;
 /// first row, and the row that it shows. The
 /// index of the groups, a direct index or a hash whose size follows from the
 /// values that the grouping reads, is admitted as the grouping allocates it
-/// ([`memory::GROUP_INDEX`]). spec: R8/reshape#memory
+/// ([`memory::GROUP_INDEX`]).
 pub fn grouping_bytes(n: u64, kinds: &[Option<ColumnKind>]) -> u64 {
     let keys: u64 = match kinds {
         [Some(ColumnKind::Integer | ColumnKind::Factor { .. })] => 0,
@@ -1639,7 +1637,6 @@ fn group_rows<'a, A: Access<'a>>(
 
 /// The kind of a computed column of type `ty`: an integer where `ty` is of
 /// R's integer kind ([`Ty::Number`]'s `int`), decided before evaluation.
-/// spec: R8/raven#summaries
 pub(super) fn kind_of(ty: &Ty) -> Kind {
     match ty {
         Ty::Bool | Ty::Any => Kind::Logical,
@@ -1707,7 +1704,7 @@ fn note_error(error: &mut Option<RowError>, row: usize, s: u8) {
 /// Writes the cells of a block of `buf.len()` rows from `lo` into `buf`,
 /// `NA_NUMBER` where a cell is missing, and a `NaN` other than R's missing
 /// double as a number; the first error, at its row, and the number of rows
-/// with one, go to `error`. spec: R8/raven#summaries
+/// with one, go to `error`.
 pub(super) fn write_doubles(
     buf: &mut [f64],
     b: &Block<'_, '_>,
@@ -1939,7 +1936,7 @@ pub(super) fn number(b: &Block<'_, '_>, i: usize) -> f64 {
 /// columns are read, without their cells, only where an entry holds `each()`.
 /// The host passes the expressions of the expansion to [`compute`],
 /// [`compute_into`], [`plan`], or [`kinds`], each with the stated type of
-/// its entry. spec: R8/raven#selections
+/// its entry.
 pub fn expand<'a, A: Access<'a>>(
     table: A,
     def: &TableDef,
@@ -1968,7 +1965,7 @@ pub fn expand<'a, A: Access<'a>>(
 /// and each column that it considers, for `r8select()`, `r8drop()`, and
 /// `r8unpivot()` ([`super::each::select`]); a refused selection is
 /// `NotComputed::Entry` at 0. A selection outside a grouped call leaves no key
-/// out. spec: R8/raven#selections
+/// out.
 pub fn selection<'a, A: Access<'a>>(
     table: A,
     def: &TableDef,
@@ -2317,7 +2314,6 @@ impl Timer {
     /// `error`, with the code of the refusal that R raises for it,
     /// `expression_no_value`, and its cause's text as the message, as
     /// [`crate::plan::trace::fail_core`] marks a refused stage.
-    /// spec: R8/raven#summaries
     fn fail_row(&mut self, i: Option<usize>, error: &super::rows::RowError) {
         self.fail(i, error.cause.text().to_string(), None, Some(error.row));
         let n = &mut self.plan.nodes[i.unwrap_or(0)];
@@ -2817,7 +2813,6 @@ pub fn kinds<'a, A: Access<'a>>(
 /// above the budget's limit, or an allocation that the allocator refuses, is
 /// [`NotGrouped::Memory`], naming the part [`GROUP_INDEX`] or
 /// [`GROUPING`]; without a budget, the address space alone bounds the index.
-/// spec: R8/reshape#memory
 pub fn groups_of<'a, A: Access<'a>>(
     table: A,
     def: &TableDef,

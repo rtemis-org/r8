@@ -5,8 +5,6 @@
 //! in the rule dialect, written in the host's syntax; names are written as
 //! the host's code writes a name; and defaults are the host's literals
 //! ([`Syntax::literal()`]).
-//!
-//! spec: R8/class-system#notation-of-a-type
 
 use crate::diagnostic::call::variable;
 use crate::ir::{
@@ -59,7 +57,6 @@ pub fn plain(t: &FieldType, s: &dyn Syntax) -> String {
 /// without literals the kind and the size of a value other than a scalar; the
 /// missing value of an atomic type as `NA` in R, and the absent value of
 /// another type as `NULL`; `None` for a field without a default.
-/// spec: R8/class-system#notation-of-a-type
 pub fn default_text(f: &FieldDef, lookup: &dyn TypeLookup, s: &dyn Syntax) -> Option<String> {
     Some(default_line(f.default.as_deref()?, &f.ty, lookup, s))
 }
@@ -85,7 +82,6 @@ pub fn default_line(
 /// value of a named type is its type and its variant, `demo::P(...)`; and in
 /// a syntax without code of it, a scalar as its value and any other value as
 /// its kind and its size ([`kind_and_size`]).
-/// spec: R8/class-system#notation-of-a-type
 pub(crate) fn literal_text(
     d: &Literal,
     ty: &FieldType,
@@ -226,7 +222,6 @@ fn rule_lines(lines: &mut Vec<String>, rules: &[RuleDef], indent: &str, s: &dyn 
 /// The lines of a table's columns, and `and other columns` where it is open; a
 /// table that declares no column has the line `any columns` where it is open,
 /// and `no columns` where it is closed.
-/// spec: R8/class-system#notation-of-a-type
 fn column_lines(
     lines: &mut Vec<String>,
     columns: &[ColumnDef],
@@ -264,7 +259,6 @@ pub(super) fn type_header(name: &str, def: &TypeDef) -> String {
 /// extends, its description, its fields, columns, or variants, and its
 /// rules. A table type is "table type", since "table" alone names a value of
 /// the type.
-/// spec: R8/class-system#notation-of-a-type
 pub fn type_lines(
     name: &str,
     def: &TypeDef,
@@ -323,7 +317,6 @@ pub(super) fn variant_header(
 /// constructs: the header `<r8 variant enum@Variant>`, with the struct that a
 /// newtype variant holds, its description, the fields that its constructor
 /// takes, and its rules. The error is the name that `lookup` lacks.
-/// spec: R8/class-system#notation-of-a-type
 pub fn variant_lines(
     name: &QualifiedName,
     variant: &str,
@@ -346,7 +339,6 @@ pub fn variant_lines(
 /// `(type, lookup, syntax) -> lines`: the print of a field type: its
 /// notation, and for a table one line per column and per rule, as a table
 /// type prints.
-/// spec: R8/class-system#notation-of-a-type
 pub fn field_type_lines(ty: &FieldType, lookup: &dyn TypeLookup, s: &dyn Syntax) -> Vec<String> {
     let FieldType::Table {
         columns,
@@ -375,7 +367,6 @@ pub fn any_element_lines(shape: BaseShape) -> Vec<String> {
 
 /// The type of an object that a declaration is written with: the name of a
 /// type object, or a field type.
-/// spec: R8/class-system#notation-of-a-type
 #[derive(Debug, Clone, PartialEq)]
 pub enum TypeText {
     /// The name of a type object, such as `ns::Point`, or a return type
@@ -398,7 +389,6 @@ impl TypeText {
 
 /// How a field that a declaration is written with gets its value, where the
 /// caller does not give it.
-/// spec: R8/class-system#notation-of-a-type
 #[derive(Debug, Clone, PartialEq)]
 pub enum FieldFill {
     /// Computed from the other fields by the expression.
@@ -408,7 +398,6 @@ pub enum FieldFill {
 }
 
 /// A parameter of an `r8_params` or of a trait's method.
-/// spec: R8/class-system#notation-of-a-type
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParamText {
     /// The name, `None` for a missing one.
@@ -422,7 +411,6 @@ pub struct ParamText {
 }
 
 /// The parameters of an `r8_params` or of a trait's method.
-/// spec: R8/class-system#notation-of-a-type
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ParamsText {
     /// The parameters, in their order.
@@ -434,7 +422,6 @@ pub struct ParamsText {
 
 /// A member of a variant that a declaration is written with: a field object
 /// or a type.
-/// spec: R8/class-system#notation-of-a-type
 #[derive(Debug, Clone, PartialEq)]
 pub struct VariantMember {
     /// The member's name, `None` for a missing one.
@@ -449,7 +436,6 @@ pub struct VariantMember {
 /// An object that a declaration is written with, before the declaration
 /// holds it, whose print ([`object_lines()`]) names its kind in angle
 /// brackets and lists its members. A host reads each from its own object.
-/// spec: R8/class-system#notation-of-a-type
 #[derive(Debug, Clone, PartialEq)]
 pub enum DeclarationObject {
     /// A field or a column.
@@ -553,7 +539,6 @@ fn param_lines(p: &ParamsText, s: &dyn Syntax) -> Vec<String> {
 /// `(object, syntax) -> lines`: the print of an object that a declaration is
 /// written with: a header that names its kind in angle brackets, then its
 /// members, rules, and expressions written in the host's syntax.
-/// spec: R8/class-system#notation-of-a-type
 pub fn object_lines(o: &DeclarationObject, s: &dyn Syntax) -> Vec<String> {
     let mut lines = Vec::new();
     match o {

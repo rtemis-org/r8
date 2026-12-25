@@ -88,8 +88,8 @@ r8.extensions	be a named list of extensions	be a named list of extensions	a name
 whole_number	be a whole number	be a whole number	a whole number	a whole number
 whole_days	be a whole number of days	be a whole number of days	a whole number of days	a whole number of days
 whole_microseconds	be a whole number of microseconds	be a whole number of microseconds	a whole number of microseconds	a whole number of microseconds
-type.logical	be a value of type logical	be a value of type logical	a value of type logical	a value of type logical
-type.date	be a value of type date	be a value of type date	a value of type date	a value of type date
+type.logical	be TRUE or FALSE	be TRUE or FALSE	TRUE or FALSE	TRUE or FALSE
+type.date	be a date	be a date	a date	a date
 implementor.table	be an R8 table	be an R8 table	an R8 table	an R8 table
 implementor.tabular	be a value of an R8 type that implements `pkg::Tabular`	be a value of an R8 type that implements `pkg::Tabular`	a value of an R8 type that implements `pkg::Tabular`	a value of an R8 type that implements `pkg::Tabular`
 subtype_of	be a value of `pkg::Point` or of a struct that extends it	be a value of `pkg::Point` or of a struct that extends it	a value of `pkg::Point` or of a struct that extends it	a value of `pkg::Point` or of a struct that extends it

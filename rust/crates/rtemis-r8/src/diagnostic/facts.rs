@@ -5,8 +5,6 @@
 //! The refusal of an argument of the wrong kind of object has one code for each
 //! kind that the function takes ([`Takes`]): `not_<takes>`, such as
 //! `not_struct_value` ([`WrongKind`]).
-//!
-//! spec: R8/class-system#declaring-types-in-r
 
 use super::call::{CallExpr, call, hole, reference, splice, type_object};
 use super::{Condition, Object, PairKind, Received, Refusal, Severity, StateKind, Suggestion};
@@ -337,7 +335,6 @@ impl Takes {
     /// a declaration, of a dispatched call, or of text output. Each refusal
     /// of the family is an argument error as well, whose class follows the
     /// class of its kind (`super::condition_classes()`).
-    /// spec: R8/class-system#declaring-types-in-r
     pub fn kind(self) -> super::Kind {
         use super::Kind;
         match self {
@@ -376,7 +373,6 @@ impl Takes {
     /// of the host in the words of the host `s` ([`Syntax::host`]): `a
     /// function written in R, such as function(x = arg(type_double())) x` in
     /// R.
-    /// spec: R8/class-system#validation-messages
     pub fn phrase(self, s: &dyn Syntax) -> String {
         if let Takes::HostFunction = self {
             let noun = self.noun(s);
@@ -509,7 +505,9 @@ impl Takes {
             Takes::Schema => "a value with a schema",
             Takes::Json => "a value with a JSON form",
             Takes::JsonSchema => "a type with a JSON Schema",
-            Takes::RulesHolder => "an object with rules",
+            Takes::RulesHolder => {
+                "an R8 value, type, function, or generic, whose rules r8rules() lists"
+            }
             Takes::ProgressHook => "a progress hook",
             Takes::Theme => "a theme",
             Takes::Calcs => "a list of calc() values",
@@ -538,7 +536,7 @@ impl Takes {
 /// The entry of the column `column` of the argument `argument`, a list by
 /// column, as the host writes it in code: `` types$`body mass` `` in R, and
 /// `/types/body mass` in the host-neutral syntax. [`WrongKind::argument`]
-/// takes it. spec: R8/io#the-package
+/// takes it.
 pub fn entry_of(argument: &str, column: &str, s: &dyn Syntax) -> String {
     let path = [
         Segment::Field(argument.to_string()),
@@ -549,8 +547,8 @@ pub fn entry_of(argument: &str, column: &str, s: &dyn Syntax) -> String {
     code.map_or_else(|| s.path(&path), str::to_string)
 }
 
-/// An argument of the wrong kind of object: `` `x` is a list, not a struct
-/// value. [not_struct_value] ``.
+/// An argument of the wrong kind of object: `` `x` must be a struct value, not
+/// a list. [not_struct_value] ``.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WrongKind {
     /// The argument.
@@ -566,6 +564,22 @@ impl WrongKind {
     pub fn record(&self, s: &dyn Syntax) -> super::Diagnostic {
         super::Diagnostic::refusal_of(self, self.takes.kind(), s)
     }
+
+    /// Whether the argument names a part of one, such as `types$ratio`: an
+    /// expression of the host, written as the host gave it.
+    fn of_part(&self) -> bool {
+        self.argument.contains(['$', '[', '/'])
+    }
+
+    /// The kind that the text states: a column type for one element of a list
+    /// of column types, whose code is the list's, and the kind itself
+    /// otherwise.
+    fn stated(&self) -> Takes {
+        match self.takes {
+            Takes::ColumnTypes if self.of_part() => Takes::ColumnType,
+            t => t,
+        }
+    }
 }
 
 impl Refusal for WrongKind {
@@ -580,44 +594,30 @@ impl Refusal for WrongKind {
     }
     fn headline(&self, s: &dyn Syntax) -> String {
         let noun = self.received.object.noun();
+        let takes = self.stated().noun(s);
         let what = match self.received.object {
             // "A table" names a data frame and an R8 table alike: the class
             // and the size tell them apart.
             Object::Other | Object::Null | Object::Table | Object::Expression => {
                 self.received.words(s)
             }
-            _ if noun == self.takes.noun(s) => self.received.words(s),
-            // An R8 table of a named type, for a raven: its type and its size.
-            Object::Value if matches!(self.takes, Takes::Raven) && self.received.rows.is_some() => {
-                self.received.words(s)
-            }
-            // A value of another R8 type, for a table: its type, so that the
-            // headline names what the function does not take.
-            // spec: R8/class-system#r8s-own-typed-functions
-            Object::Value
-                if matches!(self.takes, Takes::Table | Takes::Tabular | Takes::Raven)
-                    && self.received.class.is_some() =>
-            {
-                self.received.words(s)
-            }
+            _ if noun == takes => self.received.words(s),
+            // A list, where the function takes a list of another form.
+            Object::List if takes.contains("list") => self.received.words(s),
+            // A value and a type by the name of the type: "a struct type, not
+            // a type" would not tell a wrong type from a right one.
+            Object::Value | Object::Type if self.received.class.is_some() => self.received.words(s),
             _ => noun.to_string(),
         };
-        // An argument that names a part of one, such as `types$ratio`, is an
-        // expression of the host, written as the host gave it.
-        let argument = if self.argument.contains(['$', '[', '/']) {
+        let argument = if self.of_part() {
             format!("`{}`", self.argument)
         } else {
             s.name(&self.argument)
         };
-        let takes = self.takes.noun(s);
-        if matches!(self.takes, Takes::Table | Takes::Tabular) {
-            format!("{argument} must be {takes}, not {what}.")
-        } else {
-            format!("{argument} is {what}, not {takes}.")
-        }
+        format!("{argument} must be {takes}, not {what}.")
     }
     fn expected(&self, s: &dyn Syntax) -> String {
-        self.takes.phrase(s)
+        self.stated().phrase(s)
     }
     fn received(&self, _s: &dyn Syntax) -> Received {
         self.received.clone()
@@ -723,7 +723,6 @@ impl Refusal for WrongKind {
                 "declares the type of a table first",
             ),
             // An instant and a civil date-time convert only in a zone.
-            // spec: R8/class-system#values-in-r
             T::Posixct if class == "r8_civil_datetime" => one(
                 call(
                     "R8::as_instant",
@@ -777,8 +776,6 @@ impl Refusal for WrongKind {
 ///   Suggestion: Labs is the table type itself;
 ///               new_table_type(name = , like = Labs) declares a named table type of its columns
 /// ```
-///
-/// spec: R8/class-system#declaring-types-in-r
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TableOfTableType {
     /// The qualified name of a declared table type; `None` for a table type
@@ -1411,7 +1408,6 @@ impl Condition for LeavesStale {
 /// taken and refused, in the syntax `s`: for `optional()` of a factor type,
 /// the factor type with `na = TRUE`, the one spelling of a factor column with
 /// missing cells ([`crate::ir::is_column_type`]); `None` for another type.
-/// spec: R8/class-system#ir-document
 pub fn column_type_suggestion(ty: &crate::ir::FieldType, s: &dyn Syntax) -> Option<Suggestion> {
     let factor = match ty {
         crate::ir::FieldType::Option { inner } if inner.is_factor() => {
@@ -1511,7 +1507,7 @@ mod tests {
         };
         assert_eq!(
             f.record(&Neutral).render(&Neutral),
-            "`type` is a value, not a struct type. [not_struct_type]\n    \
+            "`type` must be a struct type, not a value of `demo::Point`. [not_struct_type]\n    \
              Expected: an R8 struct type object\n    \
              Received: a value of `demo::Point`\n  \
              Suggestion: schema(type) gives the type of a value"
@@ -1528,7 +1524,7 @@ mod tests {
         assert_eq!(d.kind, crate::diagnostic::Kind::Type);
         assert_eq!(
             d.render(&Neutral),
-            "`x` is a list, not a struct value. [not_struct_value]\n    \
+            "`x` must be a struct value, not a list. [not_struct_value]\n    \
              Expected: a value of an R8 struct\n    \
              Received: a list of 3 elements"
         );
@@ -1555,9 +1551,25 @@ mod tests {
         for s in [&Neutral as &dyn Syntax, &crate::problem::RSyntax] {
             assert_eq!(
                 f.headline(s),
-                "`types$ratio` is a number, not a column type."
+                "`types$ratio` must be a column type, not a number."
             );
         }
+        // One element of a list of column types is worded as a column type,
+        // with the code of the list.
+        let f = WrongKind {
+            takes: Takes::ColumnTypes,
+            ..f
+        };
+        let d = f.record(&crate::problem::RSyntax);
+        assert_eq!(d.code, "not_column_types");
+        assert_eq!(
+            d.headline,
+            "`types$ratio` must be a column type, not a number."
+        );
+        assert_eq!(
+            d.expected.as_deref(),
+            Some(Takes::ColumnType.phrase(&Neutral).as_str())
+        );
         // An entry of a list by column, in each host's code.
         let headline = |column: &str, s: &dyn Syntax| {
             WrongKind {
@@ -1568,7 +1580,7 @@ mod tests {
             .headline(s)
         };
         let r = &crate::problem::RSyntax;
-        let rest = "is a number, not the result of limits().";
+        let rest = "must be the result of limits(), not a number.";
         assert_eq!(headline("age", r), format!("`limits_in$age` {rest}"));
         assert_eq!(
             headline("body mass", r),

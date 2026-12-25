@@ -10,7 +10,6 @@
 //! [`own_return_type`] gives the result type of a method that returns a
 //! narrower type than its trait declares; [`crate::identity::trait_hash`]
 //! identifies a trait's declaration.
-//! spec: R8/class-system#signatures-of-impls-in-rust
 
 use crate::ir::notation::notation;
 use crate::ir::{
@@ -37,7 +36,6 @@ pub struct Mismatch {
 /// function, or an accessor from its declaration, which
 /// [`text()`](SignatureMismatch::text) words in one clause, such as "its
 /// parameter `by` is integer, and in the declaration double".
-/// spec: R8/class-system#signatures-of-impls-in-rust
 #[derive(Debug, Clone, PartialEq)]
 pub enum SignatureMismatch {
     /// The parameters differ in their names or their number: `stated`, as

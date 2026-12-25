@@ -11,7 +11,6 @@
 //! wrong count. The depth of the tree is bounded as the declaration's check
 //! bounds it ([`MAX_EXPRESSION_DEPTH`] levels of calls and arrays, a leaf one level),
 //! and the recursion of the parser counts each expression and each `if`.
-//! spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 
 use crate::error::{Expected, ParseError, ParseErrorKind as K, TokenFound};
 use crate::expr::{ParsedExpr, ParsedExprKind};
@@ -555,7 +554,6 @@ fn number(text: &str, double: bool, negative: bool, at: SourceSpan) -> Parse<Bui
 /// each as the first name of the path. The spelling belongs to r8's text and
 /// to R's: a host whose names take no leading dot, such as Python, writes
 /// names of its own for the two in its notation.
-/// spec: R8/class-system#guarantees
 pub fn is_dotted_name(name: &str) -> bool {
     matches!(name, ".x" | ".result")
 }

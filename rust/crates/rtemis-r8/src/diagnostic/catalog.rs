@@ -14,8 +14,6 @@
 //! followed by `_` and the kind's name for each other, such as `refused_period` and
 //! `refused_period_type`. A compiled error carries the code that the compiled
 //! code returned ([`COMPILED`]).
-//!
-//! spec: R8/class-system#declaring-types-in-r
 
 use super::facts::Takes;
 use super::{Kind, Severity};
@@ -72,7 +70,6 @@ pub const COMPILED: [&str; 2] = ["compiled_error", "compiled_panic"];
 /// (`ParseErrorKind::CODES`), and those of `each()` and of a computed column.
 /// A message of the catalog shows it beside the problem, and a code that is
 /// also an entry of the catalog, such as `too_deep`, names the same refusal.
-/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 pub const RULE_CODES: &[&str] = &[
     "calc_name",
     "calc_name_key",

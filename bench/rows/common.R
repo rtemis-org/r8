@@ -5,7 +5,6 @@
 # The preamble of every row: the system and mode from the command line, the
 # system's types declared, and `emit()`, which writes one measurement as a
 # JSON line on standard output. run.R runs each row in a fresh process.
-# spec: R8/class-system#benchmark-against-rs-class-systems
 
 ARGS <- commandArgs(trailingOnly = TRUE)
 SYSTEM <- ARGS[[1L]]

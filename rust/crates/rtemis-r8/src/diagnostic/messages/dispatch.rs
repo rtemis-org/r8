@@ -2,8 +2,6 @@
 //! call on a value of a type whose parent has changed since the type was
 //! declared, a call that finds no method or impl, the next impl of an impl, and
 //! an operator on R8 values.
-//!
-//! spec: R8/cleanup#typed-messages
 
 use super::{CodeToWrite, Fact, FactError, FactSource, messages};
 use crate::diagnostic::Suggestion;
@@ -390,7 +388,6 @@ messages! {
 
     /// A dispatched position names a class whose objects a field type
     /// states (`crate::ir::dispatch::FIELD_TYPE_CLASSES`).
-    /// spec: R8/class-system#host-classes
     DispatchedPositionFieldType = "dispatched_position_field_type" {
         /// The class.
         class: String,
@@ -403,7 +400,6 @@ messages! {
 
     /// A dispatched position names a scalar type, where it names the kind of
     /// a vector by `type_vec()` of its element.
-    /// spec: R8/class-system#host-classes
     DispatchedPositionScalar = "dispatched_position_scalar" {
         /// The field type that names the position.
         write: CodeToWrite,
@@ -438,7 +434,7 @@ messages! {
 
     /// A typed function is called whose name another declaration has taken, and
     /// one of the two declarations alone has guarantees, which the call would
-    /// leave unchecked. spec: R8/class-system#guarantees
+    /// leave unchecked.
     FunctionDeclaredAgain = "function_declared_again" {
         /// The function's qualified name.
         key_text: String,
@@ -602,8 +598,6 @@ pub(super) fn compiled_code(key: &str, src: &dyn FactSource) -> Result<String, F
 /// `compiled_panic` of the code `panic` for `panic`, and otherwise
 /// `compiled_error` of the code `code`, or of the code `compiled_error` where
 /// `code` is empty.
-///
-/// spec: R8/cleanup#the-catalog
 pub fn compiled_refusal(
     code: &str,
     message: &str,

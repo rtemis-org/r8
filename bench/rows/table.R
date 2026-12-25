@@ -4,7 +4,6 @@
 
 # R8 only: 10^6 values of a two-double struct as `type_vec(S)` and as
 # `type_table(of = S)`: the time to build each, and its size.
-# spec: R8/class-system#benchmark-against-rs-class-systems
 
 source(file.path(Sys.getenv("R8_BENCH_DIR", "bench"), "rows", "common.R"))
 invisible(load_system())

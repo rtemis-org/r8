@@ -14,7 +14,6 @@
 //!
 //! A rule's `==` walks the same way (`rule_equal()`), except that an integer
 //! and a double of `type_semi_structured()` compare as numbers at every depth.
-//! spec: R8/cleanup#the-free-form-field-type
 
 use std::borrow::Cow;
 
@@ -55,7 +54,6 @@ pub fn equal_access<'a, A: Access<'a>>(
 /// `==`: equal by [`equal_access`]'s walk, except that an integer and a
 /// double of `type_semi_structured()` compare as numbers at every depth, as
 /// the typed fields of a rule do, so that `12L` and `12` are equal there.
-/// spec: R8/class-system#free-form-values
 pub(crate) fn rule_equal<'a, A: Access<'a>>(
     ft: &FieldType,
     a: A,
@@ -109,7 +107,6 @@ impl Eq<'_> {
     /// as the double of the integer; equal scalars, `-0` equal to `0`; lists
     /// of equal items; and maps of the same names, in code-point order, with
     /// equal values.
-    /// spec: R8/cleanup#the-free-form-field-type
     fn semi_structured<'a, A: Access<'a>>(&self, a: A, b: A) -> bool {
         crate::progress::tick();
         match (a.semi_structured(), b.semi_structured()) {
@@ -390,7 +387,6 @@ impl Eq<'_> {
     /// Two tables: rows, their own rules, one list by `==` over the typed IR
     /// ([`crate::ir::same_rules`]), then each column by name, with equal
     /// types for the extra columns of an open table.
-    /// spec: R8/class-system#table-metadata
     fn table<'a, A: Access<'a>, C: crate::ir::Column>(
         &self,
         columns: &[C],

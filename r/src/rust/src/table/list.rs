@@ -2,8 +2,6 @@
 //! `R8::Raven`: whether the list holds columns, each named once, which the core
 //! decides ([`rtemis_r8::table::list::shape()`]), before the columns are
 //! checked as `Raven()` checks them.
-//!
-//! spec: R8/raven#values
 
 use extendr_api::prelude::*;
 use extendr_ffi::{R_xlen_t, Rboolean, Rf_isObject, SEXPTYPE, VECTOR_ELT};

@@ -3,8 +3,6 @@
 # 2026- EDG rtemis.org
 
 # The text of values in documents and notebooks: knitr, repr, and pillar.
-#
-# spec: R8/class-system#text-output
 
 # Runs `code` with knitr's pandoc target set to `to`.
 with_pandoc_to <- function(to, code) {

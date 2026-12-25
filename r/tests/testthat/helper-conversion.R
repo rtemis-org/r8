@@ -1,6 +1,5 @@
 # The messages of the changes that a call makes to the values given to it,
 # of the class `r8_conversion`.
-# spec: R8/class-system#validation
 
 # The value of `expr`, a call that changes a value given to it to its stored
 # form: the expectation fails unless the call raises a message of the class

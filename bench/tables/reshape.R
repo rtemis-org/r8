@@ -32,7 +32,6 @@
 # order, and "R8 column-major" the rows of each stacked column together
 # (`row_order = "column_major"`), the order of data.table and collapse.
 # collapse's pivot() stacks one group of columns alone.
-# spec: R8/raven#table-benchmarks
 
 reshape_data <- function(cfg, with_duckdb = FALSE) {
   D <- new.env()

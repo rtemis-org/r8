@@ -3,7 +3,6 @@
 # 2026- EDG rtemis.org
 
 # How R holds a vector: at which address, and whether R has written it out.
-# spec: R8/class-system#values-in-r
 
 # The address of the object `x`, as tracemem() gives it, in an R built with
 # memory profiling.

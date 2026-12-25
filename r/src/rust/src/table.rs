@@ -1,7 +1,5 @@
 //! Values of named tables: the columns of a value, its identity, and the
 //! operations on its columns and its rows that keep a valid value valid.
-//!
-//! spec: R8/raven#values
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -267,7 +265,6 @@ fn own(x: SEXP) -> Robj {
 /// generation then free none of the result, and R raises the level of the next
 /// collections. The holding list, empty when the call returns, keeps nothing
 /// alive.
-/// spec: R8/raven#operations, R8/raven#tables-of-many-columns
 pub(crate) struct NewColumns {
     holder: Robj,
     len: usize,
@@ -378,7 +375,6 @@ pub(crate) unsafe fn value(
 /// `names`. The identity holds `meta`, the metadata that the caller made once
 /// for these columns, from their vectors at construction and from the
 /// metadata of the value they come from in an operation.
-/// spec: R8/class-system#table-metadata
 ///
 /// # Safety
 ///
@@ -416,7 +412,7 @@ pub(crate) unsafe fn value_of_list(
 ) -> Result<Robj> {
     debug_assert_eq!(meta.len(), xlen(list));
     // A raven has no type of a column that it lacks, so each of its rules reads
-    // columns that it has. spec: R8/class-system#a-tables-own-rules
+    // columns that it has.
     debug_assert!(
         *q != raven()
             || meta.rules().iter().all(|r| {
@@ -470,7 +466,6 @@ unsafe fn list_of(columns: &[SEXP]) -> SEXP {
 /// type that `types` gives it by name, or that of its vector, and the facts
 /// that `facts` gives it by name; a fact `of` that names no column of `fields`
 /// is dropped. In the order of `fields`.
-/// spec: R8/class-system#table-metadata
 pub(crate) fn draft_metadata(
     fields: SEXP,
     def: &TableDef,
@@ -568,7 +563,7 @@ fn assemble_columns(
 ) -> Result<Robj> {
     let order = column_order(def, names);
     // The new columns, each held as it is made until the list of the value
-    // holds it, after the loop. spec: R8/raven#tables-of-many-columns
+    // holds it, after the loop.
     let mut made = NewColumns::with_capacity(order.iter().filter(|&&i| new(i)).count());
     let mut out: Vec<SEXP> = Vec::with_capacity(order.len());
     let index = NameIndex::new(def.columns.len());
@@ -844,7 +839,7 @@ impl Held {
         let width = xlen(names_of);
         let columns = crate::value::fields(x);
         // A value's identity holds the metadata made with it, or none where no
-        // column stores a type or a fact. spec: R8/class-system#table-metadata
+        // column stores a type or a fact.
         let meta = match crate::value::table_metadata_of(id) {
             Some(m) if m.len() == width => Cow::Borrowed(m),
             None => Cow::Owned(TableMetadata::empty(width)),
@@ -916,7 +911,6 @@ impl Held {
 /// it. The table's own rules are `rules`, which its rows satisfy, each read
 /// against the columns of their types. The metadata is made once, here, from
 /// the vectors, and the value holds it.
-/// spec: R8/class-system#table-metadata
 ///
 /// @param columns List: The columns by name.
 /// @param type_name Character: The qualified type name.
@@ -1024,7 +1018,6 @@ fn table_new(
 /// follow from those of `x` are shared and not read. What the declaration
 /// replaces, and the rules that read a column that `x` lacks, are noted for the
 /// call's messages (`convert_replaced`, `rules_dropped`).
-/// spec: R8/class-system#conversion-to-a-table-type
 ///
 /// @param x An R8 table.
 /// @param type_name Character: The qualified type name.
@@ -1157,7 +1150,7 @@ pub(crate) fn units_of(x: SEXP) -> HashMap<String, String> {
 
 /// The problems of the columns of the table value `x` whose units differ from
 /// those that the table type `ty` declares, each at its column; none for
-/// another object or another type. spec: R8/raven#operations
+/// another object or another type.
 pub(crate) fn unit_problems(x: SEXP, ty: &FieldType, lookup: &dyn TypeLookup) -> Vec<ValueError> {
     fn of<C: rtemis_r8::ir::Column>(x: SEXP, columns: &[C]) -> Vec<ValueError> {
         if columns.iter().all(|c| c.field().unit.is_none()) {
@@ -1189,7 +1182,7 @@ pub(crate) fn unit_problems(x: SEXP, ty: &FieldType, lookup: &dyn TypeLookup) ->
 /// levels with `na = TRUE`, in the stored form of that type, or `None` where no
 /// column is: R's logical `NA` is the missing value of each of them, which a
 /// column of no other value holds as a logical vector, as `read.csv()` reads an
-/// empty column. spec: R8/class-system#values-in-r
+/// empty column.
 fn missing_columns(columns: SEXP, given: &HashMap<String, FieldType>) -> Option<Robj> {
     let mut out: Option<Robj> = None;
     for (i, k) in names_of(columns).iter().enumerate() {
@@ -1250,7 +1243,6 @@ fn r8_is_column_type(r#type: Robj) -> bool {
 /// named type, stores its declared type, its constraints included, with the
 /// unit and the description of its declaration. Each column is found in each
 /// declaration by one lookup of its name ([`NameIndex`]).
-/// spec: R8/class-system#table-metadata
 fn parts_of<'a>(
     h: &'a Held,
     from: &'a TableDef,
@@ -1291,7 +1283,6 @@ fn parts_of<'a>(
 /// against the unique columns kept (`unique_problems()`). The rules that the
 /// result leaves and a raven's change of type are noted for the call's
 /// messages (`rules_dropped`, `type_changed`).
-/// spec: R8/raven#operations
 fn extracted_value(h: &Held, columns: &[usize], rows: Rows<'_>, call: ExtractCall) -> Result<Robj> {
     let e = extract(
         h.def(),
@@ -1575,7 +1566,7 @@ fn positions(i: SEXP, n: usize) -> Asked {
 /// Positions and ASCII names read the text of a column's name only for a
 /// fault, and both paths of names decide the faults in the core
 /// (`rtemis_r8::index::positions_found()`), so a refusal reads the same on
-/// each. spec: R8/raven#operations
+/// each.
 fn column_positions(j: SEXP, h: &Held) -> Asked {
     use rtemis_r8::index::Positions;
     let width = h.meta.len();
@@ -2077,7 +2068,7 @@ fn body_arguments_refusal(own: &crate::exports::Own, n: usize) -> Robj {
 /// at the call's `verbosity`. The walk reads the names, the vectors, and the
 /// metadata of `x`, and no row (`Rows::Every`), so it runs without the hook
 /// of the user's interrupt and without the look at each column of
-/// `crate::interrupt::long()`. spec: R8/raven#operations
+/// `crate::interrupt::long()`.
 fn by_names_status(
     own: &crate::exports::Own,
     call: ExtractCall,
@@ -2111,7 +2102,7 @@ fn by_names_status(
 /// `r8select()`, and the others in table order, for `r8drop()`
 /// (`rtemis_r8::table::extract::kept_columns()`); or, as `give` states, its
 /// description. The result keeps the type where it holds every required
-/// column, and is a raven otherwise. spec: R8/raven#operations
+/// column, and is a raven otherwise.
 fn kept(h: &Held, asked: Vec<usize>, call: ExtractCall, give: Give) -> Result<Robj> {
     let columns = match call {
         ExtractCall::Drop => kept_columns(&asked, h.meta.len()),
@@ -2206,7 +2197,7 @@ unsafe extern "C" fn drop_dry_run(
 /// (`rtemis_r8::table::extract::dry_run()`): a list of `result`, the columns
 /// of the value, with `name`, `from`, the column of `x` each comes from,
 /// `type`, and `replaced`, `FALSE` for each, and `rows_after`, the rows of
-/// `x`. spec: R8/raven#operations
+/// `x`.
 fn kept_description(h: &Held, columns: &[usize], call: ExtractCall) -> Result<Robj> {
     let e = extract(
         h.def(),
@@ -2301,7 +2292,6 @@ fn held_type_at(h: &Held, i: usize) -> Option<FieldType> {
 /// put in its stored form. A result that keeps the identity of `h` shares its
 /// metadata: a write of a wide table makes no metadata, names, or identity of
 /// its own.
-/// spec: R8/class-system#writes
 fn assigned(
     h: &Held,
     given: &[GivenColumn<'_>],
@@ -2335,7 +2325,7 @@ fn assigned(
     let (width, m) = (h.meta.len(), a.columns.len());
     let index = NameIndex::new(def.columns.len());
     // Each given column is put in its stored form, held as it is made until
-    // the list holds it. spec: R8/raven#tables-of-many-columns
+    // the list holds it.
     let mut made = NewColumns::with_capacity(given.len());
     let list = own(unsafe { Rf_allocVector(SEXPTYPE::VECSXP, m as R_xlen_t) });
     for (k, s) in a.columns.iter().enumerate() {
@@ -2390,7 +2380,6 @@ fn assigned(
 /// finite, is not scanned against a double type without bounds. Where the part
 /// names its rows ([`AssignPart::rows`]), the draft holds the part's columns at
 /// those rows alone, and each problem is placed at its row of the table.
-/// spec: R8/class-system#writes
 fn checked_part(
     h: &Held,
     columns: &[Source],
@@ -2471,7 +2460,7 @@ fn is_open_factor(ty: &FieldType) -> bool {
 /// Under `options(r8.show_values = FALSE)`, withholds in `errors` the levels
 /// of each factor column that neither the type of `h` declares nor the call
 /// states (`stated`). The levels of a column declared with `type_factor_open()`
-/// are the value's own. spec: R8/class-system#values-withheld
+/// are the value's own.
 fn withhold_own_levels(errors: &mut [ValueError], h: &Held, stated: &dyn Fn(&str) -> bool) {
     if crate::rview::hides_values() {
         let declares = |k: &str| {
@@ -2529,7 +2518,6 @@ fn set_given<'a>(
 /// bounds. A column whose `calc(type = )` names its type is converted to it as
 /// `r8to_raven(types = )` converts: the changes of storage that the type
 /// determines have no message; the call's message states the other changes.
-/// spec: R8/class-system#writes
 #[allow(clippy::too_many_arguments)]
 fn set_columns(
     h: &Held,
@@ -2603,7 +2591,6 @@ fn check_set_columns(
 /// The type of the column `k` of `h` that a call replaces: its declared type,
 /// or its effective type, which the metadata stores or the default of its
 /// vector's kind gives; `None` for a column that `h` lacks.
-/// spec: R8/raven#operations
 fn held_column_type(h: &Held, k: &str) -> Option<FieldType> {
     if let Some(c) = h.def().columns.iter().find(|c| c.name.as_str() == k) {
         return Some(c.ty.clone());
@@ -2613,7 +2600,7 @@ fn held_column_type(h: &Held, k: &str) -> Option<FieldType> {
 
 /// The refusal of the first computed column of `columns`, each its name and the
 /// unit of its expression, whose unit differs from the unit that the type of the
-/// table `h` declares for it. spec: R8/raven#operations
+/// table `h` declares for it.
 fn computed_unit_refusal<'a>(
     h: &Held,
     columns: impl IntoIterator<Item = (&'a str, Option<&'a str>)>,
@@ -2633,7 +2620,6 @@ fn computed_unit_refusal<'a>(
 /// declared column's name is checked against that column, with the type's
 /// rules that read it, and is put in its stored form; every other column keeps
 /// its values and its type and is not read.
-/// spec: R8/raven#operations
 fn renamed(x: SEXP, from: SEXP, to: SEXP) -> Result<Robj> {
     crate::interrupt::interruptible(x, || rename(x, from, to))
 }
@@ -2723,7 +2709,7 @@ struct Taken {
 /// declared name, as `rtemis_r8::table::rename::rename()` takes it: the
 /// problems of a table of those columns alone against the type. `taken` holds
 /// the columns and the changes of their storage, which [`renamed_value()`]
-/// makes. spec: R8/class-system#writes
+/// makes.
 fn values_check<'c>(
     h: &'c Held,
     taken: &'c mut Taken,
@@ -2774,7 +2760,6 @@ fn renamed_value(
     // `x`, which `r8_value_new()` marks not mutable, by the mechanism of a
     // copy of a value (`value_Duplicate()` in `value.c`): a write into either
     // table copies the list first (`value_Set_elt()`), so the other keeps it.
-    // spec: R8/raven#operations
     let moved = r.columns.as_ref();
     let mut made = NewColumns::with_capacity(taken.columns.len());
     let mut stored = HashMap::with_capacity(taken.columns.len());
@@ -2822,7 +2807,6 @@ fn renamed_value(
 /// of the type of `h` and of `h` whose columns `h` has
 /// (`rtemis_r8::metadata::raven_rules()`), and, where `note` names the function
 /// of the user's call, the rules that the raven leaves, for the call's message.
-/// spec: R8/class-system#a-tables-own-rules
 fn raven_meta(
     meta: TableMetadata,
     h: &Held,
@@ -2857,7 +2841,7 @@ fn r8_table_sort(x: Robj, by: Robj, descending: Robj, threads: i32) -> Result<Ro
 /// type's rules over each row hold in any order. The core reads each key column
 /// by the kind of its type and orders the rows (`table::sort::order_rows()`),
 /// with the direction of each key from `descending`
-/// (`table::sort::directions()`). spec: R8/raven#operations
+/// (`table::sort::directions()`).
 fn table_sort(x: Robj, by: Robj, descending: Robj, n_threads: i32) -> Result<Robj> {
     crate::interrupt::interruptible(unsafe { x.get() }, || {
         with_threads(n_threads, || {
@@ -2895,7 +2879,6 @@ fn table_sort(x: Robj, by: Robj, descending: Robj, n_threads: i32) -> Result<Rob
 
 /// The columns of the table `h` as the rows of `R8::Columns`, each made as it
 /// is read (`rtemis_r8::table::columns::columns()`).
-/// spec: R8/raven#values
 fn column_rows(h: &Held) -> impl Iterator<Item = Result<ColumnRow<'_>>> {
     let names = h.names.iter().map(|s| &**s);
     let cells = |i| RView::Whole(h.column(i));
@@ -2905,7 +2888,6 @@ fn column_rows(h: &Held) -> impl Iterator<Item = Result<ColumnRow<'_>>> {
 /// The type of each column of the table `h`, after its name and its
 /// declaration where its type declares it, each read as it is needed
 /// (`rtemis_r8::table::columns::column_types()`).
-/// spec: R8/raven#values
 fn held_column_types(h: &Held) -> impl Iterator<Item = ColumnTypeRead<'_>> {
     let names = h.names.iter().map(|s| &**s);
     let cells = |i| RView::Whole(h.column(i));
@@ -2926,7 +2908,6 @@ fn columns_failure(why: impl Into<TableNotRead>) -> Error {
 
 /// The columns of the table `h` as the vectors of the columns of
 /// `R8::Columns`, in the order of `COLUMN_NAMES`.
-/// spec: R8/raven#selections
 fn about_columns(h: &Held) -> Result<Vec<Robj>> {
     let rows: Vec<ColumnRow> = column_rows(h).collect::<Result<_>>()?;
     let base = Strings::from_values(ColumnKind::BASE_TYPES);
@@ -2990,7 +2971,6 @@ fn type_notations(h: &Held) -> Result<Robj> {
 /// for each column that has facts, by name, the list of its facts by name, in
 /// the order unit, description, `of`, and `source_name`, each one string
 /// (`rtemis_r8::table::columns::column_facts()`).
-/// spec: R8/raven#values
 ///
 /// @param x An R8 table.
 /// @return Named list.
@@ -3019,7 +2999,6 @@ fn own_type_failure(q: &QualifiedName) -> Error {
 /// `r8columns()`: the columns of the table value `x` as a value of
 /// `R8::Columns`, one row for each column. The vectors are made here, of the
 /// declared types of `R8::Columns`, and are not checked again.
-/// spec: R8/raven#values
 ///
 /// @param x An R8 table.
 /// @return A value of `R8::Columns`.
@@ -3047,7 +3026,6 @@ fn r8_columns_value(x: Robj) -> Result<Robj> {
 /// the order of the core's `TableMetadata::rules_with_type()`, each a `rule()`
 /// value named by its ID, `""` for a rule without one; the list is unnamed
 /// where no rule has an ID, and empty where `x` has no rules.
-/// spec: R8/class-system#a-tables-own-rules
 ///
 /// @param x An R8 table.
 /// @return List.
@@ -3079,7 +3057,6 @@ fn r8_table_rules(x: Robj) -> Result<Robj> {
 /// `types` gives columns other types, and `rules` gives rules to the raven of a
 /// table without rules; the columns and the rules that they change are then
 /// checked (`retyped_raven()`).
-/// spec: R8/class-system#a-tables-own-rules
 ///
 /// @param x An R8 table.
 /// @param types List or `NULL`: Column types of columns of `x`, by name, each a
@@ -3141,7 +3118,7 @@ fn r8_table_to_raven(x: Robj, types: Robj, rules: Robj) -> Result<Robj> {
 /// The raven `x`, whose rows satisfy the table type that states `rules`, with
 /// those rules as its own, except each that reads an optional column that `x`
 /// lacks, which the message of the call `caller` names (`rules_dropped`). No
-/// row is read. spec: R8/class-system#a-tables-own-rules
+/// row is read.
 ///
 /// @param x A raven without rules.
 /// @param rules List: `rule()` values, as `r8rules()` gives those of a table
@@ -3172,7 +3149,6 @@ fn r8_raven_with_rules(x: Robj, rules: Robj, caller: &str) -> Result<Robj> {
 /// changes is checked: the cells of the columns of `stated`, the rules that read
 /// one, and the rules of `rules`. Every other column is in its stored form and
 /// satisfies its type.
-/// spec: R8/class-system#a-tables-own-rules
 fn retyped_raven(
     h: &Held,
     def: &TableDef,
@@ -3383,7 +3359,7 @@ fn r8_table_schema(x: Robj) -> Result<Robj> {
 }
 
 /// The positions, from 1, of the columns of the table value `x` that its type
-/// marks `sensitive`. spec: R8/class-system#validation-messages
+/// marks `sensitive`.
 ///
 /// @param x An R8 table.
 /// @return Integer.
@@ -3466,7 +3442,7 @@ fn r8_table_bind(xs: List) -> Result<Robj> {
 /// problem `not_unique` alike, with the value and its row in the result. It
 /// returns at once where `def` declares no unique column, and finds each
 /// unique column through an index of `names`, so that its time grows with the
-/// columns. spec: R8/raven#tables-of-many-columns
+/// columns.
 fn unique_problems(
     def: &TableDef,
     columns: &[SEXP],
@@ -3525,7 +3501,7 @@ fn unique_problems(
 /// ([`rtemis_r8::table::bind::combined_levels`]), and `append()` maps each
 /// table's codes to them as it copies them. It checks no values but those of a
 /// unique column, the one constraint that values valid in each table can break
-/// together. spec: R8/raven#operations
+/// together.
 fn bind_rows(xs: &List) -> Result<Robj> {
     let s = crate::rview::refusal_syntax();
     let mut held = Vec::with_capacity(xs.len());
@@ -3696,7 +3672,7 @@ const BLOCK: usize = 1024;
 /// array reading would materialize, is read element by element and written
 /// through `SET_STRING_ELT()`. A column of `combined` levels takes them, and
 /// each part of its codes that maps elsewhere is copied through its map
-/// (`rtemis_r8::table::bind::map_codes()`). spec: R8/raven#operations
+/// (`rtemis_r8::table::bind::map_codes()`).
 fn append(
     columns: &[Vec<SEXP>],
     n: usize,
@@ -3857,7 +3833,7 @@ impl rtemis_r8::rules::calc::Output for RColumns {
 
 /// The R vector of a computed column; a date-time is a `POSIXct` whose
 /// `tzone` is the zone that the core fixed for the column, `""` where it is
-/// unset. spec: R8/raven#summaries
+/// unset.
 fn computed_vector(c: &rtemis_r8::rules::calc::Computed) -> Robj {
     use rtemis_r8::rules::calc::Data;
     let Some(data) = &c.data else {
@@ -3913,7 +3889,6 @@ fn computed_vector(c: &rtemis_r8::rules::calc::Computed) -> Robj {
 /// The keys `by` of the group of the row `row`, from 0, of the R8 table `x`,
 /// as a message names the group (`rtemis_r8::rules::key_cells::group_shown()`);
 /// `None` where `x` is no table that R8 holds.
-/// spec: R8/raven#summaries
 pub(crate) fn group_shown(x: SEXP, by: &[&str], row: usize) -> Option<String> {
     let h = Held::from_value(x).ok()?;
     let s = crate::rview::refusal_syntax();
@@ -4116,7 +4091,6 @@ fn calc_run_traced(
 /// (`rtemis_r8::table::summary`): a run gives the types and units of its
 /// columns, and a dry run those that their expressions infer. With `map`, a
 /// computed column comes from the column that its `each()` stands for.
-/// spec: R8/raven#summaries
 fn summary_of<'a>(
     x: SEXP,
     h: &Held,
@@ -4160,7 +4134,6 @@ fn summary_of<'a>(
 /// gives it. The problems of its values are an `r8_problems` with `context`,
 /// the facts of their message for R8's `table_result()`: `inputs`, the columns
 /// by name; `type_name`, `R8::Raven`; `table`, `TRUE`; and `flags`, `"calc"`.
-/// spec: R8/raven#summaries, R8/class-system#writes
 fn summary_table(
     h: &Held,
     summary: &Summary<'_>,
@@ -4223,7 +4196,6 @@ fn summary_table(
 /// decides what converts and what is refused. The problems are an
 /// `r8_problems` with the `context` that [`summary_table()`] states, each
 /// error where `place` puts it: a pivot's cell in its new column.
-/// spec: R8/raven#summaries, R8/reshape#aggregates
 fn computed_table(
     columns: Robj,
     facts: HashMap<String, ColumnFacts>,
@@ -4399,7 +4371,7 @@ fn calc_run(
         .map(|col| col.non_finite == Some(rtemis_r8::rules::calc::NonFinite::default()))
         .collect();
     // The calls of bodies in R state their cost once the call's work is
-    // done. spec: R8/raven#summaries
+    // done.
     crate::conversion::note_host_calls(rtemis_r8::diagnostic::host_calls::HostCalls {
         function: c.qname.to_string(),
         host: crate::message::HOST.to_string(),
@@ -4470,7 +4442,7 @@ fn calc_settled<T>(
 /// The budget of the grouping of a call of `function` by the key columns
 /// `keys` (`rtemis_r8::memory::Budget`), under the setting `memory_limit`,
 /// which is read only for a call with keys; `Err` holds the refusal of a
-/// source of the setting. spec: R8/class-system#the-memory-of-a-call
+/// source of the setting.
 fn grouping_budget<'f>(
     function: &'f str,
     keys: &[&str],
@@ -4732,7 +4704,6 @@ impl Mode {
     /// The mode of a call at the verbosity `verbosity`, 0 adding no change to
     /// the call's message and any other every change, with the permissions
     /// `reorder_levels` and `round_to_microsecond`.
-    /// spec: R8/class-system#validation
     fn of_call(verbosity: i32, reorder_levels: bool, round_to_microsecond: bool) -> Mode {
         let mode = if verbosity == 0 { 2 } else { 0 };
         Mode(crate::conversion::r8_conversion_enter(
@@ -5080,8 +5051,7 @@ struct EachColumns {
 /// selects among the columns of the table `h`, whose value is `x`, resolved by
 /// the core against the table's columns and base types without reading a cell
 /// (`rules::calc::selection()`); `Err` holds the refusal of a selection that
-/// does not fit the table, of the code `selection_problems`. spec:
-/// R8/raven#selections
+/// does not fit the table, of the code `selection_problems`.
 fn each_columns(h: &Held, x: SEXP, each: SEXP) -> Result<std::result::Result<EachColumns, Robj>> {
     let call = match crate::irde::from_r::<rtemis_r8::ir::Logic>(each) {
         Ok(l) => l,

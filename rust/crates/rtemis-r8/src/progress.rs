@@ -11,8 +11,6 @@
 //! first, as one line of spans with roles that the host encodes with its
 //! theme; [`redraw`] and [`clear`] give the text that writes it over the line
 //! shown and that clears it, by a carriage return.
-//!
-//! spec: R8/raven#summaries
 
 use std::cell::Cell;
 use std::time::{Duration, Instant};
@@ -318,7 +316,7 @@ pub fn line_text(levels: &[Level], now: f64, width: usize, unicode: bool, frame:
         SPINNER_ASCII[(frame % SPINNER_ASCII.len() as u64) as usize]
     };
     // A label in one line: each control character escaped, a line break as
-    // `\n` (`crate::text::escape_controls()`). spec: R8/class-system#text-output
+    // `\n` (`crate::text::escape_controls()`).
     let labels: Vec<String> = levels
         .iter()
         .map(|l| crate::text::escape_controls(&l.label).into_owned())

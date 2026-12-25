@@ -2,10 +2,8 @@
 # ::r8 bench::
 # 2026- EDG rtemis.org
 
-# The S7 baseline of notes.md (2026-11-17, S7 0.2.2), measured again with
-# the installed S7: a class of 20 properties from rtemis.core's
-# prop_number().
-# spec: R8/class-system#benchmark-against-rs-class-systems
+# The S7 baseline of 2026-11-17 (S7 0.2.2), measured again with the installed
+# S7: a class of 20 properties from rtemis.core's prop_number().
 
 source(file.path(Sys.getenv("R8_BENCH_DIR", "bench"), "rows", "common.R"))
 suppressPackageStartupMessages({ library(rtemis.core); library(S7) })

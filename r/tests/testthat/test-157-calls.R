@@ -385,7 +385,7 @@ test_that("R prints the user's call before the headline", {
   expect_identical(out[[1L]], "Error in r8upcast(p, p) : ")
   expect_identical(
     out[[2L]],
-    "  `type` is a value, not a struct type. [not_struct_type]"
+    "  `type` must be a struct type, not a value of `calls8::Point`. [not_struct_type]"
   )
   expect_identical(out[[3L]], "    Expected: an R8 struct type object")
   # A warning names the user's call too.

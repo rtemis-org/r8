@@ -6,8 +6,6 @@
 //! another package's function where the argument takes nothing but R8's words;
 //! every other function of the name is refused (`word_ambiguous`). A word in
 //! an argument that does not take it is plain R.
-//!
-//! spec: R8/pre-cran#plan, PC-2; rule r8-words-in-r8-calls
 
 use extendr_api::prelude::*;
 use extendr_ffi::backports::{get_closure_env, get_parent_env};
@@ -82,7 +80,7 @@ pub(crate) const TYPES: &[&str] = &[
     "type_vec",
 ];
 
-/// The words that each argument takes. spec: rule r8-words-in-r8-calls
+/// The words that each argument takes.
 const TAKES: &[Takes] = &[
     Takes(&["parameter"], &["arg"], false, true),
     Takes(&["fn"], &["rust"], false, true),
@@ -266,7 +264,6 @@ unsafe fn function_package(f: SEXP) -> Option<String> {
 /// that R8 binds and whose bare form finds another's in `env`: without `words`,
 /// `e` itself, the name of a trait; otherwise a function of `words` that `e`
 /// calls, or one in the arguments of a call of `list()` or of such a function.
-/// spec: rule r8-words-in-r8-calls
 pub(crate) fn elsewhere(
     e: SEXP,
     words: Option<&[&str]>,

@@ -4,8 +4,6 @@
 //! columns of numbers and each column of texts whose array the host gives,
 //! and the host writes every other column of texts on the calling thread, in
 //! blocks that the core orders.
-//!
-//! spec: R8/reshape#the-long-form
 
 use crate::progress::tick_block;
 use crate::table::gather::{CELLS_FOR_THREADS, HostColumns, beside_host};
@@ -112,7 +110,7 @@ impl Unpivoted {
     /// the kernels read arrays; and the stacked columns of one kind share one
     /// storage because R8 stores a value in its type's storage at
     /// construction, so that a value column of mixed storage is a host's
-    /// error. spec: R8/reshape#the-long-form
+    /// error.
     pub fn materialize<H: HostColumns>(
         &self,
         x: &[H::Column],

@@ -1,7 +1,6 @@
 //! The fit of one field type to another: a type that a declared type
 //! admits, by the relation that required fields of traits use, and that the
 //! return types of methods use.
-//! spec: R8/class-system#required-fields-of-traits
 
 use super::types::FieldType;
 use crate::rules::TypeLookup;

@@ -2,7 +2,6 @@
 //! and strings ([`Borrowed`]). A borrowed argument holds no token and leaves
 //! the caller's vector as it is; the call's frame keeps the R value alive while
 //! the compiled code reads it.
-//! spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
 
 use std::ffi::c_int;
 
@@ -32,7 +31,6 @@ pub trait Borrowed {
     /// which rustc checks against `expr`: `Vec<f64>` for `[f64]`, `Vec<i32>`
     /// for `[i32]`, `Bytes` for `[u8]`, `Vec<bool>` for `[bool]`, and
     /// `String` for `str`. Its field type is the parameter's.
-    /// spec: R8/class-system#signatures-of-impls-in-rust
     type Default;
 
     /// The R8 type of the parameter.
@@ -73,7 +71,6 @@ impl<T> Slice<T> {
 
 /// `x`, `t` -> `type_mismatch` of the form `"vector"`: `x` is no R vector
 /// of the type `t`, which the core words with `x`'s type.
-/// spec: R8/cleanup#the-catalog
 pub(crate) fn vector_mismatch(x: SEXP, t: c_int) -> Error {
     api::worded(&TypeMismatch {
         reads: TypeRead::Vector,

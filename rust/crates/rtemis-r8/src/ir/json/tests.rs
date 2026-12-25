@@ -92,7 +92,7 @@ fn a_refusal_names_the_default_and_its_reason() {
     };
     assert_eq!(
         es[0].message_in(&crate::problem::Neutral),
-        "the default of `n` is invalid: 3000000000 lies outside R8's integers, -2147483647 to 2147483647"
+        "the default of `n` must be an integer from -2147483647 to 2147483647, not 3000000000"
     );
 }
 
@@ -396,20 +396,20 @@ fn an_extension_without_a_literal_is_refused_at_its_place() {
         (
             json!({"x:a": {"$integer": 2147483648u64}}),
             "/x:a/$integer",
-            "Write `2147483648`, a double.",
+            "write `2147483648`, a double",
         ),
         (
             json!({"x:a": [{"$integer": -2147483648i64}]}),
             "/x:a/0/$integer",
-            "Write `-2147483648`, a double.",
+            "write `-2147483648`, a double",
         ),
         (
             json!({"x:a": {"k": {"$integer": 1.5}}}),
             "/x:a/k/$integer",
-            "Write `1.5`, a double.",
+            "write `1.5`, a double",
         ),
         (json!({"x:a": {"$integer": "1"}}), "/x:a/$integer", "string"),
-        (json!({"x/a": {"": 1}}), "/x~1a", "not empty"),
+        (json!({"x/a": {"": 1}}), "/x~1a", "a name for every element"),
     ] {
         let Err(ReadError::Declaration(problems)) =
             IrDocument::from_json(&extended(ext.clone()), &NoLookup)

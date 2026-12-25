@@ -28,7 +28,6 @@
 # r8benchR (bench/r8bench/), which install.sh installs beside R8; the maps of
 # the body in R take `verbosity = 0L`, which silences the note that the body
 # runs in R.
-# spec: R8/raven#table-benchmarks
 
 summary_data <- function(cfg, with_duckdb = FALSE) {
   D <- new.env()

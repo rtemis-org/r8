@@ -113,7 +113,6 @@ pub trait TypeLookup {
     /// The type `name` compiled once for the declarations the lookup holds
     /// ([`crate::compiled::Snapshot`]); `None` where the lookup keeps no
     /// compiled types, and a validation compiles what it reads.
-    /// spec: R8/class-system#validation
     fn compiled(&self, _name: &QualifiedName) -> Option<&crate::compiled::CompiledType> {
         None
     }
@@ -165,7 +164,6 @@ const TAGS_LISTED: usize = 10;
 
 /// Why a `dyn()` value names no implementor of its trait
 /// ([`TypeLookup::implementor`]), and why a value names no type in `"$type"`.
-/// spec: R8/class-system#trait-typed-fields
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImplementorError {
     /// The value has no member `"$type"`.

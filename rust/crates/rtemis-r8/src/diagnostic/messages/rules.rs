@@ -1,9 +1,7 @@
 //! The messages of the expressions of rules and of `calc()`: a constant that
 //! `val()` reads, and a call that an expression does not take.
-//!
-//! spec: R8/cleanup#typed-messages
 
-use super::{Source, messages, named_argument};
+use super::{ReceivedClause, Requirement, Source, messages, named_argument};
 use crate::diagnostic::call::{CallExpr, call, elided, hole, source, variable};
 
 messages! {
@@ -13,7 +11,7 @@ messages! {
         text: Source,
     }
     |m, s| format!(
-        "`{}` is not a constant of a rule: one non-NA logical, integer, finite double, string, date, or date-time, or a vector of them on the right side of %in%.",
+        "`{}` must be a constant: one logical, number, string, date, or date-time that is not NA, or a vector of them on the right side of %in%.",
         m.text
     );
 
@@ -88,7 +86,8 @@ messages! {
     /// argument as an R expression, and the message names it in R's words.
     RuleInvariantString = "rule_invariant_string" {}
     |m, s| format!(
-        "A rule's first argument is its invariant, an R expression; the ID and the description are named: {}.",
+        "The first argument of {} must be an expression, not a string; write it without quotes, and name the others, as in {}.",
+        s.function("R8::rule"),
         s.call(&call(
             "R8::rule",
             &[
@@ -256,16 +255,16 @@ messages! {
         /// The expression given.
         expr: Source,
     }
-    |m, s| format!(
-        "`{}` takes an expression of {}: {}.",
-        m.arg,
-        s.function("R8::calc"),
-        named_argument(
-            s,
-            &m.arg,
-            &call("R8::calc", &[("", source(&m.expr.0))])
+    |m, s| Requirement::must_be(
+        s,
+        &m.arg,
+        format!(
+            "a call of {}, such as {}",
+            s.function("R8::calc"),
+            s.call(&call("R8::calc", &[("", source(&m.expr.0))]))
         )
-    );
+    )
+    .with_clause(ReceivedClause::Words(format!("the expression {}", m.expr)));
 
     /// The list `aggregates` holds an entry `by`, which is an argument of the
     /// table function of its own.

@@ -1,8 +1,6 @@
 //! R's side of the record of a message (`rtemis_r8::diagnostic`): the
 //! description of an R object that the line Received words, and the list from
 //! which R raises a condition.
-//!
-//! spec: R8/class-system#declaring-types-in-r
 
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
@@ -56,7 +54,6 @@ fn dims(x: SEXP) -> Option<(u64, u64)> {
 /// The description of the R object `x`: its kind, its class or the qualified
 /// name of its R8 type, and its sizes. `options(r8.show_values = FALSE)` leaves
 /// out the one-line text of an R8 value and the text of a character vector.
-/// spec: R8/class-system#validation-messages
 pub(crate) fn received_of(x: SEXP) -> Received {
     let shown = !crate::rview::hides_values();
     let class = attr_text(x, sym_class());
@@ -120,7 +117,16 @@ pub(crate) fn received_of(x: SEXP) -> Received {
         };
     }
     if let Some(c) = class {
+        // The name of a trait and of a generic, by which the core states them.
+        let name = match c.as_str() {
+            "r8_trait" | "r8_from_trait" => {
+                crate::reader::one_string(crate::reader::member(x, "name"))
+            }
+            "r8_generic" => attr_text(x, unsafe { extendr_ffi::Rf_install(c"r8_method".as_ptr()) }),
+            _ => None,
+        };
         return Received {
+            text: name,
             class: Some(c),
             ..Received::of(Object::Other)
         };
@@ -163,6 +169,43 @@ pub(crate) fn received_of(x: SEXP) -> Received {
             ),
             ..Received::of(Object::Other)
         },
+    }
+}
+
+/// The description of an argument of a declaration that R8 refuses: that of
+/// [`received_of`], with one number, one logical value, and one `NA` as R
+/// writes them, so that `Inf` and `1.5` do not read as "a number".
+pub(crate) fn given_of(x: SEXP) -> Received {
+    let d = received_of(x);
+    match xlen(x) {
+        1 if d.class.is_none() => scalar_of(d, x),
+        _ => d,
+    }
+}
+
+/// The description `d` with the one element of the vector `x` as its text; a
+/// number under `options(r8.show_values = FALSE)` stays without one.
+fn scalar_of(d: Received, x: SEXP) -> Received {
+    let text = match sexptype(x) {
+        SEXPTYPE::REALSXP => crate::errors::as_character(real_elt(x, 0)),
+        SEXPTYPE::INTSXP | SEXPTYPE::LGLSXP => match (int_elt(x, 0), sexptype(x)) {
+            (i32::MIN, _) => "NA".to_string(),
+            (v, SEXPTYPE::INTSXP) => v.to_string(),
+            (v, _) => if v == 0 { "FALSE" } else { "TRUE" }.to_string(),
+        },
+        SEXPTYPE::STRSXP if string_elt(x, 0).is_none() => {
+            return Received {
+                object: Object::Other,
+                text: Some("NA".to_string()),
+                ..d
+            };
+        }
+        _ => return d,
+    };
+    let word = !text.starts_with(|c: char| c.is_ascii_digit() || c == '-') || text == "-Inf";
+    Received {
+        text: (word || !crate::rview::hides_values()).then_some(text),
+        ..d
     }
 }
 

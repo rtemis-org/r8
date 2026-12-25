@@ -10,7 +10,6 @@
 # is checked at construction, at a field's write, at a typed argument, at a
 # result, in a vector, and in a table's column, with its refusals, its IR, its
 # print, and the code that R8 generates.
-# spec: R8/class-system#validation
 
 admitting <- function(ns) {
   declare_in(ns, {
@@ -345,7 +344,6 @@ test_that("a refusal of R8's own argument suggests no change to its type", {
 })
 
 test_that("R8's own arguments of one number admit the other storage", {
-  # spec: R8/class-system#changes-to-the-stored-form-and-their-messages
   d <- data.frame(a = c(1, 2))
   rules <- list(rule(a > 0))
   unconverted(r8check(d, rules = rules, limit = 5))

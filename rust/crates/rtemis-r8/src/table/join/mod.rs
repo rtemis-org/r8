@@ -24,8 +24,6 @@
 //! [`dry_run()`] describes the result, [`explain()`] gives the plan of the
 //! call ([`plan`]), and [`traced()`] the join with the times of its stages;
 //! each reads the keys and runs every check as [`join()`] does.
-//!
-//! spec: R8/joins#the-join
 
 pub mod default_keys;
 pub mod dry_run;
@@ -352,7 +350,7 @@ pub struct Joined {
 /// join is neither a semi nor an anti join (`join_rules`), the columns whose
 /// types the result changes (`join_types`), and the memory of a call that
 /// needs more than half its limit (`memory_share`). A host raises them in the order of
-/// [`JoinMessages::codes()`]. spec: R8/joins#conformance
+/// [`JoinMessages::codes()`].
 #[derive(Debug, Clone, Copy)]
 pub struct JoinMessages<'a> {
     /// The keys taken by default.
@@ -397,8 +395,7 @@ impl Joined {
     /// fill otherwise: the kind of join and the rows of `x` that match none
     /// state where they do, without a pass over the positions. A host shares
     /// each column of `x` where `x_rows` is `None`, and takes every other
-    /// column of the result from the gather, in order. spec:
-    /// R8/joins#the-result
+    /// column of the result from the gather, in order.
     pub fn columns_to_gather<'a, H: HostColumns>(
         &'a self,
         x: &[H::Column],
@@ -440,8 +437,7 @@ impl Joined {
     /// and an anti join raise no message of rules, as a filter raises none:
     /// their result holds rows of `x` with the type and the rules of `x`
     /// unchanged and no column of `y`. Their dry run lists the rules of both
-    /// tables, those of `x` kept and those of `y` not kept. spec:
-    /// R8/joins#rules
+    /// tables, those of `x` kept and those of `y` not kept.
     pub fn messages(&self, how: How) -> JoinMessages<'_> {
         JoinMessages {
             default_keys: self.default_keys.as_ref(),
@@ -461,7 +457,7 @@ impl Joined {
 /// A call without `by` takes as keys the names that both tables share, in
 /// the order of `x` ([`shared_names()`]); its result names them for the
 /// message `join_by_default` ([`Joined::default_keys`]), and its refusal
-/// names them ([`JoinRefusal::SharedKeys`]). spec: R8/joins#the-default-of-by
+/// names them ([`JoinRefusal::SharedKeys`]).
 pub fn join<'a, A: Access<'a>>(
     x: A,
     x_def: &TableDef,
@@ -479,7 +475,6 @@ pub fn join<'a, A: Access<'a>>(
 /// result in place of its rows ([`JoinChanges`]), whose type is `x_type`, the
 /// qualified name of the type of `x`, where the result keeps it. The types are
 /// in the notation of `s`.
-/// spec: R8/joins#the-dry-run
 pub fn dry_run<'a, A: Access<'a>>(
     x: A,
     x_def: &TableDef,
@@ -497,7 +492,6 @@ pub fn dry_run<'a, A: Access<'a>>(
 /// The plan of the join that [`join()`] gives, every node `pending`: the
 /// same keys, matches, and checks, which refuse as the join refuses, and the
 /// stages of the call with the facts of the data ([`plan`]).
-/// spec: R8/joins#the-plan
 pub fn explain<'a, A: Access<'a>>(
     x: A,
     x_def: &TableDef,
@@ -525,7 +519,7 @@ pub struct Traced {
 }
 
 /// The join that [`join()`] gives, with the times of its stages, for a
-/// collector of plans. spec: R8/joins#the-plan
+/// collector of plans.
 pub fn traced<'a, A: Access<'a>>(
     x: A,
     x_def: &TableDef,
@@ -666,7 +660,7 @@ pub(super) struct Matched<'m, 'a, A: Access<'a>> {
 
 /// The names of `x` that `y` also holds, in the order of `x`: the keys of a
 /// join that does not give `by`. A function of the names alone, which reads
-/// no cell. spec: R8/joins#the-default-of-by
+/// no cell.
 pub fn shared_names(x: &[String], y: &[String]) -> Vec<String> {
     let in_y = NameIndex::new(y.len());
     x.iter()
@@ -1094,7 +1088,7 @@ fn ordered_kinds<'a, A: Access<'a>>(
 /// The message `join_sort_memory` of an overlap join whose large groups of
 /// `y` sorted in place (`in_place`): `x` of `x_rows` rows, the keys of `y`
 /// (`ys`), and its ordered columns (`yo`), whose first, the start of an
-/// interval or the point, orders its groups. spec: R8/joins#memory
+/// interval or the point, orders its groups.
 fn overlap_sort_memory<'a, A: Access<'a>>(
     in_place: SortedInPlace,
     x_rows: u64,
@@ -1158,7 +1152,7 @@ fn endpoints<'a, A: Access<'a>>(
 /// The bytes that a join of `rows` rows allocates at its peak, by part
 /// ([`crate::memory::Need`]): the result's columns `columns` at the host's
 /// widths, from the kinds of the columns of `x` and `y`, and the rows of `x`
-/// and of `y` that each row of the result takes. spec: R8/joins#memory
+/// and of `y` that each row of the result takes.
 fn need_of<'a, A: Access<'a>>(
     rows: u64,
     columns: &[JoinedColumn],
@@ -1204,7 +1198,7 @@ fn need_of<'a, A: Access<'a>>(
 /// of the keys, the budget admits as [`INDEX`] once the keys are encoded.
 /// The second value is the part of the bound that the keys of `by` hold,
 /// which an ordered match frees once its groups replace them
-/// ([`search::Budgets`]). spec: R8/joins#memory
+/// ([`search::Budgets`]).
 fn match_bytes(
     (nx, ny): (u64, u64),
     keys: usize,
@@ -1247,7 +1241,7 @@ pub(super) const PAIRS: &str = "the rows of `x` and `y` of each row";
 /// The part of the need of a join that its match of the rows of `x` and `y`
 /// allocates, from the counts of their rows and key columns
 /// ([`match_bytes()`]): the keys, the groups and the ordered index of an
-/// ordered join, and what each row of `x` matches. spec: R8/joins#memory
+/// ordered join, and what each row of `x` matches.
 pub(super) const MATCH: &str = "the match of the rows of `x` and `y`";
 
 /// The part of the need of a join that the index of `y` by key allocates
@@ -1279,7 +1273,7 @@ pub(super) const MATCHES: &str = "the matches of the rows of `x`";
 
 /// The refusal `join_memory` of a call of `rows` rows of the result from
 /// `x_rows` rows of `x` that its memory refuses: a need above the limit, or an
-/// allocation that the allocator refused. spec: R8/joins#memory
+/// allocation that the allocator refused.
 fn memory_refusal(memory: crate::memory::MemoryRefusal, rows: u64, x_rows: u64) -> JoinRefusal {
     JoinRefusal::Memory {
         memory,

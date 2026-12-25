@@ -1,7 +1,6 @@
 //! The values of `sensitive` fields and columns, withheld from every problem
 //! that finds one: in a struct's field, in a table's column, and in a value
 //! that a host checks alone under `Options::sensitive`.
-//! spec: R8/class-system#validation
 
 mod common;
 
@@ -897,7 +896,6 @@ fn a_path_keeps_the_names_outside_a_sensitive_field() {
 
 /// The element that `disjoint()` names within an element of `all()` is withheld
 /// where either member is `sensitive`, since the other member holds it too.
-/// spec: R8/class-system#validation-messages
 #[test]
 fn an_element_within_an_element_is_withheld_with_either_member() {
     let received = |train: bool, test: bool| {
@@ -947,7 +945,6 @@ fn an_element_within_an_element_is_withheld_with_either_member() {
 /// its position and both elements, and names the second vector; the two sizes
 /// where one ends before a difference; and neither element where a field is
 /// `sensitive` or values are hidden, nor a size of a `sensitive` one.
-/// spec: R8/class-system#validation-messages
 #[test]
 fn a_failed_comparison_of_two_vectors_states_their_first_difference() {
     let val = |n: &str| json!({"val": [n]});
@@ -1084,7 +1081,6 @@ fn a_failed_comparison_of_two_vectors_states_their_first_difference() {
 /// A failed `==` of the types of two tables' columns states the first column
 /// that differs by both types, and a factor's levels by their number where the
 /// column is `sensitive` or values are hidden.
-/// spec: R8/class-system#validation-messages
 #[test]
 fn a_failed_comparison_of_column_types_states_both_types() {
     let received = |sensitive: bool, hidden: bool| {

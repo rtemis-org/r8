@@ -1,17 +1,16 @@
 //! The messages of declarations: a type, a trait, a generic, a method, an
 //! impl, a host class, a typed function, and a dispatched position that its
 //! call declares otherwise than R8 takes it.
-//!
-//! spec: R8/cleanup#typed-messages
 
 use super::{
-    Fact, FactError, FactProblem, FactSource, GivenName, Source, messages, named_argument,
-    string_literal,
+    Fact, FactError, FactProblem, FactSource, GivenName, Message, ReceivedClause, Requirement,
+    Source, Wording, messages, named_argument, string_literal,
 };
 use crate::diagnostic::call::{
     CallExpr, assign, call, elided, function_literal, hole, logical, method, short_name,
     type_object, variable,
 };
+use crate::diagnostic::facts::entry_of;
 use crate::diagnostic::{Diagnostic, Suggestion, one_line};
 use crate::problem::{Syntax, and_list, listed_names};
 
@@ -21,7 +20,10 @@ messages! {
         /// The generic's name.
         label: String,
     }
-    |m, s| format!("The method of `{}` is a function.", m.label);
+    |m, s| Requirement {
+        subject: format!("The method of `{}`", m.label),
+        ..Requirement::must_be(s, "", "a function")
+    };
 
     /// A generic takes a name that R8 holds for itself and its standard
     /// traits.
@@ -173,10 +175,11 @@ messages! {
         /// The most arguments a generic dispatches on.
         max_dispatch: i64,
     }
-    |m, s| format!(
-        "`{}` dispatches on at most {} arguments.",
-        m.label, m.max_dispatch
-    );
+    |m, s| Requirement {
+        verb: "name",
+        ..Requirement::must_be(s, "dispatch", format!("at most {} arguments", m.max_dispatch))
+            .with_clause(ReceivedClause::Counted)
+    };
 
     /// A replacement generic dispatches on an argument other than its first.
     ReplacementGenericDispatch = "replacement_generic_dispatch" {
@@ -190,11 +193,22 @@ messages! {
 
     /// The argument `class` of a host class is not one class name.
     HostClassClassInvalid = "host_class_class_invalid" {}
-    |m, s| "`class` is a class name, a string such as \"data.frame\".".to_string();
+    |m, s| Requirement::must_be(
+        s,
+        "class",
+        format!("one string, the name of a class, such as {}", string_literal(s, "data.frame"))
+    );
 
     /// The argument `package` of a host class is not one package name.
     HostClassPackageInvalid = "host_class_package_invalid" {}
-    |m, s| "`package` is a package name, or \"\" for an S3 class of no package.".to_string();
+    |m, s| Requirement::must_be(
+        s,
+        "package",
+        format!(
+            "one string, the name of a package, or {} for a class of no package",
+            string_literal(s, "")
+        )
+    );
 
     /// A host class names a class of R8.
     HostClassR8Value = "host_class_r8_value" {}
@@ -209,9 +223,10 @@ messages! {
         /// The type's name.
         name: String,
     }
-    |m, s| format!(
-        "`extends` of `{}` is an R8 struct type, such as `extends = Range`.",
-        m.name
+    |m, s| Requirement::must_be(
+        s,
+        "extends",
+        format!("a struct type, such as {}", named_argument(s, "extends", &type_object("Range")))
     );
 
     /// A struct type gives `defaults` without the type it extends.
@@ -226,7 +241,11 @@ messages! {
 
     /// The argument `typed` is neither `"mixed"` nor `"strict"`.
     TypedInvalid = "typed_invalid" {}
-    |m, s| "`typed` is \"mixed\" or \"strict\".".to_string();
+    |m, s| Requirement::must_be(
+        s,
+        "typed",
+        format!("{} or {}", string_literal(s, "mixed"), string_literal(s, "strict"))
+    );
     /// A type's name is not an R8 name.
     TypeNameInvalid = "type_name_invalid" {
         /// The name given.
@@ -234,50 +253,49 @@ messages! {
         /// A type name of the kind declared.
         example: String,
     }
-    |m, s| format!(
-        "A type name is an R8 name, such as {}{}.",
-        string_literal(s, &m.example),
-        // A qualified example states the reason of a qualified name.
-        if m.example.contains("::") { m.name.why_not_qualified() } else { m.name.why_not() }
-    );
+    |m, s| {
+        // A qualified example states the form of a qualified name.
+        if m.example.contains("::") {
+            let example = string_literal(s, &m.example);
+            Requirement::must_be(
+                s,
+                "name",
+                format!("one string, a namespace and the name of a type, such as {example}")
+            )
+            .with_clause(m.name.clause(s))
+        } else {
+            m.name.required(s, &m.example)
+        }
+    };
 
     /// A trait's name is not an R8 name.
     TraitNameInvalid = "trait_name_invalid" {
         /// The name given.
         name: GivenName,
     }
-    |m, s| format!(
-        "A trait name is an R8 name, such as {}{}.",
-        string_literal(s, "Fit"),
-        m.name.why_not()
-    );
+    |m, s| m.name.required(s, "Fit");
 
     /// A typed function's name is not an R8 name.
     FunctionNameInvalid = "function_name_invalid" {
         /// The name given.
         name: GivenName,
     }
-    |m, s| format!(
-        "A function's name is an R8 name, such as {}{}.",
-        string_literal(s, "clip"),
-        m.name.why_not()
-    );
+    |m, s| m.name.required(s, "clip");
 
     /// A generic's name is neither a trait's name nor one followed by `<-`.
     GenericNameInvalid = "generic_name_invalid" {
         /// The name given, without `<-`.
         base: GivenName,
     }
-    |m, s| format!(
-        "A generic's name follows the rule of trait names in {}: a letter, then letters, digits, or underscores, such as {}, or such a name followed by `<-` for a replacement generic{}.",
-        s.function("R8::new_trait"),
-        string_literal(s, "describe"),
-        m.base.why_not()
-    );
+    |m, s| {
+        let r = m.base.required(s, "describe");
+        let expected = format!("{}, and `<-` after it for a replacement generic", r.expected);
+        Requirement { expected, ..r }
+    };
 
     /// The argument `description` is not one string.
     DescriptionInvalid = "description_invalid" {}
-    |m, s| "`description` is one string.".to_string();
+    |m, s| Requirement::must_be(s, "description", "one string");
 
     /// A declaration names a stale type, as the type of a `subtype()` or as the
     /// parent of a struct.
@@ -395,7 +413,7 @@ messages! {
 
     /// A trait method takes the name of an S4 generic whose dispatch reaches
     /// no S3 method, such as `methods::show`; the pair of
-    /// `implement_generic_s4`. spec: R8/class-system#traits-equality-and-conformance-in-r
+    /// `implement_generic_s4`.
     TraitGenericS4 = "trait_generic_s4" {
         /// The method's name.
         method: String,
@@ -409,11 +427,10 @@ messages! {
 
     /// The type given to `implement()` is no type object and no class.
     ImplementTypeInvalid = "implement_type_invalid" {}
-    |m, s| format!(
-        "`type` is an R8 type object or a class: a string such as {}, {}, or an S4 class object.",
-        string_literal(s, "data.frame"),
-        s.function("R8::host_class")
-    );
+    |m, s| Requirement {
+        subject: type_of_implement(s),
+        ..Requirement::must_be(s, "", a_type_or_class(s))
+    };
 
     /// A dispatched position names no type object and no class.
     DispatchedPositionInvalid = "dispatched_position_invalid" {}
@@ -588,11 +605,11 @@ messages! {
 
     /// `type_subtype()` is given a trait.
     SubtypeOfTrait = "subtype_of_trait" {}
-    |m, s| format!(
-        "{} takes a struct type object; any implementor of a trait is {} of the trait.",
-        s.function("R8::subtype"),
-        s.function("R8::dyn")
-    );
+    |m, s| Requirement::must_be(s, "struct", "a struct type"),
+    suggests [Suggestion::call(
+        call("R8::dyn", &[("", hole("trait"))]),
+        "declares a value of any type that implements the trait",
+    )];
 
     /// `type_dyn()` is given a generic that dispatches on several arguments.
     DynGenericDispatch = "dyn_generic_dispatch" {
@@ -601,23 +618,17 @@ messages! {
         /// The number of its dispatched arguments.
         n: i64,
     }
-    |m, s| format!(
-        "{} of a generic holds a value with a method of it; `{}` dispatches on {} arguments, so no single value has one.",
-        s.function("R8::dyn"),
-        m.method,
-        m.n
-    );
+    |m, s| Requirement::must_be(s, "trait", "a generic that dispatches on one argument")
+        .with_clause(ReceivedClause::Separate(format!("`{}` dispatches on {}", m.method, m.n)));
 
     /// `type_dyn()` is given an enum.
     DynOfEnum = "dyn_of_enum" {
         /// The enum's qualified name.
         name: String,
     }
-    |m, s| format!(
-        "{} takes a trait object; `{}` is an enum, a closed set of variants: use it as the field type.",
-        s.function("R8::dyn"),
-        m.name
-    );
+    |m, s| Requirement::must_be(s, "trait", "a trait or a generic")
+        .with_clause(ReceivedClause::Words(format!("the enum type `{}`", m.name))),
+    suggests [format!("write `{}` itself as the field type", short_name(&m.name))];
 
     /// A newtype variant holds a struct of another namespace than its enum's.
     VariantStructForeign = "variant_struct_foreign" {
@@ -707,10 +718,14 @@ messages! {
         /// The generic or the trait method.
         label: String,
     }
-    |m, s| format!(
-        "`dispatch` names the arguments of `{}` it dispatches on, distinct names such as {}.",
-        m.label,
-        s.call(&vec!["x", "y"].into())
+    |m, s| Requirement::must_be(
+        s,
+        "dispatch",
+        format!(
+            "names of arguments of `{}`, each given once, such as {}",
+            m.label,
+            s.call(&vec!["x", "y"].into())
+        )
     );
 
     /// A host class is written as a qualified name, `pkg::Class`.
@@ -813,25 +828,21 @@ messages! {
     /// An enum's variants are not all named.
     VariantsUnnamed = "variants_unnamed" {}
     |m, s| format!(
-        "An enum has named variants: {}.",
-        named_argument(s, "Name", &call("R8::variant", &[("", elided())]))
+        "`variants` must hold at least one variant, by its name, as in `{}`.",
+        s.call(&call("list", &[("Name", call("R8::variant", &[("", elided())]))]))
     );
 
     /// `type_dyn()` is given neither a trait object nor a generic.
     DynOfInvalid = "dyn_of_invalid" {}
-    |m, s| format!(
-        "{} takes a trait object, such as {}, or a generic of one dispatched argument.",
-        s.function("R8::dyn"),
-        s.call(&call("R8::dyn", &[("", type_object("Planar"))]))
+    |m, s| Requirement::must_be(
+        s,
+        "trait",
+        "a trait or a generic that dispatches on one argument"
     );
 
     /// `type_subtype()` is given no struct type object.
     SubtypeOfInvalid = "subtype_of_invalid" {}
-    |m, s| format!(
-        "{} takes a struct type object, such as {}.",
-        s.function("R8::subtype"),
-        s.call(&call("R8::subtype", &[("", type_object("Interval"))]))
-    );
+    |m, s| Requirement::must_be(s, "struct", "a struct type");
 
     /// `type_table()` is given a name as its first argument.
     TypeTableNamed = "type_table_named" {
@@ -863,11 +874,12 @@ messages! {
         /// The struct's qualified name.
         name: String,
     }
-    |m, s| format!(
-        "{} takes a trait, as Rust's `dyn` does; a struct and the structs that extend it are {}.",
-        s.function("R8::dyn"),
-        s.call(&call("R8::subtype", &[("", type_object(&m.name))]))
-    );
+    |m, s| Requirement::must_be(s, "trait", "a trait or a generic")
+        .with_clause(ReceivedClause::Words(format!("the struct type `{}`", m.name))),
+    suggests [Suggestion::call(
+        call("R8::subtype", &[("", type_object(&m.name))]),
+        format!("declares a value of `{}` or of a struct that extends it", short_name(&m.name)),
+    )];
 
     /// `type_matrix()` is given a struct as its element type.
     MatrixOfStruct = "matrix_of_struct" {
@@ -1053,11 +1065,7 @@ messages! {
         /// The kind of the declaration.
         owner_kind: MembersOwner,
     }
-    |m, s| format!(
-        "`{}` of {} is a named list.",
-        m.what,
-        m.owner_kind.text(m.owner.as_deref())
-    );
+    |m, s| Requirement::must_be(s, &m.what, "a named list");
 
     /// A list of a declaration's members has a member without a name.
     MembersUnnamed = "members_unnamed" {
@@ -1068,12 +1076,11 @@ messages! {
         /// The kind of the declaration.
         owner_kind: MembersOwner,
     }
-    |m, s| format!(
-        "Every member of `{}` of {} is named: {}.",
-        m.what,
-        m.owner_kind.text(m.owner.as_deref()),
-        s.call(&call("base::list", &[("name", elided())]))
-    );
+    |m, s| Requirement {
+        verb: "have",
+        ..Requirement::must_be(s, &m.what, "a name for every element")
+            .with_clause(ReceivedClause::OfElement("has no name".to_string()))
+    };
 
     /// A list of a declaration's members names a member twice.
     MembersNamedTwice = "members_named_twice" {
@@ -1087,10 +1094,13 @@ messages! {
         dup: Vec<String>,
     }
     |m, s| format!(
-        "`{}` of {} names `{}` twice.",
+        "`{}` of {} must name each element once; {} given twice.",
         m.what,
         m.owner_kind.text(m.owner.as_deref()),
-        m.dup.join("`, `")
+        match m.dup.as_slice() {
+            [one] => format!("`{one}` is"),
+            dup => format!("`{}` are", dup.join("`, `")),
+        }
     );
 
     /// A value was made under another declaration of its type than the
@@ -1126,7 +1136,12 @@ messages! {
         /// The dispatched arguments of its method.
         dispatch: Vec<String>,
     }
-    |m, s| impl_targets_text(s, "`target` is the type of a trait of one dispatched argument", &m.name, &m.dispatch);
+    |m, s| format!(
+        "`target` is the type of a trait of one dispatched argument; `{}` dispatches on `{}`: {} names a type for each dispatched argument that the impl specializes.",
+        m.name,
+        m.dispatch.join("` and `"),
+        s.call(&impl_targets_call(&m.name, &m.dispatch))
+    );
 
     /// `targets` of `impl()` of a trait method that dispatches on several
     /// arguments is not a named list of types.
@@ -1136,7 +1151,18 @@ messages! {
         /// The dispatched arguments of its method.
         dispatch: Vec<String>,
     }
-    |m, s| impl_targets_text(s, "`targets` is a named list of types", &m.name, &m.dispatch);
+    |m, s| Requirement::must_be(
+        s,
+        "targets",
+        format!(
+            "a named list of types, one for each of `{}`",
+            m.dispatch.join("` and `")
+        )
+    ),
+    suggests [Suggestion::call(
+        impl_targets_call(&m.name, &m.dispatch),
+        "names a type for each dispatched argument",
+    )];
 
     /// `impl()` of a trait method that dispatches on one argument is given
     /// `targets`.
@@ -1151,7 +1177,7 @@ messages! {
             "`targets` names the types of several dispatched arguments; `{}` dispatches on `{}` alone",
             m.name, m.dispatch
         );
-        impl_target_text(s, &lead, &m.name)
+        format!("{lead}: {} implements it for `Type`.", s.call(&impl_target_call(&m.name)))
     };
 
     /// `target` of `impl()` is not a type.
@@ -1159,7 +1185,8 @@ messages! {
         /// The trait's qualified name.
         name: String,
     }
-    |m, s| impl_target_text(s, "`target` is one R8 type object or a class", &m.name);
+    |m, s| Requirement::must_be(s, "target", a_type_or_class(s)),
+    suggests [Suggestion::call(impl_target_call(&m.name), "implements it for `Type`")];
 
     /// A method's formals differ from its generic's parameters.
     MethodFormals = "method_formals" {
@@ -1378,7 +1405,6 @@ messages! {
     /// method may be defined there, and loading it is the suggestion; where it
     /// is loaded, the method is gone, and the impl defines it. A class that
     /// states no package gets both.
-    /// spec: R8/class-system#traits-equality-and-conformance-in-r
     HostMethodMissing = "host_method_missing" {
         /// The class.
         class_name: String,
@@ -1428,7 +1454,6 @@ messages! {
     /// that is no field in scope, no typed parameter, or no column of the
     /// table, which may be a variable of the caller, adds `val(name)`. Each
     /// fact but `qname` holds one element for each problem.
-    /// spec: R8/class-system#rules
     DeclarationFailed = "declaration_failed" {
         /// The declaration's qualified name.
         qname: String,
@@ -1520,9 +1545,6 @@ messages! {
     |m, s| {
         let what = copied(&m.source);
         let a = if m.kind.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" };
-        if m.arg == "like" {
-            return format!("`like` of `{}` is a table type; {what} is {a} {}.", m.name, m.kind);
-        }
         let takes = match (m.arg.as_str(), m.kind.as_str()) {
             ("columns", "table") => {
                 format!(", which {} takes as `like`", s.function("R8::new_table_type"))
@@ -1530,7 +1552,13 @@ messages! {
             ("fields", "struct") => ", and `extends` gives a new struct its fields".to_string(),
             _ => String::new(),
         };
-        format!("`{}` of `{}` is a named list; {what} is {a} {}{takes}.", m.arg, m.name, m.kind)
+        match m.arg.as_str() {
+            "like" => format!("`like` of `{}` is a table type; {what} is {a} {}.", m.name, m.kind),
+            arg => format!(
+                "`{arg}` of `{}` is a named list; {what} is {a} {}{takes}.",
+                m.name, m.kind
+            ),
+        }
     };
 
     /// `like` of `new_table_type()` holds rules that the call does not
@@ -1607,49 +1635,88 @@ fn copied(source: &Option<String>) -> String {
         .map_or_else(|| "the type object".to_string(), |q| format!("`{q}`"))
 }
 
-/// The text of an impl of a trait method that dispatches on several
-/// arguments, given `target` or `targets` that is not a named list of types:
-/// `lead`, then the call that names a type for each dispatched argument.
-fn impl_targets_text(s: &dyn Syntax, lead: &str, name: &str, dispatch: &[String]) -> String {
+/// The empty text given as a type of an impl, a class without a name, of the
+/// code of the class of `host_class()`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(crate) struct PositionClassEmpty {
+    /// The argument of `impl()` that holds it, `target` or `targets`.
+    pub(crate) argument: Option<&'static str>,
+    /// Whether `implement()` holds it, which takes its types without a name.
+    pub(crate) implement: bool,
+    /// The dispatched argument whose type it is, the argument that a call of
+    /// another function names.
+    pub(crate) dispatched: Option<String>,
+}
+
+impl Message for PositionClassEmpty {
+    fn key(&self) -> &'static str {
+        "host_class_class_invalid"
+    }
+    fn text(&self, s: &dyn Syntax) -> String {
+        self.requirement(s).map_or_else(String::new, |r| r.text(s))
+    }
+    fn requirement(&self, s: &dyn Syntax) -> Option<Requirement> {
+        let subject = match (self.argument, &self.dispatched) {
+            (Some("targets"), Some(d)) => format!("`{}`", entry_of("targets", d, s)),
+            (Some(a), _) => s.name(a),
+            (None, _) if self.implement => type_of_implement(s),
+            (None, d) => s.name(d.as_deref().unwrap_or("type")),
+        };
+        let required = Requirement::must_be(s, "", a_type_or_class(s));
+        let clause = ReceivedClause::Words(format!("the text {}", string_literal(s, "")));
+        Some(Requirement {
+            subject,
+            clause,
+            ..required
+        })
+    }
+}
+
+/// The type of a call of `implement()`, which takes it without a name.
+fn type_of_implement(s: &dyn Syntax) -> String {
+    format!("The type given to {}", s.function("R8::implement"))
+}
+
+/// What a position of an impl must be: an R8 type, or the name of a class.
+fn a_type_or_class(s: &dyn Syntax) -> String {
+    format!(
+        "one R8 type or a class, such as {}",
+        string_literal(s, "data.frame")
+    )
+}
+
+/// The call of an impl of the trait `name` that names a type for each of the
+/// dispatched arguments `dispatch`.
+fn impl_targets_call(name: &str, dispatch: &[String]) -> CallExpr {
     let targets: Vec<(&str, CallExpr)> = dispatch
         .iter()
         .zip(["A", "B", "C"])
         .map(|(d, t)| (d.as_str(), type_object(t)))
         .collect();
-    format!(
-        "{lead}; `{name}` dispatches on `{}`: {} names a type for each dispatched argument that the impl specializes.",
-        dispatch.join("` and `"),
-        s.call(&call(
-            "R8::impl",
-            &[
-                ("", type_object(name)),
-                ("targets", call("list", &targets)),
-                ("methods", elided()),
-            ]
-        ))
+    call(
+        "R8::impl",
+        &[
+            ("", type_object(name)),
+            ("targets", call("list", &targets)),
+            ("methods", call("list", &[("", elided())])),
+        ],
     )
 }
 
-/// The text of an impl of a trait method that dispatches on one argument,
-/// given `targets` or a `target` that is not a type: `lead`, then the call
-/// that implements it for one type.
-fn impl_target_text(s: &dyn Syntax, lead: &str, name: &str) -> String {
-    format!(
-        "{lead}: {} implements it for `Type`.",
-        s.call(&call(
-            "R8::impl",
-            &[
-                ("", type_object(name)),
-                ("target", type_object("Type")),
-                ("methods", elided()),
-            ]
-        ))
+/// The call of an impl of the trait `name` for one type.
+fn impl_target_call(name: &str) -> CallExpr {
+    call(
+        "R8::impl",
+        &[
+            ("", type_object(name)),
+            ("target", type_object("Type")),
+            ("methods", call("list", &[("", elided())])),
+        ],
     )
 }
 
 /// A stale type as a message names it: a type whose parent has changed since the
 /// type was declared, or whose parent is stale itself.
-/// spec: R8/class-system#inheritance
 pub(crate) struct StaleNames<'a> {
     /// The type's qualified name.
     pub(crate) type_name: &'a str,
@@ -1800,7 +1867,6 @@ impl WordHolder {
     /// `(name, whether R8's is a function, corrected call) -> suggestion`: R8's
     /// function or trait `name` in place of the one that the refused call finds
     /// here: the corrected call, or, without one, the qualified name.
-    /// spec: rule r8-words-in-r8-calls
     pub fn hint(&self, name: &str, function: bool, call: Option<CallExpr>) -> Suggestion {
         let (word, noun, purpose) = match function {
             true => ([name, "()"].concat(), "function", "call R8's function"),
@@ -1827,7 +1893,6 @@ pub enum HintedWords {
 /// suggestion [`WordHolder::hint()`], each of an argument that is plain code of
 /// the host or in which the host does not look for R8's words; `function` is the
 /// one whose argument that is, where others that raise the code look for them.
-/// spec: rule r8-words-in-r8-calls
 pub fn hinted_argument(code: &str) -> Option<(&'static str, Option<&'static str>, HintedWords)> {
     Some(match code {
         "dyn_of_invalid" | "not_trait" => ("trait", None, HintedWords::Trait),
@@ -1905,7 +1970,6 @@ fn dispatched_argument(trait_name: &str, method: &str) -> String {
 /// `(refusal, trait, method) -> refusal`: the refusal of a value that is an
 /// argument of a call dispatched on it, which a line after those of the refusal
 /// states with the trait and the method.
-/// spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
 pub fn refused_at_dispatch(mut d: Diagnostic, trait_name: &str, method: &str) -> Diagnostic {
     let line = format!("  in an {}", dispatched_argument(trait_name, method));
     d.detail = Some(match d.detail {

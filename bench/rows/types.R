@@ -7,7 +7,6 @@
 # "memory": the memory 100 declarations add, over 100, in R (gc() cell
 # counts) and, for R8, in Rust (the counting allocator of the build with
 # the feature `alloc-stats`, r8_alloc_stats()); run.R runs it on that build.
-# spec: R8/class-system#benchmark-against-rs-class-systems
 
 source(file.path(Sys.getenv("R8_BENCH_DIR", "bench"), "rows", "common.R"))
 for (p in system_packages(SYSTEM)) suppressPackageStartupMessages(library(p, character.only = TRUE))

@@ -14,7 +14,6 @@
 //! load. When the outer load fails, the registry returns to the state before
 //! both, so the outer load lists the packages that ended within it, which
 //! `r8register()` registers again.
-//! spec: R8/class-system#packages
 
 use std::cell::RefCell;
 

@@ -2,8 +2,6 @@
 //! R8's functions or an option, whose facts the host reads where the value is
 //! refused, and which the record states after the suggestions that the
 //! problems decide ([`super::record()`]).
-//!
-//! spec: R8/cleanup#typed-messages
 
 use crate::diagnostic::Suggestion;
 use crate::diagnostic::call::{CallExpr, call, member, reference};
@@ -18,7 +16,6 @@ use crate::validate::ValueError;
 /// words read, which the core words through the host's [`Syntax`]. Its calls
 /// refer to the arguments of the failed call ([`reference()`]), for which a
 /// host writes the caller's expressions.
-/// spec: R8/cleanup#typed-messages
 #[derive(Debug, Clone, PartialEq)]
 pub enum SiteSuggestion {
     /// The option `r8.n_threads`, which sets the default threads of R8's
@@ -224,7 +221,6 @@ impl SiteSuggestion {
 /// The facts of a refused argument that the suggestions of its site read,
 /// which a host reads from the value given after the refusal, so that a
 /// value that passes costs nothing.
-/// spec: R8/cleanup#typed-messages
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct GivenArgument {
     /// The value as a logical of one element, `None` for another value or a
@@ -263,7 +259,6 @@ const MOST_COLUMNS_AT: usize = 8;
 /// assignment by name; for `column_names` given as numbers, the names of the
 /// columns of `of` (`x` where it is `None`) at those positions; and for
 /// `missing_codes` and `texts_by_column` given as numbers, their texts.
-/// spec: R8/cleanup#typed-messages
 pub fn argument_suggestions(
     key: &str,
     argument: &str,
@@ -333,7 +328,6 @@ fn codes_of(given: &GivenArgument) -> Option<Vec<String>> {
 /// threads where a problem is of `n_threads`, and the call with the
 /// `calc()` in its list of entries where a problem is of `by` and `by`
 /// received a `calc()` (`by_calc`).
-/// spec: R8/cleanup#typed-messages
 pub fn call_suggestions(
     function: &QualifiedName,
     errors: &[ValueError],
@@ -365,7 +359,6 @@ pub fn call_suggestions(
 /// are from one to eight positions, each a whole number from 1 whose column
 /// `name_at` gives (`name_at(1)` is the first column's name); `None`
 /// otherwise.
-/// spec: R8/cleanup#typed-messages
 pub fn columns_at(
     parameter: &str,
     positions: &CallExpr,
@@ -399,7 +392,6 @@ pub fn columns_at(
 /// rules over the arguments of `function` that `errors` break: for
 /// `rownames_both` of `R8::to_raven`, the call that keeps the row names in
 /// the column `rownames_to`, the string given to it.
-/// spec: R8/cleanup#typed-messages
 pub fn rule_suggestions(
     function: &str,
     errors: &[ValueError],

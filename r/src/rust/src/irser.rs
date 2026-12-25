@@ -11,7 +11,6 @@
 //! R's protection stack, released in the order the lists were opened, and
 //! each value is stored into its protected parent as soon as it is written,
 //! so that no unprotected value outlives the next allocation.
-//! spec: R8/class-system#declaring-types-in-r
 
 use std::fmt;
 
@@ -67,7 +66,6 @@ pub(crate) fn to_r<T: Serialize + ?Sized>(x: &T) -> std::result::Result<Robj, Er
 /// (`rtemis_r8::ir::json::forms`), each default written by its type against
 /// `lookup`, such as the registry's snapshot. A default of a type that
 /// `lookup` does not hold, where its form needs the type, is an error.
-/// spec: R8/class-system#ir-document
 pub(crate) fn declaration_to_r<T: Mirrored>(
     x: &T,
     lookup: &dyn TypeLookup,
@@ -276,7 +274,7 @@ impl ser::Serializer for Ser {
 
     /// R's lists are a host's form: an integer is an integer vector and a
     /// double a double vector, so a number keeps its kind where no declared
-    /// type decides it. spec: R8/class-system#ir-document
+    /// type decides it.
     fn is_human_readable(&self) -> bool {
         false
     }

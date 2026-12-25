@@ -5,7 +5,6 @@
 # Fields of a `Probe` value: construction, reading, defaults, problems,
 # replacement, equality, and r8conform(), for R-stored and Rust-stored
 # values alike (helper-conformance.R).
-# spec: R8/class-system#conformance-tests
 
 test_that("a value constructs and reads each field", {
   p <- conformance_provider()

@@ -4,7 +4,6 @@
 
 # The plan of a call of a table function before it runs: its stages, where
 # each runs, the typed functions it would call, and its flowchart.
-# spec: R8/raven#plans
 
 declared <- function(expr) {
   op <- options(r8.namespace = "plans")

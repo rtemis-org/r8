@@ -23,7 +23,6 @@ pub const ABI_VERSION: u32 = 1;
 // package built against another layout of the header is refused before a
 // member is read; the declaration record of an exports table refuses a
 // package of another release of `rtemis-r8` (`record::reads_writer()`).
-// spec: R8/class-system#c-interface
 
 /// The size of [`CallInputs`].
 pub const CALL_INPUTS_SIZE: usize = std::mem::size_of::<CallInputs>();
@@ -57,7 +56,6 @@ pub const UNWIND: Status = 2;
 /// value, or one whose codec has another module); the caller reads the
 /// value's fields by name. A protocol signal of R8's C interface, which
 /// directs the caller's next operation and is no entry of the catalog.
-/// spec: R8/cleanup#the-catalog
 pub const CODE_STATE_NOT_LENT: &str = "state_not_lent";
 /// `R8_CODE_DECLARATION_NOT_PINNED`: R8 holds no declaration of the named
 /// type that the calling module was compiled against; the caller gives it
@@ -101,8 +99,6 @@ impl Error {
     /// NUL-terminated. Every Rust fill of an `R8Error` (R8's services, the
     /// reader, and `rtemis-r8-api`) writes through it, so one text gives the
     /// same bytes whichever side fills it.
-    ///
-    /// spec: R8/class-system#c-interface
     pub fn fill(&mut self, code: &str, message: &str) {
         fill_text(&mut self.code, code);
         fill_text(&mut self.message, message);
@@ -115,8 +111,6 @@ impl Error {
     /// thread for [`take_if_matches()`], in place of a record kept before. A
     /// service calls it on its error path alone, so a call that succeeds
     /// keeps no record.
-    ///
-    /// spec: R8/class-system#c-interface
     pub fn fill_record(
         &mut self,
         d: crate::diagnostic::Diagnostic,
@@ -133,8 +127,6 @@ impl Error {
     /// protocol signal), which construction, a
     /// write, a read, and `r8upcast()` raise. Each part is read up to its
     /// NUL, and a byte that is not UTF-8 reads as U+FFFD.
-    ///
-    /// spec: R8/cleanup#the-catalog
     pub fn refusal(&self, s: &dyn crate::problem::Syntax) -> crate::diagnostic::Diagnostic {
         if let Some(d) = take_if_matches(self, s) {
             return *d;
@@ -169,8 +161,6 @@ thread_local! {
 /// and message raises R8's record. [`Error::fill()`] leaves the record kept,
 /// since a package that returns the service's report copies it through its
 /// own fill.
-///
-/// spec: R8/class-system#c-interface
 pub fn take_if_matches(
     report: &Error,
     s: &dyn crate::problem::Syntax,

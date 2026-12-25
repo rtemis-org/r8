@@ -4,8 +4,6 @@
 //! An option is read at each call; an environment variable gives the value that
 //! R8 read when it loaded (`r8_read_environment()`), which each call checks
 //! against the setting's type.
-//!
-//! spec: R8/class-system#settings
 
 use std::cell::RefCell;
 use std::ffi::CString;

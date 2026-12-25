@@ -10,7 +10,6 @@
 //! argument. A parameter without a type, and one of any other type, is
 //! `r8::Sexp`, an R value; `...` is `r8::Dots`. A declared constraint and a
 //! rule are written as a comment, since R8 checks them before the body runs.
-//! spec: R8/class-system#typed-functions
 
 use crate::ir::notation::notation;
 use crate::ir::{FieldType, FunctionDef, ReturnType, RuleDef};

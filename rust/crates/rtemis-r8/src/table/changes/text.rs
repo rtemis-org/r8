@@ -11,8 +11,6 @@
 //! the value and the declarations of R8's types, and Python's binding would
 //! pass its own view of the same value with the same declarations and its
 //! options of a print ([`LayoutOptions`]).
-//!
-//! spec: R8/io#a-dry-run-of-a-call
 
 use std::borrow::Cow;
 
@@ -652,7 +650,7 @@ fn rule_name(r: &RuleKept) -> String {
 /// column of `y`, and the rules of `y` are on a line of their own, `not in
 /// the result`. The join's caller reads `y_dropped` from the columns: a
 /// column of `y` is `dropped` only in a semi and an anti join, which drop
-/// every column of `y`, keys included (spec: R8/joins#the-dry-run).
+/// every column of `y`, keys included.
 fn rules_lines(rules: &[RuleKept], y_dropped: bool, options: &LayoutOptions) -> Vec<Line> {
     let kept: Vec<String> = rules
         .iter()

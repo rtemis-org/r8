@@ -12,7 +12,6 @@
 //! new value; a pattern, and the rules of a table type, compile once, with
 //! their type, and the rules of a table field with its object; and the types
 //! of a `.r8d` file compile once, over the file's lookup.
-//! spec: R8/class-system#validation
 
 mod common;
 

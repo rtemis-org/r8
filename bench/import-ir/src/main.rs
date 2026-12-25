@@ -9,7 +9,6 @@
 //! pass: `all`, every document; `rules`, the documents that hold an
 //! invariant; and `parse`, the parse of every document's text into a JSON
 //! tree alone, which every reader of the text pays.
-//! spec: R8/cleanup#the-import-of-ir-documents
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;

@@ -4,8 +4,6 @@
 
 # The text of values at the console: the layout of a value without a method
 # of its own, colors, and the output types.
-#
-# spec: R8/class-system#text-output
 
 gbm_types <- function() {
   declare_in("demo", {

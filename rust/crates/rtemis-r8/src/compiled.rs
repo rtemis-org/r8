@@ -10,7 +10,6 @@
 //! and read without a lock after it. A change of the declarations makes a new
 //! snapshot, whose set starts empty, so a compiled type never outlives the
 //! declarations it was compiled from.
-//! spec: R8/class-system#validation
 
 use std::sync::{Arc, OnceLock};
 
@@ -340,7 +339,6 @@ impl Snapshot {
     /// [`crate::ir::dispatch::impls_by_namespace`] gives them. The first
     /// call after a change of the declarations indexes the impls of every
     /// trait, and a later one reads the impls of `tr` alone.
-    /// spec: R8/class-system#multiple-dispatch
     pub fn trait_impls(&self, tr: &QualifiedName) -> impl Iterator<Item = (&Name, &ImplDef)> {
         let index = self.impls.get_or_init(|| {
             let mut index = ImplIndex::new();

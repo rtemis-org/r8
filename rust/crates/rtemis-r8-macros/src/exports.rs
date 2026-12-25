@@ -1,5 +1,4 @@
 //! `r8::exports!`: the exports table of a package's Rust code.
-//! spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
 
 use proc_macro2::{Span, TokenStream as Tokens};
 use quote::{format_ident, quote, quote_spanned};

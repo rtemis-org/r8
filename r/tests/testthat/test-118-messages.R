@@ -4,7 +4,6 @@
 
 # The messages of a value that does not satisfy its type: the subject in R syntax, the requirement, the value
 # found, the nearest name, hints for R objects, and the header.
-# spec: R8/class-system#validation-messages
 
 test_that("a constraint names the field in R, the requirement, and the value found", {
   declare_in("msgform", {
@@ -585,8 +584,8 @@ test_that("options(r8.show_values = FALSE) hides an object's text and a pivot's 
   expect_error(r8from_json(P, twice), "members 2 and 3 of an object")
 })
 
-# What holds in 0.7.0: step 5 of rust-tables refuses the loss of a mark. The whole
-# refusal hides the cells, those that a rule of the table's own reads included.
+# The whole refusal hides the cells, those that a rule of the table's own reads
+# included.
 test_that("a table with a sensitive column shows no cell in the refusal of its conversion", {
   t <- declare_in("tableconvert", {
     labs <- function(name, sensitive) {
@@ -630,7 +629,6 @@ test_that("a table with a sensitive column shows no cell in the refusal of its c
   }
 })
 
-# What holds in 0.7.0: step 5 of rust-tables gives each result the mark.
 test_that("a result of the type keeps a column's mark, and a raven holds none", {
   Labs <- declare_in(
     "tablemark",
@@ -1978,7 +1976,244 @@ test_that("a refusal names the side, the way to a value, and the document's writ
       one,
       "- the default of `v` must be one of the levels \"a\" or \"c\", not \"b\" [default_invalid]"
     )
-    several <- low(type_vec(type_integer(min = 1)), c(1L, 0L))
-    has(several, "- the default of `v` is invalid: `[[2]]` must be at least 1")
+    # A vector and a list of its elements name the element alike.
+    at <- "- element `[[2]]` of the default of `v` must be at least 1, not 0 [default_invalid]"
+    for (default in list(c(1L, 0L), list(1L, 0L))) {
+      has(low(type_vec(type_integer(min = 1)), default), at)
+    }
+    has(
+      low(type_vec(type_double(), unique = TRUE), c(1, 2, 1)),
+      "must hold each value once; 1 appears more than once, first again at `[[3]]`"
+    )
+    # A requirement of the elements together is of the value that holds them.
+    twice <- low(type_btree_map(type_double()), list(a = 1, a = 2))
+    has(
+      twice,
+      "- the default of `v` must have distinct names; two elements are named `a` ["
+    )
+    twice <- low(type_index_map(type_double()), list(a = 1, a = 2))
+    has(
+      twice,
+      "must have distinct names; `names(v)[2]` repeats `names(v)[1]` ["
+    )
+    named <- low(type_btree_map(type_double()), list(a = 1, 2))
+    has(named, "- the default of `v` must have a name for every element [")
+    tall <- low(type_matrix(type = type_double(), nrow = 1), matrix(c(1, 2)))
+    has(tall, "- the default of `v` must have 1 row, as declared, not 2 [")
+    turned <- low(
+      type_array(type = type_double(), dim = c(1, 2)),
+      array(1, c(2, 1))
+    )
+    has(
+      turned,
+      "- the default of `v` must have the shape [1, 2], as declared, not [2, 1] ["
+    )
+    # A type whose values no declaration holds: the default is left out.
+    fit <- structure(list(), class = "lm")
+    tab <- type_table(columns = list(a = type_double()))
+    no_table <- paste0(
+      "- the field `v` must have no default, because its type is `type_table(...)`; ",
+      "leave `default` out, and give the table when the struct is built, ",
+      "or declare it as `optional(type_table(...))`, whose default is `NULL` ["
+    )
+    has(low(tab, data.frame(a = 1)), no_table)
+    no_object <- paste0(
+      "- the field `v` must have no default, because its type is `host_class(\"lm\")`; ",
+      "declare it as `optional(host_class(\"lm\"))`, leave `default` out, ",
+      "and give the object when the struct is built ["
+    )
+    has(low(host_class("lm"), fit), no_object)
+    # The suggested call keeps the package and the system of the class.
+    for (system in c("s3", "s4", "s7")) {
+      of <- host_class("Fit", package = "pk", system = system)
+      as_s <- if (system == "s3") "" else sprintf(', system = "%s"', system)
+      has(
+        said(new_struct("Low", fields = list(v = of))),
+        sprintf(
+          'must be declared as `optional(host_class("Fit", package = "pk"%s))`',
+          as_s
+        )
+      )
+    }
+    # The declarations that the two messages suggest.
+    kept <- new_struct(
+      "Kept",
+      fields = list(v = optional(host_class("lm")), t = optional(tab))
+    )
+    expect_null(kept()[["v"]])
+    expect_null(kept()[["t"]])
+    expect_identical(kept(v = fit)[["v"]], fit)
+    has(
+      low(optional(host_class("lm")), fit),
+      "- the field `v` must have no default other than `NULL`, because its type is `optional(host_class(\"lm\"))`; leave `default` out, "
+    )
+    has(
+      low(type_vec(tab), list(data.frame(a = 1))),
+      "- the default of `v` must hold no table; leave `default` out, "
+    )
+    has(
+      said(new_struct("Child", extends = kept, defaults = list(v = fit))),
+      "; leave `v` out of `defaults`, and give the object when the struct is built ["
+    )
+    has(
+      said(new_enum(
+        "E",
+        variants = list(
+          X = variant(
+            fields = list(v = field(tab, default = data.frame(a = 1)))
+          )
+        )
+      )),
+      ", and give the table when the variant is built, "
+    )
+    has(
+      said(new_table_type(
+        "T",
+        columns = list(v = column(host_class("lm"), default = 1))
+      )),
+      "or a factor type, such as type_factor(levels = c(\"a\", \"b\")), not `host_class(\"lm\")` ["
+    )
+    has(
+      low(type_semi_structured(), list(`$integer` = 1)),
+      "- the default of `v` must not be a list whose only name is `$integer`, which R8 keeps for its own use when it writes JSON; give the element another name ["
+    )
+    # A parameter states the same of its type; another expression is written
+    # in the body, by the missing value that the type admits.
+    of_n <- function(call) {
+      f <- eval(call("function", as.pairlist(list(n = call)), quote(n)))
+      said(new_function("f", f))
+    }
+    for (default in list(1, quote(data.frame(a = 1)))) {
+      has(
+        of_n(bquote(arg(
+          type_table(columns = list(a = type_double())),
+          .(default)
+        ))),
+        paste0(
+          "- the parameter `n` must have no default, because its type is `type_table(...)`; ",
+          "leave the default out, and give the table when the function is called, ",
+          "or declare it as `optional(type_table(...))`, whose default is `NULL` ["
+        )
+      )
+    }
+    has(
+      of_n(quote(arg(host_class("lm"), 1))),
+      "or declare it as `optional(host_class(\"lm\"))`, whose default is `NULL` ["
+    )
+    has(
+      of_n(quote(arg(optional(host_class("lm")), 1))),
+      "- the parameter `n` must have no default other than `NULL`, "
+    )
+    left_out <- new_function("left_out", function(n = arg(optional(tab))) n)
+    expect_null(left_out())
+    has(
+      of_n(quote(arg(type_double(), sqrt(2)))),
+      paste0(
+        "- the default of parameter `n` must be a constant, such as 1 or c(1, 2), ",
+        "not the expression `sqrt(2)`; write `arg(type, NULL, description = \"...\")`, ",
+        "and `if (is.null(n)) n <- sqrt(2)` in the body ["
+      )
+    )
+    has(
+      of_n(quote(arg(type_double(na = TRUE), sqrt(2)))),
+      "write `arg(type, NA, description = \"...\")`, and `if (is.na(n)) n <- sqrt(2)` in the body ["
+    )
+    decided <- new_function(
+      "decided",
+      function(n = arg(type_double(na = TRUE), NA, description = "The root.")) {
+        if (is.na(n)) {
+          n <- sqrt(2)
+        }
+        n
+      }
+    )
+    expect_identical(decided(), sqrt(2))
+    has(
+      said(params(x, n = field(type_double()))),
+      "must be a value, not `field(type_double())`, which declares a field; give the type in arg(), as in `n = arg(type_double())`."
+    )
+    # A host's class outside `optional()`: a field, a part, and a column.
+    has(
+      said(new_struct("Low", fields = list(v = host_class("lm")))),
+      paste0(
+        "- the field `v` must be declared as `optional(host_class(\"lm\"))`, ",
+        "because JSON holds no such object: r8to_json() writes `null`, ",
+        "and the field is `NULL` in a value read from it ["
+      )
+    )
+    expect_match(r8to_json(kept(v = fit)), '"v":null', fixed = TRUE)
+    expect_null(r8from_json(kept, r8to_json(kept(v = fit)))[["v"]])
+    inside <- " must not hold `host_class(\"lm\")` inside another type; "
+    has(
+      said(new_struct("Low", fields = list(v = type_vec(host_class("lm"))))),
+      paste0("- the type of `v`", inside)
+    )
+    has(
+      said(new_function(
+        "f",
+        function(x) x,
+        return_type = type_vec(host_class("lm"))
+      )),
+      paste0("- the return type", inside)
+    )
+    columns <- paste0(
+      "- column `v` must have an atomic type, such as type_double(), or a factor type, ",
+      "such as type_factor(levels = c(\"a\", \"b\")), not "
+    )
+    for (type in list(
+      list(host_class("lm"), "`host_class(\"lm\")` ["),
+      list(optional(host_class("lm")), "`optional(host_class(\"lm\"))` ["),
+      list(tab, "`type_table(...)` ["),
+      list(type_vec(type_double()), "`type_vec(type_double())` [")
+    )) {
+      told <- said(new_table_type("T", columns = list(v = type[[1L]])))
+      has(told, paste0(columns, type[[2L]]))
+      expect_no_match(told, "host_outside_option", fixed = TRUE)
+    }
+    # An argument of a few strings takes one of them exactly.
+    stored <- function(x) {
+      said(new_struct("Low", fields = list(v = type_double()), storage = x))
+    }
+    has(stored("ru"), '`storage` must be one of "r" or "rust", not "ru".')
+    has(stored(1), "`storage` must be a string, not a numeric vector.")
+    has(stored(NA), "`storage` must be a string, not NA.")
+    two <- stored(c("r", "rust"))
+    has(two, "`storage` must be one value, not length 2.")
+    has(two, "Received: length 2")
+    has(stored(NULL), '`storage` must be one of "r" or "rust", not NULL.')
+    expect_no_match(two, "type_vec", fixed = TRUE)
+    has(
+      said(new_enum("E", variants = list(X = variant()), storage = "x")),
+      '`storage` must be one of "r" or "rust", not "x".'
+    )
+    has(said(host_class("lm", system = "S3")), "`system` must be one of ")
+    has(
+      said(format(
+        r8explain(r8summarize(r, list(n = calc(sum(age))))),
+        form = "x"
+      )),
+      '`form` must be one of "text" or "mermaid", not "x".'
+    )
+    # A free-form value and the value of an extension read alike.
+    notes <- low(type_semi_structured(), list(k = c(1, 2)))
+    has(
+      notes,
+      "- element `[[\"k\"]]` of the default of `v` must be NULL, a list, "
+    )
+    has(
+      notes,
+      ", not a vector of 2 numbers; give `[[\"k\"]]` as a list of its items, with `as.list()`"
+    )
+    extended <- said(new_struct(
+      "Low",
+      fields = list(
+        v = field(type_double(), extensions = list("a:b" = list(k = Inf)))
+      )
+    ))
+    has(
+      extended,
+      "- field `v`: element `[[\"k\"]]` of the value of extension `a:b` must be NULL, a list, "
+    )
+    has(extended, ", not Inf [extension_value_invalid]")
   })
 })

@@ -14,8 +14,6 @@
 //! checks ([`Part`]): the declared columns whose types do not follow from those
 //! of the table, the rules of the type that the table does not hold, and the
 //! rules of the table that read a column whose type changes.
-//!
-//! spec: R8/class-system#conversion-to-a-table-type
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -124,7 +122,6 @@ pub struct ReplacedDescription {
 /// it does not: a bound, a set of values, a pattern, or the absence of missing
 /// cells. The type of a column that no declaration and no call stated, the
 /// default of its kind, states none.
-/// spec: R8/class-system#conversion-to-a-table-type
 #[derive(Debug, Clone, PartialEq)]
 pub struct Replaced {
     /// The qualified name of the type.

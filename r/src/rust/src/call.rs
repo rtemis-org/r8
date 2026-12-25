@@ -1,7 +1,5 @@
 //! Documents of a call of a typed function, and the JSON Schema of its
 //! arguments, over `rtemis_r8::call`.
-//!
-//! spec: R8/class-system#typed-functions
 
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
@@ -282,7 +280,6 @@ fn r8_rule_text(x: Robj) -> Result<String> {
 /// syntax), each branch of an `if` in braces; the `r8_refused` list of
 /// `rule_not_writable` for an expression that R's rule text reads back to no
 /// rule, which the R caller raises through `unwrap()`.
-/// spec: R8/cleanup#the-r-source-that-the-core-writes
 ///
 /// @param x List: The expression, as `rule()` builds it.
 /// @return Character, or an object of class `r8_refused`.

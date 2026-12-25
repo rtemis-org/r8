@@ -926,7 +926,6 @@ fn damaged_and_hostile_records_return_errors() {
 }
 
 /// A length limit of a record is a varint of at most 32 bits.
-/// spec: R8/class-system#declaration-record
 #[test]
 fn a_length_limit_beyond_32_bits_is_refused() {
     let t = TypeDef::Struct(StructDef {
@@ -984,7 +983,6 @@ fn deep_nesting_is_refused() {
 
 #[test]
 fn an_expression_deeper_than_the_bound_of_a_rule_is_refused() {
-    // spec: R8/cleanup#the-depth-of-a-rule
     let record_of = |levels: u32| {
         let mut e = json!({"val": ["x"]});
         for _ in 1..levels {

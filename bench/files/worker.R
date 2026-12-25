@@ -13,7 +13,7 @@
 # reads them alone, and every other system reads the file whole and selects
 # them with `r8select()`. `gzip_rounds` runs of `saveRDS()` with gzip follow.
 # Each record is one line of JSON appended to `out`. run.R starts this script
-# with `Rscript --vanilla`. spec: R8/r8d#benchmark
+# with `Rscript --vanilla`.
 
 ARGS <- local({
   a <- commandArgs(trailingOnly = TRUE)

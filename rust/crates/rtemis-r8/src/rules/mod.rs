@@ -17,7 +17,7 @@
 //! `is_nan()` `NaN` alone; none of them is missing. Each is refused where the
 //! field's type gives its answer to another: `is_null()` of a field whose
 //! missing value is `NA`, and `is_na()` of a field of `optional()`.
-//! spec: R8/class-system#rules [`RowRule::choose`] gives the rows where a rule is true.
+//! [`RowRule::choose`] gives the rows where a rule is true.
 //!
 //! The operators are [`crate::ir::Operator`]'s, and R's spelling of each is
 //! [`spelling::SPELLINGS`]'s; inside `all()` and `any()`, `.x` is the
@@ -163,7 +163,7 @@ pub enum Outcome {
         /// [`ERROR_LIMIT`](crate::validate::ERROR_LIMIT) failing elements.
         paths: Vec<Vec<crate::problem::Segment>>,
         /// The number of violations: 1 for the value itself, the number of
-        /// failing elements for an `all()`. spec: R8/cleanup#typed-messages
+        /// failing elements for an `all()`.
         total: u64,
     },
 }
@@ -409,7 +409,7 @@ impl From<Box<EvalError>> for ComputedError {
 /// field. A value without a scalar reading, such as a map or a struct, of a
 /// type other than the field's, is an error ([`EvalError::Computed`]). An error
 /// withholds the values that it found where the expression reads a `sensitive`
-/// field. spec: R8/class-system#validation-messages
+/// field.
 pub fn evaluate_computed_access<'a, A: Access<'a>>(
     logic: &crate::ir::Logic,
     fields: &[FieldDef],
@@ -473,7 +473,6 @@ pub enum Computed<A> {
 /// expression that reads an absent field, and `computed_error` for one without
 /// a value ([`ValueError::computed_error`]) and for an object without the
 /// member. An error of `store` ends the call.
-/// spec: R8/class-system#values-in-r
 pub fn resolve_computed<'a, A: Access<'a>, E>(
     def: &StructDef,
     lookup: &dyn TypeLookup,
@@ -540,7 +539,6 @@ pub fn rule_reads(rule: &RuleDef) -> Vec<String> {
 /// cells. Its ID, its description, and its mark of inheritance are kept; a
 /// description that names a renamed column names it as written. `None` where `to` renames
 /// none of the names that it reads, so that a caller shares the rule.
-/// spec: R8/class-system#a-tables-own-rules
 pub fn rename(rule: &RuleDef, to: &dyn Fn(&str) -> Option<String>) -> Option<RuleDef> {
     if !rule_reads(rule).iter().any(|n| to(n).is_some()) {
         return None;
@@ -557,7 +555,6 @@ pub fn rename(rule: &RuleDef, to: &dyn Fn(&str) -> Option<String>) -> Option<Rul
 /// `all()` or `any()`: every path but one whose first name is `.x` within
 /// such a condition, where `.x` is the quantifier's element. Outside one, `.x`
 /// is the column of that name, as the compiler binds it.
-/// spec: R8/class-system#rules
 fn reads_scope(p: &crate::ir::FieldPath, in_condition: bool) -> bool {
     !(in_condition && p.starts_at_element())
 }

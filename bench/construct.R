@@ -14,7 +14,6 @@
 # which sets the number of fields from which the pass runs. Run from the
 # repository root against an installed release build of R8: `R_LIBS=<library>
 # Rscript bench/construct.R [fields=<k1>,<k2>,...] [forms=<pattern>]`.
-# spec: R8/class-system#validation-messages
 
 argument <- function(key, default) {
   given <- grep(paste0("^", key, "="), commandArgs(trailingOnly = TRUE), value = TRUE)

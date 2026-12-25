@@ -19,7 +19,6 @@
 # runs the two calls of a declared type at those widths; one width gives its
 # times alone, without ratios or the check. Each call's table is built at its
 # first use, outside the timed calls.
-# spec: R8/raven#tables-of-many-columns
 
 # The value of the argument `key=` of the command line, or `default`.
 argument <- function(key, default) {

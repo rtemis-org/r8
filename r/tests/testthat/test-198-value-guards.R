@@ -9,7 +9,7 @@
 # value from a value refuse a value that carries another attribute or the S4
 # bit, that r8conform(remove_attributes = TRUE) removes them with a message,
 # that reads take such a value as it is, and that c() and unlist() of a value
-# are refused. spec: R8/class-system#values-in-r
+# are refused.
 
 guard_types <- function(ns) {
   declare_in(ns, {

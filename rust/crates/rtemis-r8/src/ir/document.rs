@@ -109,7 +109,6 @@ impl ReadError {
     /// The problems of the read, as a host reports them: those of a
     /// declaration's defaults and rules, and `declaration_not_read` for a text or a
     /// structure that is no IR document ([`DeclError::not_read`]).
-    /// spec: R8/class-system#ir-document
     pub fn problems(self) -> Vec<DeclError> {
         match self {
             ReadError::Declaration(problems) => problems,
@@ -124,7 +123,6 @@ impl IrDocument {
     /// ([`crate::rules::NoLookup`] where the document holds every type that
     /// a default reaches). A default that is no value of its type, or of a
     /// type that neither declares, is [`ReadError::Declaration`].
-    /// spec: R8/class-system#ir-document
     pub fn from_json(text: &str, external: &dyn TypeLookup) -> Result<Self, ReadError> {
         super::json::read_document(text, external)
     }
@@ -134,7 +132,6 @@ impl IrDocument {
     /// the document declares, then those of `external`. An error is a
     /// default of a type that neither declares, where its form needs the
     /// type ([`super::Mirrored::to_form`]).
-    /// spec: R8/class-system#ir-document
     pub fn to_json(&self, external: &dyn TypeLookup) -> Result<String, super::LiteralError> {
         let form = super::Mirrored::to_form(self, external)?;
         Ok(serde_json::to_string(&form).expect("a form serializes"))

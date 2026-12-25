@@ -2,8 +2,6 @@
 //! refuses ([`DispatchRefusal::record`]), among them the call that no method
 //! serves ([`method_missing_refusal`]): the methods that the generic has,
 //! nearest first, and what the nearest take where the call differs.
-//!
-//! spec: R8/class-system#multiple-dispatch
 
 use super::facts::{RAVEN, class_words, type_words, value_words};
 use super::messages::Message;
@@ -78,7 +76,7 @@ pub fn position_text(t: &TypeRef) -> String {
 
 impl StaleType {
     /// The refusal of a value of the type, or of the type itself, by a call that
-    /// reads it. spec: R8/class-system#inheritance
+    /// reads it.
     pub fn relation(&self) -> Relation {
         let (type_name, parent, through) = self.names();
         Relation::TypeStale {
@@ -102,7 +100,6 @@ impl DispatchRefusal {
     /// and for the refusals of an upcast ([`DispatchRefusal::upcast_record`])
     /// and of a conversion without an impl
     /// ([`DispatchRefusal::conversion_record`]).
-    /// spec: R8/class-system#multiple-dispatch
     pub fn record(
         &self,
         docs: &Snapshot,
@@ -194,7 +191,6 @@ impl DispatchRefusal {
     /// The record of the conversion of the value of the kind `arg` to the type
     /// `target`, which [`Snapshot::conversion`] of `docs` refused. `None` for
     /// the refusals of a continuation and of an upcast to a type apart.
-    /// spec: R8/class-system#resolution-and-standard-traits-in-r
     pub fn conversion_record(
         &self,
         docs: &Snapshot,
@@ -235,7 +231,6 @@ impl DispatchRefusal {
     /// The record of the upcast of a value of the type `source` to `target`,
     /// which [`Snapshot::check_upcast`] refused; `received` is the type object
     /// given, as the host describes it. `None` for the refusal of a call.
-    /// spec: R8/class-system#inheritance
     pub fn upcast_record(
         &self,
         source: &QualifiedName,

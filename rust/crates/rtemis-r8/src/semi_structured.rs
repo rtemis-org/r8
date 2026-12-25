@@ -26,8 +26,6 @@
 //! which keeps each number's kind, by the format's
 //! [`serde::Serializer::is_human_readable`] and, for a host's deserializer,
 //! by [`in_host_form`] and [`in_json_form`].
-//!
-//! spec: R8/class-system#free-form-values
 
 use std::borrow::Cow;
 use std::cell::Cell;
@@ -152,7 +150,6 @@ fn integer(x: i32) -> Result<i32, LiteralError> {
 /// held as `0.0`; the names of each map are non-empty, distinct, and in
 /// code-point order, as given, and a map whose only name is `$integer` is
 /// refused.
-/// spec: R8/class-system#free-form-values
 #[derive(Debug, Clone, PartialEq)]
 pub struct SemiStructured(Literal);
 
@@ -238,7 +235,6 @@ fn stored(l: &mut Literal, levels: u32) -> Result<(), LiteralError> {
 /// distinct and non-empty, each with a value of `type_semi_structured()`, or an empty
 /// list, which holds none. Another value is refused (`type_mismatch`), and a
 /// value of an extension as [`literal`] refuses it, at its place.
-/// spec: R8/class-system#free-form-values
 pub fn extensions<'a, A: Access<'a>>(
     v: A,
 ) -> Result<std::collections::BTreeMap<String, Literal>, LiteralError> {
@@ -263,28 +259,30 @@ pub fn extensions<'a, A: Access<'a>>(
 /// pointer within the value, its sentence in the syntax `s`; the refusal of
 /// the extensions themselves, such as an unnamed list, is `declaration_not_read`
 /// at `path`.
-/// spec: R8/class-system#free-form-values
 pub fn host_extensions<'a, A: Access<'a>>(
     v: A,
     path: &str,
     lookup: &dyn crate::rules::TypeLookup,
     s: &dyn crate::problem::Syntax,
 ) -> Result<std::collections::BTreeMap<String, Literal>, crate::ir::DeclError> {
-    let refusal = |within: &str, key: Option<&str>, why: String| {
-        let at = format!("{path}{within}");
-        match key {
-            Some(key) => crate::ir::extension_value_invalid_error(&at, key, &why),
-            None => {
-                crate::ir::DeclError::of_kind(at, crate::ir::DeclErrorKind::MemberNotRead { why })
-            }
+    // The problem `e` of the extensions, which starts at the value of an
+    // extension where it lies within one.
+    let refusal = |mut e: crate::validate::ValueError, key: Option<&str>| match key {
+        Some(key) => {
+            let at = format!("/{}", crate::problem::pointer_token(key));
+            e.path.drain(..at.len());
+            e.segments.drain(..e.segments.len().min(1));
+            crate::ir::extension_value_invalid_error(&format!("{path}{at}"), key, e)
+        }
+        None => {
+            let why = e.sentence(s).unwrap_or(e.message);
+            let at = format!("{path}{}", e.path);
+            crate::ir::DeclError::of_kind(at, crate::ir::DeclErrorKind::MemberNotRead { why })
         }
     };
-    let read = extensions(v).map_err(|e| {
-        let key = match e.path.first() {
-            Some(Step::Member(k)) => Some(&**k),
-            _ => None,
-        };
-        refusal(&e.pointer(), key, e.message_in(s))
+    let read = extensions(v).map_err(|e| match e.path.first().cloned() {
+        Some(Step::Member(k)) => refusal(e.into_value_error(), Some(&k)),
+        _ => refusal(e.into_value_error(), None),
     })?;
     let mut cache = crate::validate::RuleCache::new();
     let errors = crate::validate::validate_field_access(
@@ -298,14 +296,7 @@ pub fn host_extensions<'a, A: Access<'a>>(
             let token = format!("/{}", crate::problem::pointer_token(k));
             e.path == token || e.path.starts_with(&format!("{token}/"))
         });
-        let within = e
-            .segments
-            .get(usize::from(key.is_some())..)
-            .unwrap_or_default();
-        let why = e
-            .sentence_at(within, s)
-            .unwrap_or_else(|| e.message.clone());
-        return Err(refusal(&e.path, key.map(String::as_str), why));
+        return Err(refusal(e, key.map(String::as_str)));
     }
     Ok(read)
 }
@@ -377,7 +368,7 @@ pub enum VectorItems {
 
 impl VectorItems {
     /// The vector of `n` items as the value found, such as "a vector of 2
-    /// numbers". spec: R8/class-system#free-form-values
+    /// numbers".
     pub fn shown(self, n: u64) -> crate::rules::Shown {
         let (one, many) = match self {
             VectorItems::Numbers => ("number", "numbers"),
@@ -405,7 +396,6 @@ pub fn kind_refusal(l: &Literal) -> Form {
 /// number of R8's integers, written `10` or `10.0`. Another object whose
 /// only name is `$integer` stays as it is, for the reader of the place to
 /// refuse.
-/// spec: R8/class-system#ir-document
 pub fn read_json_numbers(t: &mut Tree) {
     match t {
         Tree::Num(n) => *n = Number::F64(n.as_f64()),
@@ -433,7 +423,6 @@ pub(crate) fn tag_member(n: &Tree) -> Option<i32> {
 /// written in R8's JSON form: an integer as `{"$integer": n}`, and a double
 /// as a plain number in the shortest text that reads back to it
 /// ([`Number::of_f64`]).
-/// spec: R8/class-system#ir-document
 pub struct JsonNumbers<'a>(pub &'a Tree);
 
 impl Serialize for JsonNumbers<'_> {
@@ -479,7 +468,6 @@ impl Serialize for JsonNumbers<'_> {
 /// number's kind: in R8's JSON form ([`JsonNumbers`]) to a human-readable
 /// format, such as JSON text or a `serde_json::Value`, and as it is to a
 /// host's form, such as R's lists, whose integer and double are two kinds.
-/// spec: R8/class-system#ir-document
 pub fn serialize_untyped<S: Serializer>(t: &Tree, s: S) -> Result<S::Ok, S::Error> {
     if s.is_human_readable() {
         JsonNumbers(t).serialize(s)
@@ -526,7 +514,6 @@ fn scoped<T>(
 /// buffer whose `is_human_readable()` is `true` whatever the deserializer
 /// that filled it; the scope keeps a host's numbers in their kinds there.
 /// Every reader of JSON text inside the scope runs in [`in_json_form`].
-/// spec: R8/class-system#ir-document
 pub fn in_host_form<T>(read: impl FnOnce() -> T) -> T {
     scoped(&HOST_FORM, true, read)
 }
@@ -542,7 +529,6 @@ pub(crate) fn reads_host_form() -> bool {
 /// (`crate::node_de::from_node()`), with every number without a declared type
 /// read in R8's JSON form: a plain number is a double and `{"$integer": n}` an
 /// integer, inside an enclosing [`in_host_form`] as well.
-/// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
 pub fn in_json_form<T>(read: impl FnOnce() -> T) -> T {
     scoped(&HOST_FORM, false, read)
 }
@@ -558,7 +544,6 @@ pub fn reads_json_form<'de, D: Deserializer<'de>>(d: &D) -> bool {
 /// from `d`: R8's JSON form ([`reads_json_form`]) through
 /// [`read_json_numbers`], and a host's form, such as R's lists, with each
 /// number's kind as the host holds it.
-/// spec: R8/class-system#ir-document
 pub fn untyped<'de, D: Deserializer<'de>>(d: D) -> Result<Tree, D::Error> {
     let json = reads_json_form(&d);
     let mut t = Exact::deserialize(d)?.0;
@@ -581,7 +566,6 @@ pub fn untyped_option<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Tree>, D
 /// The JSON Schema of R8's JSON form of an integer where no declared type
 /// decides a number's kind: `{"$integer": n}`, n a whole number of R8's
 /// integers. The IR document's schema defines it once, as `Integer`.
-/// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
 #[cfg(feature = "schema")]
 pub struct IntegerForm;
 

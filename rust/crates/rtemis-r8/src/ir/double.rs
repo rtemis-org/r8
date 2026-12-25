@@ -17,10 +17,9 @@ const QUIET_NAN: u64 = 0x7FF8_0000_0000_0000;
 /// constant, such as a rule's: a finite number, `-0.0` held as `0.0`, so that
 /// one number has one form; the bounds and the admitted values of a
 /// [`super::DoubleType`] are `f64`s, as that type states. [`Double::value`] holds a value,
-/// such as a default: `-0.0` kept (decision 2026-11-28, "A negative zero is
-/// kept, and equality, the hash, and documents take it as zero"), and every
-/// NaN held as the quiet NaN of `f64::NAN`. Whether a type admits a NaN or
-/// an infinity is its validator's check.
+/// such as a default: `-0.0` kept, which equality, the hash, and documents
+/// take as zero, and every NaN held as the quiet NaN of `f64::NAN`. Whether a
+/// type admits a NaN or an infinity is its validator's check.
 #[derive(Clone, Copy)]
 pub struct Double(f64);
 

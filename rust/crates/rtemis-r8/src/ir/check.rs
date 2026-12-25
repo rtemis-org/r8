@@ -1,18 +1,18 @@
 //! Declaration checks over one IR document.
 //!
 //! [`check_document`] reports every problem a document holds on its own:
-//! names, duplicates, versions, and the shape of each field type. Checks that
-//! need other documents (an impl's trait, the fields of `type_table(of = S)`, the
-//! tag members of the traits a type implements) run when the registry holds
-//! every declaration, and the rule dialect is checked in M1.
+//! names, duplicates, versions, the shape of each field type, and the rules.
+//! Checks that need other documents (an impl's trait, the fields of
+//! `type_table(of = S)`, the tag members of the traits a type implements) run
+//! when the registry holds every declaration.
 
 use std::collections::HashSet;
 
 use crate::validate::MAX_NESTING;
 
 use super::decl::{
-    ColumnDef, FieldDef, MethodDef, ParamDef, ReturnType, RuleDef, StructDef, TableDef, TraitDef,
-    VariantKind,
+    ColumnDef, FieldDef, FunctionDef, MethodDef, ParamDef, ReturnType, RuleDef, StructDef,
+    TableDef, TraitDef, VariantKind,
 };
 use super::decl_error::{Bounds, DeclErrorKind, DeclErrorKind as K, Item, Owner};
 use super::document::{IrDocument, TypeDef};
@@ -30,13 +30,15 @@ pub struct DeclError {
     /// The fault of a rule's expression, which words the message in a host's
     /// syntax; `None` for another problem. Private to the crate with `kind`,
     /// so that code outside it cannot clear both.
-    /// spec: R8/class-system#validation-messages
     pub(crate) fault: Option<Box<crate::rules::Fault>>,
     /// The typed problem, whose code and sentence the problem holds; `None`
     /// for a rule's fault. Every constructor sets the fault or the kind, so
     /// [`DeclError::message_in`] words each problem from one of them.
-    /// spec: R8/cleanup#typed-messages
     pub(crate) kind: Option<Box<DeclErrorKind>>,
+    /// The names of the variant, the field, the column, or the parameter that
+    /// `path` is in, outermost first, which the message in R's syntax states;
+    /// empty where the problem's finder does not know them.
+    pub(crate) names: Vec<String>,
 }
 
 /// What the names of a declaration's rules read.
@@ -67,6 +69,7 @@ impl DeclError {
             path: path.into(),
             fault: None,
             kind: Some(Box::new(kind)),
+            names: Vec::new(),
         }
     }
 
@@ -78,6 +81,7 @@ impl DeclError {
             path,
             fault: Some(e.fault),
             kind: None,
+            names: Vec::new(),
         }
     }
 
@@ -86,7 +90,6 @@ impl DeclError {
     /// as serde_json's error with its line and column in the text. A host's
     /// reader of its own objects gives the same code at the member that does
     /// not read ([`crate::semi_structured::host_extensions`]).
-    /// spec: R8/class-system#ir-document
     pub fn not_read(why: impl std::fmt::Display) -> DeclError {
         DeclError::of_kind(
             String::new(),
@@ -101,16 +104,39 @@ impl DeclError {
     /// its place: `field_type`, `field_default`, `column_position`,
     /// `variant_declaration`, or `declaration_argument`, and its sentence in
     /// the host's syntax ([`DeclError::message_in`]).
-    /// spec: R8/cleanup#typed-messages
     #[doc(hidden)]
     pub fn of_build(path: impl Into<String>, e: super::build::BuildError) -> DeclError {
-        DeclError::of_kind(path, K::Build { error: e })
+        DeclError::of_kind(
+            path,
+            K::Build {
+                error: e,
+                given: None,
+            },
+        )
+    }
+
+    /// `field_default` at `path`: the default of `name`, of the R8 type `ty`,
+    /// that is no value of an R8 type.
+    #[doc(hidden)]
+    pub fn default_not_value(path: &str, name: &str, ty: &QualifiedName) -> DeclError {
+        let name = name.to_string();
+        let ty = ty.to_string();
+        let given = None;
+        DeclError::of_kind(path, K::DefaultNotValue { name, ty, given })
+    }
+
+    /// The problem in the member `name` of a declaration, a variant, a field, a
+    /// column, or a parameter, which holds the members that the problem names
+    /// already.
+    #[doc(hidden)]
+    pub fn of_member(mut self, name: &str) -> DeclError {
+        self.names.insert(0, name.to_string());
+        self
     }
 
     /// A name at `path` of a declaration read from a host's objects that is
     /// outside the grammar of its names: `column_name` for a column,
     /// `name_reserved` for a reserved word, and `name_pattern` otherwise.
-    /// spec: R8/cleanup#typed-messages
     #[doc(hidden)]
     pub fn of_name(path: impl Into<String>, e: crate::name::NameError) -> DeclError {
         DeclError::of_kind(path, K::Name { error: e })
@@ -119,7 +145,6 @@ impl DeclError {
     /// `declaration_not_read` at `path`: a member of a declaration read
     /// from a host's objects that is no form of the IR, as the host's reader
     /// states it in `why`.
-    /// spec: R8/class-system#ir-document
     #[doc(hidden)]
     pub fn not_read_at(path: impl Into<String>, why: impl std::fmt::Display) -> DeclError {
         DeclError::of_kind(
@@ -130,66 +155,102 @@ impl DeclError {
         )
     }
 
-    /// `default_invalid` at `path`: the default of the field or the
-    /// parameter `name`, read from a host's objects, is no value of its
-    /// type, for the reason `why`.
-    /// spec: R8/class-system#typed-literals
-    #[doc(hidden)]
-    pub fn default_invalid(path: &str, name: &str, why: &str) -> DeclError {
-        default_invalid_error(path, name, why)
-    }
-
-    /// [`DeclError::default_refused`] for a default of one value, whose
-    /// message names no element of it.
-    #[doc(hidden)]
-    pub fn default_of_one_refused(
-        path: &str,
-        name: &str,
-        e: &crate::validate::ValueError,
-    ) -> DeclError {
-        let mut e = e.clone();
-        e.message = e.message.replacen("`/0` ", "The value ", 1);
-        DeclError::default_refused(path, name, &e)
-    }
-
     /// `(path, name, error) -> DeclError`: `default_invalid` for the default at
     /// `path` of the field, the parameter, or the column `name`, which the check
-    /// of a host's value refuses with `e`; a value that `type_semi_structured()`
-    /// does not hold is named with its place in the host's syntax.
-    /// spec: R8/class-system#free-form-values
+    /// of a value refuses with `error`, at the place of the problem within it.
     #[doc(hidden)]
-    pub fn default_refused(path: &str, name: &str, e: &crate::validate::ValueError) -> DeclError {
-        use crate::problem::{Problem, Segment};
-        let at = format!("{path}{}", e.path);
-        let (Some(Problem::SemiStructured { forms, vector }), Some(found)) = (&e.problem, &e.found)
-        else {
-            return default_invalid_error(&at, name, &e.message);
-        };
-        let mut place = vec![Segment::Field(name.to_string())];
-        place.extend(e.segments.iter().cloned());
+    pub fn default_refused(path: &str, name: &str, error: crate::validate::ValueError) -> Self {
         DeclError::of_kind(
-            at,
-            K::DefaultNotFreeForm {
+            format!("{path}{}", error.path),
+            K::DefaultInvalid {
                 name: name.to_string(),
-                at: place,
-                found: found.clone(),
-                forms: forms.clone(),
-                vector: *vector,
+                error: Box::new(error),
             },
         )
     }
 
-    /// `default_invalid` at `path`: the default of the field or the
-    /// parameter `name` is a value of a host's class, which has no literal.
-    /// spec: R8/class-system#typed-literals
+    /// [`DeclError::default_refused`] for a default that has no literal of its
+    /// type.
     #[doc(hidden)]
-    pub fn default_host_class(path: impl Into<String>, name: &str) -> DeclError {
+    pub fn default_unwritten(path: &str, name: &str, error: super::LiteralError) -> Self {
+        if let super::literal::Reason::NoLiteral(ty) = error.reason {
+            let ty = ty.replace("()", "(...)");
+            let at = format!("{path}{}", error.pointer());
+            let mut e = DeclError::default_unheld(at, path, name, ty);
+            if let Some(K::DefaultUnheld { whole, .. }) = e.kind.as_deref_mut() {
+                *whole = error.path.is_empty();
+            }
+            return e;
+        }
+        DeclError::default_refused(path, name, error.into_value_error())
+    }
+
+    /// The refusal of a default of one value, whose message names no element.
+    #[doc(hidden)]
+    pub fn of_one_value(mut self) -> DeclError {
+        if let Some(K::DefaultInvalid { error, .. }) = self.kind.as_deref_mut()
+            && let [crate::problem::Segment::Element(..)] = error.segments[..]
+        {
+            error.segments.clear();
+        }
+        self
+    }
+
+    /// The refusal of the item `i`, from 0, of a default given as a list, whose
+    /// path names the item already, with the item in its message.
+    #[doc(hidden)]
+    pub fn of_item(mut self, i: u64) -> DeclError {
+        use crate::problem::{Held, Segment};
+        match self.kind.as_deref_mut() {
+            Some(K::DefaultInvalid { error, .. }) => {
+                error.segments.insert(0, Segment::Element(i, Held::Boxed));
+            }
+            Some(K::DefaultUnheld { whole, .. }) => *whole = false,
+            _ => {}
+        }
+        self
+    }
+
+    /// The refusal of a default of an option, by the refusal of the value at
+    /// the option's type.
+    #[doc(hidden)]
+    pub fn of_option(mut self) -> DeclError {
+        if let Some(K::DefaultUnheld { option, whole, .. }) = self.kind.as_deref_mut() {
+            *option = *whole;
+        }
+        self
+    }
+
+    /// `default_invalid` at `at`: the default at `path` of `name`, or a part of
+    /// it, is of the type `ty`, whose values no declaration holds.
+    fn default_unheld(at: String, path: &str, name: &str, ty: String) -> DeclError {
         DeclError::of_kind(
-            path,
-            K::DefaultHostClass {
+            at,
+            K::DefaultUnheld {
                 name: name.to_string(),
+                site: super::decl_error::DefaultSite::of(path),
+                ty,
+                option: false,
+                whole: true,
             },
         )
+    }
+
+    /// `default_invalid` at `path`: the default of the parameter `name` is of
+    /// the type `ty`, a table or a sparse matrix, whose values no declaration
+    /// holds; `None` for another type.
+    pub(super) fn default_of_type(path: &str, name: &str, ty: &FieldType) -> Option<DeclError> {
+        let ty = super::decl_error::unheld_type(ty)?;
+        Some(DeclError::default_unheld(path.to_string(), path, name, ty))
+    }
+
+    /// `default_invalid` at `path`: the default of the field or the
+    /// parameter `name` is of a host's class, the type `ty`, whose objects no
+    /// declaration holds.
+    #[doc(hidden)]
+    pub fn default_host_class(path: &str, name: &str, ty: &FieldType) -> DeclError {
+        let ty = super::decl_error::host_class_text(ty);
+        DeclError::default_unheld(path.to_string(), path, name, ty)
     }
 
     /// The record, worded in the syntax `s`, of the refusal of an argument of
@@ -201,22 +262,89 @@ impl DeclError {
         s: &dyn crate::problem::Syntax,
     ) -> Option<crate::diagnostic::Diagnostic> {
         match self.kind.as_deref() {
-            Some(K::Argument { refusal }) => Some(refusal.record(s)),
+            Some(K::Argument { refusal, received }) => Some(refusal.record(received.clone(), s)),
             _ => None,
         }
+    }
+
+    /// The refusal with the change `f` of an empty class name given as a type of
+    /// an impl, at the path of the argument that holds it; another problem
+    /// unchanged.
+    pub(crate) fn of_empty_class(
+        mut self,
+        f: impl FnOnce(&mut crate::diagnostic::messages::declaration::PositionClassEmpty),
+    ) -> DeclError {
+        if let Some(K::Argument { refusal, .. }) = self.kind.as_deref_mut()
+            && let super::build::ArgumentRefusal::PositionClassEmpty(c) = refusal
+        {
+            f(c);
+            self.path = match (c.argument, &c.dispatched) {
+                (Some("targets"), Some(d)) => format!("/targets/{d}"),
+                (Some(a), _) => format!("/{a}"),
+                (None, _) => self.path,
+            };
+        }
+        self
+    }
+
+    /// The refusal of an argument with `received`, the host's description of
+    /// the object at its path, which its record states with the position that
+    /// the path gives an element, and the sentence of a member that does not
+    /// build; another problem unchanged.
+    pub fn with_received(mut self, received: crate::diagnostic::Received) -> DeclError {
+        if let Some(K::Argument {
+            refusal,
+            received: r,
+        }) = self.kind.as_deref_mut()
+        {
+            let i = self
+                .path
+                .rsplit('/')
+                .next()
+                .filter(|_| refusal.is_of_element());
+            let at = i.and_then(|i| i.parse().ok()).or(received.at);
+            *r = Some(crate::diagnostic::Received { at, ..received });
+        } else if let Some(K::Build { given, .. } | K::DefaultNotValue { given, .. }) =
+            self.kind.as_deref_mut()
+        {
+            *given = Some(received);
+        }
+        self
     }
 
     /// The message in the syntax `s`: the fault's sentence for a rule's
     /// expression, and the kind's sentence in `s` for a typed problem, such
     /// as R's `` `&&`(...) `` where the host-neutral text writes `and(...)`.
+    /// R's message states the members that hold the problem, where it knows
+    /// their names: `` field `a`: ... ``.
     pub fn message_in(&self, s: &dyn crate::problem::Syntax) -> String {
-        match (&self.fault, &self.kind) {
+        let message = match (&self.fault, &self.kind) {
             (Some(f), _) => f.sentence(s),
-            (None, Some(k)) => k.sentence(s),
+            (None, Some(k)) => match &**k {
+                K::Name { error } => {
+                    let of = places(&self.path, &self.names).pop();
+                    let what = match of {
+                        Some((noun, ..)) => format!("{noun} name"),
+                        None if self.path == "/tag" => "tag".to_string(),
+                        None => "name".to_string(),
+                    };
+                    super::decl_error::name_sentence(error, &what)
+                }
+                K::Build { error, given } => {
+                    let of = places(&self.path, &self.names).pop();
+                    let of = of.and_then(|(noun, _, _, name)| Some(format!("{noun} `{}`", name?)));
+                    super::decl_error::build_sentence(error, of.as_deref(), given.as_ref(), s)
+                }
+                k => k.sentence(s),
+            },
             // A struct literal outside these constructors could hold
             // neither; the crate builds none, and `kind` is private to it.
             (None, None) => unreachable!("a DeclError holds a fault or a kind"),
+        };
+        if self.names.is_empty() || s.notation() != crate::problem::Notation::R {
+            return message;
         }
+        placed_message(&message, &self.path, &self.names)
     }
 }
 
@@ -236,7 +364,7 @@ impl std::fmt::Display for DeclError {
 /// a message, `message [code at path]`, or `message [code]` for an empty
 /// path. The one writer of such a line: [`problem_lines`], the message of
 /// `declaration_failed`, and [`DeclError`]'s `Display` write each problem
-/// through it. spec: R8/cleanup#typed-messages
+/// through it.
 pub fn problem_line(message: &str, code: &str, path: &str) -> String {
     if path.is_empty() {
         format!("{message} [{code}]")
@@ -248,8 +376,7 @@ pub fn problem_line(message: &str, code: &str, path: &str) -> String {
 /// `(message, code, path, syntax) -> line`: [`problem_line`] in the syntax of
 /// a host. R's gives the place before the message in words, counted from 1:
 /// `rule 1: ` for `/rules/0`, and `field 2: ` for `/fields/1` where the
-/// message names nothing in backticks or its rule by position. A message of an
-/// element of a default or of an extension names the element. Another syntax
+/// message names nothing in backticks or its rule by position. Another syntax
 /// gives the pointer.
 pub(crate) fn problem_line_in(
     message: &str,
@@ -260,74 +387,176 @@ pub(crate) fn problem_line_in(
     if s.notation() != crate::problem::Notation::R {
         return problem_line(message, code, path);
     }
-    problem_line(&placed_message(message, path), code, "")
+    problem_line(&placed_message(message, path, &[]), code, "")
 }
 
-/// `(message, path) -> message`: the message of the problem at `path` of a
-/// declaration with its place in R's words, counted from 1
-/// ([`problem_line_in`]).
-fn placed_message(message: &str, path: &str) -> String {
+/// `key -> (noun, named)`: what a member of the list `key` of a declaration is,
+/// and whether it has a name; `None` for another key.
+fn member_noun(key: &str) -> Option<(&'static str, bool)> {
+    Some(match key {
+        "rules" => ("rule", false),
+        "ensures" => ("guarantee", false),
+        "variants" => ("variant", true),
+        "fields" | "required_fields" => ("field", true),
+        "columns" => ("column", true),
+        "params" => ("parameter", true),
+        _ => return None,
+    })
+}
+
+/// `(path, names) -> (noun, position from 0, named, name)`: the members of a
+/// declaration that `path` is in, outermost first, with the names that
+/// [`DeclError::names`] holds.
+fn places<'a>(
+    path: &str,
+    names: &'a [String],
+) -> Vec<(&'static str, u64, bool, Option<&'a String>)> {
     let tokens: Vec<&str> = path.split('/').skip(1).collect();
-    let mut message = message.to_string();
-    // The place within a default or an extension's value, whose own name the
-    // message holds.
-    let within = (tokens
-        .iter()
-        .position(|t| matches!(*t, "default" | "extensions")))
-    .map(|i| i + 1 + usize::from(tokens[i] == "extensions"))
-    .and_then(|i| tokens.get(i..))
-    .unwrap_or_default();
-    if !within.is_empty() {
-        let access: String = within
-            .iter()
-            .map(|t| match t.parse::<u64>() {
-                Ok(at) => format!("[[{}]]", at + 1),
-                Err(_) => format!("[[\"{}\"]]", t.replace("~1", "/").replace("~0", "~")),
-            })
-            .collect();
-        let named = format!("is invalid: `{access}` ");
-        message = message.replacen(&format!("is invalid: `/{}` ", within.join("/")), &named, 1);
-        if tokens.contains(&"extensions") {
-            message = message.replacen("is invalid: The value ", &named, 1);
-        }
-    }
-    // What a default must be, in one clause.
-    if message.starts_with("the default of ")
-        && let Some((of, must)) = message.split_once(" is invalid: The value must ")
-    {
-        let must = must.strip_suffix('.').unwrap_or(must);
-        message = format!("{of} must {}", must.replacen("; found ", ", not ", 1));
-    }
-    let mut places: Vec<String> = Vec::new();
+    let mut names = names.iter();
+    let mut out = Vec::new();
     for pair in tokens.windows(2) {
-        let Ok(at) = pair[1].parse::<u64>() else {
+        let (Some((noun, named)), Ok(at)) = (member_noun(pair[0]), pair[1].parse()) else {
             continue;
         };
-        let (noun, named) = match pair[0] {
-            "rules" => ("rule", false),
-            "ensures" => ("guarantee", false),
-            "variants" => ("variant", true),
-            "fields" => ("field", true),
-            "columns" => ("column", true),
-            "params" => ("parameter", true),
-            _ => continue,
-        };
-        let place = format!("{noun} {}", at + 1);
-        // A message that names its rule states the position itself.
-        let own = [" ", ","].map(|after| format!("{place}{after}"));
-        let states = noun == "rule" && own.iter().any(|p| message.contains(p));
-        if !(states || named && message.contains('`')) {
-            places.push(place);
-        }
+        let name = if named { names.next() } else { None };
+        out.push((noun, at, named, name.filter(|n| !n.is_empty())));
         // What an expression holds is no place of the declaration.
         if !named {
             break;
         }
     }
-    if places.is_empty() {
-        message
+    out
+}
+
+/// A part of a declaration that holds members.
+#[derive(Clone, Copy)]
+pub(crate) enum Holder<'a> {
+    /// A struct, an enum, or a table.
+    Def(&'a TypeDef),
+    Variant(&'a VariantKind),
+    Trait(&'a TraitDef),
+    Method(&'a MethodDef),
+    Function(&'a FunctionDef),
+    Type(&'a FieldType),
+    /// A parameter without a type.
+    Untyped,
+}
+
+impl<'a> Holder<'a> {
+    /// `(key, position from 0) -> (name, member)`: a member of the list `key`,
+    /// with the name `None` for a method, which is no place of a problem.
+    fn member(self, key: &str, at: usize) -> Option<(Option<&'a str>, Holder<'a>)> {
+        let field = |f: &'a FieldDef| (Some(f.name.as_str()), Holder::Type(&f.ty));
+        match (self, key) {
+            (Holder::Def(TypeDef::Struct(s)), "fields") => s.fields.get(at).map(field),
+            (Holder::Def(TypeDef::Enum(e)), "variants") => {
+                let v = e.variants.get(at)?;
+                Some((Some(v.name.as_str()), Holder::Variant(&v.kind)))
+            }
+            (Holder::Def(TypeDef::Table(t)), "columns") => {
+                t.columns.get(at).map(|c| field(&c.field))
+            }
+            (Holder::Type(FieldType::Table { columns, .. }), "columns") => {
+                columns.get(at).map(|c| field(&c.field))
+            }
+            (Holder::Variant(VariantKind::Struct { fields, .. }), "fields") => {
+                fields.get(at).map(field)
+            }
+            (Holder::Trait(t), "required_fields") => {
+                let f = t.required_fields.get(at)?;
+                Some((Some(f.name.as_str()), Holder::Type(&f.ty)))
+            }
+            (Holder::Trait(t), "methods") => Some((None, Holder::Method(t.methods.get(at)?))),
+            (Holder::Method(MethodDef { params, .. }), "params")
+            | (Holder::Function(FunctionDef { params, .. }), "params") => {
+                let p = params.get(at)?;
+                let ty = match p {
+                    ParamDef::Full(p) => p.ty.as_ref(),
+                    ParamDef::Name(_) => None,
+                };
+                Some((Some(p.name()), ty.map_or(Holder::Untyped, Holder::Type)))
+            }
+            _ => None,
+        }
+    }
+
+    /// The type at `key` of a type that holds one, and of what returns one.
+    fn inner(self, key: &str) -> Option<Holder<'a>> {
+        match (self, key) {
+            (Holder::Type(_), "type") => Some(self),
+            (Holder::Type(FieldType::Vec { element: t, .. }), "element")
+            | (Holder::Type(FieldType::Option { inner: t }), "inner")
+            | (
+                Holder::Type(
+                    FieldType::BtreeMap { value: t, .. } | FieldType::IndexMap { value: t, .. },
+                ),
+                "value",
+            ) => Some(Holder::Type(t)),
+            (
+                Holder::Method(MethodDef {
+                    return_type: Some(ReturnType::Type(t)),
+                    ..
+                }),
+                "return_type",
+            )
+            | (
+                Holder::Function(FunctionDef {
+                    return_type: Some(ReturnType::Type(t)),
+                    ..
+                }),
+                "return_type",
+            ) => Some(Holder::Type(t)),
+            _ => None,
+        }
+    }
+}
+
+/// `(path, declaration) -> names`: the names of the members of the declaration
+/// `holder` that `path` is in, outermost first ([`DeclError::names`]).
+pub(crate) fn names_in(path: &str, mut holder: Holder<'_>) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut tokens = path.split('/').skip(1);
+    while let Some(key) = tokens.next() {
+        if let Some(inner) = holder.inner(key) {
+            holder = inner;
+            continue;
+        }
+        let at = tokens.next().and_then(|t| t.parse().ok());
+        let Some((name, member)) = at.and_then(|at| holder.member(key, at)) else {
+            break;
+        };
+        names.extend(name.map(str::to_string));
+        holder = member;
+    }
+    names
+}
+
+/// `(message, path, names) -> message`: the message of the problem at `path` of
+/// a declaration with its place in R's words ([`problem_line_in`]): a member by
+/// its name in `names`, which a message that states the name leaves out, and
+/// by its position, counted from 1, otherwise.
+fn placed_message(message: &str, path: &str, names: &[String]) -> String {
+    let mut out: Vec<String> = Vec::new();
+    for (noun, at, named, name) in places(path, names) {
+        let at = name.map_or((at + 1).to_string(), |n| format!("`{n}`"));
+        let place = format!("{noun} {at}");
+        let states = match name {
+            Some(_) => message.contains(&at),
+            None if named => message.contains('`'),
+            // A message that names its rule states the position itself.
+            None => {
+                let own = [" ", ",", ":"].map(|after| format!("{place}{after}"));
+                noun == "rule" && own.iter().any(|p| message.contains(p))
+            }
+        };
+        if !states {
+            out.push(place);
+        }
+    }
+    if out.is_empty() {
+        message.to_string()
     } else {
-        format!("{}: {message}", places.join(", "))
+        format!("{}: {message}", out.join(", "))
     }
 }
 
@@ -339,7 +568,7 @@ pub(crate) fn problem_rows(
     s: &dyn crate::problem::Syntax,
 ) -> Vec<crate::diagnostic::ProblemRow> {
     let message = |e: &DeclError| match s.notation() {
-        crate::problem::Notation::R => placed_message(&e.message_in(s), &e.path),
+        crate::problem::Notation::R => placed_message(&e.message_in(s), &e.path, &[]),
         _ => e.message_in(s),
     };
     errors
@@ -365,7 +594,7 @@ pub(crate) fn problem_rows(
 /// [`problem_line`] each, every message in the syntax `s`
 /// ([`DeclError::message_in`]). A host that raises the first problem's code
 /// states every problem in its message through it, such as Python's refusal
-/// of IR documents. spec: R8/cleanup#pythons-refusals
+/// of IR documents.
 pub fn problem_lines(errors: &[DeclError], s: &dyn crate::problem::Syntax) -> String {
     errors
         .iter()
@@ -379,7 +608,6 @@ pub fn problem_lines(errors: &[DeclError], s: &dyn crate::problem::Syntax) -> St
 /// deeper than [`crate::rules::MAX_EXPRESSION_DEPTH`], which ends the check; two rules of one ID; a
 /// rule without an ID that repeats an earlier one; and a blank description. The
 /// rules of a declaration and the rules of a table value share it.
-/// spec: R8/class-system#declaration-checks
 pub fn rule_set(rules: &[RuleDef], path: &str) -> Vec<(usize, DeclError)> {
     let mut out = Vec::new();
     let mut report =
@@ -636,14 +864,26 @@ impl Checker<'_> {
                 self.too_deep(&format!("{fpath}/type"));
                 continue;
             }
+            let before = self.errors.len();
             self.field_type(&f.ty, &format!("{fpath}/type"), true);
+            // A column of a host's class is refused as a column
+            // (`table_column`), whose types leave out `optional()` of it.
+            if matches!(at, FieldsAt::Column) && !is_column_type(&f.ty) {
+                let found = self.errors.split_off(before);
+                self.errors.extend(
+                    found.into_iter().filter(|e| {
+                        !matches!(e.kind.as_deref(), Some(K::HostOutsideOption { .. }))
+                    }),
+                );
+            }
+            self.of_host_class(before, f.name.as_str());
             self.extensions(
                 f.extensions.iter().flat_map(|m| m.keys()),
                 &format!("{fpath}/extensions"),
             );
             if let Some(d) = &f.default
                 && (matches!(at, FieldsAt::Column)
-                    || !self.option_default(Item::Field, f.name.as_str(), &f.ty, d, &fpath))
+                    || !self.option_default(f.name.as_str(), &f.ty, d, &fpath))
             {
                 // A default whose type lies outside this document is checked
                 // by the registry.
@@ -656,11 +896,8 @@ impl Checker<'_> {
                 .into_iter()
                 .filter(|e| !e.is_unknown_type())
                 {
-                    self.errors.push(default_invalid_error(
-                        &format!("{fpath}/default{}", e.path),
-                        f.name.as_str(),
-                        &e.message,
-                    ));
+                    let at = format!("{fpath}/default");
+                    (self.errors).push(DeclError::default_refused(&at, f.name.as_str(), e));
                 }
             }
             if let Some(r) = &f.resolve {
@@ -822,7 +1059,7 @@ impl Checker<'_> {
             }
             FieldType::Character(c) => self.pattern(c.pattern_text(), path),
             // A factor has at least one level, each distinct: a type of no
-            // levels admits no cell. spec: R8/class-system#declaration-checks
+            // levels admits no cell.
             FieldType::Factor { levels, .. } => {
                 if levels.is_empty() {
                     self.report(path, K::FactorNoLevels);
@@ -837,7 +1074,6 @@ impl Checker<'_> {
             }
             // A stated zone is a name of the bundled IANA database, spelled
             // as it spells it; an unset zone is the member absent.
-            // spec: R8/class-system#declaration-checks
             FieldType::Posixct { zone: Some(z), .. } => {
                 if !crate::zone::is_known(z) {
                     self.report(
@@ -852,29 +1088,20 @@ impl Checker<'_> {
             FieldType::Matrix { element, .. } | FieldType::Array { element, .. } => {
                 let ok = element.is_scalar()
                     || matches!(element.as_ref(), FieldType::Option { inner, .. } if inner.is_scalar());
-                if is_position(element) {
-                    self.report(
-                        &format!("{path}/element"),
-                        K::MatrixElement { position: true },
-                    );
-                } else if !ok {
-                    self.report(
-                        &format!("{path}/element"),
-                        K::MatrixElement { position: false },
-                    );
+                if is_position(element) || !ok {
+                    let ty = element.clone();
+                    self.report(&format!("{path}/element"), K::MatrixElement { ty });
                 }
             }
             FieldType::Table { columns, rules, .. } => self.columns(columns, rules, path),
             // Reached only outside `option()` at a field's own type: the
             // `Option` arm returns before descending into a host class there.
-            FieldType::HostClass { class, .. } => {
+            FieldType::HostClass { .. } => {
                 if !self.host_class_field_type(ty, path) {
-                    self.report(
-                        path,
-                        K::HostOutsideOption {
-                            class: class.to_string(),
-                        },
-                    );
+                    let ty = super::decl_error::host_class_text(ty);
+                    let name = String::new();
+                    let nested = !at_field;
+                    self.report(path, K::HostOutsideOption { name, ty, nested });
                 }
             }
             FieldType::Vec {
@@ -903,7 +1130,8 @@ impl Checker<'_> {
             }
             FieldType::SparseMatrix { element, .. } => {
                 if !matches!(element.as_ref(), FieldType::Double(_) | FieldType::Logical) {
-                    self.report(&format!("{path}/element"), K::SparseElement);
+                    let ty = element.clone();
+                    self.report(&format!("{path}/element"), K::SparseElement { ty });
                 }
             }
             FieldType::IndexMap { value, keys } => {
@@ -1016,7 +1244,6 @@ impl Checker<'_> {
 
     /// A parameter's name: a syntactic R name other than `.result`, the name
     /// of the function's value in `ensures`, or `...`.
-    /// spec: R8/class-system#guarantees
     fn param_name(&mut self, name: &str, path: &str) {
         if name == super::logic::RESULT {
             self.report(path, K::ParamNameResult);
@@ -1131,7 +1358,7 @@ impl Checker<'_> {
             );
         }
         // No call of a method checks a guarantee, so a method that states one is
-        // refused. spec: R8/class-system#guarantees
+        // refused.
         if !m.ensures.is_empty() {
             self.report(
                 &format!("{path}/ensures"),
@@ -1146,7 +1373,6 @@ impl Checker<'_> {
     /// (`dots_last`), and the count of its positional parameters, below the
     /// count of its parameters other than `...` (`positional_count`), so that
     /// at least one parameter matches an argument by its name alone.
-    /// spec: R8/class-system#keyword-only-parameters
     fn positional(&mut self, params: &[ParamDef], positional: Option<usize>, path: &str) {
         let last = params.len().saturating_sub(1);
         for (i, p) in params.iter().enumerate() {
@@ -1164,6 +1390,16 @@ impl Checker<'_> {
                         named,
                     },
                 );
+            }
+        }
+    }
+
+    /// Names `name`, the field or the parameter whose type was checked, in the
+    /// problems from `before` on of a host's class outside `optional()`.
+    fn of_host_class(&mut self, before: usize, name: &str) {
+        for e in &mut self.errors[before..] {
+            if let Some(K::HostOutsideOption { name: n, .. }) = e.kind.as_deref_mut() {
+                *n = name.to_string();
             }
         }
     }
@@ -1189,7 +1425,6 @@ impl Checker<'_> {
     /// a field, a parameter, and a return type (`host_class_field_type`), with
     /// that field type as the suggestion, so that a declaration document of
     /// any writer is refused; whether it reported.
-    /// spec: R8/class-system#host-classes
     fn host_class_field_type(&mut self, t: &FieldType, path: &str) -> bool {
         let FieldType::HostClass {
             host,
@@ -1220,7 +1455,7 @@ impl Checker<'_> {
     /// (`param_verbosity`): of an integer type that admits whole doubles and
     /// whose smallest value is at least 0, `type_integer(min = 0L,
     /// whole_doubles = TRUE)`, so that a host reads its value as a count
-    /// before any message of the call. spec: R8/class-system#typed-functions
+    /// before any message of the call.
     fn verbosity(&mut self, p: &ParamDef, path: &str) {
         let counts = match p.ty() {
             Some(FieldType::Integer(t)) => t.whole_doubles && t.min.is_some_and(|m| m >= 0),
@@ -1262,7 +1497,9 @@ impl Checker<'_> {
             self.report(path, K::ParamDots);
         }
         if let Some(t) = &q.ty {
+            let before = self.errors.len();
             self.value_type(t, &format!("{path}/type"));
+            self.of_host_class(before, &q.name);
         }
         if q.compute.is_some() {
             self.report(
@@ -1287,11 +1524,8 @@ impl Checker<'_> {
                 .into_iter()
                 .filter(|e| !e.is_unknown_type())
                 {
-                    self.errors.push(default_invalid_error(
-                        &format!("{path}/default{}", e.path),
-                        &q.name,
-                        &e.message,
-                    ));
+                    let at = format!("{path}/default");
+                    (self.errors).push(DeclError::default_refused(&at, &q.name, e));
                 }
             }
             _ => {}
@@ -1303,7 +1537,6 @@ impl Checker<'_> {
     /// description, at a type that is no option, and, for a parameter
     /// without a type, an expression of a host's language (`host_default`).
     /// An option of a type other than a scalar takes `null` alone.
-    /// spec: R8/class-system#parameters
     fn param_defaults(&mut self, q: &super::decl::Param, path: &str) {
         let kinds: Vec<&'static str> = [
             (q.default.is_some(), "default"),
@@ -1323,13 +1556,14 @@ impl Checker<'_> {
                 },
             );
         }
-        if let (Some(_), Some(h)) = (&q.ty, &q.host_default) {
+        if let (Some(ty), Some(h)) = (&q.ty, &q.host_default) {
             self.report(
                 &format!("{path}/host_default"),
                 K::ParamHostDefault {
                     param: q.name.to_string(),
                     host: h.host.to_string(),
                     text: h.text.to_string(),
+                    ty: Box::new(ty.clone()),
                 },
             );
         }
@@ -1360,7 +1594,7 @@ impl Checker<'_> {
             }
         }
         if let (Some(ty), Some(d)) = (&q.ty, &q.default) {
-            self.option_default(Item::Parameter, &q.name, ty, d, path);
+            self.option_default(&q.name, ty, d, path);
         }
     }
 
@@ -1368,10 +1602,8 @@ impl Checker<'_> {
     /// a field and at a parameter alike: `null` is a value of the option, which
     /// a document writes for the absent value, and one omitted takes the
     /// default. Gives whether the default is refused.
-    /// spec: R8/class-system#declaration-checks
     fn option_default(
         &mut self,
-        item: Item,
         name: &str,
         ty: &FieldType,
         default: &crate::ir::Literal,
@@ -1385,7 +1617,6 @@ impl Checker<'_> {
             self.report(
                 &format!("{path}/default"),
                 K::OptionDefault {
-                    item,
                     name: name.to_string(),
                     inner: inner.clone(),
                 },
@@ -1623,7 +1854,6 @@ impl Checker<'_> {
     /// `path`, whose typed parameters are `scope` and whose value is of the type
     /// `result`, which it states where it has guarantees: a set of rules of its
     /// own, whose IDs may repeat those of `rules`.
-    /// spec: R8/class-system#guarantees
     fn ensures(
         &mut self,
         ensures: &[RuleDef],
@@ -1651,7 +1881,6 @@ impl Checker<'_> {
     /// expressions, which are returned: an invariant that does not read
     /// `.result`, and a value of an argument that a call does not keep from its
     /// entry ([`crate::rules::KeptPart`]).
-    /// spec: R8/class-system#guarantees
     fn guarantee(
         &mut self,
         r: &RuleDef,
@@ -1751,7 +1980,9 @@ impl Checker<'_> {
             Item::Field,
         );
         for (i, f) in t.required_fields.iter().enumerate() {
+            let before = self.errors.len();
             self.field_type(&f.ty, &format!("{path}/required_fields/{i}/type"), true);
+            self.of_host_class(before, f.name.as_str());
         }
         if let Some(tag) = &t.tag
             && let Some(i) = t.required_fields.iter().position(|f| &f.name == tag)
@@ -1832,8 +2063,9 @@ pub fn is_nominal(t: &FieldType) -> bool {
     )
 }
 
-/// The refusal of a column of positions, after "holds no".
-/// spec: R8/class-system#positions-held-as-data
+/// The type that a column, a matrix, and an array refuse, and where positions
+/// are held, after "must not have the type" or "must not have elements of the
+/// type".
 pub(crate) const POSITION_COLUMN: &str =
     "`type_position()`; hold positions in a struct field of `type_vec(type_position())`";
 
@@ -1852,7 +2084,6 @@ pub(super) fn is_position(ty: &FieldType) -> bool {
 /// none. A column of `type_factor_open()` holds, in each value, the levels of
 /// that value's vector, and a bind combines them. An option of a factor type,
 /// `optional()`, is an absent factor, which no column holds.
-/// spec: R8/class-system#declaration-checks
 pub fn is_column_type(ty: &FieldType) -> bool {
     let atomic = |t: &FieldType| t.is_scalar() && !matches!(t, FieldType::Position);
     match ty {
@@ -1865,7 +2096,6 @@ pub fn is_column_type(ty: &FieldType) -> bool {
 /// ([`crate::metadata::TableMetadata`]): a type of [`is_column_type`] that
 /// passes the checks of a field's type, such as a factor's levels, at least
 /// one and each distinct, and a zone's name; each path relative to the type.
-/// spec: R8/class-system#table-metadata
 pub fn check_column_type(ty: &FieldType) -> Vec<DeclError> {
     if is_position(ty) {
         return vec![DeclError::of_kind(
@@ -2080,28 +2310,20 @@ pub(crate) fn param_default_error(path: &str, name: &str) -> DeclError {
     )
 }
 
-/// `default_invalid` at `path`: the default of the field or the parameter
-/// `name` is no value of its type, for the reason `why`.
-pub(crate) fn default_invalid_error(path: &str, name: &str, why: &str) -> DeclError {
+/// `(path, key, error) -> DeclError`: `extension_value_invalid` for the value at
+/// `path` of the extension `key`, which is no value of
+/// `type_semi_structured()`, at the place of the problem `error` within it, such
+/// as a document's number without a literal or a host's value of a class.
+pub(crate) fn extension_value_invalid_error(
+    path: &str,
+    key: &str,
+    error: crate::validate::ValueError,
+) -> DeclError {
     DeclError::of_kind(
-        path,
-        K::DefaultInvalid {
-            name: name.to_string(),
-            why: why.to_string(),
-        },
-    )
-}
-
-/// `extension_value_invalid` at `path`: the value of the extension `key` is
-/// no value of `type_semi_structured()`, for the reason `why`, such as a document's
-/// number without a literal or a host's value of a class.
-/// spec: R8/class-system#free-form-values
-pub(crate) fn extension_value_invalid_error(path: &str, key: &str, why: &str) -> DeclError {
-    DeclError::of_kind(
-        path,
+        format!("{path}{}", error.path),
         K::ExtensionValueInvalid {
             key: key.to_string(),
-            why: why.to_string(),
+            error: Box::new(error),
         },
     )
 }
@@ -2200,7 +2422,6 @@ impl RSourceRefusal {
 /// is the declaration's check's, and its problems are left out.
 /// `r8document_rust()` raises the first before it writes R's source; the
 /// declaration reads from its record.
-/// spec: R8/cleanup#the-r-source-that-the-core-writes
 pub fn check_r_source(doc: &IrDocument) -> Vec<RSourceRefusal> {
     use crate::diagnostic::messages::r_package::{RuleConstantUnspellable, RuleNotWritable};
     let mut out = Vec::new();
@@ -2344,7 +2565,6 @@ fn has_errors_at(errors: &[DeclError], path: &str) -> bool {
 /// declared at `path` (`call::check_param_defaults()`), where `errors`
 /// holds no problem of the trait. A method of an impl takes its trait's
 /// defaults (`method_default`), so the trait's check covers each impl.
-/// spec: R8/class-system#declaration-checks
 pub fn trait_defaults(
     t: &TraitDef,
     path: &str,
@@ -2430,7 +2650,6 @@ mod tests {
     /// problems' order.
     #[test]
     fn a_line_in_rs_syntax_counts_places_from_1() {
-        use crate::problem::Neutral;
         use crate::problem::r::RSyntax;
         let line = |m: &str, path: &str| problem_line_in(m, "code", path, &RSyntax);
         assert_eq!(
@@ -2441,29 +2660,69 @@ mod tests {
             line("the defaults violate rule 1 at n = 0", "/methods/0/rules/0"),
             "the defaults violate rule 1 at n = 0 [code]"
         );
-        // An element of a default or of an extension.
-        let level = "the default of `v` is invalid: `/0` must be a level";
-        assert_eq!(
-            line(level, "/fields/0/default/0"),
-            "the default of `v` is invalid: `[[1]]` must be a level [code]"
-        );
-        assert_eq!(
-            line(
-                "the value of extension `a:m` is invalid: The value must be a text",
-                "/fields/0/extensions/a:m/b"
-            ),
-            "the value of extension `a:m` is invalid: `[[\"b\"]]` must be a text [code]"
-        );
-        // What a default of one value must be, in one clause.
-        let one = "the default of `v` is invalid: The value must be at least 1; found 0.";
-        assert_eq!(
-            line(one, "/fields/0/default"),
-            "the default of `v` must be at least 1, not 0 [code]"
-        );
-        assert_eq!(
-            problem_line_in(level, "code", "/fields/0/default/0", &Neutral),
-            format!("{level} [code at /fields/0/default/0]")
-        );
+    }
+
+    /// A problem states the members that hold it by the names that it holds,
+    /// outermost first, and leaves out one that its sentence names.
+    #[test]
+    fn a_problem_in_rs_syntax_names_the_members_that_hold_it() {
+        use crate::problem::r::RSyntax;
+        let at = |m: &str, path: &str, names: &[&str]| {
+            let names: Vec<String> = names.iter().map(|n| n.to_string()).collect();
+            placed_message(m, path, &names)
+        };
+        let path = "/variants/0/fields/1/type";
+        assert_eq!(at("`m`", path, &["A", "x"]), "variant `A`, field `x`: `m`");
+        assert_eq!(at("no `x`", path, &["A", "x"]), "variant `A`: no `x`");
+        assert_eq!(at("no", path, &["A"]), "variant `A`, field 2: no");
+        assert_eq!(at("no", path, &["", "x"]), "variant 1, field `x`: no");
+        let placed = at("no", "/variants/0/rules/1", &["A"]);
+        assert_eq!(placed, "variant `A`, rule 2: no");
+        // The line of a message that states its places adds none.
+        let line = problem_line_in(&placed, "code", "/variants/0/rules/1", &RSyntax);
+        assert_eq!(line, "variant `A`, rule 2: no [code]");
+    }
+
+    /// The names of a path are those of the typed declaration, through the
+    /// types that hold a type, and end where the path leaves its members.
+    #[test]
+    fn the_names_of_a_path_are_those_of_its_members() {
+        use crate::ir::{EnumDef, VariantDef};
+        let name = |n: &str| Name::new(n).unwrap();
+        let cell = FieldDef::new(name("c"), FieldType::Logical);
+        let table = FieldType::Table {
+            columns: Box::new([ColumnDef {
+                field: cell,
+                unique: false,
+                required: true,
+            }]),
+            open: false,
+            rules: Box::new([]),
+        };
+        let ty = FieldType::Option {
+            inner: Box::new(table),
+        };
+        let def = TypeDef::Enum(EnumDef {
+            name: name("E"),
+            description: String::new(),
+            tag: name("type"),
+            version: 1,
+            variants: vec![VariantDef {
+                name: name("A"),
+                description: String::new(),
+                kind: VariantKind::Struct {
+                    fields: vec![FieldDef::new(name("x"), ty)],
+                    rules: Vec::new(),
+                },
+            }],
+            extensions: Default::default(),
+        });
+        let at = |path| names_in(path, Holder::Def(&def));
+        assert_eq!(at("/variants/0/fields/0/type"), ["A", "x"]);
+        let cell = "/variants/0/fields/0/type/inner/columns/0/type";
+        assert_eq!(at(cell), ["A", "x", "c"]);
+        assert_eq!(at("/variants/0/rules/1"), ["A"]);
+        assert!(at("/variants/4").is_empty() && at("/tag").is_empty());
     }
 
     #[test]

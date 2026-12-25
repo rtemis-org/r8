@@ -1,7 +1,5 @@
 //! The format of a table file, decided from its name and the arguments of the
 //! call that reads or writes it, once for every host.
-//!
-//! spec: R8/io#the-crate
 
 use rtemis_r8::diagnostic::Received;
 
@@ -127,7 +125,6 @@ fn delimiter_byte(text: &str) -> Option<u8> {
 /// descriptor (`descriptor_delimiter`). `received` describes the argument of the
 /// name it takes, `file`, `delimiter`, `encoding`, or `na_quoted`, as the
 /// host's caller gave it, and is called for a refusal alone.
-/// spec: R8/io#the-crate
 pub fn file_form(
     file: &str,
     access: Access,

@@ -811,7 +811,7 @@ test_that("a field with a reserved name fails as a declaration, with its code an
   )
   expect_match(
     conditionMessage(e),
-    "choose another name [name_reserved]",
+    "must not be a reserved word of R or Rust [name_reserved]",
     fixed = TRUE
   )
   expect_problem_at(e, "name_reserved at /fields/0/name")
@@ -867,7 +867,7 @@ test_that("a field's extensions are values of type_semi_structured(), each refus
   e <- expect_error(extended(list("a:v" = as.Date("2026-12-13"))))
   expect_match(
     conditionMessage(e),
-    "the value of extension `a:v` is invalid: The value carries the attribute \"class\"",
+    "the value of extension `a:v` must not have the attribute \"class\", which its type does not hold",
     fixed = TRUE
   )
   # A vector's message suggests its list of items, which R8 reads as an
@@ -875,14 +875,14 @@ test_that("a field's extensions are values of type_semi_structured(), each refus
   e <- expect_error(extended(list("a:v" = c(1, 2))))
   expect_match(
     conditionMessage(e),
-    "found a vector of 2 numbers; give the value as a list of its items, with `as.list()`.",
+    "not a vector of 2 numbers; give the value as a list of its items, with `as.list()`",
     fixed = TRUE
   )
   expect_no_error(extended(list("a:v" = as.list(c(1, 2)))))
   # A factor's list holds factors, which are no values of
   # type_semi_structured().
   e <- expect_error(extended(list("a:v" = factor(c("a", "b")))))
-  expect_match(conditionMessage(e), "found a factor of length 2", fixed = TRUE)
+  expect_match(conditionMessage(e), "not a factor of length 2", fixed = TRUE)
   expect_no_match(conditionMessage(e), "as.list()", fixed = TRUE)
 })
 
@@ -954,7 +954,7 @@ test_that("a type's version is a whole number from 1 that R's integers hold", {
         )
         expect_match(
           conditionMessage(e),
-          "a version starts at 1 [version_zero]",
+          "`version` must be at least 1 [version_zero]",
           fixed = TRUE
         )
         expect_problem_at(e, "version_zero at /version")
@@ -1133,9 +1133,9 @@ test_that("a default outside its type in R is a declaration error", {
   expect_match(
     conditionMessage(e),
     paste(
-      "field `w` is an option of a type other than a scalar, whose one default",
-      "is `NULL`; declare `w` of `type_vec(type_double())` to keep its default,",
-      "or without the default for a value that may be `NULL`"
+      "the default of `w` must be `NULL`, because its type is",
+      "`optional(type_vec(type_double()))`; leave `default` out, or write the type",
+      "as `type_vec(type_double())` to keep the default"
     ),
     fixed = TRUE
   )
@@ -1207,8 +1207,8 @@ test_that("a fill policy is a struct field's, whose type admits an absent value"
     expect_match(
       conditionMessage(e),
       paste(
-        "column `c` has a fill policy, which the fields of a struct or a",
-        "struct variant take [resolve_position]"
+        "column `c` must have no `compute` and no `context`, which a field of",
+        "a struct takes [resolve_position]"
       ),
       fixed = TRUE
     )
@@ -1278,7 +1278,6 @@ test_that("like of another kind than a table is refused before the reader", {
 test_that("a count beyond R's integers declares, prints, and travels", {
   # R holds a count from 2^31 as a whole double, which a type's form reads as
   # the count.
-  # spec: R8/class-system#ir-document
   types <- list(
     min_length = function(n) type_vec(type_double(), min_length = n),
     max_length = function(n) type_vec(type_double(), max_length = n),

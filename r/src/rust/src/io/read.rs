@@ -218,7 +218,6 @@ pub(super) fn memory_refusal(r: &MemoryRefused) -> Robj {
 /// need of R's vectors above the limit, are the refusal `read_memory` of a
 /// read of at most `rows` rows; the record of the message `memory_share` of
 /// the read's largest need above half the limit is `memory`.
-/// spec: R8/io#memory
 pub(super) fn outcome(
     header: &[String],
     specs: &[ColumnSpec],
@@ -353,7 +352,7 @@ fn read_delimited(
             None => None,
         };
         // The text's need, from the file's size and its first bytes, before
-        // it is loaded. spec: R8/io#memory
+        // it is loaded.
         let text_need = match given {
             Some(b) => rtemis_r8_io::memory::text_need(b.len() as u64, b, encoding),
             None => {
@@ -518,7 +517,7 @@ fn read_vectors(
         // its zone, and a date is its midnight there. A factor that no type
         // declares keeps its levels and its ordered flag, and a civil
         // date-time its kind, which `time_zone` does not change; a column of
-        // text reads as a file's cells. spec: R8/io#stored-cells
+        // text reads as a file's cells.
         for (spec, v) in specs.iter_mut().zip(&vectors) {
             if v.form == Form::DateTime {
                 spec.zone = v.zone.clone();
@@ -565,7 +564,7 @@ fn read_vectors(
 /// ([`Read::column_type`], `rtemis_r8::record::encode_column_types()`), where
 /// `profile` is set, and `NULL` otherwise; and `memory`, the record of the
 /// message `memory_share`, or `NULL`. Each column of the read is freed once
-/// its vector is built, as `Read::result_need()` counts. spec: R8/io#memory
+/// its vector is built, as `Read::result_need()` counts.
 fn read_to_list(
     header: &[String],
     specs: &[ColumnSpec],
@@ -580,7 +579,6 @@ fn read_to_list(
     // the data what is not withheld, and holds in full what the next call
     // takes as its argument, `na_strings_in` as `types`, so that they are
     // taken before the texts are removed.
-    // spec: R8/class-system#values-withheld
     let mut residues: Vec<(String, Vec<String>)> = Vec::new();
     for r in &read.replaced {
         let Some(text) = r.text.as_ref().filter(|_| r.why == Replacement::Residue) else {

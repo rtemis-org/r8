@@ -6,7 +6,6 @@
 # size and metadata, from the rows that the line ends bound, and from the
 # vectors of the result, and is refused with `read_memory` above the setting
 # `memory_limit`; above half of it, the read signals `memory_share`.
-# spec: R8/io#memory
 
 # `expr` under the setting `memory_limit` of `limit` bytes.
 with_limit <- function(limit, expr) {

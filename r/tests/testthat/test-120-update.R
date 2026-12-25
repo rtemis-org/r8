@@ -5,8 +5,6 @@
 # Values of another declaration of their type than the registered one: what
 # reads them, what refuses them, and what r8update() does with them. The
 # scenarios tell the same of users' work.
-#
-# spec: R8/class-system#values-of-another-declaration
 
 other <- "r8_other_declaration_error"
 

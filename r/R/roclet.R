@@ -5,7 +5,6 @@
 # The roxygen2 roclet `r8rd()`, which a package lists in place of `rd`. It adds
 # to each `implement()` block the tags that place the method in an Rd file,
 # and to each enum block a usage of its variants, then runs the `rd` roclet.
-# spec: R8/class-system#generics-and-methods-in-r
 
 # %% r8rd ----
 #' Rd files for R8 declarations

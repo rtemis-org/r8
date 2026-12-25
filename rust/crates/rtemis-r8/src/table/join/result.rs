@@ -34,8 +34,6 @@
 //! - A column of each table keeps its facts; a column's fact `of` names the
 //!   column under its name in the result, and that of a column of `y` whose
 //!   column is a key of `y` is dropped.
-//!
-//! spec: R8/joins#the-result
 
 use super::types::{JoinTypes, TypeChange};
 use super::{Given, How, Join, JoinedColumn, Side, Source};
@@ -69,7 +67,7 @@ fn held_rules(rules: &[(RuleDef, bool)]) -> impl Iterator<Item = &RuleDef> {
 /// Whether a row of the result may lack a row of `x`, and whether one may
 /// lack a row of `y`: the rows of `y` alone of a right and a full join, and
 /// the rows of `x` alone of a left and a full join, unless `must_match`
-/// requires the other table's rows to match. spec: R8/joins#the-result
+/// requires the other table's rows to match.
 pub fn fills(call: &Join<'_>) -> (bool, bool) {
     let x = matches!(call.how, How::Right | How::Full) && !call.must_match.of(Side::Y);
     let y = matches!(call.how, How::Left | How::Full) && !call.must_match.of(Side::X);
@@ -112,7 +110,6 @@ pub(super) struct Unmatched {
 
 /// The result of the join `call` of `x` and `y`, whose columns `columns`
 /// gives, and whose rows that match none `unmatched` counts.
-/// spec: R8/joins#the-result
 pub(super) fn joined_table(
     x: &Input<'_>,
     y: &Input<'_>,
@@ -330,7 +327,6 @@ pub fn optional(ty: Option<FieldType>) -> Option<FieldType> {
 /// pattern of texts where both state it; and of date-times, the zone of `a`
 /// and the rounding to the microsecond where both declare it. A factor's
 /// levels are those of `a`, which a right and a full join require of `b`.
-/// spec: R8/joins#the-result
 pub fn union(a: Option<FieldType>, b: Option<FieldType>) -> Option<FieldType> {
     // The default of a date-time has a zone, the unset one.
     let b = b.or_else(|| match ColumnKind::of(a.as_ref()?) {

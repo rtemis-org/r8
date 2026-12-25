@@ -89,7 +89,7 @@ fn doubles<T: Copy>(x: &[T], value: impl Fn(T) -> f64) -> Robj {
 /// R's vector of a column whose cells read as `kind` ([`Read::kind_of`]): a
 /// date-time vector of the zone `zone`, `""` for none, a civil date-time of
 /// R8's class `r8_civil_datetime`, its whole microseconds as doubles, and a
-/// factor of the levels and the ordered flag of `kind`. spec: R8/io#the-package
+/// factor of the levels and the ordered flag of `kind`.
 pub(super) fn vector(c: &Column, kind: &Kind, zone: Option<&str>) -> Result<Robj> {
     let na = rtemis_r8_io::missing_double();
     Ok(match c {
@@ -228,7 +228,7 @@ pub(super) fn scalar(x: &Robj, i: usize, kind: &Kind) -> Option<Scalar> {
 /// `NA` gives no factor. The struct `R8::Limits` declares the bounds that
 /// `Limits::new()` checks, `below` in [0, 1] and `above` in [1, Inf), and R
 /// refuses a factor outside them as it builds the value, before the read, so
-/// every factor here is within them. spec: R8/io#the-package
+/// every factor here is within them.
 pub(super) fn factors(x: &Robj) -> Limits {
     let side = |i: usize| -> Option<f64> {
         x.as_real_slice()

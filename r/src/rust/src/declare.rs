@@ -61,7 +61,6 @@ fn r8_declare_type(ir: Robj, namespace: crate::utf8::Utf8, qname: &str) -> Resul
 /// namespace where a snapshot holds them, so the snapshots that the binding keeps
 /// for its constructions and its checks of calls end first; a call that runs
 /// keeps its own.
-/// spec: R8/class-system#registry
 fn registry_to_change() -> &'static Registry {
     crate::construct::end_handles();
     crate::signature::end_snapshots();
@@ -73,7 +72,6 @@ fn registry_to_change() -> &'static Registry {
 /// read, its structure (`declaration_not_read`) or its defaults, gives the
 /// refusal `declaration_failed` of its problems; a rule that does not read
 /// reads as `null`, so no problem shows an expression.
-/// spec: R8/class-system#rules
 fn with_declaration<T: rtemis_r8::ir::Mirrored>(
     ir: &Robj,
     qname: &str,
@@ -96,7 +94,6 @@ pub(crate) fn declaration_refused(qname: &str, problems: &[rtemis_r8::ir::DeclEr
 
 /// The `r8_refused` list of the refusal `d`, such as `declaration_failed`
 /// worded in R's syntax, which R's `unwrap()` raises; `NULL` for none.
-/// spec: R8/class-system#rules
 pub(crate) fn refused_or_null(d: Option<rtemis_r8::diagnostic::Diagnostic>) -> Robj {
     d.map_or_else(|| Robj::from(()), |d| crate::table::refusal(&d))
 }
@@ -125,7 +122,6 @@ pub(crate) use ok_or_return;
 /// ([`refused_or_null`]), and the qualified names of the structs the
 /// declaration leaves stale. The declaration claims the namespace for
 /// `package`, `""` for code outside a package; `None` claims none.
-/// spec: R8/class-system#registry
 pub(crate) fn declare_type(
     def: TypeDef,
     namespace: &str,
@@ -171,7 +167,6 @@ fn r8_stale_types(namespaces: crate::utf8::Utf8s) -> Vec<String> {
 /// the snapshot that the declaration's builder read, and ends it first: the
 /// registry copies the documents of every namespace where a snapshot holds
 /// them, a cost that grows with the columns of the declared table types.
-/// spec: R8/class-system#registry
 pub(crate) fn declare_trait_for(
     namespace: &Name,
     package: &str,
@@ -207,7 +202,6 @@ fn r8_declare_function(ir: Robj, namespace: crate::utf8::Utf8, qname: &str) -> R
 /// function declared for `package`, `""` outside a package, with the claim of
 /// its namespace ([`rtemis_r8::registry::Registry::declare_function_for`]), and
 /// ends the snapshot `read` first, as [`declare_trait_for`] states.
-/// spec: R8/class-system#registry
 pub(crate) fn declare_function_for(
     namespace: &Name,
     package: &str,
@@ -323,7 +317,6 @@ pub(crate) fn rules_r(rules: &[rtemis_r8::ir::RuleDef]) -> Result<Robj> {
 
 /// `r8rules()` of a declaration: its rules, in the order of the core's
 /// `rules::rules_of()`, as `rules_r()` converts them.
-/// spec: R8/class-system#the-rules-of-a-declaration
 ///
 /// @param kind Character \{"type", "function", "method"\}: The kind of the
 ///   declaration.
@@ -400,7 +393,6 @@ pub(crate) fn declare_impl(def: rtemis_r8::ir::ImplDef, namespace: &str) -> Regi
 /// impl `def` declared for `package`, `""` outside a package, with the claim of
 /// its namespace ([`rtemis_r8::registry::Registry::declare_impl_for`]), and ends
 /// the snapshot `read` first, as [`declare_trait_for`] states.
-/// spec: R8/class-system#registry
 pub(crate) fn declare_impl_for(
     namespace: &Name,
     package: &str,
@@ -1089,7 +1081,6 @@ fn conform_step_to_r(step: &ConformStep) -> Robj {
 
 /// The step of each field of a struct in `r8conform()`
 /// (`rtemis_r8::conform::conform_fields()`).
-/// spec: R8/class-system#traits-equality-and-conformance-in-r
 ///
 /// @param name Character: The struct's qualified name.
 /// @return Named list: By field, in order, `NULL` for a value taken as given,
@@ -1134,7 +1125,7 @@ fn r8_pending_fields(x: Robj) -> Result<Robj> {
                 None => continue,
             };
             // An absent field of an option of a scalar type is its missing
-            // value. spec: R8/class-system#values-in-r
+            // value.
             let absent = i >= crate::rview::xlen(xs)
                 || rtemis_r8::access::absent_at(
                     crate::rview::RView::Whole(unsafe { extendr_ffi::VECTOR_ELT(xs, i as isize) }),
@@ -1191,7 +1182,7 @@ fn r8_is_registered(name: crate::utf8::Utf8) -> bool {
 ///   read, the refusal of the core's record (`r8_refused`), whose code is
 ///   `record_format`, `record_writer_version`, or `record_damaged`
 ///   (`RecordHolder::record()`); for the registry's refusal, its `r8_refused`
-///   list. spec: R8/class-system#declaration-record
+///   list.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -1323,27 +1314,36 @@ fn r8_registry_release(token: f64) -> Robj {
 
 /// The refusal `unknown_type` of the type object of `name`, a qualified name
 /// or `ns::Enum@Variant`, whose type the registry does not hold, as R raises
-/// it. spec: R8/class-system#registry
+/// it.
 pub(crate) fn unknown_type(name: &str) -> Robj {
     let r = rtemis_r8::diagnostic::relations::Relation::unknown_type(name);
     crate::table::refusal(&rtemis_r8::diagnostic::Diagnostic::refusal(&r, &RSyntax))
 }
 
-/// The refusal of a variant's parts, or `NULL`: its fields are a named list
+/// The refusal of a variant's parts, or `NULL`: its description is one string,
+/// its fields are a named list
 /// (`rtemis_r8::ir::build::check_variant_fields()`), a newtype variant takes
 /// neither fields nor rules, and rules need fields to read (`variant_parts()`).
 ///
 /// @param has_of,has_rules Logical: What the variant holds.
 /// @param fields The fields given.
+/// @param description The description given.
 /// @return The record of the refusal, worded by the core, of class
 ///   `r8_refused` (`build_refusal()`), or `NULL`.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_variant_problem(has_of: bool, fields: Robj, has_rules: bool) -> Robj {
+fn r8_variant_problem(has_of: bool, fields: Robj, has_rules: bool, description: Robj) -> Robj {
+    if let Some(r) = crate::fieldtype::text_refusal(&description, "description") {
+        return r;
+    }
     let given = crate::reader::member_names(unsafe { fields.get() });
     if let Err(e) = rtemis_r8::ir::build::check_variant_fields(given) {
-        return declaration_refused("", &[e]);
+        let call: Robj = list!(fields = fields).into();
+        return declaration_refused(
+            "",
+            &[crate::builders::described(e, &[unsafe { call.get() }])],
+        );
     }
     match rtemis_r8::ir::build::variant_parts(has_of, !fields.is_empty(), has_rules) {
         Ok(()) => Robj::from(()),
@@ -1360,7 +1360,6 @@ fn r8_variant_problem(has_of: bool, fields: Robj, has_rules: bool) -> Robj {
 /// either is refused with the argument that takes it: `like` for a table type,
 /// and `extends` for a struct. The core decides and words each refusal, in
 /// its order (`rtemis_r8::ir::copy_refusal()`).
-/// spec: R8/class-system#declaring-types-in-r
 ///
 /// @param x A registered type object or a field type.
 /// @param arg Character \{"like", "columns", "fields"\}: The argument that holds
@@ -1417,7 +1416,6 @@ fn r8_copied_parts_problem(
 /// table type itself and `new_table_type(like = )`
 /// (`rtemis_r8::diagnostic::facts::TableOfTableType`). Another type object is
 /// `not_column_types`. The core words both.
-/// spec: R8/class-system#declaring-types-in-r
 ///
 /// @param x An R8 type object other than a struct type, or a field type.
 /// @param given Optional character: The argument's expression as the call

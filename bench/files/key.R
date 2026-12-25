@@ -12,7 +12,6 @@
 # reader that refuses a file prints its error. Run against a release build of
 # R8: Rscript --vanilla bench/files/key.R [library=<path>]
 # [reps=5] [sizes=0,1e4,...].
-# spec: R8/r8d#the-descriptor
 
 args <- commandArgs(trailingOnly = TRUE)
 arg <- function(name, default) {

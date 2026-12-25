@@ -14,14 +14,11 @@
 //! ([`Layout::for_each_place()`]). In row-major order, each kernel writes each
 //! row's `k` cells as one array of a length fixed at compile time where `k`
 //! is at most 16, and by tiles of rows above, which a measurement put within
-//! 5% of the copy of whole columns for 3 and 10 columns (`notes.md` of the
-//! reshape plan, "The long form's order of rows"); in column-major order, each
-//! position's cells are copies of ranges of its source. The rows of `x`, or of
-//! a result of kept rows, are split among the call's threads, each writing its
-//! own part of the result, so that the result is the same for any number of
-//! threads.
-//!
-//! spec: R8/reshape#the-long-form
+//! 5% of the copy of whole columns for 3 and 10 columns; in column-major
+//! order, each position's cells are copies of ranges of its source. The rows
+//! of `x`, or of a result of kept rows, are split among the call's threads,
+//! each writing its own part of the result, so that the result is the same for
+//! any number of threads.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -683,8 +680,7 @@ fn concat_by<T: Copy + Send + Sync>(
 /// range of a thread are one sequential fill, block by block: a fill that
 /// moves among the positions at each block of rows, as the copies of
 /// [`repeat_whole()`] and [`concat()`] do, took about 2.7 times as long into a
-/// buffer out of cache (`notes.md` of the reshape plan, "Column-major
-/// order").
+/// buffer out of cache.
 pub fn runs(k: usize, out: &mut [i32], threads: usize) {
     if k == 0 {
         return;

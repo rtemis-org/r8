@@ -2,7 +2,6 @@
 //! make it: by an index of the set's items, in time that grows with the
 //! number of searches and of items, or by a scan where either is small.
 //! `scalar_eq()` decides each match, so an index and a scan agree.
-//! spec: R8/class-system#rules
 
 use std::borrow::Cow;
 use std::cell::RefCell;

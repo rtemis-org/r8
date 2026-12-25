@@ -6,7 +6,6 @@
 // arguments, through which the script times the parts of a typed call that R
 // evaluates before C runs, and one that forces the promises of the parameters
 // `n` and `tol` of a frame, as R8's routine `check` forces them.
-// spec: R8/class-system#checks-at-a-call
 
 #include <R.h>
 #include <Rinternals.h>

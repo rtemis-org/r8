@@ -101,7 +101,6 @@ fn description(attrs: &[Attribute]) -> String {
 /// `rtemis_r8_parser::check_name` that it breaks, the check that
 /// `rtemis_r8::name::Name` reads when the declaration builds; `None` for a
 /// name that R8 takes.
-/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 fn name_refusal(what: &str, name: &str) -> Option<String> {
     use rtemis_r8_parser::NameErrorKind;
     match rtemis_r8_parser::check_name(name) {
@@ -140,7 +139,6 @@ fn binding_ident(ident: &syn::Ident) -> syn::Ident {
 /// when the crate compiles; a refusal is a compile error at the attribute
 /// ([`refusal_text`]). The core parses the text again when it builds the
 /// declaration (`rtemis_r8::derive::rule_logic`).
-/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 fn check_rule_text(s: &syn::LitStr) -> Result<()> {
     let text = s.value();
     rtemis_r8_parser::parse(&text)
@@ -242,7 +240,6 @@ fn parse_rule(meta: &syn::meta::ParseNestedMeta) -> Result<RuleAttr> {
 /// `rtemis_r8::derive::rule_logic` once a process, into a static of its own,
 /// and each build of the declaration clones the tree: a declaration builds
 /// on every call of `R8::to_document()` and `R8::from_document()`.
-/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 fn rule_def(owner: &str, r: &RuleAttr) -> Tokens {
     let id_text = match &r.id {
         Some(id) => quote! { ::std::option::Option::Some(#id) },

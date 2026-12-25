@@ -12,7 +12,6 @@
 //! a run's item as its number and an `NA_real_` item as `null`, so the
 //! value-access trait reads a tree through the same implementation as a
 //! `serde_json::Value`.
-//! spec: R8/class-system#documents
 
 use std::fmt;
 

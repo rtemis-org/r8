@@ -191,7 +191,6 @@ pub(crate) fn codec(name: &str) -> std::result::Result<Option<*const Codec>, Cod
 /// checked under an earlier codec, less strict than the latest one of its type,
 /// is checked again. The types are walked once for a type and a generation of the
 /// registry, which `lookup` is (`crate::construct::per_type()`).
-/// spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
 pub(crate) fn codec_number(q: &QualifiedName, lookup: &dyn rtemis_r8::rules::TypeLookup) -> u64 {
     static CACHE: crate::construct::PerType<u64> = OnceLock::new();
     let entries = || compiled_entries().lock().unwrap_or_else(|e| e.into_inner());
@@ -535,7 +534,7 @@ fn read_rows(
 /// `ptr`, `package`, `reg` -> each impl of an exports table whose signature
 /// differs from the declaration of its trait in `reg`, in one order, with
 /// the method's signature as compiled code states it, none for an accessor
-/// and a tag. spec: R8/class-system#signatures-of-impls-in-rust
+/// and a tag.
 fn impls_differing(
     ptr: &Robj,
     package: &str,
@@ -558,7 +557,6 @@ fn impls_differing(
 /// with R8's functions and the names of types bare
 /// (`ir::source::r::params_source()`, `References::Bare`), and none where the
 /// core writes no R source of them; `NULL` where every impl agrees.
-/// spec: R8/cleanup#the-r-source-that-the-core-writes
 ///
 /// @param ptr The external pointer that `r8_exports` returned.
 /// @param package Character: The registering package.
@@ -598,7 +596,6 @@ fn r8_impl_signatures_refused(ptr: Robj, package: crate::utf8::Utf8) -> Result<R
 /// constant that R's source cannot spell, and `rule_not_writable` for a part
 /// that R's rule text reads back to no rule, which `r8document_rust()` raises
 /// through `unwrap()` before it reads the document.
-/// spec: R8/cleanup#the-r-source-that-the-core-writes
 ///
 /// @param ptr The external pointer that `r8_exports` returned.
 /// @param ns Character: The package's namespace.
@@ -1231,7 +1228,6 @@ pub(crate) fn own_generic(q: &str) -> Option<&'static str> {
 
 /// `() -> what R binds`: the functions that the core declares in R8's own
 /// namespace, as R makes them.
-/// spec: R8/class-system#registry
 ///
 /// @return List by the functions' names: `qname`, the qualified name;
 ///   `params`, the parameters (`own_params()`); and `dry_run` and `explain`,
@@ -1374,7 +1370,6 @@ pub(crate) fn refuse(refusal: Robj, err: *mut rtemis_r8::abi::Error) -> rtemis_r
 /// which R raises as the compiled body's error; and for a panic, a defect of
 /// R8, the record of `internal` (`Check::Body`) for the generic of `own` or
 /// its name, which the report keeps for its carrier (`r8_compiled_record()`).
-/// spec: R8/cleanup#the-catalog
 pub(crate) fn own_status(
     own: &Own,
     result: *mut rtemis_r8::abi::Sexp,
@@ -1417,7 +1412,6 @@ pub(crate) fn own_status(
 /// that the report repeats, otherwise `compiled_error` of the report's code
 /// and message (`compiled_panic` of the code `panic`). The C carriers raise
 /// it (`r8_compiled_abort()`). The caller protects the object at once.
-/// spec: R8/cleanup#the-catalog
 #[unsafe(no_mangle)]
 pub extern "C" fn r8_compiled_record(err: *const rtemis_r8::abi::Error) -> extendr_ffi::SEXP {
     let d = unsafe { (*err).refusal(&rtemis_r8::problem::RSyntax) };

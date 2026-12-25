@@ -3,8 +3,6 @@
 # 2026- EDG rtemis.org
 
 # Methods for classes of R, such as data.frame, matrix, and lm.
-#
-# spec: R8/class-system#host-classes
 
 test_that("host_class() records S3, implicit, and S4 classes", {
   h <- host_class("difftime")

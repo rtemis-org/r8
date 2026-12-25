@@ -10,7 +10,6 @@
 # `reps` calls, in ms, after one call that is not counted.
 # Two builds are compared by alternating runs against their libraries:
 # `R_LIBS=<library of R8> Rscript bench/conform.R`.
-# spec: R8/class-system#traits-equality-and-conformance-in-r
 
 suppressPackageStartupMessages(library(R8))
 

@@ -16,8 +16,6 @@
 //!   [`qualified_name`] gives the qualified name of R's name.
 //! - A kind of value is named by the class of R's object that holds it: "a
 //!   numeric vector", "a POSIXct", "a data frame" (`form_noun()`).
-//!
-//! spec: R8/class-system#declaring-types-in-r
 
 use super::kind::ValueKind;
 use super::{Held, Lit, Segment, Syntax};
@@ -95,7 +93,7 @@ pub const DECLARING: [&str; 19] = [
 ];
 
 /// R8's generics of a standard trait's method, open to every class, which R
-/// names without the prefix `r8`. spec: R8/class-system#one-line-text
+/// names without the prefix `r8`.
 const TRAIT_GENERICS: [&str; 1] = ["format_line"];
 
 /// A function of R that R8 knows by its identity.
@@ -137,7 +135,6 @@ const fn refused(package: &'static str, name: &'static str, why: GenericRefused)
 /// maps, those whose methods R8 holds for itself, the functions of
 /// conversions, and those that follow `dim()`. The binding compares the
 /// function given with each.
-/// spec: R8/class-system#generics-and-methods-in-r
 pub const KNOWN_FUNCTIONS: [KnownFunction; 42] = [
     method("base", "format", "R8::Display"),
     method("R8", "format_line", "R8::Display"),
@@ -213,7 +210,6 @@ const LOOSER_THAN_MEMBER: &[&str] = &[
 /// one of R's operators (`%in%` included) or keywords, which R's grammar
 /// binds less tightly than the member, `(if (flag) tys else tys)$site`, as
 /// R's `deparse()` writes it; otherwise `object` as it stands.
-/// spec: R8/cleanup#the-calls-of-suggestions
 pub fn r_member_object(object: CallExpr, head: Option<&str>) -> CallExpr {
     let looser = |h: &str| {
         LOOSER_THAN_MEMBER.contains(&h) || (h.len() > 1 && h.starts_with('%') && h.ends_with('%'))
@@ -227,7 +223,6 @@ pub fn r_member_object(object: CallExpr, head: Option<&str>) -> CallExpr {
 /// What R's source cannot spell of a constant of a rule's expression, which
 /// the generation of R's source refuses (`rule_constant_unspellable`,
 /// [`crate::ir::check_r_source`]).
-/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Unspellable {
     /// An array that holds an array: R's `c()` of vectors is one flat vector.
@@ -254,7 +249,6 @@ impl Unspellable {
 /// holds: the sentence that a writer of R's objects gives in place of the
 /// string, since R's `mkChar()` raises an R error for it. `None` for every
 /// other string.
-/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 pub fn r_string_refusal(s: &str) -> Option<String> {
     s.contains('\0').then(|| {
         format!(
@@ -268,7 +262,6 @@ pub fn r_string_refusal(s: &str) -> Option<String> {
 /// `integer -> double`: the whole double that R holds the integer `n` as,
 /// exact up to 2^53 in magnitude, and beyond it the refusal that a writer of
 /// R's objects gives, since a double there may stand for a neighbor of `n`.
-/// spec: R8/class-system#declaring-types-in-r
 pub fn r_whole(n: i128) -> Result<f64, String> {
     if n.unsigned_abs() <= u128::from(crate::ir::EXACT_DOUBLE) {
         Ok(n as f64)
@@ -328,7 +321,6 @@ pub(crate) fn unspellable(e: &Logic) -> Option<(String, &Logic, Unspellable)> {
 /// Unicode escapes; and every other character as it is. R's parser reads the
 /// literal back to `s`. U+0000 is `\000`, which R's parser refuses, since no R
 /// string holds it.
-/// spec: R8/class-system#declaring-types-in-r
 pub fn r_string(s: &str) -> String {
     use std::fmt::Write as _;
     let unicode = s.chars().any(|c| !c.is_ascii() && escaped(c));
@@ -526,7 +518,7 @@ pub fn qualified_name(namespace: &str, name: &str) -> String {
 /// `stats` for `median`, `sd`, `var`, and `quantile`, and `base` for every
 /// other word. The dialect reads a call qualified by that namespace, or by
 /// `R8`, as the bare word: `stats::median(d)` and `base::sum(d)` are
-/// `median(d)` and `sum(d)`. spec: R8/raven#summaries
+/// `median(d)` and `sum(d)`.
 pub fn word_namespace(word: &str) -> &'static str {
     match word {
         "median" | "sd" | "var" | "quantile" => "stats",
@@ -537,7 +529,7 @@ pub fn word_namespace(word: &str) -> &'static str {
 /// The noun of `kind` in an R object, by the class of R's object that holds
 /// it, `None` for a kind that R's view does not read. A date-time for which a
 /// civil date-time is given, and the reverse, name the call that converts the
-/// value found in a zone. spec: R8/class-system#values-in-r
+/// value found in a zone.
 pub(super) fn form_noun(kind: ValueKind) -> Option<Cow<'static, str>> {
     Some(Cow::Borrowed(match kind {
         ValueKind::Logical => "a logical vector",
@@ -590,7 +582,7 @@ pub(super) fn form_noun(kind: ValueKind) -> Option<Cow<'static, str>> {
 /// instants `items`, each the source of a UTC text ([`datetime_source()`]),
 /// whose `tzone` is `zone`: the instants read in UTC, and `tzone` set to the
 /// zone, to `""`, or removed (`None`), so that the source gives the vector's
-/// zone as well as its instants. spec: R8/class-system#values-in-r
+/// zone as well as its instants.
 pub fn posixct_source(items: &str, zone: Option<&str>) -> String {
     let read = format!("as.POSIXct({items}, tz = \"UTC\")");
     match zone {
@@ -603,7 +595,6 @@ pub fn posixct_source(items: &str, zone: Option<&str>) -> String {
 /// `text -> text`: a date-time of R8's canonical form,
 /// `YYYY-MM-DDTHH:MM:SS.ffffffZ`, as `as.POSIXct()` reads it: `YYYY-MM-DD
 /// HH:MM:SS`, with the fraction of a second where it is not zero.
-/// spec: R8/class-system#values-in-r
 pub fn datetime_source(x: &str) -> String {
     let x = x.strip_suffix('Z').unwrap_or(x).replacen('T', " ", 1);
     match x.split_once('.') {
@@ -631,7 +622,6 @@ pub fn datetime_source(x: &str) -> String {
 /// subnormal number is `0x0.0000000000001p-1022`, which R reads exactly,
 /// where R on aarch64 misreads the text `0x1p-1074` of R's `%a`. Zero keeps
 /// its sign (`-0`), and the others are `NaN`, `Inf`, and `-Inf`.
-/// spec: R8/cleanup#the-r-source-that-the-core-writes
 pub fn r_double(x: f64) -> String {
     if x.is_nan() {
         return "NaN".to_string();
@@ -772,7 +762,6 @@ fn r_combine(items: Vec<String>, names: Option<&[Option<&str>]>, empty: &str) ->
 /// date-times `items`, each named by `names` where it is given, whose `tzone`
 /// is `zone` ([`posixct_source()`]): the zone's name, `""`, or no `tzone`
 /// (`None`). `None` where an item is no date-time.
-/// spec: R8/class-system#values-in-r
 pub fn datetimes_source(
     items: &[crate::ir::Literal],
     zone: Option<&str>,
@@ -800,7 +789,6 @@ pub fn datetimes_source(
 /// in `as.POSIXct()` with the type's zone, or of `type_posixct_open()` the
 /// zone of its first item that states one, an unset zone `""`. `None` for
 /// another element type or an item of another kind.
-/// spec: R8/class-system#notation-of-a-type
 pub fn vector_source(
     items: &[crate::ir::Literal],
     element: &crate::ir::FieldType,
@@ -849,7 +837,7 @@ pub fn vector_source(
 /// cells are `cells`, each the level it names or [`Literal::Null`] for a
 /// missing cell, over the `levels` in order: `factor(cells, levels = )`,
 /// with `ordered = TRUE` for an ordered factor. `None` where a cell is no
-/// string. spec: R8/class-system#notation-of-a-type
+/// string.
 ///
 /// [`Literal::Null`]: crate::ir::Literal::Null
 pub fn factor_source(
@@ -893,7 +881,7 @@ fn empty_named(empty: &str) -> String {
 /// `type_semi_structured()` or of an extension, which R reads back to its
 /// stored form: `NULL`, `TRUE`, `1L`, a double by [`r_double`], a string by
 /// [`r_string`], and a list or a map as `list(...)` of its items; `None` for
-/// a value of another kind. spec: R8/class-system#free-form-values
+/// a value of another kind.
 pub fn untyped_source(l: &crate::ir::Literal) -> Option<String> {
     use crate::ir::Literal as L;
     Some(match l {
@@ -977,7 +965,6 @@ impl Syntax for RSyntax {
     /// semi-structured value ([`untyped_source()`]), and any other vector or
     /// map as `list(...)` of its items. `None` for a value of a named type
     /// that `named` does not write, and for a value that holds one.
-    /// spec: R8/class-system#notation-of-a-type
     fn literal(
         &self,
         l: &crate::ir::Literal,
@@ -1123,7 +1110,7 @@ impl Syntax for RSyntax {
             // R's `round()` rounds half to even, as the permission
             // `round_to_microsecond` and the type's flag do
             // (`crate::access::micros_nearest()`), so the three give the same
-            // instants. spec: R8/class-system#validation
+            // instants.
             A::RoundMicroseconds => {
                 Some(".POSIXct(round(unclass(x) * 1e6) / 1e6, tz = attr(x, \"tzone\"))".to_string())
             }
@@ -1201,7 +1188,6 @@ impl RSyntax {
     /// attribute of an attribute, and `x <- asS3(x)` for the S4 bit; `None`
     /// where `found` holds none of them. `attr<-` and `attributes<-` are
     /// primitives that no method of R8's values intercepts.
-    /// spec: R8/class-system#values-in-r
     fn attributes_removal(&self, found: &[crate::access::HostAttribute]) -> Option<String> {
         let own: Vec<&str> = found
             .iter()
@@ -1244,7 +1230,7 @@ impl RSyntax {
     /// the code is bounded for a wide file. arrow's `read_parquet(col_select =
     /// )` reads the positions of the fields it selects as positions of leaf
     /// columns, so that a nested column before a selected one shifts the
-    /// selection (arrow 26.0.1). spec: R8/io#parquet
+    /// selection (arrow 26.0.1).
     fn parquet_read_except(
         &self,
         file: &str,
@@ -1466,7 +1452,6 @@ impl Writer for RSyntax {
 /// `strings -> text`: a `POSIXct` whose `tzone` states no zone, as the line
 /// Received writes it: `strings` is the number of its strings, `None` for an
 /// attribute that is no character vector; one string is `NA`.
-/// spec: R8/class-system#values-in-r
 pub fn tzone_found(strings: Option<u64>) -> String {
     match strings {
         None => "a POSIXct whose `tzone` is not text".to_string(),

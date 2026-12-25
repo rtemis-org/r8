@@ -1,8 +1,8 @@
 //! The tests of the memory of a grouping of rows: the arrays that the rows
 //! bound, the index of the groups of each path, and the refusal of each
-//! function. spec: R8/reshape#memory
+//! function.
 //!
-//! And the fault of the argument `aggregates`. spec: R8/raven#summaries
+//! And the fault of the argument `aggregates`.
 
 use serde_json::{Value, json};
 
@@ -602,7 +602,7 @@ fn aggregates_are_refused_at_their_first_fault() {
 }
 
 /// `selection()` gives each selected column by its position in the value, in
-/// selection order. spec: R8/raven#selections
+/// selection order.
 #[test]
 fn a_selection_gives_each_column_by_its_position_in_selection_order() {
     let (def, v) = labs();
@@ -629,7 +629,7 @@ fn a_selection_gives_each_column_by_its_position_in_selection_order() {
 /// An expansion whose `each()` calls select by `names` reads its named columns
 /// alone ([`crate::rules::each::named_columns()`]), and gives what the expansion over
 /// every column of the table gives, its refusals included, for declared
-/// columns and for a column outside the type. spec: R8/raven#selections
+/// columns and for a column outside the type.
 #[test]
 fn an_expansion_by_names_gives_what_an_expansion_over_every_column_gives() {
     let (mut def, mut v) = labs();

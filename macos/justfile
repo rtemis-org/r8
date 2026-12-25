@@ -1,6 +1,5 @@
 # R8 Quick Look: the macOS app that carries the Quick Look extension of `.r8d`
 # and `.r8h` files and declares their types and icons. `just` lists the recipes.
-# spec: R8/quicklook#where-the-code-lives-and-its-build
 
 app := justfile_directory() / "../target/macos/R8 Quick Look.app"
 lsregister := "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"

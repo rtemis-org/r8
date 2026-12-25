@@ -8,8 +8,6 @@
 //! columns ([`KeyColumns`]), each read by the kind of its type
 //! ([`column_keys()`]) in the direction that [`directions()`] gives it; the
 //! host gathers the rows of the result.
-//!
-//! spec: R8/raven#operations
 
 use std::borrow::Cow;
 
@@ -209,7 +207,6 @@ const CELLS: usize = 4096;
 /// `descending` that `by` does not hold is [`TableRefusal::DescendingNotInBy`],
 /// with its place in `descending`, boxed, since the refusal is the larger of
 /// the two results. Each name is found once.
-/// spec: R8/raven#operations
 pub fn directions<S: AsRef<str>>(
     by: &[S],
     descending: &[S],
@@ -251,7 +248,6 @@ fn each_block<'a, A: Access<'a>>(
 /// order they are in. Each column is read by the kind of its type
 /// ([`column_keys()`]), and the order uses up to `threads` threads, the same
 /// order for any number.
-/// spec: R8/raven#operations
 pub fn order_rows<'a, A: Access<'a>>(
     columns: &KeyColumns<'a, A>,
     descending: &[bool],
@@ -271,7 +267,6 @@ pub fn order_rows<'a, A: Access<'a>>(
 /// column that descends. A column of integers or doubles that the host holds
 /// as one array is read from it, and every other column by blocks of cells
 /// ([`KeyColumns::cells()`]), an ALTREP vector by regions.
-/// spec: R8/raven#operations
 pub fn column_keys<'a, A: Access<'a>>(
     columns: &KeyColumns<'a, A>,
     k: usize,

@@ -58,7 +58,6 @@ pub(crate) fn record_registry_change() {
 /// Incremented by every change that the resolution of a call reads: of a type,
 /// a trait, or an impl, and of the functions that R holds for one. A typed
 /// function and a codec leave it.
-/// spec: R8/class-system#traits-equality-and-conformance-in-r
 static DISPATCH: AtomicU64 = AtomicU64::new(0);
 
 /// Records a change to the registry that the resolution of a call reads.
@@ -70,7 +69,6 @@ pub(crate) fn record_dispatch_change() {
 /// The generation at which R's dispatch cache and its memo of ancestors were
 /// last emptied (`open_caches()` in `r/R/traits.R`): both hold what the registry
 /// gives where it is [`DISPATCH`].
-/// spec: R8/class-system#traits-equality-and-conformance-in-r
 static CACHES_AT: AtomicU64 = AtomicU64::new(0);
 
 /// Whether R's dispatch cache and its memo of ancestors hold what the registry
@@ -311,7 +309,7 @@ fn atomic_ok(x: SEXP, inner: &FieldType, extra: usize) -> bool {
         }
         // A stated zone is the vector's `tzone`; an unset zone is `""` or no
         // `tzone`, kept as given; an open declaration keeps the vector's zone,
-        // whichever it is. spec: R8/class-system#values-in-r
+        // whichever it is.
         FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
             let tz = attr(x, sym_tzone());
             let zone_ok = match inner {
@@ -353,13 +351,12 @@ fn elements_ok(x: SEXP, inner: &FieldType) -> bool {
 /// built from the vector `source` where one vector gives every element, or
 /// whose zone every element shares (a list of open date-times). A date-time
 /// of a stated zone has that zone as its `tzone`; an open declaration keeps the
-/// zone of `source` (decision "Nothing that construction changes is silent",
-/// item 3); an unset zone, and an open one of no `source`, is `""`, or no
-/// `tzone` where `source` has none, so that R reads back the vector it gave.
+/// zone of `source`; an unset zone, and an open one of no `source`, is `""`,
+/// or no `tzone` where `source` has none, so that R reads back the vector it
+/// gave.
 /// `x` is protected by the caller; each attribute is a character vector
 /// protected until it is set, so that a column of dates or date-times makes
 /// no `Robj`.
-/// spec: R8/class-system#values-in-r, R8/raven#tables-of-many-columns
 fn set_stored_attributes(x: SEXP, inner: &FieldType, source: Option<SEXP>) {
     let set = |name: SEXP, items: &[&str]| unsafe {
         let v = Rf_protect(crate::value::strings(items));
@@ -391,7 +388,6 @@ fn set_stored_attributes(x: SEXP, inner: &FieldType, source: Option<SEXP>) {
 /// attributes alone differ, and a new vector otherwise, and always with
 /// `own_vector`. The vector is unprotected: the caller protects it or stores
 /// it in a protected object before the next allocation.
-/// spec: R8/raven#tables-of-many-columns
 fn stored_form(x: SEXP, inner: &FieldType, own_vector: bool) -> SEXP {
     if !own_vector
         && elements_ok(x, inner)
@@ -413,7 +409,6 @@ fn stored_form(x: SEXP, inner: &FieldType, own_vector: bool) -> SEXP {
 /// elements of atomic vectors, with the attributes of `source`
 /// (`set_stored_attributes()`). The vector is unprotected: the caller protects
 /// it or stores it in a protected object before the next allocation.
-/// spec: R8/raven#tables-of-many-columns
 fn build_atomic(
     inner: &FieldType,
     items: impl ExactSizeIterator<Item = (SEXP, usize)>,
@@ -575,7 +570,6 @@ pub(crate) fn scalar_to_r(v: &rtemis_r8::rules::Scalar, ft: &FieldType) -> Resul
 /// The vector is unprotected: the caller protects it or stores it in a
 /// protected object before the next allocation, as a table's columns are held
 /// in one protected list (`crate::table::NewColumns`).
-/// spec: R8/raven#tables-of-many-columns
 pub(crate) fn atomic(x: SEXP, inner: &FieldType, own_vector: bool) -> Option<SEXP> {
     (!atomic_ok(x, inner, 0)).then(|| stored_form(x, inner, own_vector))
 }
@@ -583,7 +577,6 @@ pub(crate) fn atomic(x: SEXP, inner: &FieldType, own_vector: bool) -> Option<SEX
 /// The missing value of one value of the scalar type `inner`, R's form of the
 /// `null` of `optional(inner)`: the typed `NA` with the attributes of
 /// `inner`'s stored form, such as a `Date`'s class and a date-time's zone.
-/// spec: R8/class-system#values-in-r
 pub(crate) fn missing_value(inner: &FieldType) -> Robj {
     unsafe {
         let na = Rf_protect(Rf_allocVector(SEXPTYPE::LGLSXP, 1));
@@ -599,7 +592,7 @@ pub(crate) fn missing_value(inner: &FieldType) -> Robj {
 /// in a signature: `NA`, `NA_integer_`, `NA_real_`, `NA_character_`,
 /// `as.Date(NA)`, `as.POSIXct(NA, tz = "UTC")` for a stated zone and
 /// `as.POSIXct(NA)` for another, and the stored missing value of a civil
-/// date-time. spec: R8/class-system#values-in-r
+/// date-time.
 pub(crate) fn missing_formal(inner: &FieldType) -> Robj {
     use extendr_ffi::{R_NaReal, R_NaString, R_NilValue, Rf_cons, Rf_install, Rf_lcons, SET_TAG};
     unsafe {
@@ -747,7 +740,6 @@ fn list_items(x: SEXP, element: &FieldType, lookup: &dyn TypeLookup) -> Result<O
 /// unprotected: the caller protects it or stores it in a protected object
 /// before the next allocation, as a table's columns are held in one protected
 /// list (`crate::table::NewColumns`).
-/// spec: R8/raven#tables-of-many-columns
 pub(crate) fn factor(
     x: SEXP,
     declared: Option<&[Box<str>]>,
@@ -761,13 +753,11 @@ pub(crate) fn factor(
     };
     // A character vector of labels, which the validator admits for declared
     // levels: each text stored as the code of the level it names.
-    // spec: R8/class-system#validation
     if sexptype(x) == SEXPTYPE::STRSXP {
         return declared.map(|d| texts_to_factor(x, d, class));
     }
     // R's logical `NA`, which the validator admits for declared levels: each
     // a missing cell, and `logical(0)` the empty factor.
-    // spec: R8/class-system#values-in-r
     if crate::rview::factor_na_alone(x, declared) {
         return declared.map(|d| coded_factor(xlen(x), d, class, |codes| codes.fill(NA_INT)));
     }
@@ -831,7 +821,6 @@ pub(crate) fn factor(
 /// vector `x`, whose texts name declared levels: each text stored as the code
 /// of its level, `NA` as a missing cell, each distinct string of R's cache
 /// looked up once. The vector is unprotected, as [`factor()`] returns it.
-/// spec: R8/class-system#validation
 fn texts_to_factor(x: SEXP, declared: &[Box<str>], class: &[&str]) -> SEXP {
     let index: HashMap<&str, i32> = declared
         .iter()
@@ -924,7 +913,6 @@ fn map(x: SEXP, value: &FieldType, ordered: bool, lookup: &dyn TypeLookup) -> Re
         // A list of open date-times gives the vector the zone of its items,
         // which the validator holds to one (`zones_differ`): the zone of the
         // first item that states one, or no `tzone` where none does.
-        // spec: R8/class-system#values-in-r
         let source = if !input_list {
             Some(x)
         } else if matches!(inner, FieldType::PosixctOpen { .. }) {
@@ -980,7 +968,7 @@ fn map(x: SEXP, value: &FieldType, ordered: bool, lookup: &dyn TypeLookup) -> Re
 
 /// A `type_semi_structured()` value: atomic values without attributes, an integer
 /// stored as an integer, and lists with their names only, the names of each
-/// map in code-point order. spec: R8/class-system#free-form-values
+/// map in code-point order.
 fn semi_structured(x: SEXP) -> Option<Robj> {
     match sexptype(x) {
         SEXPTYPE::LGLSXP | SEXPTYPE::INTSXP | SEXPTYPE::STRSXP | SEXPTYPE::REALSXP
@@ -1121,10 +1109,10 @@ fn table<C: rtemis_r8::ir::Column>(x: SEXP, columns: &[C]) -> Result<Option<Robj
     let k = xlen(x);
     let by_reference = inherits(x, "data.table");
     // The columns first, each held as it is made, and the list last
-    // (`NewColumns`). spec: R8/raven#tables-of-many-columns
+    // (`NewColumns`).
     let mut held = crate::table::NewColumns::with_capacity(k);
     // Each column's declaration, found through the index of the declared
-    // names. spec: R8/raven#tables-of-many-columns
+    // names.
     let declared = rtemis_r8::name_index::NameIndex::new(columns.len());
     for i in 0..k {
         let col = unsafe { VECTOR_ELT(x, i as R_xlen_t) };
@@ -1358,7 +1346,6 @@ fn r8_new_value(
 /// fields, the identity of its values, its name as its codec is found, the
 /// names of the fields as a constructor passes them, and the objects of the
 /// constructor's formals that hold the fields' declared defaults.
-/// spec: R8/class-system#values-in-r
 struct Handle {
     generation: u64,
     snapshot: Arc<rtemis_r8::compiled::Snapshot>,
@@ -1645,7 +1632,7 @@ pub(crate) fn problems(errors: &[ValueError]) -> Result<Robj> {
 
 /// `(errors, closing) -> Robj`: the problems `errors` as [`problems()`]
 /// gives them, holding the suggestions of their site `closing`
-/// (`crate::value_errors::value_errors_with()`). spec: R8/cleanup#typed-messages
+/// (`crate::value_errors::value_errors_with()`).
 pub(crate) fn problems_with(
     errors: &[ValueError],
     closing: Vec<rtemis_r8::diagnostic::problems::SiteSuggestion>,
@@ -1727,7 +1714,7 @@ fn r8_set_fields(x: Robj, names: Robj, values: Robj) -> Result<Robj> {
 /// Under the running call's `remove_attributes` (`conversion::options()`)
 /// their removal is noted (`attributes_removed`) and `TRUE` returned, and the
 /// caller builds the value without them; otherwise the problem is returned
-/// (`unknown_attributes`). spec: R8/class-system#values-in-r
+/// (`unknown_attributes`).
 ///
 /// @param x An R8 value or a list of fields.
 /// @param type_name Character: The qualified name of the type.
@@ -1800,7 +1787,7 @@ enum Replaced {
     /// A write that a table refuses: of a column that it lacks, or of `NULL`
     /// for one that it has; the refusal of a Rust-stored type's codec; or an
     /// object that is no value of a registered type (`type_mismatch`,
-    /// `unknown_type`). spec: R8/class-system#c-interface
+    /// `unknown_type`).
     Refused(Box<Diagnostic>),
 }
 
@@ -1809,7 +1796,6 @@ enum Replaced {
 /// for another object, the replacement's own refusal, and `value_problems`
 /// for a value whose new fields fail its type. The changes that the fields'
 /// stored forms make join the call's message (`crate::conversion`).
-/// spec: R8/class-system#c-interface
 pub(crate) fn with_fields(
     value: SEXP,
     fields: SEXP,
@@ -1854,7 +1840,7 @@ pub(crate) fn with_fields(
 }
 
 /// `name -> Received`: the name of a field as the received object of its
-/// refusal, a text of length 1. spec: R8/class-system#c-interface
+/// refusal, a text of length 1.
 fn name_received(name: &str) -> Received {
     Received {
         text: Some(name.to_string()),
@@ -1884,7 +1870,7 @@ fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
         return Ok(not_value());
     };
     // A value that carries attributes or the S4 bit beyond those of R8's
-    // values is refused before a field is read. spec: R8/class-system#values-in-r
+    // values is refused before a field is read.
     let found = crate::rview::value_attributes(xs);
     if !found.attributes.is_empty() {
         return Ok(Replaced::Problems(vec![
@@ -1974,7 +1960,6 @@ fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
     // field's value withheld, and the rules that read a field changed. A value
     // that no codec has checked is checked whole, with its new fields, so that
     // a write may repair one that a codec refuses.
-    // spec: R8/class-system#validation
     let unchecked = crate::value::is_unchecked(xs);
     let changed: Vec<bool> = new.iter().map(|v| unchecked || v.is_some()).collect();
     let view = crate::rview::ChangedFields {
@@ -2058,7 +2043,6 @@ fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
         // The codec of a Rust-stored type builds the value, as at its
         // construction: a value without a state is of a stream or of a session
         // without the codec.
-        // spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
         let r = if codec.is_none() {
             Ok(own(crate::value::new(out, id)))
         } else {

@@ -5,8 +5,6 @@
 # Typed functions: a function whose formals declare the types of its parameters,
 # registered under a qualified name, which checks its arguments and its result in
 # its own frame.
-#
-# spec: R8/class-system#typed-functions
 
 # %% new_function ----
 #' Declare a typed function
@@ -348,7 +346,6 @@ function_info <- function(f) {
 #' another declaration without guarantees has its name; the routine `ensured` takes
 #' the place of `value`, and checks the guarantees over it. The block of the body
 #' stays the statement after the check, which `companion()` replaces.
-#' spec: R8/class-system#guarantees
 #'
 #' The routines take the frame as a closure made in it (`frame_closure()`), and a
 #' typed function passes no dispatch cache. A body whose first statement refuses
@@ -792,7 +789,6 @@ binds_names <- function(e) {
 #'
 #' `on.exit()` and `on.exit(NULL)` clear the exit expression: a body that calls
 #' either before `Tailcall()` returns an unchecked value.
-#' spec: R8/class-system#guarantees
 #'
 #' @param fn Function: The function given to `new_function()`.
 #'
@@ -924,7 +920,6 @@ is_return <- function(head) {
 #' `do.call("return", ...)`; in the default of a parameter, any use. An
 #' expression that a function of `.r8_captures` takes, and the name after `$` or
 #' `@`, are no use.
-#' spec: R8/class-system#guarantees
 #'
 #' @param fn Function: The function given to `new_function()`.
 #'
@@ -1108,7 +1103,6 @@ body_dispatch <- function(fn) {
 #'   `rust` alone names R8's function where it names no other in the
 #'   environment of `fn`; as the whole body, it is refused where it names
 #'   another (`word_ambiguous`), and in a part of the body it is then plain R.
-#'   spec: rule r8-words-in-r8-calls
 #'
 #' @keywords internal
 #' @noRd

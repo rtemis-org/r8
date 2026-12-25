@@ -1,7 +1,6 @@
 //! The objects that name a dispatched position, as R observes them, to the
 //! specifications of the core's builders (`rtemis_r8::ir::build::position()`),
 //! and the class that `host_class()` names.
-//! spec: R8/class-system#host-classes
 
 use extendr_api::prelude::*;
 use extendr_ffi::SEXP;
@@ -55,7 +54,6 @@ pub(crate) fn is_s7(x: SEXP) -> bool {
 /// `observation -> PositionSpec`: the object that names a dispatched position,
 /// as `observed_position()` gives it: `s4`, the facts of the class object of
 /// an S4 class, or `object`, another object as given.
-/// spec: R8/class-system#host-classes
 pub(crate) fn position_spec(observed: SEXP) -> PositionSpec {
     let s4 = member(observed, "s4");
     if !is_null(s4) {
@@ -85,7 +83,6 @@ pub(crate) fn position_spec(observed: SEXP) -> PositionSpec {
 
 /// The host class that a call of `host_class()` names
 /// (`rtemis_r8::ir::build::checked_host_class()`).
-/// spec: R8/class-system#host-classes
 ///
 /// @param class The class, as given: a string, or an S7 class object, which
 ///   states its own package and system.
@@ -124,13 +121,21 @@ fn r8_checked_host_class(class: Robj, package: Robj, system: Robj) -> Robj {
         .into(),
         // `checked_host_class()` gives a host class alone.
         Ok(_) => unreachable!(),
-        Err(e) => refused_call("", &[e], &Raised::new()),
+        Err(e) => {
+            let given: Robj = unsafe {
+                list!(
+                    class = Robj::from_sexp(class),
+                    package = Robj::from_sexp(package)
+                )
+                .into()
+            };
+            refused_call("", &[e], &Raised::new(), &[unsafe { given.get() }])
+        }
     }
 }
 
 /// The dispatched positions that the types of an impl name
 /// (`rtemis_r8::ir::build::positions()`).
-/// spec: R8/class-system#multiple-dispatch
 ///
 /// @param types List: The types, each as `observed_position()` gives it, with
 ///   a name or without one.
@@ -148,7 +153,7 @@ fn r8_positions(types: Robj, dispatch: Robj, label: &str) -> extendr_api::Result
         .collect();
     let named = match positions(&types, &names_of(unsafe { dispatch.get() }), label) {
         Ok(named) => named,
-        Err(e) => return Ok(refused_call("", &[e], &Raised::new())),
+        Err(e) => return Ok(refused_call("", &[e], &Raised::new(), &[])),
     };
     let key: Vec<String> = named.iter().map(position_text).collect();
     let ir = named.iter().map(crate::declare::position_ir);

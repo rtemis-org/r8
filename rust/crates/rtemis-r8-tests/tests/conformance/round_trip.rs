@@ -5,7 +5,6 @@
 //! the texts that the emulation writes ([`digest`]) is the one that
 //! `conformance/node-round-trip.tsv` holds, which Node wrote
 //! (`node conformance/tools/reference-canonical.mjs --round-trip`).
-//! spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
 
 use std::path::Path;
 

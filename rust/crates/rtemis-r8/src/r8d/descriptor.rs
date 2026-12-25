@@ -25,8 +25,6 @@
 //! file's buffer, so that the value is the one that a `.r8d` file of the same
 //! footer and those buffers holds; the digests of the value built then bind
 //! the descriptor to it ([`Descriptor::check_cells`]).
-//!
-//! spec: R8/r8d#the-descriptor
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -54,14 +52,12 @@ pub const DESCRIPTOR_MAGIC: [u8; 8] = *b"\x89R8H\r\n\x1a\n";
 /// The size of a Parquet file's key `r8`, in bytes, from which the write of
 /// the file states it in a message ([`key_message`]): every reader of the
 /// file reads the key when it opens the file, in a time that grows with its
-/// size (`r8d/notes.md`, 2026-12-05).
-/// spec: R8/r8d#the-descriptor
+/// size.
 pub const LARGE_KEY: u64 = 1_000_000;
 
 /// The size of a Parquet file's key `r8`, in bytes, beyond which arrow, at its
 /// default `thrift_string_size_limit`, refuses the file, which the message of
 /// the write states ([`key_message`]).
-/// spec: R8/r8d#the-descriptor
 pub const KEY_LIMIT: u64 = 100_000_000;
 
 /// Where a read finds a table's descriptor: a `.r8h` file, by the name that
@@ -120,7 +116,6 @@ impl Found<'_> {
 /// What a descriptor is, in the words of every refusal that names one, after
 /// its first mention: `(the column types that r8write_table() writes with the
 /// table)`, the function as the host names it.
-/// spec: R8/r8d#the-descriptor
 pub fn descriptor_words(s: &dyn crate::problem::Syntax) -> String {
     format!(
         "(the column types that {} writes with the table)",
@@ -130,7 +125,6 @@ pub fn descriptor_words(s: &dyn crate::problem::Syntax) -> String {
 
 /// The suggestion of a refusal of a read by a descriptor: the read of the
 /// cells alone.
-/// spec: R8/r8d#the-descriptor
 pub fn read_without_descriptor() -> crate::diagnostic::Suggestion {
     use crate::diagnostic::call::{call, reference};
     crate::diagnostic::Suggestion::call(
@@ -154,7 +148,6 @@ pub fn read_without_descriptor() -> crate::diagnostic::Suggestion {
 /// A read by a descriptor takes the type that the descriptor names, under the
 /// declaration that it holds; the suggestions are the read by the descriptor,
 /// without `type`, and the read of the cells alone, as `type`.
-/// spec: R8/r8d#the-descriptor
 pub struct TypeRefused<'a> {
     /// The qualified name of the type given, `None` for a table type of no
     /// name.
@@ -390,7 +383,6 @@ pub struct Described {
 /// Each column's cells are checked as a `.r8d` write checks them, so that a
 /// value that a `.r8d` file refuses has no descriptor, and digested with
 /// `threads` threads.
-/// spec: R8/r8d#the-descriptor
 pub fn describe<'a, A: Access<'a>>(
     v: A,
     q: &QualifiedName,
@@ -494,7 +486,6 @@ impl Descriptor {
     /// form states that its vector states no zone; and 32 bytes of digest.
     /// One table has one encoding: bytes that another table, or another
     /// encoding of the same table, would hold are refused.
-    /// spec: R8/r8d#the-descriptor
     pub fn decode(bytes: &[u8]) -> Result<Descriptor, R8dError> {
         let others: [(&[u8], &'static str); 4] = [
             (&MAGIC, "an R8 data file"),
@@ -677,7 +668,6 @@ impl Descriptor {
     /// the zone of its note. A CSV file and a Parquet file state no missing
     /// cell of a column that admits none, so every column is optional, and
     /// [`Descriptor::check_shape()`] checks the names, so none is required.
-    /// spec: R8/r8d#the-descriptor
     pub fn declared_columns(&self) -> Vec<DeclaredColumn<'_>> {
         let c = &self.contents;
         let def = match c.lookup.find(&c.type_name) {
@@ -712,7 +702,6 @@ impl Descriptor {
 
     /// Checks the columns read, `names` in order, and their number of rows,
     /// `rows`, against the table that the descriptor describes.
-    /// spec: R8/r8d#the-descriptor
     pub fn check_shape(&self, names: &[&str], rows: u64) -> Result<(), R8dError> {
         let t = self.table();
         if names.len() != t.columns.len() || names.iter().zip(&t.columns).any(|(a, c)| *a != c.name)
@@ -745,7 +734,6 @@ impl Descriptor {
     /// cell's label that the note does not hold is refused as cells that
     /// differ, and a level of the vector that no cell uses is dropped.
     /// The cells are checked as a `.r8d` write checks them.
-    /// spec: R8/r8d#the-descriptor
     pub fn buffer<'a, A: Access<'a>>(&self, k: usize, cells: A) -> Result<ColumnBuffer, R8dError> {
         let t = self.table();
         let c = &t.columns[k];
@@ -786,7 +774,6 @@ impl Descriptor {
     /// descriptor's type, whose declaration `lookup` gives, against the
     /// descriptor's, with `threads` threads, and refuses the columns whose
     /// cells differ ([`Differ::Cells`]).
-    /// spec: R8/r8d#the-descriptor
     pub fn check_cells<'a, A: Access<'a>>(
         &self,
         v: A,
@@ -917,8 +904,6 @@ impl ColumnBuffer {
 /// The descriptor in the key `r8` of `v.parquet` is 11.8 MiB, of which the levels of `seqnames` hold 11.7 MiB: every reader of a Parquet file reads its key-value metadata when it opens the file. [descriptor_large]
 ///   Suggestion: type_character() holds `seqnames` as text, without levels in the key, where its values are identifiers or free text
 /// ```
-///
-/// spec: R8/r8d#the-descriptor
 pub fn key_message(label: &str, caller: &str, described: &Described) -> Option<Diagnostic> {
     // Base64 writes 4 bytes for each 3, the last ones padded.
     let size = (described.bytes.len() as u64).div_ceil(3) * 4;
@@ -1070,8 +1055,6 @@ pub fn descriptor_large_repeated(calls: &[(String, u64)], s: &dyn Syntax) -> Opt
 /// ```text
 /// `r8write_table()` kept an earlier descriptor beside the file that it wrote in 3 further calls. [descriptor_kept_repeated]
 /// ```
-///
-/// spec: R8/r8d#the-descriptor
 pub fn descriptor_kept_repeated(calls: &[(String, u64)], s: &dyn Syntax) -> Option<Diagnostic> {
     let code = "descriptor_kept_repeated";
     Diagnostic::summary(code, Kind::Cost, calls, true, s, |f, further| match f {

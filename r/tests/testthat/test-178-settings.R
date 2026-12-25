@@ -5,7 +5,6 @@
 # R8's settings: the value that a function of R8 takes where an argument such
 # as `n_threads` is `NULL`, read from its sources in order, and r8setting(),
 # which returns it and says where it comes from.
-# spec: R8/class-system#settings
 
 refuses <- function(expr, code) {
   expect_error(expr, class = paste0("r8_error_", code))

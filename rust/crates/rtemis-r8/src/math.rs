@@ -5,8 +5,6 @@
 //! portable one, the crate `libm`, gives the same bits on every platform and in
 //! every host. The host sets the library of a session ([`set_library()`]),
 //! and every thread of a call reads it.
-//!
-//! spec: R8/raven#the-reviews-fixes-of-2026-11-28
 
 use std::sync::atomic::{AtomicU8, Ordering};
 

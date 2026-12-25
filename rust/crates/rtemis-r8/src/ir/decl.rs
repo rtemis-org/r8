@@ -37,8 +37,7 @@ pub struct FieldDef {
     /// The field's default, a literal of its type ([`Literal`]), which an
     /// omitted member of a value takes: built by the field's type where the
     /// IR is built, and never the null of an option, which an omitted member
-    /// of an option holds without a default. spec:
-    /// R8/class-system#typed-literals
+    /// of an option holds without a default.
     pub default: Option<Box<Literal>>,
     /// The field's description.
     pub description: Box<str>,
@@ -55,7 +54,7 @@ pub struct FieldDef {
     /// Namespaced extensions, such as `"rtemis:tunable"`, which R8 stores and
     /// exports and does not interpret: each value a literal in the kinds
     /// without a declared type (null, logical, integer, double, character,
-    /// list, and map). spec: R8/class-system#typed-literals
+    /// list, and map).
     // `None` when there are none: 8 bytes inline on every field, against 24
     // for a map, and a box only on the rare field that has extensions.
     #[allow(clippy::box_collection)]
@@ -115,7 +114,7 @@ impl ColumnDef {
     /// field's: a factor whose codes may be missing gives a column whose cells
     /// may be missing, and the check of the table refuses `optional()` of a
     /// factor type (`table_column` at `{path}/type`,
-    /// [`super::is_column_type`]). spec: R8/class-system#ir-document
+    /// [`super::is_column_type`]).
     pub fn from_field(
         field: FieldDef,
         unique: bool,
@@ -144,7 +143,6 @@ impl ColumnDef {
 /// name in `lookup`, as [`CopySource`] reads each. A field type of another
 /// kind, a type of another kind, and `None`, an object that is no type, are
 /// refused (`field_type`).
-/// spec: R8/class-system#declaring-types-in-r
 pub fn like_columns(
     like: Option<&FieldType>,
     lookup: &dyn TypeLookup,
@@ -171,7 +169,6 @@ pub fn like_columns(
 /// object given as `columns` of `new_table_type()` or `fields` of
 /// `new_struct()`. It holds the parts that [`copy_refusal`] reads: the
 /// object's kind, its rules, its openness, and its columns.
-/// spec: R8/class-system#declaring-types-in-r
 #[derive(Debug, Clone, Copy)]
 pub struct CopySource<'a> {
     /// The registered type's qualified name; none for a field type.
@@ -245,8 +242,6 @@ impl<'a> CopySource<'a> {
 /// 3. `copy_omits_open`: `like` is open and the call does not state `open`.
 /// 4. `column_declared_twice`: names of `columns` that `like` declares, in
 ///    the order of `columns`.
-///
-/// spec: R8/class-system#declaring-types-in-r
 pub fn copy_refusal(
     source: &CopySource<'_>,
     arg: &str,
@@ -388,8 +383,7 @@ impl schemars::JsonSchema for ColumnName {
 /// option of a scalar type, R's `default = NA`, is a default, without which
 /// the field is required ([`FieldDef::is_required`]). The null of an option of
 /// another type is none, since an omitted member of such an option holds it
-/// without a default, so that the two are one form. spec:
-/// R8/class-system#typed-literals
+/// without a default, so that the two are one form.
 pub fn field_default(d: Option<Box<Literal>>, ty: &FieldType) -> Option<Box<Literal>> {
     d.filter(|l| {
         !(matches!(**l, Literal::Null)
@@ -403,7 +397,7 @@ pub fn field_default(d: Option<Box<Literal>>, ty: &FieldType) -> Option<Box<Lite
 /// ([`field_default`]), of `type_semi_structured()`, and of a class of a host;
 /// `None` for these. The refusal at a type whose option is `optional(T)` names
 /// that option, except for a column (`in_table`), whose cells alone may be
-/// missing. spec: R8/class-system#typed-literals
+/// missing.
 pub fn field_default_null(
     ty: &FieldType,
     field: &str,
@@ -421,7 +415,6 @@ pub fn field_default_null(
         path,
         K::DefaultNull {
             param: field.to_string(),
-            ty: Box::new(ty.clone()),
             missing,
             whole: (!missing && !ty.is_scalar() && !in_table).then(|| Box::new(ty.clone())),
         },
@@ -446,7 +439,6 @@ impl RequiredField {
     /// a fill policy, `sensitive`, a unit, or extensions are refused
     /// (`required_field_form`), since they belong to the implementor's
     /// field.
-    /// spec: R8/class-system#ir-document
     pub fn from_field(field: FieldDef, path: &str) -> Result<RequiredField, DeclError> {
         if field.default.is_some()
             || field.resolve.is_some()
@@ -501,7 +493,6 @@ impl RuleDef {
     /// Whether two rules state one condition: equal invariants and equal
     /// conditions `when`, by `==` over the typed expressions, so that
     /// `a < 10L` and `a < 10` are two conditions.
-    /// spec: R8/class-system#table-metadata
     pub fn same_condition(&self, other: &RuleDef) -> bool {
         self.invariant == other.invariant && self.when == other.when
     }
@@ -509,7 +500,6 @@ impl RuleDef {
     /// Whether two rules are one rule in equality, the hash, binds, and the
     /// check of duplicates: one condition, one ID, and one description; the
     /// marks of inheritance are not compared.
-    /// spec: R8/class-system#table-metadata
     pub fn same_rule(&self, other: &RuleDef) -> bool {
         self.same_condition(other) && self.id == other.id && self.description == other.description
     }
@@ -681,7 +671,6 @@ impl Param {
     /// The parameter has none of `default`, `decided_default`, and
     /// `host_default`, and a call gives its argument
     /// ([`crate::diagnostic::relations::argument_missing`]).
-    /// spec: R8/class-system#parameters
     pub fn is_required(&self) -> bool {
         self.default.is_none() && self.host_default.is_none() && !self.decided_default
     }
@@ -691,7 +680,7 @@ impl Param {
     /// null spells, or where it has no type, and the argument not given
     /// otherwise. `scalar_null`: the host's null is the null of an option of
     /// a scalar type, as Python's `None` is; R's `NULL` is not, since R spells
-    /// that null `NA`. spec: R8/class-system#parameters
+    /// that null `NA`.
     pub fn null_argument(&self, scalar_null: bool) -> NullArgument {
         match &self.ty {
             None => NullArgument::Value,
@@ -710,7 +699,6 @@ impl Param {
 /// option of a scalar type, as Python's `None` is; R's `NULL` is not, and as
 /// the default of an option of a scalar type it is refused (`default_null`),
 /// since R spells that null `NA` ([`Param::null_argument`]).
-/// spec: R8/class-system#parameters
 pub fn null_default(
     ty: &FieldType,
     scalar_null: bool,
@@ -723,7 +711,6 @@ pub fn null_default(
                 path,
                 K::DefaultNull {
                     param: param.to_string(),
-                    ty: Box::new(ty.clone()),
                     missing: true,
                     whole: None,
                 },
@@ -770,7 +757,6 @@ impl ParamDef {
 
     /// `true` for a parameter that a call gives: a parameter of its name
     /// alone, which has no default, or one that [`Param::is_required`] holds.
-    /// spec: R8/class-system#parameters
     pub fn is_required(&self) -> bool {
         match self {
             ParamDef::Name(_) => true,
@@ -855,7 +841,6 @@ pub struct MethodDef {
     /// The guarantees over the typed parameters and `.result`, the value
     /// returned, which every call satisfies after the value satisfies
     /// `return_type`. Their IDs are a set of their own.
-    /// spec: R8/class-system#guarantees
     pub ensures: Vec<RuleDef>,
 }
 
@@ -972,7 +957,6 @@ pub struct FunctionDef {
     /// The guarantees over the typed parameters and `.result`, the value
     /// returned, which every call satisfies after the value satisfies
     /// `return_type`. Their IDs are a set of their own.
-    /// spec: R8/class-system#guarantees
     pub ensures: Vec<RuleDef>,
     /// What the function requires of its parameters' types.
     pub typed: Typed,

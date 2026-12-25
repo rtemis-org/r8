@@ -1,8 +1,6 @@
 //! The declared columns of a read and of a report, which
 //! `rtemis_r8::declared` derives from a table type or from a table's
 //! descriptor, and the columns of a table type as R lists them.
-//!
-//! spec: R8/io#the-package
 
 use std::collections::HashMap;
 use std::sync::Arc;

@@ -16,8 +16,6 @@
 //! message after each unpivot that widens a type, under the throttle of its
 //! kind, and one message for the calls that its command counted
 //! ([`crate::diagnostic::types::repeated()`]).
-//!
-//! spec: R8/reshape#the-result
 
 use crate::diagnostic::{Diagnostic, Kind, Severity};
 use crate::ir::FieldType;

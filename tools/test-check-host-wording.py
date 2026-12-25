@@ -3,7 +3,6 @@
 committed floor without a raise note, the totals that have an allowance, and
 the codes that it reads from the catalog. Run from the repository root; the recipe
 `check-host-wording` of the justfile runs it first.
-spec: R8/cleanup#the-guard-of-the-hosts
 """
 
 import importlib.util

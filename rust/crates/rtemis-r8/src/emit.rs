@@ -607,7 +607,6 @@ impl<'l, S: Sink> Emitter<'l, S> {
     /// a map as an object, its names in code-point order, or in the order of
     /// a sink that sorts members. A node that does not read is `null`: the
     /// value is valid where it is written.
-    /// spec: R8/class-system#free-form-values
     fn semi_structured<'a, A: Access<'a>>(&mut self, v: A) {
         match v.semi_structured() {
             Ok(SemiNode::Null) | Err(_) => self.w.null(),
@@ -934,7 +933,6 @@ impl<'l, S: Sink> Emitter<'l, S> {
             members.push(("$facts".into(), Member::Json(Value::Object(facts))));
         }
         // The table's own rules, in their IR's form.
-        // spec: R8/class-system#table-metadata
         let rules: Vec<Value> = v
             .table_metadata(columns, &t)
             .map(|m| {

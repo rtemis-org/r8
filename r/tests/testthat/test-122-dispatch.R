@@ -3,8 +3,6 @@
 # 2026- EDG rtemis.org
 
 # Generics that choose a method by the types of several arguments.
-#
-# spec: R8/class-system#multiple-dispatch
 
 pair_types <- function(ns) {
   declare_in(ns, {

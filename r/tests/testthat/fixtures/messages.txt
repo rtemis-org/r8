@@ -8,12 +8,13 @@ suggestion: list(call = "r8summarize(x, aggregates = calcs(name = ), by = )")
 ## arg_outside_params (error)
 class: r8_error_arg_outside_params r8_declaration_error r8_error error condition
 kind: declaration
-arg() declares a parameter in params(), such as params(x, n = arg(type_integer(min = 0L))). [arg_outside_params]
+arg() must stand in params() or among the parameters of a typed function, as in params(x, n = arg(type_integer(min = 0L))). [arg_outside_params]
 
 ## argument_not_calc (error)
 class: r8_error_argument_not_calc r8_declaration_error r8_error error condition
 kind: declaration
-`compute` takes an expression of calc(): compute = calc(mg/1000). [argument_not_calc]
+`compute` must be a call of calc(), such as calc(mg/1000), not the expression mg/1000. [argument_not_calc]
+    Expected: a call of calc(), such as calc(mg/1000)
 
 ## at_of_value (error)
 class: r8_error_at_of_value r8_operation_error r8_error error condition
@@ -783,7 +784,7 @@ Declaration of `dftx::Bad` failed: [declaration_failed]
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `dftx::Bad` failed: [declaration_failed]
-- the default of `v` is invalid: The value carries the attribute "names", which its type does not hold. [default_invalid]
+- the default of `v` must not have the attribute "names", which its type does not hold [default_invalid]
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
@@ -801,7 +802,7 @@ Declaration of `dftx::Bad` failed: [declaration_failed]
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `dftx::Bad` failed: [declaration_failed]
-- the default of `v` is invalid: a value of a host class has no literal [default_invalid]
+- the field `v` must have no default, because its type is `host_class("lm")`; declare it as `optional(host_class("lm"))`, leave `default` out, and give the object when the struct is built [default_invalid]
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
@@ -828,7 +829,7 @@ The R8 declarations of package 'p' do not match its compiled exports: [declarati
 ## default_mixes_kinds (error)
 class: r8_error_default_mixes_kinds r8_declaration_error r8_error error condition
 kind: declaration
-The default `c(1L, TRUE)` mixes integer and logical elements, which c() coerces; write every element of one kind. [default_mixes_kinds]
+The default `c(1L, TRUE)` must hold elements of one kind, not integer and logical elements, which c() coerces. [default_mixes_kinds]
 
 ## defaults_without_extends (error)
 class: r8_error_defaults_without_extends r8_declaration_error r8_error error condition
@@ -858,7 +859,8 @@ The call of `hc3::pick` (method `pick`) on (a value of no R8 type, a value of no
 ## dispatch_count (error)
 class: r8_error_dispatch_count r8_declaration_error r8_error error condition
 kind: declaration
-`f` dispatches on at most 3 arguments. [dispatch_count]
+`dispatch` must name at most 3 arguments. [dispatch_count]
+    Expected: at most 3 arguments
 
 ## dispatch_name_reserved (error)
 class: r8_error_dispatch_name_reserved r8_declaration_error r8_error error condition
@@ -954,37 +956,44 @@ An index of a table gives a table. [drop_of_table]
 ## dyn_generic_dispatch (error)
 class: r8_error_dyn_generic_dispatch r8_declaration_error r8_error error condition
 kind: declaration
-type_dyn() of a generic holds a value with a method of it; `pair` dispatches on 2 arguments, so no single value has one. [dyn_generic_dispatch]
+`trait` must be a generic that dispatches on one argument; `pair` dispatches on 2. [dyn_generic_dispatch]
+    Expected: a generic that dispatches on one argument
 
 ## dyn_of_enum (error)
 class: r8_error_dyn_of_enum r8_declaration_error r8_error error condition
 kind: declaration
-type_dyn() takes a trait object; `dyn4::Color` is an enum, a closed set of variants: use it as the field type. [dyn_of_enum]
+`trait` must be a trait or a generic, not the enum type `dyn4::Color`. [dyn_of_enum]
+    Expected: a trait or a generic
+  Suggestion: write `Color` itself as the field type
 
 ## dyn_of_invalid (error)
 class: r8_error_dyn_of_invalid r8_declaration_error r8_error error condition
 kind: declaration
-type_dyn() takes a trait object, such as type_dyn(Planar), or a generic of one dispatched argument. [dyn_of_invalid]
+`trait` must be a trait or a generic that dispatches on one argument. [dyn_of_invalid]
+    Expected: a trait or a generic that dispatches on one argument
 
 ## dyn_of_struct (error)
 class: r8_error_dyn_of_struct r8_declaration_error r8_error error condition
 kind: declaration
-type_dyn() takes a trait, as Rust's `dyn` does; a struct and the structs that extend it are type_subtype(Cart). [dyn_of_struct]
+`trait` must be a trait or a generic, not the struct type `dyn4::Cart`. [dyn_of_struct]
+    Expected: a trait or a generic
+  Suggestion: type_subtype(Cart) declares a value of `Cart` or of a struct that extends it
+suggestion: list(call = "type_subtype(Cart)")
 
 ## elementwise_condition_missing (error)
 class: r8_error_elementwise_condition_missing r8_declaration_error r8_error error condition
 kind: declaration
-`all()` in a rule takes a vector and a condition on each of its elements, `.x`: write `all(values, .x > 0)`. [elementwise_condition_missing]
+`all()` in a rule must have a vector and a condition on each of its elements, `.x`, as in `all(values, .x > 0)`. [elementwise_condition_missing]
 
 ## elementwise_condition_missing (error)
 class: r8_error_elementwise_condition_missing r8_declaration_error r8_error error condition
 kind: declaration
-`any()` in a rule takes a vector and a condition on each of its elements, `.x`: write `any(kernel$gammas, .x >= 1)`. [elementwise_condition_missing]
+`any()` in a rule must have a vector and a condition on each of its elements, `.x`, as in `any(kernel$gammas, .x >= 1)`. [elementwise_condition_missing]
 
 ## elementwise_condition_missing (error)
 class: r8_error_elementwise_condition_missing r8_declaration_error r8_error error condition
 kind: declaration
-`all()` in a rule takes a vector and a condition on each of its elements, `.x`: write `all(x, <condition on .x>)`. [elementwise_condition_missing]
+`all()` in a rule must have a vector and a condition on each of its elements, `.x`, as in `all(x, .x > 0)`, or `all(x, .x)` where `x` is logical. [elementwise_condition_missing]
 
 ## explain_call (error)
 class: r8_error_explain_call r8_argument_error r8_value_error r8_error error condition
@@ -1097,7 +1106,8 @@ kind: value
 ## extends_invalid (error)
 class: r8_error_extends_invalid r8_declaration_error r8_error error condition
 kind: declaration
-`extends` of `B` is an R8 struct type, such as `extends = Range`. [extends_invalid]
+`extends` must be a struct type, such as extends = Range. [extends_invalid]
+    Expected: a struct type, such as extends = Range
 
 ## flatten_of_value (error)
 class: r8_error_flatten_of_value r8_operation_error r8_error error condition
@@ -1152,12 +1162,14 @@ kind: declaration
 ## function_name_invalid (error)
 class: r8_error_function_name_invalid r8_declaration_error r8_error error condition
 kind: declaration
-A function's name is an R8 name, such as "clip" (`2a` is not a valid name: a name starts with a letter and holds only letters, digits, and underscores). [function_name_invalid]
+`name` must be one string, a letter followed by letters, digits, or underscores, such as "clip", not the text "2a". [function_name_invalid]
+    Expected: one string, a letter followed by letters, digits, or underscores, such as "clip"
 
 ## function_name_invalid (error)
 class: r8_error_function_name_invalid r8_declaration_error r8_error error condition
 kind: declaration
-A function's name is an R8 name, such as "clip" (a name is one string). [function_name_invalid]
+`name` must be one string, a letter followed by letters, digits, or underscores, such as "clip". [function_name_invalid]
+    Expected: one string, a letter followed by letters, digits, or underscores, such as "clip"
 
 ## function_not_documented (error)
 class: r8_error_function_not_documented r8_type_error r8_error error condition
@@ -1186,27 +1198,32 @@ kind: declaration
 ## generic_name_invalid (error)
 class: r8_error_generic_name_invalid r8_declaration_error r8_error error condition
 kind: declaration
-A generic's name follows the rule of trait names in new_trait(): a letter, then letters, digits, or underscores, such as "describe", or such a name followed by `<-` for a replacement generic (`describe.gbm` is not a valid name: a name starts with a letter and holds only letters, digits, and underscores). [generic_name_invalid]
+`name` must be one string, a letter followed by letters, digits, or underscores, such as "describe", and `<-` after it for a replacement generic, not the text "describe.gbm". [generic_name_invalid]
+    Expected: one string, a letter followed by letters, digits, or underscores, such as "describe", and `<-` after it for a replacement generic
 
 ## generic_name_invalid (error)
 class: r8_error_generic_name_invalid r8_declaration_error r8_error error condition
 kind: declaration
-A generic's name follows the rule of trait names in new_trait(): a letter, then letters, digits, or underscores, such as "describe", or such a name followed by `<-` for a replacement generic (`describe.x` is not a valid name: a name starts with a letter and holds only letters, digits, and underscores). [generic_name_invalid]
+`name` must be one string, a letter followed by letters, digits, or underscores, such as "describe", and `<-` after it for a replacement generic, not the text "describe.x". [generic_name_invalid]
+    Expected: one string, a letter followed by letters, digits, or underscores, such as "describe", and `<-` after it for a replacement generic
 
 ## generic_name_invalid (error)
 class: r8_error_generic_name_invalid r8_declaration_error r8_error error condition
 kind: declaration
-A generic's name follows the rule of trait names in new_trait(): a letter, then letters, digits, or underscores, such as "describe", or such a name followed by `<-` for a replacement generic (`1st` is not a valid name: a name starts with a letter and holds only letters, digits, and underscores). [generic_name_invalid]
+`name` must be one string, a letter followed by letters, digits, or underscores, such as "describe", and `<-` after it for a replacement generic, not the text "1st". [generic_name_invalid]
+    Expected: one string, a letter followed by letters, digits, or underscores, such as "describe", and `<-` after it for a replacement generic
 
 ## generic_name_invalid (error)
 class: r8_error_generic_name_invalid r8_declaration_error r8_error error condition
 kind: declaration
-A generic's name follows the rule of trait names in new_trait(): a letter, then letters, digits, or underscores, such as "describe", or such a name followed by `<-` for a replacement generic (`` is not a valid name: a name starts with a letter and holds only letters, digits, and underscores). [generic_name_invalid]
+`name` must be one string, a letter followed by letters, digits, or underscores, such as "describe", and `<-` after it for a replacement generic, not the text "". [generic_name_invalid]
+    Expected: one string, a letter followed by letters, digits, or underscores, such as "describe", and `<-` after it for a replacement generic
 
 ## generic_name_invalid (error)
 class: r8_error_generic_name_invalid r8_declaration_error r8_error error condition
 kind: declaration
-A generic's name follows the rule of trait names in new_trait(): a letter, then letters, digits, or underscores, such as "describe", or such a name followed by `<-` for a replacement generic (a name is one string). [generic_name_invalid]
+`name` must be one string, a letter followed by letters, digits, or underscores, such as "describe", and `<-` after it for a replacement generic. [generic_name_invalid]
+    Expected: one string, a letter followed by letters, digits, or underscores, such as "describe", and `<-` after it for a replacement generic
 
 ## generic_name_reserved (error)
 class: r8_error_generic_name_reserved r8_declaration_error r8_error error condition
@@ -1231,7 +1248,8 @@ A position that matches any value is left out of the impl, as implement(f, y = B
 ## host_class_class_invalid (error)
 class: r8_error_host_class_class_invalid r8_declaration_error r8_error error condition
 kind: declaration
-`class` is a class name, a string such as "data.frame". [host_class_class_invalid]
+`class` must be one string, the name of a class, such as "data.frame". [host_class_class_invalid]
+    Expected: one string, the name of a class, such as "data.frame"
 
 ## host_class_implicit_package (error)
 class: r8_error_host_class_implicit_package r8_declaration_error r8_error error condition
@@ -1331,22 +1349,28 @@ kind: dispatch
 ## impl_target_for_several (error)
 class: r8_error_impl_target_for_several r8_declaration_error r8_error error condition
 kind: declaration
-`target` is the type of a trait of one dispatched argument; `md5::Pair` dispatches on `x` and `y`: impl(Pair, targets = list(x = A, y = B), methods = ...) names a type for each dispatched argument that the impl specializes. [impl_target_for_several]
+`target` is the type of a trait of one dispatched argument; `md5::Pair` dispatches on `x` and `y`: impl(Pair, targets = list(x = A, y = B), methods = list(...)) names a type for each dispatched argument that the impl specializes. [impl_target_for_several]
 
 ## impl_target_invalid (error)
 class: r8_error_impl_target_invalid r8_declaration_error r8_error error condition
 kind: declaration
-`target` is one R8 type object or a class: impl(Size, target = Type, methods = ...) implements it for `Type`. [impl_target_invalid]
+`target` must be one R8 type or a class, such as "data.frame". [impl_target_invalid]
+    Expected: one R8 type or a class, such as "data.frame"
+  Suggestion: impl(Size, target = Type, methods = list(...)) implements it for `Type`
+suggestion: list(call = "impl(Size, target = Type, methods = list(...))")
 
 ## impl_targets_for_one (error)
 class: r8_error_impl_targets_for_one r8_declaration_error r8_error error condition
 kind: declaration
-`targets` names the types of several dispatched arguments; `trc::Size` dispatches on `x` alone: impl(Size, target = Type, methods = ...) implements it for `Type`. [impl_targets_for_one]
+`targets` names the types of several dispatched arguments; `trc::Size` dispatches on `x` alone: impl(Size, target = Type, methods = list(...)) implements it for `Type`. [impl_targets_for_one]
 
 ## impl_targets_invalid (error)
 class: r8_error_impl_targets_invalid r8_declaration_error r8_error error condition
 kind: declaration
-`targets` is a named list of types; `md5::Pair` dispatches on `x` and `y`: impl(Pair, targets = list(x = A, y = B), methods = ...) names a type for each dispatched argument that the impl specializes. [impl_targets_invalid]
+`targets` must be a named list of types, one for each of `x` and `y`. [impl_targets_invalid]
+    Expected: a named list of types, one for each of `x` and `y`
+  Suggestion: impl(Pair, targets = list(x = A, y = B), methods = list(...)) names a type for each dispatched argument
+suggestion: list(call = "impl(Pair, targets = list(x = A, y = B), methods = list(...))")
 
 ## impl_types_count (error)
 class: r8_error_impl_types_count r8_declaration_error r8_error error condition
@@ -1537,27 +1561,29 @@ kind: called
 ## members_named_twice (error)
 class: r8_error_members_named_twice r8_declaration_error r8_error error condition
 kind: declaration
-`fields` of `Dup` names `a` twice. [members_named_twice]
+`fields` of `Dup` must name each element once; `a` is given twice. [members_named_twice]
 
 ## members_named_twice (error)
 class: r8_error_members_named_twice r8_declaration_error r8_error error condition
 kind: declaration
-`variants` of `DupV` names `A` twice. [members_named_twice]
+`variants` of `DupV` must name each element once; `A` is given twice. [members_named_twice]
 
 ## members_named_twice (error)
 class: r8_error_members_named_twice r8_declaration_error r8_error error condition
 kind: declaration
-`defaults` of `B` names `a` twice. [members_named_twice]
+`defaults` of `B` must name each element once; `a` is given twice. [members_named_twice]
 
 ## members_not_list (error)
 class: r8_error_members_not_list r8_declaration_error r8_error error condition
 kind: declaration
-`fields` of a variant is a named list. [members_not_list]
+`fields` must be a named list. [members_not_list]
+    Expected: a named list
 
 ## members_unnamed (error)
 class: r8_error_members_unnamed r8_declaration_error r8_error error condition
 kind: declaration
-Every member of `fields` of `Unnamed` is named: list(name = ...). [members_unnamed]
+`fields` must have a name for every element. [members_unnamed]
+    Expected: a name for every element
 
 ## merge_of_table (error)
 class: r8_error_merge_of_table r8_operation_error r8_error error condition
@@ -1684,7 +1710,8 @@ kind: declaration
 ## method_not_function (error)
 class: r8_error_method_not_function r8_declaration_error r8_error error condition
 kind: declaration
-The method of `g` is a function. [method_not_function]
+The method of `g` must be a function. [method_not_function]
+    Expected: a function
 
 ## method_other_system (error)
 class: r8_error_method_other_system r8_declaration_error r8_error error condition
@@ -2016,77 +2043,78 @@ The package `no.such.package.r8` is not installed. [package_not_installed]
 ## param_arg_empty (error)
 class: r8_error_param_arg_empty r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: arg() gives a type, a default, a description, or `columns_of`; a parameter without them is its bare name, params(n). [param_arg_empty]
+arg() for parameter `n` must have a type, a default, a description, or `columns_of`; a parameter without them is its bare name, as in params(n). [param_arg_empty]
 
 ## param_arg_extra (error)
 class: r8_error_param_arg_extra r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: `"z"` follows the parameters of arg(). [param_arg_extra]
+The declaration of parameter `n` must hold at most a type, a default, `description`, and `columns_of`; `"z"` follows them. [param_arg_extra]
 
 ## param_arg_nested (error)
 class: r8_error_param_arg_nested r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: arg() stands alone as a parameter's declaration, not inside `c(arg(type_double()), 1)`. [param_arg_nested]
+The declaration of parameter `n` must be a call of arg() alone, not `c(arg(type_double()), 1)`. [param_arg_nested]
 
 ## param_arg_positional (error)
 class: r8_error_param_arg_positional r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: `description` follows the type and the default, by name: description = "d". [param_arg_positional]
+`description` of parameter `n` must be given by name, as in `description = "d"`. [param_arg_positional]
 
 ## param_arg_positional (error)
 class: r8_error_param_arg_positional r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: `description` follows the type and the default, by name: description = "x". [param_arg_positional]
+`description` of parameter `n` must be given by name, as in `description = "x"`. [param_arg_positional]
 
 ## param_arg_positional (error)
 class: r8_error_param_arg_positional r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: `description` follows the type and the default, by name: description = "The count.". [param_arg_positional]
+`description` of parameter `n` must be given by name, as in `description = "The count."`. [param_arg_positional]
 
 ## param_arg_unmatched (error)
 class: r8_error_param_arg_unmatched r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: formal argument "type" matched by multiple actual arguments [param_arg_unmatched]
+The arguments of arg() for parameter `n` must match its parameters: formal argument "type" matched by multiple actual arguments. [param_arg_unmatched]
 
 ## param_columns_of_invalid (error)
 class: r8_error_param_columns_of_invalid r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `cols`: `columns_of` names another parameter by one string, such as columns_of = "x". [param_columns_of_invalid]
+`columns_of` of parameter `cols` must be the name of another parameter, such as "x". [param_columns_of_invalid]
+    Expected: the name of another parameter, such as "x"
 
 ## param_declared_twice (error)
 class: r8_error_param_declared_twice r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `x` is declared twice. [param_declared_twice]
+Each parameter must be declared once; `x` is declared twice. [param_declared_twice]
 
 ## param_default_calls_arg (error)
 class: r8_error_param_default_calls_arg r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: its default calls arg(), which declares a parameter. [param_default_calls_arg]
+The default of parameter `n` must hold no call of arg(), which declares a parameter; write the value itself in place of arg(). [param_default_calls_arg]
 
 ## param_default_is_type (error)
 class: r8_error_param_default_is_type r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `a`: its default `R8::Raven` is a type; a type is given as a = arg(R8::Raven), and a default that is a type as a = arg(default = R8::Raven). [param_default_is_type]
+The default of parameter `a` must be a value, not the type `R8::Raven`; for a parameter of that type write `a = arg(R8::Raven)`, and for a default that is a type write `a = arg(default = R8::Raven)`. [param_default_is_type]
 
 ## param_default_is_type (error)
 class: r8_error_param_default_is_type r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: its default `type_integer()` is a type; a type is given as n = arg(type_integer()), and a default that is a type as n = arg(default = type_integer()). [param_default_is_type]
+The default of parameter `n` must be a value, not the type `type_integer()`; for a parameter of that type write `n = arg(type_integer())`, and for a default that is a type write `n = arg(default = type_integer())`. [param_default_is_type]
 
 ## param_default_is_type (error)
 class: r8_error_param_default_is_type r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: its default `Prob` is a type; a type is given as n = arg(Prob), and a default that is a type as n = arg(default = Prob). [param_default_is_type]
+The default of parameter `n` must be a value, not the type `Prob`; for a parameter of that type write `n = arg(Prob)`, and for a default that is a type write `n = arg(default = Prob)`. [param_default_is_type]
 
 ## param_default_is_type (error)
 class: r8_error_param_default_is_type r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: its default `Point` is a type; a type is given as n = arg(Point), and a default that is a type as n = arg(default = Point). [param_default_is_type]
+The default of parameter `n` must be a value, not the type `Point`; for a parameter of that type write `n = arg(Point)`, and for a default that is a type write `n = arg(default = Point)`. [param_default_is_type]
 
 ## param_default_is_type (error)
 class: r8_error_param_default_is_type r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: its default `R8::type_vec(Prob)` is a type; a type is given as n = arg(R8::type_vec(Prob)), and a default that is a type as n = arg(default = R8::type_vec(Prob)). [param_default_is_type]
+The default of parameter `n` must be a value, not the type `R8::type_vec(Prob)`; for a parameter of that type write `n = arg(R8::type_vec(Prob))`, and for a default that is a type write `n = arg(default = R8::type_vec(Prob))`. [param_default_is_type]
 
 ## param_described_twice (error)
 class: r8_error_param_described_twice r8_declaration_error r8_error error condition
@@ -2096,19 +2124,20 @@ kind: declaration
 ## param_description_invalid (error)
 class: r8_error_param_description_invalid r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: its description is one string, such as description = "The number of folds.". [param_description_invalid]
+The description of parameter `n` must be one string. [param_description_invalid]
+    Expected: one string
 
 ## param_evaluation_failed (error)
 class: r8_error_param_evaluation_failed r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: `lo` is not a parameter of `type_double()`. [call_arguments_unmatched] [param_evaluation_failed]
+The evaluation of arg() for parameter `n` failed: `lo` is not a parameter of `type_double()`. [call_arguments_unmatched] [param_evaluation_failed]
     Expected: arguments of `min`, `max`, `exclusive_min`, `exclusive_max`, `infinite`, `nan`, `values`, and `integers` by their full names
     Received: the argument `lo = 0`
 
 ## param_evaluation_failed (error)
 class: r8_error_param_evaluation_failed r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: `min` and `exclusive_min` violate a cross-argument rule. [value_problems_argument] [param_evaluation_failed]
+The evaluation of arg() for parameter `n` failed: `min` and `exclusive_min` violate a cross-argument rule. [value_problems_argument] [param_evaluation_failed]
   rule `min_side` [rule_violation]
     `min` and `exclusive_min` bound the same side; give one of them.
       Expected: is.null(min) || is.null(exclusive_min)
@@ -2117,137 +2146,142 @@ Parameter `n`: `min` and `exclusive_min` violate a cross-argument rule. [value_p
 ## param_name_invalid (error)
 class: r8_error_param_name_invalid r8_declaration_error r8_error error condition
 kind: declaration
-`a b` is not a parameter's name, a syntactic R name in ASCII. [param_name_invalid]
+The name of a parameter must be a syntactic name of R in ASCII, such as `n_folds`, not `a b`. [param_name_invalid]
 
 ## param_name_quoted (error)
 class: r8_error_param_name_quoted r8_declaration_error r8_error error condition
 kind: declaration
-params() takes a parameter's name bare, params(y), and "..." as a string. [param_name_quoted]
+The name of a parameter must stand without quotes, as in params(y); only "..." and "*" are strings. [param_name_quoted]
 
 ## param_name_reserved (error)
 class: r8_error_param_name_reserved r8_declaration_error r8_error error condition
 kind: declaration
-`quote` is reserved: the body of a typed generic or function calls `quote()` before its own code, and a parameter of that name would take its place. [param_name_reserved]
+The name of a parameter must not be `quote`: the body of a typed generic or function calls `quote()` before its own code, and the parameter would take its place. [param_name_reserved]
 
 ## param_name_reserved (error)
 class: r8_error_param_name_reserved r8_declaration_error r8_error error condition
 kind: declaration
-`withVisible` is reserved: the body of a typed generic or function calls `withVisible()` before its own code, and a parameter of that name would take its place. [param_name_reserved]
+The name of a parameter must not be `withVisible`: the body of a typed generic or function calls `withVisible()` before its own code, and the parameter would take its place. [param_name_reserved]
 
 ## param_name_reserved_prefix (error)
 class: r8_error_param_name_reserved_prefix r8_declaration_error r8_error error condition
 kind: declaration
-`.r8_v` is reserved: the names that begin with `.r8_` are those of R8 in a generic's frame. [param_name_reserved_prefix]
+The name of a parameter must not begin with `.r8_`, which R8 keeps for its own names, as `.r8_v` does. [param_name_reserved_prefix]
 
 ## param_name_reserved_prefix (error)
 class: r8_error_param_name_reserved_prefix r8_declaration_error r8_error error condition
 kind: declaration
-`.r8_f` is reserved: the names that begin with `.r8_` are those of R8 in a generic's frame. [param_name_reserved_prefix]
+The name of a parameter must not begin with `.r8_`, which R8 keeps for its own names, as `.r8_f` does. [param_name_reserved_prefix]
 
 ## param_type_invalid (error)
 class: r8_error_param_type_invalid r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: its type is a field type, such as type_double(), type_subtype(), type_dyn(), or host_class(), or an R8 type. [param_type_invalid]
+The type of parameter `n` must be a field type, such as type_double(), or an R8 type. [param_type_invalid]
+    Expected: a field type, such as type_double(), or an R8 type
 
 ## param_type_is_declaration (error)
 class: r8_error_param_type_is_declaration r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: `type_vec(arg(type_double()))` declares a parameter; a type is type_double(), type_vec(), and so on. [param_type_is_declaration]
+The type of parameter `n` must be a field type, such as type_double(), or an R8 type, not `type_vec(arg(type_double()))`, which calls arg(). [param_type_is_declaration]
 
 ## param_type_is_declaration (error)
 class: r8_error_param_type_is_declaration r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `x`: `type_vec(arg(type_double()))` declares a parameter; a type is type_double(), type_vec(), and so on. [param_type_is_declaration]
+The type of parameter `x` must be a field type, such as type_double(), or an R8 type, not `type_vec(arg(type_double()))`, which calls arg(). [param_type_is_declaration]
 
 ## param_type_trait (error)
 class: r8_error_param_type_trait r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: a value of any implementor of a trait is type_dyn() of the trait: arg(type_dyn(Fits)). [param_type_trait]
+The type of parameter `n` must be type_dyn() of the trait, as in arg(type_dyn(Fits)), not the trait `par3::Fits`. [param_type_trait]
 
 ## param_value_empty (error)
 class: r8_error_param_value_empty r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `y`: a parameter without a type or a default is its bare name, params(y). [param_value_empty]
+Parameter `y` must have a type or a default after its name, or be its bare name, as in params(y). [param_value_empty]
 
 ## params_argument_empty (error)
 class: r8_error_params_argument_empty r8_declaration_error r8_error error condition
 kind: declaration
-Argument 2 of params() is empty. [params_argument_empty]
+Argument 2 of params() must not be empty; remove the extra comma. [params_argument_empty]
 
 ## params_argument_unnamed (error)
 class: r8_error_params_argument_unnamed r8_declaration_error r8_error error condition
 kind: declaration
-Argument 2 of params(), `length(y)`, has no name; a parameter with a type or a default is named, such as n = length(x). [params_argument_unnamed]
+Argument 2 of params() must have a name, as in `n = length(y)`. [params_argument_unnamed]
 
 ## params_argument_unnamed (error)
 class: r8_error_params_argument_unnamed r8_declaration_error r8_error error condition
 kind: declaration
-Argument 2 of params(), `arg(type_integer())`, has no name; a parameter with a type or a default is named, such as n = arg(type_integer()). [params_argument_unnamed]
+Argument 2 of params() must have a name, as in `n = arg(type_integer())`. [params_argument_unnamed]
 
 ## params_argument_unnamed (error)
 class: r8_error_params_argument_unnamed r8_declaration_error r8_error error condition
 kind: declaration
-Argument 1 of params(), `1`, has no name; a parameter with a type or a default is named, such as n = length(x). [params_argument_unnamed]
+Argument 1 of params() must have a name, as in `n = 1`. [params_argument_unnamed]
 
 ## params_boundary_both (error)
 class: r8_error_params_boundary_both r8_declaration_error r8_error error condition
 kind: declaration
-params() takes "*" or "..." before the parameters that take their arguments by name alone: "..." where each method adds arguments of its own, and "*" otherwise. [params_boundary_both]
+params() must hold "*" or "...", not both, before the parameters that take their arguments by name alone: "..." where each method adds arguments of its own, and "*" otherwise. [params_boundary_both]
 
 ## params_boundary_last (error)
 class: r8_error_params_boundary_last r8_declaration_error r8_error error condition
 kind: declaration
-"*" precedes the parameters that take their arguments by name alone, and none follows it: params(x, "*", verbosity = arg(type_integer(min = 0L, whole_doubles = TRUE), 1L)). [params_boundary_last]
+"*" must stand before the parameters that take their arguments by name alone, as in params(x, "*", verbosity = arg(type_integer(min = 0L, whole_doubles = TRUE), 1L)). [params_boundary_last]
 
 ## params_boundary_twice (error)
 class: r8_error_params_boundary_twice r8_declaration_error r8_error error condition
 kind: declaration
-params() takes "*" once: the parameters after it take their arguments by name alone. [params_boundary_twice]
+params() must hold "*" at most once; every parameter after it takes its argument by name alone. [params_boundary_twice]
 
 ## params_dots_bare (error)
 class: r8_error_params_dots_bare r8_declaration_error r8_error error condition
 kind: declaration
-params() takes `...` as the string "...". [params_dots_bare]
+params() must hold `...` as the string "...", as in params(x, "..."). [params_dots_bare]
 
 ## params_dots_typed (error)
 class: r8_error_params_dots_typed r8_declaration_error r8_error error condition
 kind: declaration
-`...` takes no type and no default; params() takes it as the string "...". [params_dots_typed]
+`...` must have no type and no default; write it as the string "...", as in params(x, "..."). [params_dots_typed]
 
 ## params_dots_typed (error)
 class: r8_error_params_dots_typed r8_declaration_error r8_error error condition
 kind: declaration
-`...` among a function's parameters takes no type and no default; declare it as `...` alone. [params_dots_typed]
+`...` must have no type and no default; write it alone, as in `function(x, ...)`. [params_dots_typed]
 
 ## params_empty (error)
 class: r8_error_params_empty r8_declaration_error r8_error error condition
 kind: declaration
-params() declares at least one parameter, the value dispatched on: params(x). [params_empty]
+params() must have at least one parameter, as in params(x). [params_empty]
 
 ## params_first_not_name (error)
 class: r8_error_params_first_not_name r8_declaration_error r8_error error condition
 kind: declaration
-The first parameter is the value dispatched on, a name; "*" and "..." follow it. [params_first_not_name]
+params() must have a name as its first parameter, as in params(x, "..."). [params_first_not_name]
 
 ## params_invalid (error)
 class: r8_error_params_invalid r8_declaration_error r8_error error condition
 kind: declaration
-generic() takes its parameters as params(): params(x, "..."). [params_invalid]
+`params` must be a call of params(), such as params(x, "..."). [params_invalid]
+    Expected: a call of params(), such as params(x, "...")
 
 ## params_invalid (error)
 class: r8_error_params_invalid r8_declaration_error r8_error error condition
 kind: declaration
-generic() takes its parameters as params(): params(x). [params_invalid]
+`params` must be a call of params(), such as params(x). [params_invalid]
+    Expected: a call of params(), such as params(x)
 
 ## params_invalid (error)
 class: r8_error_params_invalid r8_declaration_error r8_error error condition
 kind: declaration
-trait_method() takes its parameters as params(): params(x, y). [params_invalid]
+`params` must be a call of params(), such as params(x, y). [params_invalid]
+    Expected: a call of params(), such as params(x, y)
 
 ## params_invalid (error)
 class: r8_error_params_invalid r8_declaration_error r8_error error condition
 kind: declaration
-trait_method() takes its parameters as params(), such as params(x, n = arg(type_integer())). [params_invalid]
+`params` must be a call of params(), such as params(x, n = arg(type_integer())). [params_invalid]
+    Expected: a call of params(), such as params(x, n = arg(type_integer()))
 
 ## partial_cmp_result (error)
 class: r8_error_partial_cmp_result r8_result_error r8_type_error r8_error error condition
@@ -2537,12 +2571,14 @@ kind: value
 ## return_type_invalid (error)
 class: r8_error_return_type_invalid r8_declaration_error r8_error error condition
 kind: declaration
-A return type is a field type, such as type_double(), type_subtype(), type_dyn(), or host_class(), an R8 type. [return_type_invalid]
+`return_type` must be a field type, such as type_double(), or an R8 type. [return_type_invalid]
+    Expected: a field type, such as type_double(), or an R8 type
 
 ## return_type_invalid (error)
 class: r8_error_return_type_invalid r8_declaration_error r8_error error condition
 kind: declaration
-A return type is a field type, such as type_double(), type_subtype(), type_dyn(), or host_class(), an R8 type, or "Self", the type of the first dispatched argument. [return_type_invalid]
+`return_type` must be a field type, such as type_double(), or an R8 type, or "Self", the type of the first dispatched argument. [return_type_invalid]
+    Expected: a field type, such as type_double(), or an R8 type, or "Self", the type of the first dispatched argument
 
 ## rownames_refused (error)
 class: r8_error_rownames_refused r8_value_error r8_error error condition
@@ -2571,12 +2607,12 @@ class: r8_error_rule_after_comma r8_value_error r8_error error condition
 kind: value
 A rule chooses rows, which an index takes before its comma. [rule_after_comma]
     Expected: a rule before the comma, x[rule, ]
-    Received: an object of class `r8_rule`
+    Received: a rule
 
 ## rule_array_na (error)
 class: r8_error_rule_array_na r8_declaration_error r8_error error condition
 kind: declaration
-c() in a rule holds no NA, which is missing for every value; is.na() tests a missing value. [rule_array_na]
+c() in a rule must not hold NA; is.na() tests a missing value. [rule_array_na]
 
 ## rule_calls_typed_function (error)
 class: r8_error_rule_calls_typed_function r8_declaration_error r8_error error condition
@@ -2586,32 +2622,32 @@ kind: declaration
 ## rule_compares_na (error)
 class: r8_error_rule_compares_na r8_declaration_error r8_error error condition
 kind: declaration
-`x == NA` compares with NA, which is missing for every value; is.na() tests a missing value. [rule_compares_na]
+A rule must not compare with NA, as `x == NA` does, since the result is always missing; write `is.na(x)`. [rule_compares_na]
 
 ## rule_compares_na (error)
 class: r8_error_rule_compares_na r8_declaration_error r8_error error condition
 kind: declaration
-`v == -NA` compares with NA, which is missing for every value; is.na() tests a missing value. [rule_compares_na]
+A rule must not compare with NA, as `v == -NA` does, since the result is always missing; is.na() tests a missing value. [rule_compares_na]
 
 ## rule_compares_na (error)
 class: r8_error_rule_compares_na r8_declaration_error r8_error error condition
 kind: declaration
-`v == NA + 1` compares with NA, which is missing for every value; is.na() tests a missing value. [rule_compares_na]
+A rule must not compare with NA, as `v == NA + 1` does, since the result is always missing; is.na() tests a missing value. [rule_compares_na]
 
 ## rule_compares_na (error)
 class: r8_error_rule_compares_na r8_declaration_error r8_error error condition
 kind: declaration
-`y == NA` compares with NA, which is missing for every value; is.na() tests a missing value. [rule_compares_na]
+A rule must not compare with NA, as `y == NA` does, since the result is always missing; write `is.na(y)`. [rule_compares_na]
 
 ## rule_compares_na (error)
 class: r8_error_rule_compares_na r8_declaration_error r8_error error condition
 kind: declaration
-`sbp == NA` compares with NA, which is missing for every value; is.na() tests a missing value. [rule_compares_na]
+A rule must not compare with NA, as `sbp == NA` does, since the result is always missing; write `is.na(sbp)`. [rule_compares_na]
 
 ## rule_constant_infinite (error)
 class: r8_error_rule_constant_infinite r8_declaration_error r8_error error condition
 kind: declaration
-A number in a rule is finite. [rule_constant_infinite]
+A number in a rule must be finite; is.finite() tests a value. [rule_constant_infinite]
 
 ## rule_constant_unspellable (error)
 class: r8_error_rule_constant_unspellable r8_declaration_error r8_error error condition
@@ -2621,7 +2657,8 @@ R code cannot write the constant `[["x"], "y"]`, an array that holds an array, o
 ## rule_description_invalid (error)
 class: r8_error_rule_description_invalid r8_declaration_error r8_error error condition
 kind: declaration
-A rule's `description` is one non-empty string. [rule_description_invalid]
+`description` must be one string that is not empty. [rule_description_invalid]
+    Expected: one string that is not empty
 
 ## rule_expression_failed (error)
 class: r8_error_rule_expression_failed r8_declaration_error r8_error error condition
@@ -2631,7 +2668,8 @@ kind: declaration
 ## rule_id_invalid (error)
 class: r8_error_rule_id_invalid r8_declaration_error r8_error error condition
 kind: declaration
-A rule's `id` is an R8 name, such as "COST_MAX". [rule_id_invalid]
+`id` must be one string, a letter followed by letters, digits, or underscores, such as "COST_MAX". [rule_id_invalid]
+    Expected: one string, a letter followed by letters, digits, or underscores, such as "COST_MAX"
 
 ## rule_id_repeated (error)
 class: r8_error_rule_id_repeated r8_argument_error r8_value_error r8_error error condition
@@ -2650,27 +2688,27 @@ A rule of `rules` and a rule of the type have the ID `PRESSURES`. [rule_id_repea
 ## rule_invariant_string (error)
 class: r8_error_rule_invariant_string r8_declaration_error r8_error error condition
 kind: declaration
-A rule's first argument is its invariant, an R expression; the ID and the description are named: rule(lo < hi, description = "lo is below hi.", id = "LO_HI"). [rule_invariant_string]
+The first argument of rule() must be an expression, not a string; write it without quotes, and name the others, as in rule(lo < hi, description = "lo is below hi.", id = "LO_HI"). [rule_invariant_string]
 
 ## rule_na_rm (error)
 class: r8_error_rule_na_rm r8_declaration_error r8_error error condition
 kind: declaration
-`na.rm` of `mean()` is TRUE or FALSE: mean(x, na.rm = TRUE) leaves out the missing cells. [rule_na_rm]
+`na.rm` of `mean()` must be TRUE or FALSE: mean(x, na.rm = TRUE) leaves out the missing cells. [rule_na_rm]
 
 ## rule_na_rm (error)
 class: r8_error_rule_na_rm r8_declaration_error r8_error error condition
 kind: declaration
-`sum()` of rules takes `na.rm` once. [rule_na_rm]
+`na.rm` of `sum()` must be given once. [rule_na_rm]
 
 ## rule_na_rm (error)
 class: r8_error_rule_na_rm r8_declaration_error r8_error error condition
 kind: declaration
-`na_count()` of rules takes no argument `na.rm`. [rule_na_rm]
+`na.rm` must be left out of `na_count()`. [rule_na_rm]
 
 ## rule_na_rm (error)
 class: r8_error_rule_na_rm r8_declaration_error r8_error error condition
 kind: declaration
-`n()` of rules takes no argument `na.rm`. [rule_na_rm]
+`na.rm` must be left out of `n()`. [rule_na_rm]
 
 ## rule_na_rm (error)
 class: r8_error_rule_na_rm r8_declaration_error r8_error error condition
@@ -2710,7 +2748,7 @@ class: r8_error_rule_with_when r8_type_error r8_error error condition
 kind: type
 `!` combines a rule that has `when`. [rule_with_when]
     Expected: rules without `when`, each one condition
-    Received: an object of class `r8_rule`
+    Received: a rule
 
 ## rules_of_enum (error)
 class: r8_error_rules_of_enum r8_argument_error r8_value_error r8_error error condition
@@ -2795,12 +2833,16 @@ suggestion: list(call = "r8select(x, columns = )")
 ## subtype_of_invalid (error)
 class: r8_error_subtype_of_invalid r8_declaration_error r8_error error condition
 kind: declaration
-type_subtype() takes a struct type object, such as type_subtype(Interval). [subtype_of_invalid]
+`struct` must be a struct type. [subtype_of_invalid]
+    Expected: a struct type
 
 ## subtype_of_trait (error)
 class: r8_error_subtype_of_trait r8_declaration_error r8_error error condition
 kind: declaration
-type_subtype() takes a struct type object; any implementor of a trait is type_dyn() of the trait. [subtype_of_trait]
+`struct` must be a struct type. [subtype_of_trait]
+    Expected: a struct type
+  Suggestion: type_dyn() declares a value of any type that implements the trait
+suggestion: list(call = "type_dyn()")
 
 ## table_fields_unnamed (error)
 class: r8_error_table_fields_unnamed r8_declaration_error r8_error error condition
@@ -2822,7 +2864,8 @@ The impl of `R8::Tabular` for `my_bad` gives no named list of columns. [tabular_
 ## trait_name_invalid (error)
 class: r8_error_trait_name_invalid r8_declaration_error r8_error error condition
 kind: declaration
-A trait name is an R8 name, such as "Fit" (a name is one string). [trait_name_invalid]
+`name` must be one string, a letter followed by letters, digits, or underscores, such as "Fit". [trait_name_invalid]
+    Expected: one string, a letter followed by letters, digits, or underscores, such as "Fit"
 
 ## trait_name_taken (error)
 class: r8_error_trait_name_taken r8_declaration_error r8_error error condition
@@ -2848,17 +2891,20 @@ suggestion: list(call = "r8check(x, rules = list(rule()))")
 ## type_name_invalid (error)
 class: r8_error_type_name_invalid r8_declaration_error r8_error error condition
 kind: declaration
-A type name is an R8 name, such as "Kernel" (a name is one string). [type_name_invalid]
+`name` must be one string, a letter followed by letters, digits, or underscores, such as "Kernel". [type_name_invalid]
+    Expected: one string, a letter followed by letters, digits, or underscores, such as "Kernel"
 
 ## type_name_invalid (error)
 class: r8_error_type_name_invalid r8_declaration_error r8_error error condition
 kind: declaration
-A type name is an R8 name, such as "Svm" (a name is one string). [type_name_invalid]
+`name` must be one string, a letter followed by letters, digits, or underscores, such as "Svm". [type_name_invalid]
+    Expected: one string, a letter followed by letters, digits, or underscores, such as "Svm"
 
 ## type_name_invalid (error)
 class: r8_error_type_name_invalid r8_declaration_error r8_error error condition
 kind: declaration
-A type name is an R8 name, such as "Vitals" (a name is one string). [type_name_invalid]
+`name` must be one string, a letter followed by letters, digits, or underscores, such as "Vitals". [type_name_invalid]
+    Expected: one string, a letter followed by letters, digits, or underscores, such as "Vitals"
 
 ## type_stale (error)
 class: r8_error_type_stale r8_type_error r8_error error condition
@@ -2889,12 +2935,13 @@ type_table() declares a table type without a name; one with a name is new_table_
 ## typed_invalid (error)
 class: r8_error_typed_invalid r8_declaration_error r8_error error condition
 kind: declaration
-`typed` is "mixed" or "strict". [typed_invalid]
+`typed` must be "mixed" or "strict". [typed_invalid]
+    Expected: "mixed" or "strict"
 
 ## unknown_arg_parameter (error)
 class: r8_error_unknown_arg_parameter r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: `foo` is not a parameter of arg(). [unknown_arg_parameter]
+An argument of arg() for parameter `n` must be `type`, `default`, `description`, or `columns_of`, not `foo`. [unknown_arg_parameter]
 
 ## unknown_column (warning)
 class: r8_error_internal r8_internal_error r8_error error condition
@@ -3107,12 +3154,12 @@ kind: argument
 ## unknown_rule_argument (error)
 class: r8_error_unknown_rule_argument r8_declaration_error r8_error error condition
 kind: declaration
-`mean()` of rules takes `na.rm` and no argument `trim`. [unknown_rule_argument]
+`trim` must be left out of `mean()`, which takes `na.rm` alone in a rule. [unknown_rule_argument]
 
 ## unknown_rule_argument (error)
 class: r8_error_unknown_rule_argument r8_declaration_error r8_error error condition
 kind: declaration
-`quantile()` of rules takes `probs` and `na.rm` and no argument `type`: one probability, by the linear interpolation of R's type 7. [unknown_rule_argument]
+`type` must be left out of `quantile()`, which takes `probs` and `na.rm` in a rule: one probability, by the linear interpolation of R's type 7. [unknown_rule_argument]
 
 ## unknown_rule_function (error)
 class: r8_error_unknown_rule_function r8_declaration_error r8_error error condition
@@ -3249,17 +3296,17 @@ kind: declaration
 ## val_not_constant (error)
 class: r8_error_val_not_constant r8_declaration_error r8_error error condition
 kind: declaration
-`val(na)` is not a constant of a rule: one non-NA logical, integer, finite double, string, date, or date-time, or a vector of them on the right side of %in%. [val_not_constant]
+`val(na)` must be a constant: one logical, number, string, date, or date-time that is not NA, or a vector of them on the right side of %in%. [val_not_constant]
 
 ## val_not_constant (error)
 class: r8_error_val_not_constant r8_declaration_error r8_error error condition
 kind: declaration
-`val(mean)` is not a constant of a rule: one non-NA logical, integer, finite double, string, date, or date-time, or a vector of them on the right side of %in%. [val_not_constant]
+`val(mean)` must be a constant: one logical, number, string, date, or date-time that is not NA, or a vector of them on the right side of %in%. [val_not_constant]
 
 ## val_not_constant (error)
 class: r8_error_val_not_constant r8_declaration_error r8_error error condition
 kind: declaration
-`val(as.Date(NA))` is not a constant of a rule: one non-NA logical, integer, finite double, string, date, or date-time, or a vector of them on the right side of %in%. [val_not_constant]
+`val(as.Date(NA))` must be a constant: one logical, number, string, date, or date-time that is not NA, or a vector of them on the right side of %in%. [val_not_constant]
 
 ## value_problems (error)
 class: r8_error_value_problems r8_value_error r8_error error condition
@@ -3449,7 +3496,7 @@ class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_erro
 kind: argument
 `min` and `exclusive_min` violate a cross-argument rule. [value_problems_argument]
   rule `min_side` [rule_violation]
-    `min` and `exclusive_min` bound the same side; give one of them.
+    `min` and `exclusive_min` must not both be given: they bound the same side.
     Expected: is.na(min) || is.na(exclusive_min)
     Received: min = 0, exclusive_min = 0
 
@@ -3458,7 +3505,7 @@ class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_erro
 kind: argument
 `max` and `exclusive_max` violate a cross-argument rule. [value_problems_argument]
   rule `max_side` [rule_violation]
-    `max` and `exclusive_max` bound the same side; give one of them.
+    `max` and `exclusive_max` must not both be given: they bound the same side.
     Expected: is.na(max) || is.na(exclusive_max)
     Received: max = 1, exclusive_max = 2
 
@@ -3507,7 +3554,7 @@ class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_erro
 kind: argument
 `min_length` and `max_length` violate a cross-argument rule. [value_problems_argument]
   rule `lengths_order` [rule_violation]
-    `min_length` is at most `max_length`.
+    `min_length` must be at most `max_length`.
     Expected: is.na(min_length) || is.na(max_length) || min_length <= max_length
     Received: min_length = 3, max_length = 2
 
@@ -3516,7 +3563,7 @@ class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_erro
 kind: argument
 `compute` and `context` violate a cross-argument rule. [value_problems_argument]
   rule `compute_or_context` [rule_violation]
-    A field is filled by `compute` or from the `context` of r8resolve(), not both.
+    `compute` and `context` must not both be given: each fills the field.
     Expected: !(compute && context)
     Received: compute = TRUE, context = TRUE
 
@@ -3784,7 +3831,7 @@ class: r8_error_value_problems_result r8_result_error r8_type_error r8_error err
 kind: result
 `f()` returned a result from its method for `ty11::A` that fails its return type. The arguments passed their checks; the code of its method for `ty11::A` must return a value of that type. [value_problems_result]
   the result [missing_value]
-    Expected: a value of type integer [0, Inf)
+    Expected: an integer at least 0
     Received: NULL
   Suggestion: admit a missing value with `na = TRUE` in the type
 
@@ -3873,7 +3920,7 @@ class: r8_error_value_problems_result r8_result_error r8_type_error r8_error err
 kind: result
 `none()` returned a result that fails its return type. The arguments passed their checks; the code of `none()` must return a value of that type. [value_problems_result]
   the result [missing_value]
-    Expected: a value of type double
+    Expected: a number
     Received: NULL
   Suggestion: admit a missing value with `na = TRUE` in the type
 
@@ -3991,17 +4038,17 @@ The names of `value` differ from the fields of the index. [values_names]
 ## variant_of_with_fields (error)
 class: r8_error_variant_of_with_fields r8_declaration_error r8_error error condition
 kind: declaration
-A newtype variant, `of`, holds its struct's fields; it takes no fields of its own. [variant_of_with_fields]
+`fields` must be left out where `of` is given: the variant has the fields of the struct. [variant_of_with_fields]
 
 ## variant_of_with_rules (error)
 class: r8_error_variant_of_with_rules r8_declaration_error r8_error error condition
 kind: declaration
-A newtype variant, `of`, takes its struct's rules; it takes no rules of its own. [variant_of_with_rules]
+`rules` must be left out where `of` is given: the variant has the rules of the struct. [variant_of_with_rules]
 
 ## variant_rules_without_fields (error)
 class: r8_error_variant_rules_without_fields r8_declaration_error r8_error error condition
 kind: declaration
-A variant's rules read its fields; a variant without fields takes no rules. [variant_rules_without_fields]
+`rules` must be left out of a variant without fields; give the fields that the rules read. [variant_rules_without_fields]
 
 ## warn_declaration_leaves_stale (warning)
 class: r8_warning_declaration_leaves_stale r8_stale_warning r8_warning warning condition
@@ -4247,5 +4294,5 @@ kind: declaration
 ## rule_braces_not_one_expression (error)
 class: r8_error_rule_braces_not_one_expression r8_declaration_error r8_error error condition
 kind: declaration
-`{` holds 2 expressions; a rule is one expression, alone or inside `{ }`. [rule_braces_not_one_expression]
+`{` in a rule must hold one expression, not 2; join conditions with `&&`, or write a rule for each. [rule_braces_not_one_expression]
 

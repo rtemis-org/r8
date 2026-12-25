@@ -370,7 +370,7 @@ impl<const W: usize> PairSums<W> {
 
 /// The sums of `W` columns of a group as pairs of doubles, `hi` biased by a
 /// power of 2 of its column, `σ` of [`Bias`] (Dekker's FastTwoSum against a
-/// fixed exponent; spec: R8/raven#summaries).
+/// fixed exponent).
 ///
 /// `hi` starts at `1.5σ`, and each cell of the column has `|x| ≤ σ / (4 n)`,
 /// `n` the rows of the largest group, so that every `hi` lies in `[σ, 2σ)`,

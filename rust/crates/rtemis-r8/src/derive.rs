@@ -147,7 +147,6 @@ impl<T: R8> Checked<'_, T> {
 
 /// `(value, types) -> document`: the value's literal, validated under the
 /// declarations `types`, then written as a document.
-/// spec: R8/class-system#types-declared-in-rust
 fn write<T: R8>(value: &T, types: &dyn TypeLookup) -> Result<String, Vec<ValueError>> {
     let hash = |q: &QualifiedName| crate::identity::value_declaration_hash(q, types);
     write_typed(value, types, &hash)
@@ -156,7 +155,6 @@ fn write<T: R8>(value: &T, types: &dyn TypeLookup) -> Result<String, Vec<ValueEr
 /// `(document, types) -> value`: the document read and validated into a
 /// tree under the declarations `types`, with each absent field that has a
 /// default given its default, then the literal of the tree and its value.
-/// spec: R8/class-system#types-declared-in-rust
 fn read<T: R8>(text: &str, types: &dyn TypeLookup) -> Result<T, Vec<ValueError>> {
     let hash = |q: &QualifiedName| crate::identity::value_declaration_hash(q, types);
     read_typed(text, types, &hash)
@@ -353,7 +351,6 @@ pub trait Extensible: R8 + Clone + Subtype<Self> + StructMembers {
 /// The members of the literal of a struct of `#[derive(R8)]`, which the
 /// derive implements for each struct: an extended struct reads and writes
 /// its base's members through it, and a newtype variant its struct's.
-/// spec: R8/class-system#types-declared-in-rust
 #[doc(hidden)]
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not a struct of `#[derive(R8)]`",
@@ -544,7 +541,6 @@ struct RefusedByTheDerive;
 ///
 /// When `value` has no literal, such as `i32::MIN`, R's `NA_integer_`; the
 /// message names the field and withholds the value of a sensitive one.
-/// spec: R8/class-system#types-declared-in-rust
 #[doc(hidden)]
 pub fn default_literal<T: FieldValue>(
     field: &str,
@@ -566,7 +562,6 @@ pub fn default_literal<T: FieldValue>(
 /// # Panics
 ///
 /// As [`default_literal`].
-/// spec: R8/class-system#types-declared-in-rust
 #[doc(hidden)]
 pub fn inherited_default<P: Extensible, T: FieldValue>(
     field: &str,
@@ -590,7 +585,6 @@ pub fn inherited_default<P: Extensible, T: FieldValue>(
 /// # Panics
 ///
 /// As [`default_literal`].
-/// spec: R8/class-system#signatures-of-impls-in-rust
 #[doc(hidden)]
 pub fn param_default<T: FieldValue>(param: &str, value: T) -> Box<Literal> {
     Box::new(literal_or_panic(
@@ -640,7 +634,6 @@ pub fn extend<P: Extensible>(mut child: StructDef, changes: &[InheritedChange]) 
 /// The error of `e`, a read document's value without a literal: a table or a
 /// sparse matrix in a held value is `holder_member_type_unsupported` at its place; any
 /// other problem is `encode_failed` ([`refusal::literal_refusal`]).
-/// spec: R8/class-system#types-declared-in-rust
 fn read_error(e: &LiteralError) -> ValueError {
     use crate::ir::literal::{Reason, Step};
     use crate::problem::{Held, Problem, Segment};
@@ -1066,7 +1059,7 @@ pub fn constrain(mut ft: FieldType, c: Constraints, filled: bool) -> Result<Fiel
             }
             i.whole_doubles |= c.whole_doubles;
             // An integer's bounds are inclusive: `exclusive_min = k` is
-            // `min = k + 1`. spec: R8/class-system#ir-document
+            // `min = k + 1`.
             if let Some(k) = c.exclusive_min {
                 return Err(format!(
                     "the bounds of an integer field are inclusive: write `min = {}` for `exclusive_min = {k}`",
@@ -1143,7 +1136,6 @@ pub fn name(s: &str) -> Name {
 /// When the text does not parse, which only a derive and a core of different
 /// parsers give, as [`assert_parser_version`] checks; the message names the
 /// type, the rule, and the refusal.
-/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 #[doc(hidden)]
 pub fn rule_logic(owner: &str, id: Option<&str>, text: &str) -> crate::ir::Logic {
     match crate::rules::parse::parse(text, crate::rules::ExprPlace::Rule) {
@@ -1167,7 +1159,6 @@ pub fn rule_logic(owner: &str, id: Option<&str>, text: &str) -> crate::ir::Logic
 /// Stops the compilation of a crate whose `#[derive(R8)]` checked its rules
 /// with another version of r8's parser than the core's, `version` being the
 /// version of the macros' parser: the derive emits it as a constant.
-/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 #[doc(hidden)]
 pub const fn assert_parser_version(version: &str) {
     let (a, b) = (version.as_bytes(), rtemis_r8_parser::VERSION.as_bytes());
@@ -1186,7 +1177,6 @@ pub const fn assert_parser_version(version: &str) {
 /// The sentences of a refused typed form, which the derive's generated code,
 /// `rtemis-r8-api`, and the core's impls of [`FieldValue`] give, so that the core
 /// words each.
-/// spec: R8/class-system#types-declared-in-rust
 pub mod refusal {
     use crate::ir::LiteralError;
     use crate::problem::number_text;

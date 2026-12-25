@@ -6,8 +6,6 @@
 # {...}}, with "$types" optional. The caller names the functions that a document
 # may call; the check runs in Rust over the document, and the arguments reach the
 # function in their stored form.
-#
-# spec: R8/class-system#typed-functions
 
 #' @include function.R
 NULL
@@ -283,7 +281,6 @@ r8call_to_json <- function(...) {
   }
   # The value of the parameter `verbosity` in the call: the argument, or the
   # default, a constant or `NULL`, which a call reads as 1.
-  # spec: R8/class-system#typed-functions
   verbosity <- args[["verbosity"]] %||% formals(f)[["verbosity"]] %||% 1L
   .Call(.r8_c_inform, verbosity)
   structure(res[["json"]], class = "json")

@@ -1,7 +1,6 @@
 //! The lowering of the forms of a document to the typed IR, each default
 //! read by its type ([`Literal::from_tree`]) against the lookup of the
 //! lowering ([`super::read_document`], [`super::Mirrored::from_form`]).
-//! spec: R8/class-system#ir-document
 
 use std::collections::BTreeMap;
 
@@ -11,10 +10,8 @@ use super::forms::{
     ImplMethodForm, MethodForm, ParamDefForm, RequiredFieldForm, ReturnTypeForm, RuleForm,
     StructForm, TableForm, TraitForm, TypeForm, VariantKindForm,
 };
-use super::self_describing::Refusal;
 use crate::ir::check::{
-    default_invalid_error, extension_value_invalid_error, param_default_error, too_deep_error,
-    type_fits,
+    extension_value_invalid_error, param_default_error, too_deep_error, type_fits,
 };
 use crate::ir::{
     ColumnDef, DeclError, EnumDef, FieldDef, FieldType, FunctionDef, ImplDef, ImplMethod,
@@ -125,7 +122,6 @@ impl Lower<'_> {
     /// The rules of `rules`, of the scope at `path` (`{path}/rules`), each
     /// expression read by [`crate::rules::read()`]: a form outside the dialect
     /// is a problem at its JSON Pointer, and the expression reads as `null`.
-    /// spec: R8/class-system#rules
     fn rules(&mut self, rules: Vec<RuleForm>, path: &str) -> Vec<RuleDef> {
         self.rules_at(rules, path, "rules")
     }
@@ -224,7 +220,6 @@ impl Lower<'_> {
     /// The literals of the extensions `m` of the declaration at `path`. A
     /// value without a literal is `extension_value_invalid` at its place
     /// within `{path}/extensions`, and the extension is left out.
-    /// spec: R8/class-system#free-form-values
     fn extensions(&mut self, m: Extensions, path: &str) -> BTreeMap<String, Literal> {
         let mut out = BTreeMap::new();
         for (key, value) in m {
@@ -232,10 +227,10 @@ impl Lower<'_> {
                 Ok(l) => {
                     out.insert(key, l);
                 }
-                Err(Refusal(within, why)) => {
+                Err(e) => {
                     let token = crate::problem::pointer_token(&key);
-                    let at = format!("{path}/extensions/{token}{within}");
-                    let e = extension_value_invalid_error(&at, &key, &why);
+                    let at = format!("{path}/extensions/{token}");
+                    let e = extension_value_invalid_error(&at, &key, *e);
                     self.problems.push((self.doc, e));
                 }
             }
@@ -259,9 +254,11 @@ impl Lower<'_> {
         match Literal::from_tree(&t, ty, self.lookup?) {
             Ok(l) => Some(Box::new(l)),
             Err(e) => {
-                let at = format!("{path}/default{}", e.pointer());
-                self.problems
-                    .push((self.doc, default_invalid_error(&at, name, &e.to_string())));
+                let mut e = DeclError::default_unwritten(&format!("{path}/default"), name, e);
+                if matches!(ty, FieldType::Option { .. }) {
+                    e = e.of_option();
+                }
+                self.problems.push((self.doc, e));
                 None
             }
         }

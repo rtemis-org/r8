@@ -5,8 +5,6 @@
 //! changed columns reads ([`scope`]), and the place of a violated rule among
 //! the table's rules where the call checks the rules that read its columns alone
 //! ([`number_rules`]).
-//!
-//! spec: R8/raven#operations
 
 use std::fmt::Display;
 
@@ -64,7 +62,6 @@ pub struct Scope {
 /// reads. A checked rule that reads a name of no column takes every column, so
 /// that its problem names the columns of the table. Each name is found through
 /// an index, and each rule's names are read once.
-/// spec: R8/class-system#a-tables-own-rules
 pub fn scope(names: &[&str], changed: &[bool], rules: &[RuleDef], every_rule: bool) -> Scope {
     let index = NameIndex::new(names.len());
     let mut read = changed.to_vec();
@@ -119,7 +116,6 @@ pub fn number_rules(
 /// row of `at` is the row `at[e]`, and the one cell of a value of length
 /// `len` 1 is the first row that it writes, `at[0]`. A problem without an
 /// element, such as one of a value of another kind, keeps its path.
-/// spec: R8/class-system#writes
 pub fn number_rows(errors: &mut [ValueError], at: &[u32], len: usize) {
     for e in errors {
         let row = e.segments.iter_mut().find_map(|s| match s {
@@ -354,7 +350,6 @@ mod tests {
 /// The kind of a computed column is static, so a computed column takes no
 /// conversion by its values. The levels of either type are withheld where the
 /// column is `sensitive`. `None` where the kinds are the same.
-/// spec: R8/raven#operations
 pub fn computed_type_problem(
     name: &str,
     held: &crate::ir::FieldType,
@@ -414,7 +409,6 @@ mod computed_type_tests {
 
 /// Where the user's call states the types of a table's columns, which the
 /// suggestion of [`with_stated_types()`] corrects.
-/// spec: R8/class-system#writes
 pub enum Stated<'a> {
     /// The argument `types` of a call of this function with the table `x`,
     /// `R8::set`, `R8::set_types`, or `R8::to_raven`.
@@ -449,7 +443,6 @@ pub enum Stated<'a> {
 /// type_double(na = TRUE), which admits the missing values", or, without an
 /// argument or for a longer type, "state the type of `k` with `na = TRUE`,
 /// which admits the missing values".
-/// spec: R8/class-system#writes
 pub fn with_stated_types(
     at: &Stated<'_>,
     errors: &[ValueError],
@@ -515,7 +508,7 @@ pub fn with_stated_types(
 /// Withholds, in the problems `errors` of a write, the levels of each factor
 /// column whose type `declared` does not name: neither the table's type nor the
 /// call states them ([`ValueError::withhold_levels()`]). The host calls it where
-/// it hides values. spec: R8/class-system#values-withheld
+/// it hides values.
 pub fn withhold_own_levels(errors: &mut [ValueError], declared: &dyn Fn(&str) -> bool) {
     for e in errors {
         if matches!(e.segments.first(), Some(crate::problem::Segment::Column(k)) if !declared(k)) {

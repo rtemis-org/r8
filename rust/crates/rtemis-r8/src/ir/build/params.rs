@@ -7,7 +7,6 @@
 //! it what it observes: a name, the text of an expression, whether the
 //! expression calls `arg()`, the value of a type, and a constant. The builder
 //! decides every refusal.
-//! spec: R8/class-system#parameters
 
 use super::BuildError;
 use super::refusal::{ArgumentRefusal, refused};
@@ -257,7 +256,6 @@ impl ConstantKind {
 }
 
 /// The end of the positional parameters of a declaration.
-/// spec: R8/class-system#keyword-only-parameters
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Boundary {
     /// The number of parameters before the boundary, where another follows
@@ -282,9 +280,9 @@ fn none_of(found: Vec<DeclError>) -> Result<(), Vec<DeclError>> {
 /// parameters is known: the end of the positional parameters, or each
 /// refusal in the order of its check, of the names, of the boundary, of each
 /// call of `arg()`, and of each default. The path of a refusal is the
-/// argument's position, from 0, and below it `type` or `default` where that
+/// argument's position, from 0, and below it `type`,
+/// `description`, `columns_of`, or `default` where that
 /// part of the argument is refused.
-/// spec: R8/class-system#parameters
 pub fn check_params<V>(
     spec: &[ParamSpec<V>],
     of: ParamsOf,
@@ -321,7 +319,14 @@ pub fn check_params<V>(
             continue;
         };
         if let Err(m) = check_value(name, value) {
-            found.push(refused(format!("/{i}"), m));
+            // A string that `arg()` refuses is at its own place, where the host
+            // finds the object that it describes.
+            let part = match m {
+                ArgumentRefusal::ParamDescriptionInvalid(_) => "/description",
+                ArgumentRefusal::ParamColumnsOfInvalid(_) => "/columns_of",
+                _ => "",
+            };
+            found.push(refused(format!("/{i}{part}"), m));
         } else if let ParamValue::Arg(a) = value
             && let Err(m) = check_type(name, a.ty.as_ref())
         {
@@ -389,7 +394,6 @@ fn argument_name<V>(
 
 /// The end of the positional parameters: `"*"`, which refuses every further
 /// argument, or `"..."` before another parameter.
-/// spec: R8/class-system#keyword-only-parameters
 fn boundary_of<V>(
     spec: &[ParamSpec<V>],
     names: &[&str],
@@ -619,7 +623,6 @@ pub(super) struct Params {
 /// literal of its parameter's type, or each refusal, at the path of the
 /// parameter in the declaration (`at`): a type that does not read and a
 /// default that is no value of its type.
-/// spec: R8/class-system#parameters
 pub(super) fn params_within<'a, V: Access<'a>>(
     spec: &[ParamSpec<V>],
     boundary: Boundary,
@@ -657,7 +660,7 @@ pub(super) fn params_within<'a, V: Access<'a>>(
         };
         match fill(&mut p, s, &format!("{at}/{i}"), observed, lookup) {
             Ok(()) => params.push(ParamDef::from(p)),
-            Err(e) => found.push(e),
+            Err(e) => found.push(e.of_member(name)),
         }
     }
     none_of(found)?;
@@ -745,7 +748,6 @@ fn has_literal(ty: &FieldType) -> bool {
 /// The constant `value`, the default at `path` of the parameter `name`, as
 /// the literal of its type `ty`; a host's missing value is the null of an
 /// option of a scalar type.
-/// spec: R8/class-system#typed-literals
 fn literal<'a, V: Access<'a>>(
     value: V,
     ty: &FieldType,
@@ -755,20 +757,23 @@ fn literal<'a, V: Access<'a>>(
 ) -> Result<Literal, DeclError> {
     match ty {
         FieldType::Option { inner } if value.is_null_of(inner) => return Ok(Literal::Null),
-        FieldType::Option { inner } => return literal(value, inner, lookup, path, name),
-        FieldType::Named { .. } => {
-            return Err(DeclError::of_build(path, BuildError::DefaultNotValue));
+        FieldType::Option { inner } => {
+            return literal(value, inner, lookup, path, name).map_err(DeclError::of_option);
         }
-        _ => {}
+        FieldType::Named { name: ty } => {
+            return Err(DeclError::default_not_value(path, name, ty));
+        }
+        ty => {
+            if let Some(e) = DeclError::default_of_type(path, name, ty) {
+                return Err(e);
+            }
+        }
     }
     let errors = validate_field_access(value, ty, lookup, &mut RuleCache::new());
-    if let Some(e) = errors.iter().find(|e| !e.is_unknown_type()) {
+    if let Some(e) = errors.into_iter().find(|e| !e.is_unknown_type()) {
         return Err(DeclError::default_refused(path, name, e));
     }
-    Literal::of(value, ty, lookup).map_err(|e| {
-        let at = format!("{path}{}", e.pointer());
-        DeclError::default_invalid(&at, name, &e.to_string())
-    })
+    Literal::of(value, ty, lookup).map_err(|e| DeclError::default_unwritten(path, name, e))
 }
 
 #[cfg(test)]
@@ -970,7 +975,12 @@ mod tests {
             // The refusal of a type stands at the type.
             let of_the_type = matches!(&s, ParamSpec::Named { value: ParamValue::Arg(a), .. }
                 if a.ty.is_some() && a.ty != typed());
-            let path = if of_the_type { "/1/type" } else { "/1" };
+            let path = match code {
+                _ if of_the_type => "/1/type",
+                "param_description_invalid" => "/1/description",
+                "param_columns_of_invalid" => "/1/columns_of",
+                _ => "/1",
+            };
             assert_eq!(
                 refusals(&[bare("x"), s.clone()], ParamsOf::Method),
                 [(code, path.to_string())],
@@ -1019,7 +1029,7 @@ mod tests {
             let dots = named("...", ParamValue::Default(expression("1")));
             let e = check_params(&[bare("x"), dots], of, Observed::R).unwrap_err();
             assert_eq!((e[0].code, e[0].path.as_str()), ("params_dots_typed", "/1"));
-            assert_eq!(e[0].message_in(&RSyntax).contains("params()"), params);
+            assert_eq!(e[0].message_in(&RSyntax).contains("params("), params);
         }
         // A function's parameters may be none, or begin with `...`.
         let none: [Spec<'_>; 0] = [];
@@ -1124,7 +1134,7 @@ mod tests {
         let e = check_params(&spec, ParamsOf::Method, Observed::R).unwrap_err();
         assert_eq!(
             e[0].message_in(&RSyntax),
-            "The default `c(1L, TRUE, \"a\", 2L)` mixes integer and logical and character elements, which c() coerces; write every element of one kind."
+            "The default `c(1L, TRUE, \"a\", 2L)` must hold elements of one kind, not integer, logical, and character elements, which c() coerces."
         );
         // Whole numbers and doubles are one kind, and a missing element of
         // none is of any.

@@ -5,7 +5,6 @@
 //! table shows its shape and column names, and a sparse matrix its shape
 //! and the number of stored entries. No part of the layout reads a whole
 //! vector.
-//! spec: R8/class-system#text-output
 
 pub mod declaration;
 pub mod declaration_line;
@@ -51,13 +50,11 @@ pub struct LayoutOptions {
     /// with its name, the notation of its type, its unit, and its first
     /// `head` cells, each fact of the column on a line below it, then every
     /// rule of the table (`r8inspect()` in R).
-    /// spec: R8/class-system#text-output
     pub inspect: bool,
     /// The header of a one-line text ([`layout_line`]) is written in angle
     /// brackets, `<ns::Type>`; `false` writes `ns::Type`, for a host that
     /// brackets the whole line, as pillar's `obj_sum()` does in R. The header
     /// of a nested value keeps its brackets.
-    /// spec: R8/class-system#one-line-text
     pub header_brackets: bool,
 }
 
@@ -111,11 +108,9 @@ impl Default for LayoutOptions {
 /// place of the core's, such as the text of an impl of `Display`: `None` for
 /// the core's text. A value of another declaration than the session's takes
 /// the core's text, since an impl reads the fields of its own declaration.
-/// spec: R8/class-system#one-line-text
 pub type DisplayText<'d, A> = dyn FnMut(A, &QualifiedName, TextForm) -> Option<Text> + 'd;
 
 /// The form of a text that a layout asks a host for.
-/// spec: R8/class-system#one-line-text
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextForm {
     /// The multi-line text, `format()` in R: its first line follows a
@@ -268,7 +263,7 @@ fn field_defs<'t, 'a, A: Access<'a>>(
 /// `<sensitive>`. The fields past the first [`LISTED`] are counted, `, and 2
 /// more`, and the fields that pass `width` are removed whole from the right
 /// into that count, `2 fields` where none is left; the header and every
-/// count are kept. spec: R8/class-system#one-line-text
+/// count are kept.
 pub fn layout_line<'a, A: Access<'a>>(
     v: A,
     ty: &QualifiedName,
@@ -282,7 +277,6 @@ pub fn layout_line<'a, A: Access<'a>>(
 /// text on one line, as [`layout_line`] writes it, where `display` supplies
 /// the one-line text ([`TextForm::Line`]) of each nested value it returns
 /// `Some` for.
-/// spec: R8/class-system#one-line-text
 pub fn layout_line_with<'a, A: Access<'a>>(
     v: A,
     ty: &QualifiedName,
@@ -367,7 +361,6 @@ type Noun = (&'static str, &'static str);
 /// and `total` in all, separated by `, ` beside `fixed` columns of other text,
 /// and the text that counts the others. At most [`LISTED`] are shown, and
 /// those that pass `width` are left out whole from the right.
-/// spec: R8/class-system#one-line-text
 fn members_shown(
     widths: &[usize],
     total: usize,
@@ -428,7 +421,6 @@ fn one_line_spans<'a, A: Access<'a>>(
 /// host reads it (`text`: `None` where the result is no single string) ->
 /// that text, where it holds no line break; otherwise the refusal
 /// `format_line_result`, whose Received is the result (`received`).
-/// spec: R8/class-system#one-line-text
 #[doc(hidden)]
 pub fn line_result(
     type_name: &str,
@@ -801,7 +793,6 @@ fn table_header(ty: &QualifiedName, n: usize, k: usize, options: &LayoutOptions)
 /// The structure of the table `v` ([`LayoutOptions::inspect`]): the header of
 /// its print, one line per column ([`table_lines`]), and every rule that its
 /// rows satisfy, those of its type and then its own.
-/// spec: R8/class-system#text-output
 fn table_structure<'a, A: Access<'a>>(
     ty: &QualifiedName,
     def: &crate::ir::TableDef,
@@ -821,7 +812,7 @@ fn table_structure<'a, A: Access<'a>>(
 /// ID, in the text of [`crate::rules::text`] and cut to the width, then the
 /// count of the others. The grid shows a table's own rules, the first
 /// [`SHOWN_RULES`]; the rules of a named table type belong to the type, whose
-/// print shows them. spec: R8/class-system#text-output
+/// print shows them.
 fn rule_lines(
     lines: &mut Vec<Line>,
     rules: &[crate::ir::RuleDef],
@@ -1009,7 +1000,7 @@ pub(crate) fn plain_lines(
 /// count of a factor's levels (`3 levels`, or `open` for `type_factor_open()`);
 /// and each cell in one line, a date-time as [`instant_text`] writes it in the
 /// zone that the column states, or, for an open column, in the zone that its
-/// host form holds. spec: R8/class-system#text-output
+/// host form holds.
 #[allow(clippy::too_many_arguments)]
 fn grid_column<'a, A: Access<'a>>(
     name: &str,
@@ -1167,7 +1158,6 @@ fn qualifier(unit: Option<&str>, ty: &FieldType) -> Option<String> {
 /// and of factors give way, the widest first down to the next widest, ties to
 /// the rightmost, each to no less than its floor ([`GridColumn::floor`]).
 /// The caller keeps the columns whose floors fit.
-/// spec: R8/class-system#text-output
 pub(crate) fn narrow_widths(columns: &[GridColumn], room: usize, gap: usize) -> Vec<usize> {
     let at = |cap: usize| -> Vec<usize> {
         columns
@@ -1209,7 +1199,7 @@ pub(crate) fn narrow_widths(columns: &[GridColumn], room: usize, gap: usize) -> 
 /// The text `s` in at most `width` display columns: `s` where it fits, and
 /// otherwise its first grapheme clusters followed by `…`, or `...` where
 /// `unicode` is false, so that a cut never splits a character from its
-/// combining marks. spec: R8/class-system#text-output
+/// combining marks.
 pub(crate) fn cut(s: &str, width: usize, unicode: bool) -> String {
     if display_width(s) <= width {
         return s.to_string();
@@ -1232,7 +1222,7 @@ pub(crate) fn cut(s: &str, width: usize, unicode: bool) -> String {
 
 /// A text in one line: each control character escaped, a line break as `\n`
 /// ([`crate::text::escape_controls`]), so that a width measured on it is the
-/// printed width. spec: R8/class-system#text-output
+/// printed width.
 fn escaped_line(s: &str) -> String {
     crate::text::escape_controls(s).into_owned()
 }
@@ -1427,7 +1417,7 @@ fn table_lines<'a, A: Access<'a>>(
 /// in parentheses: `double [mg]`, `POSIXct (UTC)`, `factor (3 levels)`. An
 /// optional type has the notation of its inner type, and bounds, allowed
 /// values, and lengths are left out; [`crate::ir::notation::notation`] states
-/// them. spec: R8/class-system#text-output
+/// them.
 pub fn short_type(ty: &FieldType, unit: Option<&str>) -> String {
     let inner = match ty {
         FieldType::Option { inner, .. } => inner.as_ref(),
@@ -1452,7 +1442,6 @@ pub fn short_type(ty: &FieldType, unit: Option<&str>) -> String {
 /// the others. `short_notation(&notation(t, s), s)` equals `short_type(t, None)`
 /// for every type, where `s` is the syntax of the notation, which names its
 /// missing value. A text that is no type's notation is returned as it is.
-/// spec: R8/class-system#text-output
 pub fn short_notation(notation: &str, s: &dyn crate::problem::Syntax) -> String {
     let t = notation.strip_prefix("optional ").unwrap_or(notation);
     let Some(label) = notation_label(t) else {
@@ -1593,7 +1582,6 @@ fn levels_listed(body: &str) -> Option<(u64, &str)> {
 /// factor's levels in their place, as [`crate::ir::notation::column_notation`]
 /// writes a withheld one, for a host that holds a column's type as its
 /// notation; another type's notation as it is.
-/// spec: R8/class-system#validation-messages
 pub fn withheld_notation(notation: &str) -> Cow<'_, str> {
     let factor = notation.strip_prefix("ordered ").unwrap_or(notation);
     match factor.strip_prefix("factor {").and_then(levels_listed) {
@@ -1653,7 +1641,7 @@ fn field_lines<'a, A: Access<'a>>(
 
 /// The layout of a host's value `x` of the field type `ft` that is no record,
 /// such as an atomic vector: a field's lines without its name,
-/// `integer[3] 1 2 3`. spec: R8/class-system#text-output
+/// `integer[3] 1 2 3`.
 pub fn layout_field<'a, A: Access<'a>>(
     ft: &FieldType,
     x: A,
@@ -2337,7 +2325,6 @@ fn trim_zeros(s: &str) -> &str {
 
 /// A string in double quotes, with `"` and `\` escaped by a backslash and its
 /// control characters as [`crate::text::escape_controls`] writes them.
-/// spec: R8/class-system#text-output
 pub(crate) fn quote(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
@@ -2366,7 +2353,7 @@ fn date_text(days: i64) -> String {
 /// `2026-01-01 00:00:00Z`, so that `Z` marks an unstated zone alone. The
 /// offset is that of the IANA database bundled in the crate ([`crate::zone`]),
 /// the same on every machine; a name that the database lacks is read as
-/// unset. spec: R8/class-system#text-output
+/// unset.
 fn instant_text(micros: i64, zone: Option<&str>) -> String {
     let secs = micros.div_euclid(1_000_000);
     let frac = micros.rem_euclid(1_000_000);

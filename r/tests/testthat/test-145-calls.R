@@ -5,8 +5,6 @@
 # Descriptions of parameters, the JSON Schema of a function's arguments, and
 # documents of a call: r8check_call(), r8call_from_json(), and
 # r8call_to_json().
-#
-# spec: R8/class-system#typed-functions
 
 clip_of <- function(ns) {
   declare_in(ns, {
@@ -188,7 +186,7 @@ test_that("r8check_call() reports every problem of a document", {
   expect_identical(
     conditionMessage(e),
     paste0(
-      "`functions` is a typed function, not a list of typed functions. [not_typed_functions]\n",
+      "`functions` must be a list of typed functions, not a typed function. [not_typed_functions]\n",
       "    Expected: a list of typed functions of new_function()\n",
       "    Received: the typed function `call3::clip`\n",
       "  Suggestion: list(clip) gives a list of the typed function"
@@ -254,8 +252,8 @@ test_that("r8call_from_json() runs a call that holds and raises one that does no
   expect_identical(
     e[["problems"]][["message"]],
     c(
-      "`lo` must be a value of type double; omit `lo` to take its default.",
-      "`n` must be a value of type integer; omit `n`, whose value the function decides."
+      "`lo` must be a number; omit `lo` to take its default.",
+      "`n` must be an integer; omit `n`, whose value the function decides."
     )
   )
   expect_identical(
@@ -349,7 +347,7 @@ test_that("r8call_to_json() writes a document that reads back", {
   )
   expect_match(
     conditionMessage(e),
-    "`sum` is a function, not a typed function.",
+    "`sum` must be a typed function, not a function.",
     fixed = TRUE
   )
 })

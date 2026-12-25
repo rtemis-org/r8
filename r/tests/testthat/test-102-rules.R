@@ -507,11 +507,19 @@ test_that("an argument that is TRUE or FALSE takes nothing else", {
 
 test_that("a comparison with a missing constant is refused, in R and in JSONLogic", {
   refused <- function(e) tryCatch(e, error = conditionMessage)
-  expect_match(refused(rule(v == -NA)), "compares with NA", fixed = TRUE)
-  expect_match(refused(rule(v == NA + 1)), "compares with NA", fixed = TRUE)
+  expect_match(
+    refused(rule(v == -NA)),
+    "must not compare with NA",
+    fixed = TRUE
+  )
+  expect_match(
+    refused(rule(v == NA + 1)),
+    "must not compare with NA",
+    fixed = TRUE
+  )
   expect_match(
     refused(rule(v %in% c(1, NA))),
-    "c() in a rule holds no NA",
+    "c() in a rule must not hold NA",
     fixed = TRUE
   )
   # A struct's rule in JSONLogic tests presence with is_null alone.
@@ -538,7 +546,6 @@ test_that("a comparison with a missing constant is refused, in R and in JSONLogi
 })
 
 test_that("a minus of a number, a comparison of a comparison, and a reserved word print in their one spelling", {
-  # spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
   for (text in c("x > -(1L)", "x > -(-1L)", "(a < b) == c", "c == (a < b)")) {
     e <- r8_logic(str2lang(text))
     expect_identical(r8_rule_text(e), text)
@@ -561,7 +568,6 @@ test_that("a minus of a number, a comparison of a comparison, and a reserved wor
 })
 
 test_that("an operator of another count of operands than two prints as R's call of it, which reads back", {
-  # spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
   for (text in c(
     "`&&`(a, b, c)",
     "`||`(a)",
@@ -581,7 +587,6 @@ test_that("an operator of another count of operands than two prints as R's call 
 })
 
 test_that("else if is the flat form of if, and a parenthesized if after else the nested one", {
-  # spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
   # The text holds the chain without braces; R's reader reads a brace of one
   # expression, as air writes the branches, as that expression.
   flat <- r8_logic(str2lang("if (a > 0) 1 else if (a < 0) -1 else 0"))
@@ -602,7 +607,6 @@ test_that("else if is the flat form of if, and a parenthesized if after else the
 })
 
 test_that("a brace of one expression reads as that expression, and another brace is refused", {
-  # spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
   expect_identical(
     r8_logic(quote({
       a > 0
@@ -637,7 +641,7 @@ test_that("a brace of one expression reads as that expression, and another brace
   )
   expect_error(
     rule({}),
-    "`{}` holds no expression; a rule is one expression",
+    "`{` in a rule must hold one expression, not 0; write the condition",
     fixed = TRUE,
     class = "r8_error_rule_braces_not_one_expression"
   )
@@ -646,7 +650,7 @@ test_that("a brace of one expression reads as that expression, and another brace
       a > 0
       a < 10
     }),
-    "`{` holds 2 expressions; a rule is one expression",
+    "`{` in a rule must hold one expression, not 2",
     fixed = TRUE,
     class = "r8_error_rule_braces_not_one_expression"
   )
@@ -695,7 +699,7 @@ test_that("an if without else in a filter and in a calc suggests the forms of it
 test_that("an aggregate takes na.rm once", {
   expect_error(
     rule(sum(x, na.rm = TRUE, na.rm = FALSE) > 0),
-    "`sum()` of rules takes `na.rm` once.",
+    "`na.rm` of `sum()` must be given once.",
     fixed = TRUE,
     class = "r8_error_rule_na_rm"
   )

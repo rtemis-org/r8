@@ -15,8 +15,6 @@
 //! conversion: a call whose table function's message the host's command has
 //! printed is counted, and one message states the counted calls when the
 //! command ends ([`repeated`]).
-//!
-//! spec: R8/raven#summaries
 
 use super::{Diagnostic, Kind, Severity, Suggestion};
 use crate::message::pluralize;

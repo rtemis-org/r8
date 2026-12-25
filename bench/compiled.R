@@ -11,7 +11,6 @@
 # release build of R8: Rscript bench/compiled.R lib [rounds]. Two builds are
 # compared by alternating runs against their libraries, one row per process:
 # Rscript bench/compiled.R lib rounds row.
-# spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
 
 arg <- commandArgs(trailingOnly = TRUE)
 if (length(arg) == 0L) {

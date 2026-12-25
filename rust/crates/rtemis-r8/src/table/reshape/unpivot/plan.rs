@@ -16,8 +16,6 @@
 //!
 //! A run records the end of each stage of the core, by its kind, through a
 //! [`crate::plan::trace::Clock`]: `check`, `unify`, and `keep`.
-//!
-//! spec: R8/reshape#the-plan
 
 use super::{Checked, Columns, Unpivot};
 use crate::access::Access;

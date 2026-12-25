@@ -19,7 +19,6 @@
 # an installed release build: `MallocLargeCache=0 R_LIBS=<library> Rscript
 # bench/memory.R pivot values 15`, or `... Rscript bench/memory.R read
 # <file> 7`. Each run prints the needs, the median growth, and its range.
-# spec: R8/reshape#memory
 
 args <- commandArgs(trailingOnly = TRUE)
 op <- args[[1L]]

@@ -1,6 +1,5 @@
 //! The builder of a trait: the call that declares it, as a host captured it,
 //! to the declaration and what the host binds for each method.
-//! spec: R8/class-system#traits-equality-and-conformance-in-r
 
 use super::function::{BuiltDeclaration, Instruction, NamespaceSpec};
 use super::generic::{RFunction, RFunctionKind, reserved_method};
@@ -67,7 +66,6 @@ pub struct ExistingFunction {
 /// generic's trait holds the name of a trait, or of the trait of the generic
 /// `method`, and that no trait holds the name of a replacement generic's: the
 /// trait of `f<-` is `with_f`, a name that its call does not state.
-/// spec: R8/class-system#generics-and-methods-in-r
 pub(crate) fn held_by_generic(
     qname: &QualifiedName,
     method: Option<&MethodName>,
@@ -100,7 +98,6 @@ pub(crate) fn held_by_generic(
 /// the code does not declare into, and the name of a replacement generic's
 /// trait. A host checks these before it evaluates the methods, whose types a
 /// refused trait leaves unregistered.
-/// spec: R8/class-system#traits-equality-and-conformance-in-r
 pub fn check_trait(
     name: Option<&str>,
     namespace: &NamespaceSpec,
@@ -125,7 +122,6 @@ pub fn check_trait(
 /// the tag. The standard trait that R8 holds a name for declares it. A method
 /// whose name is an existing S3 generic's maps to that generic. The registry
 /// checks the declaration as a whole.
-/// spec: R8/class-system#traits-equality-and-conformance-in-r
 pub fn trait_def<'a, V: Access<'a>>(
     spec: TraitSpec<'_, V>,
     observed: Observed,
@@ -148,7 +144,7 @@ pub fn trait_def<'a, V: Access<'a>>(
     let given = (spec
         .methods
         .named("methods", MembersOwner::Named, Some(&owner)))
-    .map_err(at("/methods"))?;
+    .map_err(|e| vec![e])?;
     let mut methods = Vec::with_capacity(given.len());
     let mut instructions = Vec::with_capacity(given.len());
     for (i, (name, m)) in given.into_iter().enumerate() {
@@ -159,7 +155,7 @@ pub fn trait_def<'a, V: Access<'a>>(
     let fields = (spec
         .required_fields
         .named("required_fields", MembersOwner::Named, Some(&owner)))
-    .map_err(at("/required_fields"))?;
+    .map_err(|e| vec![e])?;
     let required_fields = (fields.into_iter().enumerate())
         .map(|(i, (_, f))| RequiredField::from_field(f?, &format!("/required_fields/{i}")))
         .collect::<Result<_, _>>()
@@ -207,13 +203,20 @@ fn trait_method<'a, V: Access<'a>>(
     };
     let method = MethodName::new(name.as_str())
         .map_err(|e| vec![DeclError::of_name(format!("{path}/name"), e)])?;
-    let params = check(&spec, "trait_method", observed)?;
+    let params = check(&spec, "trait_method", observed).map_err(|mut refusals| {
+        // The paths of a call of `trait_method()` alone, within the trait.
+        for e in &mut refusals {
+            e.path.insert_str(0, &path);
+        }
+        refusals
+    })?;
     if let Some(existing) = &given.existing {
         check_existing(&name, existing, &params).map_err(at)?;
     }
     let label = format!("{owner}@{name}");
     let replacement = method.is_replacement();
-    let dispatch = dispatched(&spec.dispatch, &params.names(), &label, replacement).map_err(at)?;
+    let dispatch = dispatched(&spec.dispatch, &params.names(), &label, replacement)
+        .map_err(|m| vec![refused(format!("{path}/dispatch"), m)])?;
     let bind = match given.existing {
         Some(existing) => {
             let typed = spec.return_type.is_some();
@@ -244,7 +247,6 @@ fn trait_method<'a, V: Access<'a>>(
 /// whose S3 methods take the parameters `params`: the first of them, or all
 /// where the generic takes no `...`. A primitive that states no formals fits
 /// any parameters.
-/// spec: R8/class-system#traits-equality-and-conformance-in-r
 fn check_existing<V>(
     method: &str,
     existing: &ExistingFunction,
@@ -468,7 +470,7 @@ pub(super) mod tests {
             "members_not_list",
             "/methods",
         ),
-        (|s| rename(s, ""), "members_unnamed", "/methods"),
+        (|s| rename(s, ""), "members_unnamed", "/methods/0"),
         (
             |s| {
                 let m = first(s).clone();
@@ -522,25 +524,29 @@ pub(super) mod tests {
         (
             |m| m.dispatch = DispatchSpec::Other,
             "dispatch_invalid",
-            "/methods/0",
+            "/methods/0/dispatch",
         ),
-        (|m| m.dispatch = on(&[]), "dispatch_invalid", "/methods/0"),
+        (
+            |m| m.dispatch = on(&[]),
+            "dispatch_invalid",
+            "/methods/0/dispatch",
+        ),
         (
             |m| m.dispatch = on(&["x", "x"]),
             "dispatch_invalid",
-            "/methods/0",
+            "/methods/0/dispatch",
         ),
         (
             |m| m.dispatch = on(&["x", "..."]),
             "unknown_dispatch_argument",
-            "/methods/0",
+            "/methods/0/dispatch",
         ),
         (
             |m| *m = method([bare("value")]),
             "dispatch_name_reserved",
-            "/methods/0",
+            "/methods/0/dispatch",
         ),
-        (|m| *m = four(), "dispatch_count", "/methods/0"),
+        (|m| *m = four(), "dispatch_count", "/methods/0/dispatch"),
         (
             |m| m.default_impl = by("x,y=1,..."),
             "method_default",
@@ -619,7 +625,12 @@ pub(super) mod tests {
         for (change, code, path) in OF_METHOD {
             let mut s = xy();
             change(call(&mut s));
-            assert_eq!(refused_as(s), (code, path.into()));
+            // The path of a call of `trait_method()` alone, within the trait.
+            let path = match path.starts_with("/methods") {
+                true => path.to_string(),
+                false => format!("/methods/0{path}"),
+            };
+            assert_eq!(refused_as(s), (code, path));
         }
         let mut s = xy();
         first(&mut s).1.masked = Some("if".into());
@@ -803,7 +814,7 @@ pub(super) mod tests {
         );
         assert_eq!(
             of(None, Ok(field("seed"))),
-            at("members_unnamed", "/required_fields")
+            at("members_unnamed", "/required_fields/0")
         );
         let unread = DeclError::not_read_at("/required_fields/0", "no field");
         assert_eq!(

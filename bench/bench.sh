@@ -8,7 +8,6 @@
 # library, runs
 # bench/run.R, and prints the tables of bench/report.R. `just bench` runs
 # this from the repository root.
-# spec: R8/class-system#benchmark-against-rs-class-systems
 
 set -eu
 

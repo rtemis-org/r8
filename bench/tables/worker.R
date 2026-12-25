@@ -54,7 +54,6 @@
 # `ALLOCATION_CALLS` times on a table of less than 10^5 rows, and once on a larger
 # one, and records the allocations that R8 makes in Rust (`rust_allocations`)
 # and their bytes (`rust_allocated`), per call.
-# spec: R8/raven#table-benchmarks
 
 ARGS <- local({
   a <- commandArgs(trailingOnly = TRUE)

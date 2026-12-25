@@ -4,8 +4,6 @@
 
 # The guarantees of a typed function: new_function(ensures = ), what a call keeps
 # of its arguments at the entry, and the check of the value at the exit.
-#
-# spec: R8/class-system#guarantees
 
 # clamp(): `x` between `lo` and `hi`, by the body `fn`.
 clamp_with <- function(namespace, fn) {

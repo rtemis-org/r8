@@ -8,7 +8,6 @@
 //! the objects given to the core. The pointer
 //! never reaches a user: a condition is saved and serialized, and it holds
 //! the data frame. R's collector frees the problems with the pointer.
-//! spec: R8/cleanup#typed-messages
 
 use crate::errors::Facts;
 use extendr_api::Result;
@@ -40,7 +39,6 @@ pub(crate) fn value_errors(errors: &[ValueError]) -> Robj {
 
 /// `(errors, closing) -> Robj`: the problems `errors` with the suggestions
 /// of their site `closing` ([`site_suggestions_of()`]), as R holds them.
-/// spec: R8/cleanup#typed-messages
 pub(crate) fn value_errors_with(errors: &[ValueError], closing: Vec<SiteSuggestion>) -> Robj {
     let held = ValueErrors {
         errors: errors.to_vec(),
@@ -222,7 +220,6 @@ fn frame(rows: &[ProblemRow], diagnosed: bool) -> Robj {
         rows.iter().map(of).collect::<Vec<T>>().into()
     }
     // The rule's position among its scope's rules, from 1.
-    // spec: R8/class-system#positions
     let index = |r: &ProblemRow| r.rule_index.and_then(|i| i32::try_from(i).ok());
     let mut names = vec![
         "code",
@@ -268,7 +265,6 @@ fn frame(rows: &[ProblemRow], diagnosed: bool) -> Robj {
 /// `record -> data frame or NULL`: the field `problems` of the condition of the
 /// record `d` ([`frame()`]), with the column `diagnosis` unless the record
 /// withholds the values found; `NULL` for a record without problems.
-/// spec: R8/cleanup#typed-messages
 pub(crate) fn record_problems(d: &Diagnostic) -> Robj {
     let first = d.problems.first();
     first.map_or(().into(), |r| frame(&d.problems, !r.hidden))

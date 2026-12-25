@@ -7,7 +7,6 @@
 # `inclusive_samples()` the samples of each function with the functions that it
 # calls, and `self_samples()` those of its own code. parts.R and crossings.R
 # source this file from the repository root.
-# spec: R8/class-system#checks-at-a-call
 
 # The call graph of `run()`, called again and again for `seconds` seconds: the
 # `depth`, the `count` of samples, and the `name` of each node, in the order of

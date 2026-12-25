@@ -22,8 +22,6 @@
 //! `library(R8)` states the setting ([`startup_line()`]). On an R newer than
 //! `rtemis_r8::settings::R_CHECKED`, `"direct"` writes through
 //! `SET_STRING_ELT()`.
-//!
-//! spec: R8/class-system#string-writes
 
 use std::cell::Cell;
 use std::ffi::CStr;

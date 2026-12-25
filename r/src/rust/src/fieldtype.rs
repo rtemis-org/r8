@@ -12,7 +12,6 @@
 //! `compute` and every other refusal, the record of the error, which the core
 //! words as a typed message (`rtemis_r8::diagnostic::messages::build`), of
 //! class `r8_refused` ([`build_refusal()`]).
-//! spec: R8/class-system#declaring-types-in-r
 
 use extendr_api::prelude::*;
 use extendr_ffi::{CAR, CDR, INTEGER, LOGICAL, PRINTNAME, R_CHAR, REAL, SEXP, SEXPTYPE, TAG};
@@ -133,7 +132,6 @@ pub(crate) fn field_type(x: SEXP) -> Built<FieldType> {
 /// The column type of the IR that the field type argument `x` declares in a
 /// column (`rtemis_r8::ir::is_column_type()`); `None` for an object that is no
 /// field type and for `optional()` of a factor type.
-/// spec: R8/class-system#ir-document
 pub(crate) fn column_type(x: SEXP) -> Option<FieldType> {
     let ty = field_type(x).ok()?;
     (!matches!(&ty, FieldType::Option { inner } if inner.is_factor())).then_some(ty)
@@ -155,7 +153,7 @@ pub(crate) fn field_type_list(t: &FieldType) -> Robj {
 /// @param record Raw: The record.
 /// @return Named list; for a record that does not read, such as one of another
 ///   build's format, the refusal of the core's record (`r8_refused`,
-///   `RecordHolder::record()`). spec: R8/class-system#declaration-record
+///   `RecordHolder::record()`).
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -285,7 +283,7 @@ pub(crate) fn constructor_refusal(function: &str, args: &[Arg], e: BuildError) -
             });
             d
         }
-        other => return build_refusal(&other),
+        other => return build_refusal_given(&other, value),
     };
     crate::table::refusal(&d)
 }
@@ -294,10 +292,38 @@ pub(crate) fn constructor_refusal(function: &str, args: &[Arg], e: BuildError) -
 /// (`rtemis_r8::diagnostic::messages::build`), of class `r8_refused`, from
 /// which R raises its condition.
 pub(crate) fn build_refusal(e: &BuildError) -> Robj {
-    crate::table::refusal(&rtemis_r8::diagnostic::Diagnostic::message(
+    build_refusal_given(e, |_| crate::rview::nil())
+}
+
+/// [`build_refusal()`] with the description of the argument that `e` refuses,
+/// which `value` gives by its name.
+fn build_refusal_given(e: &BuildError, value: impl Fn(&str) -> SEXP) -> Robj {
+    let received = (e.argument()).map(|arg| crate::diagnostic::given_of(value(arg)));
+    crate::table::refusal(&rtemis_r8::diagnostic::Diagnostic::message_given(
         e,
+        received,
         &rtemis_r8::problem::RSyntax,
     ))
+}
+
+/// `(object, argument) -> refusal`: the refusal of an object given as the text
+/// `arg` of a declaration, `description`, `unit`, or `tag`; `None` for one
+/// string.
+pub(crate) fn text_refusal(x: &Robj, arg: &str) -> Option<Robj> {
+    use rtemis_r8::diagnostic::messages::declaration::DescriptionInvalid;
+    let sexp = unsafe { x.get() };
+    let refused = BuildError::NotOneString { arg: arg.into() };
+    let message: &dyn rtemis_r8::diagnostic::messages::Message = match arg {
+        "description" => &DescriptionInvalid {},
+        _ => &refused,
+    };
+    crate::reader::one_string(sexp).is_none().then(|| {
+        crate::table::refusal(&rtemis_r8::diagnostic::Diagnostic::message_given(
+            message,
+            Some(crate::diagnostic::given_of(sexp)),
+            &rtemis_r8::problem::RSyntax,
+        ))
+    })
 }
 
 fn bounds(min: &Robj, max: &Robj, exclusive_min: &Robj, exclusive_max: &Robj) -> Built<Bounds> {
@@ -530,7 +556,7 @@ fn r8_ft_character(pattern: Robj, values: Robj, na: Robj) -> Robj {
 /// type; `NULL` is refused with `factor_levels_missing`, which names
 /// `type_factor_open()` and `type_character()`, and levels that are none or
 /// repeat one fail the argument's type (`levels`). With `na`, the codes may be
-/// missing. spec: R8/class-system#ir-document
+/// missing.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -572,7 +598,7 @@ fn r8_ft_factor(levels: Robj, ordered: Robj, na: Robj) -> Robj {
 }
 
 /// `type_factor_open()`: a factor whose levels each value carries; with
-/// `na`, the codes may be missing. spec: R8/class-system#ir-document
+/// `na`, the codes may be missing.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -610,7 +636,7 @@ fn r8_ft_factor_open(ordered: Robj, na: Robj) -> Robj {
 /// database bundled in R8, spelled as it spells it, or unset where `zone`
 /// is `NULL`; another name is refused with `zone_unknown`. With
 /// `round_to_microsecond`, a date-time below the microsecond is read as the
-/// nearest whole count of microseconds. spec: R8/class-system#ir-document
+/// nearest whole count of microseconds.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -654,7 +680,7 @@ fn r8_ft_posixct(zone: Robj, round_to_microsecond: Robj, na: Robj) -> Robj {
 
 /// `type_posixct_open()`: an instant in any zone, which keeps its zone. With
 /// `round_to_microsecond`, a date-time below the microsecond is read as the
-/// nearest whole count of microseconds. spec: R8/class-system#ir-document
+/// nearest whole count of microseconds.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -785,6 +811,14 @@ fn r8_field(
         Ok(r) => r,
         Err(e) => return constructor_refusal("R8::field", &args, e),
     };
+    let texts = [(&description, "description"), (&unit, "unit")];
+    if let Some(r) = texts.into_iter().find_map(|(x, arg)| {
+        // A field without a unit gives `NULL`.
+        let absent = arg == "unit" && is_null(unsafe { x.get() });
+        (!absent).then(|| text_refusal(x, arg)).flatten()
+    }) {
+        return r;
+    }
     let s = Robj::from(s);
     let has = Robj::from(has_default);
     let mut b = crate::irser::Builder::with_capacity(7 + usize::from(resolve.is_some()));
@@ -858,7 +892,7 @@ fn r8_ft_vec(r#type: Robj, min_length: Robj, max_length: Robj, unique: Robj) -> 
 /// `type_r_logical()` and its kin: the type that a raven's column of R's vector
 /// of the kind `kind` has when no type is given, the default of the kind
 /// (`rtemis_r8::metadata::ColumnKind::default_type()`), which a column stores as
-/// no type. spec: R8/class-system#table-metadata
+/// no type.
 ///
 /// @param kind Character: `"logical"`, `"integer"`, `"double"`, `"character"`,
 ///   or `"date"`.
@@ -898,7 +932,6 @@ pub(crate) fn is_whole_option(x: SEXP) -> bool {
 /// `optional()`, which refuses an atomic type with its own call and
 /// `na = TRUE` (`option_atomic`, `rtemis_r8::ir::build::check_option()`). Only a
 /// type of an atomic kind is read, since a container may hold a large type.
-/// spec: R8/class-system#declaring-types-in-r
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -1097,7 +1130,12 @@ fn r8_rule(invariant: Robj, when: Robj, description: Robj, id: Robj) -> extendr_
             let _ = out.set_class(["r8_rule"]);
             Ok(out)
         }
-        Err(e) => Ok(build_refusal(&e)),
+        Err(e) => Ok(build_refusal_given(&e, |arg| unsafe {
+            match arg {
+                "id" => id.get(),
+                _ => description.get(),
+            }
+        })),
     }
 }
 
@@ -1609,7 +1647,7 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
         // `if (a) b else if (c) d else e` is the IR's flat form,
         // `{"if": [a, b, c, d, e]}`: an `if` after `else` adds its operands to
         // the outer one. A parenthesized `if` after `else` is a call of `(`,
-        // the nested form. spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+        // the nested form.
         "if" => {
             let mut operands = Vec::with_capacity(a.len());
             let mut rest = a;

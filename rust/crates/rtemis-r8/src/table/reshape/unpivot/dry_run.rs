@@ -8,8 +8,6 @@
 //! the result adds; the rows of `x` and of the result, whose count reads the
 //! stacked columns only with `drop_missing`; the levels of the names column;
 //! and the rules of `x`, each with whether the result keeps it.
-//!
-//! spec: R8/reshape#the-dry-run
 
 use super::{Checked, Source};
 use crate::access::{Access, typed_columns};
@@ -87,7 +85,7 @@ pub struct UnpivotChanges {
 }
 
 /// The description of the result of the checked unpivot `c` of `x`, of
-/// `rows` rows. spec: R8/reshape#the-dry-run
+/// `rows` rows.
 pub(super) fn describe<'a, A: Access<'a>>(
     c: &Checked<'a, A>,
     x: A,

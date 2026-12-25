@@ -13,7 +13,6 @@
 # build, r8benchR, and the packages of syspkg.R and namespace.R, and the
 # second library holds a build of R8 with the feature `alloc-stats`, for
 # the memory rows; bench.sh prepares both.
-# spec: R8/class-system#benchmark-against-rs-class-systems
 
 args <- commandArgs(trailingOnly = TRUE)
 lib <- normalizePath(args[[1L]])

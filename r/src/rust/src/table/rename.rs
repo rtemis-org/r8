@@ -4,8 +4,6 @@
 //! arguments against the declaration and calls the body, and the function's
 //! companion of the dry run calls the body of its dry run; both bodies of a
 //! function read the call alike and rename alike (`super::renamed()`).
-//!
-//! spec: R8/raven#operations
 
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
@@ -124,7 +122,6 @@ unsafe extern "C" fn rename_dry_run(
 /// or miss a name of `like` by their clean name (`Cleaning::record()`), are
 /// noted for the call's message (`names_cleaned`), which the routine `native`
 /// raises at the call's `verbosity`. A refusal is the slot's.
-/// spec: R8/io#cleaning-names
 ///
 /// # Safety
 ///

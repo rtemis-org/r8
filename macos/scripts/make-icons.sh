@@ -3,7 +3,6 @@
 # the macOS icon grid (824 of 1024 points, corner radius 185), written as an
 # iconset of every size and compiled by iconutil to AppIcon.icns.
 # Usage: scripts/make-icons.sh <out-dir>
-# spec: R8/quicklook#the-icon
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

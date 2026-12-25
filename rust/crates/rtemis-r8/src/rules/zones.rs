@@ -19,7 +19,7 @@
 //! as the check of a vector against that type refuses it; and
 //! `type_posixct_open()`, stated for the result or declared for a parameter
 //! of `type_vec()`, takes the operands' one zone and leaves the zone unset
-//! where they supply two. spec: R8/raven#summaries
+//! where they supply two.
 
 use super::compile::{Cell, Expr, Op};
 use super::eval::unwrap_option;

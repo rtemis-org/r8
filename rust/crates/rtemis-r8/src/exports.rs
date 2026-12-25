@@ -326,7 +326,7 @@ pub fn check_signatures(rows: &mut [ImplRow], set: &DocumentSet) -> Vec<Signatur
 /// accessor or tag member whose signature differs from the trait's
 /// declaration in `lookup`, once, with its trait, in the records' order
 /// ([`crate::impl_signature::check_members()`]). A trait that `lookup` does
-/// not hold is skipped. spec: R8/class-system#signatures-of-impls-in-rust
+/// not hold is skipped.
 pub fn member_problems<'a>(
     records: impl IntoIterator<Item = (&'a str, &'a crate::ir::TraitDef)>,
     lookup: &dyn TypeLookup,
@@ -370,7 +370,6 @@ pub fn body_differences(
 /// `in_rust` that the exports lack, in that order, then those of `exported`
 /// in its order, a body of a function with a body in R, a body that no
 /// function of the package declares, and a body whose signature differs.
-/// spec: R8/class-system#typed-functions
 pub fn function_differences(
     in_rust: &[String],
     in_r: &[String],

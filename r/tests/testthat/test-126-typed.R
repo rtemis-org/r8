@@ -225,7 +225,6 @@ test_that("NULL is no argument where the type holds no NULL", {
 })
 
 test_that("a missing argument is the core's refusal, and an error while forcing is R's own", {
-  # spec: R8/class-system#parameters
   f <- declare_in("ty4", {
     A <- new_struct("A")
     f <- generic("f", params(x, n = arg(type_integer()), lazy))

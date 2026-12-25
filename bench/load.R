@@ -14,7 +14,6 @@
 # that reaches one takes several milliseconds more.
 # Usage, against installed release builds of R8:
 # Rscript bench/load.R <library> [<other library>] [loads=100].
-# spec: R8/class-system#registry
 
 args <- commandArgs(trailingOnly = TRUE)
 

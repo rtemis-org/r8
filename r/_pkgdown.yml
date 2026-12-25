@@ -1,5 +1,4 @@
 url: https://docs.rtemis.org/r/r8-api/
-destination: ~/Docs/docs-rtemis/docs/r/r8-api/
 template:
   bootstrap: 5
   light-switch: true

@@ -2,7 +2,6 @@
 //! rule of the conformance corpus: two declarations of one name have equal
 //! preimages exactly where they are equal once stripped, and two rules have
 //! equal digests exactly where they are equal.
-//! spec: R8/class-system#identity-of-declarations
 
 use std::path::{Path, PathBuf};
 

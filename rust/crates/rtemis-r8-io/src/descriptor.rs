@@ -1,7 +1,5 @@
 //! The descriptor that a read of a table file takes: its place, the arguments
 //! that a read by it refuses, and how it reads the cells.
-//!
-//! spec: R8/r8d#the-descriptor
 
 use rtemis_r8::diagnostic::Received;
 use rtemis_r8::r8d::Found;
@@ -47,7 +45,6 @@ pub fn path_beside(path: &str) -> String {
 ///
 /// The host looks at the disk: this function opens nothing, so that a host
 /// without files decides the same way.
-/// spec: R8/r8d#the-descriptor
 pub fn descriptor_place(
     path: &str,
     format: Format,

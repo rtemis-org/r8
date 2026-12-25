@@ -6,7 +6,6 @@
 # to the declared unit as a text, or absent, on every call that places a column
 # under a declaration; and the place of a violated rule without an ID among the
 # rules of the table, where a call checks the rules that read its columns alone.
-# spec: R8/raven#operations
 
 refuses <- function(expr, code) {
   expect_error(expr, class = paste0("r8_error_", code))

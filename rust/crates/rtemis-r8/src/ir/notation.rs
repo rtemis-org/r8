@@ -6,7 +6,6 @@
 //! `optional` is an option of a whole object, whose absence is the host's null.
 //! The names of types, classes, and patterns are in backticks, which a host
 //! writes as code or as a link.
-//! spec: R8/class-system#notation-of-a-type
 
 use super::decl::ColumnDef;
 use super::types::{CharacterType, DoubleType, FieldType, IntegerType};
@@ -91,7 +90,6 @@ fn written(t: &FieldType, withheld: bool, s: &dyn Syntax) -> String {
 /// `(&FieldType, bool, &dyn Syntax) -> String`: the notation of the type of a
 /// column in a message of a table, with the number of a factor's levels, `factor
 /// of 2 levels`, where the column is `sensitive` or `s` hides values.
-/// spec: R8/class-system#validation-messages
 pub fn column_notation(t: &FieldType, sensitive: bool, s: &dyn Syntax) -> String {
     written(t, sensitive || hides_content(s), s)
 }

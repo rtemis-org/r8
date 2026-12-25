@@ -2,7 +2,6 @@
 // that returns a page of HTML. The spike's page is fixed (`page.html` in the
 // extension's resources); the extension reads the file's head of 16 bytes, so
 // that the log states whether the sandbox grants the read.
-// spec: R8/quicklook#who-reads-the-file
 
 import Foundation
 import QuickLookUI

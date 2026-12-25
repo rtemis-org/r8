@@ -7,8 +7,6 @@
 //! It also gives `r8write_rds()`, which writes through R's connections, the
 //! new file of its write and its place (`rtemis_r8::file`), and words the
 //! message of each write.
-//!
-//! spec: R8/r8d#files-in-r
 
 use std::collections::HashMap;
 use std::io::{Read, Seek};
@@ -105,7 +103,6 @@ fn not_a_value(x: SEXP) -> Robj {
 /// `file_not_written`. A value that a codec on which it depends refuses is not
 /// written, since `r8read()` refuses it (`crate::value::refusal()`), with the
 /// record of its other uses.
-/// spec: R8/r8d#files-in-r
 ///
 /// @param x An R8 value.
 /// @param file Character: The path.
@@ -284,7 +281,6 @@ fn registered_reaches_unnamed(q: &QualifiedName, registry: &dyn TypeLookup) -> b
 /// The declarations that a value holds are without `extends`, and the value
 /// holds the names of its ancestors itself, which the write takes from it
 /// (`Access::ancestors()`).
-/// spec: R8/r8d#files-in-r
 struct MadeUnder {
     held: Vec<Arc<Snapshot>>,
     /// The registry, by whose declarations a codec builds the values within a
@@ -387,7 +383,7 @@ fn matches_registry(contents: &Contents, registry: &DocumentSet) -> bool {
 /// `type_subtype()` fields of `x` hold, and of each struct within `x` whose
 /// ancestors are others than the registered ones, which the comparison of the
 /// type of `x` leaves out; the values within `x` are walked only where the
-/// file holds such a type. spec: R8/r8d#files-in-r
+/// file holds such a type.
 fn declaration_lines(x: SEXP, contents: &Contents, registry: &DocumentSet) -> Vec<String> {
     let q = &contents.type_name;
     let mut lines: Vec<String> = declaration_line(x, q, registry).into_iter().collect();

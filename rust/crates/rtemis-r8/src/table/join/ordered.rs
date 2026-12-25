@@ -21,8 +21,6 @@
 //! ([`JoinRefusal::EndpointsInverted`]); an interval of a missing or `NaN`
 //! endpoint matches none, and the message `join_endpoints_missing` counts its
 //! rows ([`MissingEndpoints`]). Infinities order as values.
-//!
-//! spec: R8/joins#ordered-joins
 
 use super::{Given, JoinRefusal, LISTED, Side};
 use crate::diagnostic::{Diagnostic, Kind, Received, Severity, Suggestion};
@@ -459,7 +457,7 @@ pub enum DistanceProblem {
 
 /// The kind in which the ordered values of the kinds `x` and `y` compare:
 /// a double where either is, since an integer orders against a double by
-/// value, and the kind of `x` otherwise. spec: R8/joins#ordered-joins
+/// value, and the kind of `x` otherwise.
 pub(super) fn compared_kind(x: ColumnKind, y: ColumnKind) -> ColumnKind {
     if x == ColumnKind::Double || y == ColumnKind::Double {
         ColumnKind::Double
@@ -481,7 +479,6 @@ pub(super) fn compared_kind(x: ColumnKind, y: ColumnKind) -> ColumnKind {
 /// the values is whole. A number above `u64::MAX`, and a duration of
 /// 9.2 × 10^18 microseconds or more, about 292,000 years, bound by
 /// `u64::MAX`, which leaves no row out.
-/// spec: R8/joins#ordered-joins
 pub(super) fn within(
     d: &MaxDistance,
     kind: ColumnKind,
@@ -539,7 +536,6 @@ pub(super) fn within(
 /// that are whole numbers is rounded to the nearest double, so the test is
 /// exact:
 /// `0.1` hours is 360,000,000 microseconds, and `1e-7` seconds names none.
-/// spec: R8/joins#ordered-joins
 fn whole_microseconds(value: f64, unit: DurationUnit) -> Option<u64> {
     let per = unit.microseconds();
     let k = (value * per).round();
@@ -555,8 +551,6 @@ fn whole_microseconds(value: f64, unit: DurationUnit) -> Option<u64> {
 ///   rows: 4 and 9
 /// * Give each interval both its `start` and its `end`, or drop these rows before the join.
 /// ```
-///
-/// spec: R8/joins#ordered-joins
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MissingEndpoints {
     /// The qualified name of the function, `R8::join_overlap`.
@@ -645,8 +639,6 @@ pub fn repeated(calls: &[(String, u64)], s: &dyn Syntax) -> Option<Diagnostic> {
 ///   Suggestion: raise the setting "memory_limit" to the bytes that the call may take, or set it to `Inf`, which leaves the address space as the only bound; r8setting(key = "memory_limit") lists its sources;
 ///               order `y` by `id` and `t` before the join: the join reads a `y` in that order without a sort
 /// ```
-///
-/// spec: R8/joins#memory
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SortMemory {
     /// The qualified name of the function, `R8::join_asof` or
@@ -698,8 +690,7 @@ pub struct SortedInPlace {
 /// message states it after the time of the call's sorts: the least and the
 /// greatest ratio, rounded, that `times_of_the_sorts_of_a_large_group`
 /// measured over groups of 2^16 to 2^25 rows of random, narrow, and tied
-/// integer and double keys (`joins/log/notes.md`, "The review's fixes of
-/// J27"). spec: R8/joins#memory
+/// integer and double keys.
 const IN_PLACE_TIMES: &str = "1 to 6";
 
 impl SortMemory {

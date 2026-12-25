@@ -3,8 +3,6 @@
 # 2026- EDG rtemis.org
 
 # Generics that replace a part of a value, such as label(x) <- "a".
-#
-# spec: R8/class-system#replacement-methods
 
 range_types <- function(ns) {
   declare_in(ns, {

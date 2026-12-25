@@ -6,12 +6,12 @@
 //! its JSON form here, through `rtemis_r8::ir::build`. A problem of reading
 //! has a code, a JSON Pointer path, and a message, as the declaration check's
 //! problems do.
-//! spec: R8/class-system#declaring-types-in-r
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use extendr_api::prelude::*;
 use extendr_ffi::{SEXP, SEXPTYPE, VECTOR_ELT};
+use rtemis_r8::diagnostic::Object;
 use rtemis_r8::ir::build::{
     BuildError, Members, ParentSpec, TypeCall, check_parent, check_type_members,
 };
@@ -23,6 +23,7 @@ use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::TypeLookup;
 
+use crate::diagnostic::given_of;
 use crate::fieldtype::field_type;
 use crate::rview::{
     attr, attr_string, inherits, is_null, sexptype, string_elt, sym_names, sym_r8_name,
@@ -30,7 +31,7 @@ use crate::rview::{
 };
 
 /// A problem of reading a declaration, worded by the core in R's syntax
-/// ([`DeclError::message_in`]). spec: R8/cleanup#typed-messages
+/// ([`DeclError::message_in`]).
 pub(crate) type Read<T> = std::result::Result<T, DeclError>;
 
 /// The name `s` of a declared column ([`Name::column`]).
@@ -94,7 +95,6 @@ pub(crate) fn names_of(x: SEXP) -> Vec<String> {
 /// type, read through the value-access trait after validation.
 /// At an option, `NULL` and, for a scalar type, its missing value, R's
 /// `NA` of any type included, are [`Literal::Null`].
-/// spec: R8/class-system#typed-literals
 pub(crate) fn default_value(
     x: SEXP,
     ty: &FieldType,
@@ -102,42 +102,59 @@ pub(crate) fn default_value(
     path: &str,
     name: &str,
 ) -> Read<Literal> {
-    let invalid = |path: &str, why: &str| DeclError::default_invalid(path, name, why);
-    let literal = |r: Result<Literal, rtemis_r8::ir::LiteralError>| {
-        r.map_err(|e| invalid(&format!("{path}{}", e.pointer()), &e.to_string()))
-    };
     match ty {
         FieldType::Option { inner }
             if is_null(x) || (inner.is_scalar() && crate::rview::missing_one(x, inner)) =>
         {
             Ok(Literal::Null)
         }
-        FieldType::Option { inner, .. } => default_value(x, inner, lookup, path, name),
+        FieldType::Option { inner, .. } => {
+            default_value(x, inner, lookup, path, name).map_err(DeclError::of_option)
+        }
         // A list, each item read by the element's type.
         FieldType::Vec { element, .. } if sexptype(x) == SEXPTYPE::VECSXP => (0..xlen(x))
             .map(|i| {
                 let e = unsafe { VECTOR_ELT(x, i as isize) };
                 default_value(e, element, lookup, &format!("{path}/{i}"), name)
+                    .map_err(|e| e.of_item(i as u64))
             })
             .collect::<Read<Vec<_>>>()
             .map(|v| Literal::List(v.into_boxed_slice())),
-        FieldType::Named { .. } if !crate::value::is_value(x) => {
-            Err(DeclError::of_build(path, BuildError::DefaultNotValue))
+        FieldType::Named { name: ty } if !crate::value::is_value(x) => {
+            Err(DeclError::default_not_value(path, name, ty).with_received(given_of(x)))
         }
-        FieldType::HostClass { .. } => Err(DeclError::default_host_class(path, name)),
+        FieldType::HostClass { .. } => Err(DeclError::default_host_class(path, name, ty)),
         _ => {
             let lookup: &dyn TypeLookup = lookup;
             let view = crate::rview::RView::Whole(x);
             let errors = crate::construct::with_cache(|cache| {
                 crate::checks::validate_field_access(view, ty, lookup, cache)
             });
-            match errors.iter().find(|e| !e.is_unknown_type()) {
-                Some(e) if xlen(x) == 1 => Err(DeclError::default_of_one_refused(path, name, e)),
+            match errors.into_iter().find(|e| !e.is_unknown_type()) {
+                Some(e) if xlen(x) == 1 => {
+                    Err(DeclError::default_refused(path, name, e).of_one_value())
+                }
                 Some(e) => Err(DeclError::default_refused(path, name, e)),
-                None => literal(Literal::of(view, ty, lookup)),
+                None => Literal::of(view, ty, lookup)
+                    .map_err(|e| DeclError::default_unwritten(path, name, e)),
             }
         }
     }
+}
+
+/// The field type or the R8 type `x` at `path`, or its refusal, which states
+/// what `x` is and, for a function of R8 that builds a type, its call.
+fn type_at(x: SEXP, path: &str) -> Read<FieldType> {
+    field_type(x).map_err(|e| {
+        let mut given = given_of(x);
+        if matches!(given.object, Object::Function) {
+            let call = lang!("type_call_of", Robj::from_sexp(x));
+            given.text = evaluated("asNamespace(\"R8\")")
+                .and_then(|ns| crate::params::try_eval(unsafe { call.get() }, unsafe { ns.get() }))
+                .and_then(|text| one_string(unsafe { text.get() }));
+        }
+        DeclError::of_build(path, e).with_received(given)
+    })
 }
 
 /// A field from its name and the user's object; `column` admits a
@@ -160,10 +177,9 @@ fn field_def(
     };
     let type_path = format!("{path}/type");
     if !inherits(x, "r8_field") {
-        let ty = field_type(x).map_err(|e| DeclError::of_build(type_path, e))?;
-        return Ok(FieldDef::new(n, ty));
+        return Ok(FieldDef::new(n, type_at(x, &type_path)?));
     }
-    let ty = field_type(member(x, "type")).map_err(|e| DeclError::of_build(type_path, e))?;
+    let ty = type_at(member(x, "type"), &type_path)?;
     let d = member(x, "default");
     // `NA` is the default of a field of an option of a scalar type; `NULL`
     // is no default of a type that admits it, and refused at another
@@ -184,7 +200,6 @@ fn field_def(
     // Each value of an extension is a value of `type_semi_structured()`, validated as
     // one and read through the typed view: R's integer is an integer, its
     // double a double, and a named list a map.
-    // spec: R8/class-system#free-form-values
     let ext = member(x, "extensions");
     let extensions = if is_null(ext) {
         None
@@ -221,7 +236,7 @@ fn field_def(
 
 /// The fields of a named list of field objects; `new_struct()` refuses a
 /// type object given as `fields` before the declaration
-/// (`r8_copied_parts_problem()`). spec: R8/class-system#declaring-types-in-r
+/// (`r8_copied_parts_problem()`).
 pub(crate) fn fields(x: SEXP, lookup: &impl TypeLookup, path: &str) -> Read<Vec<FieldDef>> {
     // Sized exactly: the registry keeps the vector for the session, and a
     // collect through `Result` grows it by doubling.
@@ -240,14 +255,14 @@ fn field_members(
     path: &str,
 ) -> impl Iterator<Item = (String, Read<FieldDef>)> {
     entries(x).into_iter().enumerate().map(move |(i, (n, f))| {
-        let field = field_def(&n, f, lookup, &format!("{path}/{i}"), false, false);
+        let field = field_def(&n, f, lookup, &format!("{path}/{i}"), false, false)
+            .map_err(|e| e.of_member(&n));
         (n, field)
     })
 }
 
 /// `list -> members`: the required fields of `new_trait()`, for the core's
 /// builder of traits; none for `NULL`.
-/// spec: R8/class-system#required-fields-of-traits
 pub(crate) fn required_fields(x: SEXP, lookup: &impl TypeLookup) -> Members<Read<FieldDef>> {
     if is_null(x) {
         return Members::List(Vec::new());
@@ -261,7 +276,6 @@ pub(crate) fn required_fields(x: SEXP, lookup: &impl TypeLookup) -> Members<Read
 
 /// `list -> members`: the names of the members of a type or of a variant, for
 /// the core's check of them.
-/// spec: R8/class-system#declaring-types-in-r
 pub(crate) fn member_names(x: SEXP) -> Members<()> {
     if sexptype(x) != SEXPTYPE::VECSXP {
         return Members::NotList;
@@ -281,7 +295,6 @@ fn optional_names(x: SEXP) -> Members<()> {
 /// The checks of a call that declares a type which precede the reading of its
 /// members: the names of the members, then, for a struct, its parent and the
 /// defaults of inherited fields.
-/// spec: R8/class-system#declaring-types-in-r
 fn check_parts(
     kind: &str,
     name: &str,
@@ -291,14 +304,28 @@ fn check_parts(
     rust_stored: bool,
 ) -> Read<()> {
     let call = crate::traits::type_call(kind);
+    let members = match call {
+        TypeCall::Table if inherits(members, "r8_like_columns") => member(members, "columns"),
+        _ => members,
+    };
+    let refuse = |e| {
+        let [m, extends, defaults] =
+            [members, extends, defaults].map(|x| unsafe { Robj::from_sexp(x) });
+        let call: Robj = list!(
+            fields = &m,
+            variants = &m,
+            columns = &m,
+            extends = extends,
+            defaults = defaults
+        )
+        .into();
+        crate::builders::described(e, &[unsafe { call.get() }])
+    };
     let names = match call {
-        TypeCall::Table if inherits(members, "r8_like_columns") => {
-            optional_names(member(members, "columns"))
-        }
         TypeCall::Table => optional_names(members),
         TypeCall::Struct | TypeCall::Enum => member_names(members),
     };
-    check_type_members(call, name, names)?;
+    check_type_members(call, name, names).map_err(refuse)?;
     let parent = (!is_null(extends)).then(|| match type_object_name(extends) {
         Some(parent) if inherits(extends, "r8_struct_type") => ParentSpec::Struct {
             name: parent.to_string(),
@@ -306,7 +333,7 @@ fn check_parts(
         },
         _ => ParentSpec::Other,
     });
-    check_parent(name, rust_stored, parent.as_ref(), optional_names(defaults))
+    check_parent(name, rust_stored, parent.as_ref(), optional_names(defaults)).map_err(refuse)
 }
 
 /// The columns of `type_table(columns = )` and of `new_table_type()`, a named
@@ -317,7 +344,6 @@ fn check_parts(
 /// declaration's columns; `r8_copied_parts_problem()` refuses a name of both
 /// before the declaration. R refuses a type object given as `columns` before
 /// the declaration (`r8_columns_refusal()`, `r8_copied_parts_problem()`).
-/// spec: R8/class-system#declaring-types-in-r
 pub(crate) fn columns(
     x: SEXP,
     lookup: &impl TypeLookup,
@@ -345,7 +371,8 @@ pub(crate) fn columns(
     for (i, (n, c)) in items.into_iter().enumerate() {
         let p = format!("{path}/{}", first + i);
         let column = inherits(c, "r8_column");
-        let field = field_def(&n, c, lookup, &p, column, true)?;
+        let named = |e: DeclError| e.of_member(&n);
+        let field = field_def(&n, c, lookup, &p, column, true).map_err(named)?;
         out.push(rtemis_r8::ir::ColumnDef::from_field(
             field,
             column && is_true(member(c, "unique")),
@@ -382,11 +409,10 @@ fn variants(x: SEXP, lookup: &impl TypeLookup) -> Read<Vec<VariantDef>> {
         .map(|(i, (n, v))| {
             let path = format!("/variants/{i}");
             if !inherits(v, "r8_variant") {
-                return Err(DeclError::of_build(
-                    path,
-                    BuildError::NotVariant { name: n },
-                ));
+                let e = BuildError::NotVariant { name: n };
+                return Err(DeclError::of_build(path, e).with_received(given_of(v)));
             }
+            let named = |e: DeclError| e.of_member(&n);
             let of = member(v, "of");
             let of = if is_null(of) {
                 None
@@ -395,16 +421,20 @@ fn variants(x: SEXP, lookup: &impl TypeLookup) -> Read<Vec<VariantDef>> {
                     attr_string(of, sym_r8_name())
                         .and_then(|q| QualifiedName::parse(&q).ok())
                         .ok_or_else(|| {
-                            DeclError::of_build(format!("{path}/of"), BuildError::VariantOf)
+                            named(DeclError::of_build(
+                                format!("{path}/of"),
+                                BuildError::VariantOf,
+                            ))
+                            .with_received(given_of(of))
                         })?,
                 )
             };
             let kind = rtemis_r8::ir::build::variant_kind(
-                fields(member(v, "fields"), lookup, &format!("{path}/fields"))?,
-                rules(member(v, "rules"), &format!("{path}/rules"))?,
+                fields(member(v, "fields"), lookup, &format!("{path}/fields")).map_err(named)?,
+                rules(member(v, "rules"), &format!("{path}/rules")).map_err(named)?,
                 of,
             )
-            .map_err(|e| DeclError::of_build(path.as_str(), e))?;
+            .map_err(|e| named(DeclError::of_build(path.as_str(), e)))?;
             Ok(VariantDef {
                 name: name(&n, &format!("{path}/name"))?,
                 description: one_string(member(v, "description")).unwrap_or_default(),
@@ -420,7 +450,6 @@ fn variants(x: SEXP, lookup: &impl TypeLookup) -> Read<Vec<VariantDef>> {
 /// namespace's owner, reads the declaration, checks it, registers it with the
 /// claim of the namespace, and writes its record. A declaration refused
 /// claims no namespace.
-/// spec: R8/class-system#registry
 ///
 /// @param kind Character: `"struct"` or `"enum"`.
 /// @param name Character: The type name.
@@ -441,7 +470,8 @@ fn variants(x: SEXP, lookup: &impl TypeLookup) -> Read<Vec<VariantDef>> {
 ///   otherwise `NULL`; `record`, the record when the declaration registers,
 ///   otherwise `NULL`; and `required`, the names of a struct's required
 ///   fields; or the `r8_refused` list of the registry's refusal, that of a
-///   namespace of another package included.
+///   namespace of another package included, or of a description or a tag that
+///   is not one string.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -449,9 +479,9 @@ fn variants(x: SEXP, lookup: &impl TypeLookup) -> Read<Vec<VariantDef>> {
 fn r8_declare(
     kind: crate::utf8::Utf8,
     name: crate::utf8::Utf8,
-    description: crate::utf8::Utf8,
+    description: Robj,
     version: i32,
-    tag: crate::utf8::Utf8,
+    tag: Robj,
     members: Robj,
     rules: Robj,
     namespace: crate::utf8::Utf8,
@@ -463,8 +493,13 @@ fn r8_declare(
 ) -> extendr_api::Result<List> {
     let kind: &str = &kind;
     let name: &str = &name;
-    let description: &str = &description;
-    let tag: &str = &tag;
+    for (x, arg) in [(&description, "description"), (&tag, "tag")] {
+        if let Some(r) = crate::fieldtype::text_refusal(x, arg) {
+            return List::try_from(r);
+        }
+    }
+    let description = &*crate::utf8::Utf8::try_from(&description)?;
+    let tag = &*crate::utf8::Utf8::try_from(&tag)?;
     let namespace: &str = &namespace;
     let package: &str = &package;
     // `r8_check_declared()` has read both names before the members.
@@ -581,7 +616,6 @@ fn r8_declare(
 /// their type objects. The formals show a field's missing value and no other
 /// default (`variant_formals()`), and the core's test `tests/own_types.rs`
 /// holds each field of these types to that.
-/// spec: R8/class-system#registry
 ///
 /// @return List by the types' names: `qname`, the qualified name; `class`, the
 ///   type object's class; `formals`, the formals of a struct's constructor, and
@@ -631,7 +665,6 @@ fn r8_own_types() -> extendr_api::Result<Robj> {
 /// field takes `NULL`. An inherited field takes the child's default from
 /// `defaults`, or else the parent constructor's formal. Each default has been
 /// checked against its type by [`fields()`].
-/// spec: R8/class-system#validation
 fn struct_formals(
     members: SEXP,
     defaults: SEXP,
@@ -707,7 +740,6 @@ fn missing_shown(f: &FieldDef) -> Option<Robj> {
 /// field has no default argument, a field whose omitted value is `NA` shows it
 /// ([`missing_shown()`]), and any other field takes `NULL`, which construction
 /// reads as the field's default, or as its null where it has none.
-/// spec: R8/class-system#validation
 pub(crate) fn variant_formals(fields: &[FieldDef]) -> Robj {
     let mut b = crate::irser::Builder::with_capacity(fields.len());
     // The formals made here, kept until the list holds them.
@@ -812,7 +844,6 @@ fn literal_of_form(form: Robj, ty: &FieldType, lookup: &dyn TypeLookup) -> Optio
 /// `q` and the field or parameter `name` where they are strings; the R
 /// caller raises it through `unwrap()`. The defaults of the types of the
 /// exports table `ptr` read by those types (`render_lookup()`).
-/// spec: R8/cleanup#the-r-source-that-the-core-writes
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -860,7 +891,7 @@ fn r8_default_source(
 /// context reads the value (`default_value()`, or `ir::null_default()` for a
 /// parameter's `NULL`), which must give `l`. A text that R does not evaluate
 /// is `NotEvaluated`, and a value read as another literal or refused
-/// `ReadsOther`. spec: R8/cleanup#the-r-source-that-the-core-writes
+/// `ReadsOther`.
 pub(crate) fn read_back(
     l: &rtemis_r8::ir::Literal,
     ty: &FieldType,
@@ -933,7 +964,6 @@ fn lines_or_refused(
 /// source is the `r8_refused` list of its record, which the R caller raises
 /// through `unwrap()`; `NULL` where the lookup holds no struct, enum, or
 /// trait of that name.
-/// spec: R8/cleanup#the-r-source-that-the-core-writes
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -995,7 +1025,6 @@ fn r8_declaration_source(
 /// without R source is the `r8_refused` list of its record, which the R
 /// caller raises through `unwrap()`; `NULL` where `ptr` is `NULL` and the
 /// registry holds no declaration of `ns`.
-/// spec: R8/cleanup#the-r-source-that-the-core-writes
 /// @keywords internal
 /// @noRd
 #[extendr]

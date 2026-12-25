@@ -231,7 +231,7 @@ r8conform <- function(
   )
   on.exit(.Call(.r8_c_leave, mode), add = TRUE)
   # Attributes and the S4 bit beyond those of R8's values: refused, or removed
-  # under `remove_attributes`. spec: R8/class-system#values-in-r
+  # under `remove_attributes`.
   found <- .Call(wrap__r8_value_attributes, x, attr(type, "r8_name"))
   if (inherits(found, "r8_problems")) {
     construct_error(

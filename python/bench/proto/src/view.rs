@@ -96,7 +96,7 @@ fn narrow(i: i64) -> Option<i32> {
 /// The argument `x` of a field of `ty`, read once: its cell where the class of
 /// `x` is one that the field is stored from, and otherwise the form in which the
 /// core reads it. `None` is the missing value of an option, and a field not given
-/// for another type (`spec: R8/python#open-questions`).
+/// for another type.
 #[inline]
 pub fn take(ty: &FieldType, x: &Bound<'_, PyAny>) -> PyResult<Result<Cell, Arg>> {
     let p = x.as_ptr();

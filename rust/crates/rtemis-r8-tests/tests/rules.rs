@@ -397,7 +397,6 @@ fn refused(doc: &IrDocument, index: usize, rule: Value) -> Vec<rtemis_r8::rules:
 
 /// `is.null()` takes a field, and the names of a matrix, which it may leave out;
 /// `is_subsequence()` takes two vectors of one element type.
-/// spec: R8/class-system#rules
 #[test]
 fn the_operands_of_is_null_and_is_subsequence_are_checked() {
     let doc = svm_doc();
@@ -433,7 +432,6 @@ fn the_operands_of_is_null_and_is_subsequence_are_checked() {
 /// A path is `val` of an array of names: JSONLogic's `var` is refused with
 /// `val`'s form of its operand, both readings of a string with a period
 /// among them, and an operator that R8 lacks names the nearest one.
-/// spec: R8/class-system#rules
 #[test]
 fn var_is_refused_with_both_readings_of_its_path() {
     let doc = svm_doc();
@@ -489,7 +487,6 @@ fn var_is_refused_with_both_readings_of_its_path() {
 /// array is `rule_path`, a string `rule_operands_form`, `.x` outside
 /// `all()` and `any()` is `rule_element`, and `.result` outside `ensures` is
 /// `rule_result`.
-/// spec: R8/class-system#rules
 #[test]
 fn val_takes_an_array_of_names() {
     let doc = svm_doc();
@@ -644,7 +641,6 @@ fn computed_fields_are_filled_after_those_they_read() {
 /// An `if` of an even count of operands has no final value and raises one
 /// condition, `rule_if_without_else`, whose hint gives a rule's forms; an `if`
 /// of one operand raises one `rule_arity`.
-/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 #[test]
 fn an_if_without_else_raises_one_condition_with_its_forms() {
     let doc = svm_doc();
@@ -681,7 +677,6 @@ fn an_if_without_else_raises_one_condition_with_its_forms() {
 /// An `if` of an even count of operands in a filter suggests `&&` for one
 /// condition and the `if` with `FALSE`, and in a computed field, a
 /// calculation, the `if` with `NA`.
-/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 #[test]
 fn an_if_without_else_suggests_the_forms_of_its_place() {
     use rtemis_r8::ir::build::{call, path};
@@ -736,7 +731,6 @@ fn an_if_without_else_suggests_the_forms_of_its_place() {
 /// values one at a time: the compiled path over the table's columns agrees
 /// with the eager path over a struct, row by row, for the rule and for its
 /// negation, so that a true, a false, and a missing result each agree.
-/// spec: R8/class-system#rules
 #[test]
 fn an_in_of_mixed_items_agrees_between_the_compiled_and_eager_paths() {
     let option = |kind: &str| json!({"kind": "option", "inner": {"kind": kind}});
@@ -799,7 +793,6 @@ fn an_in_of_mixed_items_agrees_between_the_compiled_and_eager_paths() {
 
 /// A diagnosis shows a table that a `dyn()` value holds, and one of a table
 /// type, by its rows and columns, as it shows a table field.
-/// spec: R8/class-system#rules
 #[test]
 fn a_diagnosis_shows_a_table_that_states_its_type_by_its_size() {
     use rtemis_r8::access::Json;
@@ -833,7 +826,6 @@ fn a_diagnosis_shows_a_table_that_states_its_type_by_its_size() {
 /// A rule compiles where its evaluation reads the value: `nrow()` of a
 /// `dyn()` value, which a table can be, and no operator of a vector or a
 /// matrix over a value that is neither; `rownames()` takes a matrix alone.
-/// spec: R8/class-system#rules
 #[test]
 fn an_operator_is_refused_over_a_type_that_it_cannot_read() {
     let table = json!({"kind": "dyn", "trait": "R8::Table"});
@@ -892,7 +884,6 @@ fn an_operator_is_refused_over_a_type_that_it_cannot_read() {
 /// outcome of the element alone, whether the search scans or reads an index:
 /// `disjoint()`, and an `all()` of an `in` whose set the element does not
 /// decide, or does.
-/// spec: R8/class-system#rules
 #[test]
 fn a_search_for_each_element_agrees_with_the_search_for_one() {
     use rtemis_r8::problem::Segment;
@@ -948,7 +939,6 @@ fn a_search_for_each_element_agrees_with_the_search_for_one() {
 /// the search for each element after the one before it: elements left out at
 /// each place, an element of another vector, two in another order, and a
 /// vector longer than the other.
-/// spec: R8/class-system#rules
 #[test]
 fn is_subsequence_reads_vectors_of_strings_longer_than_a_block() {
     let text = json!({"kind": "vec", "element": {"kind": "character"}});
@@ -990,7 +980,6 @@ fn is_subsequence_reads_vectors_of_strings_longer_than_a_block() {
 
 /// `column_types()` takes a table, and `==` and `!=` of two of them are the one
 /// use of its value: every other operator refuses it.
-/// spec: R8/class-system#guarantees
 #[test]
 fn the_types_of_columns_are_compared_by_equality_alone() {
     use rtemis_r8::ir::Operator;
@@ -1030,7 +1019,6 @@ fn the_types_of_columns_are_compared_by_equality_alone() {
 /// A rule over a column that no type declares and the table does not have is
 /// refused by the names of the table and of the column, in each host's words;
 /// the diagnosis shows the column as absent.
-/// spec: R8/class-system#rules
 #[test]
 fn a_column_that_a_table_does_not_have_is_refused_by_its_name() {
     use rtemis_r8::problem::{Neutral, RSyntax, Syntax};

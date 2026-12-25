@@ -4,8 +4,6 @@
 
 # Several fields replaced at once, x[names] <- list(...), with one check of
 # the rules between them.
-#
-# spec: R8/class-system#values-in-r
 
 field_types <- function(ns) {
   declare_in(ns, {

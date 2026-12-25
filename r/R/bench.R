@@ -4,7 +4,6 @@
 
 # r8bench(): the resources that an expression takes, and the plans of the
 # table functions of R8 that it runs.
-# spec: R8/raven#benchmarks
 
 # %% r8bench ----
 #' Measure the resources that an expression takes

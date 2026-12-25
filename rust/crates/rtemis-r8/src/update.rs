@@ -8,7 +8,6 @@
 //! optional or has a default. A version that differs states that the meaning
 //! differs. Factor levels that are added or removed, bounds, rules, defaults, and the order of fields have no part in
 //! the meaning: the registered type validates the value.
-//! spec: R8/class-system#values-of-another-declaration
 
 use std::collections::{HashMap, HashSet};
 
@@ -54,7 +53,7 @@ pub enum Effect {
 
 /// A value of a registered type made under another declaration of the type
 /// than the registered one: what differs, and whether `update` converts the
-/// value. spec: R8/class-system#values-of-another-declaration
+/// value.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OtherDeclaration {
     /// The type's qualified name.
@@ -208,7 +207,6 @@ impl std::fmt::Display for DeclarationRecordError {
 /// refused where it is of another format or does not decode, where it holds a
 /// declaration other than a type, a type twice, or a type that `ty` does not
 /// reach, and where its declarations hash to another hash.
-/// spec: R8/class-system#values-in-r
 pub fn read_declaration_record(
     bytes: &[u8],
     ty: &QualifiedName,
@@ -267,7 +265,6 @@ struct Comparison<'a> {
 /// What each rule of `rules` requires, without its ID and description, with
 /// its count: the invariant and the condition, compared by `==` as
 /// [`RuleDef::same_condition`] compares them.
-/// spec: R8/class-system#identity-of-declarations
 fn requirements(rules: &[RuleDef]) -> HashMap<(&Logic, Option<&Logic>), usize> {
     let mut out = HashMap::new();
     for r in rules {
@@ -690,7 +687,6 @@ impl Comparison<'_> {
 /// types, and what differed between the declarations that they were made
 /// under and the registered ones: the message that `r8update()` writes at
 /// `verbosity = 2` and above.
-/// spec: R8/class-system#values-of-another-declaration
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Updated {
     /// Each type of a value made under another declaration, with the number of

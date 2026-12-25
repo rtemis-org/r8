@@ -7,8 +7,6 @@
 //! and a value found as a diagnosis shows it ([`Shown`]): bounded, written by
 //! [`Syntax::shown`], and withheld where the rule reads a `sensitive` field
 //! ([`EvalError::withhold`]).
-//!
-//! spec: R8/class-system#validation-messages
 
 use super::diagnose::Shown;
 use super::text::operator_in;
@@ -187,7 +185,6 @@ pub enum Misplaced {
 /// The error of a rule's evaluation over a value: a failure that compilation
 /// does not exclude, such as a division by zero or an operand of another
 /// kind than its operator takes in a field of `type_semi_structured()`.
-/// spec: R8/class-system#validation-messages
 #[derive(Debug, Clone, PartialEq)]
 pub enum EvalError {
     /// An operand that its operator does not take.
@@ -379,7 +376,6 @@ impl EvalError {
     /// Withholds every value that the error found ([`Shown::Sensitive`]), for
     /// a rule that reads a `sensitive` field: the error states the operator
     /// and the kind it takes, and no value.
-    /// spec: R8/class-system#validation-messages
     pub fn withhold(&mut self) {
         match self {
             EvalError::Operand { found, .. }

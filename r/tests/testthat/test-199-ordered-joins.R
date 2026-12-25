@@ -9,7 +9,6 @@
 # semantics of each match. These tests hold what R adds: dates, date-times,
 # and `difftime` values as R gives them, the messages and their condition
 # classes, the dry run, and the plan.
-# spec: R8/joins#ordered-joins
 
 refuses <- function(expr, code) {
   expect_error(expr, class = paste0("r8_error_", code))
@@ -307,7 +306,6 @@ test_that("an overlap join pairs each point with the intervals that hold it, by 
 test_that("an overlap join states bounds and a point with an interval, and refuses an inverted interval", {
   e <- events()
   s <- stays()
-  # spec: R8/joins#ordered-joins
   refuses(
     r8join_overlap(
       e,

@@ -1,8 +1,6 @@
 //! The messages of files: a path that names no file, a file whose content
 //! differs from its checksum or that has none, and a serialized value whose
 //! record is of another format or another version of rtemis-r8.
-//!
-//! spec: R8/cleanup#typed-messages
 
 use super::messages;
 
