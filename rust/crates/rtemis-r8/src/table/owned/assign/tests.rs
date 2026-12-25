@@ -12,6 +12,7 @@ use crate::ir::json::test_support::from_value;
 use crate::memory::MemoryLimit;
 use crate::metadata::TableMetadata;
 use crate::rules::NoLookup;
+use crate::table::facts::Fact;
 
 fn doubles(x: &[f64]) -> OwnedColumn {
     OwnedColumn::Double(x.to_vec().into())
@@ -446,4 +447,111 @@ fn an_each_of_no_column_is_refused() {
         text.contains("must select one or more columns whose names start with \"z\""),
         "{text}"
     );
+}
+
+/// The statement of the fact `fact` of `column`.
+fn states(column: &str, fact: Fact, text: Option<&str>) -> Statement {
+    Statement {
+        column: column.to_string(),
+        fact,
+        text: text.map(str::to_string),
+    }
+}
+
+/// The facts of the column `name` of `x`.
+fn facts_of(x: &Table, name: &str) -> ColumnFacts {
+    let i = x.names().find(name).first().expect("a column");
+    x.metadata().facts(i).cloned().unwrap_or_default()
+}
+
+/// A raven of the doubles `crp`, in "mg/L", and the texts `raw`, those of `crp`.
+fn labs() -> Table {
+    let names = Arc::new(ColumnNames::from_iter(["crp", "raw"]));
+    let raw = ["4", "12"].into_iter().map(Some).collect();
+    let columns = vec![doubles(&[4.0, 12.0]), OwnedColumn::Character(raw)];
+    let labs = Table::new(2, names, columns, Arc::new(TableMetadata::empty(2))).unwrap();
+    let stated = [
+        states("crp", Fact::Unit, Some("mg/L")),
+        states("raw", Fact::Of, Some("crp")),
+    ];
+    let made = labs.assign_with_facts(&[], &stated, &[], &Settings::default());
+    made.unwrap().0
+}
+
+/// Facts are stated of columns that the table has, without a cell copied, and of
+/// columns that the call adds, an `each()` among them; a statement without a text
+/// removes a fact, which no note lists.
+#[test]
+fn a_call_states_the_facts_of_columns() {
+    let labs = labs();
+    assert_eq!(facts_of(&labs, "crp").unit.as_deref(), Some("mg/L"));
+    assert_eq!(facts_of(&labs, "raw").of.as_deref(), Some("crp"));
+
+    let settings = Settings::default();
+    let stated = [
+        states("crp", Fact::Unit, None),
+        states("crp", Fact::Description, Some("C-reactive protein")),
+    ];
+    let (made, notes) = labs
+        .assign_with_facts(&[], &stated, &[], &settings)
+        .unwrap();
+    assert_eq!(facts_of(&made, "crp").unit, None);
+    let description = facts_of(&made, "crp").description;
+    assert_eq!(description.as_deref(), Some("C-reactive protein"));
+    assert_eq!(facts_of(&made, "raw"), facts_of(&labs, "raw"));
+    assert!(notes.facts_dropped.is_empty());
+    let (OwnedColumn::Double(a), OwnedColumn::Double(b)) = (&labs.columns()[0], &made.columns()[0])
+    else {
+        panic!("doubles")
+    };
+    assert!(std::ptr::eq(a.as_ptr(), b.as_ptr()));
+
+    // A column that the call computes takes the unit stated in its own unit alone.
+    let double = expr(json!({"+": [{"val": ["crp"]}, {"val": ["crp"]}]}));
+    let added = [values("twice", Values::Expr(&double))];
+    let stated = [states("twice", Fact::Description, Some("twice the CRP"))];
+    let (made, _) = labs
+        .assign_with_facts(&added, &stated, &[], &settings)
+        .unwrap();
+    let twice = facts_of(&made, "twice");
+    assert_eq!(twice.unit.as_deref(), Some("mg/L"));
+    assert_eq!(twice.description.as_deref(), Some("twice the CRP"));
+
+    // A call without a statement is `assign()`.
+    let (a, _) = labs.assign(&added, &[], &settings).unwrap();
+    let (b, _) = labs.assign_with_facts(&added, &[], &[], &settings).unwrap();
+    assert_eq!(a.metadata(), b.metadata());
+}
+
+/// Each refusal of a statement comes before a cell is computed.
+#[test]
+fn a_statement_that_does_not_hold_is_refused() {
+    let labs = labs();
+    let settings = Settings::default();
+    let double = expr(json!({"+": [{"val": ["crp"]}, {"val": ["crp"]}]}));
+    let added = [values("twice", Values::Expr(&double))];
+    for (columns, stated, code) in [
+        (
+            &[][..],
+            states("cpr", Fact::Unit, Some("mg/L")),
+            "unknown_column",
+        ),
+        (
+            &added,
+            states("twice", Fact::Unit, Some("g/L")),
+            "unit_differs",
+        ),
+        (&added, states("twice", Fact::Of, Some("crp")), "column_of"),
+        (&[], states("raw", Fact::Of, Some("cpr")), "column_of"),
+    ] {
+        let made = labs.assign_with_facts(columns, std::slice::from_ref(&stated), &[], &settings);
+        assert_eq!(made.expect_err("a refusal").code(), code, "{stated:?}");
+    }
+    let docs = doses(true);
+    let x = table("t::Doses", &docs, TableMetadata::empty(3));
+    let stated = [states("low", Fact::Unit, Some("g"))];
+    let refused = x.assign_with_facts(&[], &stated, &[], &settings);
+    assert_eq!(refused.expect_err("a refusal").code(), "facts_of_declared");
+    let removed = [states("low", Fact::Unit, None)];
+    assert!(x.assign_with_facts(&[], &removed, &[], &settings).is_err());
 }

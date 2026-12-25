@@ -579,6 +579,25 @@ pub(crate) fn bare_name(
     )
 }
 
+/// `{crp: mg/L}` for `{crp: "mg/L"}`, the argument `name` whose record holds a text
+/// without its quotes; `write` is the record that the call means.
+pub(crate) fn bare_text(
+    name: &str,
+    at: SourceSpan,
+    expected: &'static str,
+    write: &str,
+) -> Refusal {
+    let refusal = must(
+        ARGUMENT,
+        at,
+        Part::Name(name.to_string()),
+        "must be",
+        expected,
+    );
+    let write = argument_text(name, &source(write));
+    hinted(refusal, phrase([Part::Words("write "), write]))
+}
+
 /// The argument `name` with the value `value`, as a call writes it: `by =
 /// ["site"]`.
 fn argument_text(name: &str, value: &CallExpr) -> Part {

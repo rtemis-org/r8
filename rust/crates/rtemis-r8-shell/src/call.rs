@@ -113,7 +113,7 @@ pub(crate) enum Given {
     /// A condition on the rows.
     Condition(Logic),
     /// The entries of a record: the name of each, where it has one, and its
-    /// calculation or its strings.
+    /// calculation, its strings, or its string, `Logic::Null` for `missing`.
     Entries(Vec<(Option<Box<str>>, Logic)>),
     /// A constant or a list of constants, of the parameter's type.
     Literal(Literal),
@@ -219,6 +219,9 @@ pub(crate) enum Takes {
     Entries,
     /// A list of strings for each column that a record names.
     Texts,
+    /// A string for each column that a record names, or `missing`: a fact of the
+    /// column, or its removal.
+    Facts,
     /// A list of strings, the names of columns where `columns`.
     Strings {
         columns: bool,
@@ -244,6 +247,7 @@ impl Takes {
             (None, "columns") => Takes::Strings { columns: true },
             (None, "descriptor") => Takes::Constant,
             (None, "na_strings_in") => Takes::Texts,
+            (None, "unit" | "description" | "of") => Takes::Facts,
             (None, _) => Takes::Unread,
         }
     }
@@ -264,6 +268,14 @@ impl Takes {
             (Takes::Texts, _) => (
                 "names of columns, each with a string or a list of strings, in braces",
                 "na_strings_in = {country: \"NA\"}",
+            ),
+            (Takes::Facts, name) => (
+                "names of columns, each with a string in double quotes, in braces",
+                match name {
+                    "unit" => "unit = {crp: \"mg/L\"}",
+                    "description" => "description = {crp: \"C-reactive protein\"}",
+                    _ => "of = {crp_text: \"crp\"}",
+                },
             ),
             (Takes::Constant, "file") => (
                 "the path of a file, in double quotes",
@@ -845,7 +857,7 @@ impl Session {
                 };
                 return Ok(Given::Condition(read.ok_or_else(form)??));
             }
-            (Takes::Condition | Takes::Entries | Takes::Texts, Source::Piped(_)) => {
+            (Takes::Condition | Takes::Entries | Takes::Texts | Takes::Facts, Source::Piped(_)) => {
                 return Err(form());
             }
             (Takes::Entries, Source::Written(v)) => {
@@ -880,11 +892,40 @@ impl Session {
                 };
                 let mut read = Vec::with_capacity(items.len());
                 for e in items {
+                    let argument = name;
                     let name = e.name().ok_or_else(form)?.name();
+                    if is_bare(e.value()) {
+                        return Err(self.bare_text(argument, at, e.value(), run.text));
+                    }
                     match self.strings(name, e.value(), e.value().span(), false, before, run)? {
                         Value::Constant(l) => read.push((Some(name.into()), l)),
                         other => unreachable!("strings, not {}", other.text()),
                     }
+                }
+                return Ok(Given::Entries(read));
+            }
+            (Takes::Facts, Source::Written(v)) => {
+                let ValueKind::Record(items) = v.kind() else {
+                    return Err(form());
+                };
+                let mut read = Vec::with_capacity(items.len());
+                for e in items {
+                    let column = e.name().ok_or_else(form)?.name();
+                    let text = match e.value().kind() {
+                        ValueKind::Expression(e) if matches!(e.kind(), ParsedExprKind::Missing) => {
+                            Logic::Null
+                        }
+                        _ => match self.value(e.value(), run) {
+                            Ok(Value::Constant(text @ Logic::String(_))) => text,
+                            // `unit = {crp: mg/L}`, a text without its quotes.
+                            Err(_) if is_bare(e.value()) => {
+                                return Err(self.bare_text(name, at, e.value(), run.text));
+                            }
+                            Err(why) => return Err(why),
+                            Ok(_) => return Err(form()),
+                        },
+                    };
+                    read.push((Some(column.into()), text));
                 }
                 return Ok(Given::Entries(read));
             }
@@ -951,6 +992,21 @@ impl Session {
             error: Box::new(error),
             at,
         })
+    }
+
+    /// The refusal of `v`, a text without its quotes in the record at `at` of the
+    /// argument `name`, which suggests the record with the quotes, or with the mark of
+    /// a name that holds a value.
+    fn bare_text(&self, name: &str, at: SourceSpan, v: &Written, text: &str) -> Refusal {
+        let part = |from: u32, to: u32| &text[from as usize..to as usize];
+        let written = part(v.span().start, v.span().end);
+        let value = match self.get(written) {
+            Some(_) => format!("@{written}"),
+            None => SYNTAX.string(written),
+        };
+        let (before, after) = (part(at.start, v.span().start), part(v.span().end, at.end));
+        let (expected, _) = Takes::Facts.form(name).expect("a form");
+        refuse::bare_text(name, at, expected, &format!("{before}{value}{after}"))
     }
 
     /// The suggestion to name the calculation at `at`, an entry of the call of

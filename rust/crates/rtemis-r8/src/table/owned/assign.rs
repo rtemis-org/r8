@@ -5,11 +5,12 @@ use std::borrow::Cow;
 use super::call::{Notes, Settings};
 use super::results::{assembled, part_table, store_checked};
 use super::{Error, OwnedColumn, OwnedView, Table, TableError};
-use crate::access::{column_type, infer_column_type};
+use crate::access::{ColumnFacts, column_type, infer_column_type};
 use crate::diagnostic::tables::Taking;
 use crate::ir::{FieldType, Logic};
 use crate::memory::{Budget, try_zeros};
 use crate::metadata::{ColumnKind, is_default};
+use crate::name_index::NameIndex;
 use crate::problem::Segment;
 use crate::rules::calc::{
     COMPUTED, Data, Entry, Expansion, Grouping, Naming, NoFunctions, NotComputed, Output,
@@ -18,6 +19,7 @@ use crate::rules::calc::{
 use crate::rules::fault::{Fault, Part, Shape, phrase};
 use crate::rules::{RuleError, calls};
 use crate::table::assign::{AssignCall, Assigned, GivenColumn, NotAssigned, Source, assign};
+use crate::table::facts::{Facts, Statement, stated_unit_refusal};
 use crate::table::part::{Numbers, check_part, units_refusal};
 use crate::validate::Options;
 
@@ -153,18 +155,107 @@ impl Table {
         by: &[&str],
         settings: &Settings,
     ) -> Result<(Table, Notes), Error> {
-        self.done("R8::set", self.assigned(assignments, by, settings))
+        self.assign_with_facts(assignments, &[], by, settings)
     }
 
-    /// The result of [`Table::assign()`].
+    /// `(table, columns, facts) -> (table, notes)`: the table with the columns of
+    /// `assignments`, as [`Table::assign()`] gives it, and with the facts that
+    /// `statements` states: the unit, the description, or the column whose original
+    /// texts the column holds. A statement without a text removes the fact. The
+    /// statements apply after the columns, so that one of them can name a column that
+    /// the call adds, and in their order.
+    ///
+    /// The refusals beside those of [`Table::assign()`], each before a cell is
+    /// computed: a statement of a name that is no column of the result
+    /// (`unknown_column`), or of a column that the table's type declares
+    /// (`facts_of_declared`); a unit that differs from that of the column's expression
+    /// (`unit_differs`); and a fact that does not hold, such as an `of` that names no
+    /// column. The notes list no fact that a statement removes.
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    /// use rtemis_r8::metadata::TableMetadata;
+    /// use rtemis_r8::table::facts::{Fact, Statement};
+    /// use rtemis_r8::table::owned::{ArcSlice, OwnedColumn, Settings, Table};
+    ///
+    /// let names = Arc::new(["crp"].into_iter().collect());
+    /// let columns = vec![OwnedColumn::Double(ArcSlice::from(vec![4.0, 12.0]))];
+    /// let labs = Table::new(2, names, columns, Arc::new(TableMetadata::empty(1)))?;
+    /// let unit = Statement {
+    ///     column: "crp".to_string(),
+    ///     fact: Fact::Unit,
+    ///     text: Some("mg/L".to_string()),
+    /// };
+    /// let (labs, _) = labs.assign_with_facts(&[], &[unit], &[], &Settings::default())?;
+    /// let facts = labs.metadata().facts(0).expect("the facts of `crp`");
+    /// assert_eq!(facts.unit.as_deref(), Some("mg/L"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn assign_with_facts(
+        &self,
+        assignments: &[Assignment<'_>],
+        statements: &[Statement],
+        by: &[&str],
+        settings: &Settings,
+    ) -> Result<(Table, Notes), Error> {
+        self.done(
+            "R8::set",
+            self.assigned(assignments, statements, by, settings),
+        )
+    }
+
+    /// The facts of the columns of the result, in order, after the call gives the
+    /// columns `given` of `assignments` and states `statements`.
+    fn facts_after(
+        &self,
+        assignments: &[Assignment<'_>],
+        given: &[GivenColumn<'_>],
+        statements: &[Statement],
+    ) -> Result<Vec<ColumnFacts>, TableError> {
+        let refused = |r| TableError::Refused(Box::new(r));
+        let (x, declared) = (self, &self.def().columns);
+        let units = || given.iter().map(|g| (g.name, g.unit));
+        let held = |i| x.metadata().facts(i).cloned().unwrap_or_default();
+        let names: Vec<&str> = x.names().iter().collect();
+        let mut facts = Facts::new(names, (0..x.columns().len()).map(held).collect());
+        facts.set_cells(units(), declared);
+        let stated = statements.iter().map(|s| s.column.as_str());
+        if let Some(fault) = facts.columns_fault(stated, declared, x.type_name()) {
+            return Err(fault.into());
+        }
+        if let Some(r) = stated_unit_refusal(statements, units()) {
+            return Err(refused(r));
+        }
+        facts.state(statements);
+        let index = NameIndex::new(given.len());
+        let is_text = |i: usize| match index.find(facts.names()[i], |j| given[j].name).first() {
+            Some(j) => match assignments[j].values {
+                Values::Cells(c) => matches!(c, OwnedColumn::Character(_)),
+                Values::Expr(_) => {
+                    let ty = given[j].stated_type.as_ref();
+                    let ty = ty.or(given[j].computed_type.as_ref());
+                    ty.and_then(ColumnKind::of) == Some(ColumnKind::Character)
+                }
+            },
+            None => matches!(x.columns()[i], OwnedColumn::Character(_)),
+        };
+        match facts.fault(is_text) {
+            Some(r) => Err(refused(r)),
+            None => Ok(facts.into_facts()),
+        }
+    }
+
+    /// The result of [`Table::assign_with_facts()`].
     fn assigned(
         &self,
         assignments: &[Assignment<'_>],
+        statements: &[Statement],
         by: &[&str],
         settings: &Settings,
     ) -> Result<(Table, Notes), TableError> {
         if let Some(expansion) = self.expanded(assignments, by)? {
-            return self.assigned(&columns_of(assignments, &expansion), by, settings);
+            let columns = columns_of(assignments, &expansion);
+            return self.assigned(&columns, statements, by, settings);
         }
         let (x, def) = (self, self.def());
         let name = x.type_name();
@@ -188,9 +279,13 @@ impl Table {
         if let Some(r) = units_refusal(units, &def.columns, name, |_| Taking::Computed) {
             return Err(TableError::Refused(Box::new(r)));
         }
+        let facts = match statements {
+            [] => None,
+            _ => Some(self.facts_after(assignments, &given, statements)?),
+        };
         let call = AssignCall::Set {
-            facts: None,
-            statements: &[],
+            facts: facts.as_deref(),
+            statements,
         };
         let mut a = self.described(&given, call)?;
         let cells = self.cells(assignments, &exprs, by, settings, &budget)?;

@@ -322,6 +322,23 @@ impl Session {
                 }
                 found
             }
+            // The columns whose facts `set()` states, and the column that `of` names.
+            (Takes::Facts, Some(Within::Record { in_entry })) => {
+                let mut found = match in_entry {
+                    true if p.name() != "of" => Vec::new(),
+                    _ => columns("x"),
+                };
+                for (name, _) in &mut found {
+                    *name = match in_entry {
+                        true => SYNTAX.string(name),
+                        false => format!("{}: ", bare(name)),
+                    };
+                }
+                if *in_entry && !in_string {
+                    found.push(("missing".to_string(), String::new()));
+                }
+                found
+            }
             (Takes::Strings { columns: true }, None | Some(Within::List)) => {
                 let of = match p {
                     ParamDef::Full(p) => p.columns_of.as_deref().unwrap_or("x"),
@@ -742,6 +759,9 @@ mod tests {
             at("read_table(\"a.csv\", nas‸"),
             ["na_strings = ", "na_strings_in = "]
         );
+        assert_eq!(at("labs |> set(unit = {cr‸"), ["crp: "]);
+        assert_eq!(at("labs |> set(of = {site: \"cr‸\"})"), ["\"crp\""]);
+        assert_eq!(at("labs |> set(unit = {crp: mis‸"), ["missing"]);
         let of = "labs |> set({l_x: crp, lx_y: crp}) |>";
         assert_eq!(at(&format!("{of} filter(lx‸")), ["lx_y", "l_x"]);
         assert_eq!(at(&format!("{of} drop([\"lxy‸\"])")), ["\"lx_y\""]);
@@ -875,7 +895,7 @@ mod tests {
     }
 
     /// The parameters that no completion offers and no help lists, with the reason.
-    const LEFT_OUT: [(&str, &str, &str); 11] = [
+    const LEFT_OUT: [(&str, &str, &str); 8] = [
         (
             "read_table",
             "type",
@@ -892,13 +912,6 @@ mod tests {
             "limits_in",
             "has no decided form in r8's text",
         ),
-        ("set", "unit", "comes with `types`, whose form it takes"),
-        (
-            "set",
-            "description",
-            "comes with `types`, whose form it takes",
-        ),
-        ("set", "of", "comes with `types`, whose form it takes"),
         ("set", "types", "takes types, and the shell declares none"),
         (
             "set",
