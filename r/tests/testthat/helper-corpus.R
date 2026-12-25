@@ -82,7 +82,10 @@ corpus_declare <- function(ir) {
     versions[[paste0(ns, "::", t[["name"]])]] <- t[["version"]]
   }
   for (f in ir[["functions"]]) {
-    expect_null(r8_declare_function(f, ns, paste0(ns, "::", f[["name"]])))
+    expect_type(
+      r8_declare_function(f, ns, paste0(ns, "::", f[["name"]])),
+      "character"
+    )
   }
   versions
 }

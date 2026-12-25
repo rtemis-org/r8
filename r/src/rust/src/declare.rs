@@ -22,6 +22,7 @@ use rtemis_r8::registry::{Registry, SaveToken};
 use rtemis_r8::rules::DocumentSet;
 
 use crate::construct::{record_dispatch_change, record_registry_change};
+use crate::rview::is_null;
 
 /// The session's registry (`rtemis_r8::registry`). Readers take a
 /// [`snapshot`]; no lock is held outside the registry's own calls.
@@ -184,7 +185,8 @@ pub(crate) fn declare_trait_for(
 /// @param ir List: The function's declaration, as `new_function()` builds it.
 /// @param namespace Character: The namespace of the declaring code.
 /// @param qname Character: The function's qualified name.
-/// @return `NULL` for a function that passed and is registered; the
+/// @return Character: The own digest of the declaration, which the function's
+///   closure holds, for a function that passed and is registered; the
 ///   `r8_refused` list of `declaration_failed` for its problems, each in a
 ///   rule showing its expression, or of the registry's refusal.
 /// @keywords internal
@@ -193,8 +195,14 @@ pub(crate) fn declare_trait_for(
 fn r8_declare_function(ir: Robj, namespace: crate::utf8::Utf8, qname: &str) -> Result<Robj> {
     with_declaration(&ir, qname, |def: rtemis_r8::ir::FunctionDef| {
         let ns = namespace_name(&namespace)?;
+        let digest = rtemis_r8::identity::function_own_digest(&def).hex();
         let out = ok_or_return!(registry_to_change().declare_function(&ns, def), refused);
-        Ok(registered(&out, record_registry_change))
+        let refusal = registered(&out, record_registry_change);
+        Ok(if is_null(unsafe { refusal.get() }) {
+            digest.into()
+        } else {
+            refusal
+        })
     })
 }
 

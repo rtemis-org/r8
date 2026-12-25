@@ -1046,7 +1046,8 @@ r8_impl_types <- function(trait_name, method, defines) .Call(wrap__r8_impl_types
 #' @param ir List: The function's declaration, as `new_function()` builds it.
 #' @param namespace Character: The namespace of the declaring code.
 #' @param qname Character: The function's qualified name.
-#' @return `NULL` for a function that passed and is registered; the
+#' @return Character: The own digest of the declaration, which the function's
+#'   closure holds, for a function that passed and is registered; the
 #'   `r8_refused` list of `declaration_failed` for its problems, each in a
 #'   rule showing its expression, or of the registry's refusal.
 #' @keywords internal
