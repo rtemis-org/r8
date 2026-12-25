@@ -3,6 +3,8 @@
 
 use rtemis_r8::diagnostic::catalog::{SHELL_ENTRIES, of_code};
 use rtemis_r8::diagnostic::{Kind, Severity};
+use rtemis_r8::r8d::describe;
+use rtemis_r8::table::owned::OwnedView;
 use rtemis_r8_lang::SourceSpan;
 use rtemis_r8_shell::{Failure, Output, Session, Transcript, Value, message_text};
 
@@ -401,23 +403,48 @@ fn an_unknown_function_names_those_that_the_shell_has() {
     }
 }
 
-/// A file with a descriptor beside it is read where the call takes its cells
-/// alone, since the shell reads no types from a file.
+/// A file with a descriptor beside it gives the table that it describes, which the read
+/// states; the cells alone, an option of the cells, and a file that changed are told
+/// apart.
 #[test]
-fn a_file_with_a_descriptor_is_not_read_in_silence() {
+fn a_file_with_a_descriptor_gives_its_table() {
     let file = std::env::temp_dir().join(format!("r8-described-{}.csv", std::process::id()));
     let beside = file.with_extension("csv.r8h");
-    std::fs::write(&file, "x\n1\n").expect("a file");
-    std::fs::write(&beside, "").expect("a file");
     let path = file.to_str().expect("a path").replace('\\', "/");
-    let refused = run(&mut Session::new(), &format!("read_table(\"{path}\")"));
-    let alone = format!("read_table(\"{path}\", descriptor = false)");
-    let read = run(&mut Session::new(), &alone);
+    std::fs::write(&file, "x\n1\n").expect("a file");
+    let mut session = Session::new();
+    run(&mut session, &format!("t = read_table(\"{path}\")"))
+        .1
+        .expect("a table");
+    let Some(Value::Table(t)) = session.get("t") else {
+        panic!("a table")
+    };
+    let described = describe(OwnedView::new(t), t.type_name(), t.table_type(), 1);
+    std::fs::write(&beside, described.expect("a descriptor").bytes).expect("a file");
+    let read = |rest: &str| {
+        let (out, ran) = run(
+            &mut Session::new(),
+            &format!("read_table(\"{path}\"{rest})"),
+        );
+        match ran {
+            Ok(_) => out,
+            Err(e) => message_text(&e.error),
+        }
+    };
+    let (own, alone) = (read(""), read(", descriptor = false"));
+    let (option, three) = (read(", delimiter = \",\""), read(", descriptor = 3"));
+    std::fs::write(&file, "x\n2\n").expect("a file");
+    let changed = read("");
     std::fs::remove_file(&file).expect("the file");
     std::fs::remove_file(&beside).expect("the file");
-    let shown = message_text(&refused.1.expect_err("a refusal").error);
-    assert!(shown.contains("descriptor = false"), "{shown}");
-    read.1.expect("a table");
+    assert!(own.contains("by its descriptor"), "{own}");
+    assert!(!alone.contains("descriptor"), "{alone}");
+    assert!(option.contains("or `descriptor = false`"), "{option}");
+    assert!(
+        three.contains("must be `true`, `false`, or the path of a `.r8h` file, not `3`"),
+        "{three}"
+    );
+    assert!(changed.contains("holds other cells than"), "{changed}");
 }
 
 /// A text with a syntax error runs none of its statements.

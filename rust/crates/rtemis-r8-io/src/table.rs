@@ -2,21 +2,26 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Instant;
 
 use rtemis_r8::Error;
-use rtemis_r8::access::ColumnFacts;
+use rtemis_r8::access::{ColumnFacts, base64_decode};
+use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::declared::of_columns;
-use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::diagnostic::{Diagnostic, Object, Received};
 use rtemis_r8::memory::MemoryShare;
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::problem::{Syntax, hides_content};
+use rtemis_r8::r8d::{self, Descriptor, Differ, FileRefused, Found, R8dError, TypeRefused};
 use rtemis_r8::table::owned::{
-    ColumnBuilder, ColumnNames, ConvertOptions, Notes, OwnedColumn, Settings, Table, TableType,
-    Worded,
+    ColumnBuilder, ColumnNames, ConvertOptions, Notes, OwnedColumn, Settings, Table, TableError,
+    TableType, Worded,
 };
 
 use crate::arguments::{InferTypes, NamedColumns, recode_value, unknown_column};
-use crate::descriptor::path_beside;
+use crate::descriptor::{
+    DescribedCells, DescriptorChoice, DescriptorPlace, descriptor_place, refused_argument,
+};
 use crate::format::{Access, FileForm, FormArguments, Format, file_form};
 use crate::load::{NotLoaded, load_bytes};
 use crate::memory::{ReadMemory, Source};
@@ -51,13 +56,21 @@ pub struct ReadTableOptions {
     format: Option<Format>,
     delimiter: Option<String>,
     encoding: Option<Encoding>,
-    infer_types: InferTypes,
+    infer_types: Option<InferTypes>,
     na_strings: Option<Vec<String>>,
     na_strings_in: Vec<(String, Vec<String>)>,
     recode_in: Vec<(String, Vec<(String, Scalar)>)>,
     limits: Limits,
     time_zone: Option<String>,
-    descriptor: bool,
+    descriptor: Given,
+}
+
+/// Which descriptor of the file a read takes.
+#[derive(Debug, Clone)]
+enum Given {
+    Own,
+    Ignored,
+    File(String),
 }
 
 impl Default for ReadTableOptions {
@@ -66,13 +79,13 @@ impl Default for ReadTableOptions {
             format: None,
             delimiter: None,
             encoding: None,
-            infer_types: InferTypes::Strict,
+            infer_types: None,
             na_strings: None,
             na_strings_in: Vec::new(),
             recode_in: Vec::new(),
             limits: Limits::default(),
             time_zone: None,
-            descriptor: true,
+            descriptor: Given::Own,
         }
     }
 }
@@ -98,7 +111,7 @@ impl ReadTableOptions {
 
     /// With how the columns that no type declares are read.
     pub fn infer_types(mut self, infer_types: InferTypes) -> Self {
-        self.infer_types = infer_types;
+        self.infer_types = Some(infer_types);
         self
     }
 
@@ -143,12 +156,38 @@ impl ReadTableOptions {
         self
     }
 
-    /// With whether a descriptor of the file counts. A file that has one is refused
-    /// by default; `false` reads its cells alone, without the types, the units, and
-    /// the rules that the descriptor states.
+    /// With whether the descriptor that the file has counts, as it does by default;
+    /// `false` reads the cells alone, without the types, the units, and the rules
+    /// that the descriptor states.
     pub fn descriptor(mut self, descriptor: bool) -> Self {
-        self.descriptor = descriptor;
+        self.descriptor = match descriptor {
+            true => Given::Own,
+            false => Given::Ignored,
+        };
         self
+    }
+
+    /// With the descriptor of the `.r8h` file at `path`, in place of the file's own.
+    pub fn descriptor_file(mut self, path: impl Into<String>) -> Self {
+        self.descriptor = Given::File(path.into());
+        self
+    }
+
+    /// The options given that state how the cells read, by their names in a call.
+    fn of_cells(&self) -> Vec<&'static str> {
+        [
+            ("infer_types", self.infer_types.is_some()),
+            ("na_strings", self.na_strings.is_some()),
+            ("na_strings_in", !self.na_strings_in.is_empty()),
+            ("recode_in", !self.recode_in.is_empty()),
+            ("limits", self.limits != Limits::default()),
+            ("delimiter", self.delimiter.is_some()),
+            ("encoding", self.encoding.is_some()),
+            ("time_zone", self.time_zone.is_some()),
+        ]
+        .into_iter()
+        .filter_map(|(name, given)| given.then_some(name))
+        .collect()
     }
 }
 
@@ -156,18 +195,26 @@ impl ReadTableOptions {
 /// or Parquet file holds, every line and every cell of it, as a table of the type
 /// `ty`, or without one a raven whose column types are those of the cells.
 ///
+/// A file that a write described has a descriptor: under the key `r8` of a Parquet
+/// file, and beside a CSV or TSV file in the file of its name and `.r8h`. The read
+/// gives the table that it describes, with its type, its units, and its rules, under
+/// the declaration that the descriptor holds: a host whose declarations can differ
+/// calls [`Table::with_registered_type()`].
+///
 /// A CSV or TSV file that is a gzip stream is decompressed, by its first two bytes,
 /// whatever its name ([`crate::load_bytes()`]).
 ///
 /// The notes state the texts `NA` of columns of texts and of factors that were read as
 /// missing where the call does not name them, the types that samples of
-/// the cells decided ([`InferTypes::Smart`]), and a use of memory above half the
-/// limit.
+/// the cells decided ([`InferTypes::Smart`]), the descriptor that the read took, and a
+/// use of memory above half the limit.
 ///
 /// The refusals: a path that is no file (`file_missing`); a file that is not read
-/// (`file_unreadable`), one with a descriptor among them
-/// ([`ReadTableOptions::descriptor()`]); a damaged gzip stream
-/// (`file_not_decompressed`); an option that does not apply; a header
+/// (`file_unreadable`); a damaged gzip stream (`file_not_decompressed`); an option that
+/// does not apply, as none that states how the cells read applies to a file with a
+/// descriptor (`descriptor_option`); a type other than the descriptor's
+/// (`descriptor_type`); a file other than the one that its descriptor describes
+/// (`descriptor_columns`, `descriptor_rows`, `descriptor_cells`); a header
 /// with an unnamed or a repeated column; lines of another number of cells than the
 /// header (`lines_unequal`); cells that are not of their column's type
 /// (`cells_unread`), which `recode_in`, `na_strings_in`, and `limits` complete; the
@@ -201,8 +248,12 @@ pub fn read_table(
         ty,
         options,
     };
+    let start = Instant::now();
     let mut memory = ReadMemory::new(settings.memory_limit, FUNCTION, &label, Source::File);
     let read = call.cells(&mut memory).map_err(|w| w.error(FUNCTION))?;
+    if read.described.is_some() {
+        return call.described(read, memory.share(), settings, start);
+    }
     let (raven, notes) = call.raven(read, memory.share())?;
     let Some(ty) = ty else {
         return Ok((raven, notes));
@@ -229,6 +280,20 @@ struct Cells {
     header: Vec<String>,
     specs: Vec<ColumnSpec>,
     read: ColumnsRead,
+    described: Option<By>,
+}
+
+/// The descriptor by which a file is read.
+struct By {
+    descriptor: Descriptor,
+    /// Its `.r8h` file, `None` for the key `r8` of the file of the cells.
+    file: Option<String>,
+}
+
+impl By {
+    fn found(&self) -> Found<'_> {
+        self.file.as_deref().map_or(Found::Key, Found::File)
+    }
 }
 
 impl Call<'_> {
@@ -252,13 +317,26 @@ impl Call<'_> {
             return Err(Worded::condition(FileState::Missing { file: file() }));
         }
         let read_options = ReadOptions::default().zone(self.zone()?);
+        let choice = match &o.descriptor {
+            Given::Own => DescriptorChoice::Own,
+            Given::Ignored => DescriptorChoice::Ignored,
+            Given::File(path) => DescriptorChoice::File(path),
+        };
         match form {
             FileForm::Delimited {
+                format,
                 delimiter,
                 encoding,
                 ..
-            } => self.delimited(delimiter, encoding, &read_options, memory),
-            FileForm::Parquet => self.parquet(&read_options, memory),
+            } => {
+                let by = self.beside(format, choice)?;
+                self.delimited(delimiter, encoding, by, &read_options, memory)
+            }
+            FileForm::Parquet => {
+                let by = self.beside(Format::Parquet, choice)?;
+                let of_key = matches!(choice, DescriptorChoice::Own);
+                self.parquet(by, of_key, &read_options, memory)
+            }
         }
     }
 
@@ -291,15 +369,10 @@ impl Call<'_> {
         &self,
         delimiter: u8,
         encoding: Encoding,
+        by: Option<By>,
         options: &ReadOptions,
         memory: &mut ReadMemory,
     ) -> Result<Cells, Worded> {
-        let beside = path_beside(self.label);
-        if self.options.descriptor
-            && Path::new(&path_beside(&self.path.to_string_lossy())).is_file()
-        {
-            return Err(self.described(Some(beside)));
-        }
         let loaded = load_bytes(self.path, self.label, encoding, memory);
         let bytes = loaded.map_err(|e| match e {
             NotLoaded::File(state) => Worded::condition(state),
@@ -312,21 +385,27 @@ impl Call<'_> {
         };
         let csv = Csv::new(&decoded, Options::default().delimiter(delimiter))
             .map_err(|e| self.unreadable(e, false))?;
-        let specs = self.specs(csv.header())?;
+        let specs = self.specs(csv.header(), by.as_ref())?;
         let (rows, columns) = (csv.rows_bound(), specs.len() as u64);
         memory
             .admit(&csv.need(&specs, held), rows, columns)
             .map_err(|r| Worded::refusal(*r))?;
         let header = csv.header().to_vec();
-        match csv.read(&specs, options) {
-            Ok(read) => self.whole(header, specs, read),
-            Err(e) => Err(self.failed(header, specs, e, memory, rows)),
+        match csv.read(&specs, &self.reading(Format::Csv, by.as_ref(), options)) {
+            Ok(read) => self.whole(header, specs, read, by),
+            Err(e) => Err(self.failed(header, specs, e, memory, rows, by.as_ref())),
         }
     }
 
     /// The cells of a Parquet file.
     #[cfg(feature = "parquet")]
-    fn parquet(&self, options: &ReadOptions, memory: &mut ReadMemory) -> Result<Cells, Worded> {
+    fn parquet(
+        &self,
+        mut by: Option<By>,
+        of_key: bool,
+        options: &ReadOptions,
+        memory: &mut ReadMemory,
+    ) -> Result<Cells, Worded> {
         use crate::parquet::{Parquet, ParquetError};
         use crate::records::columns_unread_record;
         let label = self.label.to_string();
@@ -343,39 +422,124 @@ impl Call<'_> {
             Ok(file) => file,
             Err(e) => return Err(refused(e)),
         };
-        if self.options.descriptor && file.key("r8").is_some() {
-            return Err(self.described(None));
+        if let Some(key) = file.key("r8").filter(|_| of_key) {
+            by = Some(self.by(&base64_decode(key), None)?);
         }
         let header = file.header().to_vec();
-        let specs = self.specs(&header)?;
-        match file.read_within(&specs, options, memory) {
-            Ok(read) => self.whole(header, specs, read),
+        let specs = self.specs(&header, by.as_ref())?;
+        let options = self.reading(Format::Parquet, by.as_ref(), options);
+        match file.read_within(&specs, &options, memory) {
+            Ok(read) => self.whole(header, specs, read, by),
             Err(ReadError::Parquet(e)) => Err(refused(e)),
-            Err(e) => Err(self.failed(header, specs, e, memory, file.rows())),
+            Err(e) => Err(self.failed(header, specs, e, memory, file.rows(), by.as_ref())),
         }
     }
 
     /// The refusal of a Parquet file by a build without Parquet.
     #[cfg(not(feature = "parquet"))]
-    fn parquet(&self, _options: &ReadOptions, _memory: &mut ReadMemory) -> Result<Cells, Worded> {
+    fn parquet(
+        &self,
+        _by: Option<By>,
+        _of_key: bool,
+        _options: &ReadOptions,
+        _memory: &mut ReadMemory,
+    ) -> Result<Cells, Worded> {
         Err(Worded::condition(FileState::ParquetLeftOut {
             file: self.label.to_string(),
         }))
     }
 
-    /// The refusal of a file with a descriptor, the file `descriptor` or the key `r8`.
-    fn described(&self, descriptor: Option<String>) -> Worded {
-        Worded::condition(FileState::Described {
-            file: self.label.to_string(),
-            descriptor,
-        })
+    /// The descriptor of the `.r8h` file that the read of a file of `format` takes.
+    fn beside(&self, format: Format, choice: DescriptorChoice<'_>) -> Result<Option<By>, Worded> {
+        let Some(DescriptorPlace::File { path, named }) =
+            descriptor_place(self.label, format, choice)
+        else {
+            return Ok(None);
+        };
+        if !Path::new(&path).is_file() {
+            return match named {
+                true => Err(Worded::condition(FileState::Missing { file: path })),
+                false => Ok(None),
+            };
+        }
+        let bytes = std::fs::read(&path);
+        let bytes = bytes.map_err(|e| {
+            let error = R8dError::Io(e.to_string());
+            file_refused(error, format!("`{path}`"), true)
+        })?;
+        self.by(&bytes, Some(path)).map(Some)
     }
 
-    /// How each column of `header` is read: a declared one as its type declares, and
-    /// another as the options state.
-    fn specs(&self, header: &[String]) -> Result<Vec<ColumnSpec>, Worded> {
+    /// The descriptor of `bytes`, of the `.r8h` file `file` or of the key `r8`, by which
+    /// a call without an option of the cells and without another type reads.
+    fn by(&self, bytes: &[u8], file: Option<String>) -> Result<By, Worded> {
+        let found = file.as_deref().map_or(Found::Key, Found::File);
+        let descriptor = Descriptor::decode(bytes)
+            .map_err(|e| file_refused(e, found.subject(self.label), true))?;
+        let o = self.options;
+        let received = |argument: &str| match argument {
+            "infer_types" => text(o.infer_types.unwrap_or(InferTypes::Strict).name()),
+            "delimiter" => text(o.delimiter.as_deref().unwrap_or_default()),
+            "encoding" => text(o.encoding.unwrap_or_default().name()),
+            "time_zone" => text(o.time_zone.as_deref().unwrap_or_default()),
+            _ => Received::of(Object::Other),
+        };
+        if let Some(r) = refused_argument(&o.of_cells(), self.label, found, &received) {
+            return Err(Worded::refusal(r));
+        }
+        let by = By { descriptor, file };
+        let contents = by.descriptor.contents();
+        if let Some(ty) = self.ty
+            && (*ty.name() != contents.type_name || ty.hash() != contents.declaration_hash)
+        {
+            let (given, described) = (ty.name().to_string(), contents.type_name.clone());
+            let (label, file) = (self.label.to_string(), by.file);
+            return Err(Worded::new(move |s| {
+                let refused = TypeRefused {
+                    given: Some(&given),
+                    described: &described,
+                    file: &label,
+                    found: &file.as_deref().map_or(Found::Key, Found::File),
+                };
+                Diagnostic::refusal(&refused, s)
+            }));
+        }
+        Ok(by)
+    }
+
+    /// The refusal of the file by `e`, what differs from the descriptor `by`.
+    fn differs(&self, e: R8dError, by: &By) -> Worded {
+        let e = e.with_descriptor(&by.found().label());
+        file_refused(e, format!("`{}`", self.label), true)
+    }
+
+    /// The options of the read of a file of `format`, by the descriptor `by` as a write
+    /// writes the cells.
+    fn reading(&self, format: Format, by: Option<&By>, options: &ReadOptions) -> ReadOptions {
+        let cells = DescribedCells::of(format);
+        match by {
+            Some(_) => options
+                .clone()
+                .limit(cells.limit)
+                .na_quoted(cells.na_quoted),
+            None => options.clone(),
+        }
+    }
+
+    /// How each column of `header` is read: by a descriptor as it declares the column,
+    /// a declared one as its type declares, and another as the options state.
+    fn specs(&self, header: &[String], by: Option<&By>) -> Result<Vec<ColumnSpec>, Worded> {
         if let Some(state) = header_state(self.label, header) {
             return Err(Worded::condition(state));
+        }
+        if let Some(by) = by {
+            let names: Vec<&str> = header.iter().map(String::as_str).collect();
+            let d = &by.descriptor;
+            d.check_shape(&names, d.table().rows)
+                .map_err(|e| self.differs(e, by))?;
+            let missing = DescribedCells::of(Format::Csv).missing;
+            let spec = |c| ColumnSpec::of_declared(c).missing(missing);
+            return Ok(d.declared_columns().iter().map(spec).collect());
         }
         let o = self.options;
         let missing: Vec<&str> = match &o.na_strings {
@@ -394,6 +558,7 @@ impl Call<'_> {
         }
         let undeclared = o
             .infer_types
+            .unwrap_or(InferTypes::Strict)
             .kind(Default::default(), Source::File)
             .map_err(|r| Worded::refusal(*r))?;
         let columns = self.ty.map_or(&[][..], |t| &t.def().columns);
@@ -430,6 +595,7 @@ impl Call<'_> {
         header: Vec<String>,
         specs: Vec<ColumnSpec>,
         read: ColumnsRead,
+        described: Option<By>,
     ) -> Result<Cells, Worded> {
         if let Some(k) = read.factor_without_levels(&specs) {
             return Err(Worded::refusal(IoRefusal::FactorNoLevels {
@@ -447,10 +613,12 @@ impl Call<'_> {
             header,
             specs,
             read,
+            described,
         })
     }
 
-    /// The message of the error `e` of a read of at most `rows` rows.
+    /// The message of the error `e` of a read of at most `rows` rows, by the
+    /// descriptor `by`: a cell that does not read differs from those that it describes.
     fn failed(
         &self,
         header: Vec<String>,
@@ -458,6 +626,7 @@ impl Call<'_> {
         e: ReadError,
         memory: &ReadMemory,
         rows: u64,
+        by: Option<&By>,
     ) -> Worded {
         let mut read = match e {
             ReadError::Incomplete(e) => e.into_columns(),
@@ -469,6 +638,12 @@ impl Call<'_> {
             }
             e => return self.unreadable(e, false),
         };
+        if let Some(by) = by.filter(|_| read.widths.is_empty()) {
+            let unread = |k: &usize| read.unread.iter().any(|u| u.column == *k);
+            let names = (0..header.len()).filter(unread).map(|k| header[k].clone());
+            let cells = Differ::Cells(names.collect());
+            return self.differs(R8dError::Differs(String::new(), cells), by);
+        }
         read.columns = read.columns.iter().map(empty).collect();
         read.texts.clear();
         let (label, limits) = (self.label.to_string(), self.options.limits);
@@ -480,12 +655,56 @@ impl Call<'_> {
         })
     }
 
+    /// The table that the descriptor of the cells `cells` describes, with the message
+    /// that names it.
+    fn described(
+        &self,
+        cells: Cells,
+        share: Option<&MemoryShare>,
+        settings: &Settings,
+        start: Instant,
+    ) -> Result<(Table, Notes), Error> {
+        let by = cells.described.expect("the descriptor of the read");
+        let names: Vec<&str> = cells.header.iter().map(String::as_str).collect();
+        let (rows, columns) = (cells.read.rows, cells.read.columns);
+        let docs = Snapshot::default();
+        let made = Table::from_descriptor(
+            &by.descriptor,
+            &names,
+            rows as usize,
+            columns,
+            &docs,
+            settings,
+        );
+        let (made, mut notes) = made.map_err(|e| match e.why() {
+            TableError::File(why) => self.differs((**why).clone(), &by).error(FUNCTION),
+            _ => e,
+        })?;
+        notes.memory_share = share.cloned();
+        let value = (!made.table_type().is_raven()).then(|| made.type_name().to_string());
+        let shape = Some((rows, names.len() as u64));
+        let seconds = start.elapsed().as_secs_f64();
+        let how = Some(by.found().by());
+        let said = r8d::read_message(
+            self.label,
+            value.as_deref(),
+            how.as_deref(),
+            shape,
+            None,
+            seconds,
+            &[],
+        );
+        notes.worded.push(Worded::new(move |_| said.clone()));
+        Ok((made, notes))
+    }
+
     /// The raven of the cells `cells`, with the messages of the read.
     fn raven(&self, cells: Cells, share: Option<&MemoryShare>) -> Result<(Table, Notes), Error> {
         let Cells {
             header,
             specs,
             mut read,
+            ..
         } = cells;
         let rows = read.rows as usize;
         let columns = std::mem::take(&mut read.columns);
@@ -528,6 +747,19 @@ impl Call<'_> {
         }
         Ok((raven, notes))
     }
+}
+
+/// The refusal of the file or of the descriptor `file`, as a message names it, by
+/// `error`.
+fn file_refused(error: R8dError, file: String, descriptor: bool) -> Worded {
+    Worded::new(move |s| {
+        let refused = FileRefused {
+            error: &error,
+            file: file.clone(),
+            descriptor,
+        };
+        refused.record(s)
+    })
 }
 
 /// The message of the lines and the cells that `read` lacks.

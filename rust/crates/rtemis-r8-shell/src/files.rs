@@ -12,12 +12,14 @@ use crate::call::Arguments;
 use crate::tables::{Made, settings};
 use crate::value::Value;
 
-/// The table of the file `file`, a raven whose column types are those of its cells.
+/// The table of the file `file`: the one that its descriptor describes, or a raven
+/// whose column types are those of its cells.
 pub(crate) fn read(a: &Arguments) -> Made {
-    // A file with a descriptor, whose types this version does not read, is refused
-    // unless the call takes its cells alone.
-    let counts = !a.is_written("descriptor") || a.flag("descriptor");
-    let mut options = ReadTableOptions::default().descriptor(counts);
+    let options = ReadTableOptions::default();
+    let mut options = match a.string("descriptor") {
+        Some(path) => options.descriptor_file(path),
+        None => options.descriptor(!a.is_written("descriptor") || a.flag("descriptor")),
+    };
     if let Some(f) = a.string("format").and_then(Format::from_name) {
         options = options.format(f);
     }
@@ -27,7 +29,11 @@ pub(crate) fn read(a: &Arguments) -> Made {
     if let Some(e) = a.string("encoding").and_then(Encoding::from_name) {
         options = options.encoding(e);
     }
-    if let Some(i) = a.string("infer_types").and_then(InferTypes::from_name) {
+    // An option that the call writes is refused where a descriptor states the types.
+    let infer = a
+        .string("infer_types")
+        .filter(|_| a.is_written("infer_types"));
+    if let Some(i) = infer.and_then(InferTypes::from_name) {
         options = options.infer_types(i);
     }
     // A read states the texts `NA` that it made missing where no call names them.

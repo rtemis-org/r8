@@ -1,11 +1,12 @@
-//! The table of the core from a `.r8d` file.
+//! The table of the core from a `.r8d` file, and from the cells of a table file
+//! with a descriptor.
 
 use std::borrow::Cow;
 use std::io::{Read, Seek};
 use std::sync::Arc;
 
 use super::extract::columns_at;
-use super::{ColumnBuilder, ColumnNames, Notes, OwnedColumn, OwnedView, Table};
+use super::{ColumnBuilder, ColumnNames, Notes, OwnedColumn, OwnedView, Settings, Table};
 use super::{Error, TableError, TextColumn};
 use crate::access::Form;
 use crate::compiled::Snapshot;
@@ -15,6 +16,7 @@ use crate::memory::try_vec;
 use crate::name::QualifiedName;
 use crate::problem::ValueKind;
 use crate::r8d::{Buffer, Cells, Reader};
+use crate::r8d::{Contents, Descriptor};
 use crate::table::extract::{ExtractCall, Extracted, Rows, extract};
 use crate::table_type::TableType;
 use crate::validate::{Options, RuleCache, ValueError, check_access};
@@ -78,18 +80,10 @@ impl Table {
             ExtractCall::Read,
         )
         .expect("the type of a raven finds itself");
-        let hash = |q: &QualifiedName| match docs.find_table_type(q) {
-            Some(of) => of.hash(),
-            None => declaration_hash(q, docs),
+        let of = match keeps_type {
+            true => declared(contents, docs).map_err(refused)?,
+            false => TableType::raven().clone(),
         };
-        let of = if !keeps_type {
-            Some(TableType::raven().clone())
-        } else if contents.declared_alike(docs, hash) {
-            docs.find_table_type(q)
-        } else {
-            Snapshot::new(Arc::new(contents.lookup.clone())).find_table_type(q)
-        };
-        let of = of.ok_or_else(|| refused(ValueError::unknown_type(String::new(), q).into()))?;
         let rows = table.rows as usize;
         let names = match keeps_columns {
             true => names,
@@ -107,19 +101,78 @@ impl Table {
             meta,
         );
         let made = made.map_err(TableError::Parts).map_err(refused)?;
-        let (view, cache) = (OwnedView::new(&made), &mut RuleCache::new());
-        let found = check_access(view, of.name(), &of, cache, Options::default());
-        if !found.errors.is_empty() {
-            return Err(TableError::Invalid(found.errors).of_type(READS, &of));
-        }
         let notes = Notes {
-            changes: found.changes,
             rules_dropped,
             type_changed,
-            ..Notes::default()
+            ..checked(&made, &of, READS)?
         };
         Ok((made, notes.of(q)))
     }
+
+    /// `(descriptor, names, rows, columns, declarations, settings) -> (table, notes)`:
+    /// the table that `d` describes, of the cells `columns` that a table file holds
+    /// under `names`, each read as [`Descriptor::declared_columns()`] declares it.
+    ///
+    /// The table has the type, the facts, and the rules of the descriptor, under the
+    /// declarations of `docs` or the descriptor's own, as [`Table::from_file()`]
+    /// chooses them, and is checked whole. The refusals: other names or another
+    /// number of rows than the descriptor's (`descriptor_columns`,
+    /// `descriptor_rows`), cells of another digest (`descriptor_cells`), and the
+    /// problems of the table (`value_problems`).
+    pub fn from_descriptor(
+        d: &Descriptor,
+        names: &[&str],
+        rows: usize,
+        columns: Vec<OwnedColumn>,
+        docs: &Snapshot,
+        settings: &Settings,
+    ) -> Result<(Table, Notes), Error> {
+        const READS: Option<&str> = Some("R8::read_table");
+        let q = &d.contents().type_name;
+        let refused = |why: TableError| why.of_named(READS, q, None);
+        d.check_shape(names, rows as u64)
+            .map_err(|e| refused(e.into()))?;
+        let of = declared(d.contents(), docs).map_err(refused)?;
+        let names = Arc::new(names.iter().copied().collect::<ColumnNames>());
+        let meta = Arc::new(d.table().metadata.clone());
+        let def = &of.def().columns;
+        let made = Table::of_type(Some(of.clone()), def, rows, names, columns, meta);
+        let made = made.map_err(TableError::Parts).map_err(refused)?;
+        d.check_cells(OwnedView::new(&made), &of, settings.threads)
+            .map_err(|e| refused(e.into()))?;
+        let notes = checked(&made, &of, READS)?;
+        Ok((made, notes.of(q)))
+    }
+}
+
+/// The type of the table that `contents` states: that of `docs` where they declare it
+/// as the contents do, and that of the contents otherwise.
+fn declared(contents: &Contents, docs: &Snapshot) -> Result<TableType, TableError> {
+    let q = &contents.type_name;
+    let hash = |q: &QualifiedName| match docs.find_table_type(q) {
+        Some(of) => of.hash(),
+        None => declaration_hash(q, docs),
+    };
+    let of = if contents.declared_alike(docs, hash) {
+        docs.find_table_type(q)
+    } else {
+        Snapshot::new(Arc::new(contents.lookup.clone())).find_table_type(q)
+    };
+    of.ok_or_else(|| ValueError::unknown_type(String::new(), q).into())
+}
+
+/// The notes of the whole check of `made` under `of`, or its problems, as those of the
+/// function `reads`.
+fn checked(made: &Table, of: &TableType, reads: Option<&'static str>) -> Result<Notes, Error> {
+    let (view, cache) = (OwnedView::new(made), &mut RuleCache::new());
+    let found = check_access(view, of.name(), of, cache, Options::default());
+    if !found.errors.is_empty() {
+        return Err(TableError::Invalid(found.errors).of_type(reads, of));
+    }
+    Ok(Notes {
+        changes: found.changes,
+        ..Notes::default()
+    })
 }
 
 /// The `rows` cells of a column of a file in the storage of its kind.

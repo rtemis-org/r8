@@ -418,6 +418,22 @@ pub(crate) fn every_row(op: Operator, of: &str, name: &str, at: SourceSpan) -> R
     hinted(refusal, phrase(hint))
 }
 
+/// The argument `descriptor` of a read, given `found`.
+pub(crate) fn not_a_descriptor(at: SourceSpan, found: String) -> Refusal {
+    let name = Part::Name("descriptor".to_string());
+    let must_be = phrase([
+        Part::Token("true"),
+        Part::Words(", "),
+        Part::Token("false"),
+        Part::Words(", or the path of a "),
+        Part::Token(".r8h"),
+        Part::Words(" file"),
+    ]);
+    let refusal = must(ARGUMENT, at, name, "must be", must_be);
+    let refusal = found_as(refusal, code(&found));
+    hinted(refusal, write("descriptor = \"labs.csv.r8h\""))
+}
+
 /// The path of a file that the call writes as `text`, which is no string.
 pub(crate) fn not_a_path(at: SourceSpan, text: &str) -> Refusal {
     let refusal = must(

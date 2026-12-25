@@ -257,7 +257,7 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
             "the zone of the times that state none, such as \"Europe/Oslo\""
         }
         ("read_table", "descriptor") => {
-            "`false` reads the cells of a file that has its column types beside it"
+            "`false` leaves out the column types that a `.r8h` file beside the file holds; the path of another `.r8h` file takes those"
         }
         ("read_table", "encoding") => "that of the file; UTF-8 if left out",
         (_, "delimiter") => "the character between two cells; that of the format if left out",

@@ -8,7 +8,7 @@ use super::*;
 use crate::access::ColumnFacts;
 use crate::ir::json::test_support::from_value;
 use crate::metadata::TableMetadata;
-use crate::r8d::{R8dError, write};
+use crate::r8d::{Described, R8dError, describe, write};
 use crate::rules::NoLookup;
 
 type Read = Result<(Table, Notes), Error>;
@@ -184,4 +184,56 @@ fn no_table_is_read_from_another_file() {
     assert_eq!(**e, R8dError::Checksum(Some("column `id`".into())));
     // The damaged column is not read.
     assert!(read(bytes, Some(&["w"]), &docs).is_ok());
+}
+
+/// The descriptor of `x`, of its type in `docs`.
+fn descriptor(x: &Table, docs: &Snapshot) -> Descriptor {
+    let made = describe(OwnedView::new(x), x.type_name(), docs, 1);
+    let Described { descriptor, .. } = made.unwrap();
+    descriptor
+}
+
+/// The table that `d` describes, of the cells and the names of `x`.
+fn of_cells(d: &Descriptor, x: &Table, docs: &Snapshot) -> Read {
+    let names: Vec<&str> = x.names().iter().collect();
+    let columns = x.columns().to_vec();
+    Table::from_descriptor(d, &names, x.rows(), columns, docs, &Settings::default())
+}
+
+/// The cells with the descriptor of a table give the table, with its type, its
+/// facts, and its rules.
+#[test]
+fn a_descriptor_gives_the_table_that_it_describes() {
+    let docs = types(100);
+    for x in [every_kind(0), every_kind(50), dose(&docs, &[5.0, 6.0])] {
+        let (y, notes) = of_cells(&descriptor(&x, &docs), &x, &docs).unwrap();
+        assert_eq!(notes, Notes::default());
+        assert_eq!((y.type_name(), y.metadata()), (x.type_name(), x.metadata()));
+        assert_eq!(file(&y, &docs), file(&x, &docs));
+    }
+    // Without a registered type, the descriptor's own.
+    let x = dose(&docs, &[5.0]);
+    let (y, _) = of_cells(&descriptor(&x, &docs), &x, &Snapshot::default()).unwrap();
+    assert_eq!(y.table_type().hash(), x.table_type().hash());
+}
+
+/// Other cells, another number of rows, and other names than those described are
+/// refused, and so is a described table that is not valid.
+#[test]
+fn a_descriptor_refuses_other_cells() {
+    let docs = types(100);
+    let d = descriptor(&dose(&docs, &[5.0, 6.0]), &docs);
+    for (x, code) in [
+        (dose(&docs, &[5.0, 7.0]), "descriptor_cells"),
+        (dose(&docs, &[5.0]), "descriptor_rows"),
+        (every_kind(2), "descriptor_columns"),
+    ] {
+        assert_eq!(of_cells(&d, &x, &docs).unwrap_err().code(), code);
+    }
+    let x = dose(&docs, &[5.0, 500.0]);
+    let refused = of_cells(&descriptor(&x, &docs), &x, &docs).unwrap_err();
+    assert!(
+        matches!(refused.why(), TableError::Invalid(_)),
+        "{refused:?}"
+    );
 }

@@ -759,6 +759,11 @@ impl Session {
         };
         let l = literal(l).expect("a constant");
         let Some(ty) = p.ty() else {
+            // The one constant whose declaration states no type.
+            let is_choice = matches!(l, Literal::Logical(_) | Literal::Character(_));
+            if name == "descriptor" && !is_choice {
+                return Err(refuse::not_a_descriptor(at, value.text()));
+            }
             return Ok(Given::Literal(l));
         };
         let declarations = &*self.declarations;

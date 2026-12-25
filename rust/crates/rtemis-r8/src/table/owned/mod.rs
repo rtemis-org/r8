@@ -11,7 +11,8 @@
 //!   messages, under the [`Settings`] of a call that reads any. Each reads the [`TableType`] that the table holds, and
 //!   [`Table::with_registered_type()`] gives a table the registered one;
 //! - [`Table::from_file()`]: the table of a `.r8d` file, which
-//!   [`Table::write_file()`] writes;
+//!   [`Table::write_file()`] writes, and [`Table::from_descriptor()`]: that of a
+//!   table file with a descriptor;
 //! - `==` and [`Table::content_hash()`]: tables compared as values;
 //! - [`OwnedColumn`]: a column of any kind, which [`ColumnBuilder`] makes cell
 //!   by cell;

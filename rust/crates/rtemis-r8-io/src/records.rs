@@ -375,7 +375,11 @@ impl Refusal for IoRefusal {
                 format!("no {} for a Parquet file", s.name(argument))
             }
             IoRefusal::DescriptorOption { argument, .. } => {
-                format!("no {}, or `descriptor = FALSE`", s.name(argument))
+                format!(
+                    "no {}, or `descriptor = {}`",
+                    s.name(argument),
+                    s.call(&CallExpr::Logical(false))
+                )
             }
             IoRefusal::DescriptorDelimiter { .. } => {
                 "the delimiter of the format, or `descriptor = FALSE`".to_string()
@@ -774,13 +778,6 @@ pub enum FileState {
         /// The file's name.
         file: String,
     },
-    /// A file that has a descriptor, given to a reader that reads none.
-    Described {
-        /// The file's name.
-        file: String,
-        /// The name of the `.r8h` file, or `None` for the key `r8` of the file.
-        descriptor: Option<String>,
-    },
     /// A gzip stream that is damaged or cut.
     NotDecompressed {
         /// The file's name.
@@ -828,8 +825,7 @@ impl Condition for FileState {
             FileState::Missing { .. } => "file_missing",
             FileState::Unreadable { .. }
             | FileState::ParquetLeftOut { .. }
-            | FileState::Compressed { .. }
-            | FileState::Described { .. } => "file_unreadable",
+            | FileState::Compressed { .. } => "file_unreadable",
             FileState::NotDecompressed { .. } => "file_not_decompressed",
             FileState::HeaderUnnamed { .. } => "header_unnamed",
             FileState::HeaderRepeated { .. } => "header_repeated",
@@ -853,15 +849,6 @@ impl Condition for FileState {
             }
             FileState::Compressed { file } => {
                 format!("`{file}` is compressed, and was not read.")
-            }
-            FileState::Described { file, descriptor } => {
-                let descriptor = match descriptor {
-                    Some(d) => format!("the file `{d}` beside it"),
-                    None => "the key `r8` of the file".to_string(),
-                };
-                format!(
-                    "`{file}` was not read: its descriptor, {descriptor}, states the types of its columns, which would be lost."
-                )
             }
             FileState::NotDecompressed { file, why } => {
                 format!("`{file}` does not decompress: {why}.")
@@ -905,12 +892,8 @@ impl Condition for FileState {
             }
         }
     }
-    fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
+    fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
         match self {
-            FileState::Described { .. } => vec![Suggestion::words(format!(
-                "descriptor = {} in the call reads the cells alone, without the types, the units, and the rules that an earlier write stored",
-                s.call(&CallExpr::Logical(false))
-            ))],
             FileState::Compressed { .. } => vec![Suggestion::words(
                 "decompress the file, such as with gunzip, and read the file that it gives",
             )],
@@ -1150,10 +1133,6 @@ mod tests {
                 why: "w".into(),
             },
             FileState::Compressed { file: "f".into() },
-            FileState::Described {
-                file: "f".into(),
-                descriptor: None,
-            },
             FileState::HeaderUnnamed {
                 file: "f".into(),
                 column: 2,
@@ -1202,7 +1181,6 @@ mod tests {
                 | FileState::Unreadable { .. }
                 | FileState::ParquetLeftOut { .. }
                 | FileState::Compressed { .. }
-                | FileState::Described { .. }
                 | FileState::NotDecompressed { .. }
                 | FileState::HeaderUnnamed { .. }
                 | FileState::HeaderRepeated { .. }

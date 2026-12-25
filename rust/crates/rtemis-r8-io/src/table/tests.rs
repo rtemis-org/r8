@@ -6,6 +6,7 @@ use rtemis_r8::memory::MemoryLimit;
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::problem::{Neutral, ValuesHidden};
 use rtemis_r8::registry::Registry;
+use rtemis_r8::table::owned::OwnedView;
 
 use super::*;
 
@@ -258,27 +259,113 @@ fn what_a_read_refuses() {
     assert!(refused.is_out_of_memory());
 }
 
-/// A file with a descriptor is refused, since its types would be lost, unless the
-/// call leaves the descriptor out.
+/// A table of `t::Labs` in the file `name` of `dir`, with its descriptor beside it, and
+/// the path.
+fn described(dir: &Dir, name: &str) -> (Table, PathBuf) {
+    let path = dir.file("source.csv", "id,crp,site\na,0.5,a\nNA,,b\n");
+    let (x, _) = read(&path, Some(&labs(true)), options()).unwrap();
+    let path = dir.0.join(name);
+    write_table(&x, &path, &WriteTableOptions::default()).unwrap();
+    dir.file(&format!("{name}.r8h"), descriptor(&x));
+    (x, path)
+}
+
+/// The descriptor of `x`.
+fn descriptor(x: &Table) -> Vec<u8> {
+    let view = OwnedView::new(x);
+    let made = r8d::describe(view, x.type_name(), x.table_type(), 1);
+    made.unwrap().bytes
+}
+
+/// A file with a descriptor gives the table that was written, and the message names the
+/// descriptor; the cells alone give a raven.
 #[test]
-fn a_file_with_a_descriptor_is_refused_unless_it_is_left_out() {
+fn a_file_with_a_descriptor_is_the_table_that_it_describes() {
     let dir = Dir::new("described");
-    let path = dir.file("x.csv", "a\n1\n");
-    dir.file("x.csv.r8h", "");
-    let refused = read(&path, None, options()).unwrap_err();
-    assert_eq!(refused.code(), "file_unreadable");
-    let text = format!("{refused:#}");
+    for name in ["x.csv", "x.tsv"] {
+        let (x, path) = described(&dir, name);
+        let (y, notes) = read(&path, None, options()).unwrap();
+        assert_eq!(y.type_name().to_string(), "t::Labs");
+        assert_eq!(descriptor(&y), descriptor(&x));
+        let said = notes.diagnostics(&Neutral);
+        assert_eq!(said.len(), 1);
+        let by = format!("{name} as t::Labs by its descriptor");
+        assert!(said[0].headline.contains(&by), "{}", said[0].headline);
+        let (y, notes) = read(&path, None, options().descriptor(false)).unwrap();
+        assert!(y.table_type().is_raven() && notes.diagnostics(&Neutral).is_empty());
+        // Its own type, and a descriptor at another place.
+        read(&path, Some(&labs(true)), options()).unwrap();
+        let held = dir.file("held.r8h", descriptor(&x));
+        std::fs::remove_file(dir.0.join(format!("{name}.r8h"))).unwrap();
+        let o = options().descriptor_file(held.to_str().unwrap());
+        assert!(!read(&path, None, o).unwrap().0.table_type().is_raven());
+    }
+}
+
+/// A Parquet file holds its descriptor under a key.
+#[cfg(feature = "parquet")]
+#[test]
+fn a_parquet_file_is_read_by_the_descriptor_of_its_key() {
+    use crate::parquet::{Column, write_parquet};
+    let dir = Dir::new("key");
+    let path = dir.file("source.csv", "n\n1\n2\n");
+    let (x, _) = read(&path, None, options()).unwrap();
+    let key = rtemis_r8::access::base64_encode(&descriptor(&x));
+    let write = |name: &str, cells: &[i32]| {
+        let path = dir.0.join(name);
+        let mut file = std::fs::File::create(&path).unwrap();
+        let columns = [Column::Integer(cells)];
+        write_parquet(&mut file, &["n"], &columns, 2, &[("r8", &key)]).unwrap();
+        path
+    };
+    let (y, notes) = read(&write("x.parquet", &[1, 2]), None, options()).unwrap();
+    assert_eq!(descriptor(&y), descriptor(&x));
+    let said = notes.diagnostics(&Neutral);
     assert!(
-        text.contains("x.csv.r8h") && text.contains("descriptor = "),
-        "{text}"
+        said[0]
+            .headline
+            .contains("a raven by the descriptor in its key")
     );
-    assert_eq!(
-        read(&path, None, options().descriptor(false))
-            .unwrap()
-            .0
-            .rows(),
-        1
-    );
+    let other = write("y.parquet", &[1, 3]);
+    let refused = read(&other, None, options()).unwrap_err();
+    assert_eq!(refused.code(), "descriptor_cells");
+    assert!(read(&other, None, options().descriptor(false)).is_ok());
+}
+
+/// A file that changed after its descriptor, a descriptor that is none, an option of
+/// the cells, and another type are refused, each with the read of the cells alone.
+#[test]
+fn a_file_that_its_descriptor_does_not_describe_is_refused() {
+    let dir = Dir::new("differs");
+    let (_, path) = described(&dir, "x.csv");
+    let refused = |ty: Option<&TableType>, o| {
+        let e = read(&path, ty, o).unwrap_err();
+        let text = format!("{e:#}");
+        assert!(text.contains("descriptor = "), "{text}");
+        e.code().to_string()
+    };
+    for o in [
+        options().delimiter(","),
+        options().time_zone("UTC"),
+        options().infer_types(InferTypes::Strict),
+        options().na_strings(["-"]),
+    ] {
+        assert_eq!(refused(None, o), "descriptor_option");
+    }
+    assert_eq!(refused(Some(&labs(false)), options()), "descriptor_type");
+    for (text, code) in [
+        ("id,crp,site\na,0.6,a\n,,b\n", "descriptor_cells"),
+        ("id,crp,site\na,high,a\n,,b\n", "descriptor_cells"),
+        ("id,crp,site\na,0.5,a\n", "descriptor_rows"),
+        ("id,crp\na,0.5\n,\n", "descriptor_columns"),
+    ] {
+        dir.file("x.csv", text);
+        assert_eq!(refused(None, options()), code);
+    }
+    dir.file("x.csv.r8h", "none");
+    assert_eq!(refused(None, options()), "descriptor_magic");
+    let missing = read(&path, None, options().descriptor_file("gone.r8h")).unwrap_err();
+    assert_eq!(missing.code(), "file_missing");
 }
 
 /// The types that samples decide are stated, with the texts that became missing.
