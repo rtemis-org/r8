@@ -230,8 +230,9 @@ pub(crate) fn refused_parts(
 /// @param call List: The call, as `function_call()` observes it.
 /// @param reader List: The helpers that `param_reader()` gives.
 /// @return List: `qname`, the function's qualified name; `namespace`; `params`,
-///   an `r8_params`; and `rust`, whether the body is in the package's Rust
-///   code; or the first refusal, as an `r8_refused` list or the condition that
+///   an `r8_params`; `rust`, whether the body is in the package's Rust code;
+///   and `digest`, the declaration's own digest, which the closure holds; or
+///   the first refusal, as an `r8_refused` list or the condition that
 ///   R raised at it, or the interrupt that ended the reading of the types.
 /// @keywords internal
 /// @noRd
@@ -272,6 +273,7 @@ fn r8_new_function(call: Robj, reader: Robj) -> extendr_api::Result<Robj> {
         unreachable!()
     };
     let positional = built.decl.positional;
+    let digest = rtemis_r8::identity::function_own_digest(&built.decl).hex();
     let refusal =
         crate::declare::declare_function_for(&name.namespace, &package, built.decl, snapshot)?;
     if !is_null(unsafe { refusal.get() }) {
@@ -282,7 +284,8 @@ fn r8_new_function(call: Robj, reader: Robj) -> extendr_api::Result<Robj> {
         qname = qname,
         namespace = name.namespace.to_string(),
         params = params_list(&c, boundary),
-        rust = in_rust
+        rust = in_rust,
+        digest = digest
     )
     .into())
 }

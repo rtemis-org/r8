@@ -183,7 +183,7 @@ test_that("the check of a result wraps the value, and the body runs as written",
   expect_identical(b[[2L]], quote(y <- numeric(length(x))))
   expect_identical(b[[3L]][[1L]], as.name("for"))
   expect_identical(b[[4L]][[1L]], as.name(".Call"))
-  expect_identical(b[[4L]][[4L]], quote(y))
+  expect_identical(b[[4L]][[5L]], quote(y))
   # The check of the arguments takes the frame as a closure made and bound in
   # it, without a source reference.
   expect_identical(
@@ -1427,4 +1427,129 @@ test_that("the reader of parameters reads every form of a parameter", {
     }),
     class = "r8_error_param_arg_positional"
   )
+})
+
+test_that("a function whose declaration another has replaced is refused, before its body runs", {
+  ran <- 0L
+  scaled <- function(max = 10, default = 1, by = 2, d = "", ...) {
+    fn <- eval(bquote(function(x = arg(type_double(max = .(max)), .(default))) {
+      ran <<- ran + 1L
+      x * .(by)
+    }))
+    given <- list("scaled", fn, description = d, ...)
+    declare_in("fn_again", do.call(new_function, given))
+  }
+  refused <- function(call) {
+    before <- ran
+    e <- expect_error(call, class = "r8_error_function_declared_again")
+    expect_match(conditionMessage(e), "`fn_again::scaled()`", fixed = TRUE)
+    expect_identical(ran, before)
+  }
+  first <- scaled()
+  expect_identical(first(4), 8)
+  # The same declaration again, another description, and another body: each
+  # object runs its own body.
+  again <- scaled()
+  described <- scaled(d = "Scales.")
+  body <- scaled(by = 3)
+  expect_identical(first(4), 8)
+  expect_identical(again(4), 8)
+  expect_identical(described(4), 8)
+  expect_identical(body(4), 12)
+  # Another bound, default, rule, and return type.
+  others <- list(
+    function() scaled(max = 100),
+    function() scaled(default = 2),
+    function() scaled(rules = list(rule(x > 0))),
+    function() scaled(return_type = type_double())
+  )
+  for (other in others) {
+    now <- other()
+    refused(first(4))
+    expect_identical(now(4), 8)
+    scaled()
+    refused(now(4))
+    expect_identical(first(4), 8)
+  }
+})
+
+test_that("a function with a return type alone is refused before its body runs", {
+  ran <- FALSE
+  one <- function(type) {
+    declare_in("fn_again", {
+      new_function(
+        "one",
+        function() {
+          ran <<- TRUE
+          1
+        },
+        return_type = type
+      )
+    })
+  }
+  first <- one(type_double())
+  one(type_double(max = 5))
+  expect_error(first(), class = "r8_error_function_declared_again")
+  expect_false(ran)
+})
+
+test_that("a type declared again leaves the functions that name it", {
+  held <- declare_in("fn_again", {
+    P <- new_struct("P", fields = list(a = type_double()))
+    new_function("held", function(p = arg(P)) p$a)
+  })
+  P <- declare_in("fn_again", {
+    new_struct("P", fields = list(a = type_double(), b = type_double()))
+  })
+  expect_identical(held(P(a = 1, b = 2)), 1)
+})
+
+test_that("a table function refuses the calls of a function declared again", {
+  doubled <- function(max) {
+    declare_in("fn_again", {
+      new_function(
+        "doubled",
+        eval(bquote(
+          function(v = arg(type_vec(type_double(max = .(max))))) sum(v) * 2
+        )),
+        return_type = type_double()
+      )
+    })
+  }
+  x <- r8to_raven(data.frame(v = c(1, 2)))
+  old <- doubled(10)
+  expect_identical(ran_in_r(r8map(x, calc(old(each("v")))))$v, 6)
+  now <- doubled(100)
+  e <- expect_error(r8map(x, calc(old(each("v")))), class = "r8_error")
+  expect_match(
+    conditionMessage(e),
+    "is not the current `fn_again::doubled()`",
+    fixed = TRUE
+  )
+  expect_identical(ran_in_r(r8map(x, calc(now(each("v")))))$v, 6)
+})
+
+test_that("a compiled body is refused under the digest of another declaration", {
+  # R8's own functions have compiled bodies, whose call holds the digest.
+  old <- select_names
+  at <- which(vapply(as.list(body(old)), is.character, NA))
+  expect_length(at, 1L)
+  expect_identical(body(old)[[at]], attr(old, "r8_digest"))
+  body(old)[[at]] <- strrep("0", 64L)
+  expect_error(
+    old(data.frame(a = 1), "a"),
+    class = "r8_error_function_declared_again"
+  )
+})
+
+test_that("a method of implement() declared again runs, since dispatch finds it", {
+  out <- declare_in("fn_again", {
+    S <- new_struct("S", fields = list(a = type_double()))
+    size <- generic("size", params(x, k = arg(type_double(max = 10), 1)))
+    implement(size, S) <- function(x, k) x$a * k
+    before <- size(S(a = 2), 3)
+    implement(size, S) <- function(x, k) x$a * k + 1
+    c(before, size(S(a = 2), 3))
+  })
+  expect_identical(out, c(6, 7))
 })

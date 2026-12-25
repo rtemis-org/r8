@@ -432,15 +432,15 @@ messages! {
         }
     );
 
-    /// A typed function is called whose name another declaration has taken, and
-    /// one of the two declarations alone has guarantees, which the call would
-    /// leave unchecked.
+    /// A typed function is called whose name another declaration has taken,
+    /// and the two differ in more than their descriptions and bodies, so that
+    /// the call would check the other declaration's types and rules.
     FunctionDeclaredAgain = "function_declared_again" {
         /// The function's qualified name.
         key_text: String,
     }
     |m, _s| format!(
-        "This function is of an earlier declaration of `{}()`: the last declaration and this one differ in having `ensures`, so a call cannot check the guarantees; call the function that the last declaration gives.",
+        "This function is not the current `{}()`: a later declaration of that name changed its arguments, its return type, or its rules. Call the function that the last declaration returned, or declare this one again.",
         m.key_text
     );
 

@@ -73,8 +73,8 @@ unregistered_function_abort <- function(key) {
 # %% declared_again_abort ----
 #' Signal that a typed function is of an earlier declaration of its name
 #'
-#' One of the two declarations alone has guarantees, which the function's closure
-#' checks or leaves (`make_function()`).
+#' The registered declaration of the name has another digest than the one that
+#' the function's closure holds (`make_function()`).
 #'
 #' @param key Character: The function's qualified name.
 #' @param ... Not used.

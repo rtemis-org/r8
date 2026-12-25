@@ -654,3 +654,36 @@ test_that("a write refuses values of one struct with two lists of ancestors", {
   )
   expect_false(file.exists(file))
 })
+
+scenario(
+  "C13",
+  "a saved typed function checks its own declaration, or is refused",
+  situation = "A user saves typed functions declared at the console, and reads them in a session that has not declared them, and then declares one of them with another bound.",
+  risk = "The saved function checks its argument against the bound of the other declaration and runs its own body.",
+  result = "The saved functions register their declarations and run; after the other declaration, the saved function is refused.",
+  how = "installed",
+  code = {
+    file <- tempfile(fileext = ".rds")
+    on.exit(unlink(file))
+    saved <- declare_in("fn_saved", {
+      list(
+        new_function("typed", function(x = arg(type_double(max = 10))) x),
+        new_function("returns", function(x) x, return_type = type_double())
+      )
+    })
+    saveRDS(saved, file)
+    out <- said(
+      NULL,
+      c(
+        sprintf("f <- readRDS(%s)", deparse(file)),
+        "library(R8)",
+        "say('carried', c(f[[1]](4), f[[2]](4)))",
+        "options(r8.namespace = 'fn_saved')",
+        "g <- new_function('typed', function(x = arg(type_double(max = 5))) x)",
+        "say('other', tryCatch(f[[1]](4), r8_error_function_declared_again = function(e) 'refused'))",
+        "say('current', g(4))"
+      )
+    )
+    expect_said(out, carried = "^4 4$", other = "^refused$", current = "^4$")
+  }
+)

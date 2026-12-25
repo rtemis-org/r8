@@ -173,6 +173,7 @@ new_function <- function(
     rules = rules,
     return_type = return_type,
     rust = declared[["rust"]],
+    digest = declared[["digest"]],
     ensures = ensures
   )
   record <- r8_function_record(qname)
@@ -342,10 +343,19 @@ function_info <- function(f) {
 #' With guarantees, the statement `.r8_kept <- .Call(keep, ...)` follows the
 #' check, in the block of the body, and holds what the guarantees read of the
 #' arguments, which a function or a formula that the body makes keeps with its
-#' frame; the routine `check` takes `TRUE`, by which it refuses the function where
-#' another declaration without guarantees has its name; the routine `ensured` takes
-#' the place of `value`, and checks the guarantees over it. The block of the body
-#' stays the statement after the check, which `companion()` replaces.
+#' frame; the routine `ensured` takes the place of `value`, and checks the
+#' guarantees over it. The block of the body stays the statement after the check,
+#' which `companion()` replaces.
+#'
+#' Each routine takes `digest`, a constant of the body, and refuses the function
+#' where the registered declaration of its name has another digest
+#' (`function_declared_again`): the routines read the types, the rules, and the
+#' guarantees from the registry, and the closure holds the defaults and the body
+#' of its own declaration. An identical declaration, and one that differs in
+#' descriptions or in the body alone, has the same digest, so the call runs the
+#' closure's own body. A function without types and rules calls no routine and
+#' is not refused. The attribute `r8_digest` holds the digest for a table function, which
+#' checks the arguments of the calls itself.
 #'
 #' The routines take the frame as a closure made in it (`frame_closure()`), and a
 #' typed function passes no dispatch cache. A body whose first statement refuses
@@ -369,6 +379,8 @@ function_info <- function(f) {
 #'   arguments.
 #' @param return_type Its return type, or `NULL`.
 #' @param rust Logical: Whether the body is in Rust.
+#' @param digest Character: The declaration's own digest, as `r8_new_function()`
+#'   gives it.
 #' @param ensures List: Its guarantees, which a function with a return type alone
 #'   has.
 #'
@@ -383,6 +395,7 @@ make_function <- function(
   rules,
   return_type,
   rust,
+  digest,
   ensures = list()
 ) {
   ns <- asNamespace("R8")
@@ -398,7 +411,7 @@ make_function <- function(
       at(".r8_c_native"),
       frame_closure(),
       key,
-      NULL
+      digest
     ))
     guard <- if (isTRUE(p[["closed"]])) dots_guard(fn)
     if (!is.null(guard)) {
@@ -410,13 +423,15 @@ make_function <- function(
       class = c("r8_function", "function"),
       r8_function = qname,
       r8_source = fn,
+      r8_digest = digest,
       r8_body = "rust"
     ))
   }
   is_typed <- !vapply(p[["types"]], is.null, NA)
   ensured <- length(ensures) > 0L
-  # The routine `check` registers the function's signature, which `keep` reads.
-  typed <- any(is_typed) || length(rules) > 0L || ensured
+  # The routine `check` registers the declaration that the function carries, which
+  # `keep` and `value` read, and refuses another's before the body runs.
+  typed <- any(is_typed) || length(rules) > 0L || !is.null(return_type)
   body <- body(fn)
   # The refusal of the entries of `...` stays the first statement, before the
   # check, so that it precedes the evaluation of every argument.
@@ -434,12 +449,13 @@ make_function <- function(
           quote(.Call),
           at(".r8_c_ensured"),
           key,
+          digest,
           quote(.r8_kept),
           e
         ))
       }
     } else {
-      function(e) as.call(list(quote(.Call), at(".r8_c_value"), key, e))
+      function(e) as.call(list(quote(.Call), at(".r8_c_value"), key, digest, e))
     }
     checked <- result_check(fn, p[["names"]][is_typed], value)
     body <- add_value_check(
@@ -452,7 +468,13 @@ make_function <- function(
     keep <- call(
       "<-",
       quote(.r8_kept),
-      as.call(list(quote(.Call), at(".r8_c_keep"), frame_closure(), key))
+      as.call(list(
+        quote(.Call),
+        at(".r8_c_keep"),
+        frame_closure(),
+        key,
+        digest
+      ))
     )
     body <- call("{", keep, body)
     prechecked <- call("{", keep, prechecked)
@@ -463,7 +485,7 @@ make_function <- function(
       at(".r8_c_check"),
       frame_closure(),
       key,
-      if (ensured) TRUE
+      digest
     ))
     body <- call("{", check, body)
   }
@@ -482,6 +504,7 @@ make_function <- function(
     class = c("r8_function", "function"),
     r8_function = qname,
     r8_source = fn,
+    r8_digest = digest,
     r8_prechecked = as.function(
       c(p[["formals"]], prechecked),
       envir = environment(fn)

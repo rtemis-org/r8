@@ -1230,8 +1230,8 @@ pub(crate) fn own_generic(q: &str) -> Option<&'static str> {
 /// namespace, as R makes them.
 ///
 /// @return List by the functions' names: `qname`, the qualified name;
-///   `params`, the parameters (`own_params()`); and `dry_run` and `explain`,
-///   whether the body has the companion.
+///   `params`, the parameters (`own_params()`); `digest`, the declaration's
+///   own digest; and `dry_run` and `explain`, whether the body has the companion.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -1248,6 +1248,7 @@ fn r8_own_functions() -> Result<Robj> {
         out.push(list!(
             qname = q,
             params = params,
+            digest = rtemis_r8::identity::function_own_digest(f).hex(),
             dry_run = has(|r| r.dry_run),
             explain = has(|r| r.explain)
         ));

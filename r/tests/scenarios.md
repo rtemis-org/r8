@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 111 files of 1468 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 111 files of 1474 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -37,7 +37,7 @@ What each feature does, in 111 files of 1468 tests. The runtime has its own test
 | `test-127-replacement.R` | Generics that replace a part of a value, such as label(x) <- "a". | 10 |
 | `test-128-host.R` | Methods for classes of R, such as data.frame, matrix, and lm. | 33 |
 | `test-129-standard.R` | The standard traits: the text of a value (Display, Debug, and Print), order (PartialOrd), dimensions (Shape), and conversion (From). | 21 |
-| `test-130-functions.R` | Typed functions: new_function(), the check of arguments and results in the function's own frame, rules over parameters, and the declaration. | 33 |
+| `test-130-functions.R` | Typed functions: new_function(), the check of arguments and results in the function's own frame, rules over parameters, and the declaration. | 39 |
 | `test-131-format.R` | How types, fields, rules, and the other objects of a declaration print. | 15 |
 | `test-132-text.R` | The text of values at the console: the layout of a value without a method of its own, colors, and the output types. | 17 |
 | `test-133-integrate.R` | The text of values in documents and notebooks: knitr, repr, and pillar. | 6 |
@@ -122,7 +122,7 @@ What each feature does, in 111 files of 1468 tests. The runtime has its own test
 
 ## Scenarios
 
-What happens to a user: 163 scenarios, of which 1 is open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.
+What happens to a user: 164 scenarios, of which 1 is open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.
 
 ### A. One session: a user declares a type again at the console
 
@@ -194,6 +194,7 @@ What happens to a user: 163 scenarios, of which 1 is open, since what R8 is to d
 | C10 | a value of a struct written as an R8 data file reads back the same | A user saves a value of a package's struct, which holds scalars, vectors, maps, matrices, enum values, nested structs, a semi-structured value, and a table, with `r8write()`, and reads it in a later session with `r8read()`. | A field comes back of another class or storage, a map in another order, a matrix without its names, or a nested value or an enum value without its type or its variant. | The value reads back `identical()` to the value written, and a file written again from it holds the same bytes. | one session |
 | C11 | a struct written under an earlier declaration reads as a value made under it | A user writes a value of a package's struct with `r8write()`; the package then adds a field with a default to the struct, and the user reads the file. | The fields are read under the new declaration, which they were not written under, and a value without the new field passes as one of the new struct. | The value is made under the declaration that the file holds, as `readRDS()` gives a saved value; the message of the read says so, and `r8update()` converts it. | one session |
 | C12 | values of types that two files declare differently read and write again, whichever file was read first | A user reads two `.r8d` files written under two declarations of a package's enum, each holding its value in a `type_dyn()` field, while the session holds a third declaration, and writes each value again. | The second value is written under the declarations of the first file read, and its enum value is refused or written under the other declaration's variants. | Each value is made under the declarations of its own file, and writes again and reads back `identical()` to the value read. | one session |
+| C13 | a saved typed function checks its own declaration, or is refused | A user saves typed functions declared at the console, and reads them in a session that has not declared them, and then declares one of them with another bound. | The saved function checks its argument against the bound of the other declaration and runs its own body. | The saved functions register their declarations and run; after the other declaration, the saved function is refused. | installed packages |
 
 ### D. Two packages, both current: one uses the types of the other
 

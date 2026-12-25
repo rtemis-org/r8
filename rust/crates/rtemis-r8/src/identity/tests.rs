@@ -264,6 +264,49 @@ fn a_function_hash_excludes_descriptions_and_reads_its_types() {
     assert_ne!(function_hash(&bare, &docs), function_hash(&bare, &NoLookup));
 }
 
+/// The own digest of a function that sets each kind of member. An installed
+/// package holds the digests of its functions, so a change of this value
+/// refuses every call of them: it belongs to a new minor version.
+#[test]
+fn a_functions_own_digest_is_pinned() {
+    let f = function(
+        json!({"name": "f", "version": 2, "positional": 1, "params": [
+        {"name": "x", "type": {"kind": "vec", "element": {"kind": "double", "min": 0}},
+         "description": "Values."},
+        {"name": "t", "type": {"kind": "table", "columns": [
+            {"name": "a", "type": {"kind": "integer"}}],
+            "rules": [{"invariant": {">": [{"val": ["a"]}, 0]}, "description": "Positive."}]}},
+        {"name": "p", "type": {"kind": "named", "name": "p::P"}},
+        {"name": "n", "type": {"kind": "integer", "max": 10}, "default": 1},
+        "z"],
+        "return_type": {"kind": "double"},
+        "rules": [{"invariant": {">": [{"val": ["n"]}, 0]}, "id": "N", "description": "One."}],
+        "ensures": [{"invariant": {">=": [{"val": [".result"]}, 0]}}]}),
+    );
+    assert_eq!(
+        function_own_digest(&f).hex(),
+        "03b3bf15864366b315dea1cf0b7fc2cceb2eb9d7f711f3ed86b5b78cc158faef"
+    );
+}
+
+/// A function's own digest leaves out every description, that of a rule and
+/// of a rule of a table among its types included, and the declarations of
+/// the types that it names; every other member enters it.
+#[test]
+fn a_functions_own_digest_reads_what_a_call_reads() {
+    let f = |d: &str, max: i32, id: &str| {
+        let rule = json!({"invariant": {">": [{"val": ["n"]}, 0]}, "id": id, "description": d});
+        let column = json!({"name": "n", "type": {"kind": "integer"}, "description": d});
+        function_own_digest(&function(json!({"name": "f", "description": d, "params": [
+            {"name": "n", "type": {"kind": "integer", "max": max}, "description": d},
+            {"name": "t", "type": {"kind": "table", "columns": [column], "rules": [rule]}}
+        ], "rules": [rule], "return_type": {"kind": "integer"}, "ensures": [rule]})))
+    };
+    assert_eq!(f("a", 10, "N"), f("b", 10, "N"));
+    assert_ne!(f("a", 10, "N"), f("a", 100, "N"));
+    assert_ne!(f("a", 10, "N"), f("a", 10, "M"));
+}
+
 /// A guarantee is part of a function's and of a trait's identity, and the
 /// same expression as a rule and as a guarantee gives two hashes.
 #[test]

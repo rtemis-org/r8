@@ -44,6 +44,7 @@ use rtemis_r8::diagnostic::dispatch::{TABULAR, position_text};
 use rtemis_r8::diagnostic::problems::{
     GivenArgument, SiteSuggestion, argument_suggestions, rule_suggestions,
 };
+use rtemis_r8::identity::function_own_digest;
 use rtemis_r8::ir::{
     ClassSystem, DoubleType, FieldDef, FieldType, IntegerType, ParamDef, ReturnType, RuleDef,
     TypeRef,
@@ -72,10 +73,10 @@ const TO_INTEGER: c_int = 2;
 const TO_DOUBLE: c_int = 3;
 /// A result whose type is `Self`, which `view.c` tests.
 const SELF: c_int = 4;
-/// The function has guarantees that the caller does not check.
-const ENSURES: c_int = 5;
 /// No signature: the trait is not registered, or the signature changed.
 const ABSENT: c_int = -1;
+/// The function called is of another declaration than the registered one.
+const REDECLARED: c_int = -2;
 
 /// The test of one field type.
 enum Test {
@@ -621,6 +622,23 @@ struct Signature {
     held: SEXP,
     /// The guarantees of a function, `None` for one without `ensures`.
     ensured: Option<std::sync::Arc<crate::guarantees::Ensured>>,
+    /// The digits of a function's own digest
+    /// (`rtemis_r8::identity::function_own_digest()`), `None` for a method.
+    digest: Option<String>,
+}
+
+impl Signature {
+    /// Whether `digest`, a string that a closure holds, is the registered
+    /// declaration's: the closure was made from that declaration, or from one
+    /// that differs in descriptions, in its body, or in the declarations of
+    /// the types that it names. A method, which has no digest, takes any.
+    fn is_declared_as(&self, digest: SEXP) -> bool {
+        self.digest.as_ref().is_none_or(|own| {
+            sexptype(digest) == SEXPTYPE::STRSXP
+                && xlen(digest) == 1
+                && char_bytes(unsafe { STRING_ELT(digest, 0) }) == own.as_bytes()
+        })
+    }
 }
 
 impl Signature {
@@ -746,6 +764,7 @@ fn build(key: SEXP, generation: u64) -> Option<Signature> {
         if let (false, Some(ReturnType::Type(t))) = (f.ensures.is_empty(), &f.return_type) {
             sig.ensured = Some(Ensured::of(&f.ensures, &f.rule_scope(), t, &docs));
         }
+        sig.digest = Some(function_own_digest(f).hex());
         return Some(sig);
     }
     let (q, method) = key_parts(key)?;
@@ -861,6 +880,7 @@ fn build_params(
         docs: None,
         held: unsafe { extendr_ffi::R_NilValue },
         ensured: None,
+        digest: None,
     })
 }
 
@@ -926,16 +946,19 @@ pub(crate) fn ensured(key: SEXP) -> Result<std::sync::Arc<Ensured>> {
 /// among them of the parameter whose columns its strings name (`columns_of`),
 /// or -1, to `columns_of`, and 1 for a required parameter and 0 otherwise to
 /// `required`, each of which holds `capacity`; and to `ensures` whether the
-/// function has guarantees. Gives their number,
-/// which may exceed `capacity`, or -1 without a signature.
+/// function has guarantees. Gives their number, which may exceed `capacity`;
+/// `ABSENT` without a signature; or `REDECLARED` where `digest`, the digest
+/// that the function's closure holds, is not that of the registered
+/// declaration.
 ///
 /// # Safety
 ///
-/// `key` is a symbol; `out`, `columns_of`, and `required` point at `capacity`
+/// `key` is a symbol and `digest` an R object; `out`, `columns_of`, and `required` point at `capacity`
 /// slots, and `ensures` at one.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn r8_signature_forced_params(
     key: SEXP,
+    digest: SEXP,
     out: *mut SEXP,
     columns_of: *mut c_int,
     required: *mut c_int,
@@ -946,6 +969,9 @@ pub unsafe extern "C" fn r8_signature_forced_params(
         let Some(sig) = signature(key) else {
             return ABSENT;
         };
+        if !sig.is_declared_as(digest) {
+            return REDECLARED;
+        }
         unsafe { *ensures = c_int::from(sig.ensured.is_some()) };
         let capacity = capacity.max(0) as usize;
         let params = sig.forced.iter().zip(&sig.columns_of).zip(&sig.required);
@@ -1055,25 +1081,25 @@ unsafe fn signature_test(
 
 /// Tests a result against the return type of the impl whose key's text is
 /// `tuple`, a CHARSXP, or else of the method `key`: an outcome, or `SELF` for
-/// a method that returns `Self`, or `ENSURES` for a function with guarantees where
-/// `ensured` is 0, by which the caller states that it checks none.
+/// a method that returns `Self`, or `REDECLARED` where `digest` is not that of
+/// the registered declaration of a function.
 ///
 /// # Safety
 ///
-/// `key` is a symbol and `tuple` a CHARSXP.
+/// `key` is a symbol, `tuple` a CHARSXP, and `digest` an R object.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn r8_signature_result(
     key: SEXP,
     tuple: SEXP,
     value: SEXP,
-    ensured: c_int,
+    digest: SEXP,
 ) -> c_int {
     unwound(CHECK, || {
         let Some(sig) = signature(key) else {
             return ABSENT;
         };
-        if ensured == 0 && sig.ensured.is_some() {
-            return ENSURES;
+        if !sig.is_declared_as(digest) {
+            return REDECLARED;
         }
         if !sig.narrowed.is_empty() {
             let t = char_bytes(tuple);
@@ -1453,6 +1479,12 @@ pub(crate) fn call_checks(key: SEXP) -> Option<CallChecks> {
 }
 
 impl CallChecks {
+    /// Whether the closure `f` is of the declaration whose checks these are,
+    /// by the digest in its attribute `r8_digest`.
+    pub(crate) fn are_of(&self, f: SEXP) -> bool {
+        self.0.is_declared_as(attr(f, sym_r8_digest()))
+    }
+
     /// The number of the forced parameters, which are the function's typed
     /// parameters in the order of the declaration.
     pub(crate) fn forced_count(&self) -> usize {

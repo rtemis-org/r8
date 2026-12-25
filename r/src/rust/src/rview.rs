@@ -151,6 +151,9 @@ pub(crate) fn sym_r8_storage() -> SEXP {
 pub(crate) fn sym_r8_function() -> SEXP {
     symbol!(c"r8_function")
 }
+pub(crate) fn sym_r8_digest() -> SEXP {
+    symbol!(c"r8_digest")
+}
 pub(crate) fn sym_r8_enum() -> SEXP {
     symbol!(c"r8_enum")
 }

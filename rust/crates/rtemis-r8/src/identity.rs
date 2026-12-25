@@ -126,6 +126,10 @@
 //! - The hash of a typed function is the SHA-256 of `"R8FH"`, the function,
 //!   and the set of the named types that its parameters and its return type
 //!   reach ([`function_hash`]).
+//! - A typed function's own digest is the SHA-256 of `"R8FD"` and the
+//!   function without the descriptions of its rules and guarantees, those of
+//!   the tables among its types included ([`function_own_digest`]). A named
+//!   type enters as its qualified name.
 //! - The hash of a trait is the SHA-256 of `"R8TH"` and the trait
 //!   ([`trait_hash`]).
 //! - The digest of a rule is the SHA-256 of `"R8RL"` and the rule, its ID
@@ -242,6 +246,9 @@ pub enum Strip {
 pub struct Form {
     out: Vec<u8>,
     strip: Strip,
+    /// Whether [`Strip::Declaration`] keeps the descriptions of rules, which
+    /// a function's own digest leaves out.
+    rule_descriptions: bool,
 }
 
 impl Form {
@@ -249,7 +256,11 @@ impl Form {
     pub fn new(magic: &[u8; 4], strip: Strip) -> Form {
         let mut out = Vec::with_capacity(256);
         out.extend_from_slice(magic);
-        Form { out, strip }
+        Form {
+            out,
+            strip,
+            rule_descriptions: true,
+        }
     }
 
     /// The preimage.
@@ -601,7 +612,9 @@ impl Form {
         self.option(r.when.as_ref(), Self::logic);
         if self.keeps_values() {
             self.option(r.id.as_ref().map(|i| i.as_str()), Self::str);
-            self.option(r.description.as_deref(), Self::str);
+            if self.rule_descriptions {
+                self.option(r.description.as_deref(), Self::str);
+            }
         }
     }
 
@@ -938,6 +951,26 @@ pub fn function_preimage(def: &FunctionDef, lookup: &dyn TypeLookup) -> Vec<u8> 
 /// type reach.
 pub fn function_hash(def: &FunctionDef, lookup: &dyn TypeLookup) -> Digest {
     Digest::of(&function_preimage(def, lookup))
+}
+
+/// A typed function's own digest: the SHA-256 of `"R8FD"` and what a call of
+/// the function reads of its declaration. It covers the function's name and
+/// version; its parameters in order, each with its name, type, default,
+/// `compute`, and `columns_of`; the count of its positional parameters; its
+/// return type; its rules and guarantees with their IDs; and `typed`,
+/// `stochastic`, and `on`. It leaves out every description, and a named type
+/// enters as its qualified name, so a new declaration of that type keeps the
+/// digest.
+///
+/// A host writes the digest into the function that it makes and compares it at
+/// each call with that of the registered declaration. An installed package
+/// keeps its functions while R8 changes under it, so the form of this digest
+/// is the same in every patch version of one minor version.
+pub fn function_own_digest(def: &FunctionDef) -> Digest {
+    let mut w = Form::new(b"R8FD", Strip::Declaration);
+    w.rule_descriptions = false;
+    w.function(def);
+    w.digest()
 }
 
 /// The preimage of a trait's hash.

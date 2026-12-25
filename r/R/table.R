@@ -1652,7 +1652,8 @@ bind_own_functions <- function(ns) {
       o[["params"]],
       rules = list(),
       return_type = NULL,
-      rust = TRUE
+      rust = TRUE,
+      digest = o[["digest"]]
     )
     assign(bound, f, envir = ns)
     of <- function(which) if (o[[which]]) companion(f, quote(rust()), which)
@@ -1700,7 +1701,7 @@ companion <- function(f, body, which) {
   replaced <- function(e) {
     if (in_rust && routine_called(e) == ".r8_c_native") {
       e[[2L]] <- quote(.r8_c_companion)
-      e[[5L]] <- which
+      e[[6L]] <- which
       return(e)
     }
     if (!in_rust && routine_called(e[[2L]]) == ".r8_c_check") {
