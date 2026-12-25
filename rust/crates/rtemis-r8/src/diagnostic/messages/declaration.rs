@@ -830,8 +830,8 @@ messages! {
     /// An enum's variants are not all named.
     VariantsUnnamed = "variants_unnamed" {}
     |m, s| format!(
-        "An enum has named variants: {}.",
-        named_argument(s, "Name", &call("R8::variant", &[("", elided())]))
+        "`variants` must hold at least one variant, by its name, as in `{}`.",
+        s.call(&call("list", &[("Name", call("R8::variant", &[("", elided())]))]))
     );
 
     /// `type_dyn()` is given neither a trait object nor a generic.

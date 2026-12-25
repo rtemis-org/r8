@@ -986,7 +986,7 @@ impl DeclErrorKind {
             }
             K::ColumnType { position: false } => column_types(None, None, s),
             K::DuplicateNewtype { of } => {
-                format!("`{of}` is wrapped by two variants; a value would not name its variant")
+                format!("two variants must not have the same `of`, `{of}`: a value would not name its variant")
             }
             K::NewtypeFieldIsTag { of, tag } => format!(
                 "the struct `{of}`, given as a variant, must not have a field named `{tag}`, which is the enum's tag in JSON; rename the field, or set `tag =`"
@@ -998,8 +998,8 @@ impl DeclErrorKind {
                 "required field `{tag}` must have another name, because the trait's tag is `{tag}`; rename the field, or set `tag =`"
             ),
             K::NewtypeNotStruct { of, table } => format!(
-                "`{of}` is {}; a newtype variant wraps a struct",
-                if *table { "a table" } else { "an enum" }
+                "`of` must be a struct type, not the {} `{of}`",
+                if *table { "table type" } else { "enum" }
             ),
             K::NewtypeUnknown { of, namespace } => {
                 format!("`{of}` is not declared in namespace `{namespace}`")

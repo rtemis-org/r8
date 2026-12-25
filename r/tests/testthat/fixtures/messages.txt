@@ -4038,17 +4038,17 @@ The names of `value` differ from the fields of the index. [values_names]
 ## variant_of_with_fields (error)
 class: r8_error_variant_of_with_fields r8_declaration_error r8_error error condition
 kind: declaration
-A newtype variant, `of`, holds its struct's fields; it takes no fields of its own. [variant_of_with_fields]
+`fields` must be left out where `of` is given: the variant has the fields of the struct. [variant_of_with_fields]
 
 ## variant_of_with_rules (error)
 class: r8_error_variant_of_with_rules r8_declaration_error r8_error error condition
 kind: declaration
-A newtype variant, `of`, takes its struct's rules; it takes no rules of its own. [variant_of_with_rules]
+`rules` must be left out where `of` is given: the variant has the rules of the struct. [variant_of_with_rules]
 
 ## variant_rules_without_fields (error)
 class: r8_error_variant_rules_without_fields r8_declaration_error r8_error error condition
 kind: declaration
-A variant's rules read its fields; a variant without fields takes no rules. [variant_rules_without_fields]
+`rules` must be left out of a variant without fields; give the fields that the rules read. [variant_rules_without_fields]
 
 ## warn_declaration_leaves_stale (warning)
 class: r8_warning_declaration_leaves_stale r8_stale_warning r8_warning warning condition

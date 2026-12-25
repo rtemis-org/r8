@@ -450,15 +450,15 @@ impl Message for BuildError {
             BuildError::RuleOperand { expr } => format!("A rule cannot hold {expr}."),
             BuildError::RuleCallee { expr } => format!("A rule calls a function by name: {expr}."),
             BuildError::VariantOfFields => {
-                "A newtype variant, `of`, holds its struct's fields; it takes no fields of its own."
+                "`fields` must be left out where `of` is given: the variant has the fields of the struct."
                     .to_string()
             }
             BuildError::VariantOfRules => {
-                "A newtype variant, `of`, takes its struct's rules; it takes no rules of its own."
+                "`rules` must be left out where `of` is given: the variant has the rules of the struct."
                     .to_string()
             }
             BuildError::VariantRulesWithoutFields => {
-                "A variant's rules read its fields; a variant without fields takes no rules."
+                "`rules` must be left out of a variant without fields; give the fields that the rules read."
                     .to_string()
             }
             BuildError::VariantOf => "`of` must be a struct type.".to_string(),

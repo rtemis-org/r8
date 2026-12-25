@@ -269,3 +269,45 @@ test_that("a name, a version, and a field state what each must be", {
     )
   })
 })
+
+test_that("the variants of an enum state what each takes", {
+  declare_in("varianterrors", {
+    P <- new_struct("P", fields = list(x = type_double()))
+    enum_of <- function(...) new_enum("En", variants = list(...))
+    expect_problem(
+      enum_of(),
+      paste0(
+        "`variants` must hold at least one variant, by its name, as in ",
+        "`list(Name = variant(...))`."
+      )
+    )
+    expect_problem(
+      variant(of = P, fields = list(a = type_double())),
+      paste0(
+        "`fields` must be left out where `of` is given: the variant has the ",
+        "fields of the struct."
+      )
+    )
+    expect_problem(
+      variant(of = P, rules = list(rule(x > 0))),
+      paste0(
+        "`rules` must be left out where `of` is given: the variant has the ",
+        "rules of the struct."
+      )
+    )
+    expect_problem(
+      variant(rules = list(rule(x > 0))),
+      paste0(
+        "`rules` must be left out of a variant without fields; give the fields ",
+        "that the rules read."
+      )
+    )
+    expect_problem(
+      enum_of(A = variant(of = P), B = variant(of = P)),
+      paste0(
+        "variant `B`: two variants must not have the same `of`, `varianterrors::P`: ",
+        "a value would not name its variant"
+      )
+    )
+  })
+})
