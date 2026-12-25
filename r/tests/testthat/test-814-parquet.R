@@ -271,38 +271,10 @@ test_that("a CSV date-time without an offset is the clock reading of the zone", 
   expect_match(conditionMessage(e), "\"2024-03-10 02:30:00\"", fixed = TRUE)
 })
 
-test_that("nanoparquet reads what R8 writes", {
-  skip_if_not_installed("nanoparquet")
-  x <- r8to_raven(
-    data.frame(
-      l = c(TRUE, NA),
-      i = c(1L, NA),
-      d = c(NaN, NA),
-      s = c("", NA),
-      f = factor(c("b", NA), c("a", "b")),
-      u = as.Date(c("2020-01-31", NA)),
-      t = as.POSIXct(c("2020-01-31 10:00:00.25", NA), tz = "UTC")
-    )
-  )
-  f <- tempfile(fileext = ".parquet")
-  on.exit(unlink(f))
-  r8write_table(x, f, verbosity = 0L)
-  y <- as.data.frame(nanoparquet::read_parquet(f))
-  expect_identical(y$l, c(TRUE, NA))
-  expect_identical(y$i, c(1L, NA))
-  expect_identical(y$d, c(NaN, NA))
-  expect_identical(y$s, c("", NA))
-  expect_identical(y$f, c("b", NA))
-  expect_equal(y$u, as.Date(c("2020-01-31", NA)))
-  expect_equal(as.numeric(y$t), as.numeric(x$t))
-})
-
 test_that("a string of a Parquet file is a text, and its nulls are missing", {
-  skip_if_not_installed("nanoparquet")
-  write <- getExportedValue("nanoparquet", "write_parquet")
-  f <- tempfile(fileext = ".parquet")
-  on.exit(unlink(f))
-  write(data.frame(s = c("", "NA", NA, "NULL", "x")), f)
+  # A file of nanoparquet, of the texts "", "NA", "NULL", and "x" with a null
+  # between.
+  f <- fixture("nano_texts.parquet")
   expect_identical(
     r8read_table(f, verbosity = 0L)$s,
     c("", "NA", NA, "NULL", "x")

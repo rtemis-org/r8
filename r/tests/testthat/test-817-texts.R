@@ -111,14 +111,9 @@ test_that("keep_text_in names columns of the file", {
 })
 
 test_that("a Parquet file keeps the texts of its cells", {
-  skip_if_not_installed("nanoparquet")
-  write <- getExportedValue("nanoparquet", "write_parquet")
-  f <- tempfile(fileext = ".parquet")
-  on.exit(unlink(f))
-  write(
-    data.frame(id = 1:4, crp = c("1.2", "<0.3", "-99", "2.5")),
-    f
-  )
+  # A file of nanoparquet, of the integers `id` from 1 to 4 and the texts `crp`
+  # "1.2", "<0.3", "-99", and "2.5".
+  f <- test_path("fixtures", "nano_labs.parquet")
   Labs <- new_table_type(
     "Labs",
     columns = list(

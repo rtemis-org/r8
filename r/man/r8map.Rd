@@ -165,13 +165,14 @@ m <- Raven(
   auc = c(0.81, 0.79, 0.85, 0.88),
   brier = c(0.16, 0.18, 0.14, 0.12)
 )
-r8map(m, calc(median(each())), by = "combo")
 spread <- new_function(
   "spread",
   function(x = arg(type_vec(type_double()))) max(x) - min(x),
   return_type = type_double()
 )
 r8map(m, spread, by = "combo")
+# `calc()` takes an expression, or a function called on the columns it names.
+r8map(m, calc(median(each())), by = "combo")
 r8map(m, calc(spread(each("auc"))), by = "combo")
 # A resample is the indices of its training rows; the data is a constant.
 Fold <- new_struct("Fold", fields = list(train = type_vec(type_integer())))

@@ -199,7 +199,8 @@ test_that("a refusal of a function that calls another holds the user's own call"
   )
   # r8read_table() with a type_table() written in the call: the type corrected
   # in each column with a missing value, and the rest of it as it is.
-  f <- withr::local_tempfile(fileext = ".csv")
+  f <- tempfile(fileext = ".csv")
+  on.exit(unlink(f), add = TRUE)
   writeLines(c("id,mass,crp", "1,1.5,", "4,,2"), f)
   expect_match(
     suggestion(r8read_table(

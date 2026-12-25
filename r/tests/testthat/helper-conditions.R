@@ -457,5 +457,4 @@ signal_start <- function(tests, codes) {
     where = asNamespace("R8"),
     print = FALSE
   ))
-  withr::defer(signal_end(), testthat::teardown_env())
 }

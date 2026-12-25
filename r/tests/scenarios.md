@@ -39,7 +39,7 @@ What each feature does, in 111 files of 1463 tests. The runtime has its own test
 | `test-129-standard.R` | The standard traits: the text of a value (Display, Debug, and Print), order (PartialOrd), dimensions (Shape), and conversion (From). | 21 |
 | `test-130-functions.R` | Typed functions: new_function(), the check of arguments and results in the function's own frame, rules over parameters, and the declaration. | 33 |
 | `test-131-format.R` | How types, fields, rules, and the other objects of a declaration print. | 15 |
-| `test-132-text.R` | The text of values at the console: the layout of a value without a method of its own, colors, and the output types. | 16 |
+| `test-132-text.R` | The text of values at the console: the layout of a value without a method of its own, colors, and the output types. | 17 |
 | `test-133-integrate.R` | The text of values in documents and notebooks: knitr, repr, and pillar. | 6 |
 | `test-134-conformance.R` | The same behavior of a type with fields of every kind, stored by R and by Rust. | 1 |
 | `test-135-rds.R` | Files with a checksum: `r8write_rds()` and `r8read_rds()`. | 7 |
@@ -110,7 +110,7 @@ What each feature does, in 111 files of 1463 tests. The runtime has its own test
 | `test-811-read.R` | r8read_table(): what is read, what is inferred, and what is refused. The tests of the crate rtemis-r8-io have the texts of each type. | 23 |
 | `test-812-check.R` | r8check_file(): the report of a file. | 6 |
 | `test-813-write.R` | r8write_table(): what is written reads back. | 5 |
-| `test-814-parquet.R` | Parquet files: those of other writers, typed values under a declared type, and clock readings of a time zone. | 9 |
+| `test-814-parquet.R` | Parquet files: those of other writers, typed values under a declared type, and clock readings of a time zone. | 8 |
 | `test-815-smart.R` | `"smart"`: types decided from samples, the texts that do not fit, limits, and categorical columns; the types of a table in memory and their conversion. | 22 |
 | `test-816-corpus.R` | The cases of the operation `read` of the conformance corpus at the root of the repository (`conformance/README.md`), which the crate's tests run too: a delimited text, written to a file and read, or a table in memory of character vectors, read as `r8infer()` reads one. The runner reports each case and checks its skips against `conformance/hosts.json` (`corpus_report()`). A source package has no corpus, so the test skips outside the repository. | 1 |
 | `test-817-texts.R` | The original texts of the cells that did not read as written: `keep_text_in`. | 4 |

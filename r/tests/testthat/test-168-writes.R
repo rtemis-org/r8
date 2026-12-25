@@ -977,7 +977,8 @@ test_that("x[i, j] <- value refuses a cell outside the levels that a column of t
 })
 
 test_that("a refused cell of a column of type_factor_open() states the number of its levels where values are withheld", {
-  withr::local_options(r8.show_values = FALSE)
+  op <- options(r8.show_values = FALSE)
+  on.exit(options(op))
   for (x in open_factors()) {
     e <- refuses_write(x, x[1, "g"] <- "z", "value_problems")
     expect_match(conditionMessage(e), "2 levels", fixed = TRUE)

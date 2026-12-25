@@ -444,7 +444,9 @@ test_that("each argument takes its words, and no other word of R8", {
 })
 
 test_that("a call's words are R8's under a package's mask, and where R finds none", {
-  csv <- withr::local_tempfile(lines = c("a", "1"), fileext = ".csv")
+  csv <- tempfile(fileext = ".csv")
+  on.exit(unlink(csv))
+  writeLines(c("a", "1"), csv)
   for (e in as.list(c(declarations, table_calls))) {
     e <- do.call(substitute, list(e, list(csv = csv)))
     expect_no_error(eval(bquote(attached(masks(words), .(e)))))

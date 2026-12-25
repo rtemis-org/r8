@@ -376,9 +376,10 @@ test_that("a rename to a declared name stores the column as a write stores it", 
       expect_identical(unconverted(call(verbosity = 0L)), z)
       expect_identical(r8hash(y), r8hash(z))
       expect_identical(rbind(y, z)[[name]], rep(case[[3L]], 2L))
-      file <- withr::local_tempfile(fileext = ".r8d")
+      file <- tempfile(fileext = ".r8d")
       r8write(y, file, verbosity = 0L)
       expect_identical(r8read(file, verbosity = 0L), z)
+      unlink(file)
     }
     # `x` keeps its column, and a dry run signals no message.
     expect_identical(x$other, case[[2L]])
