@@ -13,7 +13,7 @@ use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::calc::{Data, NoFunctions, compute};
 use rtemis_r8::rules::key_cells::key_columns;
 use rtemis_r8::rules::{DocumentSet, NoLookup, RowRule, TypeLookup};
-use rtemis_r8::table::join::{How, Join, MustMatch, Relationship, join};
+use rtemis_r8::table::join::{How, Join, join};
 use rtemis_r8::table::sort::order_rows;
 use serde_json::{Value, json};
 
@@ -290,17 +290,12 @@ impl Core {
         y: (Key<'_, L>, &[f64]),
         threads: usize,
     ) -> (Vec<u32>, Vec<u32>) {
-        let call = Join {
-            by: Some(&["k"]),
-            by_y: None,
-            how: How::Inner,
-            relationship: Relationship::ManyToOne,
-            must_match: MustMatch::None,
-            suffix_y: Some("_y"),
-            memory_limit: MemoryLimit::Unlimited,
-            threads,
-            ordered: None,
-        };
+        let call = Join::default()
+            .by(&["k"])
+            .how(How::Inner)
+            .suffix_y("_y")
+            .memory_limit(MemoryLimit::Unlimited)
+            .threads(threads);
         let (dx, dy) = (self.def(x.0), self.def(y.0));
         let j = join(Node::Table(x.0, x.1), dx, Node::Table(y.0, y.1), dy, &call);
         let j = j.expect("the tables join");

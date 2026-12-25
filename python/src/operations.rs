@@ -239,27 +239,24 @@ impl Table {
         let o = options;
         let settings = Settings::default().with_memory_limit(limit(o.memory_limit)?);
         let (by, by_y) = (o.by.as_deref().map(texts), o.by_y.as_deref().map(texts));
-        let call = Join {
-            by: by.as_deref(),
-            by_y: by_y.as_deref(),
-            how: option("how", o.how, How::parse, How::Left)?,
-            relationship: option(
-                "relationship",
-                o.relationship,
-                Relationship::parse,
-                Relationship::ManyToOne,
-            )?,
-            must_match: option(
-                "must_match",
-                o.must_match,
-                MustMatch::parse,
-                MustMatch::None,
-            )?,
-            suffix_y: o.suffix_y.as_deref(),
-            memory_limit: settings.memory_limit,
-            threads: settings.threads,
-            ordered,
-        };
+        let mut call = Join::default();
+        call.by = by.as_deref();
+        call.by_y = by_y.as_deref();
+        call.how = option("how", o.how, How::parse, call.how)?;
+        call.relationship = option(
+            "relationship",
+            o.relationship,
+            Relationship::parse,
+            call.relationship,
+        )?;
+        call.must_match = option(
+            "must_match",
+            o.must_match,
+            MustMatch::parse,
+            call.must_match,
+        )?;
+        call.suffix_y = o.suffix_y.as_deref();
+        call.ordered = ordered;
         let py = y.py();
         let y = &y.get().cells;
         self.made(py, |x| owned::Table::join(x, y, &call, &settings))

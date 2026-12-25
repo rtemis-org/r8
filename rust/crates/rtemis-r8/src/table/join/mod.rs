@@ -242,8 +242,19 @@ impl Side {
 }
 
 /// A call of a join: the keys of `x` and of `y`, the kind of join, the checks
-/// of its matches, the suffix of the names of `y`, and the threads.
+/// of its matches, the suffix of the names of `y`, and the threads. A host builds
+/// it from `default()`, a left join by the names that both tables share whose rows
+/// of `x` each match at most one row of `y`, and its setters.
+///
+/// ```
+/// use rtemis_r8::table::join::{Join, Relationship};
+/// let by_site = Join::default()
+///     .by(&["site"])
+///     .relationship(Relationship::OneToMany);
+/// assert_eq!(by_site.by, Some(&["site"][..]));
+/// ```
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct Join<'c> {
     /// The key columns of `x`, by name, whose names the result's keys take;
     /// `None` for the names that both tables share, in the order of `x`.
@@ -269,7 +280,81 @@ pub struct Join<'c> {
     pub ordered: Option<Ordered<'c>>,
 }
 
-impl Join<'_> {
+impl Default for Join<'_> {
+    fn default() -> Self {
+        Join {
+            by: None,
+            by_y: None,
+            how: How::Left,
+            relationship: Relationship::ManyToOne,
+            must_match: MustMatch::None,
+            suffix_y: None,
+            memory_limit: crate::memory::MemoryLimit::default(),
+            threads: 1,
+            ordered: None,
+        }
+    }
+}
+
+impl<'c> Join<'c> {
+    /// With the key columns `by`: of both tables, or of `x` where
+    /// [`Join::by_y()`] names those of `y`.
+    pub fn by(mut self, by: &'c [&'c str]) -> Self {
+        self.by = Some(by);
+        self
+    }
+
+    /// With the key columns `by_y` of `y`, in the order of those of `x`.
+    pub fn by_y(mut self, by_y: &'c [&'c str]) -> Self {
+        self.by_y = Some(by_y);
+        self
+    }
+
+    /// With the kind of join.
+    pub fn how(mut self, how: How) -> Self {
+        self.how = how;
+        self
+    }
+
+    /// With how many rows of the other table each row may match.
+    pub fn relationship(mut self, relationship: Relationship) -> Self {
+        self.relationship = relationship;
+        self
+    }
+
+    /// With the tables whose every row matches a row of the other.
+    pub fn must_match(mut self, must_match: MustMatch) -> Self {
+        self.must_match = must_match;
+        self
+    }
+
+    /// With the suffix of the names of the columns of `y` outside its keys that
+    /// `x` holds.
+    pub fn suffix_y(mut self, suffix_y: &'c str) -> Self {
+        self.suffix_y = Some(suffix_y);
+        self
+    }
+
+    /// With the bytes that the call may allocate. A join of two
+    /// [`Table`](crate::table::owned::Table)s reads its settings instead.
+    pub fn memory_limit(mut self, memory_limit: crate::memory::MemoryLimit) -> Self {
+        self.memory_limit = memory_limit;
+        self
+    }
+
+    /// With the threads that the work may use. A join of two
+    /// [`Table`](crate::table::owned::Table)s reads its settings instead.
+    pub fn threads(mut self, threads: usize) -> Self {
+        self.threads = threads;
+        self
+    }
+
+    /// With the ordered match of an as-of or an overlap join.
+    pub fn ordered(mut self, ordered: Ordered<'c>) -> Self {
+        self.ordered = Some(ordered);
+        self
+    }
+
     /// The qualified name of the call's function: `R8::join`,
     /// `R8::join_asof`, or `R8::join_overlap`.
     pub fn function(&self) -> &'static str {
@@ -1770,17 +1855,7 @@ mod tests {
 
     /// A call with the default arguments.
     fn call<'c>(by: &'c [&'c str], how: How) -> Join<'c> {
-        Join {
-            by: Some(by),
-            by_y: None,
-            how,
-            relationship: Relationship::ManyToOne,
-            must_match: MustMatch::None,
-            suffix_y: None,
-            memory_limit: crate::memory::MemoryLimit::Available,
-            threads: 1,
-            ordered: None,
-        }
+        Join::default().by(by).how(how)
     }
 
     /// A call that admits any number of matches, where the kind of join

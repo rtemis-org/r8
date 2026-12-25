@@ -15,8 +15,7 @@ use std::time::Instant;
 
 use rtemis_r8::hash::{HashOptions, content_hash};
 use rtemis_r8::ir::Logic;
-use rtemis_r8::memory::MemoryLimit;
-use rtemis_r8::table::join::{How, Join, MustMatch, Relationship};
+use rtemis_r8::table::join::{How, Join};
 use rtemis_r8::table::owned::{OwnedView, Settings, Table};
 use rtemis_r8::table::reshape::Aggregate;
 use serde_json::json;
@@ -72,17 +71,7 @@ fn chain(dir: &Path, threads: usize) -> (Table, Table, Vec<u8>) {
     let logic = |v| Logic::from_value(&v).expect("an expression");
     let low = logic(json!({"<": [{"val": ["v"]}, 0.5]}));
     let made = x.x.filter(&low, &settings).expect("the rows").0;
-    let join = Join {
-        by: Some(&["id"]),
-        by_y: None,
-        how: How::Inner,
-        relationship: Relationship::ManyToOne,
-        must_match: MustMatch::None,
-        suffix_y: None,
-        memory_limit: MemoryLimit::default(),
-        threads,
-        ordered: None,
-    };
+    let join = Join::default().by(&["id"]).how(How::Inner).threads(threads);
     let made = made.join(&y.x, &join, &settings).expect("the join").0;
     let mean = logic(json!({"mean": [{"val": ["w"]}]}));
     let entry = Aggregate {

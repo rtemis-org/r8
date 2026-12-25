@@ -11,21 +11,14 @@ use crate::ir::json::test_support::from_value;
 use crate::memory::MemoryLimit;
 use crate::metadata::TableMetadata;
 use crate::rules::NoLookup;
-use crate::table::join::{How, MustMatch, Relationship};
+use crate::table::join::{How, Relationship};
 
 /// A left join by the integers `i`, of any relationship.
 fn left() -> Join<'static> {
-    Join {
-        by: Some(&["i"]),
-        by_y: None,
-        how: How::Left,
-        relationship: Relationship::ManyToMany,
-        must_match: MustMatch::None,
-        suffix_y: Some("_y"),
-        memory_limit: MemoryLimit::default(),
-        threads: 1,
-        ordered: None,
-    }
+    Join::default()
+        .by(&["i"])
+        .relationship(Relationship::ManyToMany)
+        .suffix_y("_y")
 }
 
 #[test]

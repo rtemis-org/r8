@@ -675,17 +675,17 @@ impl Args {
                 bounds: *bounds,
             }),
         });
-        f(&Join {
-            by: by.as_deref(),
-            by_y: by_y.as_deref(),
-            how: self.how,
-            relationship: self.relationship,
-            must_match: self.must_match,
-            suffix_y: self.suffix_y.as_deref(),
-            memory_limit: self.memory_limit,
-            threads: threads(),
-            ordered,
-        })
+        let mut call = Join::default()
+            .how(self.how)
+            .relationship(self.relationship)
+            .must_match(self.must_match)
+            .memory_limit(self.memory_limit)
+            .threads(threads());
+        call.by = by.as_deref();
+        call.by_y = by_y.as_deref();
+        call.suffix_y = self.suffix_y.as_deref();
+        call.ordered = ordered;
+        f(&call)
     }
 }
 

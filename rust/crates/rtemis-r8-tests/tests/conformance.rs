@@ -2883,17 +2883,15 @@ fn join_of<'a, A: rtemis_r8::access::Access<'a>>(
     } else {
         None
     };
-    let call = Join {
-        by: by.as_deref(),
-        by_y: by_y.as_deref(),
-        how,
-        relationship,
-        must_match,
-        suffix_y: options["suffix_y"].as_str(),
-        memory_limit: memory_limit(options),
-        threads: 1,
-        ordered,
-    };
+    let mut call = Join::default()
+        .how(how)
+        .relationship(relationship)
+        .must_match(must_match)
+        .memory_limit(memory_limit(options));
+    call.by = by.as_deref();
+    call.by_y = by_y.as_deref();
+    call.suffix_y = options["suffix_y"].as_str();
+    call.ordered = ordered;
     // The dry run refuses as the join refuses, and gives its rows.
     let dried = dry_run(
         xa,
