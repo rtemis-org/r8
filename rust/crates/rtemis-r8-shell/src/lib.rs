@@ -21,6 +21,8 @@ mod highlight;
 mod output;
 mod refusal;
 mod session;
+#[cfg(test)]
+mod sessions;
 mod suggest;
 mod tables;
 mod value;

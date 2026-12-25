@@ -1,0 +1,130 @@
+What a user of R types first, and what r8 answers.
+
+r8> x <- 10
+`x` must be given its value with `=`, not `<-`. [binding_arrow]
+    x <- 10
+      ^^
+  Suggestion: x = 10
+r8> x = 10L
+A number must be written in digits with at most one point, without letters after it. [rule_syntax]
+    x = 10L
+        ^^^
+  Suggestion: write `2 * x` for `2x`
+r8> x = c(1, 2)
+`c` must be a function that the shell has. [function_unknown]
+    x = c(1, 2)
+        ^
+  Suggestion: write one of `drop`, `filter`, `join`, `read_table`, `rename`, `select`, `set`, `sort`, `summarize`, or `write_table`
+r8> x = TRUE
+`TRUE` must be written in backticks, since it is a word of r8 or holds other characters than letters, digits, and underscores. [rule_syntax]
+    x = TRUE
+        ^^^^
+  Suggestion: x = `TRUE`
+r8> x = NA
+`NA` must be written `missing`. [rule_syntax]
+    x = NA
+        ^^
+  Suggestion: x = missing
+r8> x = 'a'
+The text must go on with a name, a number, a string, an operator, or a bracket, not another character. [rule_syntax]
+    x = 'a'
+        ^
+r8> x = 1:3
+The text must go on with an operator, `|>`, or the next line, not `:`. [token_unexpected]
+    x = 1:3
+         ^
+r8> labs$crp
+A column must be written by its name alone, without `$`. [rule_syntax]
+    labs$crp
+        ^
+  Suggestion: give the table to a function and name the column there, such as `filter(labs, crp > 10)`
+r8> labs[1, 2]
+The text must go on with an operator, `|>`, or the next line, not `[`. [token_unexpected]
+    labs[1, 2]
+        ^
+r8> labs %>% filter(crp > 1)
+The text must go on with a value, such as a name, a number, or a string, not `>`. [rule_syntax]
+    labs %>% filter(crp > 1)
+          ^
+r8> filter(labs, crp > 10)
+2 rows, 3 columns
+r8> labs |> filter(crp = 10)
+`crp` is not a parameter of `filter()`. [call_arguments_unmatched]
+    labs |> filter(crp = 10)
+                   ^^^^^^^^
+    Expected: arguments of `x` and `rule` by position or by name, and of `n_threads` and `verbosity` by their full names
+    Received: the argument `crp = 10`
+r8> labs |> filter(site == "a" & crp > 5)
+`&` must be written `&&`. [rule_syntax]
+    labs |> filter(site == "a" & crp > 5)
+                               ^
+  Suggestion: labs |> filter(site == "a" && crp > 5)
+r8> labs |> filter(is.na(age))
+`na` must be written in backticks, since it is a word of r8 or holds other characters than letters, digits, and underscores. [rule_syntax]
+    labs |> filter(is.na(age))
+                      ^^
+  Suggestion: labs |> filter(is.`na`(age))
+r8> labs |> filter(site %in% ["a"])
+`in` must be written in backticks, since it is a word of r8 or holds other characters than letters, digits, and underscores. [rule_syntax]
+    labs |> filter(site %in% ["a"])
+                         ^^
+r8> labs |> select(crp)
+`columns` must be a list of names of columns. [argument_form]
+    labs |> select(crp)
+                   ^^^
+  Suggestion: write `columns = ["crp"]`
+r8> labs |> mutate(double = crp * 2)
+`mutate` must be a function that the shell has. [function_unknown]
+    labs |> mutate(double = crp * 2)
+            ^^^^^^
+  Suggestion: write one of `drop`, `filter`, `join`, `read_table`, `rename`, `select`, `set`, `sort`, `summarize`, or `write_table`
+r8> labs |> set(double = crp * 2)
+`double` is not a parameter of `set()`. [call_arguments_unmatched]
+    labs |> set(double = crp * 2)
+                ^^^^^^^^^^^^^^^^
+    Expected: arguments of `x` and `values` by position or by name, and of `by`, `unit`, `description`, `of`, `types`, `n_threads`, `reorder_levels`, `round_to_microsecond`, `convert_zones`, and `verbosity` by their full names
+    Received: the argument `double = crp * 2`
+r8> labs |> arrange(crp)
+`arrange` must be a function that the shell has. [function_unknown]
+    labs |> arrange(crp)
+            ^^^^^^^
+  Suggestion: write one of `drop`, `filter`, `join`, `read_table`, `rename`, `select`, `set`, `sort`, `summarize`, or `write_table`
+r8> labs |> summarize(mean(crp))
+`aggregates` must be names and calculations in braces. [argument_form]
+    labs |> summarize(mean(crp))
+                      ^^^^^^^^^
+  Suggestion: write it as in `summarize({mean_crp: mean(crp)})`
+r8> labs |> filter(crp > cutoff)
+The table has no column `cutoff`. [expression_problems]
+    labs |> filter(crp > cutoff)
+            ^^^^^^
+    Expected: a column of the table: `site`, `crp`, `age`
+    Received: `cutoff`
+r8> head(labs)
+`head` must be a function that the shell has. [function_unknown]
+    head(labs)
+    ^^^^
+  Suggestion: write one of `drop`, `filter`, `join`, `read_table`, `rename`, `select`, `set`, `sort`, `summarize`, or `write_table`
+r8> library(dplyr)
+`library` must be a function that the shell has. [function_unknown]
+    library(dplyr)
+    ^^^^^^^
+  Suggestion: write one of `drop`, `filter`, `join`, `read_table`, `rename`, `select`, `set`, `sort`, `summarize`, or `write_table`
+r8> function(x) x + 1
+`function` is not an operator of R8 rules. [unknown_rule_function]
+    function(x) x + 1
+    ^^^^^^^^
+r8> labs |> set({age: age / 2})
+The table has 1 invalid column. [value_problems]
+    labs |> set({age: age / 2})
+            ^^^
+  `age` [column_type_changed]
+    Expected: integer, the column's type
+    Received: a double computed by the expression
+  Suggestion: give the result a new name, such as `age_new`, since a column keeps its type
+r8> labs |> filter(cpr > 10)
+The table has no column `cpr`. [expression_problems]
+    labs |> filter(cpr > 10)
+            ^^^^^^
+    Expected: a column of the table: `site`, `crp`, `age`
+    Received: `cpr`

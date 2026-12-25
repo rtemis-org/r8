@@ -131,7 +131,7 @@ pub(crate) fn refused(error: &TableError, x: &Table, name: &str, at: SourceSpan)
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::Arc;
 
     use rtemis_r8::metadata::TableMetadata;
@@ -141,7 +141,7 @@ mod tests {
     use crate::{Failure, Session, Transcript, Value, message_text};
 
     /// A session that holds `labs`, of four rows: `site`, `crp`, and `age`.
-    fn session() -> Session {
+    pub(crate) fn session() -> Session {
         let texts = ["b", "a", "b", "a"].map(Some);
         let columns = vec![
             OwnedColumn::Character(texts.into_iter().collect()),

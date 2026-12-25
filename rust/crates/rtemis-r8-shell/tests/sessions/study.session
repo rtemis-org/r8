@@ -1,0 +1,38 @@
+The work of a study: rows, columns, groups, and a second table. `labs` holds `site`, `crp`, and `age`, and `sites` holds `site` and `crp`.
+
+r8> labs
+4 rows, 3 columns
+r8> cutoff = 5
+cutoff: 5
+r8> high = labs |> filter(crp > @cutoff) |> set({log_crp: log(crp)})
+high: 3 rows, 4 columns
+r8> high |> summarize({mean_crp: mean(crp), n: n()}, by = ["site"]) |> sort(by = ["mean_crp"], descending = ["mean_crp"])
+2 rows, 3 columns
+r8> high
+  > |> summarize({n: n()})
+An operator that continues a line must stand at the end of that line, not at the start of the next. [operator_at_start]
+    2 | |> summarize({n: n()})
+      | ^^
+  Suggestion: high |>
+                  summarize({n: n()})
+r8> means = high |>
+  > summarize({mean_crp: mean(crp)}, by = ["site"]) |>
+  > sort(["mean_crp"], descending = ["mean_crp"])
+means: 2 rows, 2 columns
+r8> beds = sites |> rename(["crp"], ["beds"])
+beds: 2 rows, 2 columns
+r8> joined = high |> join(beds)
+The join is by `site`, the column that `x` and `y` share.
+  matched: 2 of 3 rows of `x`
+  Suggestion: join(high, y = beds, by = ["site"]) states the key
+joined: 3 rows, 5 columns
+r8> joined |> select(["site", "beds"])
+3 rows, 2 columns
+r8> labs |> set({older: age + 1, high: crp > @cutoff})
+4 rows, 5 columns
+r8> labs |> filter(is_missing(age))
+1 row, 3 columns
+r8> labs |> filter(age >= 18) |> drop(["crp"])
+3 rows, 2 columns
+r8> labs
+4 rows, 3 columns

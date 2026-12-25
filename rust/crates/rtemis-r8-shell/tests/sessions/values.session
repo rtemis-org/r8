@@ -1,0 +1,41 @@
+Values, names, and calculations.
+
+r8> cutoff = 10
+cutoff: 10
+r8> cutoff
+10
+r8> @cutoff * 2
+20
+r8> 7 / 2
+3.5
+r8> cutoff = @cutoff + 2.5
+cutoff: 12.5, in place of its earlier value
+r8> limits = [@cutoff, 20, 1 + 1]
+limits: 3 values
+r8> limits
+[12.5, 20, 2]
+r8> 12 in @limits
+false
+r8> missing + 1
+missing
+r8> known = missing
+known: missing
+r8> adult = rule { age >= 18 }
+The rule `adult` must be written without a name inside a function, since this version of r8 does not read a rule with a name yet. [rule_bound]
+    adult = rule { age >= 18 }
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: filter(labs, age >= 18)
+r8> adult
+`adult` must name a value that the session holds. [session_value_unknown]
+    adult
+    ^^^^^
+  Suggestion: give the name a value on a line before this one
+r8> # A comment prints nothing.
+r8> low = 1; high = 2
+The text must go on with a name, a number, a string, an operator, or a bracket, not another character. [rule_syntax]
+    low = 1; high = 2
+           ^
+r8> x = [1,
+  > 2, # a comment
+  > 3]
+x: 3 values
