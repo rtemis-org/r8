@@ -1876,6 +1876,25 @@ pub(super) fn append(
         let _ = write_doubles(&mut v[at..], b, lo, error);
         return;
     }
+    // Numbers stored as integers, in one loop over their array: a whole number
+    // within R's integers is the one that `i32` holds unchanged.
+    if let (Data::Integer(v), Block::Number(x, states)) = (&mut *out, b) {
+        let states = states.as_deref();
+        v.extend(x.all()[..n].iter().enumerate().map(|(i, &x)| {
+            let s = states.map_or(0, |s| s[i]);
+            let whole = x as i32;
+            if s == 0 && f64::from(whole) == x && whole != i32::MIN {
+                return Some(whole);
+            }
+            if s > MISSING {
+                note_error(error, lo + i, s);
+            } else if s == 0 && !x.is_nan() {
+                note_error(error, lo + i, super::rows::OVERFLOW_STATE);
+            }
+            None
+        }));
+        return;
+    }
     for i in 0..n {
         let s = cell_state(b, i);
         if s > MISSING {

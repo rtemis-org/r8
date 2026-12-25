@@ -2201,20 +2201,22 @@ pub(super) fn power(x: f64, y: f64) -> Result<f64, Undefined> {
 /// exact. A remainder of 0 is `0`, never `-0`. Where the sum of `fmod` and
 /// `y` rounds to `y`, as of a tiny negative `x`, the remainder is 0, as in R,
 /// which gives the sum for a `y` above 2^52 in size.
+///
+/// The sign of a row chooses between two values, a select, since a branch on
+/// it mispredicts over rows of both signs; the one branch is of a value equal
+/// to `y`, which is rare.
 pub(super) fn floored_mod(x: f64, y: f64) -> f64 {
     let r = x % y;
-    if r == 0.0 {
-        return 0.0;
+    let m = if (r < 0.0) != (y < 0.0) { r + y } else { r };
+    if m == y {
+        return if r == 0.0 || y.abs() <= 1.0 / f64::EPSILON {
+            0.0
+        } else {
+            m
+        };
     }
-    if (r < 0.0) == (y < 0.0) {
-        return r;
-    }
-    let sum = r + y;
-    if sum == y && y.abs() <= 1.0 / f64::EPSILON {
-        0.0
-    } else {
-        sum
-    }
+    // `-0.0 + 0.0` is `0.0`.
+    m + 0.0
 }
 
 /// Floored division, the greatest whole number at most `x / y`, as R's `%/%`
