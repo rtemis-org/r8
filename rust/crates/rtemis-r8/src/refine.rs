@@ -234,7 +234,7 @@ fn integer_within(have: &IntegerType, want: &IntegerType) -> bool {
         && want.max.is_none_or(|w| have.max.is_some_and(|h| h <= w))
 }
 
-fn double_within(have: &DoubleType, want: &DoubleType) -> bool {
+pub(crate) fn double_within(have: &DoubleType, want: &DoubleType) -> bool {
     if let Some(v) = &have.values {
         return v
             .iter()
@@ -249,7 +249,7 @@ fn double_within(have: &DoubleType, want: &DoubleType) -> bool {
         && upper_within(have.upper, want.upper)
 }
 
-fn character_within(have: &CharacterType, want: &CharacterType) -> bool {
+pub(crate) fn character_within(have: &CharacterType, want: &CharacterType) -> bool {
     let values = match (&have.values, &want.values) {
         (_, None) => true,
         (None, Some(_)) => false,
@@ -261,7 +261,7 @@ fn character_within(have: &CharacterType, want: &CharacterType) -> bool {
 
 /// The type of the integers of `t`, as doubles: an integer type without bounds
 /// and values states none.
-fn as_double(t: &IntegerType) -> DoubleType {
+pub(crate) fn as_double(t: &IntegerType) -> DoubleType {
     let bound = |v: i32| crate::ir::Bound::inclusive(f64::from(v));
     DoubleType {
         lower: t.min.map(bound),

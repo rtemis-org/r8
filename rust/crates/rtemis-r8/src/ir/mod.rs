@@ -52,7 +52,7 @@ pub use decl::{
 pub use document::{IR_VERSION, IrDocument, ReadError, TypeDef};
 pub use double::{ConstantError, Double};
 pub use failed::{RulesOf, declaration_refusal};
-pub use fit::fits;
+pub use fit::{Connection, connection, fits};
 pub use impl_key::ImplKey;
 pub use json::Mirrored;
 #[cfg(feature = "schema")]

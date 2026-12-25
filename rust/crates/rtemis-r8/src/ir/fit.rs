@@ -1,8 +1,12 @@
 //! The fit of one field type to another: a type that a declared type
 //! admits, by the relation that required fields of traits use, and that the
-//! return types of methods use.
+//! return types of methods use; and the connection of one field type to
+//! another, which states whether the values of the first satisfy the second.
 
-use super::types::FieldType;
+use super::document::TypeDef;
+use super::types::{CharacterType, DoubleType, FieldType};
+use crate::name::QualifiedName;
+use crate::refine::{as_double, character_within, double_within, is_column_within};
 use crate::rules::TypeLookup;
 
 /// `true` when a value of type `have` is always a value of type `want`:
@@ -34,3 +38,369 @@ pub fn fits(lookup: &dyn TypeLookup, have: &FieldType, want: &FieldType) -> bool
         _ => false,
     }
 }
+
+/// Whether the values of one type satisfy another, as [`connection`] finds it
+/// from the two types.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Connection {
+    /// Every value does, or does after a change of storage that keeps the
+    /// value, as an integer at a double.
+    Always,
+    /// Some values may, so that the value decides.
+    Depends,
+    /// No value does.
+    Never,
+}
+
+/// Whether a value of type `have` satisfies the type `want`, where a host
+/// passes the value itself, with its class, and not its document.
+///
+/// [`Connection::Always`] and [`Connection::Never`] hold for every value in
+/// every host. A pair that the types do not decide is
+/// [`Connection::Depends`]:
+///
+/// - A sequence of texts at one of numbers depends, unless a type states that
+///   it holds an item: the empty list of a host such as Python satisfies both.
+/// - One value at a sequence of its type, and a sequence at one value,
+///   depend: a value of R is a vector of length one, and one of Python is not.
+/// - Two date-time types of other zones depend: a value may state no zone.
+/// - An object of a host's class, a value of `type_semi_structured()`, and a
+///   type that `lookup` does not hold depend.
+///
+/// [`fits`] is the stricter relation, of a declared type that another admits.
+pub fn connection(lookup: &dyn TypeLookup, have: &FieldType, want: &FieldType) -> Connection {
+    use Connection::{Always, Depends, Never};
+    use FieldType as T;
+    if fits(lookup, have, want) {
+        return Always;
+    }
+    match (have, want) {
+        // The null of an option satisfies every option.
+        (T::Option { inner: h }, T::Option { inner: w }) => {
+            always_or_depends(connection(lookup, h, w) == Always)
+        }
+        (T::Option { inner }, w) => match connection(lookup, inner, w) {
+            Never if !w.factor_missing() => Never,
+            _ => Depends,
+        },
+        (h, T::Option { inner }) => match connection(lookup, h, inner) {
+            Never if holds_missing(h) => Depends,
+            c => c,
+        },
+        (T::SemiStructured | T::HostClass { .. }, _)
+        | (_, T::SemiStructured | T::HostClass { .. }) => Depends,
+        (T::Integer(_), T::Integer(_)) | (T::Double(_), T::Double(_)) => {
+            numbers(have, want, is_column_within(have, want))
+        }
+        (T::Integer(h), T::Double(w)) => numbers(have, want, double_within(&as_double(h), w)),
+        (T::Double(_), T::Integer(_)) => numbers(have, want, false),
+        (T::Character(h), T::Character(w)) => match &w.values {
+            _ if character_within(h, w) => Always,
+            Some(values) if excludes(h, values) => Never,
+            _ => Depends,
+        },
+        (T::Character(h), T::Factor { levels, .. }) if excludes(h, levels) => Never,
+        // The rounding below the microsecond is the one difference of two
+        // date-time types beside their zones.
+        (
+            T::Posixct {
+                zone: h,
+                round_to_microsecond: rounds,
+            },
+            T::Posixct {
+                zone: w,
+                round_to_microsecond,
+            },
+        ) => always_or_depends(h == w && (*round_to_microsecond || !rounds)),
+        (
+            T::Posixct {
+                round_to_microsecond: rounds,
+                ..
+            }
+            | T::PosixctOpen {
+                round_to_microsecond: rounds,
+            },
+            T::PosixctOpen {
+                round_to_microsecond,
+            },
+        ) => always_or_depends(*round_to_microsecond || !rounds),
+        (T::Factor { .. }, T::Factor { .. }) => always_or_depends(is_column_within(have, want)),
+        (T::FactorOpen { .. }, T::FactorOpen { .. }) => {
+            always_or_depends(is_column_within(have, want))
+        }
+        (
+            T::Vec {
+                element: h,
+                min_length: h_min,
+                max_length: h_max,
+                unique: h_unique,
+            },
+            T::Vec {
+                element: w,
+                min_length: w_min,
+                max_length: w_max,
+                unique: w_unique,
+            },
+        ) => {
+            let (h_min, w_min) = (h_min.unwrap_or(0), w_min.unwrap_or(0));
+            let below = |max: &Option<u32>, min: u32| max.is_some_and(|m| m < min);
+            let items = connection(lookup, h, w);
+            if below(h_max, w_min)
+                || below(w_max, h_min)
+                || (items == Never && h_min.max(w_min) > 0)
+            {
+                return Never;
+            }
+            let length = h_min >= w_min && w_max.is_none_or(|w| h_max.is_some_and(|h| h <= w));
+            always_or_depends(items == Always && length && (*h_unique || !w_unique))
+        }
+        (
+            h,
+            T::Vec {
+                element,
+                min_length,
+                max_length,
+                ..
+            },
+        ) if h.is_scalar() => one_value(connection(lookup, h, element), *min_length, *max_length),
+        (
+            T::Vec {
+                element,
+                min_length,
+                max_length,
+                ..
+            },
+            w,
+        ) if w.is_scalar() => one_value(connection(lookup, element, w), *min_length, *max_length),
+        (T::BtreeMap { value: h, keys: hk }, T::BtreeMap { value: w, keys: wk })
+        | (T::IndexMap { value: h, keys: hk }, T::IndexMap { value: w, keys: wk }) => {
+            always_or_depends(connection(lookup, h, w) == Always && character_within(hk, wk))
+        }
+        (
+            T::Matrix {
+                element: h,
+                nrow: hr,
+                ncol: hc,
+            },
+            T::Matrix {
+                element: w,
+                nrow: wr,
+                ncol: wc,
+            },
+        )
+        | (
+            T::SparseMatrix {
+                element: h,
+                nrow: hr,
+                ncol: hc,
+            },
+            T::SparseMatrix {
+                element: w,
+                nrow: wr,
+                ncol: wc,
+            },
+        ) => sized(connection(lookup, h, w), &[(hr, wr), (hc, wc)]),
+        (
+            T::Array {
+                element: h,
+                dim: hd,
+            },
+            T::Array {
+                element: w,
+                dim: wd,
+            },
+        ) => sized(connection(lookup, h, w), &[(hd, wd)]),
+        // A data frame has no type of R8 and implements no trait.
+        (T::Table { .. } | T::TableOf { .. }, T::Dyn { .. }) => Never,
+        (
+            T::Named { .. } | T::Subtype { .. } | T::Dyn { .. },
+            T::Named { .. } | T::Subtype { .. } | T::Dyn { .. },
+        ) => objects(lookup, have, want),
+        _ => match (Kind::of(lookup, have), Kind::of(lookup, want)) {
+            (Some(h), Some(w)) if !h.shares(w) => Never,
+            _ => Depends,
+        },
+    }
+}
+
+fn always_or_depends(always: bool) -> Connection {
+    if always {
+        Connection::Always
+    } else {
+        Connection::Depends
+    }
+}
+
+/// The connection of two types of numbers, where `within` states that every
+/// number of `have` is one of `want`.
+fn numbers(have: &FieldType, want: &FieldType, within: bool) -> Connection {
+    let as_doubles = |t: &FieldType| match t {
+        FieldType::Integer(i) => Some(as_double(i)),
+        FieldType::Double(d) => Some(d.clone()),
+        _ => None,
+    };
+    match (as_doubles(have), as_doubles(want)) {
+        _ if within => Connection::Always,
+        (Some(h), Some(w)) if disjoint(&h, &w) => Connection::Never,
+        _ => Connection::Depends,
+    }
+}
+
+/// Whether no number is a value of both types.
+fn disjoint(a: &DoubleType, b: &DoubleType) -> bool {
+    if a.nan && b.nan {
+        return false;
+    }
+    for (x, y) in [(a, b), (b, a)] {
+        if let Some(values) = &x.values {
+            return !values.iter().any(|v| x.admits(*v) && y.admits(*v));
+        }
+    }
+    [(a.lower, b.upper), (b.lower, a.upper)]
+        .into_iter()
+        .any(|(lower, upper)| match (lower, upper) {
+            (Some(l), Some(u)) => {
+                l.value > u.value || (l.value == u.value && (l.exclusive || u.exclusive))
+            }
+            _ => false,
+        })
+}
+
+/// Whether `t` states its values and `texts` holds none of them.
+fn excludes(t: &CharacterType, texts: &[Box<str>]) -> bool {
+    (t.values.as_ref()).is_some_and(|values| !values.iter().any(|v| texts.contains(v)))
+}
+
+/// Whether a value of `t`, which is no option, may hold missing values alone,
+/// which a host such as R reads as the null of an option.
+fn holds_missing(t: &FieldType) -> bool {
+    match t {
+        FieldType::Vec { element, .. } => element.admits_missing(),
+        t => t.factor_missing(),
+    }
+}
+
+/// The connection of one value and a sequence of `min` to `max` items, by the
+/// connection of the value and an item.
+fn one_value(item: Connection, min: Option<u32>, max: Option<u32>) -> Connection {
+    if item == Connection::Never || min.is_some_and(|m| m > 1) || max == Some(0) {
+        Connection::Never
+    } else {
+        Connection::Depends
+    }
+}
+
+/// The connection of two matrices or arrays, by that of their elements and the
+/// extents that each type states.
+fn sized<T: PartialEq>(element: Connection, sizes: &[(&Option<T>, &Option<T>)]) -> Connection {
+    if (sizes.iter()).any(|(h, w)| h.is_some() && w.is_some() && h != w) {
+        return Connection::Never;
+    }
+    let within = sizes.iter().all(|(h, w)| w.is_none() || h == w);
+    always_or_depends(element == Connection::Always && within)
+}
+
+/// The connection of two types of objects, each a named type, `subtype()`, or
+/// `dyn()`, where `have` does not fit `want`.
+fn objects(lookup: &dyn TypeLookup, have: &FieldType, want: &FieldType) -> Connection {
+    use Connection::{Always, Depends, Never};
+    use FieldType as T;
+    let known = |q: &QualifiedName| lookup.find(q).is_some();
+    let is_table = |q: &QualifiedName| matches!(lookup.find(q), Some(TypeDef::Table(_)));
+    match (have, want) {
+        // A subtype inherits the impls of its ancestors, and may have impls of
+        // its own.
+        (T::Subtype { of }, T::Dyn { r#trait }) => {
+            if lookup.implements(r#trait, of).is_some() {
+                Always
+            } else {
+                Depends
+            }
+        }
+        (T::Named { name }, T::Dyn { r#trait }) | (T::Dyn { r#trait }, T::Named { name })
+            if known(name)
+                && lookup.trait_of(r#trait).is_some()
+                && lookup.implements(r#trait, name).is_none() =>
+        {
+            Never
+        }
+        (
+            T::Named { name: h } | T::Subtype { of: h },
+            T::Named { name: w } | T::Subtype { of: w },
+        ) if known(h)
+            && known(w)
+            && !(is_table(h) && is_table(w))
+            && !lookup.is_subtype(h, w)
+            && !lookup.is_subtype(w, h) =>
+        {
+            Never
+        }
+        _ => Depends,
+    }
+}
+
+/// A kind of value that a host tells from every other.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Kind {
+    Logical,
+    Number,
+    Text,
+    Raw,
+    Date,
+    Instant,
+    Civil,
+    Factor,
+    /// A data frame.
+    Table,
+    /// A value of a struct.
+    Struct,
+    /// A value of another type of R8: an enum, a table, or a type that a
+    /// trait or a type outside the lookup names.
+    Object,
+}
+
+impl Kind {
+    /// The kind of the values of `t`; `None` for a container, whose form
+    /// differs from host to host.
+    fn of(lookup: &dyn TypeLookup, t: &FieldType) -> Option<Kind> {
+        Some(match t {
+            FieldType::Logical => Kind::Logical,
+            FieldType::Integer(_) | FieldType::Position | FieldType::Double(_) => Kind::Number,
+            FieldType::Character(_) => Kind::Text,
+            FieldType::Raw => Kind::Raw,
+            FieldType::Date => Kind::Date,
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => Kind::Instant,
+            FieldType::CivilDatetime => Kind::Civil,
+            FieldType::Factor { .. } | FieldType::FactorOpen { .. } => Kind::Factor,
+            FieldType::Table { .. } | FieldType::TableOf { .. } => Kind::Table,
+            FieldType::Subtype { .. } => Kind::Struct,
+            FieldType::Named { name } => match lookup.find(name) {
+                Some(TypeDef::Struct(_)) => Kind::Struct,
+                _ => Kind::Object,
+            },
+            FieldType::Dyn { .. } => Kind::Object,
+            FieldType::Matrix { .. }
+            | FieldType::Array { .. }
+            | FieldType::SparseMatrix { .. }
+            | FieldType::MatrixOf { .. }
+            | FieldType::SemiStructured
+            | FieldType::HostClass { .. }
+            | FieldType::Vec { .. }
+            | FieldType::Option { .. }
+            | FieldType::BtreeMap { .. }
+            | FieldType::IndexMap { .. } => return None,
+        })
+    }
+
+    /// Whether a value of one kind may be one of the other: a text names a
+    /// level of a factor or a variant of an enum, and a data frame has the
+    /// columns of a table type or of a struct.
+    fn shares(self, other: Kind) -> bool {
+        use Kind::{Factor, Object, Struct, Table, Text};
+        let one_way = |a, b| matches!((a, b), (Text, Factor | Object) | (Table, Object | Struct));
+        self == other || one_way(self, other) || one_way(other, self)
+    }
+}
+
+#[cfg(test)]
+mod tests;

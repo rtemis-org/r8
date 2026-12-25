@@ -1193,11 +1193,12 @@ impl Registry {
     }
 
     /// `package -> the impls taken`: takes the traits, the functions, the
-    /// workflows, and the impls of the namespaces that `package` owns out of the registry, for
-    /// the evaluation of the package's code in a new namespace, which declares
-    /// them again one at a time. The registry holds the traits, the
-    /// functions, and the workflows aside, for `reinstate()`, until the package registers; the
-    /// types stay, since live values read them.
+    /// workflows, and the impls of the namespaces that `package` owns out of
+    /// the registry, for the evaluation of the package's code in a new
+    /// namespace, which declares them again one at a time. The registry holds
+    /// the traits, the functions, and the workflows aside, for `reinstate()`,
+    /// until the package registers; the types stay, since live values read
+    /// them.
     pub fn set_aside(&self, package: &str) -> Vec<ImplDef> {
         let mut state = self.state();
         let mut impls = Vec::new();
