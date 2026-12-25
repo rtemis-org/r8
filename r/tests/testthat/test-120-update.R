@@ -392,6 +392,32 @@ test_that("an update that the new declaration does not admit names its type", {
   expect_error(r8update(x), class = "r8_error_value_problems")
 })
 
+test_that("an update refuses a column in another unit than its new declaration's", {
+  doses <- function(...) {
+    columns <- list(id = type_integer(), ...)
+    declare_in("up20", new_table_type("Doses", columns = columns, open = TRUE))
+  }
+  x <- doses()(id = 1:2)
+  x <- r8set(x, list(dose = c(1, 2)), unit = c(dose = "mg"), verbosity = 0L)
+  files <- c(tempfile(fileext = ".r8d"), tempfile(fileext = ".rds"))
+  on.exit(unlink(files))
+  r8write(x, files[[1L]], verbosity = 0L)
+  saveRDS(x, files[[2L]])
+  doses(dose = column(type_double(), unit = "g", required = FALSE))
+  given <- list(
+    x,
+    list(x),
+    r8read(files[[1L]], verbosity = 0L),
+    readRDS(files[[2L]])
+  )
+  for (v in given) {
+    e <- expect_error(r8update(v), class = "r8_error_value_problems")
+    expect_identical(e$problems$code, "unit_differs")
+  }
+  doses(dose = column(type_double(), unit = "mg", required = FALSE))
+  expect_identical(r8update(x)[["dose"]], c(1, 2))
+})
+
 test_that("a value of another declaration inside another shows without its own text", {
   out <- declare_in("up15", {
     Sized <- new_trait("Sized", methods = list(size = trait_method(params(x))))

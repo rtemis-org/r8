@@ -1,3 +1,7 @@
+# R8 0.7.3
+
+- `r8update()` refuses a table with a column in another unit than the one that the type states for it (`unit_differs`). R8 0.7.2 gave the column of a unit that `r8set()` stated, such as `mg`, the declared one, such as `g`, with its numbers unchanged.
+
 # R8 0.7.2
 
 - An error of an argument that takes an R8 object says what the argument must be, and names a value or a type given in its place: "`type` must be a struct type, not a value of `demo::Point`." `r8set()` names the element of `types` that is not a column type: "`types$b` must be a column type, not a text."
