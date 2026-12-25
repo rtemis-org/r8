@@ -313,6 +313,7 @@ type Refused = (String, Option<String>);
 /// position in its own form, and has no headline here.
 fn refused(why: Error, options: &Value) -> Refused {
     let code = why.code().to_string();
+    let worded = why.diagnostic(&RSyntax);
     let record = match why.into() {
         TableError::Index(mut r) => {
             let named = options["arguments"][&r.argument].as_str();
@@ -320,6 +321,7 @@ fn refused(why: Error, options: &Value) -> Refused {
             Some(r.record(&RSyntax))
         }
         TableError::Refused(r) => Some(Diagnostic::refusal(&*r, &RSyntax)),
+        TableError::Other(_) => Some(worded),
         _ => None,
     };
     (code, record.map(|d| d.headline))

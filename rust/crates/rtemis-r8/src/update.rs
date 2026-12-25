@@ -191,9 +191,9 @@ impl OtherDeclaration {
         }
     }
 
-    /// The sentence "The value was ..." of [`OtherDeclaration::message`].
+    /// The sentence "The value is ..." of [`OtherDeclaration::message`].
     pub fn sentence(&self, s: &dyn crate::problem::Syntax) -> String {
-        format!("The value was {}.", self.message(s))
+        format!("The value is {}.", self.message(s))
     }
 }
 
