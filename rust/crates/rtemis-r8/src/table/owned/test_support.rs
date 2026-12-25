@@ -23,6 +23,7 @@ pub(super) fn snapshot(defs: impl IntoIterator<Item = TableDef>) -> Snapshot {
         traits: Vec::new(),
         impls: Vec::new(),
         functions: Vec::new(),
+        workflows: Vec::new(),
     };
     let raven = TableDef {
         name: name("Raven"),

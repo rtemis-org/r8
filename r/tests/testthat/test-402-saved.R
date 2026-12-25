@@ -165,7 +165,7 @@ scenario(
 )
 
 scenario(
-  "C13",
+  "C14",
   "a workflow of a script is saved and used by a colleague",
   situation = "An analyst declares a struct, a function, and a workflow in a script, and saves the workflow with saveRDS(). A colleague reads it in a new session, where nothing of the script is declared, and in one that declares the function in another way.",
   risk = "The workflow is a name without its declaration, or it replaces the function of the colleague's session.",
