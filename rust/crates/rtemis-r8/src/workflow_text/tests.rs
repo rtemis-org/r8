@@ -1,5 +1,4 @@
 use super::*;
-use crate::compiled::Snapshot;
 use crate::ir::{CalcDef, IntegerType, IrDocument};
 use crate::problem::RSyntax;
 use crate::registry::Registry;
@@ -45,9 +44,9 @@ fn integer(i: i32) -> String {
     )
 }
 
-/// The workflow `demo::w` of `params` and the steps `steps`, declared in a
-/// registry, and the registry's declarations.
-fn declared(params: &str, steps: &[(&str, String)]) -> (WorkflowDef, std::sync::Arc<Snapshot>) {
+/// A registry that holds the workflow `demo::w` of `params` and the steps
+/// `steps`, and that workflow.
+fn declared(params: &str, steps: &[(&str, String)]) -> (WorkflowDef, Registry) {
     let r = Registry::new();
     let read = |members: &str| {
         let text = format!(r#"{{"$ir": 1, "namespace": "demo", {members}}}"#);
@@ -76,22 +75,28 @@ fn declared(params: &str, steps: &[(&str, String)]) -> (WorkflowDef, std::sync::
     let def = doc.workflows[0].clone();
     let out = r.declare_workflow(&doc.namespace, def.clone()).unwrap();
     assert!(out.problems.is_empty(), "{:?}", out.problems);
-    (def, r.snapshot())
+    (def, r)
 }
 
 const FILE: &str = r#"{"name": "file", "type": {"kind": "character"}}"#;
 
+fn name() -> QualifiedName {
+    QualifiedName::parse("demo::w").unwrap()
+}
+
+/// The workflow of `declared()` as the object that declared it holds it.
+fn held(params: &str, steps: &[(&str, String)]) -> HeldWorkflow {
+    let (def, r) = declared(params, steps);
+    HeldWorkflow::of(&r, &name(), Some(&workflow_digest(&def)), None).unwrap()
+}
+
 fn printed(params: &str, steps: &[(&str, String)], full: bool) -> Vec<String> {
-    let (def, docs) = declared(params, steps);
-    let q = QualifiedName::parse("demo::w").unwrap();
-    let (none, more) = (HashMap::new(), "print(x, full = TRUE)");
-    workflow_text(&q, &def, &*docs, &none, full, more, &RSyntax, 80).plain_lines()
+    let held = held(params, steps);
+    held.text(&HashMap::new(), full, &RSyntax, 80).plain_lines()
 }
 
 fn line_of(params: &str, steps: &[(&str, String)], width: usize) -> String {
-    let (def, docs) = declared(params, steps);
-    let q = QualifiedName::parse("demo::w").unwrap();
-    workflow_line(&q, &def, &*docs, &RSyntax, width)
+    held(params, steps).line(&RSyntax, width)
 }
 
 fn cleaning() -> Vec<(&'static str, String)> {
@@ -262,7 +267,8 @@ fn a_line_states_the_parameters_the_result_and_the_counts() {
 #[test]
 fn a_constant_is_written_as_its_call() {
     let text = |constant: Constant| {
-        let (def, docs) = declared(FILE, &cleaning()[..1]);
+        let (def, r) = declared(FILE, &cleaning()[..1]);
+        let docs = r.snapshot();
         let reader = Reader {
             def: &def,
             namespace: "demo",
@@ -321,4 +327,102 @@ fn a_constructor_takes_its_fields_by_name() {
         "    -> demo::Review",
     ];
     assert_eq!(lines[5..], step);
+}
+
+/// A copy whose declaration differs from the registry's is read from its own
+/// record, and the registry stays as it is.
+#[test]
+fn a_copy_is_read_from_its_own_record() {
+    let (def, maker) = declared(FILE, &cleaning());
+    let digest = workflow_digest(&def);
+    let record = maker.workflow_record(&name()).unwrap();
+    let own = held(FILE, &cleaning());
+    let (_, other) = declared(FILE, &cleaning()[..1]);
+    let empty = Registry::new();
+    let text = |w: &HeldWorkflow| w.text(&HashMap::new(), true, &RSyntax, 80).plain_lines();
+    for registry in [&other, &empty] {
+        let before = registry.snapshot();
+        let copy = HeldWorkflow::of(registry, &name(), Some(&digest), Some(&record)).unwrap();
+        assert_eq!(text(&copy), text(&own));
+        assert_eq!(copy.line(&RSyntax, 100), own.line(&RSyntax, 100));
+        let same = workflow_of(&before, &name()) == workflow_of(&registry.snapshot(), &name());
+        assert!(same);
+    }
+    // Without a record, the reason states what the session holds, and with one
+    // that does not read, what is wrong with it.
+    let unheld = |r: &Registry, copy: Option<&Digest>, record: Option<&[u8]>| {
+        HeldWorkflow::of(r, &name(), copy, record).unwrap_err()
+    };
+    assert_eq!(unheld(&other, Some(&digest), None), Unheld::Another);
+    assert_eq!(unheld(&empty, Some(&digest), None), Unheld::Unregistered);
+    assert_eq!(unheld(&other, None, None), Unheld::AttributesLost);
+    let broken = |record: &[u8]| unheld(&other, Some(&digest), Some(record));
+    assert_eq!(broken(&record[..record.len() - 1]), Unheld::Damaged);
+    assert_eq!(broken(b"text"), Unheld::Damaged);
+    let version = env!("CARGO_PKG_VERSION").as_bytes();
+    let at = (record.windows(version.len())).position(|w| w == version);
+    let mut newer = record.clone();
+    newer[at.unwrap()] = b'9';
+    assert_eq!(broken(&newer), Unheld::OtherVersion);
+}
+
+#[test]
+fn a_print_without_steps_states_the_reason() {
+    let lines = |why| {
+        let params = vec!["file".to_string(), "n".to_string()];
+        let defaults = HashMap::from([("n".to_string(), "2L".to_string())]);
+        unheld_text(&name(), params, &defaults, why, &RSyntax, 80).plain_lines()
+    };
+    let again = "To see them, run its call of new_workflow() again.";
+    let text = [
+        "<r8 workflow demo::w>",
+        "w(file, n = 2L)",
+        "Steps not shown: this workflow was kept without its steps, and the `demo::w` of this session is another one.",
+        again,
+    ];
+    assert_eq!(lines(Unheld::Another), text);
+    let load = "Load the package that declares it, or run its call of new_workflow().";
+    let reasons = [
+        (
+            Unheld::Unregistered,
+            "`demo::w` is not declared in this session",
+            load,
+        ),
+        (
+            Unheld::AttributesLost,
+            "this workflow was kept without its steps",
+            again,
+        ),
+        (
+            Unheld::OtherVersion,
+            "another version of R8 saved this workflow, and this version cannot read it",
+            again,
+        ),
+        (Unheld::Damaged, "the saved workflow is damaged", again),
+    ];
+    for (why, text, action) in reasons {
+        let reason = format!("Steps not shown: {text}.");
+        assert_eq!(lines(why)[2..], [reason, action.to_string()]);
+    }
+}
+
+/// A copy whose type holds a type of a package reads in a session without that
+/// package: the record leaves the package's declarations out.
+#[test]
+fn a_copy_reads_without_the_packages_of_its_types() {
+    use crate::record::DeclarationRef;
+    let types = r#"{"$ir": 1, "namespace": "demo", "types": [
+        {"kind": "struct", "name": "Own", "version": 1, "fields": [
+            {"name": "held", "type": {"kind": "named", "name": "pkg::Lacking"}}]}]}"#;
+    let types = IrDocument::from_json(types, &crate::rules::NoLookup).unwrap();
+    let (def, _) = declared(FILE, &cleaning()[..1]);
+    let declarations = [
+        DeclarationRef::Type(&types.types[0]),
+        DeclarationRef::Workflow(&def),
+    ];
+    let record = crate::record::encode(declarations.map(|d| (&types.namespace, d)));
+    let copy = HeldWorkflow::of(&Registry::new(), &name(), None, Some(&record)).unwrap();
+    // The function of the step is in no declaration, so its result has no type.
+    let line = "<r8 workflow demo::w> (file: character) -> any, 1 step";
+    assert_eq!(copy.line(&RSyntax, 100), line);
 }

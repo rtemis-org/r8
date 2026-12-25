@@ -713,3 +713,109 @@ test_that("a damaged record and an object without one are refused", {
   attr(w, "r8_record") <- NULL
   expect_error(w(1), class = "r8_error_function_unregistered")
 })
+
+# %% print ----
+# The lines that a print of `x` writes.
+print_lines <- function(x, ...) capture.output(print(x, ...))
+
+test_that("a workflow prints its steps, with a line for its value", {
+  w <- workflow_of(function(
+    path = arg(type_character()),
+    by = arg(type_double(), 2)
+  ) {
+    table <- read(path)
+    ok <- question(type_logical(), show = table)
+    n <- if (ok) size(table, by = by) else size(table)
+  })
+  lines <- c(
+    "<r8 workflow wf::w>",
+    "w(path, by = 2)",
+    "  path  character",
+    "  by    double",
+    "  -> double, from n",
+    "3 steps, 1 question:",
+    "  table <- read(path)",
+    "    path = path  character",
+    "    -> table",
+    "  ok <- question(type_logical(), show = table)",
+    "    show = table  table",
+    "    -> logical",
+    "  n <- size(table, by)",
+    "    if ok",
+    "      x = table  table",
+    "      by = by    double",
+    "    otherwise size(table)",
+    "      x = table  table",
+    "    -> double"
+  )
+  expect_identical(print_lines(w), lines)
+  expect_identical(format(w), lines)
+  expect_identical(
+    format_line(w),
+    "<r8 workflow wf::w> (path: character, by: double) -> double, 3 steps, 1 question"
+  )
+  out <- withVisible(expect_output(print(w)))
+  expect_false(out[["visible"]])
+  expect_error(print(w, full = NA), class = "r8_error")
+})
+
+test_that("a workflow above 12 steps prints a line a step, and `full` every line", {
+  fn <- function(x = arg(type_double())) {}
+  body(fn) <- as.call(c(
+    quote(`{`),
+    lapply(1:13, function(i) {
+      call("<-", as.name(paste0("s", i)), quote(double_it(x)))
+    })
+  ))
+  w <- workflow_of(fn)
+  short <- print_lines(w)
+  expect_identical(
+    short[5:6],
+    c("13 steps:", "  s1 <- double_it(x) -> double")
+  )
+  expect_identical(short[[length(short)]], "Every line: print(x, full = TRUE)")
+  full <- print_lines(w, full = TRUE)
+  expect_identical(
+    full[6:8],
+    c("  s1 <- double_it(x)", "    x = x  double", "    -> double")
+  )
+  expect_length(full, 5L + 13L * 3L)
+})
+
+test_that("a copy prints its own steps and registers nothing", {
+  token <- r8_registry_save()
+  on.exit(r8_registry_restore(token))
+  own <- function(path = arg(type_double())) a <- half(x = path)
+  made <- print_lines(of_another_session(halves, half, half))
+  # The session holds no workflow of the name, and then another one.
+  w <- of_another_session(halves, half)
+  expect_identical(print_lines(w), made)
+  expect_null(r8_workflow_record(attr(w, "r8_workflow")))
+  w <- of_another_session(halves, half, function() workflow_over(own, half))
+  expect_identical(print_lines(w), made)
+  # Without its record, the reason and what to do stand in place of the steps.
+  name <- attr(w, "r8_workflow")
+  again <- "To see them, run its call of new_workflow() again."
+  lacking <- w
+  attr(lacking, "r8_record") <- NULL
+  expect_identical(
+    print_lines(lacking),
+    c(
+      paste0("<r8 workflow ", name, ">"),
+      "w(x)",
+      paste0(
+        "Steps not shown: this workflow was kept without its steps, and the `",
+        name,
+        "` of this session is another one."
+      ),
+      again
+    )
+  )
+  expect_identical(format_line(lacking), paste0("<r8 workflow ", name, ">"))
+  damaged <- w
+  attr(damaged, "r8_record") <- as.raw(1:9)
+  expect_identical(
+    print_lines(damaged)[3:4],
+    c("Steps not shown: the saved workflow is damaged.", again)
+  )
+})

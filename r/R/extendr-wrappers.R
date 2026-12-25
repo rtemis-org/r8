@@ -3782,6 +3782,21 @@ r8_workflow_packages <- function(qname, digest) .Call(wrap__r8_workflow_packages
 #' @noRd
 r8_workflow_use <- function(qname, digest, package) .Call(wrap__r8_workflow_use, qname, digest, package)
 
+#' The text of a workflow (`rtemis_r8::workflow_text::HeldWorkflow::text()`),
+#' or, where its steps are not known, its header, the names of its parameters,
+#' and the reason (`rtemis_r8::workflow_text::unheld_text()`). Nothing is
+#' registered.
+#'
+#' @param x The workflow.
+#' @param defaults Character: As `r8_generic_text()` takes them.
+#' @param full Logical: If `TRUE`, every line of each step.
+#' @param width Integer: The width of the console.
+#' @return List: The parts of an `r8_text`; `NULL` for an object without a
+#'   workflow's name.
+#' @keywords internal
+#' @noRd
+r8_workflow_text <- function(x, defaults, full, width) .Call(wrap__r8_workflow_text, x, defaults, full, width)
+
 #' The refusal of `question()` outside a workflow, `question_outside_workflow`.
 #'
 #' @return The `r8_refused` list.

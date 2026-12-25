@@ -2,6 +2,8 @@
 % Please edit documentation in R/workflow.R
 \name{new_workflow}
 \alias{new_workflow}
+\alias{format.r8_workflow}
+\alias{print.r8_workflow}
 \title{Declare a workflow}
 \usage{
 new_workflow(
@@ -13,6 +15,10 @@ new_workflow(
   description = "",
   verbosity = 1L
 )
+
+\method{format}{r8_workflow}(x, ..., full = FALSE)
+
+\method{print}{r8_workflow}(x, ..., full = FALSE)
 }
 \arguments{
 \item{name}{Character: The workflow's name, an R8 name, under which it is
@@ -40,9 +46,17 @@ A call of \code{\link[=optional]{optional()}}, \code{\link[=host_class]{host_cla
 \item{verbosity}{Integer [0, Inf): 0 writes no message and signals none, 1
 the summary of the constants that were stored in another form, such as an
 integer given for a double, and 2 and above a line for each.}
+
+\item{x}{A workflow.}
+
+\item{full}{Logical: If \code{TRUE}, the text of a workflow of more than 12 steps
+gives every line of each step in place of one line.}
 }
 \value{
-The workflow, of class \code{r8_workflow}, with the formals of \code{fn}.
+The workflow, of class \code{r8_workflow}, with the formals of \code{fn}. Its
+print states for each step its call, its condition, the type of each
+argument and of the result, and the rules and guarantees of what it calls.
+An argument that its type does not decide reads \verb{checked at the run}.
 }
 \description{
 \code{new_workflow()} declares a workflow: a function whose body R8 reads as steps
@@ -109,6 +123,7 @@ count_adults <- new_workflow(
   },
   return_type = type_integer()
 )
+count_adults
 options(op)
 
 }

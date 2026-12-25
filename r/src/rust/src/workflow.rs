@@ -25,6 +25,7 @@ use rtemis_r8::ir::{CalcDef, DeclError, Logic};
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::registry::Recheck;
+use rtemis_r8::workflow_text::{HeldWorkflow, Unheld, unheld_line, unheld_text};
 
 use crate::builders::{
     Raised, body_spec, namespace_spec, refused_call, rules_spec, text_spec, type_spec, type_value,
@@ -39,10 +40,11 @@ use crate::params::{
 };
 use crate::reader::{member, one_string};
 use crate::rview::{
-    RView, attr, inherits, is_null, list_elt, nil, sexptype, strings, sym_class, sym_r8_enum,
-    sym_r8_function, sym_r8_method, sym_r8_name, sym_r8_trait, sym_r8_variant, sym_r8_workflow,
-    xlen,
+    RView, attr, attr_string, inherits, is_null, list_elt, nil, sexptype, string_elt, strings,
+    sym_class, sym_names, sym_r8_enum, sym_r8_function, sym_r8_method, sym_r8_name, sym_r8_trait,
+    sym_r8_variant, sym_r8_workflow, symbol_of, xlen,
 };
+use crate::signature::defaults_of;
 use crate::table::refusal;
 use crate::words::{Called, TYPES, called, is_function, own_words, value_of, with_arguments};
 
@@ -838,6 +840,60 @@ fn r8_workflow_use(qname: &str, digest: &str, package: &str) -> extendr_api::Res
     .into())
 }
 
+/// The qualified name of the workflow object `x`, and the workflow that it
+/// stands for, read against the registry or the object's own record
+/// (`HeldWorkflow::of()`). Nothing is registered.
+fn held(x: SEXP) -> Option<(QualifiedName, Result<HeldWorkflow, Unheld>)> {
+    let q = QualifiedName::parse(&attr_string(x, sym_r8_workflow())?).ok()?;
+    let digest = attr_string(x, symbol_of("r8_digest")).and_then(|d| Digest::parse(&d));
+    let record = unsafe { Robj::from_sexp(attr(x, symbol_of("r8_record"))) };
+    let held = HeldWorkflow::of(registry(), &q, digest.as_ref(), record.as_raw_slice());
+    Some((q, held))
+}
+
+/// The one-line text of the workflow object `x` (`HeldWorkflow::line()`), and
+/// its header alone where its steps are not known; `None` for an object without
+/// a workflow's name.
+pub(crate) fn workflow_line(x: SEXP, width: usize) -> Option<String> {
+    let (q, held) = held(x)?;
+    Some(match held {
+        Ok(w) => w.line(&RSyntax, width),
+        Err(_) => unheld_line(&q, &RSyntax),
+    })
+}
+
+/// The text of a workflow (`rtemis_r8::workflow_text::HeldWorkflow::text()`),
+/// or, where its steps are not known, its header, the names of its parameters,
+/// and the reason (`rtemis_r8::workflow_text::unheld_text()`). Nothing is
+/// registered.
+///
+/// @param x The workflow.
+/// @param defaults Character: As `r8_generic_text()` takes them.
+/// @param full Logical: If `TRUE`, every line of each step.
+/// @param width Integer: The width of the console.
+/// @return List: The parts of an `r8_text`; `NULL` for an object without a
+///   workflow's name.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_workflow_text(x: Robj, defaults: Robj, full: bool, width: i32) -> Robj {
+    let Some((q, held)) = held(unsafe { x.get() }) else {
+        return Robj::default();
+    };
+    let d = defaults_of(&defaults);
+    let width = usize::try_from(width).unwrap_or(80).max(20);
+    let text = match held {
+        Ok(w) => w.text(&d, full, &RSyntax, width),
+        Err(why) => {
+            let names = attr(unsafe { defaults.get() }, sym_names());
+            let names = (0..xlen(names)).filter_map(|i| string_elt(names, i));
+            let names = names.map(|n| n.into_owned()).collect();
+            unheld_text(&q, names, &d, why, &RSyntax, width)
+        }
+    };
+    crate::text::text_to_r(&text).into()
+}
+
 /// The refusal of `question()` outside a workflow, `question_outside_workflow`.
 ///
 /// @return The `r8_refused` list.
@@ -855,5 +911,6 @@ extendr_module! {
     fn r8_declare_workflow_record;
     fn r8_workflow_packages;
     fn r8_workflow_use;
+    fn r8_workflow_text;
     fn r8_question_refusal;
 }

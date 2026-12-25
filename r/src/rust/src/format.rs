@@ -528,8 +528,8 @@ fn r8_format_lines(kind: &str, facts: List) -> Result<Vec<String>> {
 
 /// The one-line text of a declaration in `width` columns: that of a
 /// registered type, of a variant that a call constructs, of a typed function, a
-/// generic, a trait, a field type of a table, and a plan of `r8explain()`
-/// (`rtemis_r8::layout::declaration_line`); and the first line of the print of
+/// workflow, a generic, a trait, a field type of a table, and a plan of
+/// `r8explain()` (`rtemis_r8::layout::declaration_line`); and the first line of the print of
 /// another field type, a host class, a rule, and an expression of `calc()` or
 /// `each()`, whose members alone make its text, at any width. `None` for
 /// another object, and for one that does not read or that the registry lacks.
@@ -552,6 +552,9 @@ pub(crate) fn declaration_line(x: SEXP, width: usize) -> Option<String> {
     }
     if inherits(x, "r8_function") {
         return crate::signature::function_line(&text("r8_function")?, width);
+    }
+    if inherits(x, "r8_workflow") {
+        return crate::workflow::workflow_line(x, width);
     }
     if inherits(x, "r8_trait") {
         let name = crate::rview::list_member(x, "name").and_then(crate::rview::first_string)?;

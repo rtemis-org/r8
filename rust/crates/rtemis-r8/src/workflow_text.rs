@@ -11,19 +11,26 @@
 //! ([`Connection::Depends`]).
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use crate::callable::{Signature, header, header_name, rows, rule_lines, usage};
-use crate::diagnostic::call::field_type;
+use crate::compiled::Snapshot;
+use crate::diagnostic::call::{CallExpr, field_type};
+use crate::identity::{Digest, workflow_digest};
 use crate::ir::build::{Facts, Produced, generic_method};
 use crate::ir::fit::{Connection, connection};
+use crate::ir::json::Chain;
 use crate::ir::{
     Action, Argument, Branch, Callee, CharacterType, Constant, FieldPath, FieldType, Literal,
     Logic, ParamDef, RuleDef, StepCall, StepValue, TypeDef, WorkflowDef,
 };
 use crate::layout::cut;
 use crate::layout::declaration::{literal_text, plain};
+use crate::layout::declaration_line::callable_line;
 use crate::name::QualifiedName;
 use crate::problem::Syntax;
+use crate::record::RecordError;
+use crate::registry::Registry;
 use crate::rules::TypeLookup;
 use crate::rules::text::text_in;
 use crate::text::{Line, Role, Span, Text};
@@ -415,7 +422,7 @@ impl<'a> Reader<'a> {
             Action::Question(q) => {
                 let mut inner = match &q.ty {
                     FieldType::Named { name } => self.name(name),
-                    ty => plain(ty, self.s),
+                    ty => self.type_call(ty),
                 };
                 let mut inputs = Vec::new();
                 if let Some(p) = &q.show {
@@ -527,68 +534,205 @@ fn signature(
     sig
 }
 
-/// `(name, workflow, lookup, defaults, full, syntax, width) -> text`: the print
-/// of the workflow `def` of the qualified name `q`, whose steps are read
-/// against the declarations of `lookup`: each step with its lines, or, above
-/// [`LONG`] steps and without `full`, one line for each. `more` is the call that
-/// gives every line, which ends the short form.
-#[allow(clippy::too_many_arguments)]
-pub fn workflow_text(
+/// The declaration that a host's object of a workflow stands for, and the
+/// declarations that its steps are read against.
+#[derive(Debug, Clone)]
+pub struct HeldWorkflow {
+    name: QualifiedName,
+    def: WorkflowDef,
+    /// The declarations of the object's own record, read before the session's.
+    own: Option<Arc<Snapshot>>,
+    session: Arc<Snapshot>,
+}
+
+/// Why the steps of a host's object of a workflow are not known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unheld {
+    /// The registry holds another workflow of the name.
+    Another,
+    /// The registry holds no workflow of the name.
+    Unregistered,
+    /// The object carries neither its record nor the digest of its declaration.
+    AttributesLost,
+    /// Another version of R8 wrote the object's record.
+    OtherVersion,
+    /// The object's record does not read, or lacks the workflow.
+    Damaged,
+}
+
+impl HeldWorkflow {
+    /// `(registry, name, digest, record) -> workflow`: the workflow of `registry`
+    /// where its digest is `copy`, that of the object's declaration, and that of
+    /// the object's own `record` ([`Registry::workflow_record`]) otherwise. The
+    /// registry stays as it is.
+    pub fn of(
+        registry: &Registry,
+        q: &QualifiedName,
+        copy: Option<&Digest>,
+        record: Option<&[u8]>,
+    ) -> Result<HeldWorkflow, Unheld> {
+        let session = registry.snapshot();
+        let held = workflow_of(&session, q);
+        if let (Some(def), Some(copy)) = (held, copy)
+            && workflow_digest(def) == *copy
+        {
+            return Ok(HeldWorkflow {
+                name: q.clone(),
+                def: def.clone(),
+                own: None,
+                session,
+            });
+        }
+        let record = record.ok_or(match (held, copy) {
+            (_, None) => Unheld::AttributesLost,
+            (Some(_), _) => Unheld::Another,
+            (None, _) => Unheld::Unregistered,
+        })?;
+        let entries = crate::record::decode(record).map_err(|e| match e {
+            RecordError::Newer { .. } | RecordError::Writer(_) => Unheld::OtherVersion,
+            _ => Unheld::Damaged,
+        })?;
+        // The entries enter without a check: they may name declarations of a
+        // package, which a record leaves out and `session` may hold.
+        let own = Registry::new();
+        (own.declare_records(entries, "", false)).map_err(|_| Unheld::Damaged)?;
+        let own = own.snapshot();
+        let def = workflow_of(&own, q).ok_or(Unheld::Damaged)?.clone();
+        Ok(HeldWorkflow {
+            name: q.clone(),
+            def,
+            own: Some(own),
+            session,
+        })
+    }
+
+    /// `(defaults, full, syntax, width) -> text`: the print of the workflow: each
+    /// step with its lines, or, above [`LONG`] steps and without `full`, one line
+    /// for each, and the call that prints every line. `defaults` holds the
+    /// defaults of its parameters by name, as the host writes them.
+    pub fn text(
+        &self,
+        defaults: &HashMap<String, String>,
+        full: bool,
+        s: &dyn Syntax,
+        width: usize,
+    ) -> Text {
+        let steps = self.steps(s);
+        let sig = signature(&self.name, &self.def, &steps, defaults, s);
+        let mut lines = vec![header("workflow", &header_name(&self.name, s))];
+        lines.extend(usage(&sig, 0, width));
+        lines.extend(rows(&sig, 1));
+        if let (Some(last), Some(line)) = (self.def.steps.last(), lines.last_mut()) {
+            line.spans.push(Span::new(", from ", Role::Muted));
+            line.spans.push(Span::new(last.name.as_str(), Role::Strong));
+        }
+        lines.extend(rule_lines(1, "rule", &self.def.rules, s));
+        let (count, asked) = counts(&steps);
+        lines.push(Line::new(
+            0,
+            vec![Span::new(format!("{count}{asked}:"), Role::Summary)],
+        ));
+        if full || steps.len() <= LONG {
+            lines.extend(steps.iter().flat_map(|t| t.lines(s)));
+        } else {
+            lines.extend(steps.iter().map(|t| t.line(width)));
+            let every = s.call_line(&CallExpr::Call {
+                function: "print".to_string(),
+                arguments: vec![
+                    (String::new(), CallExpr::Reference("x".to_string())),
+                    ("full".to_string(), CallExpr::Logical(true)),
+                ],
+            });
+            lines.push(muted(format!("Every line: {every}")));
+        }
+        Text { lines }
+    }
+
+    /// `(syntax, width) -> line`: the one-line text of the workflow: its header,
+    /// its parameters, its result, and the numbers of its steps and its
+    /// questions, `<r8 workflow ns::clean> (file: character) -> table, 6 steps, 1
+    /// question`.
+    pub fn line(&self, s: &dyn Syntax, width: usize) -> String {
+        let steps = self.steps(s);
+        let sig = signature(&self.name, &self.def, &steps, &HashMap::new(), s);
+        let (count, asked) = counts(&steps);
+        let after = format!(", {count}{asked}");
+        let name = header_name(&self.name, s);
+        let room = width.saturating_sub(after.len());
+        let line = callable_line("workflow", &name, None, &sig, room);
+        format!("{line}{after}")
+    }
+
+    fn steps(&self, s: &dyn Syntax) -> Vec<StepText> {
+        match &self.own {
+            None => steps(&self.name, &self.def, &*self.session, s),
+            Some(own) => {
+                let lookup = Chain {
+                    first: &**own,
+                    then: &*self.session,
+                };
+                steps(&self.name, &self.def, &lookup, s)
+            }
+        }
+    }
+}
+
+/// `(name, parameters, defaults, reason, syntax, width) -> text`: the print of
+/// an object of the workflow `q` whose steps are not known: its header, its call
+/// with the names of its parameters, the reason, and what gives the steps.
+pub fn unheld_text(
     q: &QualifiedName,
-    def: &WorkflowDef,
-    lookup: &dyn TypeLookup,
+    params: Vec<String>,
     defaults: &HashMap<String, String>,
-    full: bool,
-    more: &str,
+    why: Unheld,
     s: &dyn Syntax,
     width: usize,
 ) -> Text {
-    let steps = steps(q, def, lookup, s);
-    let sig = signature(q, def, &steps, defaults, s);
+    let sig = Signature::of_names(q.name.as_str(), params, defaults);
     let mut lines = vec![header("workflow", &header_name(q, s))];
     lines.extend(usage(&sig, 0, width));
-    lines.extend(rows(&sig, 1));
-    if let (Some(last), Some(line)) = (def.steps.last(), lines.last_mut()) {
-        line.spans.push(Span::new(", from ", Role::Muted));
-        line.spans.push(Span::new(last.name.as_str(), Role::Strong));
-    }
-    lines.extend(rule_lines(1, "rule", &def.rules, s));
-    let (count, asked) = counts(&steps);
-    lines.push(Line::new(
-        0,
-        vec![Span::new(format!("{count}{asked}:"), Role::Summary)],
-    ));
-    if full || steps.len() <= LONG {
-        lines.extend(steps.iter().flat_map(|t| t.lines(s)));
-    } else {
-        lines.extend(steps.iter().map(|t| t.line(width)));
-        lines.push(Line::new(
-            0,
-            vec![Span::new(format!("Every line: {more}"), Role::Muted)],
-        ));
-    }
+    let declare = s.function("R8::new_workflow");
+    let again = format!("To see them, run its call of {declare} again.");
+    let (why, action) = match why {
+        Unheld::Another => (
+            format!(
+                "this workflow was kept without its steps, and the `{q}` of this session is another one"
+            ),
+            again,
+        ),
+        Unheld::Unregistered => (
+            format!("`{q}` is not declared in this session"),
+            format!("Load the package that declares it, or run its call of {declare}."),
+        ),
+        Unheld::AttributesLost => (
+            "this workflow was kept without its steps".to_string(),
+            again,
+        ),
+        Unheld::OtherVersion => (
+            "another version of R8 saved this workflow, and this version cannot read it"
+                .to_string(),
+            again,
+        ),
+        Unheld::Damaged => ("the saved workflow is damaged".to_string(), again),
+    };
+    lines.push(muted(format!("Steps not shown: {why}.")));
+    lines.push(muted(action));
     Text { lines }
 }
 
-/// `(name, workflow, lookup, syntax, width) -> line`: the one-line text of a
-/// workflow: its header, its parameters, its result, and the numbers of its
-/// steps and its questions, `<r8 workflow ns::clean> (file: character) ->
-/// table, 6 steps, 1 question`.
-pub fn workflow_line(
-    q: &QualifiedName,
-    def: &WorkflowDef,
-    lookup: &dyn TypeLookup,
-    s: &dyn Syntax,
-    width: usize,
-) -> String {
-    let steps = steps(q, def, lookup, s);
-    let sig = signature(q, def, &steps, &HashMap::new(), s);
-    let (count, asked) = counts(&steps);
-    let after = format!(", {count}{asked}");
-    let name = header_name(q, s);
-    let room = width.saturating_sub(after.len());
-    let line = crate::layout::declaration_line::callable_line("workflow", &name, None, &sig, room);
-    format!("{line}{after}")
+/// `(name, syntax) -> line`: the one-line text of an object of the workflow `q`
+/// whose steps are not known, its header.
+pub fn unheld_line(q: &QualifiedName, s: &dyn Syntax) -> String {
+    header("workflow", &header_name(q, s)).plain()
+}
+
+fn workflow_of<'a>(docs: &'a Snapshot, q: &QualifiedName) -> Option<&'a WorkflowDef> {
+    let doc = docs.namespace(&q.namespace)?;
+    doc.workflows.iter().find(|w| w.name == q.name)
+}
+
+fn muted(text: String) -> Line {
+    Line::new(0, vec![Span::new(text, Role::Muted)])
 }
 
 #[cfg(test)]

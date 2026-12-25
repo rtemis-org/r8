@@ -284,15 +284,16 @@ impl schemars::JsonSchema for FieldType {
     }
 }
 
-/// The types of the documents read, then the caller's.
-struct Chain<'a> {
-    first: &'a dyn TypeLookup,
-    then: &'a dyn TypeLookup,
+/// The declarations of `first`, such as those of the documents read, then those
+/// of `then`.
+pub(crate) struct Chain<'a> {
+    pub(crate) first: &'a dyn TypeLookup,
+    pub(crate) then: &'a dyn TypeLookup,
 }
 
 impl Chain<'_> {
-    /// The lookup that declares the trait `tr`: the documents read where
-    /// they declare it or the caller's lookup does not.
+    /// The lookup that declares the trait `tr`: `first` where it declares it or
+    /// `then` does not.
     fn of_trait(&self, tr: &QualifiedName) -> &dyn TypeLookup {
         if self.first.trait_of(tr).is_none() && self.then.trait_of(tr).is_some() {
             self.then

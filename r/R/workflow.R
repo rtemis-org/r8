@@ -72,7 +72,10 @@
 #'   the summary of the constants that were stored in another form, such as an
 #'   integer given for a double, and 2 and above a line for each.
 #'
-#' @return The workflow, of class `r8_workflow`, with the formals of `fn`.
+#' @return The workflow, of class `r8_workflow`, with the formals of `fn`. Its
+#'   print states for each step its call, its condition, the type of each
+#'   argument and of the result, and the rules and guarantees of what it calls.
+#'   An argument that its type does not decide reads `checked at the run`.
 #'
 #' @examples
 #' op <- options(r8.namespace = "demo")
@@ -90,6 +93,7 @@
 #'   },
 #'   return_type = type_integer()
 #' )
+#' count_adults
 #' options(op)
 #'
 #' @export
@@ -224,6 +228,48 @@ refuse_workflow_run <- function(qname) {
   r8_note(used[["messages"]])
   unwrap(used[["refusal"]])
 } # /R8::refuse_workflow_run
+
+
+# %% workflow_text ----
+#' The text of a workflow
+#'
+#' @param x A workflow.
+#' @param full Logical: If `TRUE`, every line of each step.
+#'
+#' @return An `r8_text`, which the binding composes (`r8_workflow_text()`): the
+#'   header, the call with its defaults, a row for each parameter, the result,
+#'   the rules, and the steps.
+#'
+#' @keywords internal
+#' @noRd
+workflow_text <- function(x, full) {
+  new_r8_text(r8_workflow_text(
+    x,
+    formal_defaults(x),
+    check_flag(full, "full"),
+    as.integer(getOption("width", 80L))
+  ))
+} # /R8::workflow_text
+
+
+# %% format.r8_workflow ----
+#' @rdname new_workflow
+#' @param x A workflow.
+#' @param full Logical: If `TRUE`, the text of a workflow of more than 12 steps
+#'   gives every line of each step in place of one line.
+#' @export
+format.r8_workflow <- function(x, ..., full = FALSE) {
+  format.r8_text(workflow_text(x, full), ...)
+} # /R8::format.r8_workflow
+
+
+# %% print.r8_workflow ----
+#' @rdname new_workflow
+#' @export
+print.r8_workflow <- function(x, ..., full = FALSE) {
+  print(workflow_text(x, full), ...)
+  invisible(x)
+} # /R8::print.r8_workflow
 
 
 # %% question ----

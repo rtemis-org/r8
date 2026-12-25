@@ -2064,7 +2064,7 @@ fn r8_type_notation(r#type: Robj) -> Result<String> {
 
 /// The defaults of a function's formals as R writes them, by name; `NA` for a
 /// parameter without one.
-fn defaults_of(defaults: &Robj) -> HashMap<String, String> {
+pub(crate) fn defaults_of(defaults: &Robj) -> HashMap<String, String> {
     let d = unsafe { defaults.get() };
     let names = attr(d, sym_names());
     (0..xlen(d))
