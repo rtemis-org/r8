@@ -324,6 +324,17 @@ test_that("a step whose value never fits is refused, with both ends named", {
   expect_match(said, "which step `a` gives; give another value", fixed = TRUE)
 })
 
+test_that("a data frame at a verb of R8's tables is told how to become one", {
+  said <- refused("workflow_type_mismatch", function(t = arg(type_table())) {
+    a <- r8filter(t, rule(age > 1))
+  })
+  expect_match(
+    said,
+    "add a step that converts it with `r8to_raven()`, or declare `t` as an R8 table",
+    fixed = TRUE
+  )
+})
+
 test_that("a step with two sides fits on each, or on one under a condition", {
   sides <- function(
     x = arg(type_double()),

@@ -885,9 +885,9 @@ fn a_table_and_a_data_frame_pass_where_the_host_has_the_impl() {
     ]);
     assert_eq!(refused.len(), 1, "{refused:?}");
     assert!(
-        refused[0]
-            .2
-            .contains("must be an R8 table, not a data frame, which step `f` gives;"),
+        refused[0].2.ends_with(
+            "must be an R8 table, not a data frame, which step `f` gives; add a step that converts it with `r8to_raven()`"
+        ),
         "{refused:?}"
     );
 }

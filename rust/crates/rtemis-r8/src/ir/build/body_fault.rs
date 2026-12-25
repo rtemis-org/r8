@@ -317,6 +317,25 @@ impl Given {
         }
     }
 
+    /// What to do where the value does not satisfy `takes`: a data frame is
+    /// converted to an R8 table by the function that does so.
+    fn fix(&self, takes: &FieldType, s: &dyn Syntax) -> String {
+        let to_table = matches!(takes, FieldType::Dyn { r#trait }
+            if r#trait.to_string() == crate::ir::dispatch::TABLE);
+        let is_frame = matches!(self.ty, FieldType::Table { .. } | FieldType::TableOf { .. });
+        if !(is_frame && to_table) {
+            return "give another value, or add a step that converts it".into();
+        }
+        let step = format!(
+            "add a step that converts it with {}",
+            called("R8::to_raven", s)
+        );
+        match (&self.path[..], self.is_param) {
+            ([name], true) => format!("{step}, or declare {} as an R8 table", s.name(name)),
+            _ => step,
+        }
+    }
+
     /// A step gives its value, and a parameter or a field holds it.
     fn verb(&self) -> &'static str {
         if self.is_step() { "gives" } else { "holds" }
@@ -1029,14 +1048,15 @@ impl BodyFault {
                     at.text(s)
                 );
                 let (name, ty) = (given.name(s), type_words(&given.ty, s));
-                let given = if *item {
+                let given_text = if *item {
                     format!("{ty}, the type of each item of {name}")
                 } else {
                     format!("{ty}, which {}", given.giver(s))
                 };
                 format!(
-                    "{of} must be {}, not {given}; give another value, or add a step that converts it",
-                    type_words(takes, s)
+                    "{of} must be {}, not {given_text}; {}",
+                    type_words(takes, s),
+                    given.fix(takes, s)
                 )
             }
             B::Result { takes, given } => {

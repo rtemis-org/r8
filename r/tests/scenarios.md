@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 114 files of 1530 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 114 files of 1531 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -68,7 +68,7 @@ What each feature does, in 114 files of 1530 tests. The runtime has its own test
 | `test-157-calls.R` | An error names the function that refused, by its qualified name, and the user's own call: the outermost frame of an R8 function whose caller is not one, found by the walk of `user_frame()`. | 12 |
 | `test-158-dry-run.R` | What a call of a table function would change, before it runs: r8dry_run(), the type R8::Changes, and its print. The dry run of r8join() is in test-181-join.R. | 22 |
 | `test-158-workflow-corpus.R` | The cases of `step_facts` and `constant_type` of the conformance corpus, run in R. A case of `step_facts` is written as the body of a workflow, which `new_workflow()` declares as the case states it, and whose lines R then evaluates: the type and the columns of each result are those of one of the values that the case expects. A source package has no corpus, so the tests skip outside the repository. | 2 |
-| `test-158-workflows.R` | Workflows: new_workflow(), the walk of its body, and question(). | 39 |
+| `test-158-workflows.R` | Workflows: new_workflow(), the walk of its body, and question(). | 40 |
 | `test-159-diagnostic.R` | The record of an R8 error as a value of `R8::Diagnostic`, and the plain fields of the condition that it is built from. | 8 |
 | `test-160-factors.R` | Factors: `type_factor()` states a factor's levels, at least one and each once, and `type_factor_open()` leaves them to each value; both state the ordered flag, and `na = TRUE` admits `NA` among the codes. Fields, arguments, dispatched positions, and table columns of both, and the bind of tables whose open columns hold different levels. | 14 |
 | `test-161-zones.R` | Time zones: `type_posixct()` states a zone of the IANA database or leaves it unset, R's `""` or an absent `tzone`, and `type_posixct_open()` takes an instant in any zone and keeps its zone. Fields, arguments, dispatched positions, table columns, documents, saved values, and binds, and the microsecond that each of them keeps; the zone of a computed date-time. | 17 |
