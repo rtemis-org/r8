@@ -950,8 +950,8 @@ impl Diagnostic {
 
     /// The record, checked in a build with debug assertions: its code is an
     /// entry of the catalog of its severity and its kind
-    /// (`catalog::kind_of()`), or, of the kind `syntax`, a code of the parser of
-    /// expressions, whose kind is that of the text that holds the expression;
+    /// (`catalog::kind_of()`), or, of the kind `syntax`, a code of a refused
+    /// expression (`catalog::RULE_CODES`), whose kind is that of the text that holds the expression;
     /// and the crate's tests check its suggestions,
     /// each of which begins in lowercase, with its imperative verb or its
     /// gloss's verb, and ends without a period. A release build compiles
@@ -963,8 +963,7 @@ impl Diagnostic {
             let kind = catalog::kind_of(&self.code, self.severity);
             assert!(
                 kind == Some(self.kind)
-                    || (self.kind == Kind::Syntax
-                        && rtemis_r8_parser::ParseErrorKind::CODES.contains(&&*self.code)),
+                    || (self.kind == Kind::Syntax && catalog::RULE_CODES.contains(&&*self.code)),
                 "the record `{}` ({}) of kind `{}`, where the catalog gives {}",
                 self.code,
                 self.severity.name(),

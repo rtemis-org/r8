@@ -10,7 +10,7 @@
 //! cutoff = 10.0
 //! by_site = labs |>
 //!   filter(crp >= @cutoff) |>
-//!   head(5)
+//!   sort(by = ["crp"])
 //! ```
 //!
 //! A statement ends at the end of its line, unless a bracket is open or the
@@ -22,6 +22,7 @@ mod parse;
 mod tree;
 
 pub use error::{Expected, SyntaxError, SyntaxErrorKind};
+pub use message::refusal;
 pub use parse::parse;
 pub use rtemis_r8_parser::{ParseError, ParsedExpr, SourceSpan, TokenFound};
 pub use tree::{

@@ -1,0 +1,25 @@
+//! The r8 shell: a [`Session`] runs the statements of `rtemis-r8-lang` and
+//! holds the values that they bind.
+//!
+//! [`Session::run`] is the whole interpreter. It reads no terminal and writes
+//! to none: a [`Sink`] takes each [`Value`] that a statement gives and each
+//! message, typed, and the host prints them. The binary `r8` is the host of a
+//! terminal.
+//!
+//! ```
+//! use rtemis_r8_shell::{Session, Transcript};
+//!
+//! let mut session = Session::new();
+//! let mut out = Transcript::default();
+//! session.run("cutoff = 10\n@cutoff", &mut out).unwrap();
+//! assert_eq!(out.text(), "cutoff: 10\n10\n");
+//! ```
+
+mod output;
+mod refusal;
+mod session;
+mod value;
+
+pub use output::{Output, Sink, Transcript, message_text};
+pub use session::{Failure, Session};
+pub use value::Value;

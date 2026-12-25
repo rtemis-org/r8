@@ -8,7 +8,7 @@ use rtemis_r8::diagnostic::{Condition, Diagnostic, Severity, StateKind, Suggesti
 use rtemis_r8::name::nearest;
 use rtemis_r8::problem::Syntax;
 use rtemis_r8::rules::{ExprPlace, Fault, ParseFault, Part, Phrase, Shape};
-use rtemis_r8_parser::{Form, Operator, ParseErrorKind as P, TokenFound, r8_spelling};
+use rtemis_r8_parser::{Form, Operator, ParseErrorKind as P, SourceSpan, TokenFound, r8_spelling};
 
 use crate::error::{Expected, SyntaxError, SyntaxErrorKind as K};
 use crate::line_column;
@@ -21,15 +21,8 @@ impl SyntaxError {
     /// one edit corrects the text.
     pub fn record(&self, text: &str, s: &dyn Syntax) -> Diagnostic {
         let (code, fault) = self.fault(text);
-        Diagnostic::condition(
-            &Worded {
-                error: self,
-                text,
-                code,
-                fault,
-            },
-            s,
-        )
+        let corrected = corrected(self, text);
+        worded(text, self.span(), code, &fault, corrected, s)
     }
 
     /// The code and the sentence's parts. An expression is worded as a
@@ -49,11 +42,45 @@ impl SyntaxError {
     }
 }
 
-struct Worded<'a> {
-    error: &'a SyntaxError,
-    text: &'a str,
+/// The record of the refusal `fault` of the part `at` of `text`, a text whose
+/// form is right, in the host's syntax `s`, in the form of
+/// [`SyntaxError::record`]: a session refuses by it a statement that it does
+/// not run, such as one that names a value it lacks. `code` is an entry of the
+/// catalog of the kind `syntax`, or a code of a refused expression.
+pub fn refusal(
+    text: &str,
+    at: SourceSpan,
     code: &'static str,
-    fault: Fault,
+    fault: &Fault,
+    s: &dyn Syntax,
+) -> Diagnostic {
+    worded(text, at, code, fault, None, s)
+}
+
+fn worded(
+    text: &str,
+    at: SourceSpan,
+    code: &'static str,
+    fault: &Fault,
+    corrected: Option<String>,
+    s: &dyn Syntax,
+) -> Diagnostic {
+    let worded = Worded {
+        text,
+        at,
+        code,
+        fault,
+        corrected,
+    };
+    Diagnostic::condition(&worded, s)
+}
+
+struct Worded<'a> {
+    text: &'a str,
+    at: SourceSpan,
+    code: &'static str,
+    fault: &'a Fault,
+    corrected: Option<String>,
 }
 
 impl Condition for Worded<'_> {
@@ -78,12 +105,12 @@ impl Condition for Worded<'_> {
     }
 
     fn detail(&self, _: &dyn Syntax) -> Option<String> {
-        let span = self.error.span();
-        Some(marked(self.text, span.start as usize..span.end as usize))
+        let at = self.at.start as usize..self.at.end as usize;
+        Some(marked(self.text, at))
     }
 
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
-        let line = corrected(self.error, self.text).or_else(|| self.fault.hint_text(s));
+        let line = self.corrected.clone().or_else(|| self.fault.hint_text(s));
         line.map(Suggestion::words).into_iter().collect()
     }
 }
@@ -385,7 +412,7 @@ fn expectation(e: Expected) -> Phrase {
             Words("a function after "),
             Token("|>"),
             Words(", such as "),
-            Token("head(5)"),
+            Token("filter(crp > 10)"),
         ]),
         Expected::FunctionName => phrase([Words("the name of a function after "), Token("::")]),
         Expected::OpeningParenthesis => phrase([Token("("), Words(" after the function's name")]),

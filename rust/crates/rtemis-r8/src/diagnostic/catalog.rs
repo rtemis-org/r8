@@ -906,10 +906,24 @@ pub static LANG_ENTRIES: &[Entry] = &[
     record("token_unexpected", Syntax, Severity::Error),
 ];
 
-/// Every entry of the catalog: [`ENTRIES`], [`IO_ENTRIES`], then
-/// [`LANG_ENTRIES`].
+/// The messages of a session of r8 (`rtemis_r8_shell`): the refusals of a
+/// statement whose form is right, which mark its place in the text as those of
+/// [`LANG_ENTRIES`] do, and the line of a binding. [`entries()`] gives them
+/// last.
+pub static SHELL_ENTRIES: &[Entry] = &[
+    record("function_unknown", Syntax, Severity::Error),
+    record("statement_unsupported", Syntax, Severity::Error),
+    record("value_bound", Progress, Severity::Info),
+];
+
+/// Every entry of the catalog: [`ENTRIES`], [`IO_ENTRIES`], [`LANG_ENTRIES`],
+/// then [`SHELL_ENTRIES`].
 pub fn entries() -> impl Iterator<Item = &'static Entry> {
-    ENTRIES.iter().chain(IO_ENTRIES).chain(LANG_ENTRIES)
+    ENTRIES
+        .iter()
+        .chain(IO_ENTRIES)
+        .chain(LANG_ENTRIES)
+        .chain(SHELL_ENTRIES)
 }
 
 /// The entries of the family of refusals of an argument of the wrong kind of
