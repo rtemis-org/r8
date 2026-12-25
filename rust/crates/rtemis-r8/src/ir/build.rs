@@ -408,12 +408,18 @@ impl Message for BuildError {
                 "`compute` and `context` must not both be given: each fills the field.".to_string()
             }
             BuildError::Constant => {
-                "A constant in a rule is one value, not NA; write an array as c(...).".to_string()
+                "A constant in a rule must be one value that is not NA; write several values as c(...)."
+                    .to_string()
             }
-            BuildError::InfiniteConstant => "A number in a rule is finite.".to_string(),
-            BuildError::ArrayLiteral => "c() in a rule holds literal values.".to_string(),
+            BuildError::InfiniteConstant => {
+                "A number in a rule must be finite; is.finite() tests a value.".to_string()
+            }
+            BuildError::ArrayLiteral => {
+                "c() in a rule must hold constants, as in `a %in% c(1, 2)`; write `a %in% val(x)` for a vector `x` of R."
+                    .to_string()
+            }
             BuildError::ArrayMissing => {
-                "c() in a rule holds no NA, which is missing for every value; is.na() tests a missing value."
+                "c() in a rule must not hold NA; is.na() tests a missing value."
                     .to_string()
             }
             BuildError::NotStrings { arg } => format!("`{arg}` must be a character vector."),
@@ -447,8 +453,12 @@ impl Message for BuildError {
                     ),
                 }
             }
-            BuildError::RuleOperand { expr } => format!("A rule cannot hold {expr}."),
-            BuildError::RuleCallee { expr } => format!("A rule calls a function by name: {expr}."),
+            BuildError::RuleOperand { expr } => format!(
+                "A rule must hold fields, constants, and functions of rules, not {expr}; write `val(x)` for a value `x` of R."
+            ),
+            BuildError::RuleCallee { expr } => {
+                format!("A rule must call a function by its name, not as in `{expr}`.")
+            },
             BuildError::VariantOfFields => {
                 "`fields` must be left out where `of` is given: the variant has the fields of the struct."
                     .to_string()
@@ -463,14 +473,10 @@ impl Message for BuildError {
             }
             BuildError::VariantOf => "`of` must be a struct type.".to_string(),
             BuildError::RuleIndex { expr } => format!(
-                "`{expr}` indexes a field; a rule reads whole fields: `all()` and `any()` test each element of a vector, and `$` reads a field of a field."
+                "A rule must read a whole field, not `{expr}`; test each element with `all()` or `any()`, and read a field of a field with `$`."
             ),
-            BuildError::Braces { count: 0 } => {
-                "`{}` holds no expression; a rule is one expression, alone or inside `{ }`."
-                    .to_string()
-            }
             BuildError::Braces { count } => format!(
-                "`{{` holds {} expressions; a rule is one expression, alone or inside `{{ }}`.",
+                "`{{` in a rule must hold one expression, not {}; join conditions with `&&`, or write a rule for each.",
                 crate::message::group_digits(*count as u64)
             ),
             BuildError::UnknownFunction { name, nearest } => {
@@ -495,24 +501,37 @@ impl Message for BuildError {
                     .unwrap_or_else(|| op.as_str());
                 let form = match form {
                     Some(f) => crate::rules::text::text_in(f, s),
-                    None => format!("{word}(x, <condition on .x>)"),
+                    None => format!("{word}(x, .x)"),
+                };
+                // The condition `.x` alone fits a logical vector, and a comparison
+                // a vector of numbers; the error does not hold the type.
+                let form = match form.strip_suffix(", .x)") {
+                    Some(start) => format!(
+                        "`{start}, .x > 0)`, or `{form}` where `{}` is logical",
+                        start.split_once('(').map_or(start, |(_, vector)| vector)
+                    ),
+                    None => format!("`{form}`"),
                 };
                 format!(
-                    "`{word}()` in a rule takes a vector and a condition on each of its elements, `.x`: write `{form}`."
+                    "`{word}()` in a rule must have a vector and a condition on each of its elements, `.x`, as in {form}."
                 )
             }
             BuildError::MissingComparison { expr } => format!(
-                "`{expr}` compares with NA, which is missing for every value; is.na() tests a missing value."
+                "A rule must not compare with NA, as `{expr}` does, since the result is always missing; {}.",
+                presence_test(expr).map_or_else(
+                    || "is.na() tests a missing value".to_string(),
+                    |test| format!("write `{test}`")
+                )
             ),
             BuildError::NaRm {
                 rule_function: f,
                 mistake,
             } => match mistake {
                 NaRmMistake::NotLogical => format!(
-                    "`na.rm` of `{f}()` is TRUE or FALSE: {f}(x, na.rm = TRUE) leaves out the missing cells."
+                    "`na.rm` of `{f}()` must be TRUE or FALSE: {f}(x, na.rm = TRUE) leaves out the missing cells."
                 ),
-                NaRmMistake::Repeated => format!("`{f}()` of rules takes `na.rm` once."),
-                NaRmMistake::NotAllowed => format!("`{f}()` of rules takes no argument `na.rm`."),
+                NaRmMistake::Repeated => format!("`na.rm` of `{f}()` must be given once."),
+                NaRmMistake::NotAllowed => format!("`na.rm` must be left out of `{f}()`."),
                 NaRmMistake::AsFunction => "`na_rm()` is not a function of R8 rules: `na.rm = TRUE` is \
                      the last argument of an aggregate, as in sum(x, na.rm = TRUE)."
                     .to_string(),
@@ -527,12 +546,16 @@ impl Message for BuildError {
                     .is_some_and(crate::rules::spelling::is_na_rm_allowed);
                 if function == "quantile" {
                     format!(
-                        "`quantile()` of rules takes `probs` and `na.rm` and no argument `{argument}`: one probability, by the linear interpolation of R's type 7."
+                        "`{argument}` must be left out of `quantile()`, which takes `probs` and `na.rm` in a rule: one probability, by the linear interpolation of R's type 7."
                     )
                 } else if na_rm_allowed {
-                    format!("`{function}()` of rules takes `na.rm` and no argument `{argument}`.")
+                    format!(
+                        "`{argument}` must be left out of `{function}()`, which takes `na.rm` alone in a rule."
+                    )
                 } else {
-                    format!("`{function}()` of rules takes no argument `{argument}`.")
+                    format!(
+                        "`{argument}` must be left out of `{function}()`, which has no such argument in a rule."
+                    )
                 }
             }
             BuildError::DefaultNotValue => {
@@ -548,7 +571,7 @@ impl Message for BuildError {
                 format!("Variant `{name}` must be a call of {variant}, as in `{name} = {variant}`.")
             }
             BuildError::VariantName => format!(
-                "is_variant() names the variant as a string: is_variant(kernel, {}).",
+                "The variant of is_variant() must be a string, as in is_variant(kernel, {}).",
                 string_literal(s, "Rbf")
             ),
             BuildError::Rule(f) => {
@@ -560,6 +583,25 @@ impl Message for BuildError {
                 }
             }
         }
+    }
+}
+
+/// `R comparison with NA -> R test of the other operand`, such as `is.na(a)`
+/// for `a == NA`, and `!is.na(a)` for `NA != a`; `None` for another operator,
+/// and where no side of the comparison is `NA` alone.
+fn presence_test(expr: &str) -> Option<String> {
+    let na = |x: &str| x == "NA" || (x.starts_with("NA_") && x.ends_with('_'));
+    let last: Vec<&str> = expr.rsplitn(3, ' ').collect();
+    let first: Vec<&str> = expr.splitn(3, ' ').collect();
+    let (op, operand) = match (last.as_slice(), first.as_slice()) {
+        ([x, op, operand], _) if na(x) => (*op, *operand),
+        (_, [x, op, operand]) if na(x) => (*op, *operand),
+        _ => return None,
+    };
+    match op {
+        "==" => Some(format!("is.na({operand})")),
+        "!=" => Some(format!("!is.na({operand})")),
+        _ => None,
     }
 }
 
@@ -1442,7 +1484,7 @@ mod tests {
                     ]
                 )
             ),
-            "`all()` in a rule takes a vector and a condition on each of its elements, `.x`: write `all(values, .x > 0)`."
+            "`all()` in a rule must have a vector and a condition on each of its elements, `.x`, as in `all(values, .x > 0)`."
         );
         assert_eq!(
             text(
@@ -1455,11 +1497,11 @@ mod tests {
                     ]
                 )
             ),
-            "`any()` in a rule takes a vector and a condition on each of its elements, `.x`: write `any(kernel$gammas, .x >= 1)`."
+            "`any()` in a rule must have a vector and a condition on each of its elements, `.x`, as in `any(kernel$gammas, .x >= 1)`."
         );
         assert_eq!(
             text(O::All, call(O::Lt, vec![field(&["a"]), field(&["b"])])),
-            "`all()` in a rule takes a vector and a condition on each of its elements, `.x`: write `all(x, <condition on .x>)`."
+            "`all()` in a rule must have a vector and a condition on each of its elements, `.x`, as in `all(x, .x > 0)`, or `all(x, .x)` where `x` is logical."
         );
     }
 
@@ -1606,15 +1648,15 @@ mod tests {
         }
         assert_eq!(
             e("sum", NaRmMistake::NotLogical).to_string(),
-            "`na.rm` of `sum()` is TRUE or FALSE: sum(x, na.rm = TRUE) leaves out the missing cells."
+            "`na.rm` of `sum()` must be TRUE or FALSE: sum(x, na.rm = TRUE) leaves out the missing cells."
         );
         assert_eq!(
             e("sum", NaRmMistake::Repeated).to_string(),
-            "`sum()` of rules takes `na.rm` once."
+            "`na.rm` of `sum()` must be given once."
         );
         assert_eq!(
             e("n", NaRmMistake::NotAllowed).to_string(),
-            "`n()` of rules takes no argument `na.rm`."
+            "`na.rm` must be left out of `n()`."
         );
         assert_eq!(
             e("na_rm", NaRmMistake::AsFunction).to_string(),
@@ -1627,12 +1669,29 @@ mod tests {
     fn braces_of_other_than_one_expression_state_their_count() {
         assert_eq!(
             BuildError::Braces { count: 0 }.to_string(),
-            "`{}` holds no expression; a rule is one expression, alone or inside `{ }`."
+            "`{` in a rule must hold one expression, not 0; join conditions with `&&`, or write a rule for each."
         );
         assert_eq!(
             BuildError::Braces { count: 1200 }.to_string(),
-            "`{` holds 1,200 expressions; a rule is one expression, alone or inside `{ }`."
+            "`{` in a rule must hold one expression, not 1,200; join conditions with `&&`, or write a rule for each."
         );
+    }
+
+    /// The test that a comparison with `NA` states reads the other operand.
+    #[test]
+    fn a_comparison_with_na_suggests_the_test_of_its_operand() {
+        for (expr, test) in [
+            ("a == NA", Some("is.na(a)")),
+            ("NA != a", Some("!is.na(a)")),
+            ("a + 1 == NA_character_", Some("is.na(a + 1)")),
+            ("NA == a + 1", Some("is.na(a + 1)")),
+            ("a < NA", None),
+            ("v == -NA", None),
+            ("v == NA + 1", None),
+            ("NA + 1 == v", None),
+        ] {
+            assert_eq!(presence_test(expr).as_deref(), test, "{expr}");
+        }
     }
 
     fn b(min: Option<f64>, exclusive_min: Option<f64>) -> Bounds {

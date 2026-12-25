@@ -403,10 +403,11 @@ fn a_form_other_than_the_one_encoding_is_refused() {
     let mut twice = rules();
     twice[1].id = twice[0].id.clone();
     assert!(
-        ruled(twice).contains("the rule at index 1, from 0, fails its check: duplicate rule ID")
+        ruled(twice)
+            .contains("the rule at index 1, from 0, fails its check: each rule must have an ID")
     );
     let one = rules()[1].clone();
-    assert!(ruled(vec![one.clone(), one.clone()]).contains("repeats an earlier rule"));
+    assert!(ruled(vec![one.clone(), one.clone()]).contains("the rule repeats an earlier one"));
     let mut blank = one.clone();
     blank.description = Some(" ".into());
     assert!(ruled(vec![blank]).contains("description is blank"));

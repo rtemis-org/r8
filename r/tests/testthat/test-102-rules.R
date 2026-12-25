@@ -507,11 +507,11 @@ test_that("an argument that is TRUE or FALSE takes nothing else", {
 
 test_that("a comparison with a missing constant is refused, in R and in JSONLogic", {
   refused <- function(e) tryCatch(e, error = conditionMessage)
-  expect_match(refused(rule(v == -NA)), "compares with NA", fixed = TRUE)
-  expect_match(refused(rule(v == NA + 1)), "compares with NA", fixed = TRUE)
+  expect_match(refused(rule(v == -NA)), "must not compare with NA", fixed = TRUE)
+  expect_match(refused(rule(v == NA + 1)), "must not compare with NA", fixed = TRUE)
   expect_match(
     refused(rule(v %in% c(1, NA))),
-    "c() in a rule holds no NA",
+    "c() in a rule must not hold NA",
     fixed = TRUE
   )
   # A struct's rule in JSONLogic tests presence with is_null alone.
@@ -637,7 +637,7 @@ test_that("a brace of one expression reads as that expression, and another brace
   )
   expect_error(
     rule({}),
-    "`{}` holds no expression; a rule is one expression",
+    "`{` in a rule must hold one expression, not 0",
     fixed = TRUE,
     class = "r8_error_rule_braces_not_one_expression"
   )
@@ -646,7 +646,7 @@ test_that("a brace of one expression reads as that expression, and another brace
       a > 0
       a < 10
     }),
-    "`{` holds 2 expressions; a rule is one expression",
+    "`{` in a rule must hold one expression, not 2",
     fixed = TRUE,
     class = "r8_error_rule_braces_not_one_expression"
   )
@@ -695,7 +695,7 @@ test_that("an if without else in a filter and in a calc suggests the forms of it
 test_that("an aggregate takes na.rm once", {
   expect_error(
     rule(sum(x, na.rm = TRUE, na.rm = FALSE) > 0),
-    "`sum()` of rules takes `na.rm` once.",
+    "`na.rm` of `sum()` must be given once.",
     fixed = TRUE,
     class = "r8_error_rule_na_rm"
   )

@@ -1088,8 +1088,8 @@ impl DeclErrorKind {
                     f(O::Mul)
                 )
             }
-            K::DuplicateRuleId { id } => format!("duplicate rule ID `{id}`"),
-            K::RuleRepeated => "the rule repeats an earlier rule without an ID".to_string(),
+            K::DuplicateRuleId { id } => format!("each rule must have an ID of its own; `{id}` is the ID of an earlier rule"),
+            K::RuleRepeated => "each rule must be given once; the rule repeats an earlier one".to_string(),
             K::RuleDescriptionEmpty => "the rule's description is blank".to_string(),
             K::ParamDefault { param } => {
                 format!("the default of parameter `{param}` is given with its type")
@@ -1214,7 +1214,7 @@ impl DeclErrorKind {
                 }
             },
             K::RuleInherited { id, parent } => format!(
-                "rule `{id}` is inherited from `{parent}`; a child adds rules and replaces none"
+                "the rule ID `{id}` must be another one, because `{parent}` has a rule of that ID; a child adds rules and replaces none"
             ),
             K::InheritedUnknown {
                 field,
@@ -1298,8 +1298,10 @@ impl DeclErrorKind {
                 "`{ty}` and `{other}` write the tag value `{value}` for `{trait}`; give one of them another `tag_value`"
             ),
             K::TableRuleRepeated { id } => match id {
-                Some(id) => format!("rule ID `{id}` is the ID of a rule of the table's type"),
-                None => "the rule repeats a rule of the table's type without an ID".to_string(),
+                Some(id) => format!(
+                    "the rule ID `{id}` must be another one, because the table's type has a rule of that ID; choose another ID"
+                ),
+                None => "the rule must be left out: the table's type has it already".to_string(),
             },
             K::NotRead { why } => format!("the declaration does not read: {why}"),
             K::MemberNotRead { why } => why.clone(),
@@ -2117,7 +2119,7 @@ mod tests {
                     parent: s("pkg::P"),
                 },
                 "duplicate_rule",
-                "rule `R` is inherited from `pkg::P`; a child adds rules and replaces none",
+                "the rule ID `R` must be another one, because `pkg::P` has a rule of that ID; a child adds rules and replaces none",
             ),
             (
                 K::InheritedUnknown {
@@ -2366,12 +2368,12 @@ mod tests {
             (
                 K::TableRuleRepeated { id: Some(s("R")) },
                 "duplicate_rule",
-                "rule ID `R` is the ID of a rule of the table's type",
+                "the rule ID `R` must be another one, because the table's type has a rule of that ID; choose another ID",
             ),
             (
                 K::TableRuleRepeated { id: None },
                 "duplicate_rule",
-                "the rule repeats a rule of the table's type without an ID",
+                "the rule must be left out: the table's type has it already",
             ),
             (
                 K::MemberNotRead {

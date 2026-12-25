@@ -96,7 +96,7 @@ test_that("a rule that fails its check against the columns is an invalid rule", 
   e <- invalid(list(A = rule(sbp > 0), A = rule(dbp > 0)), "duplicate_rule")
   expect_match(conditionMessage(e), "rule `A` [duplicate_rule]", fixed = TRUE)
   e <- invalid(list(rule(sbp > 0), rule(sbp > 0)), "duplicate_rule")
-  expect_match(conditionMessage(e), "repeats an earlier rule", fixed = TRUE)
+  expect_match(conditionMessage(e), "the rule repeats an earlier one", fixed = TRUE)
   expect_error(
     r8to_raven(df, rules = rule(sbp > 0)),
     class = "r8_error_not_rules"

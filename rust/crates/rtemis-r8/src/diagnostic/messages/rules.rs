@@ -13,7 +13,7 @@ messages! {
         text: Source,
     }
     |m, s| format!(
-        "`{}` is not a constant of a rule: one non-NA logical, integer, finite double, string, date, or date-time, or a vector of them on the right side of %in%.",
+        "`{}` must be a constant: one logical, number, string, date, or date-time that is not NA, or a vector of them on the right side of %in%.",
         m.text
     );
 
@@ -88,7 +88,8 @@ messages! {
     /// argument as an R expression, and the message names it in R's words.
     RuleInvariantString = "rule_invariant_string" {}
     |m, s| format!(
-        "A rule's first argument is its invariant, an R expression; the ID and the description are named: {}.",
+        "The first argument of {} must be an expression, not a string; write it without quotes, and name the others, as in {}.",
+        s.function("R8::rule"),
         s.call(&call(
             "R8::rule",
             &[

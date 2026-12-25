@@ -983,17 +983,17 @@ suggestion: list(call = "type_subtype(Cart)")
 ## elementwise_condition_missing (error)
 class: r8_error_elementwise_condition_missing r8_declaration_error r8_error error condition
 kind: declaration
-`all()` in a rule takes a vector and a condition on each of its elements, `.x`: write `all(values, .x > 0)`. [elementwise_condition_missing]
+`all()` in a rule must have a vector and a condition on each of its elements, `.x`, as in `all(values, .x > 0)`. [elementwise_condition_missing]
 
 ## elementwise_condition_missing (error)
 class: r8_error_elementwise_condition_missing r8_declaration_error r8_error error condition
 kind: declaration
-`any()` in a rule takes a vector and a condition on each of its elements, `.x`: write `any(kernel$gammas, .x >= 1)`. [elementwise_condition_missing]
+`any()` in a rule must have a vector and a condition on each of its elements, `.x`, as in `any(kernel$gammas, .x >= 1)`. [elementwise_condition_missing]
 
 ## elementwise_condition_missing (error)
 class: r8_error_elementwise_condition_missing r8_declaration_error r8_error error condition
 kind: declaration
-`all()` in a rule takes a vector and a condition on each of its elements, `.x`: write `all(x, <condition on .x>)`. [elementwise_condition_missing]
+`all()` in a rule must have a vector and a condition on each of its elements, `.x`, as in `all(x, .x > 0)`, or `all(x, .x)` where `x` is logical. [elementwise_condition_missing]
 
 ## explain_call (error)
 class: r8_error_explain_call r8_argument_error r8_value_error r8_error error condition
@@ -2612,7 +2612,7 @@ A rule chooses rows, which an index takes before its comma. [rule_after_comma]
 ## rule_array_na (error)
 class: r8_error_rule_array_na r8_declaration_error r8_error error condition
 kind: declaration
-c() in a rule holds no NA, which is missing for every value; is.na() tests a missing value. [rule_array_na]
+c() in a rule must not hold NA; is.na() tests a missing value. [rule_array_na]
 
 ## rule_calls_typed_function (error)
 class: r8_error_rule_calls_typed_function r8_declaration_error r8_error error condition
@@ -2622,32 +2622,32 @@ kind: declaration
 ## rule_compares_na (error)
 class: r8_error_rule_compares_na r8_declaration_error r8_error error condition
 kind: declaration
-`x == NA` compares with NA, which is missing for every value; is.na() tests a missing value. [rule_compares_na]
+A rule must not compare with NA, as `x == NA` does, since the result is always missing; write `is.na(x)`. [rule_compares_na]
 
 ## rule_compares_na (error)
 class: r8_error_rule_compares_na r8_declaration_error r8_error error condition
 kind: declaration
-`v == -NA` compares with NA, which is missing for every value; is.na() tests a missing value. [rule_compares_na]
+A rule must not compare with NA, as `v == -NA` does, since the result is always missing; is.na() tests a missing value. [rule_compares_na]
 
 ## rule_compares_na (error)
 class: r8_error_rule_compares_na r8_declaration_error r8_error error condition
 kind: declaration
-`v == NA + 1` compares with NA, which is missing for every value; is.na() tests a missing value. [rule_compares_na]
+A rule must not compare with NA, as `v == NA + 1` does, since the result is always missing; is.na() tests a missing value. [rule_compares_na]
 
 ## rule_compares_na (error)
 class: r8_error_rule_compares_na r8_declaration_error r8_error error condition
 kind: declaration
-`y == NA` compares with NA, which is missing for every value; is.na() tests a missing value. [rule_compares_na]
+A rule must not compare with NA, as `y == NA` does, since the result is always missing; write `is.na(y)`. [rule_compares_na]
 
 ## rule_compares_na (error)
 class: r8_error_rule_compares_na r8_declaration_error r8_error error condition
 kind: declaration
-`sbp == NA` compares with NA, which is missing for every value; is.na() tests a missing value. [rule_compares_na]
+A rule must not compare with NA, as `sbp == NA` does, since the result is always missing; write `is.na(sbp)`. [rule_compares_na]
 
 ## rule_constant_infinite (error)
 class: r8_error_rule_constant_infinite r8_declaration_error r8_error error condition
 kind: declaration
-A number in a rule is finite. [rule_constant_infinite]
+A number in a rule must be finite; is.finite() tests a value. [rule_constant_infinite]
 
 ## rule_constant_unspellable (error)
 class: r8_error_rule_constant_unspellable r8_declaration_error r8_error error condition
@@ -2688,27 +2688,27 @@ A rule of `rules` and a rule of the type have the ID `PRESSURES`. [rule_id_repea
 ## rule_invariant_string (error)
 class: r8_error_rule_invariant_string r8_declaration_error r8_error error condition
 kind: declaration
-A rule's first argument is its invariant, an R expression; the ID and the description are named: rule(lo < hi, description = "lo is below hi.", id = "LO_HI"). [rule_invariant_string]
+The first argument of rule() must be an expression, not a string; write it without quotes, and name the others, as in rule(lo < hi, description = "lo is below hi.", id = "LO_HI"). [rule_invariant_string]
 
 ## rule_na_rm (error)
 class: r8_error_rule_na_rm r8_declaration_error r8_error error condition
 kind: declaration
-`na.rm` of `mean()` is TRUE or FALSE: mean(x, na.rm = TRUE) leaves out the missing cells. [rule_na_rm]
+`na.rm` of `mean()` must be TRUE or FALSE: mean(x, na.rm = TRUE) leaves out the missing cells. [rule_na_rm]
 
 ## rule_na_rm (error)
 class: r8_error_rule_na_rm r8_declaration_error r8_error error condition
 kind: declaration
-`sum()` of rules takes `na.rm` once. [rule_na_rm]
+`na.rm` of `sum()` must be given once. [rule_na_rm]
 
 ## rule_na_rm (error)
 class: r8_error_rule_na_rm r8_declaration_error r8_error error condition
 kind: declaration
-`na_count()` of rules takes no argument `na.rm`. [rule_na_rm]
+`na.rm` must be left out of `na_count()`. [rule_na_rm]
 
 ## rule_na_rm (error)
 class: r8_error_rule_na_rm r8_declaration_error r8_error error condition
 kind: declaration
-`n()` of rules takes no argument `na.rm`. [rule_na_rm]
+`na.rm` must be left out of `n()`. [rule_na_rm]
 
 ## rule_na_rm (error)
 class: r8_error_rule_na_rm r8_declaration_error r8_error error condition
@@ -3154,12 +3154,12 @@ kind: argument
 ## unknown_rule_argument (error)
 class: r8_error_unknown_rule_argument r8_declaration_error r8_error error condition
 kind: declaration
-`mean()` of rules takes `na.rm` and no argument `trim`. [unknown_rule_argument]
+`trim` must be left out of `mean()`, which takes `na.rm` alone in a rule. [unknown_rule_argument]
 
 ## unknown_rule_argument (error)
 class: r8_error_unknown_rule_argument r8_declaration_error r8_error error condition
 kind: declaration
-`quantile()` of rules takes `probs` and `na.rm` and no argument `type`: one probability, by the linear interpolation of R's type 7. [unknown_rule_argument]
+`type` must be left out of `quantile()`, which takes `probs` and `na.rm` in a rule: one probability, by the linear interpolation of R's type 7. [unknown_rule_argument]
 
 ## unknown_rule_function (error)
 class: r8_error_unknown_rule_function r8_declaration_error r8_error error condition
@@ -3296,17 +3296,17 @@ kind: declaration
 ## val_not_constant (error)
 class: r8_error_val_not_constant r8_declaration_error r8_error error condition
 kind: declaration
-`val(na)` is not a constant of a rule: one non-NA logical, integer, finite double, string, date, or date-time, or a vector of them on the right side of %in%. [val_not_constant]
+`val(na)` must be a constant: one logical, number, string, date, or date-time that is not NA, or a vector of them on the right side of %in%. [val_not_constant]
 
 ## val_not_constant (error)
 class: r8_error_val_not_constant r8_declaration_error r8_error error condition
 kind: declaration
-`val(mean)` is not a constant of a rule: one non-NA logical, integer, finite double, string, date, or date-time, or a vector of them on the right side of %in%. [val_not_constant]
+`val(mean)` must be a constant: one logical, number, string, date, or date-time that is not NA, or a vector of them on the right side of %in%. [val_not_constant]
 
 ## val_not_constant (error)
 class: r8_error_val_not_constant r8_declaration_error r8_error error condition
 kind: declaration
-`val(as.Date(NA))` is not a constant of a rule: one non-NA logical, integer, finite double, string, date, or date-time, or a vector of them on the right side of %in%. [val_not_constant]
+`val(as.Date(NA))` must be a constant: one logical, number, string, date, or date-time that is not NA, or a vector of them on the right side of %in%. [val_not_constant]
 
 ## value_problems (error)
 class: r8_error_value_problems r8_value_error r8_error error condition
@@ -4294,5 +4294,5 @@ kind: declaration
 ## rule_braces_not_one_expression (error)
 class: r8_error_rule_braces_not_one_expression r8_declaration_error r8_error error condition
 kind: declaration
-`{` holds 2 expressions; a rule is one expression, alone or inside `{ }`. [rule_braces_not_one_expression]
+`{` in a rule must hold one expression, not 2; join conditions with `&&`, or write a rule for each. [rule_braces_not_one_expression]
 
