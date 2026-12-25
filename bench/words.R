@@ -2,7 +2,7 @@
 # ::R8::
 # 2026- EDG rtemis.org
 
-# Times calls whose arguments take words of R8 (rule r8-words-in-r8-calls), where
+# Times calls whose arguments take words of R8, such as `field()`, where
 # no other function has their names, in two release builds of R8 that alternate,
 # each in its own process, the base twice. Prints the median microseconds of each
 # call, the change from the base, and the base's from itself, in percent.

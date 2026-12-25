@@ -2,7 +2,6 @@
 //! objects calls: a column's fill policy, a required field's form, `like` of
 //! a table type, the parent that `extends` names, and the host's null as a
 //! parameter's default, each with its code, its path, and its sentence.
-//! spec: R8/cleanup#typed-messages
 
 use std::collections::BTreeMap;
 
@@ -103,7 +102,7 @@ fn a_column_takes_no_fill_policy_and_a_required_field_its_type_and_description()
 /// A factor column with missing cells is the factor type with its member
 /// `missing`, as a field of the type is, and an atomic column with missing
 /// cells is `option()` of its type; `optional()` of a factor type is no column
-/// type. spec: R8/class-system#ir-document
+/// type.
 #[test]
 fn a_factor_column_with_missing_cells_is_the_factor_type() {
     use rtemis_r8::ir::build::{factor, factor_open, with_na};

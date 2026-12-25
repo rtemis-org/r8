@@ -1,6 +1,5 @@
 //! The builder of a generic: the call that declares it, as a host captured it,
 //! to the declaration of its trait, whose one method it is.
-//! spec: R8/class-system#generics-and-methods-in-r
 
 use super::function::{BuiltDeclaration, Instruction, NamespaceSpec};
 use super::generic::{RFunctionKind, reserved_method};
@@ -46,7 +45,6 @@ pub struct GenericSpec<'p, V> {
 /// `f` is `f`, and that of a replacement generic `f<-` is `with_f`, the
 /// method's identifier in the hosts other than R. A host checks these before it
 /// evaluates the parameters, as [`super::check_trait()`] states.
-/// spec: R8/class-system#generics-and-methods-in-r
 pub fn check_generic(
     name: Option<&str>,
     namespace: &NamespaceSpec,
@@ -78,7 +76,6 @@ pub fn check_generic(
 /// replacement generic, a name that a package holds, the arguments
 /// dispatched on, a masked function, and the types of the parameters. The
 /// registry checks the declaration as a whole.
-/// spec: R8/class-system#generics-and-methods-in-r
 pub fn generic_def<'a, V: Access<'a>>(
     spec: GenericSpec<'_, V>,
     observed: Observed,

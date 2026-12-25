@@ -18,7 +18,6 @@
 //! no array of column names (`rule_path`), and an integer outside R8's
 //! integers and `{"$integer": n}` whose `n` is no integer of R8
 //! (`rule_number`).
-//! spec: R8/class-system#rules
 
 use crate::ir::{Double, FieldPath, Logic, Number, Operator};
 use crate::rules::RuleError;
@@ -42,7 +41,6 @@ pub use rtemis_r8_parser::INTEGER_MIN;
 /// The expression of the document `tree`, read at the JSON Pointer `path`,
 /// or every refusal of a form outside the dialect, each at its JSON Pointer
 /// under `path`.
-/// spec: R8/class-system#rules
 pub fn read(tree: &Tree, path: &str) -> Result<Logic, Vec<RuleError>> {
     let mut errors = Vec::new();
     let logic = node(tree, &mut String::from(path), &mut errors);
@@ -332,7 +330,6 @@ impl TagFound {
 
 /// A form of a document of a rule that the reader refuses. The variant gives
 /// the code, and its members are the facts of the message.
-/// spec: R8/class-system#rules
 #[derive(Debug, Clone, PartialEq)]
 pub enum ReadFault {
     /// An object of this number of members, which is no operation

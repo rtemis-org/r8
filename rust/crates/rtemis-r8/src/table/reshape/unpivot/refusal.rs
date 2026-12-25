@@ -6,8 +6,6 @@
 //! or levels, a result of more rows than a table holds, and a need of memory
 //! above the setting `memory_limit`. Each is a record of the catalog's codes
 //! `unpivot_*`.
-//!
-//! spec: R8/reshape#refusals
 
 use crate::diagnostic::call::{CallExpr, call, field_type, reference};
 use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};

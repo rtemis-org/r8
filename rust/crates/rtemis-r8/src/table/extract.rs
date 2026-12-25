@@ -7,8 +7,6 @@
 //! makes the value from it. The columns that a drop keeps
 //! ([`kept_columns()`]) and the description of a result without its cells,
 //! for a dry run ([`dry_run()`]), are the core's too.
-//!
-//! spec: R8/raven#operations
 
 use std::borrow::Cow;
 
@@ -142,7 +140,6 @@ pub struct Extracted<'m> {
 ///
 /// Refuses a result that lacks a required column of `def` where `lookup`
 /// holds no table type `R8::Raven` ([`RavenUnregistered`]).
-/// spec: R8/raven#operations
 #[allow(clippy::too_many_arguments)]
 pub fn extract<'m, 'n>(
     def: &TableDef,
@@ -237,7 +234,6 @@ fn checks_unique(
 /// keeps, each by its position from 0, in the order of the table: the
 /// columns that `r8drop()` passes to [`extract()`]. Each position of
 /// `dropped` is below `n`, and a position given twice drops its column once.
-/// spec: R8/raven#operations
 pub fn kept_columns(dropped: &[usize], n: usize) -> Vec<usize> {
     let mut left = vec![false; n];
     for &k in dropped {
@@ -279,7 +275,7 @@ pub struct ExtractChanges {
 /// The types are in the notation of `s`.
 ///
 /// An error is the type of a column that does not read: a factor column
-/// whose metadata states no levels. spec: R8/raven#operations
+/// whose metadata states no levels.
 pub fn dry_run<'a, A: Access<'a>, S: AsRef<str>>(
     e: &Extracted<'_>,
     def: &TableDef,

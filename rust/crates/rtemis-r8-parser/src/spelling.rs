@@ -5,7 +5,6 @@
 //! [`r8_spelling`] gives each operator's spelling in a [`Form`], and r8's
 //! parser reads the same tables, so that an operator has one spelling in r8's
 //! text. `rtemis-r8` pins the functions against its table of R's spellings.
-//! spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 
 use crate::Operator;
 
@@ -55,7 +54,6 @@ pub fn r8_spelling(op: Operator, form: Form) -> Option<&'static str> {
 /// operator but `^`, so `(-a)^b` and `-(a + b)` take parentheses, and `!x`
 /// as the left operand of arithmetic, a comparison, or `in` takes them,
 /// `(!a) == b`, since R reads `!a == b` as `!(a == b)`.
-/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 pub fn is_r8_parentheses_required(
     outer: Operator,
     outer_form: Form,

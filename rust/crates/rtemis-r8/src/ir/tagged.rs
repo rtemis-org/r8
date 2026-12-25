@@ -13,7 +13,6 @@
 //! also reads a sequence of its members by position, so that `["a",
 //! {"kind": "double"}, ""]` would read as a field; [`MapOnly`] is the
 //! deserializer that each struct form reads through: an object alone.
-//! spec: R8/class-system#ir-document
 
 use std::fmt;
 

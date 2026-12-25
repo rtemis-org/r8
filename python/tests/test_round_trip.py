@@ -5,7 +5,6 @@ case of `declare`, `refine`, and `update`, written by `json.dumps` after
 `json.loads` reads it, reads to the same typed IR, which every declaration
 hash reads (`ir_same`). The original text of each document keeps each number
 as its suite writes it (`exact`).
-spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
 """
 
 import json

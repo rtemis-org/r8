@@ -3,41 +3,40 @@
 # 2026- EDG rtemis.org
 
 # Compares R8 in two installed libraries, a baseline and a candidate, on the
-# scenarios of the benchmark of table operations, against the thresholds of the
-# decision "M1 is measured, and the release of 0.7.0 does not wait for it" (R8's
-# decisions, 2026-11-29). For each configuration, `rounds` rounds alternate the
-# two libraries, each round one time pass of worker.R per library in a fresh
-# process, the baseline first in odd rounds and the candidate first in even
-# rounds; then `memory_rounds` rounds of the memory pass alternate the same way.
-# Each process runs R8 alone, but in the tier `maps`, one run of each scenario after two untimed runs,
-# which calibrate its calls. The report gives, for each scenario, the median
-# time of each library, their ratio, the range of the ratios of the rounds'
-# pairs, the median peak resident memory beyond the input of each library and
-# their ratio, and a verdict: a table of 10^6 rows or more passes at most 5%
-# slower and with at most 5% more peak memory, by the median or by the largest
-# of the rounds' peaks (`memory_verdict()`); a call on a table of 10 rows at
-# most 10% or 1 microsecond slower; a table of 10^4 rows has no threshold. A
-# time within 1 microsecond and a peak within 1 MiB of the baseline pass at
-# every size, since the clock and the sampler do not resolve less. The report
-# also gives the size of R8's shared object in each library and the seconds of
-# its installation from r8-build.json (install.sh), each with a threshold of 10%
-# growth; the seconds compare only when both builds started from an empty target
-# directory.
+# scenarios of the benchmark of table operations, against the thresholds below.
+# For each configuration, `rounds` rounds alternate the two libraries, each
+# round one time pass of worker.R per library in a fresh process, the baseline
+# first in odd rounds and the candidate first in even rounds; then
+# `memory_rounds` rounds of the memory pass alternate the same way. Each
+# process runs R8 alone, but in the tier `maps`, one run of each scenario after
+# two untimed runs, which calibrate its calls. The report gives, for each
+# scenario, the median time of each library, their ratio, the range of the
+# ratios of the rounds' pairs, the median peak resident memory beyond the input
+# of each library and their ratio, and a verdict: a table of 10^6 rows or more
+# passes at most 5% slower and with at most 5% more peak memory, by the median
+# or by the largest of the rounds' peaks (`memory_verdict()`); a call on a
+# table of 10 rows at most 10% or 1 microsecond slower; a table of 10^4 rows
+# has no threshold. A time within 1 microsecond and a peak within 1 MiB of the
+# baseline pass at every size, since the clock and the sampler do not resolve
+# less. The report also gives the size of R8's shared object in each library
+# and the seconds of its installation from r8-build.json (install.sh), each
+# with a threshold of 10% growth; the seconds compare only when both builds
+# started from an empty target directory.
 #
-# The tier `gate` has the limits of the decision "The limits of a move into the
-# core" (R8's decisions, 2026-12-09). With `noise`, the <out>.compare.jsonl of the
-# baseline compared with itself, a time passes within the baseline's noise
-# (`noise_band()`): the comparison with the build where the work starts. Without
-# it, a time passes at most 3% slower, and a call of less than 100 microseconds
-# or on a table of 10 rows at most 5% or 0.3 microseconds slower: the comparison
-# with the step before. A time beyond its limit runs again alone, in
-# `RERUN_ROUNDS` rounds written to <out>.rerun.jsonl, whose medians decide; a
-# library compared with itself, which gives `noise`, runs nothing again. A peak of
-# resident memory or of R's heap passes at most 1 MiB above the baseline's. With
-# `baseline_counted` and `candidate_counted`, libraries of the same two trees
-# built with "counted" (install.sh), the allocations pass runs in each, and a
-# scenario passes where the candidate makes no more allocations in Rust. A
-# scenario that fails gives the exit status 2, and an error of a run 1.
+# The tier `gate` has the limits of a move of code into the core. With `noise`,
+# the <out>.compare.jsonl of the baseline compared with itself, a time passes
+# within the baseline's noise (`noise_band()`): the comparison with the build
+# where the work starts. Without it, a time passes at most 3% slower, and a
+# call of less than 100 microseconds or on a table of 10 rows at most 5% or 0.3
+# microseconds slower: the comparison with the step before. A time beyond its
+# limit runs again alone, in `RERUN_ROUNDS` rounds written to
+# <out>.rerun.jsonl, whose medians decide; a library compared with itself,
+# which gives `noise`, runs nothing again. A peak of resident memory or of R's
+# heap passes at most 1 MiB above the baseline's. With `baseline_counted` and
+# `candidate_counted`, libraries of the same two trees built with "counted"
+# (install.sh), the allocations pass runs in each, and a scenario passes where
+# the candidate makes no more allocations in Rust. A scenario that fails gives
+# the exit status 2, and an error of a run 1.
 #
 # The tier `maps` (`maps_configs()` in matrix.R) times small maps and summaries
 # in both libraries beside collapse, `MAPS_RUNS` runs of each scenario in a
@@ -52,7 +51,6 @@
 # the matrix's keys of run.R, `string_writes` "api" by default; the argument `quick` compares on the tier
 # `quick` of matrix.R, the argument `gate` on the tier `gate`, and `maps` on the tier `maps`, with their rounds. Run from the repository root:
 # Rscript --vanilla bench/tables/compare.R baseline=<lib> candidate=<lib> out=<stem>.
-# spec: R8/raven#table-benchmarks
 
 ARGS <- local({
   a <- commandArgs(trailingOnly = TRUE)

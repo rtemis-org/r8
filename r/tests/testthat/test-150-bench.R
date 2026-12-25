@@ -4,7 +4,6 @@
 
 # The resources that an expression takes, as r8bench() measures them, and the
 # plans that the runs of its table functions leave.
-# spec: R8/raven#benchmarks
 
 declared <- function(expr) {
   op <- options(r8.namespace = "benches")

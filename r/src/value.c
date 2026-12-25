@@ -43,8 +43,6 @@
 // its `base`, and is no part of `identities`. The values that operations on the
 // rows give share it, and it is freed with them. A value with the columns that
 // its type declares, all of them and no other, has the identity of the type.
-//
-// spec: R8/class-system#values-in-r
 
 #define R8_INTERNAL_ABI
 #include <R8.h>
@@ -257,7 +255,6 @@ static int value_object(SEXP x) {
 // `w$x <- 1` in a function, or `attr<-` copies; `x` for any other object. A
 // wrapper holds the attributes of the object, so the names and the class of a
 // value are read from `x`, and its elements are read through it.
-// spec: R8/class-system#values-in-r
 SEXP r8_value_object(SEXP x) {
   if (value_object(x)) {
     return x;

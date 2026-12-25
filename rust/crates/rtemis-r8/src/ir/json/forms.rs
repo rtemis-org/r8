@@ -10,7 +10,6 @@
 //! own derives. Each form
 //! takes its IR type's name in the JSON Schema of the document
 //! (`crate::ir::schema()`, of the feature `schema`).
-//! spec: R8/class-system#ir-document
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -49,7 +48,6 @@ fn extensions_or_none<'de, D: serde::Deserializer<'de>>(
 /// an integer; a host's form may hold a whole double as well
 /// ([`crate::semi_structured::in_host_form`]), as R holds a count from 2^31,
 /// which serde's buffer of a tagged type gives as a double.
-/// spec: R8/class-system#ir-document
 struct Count(u32);
 
 impl<'de> Deserialize<'de> for Count {
@@ -683,8 +681,7 @@ pub enum FieldTypeForm {
     /// `type_position()`: the position of an element in a sequence, a whole
     /// number held from 0, which each host reads and writes in its own
     /// convention, from 1 in R and from 0 in Python (`problem::Syntax::base`).
-    /// It takes no bounds: a rule bounds it (`in_bounds()`). spec:
-    /// R8/class-system#positions-held-as-data
+    /// It takes no bounds: a rule bounds it (`in_bounds()`).
     Position,
     /// `type_double()`.
     Double(DoubleType),
@@ -703,8 +700,7 @@ pub enum FieldTypeForm {
     /// (`None`), which R holds as `tzone = ""` or no `tzone`. A value of a
     /// stated zone fits only that zone, and an unset value only the unset
     /// type; the instant is the same in every zone, and the zone decides how
-    /// it reads as a date and a time of day. spec:
-    /// R8/class-system#ir-document
+    /// it reads as a date and a time of day.
     Posixct {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         /// The zone's name, or `None` for an unset zone.
@@ -718,7 +714,6 @@ pub enum FieldTypeForm {
     /// `type_posixct_open()`: an instant of a stated or an unset zone, which
     /// keeps its zone; the declaration states that the zone is not part of
     /// the type, so equality and the hash compare the instants.
-    /// spec: R8/class-system#ir-document
     PosixctOpen {
         #[serde(default, skip_serializing_if = "is_false")]
         /// A date-time below the microsecond is a form of the value, read as
@@ -734,12 +729,11 @@ pub enum FieldTypeForm {
     /// 2^52 - 1 microseconds from 1970 (`access::POSIXCT_MICROS`), so that
     /// each reading converts to an instant in UTC within that range. R holds
     /// it as R8's class `r8_civil_datetime`, a double of whole microseconds.
-    /// spec: R8/class-system#ir-document
     CivilDatetime,
     /// `type_factor(levels, ordered = )`: a vector of categorical values whose
     /// levels, in order, unused ones included, and ordered flag are part of
     /// the type. A factor has at least one level (`factor_no_levels`), each
-    /// distinct (`duplicate_level`). spec: R8/class-system#ir-document
+    /// distinct (`duplicate_level`).
     Factor {
         /// The levels, in order.
         levels: Box<[Box<str>]>,
@@ -760,7 +754,7 @@ pub enum FieldTypeForm {
     /// typed arguments, items of `type_vec()`, and table columns. In a table,
     /// each value's column has its own levels, and a bind combines them in
     /// the order of R's `c()`: the first value's levels, then each new level
-    /// of a later value in its order. spec: R8/class-system#ir-document
+    /// of a later value in its order.
     FactorOpen {
         #[serde(default, skip_serializing_if = "is_false")]
         /// An ordered factor.
@@ -936,7 +930,7 @@ crate::ir::tagged::text_tagged!(FieldTypeForm, "kind");
 
 // The form holds each expression as its document tree, which the lowering
 // reads with `crate::rules::read`, each form outside the dialect a problem at
-// its JSON Pointer (spec: R8/class-system#rules). A document writes and reads
+// its JSON Pointer. A document writes and reads
 // the tree's numbers in R8's JSON form, an integer as `{"$integer": n}` and a
 // double plain, and a host's form keeps each number's kind
 // (`crate::semi_structured::untyped`). The doc comments are `RuleDef`'s, which

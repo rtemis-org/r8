@@ -14,8 +14,6 @@
 //! A function has a document form when every parameter has a type of a
 //! document form: no parameter without a type, no `...`, and no
 //! `host_class()` outside `option()` ([`undocumented_params`]).
-//!
-//! spec: R8/class-system#typed-functions
 
 use crate::problem::pointer_token;
 use serde_json::{Map, Value, json};
@@ -185,7 +183,7 @@ const UNKNOWN_ARGUMENTS: usize = 10;
 /// A name that a document gave, as a message writes it: cut at
 /// [`SHOWN_NAME`] characters and `...`, since a document comes from outside
 /// the program, and its control characters escaped
-/// ([`crate::text::escape_controls`]). spec: R8/class-system#text-output
+/// ([`crate::text::escape_controls`]).
 fn shown_name(name: &str) -> String {
     let cut = name.char_indices().nth(SHOWN_NAME).map(|(i, _)| i);
     let mut out = crate::text::escape_controls(&name[..cut.unwrap_or(name.len())]).into_owned();
@@ -461,7 +459,6 @@ pub fn read_call(
 
 /// The suggestion for `null` given at the parameter `p`, whose type is no
 /// option, where it has a default: the argument omitted.
-/// spec: R8/class-system#typed-functions
 fn omit_suggestion(p: &ParamDef) -> Option<crate::diagnostic::Suggestion> {
     let ParamDef::Full(q) = p else { return None };
     let words = if q.default.is_some() {
@@ -527,7 +524,6 @@ pub(crate) fn rule_record<'a>(
 /// parameter that the record does not hold is absent and `is_na()` of it is
 /// true. A rule that does not compile is the problem of the declaration's
 /// other checks.
-/// spec: R8/class-system#declaration-checks
 pub fn check_param_defaults(
     params: &[ParamDef],
     rules: &[crate::ir::RuleDef],
@@ -613,7 +609,6 @@ fn rule_problems(
 /// form, written in place, with `"$types"` holding the version of every named
 /// type that the arguments contain. A field that a value omits is left out,
 /// and a parameter without a type is `null`; [`read_call`] checks the text.
-/// spec: R8/class-system#typed-functions
 pub fn write_call<'a, A: Access<'a>>(
     f: &QualifiedName,
     arguments: &[(&str, A)],
@@ -668,7 +663,7 @@ impl CallExpr {
     /// `{"$source": "..."}`: the caller's code as its host writes it
     /// ([`crate::diagnostic::call::caller_code`]), and the text in the neutral syntax of an example's
     /// call with an argument by position, code left out, a function literal,
-    /// a method, and an assignment. spec: R8/cleanup#the-calls-of-suggestions
+    /// a method, and an assignment.
     pub fn to_document(&self) -> Value {
         match self {
             CallExpr::Call {

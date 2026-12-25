@@ -2,7 +2,6 @@
 //! `#[r8::function]`: the R8 types of their parameters and results, which
 //! registration checks against the declaration of the trait or the function,
 //! and [`TraitDecl`], the declaration of a trait in Rust.
-//! spec: R8/class-system#signatures-of-impls-in-rust
 
 use rtemis_r8::derive::{Constraints, FieldValue, constrain};
 use rtemis_r8::ir::{

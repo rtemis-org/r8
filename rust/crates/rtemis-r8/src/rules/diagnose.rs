@@ -41,7 +41,6 @@ pub enum Shown {
     DateTime(String),
     /// A date-time, by its zone: a name of the IANA database, or `None` for
     /// an unset zone. The zone required is [`crate::problem::Problem::Zone`].
-    /// spec: R8/class-system#validation
     Zone(Option<String>),
     /// Date-times in two zones, each a name or `None` for an unset zone, in
     /// the order found. The requirement is [`crate::problem::Problem::OneZone`].
@@ -66,24 +65,21 @@ pub enum Shown {
     /// A value described by a text that quotes its content, such as the one-line
     /// text of an R8 value, and the description without the content, which stands
     /// in its place where values are hidden: "a value of `demo::P`". Boxed, as
-    /// [`Shown::Zones`] is. spec: R8/class-system#validation-messages
+    /// [`Shown::Zones`] is.
     Content(Box<[String; 2]>),
     /// The type of a table's column, and whether the column is `sensitive`:
     /// each syntax writes it by [`crate::ir::notation::column_notation()`],
     /// with a factor's levels by their number where the column is `sensitive`
     /// or values are hidden.
-    /// spec: R8/class-system#validation-messages
     ColumnType(Box<(FieldType, bool)>),
     /// A list whose name at this position, from 0, is missing, such as R's
     /// `NA`, which no name of a map can be.
     MissingName(i64),
     /// An integer too large for a message to write its digits, by the number
     /// of bits of its magnitude, as Python's `int.bit_length()` gives it.
-    /// spec: R8/cleanup#pythons-refusals
     BitLength(u64),
     /// A host's object by the name of its class, such as Python's `int`,
     /// which every syntax writes with its article: "an `int`".
-    /// spec: R8/cleanup#pythons-refusals
     Class(String),
     /// A struct, an enum, a map, or another value a diagnosis does not show.
     Other,
@@ -101,7 +97,6 @@ impl Shown {
     /// which a report of a column writes after "found"; `false` for an element
     /// shown by its value and for an absent, missing, or withheld value. Every
     /// variant is listed, so that a new one states its answer.
-    /// spec: R8/cleanup#typed-messages
     pub fn is_description(&self) -> bool {
         match self {
             Shown::Kind(_)
@@ -132,7 +127,7 @@ impl Shown {
     /// content, such as "a number"; `None` for another description, an absence, and a
     /// withheld value, which a message states where values are hidden
     /// ([`crate::problem::ValuesHidden`]). Every variant is listed, so that a
-    /// new one states its answer. spec: R8/class-system#validation-messages
+    /// new one states its answer.
     pub fn content_noun(&self) -> Option<&str> {
         match self {
             Shown::Number(_) => Some("a number"),
@@ -163,7 +158,6 @@ impl Shown {
     /// every other syntax write alike: the integer of `bits` bits, "an
     /// integer of 16,610 bits", its digits grouped, and a host's class with
     /// its article, "an `int`"; `None` for another value.
-    /// spec: R8/cleanup#pythons-refusals
     pub fn neutral_phrase(&self) -> Option<String> {
         match self {
             Shown::BitLength(bits) => Some(format!(
@@ -202,7 +196,6 @@ impl Shown {
 }
 
 /// Where two vectors that a rule compares by `==` first differ.
-/// spec: R8/class-system#validation-messages
 #[derive(Debug, Clone, PartialEq)]
 pub struct Difference {
     /// The position of the element, from 0.
@@ -311,7 +304,6 @@ pub struct Diagnosis {
     pub inner: Option<Box<Inner>>,
     /// Each part of a guarantee that reads arguments alone, with the value kept
     /// from the call's entry; empty for a rule of a value.
-    /// spec: R8/class-system#guarantees
     pub kept: Vec<(crate::ir::Logic, Shown)>,
     /// The part of a guarantee without an answer that has no value, and what it
     /// is: a missing value or a null.
@@ -324,7 +316,6 @@ pub struct Diagnosis {
 impl Diagnosis {
     /// Withholds every value that the rule read ([`Shown::Sensitive`]), for a
     /// rule of a value within a `sensitive` field; the rule's expressions stay.
-    /// spec: R8/class-system#validation-messages
     pub fn withhold(&mut self) {
         let fields = self.fields.iter_mut().map(|(_, x)| x);
         let operands = self.operands.iter_mut().map(|(_, x)| x);
@@ -343,7 +334,6 @@ impl Diagnosis {
 /// The first element that fails the test of each element of a vector, within the
 /// failing element `.x` of an `all()`: `train[2]` of
 /// `all(folds, disjoint(.x$train, .x$test))`.
-/// spec: R8/class-system#validation-messages
 #[derive(Debug, Clone, PartialEq)]
 pub struct Inner {
     /// The place of the element in the rule's terms, `.x$train[2]`; where the
@@ -800,7 +790,6 @@ impl CompiledRule {
     /// Whether the guarantee, which does not hold in `env`, has no answer there: its
     /// condition `when` has none, or its invariant has none. An `all()` with a false
     /// element has one, whatever its other elements.
-    /// spec: R8/class-system#guarantees
     pub(super) fn has_no_answer<'a, A: Access<'a>>(&self, env: &Env<'_, A>) -> bool {
         (self.when.iter().chain([&self.invariant])).any(|e| has_no_value(env, e))
     }

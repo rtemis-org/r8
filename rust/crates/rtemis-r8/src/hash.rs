@@ -1,7 +1,6 @@
 //! The content hash of a value: the SHA-256 of `R8V2`, a canonical binary
 //! form of the value, and the digests of runs of cells that it holds.
 //! Equality and the check of `unique` read the same walk (`Digests`).
-//! spec: R8/class-system#content-hash
 //!
 //! # `R8V2`
 //!
@@ -740,7 +739,6 @@ pub(crate) fn vec_digest<'a, A: Access<'a>>(element: &FieldType, v: A, threads: 
 /// columns, whose metadata is `meta`, of the declared columns `columns`: the
 /// digests that [`table_digest`] combines, and that a table's descriptor
 /// holds (`crate::r8d::descriptor`).
-/// spec: R8/r8d#the-descriptor
 pub(crate) fn column_digests<'a, A: Access<'a>, C: Column>(
     columns: &[C],
     t: &Table<'a, A>,
@@ -898,7 +896,6 @@ pub(crate) fn sparse_digest<'a, A: Access<'a>>(
 /// pairs no members, and the check of `unique` keys a sequence's items by
 /// them. The declaration hashes that the walks of `dyn()` values read are
 /// kept across the calls of one `Digests`.
-/// spec: R8/cleanup#the-free-form-field-type
 pub(crate) struct Digests<'l> {
     lookup: &'l dyn TypeLookup,
     hashes: HashMap<String, [u8; 32]>,
@@ -919,7 +916,6 @@ impl<'l> Digests<'l> {
     /// type pairs: every integer enters as the double of its value, in an
     /// integer field and in `type_semi_structured()` alike, so that an integer and a
     /// double that are equal as numbers compare equal.
-    /// spec: R8/cleanup#the-free-form-field-type
     pub(crate) fn numeric(lookup: &'l dyn TypeLookup) -> Self {
         Digests {
             numbers: true,
@@ -1004,7 +1000,6 @@ impl V2<'_, '_> {
     /// A node of a value of `type_semi_structured()`, after the tag that a typed value
     /// of its kind takes: an integer and a double are two kinds, and the
     /// names of a map are written in code-point order whatever the host's.
-    /// spec: R8/class-system#free-form-values
     fn semi_structured<'a, A: Access<'a>>(&mut self, v: A) {
         match v.semi_structured() {
             Ok(SemiNode::Null) | Err(_) => self.s.u8(ABSENT),

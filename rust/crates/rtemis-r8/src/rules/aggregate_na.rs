@@ -2,8 +2,6 @@
 //! a column that they read holds missing cells and the rule keeps them, and
 //! the information message that states them, `rule_aggregate_na`, of the
 //! kind `cost`, whose condition class is `r8_cost`.
-//!
-//! spec: R8/raven#summaries
 
 use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
 use crate::ir::{Logic, Operator};
@@ -72,8 +70,6 @@ impl Chosen {
 /// `mean(bill_len)` is missing, since `bill_len` holds missing cells; the rule keeps 0 of 344 rows. [rule_aggregate_na]
 ///   Suggestion: leave out the missing cells with `mean(bill_len, na.rm = TRUE)`
 /// ```
-///
-/// spec: R8/raven#summaries
 #[derive(Debug, Clone, PartialEq)]
 pub struct AggregatesNa {
     /// The qualified name of the function, `R8::filter`, or the host's name

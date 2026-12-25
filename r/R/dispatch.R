@@ -5,7 +5,6 @@
 # Multiple dispatch in R: the dispatched arguments of a generic or trait
 # method, the tuples of types an impl names, the keys of the dispatch tables,
 # and the selection of a call's impl by the runtime's rule of dispatch.
-# spec: R8/class-system#multiple-dispatch
 
 # %% param_names ----
 #' The names of an IR method's parameters
@@ -35,7 +34,6 @@ param_names <- function(params) {
 #' `...` where the declaration holds it, then the parameters that take their
 #' arguments by name alone. A generic whose `...` marks the boundary alone
 #' (`"*"`) passes no entry, and its methods take its parameters without `...`.
-#' spec: R8/class-system#keyword-only-parameters
 #'
 #' @param m List: An IR method, with `params` and, where it has one,
 #'   `positional`.
@@ -382,7 +380,6 @@ S7_KINDS <- c("S7_class", "S7_union", "S7_base_class", "S7_S3_class")
 #' @return Logical: `TRUE` for an R8 type object, a field type, a string,
 #'   an `r8_host_class`, an S4 class object, and an object of S7's classes of
 #'   types (`S7_KINDS`), which the core reads or refuses (`r8_positions()`).
-#'   spec: R8/class-system#host-classes
 #'
 #' @keywords internal
 #' @noRd
@@ -403,7 +400,6 @@ is_position <- function(x) {
 #' type states (`type_vec(type_factor_open())`, `type_vec(type_date())`). A kind
 #' of a vector is written as `type_vec()` of its element, since R holds one value
 #' as a vector of one and dispatch reads the kind, not the length.
-#' spec: R8/class-system#host-classes
 #'
 #' @param x An R8 type object, a field type, a string naming a class, an
 #'   `r8_host_class`, an S4 class object, an S7 class object, or another object,

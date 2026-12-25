@@ -3,8 +3,6 @@
 # 2026- EDG rtemis.org
 
 # Files of tables: what is read, what does not read, and the report of it.
-#
-# spec: R8/io
 
 # %% r8read_table ----
 #' Read a table from a file
@@ -679,7 +677,7 @@ raven_of_read <- function(
 #'
 #' [r8read_table()] checks the rules before; none is evaluated here. A rule that
 #' reads an optional column that the file lacks is left, with [r8to_raven()]'s
-#' message (`rules_dropped`). spec: R8/io#the-package
+#' message (`rules_dropped`).
 #'
 #' @param x A [Raven] that satisfies `rules`.
 #' @param rules List of [rule()]: The rules of the type.

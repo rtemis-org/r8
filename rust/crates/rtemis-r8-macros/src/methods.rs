@@ -1,5 +1,4 @@
 //! `#[r8::methods]`: a Rust trait as the Rust side of an R8 trait.
-//! spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
 
 use proc_macro2::{Group, Ident, Span, TokenStream as Tokens, TokenTree};
 use quote::{ToTokens, format_ident, quote, quote_spanned};
@@ -602,7 +601,6 @@ impl ParamAttrs {
     /// its default bound as a value of `owned`, the owned type of the
     /// parameter (`FromR::Default`, `Borrowed::Default`), so that rustc checks
     /// it, and read into its literal by `rtemis_r8::derive::param_default()`.
-    /// spec: R8/class-system#signatures-of-impls-in-rust
     pub(crate) fn tokens(&self, name: &str, owned: &Tokens) -> Tokens {
         let api = quote! { ::rtemis_r8_api };
         let constraints = &self.constraints;

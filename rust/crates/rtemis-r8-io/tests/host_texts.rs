@@ -1,7 +1,6 @@
 //! A host's columns of text, which [`rtemis_r8_io::ColumnSpec::infer_texts`]
 //! marks, read by the grammar of a file's cells; and stored texts without the
 //! mark, as a Parquet STRING column holds them.
-//! spec: R8/io#stored-cells
 
 use std::borrow::Cow;
 

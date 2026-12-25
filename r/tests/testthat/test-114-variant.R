@@ -3,7 +3,6 @@
 # 2026- EDG rtemis.org
 
 # The name of an enum value's variant, and the test of one.
-# spec: R8/class-system#values-in-r
 
 resampler <- function(ns) {
   declare_in(ns, {

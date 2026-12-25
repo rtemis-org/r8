@@ -19,8 +19,6 @@
 #' takes `aggregates` by position, an entry that calls [calc()] is refused with
 #' the list to move it into (`calc_after_aggregates`).
 #'
-#' spec: R8/class-system#keyword-only-parameters
-#'
 #' @param ... The entries of the calling function's `...`, unevaluated.
 #'
 #' @return Does not return; raises an error of class `r8_argument_error` and

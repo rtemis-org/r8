@@ -5,7 +5,6 @@
 # Tables of more columns than a lookup scans: the table functions find columns
 # through the hash of their names (`rtemis_r8::name_index`), and give the
 # results and the refusals that a scan gives.
-# spec: R8/raven#tables-of-many-columns
 
 refuses <- function(expr, code) {
   expect_error(expr, class = paste0("r8_error_", code))

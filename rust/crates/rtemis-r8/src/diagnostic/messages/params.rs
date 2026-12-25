@@ -1,8 +1,6 @@
 //! The messages of the parameters that `params()` and `arg()` declare: a
 //! parameter's name, its type, its default, and the boundary `"*"` or `"..."`
 //! before the parameters that take their arguments by name alone.
-//!
-//! spec: R8/cleanup#typed-messages
 
 use super::{Requirement, Source, messages, named_argument, string_literal};
 use crate::diagnostic::call::{CallExpr, call, source, type_object, variable};

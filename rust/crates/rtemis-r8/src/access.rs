@@ -33,7 +33,7 @@ use crate::rules::TypeLookup;
 /// and the attribute that holds it where it is an attribute of an attribute
 /// that the stored form keeps without it, such as the names of R's
 /// `dimnames`; or a bit of the host's object that the stored form does not
-/// set, such as R's S4 bit. spec: R8/class-system#validation
+/// set, such as R's S4 bit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostAttribute {
     /// The attribute's name, or the bit's, such as `S4`.
@@ -74,7 +74,7 @@ impl HostAttribute {
 }
 
 /// The attributes that a host form carries beyond those of its stored form
-/// ([`Access::attributes`]). spec: R8/class-system#validation
+/// ([`Access::attributes`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HostAttributes {
     /// The attributes, in the host's order; empty where the form carries none.
@@ -90,7 +90,6 @@ pub struct HostAttributes {
 /// as R's tibble or `data.table` ([`Access::host_table`]): the stored form
 /// keeps its columns and rows, and drops the form's class and what the form
 /// keeps beside its columns (`stored_as_data_frame`).
-/// spec: R8/class-system#validation
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostTable {
     /// The host's name of the form given, such as `"grouped tibble"` or
@@ -117,7 +116,7 @@ pub enum TableMeta {
 /// the stored form's classes in another order (`class_reordered`), or a
 /// subclass before them, such as `data.table`'s `c("IDate", "Date")`
 /// (`class_dropped`). The stored form keeps every item and takes its own
-/// classes. spec: R8/class-system#validation
+/// classes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeldClass {
     /// The host form's classes, in the host's order.
@@ -140,7 +139,6 @@ impl HeldClass {
 /// [`Access::item`] reads, or the entries of a map in the host's order, each
 /// name with a handle to its value. [`crate::semi_structured`] walks the
 /// nodes for every reader of the value.
-/// spec: R8/class-system#free-form-values
 #[derive(Debug, Clone)]
 pub enum SemiNode<'a, A> {
     /// No value.
@@ -198,7 +196,6 @@ impl Form {
     /// `(code, form, found) -> Form`: the text `found` of a document is not of
     /// the form `form` ([`crate::problem::Problem::TextForm`]). The text is the
     /// value found, which a `sensitive` field withholds.
-    /// spec: R8/class-system#validation-messages
     fn text_form(code: &'static str, form: String, found: &str) -> Self {
         let found = crate::rules::Shown::string(found);
         Form::problem(code, crate::problem::Problem::TextForm(form), Some(found))
@@ -206,7 +203,7 @@ impl Form {
 
     /// A problem with the value itself, stated by its parts. Its message is
     /// worded when it is read ([`Form::message`]), so that a validation
-    /// words only the problems it lists. spec: R8/cleanup#typed-messages
+    /// words only the problems it lists.
     pub fn problem(
         code: &'static str,
         problem: crate::problem::Problem,
@@ -233,7 +230,7 @@ impl Form {
 
     /// `ty -> Form`: `na_value`, the host's `NA`, the missing value of every
     /// atomic type, given for a value of the field type `ty`, which admits
-    /// none. spec: R8/class-system#validation-messages
+    /// none.
     pub fn na_value(ty: &crate::ir::FieldType) -> Self {
         let present = Problem::Present(Box::new(ty.clone()));
         Form::problem("na_value", present, Some(crate::rules::Shown::Missing))
@@ -296,7 +293,6 @@ impl Form {
 
     /// [`Form::mismatch`] of the value found as a typed value, such as a
     /// host's class ([`crate::rules::Shown::Class`]).
-    /// spec: R8/cleanup#pythons-refusals
     pub fn mismatch_shown(
         want: crate::problem::ValueKind,
         form: Option<crate::problem::ValueForm>,
@@ -311,7 +307,7 @@ impl Form {
     /// `(expected, found) -> Form`: the problem `type_mismatch`, a value that
     /// is not what `expected` states, such as a kind ([`Form::mismatch`]), a
     /// value of a named type, or a host's class; `found` names the value
-    /// found. spec: R8/cleanup#typed-messages
+    /// found.
     pub fn type_mismatch(
         expected: crate::problem::Problem,
         found: Option<crate::rules::Shown>,
@@ -634,7 +630,6 @@ impl<'a, A: Copy> Table<'a, A> {
 /// [`Access::columns_by_name()`]: for each name, where the whole table holds
 /// it and the handle of its first column, beside the table's rows, its width,
 /// and the metadata of all its columns.
-/// spec: R8/raven#operations
 #[derive(Debug)]
 pub struct ColumnsByName<'a, A> {
     /// The number of rows.
@@ -888,14 +883,13 @@ pub struct Factor<'a, A> {
     /// type's levels (`levels_order`, `levels_absent`, `levels_undeclared`);
     /// `false` where they are an encoding of the cells' labels, as the labels
     /// of a JSON document, decoded against the declared levels.
-    /// spec: R8/class-system#validation
     pub stated: bool,
 }
 
 /// How a host form holds a value, where a host holds one value in more than
 /// one form: the validator compares it with the stored form of the value's
 /// type and reports the difference as a change of storage
-/// ([`crate::validate::Change`]). spec: R8/class-system#validation
+/// ([`crate::validate::Change`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Storage {
     /// Whole numbers held as integers: R's integer vector, and a `Date` or a
@@ -921,8 +915,7 @@ impl<A> Factor<'_, A> {
     }
 }
 
-/// The zone that the host form of a date-time states. spec:
-/// R8/class-system#validation
+/// The zone that the host form of a date-time states.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HostZone<'a> {
     /// No zone: R's `tzone = ""` or a vector without `tzone`.
@@ -943,13 +936,11 @@ impl HostZone<'_> {
 
 /// The greatest position, from 0: one below the greatest `i32`, so that a
 /// position from 1 in R is an element of an integer vector.
-/// spec: R8/class-system#positions-held-as-data
 pub const MAX_POSITION: i64 = i32::MAX as i64 - 1;
 
 /// The positions of a sequence that its host holds as one array of `i32`,
 /// read from 0: the array and the host's [`Access::POSITION_BASE`], which
 /// each read subtracts. A missing item is `None`.
-/// spec: R8/class-system#positions-held-as-data
 #[derive(Debug, Clone, Copy)]
 pub struct Positions<'a> {
     raw: &'a [i32],
@@ -1052,7 +1043,6 @@ pub trait Access<'a>: Copy + 'a {
     /// of any other type even where the field has a default. Each host states
     /// it: a default of [`Access::is_absent`] would read that `null` as
     /// omitted.
-    /// spec: R8/class-system#validation
     fn is_omitted(self) -> bool;
 
     /// The value is the `null` of `optional(inner)`: [`Access::is_absent`],
@@ -1060,7 +1050,6 @@ pub trait Access<'a>: Copy + 'a {
     /// its own, that missing value where `inner` is a scalar type
     /// ([`FieldType::is_scalar`]): R's typed `NA`, or its logical `NA`.
     /// [`absent_at`] reads it at a position of any type.
-    /// spec: R8/class-system#values-in-r
     fn is_null_of(self, inner: &FieldType) -> bool {
         let _ = inner;
         self.is_absent()
@@ -1070,7 +1059,6 @@ pub trait Access<'a>: Copy + 'a {
     /// own, which are the missing items of a sequence of any scalar type, and
     /// the missing cells of a factor of declared levels: R's logical vector whose every element is `NA`, as `c(NA, NA)` and an empty
     /// column of `read.csv()`. `false` in a host without such a vector.
-    /// spec: R8/class-system#values-in-r
     fn all_missing(self) -> bool {
         false
     }
@@ -1081,7 +1069,6 @@ pub trait Access<'a>: Copy + 'a {
     /// a host reports a whole number that an `i64` does not hold with
     /// [`out_of_range`], and a number that is not whole with [`not_integer`]
     /// ([`integer_of_double`] reads a double).
-    /// spec: R8/class-system#validation
     fn integer(self) -> Read<i64>;
     /// The number from which the host counts positions: 1 in R, 0 in Python
     /// and in JSON. The core reads a value of `type_position()` through
@@ -1089,12 +1076,10 @@ pub trait Access<'a>: Copy + 'a {
     /// [`Access::position_region`], and [`Access::each_position`], which
     /// subtract it, and never through the reads of integers, so every
     /// position the core holds counts from 0.
-    /// spec: R8/class-system#positions-held-as-data
     const POSITION_BASE: i64;
     /// A position, from 0: the host's whole number less
     /// [`Access::POSITION_BASE`]. The validator checks that it is at least 0
     /// and at most [`MAX_POSITION`].
-    /// spec: R8/class-system#positions-held-as-data
     fn position(self) -> Read<i64> {
         self.integer().map(|x| x - Self::POSITION_BASE)
     }
@@ -1108,14 +1093,13 @@ pub trait Access<'a>: Copy + 'a {
     /// Microseconds since 1970-01-01T00:00:00Z.
     fn datetime(self) -> Read<i64>;
     /// Microseconds since the civil reading 1970-01-01T00:00:00 of a
-    /// `type_civil_datetime()` value. spec: R8/class-system#ir-document
+    /// `type_civil_datetime()` value.
     fn civil_datetime(self) -> Read<i64>;
     /// The zone that the host form of a date-time, or of a sequence of
     /// date-times, states: R's `tzone`, which a vector holds for all its
     /// items. `None` where the form carries no zone of its own, as a JSON
     /// date-time, written in UTC, whose zone is its type's. The validator
     /// compares it with the zone of the type (`Problem::Zone`).
-    /// spec: R8/class-system#validation
     fn datetime_zone(self) -> Option<HostZone<'a>> {
         None
     }
@@ -1137,12 +1121,10 @@ pub trait Access<'a>: Copy + 'a {
     /// one, and an object of another kind (`not_semi_structured`), and a string that is
     /// no UTF-8 text (`not_utf8`). The validator reads the attributes of each
     /// node through [`Access::attributes`].
-    /// spec: R8/class-system#free-form-values
     fn semi_structured(self) -> Read<SemiNode<'a, Self>>;
     /// A present value of a host-only field, an object of the class `class`
     /// of the host `host`; with `package`, an object that states that the
     /// package defines the class, as an S4 object of R does.
-    /// spec: R8/class-system#host-classes
     fn host_class(self, host: &str, class: &str, package: Option<&str>) -> Read<()>;
 
     /// A `vec()` of `element`: the number of items.
@@ -1209,7 +1191,7 @@ pub trait Access<'a>: Copy + 'a {
     /// the same text: a join compares the keys of `x` that this function
     /// writes with the shared keys of `y`, and checks only the rows that match
     /// none. A host whose keys are positions in each sequence's own dictionary
-    /// meets this where it writes no shared keys. spec: R8/joins#keys
+    /// meets this where it writes no shared keys.
     fn text_keys(self, _start: usize, _out: &mut [usize]) -> bool {
         false
     }
@@ -1225,7 +1207,7 @@ pub trait Access<'a>: Copy + 'a {
     /// returns. `false` where a string of the range has no such key, as a
     /// string whose bytes are no text. A key that [`Access::text_keys`]
     /// writes for any sequence equals a key that this function writes only
-    /// where the two texts are equal. spec: R8/joins#keys
+    /// where the two texts are equal.
     fn shared_text_keys(self, _start: usize, _out: &mut [usize]) -> bool {
         false
     }
@@ -1235,7 +1217,7 @@ pub trait Access<'a>: Copy + 'a {
     /// writes for it, the key that the host gives its text in every sequence;
     /// a missing item's is. A join reads the keys of the texts of `x` by
     /// [`Access::text_keys`] and checks with this function the rows that
-    /// match none. spec: R8/joins#keys
+    /// match none.
     fn shared_text_keys_at(self, rows: &[u32]) -> bool {
         let (mut own, mut shared) = ([0usize], [0usize]);
         rows.iter().all(|&r| {
@@ -1459,7 +1441,7 @@ pub trait Access<'a>: Copy + 'a {
     /// type's read refuses for another reason, such as a vector of another type
     /// given for a factor, reports none, so that the read states that reason.
     /// None for a host without attributes, such as JSON, and for an item of a
-    /// sequence. spec: R8/class-system#validation
+    /// sequence.
     fn attributes(self, _ft: &FieldType) -> HostAttributes {
         HostAttributes::default()
     }
@@ -1468,7 +1450,6 @@ pub trait Access<'a>: Copy + 'a {
     /// a table of the host other than a plain data frame, such as R's tibble
     /// or `data.table` ([`HostTable`]); `None` for a plain data frame, for
     /// another object, and for a host without such forms, such as JSON.
-    /// spec: R8/class-system#validation
     fn host_table(self) -> Option<HostTable> {
         None
     }
@@ -1476,7 +1457,6 @@ pub trait Access<'a>: Copy + 'a {
     /// A value of an R8 table type given for a table field: its type and the
     /// metadata that it holds, its stored types, facts, and own rules; `None`
     /// for a host form that is no such value, such as a data frame or JSON.
-    /// spec: R8/class-system#validation
     fn table_value(self) -> Option<(QualifiedName, Cow<'a, TableMetadata>)> {
         None
     }
@@ -1486,7 +1466,6 @@ pub trait Access<'a>: Copy + 'a {
     /// finer times, as R's seconds of a double do: their number, the first,
     /// and its seconds since 1970-01-01T00:00:00Z. `None` where every item is
     /// a whole number of microseconds, or where the form holds microseconds.
-    /// spec: R8/class-system#validation
     fn sub_microsecond(self, _n: usize) -> Option<(usize, usize, f64)> {
         None
     }
@@ -1511,7 +1490,6 @@ pub trait Access<'a>: Copy + 'a {
     /// R's data frame, which a `dyn()` value can be: a rule reads it as an open
     /// table without declared columns ([`Access::table`]). `false` for a host
     /// whose every `dyn()` value states its type, as a document's does.
-    /// spec: R8/class-system#rules
     fn is_untyped_table(self) -> bool {
         false
     }
@@ -1549,7 +1527,6 @@ pub trait Access<'a>: Copy + 'a {
     /// the whole table ([`Access::table()`] and [`Access::table_metadata()`]);
     /// a host overrides it where it finds a column by name without reading
     /// the others, and refuses exactly what `table()` refuses.
-    /// spec: R8/raven#operations
     fn columns_by_name<C: crate::ir::Column>(
         self,
         columns: &[C],
@@ -1640,7 +1617,6 @@ pub trait Access<'a>: Copy + 'a {
     /// values have one number only where they hold one declaration, so a walk
     /// reads [`Access::ancestors`] once for each number. `None` for a value
     /// that holds no declaration, such as a JSON document.
-    /// spec: R8/r8d#layout
     fn declaration_number(self) -> Option<usize> {
         None
     }
@@ -1648,7 +1624,6 @@ pub trait Access<'a>: Copy + 'a {
     /// The qualified names of the ancestors that the type of a value of a
     /// struct had when the value was made, the nearest first, where the value
     /// holds its declaration ([`Access::declaration_number`]).
-    /// spec: R8/r8d#layout
     fn ancestors(self) -> Option<Vec<String>> {
         None
     }
@@ -1693,7 +1668,6 @@ pub fn concrete<'a, A: Access<'a>>(
 /// `type_posixct_open()`, whether declared or stored: the value's cells hold
 /// its levels or its zone. An error is a column that no kind holds, or a
 /// factor column that stores no type: a factor's type states its levels.
-/// spec: R8/class-system#table-metadata
 pub fn column_type<'m, 'a, A: Access<'a>>(
     meta: &'m TableMetadata,
     i: usize,
@@ -1726,7 +1700,7 @@ pub fn column_type<'m, 'a, A: Access<'a>>(
 /// cell. `None` for a column that no kind holds.
 /// [`column_type`] reads the stored type, then the declared type, then the
 /// kind's default, and so reads neither the levels nor the zone of the host
-/// form. spec: R8/class-system#table-metadata
+/// form.
 pub fn infer_column_type<'a, A: Access<'a>>(v: A, name: &str, cells: A) -> Option<FieldType> {
     let base = match v.column_kind(name, cells).ok()? {
         ColumnKind::Factor { ordered } => cells
@@ -1838,7 +1812,6 @@ pub fn absent_at<'a, A: Access<'a>>(v: A, ft: &FieldType) -> bool {
 /// field of any other type (`validate`). The writer, the hash, equality, and
 /// the `.r8d` writer each read a field through it, so a value has one reading
 /// in every host.
-/// spec: R8/class-system#validation
 pub fn takes_default<'a, A: Access<'a>>(v: A, f: &FieldDef) -> bool {
     f.default.is_some() && v.is_omitted()
 }
@@ -1900,7 +1873,7 @@ pub const EXACT_SECONDS: f64 = 9.0e9;
 /// The product `s * 1e6` rounds to `m` or to a neighbor of `m`, so the count
 /// is the one of `round(s * 1e6)` and its two neighbors that gives `s` back:
 /// every count of magnitude at most [`POSIXCT_MICROS`] survives the round trip
-/// through seconds. spec: R8/class-system#ir-document
+/// through seconds.
 #[inline]
 pub fn micros_of_seconds(s: f64) -> Option<i64> {
     // A whole number of seconds below 2^53 / 10^6 in magnitude: its product
@@ -1939,7 +1912,6 @@ pub fn whole_seconds_or_na(cells: &[f64], max_abs: f64) -> bool {
 /// even number as well, so that `.POSIXct(round(unclass(x) * 1e6) / 1e6)`,
 /// the expression that the refusal `not_microsecond` suggests, gives the same
 /// counts; Python's `round()` and numpy's `rint()` do too. `s` is finite.
-/// spec: R8/class-system#validation
 pub fn micros_nearest(s: f64) -> i64 {
     micros_of_seconds(s).unwrap_or_else(|| (s * 1e6).round_ties_even() as i64)
 }
@@ -1952,7 +1924,7 @@ pub const DATE_MAX_DAYS: i64 = 2_932_896;
 /// a fraction, an infinity, or a NaN that is not a missing value
 /// (`not_integer`). Every host reports it with this code; a whole number
 /// that an `i64` holds reads as itself, and the validator reports one beyond
-/// the range of `type_integer()` (`out_of_range`). spec: R8/class-system#validation
+/// the range of `type_integer()` (`out_of_range`).
 pub fn not_integer(x: f64) -> Form {
     Form::problem(
         "not_integer",
@@ -1965,7 +1937,7 @@ pub fn not_integer(x: f64) -> Form {
 /// hold, such as the double `1e30` or Python's `2**100` (`out_of_range`), with
 /// `found`, the number as the host holds it. The validator reports a number
 /// of an `i64` beyond the range of `type_integer()` with the same code and
-/// problem, so every host words both alike. spec: R8/class-system#validation
+/// problem, so every host words both alike.
 pub fn out_of_range(found: crate::rules::Shown) -> Form {
     Form::problem(
         "out_of_range",
@@ -1980,7 +1952,6 @@ pub fn out_of_range(found: crate::rules::Shown) -> Form {
 /// a fraction, an infinity, or a NaN, and [`out_of_range`] for a whole number
 /// beyond an `i64`, shown as the double. A host that reads its numbers as
 /// doubles, such as JSON and R's numeric vectors, reads an integer with it.
-/// spec: R8/class-system#validation
 pub fn integer_of_double(x: f64) -> Read<i64> {
     // 2^63: `i64::MIN` is -2^63, and no double lies between `i64::MAX` and
     // 2^63.
@@ -2038,7 +2009,7 @@ pub fn valid_posixct(s: &str) -> bool {
 
 /// The canonical civil date-time form, `YYYY-MM-DDTHH:MM:SS.ffffff`, within
 /// the domain of `type_civil_datetime()`: the form and the range of
-/// [`valid_posixct()`] without `Z`. spec: R8/class-system#ir-document
+/// [`valid_posixct()`] without `Z`.
 pub fn valid_civil_datetime(s: &str) -> bool {
     s.len() == 26 && s.is_ascii() && {
         let mut t = String::with_capacity(27);
@@ -2320,7 +2291,6 @@ impl<'a, N: Node<'a>> JsonOf<N> {
 /// An error, at the rule, is a member that is no array, a rule that does not
 /// read, and a rule that names a type that it is inherited from, which only
 /// the flattened rules of a type hold.
-/// spec: R8/class-system#table-metadata
 pub fn document_rules<'a, N: Node<'a>>(v: N) -> Read<Vec<crate::ir::RuleDef>> {
     let Some(listed) = v.get("$rules") else {
         return Ok(Vec::new());
@@ -2353,7 +2323,6 @@ pub fn document_rules<'a, N: Node<'a>>(v: N) -> Read<Vec<crate::ir::RuleDef>> {
 /// A column of a table document, as [`document_columns()`] reads it: its name,
 /// its cells, and what the document's type and its members `"$columns"`,
 /// `"$facts"`, and `"$order"` state of it.
-/// spec: R8/raven#values
 #[derive(Debug, Clone, Copy)]
 pub struct DocumentColumn<'a, N> {
     /// The column's name.
@@ -2377,7 +2346,6 @@ impl<'a, N: Node<'a>> DocumentColumn<'a, N> {
     /// column after every declared one, in the order of `"$order"`. A sort of
     /// the columns by their places, which keeps the document's order of equal
     /// places, gives the value's order of its columns.
-    /// spec: R8/raven#values
     pub fn place(&self, declared: usize) -> usize {
         self.declared
             .unwrap_or_else(|| declared + self.order.unwrap_or(0))
@@ -2412,7 +2380,6 @@ impl<'a, N: Node<'a>> DocumentColumn<'a, N> {
 /// name is found among them through a [`NameIndex`], so that the time is
 /// linear in the number of columns. A name that a member of `"$columns"` or
 /// of `"$facts"` lists twice finds its first entry, as [`Node::get()`] does.
-/// spec: R8/raven#values
 pub fn document_columns<'a, N: Node<'a>, C: crate::ir::Column>(
     v: N,
     columns: &[C],

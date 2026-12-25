@@ -9,7 +9,6 @@
 //! and `choose()` over `rows` rows; `rule_compile`, the compile of the rule of
 //! the same invariant; and `rule_call`, its compile and `failing()` over
 //! `rows` rows.
-//! spec: R8/cleanup#the-depth-of-a-rule
 
 use std::borrow::Cow;
 use std::hint::black_box;

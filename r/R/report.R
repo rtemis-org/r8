@@ -3,8 +3,6 @@
 # 2026- EDG rtemis.org
 
 # Checks: r8check() looks and reports, and r8validate() requires.
-#
-# spec: R8/raven#checks
 
 # %% r8check ----
 #' Check a table against a type and rules

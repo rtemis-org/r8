@@ -1,6 +1,5 @@
 //! The builder of a trait: the call that declares it, as a host captured it,
 //! to the declaration and what the host binds for each method.
-//! spec: R8/class-system#traits-equality-and-conformance-in-r
 
 use super::function::{BuiltDeclaration, Instruction, NamespaceSpec};
 use super::generic::{RFunction, RFunctionKind, reserved_method};
@@ -67,7 +66,6 @@ pub struct ExistingFunction {
 /// generic's trait holds the name of a trait, or of the trait of the generic
 /// `method`, and that no trait holds the name of a replacement generic's: the
 /// trait of `f<-` is `with_f`, a name that its call does not state.
-/// spec: R8/class-system#generics-and-methods-in-r
 pub(crate) fn held_by_generic(
     qname: &QualifiedName,
     method: Option<&MethodName>,
@@ -100,7 +98,6 @@ pub(crate) fn held_by_generic(
 /// the code does not declare into, and the name of a replacement generic's
 /// trait. A host checks these before it evaluates the methods, whose types a
 /// refused trait leaves unregistered.
-/// spec: R8/class-system#traits-equality-and-conformance-in-r
 pub fn check_trait(
     name: Option<&str>,
     namespace: &NamespaceSpec,
@@ -125,7 +122,6 @@ pub fn check_trait(
 /// the tag. The standard trait that R8 holds a name for declares it. A method
 /// whose name is an existing S3 generic's maps to that generic. The registry
 /// checks the declaration as a whole.
-/// spec: R8/class-system#traits-equality-and-conformance-in-r
 pub fn trait_def<'a, V: Access<'a>>(
     spec: TraitSpec<'_, V>,
     observed: Observed,
@@ -251,7 +247,6 @@ fn trait_method<'a, V: Access<'a>>(
 /// whose S3 methods take the parameters `params`: the first of them, or all
 /// where the generic takes no `...`. A primitive that states no formals fits
 /// any parameters.
-/// spec: R8/class-system#traits-equality-and-conformance-in-r
 fn check_existing<V>(
     method: &str,
     existing: &ExistingFunction,

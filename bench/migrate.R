@@ -13,7 +13,6 @@
 # process.
 # Usage: Rscript bench/migrate.R lib [rounds], with the release build of R8, and
 # r8pkgR for the Rust rows, installed in the library `lib`.
-# spec: R8/class-system#typed-functions
 
 arg <- commandArgs(trailingOnly = TRUE)
 if (length(arg) == 0L) {

@@ -1,6 +1,4 @@
 //! A cell as a file stores it, and its canonical text.
-//!
-//! spec: R8/io#the-crate
 
 use std::borrow::Cow;
 

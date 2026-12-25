@@ -14,7 +14,6 @@
 //! number written with a fraction or an exponent a double
 //! ([`Double::constant`]). In both, a whole number outside R8's integers,
 //! and a value that nests deeper than [`MAX_NESTING`] levels, do not read.
-//! spec: R8/class-system#typed-literals
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;

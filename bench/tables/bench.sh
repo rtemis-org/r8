@@ -17,7 +17,6 @@
 # `library=<path>`, it runs against that library and installs nothing. Every
 # other `key=value` argument passes to run.R. `just bench-tables` runs this
 # from the repository root.
-# spec: R8/raven#table-benchmarks
 
 set -eu
 

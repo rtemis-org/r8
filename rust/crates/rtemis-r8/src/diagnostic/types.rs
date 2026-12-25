@@ -11,8 +11,6 @@
 //! ```text
 //! Column types changed in 999 further calls of `r8join()`. [types_repeated]
 //! ```
-//!
-//! spec: R8/joins#the-result, R8/reshape#the-result
 
 use crate::diagnostic::{Diagnostic, Kind, Severity};
 use crate::ir::TableDef;
@@ -25,8 +23,6 @@ use crate::problem::{Syntax, and_list};
 /// ```text
 /// The result is a raven: it lacks column `id`, which `global::Visit` requires. [type_changed]
 /// ```
-///
-/// spec: R8/raven#operations
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypeChanged {
     /// The qualified name of the function of the call, such as `R8::select`.

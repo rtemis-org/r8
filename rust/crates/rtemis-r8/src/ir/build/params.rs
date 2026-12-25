@@ -7,7 +7,6 @@
 //! it what it observes: a name, the text of an expression, whether the
 //! expression calls `arg()`, the value of a type, and a constant. The builder
 //! decides every refusal.
-//! spec: R8/class-system#parameters
 
 use super::BuildError;
 use super::refusal::{ArgumentRefusal, refused};
@@ -257,7 +256,6 @@ impl ConstantKind {
 }
 
 /// The end of the positional parameters of a declaration.
-/// spec: R8/class-system#keyword-only-parameters
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Boundary {
     /// The number of parameters before the boundary, where another follows
@@ -285,7 +283,6 @@ fn none_of(found: Vec<DeclError>) -> Result<(), Vec<DeclError>> {
 /// argument's position, from 0, and below it `type`,
 /// `description`, `columns_of`, or `default` where that
 /// part of the argument is refused.
-/// spec: R8/class-system#parameters
 pub fn check_params<V>(
     spec: &[ParamSpec<V>],
     of: ParamsOf,
@@ -397,7 +394,6 @@ fn argument_name<V>(
 
 /// The end of the positional parameters: `"*"`, which refuses every further
 /// argument, or `"..."` before another parameter.
-/// spec: R8/class-system#keyword-only-parameters
 fn boundary_of<V>(
     spec: &[ParamSpec<V>],
     names: &[&str],
@@ -627,7 +623,6 @@ pub(super) struct Params {
 /// literal of its parameter's type, or each refusal, at the path of the
 /// parameter in the declaration (`at`): a type that does not read and a
 /// default that is no value of its type.
-/// spec: R8/class-system#parameters
 pub(super) fn params_within<'a, V: Access<'a>>(
     spec: &[ParamSpec<V>],
     boundary: Boundary,
@@ -753,7 +748,6 @@ fn has_literal(ty: &FieldType) -> bool {
 /// The constant `value`, the default at `path` of the parameter `name`, as
 /// the literal of its type `ty`; a host's missing value is the null of an
 /// option of a scalar type.
-/// spec: R8/class-system#typed-literals
 fn literal<'a, V: Access<'a>>(
     value: V,
     ty: &FieldType,

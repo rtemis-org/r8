@@ -5,7 +5,6 @@
 //! ancestor that an upcast names, and the conversion of a value to a type.
 //! A host gives the kinds of its arguments ([`Arg`]) and calls the function
 //! that it stores for the answer.
-//! spec: R8/class-system#multiple-dispatch
 
 use crate::compiled::Snapshot;
 use crate::diagnostic::call::{CallExpr, call};
@@ -97,7 +96,6 @@ pub struct StaleType {
 
 impl StaleType {
     /// `(type, registry) -> StaleType`: why the stale type `ty` is stale.
-    /// spec: R8/class-system#inheritance
     pub fn of(ty: &QualifiedName, lookup: &dyn TypeLookup) -> StaleType {
         let mut through = lookup.ancestors(ty);
         let stale = through.iter().take_while(|a| lookup.is_stale(a)).count();
@@ -409,7 +407,6 @@ impl Snapshot {
     /// trait serves the types that implement the trait. Where no impl applies
     /// to the argument of [`TABULAR`]'s [`TO_RAVEN`], the call converts it to
     /// [`RAVEN`] by an impl of `R8::From` and takes the method of that type.
-    /// spec: R8/class-system#multiple-dispatch
     pub fn resolve(
         &self,
         tr: &QualifiedName,
@@ -442,7 +439,6 @@ impl Snapshot {
     /// dispatched arguments: the most specific impl that applies and is less
     /// specific than the running one, or after the last the trait's default
     /// implementation. `None` where nothing follows, as after the default.
-    /// spec: R8/class-system#multiple-dispatch
     pub fn next_impl(
         &self,
         tr: &QualifiedName,
@@ -477,7 +473,6 @@ impl Snapshot {
     /// running one names to continue to, or the trait's default implementation
     /// where the impl omits it. The impl is registered and
     /// applies to `args`.
-    /// spec: R8/class-system#multiple-dispatch
     pub fn named_impl(
         &self,
         key: &ImplKey,
@@ -514,7 +509,6 @@ impl Snapshot {
     /// of the impls of the key's trait, that differ from the key's in their
     /// package or class system alone, for the refusal of a key that no impl
     /// has; with `method`, those of the impls that define it.
-    /// spec: R8/class-system#host-classes
     pub fn classes_named(&self, key: &ImplKey, method: Option<&str>) -> Vec<CallExpr> {
         let class_of = |t: &TypeRef| match t {
             TypeRef::HostClass { class, .. } => Some(class.clone()),
@@ -581,7 +575,6 @@ impl Snapshot {
     /// the refusal ([`DispatchRefusal::conversion_record`]). The answer holds
     /// for every value of the kind while the declarations stay, so a host
     /// caches it.
-    /// spec: R8/class-system#resolution-and-standard-traits-in-r
     pub fn conversion(
         &self,
         target: &QualifiedName,
@@ -653,7 +646,6 @@ impl Snapshot {
     /// `(type, to) -> Upcast`: how a value of the type `ty` becomes one of the
     /// struct `to`, its ancestor. A table's one ancestor is [`RAVEN`], to
     /// which it converts.
-    /// spec: R8/class-system#inheritance
     pub fn check_upcast(
         &self,
         ty: &QualifiedName,

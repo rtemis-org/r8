@@ -28,9 +28,6 @@ type is an argument of \code{of}, where the function has it. Where the function
 takes \code{aggregates} by position, an entry that calls \code{\link[=calc]{calc()}} is refused with
 the list to move it into (\code{calc_after_aggregates}).
 }
-\details{
-spec: R8/class-system#keyword-only-parameters
-}
 \examples{
 f <- function(x, ..., n = 1L) {
   if (...length() > 0L) .refuse_dots(...)

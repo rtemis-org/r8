@@ -3,8 +3,6 @@
 //! arguments against the declaration and calls the body, and the function's
 //! companion of the dry run calls the body of its dry run; both bodies read
 //! the call alike (`read_call()`) and choose the rows alike (`Call::rows()`).
-//!
-//! spec: R8/raven#operations
 
 use extendr_api::SEXP;
 use extendr_api::prelude::*;

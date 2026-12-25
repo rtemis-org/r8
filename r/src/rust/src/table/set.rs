@@ -11,8 +11,6 @@
 //! (`rtemis_r8::table::facts`). While `r8bench()` collects plans, a call that
 //! computes columns runs its computation traced and records its plan with the
 //! times of its stages (`crate::bench`).
-//!
-//! spec: R8/raven#operations
 
 use std::borrow::Cow;
 use std::collections::HashMap;

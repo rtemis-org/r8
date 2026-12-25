@@ -6,8 +6,6 @@
 //! ([`text_ranks`]). The key of every value lies below [`NAN_KEY`], the key of
 //! a `NaN` that is no `NA`, and [`MISSING_KEY`], the key of a missing cell,
 //! orders last.
-//!
-//! spec: R8/raven#operations
 
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};

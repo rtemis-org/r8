@@ -3,7 +3,7 @@
 # 2026- EDG rtemis.org
 
 # The R8 data file, `.r8d`, of a value of a struct or an enum: `r8write()` and
-# `r8read()` of every field type. spec: R8/r8d#files-in-r
+# `r8read()` of every field type.
 
 refuses <- function(expr, code) {
   expect_error(expr, class = paste0("r8_error_", code))

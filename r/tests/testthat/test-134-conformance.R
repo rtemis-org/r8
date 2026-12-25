@@ -7,7 +7,6 @@
 # Runs the conformance tests (tests/testthat/conformance) against `Probe`
 # declared in R. test-151-rust-stored.R runs them against the Rust-stored
 # `pkgr::Probe` of r8pkgR.
-# spec: R8/class-system#conformance-tests
 
 test_that("the conformance tests pass against an R-stored type", {
   res <- as.data.frame(testthat::test_dir(

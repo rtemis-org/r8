@@ -1,7 +1,6 @@
 //! The lexer of r8's rule text: the tokens of a text over its bytes, each with
 //! its place in the text, and the refusal of a malformed token: a number, a
 //! string, a name in backticks, or a character outside the text's tokens.
-//! spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 
 use crate::Operator;
 use crate::error::{ParseError, ParseErrorKind, TokenFound};

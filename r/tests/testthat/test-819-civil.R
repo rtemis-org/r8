@@ -3,7 +3,7 @@
 # 2026- EDG rtemis.org
 
 # Date-times without an offset: civil date-times without `time_zone`, and the
-# instants at which the clocks of its zone show them with it. spec: R8/io#the-package
+# instants at which the clocks of its zone show them with it.
 
 test_that("a date-time without an offset reads as a civil date-time without a zone", {
   f <- file_of(

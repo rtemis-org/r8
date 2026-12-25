@@ -2,7 +2,6 @@
 //! the host-neutral syntax: `tests/fixtures/expectations.txt` holds, for each
 //! row, its label, the requirement under each syntax, and the expected noun
 //! under each syntax. With `R8_UPDATE_EXPECTATIONS=1`, the test writes it.
-//! spec: R8/cleanup#typed-messages
 
 use rtemis_r8::ir::FieldType;
 use rtemis_r8::name::QualifiedName;

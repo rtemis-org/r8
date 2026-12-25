@@ -18,8 +18,6 @@
 //! searches in time logarithmic in the group's rows plus its matches. The
 //! points of `y` in a group are sorted, and the matches of an interval of
 //! `x` are the points between its ends.
-//!
-//! spec: R8/joins#ordered-joins
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -104,7 +102,6 @@ enum Kernel {
 /// the held-out result of the rule is in the spec. The rows a group are a
 /// quotient, so that no product of sizes exceeds the `usize` of 32 bits of
 /// WebAssembly.
-/// spec: R8/joins#ordered-joins
 fn kernel(gx: &[u32], ox: &[u64], ny: usize, sorted: &Sorted) -> Kernel {
     let nx = gx.len();
     let y_a_group = rows_a_group(sorted.rows.len(), sorted.groups);
@@ -144,7 +141,7 @@ fn rows_a_group<T: Copy + PartialOrd + std::ops::Div<Output = T> + From<u8>>(
 /// `by` are freed as the groups replace them: those of `x` once probed, those
 /// of `y` with the index, so that the kernels run without them. Each vector
 /// reserves its memory by `try_reserve_exact()`, and a failure is
-/// [`MemoryRefusal::Failed`] of [`MATCH`]. spec: R8/joins#memory
+/// [`MemoryRefusal::Failed`] of [`MATCH`].
 fn groups(
     by: Option<(Vec<u64>, Vec<u64>)>,
     nx: usize,
@@ -284,7 +281,6 @@ impl Sorted {
     /// place ([`sort_in_place()`]), which allocates nothing: a refusal of
     /// `admit` all of them, a failed reservation its own group. The second
     /// value states the groups sorted in place, with the first refusal.
-    /// spec: R8/joins#memory
     fn of_or_in_place(
         groups: usize,
         g: &[u32],
@@ -565,7 +561,7 @@ struct Range {
 /// their own slices (the American flag sort; McIlroy, Bostic, and McIlroy,
 /// "Engineering radix sort", Computing Systems 6, 1993), with the counts of
 /// each pass on the stack, then a sort of the rows of each run of equal keys.
-/// It allocates nothing. spec: R8/joins#memory
+/// It allocates nothing.
 fn sort_in_place(keys: &mut [u64], rows: &mut [u32]) {
     let Some(&first) = keys.first() else {
         return;
@@ -589,8 +585,7 @@ fn sort_in_place(keys: &mut [u64], rows: &mut [u32]) {
 
 /// The pairs at and below which [`flag_sort()`] orders by insertion: 64, of
 /// 32, 64, and 128, the one of the least time that
-/// `times_of_the_sorts_of_a_large_group` measured (`joins/log/notes.md`,
-/// "The review's fixes of J27").
+/// `times_of_the_sorts_of_a_large_group` measured.
 const INSERTION: usize = 64;
 
 /// Orders the pairs of `keys` and `rows` by key, whose bits above `shift + 8`
@@ -715,7 +710,7 @@ impl AsOfRule {
     /// the rule's pair of direction and exactness; `None` for none. A search
     /// of one row at a time against [`AsOfRule::bound()`] in place of the
     /// four predicates takes 1.15 to 1.25 times as long
-    /// (`times_of_the_calls_of_a_search`). spec: R8/joins#ordered-joins
+    /// (`times_of_the_calls_of_a_search`).
     #[inline]
     fn find(&self, keys: &[u64], o: u64) -> Option<usize> {
         let at = match (self.forward, self.exact) {
@@ -755,7 +750,7 @@ impl AsOfRule {
 /// `y` ([`INDEX`]); `grouped` holds it without them, which the match frees
 /// once its groups replace them ([`groups()`]), and admits the sorts of `y`
 /// and `x` ([`SORT_Y`], [`SORT_X`]) and the lists of an overlap join
-/// ([`MATCHES`]). spec: R8/joins#memory
+/// ([`MATCHES`]).
 #[derive(Clone, Copy)]
 pub(super) struct Budgets<'b, 'f> {
     /// The budget that holds the need of the match with the keys of `by`.
@@ -776,7 +771,7 @@ pub(super) struct Budgets<'b, 'f> {
 /// ([`Sorted::of_or_in_place()`]), and the sort of `x` of the sorted merge
 /// ([`SORT_X`]), whose refusal, or a refused reservation of it, takes the
 /// search. Both give the same matches; the second value states the sorts
-/// that memory refused ([`Refused`]). spec: R8/joins#memory
+/// that memory refused ([`Refused`]).
 pub(super) fn asof(
     by: Option<(Vec<u64>, Vec<u64>)>,
     ox: &[u64],
@@ -1225,7 +1220,6 @@ fn inclusive(start: u64, end: u64, bounds: Bounds) -> Option<(u64, u64)> {
 /// `bounds`, matches none; the caller refuses an inverted one. The large
 /// groups of `y`, by start, sort in place where memory refuses their copies
 /// ([`Sorted::of_or_in_place()`]), which the second value states.
-/// spec: R8/joins#memory
 pub(super) fn points_in_intervals(
     by: Option<(Vec<u64>, Vec<u64>)>,
     px: &[u64],
@@ -1438,7 +1432,6 @@ fn augment(end: &[u64], max: &mut [u64]) {
 /// under `bounds`, matches none; the caller refuses an inverted one. The large
 /// groups of `y`, by point, sort in place where memory refuses their copies
 /// ([`Sorted::of_or_in_place()`]), which the second value states.
-/// spec: R8/joins#memory
 pub(super) fn intervals_holding_points(
     by: Option<(Vec<u64>, Vec<u64>)>,
     (sx, ex): (&[u64], &[u64]),
@@ -2729,13 +2722,13 @@ mod tests {
     /// separated by commas; and `R8_TIMES_SHAPES`, the shapes timed, separated
     /// by commas, whose cells alone are timed while every cell is drawn, so
     /// that a cell's tables are those of the whole grid. Without them, the run
-    /// takes the seed and the grid of `j10-times-2026-12-13.csv`, on 1, 2, and
-    /// 4 threads, the built-in count ([`crate::settings::builtin_threads()`]),
-    /// and the logical cores. The column `chosen` names the kernel that
-    /// [`kernel()`] takes, and `loss` gives its time with that of the check
-    /// over the least time of a kernel. A release build runs the default grid
-    /// in about four minutes: `cargo test --release -p rtemis-r8 --lib --
-    /// --ignored --nocapture times_of_the_search_and_the_merge` in `rust/`.
+    /// takes the seed and the grid stated in the test, on 1, 2, and 4 threads,
+    /// the built-in count ([`crate::settings::builtin_threads()`]), and the
+    /// logical cores. The column `chosen` names the kernel that [`kernel()`]
+    /// takes, and `loss` gives its time with that of the check over the least
+    /// time of a kernel. A release build runs the default grid in about four
+    /// minutes: `cargo test --release -p rtemis-r8 --lib -- --ignored
+    /// --nocapture times_of_the_search_and_the_merge` in `rust/`.
     #[test]
     #[ignore = "a measurement, which a release build runs"]
     fn times_of_the_search_and_the_merge() {

@@ -1,7 +1,6 @@
 //! The calls of `trait_method()`, `new_trait()`, `generic()`, and
 //! `implement()`, as R observes them, to the specifications of the core's
 //! builders (`rtemis_r8::ir::build`), and what R binds for each.
-//! spec: R8/class-system#traits-equality-and-conformance-in-r
 
 use extendr_api::prelude::*;
 use extendr_ffi::{SEXP, SEXPTYPE};
@@ -30,7 +29,6 @@ use crate::rview::{RView, inherits, is_null, sexptype, strings, xlen};
 /// function; `defaults`, the text of each, `NA` for none; and `calls_arg`, read
 /// where it is a logical vector that holds the formal, since the list may be
 /// one that R code built.
-/// spec: R8/class-system#traits-equality-and-conformance-in-r
 pub(crate) fn impl_function(x: SEXP) -> ImplFunction {
     let formals = member(x, "formals");
     if is_null(formals) {
@@ -55,7 +53,6 @@ pub(crate) fn impl_function(x: SEXP) -> ImplFunction {
 /// `(call, parameters, conditions, reader) -> MethodSpec`: the call of
 /// `trait_method()` that `method_call()` observes, over its parameters `params`,
 /// each type as `type_of` reads it.
-/// spec: R8/class-system#traits-equality-and-conformance-in-r
 fn method_spec<'p>(
     call: SEXP,
     params: &'p [Spec],
@@ -134,7 +131,6 @@ pub(crate) fn type_call(kind: &str) -> TypeCall {
 /// evaluates the call's other arguments, whose types a refused declaration
 /// leaves unregistered (`rtemis_r8::ir::build::check_trait()`,
 /// `check_generic()`, `check_type_name()`, and `NamespaceSpec::check()`).
-/// spec: R8/class-system#traits-equality-and-conformance-in-r
 ///
 /// @param kind Character: What the call declares: `"trait"`, `"generic"`,
 ///   `"struct"`, `"enum"`, `"table"`, or `"method"`, a call of `implement()` or
@@ -231,7 +227,6 @@ fn declared(
 /// `call -> what R binds`: declares the trait of a call of `new_trait()`
 /// (`rtemis_r8::ir::build::trait_def()`) and registers it with the claim of its
 /// namespace.
-/// spec: R8/class-system#traits-equality-and-conformance-in-r
 ///
 /// @param call List: The call, as `trait_call()` observes it.
 /// @return List: `qname`, the trait's qualified name; `namespace`; and for each
@@ -320,7 +315,6 @@ fn r8_new_trait(call: Robj) -> extendr_api::Result<Robj> {
 /// `call -> what R binds`: declares the trait of a call of `generic()`
 /// (`rtemis_r8::ir::build::generic_def()`) and registers it with the claim of
 /// its namespace.
-/// spec: R8/class-system#generics-and-methods-in-r
 ///
 /// @param call List: The call, as `generic_call()` observes it.
 /// @return List: As `r8_new_trait()` gives it, for the generic's one method.
@@ -420,7 +414,6 @@ fn r8_implement(call: Robj) -> Robj {
 /// What a method of a generic belongs to
 /// (`rtemis_r8::ir::build::generic_target()`), as `r8method()` and `r8rd()` read
 /// it.
-/// spec: R8/class-system#generics-and-methods-in-r
 ///
 /// @param generic What `observed_generic()` gives.
 /// @param type_name Optional Character: The method's type, for messages.
@@ -459,7 +452,6 @@ fn trait_target(trait_name: &QualifiedName, method: &str) -> Robj {
 /// `() -> what R binds`: the standard traits and the generics that the core
 /// declares in R8's own namespace, as R binds their methods. A trait with a
 /// type parameter, `From`, has no generic.
-/// spec: R8/class-system#registry
 ///
 /// @return List by the traits' names: `qname`, the trait's qualified name;
 ///   `generic`, whether a generic declares it; and `methods`, by name, each the

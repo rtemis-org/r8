@@ -239,7 +239,7 @@ fn each_document_of_the_corpus_that_reads_writes_and_reads_back() {
 
 /// A zone that the database does not name, and its nearest name, are string
 /// literals of the host-neutral syntax in the declaration's message, with
-/// their characters escaped. spec: R8/cleanup#typed-messages
+/// their characters escaped.
 #[test]
 fn an_unknown_zone_of_a_declaration_is_a_string_literal() {
     let ty: rtemis_r8::ir::FieldType =

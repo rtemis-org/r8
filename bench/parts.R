@@ -24,7 +24,6 @@
 # Rscript bench/parts.R lib profile [seconds] [function]
 # with the release build of R8 installed in the library `lib`; `function` is
 # `check` (the default), `result`, or `generic`.
-# spec: R8/class-system#checks-at-a-call
 
 arg <- commandArgs(trailingOnly = TRUE)
 if (length(arg) == 0L) {

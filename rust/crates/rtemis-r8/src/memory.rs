@@ -43,8 +43,6 @@
 //! naming the part ([`MemoryRefusal::Failed`]): the backstop where a platform
 //! refuses an allocation beyond what memory can back (Windows, WebAssembly,
 //! Linux under `RLIMIT_AS`).
-//!
-//! spec: R8/class-system#the-memory-of-a-call
 
 use std::borrow::Cow;
 
@@ -639,7 +637,6 @@ pub const GROUP_INDEX: &str = "the index of the groups";
 /// ([`Budget::holding()`]). The budget keeps the facts of the message
 /// `memory_share` of the largest need above half the limit that it admits
 /// ([`Budget::share()`]). The threads of a step share it.
-/// spec: R8/class-system#the-memory-of-a-call
 #[derive(Debug, Clone)]
 pub struct Budget<'f> {
     /// The qualified name of the call's function, such as `R8::summarize`.

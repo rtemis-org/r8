@@ -1,6 +1,5 @@
 //! The checks of a call that declares a struct, an enum, or a table type,
 //! over what its host observes of the call before it reads the members.
-//! spec: R8/class-system#declaring-types-in-r
 
 use super::function::NamespaceSpec;
 use super::member::Members;
@@ -74,7 +73,6 @@ pub enum ParentSpec {
 /// text that is no name, and a namespace that the code does not declare into.
 /// A host checks these before it evaluates the members, whose types a refused
 /// declaration leaves unregistered.
-/// spec: R8/class-system#declaring-types-in-r
 pub fn check_type_name(
     call: TypeCall,
     name: TypeName<'_>,
@@ -100,7 +98,6 @@ pub fn check_type_name(
 /// `(call, name, members) -> nothing, or refusal`: the check of the names of the
 /// members of the type `name`: a named list, whose names are distinct, and at
 /// least one variant for an enum.
-/// spec: R8/class-system#declaring-types-in-r
 pub fn check_type_members<T>(
     call: TypeCall,
     name: &str,
@@ -115,7 +112,6 @@ pub fn check_type_members<T>(
 
 /// `members -> nothing, or refusal`: the check of the names of the fields of a
 /// variant, which has no name before its enum is declared.
-/// spec: R8/class-system#declaring-types-in-r
 pub fn check_variant_fields<T>(fields: Members<T>) -> Result<(), DeclError> {
     (fields.named("fields", MembersOwner::Variant, None)).map(|_| ())
 }
@@ -124,7 +120,6 @@ pub fn check_variant_fields<T>(fields: Members<T>) -> Result<(), DeclError> {
 /// the struct `name` takes of a parent: `defaults` is a named list, which only
 /// a struct with a parent gives, and the parent is a struct whose values are
 /// stored as those of the struct are, in compiled code where `rust_stored`.
-/// spec: R8/class-system#inheritance
 pub fn check_parent<T>(
     name: &str,
     rust_stored: bool,

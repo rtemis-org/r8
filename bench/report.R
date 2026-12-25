@@ -8,7 +8,6 @@
 # median of the differences within each round of processes, with their
 # range in parentheses, and as "≈ 0" when the range includes 0.
 # Usage: Rscript bench/report.R <commit>.
-# spec: R8/class-system#benchmark-against-rs-class-systems
 
 sha <- commandArgs(trailingOnly = TRUE)[[1L]]
 lines <- readLines(file.path("bench", "results", paste0(sha, ".jsonl")))

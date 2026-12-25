@@ -5,7 +5,6 @@
 # Text output: `r8_text` objects, the default layout of a value, the theme,
 # the output type, and the format() and print() methods of values and text.
 # The Rust core lays out and encodes text (src/rust/src/text.rs).
-# spec: R8/class-system#text-output
 
 # The output type, color depth, and theme of the running print(), the first
 # sources of the settings `output_type` and `theme` (`r8setting()`), which a
@@ -90,7 +89,6 @@ text_parts <- function(x) {
 #' that the core makes of it (`r8_span_text()`): `\n`, `\r\n`, and `\r` each
 #' end a line, and every other control character is escaped; `NA` is the text
 #' `NA`, and `NULL` gives no lines.
-#' spec: R8/class-system#text-output
 #'
 #' @param x An object.
 #'

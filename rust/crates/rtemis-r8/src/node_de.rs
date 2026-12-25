@@ -2,7 +2,6 @@
 //! deserializer over the node's own reads, so that the column types and the
 //! rules that a table document lists are read from any host's tree with no
 //! intermediate `serde_json::Value`.
-//! spec: R8/class-system#table-metadata
 
 use serde::de::value::{BorrowedStrDeserializer, Error, MapDeserializer, SeqDeserializer};
 use serde::de::{self, Deserializer, IntoDeserializer, Unexpected, Visitor};

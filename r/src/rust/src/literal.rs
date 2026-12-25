@@ -4,7 +4,6 @@
 //! document. A literal is normalized through its type where the IR is built,
 //! so each arm here reads the arm of `Literal` that its type holds, and a
 //! missing item, `Literal::Null`, is R's `NA` of the vector's type.
-//! spec: R8/class-system#typed-literals
 
 use extendr_api::Result;
 use extendr_api::prelude::*;
@@ -18,7 +17,7 @@ use crate::values::{Decoder, fail, unwrap_option};
 /// `(literal, type) -> R value`: the stored R form of the literal `l` of the
 /// field type `ft`, its named types read from `lookup`; a Rust-stored value
 /// that its codec refuses gives the codec's record
-/// ([`DecodeError::Codec`]). spec: R8/class-system#c-interface
+/// ([`DecodeError::Codec`]).
 pub(crate) fn decode(
     l: &Literal,
     ft: &FieldType,
@@ -73,7 +72,7 @@ struct Literals<'a> {
 /// The R value of `l`, a literal of the seven kinds of `type_semi_structured()`:
 /// `NULL`; a logical, an integer, a double, or a character vector of length
 /// one; an unnamed list; and a named list, its names in the literal's
-/// code-point order. spec: R8/class-system#free-form-values
+/// code-point order.
 pub(crate) fn semi_structured(l: &Literal) -> Result<Robj> {
     Ok(match l {
         Literal::Null => ().into(),
@@ -224,7 +223,6 @@ impl Literals<'_> {
             }
             // A stated zone as `tzone`; an open declaration's value carries
             // its own zone, and an unset zone is `""`.
-            // spec: R8/class-system#values-in-r
             FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
                 let mut r: Robj = Doubles::from_values(items.iter().map(|x| match x {
                     Literal::Datetime { micros, .. } => Rfloat::from(*micros as f64 / 1e6),

@@ -16,7 +16,7 @@
 #   date-time), 1 cell in 100 missing;
 # - typed: the mixed table with a stored type for each column and a unit for
 #   each column of numbers.
-# bench.sh runs this script from the repository root. spec: R8/r8d#benchmark
+# bench.sh runs this script from the repository root.
 
 ARGS <- local({
   a <- commandArgs(trailingOnly = TRUE)

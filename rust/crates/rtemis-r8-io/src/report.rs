@@ -1,7 +1,5 @@
 //! The report of a file against a type: the cells that do not read, merged into
 //! the rules and the problems of the check of the columns that were read.
-//!
-//! spec: R8/io#the-package
 
 use std::collections::{HashMap, HashSet};
 
@@ -64,7 +62,6 @@ pub struct Merged {
 /// rule in the row of such a cell is that of the missing cell, which the cell's
 /// problem replaces. The problems are in the order of the rules, then of the
 /// rows, at most `limit` for a rule.
-/// spec: R8/io#the-package
 pub fn merge_unread(
     rules: &[&str],
     problems: &[CheckedProblem<'_>],

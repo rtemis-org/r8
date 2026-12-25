@@ -3,7 +3,6 @@
 # 2026- EDG rtemis.org
 
 # How types, fields, rules, and the other objects of a declaration print.
-# spec: R8/class-system#notation-of-a-type
 
 lines <- function(x) {
   out <- utils::capture.output(shown <- withVisible(print(x)))

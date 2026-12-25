@@ -1,6 +1,5 @@
 //! `#[r8::function]`: a Rust function as the body of a typed function that R
 //! declares with `new_function(name, function(...) rust())`.
-//! spec: R8/class-system#typed-functions
 
 use proc_macro2::{Ident, TokenStream as Tokens};
 use quote::{ToTokens, format_ident, quote, quote_spanned};

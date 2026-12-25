@@ -15,8 +15,6 @@
 //! the value, its source, and the order of the sources ([`message`]). R's
 //! `r8setting(key = "n_threads")` returns the value that a call takes at that
 //! moment, with that message.
-//!
-//! spec: R8/class-system#settings
 
 use crate::diagnostic::{Diagnostic, Kind, Severity};
 use crate::layout::display_width;
@@ -290,7 +288,7 @@ impl Setting {
 }
 
 /// The form in which R's binding writes the strings of a new character
-/// vector: the setting `string_writes`. spec: R8/class-system#settings
+/// vector: the setting `string_writes`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StringWrites {
     /// Each string through R's `SET_STRING_ELT()`, which keeps the write
@@ -579,7 +577,6 @@ pub struct SettingRow {
 /// `(rows, host) -> text`: the print of the table of R8's settings in the
 /// language `host`, one line for each setting with its value and its source,
 /// and the call that gives the sources of one.
-/// spec: R8/class-system#settings
 ///
 /// ```text
 /// <R8::Settings table> 8 settings

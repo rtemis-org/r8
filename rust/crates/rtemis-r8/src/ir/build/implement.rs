@@ -1,6 +1,5 @@
 //! What a call of `implement()` declares: a conversion, the impl of a trait's
 //! method, or a method of another package's S3 generic.
-//! spec: R8/class-system#generics-and-methods-in-r
 
 use super::function::NamespaceSpec;
 use super::generic::{GenericIdentity, GenericTarget, generic_target};
@@ -90,7 +89,6 @@ pub enum Implemented {
 /// built, and the source and the function of a conversion are checked where it
 /// is declared. The result claims no namespace: the host claims it for the
 /// declaring package where it registers the method.
-/// spec: R8/class-system#generics-and-methods-in-r
 pub fn implement(spec: &ImplementSpec, lookup: &dyn TypeLookup) -> Result<Implemented, DeclError> {
     let refuse = |m: ArgumentRefusal| refused("", m);
     let namespace = spec.namespace.check()?;
@@ -159,7 +157,6 @@ pub fn implement(spec: &ImplementSpec, lookup: &dyn TypeLookup) -> Result<Implem
 /// `generic, type -> ()`: checks that a table type is given no method of `[`,
 /// by which R8 reads the rows and the columns of every table; a struct and an
 /// enum take one.
-/// spec: R8/class-system#generics-and-methods-in-r
 ///
 /// # Errors
 ///

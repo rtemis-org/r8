@@ -1,6 +1,5 @@
 //! The builder of a typed function: the call that declares it, as a host
 //! captured it, to the declaration and what the host binds.
-//! spec: R8/class-system#typed-functions
 
 use super::method::return_type;
 use super::params::{Observed, ParamSpec, ParamsOf, TextSpec, TypeSpec};
@@ -40,7 +39,6 @@ pub struct NamespaceSpec {
 impl NamespaceSpec {
     /// `namespace -> name, or refusal`: the name of the namespace, or its
     /// refusal: a text that is no name, and a namespace of another package.
-    /// spec: R8/class-system#registry
     pub fn check(&self) -> Result<Name, DeclError> {
         self.checked().map_err(|m| refused("", m))
     }
@@ -138,7 +136,6 @@ impl BodyDispatch {
 
 /// A use of the host's `return` by which a value can leave a function past the
 /// code that the host writes around each `return(value)` of its body.
-/// spec: R8/class-system#guarantees
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReturnUse {
     /// The body uses `return` other than as the function of a call.
@@ -343,7 +340,6 @@ fn head<V>(spec: &FunctionSpec<'_, V>) -> Result<Head, Vec<DeclError>> {
 /// body, and a masked function that the body's code calls. A host checks these
 /// before it evaluates the types of the parameters, whose member `params` this
 /// does not read.
-/// spec: R8/class-system#typed-functions
 pub fn check_function<V>(spec: &FunctionSpec<'_, V>) -> Result<QualifiedName, Vec<DeclError>> {
     head(spec).map(|h| h.qname)
 }
@@ -355,7 +351,6 @@ pub fn check_function<V>(spec: &FunctionSpec<'_, V>) -> Result<QualifiedName, Ve
 /// rules that do not read. The registry checks the declaration as a whole,
 /// what its rules state included, and claims the namespace
 /// ([`crate::registry::Registry::declare_function_for`]).
-/// spec: R8/class-system#typed-functions
 pub fn function<'a, V: Access<'a>>(
     spec: FunctionSpec<'_, V>,
     observed: Observed,
@@ -369,7 +364,7 @@ pub fn function<'a, V: Access<'a>>(
     } = head(&spec)?;
     let mut boundary = check_params(spec.params, ParamsOf::Function, observed)?;
     // The body that refuses the entries of `...` ends the positional
-    // parameters. spec: R8/class-system#keyword-only-parameters
+    // parameters.
     boundary.closed |= spec.refuses_dots && boundary.positional.is_some();
     let built = params_within(spec.params, boundary, &[], "/params", observed, lookup)?;
     let return_type = (spec.return_type)

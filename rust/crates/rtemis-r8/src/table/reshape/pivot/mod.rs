@@ -32,8 +32,6 @@
 //! [`dry_run()`] describes the result and [`explain()`] gives its plan, from
 //! the same checks, without a cell of a new column; [`traced()`] gives the
 //! result with the times of its stages ([`plan`]).
-//!
-//! spec: R8/reshape#the-wide-form
 
 mod columns;
 pub use columns::{ValueFill, value_fill};
@@ -171,7 +169,7 @@ pub struct Pivoted {
     /// once, at the path `/fill`: a whole double for an integer column, an
     /// integer for a double column, or a text that names a level of a
     /// factor column, which the host converts and states in the message of
-    /// its typed argument (`r8_conversion`). spec: R8/class-system#validation
+    /// its typed argument (`r8_conversion`).
     pub fill_changes: Vec<crate::validate::Change>,
     /// With `aggregates`, the cells that rows give as groups of the rows of
     /// `x`, numbered in the order of the result's rows and names, over which
@@ -323,7 +321,6 @@ pub enum Source {
 /// The pivot of the valid value `x` of the table `x_def` that `call` states,
 /// with the value `fill` of the cells that no row gives, or its refusal.
 /// `lookup` holds the declarations that the aggregates and `fill` read.
-/// spec: R8/reshape#the-wide-form
 pub fn pivot<'a, A: Access<'a>>(
     x: A,
     x_def: &TableDef,
@@ -338,7 +335,6 @@ pub fn pivot<'a, A: Access<'a>>(
 /// The description of the result that [`pivot()`] gives, without a cell of a
 /// new column, or its refusal: the same checks, which read the id columns and
 /// the names column. The types are in the notation of `s`.
-/// spec: R8/reshape#the-dry-run
 pub fn dry_run<'a, A: Access<'a>>(
     x: A,
     x_def: &TableDef,
@@ -353,7 +349,6 @@ pub fn dry_run<'a, A: Access<'a>>(
 
 /// The plan of the pivot that [`pivot()`] gives, every node `pending`, or its
 /// refusal: the same checks, which read the id columns and the names column.
-/// spec: R8/reshape#the-plan
 pub fn explain<'a, A: Access<'a>>(
     x: A,
     x_def: &TableDef,
@@ -377,7 +372,7 @@ pub struct Traced {
 }
 
 /// The pivot that [`pivot()`] gives, with the times of its stages, for a
-/// collector of plans. spec: R8/reshape#the-plan
+/// collector of plans.
 pub fn traced<'a, A: Access<'a>>(
     x: A,
     x_def: &TableDef,
@@ -400,7 +395,7 @@ pub fn traced<'a, A: Access<'a>>(
 /// The values of the aggregates of the pivot `p` of `x` that `call` states:
 /// for each expression, one value for each cell that rows give, in the order
 /// of [`Pivoted::cells`]. `out` takes the columns of doubles where it gives a
-/// buffer ([`Output`]). spec: R8/reshape#aggregates
+/// buffer ([`Output`]).
 #[allow(clippy::too_many_arguments)]
 pub fn aggregate<'a, A: Access<'a>>(
     x: A,
@@ -434,7 +429,6 @@ pub fn aggregate<'a, A: Access<'a>>(
 /// The aggregates of no rows of the pivot `p` of `x` that `call` states, one
 /// value for each expression, which a cell that no row gives takes; `None`
 /// where no cell takes it: every cell has rows, or the call gives `fill`.
-/// spec: R8/reshape#aggregates
 pub fn aggregate_of_no_rows<'a, A: Access<'a>>(
     x: A,
     x_def: &TableDef,
@@ -572,7 +566,7 @@ fn arguments<'c>(call: &Pivot<'c>) -> Result<Values<'c>, PivotRefusal> {
 
 /// The refusal of a column of the call that does not read, named by the
 /// argument `argument`: `e`, a key, the table, or the memory of the grouping
-/// that refuses the call -> the pivot's refusal. spec: R8/cleanup#typed-messages
+/// that refuses the call -> the pivot's refusal.
 fn unread_refusal(e: NotGrouped, argument: impl Fn(&str) -> &'static str) -> PivotRefusal {
     match e {
         NotGrouped::Key(KeyError::Unknown { name, columns }) => PivotRefusal::ColumnUnknown {
@@ -799,7 +793,7 @@ fn placement_bytes(f: &NeedFacts) -> (u64, u64) {
 /// those cells, 12 bytes a cell for its rows, its first row, and the row that
 /// it shows, and the states of the aggregates ([`state_bytes()`]); and the
 /// placement of the rows in the form whose memory is the smaller
-/// ([`placement_bytes()`]). spec: R8/reshape#memory
+/// ([`placement_bytes()`]).
 fn need_of(f: &NeedFacts) -> Need {
     let cells = f.rows.saturating_mul(f.names);
     let (index, by_name) = placement_bytes(f);
@@ -834,7 +828,7 @@ const STATES: &str = "the states of the aggregates";
 /// states the threads merge. A median and a quantile take the rows of each
 /// cell, 4 bytes a row of `x` and 12 a cell; a count of distinct values a
 /// hash of at most one value a row, 16 bytes a row, and 8 a cell; and every
-/// other call a value for each cell, 8 bytes. spec: R8/reshape#memory
+/// other call a value for each cell, 8 bytes.
 fn state_bytes(exprs: &[&Logic], x_rows: u64, cells: u64, threads: usize) -> (u64, u64) {
     use crate::ir::Operator;
     let kernel = crate::rules::parallel::kernel_threads(

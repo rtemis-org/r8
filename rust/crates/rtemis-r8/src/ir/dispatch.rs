@@ -12,7 +12,6 @@
 //! exactly when two applicable impls are each more specific in some position
 //! and no impl is declared at their meet, which [`ambiguities`] finds from
 //! the impls alone.
-//! spec: R8/class-system#multiple-dispatch
 
 use super::check::DeclError;
 use super::decl::{BaseShape, ClassSystem, ImplDef, RequiredField, ReturnType, TraitDef, TypeRef};
@@ -382,7 +381,6 @@ enum Order {
 /// Whether every object that one of the types takes the other takes: one type,
 /// or two host classes that a call cannot tell apart, of one name and class
 /// system, since an object states the package of an S4 class alone.
-/// spec: R8/class-system#host-classes
 fn one_position(a: &TypeRef, b: &TypeRef) -> bool {
     match (a, b) {
         (
@@ -579,8 +577,6 @@ pub fn ambiguities(
 /// its objects by that field type: `host_class()` of it is refused at a
 /// dispatched position (`dispatched_position_field_type`) and in the check of
 /// the IR (`host_class_field_type`, `ir/check.rs`).
-///
-/// spec: R8/class-system#host-classes
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FieldTypeClass {
     /// The host, `"r"`.
@@ -669,7 +665,6 @@ const fn r_class(
 
 /// R's implicit classes: the names that `.class2()` derives from an object
 /// without a class attribute, from its type and its `dim` attribute.
-/// spec: R8/class-system#host-classes
 pub const IMPLICIT_CLASSES: &[&str] = &[
     "NULL",
     "integer",
@@ -724,8 +719,6 @@ pub enum NoPosition {
 /// type with constraints are [`NoPosition::Other`]: a position is a class
 /// alone, which states no rounding and no order of levels. The key and the
 /// cache of a call's dispatch read the position alone.
-///
-/// spec: R8/class-system#host-classes
 pub fn base_position(ft: &FieldType) -> Result<TypeRef, NoPosition> {
     use super::types::{CharacterType, DoubleType, IntegerType};
     use crate::ir::{BaseElement, BaseShape};
@@ -806,7 +799,6 @@ pub fn base_position(ft: &FieldType) -> Result<TypeRef, NoPosition> {
 /// `Date`, `type_factor_open()` for `factor`, `type_posixct_open()` for
 /// `POSIXct`, and `type_civil_datetime()` for `r8_civil_datetime`; `None` for
 /// any other class.
-/// spec: R8/class-system#host-classes
 pub fn class_element(class: &str) -> Option<FieldType> {
     Some(match class {
         "factor" => FieldType::FactorOpen {

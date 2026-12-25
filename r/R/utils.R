@@ -819,7 +819,6 @@ is_name <- function(x) {
 #' function of another package that calls a constructor for its caller declares
 #' in that package's namespace, since R tells it from no function that declares
 #' the package's own types.
-#' spec: R8/class-system#declaring-types-in-r
 #'
 #' @param env Environment: The frame that called the constructor.
 #'

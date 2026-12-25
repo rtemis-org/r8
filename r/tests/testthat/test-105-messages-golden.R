@@ -14,7 +14,6 @@
 # `golden_builds()` builds it by R8's calls when the test runs.
 # `R8_UPDATE_MESSAGES=true` writes the file from the current renderings. Each
 # call that a suggestion of the file holds is a call that R8 accepts.
-# spec: R8/cleanup#the-golden-file-of-messages
 
 # The lines of one sample: its key and severity, then the record's classes,
 # kind, and message, and the fields of each suggestion beside its text, or

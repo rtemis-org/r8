@@ -4,7 +4,6 @@
 //! that is not the one encoding of one structure, and damaged and hostile
 //! input returns an error without a panic; a structure made from another
 //! shares its rules, and keeps those whose columns remain.
-//! spec: R8/class-system#table-metadata
 
 use std::path::Path;
 

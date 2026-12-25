@@ -307,8 +307,7 @@ fn schema_and_reader_agree() {
 }
 
 /// A default that its type refuses passes the schema, which describes the
-/// structure of a document, and the reader refuses it as `default_invalid`
-/// (spec: R8/class-system#ir-document).
+/// structure of a document, and the reader refuses it as `default_invalid`.
 #[test]
 fn a_default_its_type_refuses_passes_the_schema() {
     let validator = jsonschema::validator_for(&schema()).expect("the schema compiles");

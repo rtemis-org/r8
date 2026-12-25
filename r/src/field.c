@@ -12,7 +12,6 @@
 // copied at the read, which takes less than a view.
 //
 // data1 of a view is the vector that it views.
-// spec: R8/class-system#values-in-r
 
 #define R8_INTERNAL_ABI
 #include <R8.h>

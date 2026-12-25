@@ -7,7 +7,6 @@
 //! another expression of a second part, such as `x.id` and `length(x.id)`, each
 //! keeps its own largest expression and neither is computed from the other; a
 //! part that a guarantee reads twice is kept once.
-//! spec: R8/class-system#guarantees
 
 use std::sync::Arc;
 
@@ -166,7 +165,6 @@ struct Guarantee {
 /// entry of a call, once its arguments pass their types and rules, and
 /// [`KeptValues::check`], of what the entry gives, at its exit, once the function's
 /// value passes its type.
-/// spec: R8/class-system#guarantees
 #[derive(Debug, Clone)]
 pub struct Guarantees {
     /// The typed parameters, and the function's value as the field `.result`,
@@ -179,7 +177,6 @@ pub struct Guarantees {
 
 /// What a call keeps from its entry to its exit: the function's guarantees, and
 /// the values that they read of its arguments. `A` is a handle of the host's form.
-/// spec: R8/class-system#guarantees
 #[derive(Debug, Clone)]
 pub struct KeptValues<A> {
     guarantees: Arc<Guarantees>,
@@ -622,7 +619,6 @@ mod tests {
     /// `x.id` and `length(x.id)` are two, a repeated part is one, and an
     /// expression over a constant or over the element of a quantifier around it
     /// is none.
-    /// spec: R8/class-system#guarantees
     #[test]
     fn a_guarantee_keeps_its_largest_parts_that_read_arguments_alone() {
         let ids = json!({"kind": "vec", "element": {"kind": "integer"}});
@@ -720,7 +716,6 @@ mod tests {
     /// The exit reads the arguments as the entry kept them, places the failing
     /// elements of an `all()` over the value, and refuses a guarantee without an
     /// answer, naming the part that is missing.
-    /// spec: R8/class-system#guarantees
     #[test]
     fn the_exit_reports_each_guarantee_that_does_not_hold() {
         let ids = json!({"val": ["ids"]});
@@ -754,7 +749,6 @@ mod tests {
     /// The entry states copies above half the memory limit before it makes them, each
     /// by its expression and the first guarantee that reads it, and reads no setting
     /// for a call without a copy.
-    /// spec: R8/class-system#guarantees
     #[test]
     fn copies_above_half_the_memory_limit_are_stated_before_they_are_made() {
         use crate::memory::MemoryLimit;
@@ -807,7 +801,6 @@ mod tests {
     /// call at its entry; one that `||` or a condition `when` can leave out
     /// refuses at the exit where the guarantee reads it, and a guarantee that is
     /// not in force keeps nothing.
-    /// spec: R8/class-system#guarantees
     #[test]
     fn a_part_that_cannot_be_evaluated_refuses_where_the_guarantee_reads_it() {
         let n = json!({"length": [{"val": [".result"]}]});
@@ -844,7 +837,6 @@ mod tests {
     /// A part without a value that every value of the function needs refuses the
     /// call at its entry, and so does a condition `when` over the arguments
     /// without an answer; the refusal names the part.
-    /// spec: R8/class-system#guarantees
     #[test]
     fn a_part_without_a_value_refuses_where_the_guarantee_needs_it() {
         let n = json!({"length": [{"val": [".result"]}]});
@@ -878,7 +870,6 @@ mod tests {
     /// that is false or has no answer, and names the part without a value. The code
     /// is `guarantee_violation` where one element is false, also one past the
     /// elements listed, and `guarantee_error` where none is.
-    /// spec: R8/class-system#guarantees
     #[test]
     fn an_element_without_an_answer_refuses_unless_another_decides() {
         let of = json!({"val": [".result"]});
@@ -953,7 +944,6 @@ mod tests {
 
     /// `in_bounds()` and `disjoint()` over the elements of the value read their
     /// second operand for each element, so an empty value reads none of it.
-    /// spec: R8/class-system#guarantees
     #[test]
     fn a_test_of_each_element_of_an_empty_value_reads_no_kept_part() {
         let ids = json!({"val": ["ids"]});
@@ -974,7 +964,6 @@ mod tests {
     /// A quantifier over an empty value reads no part of its condition, so the
     /// entry accepts a call whose part cannot be evaluated; a comparison with an
     /// aggregate of the value reads it whatever the value, and the entry refuses.
-    /// spec: R8/class-system#guarantees
     #[test]
     fn a_quantifier_over_an_empty_value_reads_no_kept_part() {
         let of = json!({"val": [".result"]});
@@ -1088,7 +1077,6 @@ mod tests {
     /// A refusal at the entry implies a refusal at the exit: where the entry
     /// refuses a call, the guarantee without its marks refuses every value of the
     /// function, over guarantees that a generator writes.
-    /// spec: R8/class-system#guarantees
     #[test]
     fn a_refusal_at_the_entry_implies_one_at_the_exit_for_every_value() {
         let ids = json!({"kind": "vec", "element": {"kind": "integer"}});

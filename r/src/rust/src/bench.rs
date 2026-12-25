@@ -23,8 +23,6 @@
 //! A call that starts while a call is open records nothing. A record whose
 //! frame has left the stack ends `failed` at the next record's opening and at
 //! the benchmark's end; one whose run did not start leaves no plan.
-//!
-//! spec: R8/raven#benchmarks
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicI32, Ordering};

@@ -1,6 +1,5 @@
 //! Python's words for the kinds of value that its view reads
 //! (`python/src/view.rs`): the noun of each kind in a Python object.
-//! spec: R8/cleanup#typed-messages
 
 use super::kind::{ValueKind, dims_noun};
 use std::borrow::Cow;

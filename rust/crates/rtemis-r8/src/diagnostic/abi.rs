@@ -5,8 +5,6 @@
 //! package's tables, and the package's compiled code (`rtemis-r8-api`)
 //! refuses R8's API table and reader. The value that the reader of a table
 //! reads is the constant of [`crate::abi`].
-//!
-//! spec: R8/class-system#c-interface
 
 use super::{Condition, Severity, StateKind, Suggestion};
 use crate::abi;
@@ -52,7 +50,7 @@ pub struct AbiRefused {
 impl AbiRefused {
     /// `self`, `s` -> the headline and the suggestion in one sentence, for a
     /// path that carries the code apart, such as the error of
-    /// `rtemis-r8-api`. spec: R8/class-system#c-interface
+    /// `rtemis-r8-api`.
     pub fn sentence(&self, s: &dyn Syntax) -> String {
         format!("{}; {}", self.headline(s).trim_end_matches('.'), SUGGESTION)
     }

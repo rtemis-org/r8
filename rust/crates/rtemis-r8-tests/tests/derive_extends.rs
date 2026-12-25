@@ -1,7 +1,6 @@
 //! `#[r8(extends)]` and `#[r8(extensible)]`: a derived child declares what
 //! the lowering of the same child gives, encodes flat, validates with its
 //! ancestors' rules, and implements the interface traits of its ancestors.
-//! spec: R8/class-system#types-declared-in-rust
 
 use rtemis_r8::R8;
 use rtemis_r8::derive::{FieldValue, R8 as _, Subtype};

@@ -3,8 +3,6 @@
 //! suggestion writes the call as the caller wrote it: `r8set(dat, ...)` for
 //! `r8set(x, ...)`. A record written in the frame of a function outside R8,
 //! such as one that a rule calls, keeps the parameters' names.
-//!
-//! spec: R8/cleanup#the-calls-of-suggestions
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -55,7 +53,6 @@ pub(crate) fn current_frame() -> SEXP {
 /// the frame that calls the binding. The frames on R's stack decide it alone,
 /// so a message has one text whether a body, R's code, or `r8_inform()` writes
 /// it.
-/// spec: R8/cleanup#the-calls-of-suggestions
 enum Call {
     /// The call of the function of the current frame, this one.
     Own(SEXP),
@@ -111,7 +108,6 @@ impl User {
 /// function whose body runs, or of the function of R8 that called it, with
 /// its argument `types`, or with its argument `type` where the user wrote it as
 /// a `type_table()`; in words that name the argument for any other call.
-/// spec: R8/cleanup#the-calls-of-suggestions
 pub(crate) fn with_stated_types(
     own: Option<&str>,
     errors: &[ValueError],
@@ -167,7 +163,6 @@ fn given(outer: &List, name: &str) -> Option<Robj> {
 /// `r8sort(<table>, "v")` in a call that `bquote()` builds, is written by the
 /// parameter's name, `r8sort(x, "v")`, and so is a call whose function is such
 /// an object.
-/// spec: R8/cleanup#the-calls-of-suggestions
 fn argument(name: &str, user: &User) -> Option<CallExpr> {
     let e = language(name, user)?;
     if of_object(unsafe { e.get() }) || holds_temporary(unsafe { e.get() }) {
@@ -182,7 +177,6 @@ fn argument(name: &str, user: &User) -> Option<CallExpr> {
 /// `parameter` itself where [`argument()`] gives none, for the code of an
 /// action that R alone has, such as `names(visits$lab)[2]`. It reads R's
 /// stack, so a call reads it only to state a failure.
-/// spec: R8/cleanup#the-calls-of-suggestions
 pub(crate) fn argument_code(parameter: &str) -> String {
     argument(parameter, &User::default())
         .map_or_else(|| parameter.to_string(), |e| RSyntax.call_line(&e))
@@ -242,7 +236,6 @@ fn is_read(x: SEXP, i: usize) -> bool {
 /// with the name that `name` gives in place of each data object that it holds
 /// ([`is_data()`]) and of each call within it that `whole` names; any other
 /// `x` as it is.
-/// spec: R8/class-system#values-withheld
 fn without_data(
     x: &Robj,
     name: &dyn Fn(SEXP) -> String,
@@ -273,7 +266,6 @@ fn without_data(
 /// object, such as `<data.frame>` in a call that `do.call()` builds. Under
 /// `options(r8.show_values = FALSE)` every value that is the argument itself
 /// is written so.
-/// spec: R8/class-system#values-withheld
 ///
 /// @param x The argument's expression.
 /// @return A name or a call, or the value itself where a message shows it.
@@ -323,7 +315,7 @@ const COLUMN_CONSTRUCTORS: [&str; 10] = [
 /// written in the call, `type_factor(levels = lv)`, with the argument added,
 /// `type_factor(levels = lv, na = TRUE)`; `None` for any other expression,
 /// such as `tys$site`, the value that `do.call()` gives, and a call that holds
-/// a data object ([`is_data()`]), whose type the core writes in full. spec: R8/class-system#writes
+/// a data object ([`is_data()`]), whose type the core writes in full.
 fn stated_type(column: &str, user: &User) -> Option<CallExpr> {
     let types = language("types", user)?;
     let x = unsafe { types.get() };
@@ -338,7 +330,6 @@ fn stated_type(column: &str, user: &User) -> Option<CallExpr> {
 /// The caller's argument `type`, a call of `type_table()` whose `columns` is a
 /// `list()`, with `na = TRUE` in the type of each column of which `errors`
 /// holds a missing value ([`with_na()`]); `None` for any other expression.
-/// spec: R8/class-system#writes
 fn corrected_type(errors: &[ValueError], user: &User) -> Option<CallExpr> {
     let ty = language("type", user)?;
     let x = unsafe { ty.get() };
@@ -542,7 +533,6 @@ pub(crate) fn record(d: &Diagnostic) -> Cow<'_, Diagnostic> {
 /// The code of a refusal -> the suggestion of R8's function or trait where a
 /// name in the refused argument finds another's ([`elsewhere()`]), with the
 /// user's call where it is code of one line that holds no data object.
-/// spec: rule r8-words-in-r8-calls
 fn hint(code: &str) -> Option<(String, Suggestion)> {
     let (argument, function, named) = hinted_argument(code)?;
     let words: Option<&[&str]> = match named {

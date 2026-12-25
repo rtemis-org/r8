@@ -1,7 +1,5 @@
 //! The messages of R8's functions in R, over `rtemis_r8::message`: the text
 //! that the core words, and the line that R prints with base `message()`.
-//!
-//! spec: R8/raven#summaries
 
 use extendr_api::Result;
 use extendr_api::prelude::*;
@@ -254,7 +252,7 @@ fn r8_word_namespace(word: &str) -> &'static str {
 /// type, as the problems of a result: the value expected, of the type
 /// `type_text` of the first dispatched argument, and the object received,
 /// `value`, described in R's words, an R8 value by its one-line text
-/// (`Received::line()`). spec: R8/class-system#one-line-text
+/// (`Received::line()`).
 ///
 /// @param type_text Character: The type of the first dispatched argument, its R8
 ///   type or its first class.

@@ -31,8 +31,6 @@
 //!
 //! A host raises each after each pivot that gives it, under the throttle of
 //! its kind, and one message for the calls that its command counted.
-//!
-//! spec: R8/reshape#the-wide-form
 
 use crate::diagnostic::call::{CallExpr, call, reference};
 use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion};

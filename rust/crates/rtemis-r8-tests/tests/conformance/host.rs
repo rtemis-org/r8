@@ -10,8 +10,6 @@
 //! tag is refused as `untagged`, so that every case states the form of each
 //! value whose storage a host decides; texts of `$character`, the host's
 //! vector of texts, read as the labels of a factor of declared levels.
-//!
-//! spec: R8/class-system#validation
 
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};

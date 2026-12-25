@@ -8,8 +8,6 @@
 //! the unit of its expression alone, and the statements then apply to the
 //! result, so that a statement names a column that the call adds as it names one
 //! that the table has.
-//!
-//! spec: R8/raven#operations
 
 use std::collections::HashSet;
 use std::fmt::Display;
@@ -98,7 +96,6 @@ pub struct Statement {
 /// missing text removing the fact; none for `StatementArg::Null`. `None`
 /// for another object, and for texts whose names are missing, empty, or
 /// repeated, which the caller refuses as `not_column_facts`.
-/// spec: R8/raven#operations
 pub(crate) fn statements(
     fact: Fact,
     arg: &crate::table::assign::StatementArg<'_>,

@@ -16,7 +16,6 @@
 # (`conformance/set_rules/`), which the crate's tests run too, set the rules of
 # a table through `r8to_raven(rules = )`. A source package has no corpus, so
 # that test skips outside the repository.
-# spec: R8/class-system#a-tables-own-rules
 
 # The codes of the problems of a refusal.
 codes <- function(e) e[["problems"]][["code"]]

@@ -6,8 +6,6 @@
 //! `GetProcessTimes()` and `K32GetProcessMemoryInfo()` on Windows; elsewhere,
 //! as on WebAssembly, each gives nothing. [`cpu_time()`] reads the CPU time
 //! alone, by `getrusage()` or `GetProcessTimes()`.
-//!
-//! spec: R8/raven#benchmarks
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};

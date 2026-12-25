@@ -3,7 +3,6 @@
 //! and one writer of its sentence ([`DeclErrorKind::sentence`]), so that the
 //! code of a problem derives from its variant ([`DeclErrorKind::code`]) and a
 //! host words it through its own syntax.
-//! spec: R8/cleanup#typed-messages
 
 use super::build::{ArgumentRefusal, BuildError};
 use super::check::{POSITION_COLUMN, RESERVED_VARIANT};
@@ -385,7 +384,6 @@ pub(crate) enum DeclErrorKind {
     /// The value of the extension `key` that no value of
     /// `type_semi_structured()` is, with the problem, whose segments start at
     /// the value.
-    /// spec: R8/class-system#free-form-values
     ExtensionValueInvalid { key: String, error: Box<ValueError> },
     /// Two impls each more specific in one position.
     DispatchAmbiguous {
@@ -556,7 +554,6 @@ pub(crate) enum DeclErrorKind {
     Name { error: NameError },
     /// A default of a type whose values no declaration holds: a host's class,
     /// a table, or a sparse matrix.
-    /// spec: R8/class-system#typed-literals
     DefaultUnheld {
         /// The name of the field, the parameter, or the column.
         name: String,
@@ -1515,7 +1512,6 @@ fn host_default(param: &str, host: &str, text: &str, ty: &FieldType, s: &dyn Syn
 /// function in R computes a default itself: the default that the call
 /// declares, and the statement that replaces it. An option of a scalar type
 /// takes its missing value, and another type `NULL`.
-/// spec: R8/class-system#parameters
 fn decided_in_r(param: &str, text: &str, missing: bool) -> (String, String) {
     let (default, is) = match missing {
         true => ("NA", "is.na"),
@@ -1715,7 +1711,6 @@ fn part_of_value(segments: &[Segment], name: &str, s: &dyn Syntax) -> Vec<Segmen
 /// reads `{subject} must {requirement}, not {found}`, and then what the user
 /// can do; a fact that states no requirement reads
 /// `{subject} is invalid: {fact}`.
-/// spec: R8/cleanup#typed-messages
 fn refused_value(of: &str, name: &str, error: &ValueError, s: &dyn Syntax) -> String {
     let at = part_of_value(&error.segments, name, s);
     let subject = |at: &[Segment]| match crate::diagnostic::problems::host_path(at, s) {

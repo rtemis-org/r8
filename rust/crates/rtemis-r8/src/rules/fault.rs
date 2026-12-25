@@ -9,8 +9,6 @@
 //! [`Syntax::function`], and the document's own form ([`Doc`]) where a
 //! document of a rule is the subject ([`super::read()`]). No part holds free
 //! text: the core's words are static, and every other part is a typed fact.
-//!
-//! spec: R8/class-system#validation-messages
 
 use super::read::ReadFault;
 use super::ty::Ty;
@@ -165,7 +163,6 @@ impl Example {
 /// [`super::RowRule::compile`]), a filter's condition
 /// ([`super::RowRule::filter`]), or a calculation (a calc, a computed field).
 /// Each entry of the compiler and r8's parser takes it.
-/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExprPlace {
     /// The invariant or the `when` condition of a rule.
@@ -180,7 +177,7 @@ pub enum ExprPlace {
 /// value, with the suggestions of its place: in a rule, `rule(b, when = a)`
 /// for one condition and the `if` with `true` as its final value; in a filter,
 /// `a && b` for one condition and the `if` with `false`; in a calculation, the
-/// `if` with `null`. spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+/// `if` with `null`.
 pub(crate) fn if_without_else(args: &[&Logic], place: ExprPlace) -> Fault {
     let with_final = |last: Logic| {
         Part::Expr(Box::new(op(

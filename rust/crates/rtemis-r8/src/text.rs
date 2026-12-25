@@ -3,7 +3,6 @@
 //! type from the facts a host gathers; and the size of a value's memory.
 //! Every interface of R8 prints through it, so a value reads the same in
 //! each.
-//! spec: R8/class-system#text-output
 
 /// What a span of text is, which the theme maps to a style.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -216,7 +215,7 @@ impl Text {
 
 /// The text of a span as plain text, in every role: its control characters
 /// escaped ([`escape_controls`]), so that the width of the plain text is the
-/// width that each encoding prints. spec: R8/class-system#text-output
+/// width that each encoding prints.
 fn plain_text(text: &str) -> String {
     escape_controls(text).into_owned()
 }
@@ -230,7 +229,7 @@ fn plain_text(text: &str) -> String {
 /// (`call::shown_name()`), a quoted text (`layout::quote()`, `rtemis-r8-io`'s
 /// `message::quote()`), and a label of one line (`layout::escaped_line()`, the
 /// labels of a progress line), so that a terminal shows each character of a
-/// text from a file or a caller as text. spec: R8/class-system#text-output
+/// text from a file or a caller as text.
 pub fn escape_controls(text: &str) -> std::borrow::Cow<'_, str> {
     if !text.chars().any(char::is_control) {
         return std::borrow::Cow::Borrowed(text);
@@ -826,7 +825,7 @@ pub fn css(theme: &Theme, light: &Theme, dark: &Theme) -> String {
 /// which `\n`, `\r\n`, and `\r` each end in every role, each line one span in
 /// the role, and an empty line without a span. A span keeps the other control
 /// characters of its line, which every encoding writes escaped
-/// ([`escape_controls`]). spec: R8/class-system#text-output
+/// ([`escape_controls`]).
 pub fn span_text(text: &str, role: Role) -> Text {
     let mut lines = Vec::new();
     let mut rest = text;
@@ -981,7 +980,6 @@ fn has_layout(text: &Text) -> bool {
 /// escaped, between more backticks than it holds in a row, and padded by a
 /// space where it begins or ends with a backtick. It writes the one-line text
 /// of a value in inline code (`knit_print()` in R).
-/// spec: R8/class-system#text-output
 pub fn markdown_code_span(line: &str) -> String {
     let body = escape_controls(line);
     let longest = body.split(|c| c != '`').map(str::len).max().unwrap_or(0);
@@ -1070,7 +1068,6 @@ pub fn format_size(bytes: u64) -> String {
 /// A size in bytes as [`format_size`] writes it, followed by the exact bytes
 /// in parentheses with a comma between each group of three digits from 1 KiB:
 /// `120 B`, `7.07 KiB (7,240 B)`. The print of R's `r8size()`.
-/// spec: R8/class-system#c-interface
 pub fn format_size_with_bytes(bytes: u64) -> String {
     if bytes < 1024 {
         return format_size(bytes);

@@ -1,7 +1,6 @@
 //! The builder of a trait's method, a generic's included: the call that
 //! declares it, as a host captured it, to the method's declaration, with the
 //! checks of a function that implements it.
-//! spec: R8/class-system#traits-equality-and-conformance-in-r
 
 use super::params::{
     Boundary, Observed, ParamSpec, ParamValue, ParamsOf, TextSpec, TypeSpec, check_params,
@@ -22,7 +21,6 @@ use crate::name::MethodName;
 use crate::rules::TypeLookup;
 
 /// The most parameters that a method dispatches on.
-/// spec: R8/class-system#multiple-dispatch
 pub const MAX_DISPATCH: usize = 3;
 
 /// The arguments of `implement<-` after the types that it names, on which no
@@ -133,7 +131,6 @@ impl<'p, V> Checked<'p, V> {
 
     /// The formals of a function that implements the method: the names,
     /// without a boundary that refuses every further argument.
-    /// spec: R8/class-system#keyword-only-parameters
     pub(super) fn formals(&self) -> Vec<&'p str> {
         let mut names = self.names();
         if self.boundary.closed {
@@ -218,7 +215,6 @@ pub(super) fn check<'p, V>(
 /// `trait_method()` by itself: its parameters, its default implementation,
 /// its description, its return type, and its rules. [`super::trait_def()`]
 /// checks the parts that depend on the method's name and its trait.
-/// spec: R8/class-system#traits-equality-and-conformance-in-r
 pub fn check_method<V>(spec: &MethodSpec<'_, V>, observed: Observed) -> Result<(), Vec<DeclError>> {
     check(spec, "trait_method", observed).map(|_| ())
 }
@@ -273,7 +269,6 @@ pub(super) fn formals_fit(own: &[&str], formals: &[&str]) -> bool {
 /// implements the declared method `m`, each with whether its parameter has a
 /// type. The declaration holds `...` last and the number of its positional
 /// parameters, after which the formals hold it.
-/// spec: R8/class-system#keyword-only-parameters
 pub(super) fn formals_of(m: &MethodDef) -> Vec<(&str, bool)> {
     let mut all: Vec<(&str, bool)> = (m.params.iter())
         .map(|p| (p.name(), p.ty().is_some()))
@@ -320,7 +315,6 @@ pub(super) fn check_defaults(
 /// dispatches on, in the order of the parameters: those that `spec` names,
 /// at most [`MAX_DISPATCH`], or the first. A replacement method dispatches on
 /// its first alone.
-/// spec: R8/class-system#multiple-dispatch
 pub(super) fn dispatched(
     spec: &DispatchSpec,
     names: &[&str],

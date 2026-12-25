@@ -10,7 +10,6 @@
 # and GBMRun. The mode "dispatch" measures the dispatch alone, in its own
 # process: after the other rows, single marks of a dispatch vary by up to
 # 200 ns with what the process ran before.
-# spec: R8/class-system#benchmark-against-rs-class-systems
 
 source(file.path(Sys.getenv("R8_BENCH_DIR", "bench"), "rows", "common.R"))
 ops <- load_system()

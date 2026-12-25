@@ -11,7 +11,6 @@
 //!
 //! A registry starts with R8's own namespace, `R8`, which belongs to the
 //! package `R8`.
-//! spec: R8/class-system#registry
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -69,7 +68,6 @@ pub struct Outcome {
 /// A declaration refused for its problems: its qualified name and the rules
 /// that move out of it, from which [`Outcome::refusal`] shows the expression
 /// at a problem's path. A declaration without problems keeps its rules.
-/// spec: R8/class-system#rules
 #[derive(Debug)]
 pub struct Refused {
     /// The declaration's qualified name.
@@ -161,7 +159,6 @@ impl RegistryError {
     /// ([`Check::RegistryOrder`], [`Check::DeclarationCheck`], or
     /// [`Check::OwnDeclaration`]), or the
     /// refusal `namespace_owned`.
-    /// spec: R8/class-system#registry
     ///
     /// [`Check::RegistryOrder`]: crate::diagnostic::tables::Check::RegistryOrder
     /// [`Check::DeclarationCheck`]: crate::diagnostic::tables::Check::DeclarationCheck
@@ -287,7 +284,6 @@ impl State {
     /// alone declares these, for every host. The namespace has no owner while
     /// [`base::base`] builds it, and its impls stay open to R8's package in each
     /// host, whose language holds their bodies.
-    /// spec: R8/class-system#registry
     fn check_own(&self, ns: &Name, name: &Name) -> Result<(), RegistryError> {
         if ns.as_str() == base::NAMESPACE && self.owners.contains_key(base::NAMESPACE) {
             let (namespace, name) = (ns.clone(), name.clone());
@@ -322,7 +318,6 @@ impl State {
     /// check, the declaration by `put`, and the claim of the namespace for
     /// `package`, under the caller's one lock. A declaration refused, for its
     /// problems or by an error, leaves the owners as they were.
-    /// spec: R8/class-system#registry
     fn declare_for(
         &mut self,
         ns: &Name,
@@ -757,7 +752,7 @@ impl Registry {
     /// The documents at the call with their compiled types, which a
     /// validation reads as its lookup: each type is compiled on its first
     /// use, once for the documents of the call ([`Snapshot`]). Later changes
-    /// do not reach it. spec: R8/class-system#validation
+    /// do not reach it.
     pub fn snapshot(&self) -> Arc<Snapshot> {
         Arc::clone(&self.state().snapshot)
     }
@@ -778,7 +773,6 @@ impl Registry {
     /// outside a package), which claims the namespace in the same operation.
     /// A namespace of another package is [`RegistryError::NamespaceOwned`],
     /// and a declaration with problems claims nothing.
-    /// spec: R8/class-system#registry
     pub fn declare_type_for(
         &self,
         ns: &Name,
@@ -798,7 +792,6 @@ impl Registry {
     /// `(namespace, package, declaration) -> outcome`: as
     /// [`Registry::declare_trait`], with the claim of the namespace for
     /// `package`, as [`Registry::declare_type_for`] states it.
-    /// spec: R8/class-system#registry
     pub fn declare_trait_for(
         &self,
         ns: &Name,
@@ -818,7 +811,6 @@ impl Registry {
     /// `(namespace, package, declaration) -> outcome`: as
     /// [`Registry::declare_function`], with the claim of the namespace for
     /// `package`, as [`Registry::declare_type_for`] states it.
-    /// spec: R8/class-system#registry
     pub fn declare_function_for(
         &self,
         ns: &Name,
@@ -872,7 +864,6 @@ impl Registry {
     /// `(namespace, package, declaration) -> outcome`: as
     /// [`Registry::declare_impl`], with the claim of the namespace for
     /// `package`, as [`Registry::declare_type_for`] states it.
-    /// spec: R8/class-system#registry
     pub fn declare_impl_for(
         &self,
         ns: &Name,
@@ -1169,7 +1160,6 @@ impl Registry {
     /// its new version are checked against what a fresh session holds; the
     /// package keeps the namespaces. The save that precedes the call holds
     /// the documents, for `reinstate()` and `restore()`.
-    /// spec: R8/class-system#registry
     pub fn withdraw(&self, package: &str) -> Vec<ImplDef> {
         let mut state = self.state();
         let mut impls = Vec::new();
@@ -1192,7 +1182,6 @@ impl Registry {
     /// them again one at a time. The registry holds the traits and the
     /// functions aside, for `reinstate()`, until the package registers; the
     /// types stay, since live values read them.
-    /// spec: R8/class-system#registry
     pub fn set_aside(&self, package: &str) -> Vec<ImplDef> {
         let mut state = self.state();
         let mut impls = Vec::new();
@@ -1227,7 +1216,6 @@ impl Registry {
     /// them. A name that the new version declares, as whichever kind, stays
     /// the new version's, and an impl does not return. Nothing of the package
     /// stays aside.
-    /// spec: R8/class-system#registry
     pub fn reinstate(&self, package: &str) {
         let mut state = self.state();
         let saved = state.saved.last().map(|s| Arc::clone(&s.documents));

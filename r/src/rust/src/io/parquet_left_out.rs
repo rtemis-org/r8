@@ -2,8 +2,6 @@
 //! routines of `parquet.rs` that R reaches, each with its name and arguments,
 //! so that R's wrappers find them. `parquet_close()` is absent, since R calls it
 //! for a file that `parquet_open()` opened.
-//!
-//! spec: R8/io#parquet
 
 use extendr_api::Result;
 use extendr_api::prelude::*;

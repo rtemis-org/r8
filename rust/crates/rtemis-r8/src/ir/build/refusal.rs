@@ -1,6 +1,5 @@
 //! The refusals of the arguments of a call that declares, each raised under
 //! the code of its own message and not as a problem of `declaration_failed`.
-//! spec: R8/cleanup#typed-messages
 
 use crate::diagnostic::facts::{Takes, WrongKind};
 use crate::diagnostic::messages::{

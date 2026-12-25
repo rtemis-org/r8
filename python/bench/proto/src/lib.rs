@@ -1,12 +1,10 @@
 //! A prototype of an R8 value in Python, for the benchmark of `python/bench`: a
 //! value whose fields are typed cells of Rust, which is how a value of the
-//! interface lives (`spec: R8/python#design`). `compile_type()` makes the class of
+//! interface lives. `compile_type()` makes the class of
 //! a struct with CPython's type interface. Its constructor takes its keywords as
 //! an array, a value does not change, `copy.replace()` checks the fields that
 //! change and the rules that read them, and every check is the core's. This crate
 //! is deleted when the interface takes its place in the benchmark.
-//!
-//! spec: R8/python#milestones
 
 use pyo3::ffi;
 use pyo3::prelude::*;

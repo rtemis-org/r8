@@ -25,7 +25,6 @@
 //! (`...`, [`elided`]), code written as it is in every syntax, the caller's
 //! or the dialect's ([`source`]), a function literal ([`function_literal`]), the declaration
 //! of a method of a generic ([`method`]), and an assignment ([`assign`]).
-//! spec: R8/cleanup#typed-messages
 //!
 //! A function of R8 is named in the namespace `R8` by its name in the shell,
 //! such as `R8::to_raven`, `R8::double`, and `R8::Raven`; each host writes its
@@ -38,8 +37,6 @@
 //!
 //! [`CallExpr::to_document`] writes a call as the call document of
 //! `r8call_to_json()`, `{"$function": "ns::f", "arguments": {...}}`.
-//!
-//! spec: R8/class-system#declaring-types-in-r
 
 use crate::duration::DurationUnit;
 use crate::ir::{FieldType, Logic};
@@ -313,7 +310,7 @@ pub fn assign(name: &str, value: CallExpr) -> CallExpr {
 }
 
 /// `object` and `name` -> the member `name` of the value of `object`:
-/// `tys$site` in R. spec: R8/cleanup#typed-messages
+/// `tys$site` in R.
 pub fn member(object: CallExpr, name: &str) -> CallExpr {
     CallExpr::Member {
         object: Box::new(object),
@@ -608,7 +605,7 @@ pub trait Writer {
     ) -> String;
 
     /// `e` -> its code: the text of a call, or of a value of one, that the
-    /// host runs. spec: R8/cleanup#typed-messages
+    /// host runs.
     fn write(&self, e: &CallExpr) -> String {
         self.written(e, false)
     }
@@ -617,7 +614,7 @@ pub trait Writer {
     /// prose, as [`Writer::write`] writes it, except a vector of more than
     /// [`crate::problem::LISTED`] items, of which it writes the first [`crate::problem::LISTED`] and `and n
     /// more` ([`crate::problem::more`]). The text is no code to run; the
-    /// call stays whole. spec: R8/class-system#validation-messages
+    /// call stays whole.
     fn write_line(&self, e: &CallExpr) -> String {
         self.written(e, true)
     }
@@ -708,7 +705,7 @@ impl CallExpr {
     /// failed call by its parameter's name -> the call with each reference to
     /// an argument written as the caller wrote it: `r8set(dat, ...)` for
     /// `r8set(x, ...)`. A reference to an argument for which `caller` gives
-    /// `None` stays its parameter's name. spec: R8/cleanup#the-calls-of-suggestions
+    /// `None` stays its parameter's name.
     pub fn with_arguments(mut self, caller: &dyn Fn(&str) -> Option<CallExpr>) -> CallExpr {
         self.substitute(caller);
         self
@@ -770,7 +767,7 @@ impl CallExpr {
 
 /// `e` -> the number of its values: each null, logical, number, duration, and
 /// string that the call holds at any depth, the measure of a call's size that
-/// [`suggested`] reads. spec: R8/class-system#validation-messages
+/// [`suggested`] reads.
 pub fn leaves(e: &CallExpr) -> usize {
     match e {
         CallExpr::Null
@@ -817,7 +814,6 @@ pub fn leaves(e: &CallExpr) -> usize {
 /// is code to run and is never shortened, so a call of more than
 /// [`crate::problem::SUGGESTED`] values ([`leaves`]) is no suggestion, and
 /// the message keeps its other suggestions.
-/// spec: R8/class-system#validation-messages
 pub fn suggested(e: CallExpr) -> Option<CallExpr> {
     (leaves(&e) <= crate::problem::SUGGESTED).then_some(e)
 }
@@ -831,7 +827,6 @@ const CALLER_CHARACTERS: usize = 500;
 /// than [`crate::problem::SUGGESTED`] or the code holds more than 500
 /// characters (`CALLER_CHARACTERS`), so that a suggestion keeps the
 /// parameter's name in place of code it would not write in full.
-/// spec: R8/cleanup#the-calls-of-suggestions
 pub fn caller_code(text: &str, lengths: &[usize]) -> Option<CallExpr> {
     (lengths.iter().sum::<usize>() <= crate::problem::SUGGESTED
         && text.chars().count() <= CALLER_CHARACTERS)
@@ -840,7 +835,6 @@ pub fn caller_code(text: &str, lengths: &[usize]) -> Option<CallExpr> {
 
 /// The text of a data object of the class `class` in the caller's code, where
 /// a call that a program built holds the object itself: `<data.frame>`.
-/// spec: R8/class-system#values-withheld
 pub fn data_object(class: &str) -> String {
     format!("<{class}>")
 }
@@ -848,7 +842,7 @@ pub fn data_object(class: &str) -> String {
 /// The items of a vector that a writer writes, each by `write`: every item of
 /// its code, and in its one-line text (`line`) the first
 /// [`crate::problem::LISTED`] of more items, then `and n more`
-/// ([`crate::problem::more`]). spec: R8/class-system#validation-messages
+/// ([`crate::problem::more`]).
 pub fn listed(items: &[CallExpr], line: bool, write: impl Fn(&CallExpr) -> String) -> Vec<String> {
     let shown = if line {
         crate::problem::LISTED.min(items.len())

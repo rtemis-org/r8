@@ -4,8 +4,6 @@
 //! corpus, its `R8V2` hash and, for a table, its columns compared, and written
 //! again to the same bytes; a table value's descriptor, and the cells of a
 //! table read by a descriptor into the value that it describes.
-//!
-//! spec: R8/r8d#layout, R8/r8d#the-descriptor
 
 use std::io::{Cursor, Read, Seek};
 
@@ -870,7 +868,6 @@ fn held() -> (DocumentSet, QualifiedName) {
 /// refusal that its bytes in memory give, with its code and its place: whole,
 /// cut at a byte, and with a byte changed, for a file longer than what is read
 /// ahead and for one that ends within it.
-/// spec: R8/r8d#layout
 #[test]
 fn a_file_on_disk_reads_as_its_bytes_in_memory() {
     fn outcome<S: Read + Seek>(r: Result<Reader<S>, R8dError>) -> Result<Value, String> {
@@ -930,7 +927,6 @@ fn a_file_on_disk_reads_as_its_bytes_in_memory() {
 /// factor of its type's levels whatever the order of first use of its
 /// labels, and a label that the type does not declare is refused with the
 /// validator's code, `levels_undeclared`.
-/// spec: R8/r8d#layout
 #[test]
 fn labels_of_a_fixed_factor_write_the_codes_of_its_levels() {
     use rtemis_r8::access::Json;
@@ -960,7 +956,6 @@ fn labels_of_a_fixed_factor_write_the_codes_of_its_levels() {
     let e = write(Vec::new(), Json::new(&other), &q, &docs).unwrap_err();
     assert_eq!(e.code(), "levels_undeclared", "{e}");
     // The label is content of the value, which the refusal leaves out.
-    // spec: R8/class-system#values-withheld
     assert!(
         e.to_string()
             .contains("holds a label that is not a level of its type"),
@@ -973,7 +968,6 @@ fn labels_of_a_fixed_factor_write_the_codes_of_its_levels() {
 /// of a map in code-point order, so that two forms of one value write one
 /// file, which reads back in that order; an integer writes as an integer,
 /// and reads back as `{"$integer": n}`.
-/// spec: R8/r8d#layout
 #[test]
 fn a_semi_structured_value_writes_one_file_for_one_value() {
     use rtemis_r8::access::Json;
@@ -1007,7 +1001,6 @@ fn a_semi_structured_value_writes_one_file_for_one_value() {
 /// The entries of a map of open date-times, held as one vector of one zone,
 /// agree in zone in every host form; a writer refuses entries in two zones,
 /// an unset zone being one, with the validator's code, `zones_differ`.
-/// spec: R8/r8d#layout
 #[test]
 fn a_map_of_date_times_in_two_zones_is_refused_in_any_form() {
     let (docs, q) = held();

@@ -6,7 +6,6 @@
 //! [`check_name`] checks: (1) it matches `[A-Za-z][A-Za-z0-9_]*`, and (2) it is
 //! not an R reserved word ([`R_RESERVED`]) and not a word that Rust cannot
 //! escape ([`RUST_UNESCAPABLE`]).
-//! spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 
 /// R reserved words, as `?Reserved` lists them; each fails as `x$word` or as
 /// a formal argument.
@@ -52,7 +51,6 @@ pub enum NameErrorKind {
 /// Checks `name` against rules 1 and 2 of a name of a field, a variant, or a
 /// type, in that order, and gives the rule it breaks. `rtemis_r8::name::Name`
 /// and [`is_identifier`] read this one check.
-/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 pub fn check_name(name: &str) -> Result<(), NameErrorKind> {
     if !matches_pattern(name) {
         return Err(NameErrorKind::Pattern);
@@ -79,7 +77,6 @@ fn matches_pattern(s: &str) -> bool {
 /// field or a column is written in backticks. r8's parser and the host-neutral
 /// writer of rule text (`rtemis_r8::problem::Syntax::is_identifier`) read this
 /// one predicate, so that a name has one spelling.
-/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 pub fn is_identifier(s: &str) -> bool {
     check_name(s).is_ok() && !R8_RESERVED.contains(&s)
 }

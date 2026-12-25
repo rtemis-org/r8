@@ -2,8 +2,6 @@
 //! `drop_members` drops the members of a struct that are not its fields, which
 //! are refused otherwise. `remove_attributes` reads a form past attributes that
 //! JSON does not carry; the R tests check it (`test-163-conversion-messages.R`).
-//!
-//! spec: R8/class-system#validation
 
 use rtemis_r8::access::Json;
 use rtemis_r8::ir::IrDocument;

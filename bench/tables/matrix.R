@@ -5,7 +5,6 @@
 # The configurations of the benchmark of table operations, the start of a
 # worker process for one of them, and the provenance of a run. run.R and
 # compare.R source it.
-# spec: R8/raven#table-benchmarks
 
 # The systems whose code runs on more than one thread; the processes of the
 # default threads run these alone. "R8 column-major" is R8's long form with
@@ -17,8 +16,8 @@ THREADED <- c("R8", "R8 column-major", "R8 R body", "R8 Rust body", "data.table"
 # of the user's scale, on which a call reads each column's name or pointer.
 WIDE_COLUMNS <- 5000L
 # The scenarios of the kind "wide" in the tiers: the write of a column and the
-# rename of one column. The cleaning of every name, `clean_names`, runs in the
-# windows of step 5.2 of rust-tables alone.
+# rename of one column. The cleaning of every name, `clean_names`, is a
+# scenario of no tier.
 WIDE_SCENARIOS <- c("write_column", "rename")
 
 # The shapes of the keys of a join (joins.R).
@@ -265,9 +264,7 @@ SWEEP_ROWS <- c(10, 1e2, 1e3, 1e4, 1e5, 1e6)
 # `QUICK_SMALL_ROUNDS` on 10 rows: in comparisons of one build against itself,
 # 10 rounds at 10^6 rows gave every ratio of medians within 5%, and 7 did not; 4 rounds on 10 rows gave every ratio within 6%; one
 # round of the memory pass gave peaks 24% apart for a call whose transient
-# peak the sampler of 10 ms reads in one process and misses in another
-# (raven's notes, "The benchmark of table operations: the baseline,
-# 2026-11-29").
+# peak the sampler of 10 ms reads in one process and misses in another.
 QUICK_ROUNDS <- 10L
 QUICK_SMALL_ROUNDS <- 4L
 QUICK_MEMORY_ROUNDS <- 3L

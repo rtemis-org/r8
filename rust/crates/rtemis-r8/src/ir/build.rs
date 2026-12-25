@@ -7,7 +7,6 @@
 //! argument it cannot read with the matching [`BuildError`], so that the text
 //! of every message lives in this module. The checks of a whole declaration,
 //! which need the registry, are [`super::check_type`]'s.
-//! spec: R8/class-system#declaring-types-in-r
 
 use std::fmt;
 
@@ -69,7 +68,6 @@ pub use type_parts::{
 
 /// The mistake of an `na.rm` that R's reader of rules refuses under
 /// `rule_na_rm`, the code of r8's parser for the same mistakes.
-/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NaRmMistake {
     /// `na.rm` other than `TRUE` or `FALSE`.
@@ -242,7 +240,6 @@ pub enum BuildError {
     },
     /// A rule of R holds a `{` of other than one expression, `{}` or
     /// `{ a; b }`; R's reader reads `{` of one expression as that expression.
-    /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
     Braces {
         /// The number of expressions inside the braces.
         count: usize,
@@ -257,7 +254,6 @@ pub enum BuildError {
     },
     /// `all()` or `any()` of one operand, which takes a vector and a
     /// condition on each of its elements, `.x`.
-    /// spec: R8/class-system#rules
     ElementwiseConditionMissing {
         /// `all` or `any`.
         op: super::Operator,
@@ -273,7 +269,6 @@ pub enum BuildError {
         expr: String,
     },
     /// An `na.rm` that R's reader of rules refuses (`rule_na_rm`).
-    /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
     NaRm {
         /// The function whose call holds `na.rm`, or `na_rm`.
         rule_function: String,
@@ -302,7 +297,6 @@ pub enum BuildError {
     /// or a name that is not a column name ([`crate::name::is_column_name`]),
     /// such as `a$""` in R. The code and the fault are the reader's, as a
     /// document's rule of the same form gives them.
-    /// spec: R8/class-system#rules
     Rule(ReadFault),
 }
 
@@ -316,7 +310,6 @@ impl From<ReadFault> for BuildError {
 /// written by the host's syntax. The messages of R's reader of rules (a
 /// constant, `c()`, `NA`, `na.rm`, an index, the callee of a call) are about
 /// R's expressions alone, and write R's words in every syntax.
-/// spec: R8/cleanup#typed-messages
 impl Message for BuildError {
     fn key(&self) -> &'static str {
         self.code()
@@ -824,7 +817,7 @@ pub fn logical() -> FieldType {
 }
 
 /// `type_integer(min, max, values, whole_doubles)`, whose bounds `min` and
-/// `max` are inclusive. spec: R8/class-system#ir-document
+/// `max` are inclusive.
 pub fn integer(
     min: Option<f64>,
     max: Option<f64>,
@@ -849,7 +842,7 @@ pub fn integer(
 }
 
 /// `type_double(min, max, exclusive_min, exclusive_max, infinite, nan, values,
-/// integers)`. spec: R8/class-system#ir-document
+/// integers)`.
 pub fn double(
     bounds: Bounds,
     infinite: bool,
@@ -915,7 +908,6 @@ pub fn character(pattern: Option<&str>, values: Option<Vec<String>>) -> Built<Fi
 /// ([`BuildError::LevelDuplicate`]), as the declaration checks require of a
 /// document's factor (`factor_no_levels`, `duplicate_level`); with
 /// `missing`, the host's argument `na`, the codes may be missing.
-/// spec: R8/class-system#ir-document
 pub fn factor(levels: Vec<String>, ordered: bool, missing: bool) -> Built<FieldType> {
     factor_of(
         levels.into_iter().map(String::into_boxed_str).collect(),
@@ -944,7 +936,6 @@ pub fn factor_of(levels: Box<[Box<str>]>, ordered: bool, missing: bool) -> Built
 
 /// `type_factor_open(ordered = , na = )`: a factor whose levels each value
 /// carries; with `missing`, the host's argument `na`, the codes may be missing.
-/// spec: R8/class-system#ir-document
 pub fn factor_open(ordered: bool, missing: bool) -> FieldType {
     FieldType::FactorOpen { ordered, missing }
 }
@@ -952,7 +943,7 @@ pub fn factor_open(ordered: bool, missing: bool) -> FieldType {
 /// `type_posixct(zone = , round_to_microsecond = )`: an instant of the zone `zone`,
 /// a name of the bundled IANA database spelled as it spells it
 /// (`zone::is_known()`), or unset where `zone` is `None`;
-/// [`BuildError::Zone`] for another name. spec: R8/class-system#ir-document
+/// [`BuildError::Zone`] for another name.
 pub fn posixct(zone: Option<&str>, round_to_microsecond: bool) -> Built<FieldType> {
     match zone {
         None => Ok(FieldType::Posixct {
@@ -971,7 +962,7 @@ pub fn posixct(zone: Option<&str>, round_to_microsecond: bool) -> Built<FieldTyp
 }
 
 /// `type_posixct_open(round_to_microsecond = )`: an instant in any zone, which
-/// keeps its zone. spec: R8/class-system#ir-document
+/// keeps its zone.
 pub fn posixct_open(round_to_microsecond: bool) -> FieldType {
     FieldType::PosixctOpen {
         round_to_microsecond,
@@ -983,7 +974,6 @@ pub fn posixct_open(round_to_microsecond: bool) -> FieldType {
 /// that the type admits a missing value: with `na`, `option()` of an atomic
 /// type, and a factor type whose codes may be missing. An option is given
 /// back as it is.
-/// spec: R8/class-system#ir-document
 pub fn with_na(ty: FieldType, na: bool) -> FieldType {
     if !na {
         return ty;
@@ -1074,7 +1064,6 @@ pub const ATOMIC_KINDS: [&str; 9] = [
 /// is an atomic type, or one that admits its missing value
 /// ([`BuildError::OptionAtomic`]): each atomic type has one spelling with its
 /// missing value, its constructor's argument `na`.
-/// spec: R8/class-system#declaring-types-in-r
 pub fn check_option(inner: &FieldType) -> Built<()> {
     let (base, admits) = match inner {
         FieldType::Option { inner } => (&**inner, true),
@@ -1183,7 +1172,6 @@ impl FieldDef {
     /// a missing measurement is stated and an omitted one is refused.
     /// Construction, validation, the JSON Schema, the constructors, and the
     /// comparison of declarations read it.
-    /// spec: R8/class-system#validation
     pub fn is_required(&self) -> bool {
         self.default.is_none()
             && self.resolve.is_none()
@@ -1283,7 +1271,6 @@ pub fn array_literal(items: Vec<Logic>) -> Built<Logic> {
 /// `{"val": ["a", "b"]}`; the first name `.x` is the element of an enclosing
 /// `all()` or `any()`, and `.result` the function's value in `ensures`. The reader's `rule_path` ([`BuildError::Rule`]) where
 /// `names` is empty or holds a name that is not a column name.
-/// spec: R8/class-system#rules
 pub fn path<S: AsRef<str>>(names: &[S]) -> Built<Logic> {
     Ok(Logic::Path(super::FieldPath::new(names)?))
 }
@@ -1300,7 +1287,6 @@ pub fn is_variant(x: Logic, variant: Logic) -> Built<Logic> {
 /// suggestion writes `op` of the field that `operand` reads and of `operand`
 /// with each read of that field written `.x`, where `operand` reads one field
 /// other than `.x`.
-/// spec: R8/class-system#rules
 fn elementwise_condition_missing(op: super::Operator, operand: &Logic) -> BuildError {
     fn paths<'a>(e: &'a Logic, out: &mut Vec<&'a super::FieldPath>) {
         match e {
@@ -1346,7 +1332,6 @@ fn elementwise_condition_missing(op: super::Operator, operand: &Logic) -> BuildE
 /// out the missing cells by its argument `na.rm`, whose constant is `value`
 /// (`None` where it is no constant), where `repeated` states that the call
 /// gives `na.rm` before; otherwise the refusal of its mistake (`rule_na_rm`).
-/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 pub fn na_rm_argument(
     rule_function: &str,
     op: super::Operator,
@@ -1372,7 +1357,6 @@ pub fn na_rm_argument(
 /// function `nearest` to it: `na_rm()` is the mistake of an `na.rm`
 /// (`rule_na_rm`), and another name an unknown function
 /// (`unknown_rule_function`).
-/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 pub fn unknown_function(name: String, nearest: Option<String>) -> BuildError {
     if name == "na_rm" {
         BuildError::NaRm {
@@ -1388,7 +1372,6 @@ pub fn unknown_function(name: String, nearest: Option<String>) -> BuildError {
 /// of rules builds it: `elementwise_condition_missing` for `all()` or `any()`
 /// of one operand, whose suggestion writes `op` of the field that the operand
 /// reads and of the operand with each read of that field written `.x`.
-/// spec: R8/class-system#rules
 pub fn function_call(op: super::Operator, operands: Vec<Logic>) -> Built<Logic> {
     use super::Operator as O;
     match (op, operands.as_slice()) {
@@ -1796,7 +1779,6 @@ mod tests {
     /// A path holds one name or more, each a column name: R's `a$""` and a
     /// name that begins with `$` are refused with the reader's `rule_path`,
     /// whose sentence names what the path holds.
-    /// spec: R8/class-system#rules
     #[test]
     fn a_path_holds_column_names() {
         assert!(path(&["Sepal.Length"]).is_ok());

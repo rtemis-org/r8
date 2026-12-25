@@ -101,7 +101,6 @@
 # the function adds, and returns the state before; `leave`, which restores that
 # state on exit; and `inform`, which raises the message of the function's
 # changes once the routines have returned (`r8_inform()`).
-# spec: R8/class-system#validation
 .r8_c_enter <- NULL
 .r8_c_leave <- NULL
 .r8_c_inform <- NULL
@@ -761,7 +760,7 @@ make_generic <- function(
 #' would give that object's place to the method: the name of a parameter, a
 #' function that the generic's body calls, and a function that a parameter's
 #' default names, such as the generic itself. The name is then `.r8_f`, whose
-#' prefix no parameter takes. spec: R8/class-system#checks-at-a-call
+#' prefix no parameter takes.
 #'
 #' @param method Character: The method name.
 #' @param p An `r8_params`: The generic's parameters.
@@ -1569,7 +1568,6 @@ trait_object <- function(qname, generics, defaults) {
 #'
 #' A method that maps an existing generic takes that function, and every other
 #' method a new generic (`make_generic()`), which dispatches as the core gives.
-#' spec: R8/class-system#traits-equality-and-conformance-in-r
 #'
 #' @param methods Named list: For each method, what `trait_call()` observes: its
 #'   `method` and `existing`.
@@ -1767,7 +1765,6 @@ impl_method <- function(fn, return_type) {
 #' functions. An interrupt waits for the end. A refusal has registered nothing,
 #' and R raises it where interrupts are allowed again, as it signals the
 #' messages of an impl that the core accepts (`diagnostics`).
-#' spec: R8/class-system#traits-equality-and-conformance-in-r
 #'
 #' @param trait,types,methods,tag_value,env As `impl_call()` takes them.
 #' @param merge Logical: If `TRUE`, the impl keeps the methods that earlier

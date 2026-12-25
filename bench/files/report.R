@@ -8,7 +8,6 @@
 # R's heap and of the process beyond their start during a read. A failed run
 # prints its error.
 # Run as `Rscript --vanilla bench/files/report.R <stem>`.
-# spec: R8/r8d#benchmark
 
 stem <- commandArgs(trailingOnly = TRUE)[[1L]]
 lines <- readLines(paste0(stem, ".files.jsonl"), warn = FALSE)

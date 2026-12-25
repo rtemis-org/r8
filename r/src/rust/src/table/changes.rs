@@ -4,8 +4,6 @@
 //! `R8::Changes` (`rtemis_r8::table::changes::text`); this module converts the
 //! columns of the table and of the result, and the changes, and passes the
 //! value to the print.
-//!
-//! spec: R8/io#a-dry-run-of-a-call
 
 use extendr_api::Result;
 use extendr_api::SEXP;

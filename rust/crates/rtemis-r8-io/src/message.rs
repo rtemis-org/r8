@@ -1,6 +1,4 @@
 //! The message of a read, which every host writes alike.
-//!
-//! spec: R8/io#the-crate
 
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::progress::Progress;
@@ -119,7 +117,6 @@ pub fn inference_lines(
 /// found in a cell that does not read, ``crp = "<0.3"``: the mark in the place
 /// of the text of a `sensitive` column, ``crp = <sensitive>``, and nothing
 /// where the host hides values, as [`rtemis_r8::report`] states a value.
-/// spec: R8/class-system#values-withheld
 pub fn found_text(
     read: &Read,
     cell: &UnreadCell,
@@ -139,7 +136,7 @@ pub fn found_text(
 /// `(&FieldType, bool, &dyn Syntax) -> Option<text>`: the type of a column whose
 /// levels a report withholds, `factor of 2 levels`, where the column is
 /// `sensitive` or `s` hides values; `None` for a type that a report writes in
-/// full. spec: R8/class-system#values-withheld
+/// full.
 pub fn withheld_type(
     ty: &FieldType,
     sensitive: bool,
@@ -195,7 +192,6 @@ const SHOWN: usize = 10;
 /// A text in quotes, cut to 37 characters and `...` where it has more than 40,
 /// with `"` and `\` escaped by a backslash and its control characters as
 /// `rtemis_r8::text::escape_controls()` writes them (`\t`, `\u{1b}`).
-/// spec: R8/class-system#text-output
 pub fn quote(t: &str) -> String {
     let cut = rtemis_r8::message::cut_text(t, 40);
     let mut out = String::from("\"");
@@ -329,7 +325,7 @@ fn unread_lines(unread: &[UnreadRow]) -> Vec<String> {
 /// The reason that the message and the reports of texts that do not read give
 /// where a text is a limit of a negative number
 /// ([`crate::read::negative_limit()`]), which reads under no factor; `None`
-/// where no text is one. spec: R8/io#the-package
+/// where no text is one.
 fn negative_limit_reason(unread: &[UnreadRow]) -> Option<String> {
     unread
         .iter()
@@ -737,8 +733,6 @@ pub fn refusal(header: &[String], specs: &[ColumnSpec], r: &Refusal) -> String {
 ///   Suggestion: r8write_table(x, "visits.csv", descriptor = TRUE, overwrite = TRUE) writes the descriptor of these cells;
 ///               remove `visits.csv.r8h`
 /// ```
-///
-/// spec: R8/r8d#the-descriptor
 pub fn descriptor_kept(file: &str, descriptor: &str, caller: &str, format: Format) -> Diagnostic {
     use rtemis_r8::diagnostic::call::{CallExpr, call, logical, reference};
     use rtemis_r8::diagnostic::{Kind, Severity, Suggestion};

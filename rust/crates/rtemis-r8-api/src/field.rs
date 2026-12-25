@@ -44,7 +44,6 @@ pub trait Field: Clone + Send + Sync + 'static {
     }
     /// R's form of the field's absent value, the `None` of an `Option` of
     /// it: the typed `NA` of a scalar, and `NULL` of another field.
-    /// spec: R8/class-system#values-in-r
     fn missing_r() -> Result<SEXP> {
         Ok(unsafe { sys::R_NilValue })
     }
@@ -79,7 +78,6 @@ fn alloc<F: Fn() -> SEXP>(f: &F) -> Result<SEXP> {
 
 /// `x`, `t` -> `()` where `x` is an R vector of the type `t` and length 1,
 /// otherwise `type_mismatch` of the form `"scalar"`, which the core words.
-/// spec: R8/cleanup#the-catalog
 fn scalar(x: SEXP, t: std::ffi::c_int) -> Result<()> {
     let length = unsafe { sys::Rf_xlength(x) };
     if unsafe { sys::TYPEOF(x) } != t || length != 1 {

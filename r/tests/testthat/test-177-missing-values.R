@@ -5,7 +5,6 @@
 # The missing value of an atomic type with `na = TRUE`: R's typed `NA`, which
 # R's logical `NA` gives for every atomic type, at one value, in a vector, and
 # in a column, on every path that a value enters and leaves by.
-# spec: R8/class-system#values-in-r
 
 refuses <- function(expr, code) {
   expect_error(expr, class = paste0("r8_error_", code))

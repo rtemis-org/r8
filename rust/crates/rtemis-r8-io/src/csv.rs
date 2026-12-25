@@ -162,7 +162,7 @@ impl<'a> Csv<'a> {
     /// an empty line, and a line of another width count as rows, so the bound
     /// is at least the rows that a read gives. One pass of `memchr` over the
     /// text, and a second over its carriage returns where it holds one; the
-    /// read reserves each column from it. spec: R8/io#memory
+    /// read reserves each column from it.
     pub fn rows_bound(&self) -> u64 {
         *self.bound.get_or_init(|| {
             let b = &self.body.text.as_bytes()[self.body.at.min(self.body.text.len())..];

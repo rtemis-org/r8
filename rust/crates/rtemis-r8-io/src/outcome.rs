@@ -1,7 +1,5 @@
 //! What a read of a table reports where some of it does not read: which
 //! failure is an error, and the call that gives a report of it.
-//!
-//! spec: R8/io#the-crate
 
 use rtemis_r8::diagnostic::call::{CallExpr, call, source};
 use rtemis_r8::diagnostic::{Diagnostic, Received, Suggestion};
@@ -82,7 +80,6 @@ impl Outcome<'_> {
     /// lines are then in doubt; then the texts that do not read
     /// (`cells_unread`), with the suggestion of `report`. `received` describes
     /// a table in memory, `None` the file of [`Outcome::label`].
-    /// spec: R8/io#the-crate
     pub fn failure(
         &self,
         received: Option<Received>,

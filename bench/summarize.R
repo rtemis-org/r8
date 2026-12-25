@@ -11,7 +11,6 @@
 # (bench/tables/report.R). Run from the repository root against an installed
 # release build of R8: `R_LIBS=<library> Rscript bench/summarize.R
 # [rounds=10]`.
-# spec: R8/raven#summaries
 
 rounds <- sub("^rounds=", "", grep("^rounds=", commandArgs(trailingOnly = TRUE), value = TRUE))
 rounds <- if (length(rounds)) rounds[[1L]] else "10"

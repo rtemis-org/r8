@@ -7,8 +7,6 @@
 //! conflict of arguments that each pass their types is a rule over the call's
 //! arguments ([`crate::arguments::rules`]). An operation and a called function
 //! are errors of state, without Expected and Received.
-//!
-//! spec: R8/class-system#declaring-types-in-r
 
 use super::call::{CallExpr, call, hole, reference, source};
 use super::messages::declaration::StaleNames;
@@ -71,7 +69,6 @@ pub fn unmatched_received(arguments: &[Unmatched]) -> Received {
 /// description. `None` where `docs` declares no such parameter. A host raises
 /// the refusal of [`crate::table::argument_missing`], which words some of
 /// R8's own parameters apart.
-/// spec: R8/class-system#parameters
 pub fn argument_missing(
     docs: &impl crate::rules::TypeLookup,
     function: &crate::name::QualifiedName,
@@ -165,7 +162,6 @@ fn inclusive_fix(a: &Unmatched, keyword: &[String]) -> Option<Fix> {
 /// nearest parameter, if any; an argument without a name takes the next
 /// parameter after the positional ones that the call leaves free, and a text
 /// given to `rule()`, whose only argument of prose is `description`, that one.
-/// spec: R8/class-system#keyword-only-parameters
 fn unmatched_fixes(
     function: &str,
     parameters: &[String],
@@ -232,7 +228,6 @@ pub enum MapNeed {
 
 /// An argument that is a list by column: each element holds what the call takes
 /// for the column that names it.
-/// spec: R8/io#the-package
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ColumnArgument {
     /// `na_strings_in`, the texts of the missing cells of each column.
@@ -304,14 +299,13 @@ pub enum ColumnOf {
 /// what the caller wrote: a condition on rows, or the names of columns alone,
 /// in `x[i]`, or in `x[, j]`. List-style and matrix-style indexing are R's
 /// terms for `x[i]` and `x[i, j]` of a data frame (R's `` ?`[.data.frame` ``).
-/// spec: R8/raven#operations
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IndexForm {
     /// A condition on rows, which the rule of the index states.
     Rule {
         /// The index's code: the host's text of the expression that the
         /// caller wrote, converted by the host (`deparse()` in R), which the
-        /// core writes unchanged inside the rule. spec: R8/raven#operations
+        /// core writes unchanged inside the rule.
         code: String,
     },
     /// The names of columns alone, as the argument of a parameter that names
@@ -433,7 +427,6 @@ pub enum Relation {
         received: Received,
     },
     /// `columns` of a read of a `.r8d` file whose value is not a table.
-    /// spec: R8/r8d#files-in-r
     ColumnsOfNoTable {
         /// The type of the file's value, qualified.
         type_name: String,
@@ -471,7 +464,6 @@ pub enum Relation {
     /// A time zone that the IANA database bundled in R8 does not name,
     /// spelled as that database spells it, of the argument `argument` of
     /// `function`, or of the values `argument` where `of_values` is set.
-    /// spec: R8/class-system#ir-document
     ZoneUnknown {
         /// The function, by its qualified name, such as `R8::type_posixct`.
         function: String,
@@ -488,7 +480,7 @@ pub enum Relation {
         received: Received,
     },
     /// `type_factor()` without its levels: a factor's levels are part of its
-    /// type. spec: R8/class-system#ir-document
+    /// type.
     FactorLevelsMissing {
         /// The levels, as the host describes them: its null.
         received: Received,
@@ -810,7 +802,6 @@ pub enum Relation {
     },
     /// The result of an impl of `format_line` that is no one-line text: not
     /// one string, or a string with a line break.
-    /// spec: R8/class-system#one-line-text
     FormatLineResult {
         /// The type of the impl, by its qualified name.
         type_name: String,
@@ -827,7 +818,7 @@ pub enum Relation {
     /// A conversion between instants and civil date-times that the zone
     /// refuses for values of `x`: a civil date-time that the zone's clocks
     /// skip or show twice, or a result outside the range of a date-time
-    /// (`civil::Refusal`). spec: R8/class-system#values-in-r
+    /// (`civil::Refusal`).
     ReadingRefused {
         /// The function, by its qualified name, such as `R8::as_instant`.
         function: String,
@@ -845,7 +836,6 @@ pub enum Relation {
         received: Received,
     },
     /// Texts of `x` that read as no civil date-time (`civil::parse()`).
-    /// spec: R8/class-system#values-in-r
     CivilTextInvalid {
         /// The function, by its qualified name, such as `R8::as_civil`.
         function: String,
@@ -860,7 +850,7 @@ pub enum Relation {
     },
     /// A conversion between instants and civil date-times given no zone,
     /// where the instants state none (`instants`) or the values are civil
-    /// date-times. spec: R8/class-system#values-in-r
+    /// date-times.
     ZoneRequired {
         /// The function, by its qualified name, such as `R8::as_civil`.
         function: String,
@@ -871,7 +861,7 @@ pub enum Relation {
         received: Received,
     },
     /// A zone given for values that read the same in every zone: the texts
-    /// of civil date-times, or civil date-times. spec: R8/class-system#values-in-r
+    /// of civil date-times, or civil date-times.
     ZoneNotApplicable {
         /// The function, by its qualified name, such as `R8::as_civil`.
         function: String,
@@ -901,7 +891,7 @@ fn more_refused_sentence(count: usize, nouns: &str, s: &dyn Syntax) -> String {
 }
 
 /// The kind of a [`crate::rules::TypeLookup`] that a refusal of an unknown
-/// type consulted, as the message states it. spec: R8/cleanup#pythons-refusals
+/// type consulted, as the message states it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LookupKind {
     /// The registry of a host's session, which its packages fill.
@@ -928,14 +918,13 @@ impl Relation {
 
     /// The refusal `unknown_type` of the type object of `type_name`, a
     /// qualified name or `ns::Enum@Variant`, whose type the registry does not
-    /// hold. spec: R8/class-system#registry
+    /// hold.
     pub fn unknown_type(type_name: &str) -> Relation {
         Relation::unknown_type_in(type_name, LookupKind::Registry)
     }
 
     /// `(type_name, lookup) -> Relation`: the refusal `unknown_type` of the
     /// type `type_name`, which the lookup of the kind `lookup` does not hold.
-    /// spec: R8/cleanup#pythons-refusals
     pub fn unknown_type_in(type_name: &str, lookup: LookupKind) -> Relation {
         Relation::UnknownType {
             type_name: type_name.to_string(),
@@ -951,7 +940,6 @@ impl Relation {
     /// in the syntax `s`, its headline and its suggestion as one clause, for
     /// a fault that the binding reports as a code and a message: a C service
     /// of a Rust-stored type, or the build of a value that a stream gave.
-    /// spec: R8/class-system#registry
     pub fn unknown_type_fault(type_name: &str, s: &dyn Syntax) -> (&'static str, String) {
         let r = Relation::unknown_type(type_name);
         let fix: Vec<String> = r.suggestions(s).iter().map(|x| x.text(s)).collect();
@@ -2078,10 +2066,9 @@ pub enum Operation {
     /// A replacement function that would change a value without validation.
     AttrSetOfValue,
     /// `c()` of a value, and `append()` through it, which would give its
-    /// fields as a plain list. spec: R8/class-system#values-in-r
+    /// fields as a plain list.
     CombineOfValue,
     /// `unlist()` of a value, which would give its fields as a plain vector.
-    /// spec: R8/class-system#values-in-r
     FlattenOfValue,
     /// A write into the vector of a field in place, such as a package's C
     /// code's `SET_STRING_ELT()` on the vector that `x$name` gives, which
@@ -2521,7 +2508,6 @@ impl Condition for Called {
 /// keeps the clock times that the instants show in UTC, the reading of a text
 /// in a zone that a reader does not know, and reads them in the zone. Without
 /// a nearest name, `R8::with_zone(x, zone = )` with the zone to fill.
-/// spec: R8/class-system#validation
 pub fn zone_repairs(nearest: Option<&str>) -> Vec<Suggestion> {
     let Some(n) = nearest else {
         return vec![Suggestion::call(
@@ -2582,7 +2568,7 @@ mod tests {
 
     /// A list by column names each column once and each element by its column;
     /// the suggestion of two elements of texts writes the element that holds
-    /// both. spec: R8/io#the-package
+    /// both.
     #[test]
     fn a_list_by_column_names_the_column_given_twice_and_the_element_without_a_name() {
         let r = crate::problem::RSyntax;
@@ -2672,7 +2658,7 @@ mod tests {
 
     /// A type that IR documents or a file do not declare is refused with
     /// the lookup's own headline and Expected, and the suggestion of the
-    /// documents alone. spec: R8/cleanup#pythons-refusals
+    /// documents alone.
     #[test]
     fn an_unknown_type_states_the_lookup_consulted() {
         let s = &crate::problem::Neutral;
@@ -2693,7 +2679,7 @@ mod tests {
     }
 
     /// A type object whose type the registry does not hold is the refusal
-    /// `unknown_type`, of kind `type`. spec: R8/class-system#registry
+    /// `unknown_type`, of kind `type`.
     #[test]
     fn an_unknown_type_names_the_type_object() {
         let r = Relation::unknown_type("geo::Point");
@@ -2712,7 +2698,7 @@ mod tests {
     /// An index that reads columns as variables gives the form that the
     /// caller means: R writes the rule of the index's code, `x[i]`, `x[, j]`,
     /// and the names alone; the host-neutral syntax, which has no `x[i]`,
-    /// writes the names alone for each form of names. spec: R8/raven#operations
+    /// writes the names alone for each form of names.
     #[test]
     fn an_index_that_reads_columns_gives_the_form_meant() {
         let expected = |form: IndexForm, s: &dyn Syntax| {

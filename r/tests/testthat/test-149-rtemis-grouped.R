@@ -5,7 +5,6 @@
 # The grouped work of rtemis as R8 calls, against base R: the tuner's summary
 # of each metric by its combination of hyperparameters, and the ROC curve's
 # count of each curve's vertices and its down-sample of each curve.
-# spec: R8/raven#summaries
 
 test_that("the tuner's summary of each metric by combination is a map", {
   set.seed(2026L)

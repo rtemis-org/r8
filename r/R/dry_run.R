@@ -3,7 +3,6 @@
 # 2026- EDG rtemis.org
 
 # What a call of a table function would change, before it runs.
-# spec: R8/io#a-dry-run-of-a-call
 
 # %% dry_run_stop ----
 #' Stop a call with what it would change

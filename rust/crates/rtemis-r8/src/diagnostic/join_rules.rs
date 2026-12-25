@@ -29,8 +29,6 @@
 //! and an anti join raise none, as a filter raises none: their result holds rows of
 //! `x` with the type and the rules of `x` unchanged, and no column of `y`
 //! (`table::join::Joined::messages()`).
-//!
-//! spec: R8/joins#rules
 
 use super::call::{call, hole, reference};
 use super::{Diagnostic, Kind, Severity, Suggestion};

@@ -3,8 +3,6 @@
 //! apply ([`IoRefusal`]), each with Expected and Received, and the files that do
 //! not read ([`FileState`]), errors of state of the kind `file`. A file that a
 //! write does not write is a record of R8's ([`rtemis_r8::file::NotWritten`]).
-//!
-//! spec: R8/io#the-crate
 
 use rtemis_r8::diagnostic::call::CallExpr;
 use rtemis_r8::diagnostic::messages::{FactError, FactProblem, FactSource, MessageRefusal};
@@ -637,7 +635,6 @@ const UNREAD_COLUMNS_NAMED: usize = 10;
 /// FLOAT16 among them, and sets their types (`HostAction::ParquetReadExcept`),
 /// with the host's code where it has some. A file whose every column is left
 /// out has no suggestion.
-/// spec: R8/io#parquet
 pub fn columns_unread_record(
     file: &str,
     unread: &[UnreadColumn],
@@ -894,7 +891,6 @@ pub fn header_state(file: &str, header: &[String]) -> Option<FileState> {
 /// text is in another encoding. A key that no host raises this way is
 /// [`MessageRefusal::Key`]; a fact that differs from its declaration, and an
 /// absent `received` that the message names, is [`MessageRefusal::Fact`].
-/// spec: R8/io#the-crate
 pub fn from_facts(
     key: &str,
     src: &dyn FactSource,

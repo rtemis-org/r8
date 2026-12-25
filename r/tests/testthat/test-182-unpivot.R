@@ -10,7 +10,6 @@
 # vectors of each kind, written on the call's threads and on R's thread, the
 # forms of `columns`, the result's facts, and the messages of the column types
 # and of the rules.
-# spec: R8/reshape#the-long-form
 
 refuses <- function(expr, code) {
   expect_error(expr, class = paste0("r8_error_", code))

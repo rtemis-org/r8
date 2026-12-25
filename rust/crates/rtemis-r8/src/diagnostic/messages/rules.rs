@@ -1,7 +1,5 @@
 //! The messages of the expressions of rules and of `calc()`: a constant that
 //! `val()` reads, and a call that an expression does not take.
-//!
-//! spec: R8/cleanup#typed-messages
 
 use super::{ReceivedClause, Requirement, Source, messages, named_argument};
 use crate::diagnostic::call::{CallExpr, call, elided, hole, source, variable};

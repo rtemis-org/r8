@@ -24,7 +24,6 @@
 # of R8 and r8pkgR, in about a minute:
 # `R_LIBS=<library of R8>:<library of r8pkgR> Rscript bench/dispatch.R`.
 # `SCALE=0.01` runs every case at a hundredth of its size.
-# spec: R8/class-system#multiple-dispatch
 
 suppressPackageStartupMessages(library(R8))
 

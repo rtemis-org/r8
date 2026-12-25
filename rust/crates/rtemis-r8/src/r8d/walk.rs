@@ -1,8 +1,6 @@
 //! The walk of a file's description by its type: at [`super::Reader::open`],
 //! the check of every node and of each buffer's length ([`check`]), and at a
 //! read, the build of the value by the host's [`Build`] ([`build`]).
-//!
-//! spec: R8/r8d#layout
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
@@ -28,7 +26,6 @@ use crate::validate::MAX_NESTING;
 /// protects each until it is given back. A container is made first and then
 /// filled ([`Build::list`], [`Build::put`]), so a host holds one handle of
 /// each level of the value.
-/// spec: R8/r8d#files-in-r
 pub trait Build {
     /// A handle of a host value.
     type Value;
@@ -367,7 +364,7 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
     }
 
     /// The node of an item of a list or a map: a node of no bytes is the
-    /// byte 0. spec: R8/r8d#layout
+    /// byte 0.
     fn item(&mut self, ft: &'w FieldType) -> Result<B::Value, R8dError> {
         let left = self.r.b.len();
         let x = self.node(ft)?;
@@ -430,7 +427,6 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
             FieldType::BtreeMap { value, .. } => self.map(ft, value, false),
             FieldType::IndexMap { value, .. } => self.map(ft, value, true),
             // The literal codec, restricted to the seven kinds.
-            // spec: R8/r8d#layout
             FieldType::SemiStructured => {
                 use crate::record::RecordError as E;
                 let l = crate::record::r_self_describing(&mut self.r).map_err(|e| match e {

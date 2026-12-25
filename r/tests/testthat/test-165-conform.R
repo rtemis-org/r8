@@ -17,7 +17,6 @@
 # as `not_a_level`; a list whose members are not each named once is refused.
 # Construction refuses the names of a map in another order, and the refusal of
 # attributes at construction and at a typed call suggests R's own expression.
-# spec: R8/class-system#validation
 
 conform_types <- function(ns) {
   declare_in(ns, {

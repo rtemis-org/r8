@@ -1,7 +1,6 @@
 //! The guarantees of a typed function at a call: the entry, which keeps what
 //! they read of the arguments, and the exit, which checks the function's value
 //! over it.
-//! spec: R8/class-system#guarantees
 
 use std::ffi::CStr;
 use std::sync::Arc;

@@ -9,8 +9,6 @@
 //! their types and conflict break a rule over the call's arguments, which
 //! [`rules`] declares for each function, as `new_function(rules = )` declares
 //! rules over a typed function's parameters.
-//!
-//! spec: R8/class-system#declaring-types-in-r
 
 use crate::diagnostic::Received;
 use crate::diagnostic::relations::{ColumnArgument, Relation};
@@ -209,7 +207,7 @@ pub fn field_type(key: &str) -> Option<FieldType> {
 /// `(key, name, value) -> Checked`: the check of `value`, the argument `name`
 /// of a call, against the declared type of the key `key` ([`field_type`]),
 /// its problems at the paths below `/name`; `None` for a key that declares no
-/// type. spec: R8/cleanup#pythons-refusals
+/// type.
 pub fn check<'a, A: crate::access::Access<'a>>(
     key: &str,
     name: &str,
@@ -230,7 +228,7 @@ pub fn check<'a, A: crate::access::Access<'a>>(
 /// another (`name_repeated`), so that each element is the one of its column.
 /// `texts` gives the texts of the element at a position, `None` for one that
 /// holds no texts, and `received` describes it; both are called for a refusal
-/// alone. spec: R8/io#the-package
+/// alone.
 pub fn by_column_refusal<'n>(
     argument: ColumnArgument,
     names: impl IntoIterator<Item = Option<&'n str>>,

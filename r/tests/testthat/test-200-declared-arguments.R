@@ -3,7 +3,7 @@
 # 2026- EDG rtemis.org
 
 # The refusal of one wrong argument of a declaration states the requirement and
-# what R received. spec: rule messages-for-the-user
+# what R received.
 
 test_that("the refusal of a wrong argument states what it must be and what was given", {
   parts <- declare_in("given", {

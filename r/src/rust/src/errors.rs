@@ -8,8 +8,6 @@
 //! (`rtemis_r8::diagnostic::messages`) reads them from R's list through
 //! [`Facts`], the binding's `FactSource`, and the other keys build their
 //! records here from the facts they name.
-//!
-//! spec: R8/class-system#declaring-types-in-r
 
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
@@ -360,7 +358,6 @@ fn value_problems(key: &str, f: &Facts) -> Result<rtemis_r8::diagnostic::Diagnos
 /// names a group (`` `k` = "a", `n` = 2 ``, [`crate::table::group_shown()`]),
 /// from the facts `table`, `by`, and the group's first row from 1, `row`;
 /// `None` without keys or row.
-/// spec: R8/raven#summaries
 fn group_text(f: &Facts) -> Result<Option<String>> {
     let by = f.strings("by")?;
     let row = crate::rview::number_elt(f.get("row")?, 0).filter(|r| r.is_finite() && *r >= 1.0);

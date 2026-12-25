@@ -3,7 +3,6 @@
 //! `"$ir"` around the deepest envelope, a variant's computed field, and a
 //! table's `"$rules"`, and in a filter's condition. Each is read at the bound
 //! and refused one level beyond it.
-//! spec: R8/cleanup#the-depth-of-a-rule
 
 use rtemis_r8::canonical::{document_with, read_document};
 use rtemis_r8::ir::{IrDocument, TypeDef, check_document};

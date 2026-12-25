@@ -5,7 +5,6 @@
 # Traits and generics declared in R for `Probe`, and the impls of R8's
 # standard traits that the provider declares, for R-stored and Rust-stored
 # values alike (helper-conformance.R).
-# spec: R8/class-system#conformance-tests
 
 test_that("a trait and a generic declared in R dispatch on the value", {
   p <- conformance_provider()

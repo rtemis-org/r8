@@ -1060,7 +1060,7 @@ test_that("a dispatched parameter may be named by a prefix of an argument of imp
 })
 
 # A declaration ends the snapshots that the checks of calls and constructions
-# keep; a call that runs keeps its own. spec: R8/class-system#registry
+# keep; a call that runs keeps its own.
 test_that("a declaration within a call leaves the call's rules and guarantees", {
   declare_in("par16", {
     Step <- new_struct("Step", fields = list(n = type_integer(min = 0L)))

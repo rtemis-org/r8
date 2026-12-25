@@ -9,7 +9,6 @@
 # declares the same type, with impls of the same results, in R in the
 # namespace `conf`. test-conformance.R runs this directory with the R
 # provider, and test-packages.R with the Rust-stored one.
-# spec: R8/class-system#conformance-tests
 
 # Evaluates `expr` with the option `r8.namespace` set to `ns`, outside any
 # package namespace, with the caller's variables visible.

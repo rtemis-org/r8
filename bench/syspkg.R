@@ -7,7 +7,6 @@
 # are package code: byte-compiled at install, with S3 methods registered,
 # and serialized with references to the namespace. The package holds
 # checks.R and types.R, and keeps the expressions of the rows as `.ops`.
-# spec: R8/class-system#benchmark-against-rs-class-systems
 
 SYSTEM_PACKAGES <- c("S3", "S4", "RC", "R6", "S7", "R8")
 

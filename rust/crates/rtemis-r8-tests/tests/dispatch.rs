@@ -1,7 +1,6 @@
 //! Multiple dispatch in the registry: coherence across namespaces, the
 //! orphan rule at declaration, ambiguity at the namespace check, and the
 //! resolution of the next impl.
-//! spec: R8/class-system#multiple-dispatch
 
 mod common;
 

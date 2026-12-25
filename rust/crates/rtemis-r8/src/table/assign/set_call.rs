@@ -8,8 +8,6 @@
 //! The host converts each argument to its kind and refuses an argument that
 //! converts to none, such as a `values` that is no list, with the record of
 //! [`WrongKind`].
-//!
-//! spec: R8/raven#operations
 
 use std::collections::HashSet;
 
@@ -308,7 +306,7 @@ impl SetCall {
     /// ([`SetColumn::Vector`]). A name of a vector states the vector's type.
     /// A name of a `calc()` entry, and a name of neither an entry nor a
     /// column, is refused (`types_without_vector`), the first such name in the
-    /// caller's order. spec: R8/class-system#writes
+    /// caller's order.
     pub fn add_converted(
         &mut self,
         position: &dyn Fn(&str) -> Option<usize>,

@@ -12,7 +12,6 @@
 # `bench_problem`; each system signals a problem in its idiom: S3, RC, and
 # R6 with stop(), an S4 validity method and an S7 validator by returning
 # the message. Every system calls the same checks in the same order.
-# spec: R8/class-system#benchmark-against-rs-class-systems
 
 problem <- function(name, what) {
   structure(sprintf("`%s` %s", name, what), class = "bench_problem")

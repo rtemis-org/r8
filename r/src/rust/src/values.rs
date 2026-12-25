@@ -48,7 +48,7 @@ pub(crate) fn document_type_missing(name: &QualifiedName) -> Error {
 }
 
 /// `fault -> Error`: R8's failure `internal` of a checked value that its
-/// decoder does not read, as the core words it. spec: R8/cleanup#typed-messages
+/// decoder does not read, as the core words it.
 fn decode_fault(fault: DecodeFault) -> Error {
     fail(Internal::text_of(&Check::Decoded(fault), &RSyntax))
 }
@@ -79,7 +79,7 @@ pub(crate) fn unwrap_option(ft: &FieldType) -> (&FieldType, bool) {
 // ------------------------------------------------------------------ decode
 
 /// The decoder of a document's values into their stored R forms, by the
-/// declarations of `lookup`. spec: R8/class-system#c-interface
+/// declarations of `lookup`.
 pub(crate) struct Decoder<'a> {
     pub(crate) lookup: &'a dyn TypeLookup,
     /// The record of a Rust-stored value's codec that refused, kept where the
@@ -204,7 +204,7 @@ impl Decoder<'_> {
             }
             // The instants of a document, in the zone of the type: a stated
             // zone as `tzone`, and an unset zone, or the unset zone that an open
-            // declaration holds, as `""`. spec: R8/class-system#values-in-r
+            // declaration holds, as `""`.
             FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
                 let mut r: Robj = Doubles::from_values(items.map(|v| match v.as_str() {
                     Some(s) => Rfloat::from(datetime_micros(s) as f64 / 1e6),
@@ -526,7 +526,6 @@ impl Decoder<'_> {
     /// column's type and facts as the document lists them in `$columns` and
     /// `$facts`, which the metadata's builder stores where they differ from
     /// the default.
-    /// spec: R8/class-system#table-metadata
     fn named_table<'a, N: Node<'a>>(
         &self,
         v: N,
@@ -560,7 +559,6 @@ impl Decoder<'_> {
     /// integer, another number a double, an array an unnamed list, and an
     /// object a named list, its names in code-point order
     /// ([`crate::literal::semi_structured`]).
-    /// spec: R8/class-system#free-form-values
     pub(crate) fn json<'a, N: Node<'a>>(&self, v: N) -> Result<Robj> {
         let l = rtemis_r8::semi_structured::literal(
             rtemis_r8::access::JsonOf::V(v),
@@ -796,7 +794,7 @@ fn r8_value_identity(x: Robj) -> Result<List> {
 
 /// The content hash of the valid value `v` of the registered type `q`, its
 /// runs digested on `threads` threads, with the declaration hashes that the
-/// registry keeps. spec: R8/class-system#content-hash
+/// registry keeps.
 fn value_hash(
     v: crate::rview::RView<'_>,
     q: &QualifiedName,
@@ -1157,7 +1155,6 @@ fn r8_check_object(x: Robj, columns: Robj, r#type: Robj, name: crate::utf8::Utf8
         let mut errors = crate::construct::with_cache(|cache| {
             use crate::checks::{validate_access, validate_field_access};
             if crate::rview::is_null(columns) {
-                // spec: R8/class-system#values-in-r
                 if let FieldType::Named { name } = &ty {
                     let found = crate::rview::value_attributes(xs);
                     if !found.attributes.is_empty() {
@@ -1208,7 +1205,7 @@ fn r8_value_check(x: Robj) -> Result<Robj> {
         let lookup: &dyn TypeLookup = &*docs;
         // A value that carries attributes or the S4 bit beyond those of R8's
         // values is refused, as every function that builds a new value from
-        // it refuses it. spec: R8/class-system#values-in-r
+        // it refuses it.
         let found = crate::rview::value_attributes(xs);
         if !found.attributes.is_empty() {
             let e = rtemis_r8::validate::value_attributes_error(found, q);

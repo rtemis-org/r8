@@ -22,7 +22,6 @@
 # `lib`: Rscript bench/crossings.R lib [rounds=9] [cases=<case>,...]
 # [profile=<case>] [seconds=10]. Two builds are compared by alternating runs
 # against their libraries.
-# spec: R8/class-system#checks-at-a-call
 
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) == 0L) {

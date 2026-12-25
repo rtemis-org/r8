@@ -4,8 +4,6 @@
 //! aligned row for each parameter (its type, `its class selects the method`, and its default),
 //! the return type after `->`, and, for a generic, its methods by the shape of
 //! their set, wrapped at a width.
-//!
-//! spec: R8/class-system#text-output
 
 use std::collections::HashMap;
 
@@ -124,7 +122,6 @@ impl Signature {
     /// `dispatched` holds the positions of the dispatched parameters. After the
     /// first `positional`, where the declaration gives the count, `...` marks
     /// the parameters that take an argument by its full name alone.
-    /// spec: R8/class-system#keyword-only-parameters
     fn of_params(
         name: &str,
         params: &[ParamDef],
@@ -252,7 +249,6 @@ pub fn generic_methods(
 /// position's name otherwise. A refusal of dispatch names the class itself
 /// ([`crate::diagnostic::dispatch::position_text()`]), which is the class of
 /// the call's argument.
-/// spec: R8/class-system#host-classes
 pub fn position_notation(p: &TypeRef, s: &dyn Syntax) -> String {
     let element = match p {
         TypeRef::HostClass {
@@ -655,7 +651,6 @@ pub fn trait_text(name: &str, methods: &[Signature], width: usize) -> Text {
 /// The text of a trait named `name`: for each of its methods, its signature
 /// with its description, where it has one, beneath the call, wrapped at
 /// `width` columns.
-/// spec: R8/class-system#notation-of-a-type
 pub fn trait_text_with_descriptions(
     name: &str,
     methods: &[(&Signature, &str)],

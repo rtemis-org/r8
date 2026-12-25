@@ -18,7 +18,6 @@
 //! declared type or one that the validator has admitted under the declared
 //! `type_subtype()` or `type_dyn()`, or an object of a declared S3 class. Every other
 //! value goes to the validator (`r8_check_args`, `r8_check_result`).
-//! spec: R8/class-system#checks-at-a-call
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -231,7 +230,6 @@ impl Test {
     /// it (`crate::value::admit()`), as a value made in the session does,
     /// without the validator. `false` for every other object, and for a refused
     /// value, whose refusal the validator states from one more run of the codec.
-    /// spec: R8/class-system#checks-at-a-call
     fn passes_admitted(&self, x: SEXP) -> bool {
         crate::value::is_unchecked(x)
             && matches!(crate::value::admit(x), crate::value::Admission::Admitted)
@@ -521,7 +519,6 @@ struct Slot {
 
 /// What `NULL` given as a parameter's argument means
 /// (`Param::null_argument()`): R's `NULL` is no value of an atomic type.
-/// spec: R8/class-system#parameters
 enum OnNull {
     /// It passes as it is: the value null of an option of a type other than
     /// a scalar, or the argument of a default that the function decides,
@@ -623,7 +620,6 @@ struct Signature {
     docs: Option<std::sync::Arc<Snapshot>>,
     held: SEXP,
     /// The guarantees of a function, `None` for one without `ensures`.
-    /// spec: R8/class-system#guarantees
     ensured: Option<std::sync::Arc<crate::guarantees::Ensured>>,
 }
 
@@ -920,7 +916,6 @@ pub(crate) fn end_snapshots() {
 }
 
 /// The guarantees of the function whose key is the symbol `key`.
-/// spec: R8/class-system#guarantees
 pub(crate) fn ensured(key: SEXP) -> Result<std::sync::Arc<Ensured>> {
     let sig = signature(key).ok_or_else(no_signature)?;
     sig.ensured.clone().ok_or_else(no_signature)
@@ -931,7 +926,7 @@ pub(crate) fn ensured(key: SEXP) -> Result<std::sync::Arc<Ensured>> {
 /// among them of the parameter whose columns its strings name (`columns_of`),
 /// or -1, to `columns_of`, and 1 for a required parameter and 0 otherwise to
 /// `required`, each of which holds `capacity`; and to `ensures` whether the
-/// function has guarantees (spec: R8/class-system#guarantees). Gives their number,
+/// function has guarantees. Gives their number,
 /// which may exceed `capacity`, or -1 without a signature.
 ///
 /// # Safety
@@ -968,7 +963,6 @@ pub unsafe extern "C" fn r8_signature_forced_params(
 /// Whether a call of the method or function `key` forces the parameter
 /// `sym`, a typed parameter of its signature: R8 reads the stored value of a
 /// parameter `verbosity` for the messages of the call.
-/// spec: R8/class-system#typed-functions
 ///
 /// # Safety
 ///
@@ -1125,7 +1119,6 @@ pub(crate) fn check_value(x: SEXP, ty: &FieldType, docs: &Snapshot, name: Option
 
 /// [`check_value()`] under the options of validation `options`: the core
 /// checks a parameter's value at `/name` ([`check_field_access()`]).
-/// spec: R8/class-system#checks-at-a-call
 pub(crate) fn check_value_with(
     x: SEXP,
     ty: &FieldType,
@@ -1153,7 +1146,6 @@ pub(crate) fn check_value_with(
 /// function make, for a routine that checks the arguments without the call
 /// (`r8_write_call()`), in the order in which the call notes them: those that
 /// the validator decides, then those of the scalars that a test converts.
-/// spec: R8/class-system#typed-functions
 pub(crate) struct ArgumentChanges {
     key: SEXP,
     sig: Option<Rc<Signature>>,
@@ -1390,7 +1382,6 @@ type Validated = (Vec<Option<Robj>>, Vec<Change>);
 /// entry of a map at its position in the list that the call gives, which the
 /// stored form sorts. The storage follows the rules, so that a refused call
 /// stores nothing.
-/// spec: R8/class-system#c-interface
 fn validate_arguments(
     sig: &Signature,
     list: SEXP,
@@ -1553,7 +1544,6 @@ impl CallChecks {
     /// guarantees, whose copies the last element of `list` takes
     /// ([`Ensured::enter()`]); `None` for a function without guarantees, and the
     /// problems of one that no value can meet.
-    /// spec: R8/class-system#guarantees
     pub(crate) fn enter(&self, list: SEXP) -> std::result::Result<Option<KeptCall>, Robj> {
         let Some(ensured) = &self.0.ensured else {
             return Ok(None);
@@ -1657,7 +1647,6 @@ pub(crate) fn argument_problems(
 /// The problems of the rules `rules`, each with the compiled form that
 /// `compiled` gives for its position, over the named list `held`, whose
 /// members are the fields of `scope` ([`ErrorList::check_rule`]).
-/// spec: R8/cleanup#typed-messages
 fn problems_of<'r>(
     rules: &[RuleDef],
     compiled: impl Fn(usize) -> Option<&'r CompiledRule>,
@@ -1718,7 +1707,6 @@ fn r8_check_result(key: Robj, tuple: crate::utf8::Utf8, value: Robj) -> Result<R
 /// has checked: its stored form, and the missing value of an option of a
 /// scalar type, R's `NA` of any type included, as R writes it in a
 /// signature, such as `NA_real_` or `as.Date(NA)` (`missing_formal()`).
-/// spec: R8/class-system#parameters
 ///
 /// @param x The default.
 /// @param type The parameter's type, a field type or an R8 type object.
@@ -1985,7 +1973,7 @@ fn defaults_of(defaults: &Robj) -> HashMap<String, String> {
 
 /// The one-line text of the generic of the method `method` of the trait
 /// `trait_name` (`rtemis_r8::layout::declaration_line::callable_line()`);
-/// `None` where the registry lacks it. spec: R8/class-system#one-line-text
+/// `None` where the registry lacks it.
 pub(crate) fn generic_line(trait_name: &str, method: &str, width: usize) -> Option<String> {
     let q = QualifiedName::parse(trait_name).ok()?;
     let docs = crate::declare::registry().snapshot();

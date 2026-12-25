@@ -6,7 +6,6 @@
 # computes, `calcs()`, and the refusals of `r8summarize()`, `r8set()`, and
 # `r8map()` over entries. The core resolves each selection; the conformance
 # corpus (`conformance/summarize/summarize.json`) has the cases of every host.
-# spec: R8/raven#selections
 
 refuses <- function(expr, code) {
   expect_error(expr, class = paste0("r8_error_", code))

@@ -148,7 +148,6 @@ impl Literal {
     /// Clears the sign of each double of `self` that is zero, at every depth:
     /// the form in which a declaration's identity reads a default, so that a
     /// default of `-0` and one of `0` make one declaration.
-    /// spec: R8/class-system#typed-literals
     pub fn clear_zero_signs(&mut self) {
         let members = |m: &mut Members| m.iter_mut().for_each(|(_, x)| x.clear_zero_signs());
         match self {
@@ -261,14 +260,12 @@ pub enum Reason {
     /// ways to declare such a field or parameter: an option of the type,
     /// whose default is its missing value, and the value given where it is
     /// built.
-    /// spec: R8/class-system#typed-literals
     NoLiteral(&'static str),
     /// A value of a table or a sparse matrix, whose type's notation is
     /// `ty`, within the member `member` of a value of `of` that a holder of a
     /// type declared in Rust holds: the reason that the read of a document of
     /// a type of `#[derive(R8)]` gives in place of [`Reason::NoLiteral`]
     /// there.
-    /// spec: R8/class-system#types-declared-in-rust
     HolderMemberTypeUnsupported {
         /// The held value's type.
         of: QualifiedName,
@@ -389,7 +386,6 @@ impl LiteralError {
     /// ([`crate::problem::action::HostAction::VectorAsList`]); the zones of
     /// [`Reason::Zone`] as string literals of `s`; another reason in the
     /// host-neutral syntax.
-    /// spec: R8/class-system#free-form-values
     pub fn message_in(&self, s: &dyn Syntax) -> String {
         let form = match &self.reason {
             Reason::Form(form) => form,

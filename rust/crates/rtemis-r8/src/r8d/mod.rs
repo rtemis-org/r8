@@ -66,8 +66,6 @@
 //! value or another encoding of the same value would take, so a file read
 //! and written again is byte-equal ([`Reader::open`]). The file holds no
 //! version of its writer.
-//!
-//! spec: R8/r8d#layout
 
 use std::fmt;
 use std::io::{self, Read};
@@ -85,7 +83,7 @@ mod write;
 
 /// The code `r8d_value` and the message of a type `q` that the declarations
 /// of a value do not hold, for the binding that builds the identity of a
-/// value read from a file. spec: R8/r8d#files-in-r
+/// value read from a file.
 pub fn undeclared_fault(q: &QualifiedName) -> (&'static str, String) {
     let why = format!("`{q}` is not among the declarations of the value");
     ("r8d_value", why)
@@ -134,7 +132,7 @@ pub const MAGIC: [u8; 8] = *b"\x89R8D\r\n\x1a\n";
 /// The version of the layout that this crate writes and reads. It is 1 until
 /// the first release of R8 on CRAN; the file holds no version of its writer,
 /// so a file of another build of one version is refused by the checks of its
-/// form or its checksums, or read as another value. spec: R8/r8d#layout
+/// form or its checksums, or read as another value.
 pub const LAYOUT: u32 = 1;
 
 /// The bytes of the head.
@@ -221,7 +219,7 @@ impl From<crate::access::Form> for R8dError {
 }
 
 /// The line of a read's message for a value of the type `q`, which the
-/// registry does not hold. spec: R8/r8d#files-in-r
+/// registry does not hold.
 pub fn unregistered_line(q: &QualifiedName) -> String {
     format!("`{q}` is not registered: the value has the declaration that the file holds.")
 }
@@ -235,7 +233,7 @@ impl R8dError {
 
     /// The refusal of a value made under a declaration that this version of R8
     /// does not read: a value of the type `q`, or, for `None`, a value within
-    /// the one written. spec: R8/r8d#files-in-r
+    /// the one written.
     pub fn unread_declaration(q: Option<&QualifiedName>) -> R8dError {
         let what = match q {
             Some(q) => format!(
@@ -248,7 +246,7 @@ impl R8dError {
     }
 
     /// The refusal of a value that holds values of the type `q` made under two
-    /// declarations. spec: R8/r8d#files-in-r
+    /// declarations.
     pub fn two_declarations(q: &QualifiedName) -> R8dError {
         R8dError::value(format!(
             "it holds values of `{q}` made under two declarations, and a file holds one declaration of each type"
@@ -256,7 +254,7 @@ impl R8dError {
     }
 
     /// The refusal of a value that holds values of the type `q` made when it
-    /// had the ancestors `a` and when it had `b`. spec: R8/r8d#files-in-r
+    /// had the ancestors `a` and when it had `b`.
     pub fn two_ancestries(q: &QualifiedName, a: &[QualifiedName], b: &[QualifiedName]) -> R8dError {
         let text = |of: &[QualifiedName]| match of {
             [] => "no ancestors".to_string(),
@@ -430,7 +428,6 @@ impl R8dError {
 /// suggestions are the error's, and where `descriptor` is true the suggestion
 /// is the read of the cells without the descriptor
 /// ([`descriptor::read_without_descriptor`]).
-/// spec: R8/r8d#files-in-r
 pub struct FileRefused<'a> {
     /// The error.
     pub error: &'a R8dError,
@@ -443,7 +440,6 @@ pub struct FileRefused<'a> {
 impl<'a> FileRefused<'a> {
     /// `error -> FileRefused`: the refusal by `error` of a file that the call
     /// gives as its bytes, without a name, whose subject is "the file".
-    /// spec: R8/cleanup#pythons-refusals
     pub fn of_bytes(error: &'a R8dError) -> FileRefused<'a> {
         FileRefused {
             error,
@@ -464,7 +460,6 @@ impl<'a> FileRefused<'a> {
     /// `compiled_error` whose code is the codec's, as R8 raises it from
     /// construction (`diagnostic::messages::dispatch::compiled_refusal()`),
     /// with the file in its headline.
-    /// spec: R8/r8d#files-in-r
     pub fn record(&self, s: &dyn crate::problem::Syntax) -> crate::diagnostic::Diagnostic {
         use crate::diagnostic::{Condition, Diagnostic, catalog, messages::MessageRefusal};
         if let R8dError::Compiled(code, why) = self.error {
@@ -560,7 +555,6 @@ impl From<crate::record::RecordError> for R8dError {
 /// of an unset zone whose vector states no zone, as an R `POSIXct` without
 /// `tzone`, where another states an empty one (`tzone = ""`). A bit outside
 /// its kind is refused.
-/// spec: R8/r8d#layout
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Form {
     /// The kind of the cells.
@@ -898,7 +892,6 @@ pub struct Stated {
 /// declaration record holds them ([`crate::canonical::declaration_types`]); a
 /// host that reads a value by the file's declarations builds and validates it
 /// under this lookup.
-/// spec: R8/r8d#files-in-r
 pub struct FileLookup<'c>(pub &'c Contents);
 
 impl TypeLookup for FileLookup<'_> {
@@ -938,7 +931,6 @@ impl TypeLookup for FileLookup<'_> {
     /// and none for another type. A host of any language reads them here, or
     /// all of them at [`Contents::ancestors`], and needs no declaration of an
     /// ancestor: R writes them into the class of the value.
-    /// spec: R8/r8d#layout
     fn ancestors(&self, ty: &QualifiedName) -> Vec<QualifiedName> {
         let of = self.0.ancestors.iter().find(|(q, _)| q == ty);
         of.map(|(_, a)| a.clone()).unwrap_or_default()
@@ -1272,7 +1264,6 @@ pub const TIMED: f64 = 0.2;
 /// columns.`, `Read wide.r8d as a raven: 10,000 rows x 2 of 3,000 columns, in
 /// 0.31 s.`, `Read fit.r8d as labkit::Fit.`, or `Read visits.csv as a raven
 /// by its descriptor visits.csv.r8h: 3 rows x 3 columns.`
-/// spec: R8/r8d#files-in-r
 #[allow(clippy::too_many_arguments)]
 pub fn read_message(
     label: &str,

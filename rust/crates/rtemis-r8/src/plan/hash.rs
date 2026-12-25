@@ -57,9 +57,6 @@
 //! optional: absent where the lookup holds no declaration of it). An expression is written as the identity
 //! form writes a rule's expression, a column type as it writes a field type,
 //! and a declaration hash is that of [`crate::identity::declaration_hash`].
-//!
-//! spec: R8/raven#plans
-//! spec: R8/joins#the-plan
 
 use crate::identity::{Digest, Form, Strip, declaration_hash, function_hash};
 use crate::ir::{FieldType, Logic};

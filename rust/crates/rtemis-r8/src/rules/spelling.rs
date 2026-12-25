@@ -8,7 +8,6 @@
 //! and `or`, which R's reader reads and the writer does not write. The
 //! aggregates that take `na_rm` are [`is_na_rm_allowed`]'s. r8's spellings
 //! are `rtemis_r8_parser::r8_spelling`'s, which r8's parser reads.
-//! spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 
 use crate::ir::Operator;
 
@@ -134,7 +133,6 @@ pub fn r_spelling(op: Operator, form: Form) -> Option<&'static str> {
 /// ([`rtemis_r8_parser::r8_spelling`]). Two operands are infix in both
 /// notations, and r8's parser refuses `and(a, b)` and the like as second
 /// spellings.
-/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 pub(crate) const VARIADIC: &[(Operator, &str)] = &[
     (Operator::And, "`&&`"),
     (Operator::Or, "`||`"),

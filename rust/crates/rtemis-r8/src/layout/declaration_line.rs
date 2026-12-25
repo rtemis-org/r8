@@ -14,8 +14,6 @@
 //!
 //! The members past the first five are counted, and a member that passes the
 //! width is removed whole into that count.
-//!
-//! spec: R8/class-system#one-line-text
 
 use super::declaration::{plain, type_header, variant_header};
 use super::{Noun, display_width, escaped_line, members_shown};
@@ -95,7 +93,6 @@ fn field(f: &FieldDef, s: &dyn Syntax) -> String {
 /// `(name, def, syntax, width) -> line`: the one-line text of the type `def`
 /// of the qualified name `name`: the header of its print
 /// ([`super::declaration::type_lines()`]) and its members.
-/// spec: R8/class-system#one-line-text
 pub fn type_line(name: &str, def: &TypeDef, s: &dyn Syntax, width: usize) -> String {
     let header = type_header(name, def);
     let fields = |f: &[FieldDef]| f.iter().map(|f| field(f, s)).collect::<Vec<_>>();
@@ -126,7 +123,6 @@ pub fn type_line(name: &str, def: &TypeDef, s: &dyn Syntax, width: usize) -> Str
 /// variant `variant` of the enum `name`, which a call constructs: the header
 /// of its print ([`super::declaration::variant_lines()`]) and the fields that
 /// its constructor takes; `None` for a name that `lookup` lacks.
-/// spec: R8/class-system#one-line-text
 pub fn variant_line(
     name: &QualifiedName,
     variant: &str,
@@ -145,7 +141,6 @@ pub fn variant_line(
 
 /// `(type, syntax, width) -> line`: the one-line text of a field type: its
 /// notation, and the columns of a table.
-/// spec: R8/class-system#one-line-text
 pub fn field_type_line(ty: &FieldType, s: &dyn Syntax, width: usize) -> String {
     let FieldType::Table { columns, open, .. } = ty else {
         return format!("<r8 field type> {}", plain(ty, s));
@@ -173,7 +168,6 @@ fn signature(sig: &Signature) -> (Vec<String>, String) {
 /// its print is
 /// [`crate::callable::function_text()`] or
 /// [`crate::callable::generic_text()`].
-/// spec: R8/class-system#one-line-text
 pub fn callable_line(
     kind: &str,
     name: &str,
@@ -193,7 +187,6 @@ pub fn callable_line(
 
 /// `(name, methods, width) -> line`: the one-line text of the trait `name`,
 /// whose print is [`crate::callable::trait_text()`].
-/// spec: R8/class-system#one-line-text
 pub fn trait_line(name: &str, methods: &[Signature], width: usize) -> String {
     let methods: Vec<String> = methods
         .iter()

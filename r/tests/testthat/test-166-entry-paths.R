@@ -13,7 +13,6 @@
 # refusal holds on every path; the permission arguments of `r8conform()`,
 # `r8set()`, `r8convert()`, and `r8to_raven()` lift theirs and state the
 # change in a message.
-# spec: R8/class-system#validation
 
 # The outcome of `expr`: the codes of the changes that its messages state, the
 # codes of the problems that refuse it, and its value.

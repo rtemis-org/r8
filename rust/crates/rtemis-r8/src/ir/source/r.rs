@@ -11,7 +11,6 @@
 //! ([`crate::problem::r::RSyntax`], whose doubles [`crate::problem::r::r_double`]
 //! writes). Each writer is fallible: a part without R source is refused, and
 //! the generation writes no file.
-//! spec: R8/cleanup#the-r-source-that-the-core-writes
 
 use std::collections::HashMap;
 
@@ -389,7 +388,6 @@ impl References<'_> {
 /// option of any other type is `R8::optional()` of its call. A table type
 /// writes each column by
 /// [`column_source`] and its rules by [`rules_source`].
-/// spec: R8/cleanup#the-r-source-that-the-core-writes
 pub fn type_source(t: &FieldType, cx: &SourceContext) -> Result<String, SourceError> {
     let refs = &cx.refs;
     let call = |f: &str, args: Vec<Option<String>>| {
@@ -631,7 +629,6 @@ fn character_args(c: &CharacterType) -> Vec<Option<String>> {
 /// literal is refused ([`DefaultUnwritable::NoLiteral`]). The binding reads
 /// the text back through R's reader of the context and refuses it where the
 /// value differs.
-/// spec: R8/cleanup#the-r-source-that-the-core-writes
 pub fn default_source(
     l: &Literal,
     ty: &FieldType,
@@ -649,7 +646,6 @@ pub fn default_source(
 /// each its invariant's source with `when =`, `description =`, and `id =`
 /// where the rule declares them; one item a line below `indent` where
 /// `indent` is not empty, and on one line otherwise.
-/// spec: R8/cleanup#the-r-source-that-the-core-writes
 pub fn rules_source(
     rules: &[RuleDef],
     indent: &str,
@@ -689,7 +685,6 @@ fn listed(items: &[String], indent: &str) -> String {
 /// `context = TRUE`, and `extensions =`, in that order, where the field
 /// declares them. A field that `inherited_from` marks is refused
 /// (`members_not_renderable`): a child's declaration lists its own fields.
-/// spec: R8/cleanup#the-r-source-that-the-core-writes
 pub fn field_source(f: &FieldDef, cx: &SourceContext) -> Result<String, SourceError> {
     member_source(f, &f.ty, true, false, cx)
 }
@@ -697,7 +692,6 @@ pub fn field_source(f: &FieldDef, cx: &SourceContext) -> Result<String, SourceEr
 /// `(column, context) -> source`: a column as [`field_source`] writes a
 /// field, with `unique = TRUE` and `required = FALSE` where the column
 /// declares them, under `column()` in place of `field()`.
-/// spec: R8/cleanup#the-r-source-that-the-core-writes
 pub fn column_source(c: &ColumnDef, cx: &SourceContext) -> Result<String, SourceError> {
     member_source(&c.field, &c.field.ty, c.required, c.unique, cx)
 }
@@ -851,7 +845,6 @@ fn split_lines(lines: Vec<String>) -> Vec<String> {
 /// inherited field's default is written. A struct with extensions is refused
 /// (`members_not_renderable`), and so is an inherited field whose description
 /// or `sensitive` differs from the parent's (`inherited_field_changed`).
-/// spec: R8/cleanup#the-r-source-that-the-core-writes
 pub fn struct_source(
     t: &StructDef,
     parent: Option<&StructDef>,
@@ -964,7 +957,6 @@ fn inherited_defaults(
 /// `storage = "rust"` where the type has a codec. An enum with extensions is
 /// refused (`members_not_renderable`), and so is a newtype variant of a struct
 /// of another namespace (`variant_struct_foreign`).
-/// spec: R8/cleanup#the-r-source-that-the-core-writes
 pub fn enum_source(
     t: &EnumDef,
     rust_stored: bool,
@@ -1130,7 +1122,6 @@ fn formals(m: &MethodDef) -> Vec<Formal<'_>> {
 /// that R's declaration calls do not take is refused
 /// (`members_not_renderable`); the method's own members are its declaration's
 /// ([`trait_source`]).
-/// spec: R8/cleanup#the-r-source-that-the-core-writes
 pub fn params_source(m: &MethodDef, cx: &SourceContext) -> Result<String, SourceError> {
     method_members(m, cx.q.unwrap_or_default(), true)?;
     let args = (formals(m).iter())
@@ -1270,7 +1261,6 @@ fn binding_call(binding: &str, f: &str, args: &[String], cx: &SourceContext) -> 
 /// method extends, the binding `name <- Name@name` with its roxygen block. A
 /// trait with supertraits, and a method or a parameter with a member that R's
 /// declaration calls do not take, is refused (`members_not_renderable`).
-/// spec: R8/cleanup#the-r-source-that-the-core-writes
 pub fn trait_source(
     t: &TraitDef,
     ns: &Name,
@@ -1458,7 +1448,6 @@ pub struct DocumentFacts<'a> {
 /// [`enum_source`], [`trait_source`]), each block after an empty line. A
 /// table type is refused (`table_type_not_writable`), and so is a part
 /// without R source.
-/// spec: R8/cleanup#the-r-source-that-the-core-writes
 pub fn document_source(
     doc: &IrDocument,
     facts: &DocumentFacts,

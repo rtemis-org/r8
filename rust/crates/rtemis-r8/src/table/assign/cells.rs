@@ -14,8 +14,6 @@
 //! fractions (`not_integer`). Any other value is checked alone against the
 //! type of the column's cells, which refuses a value that the type does not
 //! admit, and is spliced in the stored form that the check gives it.
-//!
-//! spec: R8/class-system#writes
 
 use std::borrow::Cow;
 
@@ -64,7 +62,7 @@ pub enum StoredAs<'t> {
     /// first, which states the change `stored_as_integer`. The doubles are
     /// read twice: once by [`StoredAs::of()`] to find each whole, and once
     /// into the new vector of integers, so a value with a fraction allocates
-    /// none. spec: R8/class-system#writes
+    /// none.
     Integers(Cow<'t, FieldType>),
     /// Doubles with a fraction for a column of integers: the column's cells
     /// and the value's are written as doubles, which the write of the column
@@ -156,8 +154,6 @@ fn whole(x: f64) -> Option<i32> {
 /// (`levels_absent`, `levels_order`). Any other type is its own, borrowed as
 /// given, and leaves `levels` uncalled, as does a column without levels to
 /// give.
-///
-/// spec: R8/class-system#writes
 pub fn closed_to_levels<'t>(
     ty: Cow<'t, FieldType>,
     levels: impl FnOnce() -> Option<Box<[Box<str>]>>,

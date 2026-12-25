@@ -18,8 +18,6 @@
 //! throttle of its kind: a call of a function whose message the host's command
 //! has printed is counted, and one message states the counted calls when the
 //! command ends ([`repeated`]).
-//!
-//! spec: R8/joins#the-default-of-by
 
 use super::Given;
 use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion};

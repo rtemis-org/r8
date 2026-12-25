@@ -8,7 +8,6 @@
 # beside pydantic, msgspec, and attrs, and runs run.py with the arguments
 # given. The working tree's crates are not read. `just bench` in python/ runs
 # this; `just bench cases` prints what each system accepts.
-# spec: R8/python#milestones
 
 set -eu
 

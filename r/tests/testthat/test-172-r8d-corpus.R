@@ -8,7 +8,7 @@
 # the case's type, which writes again and reads back identical, and of a table,
 # of the case's rows and cells. The types of the corpus are not registered, so
 # each value has the declarations that its file holds. A source package has no
-# corpus, so the test skips outside the repository. spec: R8/r8d#layout
+# corpus, so the test skips outside the repository.
 
 refuses <- function(expr, code) {
   expect_error(expr, class = paste0("r8_error_", code))

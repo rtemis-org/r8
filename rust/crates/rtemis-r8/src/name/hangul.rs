@@ -24,8 +24,6 @@
 //! aspiration of `ㄱ`, `ㄷ`, `ㅂ` before `ㅎ` in a verb (written `k h`, as RR
 //! writes a noun, `묵호` mukho), and a final before a word that begins with a
 //! vowel in a compound (`옷안` osan, where RR writes odan).
-//!
-//! spec: R8/io#cleaning-names
 
 use super::transliteration::{HANGUL_FINALS, HANGUL_INITIALS, HANGUL_VOWELS};
 

@@ -8,8 +8,6 @@
 //! the written rows against the columns' types and the rules that read them,
 //! or every row where the core's description of the part names none
 //! ([`rtemis_r8::table::assign::Part::rows`]).
-//!
-//! spec: R8/class-system#writes
 
 use std::borrow::Cow;
 
@@ -47,7 +45,7 @@ use crate::rview::{
 /// a logical vector of the rows, or a list of one `rule()`; `j` names columns
 /// that the table has, or gives their positions. R8's C routine `set_cells`
 /// passes an index that the call gives as `NULL` as `integer(0)`, no row or no
-/// column. spec: R8/raven#operations
+/// column.
 ///
 /// @param x An R8 table.
 /// @param i The rows, or `NULL`.
@@ -166,7 +164,7 @@ fn set_cells(x: SEXP, is: SEXP, js: SEXP, value: SEXP, written: SEXP) -> Result<
                 // A value that the column's type admits in another storage,
                 // such as texts that name levels of a factor column, is
                 // spliced in the stored form that construction gives it, with
-                // the message of each change. spec: R8/class-system#writes
+                // the message of each change.
                 match crate::construct::normalize(value, &ty, lookup)? {
                     Some(stored) if same_storage(col, unsafe { stored.get() }) => {
                         made.extend(changes);

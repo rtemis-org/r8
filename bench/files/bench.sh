@@ -15,7 +15,6 @@
 # that library, which holds R8, and installs nothing. Every other
 # `key=value` argument passes to run.R. `just bench-files` runs this from the
 # repository root.
-# spec: R8/r8d#benchmark
 
 set -eu
 

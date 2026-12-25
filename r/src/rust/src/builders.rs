@@ -3,7 +3,6 @@
 //! raises it. R states what it alone sees, a function's body, the namespace
 //! of the code, and the value of a type's expression; the core decides every
 //! refusal.
-//! spec: R8/class-system#typed-functions
 
 use extendr_api::prelude::*;
 use extendr_ffi::{R_xlen_t, SEXP, SEXPTYPE, VECTOR_ELT};
@@ -147,7 +146,6 @@ fn version_of(x: SEXP) -> u32 {
 
 /// `(call, conditions) -> FunctionSpec`: the call of `new_function()` that
 /// `function_call()` observes, without its parameters.
-/// spec: R8/class-system#typed-functions
 fn function_spec<'p>(call: SEXP, raised: &mut Raised) -> FunctionSpec<'p, RView<'static>> {
     let of = |key: &str| member(call, key);
     let return_type = of("return_type");
@@ -185,7 +183,6 @@ pub(crate) fn refused_call(
 /// `(refusal, arguments) -> refusal`: the refusal `e` with the description of
 /// the object that it refuses: the one at its path in the first of the lists
 /// `given` that holds the path, each the arguments of the call by name.
-/// spec: R8/class-system#declaring-types-in-r
 pub(crate) fn described(e: DeclError, given: &[SEXP]) -> DeclError {
     let at = |x: &SEXP| crate::rview::at_pointer(*x, &e.path);
     match (given.iter().filter(|_| !e.path.is_empty()).find_map(at)).map(|x| {
@@ -206,7 +203,6 @@ pub(crate) fn described(e: DeclError, given: &[SEXP]) -> DeclError {
 /// which shows its `parts` (`rtemis_r8::ir::declaration_refusal()`) and the
 /// object that it refuses among the arguments `given` ([`described()`]); `NULL`
 /// for none.
-/// spec: R8/class-system#typed-functions
 pub(crate) fn refused_parts(
     qname: &str,
     parts: &RulesOf,
@@ -230,7 +226,6 @@ pub(crate) fn refused_parts(
 /// `new_function()` (`rtemis_r8::ir::build::function()`) and registers it with
 /// the claim of its namespace. The types of its parameters are evaluated after
 /// the core accepts the parts before them, such as the name and the namespace.
-/// spec: R8/class-system#typed-functions
 ///
 /// @param call List: The call, as `function_call()` observes it.
 /// @param reader List: The helpers that `param_reader()` gives.
@@ -309,7 +304,6 @@ fn r8_known_functions() -> List {
 
 /// `observation -> GenericIdentity`: the object given as a generic, as
 /// `observed_generic()` observes it: `NULL` for one that is no function.
-/// spec: R8/class-system#generics-and-methods-in-r
 pub(crate) fn generic_identity(x: SEXP) -> GenericIdentity {
     if is_null(x) {
         return GenericIdentity::NotFunction;

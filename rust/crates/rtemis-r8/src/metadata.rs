@@ -22,8 +22,6 @@
 //! shares its rules ([`TableMetadata::compose`]); the caller of an operation
 //! that removes or renames columns keeps those whose columns remain
 //! ([`TableMetadata::keep_rules`]).
-//!
-//! spec: R8/class-system#table-metadata
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -135,7 +133,7 @@ impl ColumnKind {
     /// an option and without its constraints, named by its constructor
     /// without `type_` and `_open`, one of [`ColumnKind::BASE_TYPES`]; a
     /// factor of either order is `factor`, and a date-time of any zone
-    /// `posixct`. spec: R8/raven#selections
+    /// `posixct`.
     pub fn base_type(self) -> &'static str {
         match self {
             ColumnKind::Logical => "logical",
@@ -167,7 +165,6 @@ impl ColumnKind {
     /// numbers in the other storage, integers for doubles or doubles for
     /// integers, or texts for a factor, each the label of a level, which the
     /// check of the cells converts or refuses.
-    /// spec: R8/class-system#table-metadata
     pub fn admits(self, held: ColumnKind) -> bool {
         use ColumnKind::{Character, Double, Factor, Integer};
         self == held
@@ -230,7 +227,6 @@ pub fn is_default(ty: &FieldType) -> bool {
 /// texts, or logicals states its storage alone, which `r8validate()` checks
 /// with the cells. A factor's column stores its type, so a factor vector in a
 /// column that stores none differs. `None` where the two agree.
-/// spec: R8/class-system#table-metadata
 pub fn saved_column_difference(
     column: &str,
     ty: Option<&FieldType>,
@@ -258,7 +254,7 @@ pub struct ColumnDifference {
 /// [`saved_column_difference()`] without the text of a level, for a column
 /// whose content is withheld: the numbers of levels, and the position of the
 /// first that differs, counted from `base` as the host counts
-/// (`Syntax::base()`). spec: R8/class-system#values-withheld
+/// (`Syntax::base()`).
 pub fn withheld_column_difference(
     column: &str,
     ty: Option<&FieldType>,
@@ -416,7 +412,6 @@ pub fn column_difference(
 /// the order given. A name at its declared position is found without a
 /// lookup; the others through an index of the names
 /// ([`crate::name_index::NameIndex`]).
-/// spec: R8/class-system#table-metadata
 pub fn column_order(def: &TableDef, names: &[&str]) -> Vec<usize> {
     if def.columns.is_empty() {
         return (0..names.len()).collect();
@@ -450,7 +445,6 @@ pub fn column_order(def: &TableDef, names: &[&str]) -> Vec<usize> {
 /// the columns that the type's constructor requires. A rule of `def` that
 /// reads an optional column holds for a value without it, so the rules ask
 /// for no column; `held` is asked only where `def` declares a required column.
-/// spec: R8/raven#operations
 pub fn satisfies(def: &TableDef, held: &dyn Fn(&str) -> bool) -> bool {
     def.columns
         .iter()
@@ -461,7 +455,7 @@ pub fn satisfies(def: &TableDef, held: &dyn Fn(&str) -> bool) -> bool {
 /// that renames a column that `def` declares: a declared column's name is
 /// part of its type, so a rename of it is refused (`rename_declared`), and a
 /// raven, which declares no column, renames any. A column that keeps its name
-/// is no rename. spec: R8/raven#operations
+/// is no rename.
 pub fn renamed_declared<'a>(
     def: &TableDef,
     renames: impl IntoIterator<Item = (&'a str, &'a str)>,
@@ -475,7 +469,6 @@ pub fn renamed_declared<'a>(
 /// `def` whose metadata is `meta`: that of its declaration in `def`, or the
 /// fact that the table holds. `declared` is the index of the names of
 /// `def`'s columns, which a caller of many columns passes to each call.
-/// spec: R8/raven#operations
 pub fn unit_at<'m>(
     def: &'m TableDef,
     declared: &crate::name_index::NameIndex,
@@ -514,7 +507,6 @@ pub fn differing_units<'a>(
 /// The problem of a column in `unit` held against the column `declared` of a
 /// table type, at the column: `unit_differs`, where
 /// [`crate::table::part::units_refusal`] refuses the column.
-/// spec: R8/raven#operations
 pub fn unit_problem<C: crate::ir::Column>(
     unit: Option<&str>,
     declared: &C,
@@ -587,7 +579,6 @@ pub struct Selected {
 /// the order of `at`, and no name is read. The rules of `def` and `raven` are
 /// read only where the value leaves `def` ([`raven_rules`]), which requires a
 /// declared column; a value that keeps `def` keeps its rules through its type.
-/// spec: R8/class-system#a-tables-own-rules
 pub fn select<'n>(
     def: &TableDef,
     raven: &TableDef,
@@ -689,7 +680,6 @@ pub struct RavenRules {
 /// in the value. Every rule of a raven reads only columns that the raven has: a
 /// rule of `def` over an optional column that the value lacks holds for the
 /// value, and a raven has no type of such a column to read the rule by.
-/// spec: R8/class-system#a-tables-own-rules
 pub fn raven_rules(
     meta: TableMetadata,
     value: &TableMetadata,
@@ -887,8 +877,6 @@ pub enum Merged {
 ///   once, as is a rule without an ID whose condition a rule without an ID has.
 /// - A rule whose ID another rule has takes the ID with the least number from 2
 ///   that no rule of either list has: `BP` becomes `BP_2`.
-///
-/// spec: R8/class-system#a-tables-own-rules
 pub fn merge_rules(
     declared: &[RuleDef],
     own: &mut Vec<RuleDef>,
@@ -951,7 +939,7 @@ pub fn merge_rules(
 
 /// Whether the rules `declared` of a table's type and its own rules `own` have
 /// distinct IDs, and no condition repeats without an ID: the invariant of the
-/// rules of every table value. spec: R8/class-system#a-tables-own-rules
+/// rules of every table value.
 pub fn distinct_rules(declared: &[RuleDef], own: &[RuleDef]) -> bool {
     if own.is_empty() {
         return true;
@@ -1056,7 +1044,7 @@ impl TableMetadata {
     /// included without their marks of inheritance, then each own rule that
     /// is not among them. A raven made from the value holds these as its own,
     /// and `r8rules()` gives them, so that a value and the raven made from it
-    /// give one list. spec: R8/class-system#a-tables-own-rules
+    /// give one list.
     pub fn rules_with_type(&self, def: &TableDef) -> Vec<RuleDef> {
         let mut rules = crate::rules::without_origin(&def.rules);
         for r in self.rules() {
@@ -1089,7 +1077,6 @@ impl TableMetadata {
     /// its position among the rules, from 0, and the names that it reads that
     /// `held` does not admit, which a host's message of the call names
     /// (`rules_dropped`, [`crate::diagnostic::rules_dropped`]).
-    /// spec: R8/class-system#a-tables-own-rules
     pub fn split_rules(
         self,
         held: impl Fn(&str) -> bool,
@@ -1129,7 +1116,6 @@ impl TableMetadata {
     /// under its new name ([`crate::rules::rename`]): the rules of a table
     /// after a rename, which hold on the same cells. The rules are shared
     /// where none reads a renamed column.
-    /// spec: R8/class-system#a-tables-own-rules
     pub fn rename_rules(self, to: &dyn Fn(&str) -> Option<String>) -> TableMetadata {
         if self.rules.is_none() {
             return self;
@@ -1264,7 +1250,7 @@ impl TableMetadata {
     /// value with the stored types and the new types before it, a scan that
     /// the limit bounds, and the builder interns more by their bytes. The result shares the rules of this
     /// structure. Each position of a [`Part::At`] is less than
-    /// [`TableMetadata::len`]. spec: R8/class-system#table-metadata
+    /// [`TableMetadata::len`].
     #[must_use]
     pub fn extend(&self, added: Vec<Part>) -> TableMetadata {
         let own = |p: &Part| match p {
@@ -1503,7 +1489,7 @@ impl Builder {
     /// admit the cells ([`ColumnKind::admits`]) is stored as given, the
     /// default of its kind included, so that the check of the column refuses
     /// it (`column_type`) where the default would admit the cells as the
-    /// default of their own kind. spec: R8/class-system#table-metadata
+    /// default of their own kind.
     pub fn push_given(&mut self, ty: FieldType, held: Option<ColumnKind>, facts: ColumnFacts) {
         let refused = held
             .zip(ColumnKind::of(&ty))

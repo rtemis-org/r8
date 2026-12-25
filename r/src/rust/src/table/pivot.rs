@@ -12,9 +12,6 @@
 //! result, and the plan is the core's. While `r8bench()` collects plans, a
 //! pivot runs the core traced and records its plan with the times of its
 //! stages (`crate::bench`).
-//!
-//! spec: R8/reshape#the-wide-form, R8/reshape#aggregates,
-//! R8/reshape#the-dry-run, R8/reshape#the-plan
 
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
@@ -543,8 +540,7 @@ fn refused_headline(r: &Robj) -> (String, String) {
 /// held copy ([`held_or_copy()`]). `aggregated` marks the end of the aggregates
 /// for a traced run. The refusal of a failed computation of the aggregates holds
 /// `by`, the columns of a cell, for R8's `calc_refused()`; a jump of R, which
-/// continues once the frames return, gives `NULL`. spec: R8/reshape#the-wide-form,
-/// R8/reshape#aggregates
+/// continues once the frames return, gives `NULL`.
 fn pivot_value(run: &Run<'_>, p: Pivoted, aggregated: Option<&mut dyn FnMut()>) -> Result<Robj> {
     let c = run.c;
     let h = &c.h;
@@ -594,7 +590,7 @@ fn pivot_value(run: &Run<'_>, p: Pivoted, aggregated: Option<&mut dyn FnMut()>) 
         crate::conversion::note_memory_share(m);
     }
     // The changes of storage that `fill` takes, stated as those of a typed
-    // argument. spec: R8/class-system#validation
+    // argument.
     crate::conversion::note(
         Subject::given_values(Named::Function("R8::pivot".to_string())),
         p.fill_changes,
@@ -723,7 +719,7 @@ fn aggregate(
 /// and the row of the result that take the cell, or, with `no_rows`, to the
 /// first that take the entry's aggregate of no rows, so that the refusal names
 /// a column and a row of the wide form. An error of a whole entry keeps its
-/// name. spec: R8/reshape#aggregates
+/// name.
 fn place(p: &Pivoted, names: &[&str], no_rows: bool, errors: &mut [ValueError]) {
     let mut buf = Vec::new();
     let mut placed = vec![false; errors.len()];
@@ -756,7 +752,6 @@ fn place(p: &Pivoted, names: &[&str], no_rows: bool, errors: &mut [ValueError]) 
 /// the default of its kind, as `r8summarize()` converts its columns
 /// ([`computed_table()`]), and `vectors` themselves where no entry states one;
 /// or the problems, at the cells of the new columns ([`place()`]).
-/// spec: R8/reshape#aggregates
 fn stored(
     p: &Pivoted,
     vectors: Vec<Robj>,

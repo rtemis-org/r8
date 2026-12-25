@@ -669,7 +669,6 @@ OWN_GENERICS <- c(map = "r8map", select = "r8select", drop = "r8drop")
 #' method: an existing S3 generic, or one that R8 makes. A generic of R8 takes
 #' the name that `OWN_GENERICS` gives. `From()` makes the
 #' trait objects of `From`, whose method has no generic.
-#' spec: R8/class-system#traits-equality-and-conformance-in-r
 #'
 #' @param ns Environment: R8's namespace, before it is locked.
 #'
@@ -757,7 +756,7 @@ OWN_TYPES <- c(
 #' Bind in R the objects of R8's own types, which the core declares
 #'
 #' The session's types hold each type's object, and R8's namespace holds those
-#' that `OWN_TYPES` names. spec: R8/class-system#registry
+#' that `OWN_TYPES` names.
 #'
 #' @param ns Environment: R8's namespace, before it is locked.
 #'

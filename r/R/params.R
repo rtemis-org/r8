@@ -6,7 +6,6 @@
 # unevaluated, so the default of an untyped parameter stays an R expression,
 # evaluated at each call that omits the argument; `arg()` declares a
 # parameter's type and default.
-# spec: R8/class-system#parameters
 
 #' @include types.R
 NULL
@@ -270,7 +269,6 @@ called_function <- function(head, env) {
 #'
 #' A bare `arg` that names no function in `env` is R8's; one that names another
 #' function is plain R, since a method's formals take no `arg()`.
-#' spec: rule r8-words-in-r8-calls
 #'
 #' @param e An expression.
 #' @param env Environment: Where it is written.

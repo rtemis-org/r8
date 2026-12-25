@@ -5,7 +5,6 @@
 # The time of library(R8) of the installed R8: the median of 20 fresh
 # processes, in milliseconds, against the budget, 20 ms or the first argument;
 # the status is 1 above it.
-# spec: R8/class-system#typed-functions
 
 args <- commandArgs(trailingOnly = TRUE)
 budget <- if (length(args) > 0L) as.numeric(args[[1L]]) else 20

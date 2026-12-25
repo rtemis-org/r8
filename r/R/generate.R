@@ -8,7 +8,6 @@
 # (r8_document_source()). R finds the objects of other namespaces and the
 # generics that R holds. The generated file is checked by declaring it and
 # comparing the declaration hash of every type with the exports' hash.
-# spec: R8/class-system#types-declared-in-rust
 
 # %% r8document_rust ----
 #' Generate the R declarations of types declared in Rust
@@ -306,7 +305,6 @@ verify_document <- function(lines, namespace, ptr, own_traits) {
 #' rendered, each after those it names, and checks each default by R's
 #' read-back (`r8_document_source()`). A part without R source is refused
 #' with its record.
-#' spec: R8/cleanup#the-r-source-that-the-core-writes
 #'
 #' @param namespace Character: The package's namespace.
 #' @param pkg Character: The package.
@@ -359,7 +357,6 @@ s3_generics <- function(methods) {
 #' holds, and checks each default by R's read-back
 #' (`r8_declaration_source()`). A part without R source is refused with its
 #' record.
-#' spec: R8/cleanup#the-r-source-that-the-core-writes
 #'
 #' @param name Character: The declaration's name.
 #' @param ns Character: The namespace.

@@ -184,7 +184,7 @@ pub fn datetime_text(micros: i64) -> String {
 
 /// The canonical text of a civil date-time, `YYYY-MM-DDTHH:MM:SS.ffffff`,
 /// the form of a date-time without `Z`, from its microsecond count since the
-/// civil reading 1970-01-01T00:00:00. spec: R8/class-system#ir-document
+/// civil reading 1970-01-01T00:00:00.
 pub fn civil_datetime_text(micros: i64) -> String {
     let mut t = datetime_text(micros);
     t.pop();
@@ -260,7 +260,6 @@ pub fn canonical_access<'a, A: Access<'a>>(
 /// ([`crate::identity::Strip::Declaration`]), each with its qualified name, in
 /// the order of the qualified names' text. A reached type outside the lookup
 /// has no entry. [`declaration_record`] encodes them.
-/// spec: R8/class-system#values-in-r
 pub fn declaration_types(
     ty: &QualifiedName,
     lookup: &dyn TypeLookup,
@@ -273,7 +272,6 @@ pub fn declaration_types(
 /// footer of a `.r8d` file holds those of its value's type and of the
 /// concrete type of each `dyn()` and `type_subtype()` value it holds
 /// ([`crate::r8d`]).
-/// spec: R8/r8d#layout
 pub fn declaration_types_of(
     roots: &[QualifiedName],
     lookup: &dyn TypeLookup,
@@ -298,7 +296,6 @@ pub fn declaration_types_of(
 /// ([`declaration_types`]), as a declaration record of the current format
 /// ([`crate::record`]). [`crate::update::read_declaration_record`] reads it
 /// back.
-/// spec: R8/class-system#values-in-r
 pub fn declaration_record(ty: &QualifiedName, lookup: &dyn TypeLookup) -> Vec<u8> {
     let types = declaration_types(ty, lookup);
     crate::record::encode(
@@ -667,7 +664,6 @@ impl Envelope<'_> {
 /// `rule_number` for a refused `{"$integer": n}` of a rule, and the fault of a
 /// rule, which the host words; and a document that does not read as an IR
 /// document, `document_form` at its position.
-/// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
 fn ir_errors(e: crate::ir::ReadError) -> Vec<ValueError> {
     use crate::ir::ReadError;
     let declaration = |d: crate::ir::DeclError, at: String| {

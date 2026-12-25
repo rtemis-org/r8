@@ -1,7 +1,6 @@
 //! The wording of a refusal of r8's rule text: [`word`] gives each typed
 //! [`ParseError`] its code, its place, and its [`Fault`], which writes the
 //! examples of its hint through the host's syntax.
-//! spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 
 use crate::ir::build::call;
 use crate::ir::{FieldPath, Logic, Operator};
@@ -395,7 +394,6 @@ fn chained(first: Logic, op2: Operator, b: Logic) -> Fault {
 /// comparison, or `in`, which R reads with `!` around the whole operation:
 /// R reads `!a == b` as `!(a == b)`, and r8 binds `!` tighter. The hint gives
 /// both groupings of the text, `!(a == b)` and `(!a) == b`.
-/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 fn negation_ambiguous(negation: Logic, op: Operator, right: Logic) -> Fault {
     let Logic::Call { args, .. } = &negation else {
         unreachable!("a negation is a call of `!`")

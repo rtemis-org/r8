@@ -101,7 +101,6 @@ pub(super) const NA_NUMBER: f64 = f64::from_bits(crate::abi::NA_DOUBLE_BITS);
 /// otherwise. A missing operand gives a missing cell, in either order, and a
 /// `NaN` operand, or an operation without a real value such as `Inf - Inf`,
 /// gives `NaN`, which a column whose type admits it keeps.
-/// spec: R8/raven#summaries
 #[inline]
 pub(super) fn nan_of(v: f64, a: f64, b: f64) -> f64 {
     if !v.is_nan() {
@@ -200,7 +199,7 @@ impl RowRule {
     /// The rows of `0..rows` that fail the rule: every row is evaluated, the
     /// first [`ERROR_LIMIT`](crate::validate::ERROR_LIMIT) that fail are kept
     /// with the error of a row that has one, and the others are counted. A
-    /// row where the rule is `NA` holds it. spec: R8/cleanup#typed-messages
+    /// row where the rule is `NA` holds it.
     pub fn failing<'a, A: Access<'a>>(
         &self,
         table: A,
@@ -483,7 +482,6 @@ pub enum NotChosen {
 /// columns, where the declared columns lead, or else through an index of their
 /// names, so that a lookup of each column of a table of many columns takes
 /// time that grows with the columns alone.
-/// spec: R8/raven#tables-of-many-columns
 pub(crate) struct Held<'t, 'a, A, C> {
     declared: &'t [C],
     table: A,
@@ -602,7 +600,6 @@ impl<'a, A: Access<'a>, C: crate::ir::Column> RowScope for Held<'_, 'a, A, C> {
 /// every name. A column's type is found as [`Held`] finds it. Where the host
 /// finds a column by its name, a computation over a wide table that reads a
 /// few columns reads no other name.
-/// spec: R8/raven#tables-of-many-columns
 pub(crate) struct Named<'t, 'a, A, C> {
     declared: &'t [C],
     open: bool,
@@ -1080,7 +1077,6 @@ fn compare_numbers(
 /// string that writes it; and a logical a logical. A null item matches
 /// nothing, since a missing needle makes the `in` missing first, and an item
 /// of another kind, such as an array, matches no needle of a column.
-/// spec: R8/class-system#rules
 #[derive(Default)]
 struct Set<'e> {
     numbers: Vec<u64>,
@@ -1373,7 +1369,6 @@ pub(super) enum Values {
 
 /// Why the evaluator of a rule's or an expression's rows gives no result. Its
 /// `Display` writes the text that a message states after its subject.
-/// spec: R8/cleanup#typed-messages
 #[derive(Debug, Clone, PartialEq)]
 pub enum RowsNotEvaluated {
     /// A choice of rows indexes at most `u32::MAX` rows; the table has this
@@ -1397,7 +1392,7 @@ pub enum RowsNotEvaluated {
 
 /// An operand of the evaluator of rows of another kind or shape than its
 /// operator reads, which the compilation of a rule or an expression rules
-/// out. spec: R8/cleanup#typed-messages
+/// out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OperandFault {
     /// A condition gives values of another kind than logical.
@@ -1422,7 +1417,7 @@ impl OperandFault {
     /// `self` and the syntax `s` -> the fault, as a message states it after
     /// its subject, an operator by its spelling in `s`
     /// ([`super::text::operator_in`]): `in` in the host-neutral syntax and
-    /// `%in%` in R. spec: R8/cleanup#typed-messages
+    /// `%in%` in R.
     pub fn text(self, s: &dyn crate::problem::Syntax) -> String {
         let fixed = match self {
             OperandFault::LogicalKind => "a condition gives values of another kind than logical",
@@ -1448,12 +1443,10 @@ impl OperandFault {
 }
 
 /// Why a call of a typed function gives no values.
-/// spec: R8/cleanup#typed-messages
 #[derive(Debug, Clone, PartialEq)]
 pub enum CallCause {
     /// The function's error as the host states it: the text of a user's
     /// function, which the host converts and the core carries as given.
-    /// spec: R8/rules#core-decides-host-converts
     Host(String),
     /// The host gives `given` values for `calls` calls.
     Count {
@@ -1475,7 +1468,6 @@ pub enum CallCause {
 impl RowsNotEvaluated {
     /// `self` and the syntax `s` -> the cause, as a message states it after
     /// its subject, an operator by its spelling in `s`.
-    /// spec: R8/cleanup#typed-messages
     pub fn text(&self, s: &dyn crate::problem::Syntax) -> String {
         match self {
             RowsNotEvaluated::TooManyRows(rows) => format!(
@@ -1500,7 +1492,7 @@ impl std::fmt::Display for RowsNotEvaluated {
 /// cause of the record `internal` of [`crate::diagnostic::tables::Check::TableRead`],
 /// and of the refusals `join_table_unread`, `pivot_table_unread`, and
 /// `unpivot_table_unread`, worded in the syntax of the record
-/// ([`TableNotRead::text()`]). spec: R8/cleanup#typed-messages
+/// ([`TableNotRead::text()`]).
 #[derive(Debug, Clone, PartialEq)]
 pub enum TableNotRead {
     /// The value does not read as the table, its metadata, or a column's
@@ -1521,7 +1513,6 @@ impl TableNotRead {
     /// `self` and the syntax `s` -> the cause, as a message states it after
     /// its subject: the access's problem in `s`, "two columns are named `a`",
     /// a column of no column kind, the limit of a grouping's rows, or the evaluator's text.
-    /// spec: R8/cleanup#typed-messages
     pub fn text(&self, s: &dyn crate::problem::Syntax) -> String {
         match self {
             TableNotRead::Form(f) => f.sentence(s),
@@ -1764,7 +1755,6 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     /// and whose value is missing over the table, each with the columns that
     /// it reads: the facts of the message `rule_aggregate_na`. An aggregate
     /// inside `is.na()` is one whose missing value the rule tests.
-    /// spec: R8/raven#summaries
     pub(super) fn na_aggregates(&self, of: &Rows) -> Vec<AggregateNa> {
         let mut found: Vec<(usize, &[Expr])> = Vec::new();
         kept_missing(&of.invariant, &mut found);
@@ -2452,7 +2442,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             }
         };
         // A group with a missing cell is missing, and one without, with a
-        // `NaN`, is `NaN`. spec: R8/raven#summaries
+        // `NaN`, is `NaN`.
         for k in 0..g {
             if states[k] != 0 {
                 values[k] = NA_NUMBER;
@@ -2472,7 +2462,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     /// `last()`, missing or not, and the missing cells count as one distinct
     /// value and `NaN` as another; with it, the cells that `is.na()` finds,
     /// `NaN` included, are left out. A cell that is an
-    /// error makes its group's value that error. spec: R8/raven#summaries
+    /// error makes its group's value that error.
     fn cell_aggregate(&self, op: Op, e: &Expr, skip: bool) -> Result<Aggregated, RowsNotEvaluated> {
         let g = self.group_count();
         let groups = self.groups.clone();
@@ -2769,7 +2759,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     /// threads and at most one for each group, each range reading the cells
     /// of each of its groups into a buffer of its own. A group with a missing
     /// cell is missing, and one without, with a `NaN`, is `NaN`, unless `skip`
-    /// leaves them out. spec: R8/raven#summaries
+    /// leaves them out.
     fn gathered_column(&self, op: Op, x: Cells<'a>, p: f64, skip: bool) -> Aggregated {
         let parts: Vec<(f64, u8)> = match self.groups.as_deref() {
             None => {

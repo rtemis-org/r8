@@ -7,7 +7,6 @@
 # "*" takes its arguments by the same rule. An argument that matches no
 # parameter is refused before the function evaluates any argument, with the
 # parameter to use.
-# spec: R8/class-system#keyword-only-parameters
 
 refuses <- function(expr, code) {
   expect_error(expr, class = paste0("r8_error_", code))
@@ -131,7 +130,6 @@ test_that("each export of R8 refuses an extra argument, a prefix, and an unknown
 })
 
 test_that("each typed export of R8 refuses a call that omits its first required argument", {
-  # spec: R8/class-system#parameters
   # A generic whose parameters have no type dispatches without a check, and
   # R raises its own error for its missing argument.
   unchecked <- "r8partial_cmp"

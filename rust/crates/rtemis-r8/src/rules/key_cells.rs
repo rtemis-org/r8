@@ -3,8 +3,6 @@
 //! the expressions of a rule read it, so that its type, the missing cells of
 //! its type, a factor's levels, and the host's forms of dates and date-times
 //! are those of a column that an expression reads.
-//!
-//! spec: R8/joins#keys
 
 use std::borrow::Cow;
 
@@ -90,7 +88,6 @@ impl<'a, A> std::ops::Deref for NamedKeyColumns<'a, A> {
 
 /// Why the key columns of a table do not read ([`key_columns()`]): a key, or
 /// the table. A computation states it as [`NotComputed`].
-/// spec: R8/cleanup#typed-messages
 #[derive(Debug, Clone, PartialEq)]
 pub enum KeysNotRead {
     /// A key named twice, that is no column, or whose cells do not read.
@@ -124,7 +121,6 @@ impl From<KeysNotRead> for super::calc::NotGrouped {
 /// ([`Access::columns_by_name()`]), so that a host reads the columns of `by`
 /// alone; the names of every column are read only for the refusal of a name
 /// that is no column ([`KeyError::Unknown`]).
-/// spec: R8/raven#operations
 pub fn key_columns<'a, A: Access<'a>>(
     table: A,
     def: &TableDef,
@@ -340,7 +336,7 @@ impl<'a, A: Access<'a>> KeyColumns<'a, A> {
     }
 
     /// The cell of the row `r` of the key `k`, as a diagnosis shows it, withheld
-    /// in a `sensitive` column. spec: R8/class-system#validation-messages
+    /// in a `sensitive` column.
     pub fn shown_cell(&self, k: usize, r: usize) -> Shown {
         if self.keys[k].sensitive {
             return Shown::Sensitive;
@@ -356,7 +352,6 @@ impl<'a, A: Access<'a>> KeyColumns<'a, A> {
 /// date, a date-time in UTC, a civil date-time, a text or a factor's label, and
 /// a missing cell. `None` where `by` is empty, `row` is no row of the table, or
 /// a key does not read ([`key_columns`]).
-/// spec: R8/raven#summaries, R8/class-system#declaring-types-in-r
 pub fn group_shown<'a, A: Access<'a>>(
     table: A,
     def: &TableDef,

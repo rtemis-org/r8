@@ -1,6 +1,5 @@
 //! The dispatched positions that the types of an impl name, and the classes of
 //! other class systems among them.
-//! spec: R8/class-system#host-classes
 
 use super::refusal::{ArgumentRefusal, refused};
 use crate::diagnostic::messages::CodeToWrite;
@@ -79,7 +78,6 @@ pub struct S7Class {
 /// one of [`IMPLICIT_CLASSES`], where the call states no system. An S4 class
 /// states its package, an implicit class none, and an S7 class of a package is
 /// written `pkg::Class`, as S7 writes it in an object's class vector.
-/// spec: R8/class-system#host-classes
 pub fn checked_host_class(spec: &HostClassSpec) -> Result<FieldType, DeclError> {
     let refuse = |m: ArgumentRefusal| refused("", m);
     let Some(class) = spec.class.clone().filter(|c| !c.is_empty()) else {
@@ -135,7 +133,6 @@ pub fn checked_host_class(spec: &HostClassSpec) -> Result<FieldType, DeclError> 
 /// `class object -> host_class() of it, or refusal`: the class that the object
 /// of an S7 class names, or the refusal of another object that declares types
 /// in S7, a union, a base class, or a class of `S7::new_S3_class()`.
-/// spec: R8/class-system#host-classes
 pub fn s7_host_class(class: Option<&S7Class>) -> Result<FieldType, DeclError> {
     let Some(class) = class else {
         return Err(refused("", HostClassS7Invalid {}));
@@ -153,7 +150,6 @@ pub fn s7_host_class(class: Option<&S7Class>) -> Result<FieldType, DeclError> {
 /// form; or a class of another class system, where one whose objects a field
 /// type states ([`crate::ir::dispatch::FIELD_TYPE_CLASSES`]) is refused with
 /// that field type.
-/// spec: R8/class-system#host-classes
 pub fn position(spec: &PositionSpec) -> Result<TypeRef, DeclError> {
     let refuse = |m: ArgumentRefusal| refused("", m);
     let class = match spec {
@@ -233,7 +229,6 @@ pub fn position(spec: &PositionSpec) -> Result<TypeRef, DeclError> {
 /// a call: by name, then those without a name in order. An argument without a
 /// type is any. The names are checked before any position, and the positions of
 /// the named types before the number of the others.
-/// spec: R8/class-system#multiple-dispatch
 pub fn positions(
     types: &[(Option<String>, PositionSpec)],
     dispatch: &[String],

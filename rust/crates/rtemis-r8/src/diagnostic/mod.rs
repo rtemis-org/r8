@@ -65,8 +65,6 @@
 //! 6. **The guards:** `just check-host-wording`, whose allowances only fall;
 //!    the check of conditions in R's and Python's tests, under which
 //!    every condition carries a code of the catalog; and `just check-json`.
-//!
-//! spec: R8/class-system#declaring-types-in-r, R8/cleanup#adding-a-message
 
 pub mod abi;
 pub mod call;
@@ -99,7 +97,7 @@ pub enum Severity {
     /// A warning.
     Warning,
     /// Information: a change that a call made, which R raises with
-    /// `message()`. spec: R8/class-system#validation
+    /// `message()`.
     Info,
 }
 
@@ -317,7 +315,6 @@ impl Kind {
 /// `r8_type_error`, `r8_argument_error` for `not_struct_value`;
 /// `r8_declaration_error`, `r8_argument_error` for `not_trait`; and
 /// `r8_argument_error`, `r8_value_error` for `not_tabular`.
-/// spec: R8/class-system#declaring-types-in-r
 pub fn condition_classes(code: &str, kind: Kind, severity: Severity) -> Vec<&'static str> {
     let mut out = kind.classes(severity).to_vec();
     if severity == Severity::Error
@@ -544,7 +541,6 @@ impl Object {
 
 /// The width of an R8 value's one-line text in a Received line, whose text
 /// begins at the 15th of 80 columns ([`Diagnostic::render`]).
-/// spec: R8/class-system#one-line-text
 #[doc(hidden)]
 pub const RECEIVED_WIDTH: usize = 66;
 
@@ -603,7 +599,6 @@ impl Received {
     /// description -> the text of a refusal's Received line: an R8 value's
     /// one-line text where the host gives it, `<demo::Point> x = 1, y = 2`,
     /// and the object in words ([`Received::words`]) otherwise.
-    /// spec: R8/class-system#one-line-text
     pub fn line(&self, s: &dyn Syntax) -> String {
         match (&self.object, &self.text) {
             (Object::Value, Some(t)) => t.clone(),
@@ -708,7 +703,7 @@ fn own_object(class: &str, name: Option<&str>, s: &dyn Syntax) -> Option<String>
 /// action in words, which begins with an imperative verb. Each begins in
 /// lowercase and ends without a period, since [`Diagnostic::render`] ends each
 /// suggestion but the last with `;`; the crate's tests check every record
-/// they build. spec: R8/cleanup#typed-messages
+/// they build.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Suggestion {
     /// The call of the action ([`call::CallExpr`]), or `None` for an action
@@ -930,7 +925,6 @@ impl Diagnostic {
     /// gloss's verb, and ends without a period. A release build compiles
     /// neither check, so the record passes through unchanged. Every record
     /// built as a literal, in this crate or another, passes through it.
-    /// spec: R8/cleanup#typed-messages
     pub fn checked(self) -> Diagnostic {
         #[cfg(debug_assertions)]
         {
@@ -966,15 +960,15 @@ impl Diagnostic {
     }
 
     /// The summary `code`, of the kind `kind` and the severity `info`, of the
-    /// calls that a command counted after it printed the first call's message
-    /// (rule `messages-signal-every-call`): `calls` holds each function by its
-    /// qualified name with its number of counted calls, in the order of their
-    /// first call; `None` where it is empty. `headline` words the headline
-    /// from the function, `Some` where the calls are of one function, and the
-    /// further calls, such as "3 further calls". A function is written as its
-    /// call without arguments, `` `r8select()` ``, and an operator by its
-    /// name, `` `[` ``. With `listed`, a summary of several functions gives
-    /// each a line of its further calls.
+    /// calls that a command counted after it printed the first call's message:
+    /// `calls` holds each function by its qualified name with its number of
+    /// counted calls, in the order of their first call; `None` where it is
+    /// empty. `headline` words the headline from the function, `Some` where
+    /// the calls are of one function, and the further calls, such as "3
+    /// further calls". A function is written as its call without arguments,
+    /// `` `r8select()` ``, and an operator by its name, `` `[` ``. With
+    /// `listed`, a summary of several functions gives each a line of its
+    /// further calls.
     ///
     /// ```text
     /// `r8pivot()` allocated more than half of its memory limit in 3 further calls. [memory_share_repeated]
@@ -1093,7 +1087,7 @@ impl Diagnostic {
     /// without its final period, then each further line of its rendering in
     /// `s`, trimmed and without the `;` that ends a suggestion, joined by
     /// `"; "`. A package that rewrites the report's message keeps every
-    /// problem of the record. spec: R8/cleanup#the-catalog
+    /// problem of the record.
     pub(crate) fn record_line(&self, s: &dyn Syntax) -> String {
         let rest = self.render_rest(s);
         std::iter::once(self.headline.trim_end_matches('.'))
@@ -1119,7 +1113,6 @@ pub fn one_line(text: String) -> String {
 /// The key by which a command's throttle counts a message of the kind `kind`
 /// and the code `code`: its kind, and for a message of the kind `cost`, whose
 /// messages state different costs (`calls_in_host`, `memory_share`), its code.
-/// spec: R8/raven#summaries
 pub fn summary_key<'a>(kind: &'a str, code: &'a str) -> &'a str {
     if kind == Kind::Cost.name() {
         code

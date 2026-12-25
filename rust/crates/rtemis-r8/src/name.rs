@@ -534,8 +534,6 @@ mod tests {
 /// whole (conjoining letters composed into it), then Unicode's full case
 /// folding, so that `Σ`, `σ`, and `ς` are `σ`, `ß` is `ss`, and `ΗΛΙΚΙΑ` and
 /// `Ηλικία` have one key. A name of ASCII is its lowercase.
-///
-/// spec: R8/io#cleaning-names
 pub fn folded(name: &str) -> String {
     use unicode_normalization::char::{decompose_canonical, is_combining_mark};
     if name.is_ascii() {
@@ -577,8 +575,6 @@ pub fn folded(name: &str) -> String {
 /// and the edits are fewer than the characters of the shorter of the two keys,
 /// so that no name of one character is near another; the first of equally near
 /// candidates.
-///
-/// spec: R8/io#cleaning-names
 pub fn nearest<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
     let keyed: Vec<(&'a str, String)> = candidates
         .into_iter()

@@ -26,8 +26,6 @@
 //! [`explain()`] gives its plan; both read the stacked columns only to count
 //! the rows that `drop_missing` drops. [`traced()`] gives the result with the
 //! times of its stages ([`plan`]).
-//!
-//! spec: R8/reshape#the-long-form
 
 pub mod dry_run;
 mod materialize;
@@ -96,7 +94,6 @@ pub struct Unpivot<'c> {
 
 /// The order of the rows of the long form, the cells of the block of `n` rows
 /// of `x` by `k` stacked positions enumerated row by row or column by column.
-/// spec: R8/reshape#the-long-form
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum RowOrder {
     /// Each row of `x` gives its `k` rows together, in the order of the
@@ -255,7 +252,7 @@ pub struct Recode {
 }
 
 /// The unpivot of the valid value `x` of the table `x_def` that `call`
-/// states, or the refusal of the call. spec: R8/reshape#the-long-form
+/// states, or the refusal of the call.
 pub fn unpivot<'a, A: Access<'a>>(
     x: A,
     x_def: &TableDef,
@@ -267,7 +264,6 @@ pub fn unpivot<'a, A: Access<'a>>(
 /// The description of the result that [`unpivot()`] gives, without its
 /// cells, or the refusal of the call: the same checks, and a count of the
 /// rows that `drop_missing` keeps. The types are in the notation of `s`.
-/// spec: R8/reshape#the-dry-run
 pub fn dry_run<'a, A: Access<'a>>(
     x: A,
     x_def: &TableDef,
@@ -281,7 +277,7 @@ pub fn dry_run<'a, A: Access<'a>>(
 
 /// The plan of the unpivot that [`unpivot()`] gives, every node `pending`,
 /// or the refusal of the call: the same checks, and a count of the rows that
-/// `drop_missing` keeps. spec: R8/reshape#the-plan
+/// `drop_missing` keeps.
 pub fn explain<'a, A: Access<'a>>(
     x: A,
     x_def: &TableDef,
@@ -305,7 +301,7 @@ pub struct Traced {
 }
 
 /// The unpivot that [`unpivot()`] gives, with the times of its stages, for a
-/// collector of plans. spec: R8/reshape#the-plan
+/// collector of plans.
 pub fn traced<'a, A: Access<'a>>(
     x: A,
     x_def: &TableDef,
@@ -340,7 +336,7 @@ fn rows_after<'a, A: Access<'a>>(
 
 /// The refusal `unpivot_memory` of the checked call `c` that its memory
 /// refuses: a need above the limit, or an allocation that the allocator
-/// refused. spec: R8/reshape#memory
+/// refused.
 fn memory_refusal<'a, A>(memory: MemoryRefusal, c: &Checked<'a, A>) -> UnpivotRefusal {
     UnpivotRefusal::Memory {
         memory,

@@ -1,7 +1,6 @@
 //! The refusals of r8's rule text: each a typed kind with its facts and the
 //! place in the text, without words. `rtemis-r8` words each kind
 //! (`rules::parse_fault`).
-//! spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 
 use std::fmt;
 

@@ -3936,7 +3936,6 @@ fn tree_reads_match_the_reference_read() {
 /// same declaration hashes; and each suite's digest of the texts that the
 /// emulation writes is the one that Node wrote (`round_trip::node_digests`),
 /// with a line for every suite and none for another.
-/// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
 #[test]
 fn every_ir_document_reads_the_same_after_javascript_writes_it() {
     let dir = corpus_dir();

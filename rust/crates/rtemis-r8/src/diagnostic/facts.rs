@@ -5,8 +5,6 @@
 //! The refusal of an argument of the wrong kind of object has one code for each
 //! kind that the function takes ([`Takes`]): `not_<takes>`, such as
 //! `not_struct_value` ([`WrongKind`]).
-//!
-//! spec: R8/class-system#declaring-types-in-r
 
 use super::call::{CallExpr, call, hole, reference, splice, type_object};
 use super::{Condition, Object, PairKind, Received, Refusal, Severity, StateKind, Suggestion};
@@ -337,7 +335,6 @@ impl Takes {
     /// a declaration, of a dispatched call, or of text output. Each refusal
     /// of the family is an argument error as well, whose class follows the
     /// class of its kind (`super::condition_classes()`).
-    /// spec: R8/class-system#declaring-types-in-r
     pub fn kind(self) -> super::Kind {
         use super::Kind;
         match self {
@@ -376,7 +373,6 @@ impl Takes {
     /// of the host in the words of the host `s` ([`Syntax::host`]): `a
     /// function written in R, such as function(x = arg(type_double())) x` in
     /// R.
-    /// spec: R8/class-system#validation-messages
     pub fn phrase(self, s: &dyn Syntax) -> String {
         if let Takes::HostFunction = self {
             let noun = self.noun(s);
@@ -540,7 +536,7 @@ impl Takes {
 /// The entry of the column `column` of the argument `argument`, a list by
 /// column, as the host writes it in code: `` types$`body mass` `` in R, and
 /// `/types/body mass` in the host-neutral syntax. [`WrongKind::argument`]
-/// takes it. spec: R8/io#the-package
+/// takes it.
 pub fn entry_of(argument: &str, column: &str, s: &dyn Syntax) -> String {
     let path = [
         Segment::Field(argument.to_string()),
@@ -610,7 +606,6 @@ impl Refusal for WrongKind {
             Object::List if takes.contains("list") => self.received.words(s),
             // A value and a type by the name of the type: "a struct type, not
             // a type" would not tell a wrong type from a right one.
-            // spec: R8/class-system#r8s-own-typed-functions
             Object::Value | Object::Type if self.received.class.is_some() => self.received.words(s),
             _ => noun.to_string(),
         };
@@ -728,7 +723,6 @@ impl Refusal for WrongKind {
                 "declares the type of a table first",
             ),
             // An instant and a civil date-time convert only in a zone.
-            // spec: R8/class-system#values-in-r
             T::Posixct if class == "r8_civil_datetime" => one(
                 call(
                     "R8::as_instant",
@@ -782,8 +776,6 @@ impl Refusal for WrongKind {
 ///   Suggestion: Labs is the table type itself;
 ///               new_table_type(name = , like = Labs) declares a named table type of its columns
 /// ```
-///
-/// spec: R8/class-system#declaring-types-in-r
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TableOfTableType {
     /// The qualified name of a declared table type; `None` for a table type
@@ -1416,7 +1408,6 @@ impl Condition for LeavesStale {
 /// taken and refused, in the syntax `s`: for `optional()` of a factor type,
 /// the factor type with `na = TRUE`, the one spelling of a factor column with
 /// missing cells ([`crate::ir::is_column_type`]); `None` for another type.
-/// spec: R8/class-system#ir-document
 pub fn column_type_suggestion(ty: &crate::ir::FieldType, s: &dyn Syntax) -> Option<Suggestion> {
     let factor = match ty {
         crate::ir::FieldType::Option { inner } if inner.is_factor() => {

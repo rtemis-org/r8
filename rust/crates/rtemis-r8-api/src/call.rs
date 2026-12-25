@@ -42,7 +42,6 @@ pub trait FromR: Sized {
     /// which rustc checks against `expr`: `Self` for a value of a field type,
     /// `Option<T::Default>` for `Option<T>`, and [`NoDefault`] for `Dots` and
     /// `Sexp`. Its field type is the parameter's.
-    /// spec: R8/class-system#signatures-of-impls-in-rust
     type Default;
 
     /// The R8 type of the parameter.
@@ -129,7 +128,6 @@ impl<T: ElementType> FromR for Buffer<T> {
 /// The owned type of the default of a parameter that takes none, `Dots` and
 /// `Sexp`: a type without values, so that `#[r8(default = expr)]` on such a
 /// parameter is a compile error (E0308).
-/// spec: R8/class-system#signatures-of-impls-in-rust
 #[derive(Debug, Clone, Copy)]
 pub enum NoDefault {}
 

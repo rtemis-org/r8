@@ -4,7 +4,6 @@
 //! does not hold is shown as the double. The corpus cases are
 //! `mtry-beyond-64-bits` and `mtry-negative-beyond-64-bits` in
 //! `conformance/decode/svm.json`.
-//! spec: R8/class-system#validation
 
 mod common;
 

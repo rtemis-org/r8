@@ -9,7 +9,6 @@
 # Each word is called under another package's function of its name, under the
 # caller's own function, and where R finds no function of the name, directly, in
 # lapply(), and in a wrapper. A package is a list attached as `package:demo`.
-# spec: rule r8-words-in-r8-calls
 
 # Evaluates `expr` where the functions of `fns` are attached as `name`, before
 # R8, outside any namespace.
@@ -282,7 +281,7 @@ test_that("the refusal names the argument and where the function found is", {
 })
 
 # The words that each argument takes, stated here apart from the table that the
-# declarations read. spec: rule r8-words-in-r8-calls
+# declarations read.
 types <- grep("^type_", getNamespaceExports("R8"), value = TRUE)
 types <- c("optional", "host_class", types)
 taken <- list(

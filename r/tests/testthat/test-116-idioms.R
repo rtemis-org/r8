@@ -4,7 +4,6 @@
 
 # R's own functions on values and type objects: as.list(), `[`, inherits(),
 # lapply(), and others give the fields, several fields, and a value's type.
-# spec: R8/class-system#values-in-r
 
 idiom_types <- function(ns) {
   declare_in(ns, {

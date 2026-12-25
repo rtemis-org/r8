@@ -5,7 +5,6 @@
 # Writes, for each system, a package that declares 200 GBM types at its top
 # level, `GBM_1` to `GBM_200`, for the namespace rows: the package holds
 # checks.R and types.R, and declares each type with gbm_type().
-# spec: R8/class-system#benchmark-against-rs-class-systems
 
 NAMESPACE_SYSTEMS <- c("S3", "S4", "RC", "R6", "S7", "R8")
 

@@ -2,7 +2,6 @@
 //! `missing_value`, whose suggestion at a field with a default is to omit the
 //! member, as in a document of a call. The codes and paths of every case are
 //! in `conformance/decode/defaults.json`.
-//! spec: R8/class-system#validation
 
 mod common;
 

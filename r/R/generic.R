@@ -4,7 +4,7 @@
 
 # The R-familiar layer: `generic()` declares a generic, the trait of one
 # method named as the generic, and `implement<-` declares its method for one
-# type, an impl of that trait. spec: R8/class-system#generics-and-methods-in-r
+# type, an impl of that trait.
 
 # The functions of the internal S3 generics of base R: the primitive and
 # internal generics, the members of the group generics, and the subset
@@ -596,7 +596,6 @@ known_function <- function(f) {
 #' The method claims the namespace of its type for the declaring package once R
 #' has registered it, so that a method that R refuses claims nothing; the core
 #' has checked the owner (`r8_implement()`).
-#' spec: R8/class-system#registry
 #'
 #' @param declared List: What `r8_implement()` gives: the `name` and the
 #'   `package` of the generic, and the `type_name`.

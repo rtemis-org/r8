@@ -14,7 +14,6 @@
 # the same bytes. A refusal and each message compare each part of the
 # condition exactly. A source package has no corpus, so the test skips outside
 # the repository.
-# spec: R8/rust-tables#steps
 
 # A parsed JSON value with the members of each object in code point order and
 # each number a double, so that two documents compare as their canonical

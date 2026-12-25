@@ -27,7 +27,6 @@ pub struct Reader<'a> {
 
 /// `what` -> the error `internal` of a member of the reader that is absent,
 /// or of no reader: R8 lends a reader that holds every member.
-/// spec: R8/cleanup#the-catalog
 fn missing(what: &str) -> Error {
     api::internal(Check::ReaderMember {
         member: what.to_string(),

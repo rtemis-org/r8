@@ -11,7 +11,6 @@
 # cells of R's vectors of each kind, `fill` in each storage, the aggregates
 # with the typed functions that they call, the result's facts, the messages,
 # and the dry run, the plan, and the benchmark of a call.
-# spec: R8/reshape#the-wide-form
 
 refuses <- function(expr, code) {
   expect_error(expr, class = paste0("r8_error_", code))

@@ -774,8 +774,7 @@ pub(super) const SUM_COLUMNS: usize = 4;
 /// rows: doubles in a [`BiasedSums`] for each group where the groups are
 /// more than [`LANED_GROUPS`] ([`biased_columns`]), in a [`PairSum`]
 /// otherwise, and whole numbers in an `i64`, exact, where the rows are
-/// fewer than 2^32, so that the sum of the rows holds. spec:
-/// R8/raven#summaries
+/// fewer than 2^32, so that the sum of the rows holds.
 pub(super) fn sum_states(
     cols: &[Cells<'_>],
     ids: Option<&[u32]>,

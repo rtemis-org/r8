@@ -40,8 +40,6 @@
 //! ([`text`]). The source of a rule in a generated file ([`source_in`]) is
 //! the same text, with each branch of an `if` in braces, and refuses an
 //! expression that the host's reader reads back to no rule.
-//! spec: R8/raven#summaries
-//! spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 
 use crate::ir::{FieldPath, Logic, Operator};
 use crate::problem::{Neutral, Notation, Syntax};
@@ -65,7 +63,6 @@ pub fn text_in(e: &Logic, s: &dyn Syntax) -> String {
 /// is. An expression that [`text_in`] writes as a form that every reader
 /// refuses is refused at its first place in the order of the operands: the
 /// function of an operator's key (`` `<`(a, b, c) ``) and `na_rm(x)`.
-/// spec: R8/cleanup#the-r-source-that-the-core-writes
 pub fn source_in(e: &Logic, s: &dyn Syntax) -> Result<String, SourceRefusal> {
     let w = Writer::new(s, true);
     let t = w.write(e);
@@ -177,7 +174,6 @@ const COMPARISON: u8 = 4;
 /// that of R's prefix `-`: R reads `!a == b` as `!(a == b)` and r8 as
 /// `(!a) == b`, so `!` before an operation looser than `^` writes it in
 /// parentheses, `!(a == b)`, a text that both read alike; `!!a` takes none.
-/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 const NOT_OPERAND: u8 = 8;
 
 /// The binding strength of an infix or prefix operator in R, after R's
@@ -270,7 +266,6 @@ fn is_na_rm(e: &Logic) -> bool {
 /// other number is its text in ECMAScript's form (`0.05`, `1.5e-7`), an
 /// exponent written without `+`. `x` is finite, as every double of the IR
 /// is ([`crate::ir::Double::constant`]).
-/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 pub(crate) fn double(x: f64) -> String {
     let t = crate::emit::number_text(x);
     if t.contains(['.', 'e']) {
@@ -291,7 +286,6 @@ pub(crate) fn double(x: f64) -> String {
 /// and U+0000 as `\"`, `\\`, `\n`, `\r`, `\t`, and `\0`, every other control
 /// character as `\u{...}` in lowercase hexadecimal digits (`\u{7f}`), and
 /// every other character as it is: the escapes that r8's text reads.
-/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 pub(crate) fn string(s: &str) -> String {
     use std::fmt::Write as _;
     let mut out = String::with_capacity(s.len() + 2);
@@ -538,7 +532,6 @@ impl Writer<'_> {
                     // `na_rm` in another place, as a function, which every
                     // reader refuses under `rule_na_rm`, and which the source
                     // refuses.
-                    // spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
                     (Operator::NaRm, _) if self.source => self.unwritable(e, Unwritable::NaRm),
                     (Operator::NaRm, _) => {
                         let parts: Vec<String> = args.iter().map(|x| self.write(x)).collect();
@@ -1024,7 +1017,6 @@ mod tests {
     /// Each form that r8's notation and R's write apart: the host-neutral
     /// text reads back through r8's parser to the tree that it writes, and R
     /// writes the tree in R's notation.
-    /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
     #[test]
     fn r8_and_r_write_each_form_in_their_notation() {
         use crate::problem::r::RSyntax;
@@ -1070,7 +1062,6 @@ mod tests {
     /// `if`, a call, a variadic `and()`, and a negative literal in each
     /// place, of an operator, of a call, and of an `if`, reads back from its
     /// host-neutral text through r8's parser to the same tree.
-    /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
     #[test]
     fn every_pair_written_in_r8s_notation_reads_back() {
         use crate::ir::Operator as O;

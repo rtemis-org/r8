@@ -1,7 +1,6 @@
 //! The refusal of a declaration whose check finds problems,
 //! `declaration_failed`: one line for each typed problem, worded in the
 //! host's syntax, with the expression of a rule at the problem's path.
-//! spec: R8/class-system#rules
 
 use super::check::DeclError;
 use super::decl::{FunctionDef, RuleDef, TraitDef, VariantDef, VariantKind};
@@ -81,7 +80,6 @@ impl From<&TraitDef> for RulesOf {
 /// no line shows an expression or a method. Where the first problem is the
 /// refusal of an argument, the refusal is that one, under its own code
 /// ([`DeclError::own_record`]).
-/// spec: R8/class-system#rules
 pub fn declaration_refusal(
     qname: &str,
     problems: &[DeclError],

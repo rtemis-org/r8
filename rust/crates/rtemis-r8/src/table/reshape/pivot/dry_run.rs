@@ -7,8 +7,6 @@
 //! `x` and of the result; the names; the cells of the new columns' rows and
 //! names and those that no row gives; and the rules of `x`, each with whether
 //! the result keeps it.
-//!
-//! spec: R8/reshape#the-dry-run
 
 use super::{Checked, Source};
 use crate::access::{Access, typed_columns};
@@ -113,7 +111,6 @@ fn shown(
 }
 
 /// The description of the result of the checked pivot `c` of `x`.
-/// spec: R8/reshape#the-dry-run
 pub(super) fn describe<'a, A: Access<'a>>(
     c: &Checked<'a, A>,
     x: A,

@@ -7,7 +7,6 @@
 # instant in any zone and keeps its zone. Fields, arguments, dispatched
 # positions, table columns, documents, saved values, and binds, and the
 # microsecond that each of them keeps; the zone of a computed date-time.
-# spec: R8/class-system#ir-document
 
 refuses <- function(expr, code) {
   expect_error(expr, class = paste0("r8_error_", code))
@@ -345,7 +344,7 @@ test_that("a table column keeps its zone, and rbind() refuses another", {
 })
 
 # A raven of date-times in two zones and unset, for the zone of a computed
-# date-time. spec: R8/raven#summaries
+# date-time.
 times <- function() {
   r8to_raven(data.frame(
     g = c("a", "a", "b"),

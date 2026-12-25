@@ -251,7 +251,6 @@ fn streamed_fields(x: SEXP) -> Option<SEXP> {
 /// reads the fields of `x`, whose own standing is the caller's to decide, and
 /// refuses a value of another declaration in one of them: the declaration of
 /// `x` does not cover a value of a type that it does not name.
-/// spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
 pub(crate) fn check(x: SEXP, q: &QualifiedName, number: u64, lookup: &dyn TypeLookup) -> Admission {
     let vt = match crate::exports::codec_after(&q.to_string(), number) {
         Ok(Some(vt)) => vt,
@@ -363,7 +362,6 @@ fn compiled_fn(k: usize) -> Option<*mut ()> {
 /// its frame; `jumped` runs at such a jump, before it continues, and calls no
 /// R. Inside an open scope, `f` runs in it. A panic of `f` continues after
 /// the C frames have returned.
-/// spec: R8/class-system#c-interface
 pub(crate) fn in_scope<T, F: FnOnce() -> T, J: Fn()>(f: F, jumped: J) -> T {
     struct Scoped<G, T, K> {
         f: Option<G>,
@@ -618,7 +616,6 @@ pub(crate) fn from_fields(vt: *const Codec, fields: SEXP) -> Result<*mut c_void,
 /// text handles, such as `declaration_changed`; or the record of a refusal,
 /// which the report repeats and R8 keeps until the package returns it
 /// ([`Error::fill_record()`], [`abi::take_if_matches()`]).
-/// spec: R8/class-system#c-interface
 pub(crate) enum Failed {
     /// A code and its text.
     Text(std::borrow::Cow<'static, str>, String),
@@ -736,7 +733,6 @@ fn c_text(p: *const c_char) -> Option<String> {
 /// `pointer_null` for a service of R8's C code (`view.c`), which received a
 /// null pointer for the argument `first`, or for `second`, where it is not
 /// NULL.
-/// spec: R8/class-system#c-interface
 ///
 /// # Safety
 ///
@@ -756,7 +752,6 @@ pub unsafe extern "C" fn r8_refuse_null(
 /// `(service, length, limit, err) -> ()`: fills `err` with the record of
 /// `view_length_exceeded` for a view service of R8's C code (`view.c`),
 /// which received `length` above `limit`, R's `R_XLEN_T_MAX`.
-/// spec: R8/class-system#c-interface
 ///
 /// # Safety
 ///
@@ -780,7 +775,6 @@ pub unsafe extern "C" fn r8_refuse_view_length(
 /// `(message, err) -> ()`: fills `err` with the record of `host_call_failed`
 /// for a service of R8's C code (`view.c`), whose call of R failed as
 /// `message` states.
-/// spec: R8/class-system#c-interface
 ///
 /// # Safety
 ///
@@ -866,7 +860,7 @@ pub(crate) fn from_variant(
 
 /// Checks that a new state of an enum's codec has the variant `expected`;
 /// on a mismatch, drops the state and returns the record of `codec_variant`
-/// in the form `built`. spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
+/// in the form `built`.
 pub(crate) fn check_variant(
     vt: *const Codec,
     state: *mut c_void,

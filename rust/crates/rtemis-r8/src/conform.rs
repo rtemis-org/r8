@@ -6,8 +6,6 @@
 //! value and decides each remaining change and each refusal. A host also
 //! reads the forms of its own that hold the same values, such as R's `Rle` and
 //! `POSIXlt`, at every member, whatever its step.
-//!
-//! spec: R8/class-system#traits-equality-and-conformance-in-r
 
 use crate::ir::{FieldType, TypeDef};
 use crate::name::{Name, QualifiedName};

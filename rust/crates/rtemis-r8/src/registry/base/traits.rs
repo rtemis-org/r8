@@ -1,6 +1,5 @@
 //! The standard traits, the trait of conversions, and the impl of the marker
 //! `Table`.
-//! spec: R8/class-system#traits-equality-and-conformance-in-r
 
 use super::{Own, Param, bare, built, namespace_spec, params, text, typed, verbosity};
 use crate::ir::build::{

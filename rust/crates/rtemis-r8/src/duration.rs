@@ -3,8 +3,6 @@
 //! greatest distance of an as-of join (`table::join::MaxDistance`), and a
 //! value of a suggested call (`diagnostic::call::CallExpr::Duration`), which
 //! each host's syntax writes in its own form.
-//!
-//! spec: R8/joins#ordered-joins
 
 /// The unit of a duration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

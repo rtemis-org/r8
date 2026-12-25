@@ -1,6 +1,6 @@
 """The check of the exceptions that R8's module raises during the tests.
 
-Rule `core-decides-host-converts`: an exception that a function or a method of
+The Rust core words every refusal: an exception that a function or a method of
 `rtemis.r8._core` raises is an `R8Error` whose `code` is the core's code of
 the refusal, and whose text the core words. Python's monitoring of execution
 (`sys.monitoring`) watches each call of the module's functions, its type
@@ -12,7 +12,6 @@ numbers and the quoted names of its first line written `N`, `"x"`, and
 `` `x` ``, with its test. The session fails at its end with each one that
 `conditions-without-code.tsv` does not list. The list only shrinks
 (`just check-host-wording` in r8), and it is empty at the release of 0.7.0.
-spec: R8/cleanup#the-check-of-conditions-in-the-tests
 
 The session also writes the report of the runner of the conformance corpus
 (`test_corpus.py`): one line of JSON for each case, its suite, `id`, `op`, and

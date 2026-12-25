@@ -2,8 +2,6 @@
 //! its `.onLoad()`, its roxygen, the functions whose bodies are in Rust, and
 //! the R declarations that `r8document_rust()` renders from compiled exports.
 //! R raises each of them, and each names R's files and hooks in R's words.
-//!
-//! spec: R8/cleanup#typed-messages
 
 use super::super::one_line;
 use super::{GivenName, Message, messages};
@@ -167,7 +165,6 @@ messages! {
     /// that R's rule text reads back to no rule, so that R's source of the
     /// declaration is refused ([`crate::ir::check_r_source`],
     /// [`crate::rules::text::source_in`]).
-    /// spec: R8/cleanup#the-r-source-that-the-core-writes
     RuleNotWritable = "rule_not_writable" {
         /// The type's qualified name, where the refusal names the type.
         q: Option<String>,
@@ -191,7 +188,6 @@ messages! {
     /// A default of a declaration that R's generator writes has no R source:
     /// no R literal, or a literal that R does not evaluate or that R8 reads
     /// back as another value ([`crate::ir::source::r::default_source`]).
-    /// spec: R8/cleanup#the-r-source-that-the-core-writes
     DefaultNotWritable = "default_not_writable" {
         /// The qualified name of the type or the function, where the caller
         /// names one.
@@ -225,7 +221,6 @@ messages! {
 
     /// An extension of a field of a declaration that R's generator writes has
     /// no R literal ([`crate::ir::source::r::field_source`]).
-    /// spec: R8/cleanup#the-r-source-that-the-core-writes
     ExtensionNotWritable = "extension_not_writable" {
         /// The qualified name of the type, where the caller names one.
         q: Option<String>,
@@ -246,7 +241,6 @@ messages! {
 
     /// A table type of the compiled exports, which R's generator does not
     /// write ([`crate::ir::source::r::document_source`]).
-    /// spec: R8/cleanup#the-r-source-that-the-core-writes
     TableTypeNotWritable = "table_type_not_writable" {
         /// The qualified name of the table type.
         q: String,
@@ -322,7 +316,7 @@ messages! {
     /// The body of a function given to `new_function()` dispatches itself: it
     /// calls `UseMethod()`, which returns to the function's caller and past
     /// the check of the result, or `standardGeneric()`, which runs in the body
-    /// of its generic alone. spec: R8/class-system#typed-functions
+    /// of its generic alone.
     FunctionBodyDispatches = "function_body_dispatches" {
         /// The function's qualified name.
         qname: String,
@@ -380,7 +374,6 @@ messages! {
     /// A function given to `new_function()` uses `return` where the check of its
     /// value does not see it: other than as the function of a call in the body, or
     /// in the default of a parameter.
-    /// spec: R8/class-system#guarantees
     FunctionReturnUnchecked = "function_return_unchecked" {
         /// The function's qualified name.
         qname: String,
@@ -739,7 +732,6 @@ impl ImplDiffering {
 /// traits' declarations, one line each, which the core compares
 /// ([`crate::exports::check_signatures()`],
 /// [`crate::impl_signature::check_members()`]) and a host's binding gives.
-/// spec: R8/class-system#signatures-of-impls-in-rust
 #[derive(Debug, Clone, PartialEq)]
 pub struct ImplSignaturesDiffer {
     /// The package.
@@ -841,7 +833,6 @@ pub struct FunctionDiffering {
 /// A package's functions whose bodies are in Rust and differ from its
 /// compiled exports, one line each, which the core decides
 /// ([`crate::exports::function_differences()`]) and a host's binding gives.
-/// spec: R8/class-system#typed-functions
 #[derive(Debug, Clone, PartialEq)]
 pub struct FunctionSignaturesDiffer {
     /// The package.
@@ -950,7 +941,6 @@ impl Message for FunctionSignaturesDiffer {
 /// each declaration alone cannot see, one line each: its message in the
 /// host's syntax, its code, its namespace, and its path
 /// ([`crate::registry::Registry::check_namespaces_with()`]).
-/// spec: R8/class-system#inheritance
 #[derive(Debug, Clone, PartialEq)]
 pub struct PackageDeclarationsDisagree {
     /// The package.

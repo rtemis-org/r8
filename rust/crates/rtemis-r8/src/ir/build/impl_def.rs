@@ -1,6 +1,5 @@
 //! The builder of an impl: the call that declares it, `impl()` or
 //! `implement()` in R, to the declaration and what the host binds.
-//! spec: R8/class-system#traits-equality-and-conformance-in-r
 
 use super::function::{BuiltDeclaration, DeclarationDiagnostic, Instruction, NamespaceSpec};
 use super::implement::check_table_method;
@@ -118,7 +117,6 @@ pub struct ImplObserved {
 /// existing generic: an impl leaves such a method out, since another would
 /// replace it for every caller. Every other method of the trait has a default.
 /// The registry checks the declaration as a whole.
-/// spec: R8/class-system#traits-equality-and-conformance-in-r
 pub fn impl_def(
     spec: ImplSpec,
     lookup: &dyn TypeLookup,

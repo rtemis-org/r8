@@ -10,7 +10,6 @@
 # value's document. The crate reads the same tags as the facts of R's view, so
 # a case that passes in both states that R's objects report those facts. A
 # source package has no corpus, so the test skips outside the repository.
-# spec: R8/class-system#validation
 
 # The R field type of an IR field type, for the kinds that the suites declare.
 # `na` states that the type admits `NA`: the IR's option of an atomic type, or

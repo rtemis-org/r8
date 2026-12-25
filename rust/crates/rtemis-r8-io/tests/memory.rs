@@ -1,6 +1,6 @@
 //! The memory of a read: the bound of the rows, the needs that a read states
 //! before each allocation, the columns reserved once, and the refusal
-//! `read_memory`. spec: R8/io#memory
+//! `read_memory`.
 
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::memory::{MemoryLimit, MemoryRefusal};

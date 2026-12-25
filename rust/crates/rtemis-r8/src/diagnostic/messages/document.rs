@@ -1,6 +1,4 @@
 //! The messages of the read of a document of values.
-//!
-//! spec: R8/cleanup#typed-messages
 
 use super::super::one_line;
 use super::{Fact, FactError, FactSource, Message, same_lengths};
@@ -10,7 +8,7 @@ use crate::problem::Syntax;
 
 /// A document names types that no loaded package declares
 /// (`document_types_unregistered`, kind `value`), with the host's facts of
-/// each namespace. spec: R8/class-system#trait-typed-fields
+/// each namespace.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DocumentTypesUnregistered {
     /// The qualified names of the types, in the document's order.

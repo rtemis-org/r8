@@ -8,7 +8,7 @@
 //! means over one column, in the order of their first use, and puts each
 //! column in a pass with the next columns of its kind and `skip`. The first
 //! use of a column runs its pass, which gives the parts of every column of
-//! the pass; a part stays until its last use. spec: R8/raven#summaries
+//! the pass; a part stays until its last use.
 
 use std::cell::RefCell;
 use std::collections::HashMap;

@@ -14,7 +14,6 @@
 //! `.result` is the function's value in a guarantee (`ensures`). In R,
 //! `val(x)` inside a rule is R's value of `x`, a constant, which R evaluates
 //! before the IR is built; the document's `val` is a path alone.
-//! spec: R8/class-system#rules
 
 use serde::de::{self, Deserializer};
 use serde::ser::{SerializeMap, SerializeSeq, Serializer};
@@ -35,7 +34,6 @@ pub use rtemis_r8_parser::Operator;
 /// outside a quantifier and shadowed inside one. One path has one value, so
 /// two paths are `==` exactly where their names are. The first name `.result`
 /// is the function's value in a guarantee ([`FieldPath::starts_at_result`]).
-/// spec: R8/class-system#rules
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct FieldPath(Box<[Box<str>]>);
 
@@ -109,7 +107,6 @@ impl FieldPath {
 /// as its kind, and a host's form keeps each kind as the host holds it.
 /// [`crate::rules::read()`] reads the host's form and refuses each form outside
 /// the dialect with its code and path.
-/// spec: R8/class-system#rules
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Logic {
     /// `null`.
@@ -141,7 +138,6 @@ impl Logic {
     /// 0, from the expression down: `[0]` is `sum(p)` in `sum(p) <= 1`, and
     /// `[1, 0]` the left operand of the condition of an `all()`; `None` where
     /// a position is past the operands or below a constant.
-    /// spec: R8/raven#checks
     pub fn at(&self, positions: &[usize]) -> Option<&Logic> {
         positions.iter().try_fold(self, |e, &i| match e {
             Logic::Call { args, .. } => args.get(i),
@@ -217,7 +213,6 @@ impl Logic {
 /// Writes a constant in R8's JSON form to a human-readable format, such as
 /// JSON text, an integer as `{"$integer": n}` and a double as a plain number
 /// in its shortest text, and in its kind to a host's form, such as R's lists.
-/// spec: R8/class-system#ir-document
 impl Serialize for Logic {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         match self {

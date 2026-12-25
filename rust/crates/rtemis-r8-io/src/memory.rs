@@ -26,8 +26,6 @@
 //! refusal `read_memory` ([`MemoryRefused`]); a need above half of it runs,
 //! with R8's message `memory_share` of the largest need of the three
 //! ([`ReadMemory::share()`]).
-//!
-//! spec: R8/io#memory
 
 use rtemis_r8::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
 use rtemis_r8::memory::{self as core, MemoryLimit, MemoryRefusal, MemoryShare, Need, Reading};

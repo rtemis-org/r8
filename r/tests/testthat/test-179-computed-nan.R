@@ -7,7 +7,6 @@
 # missing operand is missing, and of a `NaN` operand, or without a real value
 # such as `Inf - Inf`, is `NaN`; an aggregate without `na.rm` is missing where
 # a cell is missing, and `NaN` where none is and one is `NaN`.
-# spec: R8/raven#summaries
 
 # The kind of each cell: "NA", "NaN", or "value".
 kinds <- function(x) {

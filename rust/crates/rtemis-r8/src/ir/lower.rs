@@ -8,7 +8,6 @@
 //! `option()` field's default, `sensitive`, and a description.
 //! [`check_extends`] checks a lowered child against the parent:
 //! the inherited members equal the parent's, up to those changes.
-//! spec: R8/class-system#inheritance
 
 use super::check::DeclError;
 use super::decl::{FieldDef, RuleDef, StructDef, VariantKind};
@@ -42,7 +41,6 @@ pub struct InheritedChange {
 /// are `extends_unknown`, an enum or a table is `extends_not_struct`, and a
 /// struct that `lookup` holds as stale, whose child would be stale as well, is
 /// `type_stale_declaration`, each at `/extends`.
-/// spec: R8/class-system#inheritance
 pub fn find_parent<'a>(
     parent: &str,
     lookup: &'a dyn TypeLookup,
@@ -539,7 +537,6 @@ fn start_name(a: &Applied, lookup: &dyn TypeLookup) -> String {
 /// required field is checked at each construction alone. A rule whose
 /// fields hold no value in the defaults, such as a computed field before
 /// resolution, holds, as it holds at a construction.
-/// spec: R8/class-system#declaration-checks
 pub fn check_defaults(
     s: &StructDef,
     name: &QualifiedName,

@@ -2,7 +2,6 @@
 //! does not hold; a column of no kind that R8 holds; and more rows than a
 //! table has. The host gives the facts, and [`Refused::form()`] words the
 //! problem in the host's syntax.
-//! spec: R8/raven#values
 
 use super::join::MAX_ROWS;
 use crate::access::Form;

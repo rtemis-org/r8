@@ -1,7 +1,6 @@
 //! The types of what R8's functions give: the changes of a dry run, the record
 //! of an error, the reports of a check and of a file, the columns of a table,
 //! the settings, and the styles of text.
-//! spec: R8/class-system#values-in-r
 
 use std::collections::BTreeMap;
 
@@ -201,7 +200,7 @@ fn report(own: &mut Own) {
 }
 
 /// The reports of a file: what R8 reports of its columns and rows, and what
-/// does not read. spec: R8/io#the-package
+/// does not read.
 fn file_report(own: &mut Own) {
     own.put_type(table(
         "Unread",
@@ -354,7 +353,6 @@ fn style(own: &mut Own) {
 }
 
 /// The record of an error or a warning.
-/// spec: R8/class-system#declaring-types-in-r
 fn diagnostic(own: &mut Own) {
     // A size of an object, which passes R8's integers for a long vector.
     let size = || number(0.0, None, true);
@@ -520,7 +518,7 @@ fn changes(own: &mut Own) {
     ));
 }
 
-/// What a join would give. spec: R8/joins#ordered-joins
+/// What a join would give.
 fn join_changes(own: &mut Own) {
     own.put_struct(structure(
         "OrderedJoinChanges",

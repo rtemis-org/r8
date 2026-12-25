@@ -11,8 +11,6 @@
 //! A struct, an enum value, a map, a table, and an open factor have the shape
 //! of their JSON form, in dictionaries and lists, whose leaves are Python's
 //! own objects.
-//!
-//! spec: R8/python#forms
 
 use std::ffi::CStr;
 
@@ -225,7 +223,6 @@ pub fn capture(x: &Bound<'_, PyAny>) -> Result<Node, Refused> {
 /// Why a value is not captured: an exception that Python raised, or the
 /// refusal of an object, the problem of its form at the segments of its path,
 /// which R8 raises as a value's problem ([`ValueError::of_form`]).
-/// spec: R8/cleanup#pythons-refusals
 pub enum Refused {
     /// An exception that Python raised.
     Python(PyErr),

@@ -49,8 +49,6 @@ use crate::signature;
 /// # }
 /// # fn main() {}
 /// ```
-///
-/// spec: R8/class-system#one-line-text
 #[methods(trait = "R8::Display", dyn)]
 pub trait Display {
     /// The text, Rust's `{:#}`.

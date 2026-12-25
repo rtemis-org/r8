@@ -7,7 +7,6 @@
 # its rules reads columns that it has: an operation that gives a raven of such a
 # table leaves the rule, and a message of the class `r8_rules` names it. The
 # raven keeps the other rules and the types of the columns.
-# spec: R8/class-system#a-tables-own-rules
 
 Visit <- declare_in("absent1", {
   new_table_type(

@@ -20,8 +20,6 @@
 //! type. Any other parameter takes the cells of a computed double column, and
 //! the result is of that column's type, `double(infinite = true, nan =
 //! true, na = true)`: the suggestion names each of them to check.
-//!
-//! spec: R8/raven#summaries
 
 use super::call::{field_type, typed_function};
 use super::{Condition, Severity, StateKind, Suggestion};
@@ -187,7 +185,6 @@ impl Condition for CalcHostFunction {
     }
     /// The function named in the words of the host `s` ([`Syntax::host`]):
     /// `is a function written in R` in R.
-    /// spec: R8/class-system#validation-messages
     fn headline(&self, s: &dyn Syntax) -> String {
         format!(
             "`{}`: calc() cannot call `{}()`, a function written in {}. It calls its own functions, such as `mean()`, and functions made with new_function().",

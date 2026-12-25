@@ -15,7 +15,6 @@
 # `Rscript bench/convert.R <library of R8>`; without an argument, R's library
 # path gives R8.
 # `SCALE=0.01` runs every case at a hundredth of its size.
-# spec: R8/class-system#resolution-and-standard-traits-in-r
 
 at <- commandArgs(TRUE)
 suppressPackageStartupMessages(

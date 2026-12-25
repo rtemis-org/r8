@@ -7,7 +7,6 @@
 //! writes in its own language. A declaration that a builder or the registry
 //! refuses is an error of this module, and panics where the first registry is
 //! made.
-//! spec: R8/class-system#registry
 
 use std::sync::{Arc, LazyLock};
 
@@ -31,7 +30,6 @@ pub(super) const NAMESPACE: &str = "R8";
 
 /// `() -> declarations`: R8's own namespace, built once, which every registry
 /// shares until a declaration changes its own copy.
-/// spec: R8/class-system#registry
 pub(super) fn base() -> &'static Arc<Snapshot> {
     static BASE: LazyLock<Arc<Snapshot>> = LazyLock::new(|| {
         let mut own = Own::default();

@@ -1,7 +1,6 @@
 //! The lowering of the forms of a document to the typed IR, each default
 //! read by its type ([`Literal::from_tree`]) against the lookup of the
 //! lowering ([`super::read_document`], [`super::Mirrored::from_form`]).
-//! spec: R8/class-system#ir-document
 
 use std::collections::BTreeMap;
 
@@ -123,7 +122,6 @@ impl Lower<'_> {
     /// The rules of `rules`, of the scope at `path` (`{path}/rules`), each
     /// expression read by [`crate::rules::read()`]: a form outside the dialect
     /// is a problem at its JSON Pointer, and the expression reads as `null`.
-    /// spec: R8/class-system#rules
     fn rules(&mut self, rules: Vec<RuleForm>, path: &str) -> Vec<RuleDef> {
         self.rules_at(rules, path, "rules")
     }
@@ -222,7 +220,6 @@ impl Lower<'_> {
     /// The literals of the extensions `m` of the declaration at `path`. A
     /// value without a literal is `extension_value_invalid` at its place
     /// within `{path}/extensions`, and the extension is left out.
-    /// spec: R8/class-system#free-form-values
     fn extensions(&mut self, m: Extensions, path: &str) -> BTreeMap<String, Literal> {
         let mut out = BTreeMap::new();
         for (key, value) in m {

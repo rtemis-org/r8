@@ -8,7 +8,6 @@
 //! line's depth. The core holds a line as its depth and spans, without the
 //! indentation. [`text_to_r`] and [`text_from_r`] convert between the two,
 //! from characters at the R side to UTF-8 strings at the Rust side.
-//! spec: R8/class-system#text-output
 
 use std::collections::HashSet;
 
@@ -187,7 +186,6 @@ fn display_set(types: &Robj) -> Result<HashSet<String>> {
 /// in `lines`, one string (`TextForm::Line`), which `display` has checked. The
 /// first error goes to `failure`, and every later value takes the core's
 /// text, as does a value of another declaration.
-/// spec: R8/class-system#one-line-text
 fn display_text<'f, 'a>(
     shown: &'f HashSet<String>,
     lines: &'f HashSet<String>,
@@ -336,7 +334,7 @@ fn declarations_of(xs: SEXP) -> Result<(std::sync::Arc<rtemis_r8::compiled::Snap
 /// (`rtemis_r8::layout::layout_line()`), for the Received line of a
 /// refusal: in ASCII, in `RECEIVED_WIDTH` columns, read under the
 /// declarations it was made under, and `None` where its fields do not read.
-/// The error path calls no impl of the type. spec: R8/class-system#one-line-text
+/// The error path calls no impl of the type.
 pub(crate) fn received_line(xs: SEXP, type_name: &str) -> Option<String> {
     let q = QualifiedName::parse(type_name).ok()?;
     let docs = declarations_of(xs).ok()?.0;
@@ -355,7 +353,6 @@ pub(crate) fn received_line(xs: SEXP, type_name: &str) -> Option<String> {
 /// where the core finds it one string without a line break
 /// (`rtemis_r8::layout::line_result()`), or the refusal
 /// `format_line_result`, of class `r8_refused`.
-/// spec: R8/class-system#one-line-text
 ///
 /// @param text The impl's result.
 /// @param type_name Character: The type or class whose impl gave it.
@@ -392,7 +389,6 @@ fn read_under<T>(other: bool, mut f: impl FnMut() -> T) -> Result<T> {
 /// uncut (`crate::format::declaration_line()`); for another object, the first
 /// line of its layout as a field without a name (`integer[3] 1 2 3`), with at
 /// most `LISTED` items.
-/// spec: R8/class-system#one-line-text
 ///
 /// @param x An R object.
 /// @param line_types Character: The qualified names of the types whose
@@ -474,7 +470,6 @@ fn r8_format_line(
 
 /// One line -> one markdown code span (`rtemis_r8::text::markdown_code_span()`),
 /// for a value's one-line text in inline code.
-/// spec: R8/class-system#text-output
 ///
 /// @param line Character: One line.
 /// @return Character: One string.
@@ -672,7 +667,6 @@ impl<'a> Record<'a, RView<'a>> for ListRecord {
 
 /// The text of a class name for a header, every character kept: the encoders
 /// write its control characters escaped (`rtemis_r8::text::escape_controls()`).
-/// spec: R8/class-system#text-output
 fn class_label(x: SEXP) -> String {
     strings(attr(x, sym_class()))
         .into_iter()

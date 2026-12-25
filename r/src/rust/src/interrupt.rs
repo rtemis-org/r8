@@ -118,7 +118,6 @@ impl CallState {
 /// state as it passes. The long walk runs inside R8's protection, which holds
 /// a jump out of the walk itself, and with the hook of the user's interrupt;
 /// a walk that the held jump ends returns [`walk_ended()`].
-/// spec: R8/class-system#c-interface
 pub(crate) fn interruptible_if<T>(long: bool, f: impl FnOnce() -> Result<T>) -> Result<T> {
     let state = CallState::now();
     if !long {

@@ -2,8 +2,6 @@
 //! ([`FactsDropped`], `facts_dropped`): the unit, the description, `of`, and
 //! the source name of a column whose vector the call replaces, and `of` of a
 //! column that names a replaced one.
-//!
-//! spec: R8/class-system#writes
 
 use crate::diagnostic::call::{CallExpr, call, reference, suggested};
 use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion};

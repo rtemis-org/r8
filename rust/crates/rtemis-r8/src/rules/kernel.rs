@@ -31,7 +31,6 @@
 //! over its result once more ([`checked`]). A quotient whose divisor is zero,
 //! an error of its row, marks its value, and a block with one goes to the
 //! evaluation by blocks, which reports the error.
-//! spec: R8/raven#summaries
 
 use super::calc::NonFinite;
 use super::compile::{Expr, Op};

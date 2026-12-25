@@ -4,7 +4,6 @@
 //! `from_document_in()`) and checked once (`check_in()`).
 //! `rtemis_r8_api::Buffer<f64>` is measured through R, which resolves the data
 //! symbols of `rtemis-r8-api`, such as `R_NilValue`, when it loads the code.
-//! spec: R8/cleanup#the-cost-program-of-fieldvalue
 
 use std::sync::Arc;
 

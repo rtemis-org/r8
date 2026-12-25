@@ -1,10 +1,10 @@
 //! Declaration checks over one IR document.
 //!
 //! [`check_document`] reports every problem a document holds on its own:
-//! names, duplicates, versions, and the shape of each field type. Checks that
-//! need other documents (an impl's trait, the fields of `type_table(of = S)`, the
-//! tag members of the traits a type implements) run when the registry holds
-//! every declaration, and the rule dialect is checked in M1.
+//! names, duplicates, versions, the shape of each field type, and the rules.
+//! Checks that need other documents (an impl's trait, the fields of
+//! `type_table(of = S)`, the tag members of the traits a type implements) run
+//! when the registry holds every declaration.
 
 use std::collections::HashSet;
 
@@ -30,12 +30,10 @@ pub struct DeclError {
     /// The fault of a rule's expression, which words the message in a host's
     /// syntax; `None` for another problem. Private to the crate with `kind`,
     /// so that code outside it cannot clear both.
-    /// spec: R8/class-system#validation-messages
     pub(crate) fault: Option<Box<crate::rules::Fault>>,
     /// The typed problem, whose code and sentence the problem holds; `None`
     /// for a rule's fault. Every constructor sets the fault or the kind, so
     /// [`DeclError::message_in`] words each problem from one of them.
-    /// spec: R8/cleanup#typed-messages
     pub(crate) kind: Option<Box<DeclErrorKind>>,
     /// The names of the variant, the field, the column, or the parameter that
     /// `path` is in, outermost first, which the message in R's syntax states;
@@ -92,7 +90,6 @@ impl DeclError {
     /// as serde_json's error with its line and column in the text. A host's
     /// reader of its own objects gives the same code at the member that does
     /// not read ([`crate::semi_structured::host_extensions`]).
-    /// spec: R8/class-system#ir-document
     pub fn not_read(why: impl std::fmt::Display) -> DeclError {
         DeclError::of_kind(
             String::new(),
@@ -107,7 +104,6 @@ impl DeclError {
     /// its place: `field_type`, `field_default`, `column_position`,
     /// `variant_declaration`, or `declaration_argument`, and its sentence in
     /// the host's syntax ([`DeclError::message_in`]).
-    /// spec: R8/cleanup#typed-messages
     #[doc(hidden)]
     pub fn of_build(path: impl Into<String>, e: super::build::BuildError) -> DeclError {
         DeclError::of_kind(
@@ -141,7 +137,6 @@ impl DeclError {
     /// A name at `path` of a declaration read from a host's objects that is
     /// outside the grammar of its names: `column_name` for a column,
     /// `name_reserved` for a reserved word, and `name_pattern` otherwise.
-    /// spec: R8/cleanup#typed-messages
     #[doc(hidden)]
     pub fn of_name(path: impl Into<String>, e: crate::name::NameError) -> DeclError {
         DeclError::of_kind(path, K::Name { error: e })
@@ -150,7 +145,6 @@ impl DeclError {
     /// `declaration_not_read` at `path`: a member of a declaration read
     /// from a host's objects that is no form of the IR, as the host's reader
     /// states it in `why`.
-    /// spec: R8/class-system#ir-document
     #[doc(hidden)]
     pub fn not_read_at(path: impl Into<String>, why: impl std::fmt::Display) -> DeclError {
         DeclError::of_kind(
@@ -164,7 +158,6 @@ impl DeclError {
     /// `(path, name, error) -> DeclError`: `default_invalid` for the default at
     /// `path` of the field, the parameter, or the column `name`, which the check
     /// of a value refuses with `error`, at the place of the problem within it.
-    /// spec: R8/class-system#typed-literals
     #[doc(hidden)]
     pub fn default_refused(path: &str, name: &str, error: crate::validate::ValueError) -> Self {
         DeclError::of_kind(
@@ -254,7 +247,6 @@ impl DeclError {
     /// `default_invalid` at `path`: the default of the field or the
     /// parameter `name` is of a host's class, the type `ty`, whose objects no
     /// declaration holds.
-    /// spec: R8/class-system#typed-literals
     #[doc(hidden)]
     pub fn default_host_class(path: &str, name: &str, ty: &FieldType) -> DeclError {
         let ty = super::decl_error::host_class_text(ty);
@@ -372,7 +364,7 @@ impl std::fmt::Display for DeclError {
 /// a message, `message [code at path]`, or `message [code]` for an empty
 /// path. The one writer of such a line: [`problem_lines`], the message of
 /// `declaration_failed`, and [`DeclError`]'s `Display` write each problem
-/// through it. spec: R8/cleanup#typed-messages
+/// through it.
 pub fn problem_line(message: &str, code: &str, path: &str) -> String {
     if path.is_empty() {
         format!("{message} [{code}]")
@@ -602,7 +594,7 @@ pub(crate) fn problem_rows(
 /// [`problem_line`] each, every message in the syntax `s`
 /// ([`DeclError::message_in`]). A host that raises the first problem's code
 /// states every problem in its message through it, such as Python's refusal
-/// of IR documents. spec: R8/cleanup#pythons-refusals
+/// of IR documents.
 pub fn problem_lines(errors: &[DeclError], s: &dyn crate::problem::Syntax) -> String {
     errors
         .iter()
@@ -616,7 +608,6 @@ pub fn problem_lines(errors: &[DeclError], s: &dyn crate::problem::Syntax) -> St
 /// deeper than [`crate::rules::MAX_EXPRESSION_DEPTH`], which ends the check; two rules of one ID; a
 /// rule without an ID that repeats an earlier one; and a blank description. The
 /// rules of a declaration and the rules of a table value share it.
-/// spec: R8/class-system#declaration-checks
 pub fn rule_set(rules: &[RuleDef], path: &str) -> Vec<(usize, DeclError)> {
     let mut out = Vec::new();
     let mut report =
@@ -1068,7 +1059,7 @@ impl Checker<'_> {
             }
             FieldType::Character(c) => self.pattern(c.pattern_text(), path),
             // A factor has at least one level, each distinct: a type of no
-            // levels admits no cell. spec: R8/class-system#declaration-checks
+            // levels admits no cell.
             FieldType::Factor { levels, .. } => {
                 if levels.is_empty() {
                     self.report(path, K::FactorNoLevels);
@@ -1083,7 +1074,6 @@ impl Checker<'_> {
             }
             // A stated zone is a name of the bundled IANA database, spelled
             // as it spells it; an unset zone is the member absent.
-            // spec: R8/class-system#declaration-checks
             FieldType::Posixct { zone: Some(z), .. } => {
                 if !crate::zone::is_known(z) {
                     self.report(
@@ -1254,7 +1244,6 @@ impl Checker<'_> {
 
     /// A parameter's name: a syntactic R name other than `.result`, the name
     /// of the function's value in `ensures`, or `...`.
-    /// spec: R8/class-system#guarantees
     fn param_name(&mut self, name: &str, path: &str) {
         if name == super::logic::RESULT {
             self.report(path, K::ParamNameResult);
@@ -1369,7 +1358,7 @@ impl Checker<'_> {
             );
         }
         // No call of a method checks a guarantee, so a method that states one is
-        // refused. spec: R8/class-system#guarantees
+        // refused.
         if !m.ensures.is_empty() {
             self.report(
                 &format!("{path}/ensures"),
@@ -1384,7 +1373,6 @@ impl Checker<'_> {
     /// (`dots_last`), and the count of its positional parameters, below the
     /// count of its parameters other than `...` (`positional_count`), so that
     /// at least one parameter matches an argument by its name alone.
-    /// spec: R8/class-system#keyword-only-parameters
     fn positional(&mut self, params: &[ParamDef], positional: Option<usize>, path: &str) {
         let last = params.len().saturating_sub(1);
         for (i, p) in params.iter().enumerate() {
@@ -1437,7 +1425,6 @@ impl Checker<'_> {
     /// a field, a parameter, and a return type (`host_class_field_type`), with
     /// that field type as the suggestion, so that a declaration document of
     /// any writer is refused; whether it reported.
-    /// spec: R8/class-system#host-classes
     fn host_class_field_type(&mut self, t: &FieldType, path: &str) -> bool {
         let FieldType::HostClass {
             host,
@@ -1468,7 +1455,7 @@ impl Checker<'_> {
     /// (`param_verbosity`): of an integer type that admits whole doubles and
     /// whose smallest value is at least 0, `type_integer(min = 0L,
     /// whole_doubles = TRUE)`, so that a host reads its value as a count
-    /// before any message of the call. spec: R8/class-system#typed-functions
+    /// before any message of the call.
     fn verbosity(&mut self, p: &ParamDef, path: &str) {
         let counts = match p.ty() {
             Some(FieldType::Integer(t)) => t.whole_doubles && t.min.is_some_and(|m| m >= 0),
@@ -1550,7 +1537,6 @@ impl Checker<'_> {
     /// description, at a type that is no option, and, for a parameter
     /// without a type, an expression of a host's language (`host_default`).
     /// An option of a type other than a scalar takes `null` alone.
-    /// spec: R8/class-system#parameters
     fn param_defaults(&mut self, q: &super::decl::Param, path: &str) {
         let kinds: Vec<&'static str> = [
             (q.default.is_some(), "default"),
@@ -1616,7 +1602,6 @@ impl Checker<'_> {
     /// a field and at a parameter alike: `null` is a value of the option, which
     /// a document writes for the absent value, and one omitted takes the
     /// default. Gives whether the default is refused.
-    /// spec: R8/class-system#declaration-checks
     fn option_default(
         &mut self,
         name: &str,
@@ -1869,7 +1854,6 @@ impl Checker<'_> {
     /// `path`, whose typed parameters are `scope` and whose value is of the type
     /// `result`, which it states where it has guarantees: a set of rules of its
     /// own, whose IDs may repeat those of `rules`.
-    /// spec: R8/class-system#guarantees
     fn ensures(
         &mut self,
         ensures: &[RuleDef],
@@ -1897,7 +1881,6 @@ impl Checker<'_> {
     /// expressions, which are returned: an invariant that does not read
     /// `.result`, and a value of an argument that a call does not keep from its
     /// entry ([`crate::rules::KeptPart`]).
-    /// spec: R8/class-system#guarantees
     fn guarantee(
         &mut self,
         r: &RuleDef,
@@ -2083,7 +2066,6 @@ pub fn is_nominal(t: &FieldType) -> bool {
 /// The type that a column, a matrix, and an array refuse, and where positions
 /// are held, after "must not have the type" or "must not have elements of the
 /// type".
-/// spec: R8/class-system#positions-held-as-data
 pub(crate) const POSITION_COLUMN: &str =
     "`type_position()`; hold positions in a struct field of `type_vec(type_position())`";
 
@@ -2102,7 +2084,6 @@ pub(super) fn is_position(ty: &FieldType) -> bool {
 /// none. A column of `type_factor_open()` holds, in each value, the levels of
 /// that value's vector, and a bind combines them. An option of a factor type,
 /// `optional()`, is an absent factor, which no column holds.
-/// spec: R8/class-system#declaration-checks
 pub fn is_column_type(ty: &FieldType) -> bool {
     let atomic = |t: &FieldType| t.is_scalar() && !matches!(t, FieldType::Position);
     match ty {
@@ -2115,7 +2096,6 @@ pub fn is_column_type(ty: &FieldType) -> bool {
 /// ([`crate::metadata::TableMetadata`]): a type of [`is_column_type`] that
 /// passes the checks of a field's type, such as a factor's levels, at least
 /// one and each distinct, and a zone's name; each path relative to the type.
-/// spec: R8/class-system#table-metadata
 pub fn check_column_type(ty: &FieldType) -> Vec<DeclError> {
     if is_position(ty) {
         return vec![DeclError::of_kind(
@@ -2334,7 +2314,6 @@ pub(crate) fn param_default_error(path: &str, name: &str) -> DeclError {
 /// `path` of the extension `key`, which is no value of
 /// `type_semi_structured()`, at the place of the problem `error` within it, such
 /// as a document's number without a literal or a host's value of a class.
-/// spec: R8/class-system#free-form-values
 pub(crate) fn extension_value_invalid_error(
     path: &str,
     key: &str,
@@ -2443,7 +2422,6 @@ impl RSourceRefusal {
 /// is the declaration's check's, and its problems are left out.
 /// `r8document_rust()` raises the first before it writes R's source; the
 /// declaration reads from its record.
-/// spec: R8/cleanup#the-r-source-that-the-core-writes
 pub fn check_r_source(doc: &IrDocument) -> Vec<RSourceRefusal> {
     use crate::diagnostic::messages::r_package::{RuleConstantUnspellable, RuleNotWritable};
     let mut out = Vec::new();
@@ -2587,7 +2565,6 @@ fn has_errors_at(errors: &[DeclError], path: &str) -> bool {
 /// declared at `path` (`call::check_param_defaults()`), where `errors`
 /// holds no problem of the trait. A method of an impl takes its trait's
 /// defaults (`method_default`), so the trait's check covers each impl.
-/// spec: R8/class-system#declaration-checks
 pub fn trait_defaults(
     t: &TraitDef,
     path: &str,

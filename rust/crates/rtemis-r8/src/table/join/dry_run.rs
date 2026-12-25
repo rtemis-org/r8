@@ -14,8 +14,6 @@
 //! The dry run of an as-of or an overlap join also states its ordered match
 //! and the rows that match no row for a missing ordered value
 //! ([`OrderedChanges`]).
-//!
-//! spec: R8/joins#the-dry-run
 
 use super::ordered::{MaxDistance, MissingEndpoints, Shape, ShapeKind, condition};
 use super::{Matched, Ordered, Relationship, Side, Source, kernel};
@@ -134,7 +132,6 @@ pub struct JoinChanges {
 /// The ordered match of an as-of or an overlap join, which the dry run
 /// states beside its keys: the columns, the match as the plan labels it, and
 /// the rows of each table that match no row for a missing value.
-/// spec: R8/joins#ordered-joins
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OrderedChanges {
     /// The ordered columns of `x`: the as-of column, the point, or the start
@@ -159,7 +156,6 @@ pub struct OrderedChanges {
 
 /// The description of the result of the join `call` of `x`, of the type
 /// `x_type`, a qualified name, and `y`, which `m` matched.
-/// spec: R8/joins#the-dry-run
 pub(super) fn describe<'a, A: Access<'a>>(
     m: Matched<'_, 'a, A>,
     (x, x_def, x_type): (A, &TableDef, &str),

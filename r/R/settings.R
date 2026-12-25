@@ -8,7 +8,6 @@
 # and R's sources of each, in order (rtemis_r8::settings); the binding reads
 # the sources (src/rust/src/settings.rs), the environment variables once, as R8
 # loads (`r8_read_environment()`).
-# spec: R8/class-system#settings
 
 # %% r8setting ----
 #' R8's settings

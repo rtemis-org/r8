@@ -4,7 +4,6 @@
 
 # The messages of a value that does not satisfy its type: the subject in R syntax, the requirement, the value
 # found, the nearest name, hints for R objects, and the header.
-# spec: R8/class-system#validation-messages
 
 test_that("a constraint names the field in R, the requirement, and the value found", {
   declare_in("msgform", {
@@ -585,8 +584,8 @@ test_that("options(r8.show_values = FALSE) hides an object's text and a pivot's 
   expect_error(r8from_json(P, twice), "members 2 and 3 of an object")
 })
 
-# What holds in 0.7.0: step 5 of rust-tables refuses the loss of a mark. The whole
-# refusal hides the cells, those that a rule of the table's own reads included.
+# The whole refusal hides the cells, those that a rule of the table's own reads
+# included.
 test_that("a table with a sensitive column shows no cell in the refusal of its conversion", {
   t <- declare_in("tableconvert", {
     labs <- function(name, sensitive) {
@@ -630,7 +629,6 @@ test_that("a table with a sensitive column shows no cell in the refusal of its c
   }
 })
 
-# What holds in 0.7.0: step 5 of rust-tables gives each result the mark.
 test_that("a result of the type keeps a column's mark, and a raven holds none", {
   Labs <- declare_in(
     "tablemark",

@@ -159,7 +159,6 @@ fn from_json(v: &Value) -> Robj {
 /// functions build them (`irser`). Each number where no declared type decides
 /// its kind reads in R8's JSON form, a plain number as a double and
 /// `{"$integer": n}` as an integer, and is written in R's kinds.
-/// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
 ///
 /// @param json Character: The JSON text of an IR document.
 /// @return List: The document.
@@ -176,7 +175,6 @@ fn r8_ir_parse(json: crate::utf8::Utf8) -> Result<Robj> {
 /// number in R8's JSON form (a plain number is a double, `{"$integer": n}` an
 /// integer), or the record of the first refusal of the core's reader
 /// (`rtemis_r8::rules::read()`).
-/// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
 ///
 /// @param json Character: The JSON text of the expression.
 /// @return List: The expression, or an object of class `r8_refused`.
@@ -198,7 +196,6 @@ fn r8_logic_parse(json: crate::utf8::Utf8) -> Result<Robj> {
 /// Whether the IR documents `written` read to the declarations of `original`,
 /// as the core's `DocumentSet::reads_same()` compares them: the test of the
 /// corpus's round trips through jsonlite.
-/// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
 ///
 /// @param original Character: The texts of a set of IR documents.
 /// @param written Character: The texts of the same set, as a tool writes them.

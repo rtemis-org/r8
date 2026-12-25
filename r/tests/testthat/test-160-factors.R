@@ -7,7 +7,6 @@
 # ordered flag, and `na = TRUE` admits `NA` among the codes. Fields,
 # arguments, dispatched positions, and table columns of both, and the bind of
 # tables whose open columns hold different levels.
-# spec: R8/class-system#ir-document
 
 test_that("type_factor() states at least one level, each once", {
   e <- expect_error(type_factor(), class = "r8_error_factor_levels_missing")

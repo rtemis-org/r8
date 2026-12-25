@@ -3,8 +3,6 @@
 //! and the facts that it keeps, then the computed columns, each with its type
 //! and its unit ([`Summary`]). A host assembles the result of a run and the
 //! columns of a dry run from it.
-//!
-//! spec: R8/raven#summaries
 
 use crate::access::{Access, ColumnFacts, column_type};
 use crate::ir::{FieldType, TableDef};

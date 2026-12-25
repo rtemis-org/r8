@@ -1,7 +1,6 @@
 //! The calls of `impl()` and `implement()` that declare an impl, as R observes
 //! them, to the specification of the core's builder
 //! (`rtemis_r8::ir::build::impl_def()`), and what R binds for each.
-//! spec: R8/class-system#traits-equality-and-conformance-in-r
 
 use extendr_api::prelude::*;
 use extendr_ffi::{SEXP, SEXPTYPE};
@@ -133,7 +132,6 @@ fn impl_observed(x: SEXP) -> ImplObserved {
 /// `call -> what R binds`: declares the impl of a call of `impl()` or
 /// `implement()` (`rtemis_r8::ir::build::impl_def()`) and registers it with the
 /// claim of its namespace.
-/// spec: R8/class-system#traits-equality-and-conformance-in-r
 ///
 /// @param call List: The call, as `impl_call()` observes it.
 /// @param observe Function: What `impl_observer()` gives, called once, after

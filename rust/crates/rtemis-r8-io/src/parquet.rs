@@ -7,8 +7,6 @@
 //! whole numbers and of another scale as doubles. A file that holds a column of
 //! another type, or a nested or repeated column, is refused as it opens, with
 //! every such column named ([`ParquetError::Columns`]).
-//!
-//! spec: R8/io#parquet
 
 use std::fmt;
 use std::fs::File;
@@ -187,7 +185,6 @@ impl Parquet {
     /// does not read, a nested group, a repeated field, or a column of a type
     /// without an R8 kind (`of()`), is refused with every such column and the
     /// number of those that read ([`ParquetError::Columns`]).
-    /// spec: R8/io#parquet
     pub fn open(path: &str) -> Result<Parquet, ParquetError> {
         let file = File::open(path).map_err(|e| ParquetError::File(e.to_string()))?;
         let reader = SerializedFileReader::new(file)?;
@@ -280,7 +277,7 @@ impl Parquet {
     /// of values of its column chunks at the width of its physical type; the
     /// uncompressed bytes of the chunks of a column of byte arrays, whose pages
     /// its values hold; and the place of each cell, 8 bytes a row; with the
-    /// definition levels of one column, 2 bytes a row. spec: R8/io#memory
+    /// definition levels of one column, 2 bytes a row.
     pub fn stored_need(&self) -> Need {
         let meta = self.reader.metadata();
         let rows = self.rows();
@@ -344,7 +341,7 @@ impl Parquet {
                 }
             }
         }
-        // The columns, with the stored cells held. spec: R8/io#memory
+        // The columns, with the stored cells held.
         let texts = specs.iter().zip(&stocks).fold(0u64, |t, (spec, s)| {
             let reads_text = spec.keep_text
                 || matches!(

@@ -2,8 +2,8 @@
 # ::R8::
 # 2026- EDG rtemis.org
 
-# The check of the conditions that R8 signals during a run of the tests (rule
-# `core-decides-host-converts`): each error, warning, and message that a
+# The check of the conditions that R8 signals during a run of the tests, whose
+# texts the Rust core words: each error, warning, and message that a
 # function of R8 signals carries one of the codes that
 # `setup-conditions.R` passes, those of the core's catalog, and its text
 # begins with its record's headline and the code in brackets, as the core
@@ -27,10 +27,9 @@
 # `conditions-without-code.tsv` does not list, with its test. The list only
 # shrinks (`just check-host-wording` in r8), and it is empty at the release of
 # 0.7.0. `setup-conditions.R` starts the check where `R8_CHECK_CONDITIONS` is
-# `"true"`, as `just test` sets it. The check holds the rule
-# `tests-silence-messages` as well: the run fails with each message that no
-# handler of a test took, outside a capture of R's stream of messages.
-# spec: R8/cleanup#the-check-of-conditions-in-the-tests
+# `"true"`, as `just test` sets it. The check also finds the messages of a
+# test's own calls: the run fails with each message that no handler of a test
+# took, outside a capture of R's stream of messages.
 
 r8_signals <- new.env(parent = emptyenv())
 r8_signals$busy <- FALSE

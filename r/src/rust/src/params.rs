@@ -7,8 +7,6 @@
 //! code: the calls of type constructors, a `description` or `columns_of` that
 //! is no string, and a lookup of the functions that the expressions call,
 //! made once. The core decides each parameter and each refusal.
-//!
-//! spec: R8/class-system#parameters
 
 use extendr_api::prelude::*;
 use extendr_ffi::{
@@ -147,7 +145,7 @@ struct Reader {
     found: Vec<(String, SEXP)>,
     /// The functions that the expressions' `::` calls name, by that text
     /// (`qualified_name()`), each found once in a call, so that another binding of
-    /// the name is read by the next call. spec: R8/class-system#parameters
+    /// the name is read by the next call.
     qualified: Vec<([String; 3], SEXP)>,
     /// What R8 holds of each function met, by its address.
     known: Vec<(SEXP, Known)>,
@@ -396,7 +394,6 @@ impl Captured {
 /// type of every argument is evaluated once, that of an argument after a
 /// refused one included. The interrupt of an evaluation, a condition of R,
 /// ends the capture.
-/// spec: R8/class-system#parameters
 pub(crate) fn capture(
     x: SEXP,
     env: SEXP,
@@ -616,7 +613,7 @@ impl Argument<'_> {
     /// What the parameter `name` is given by the expression `e`. A call of a
     /// bare `arg` that finds another function than R8's is refused by the
     /// binding, whose refusal stands in the place of the core's at the
-    /// argument's path. spec: rule r8-words-in-r8-calls
+    /// argument's path.
     fn value(&mut self, name: &str, e: SEXP) -> ParamValue<RView<'static>> {
         let Some((f, k)) = self.r.arg_call(e) else {
             if is_call(e) && is_symbol(unsafe { CAR(e) }, "arg") {
@@ -655,7 +652,6 @@ impl Argument<'_> {
             // A parameter of `optional(T)` without a stated default takes
             // `NULL`, so that `arg(optional(T))` and `arg(optional(T), NULL)`
             // are one declaration. A host other than R states its default.
-            // spec: R8/class-system#parameters
             let whole = self
                 .objects
                 .ty
@@ -675,7 +671,6 @@ impl Argument<'_> {
     /// The type that the expression `e` gives. An S7 class becomes its host
     /// class, and an R8 type is registered. R8's words in it are R8's functions,
     /// and a refusal of one stands at the argument's path.
-    /// spec: rule r8-words-in-r8-calls
     fn ty(&mut self, mut e: SEXP) -> TypeSpec {
         let ns = unsafe { extendr_ffi::backports::get_closure_env(self.r.arg) };
         // A type constructor of R8 whose call holds no other call has no word to find.
@@ -960,7 +955,6 @@ pub(crate) fn params_list(c: &Captured, boundary: Boundary) -> Robj {
 /// its stored form; `types`, `TRUE` for a parameter with a type; and `closed`,
 /// as [`params_list()`] gives them. R8's own parameter without a type has no
 /// default but `NULL`.
-/// spec: R8/class-system#parameters
 pub(crate) fn own_params(
     params: &[ParamDef],
     positional: Option<usize>,

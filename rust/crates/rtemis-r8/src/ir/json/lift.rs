@@ -1,7 +1,6 @@
 //! The writer of the forms of the IR: each type of the IR as its form, each
 //! default in the document form of its type ([`Literal::to_tree`]) against
 //! the lookup of the writer ([`super::Mirrored::to_form`]).
-//! spec: R8/class-system#ir-document
 
 use super::forms::{
     ColumnForm, ColumnName, DocumentForm, EnumForm, FieldForm, FieldTypeForm, FunctionForm,

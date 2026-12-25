@@ -15,7 +15,6 @@
 # `round_to_microsecond`, which the refusals they lift suggest. Each function
 # of conversion refuses a `verbosity` or a permission of another kind, by its
 # name.
-# spec: R8/class-system#validation
 
 cm_types <- function(ns) {
   declare_in(ns, {
@@ -212,7 +211,6 @@ test_that("R8 finds the handlers of a message in the running R", {
 })
 
 # The summary of a call, its verbosity, and the functions of conversion.
-# spec: R8/class-system#validation
 
 vb_types <- function(ns) {
   declare_in(ns, {

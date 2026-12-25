@@ -8,8 +8,6 @@
 //! the core ended their times, each from the end of the one before, and
 //! [`fail_core()`] marks the stage where a refusal arose. A lap of a kind that
 //! the plan lacks marks no stage.
-//!
-//! spec: R8/joins#the-plan, R8/reshape#the-plan
 
 use std::time::Instant;
 

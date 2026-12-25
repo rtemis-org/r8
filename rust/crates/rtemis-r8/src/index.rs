@@ -6,8 +6,6 @@
 //! parts they name, or all negative to drop them, or one logical value for
 //! each part. An index of names holds names of the parts. Each part is asked
 //! for once where `once` holds, as columns are.
-//!
-//! spec: R8/class-system#validation-messages
 
 use crate::name_index::Found;
 
@@ -293,7 +291,6 @@ pub fn by_name<S: AsRef<str>>(asked: &[Option<&str>], names: &[S]) -> Result<Vec
 /// part, named by `name_of(k)`, and [`IndexFault::Repeated`] for a part
 /// asked for twice. [`by_name()`] finds the names by their text, and R's
 /// binding by the addresses of their strings; both decide here.
-/// spec: R8/raven#operations
 pub fn positions_found(
     found: &[Option<Found>],
     parts: usize,

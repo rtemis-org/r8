@@ -25,8 +25,6 @@
 //! reads one column and `<function>` where it reads none. A map names each
 //! column after the column it reads. A name that repeats, or that is a key's,
 //! is refused.
-//!
-//! spec: R8/raven#selections
 
 use std::collections::HashSet;
 
@@ -225,7 +223,6 @@ impl NotMappable {
 /// The signature of a typed function that a map calls on each item of a
 /// list, a vector, or a table's columns ([`map_signature`]), borrowed from its
 /// declaration.
-/// spec: R8/raven#summaries
 #[derive(Debug, Clone, PartialEq)]
 pub struct MapSignature<'d> {
     /// The first parameter, which takes each item.
@@ -280,7 +277,6 @@ impl MapSignature<'_> {
 /// refuses, in this order, a function without a declaration or whose first
 /// parameter declares no type ([`MapNeed::ItemType`]), and one without a
 /// return type ([`MapNeed::ReturnType`]).
-/// spec: R8/raven#summaries
 pub fn map_signature(def: Option<&FunctionDef>) -> Result<MapSignature<'_>, NotMappable> {
     let refuse = |need| NotMappable {
         need,
@@ -320,7 +316,6 @@ pub enum ArgumentsRefusal {
 /// the function of `sig`; refuses, in this order, the first name given twice,
 /// the parameter that takes each item, and the first name of no other
 /// parameter.
-/// spec: R8/raven#summaries
 pub fn items_arguments(sig: &MapSignature<'_>, keys: &[&str]) -> Result<(), ArgumentsRefusal> {
     let earlier = crate::name_index::earlier(keys.len(), |i| keys[i]);
     if let Some(i) = earlier.iter().position(Option::is_some) {
@@ -375,7 +370,6 @@ impl ArgumentsRefusal {
 /// map refuses what [`map_signature`] refuses, then a function whose return
 /// type is `Self` or no scalar of a column, of `option()` or not
 /// ([`MapNeed::ScalarReturn`]), which the refusal writes in the syntax `s`.
-/// spec: R8/raven#summaries
 pub fn map_entry(
     name: &str,
     def: Option<&FunctionDef>,
@@ -1271,7 +1265,6 @@ mod tests {
     /// Each column of an expansion is read by its path, whose names are
     /// column names: a column `""` that a selection takes is `rule_path` at
     /// the `each()` call.
-    /// spec: R8/class-system#rules
     #[test]
     fn a_selected_column_is_read_by_its_path() {
         let e = logic(json!({"mean": [{"each": ["base_type", ["double"]]}]}));

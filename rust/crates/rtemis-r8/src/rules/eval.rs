@@ -96,7 +96,6 @@ pub enum Scalar {
 
 /// The type of a column, as `column_types()` gives it. Two are equal where the
 /// types are, by `==` over the typed IR.
-/// spec: R8/class-system#guarantees
 #[derive(Debug, Clone)]
 pub struct ColumnType {
     /// The column's name, by which a message finds it.
@@ -339,7 +338,6 @@ fn is_nan(v: &Scalar) -> bool {
 /// Whether the factor `a` of the type `ft` is the missing value, R's `NA`: a
 /// factor of one cell, whose code is missing. A factor of another number of
 /// cells is refused, as `is.na()` takes one value.
-/// spec: R8/class-system#rules
 fn factor_is_na<'a, A: Access<'a>>(a: A, ft: &FieldType) -> Result<bool, Failure> {
     let (levels, ordered) = ft.factor_parts().unwrap_or((None, false));
     let f = a.factor(levels, ordered)?;
@@ -434,7 +432,6 @@ pub(crate) fn read_scalar<'a, A: Access<'a>>(
         // value of a type the evaluator does not know; another problem of the
         // form, such as an integer's JSON form `{"$integer": n}` whose `n` is
         // beyond R8's integers, is the error.
-        // spec: R8/cleanup#the-free-form-field-type
         return match semi_scalar(a) {
             Err(f) if f.code == "not_semi_structured" => Ok(Scalar::Other(Ty::Any)),
             read => Ok(read?),
@@ -536,7 +533,6 @@ pub(crate) fn readable(ft: &FieldType) -> bool {
 /// in which integers and doubles of `type_semi_structured()` compare as numbers at every
 /// depth: every type but a scalar, whose comparison follows `scalar_eq`, and
 /// a factor, which compares by labels.
-/// spec: R8/cleanup#the-free-form-field-type
 fn compares_in_place(ft: &FieldType) -> bool {
     !matches!(
         ft,
@@ -728,7 +724,6 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
     /// and in `any()`: as one that decides nothing in a rule of a value, by which a
     /// rule over a missing value holds; and as no answer in a guarantee, `None`, by
     /// which the quantifier has none unless another element decides it.
-    /// spec: R8/class-system#guarantees
     pub(super) fn unanswered_element(&self, all: bool) -> Option<bool> {
         (!self.of_guarantee).then_some(all)
     }
@@ -801,7 +796,6 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
     /// absent, and a column that no type declares is there or is refused
     /// ([`EvalError::NoColumn`]), so that no rule holds for the lack of the
     /// column that it reads.
-    /// spec: R8/class-system#rules
     fn column(
         &self,
         ty: Option<&'l FieldType>,
@@ -1171,7 +1165,6 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
     /// nothing in a rule of a value. `None` where the walk decides: a short or
     /// computed vector, a set that reads the element or is no array, an item
     /// that does not read, and a guarantee's item without an answer.
-    /// spec: R8/class-system#rules
     fn none_in(&self, c: &Val<'l, A>, set: &Expr) -> Option<bool> {
         let (a, element) = sequence(c)?;
         let n = a.vec(element).ok().filter(|&n| n > SCAN)?;
@@ -1470,7 +1463,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
     /// or the one that the column's vector states
     /// ([`crate::access::infer_column_type`]): its kind, a factor's levels and
     /// order, and a date-time's zone, which no cell changes. `None` for a value
-    /// that is no table. spec: R8/class-system#table-metadata
+    /// that is no table.
     fn column_types(&self, a: A, ft: &FieldType) -> Option<Read<Vec<ColumnType>>> {
         fn read<'a, A: Access<'a>, C: crate::ir::Column>(
             a: A,
@@ -1520,7 +1513,6 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
     /// `ft`, and whether it is a table: a value of a table type, and one of
     /// `dyn()` that is a table, a data frame of the host included; `None` for a
     /// value of another type.
-    /// spec: R8/class-system#rules
     pub fn shape(&self, a: A, ft: &FieldType) -> Option<Read<(Vec<u64>, bool)>> {
         Some(self.extent(a, ft)?.map(|x| x.shape()))
     }
@@ -2094,7 +2086,6 @@ pub(super) fn variance(xs: &[f64]) -> Option<f64> {
 /// or `(1 − f) a + f b` with `f = h − floor(h)` where `h` is not whole and `b`
 /// differs from `a`. `xs` is not empty and holds no `NaN`; `p` is in [0, 1];
 /// the selection reorders `xs`.
-/// spec: R8/raven#summaries
 pub(super) fn quantile7(xs: &mut [f64], p: f64) -> f64 {
     let n = xs.len();
     let index = 1.0 + (n - 1) as f64 * p;
@@ -2126,7 +2117,6 @@ fn missing_element(x: &Scalar) -> bool {
 /// counts them, at every depth of an array. An element that compares to no
 /// value, such as a map of a semi-structured value ([`Scalar::Other`]), is
 /// refused, as the other operators refuse it.
-/// spec: R8/class-system#rules
 fn distinct(xs: &[Scalar], op: Operator) -> Result<usize, Failure> {
     #[derive(Hash, PartialEq, Eq)]
     enum Key<'s> {
@@ -2209,7 +2199,6 @@ pub(super) fn power(x: f64, y: f64) -> Result<f64, Undefined> {
 /// The remainder of floored division, of the sign of `y`, as R's `%%` and
 /// Python's `%`: `x - floor_div(x, y) * y`, computed from `fmod`, which is
 /// exact.
-/// spec: R8/raven#summaries
 pub(super) fn floored_mod(x: f64, y: f64) -> f64 {
     let r = x % y;
     if r != 0.0 && (r < 0.0) != (y < 0.0) {
@@ -2222,7 +2211,6 @@ pub(super) fn floored_mod(x: f64, y: f64) -> f64 {
 /// Floored division, the greatest whole number at most `x / y`, as R's `%/%`
 /// and Python's `//`; Python's algorithm, so that `x` equals
 /// `floor_div(x, y) * y + floored_mod(x, y)` where both are finite.
-/// spec: R8/raven#summaries
 pub(super) fn floor_div(x: f64, y: f64) -> f64 {
     let m = x % y;
     let mut d = (x - m) / y;

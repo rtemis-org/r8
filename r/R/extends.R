@@ -2,8 +2,6 @@
 # ::R8::
 # 2026- EDG rtemis.org
 
-# spec: R8/class-system#inheritance
-
 # %% r8ancestors ----
 #' The ancestors of a struct
 #'

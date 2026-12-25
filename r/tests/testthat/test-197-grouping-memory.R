@@ -11,7 +11,6 @@
 # far times the places of each key; a key of texts is a hash, admitted before
 # each growth. A need above the limit is the refusal of the call's function,
 # and a need above half the limit runs with the message `memory_share`.
-# spec: R8/reshape#memory
 
 refuses <- function(expr, code) {
   expect_error(expr, class = paste0("r8_error_", code))

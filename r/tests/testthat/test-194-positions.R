@@ -6,7 +6,6 @@
 # records, so one value has one JSON form, one file, and one hash in every
 # language. The rules `in_bounds()` and `disjoint()` bound positions; a rule
 # that compares a position with a number is refused at declaration.
-# spec: R8/class-system#positions-held-as-data
 
 positions_types <- function() {
   declare_in("pos", {

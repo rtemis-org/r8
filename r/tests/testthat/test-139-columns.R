@@ -87,7 +87,7 @@ test_that("r8set() adds and replaces columns, and leaves its table as it is", {
 
 # A column that the type declares and the table lacks takes its declared place,
 # before, between, or after the columns that the table holds. The result holds
-# the cells given, checked as that column. spec: R8/class-system#writes
+# the cells given, checked as that column.
 test_that("r8set() checks a declared column that it adds, at its declared place", {
   count <- function() column(type_integer(min = 0), required = FALSE)
   for (open in c(TRUE, FALSE)) {
@@ -326,7 +326,7 @@ test_that("r8rename() gives columns other names, and their facts go with them", 
 })
 
 # A column that takes a declared name is stored as its declaration stores it,
-# with the message of a write. spec: R8/class-system#writes
+# with the message of a write.
 test_that("a rename to a declared name stores the column as a write stores it", {
   Lab <- declare_in("taken", {
     new_table_type(

@@ -38,8 +38,6 @@
 //! Converted values given to `demo::Point` in 10,999 further calls. [converted_repeated]
 //!   `x`: 10,999 integers stored as doubles [stored_as_double]
 //! ```
-//!
-//! spec: R8/class-system#validation
 
 use super::{Diagnostic, Kind, Severity};
 use crate::message::group_digits;
@@ -696,8 +694,6 @@ fn message(code: &str, headline: String, lines: Vec<String>) -> Diagnostic {
 /// A host signals each call's message before it asks: a handler that takes
 /// the message, such as R's `suppressMessages()`, leaves the throttle
 /// unchanged.
-///
-/// spec: R8/class-system#validation
 #[derive(Debug, Clone, Default)]
 pub struct Throttle {
     /// The subject and the code of each change that a message of the

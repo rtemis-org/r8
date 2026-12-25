@@ -6,7 +6,8 @@ The scripts behind the recipes of the root's [`justfile`](../justfile). Each scr
 |---|---|---|
 | `just check-json` | `check-json.py` | R8 uses JSON for its documents alone |
 | `just check-host-wording` | `check-host-wording.py` | The Rust core words the messages, and the code of R, Python, and C words no more than its allowance |
+| `just check-private-names` | `check-private-names.py` | No tracked file names a private document or a path under a home directory |
 | `just check-versions` | `check-versions.sh` | The crates and the R package share a major and minor version |
 | `just open-version X.Y.Z` | `open-version.sh` | Writes the next version everywhere it is stated |
 
-`json-allow.tsv` and `host-wording-allow.tsv` hold the allowance of each file. The numbers only fall: after a change that lowers one, the recipe with `--lower` writes it. The `test-check-*.py` files test the two checks, and run before them.
+`json-allow.tsv` and `host-wording-allow.tsv` hold the allowance of each file. The numbers only fall: after a change that lowers one, the recipe with `--lower` writes it. The `test-check-*.py` files test the three checks, and run before them.

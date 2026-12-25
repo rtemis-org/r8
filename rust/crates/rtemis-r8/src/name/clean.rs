@@ -35,8 +35,6 @@
 //! column that takes a name of `like` by its clean name, where `like` records
 //! another header; and each column numbered because `like` holds its clean
 //! name.
-//!
-//! spec: R8/io#cleaning-names
 
 use std::borrow::Cow;
 
@@ -370,7 +368,6 @@ fn ascii_text(name: &str) -> (String, Loss) {
     // letters side by side, or two in a name without a Latin letter. Otherwise
     // each Greek letter is a symbol, so that `αβ T cells` is
     // `alpha_beta_t_cells`, `ΔΔCt` is `delta_delta_ct`, and `χ²` is `chi2`.
-    // spec: R8/io#cleaning-names
     let greek_word = {
         let mut i = 0;
         let mut longest = 0;
@@ -693,8 +690,6 @@ fn numbered(base: &str, k: usize) -> String {
 /// when the last name of `like` numbered from it is taken, so that the
 /// cleaning is linear in the columns and the names of `like`. A name already
 /// clean is borrowed until the result.
-///
-/// spec: R8/io#cleaning-names
 pub fn cleaning<'a>(names: &[&'a str], style: Style, ascii: bool, like: &[Like<'a>]) -> Cleaning {
     let n = names.len();
     // The first column of `like` of each name, and of each source name.
@@ -930,8 +925,6 @@ impl Cleaning {
     ///   Suggestion: r8clean_names(ascii = FALSE) keeps the letters of every script in the clean names
     ///   Suggestion: r8clean_names(keep_names = TRUE) keeps each name as given, as the fact `source_name` of its column
     /// ```
-    ///
-    /// spec: R8/io#cleaning-names
     pub fn record(&self, function: &str, s: &dyn Syntax) -> Option<Diagnostic> {
         if !self.is_stated() {
             return None;

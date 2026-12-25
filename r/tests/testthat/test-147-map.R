@@ -4,7 +4,6 @@
 
 # Maps of a typed function over the items of a list or a vector, with constant
 # arguments, in the container of the function's return type.
-# spec: R8/raven#summaries
 
 refuses <- function(expr, code) {
   expect_error(expr, class = paste0("r8_error_", code))

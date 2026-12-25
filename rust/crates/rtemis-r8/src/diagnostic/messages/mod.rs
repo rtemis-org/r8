@@ -18,8 +18,6 @@
 //! [`file`](mod@file), and [`text`]; [`build`] reads the errors of the core's
 //! builders of field types and rules ([`crate::ir::build::BuildError`]) from
 //! their facts.
-//!
-//! spec: R8/cleanup#typed-messages
 
 use std::fmt;
 
@@ -643,7 +641,6 @@ pub trait Message {
 /// What a function requires of one argument that it refuses: the sentence
 /// "`x` must be one string, not a number.", and the lines Expected and
 /// Received of its record ([`Diagnostic::message_given`]).
-/// spec: rule messages-for-the-user
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Requirement {
     /// The argument as the subject of the sentence: its name in backticks, or
@@ -2118,7 +2115,7 @@ mod tests {
 
     /// A fact read as a flag is one `TRUE` or `FALSE`: another value, a
     /// missing logical included, is refused, and a fact left out is false
-    /// where the message admits it. spec: R8/cleanup#typed-messages
+    /// where the message admits it.
     #[test]
     fn a_flag_fact_of_another_value_is_refused() {
         use crate::diagnostic::problems::{Context, Site, TypesArgument, given_context};

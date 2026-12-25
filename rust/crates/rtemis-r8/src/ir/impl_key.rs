@@ -1,6 +1,5 @@
 //! The identity of an impl: its trait and every type that it names, and the
 //! text under which a host stores the impl's functions.
-//! spec: R8/class-system#multiple-dispatch
 
 use super::decl::{BaseElement, BaseShape, ClassSystem, ImplDef, TypeRef};
 use crate::name::QualifiedName;

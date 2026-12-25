@@ -4,8 +4,6 @@
 
 # Typed functions: new_function(), the check of arguments and results in the
 # function's own frame, rules over parameters, and the declaration.
-#
-# spec: R8/class-system#typed-functions
 
 test_that("a typed function checks and converts its arguments", {
   clip <- declare_in("fn1", {
@@ -735,7 +733,6 @@ test_that("an argument given as NULL is not missing in the body", {
 })
 
 test_that("a call that omits a required argument is refused with the parameter's type and description", {
-  # spec: R8/class-system#parameters
   f <- declare_in("fn_required", {
     new_function(
       "rows",

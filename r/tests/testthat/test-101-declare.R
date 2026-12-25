@@ -1278,7 +1278,6 @@ test_that("like of another kind than a table is refused before the reader", {
 test_that("a count beyond R's integers declares, prints, and travels", {
   # R holds a count from 2^31 as a whole double, which a type's form reads as
   # the count.
-  # spec: R8/class-system#ir-document
   types <- list(
     min_length = function(n) type_vec(type_double(), min_length = n),
     max_length = function(n) type_vec(type_double(), max_length = n),

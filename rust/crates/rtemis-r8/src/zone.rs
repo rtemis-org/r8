@@ -8,7 +8,7 @@
 //! zone is spelled exactly as the database spells it, so `"Asia/Tokyo"` is a
 //! zone and `"asia/tokyo"` is not, and two names of one set of rules, such as
 //! `"UTC"` and `"Etc/UTC"`, are two zones. No name depends on the machine's
-//! zone or on the session. spec: R8/class-system#ir-document
+//! zone or on the session.
 //!
 //! Every zone of R8 is read through [`db()`], the bundled database itself.
 //! `jiff::tz::db()` reads the machine's zoneinfo directory first wherever a

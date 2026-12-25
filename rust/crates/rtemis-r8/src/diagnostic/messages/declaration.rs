@@ -1,8 +1,6 @@
 //! The messages of declarations: a type, a trait, a generic, a method, an
 //! impl, a host class, a typed function, and a dispatched position that its
 //! call declares otherwise than R8 takes it.
-//!
-//! spec: R8/cleanup#typed-messages
 
 use super::{
     Fact, FactError, FactProblem, FactSource, GivenName, Message, ReceivedClause, Requirement,
@@ -415,7 +413,7 @@ messages! {
 
     /// A trait method takes the name of an S4 generic whose dispatch reaches
     /// no S3 method, such as `methods::show`; the pair of
-    /// `implement_generic_s4`. spec: R8/class-system#traits-equality-and-conformance-in-r
+    /// `implement_generic_s4`.
     TraitGenericS4 = "trait_generic_s4" {
         /// The method's name.
         method: String,
@@ -1407,7 +1405,6 @@ messages! {
     /// method may be defined there, and loading it is the suggestion; where it
     /// is loaded, the method is gone, and the impl defines it. A class that
     /// states no package gets both.
-    /// spec: R8/class-system#traits-equality-and-conformance-in-r
     HostMethodMissing = "host_method_missing" {
         /// The class.
         class_name: String,
@@ -1457,7 +1454,6 @@ messages! {
     /// that is no field in scope, no typed parameter, or no column of the
     /// table, which may be a variable of the caller, adds `val(name)`. Each
     /// fact but `qname` holds one element for each problem.
-    /// spec: R8/class-system#rules
     DeclarationFailed = "declaration_failed" {
         /// The declaration's qualified name.
         qname: String,
@@ -1721,7 +1717,6 @@ fn impl_target_call(name: &str) -> CallExpr {
 
 /// A stale type as a message names it: a type whose parent has changed since the
 /// type was declared, or whose parent is stale itself.
-/// spec: R8/class-system#inheritance
 pub(crate) struct StaleNames<'a> {
     /// The type's qualified name.
     pub(crate) type_name: &'a str,
@@ -1872,7 +1867,6 @@ impl WordHolder {
     /// `(name, whether R8's is a function, corrected call) -> suggestion`: R8's
     /// function or trait `name` in place of the one that the refused call finds
     /// here: the corrected call, or, without one, the qualified name.
-    /// spec: rule r8-words-in-r8-calls
     pub fn hint(&self, name: &str, function: bool, call: Option<CallExpr>) -> Suggestion {
         let (word, noun, purpose) = match function {
             true => ([name, "()"].concat(), "function", "call R8's function"),
@@ -1899,7 +1893,6 @@ pub enum HintedWords {
 /// suggestion [`WordHolder::hint()`], each of an argument that is plain code of
 /// the host or in which the host does not look for R8's words; `function` is the
 /// one whose argument that is, where others that raise the code look for them.
-/// spec: rule r8-words-in-r8-calls
 pub fn hinted_argument(code: &str) -> Option<(&'static str, Option<&'static str>, HintedWords)> {
     Some(match code {
         "dyn_of_invalid" | "not_trait" => ("trait", None, HintedWords::Trait),
@@ -1977,7 +1970,6 @@ fn dispatched_argument(trait_name: &str, method: &str) -> String {
 /// `(refusal, trait, method) -> refusal`: the refusal of a value that is an
 /// argument of a call dispatched on it, which a line after those of the refusal
 /// states with the trait and the method.
-/// spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
 pub fn refused_at_dispatch(mut d: Diagnostic, trait_name: &str, method: &str) -> Diagnostic {
     let line = format!("  in an {}", dispatched_argument(trait_name, method));
     d.detail = Some(match d.detail {

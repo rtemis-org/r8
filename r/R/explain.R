@@ -4,7 +4,6 @@
 
 # The plan of a call of a table function before it runs: r8explain(), and the
 # plan's text, flowchart, and table of stages.
-# spec: R8/raven#plans
 
 # %% signal_explained ----
 #' End the call that r8explain() runs, with its plan

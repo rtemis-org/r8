@@ -4,7 +4,6 @@
 
 # The memory of a call: the bytes that a pivot, a join, an unpivot, or a
 # grouping of rows by keys needs, which its refusal states.
-# spec: R8/class-system#the-memory-of-a-call
 
 # The bytes that the refusal `e` states, to 3 significant digits.
 stated_need <- function(e) {

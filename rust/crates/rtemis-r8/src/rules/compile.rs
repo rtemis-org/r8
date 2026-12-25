@@ -185,7 +185,6 @@ pub enum Op {
     /// value. The compiler also wraps each sum, difference, and product of
     /// integers in it, so that a result outside R's integers is an error of
     /// its row, as R's missing integer is never computed.
-    /// spec: R8/raven#summaries
     AsInteger,
     /// `as_double(x)`: `x` as a double; compiled as `x` itself, of the type
     /// of a double.
@@ -299,7 +298,6 @@ pub trait RowScope {
     /// of `type_posixct_open()`: the zone that its value's host form states,
     /// `None` where it is unset or where the form states none, as a JSON
     /// document, written in UTC (`Access::datetime_zone()`).
-    /// spec: R8/raven#summaries
     fn held_zone(&self, _name: &str) -> Zone {
         None
     }
@@ -609,7 +607,6 @@ fn elementwise_hint(a: &Ty, b: &Ty) -> Option<Phrase> {
 
 /// The suggestion for a position compared with, or computed with, a number:
 /// a position counts from each host's first index, so its bound is a count.
-/// spec: R8/class-system#positions-held-as-data
 fn position_hint() -> Phrase {
     phrase![
         "a position counts from the host's first index, and ",
@@ -662,7 +659,6 @@ fn is_exact_literal(x: f64) -> bool {
 /// Whether the power of `parts`, its base and its exponent, holds its value
 /// exactly: an exact base with a whole literal of 0 or more as the exponent,
 /// or the literal 2 with an integer as the exponent.
-/// spec: R8/class-system#rules
 fn is_exact_power(parts: &[(Expr, Ty)]) -> bool {
     let [(base, base_type), (exponent, exponent_type)] = parts else {
         return false;
@@ -676,7 +672,6 @@ fn is_exact_power(parts: &[(Expr, Ty)]) -> bool {
 /// sum, difference, or product of integers, whose value may leave R's
 /// integers. A remainder, an absolute value, a negation, a smallest, and a
 /// largest of integers stay within them.
-/// spec: R8/raven#summaries
 fn checked_integer(e: Expr, t: &Ty) -> Expr {
     let wraps = match &e {
         Expr::Op(Op::Add | Op::Mul | Op::Sum, _) => true,
@@ -693,7 +688,6 @@ fn checked_integer(e: Expr, t: &Ty) -> Expr {
 
 /// Whether a number is of R's integer kind ([`Ty::Number`]'s `int`); an
 /// operand of another or an unknown type is not.
-/// spec: R8/raven#summaries
 pub(super) fn int_of(t: &Ty) -> bool {
     matches!(t, Ty::Number { int: true, .. })
 }
@@ -817,7 +811,6 @@ impl Compiler<'_> {
 
     /// The whole expression `logic` at `path`, refused as `too_deep` where it
     /// nests deeper than [`super::MAX_EXPRESSION_DEPTH`], before its recursion.
-    /// spec: R8/cleanup#the-depth-of-a-rule
     fn whole(&mut self, logic: &Logic, path: &str) -> (Expr, Ty) {
         if super::is_within_max_depth(logic) {
             self.compile(logic, path)
@@ -1141,7 +1134,6 @@ impl Compiler<'_> {
     /// the scope of a table's columns, which a quantifier's element shadows. The
     /// first name `.result` is the function's value in a guarantee, a column of
     /// that name in the scope of columns, and `rule_result` elsewhere.
-    /// spec: R8/class-system#rules
     fn bind_path(&mut self, names: &[&str], path: &str) -> (Expr, Ty) {
         let mut segments = names.to_vec();
         let mut steps = Vec::new();
@@ -1969,7 +1961,7 @@ impl Compiler<'_> {
                 let kind = kind_of(&t);
                 // The cells of date-times take the zone of the operands
                 // that supply them, which the parameter's type of any zone
-                // takes unset where they supply two. spec: R8/raven#summaries
+                // takes unset where they supply two.
                 let zone = if kind == Kind::DateTime {
                     match self.zone_of(&e, Decides::parameter(ty), false) {
                         Ok(z) => z,
@@ -2468,7 +2460,7 @@ impl Compiler<'_> {
                 let (e, t) = self.compile(args[0], &format!("{path}/0"));
                 // A semi-structured value is one of the seven kinds, never a
                 // factor: refused here, as a value of unknown type is at
-                // evaluation. spec: R8/cleanup#the-free-form-field-type
+                // evaluation.
                 let declared = match &t {
                     Ty::Factor { levels } => levels.clone(),
                     Ty::Any => None,
@@ -3131,7 +3123,6 @@ impl Compiler<'_> {
     /// positions, names one of `n` elements, `0 <= p < n` from 0. A vector
     /// compiles to `all()` over its positions, so a violation names the
     /// first position outside the bound.
-    /// spec: R8/class-system#positions-held-as-data
     fn in_bounds(&mut self, args: &[&Logic], path: &str) -> (Expr, Ty) {
         if !self.arity(Operator::InBounds, args, 2..=2, path) {
             return (Expr::Lit(Scalar::Null), Ty::Bool);
@@ -3263,7 +3254,6 @@ impl Compiler<'_> {
 /// `with` compiles: `all()` over `of`, whose condition is `test` of the element
 /// and of `with`. An operand that reads `.x` reads the element of the quantifier
 /// around the call ([`Expr::Around`]).
-/// spec: R8/class-system#rules
 fn each_element(of: Expr, kind: Collection, with: Expr, test: impl Fn(Expr, Expr) -> Expr) -> Expr {
     let element = Expr::Var {
         root: Root::Element,
@@ -3499,7 +3489,6 @@ pub fn compile_calc(
             );
         }
     }
-    // spec: R8/raven#summaries
     let mut zone = None;
     if c.errors.is_empty() && ty == Ty::Posixct {
         match c.zone_of(&expr, Decides::from_stated_type(stated), true) {

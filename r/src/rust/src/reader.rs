@@ -6,7 +6,6 @@
 //! its JSON form here, through `rtemis_r8::ir::build`. A problem of reading
 //! has a code, a JSON Pointer path, and a message, as the declaration check's
 //! problems do.
-//! spec: R8/class-system#declaring-types-in-r
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -32,7 +31,7 @@ use crate::rview::{
 };
 
 /// A problem of reading a declaration, worded by the core in R's syntax
-/// ([`DeclError::message_in`]). spec: R8/cleanup#typed-messages
+/// ([`DeclError::message_in`]).
 pub(crate) type Read<T> = std::result::Result<T, DeclError>;
 
 /// The name `s` of a declared column ([`Name::column`]).
@@ -96,7 +95,6 @@ pub(crate) fn names_of(x: SEXP) -> Vec<String> {
 /// type, read through the value-access trait after validation.
 /// At an option, `NULL` and, for a scalar type, its missing value, R's
 /// `NA` of any type included, are [`Literal::Null`].
-/// spec: R8/class-system#typed-literals
 pub(crate) fn default_value(
     x: SEXP,
     ty: &FieldType,
@@ -202,7 +200,6 @@ fn field_def(
     // Each value of an extension is a value of `type_semi_structured()`, validated as
     // one and read through the typed view: R's integer is an integer, its
     // double a double, and a named list a map.
-    // spec: R8/class-system#free-form-values
     let ext = member(x, "extensions");
     let extensions = if is_null(ext) {
         None
@@ -239,7 +236,7 @@ fn field_def(
 
 /// The fields of a named list of field objects; `new_struct()` refuses a
 /// type object given as `fields` before the declaration
-/// (`r8_copied_parts_problem()`). spec: R8/class-system#declaring-types-in-r
+/// (`r8_copied_parts_problem()`).
 pub(crate) fn fields(x: SEXP, lookup: &impl TypeLookup, path: &str) -> Read<Vec<FieldDef>> {
     // Sized exactly: the registry keeps the vector for the session, and a
     // collect through `Result` grows it by doubling.
@@ -266,7 +263,6 @@ fn field_members(
 
 /// `list -> members`: the required fields of `new_trait()`, for the core's
 /// builder of traits; none for `NULL`.
-/// spec: R8/class-system#required-fields-of-traits
 pub(crate) fn required_fields(x: SEXP, lookup: &impl TypeLookup) -> Members<Read<FieldDef>> {
     if is_null(x) {
         return Members::List(Vec::new());
@@ -280,7 +276,6 @@ pub(crate) fn required_fields(x: SEXP, lookup: &impl TypeLookup) -> Members<Read
 
 /// `list -> members`: the names of the members of a type or of a variant, for
 /// the core's check of them.
-/// spec: R8/class-system#declaring-types-in-r
 pub(crate) fn member_names(x: SEXP) -> Members<()> {
     if sexptype(x) != SEXPTYPE::VECSXP {
         return Members::NotList;
@@ -300,7 +295,6 @@ fn optional_names(x: SEXP) -> Members<()> {
 /// The checks of a call that declares a type which precede the reading of its
 /// members: the names of the members, then, for a struct, its parent and the
 /// defaults of inherited fields.
-/// spec: R8/class-system#declaring-types-in-r
 fn check_parts(
     kind: &str,
     name: &str,
@@ -350,7 +344,6 @@ fn check_parts(
 /// declaration's columns; `r8_copied_parts_problem()` refuses a name of both
 /// before the declaration. R refuses a type object given as `columns` before
 /// the declaration (`r8_columns_refusal()`, `r8_copied_parts_problem()`).
-/// spec: R8/class-system#declaring-types-in-r
 pub(crate) fn columns(
     x: SEXP,
     lookup: &impl TypeLookup,
@@ -457,7 +450,6 @@ fn variants(x: SEXP, lookup: &impl TypeLookup) -> Read<Vec<VariantDef>> {
 /// namespace's owner, reads the declaration, checks it, registers it with the
 /// claim of the namespace, and writes its record. A declaration refused
 /// claims no namespace.
-/// spec: R8/class-system#registry
 ///
 /// @param kind Character: `"struct"` or `"enum"`.
 /// @param name Character: The type name.
@@ -624,7 +616,6 @@ fn r8_declare(
 /// their type objects. The formals show a field's missing value and no other
 /// default (`variant_formals()`), and the core's test `tests/own_types.rs`
 /// holds each field of these types to that.
-/// spec: R8/class-system#registry
 ///
 /// @return List by the types' names: `qname`, the qualified name; `class`, the
 ///   type object's class; `formals`, the formals of a struct's constructor, and
@@ -674,7 +665,6 @@ fn r8_own_types() -> extendr_api::Result<Robj> {
 /// field takes `NULL`. An inherited field takes the child's default from
 /// `defaults`, or else the parent constructor's formal. Each default has been
 /// checked against its type by [`fields()`].
-/// spec: R8/class-system#validation
 fn struct_formals(
     members: SEXP,
     defaults: SEXP,
@@ -750,7 +740,6 @@ fn missing_shown(f: &FieldDef) -> Option<Robj> {
 /// field has no default argument, a field whose omitted value is `NA` shows it
 /// ([`missing_shown()`]), and any other field takes `NULL`, which construction
 /// reads as the field's default, or as its null where it has none.
-/// spec: R8/class-system#validation
 pub(crate) fn variant_formals(fields: &[FieldDef]) -> Robj {
     let mut b = crate::irser::Builder::with_capacity(fields.len());
     // The formals made here, kept until the list holds them.
@@ -855,7 +844,6 @@ fn literal_of_form(form: Robj, ty: &FieldType, lookup: &dyn TypeLookup) -> Optio
 /// `q` and the field or parameter `name` where they are strings; the R
 /// caller raises it through `unwrap()`. The defaults of the types of the
 /// exports table `ptr` read by those types (`render_lookup()`).
-/// spec: R8/cleanup#the-r-source-that-the-core-writes
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -903,7 +891,7 @@ fn r8_default_source(
 /// context reads the value (`default_value()`, or `ir::null_default()` for a
 /// parameter's `NULL`), which must give `l`. A text that R does not evaluate
 /// is `NotEvaluated`, and a value read as another literal or refused
-/// `ReadsOther`. spec: R8/cleanup#the-r-source-that-the-core-writes
+/// `ReadsOther`.
 pub(crate) fn read_back(
     l: &rtemis_r8::ir::Literal,
     ty: &FieldType,
@@ -976,7 +964,6 @@ fn lines_or_refused(
 /// source is the `r8_refused` list of its record, which the R caller raises
 /// through `unwrap()`; `NULL` where the lookup holds no struct, enum, or
 /// trait of that name.
-/// spec: R8/cleanup#the-r-source-that-the-core-writes
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -1038,7 +1025,6 @@ fn r8_declaration_source(
 /// without R source is the `r8_refused` list of its record, which the R
 /// caller raises through `unwrap()`; `NULL` where `ptr` is `NULL` and the
 /// registry holds no declaration of `ns`.
-/// spec: R8/cleanup#the-r-source-that-the-core-writes
 /// @keywords internal
 /// @noRd
 #[extendr]

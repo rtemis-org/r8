@@ -4,8 +4,6 @@
 
 # The types of a table in memory: their inference, and the conversion of columns to
 # them.
-#
-# spec: R8/io
 
 # %% limits ----
 #' The factors of limits
@@ -350,7 +348,7 @@ r8set_types <- function(
 #' constraints, and the raven keeps the rules of `x`; a rule that reads an
 #' optional column that `x` lacks is left, with [r8to_raven()]'s message
 #' (`rules_dropped`). [r8set()] sets the other columns and checks their cells and
-#' the rules that read them, and no other cell. spec: R8/io#the-package
+#' the rules that read them, and no other cell.
 #'
 #' @param x An R8 table.
 #' @param columns Named list: The columns of the result, in order: those of `x`,
@@ -456,7 +454,7 @@ check_file_types <- function(types, columns) {
 #' (`not_microsecond`) that [r8set_types()] reads are refused as [r8to_raven()] refuses them, and a
 #' date-time of a type with `round_to_microsecond = TRUE` is rounded as
 #' [r8to_raven()] rounds it. A date-time beyond the range of [type_posixct()]
-#' passes as given, since a missing code may name it. spec: R8/io#the-package
+#' passes as given, since a missing code may name it.
 #'
 #' @param columns Named list of vectors.
 #' @param types Named list: The declared types of columns, or `NULL`.

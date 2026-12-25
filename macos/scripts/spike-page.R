@@ -1,8 +1,7 @@
-# The spike's fixed page (M0): R8's HTML print of two ravens with the
-# stylesheet of the rtemis themes, and the two files it describes, written
-# under the directory given. M4 replaces it with the page of the core.
+# The spike's fixed page: R8's HTML print of two ravens with the stylesheet of
+# the rtemis themes, and the two files it describes, written under the
+# directory given.
 # Usage: Rscript scripts/spike-page.R <out-dir>
-# spec: R8/quicklook#milestones
 
 suppressMessages(library(R8))
 out <- commandArgs(TRUE)[1]

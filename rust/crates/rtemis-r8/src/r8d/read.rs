@@ -2,8 +2,6 @@
 //! the trailer, and the footer, and [`Reader::build`] walks the description
 //! and gives the host each vector's cells ([`Cells`]), which it reads into
 //! its own memory once.
-//!
-//! spec: R8/r8d#layout
 
 use std::collections::HashSet;
 use std::fs::File;
@@ -218,7 +216,6 @@ impl<S: Read + Seek> Reader<S> {
 }
 
 /// Opens the `.r8d` file at `path` ([`Reader::open`]).
-/// spec: R8/r8d#files-in-r
 pub fn open_file(path: &Path) -> Result<Reader<impl Read + Seek + use<>>, R8dError> {
     if !path.is_file() {
         return Err(R8dError::NotFile);
@@ -539,7 +536,6 @@ impl<'c> Cells<'c> {
     /// Reads the cells of a vector of positions into `out` in the convention
     /// of a host that counts from `base`: [`Cells::i32s`], then `base` added
     /// to each present cell.
-    /// spec: R8/class-system#positions-held-as-data
     pub fn positions(self, out: &mut [i32], base: i32) -> Result<(), R8dError> {
         self.i32s(out)?;
         if base != 0 {
@@ -744,7 +740,6 @@ fn prefix_zone(
         )));
     }
     // An open date-time holds a zone that the bundled IANA database names.
-    // spec: R8/r8d#layout
     if !crate::zone::is_known(zone) {
         return Err(R8dError::Zone(place.text(), zone.to_string()));
     }

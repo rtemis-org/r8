@@ -6,8 +6,6 @@
 //! documents as JSON text. Every decision is the core's; the binding captures
 //! a value ([`capture`]), reads it through the value-access trait ([`view`]),
 //! and builds the objects of a value read ([`objects`]).
-//!
-//! spec: R8/python
 
 use std::io::Cursor;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -46,7 +44,7 @@ create_exception!(
 );
 
 /// `(code, message) -> R8Error`: the refusal `code` with the message
-/// `message`, which the core words. spec: R8/cleanup#pythons-refusals
+/// `message`, which the core words.
 fn refusal(py: Python<'_>, code: &str, message: String) -> PyErr {
     let e = R8Error::new_err(message);
     match e.value(py).setattr("code", code) {
@@ -58,7 +56,6 @@ fn refusal(py: Python<'_>, code: &str, message: String) -> PyErr {
 /// `object -> Node`: the tree of `x`, or `R8Error` of the core's record of
 /// the refusal of one of its objects at the site `context`; an exception that
 /// Python raised while it read `x` is raised as it is.
-/// spec: R8/cleanup#pythons-refusals
 fn captured(x: &Bound<'_, PyAny>, context: &Context) -> PyResult<Node> {
     capture(x).map_err(|r| match r {
         Refused::Python(e) => e,
@@ -71,7 +68,7 @@ fn captured(x: &Bound<'_, PyAny>, context: &Context) -> PyResult<Node> {
 }
 
 /// `record -> R8Error`: the refusal of the core's record `d`, its code and its
-/// rendering in the neutral syntax. spec: R8/cleanup#pythons-refusals
+/// rendering in the neutral syntax.
 fn recorded(py: Python<'_>, d: &Diagnostic) -> PyErr {
     refusal(py, &d.code, d.render(&Neutral))
 }
@@ -133,7 +130,6 @@ fn check_declarations<'py>(py: Python<'py>, json: &str) -> PyResult<Bound<'py, P
 /// Whether the IR documents `written` read to the declarations of `original`
 /// ([`DocumentSet::reads_same`]): `None` where `original` does not read. The
 /// test of the corpus's round trips through Python's `json`.
-/// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
 #[pyfunction]
 fn ir_same(original: Vec<String>, written: Vec<String>) -> Option<bool> {
     DocumentSet::reads_same(&original, &written)
@@ -205,7 +201,6 @@ impl Declarations {
     /// `type_name_invalid`, and a type that the declarations lack as
     /// `unknown_type`, which states the kind of the declarations' lookup
     /// ([`Relation::unknown_type_in`]).
-    /// spec: R8/cleanup#pythons-refusals
     fn named(&self, py: Python<'_>, ty: &str) -> PyResult<QualifiedName> {
         let q = QualifiedName::parse(ty).map_err(|e| {
             let (code, message) = e.type_fault();
@@ -268,7 +263,7 @@ impl Declarations {
     /// that its stored form makes, each a dictionary. Raises `R8Error` for an
     /// object that R8 reads in no form, before any check: a key that is not a
     /// `str` (`type_mismatch`) and a value that nests without end
-    /// (`too_deep`). spec: R8/cleanup#pythons-refusals
+    /// (`too_deep`).
     #[pyo3(signature = (r#type, value, *, reorder_levels = false, round_to_microsecond = false, drop_members = false))]
     fn check<'py>(
         &self,

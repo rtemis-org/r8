@@ -7,7 +7,6 @@
 # `r8read_table()` reads the value it describes, identical to the value
 # written; cells other than those it describes, and an option of a read of the
 # cells, are refused.
-# spec: R8/r8d#the-descriptor
 
 refused <- function(expr, code) {
   expect_error(expr, class = paste0("r8_error_", code))

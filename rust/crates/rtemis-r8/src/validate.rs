@@ -70,7 +70,6 @@ pub struct ValueError {
     /// member of a document, or at an argument of a document of a call, to
     /// omit it (`call::read_call()`). A remedy that the problem decides is the
     /// problem's ([`Problem::PresentCode`], [`Problem::ReservedName`]).
-    /// spec: R8/cleanup#typed-messages
     pub suggestion: Option<crate::diagnostic::Suggestion>,
     /// The kind of the value that a constraint of a scalar type holds, as the
     /// noun phrase of what a message expects (`an integer`, `a number`, `a
@@ -81,7 +80,6 @@ pub struct ValueError {
 impl ValueError {
     /// `unknown_type`: the value at `path` names the type `q`, which the
     /// registry does not hold ([`Problem::UnknownType`]).
-    /// spec: R8/class-system#registry
     pub fn unknown_type(path: String, q: &QualifiedName) -> ValueError {
         let mut e = ValueError {
             code: "unknown_type",
@@ -95,7 +93,6 @@ impl ValueError {
 
     /// `type_stale`: the value itself is of the stale type `q`, as `lookup` tells
     /// why it is stale.
-    /// spec: R8/class-system#registry
     pub fn type_stale(q: &QualifiedName, lookup: &dyn TypeLookup) -> ValueError {
         let (fact, repair) = stale_clause(q, lookup);
         let mut e = ValueError::of_form(Form::new("type_stale", fact), Vec::new());
@@ -107,7 +104,6 @@ impl ValueError {
     /// `(form, segments) -> ValueError`: the problem `form` of a host form at
     /// the typed path `segments`, for a host that refuses a value before the
     /// validator reads it, as Python's capture of an object does.
-    /// spec: R8/cleanup#pythons-refusals
     pub fn of_form(form: Form, segments: Vec<Segment>) -> ValueError {
         let path = crate::problem::pointer(&segments) + &form.suffix;
         let (problem, found) = *form.parts;
@@ -131,7 +127,6 @@ impl ValueError {
     /// Whether the registry does not hold the type of the value itself, whose
     /// record a host that holds it registers before it makes the value again.
     /// `false` for the type of a part of the value.
-    /// spec: R8/class-system#registry
     pub fn is_own_type_unknown(&self) -> bool {
         self.is_unknown_type() && self.path.is_empty()
     }
@@ -141,7 +136,6 @@ impl ValueError {
     /// the problems' order: the facts `types` of the refusal of a document,
     /// `document_types_unregistered`
     /// ([`crate::diagnostic::messages::document::DocumentTypesUnregistered`]).
-    /// spec: R8/class-system#trait-typed-fields
     pub fn unregistered_types(errors: &[ValueError]) -> Vec<String> {
         let mut types: Vec<String> = Vec::new();
         for e in errors {
@@ -169,7 +163,7 @@ impl ValueError {
     /// host-neutral syntax. Every value the error found is withheld where the
     /// rule reads a `sensitive` field
     /// ([`crate::rules::Diagnosis::reads_sensitive`]), and without a diagnosis,
-    /// which alone tells what the rule reads. spec: R8/class-system#validation-messages
+    /// which alone tells what the rule reads.
     pub fn rule_error(
         rule: Option<Name>,
         index: usize,
@@ -198,7 +192,7 @@ impl ValueError {
 
     /// `rule_invalid`: the rule at position `index` among its scope's rules
     /// does not compile, at `path`, so that the call or the value that it
-    /// guards is refused, not passed unchecked. spec: R8/class-system#rules
+    /// guards is refused, not passed unchecked.
     pub fn rule_invalid(index: usize, path: String) -> ValueError {
         ValueError {
             code: "rule_invalid",
@@ -212,7 +206,7 @@ impl ValueError {
     /// `computed_error` for each fault of an expression that does not
     /// compile, whose problem is the fault ([`Problem::Rule`]), and one for
     /// an evaluation that fails, whose problem is the error
-    /// ([`Problem::Evaluation`]). spec: R8/class-system#validation-messages
+    /// ([`Problem::Evaluation`]).
     pub fn computed_error(path: &str, e: crate::rules::ComputedError) -> Vec<ValueError> {
         let one = |message: String, problem: Problem| ValueError {
             code: "computed_error",
@@ -239,7 +233,6 @@ impl ValueError {
     /// it: `None` where `s` hides the value found, since the allowed value
     /// nearest to a mistyped one gives it away. The nearest name of a field, a
     /// column, or an argument, whose problem finds no value, stays.
-    /// spec: R8/class-system#validation-messages
     pub fn nearest_shown(&self, s: &dyn crate::problem::Syntax) -> Option<&str> {
         let hidden = self.found.as_ref().is_some_and(|f| s.hides(f));
         self.nearest.as_deref().filter(|_| !hidden)
@@ -249,7 +242,6 @@ impl ValueError {
     /// they are the table's own and may come from its data: the problem states
     /// their number, and its suggestion the action without their code. The
     /// levels that a declared type states are no content.
-    /// spec: R8/class-system#values-withheld
     pub fn withhold_levels(&mut self) {
         let Some(Problem::Level { levels, .. } | Problem::Levels { levels, .. }) =
             &mut self.problem
@@ -271,7 +263,6 @@ impl ValueError {
     /// `sensitive` field, and with it the nearest allowed value or zone, which
     /// gives it away; a problem that finds no value, such as an unknown field,
     /// keeps its nearest name. The values that a rule read are withheld too.
-    /// spec: R8/class-system#validation-messages
     fn withhold(&mut self) {
         if let Some(d) = &mut self.diagnosis {
             d.withhold();
@@ -294,7 +285,6 @@ impl ValueError {
 
     /// `syntax -> JSON Pointer`: the problem's path, in which an entry of a map
     /// is at its position where `s` hides the content of values.
-    /// spec: R8/class-system#validation-messages
     pub fn path_in(&self, s: &dyn crate::problem::Syntax) -> String {
         use crate::problem::{hides_content, pointer, positioned};
         // The part of a value's JSON form that `path` alone states follows.
@@ -345,7 +335,7 @@ fn stale_clause(
 }
 
 /// What a validation converts, as the functions of conversion ask for it; by
-/// default it converts neither, and refuses each. spec: R8/class-system#validation
+/// default it converts neither, and refuses each.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Options {
     /// Withholds every value that a problem finds (`Shown::Sensitive`), for
@@ -377,7 +367,6 @@ pub struct Options {
     /// `r8to_raven(x, rules = )` gives them: a problem of a rule itself is
     /// placed at the table, as [`check_own_rules()`] places it, and otherwise
     /// at the rule in the value's `"$rules"`.
-    /// spec: R8/class-system#a-tables-own-rules
     pub rules_given: bool,
     /// Removes the attributes that a host form carries beyond those of its
     /// stored form ([`crate::access::Access::attributes`]), such as the names
@@ -436,7 +425,6 @@ pub enum Converted {
     /// `count` texts, each the label of a level of the factor's type or a
     /// missing text, stored as the codes of a factor of the declared levels
     /// (`stored_as_factor`), as R's character vector given for a factor.
-    /// spec: R8/class-system#validation
     Factor {
         /// The number of items.
         count: u64,
@@ -486,7 +474,7 @@ pub enum Converted {
     /// stored form, stored with its classes (`class_dropped` for a subclass
     /// dropped, `class_reordered` for the classes in another order); held as
     /// integers and stored as doubles where `integers`, a change of storage
-    /// that this change states. spec: R8/class-system#validation
+    /// that this change states.
     Class {
         /// The number of items.
         count: u64,
@@ -507,7 +495,6 @@ impl Converted {
     /// value: the host stores the value in its declared storage, and the
     /// message of the call's changes omits it
     /// ([`crate::diagnostic::conversions::Conversions::add`]).
-    /// spec: R8/class-system#validation
     pub fn items(&self) -> Option<u64> {
         match self {
             Converted::Integers { count }
@@ -529,7 +516,7 @@ impl Converted {
 /// change of storage that keeps every value, or a conversion that the
 /// validation's [`Options`] ask for. A host converts what each change names,
 /// and states the changes of a call in one message of the severity `info`
-/// ([`crate::diagnostic::conversions`]). spec: R8/class-system#validation
+/// ([`crate::diagnostic::conversions`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Change {
     /// The change's code, such as `stored_as_double`.
@@ -553,7 +540,7 @@ impl Change {
     /// a table stored as a data frame, which keeps every column and row, are
     /// not: a call whose purpose is conversion and that names the
     /// target type, such as R's `r8convert(x, T)`, makes them without a
-    /// message. spec: R8/class-system#validation
+    /// message.
     pub fn is_permitted(&self) -> bool {
         matches!(
             self.converted,
@@ -567,7 +554,7 @@ impl Change {
     /// The change of storage as a problem of a value that is held already,
     /// whose stored form is the one that its type declares: `type_mismatch` at
     /// the place of the change, `None` for another change. R's `r8validate(x)`
-    /// of an R8 value reports it. spec: R8/class-system#validation
+    /// of an R8 value reports it.
     pub fn problem(&self) -> Option<ValueError> {
         use crate::problem::{Neutral, StoredForm};
         let (declared, held) = match self.converted {
@@ -785,7 +772,7 @@ enum P<'p> {
     /// no segment. The names of a map are its content: the path of a problem
     /// within such a value ends at the first map whose entry it would name
     /// ([`P::end()`]). A check builds the same step for every entry, and only a
-    /// problem reads this one. spec: R8/class-system#validation-messages
+    /// problem reads this one.
     Sensitive(&'p P<'p>),
     /// A table column.
     Col(&'p P<'p>, &'p str),
@@ -984,7 +971,6 @@ const DENSE_SPAN: i128 = 8;
 /// values a row, so that the check hashes none, and every other key in a set
 /// sized to the column's items, hashed by the standard library's SipHash
 /// under random keys, since the items are the caller's data.
-/// spec: R8/raven#operations
 struct Seen<'a> {
     dense: Option<(i64, Vec<u64>)>,
     wholes: HashSet<i64>,
@@ -1312,7 +1298,7 @@ fn scan_clean<'a, A: Access<'a>>(inner: &FieldType, optional: bool, v: A, n: usi
 pub const ERROR_LIMIT: usize = 100;
 
 /// The `error_limit` item of a list of errors that holds `listed` of the
-/// `total` found. spec: R8/cleanup#typed-messages
+/// `total` found.
 pub fn error_limit(total: u64, listed: u64) -> ValueError {
     let problem = Problem::ErrorLimit { total, listed };
     ValueError {
@@ -1326,7 +1312,7 @@ pub fn error_limit(total: u64, listed: u64) -> ValueError {
 /// The errors of a check outside a validation, such as the violations of
 /// the rules of a call's arguments: the first [`ERROR_LIMIT`] are listed, the
 /// others counted, and [`ErrorList::into_errors`] closes a list past the
-/// limit with its [`error_limit`] item. spec: R8/cleanup#typed-messages
+/// limit with its [`error_limit`] item.
 #[derive(Debug, Default)]
 pub struct ErrorList {
     errors: Vec<ValueError>,
@@ -1394,7 +1380,6 @@ impl ErrorList {
     /// `scope`: a violation at each path that breaks the rule, the error of a
     /// rule that does not evaluate, or `rule_invalid` where `rule`, its compiled
     /// form, is `None`, so that no rule passes unchecked.
-    /// spec: R8/cleanup#typed-messages
     pub fn check_rule<'a, A: Access<'a>>(
         &mut self,
         (r, ri): (&RuleDef, usize),
@@ -1529,7 +1514,7 @@ impl<'l, 'c> Validator<'l, 'c> {
 
     /// Counts an error of the element `element`, and gives whether the
     /// report lists it: an error past the limit is counted, and neither its
-    /// path nor its message is written. spec: R8/cleanup#typed-messages
+    /// path nor its message is written.
     fn tally(&mut self, element: Option<u64>) -> bool {
         self.count += 1;
         if let Some(i) = element
@@ -1705,7 +1690,7 @@ impl<'l> Validator<'l, '_> {
     /// attributes ([`Access::attributes`]): a form that carries attributes
     /// beyond those of its stored form is refused (`unknown_attributes`), or, where
     /// they are removable and under [`Options::remove_attributes`], their
-    /// removal is recorded (`attributes_removed`). spec: R8/class-system#validation
+    /// removal is recorded (`attributes_removed`).
     fn bare<'a, A: Access<'a>>(&mut self, ft: &FieldType, v: A, path: &P) -> bool {
         self.host_attributes(v.attributes(ft), path)
     }
@@ -1713,7 +1698,7 @@ impl<'l> Validator<'l, '_> {
     /// Whether a value whose host form carries the attributes `a` beyond its
     /// stored form is read past them: refused (`unknown_attributes`), or, where
     /// they are removable and under [`Options::remove_attributes`], their
-    /// removal recorded (`attributes_removed`). spec: R8/class-system#validation
+    /// removal recorded (`attributes_removed`).
     fn host_attributes(&mut self, a: crate::access::HostAttributes, path: &P) -> bool {
         if a.attributes.is_empty() {
             return true;
@@ -1741,7 +1726,6 @@ impl<'l> Validator<'l, '_> {
     /// Records `stored_as_data_frame` where the host form of a table field's
     /// value is a table of the host other than a plain data frame
     /// ([`Access::host_table`]), read past its attributes ([`Validator::bare`]).
-    /// spec: R8/class-system#validation
     fn host_table<'a, A: Access<'a>>(&mut self, v: A, path: &P) {
         if let Some(t) = v.host_table() {
             self.change("stored_as_data_frame", path, Converted::DataFrame(t));
@@ -1755,7 +1739,7 @@ impl<'l> Validator<'l, '_> {
     /// named table type (`table_field_type`) or a raven that holds own rules,
     /// facts, or a stored type of constraints that neither its vectors nor
     /// the field's columns state (`table_field_metadata`), which a data frame
-    /// does not keep. spec: R8/class-system#validation
+    /// does not keep.
     fn table_value<'a, A: Access<'a>, C: crate::ir::Column>(
         &mut self,
         columns: &[C],
@@ -1848,7 +1832,7 @@ impl<'l> Validator<'l, '_> {
 
     /// The problem of the table `given` for the table field at `path`, which
     /// stores the columns alone, with the call that gives them, `gloss` its
-    /// words. spec: R8/class-system#validation
+    /// words.
     fn columns_alone(&mut self, code: &'static str, path: &P, given: String, gloss: String) {
         let field = match path.segments().pop() {
             Some(Segment::Field(name)) => format!("`{name}`"),
@@ -1871,7 +1855,7 @@ impl<'l> Validator<'l, '_> {
 
     /// A table field's value checked as a table, which holds no own rules of
     /// its own: a document's `"$rules"` in a table field is refused
-    /// (`table_form`). spec: R8/class-system#table-metadata
+    /// (`table_form`).
     fn field_table<'a, A: Access<'a>, C: crate::ir::Column>(
         &mut self,
         columns: &[C],
@@ -2301,7 +2285,6 @@ impl<'l> Validator<'l, '_> {
     /// each item's walk of `R8V2` ([`crate::hash::Digests`]), streamed from
     /// the value: one pass, 32 bytes per item. Two items are one where they
     /// have one content hash, so `list(n = 12L)` and `list(n = 12)` are two.
-    /// spec: R8/cleanup#the-free-form-field-type
     fn distinct_values<'a, A: Access<'a>>(
         &mut self,
         element: &FieldType,
@@ -2347,7 +2330,7 @@ impl<'l> Validator<'l, '_> {
         // A map of scalar values held in another storage than its type's: a
         // `type_btree_map()` is stored as a vector of its values, which a list
         // gives item by item, and a `type_index_map()` as a list. The change
-        // of the map covers those of its items. spec: R8/class-system#validation
+        // of the map covers those of its items.
         let (inner, _) = unwrap_option(value);
         let held = v.storage();
         let covered = is_scalar(inner)
@@ -2377,7 +2360,6 @@ impl<'l> Validator<'l, '_> {
         self.covered += u32::from(covered);
         // The zone of a map of date-times held as one vector, which states it
         // for every entry; an entry of a list states its own.
-        // spec: R8/class-system#validation
         match inner {
             FieldType::Posixct { zone, .. } => self.zone(zone.as_deref(), v, path),
             FieldType::PosixctOpen { .. } => {
@@ -2389,13 +2371,12 @@ impl<'l> Validator<'l, '_> {
         // code-point order, the order of their UTF-8 bytes in which the type
         // holds them, are put into it: a change of storage (`names_sorted`),
         // which changes only the order in which they print.
-        // spec: R8/class-system#validation
         let check_order = !ordered && v.has_ordered_names();
         // The items of a `type_btree_map()` of open date-times, which the
         // stored form holds as one vector of one zone, in every host form
         // whose items state their zones (a list in R, a dictionary in
         // Python): the zones agree, an unset zone being one zone, so that the
-        // vector keeps the zone of each item. spec: R8/class-system#validation
+        // vector keeps the zone of each item.
         let one_zone = !ordered && matches!(inner, FieldType::PosixctOpen { .. });
         let mut first_zone: Option<Option<String>> = None;
         let mut zones: Option<(Option<String>, Option<String>)> = None;
@@ -2478,7 +2459,6 @@ impl<'l> Validator<'l, '_> {
     /// alone (`map_name_reserved`). The names of a map that the host form
     /// holds out of code-point order, as R's names may be, are put into it,
     /// a change of storage (`names_sorted`).
-    /// spec: R8/class-system#free-form-values
     fn semi_structured<'a, A: Access<'a>>(&mut self, v: A, path: &P, levels: u32) {
         self.host_attributes(v.attributes(&FieldType::SemiStructured), path);
         let entries = match v.semi_structured() {
@@ -2553,7 +2533,6 @@ impl<'l> Validator<'l, '_> {
     /// Refuses `p`, a position from 0 outside `0..=MAX_POSITION`: below 0 as
     /// `below_min`, which in R is 0 or a negative number, above as
     /// `out_of_range`. The message writes both in the host's convention.
-    /// spec: R8/class-system#positions-held-as-data
     fn position(&mut self, p: i64, path: &P) {
         let (code, problem) = if p < 0 {
             ("below_min", Problem::Position)
@@ -2754,7 +2733,7 @@ impl<'l> Validator<'l, '_> {
     /// of fixed levels (`stored_as_factor`). A host reads each item as its
     /// type's; the change keeps every value. An integer type
     /// of `whole_doubles` and a double type of `integers` declare their
-    /// change, which is no change to report. spec: R8/class-system#validation
+    /// change, which is no change to report.
     ///
     /// A date or a date-time whose host form carries other classes than its
     /// stored form ([`Access::held_class`]) is one change, which states its
@@ -2831,7 +2810,7 @@ impl<'l> Validator<'l, '_> {
             // A factor that the host reads from a vector of texts, each a
             // label of a declared level, as R's character vector: the texts
             // are stored as the levels they name, a change of storage that
-            // keeps each value. spec: R8/class-system#validation
+            // keeps each value.
             // A host's missing values of no type of their own keep nothing
             // that their storage changes.
             (FieldType::Factor { .. }, Some(Storage::Atomic)) if !v.all_missing() => {
@@ -2849,7 +2828,6 @@ impl<'l> Validator<'l, '_> {
     /// the type declares the rounding (`declared`,
     /// `type_posixct(round_to_microsecond = TRUE)`), and as `datetime_rounded`
     /// where the options ask for it.
-    /// spec: R8/class-system#validation
     fn microseconds<'a, A: Access<'a>>(
         &mut self,
         v: A,
@@ -2900,7 +2878,7 @@ impl<'l> Validator<'l, '_> {
     /// that states a zone (`Access::datetime_zone()`) states a zone of the
     /// bundled IANA database ([`Validator::known_zone`]) and the type's,
     /// compared as text; a form that states none, as JSON, takes the
-    /// type's. The instants are not read. spec: R8/class-system#validation
+    /// type's. The instants are not read.
     fn zone<'a, A: Access<'a>>(&mut self, zone: Option<&str>, v: A, path: &P) {
         let Some(found) = self.known_zone(v, path) else {
             return;
@@ -2923,7 +2901,6 @@ impl<'l> Validator<'l, '_> {
     /// any comparison with the type's zone, whose relabel would keep an
     /// instant that the name may have read wrong. `None` where the form
     /// states no zone, or under [`Options::zone_unread`].
-    /// spec: R8/class-system#validation
     fn known_zone<'a, A: Access<'a>>(
         &mut self,
         v: A,
@@ -3072,7 +3049,7 @@ impl<'l> Validator<'l, '_> {
         }
         // A factor has at least one level: a value of `type_factor_open()`
         // with none is refused, as a declaration of `type_factor()` with none
-        // is. spec: R8/class-system#validation
+        // is.
         if declared.is_none() && f.levels.is_empty() {
             self.report(
                 "factor_no_levels",
@@ -3267,7 +3244,7 @@ impl<'l> Validator<'l, '_> {
     /// the declared order where the options ask for it (`levels_reordered`);
     /// otherwise the declared levels that the factor lacks (`levels_absent`)
     /// and the factor's levels that the type lacks (`levels_undeclared`) are
-    /// refused, each named. spec: R8/class-system#validation
+    /// refused, each named.
     fn check_stated_levels(
         &mut self,
         d: &[Box<str>],
@@ -3777,7 +3754,6 @@ impl<'l> Validator<'l, '_> {
     /// rule itself is placed at the rule in `"$rules"` where `held` (the
     /// value holds the rules) and at the table otherwise; a row's violation
     /// at the cells that the rule reads.
-    /// spec: R8/class-system#a-tables-own-rules
     #[allow(clippy::too_many_arguments)]
     fn own_rules<'a, A: Access<'a>>(
         &mut self,
@@ -4526,8 +4502,7 @@ fn is_implied_by_vector<'a, A: Access<'a>>(st: &FieldType, cells: A) -> bool {
 /// those it has: the rules as a set, each compiled against the table's
 /// columns with their effective types, and each row. The cells are not
 /// checked against their types, which the table satisfies. An empty vector
-/// means that every row satisfies `own`. spec:
-/// R8/class-system#a-tables-own-rules
+/// means that every row satisfies `own`.
 pub fn check_own_rules<'a, A: Access<'a>, C: crate::ir::Column>(
     table: A,
     columns: &[C],
@@ -4566,7 +4541,6 @@ pub fn validate_field_access<'a, A: Access<'a>>(
 /// builds a new value from it or validates it, whose host form carries the
 /// attributes or the bits `found` beyond those of R8's values
 /// (`unknown_attributes`, [`Problem::ValueAttributes`]) at the value's root.
-/// spec: R8/class-system#values-in-r
 pub fn value_attributes_error(
     found: crate::access::HostAttributes,
     ty: crate::name::QualifiedName,
@@ -4584,7 +4558,6 @@ pub fn value_attributes_error(
 /// The removal of the attributes and the bits `found` from a value given
 /// whole, at its root, which a function of conversion makes under
 /// [`Options::remove_attributes`] (`attributes_removed`).
-/// spec: R8/class-system#values-in-r
 pub fn value_attributes_removed(found: crate::access::HostAttributes) -> Change {
     Change {
         code: "attributes_removed",
@@ -4608,7 +4581,7 @@ pub fn validate_access<'a, A: Access<'a>>(
 }
 
 /// [`validate_field_access`] under `options`, with the changes of the value's
-/// stored form. spec: R8/class-system#validation
+/// stored form.
 pub fn check_field_access<'a, A: Access<'a>>(
     value: A,
     ty: &FieldType,
@@ -4623,7 +4596,7 @@ pub fn check_field_access<'a, A: Access<'a>>(
 
 /// `(value, name, ty) -> Checked`: [`check_field_access`] of the value of the
 /// argument `name` of a call, whose problems and changes are at the paths
-/// below `/name`, under `options`. spec: R8/cleanup#pythons-refusals
+/// below `/name`, under `options`.
 pub fn check_argument_access<'a, A: Access<'a>>(
     value: A,
     name: &str,
@@ -4645,7 +4618,6 @@ pub fn check_argument_access<'a, A: Access<'a>>(
 /// table field's, then the table's own rules, which its metadata holds, after
 /// `rules`, as for a value of the named type. A table field's value holds no
 /// own rules; this entry checks a table value that does.
-/// spec: R8/class-system#a-tables-own-rules
 pub fn check_table_access<'a, A: Access<'a>, C: crate::ir::Column>(
     value: A,
     columns: &[C],
@@ -4663,7 +4635,7 @@ pub fn check_table_access<'a, A: Access<'a>, C: crate::ir::Column>(
 }
 
 /// [`validate_access`] under `options`, with the changes of the value's
-/// stored form. spec: R8/class-system#validation
+/// stored form.
 pub fn check_access<'a, A: Access<'a>>(
     value: A,
     ty: &QualifiedName,
@@ -4687,7 +4659,6 @@ pub fn check_access<'a, A: Access<'a>>(
 /// before the check ([`CompiledObject::reads`]). A required field is read
 /// whatever `given` holds. Where the lookup keeps no compiled type
 /// ([`TypeLookup::compiled`]), every field is read.
-/// spec: R8/class-system#validation
 pub fn check_construction<'a, A: Access<'a>>(
     value: A,
     ty: &QualifiedName,
@@ -4714,7 +4685,7 @@ pub fn check_construction<'a, A: Access<'a>>(
 /// omits is checked as a construction checks it: a required field is
 /// missing, and a field with a default takes the faults of its default. Where
 /// the lookup keeps no compiled type ([`TypeLookup::compiled`]), every field
-/// is read and every rule runs. spec: R8/class-system#validation
+/// is read and every rule runs.
 pub fn check_change<'a, A: Access<'a>>(
     value: A,
     ty: &QualifiedName,
@@ -4960,7 +4931,6 @@ mod tests {
     /// A host's refusal of a form before validation is a value's problem at
     /// its typed path, and an integer shown by its bits is worded alike in
     /// every syntax, its digits grouped.
-    /// spec: R8/cleanup#pythons-refusals
     #[test]
     fn a_form_refused_by_a_host_is_a_problem_at_its_path() {
         use crate::problem::{Held, Neutral, Problem, RSyntax, Segment, Syntax};
@@ -4993,7 +4963,7 @@ mod tests {
     /// The levels that a factor of an earlier declaration states are compared
     /// with the declared ones by their order alone, among those that both hold:
     /// a value of an open factor made with `lo < hi` is refused where the type
-    /// declares `hi < lo`. spec: R8/class-system#validation
+    /// declares `hi < lo`.
     #[test]
     fn levels_of_an_earlier_declaration_keep_their_order() {
         use crate::ir::{Literal, LiteralRef};
@@ -5034,7 +5004,6 @@ mod tests {
     /// The JSON form's tagged integer beyond R8's integers is refused below
     /// the value, at `/$integer`, without the suggestion of a double, which
     /// a host's integer at the node itself has.
-    /// spec: R8/class-system#free-form-values
     #[test]
     fn a_tagged_integer_out_of_range_has_no_suggestion() {
         let v = serde_json::json!({"$integer": 3_000_000_000_i64});

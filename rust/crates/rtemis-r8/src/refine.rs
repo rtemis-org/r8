@@ -8,7 +8,6 @@
 //! added fields, defaults, descriptions, extensions, `sensitive`, and fill
 //! policies have no part in it. A variant that the registered enum adds passes:
 //! code refuses a value of it when it reads the value.
-//! spec: R8/class-system#reads-across-packages
 
 use std::collections::HashSet;
 
@@ -58,7 +57,6 @@ impl Difference {
     /// \[0, Inf), and declared as double" or "the rule `x > 10L` is compiled,
     /// and not declared": a rule without an ID by its invariant's text in
     /// `s`.
-    /// spec: R8/class-system#reads-across-packages
     pub fn message(&self, s: &dyn Syntax) -> String {
         match &self.what {
             What::Sentence(t) => t.clone(),
@@ -94,7 +92,6 @@ impl Difference {
 const SHOWN: usize = 4;
 
 /// Why the compiled code of a package may not read the fields of a value.
-/// spec: R8/class-system#reads-across-packages
 #[derive(Debug, Clone, PartialEq)]
 pub enum ReadRefused {
     /// The host does not hold the declaration of the type that the code was
@@ -190,7 +187,7 @@ struct Comparison<'a> {
 
 /// What a rule requires, without its ID and description: its invariant and
 /// its condition, compared by `==` as [`RuleDef::same_condition`] compares
-/// them. spec: R8/class-system#identity-of-declarations
+/// them.
 fn requirement(r: &RuleDef) -> (&Logic, Option<&Logic>) {
     (&r.invariant, r.when.as_ref())
 }

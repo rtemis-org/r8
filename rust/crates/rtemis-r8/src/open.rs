@@ -4,7 +4,6 @@
 //! typed literals, of a type that the crate does not know too. A holder
 //! holds no table and no sparse matrix: the read of a document refuses one
 //! within a held value as `holder_member_type_unsupported`.
-//! spec: R8/class-system#types-declared-in-rust
 
 use std::any::TypeId;
 use std::collections::HashMap;
@@ -56,7 +55,6 @@ fn own_types<T: R8 + 'static>() -> Arc<Snapshot> {
 /// within `value` can hold a type that `T`'s declarations do not reach, so
 /// `unknown_type` and `not_implementor` are left to the write of the
 /// document, under the declarations that hold its types.
-/// spec: R8/class-system#types-declared-in-rust
 fn valid_literal<T: R8 + 'static>(value: &T) -> Result<Literal, String> {
     let l = value.to_literal()?;
     let types = own_types::<T>();

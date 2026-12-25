@@ -14,7 +14,6 @@
 //! ([`abi::NA_INTEGER`], [`abi::NA_DOUBLE_BITS`]), and the strings `"NaN"`,
 //! `"Infinity"`, and `"-Infinity"` read as their doubles, as R8 reads a
 //! document into R values.
-//! spec: R8/class-system#c-interface
 
 use std::ffi::{CStr, c_char, c_void};
 
@@ -69,7 +68,7 @@ pub struct TreeReader<'a> {
 impl<'a> TreeReader<'a> {
     /// `(values, syntax) -> TreeReader`: a reader with no lent items, whose
     /// host values are `values` and whose refusals are records in the
-    /// host's syntax `syntax`. spec: R8/class-system#c-interface
+    /// host's syntax `syntax`.
     pub fn new(values: &'a dyn HostValues, syntax: &'a dyn Syntax) -> Self {
         TreeReader {
             items: RefCell::default(),
@@ -128,7 +127,7 @@ fn is_na(x: f64) -> bool {
 /// record of the refusal `m` ([`Error::fill_record()`]), in the syntax of the
 /// reader at `context`, and the neutral syntax for a NULL context; returns
 /// [`abi::ERROR`]. A codec that returns the report unchanged has R8 raise the
-/// record. spec: R8/class-system#c-interface
+/// record.
 fn refuse(context: *mut c_void, err: *mut Error, m: &dyn Message) -> Status {
     if let Some(e) = unsafe { err.as_mut() } {
         let reader = unsafe { context.cast::<TreeReader>().as_ref() };

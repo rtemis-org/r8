@@ -1,8 +1,6 @@
 //! The arguments that state how the cells of a table read, decided once for
 //! every host: how a column that no type declares reads, the names of columns
 //! that an argument gives, and the values of `recode_in`.
-//!
-//! spec: R8/io#the-crate
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -93,7 +91,7 @@ pub enum Held {
 /// conversion compares the levels in order: such a factor is read where the
 /// call names a cell of it, by an argument by column (`is_named`) or by a level
 /// among the texts of missing cells `missing`, and where it has no levels,
-/// which the read refuses (`factor_no_levels`). spec: R8/io#the-crate
+/// which the read refuses (`factor_no_levels`).
 pub fn is_read(
     held: &Held,
     declared: Option<&Kind>,

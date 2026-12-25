@@ -4,8 +4,6 @@
 
 # Generics and methods in the style of R: generic(), implement() <-, and
 # r8method().
-#
-# spec: R8/class-system#generics-and-methods-in-r
 
 gbm_types <- function(ns) {
   declare_in(ns, {

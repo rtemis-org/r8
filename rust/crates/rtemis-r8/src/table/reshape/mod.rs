@@ -9,8 +9,6 @@
 //! - [`kernel`]: the cells of the long form, written in the call's order of
 //!   rows on the call's threads, which a host calls with the arrays that it
 //!   holds.
-//!
-//! spec: R8/reshape#the-long-form, R8/reshape#the-wide-form
 
 pub mod kernel;
 pub mod pivot;

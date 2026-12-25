@@ -1,8 +1,6 @@
 //! R's side of the record of a message (`rtemis_r8::diagnostic`): the
 //! description of an R object that the line Received words, and the list from
 //! which R raises a condition.
-//!
-//! spec: R8/class-system#declaring-types-in-r
 
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
@@ -56,7 +54,6 @@ fn dims(x: SEXP) -> Option<(u64, u64)> {
 /// The description of the R object `x`: its kind, its class or the qualified
 /// name of its R8 type, and its sizes. `options(r8.show_values = FALSE)` leaves
 /// out the one-line text of an R8 value and the text of a character vector.
-/// spec: R8/class-system#validation-messages
 pub(crate) fn received_of(x: SEXP) -> Received {
     let shown = !crate::rview::hides_values();
     let class = attr_text(x, sym_class());

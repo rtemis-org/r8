@@ -8,7 +8,6 @@
 # which take a zone of the IANA database that R8 bundles. The binding converts,
 # formats, and words every refusal (`src/rust/src/civil.rs`); the methods below
 # keep the class through R's subsetting, combination, and comparison.
-# spec: R8/class-system#values-in-r
 
 # %% civil_result ----
 #' Return the result of a conversion, or raise its refusal

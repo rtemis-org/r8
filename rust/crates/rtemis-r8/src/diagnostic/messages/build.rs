@@ -4,8 +4,6 @@
 //! A host raises each from the [`BuildError`] that the core's builder returns
 //! ([`super::Message`]); [`from_facts()`] reads the error from the facts that
 //! a host names, as every other message of the catalog.
-//!
-//! spec: R8/cleanup#typed-messages
 
 use super::{Fact, FactError, FactSource};
 use crate::diagnostic::Diagnostic;

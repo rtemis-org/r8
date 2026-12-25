@@ -10,7 +10,6 @@
 # facts, the messages of the keys taken by default, of the rules, and of the
 # column types, the dry run, the plan of a call and of a run, and base R's
 # merge().
-# spec: R8/joins#the-result
 
 refuses <- function(expr, code) {
   expect_error(expr, class = paste0("r8_error_", code))

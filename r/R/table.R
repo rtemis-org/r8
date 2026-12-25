@@ -4,8 +4,6 @@
 
 # Tables: the declaration of a table type, the construction of its values, and the
 # operations on their columns and rows.
-#
-# spec: R8/raven
 
 # %% new_table_type ----
 #' Declare a table type
@@ -145,7 +143,7 @@ new_table_type <- function(
       as.character(names(columns))
     )
     # The binding's reader takes the columns of `like`, then those of
-    # `columns` (`reader::columns()`). spec: R8/class-system#declaring-types-in-r
+    # `columns` (`reader::columns()`).
     members <- structure(
       list(like = like, columns = columns),
       class = "r8_like_columns"
@@ -282,7 +280,6 @@ table_new <- function(qname, given, type, verbosity = 1L, from = NULL) {
       fun = qname,
       # A table whose type marks a column `sensitive` shows no cell of any
       # column, since the marks of the target type are not those of `from`.
-      # spec: R8/class-system#conversion-to-a-table-type
       hide_values = !is.null(from) && length(r8_table_sensitive(from)) > 0L
     )
   }
@@ -1629,7 +1626,6 @@ OWN_FUNCTIONS <- c(
 #' registers the bodies in Rust (`r8_register_own()`), and keeps the companions
 #' of each in `.r8_companions`. The function in the package's code gives the
 #' help its usage and, where it takes `...`, the refusal of an entry of it.
-#' spec: R8/class-system#registry
 #'
 #' @param ns Environment: R8's namespace, before it is locked.
 #'
@@ -2151,7 +2147,7 @@ t.r8_table <- function(x) t(as.matrix(x))
 is.na.r8_table <- function(x) is.na(as.data.frame(x))
 
 # The summary of a data frame, in which a column that the type marks `sensitive`
-# keeps its heading over `<sensitive>`. spec: R8/class-system#validation-messages
+# keeps its heading over `<sensitive>`.
 #' @export
 summary.r8_table <- function(object, ...) {
   x <- as.data.frame(object)

@@ -1,8 +1,6 @@
 //! `x[[i]]` of a table with one number: the column at the position `i`, which
 //! the core checks ([`rtemis_r8::index::position()`]): a whole number from 1
 //! to the number of columns.
-//!
-//! spec: R8/raven#operations
 
 use extendr_api::prelude::*;
 use rtemis_r8::diagnostic::tables::{IndexRefusal, Part};

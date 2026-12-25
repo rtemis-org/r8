@@ -378,7 +378,6 @@ impl Writer<'_> {
 /// A literal of the kinds without a declared type as a JSON value: a double
 /// as reading its ECMAScript text gives it ([`Number::of_f64`]), and an
 /// integer as `{"$integer": n}` ([`crate::semi_structured::INTEGER_TAG`]).
-/// spec: R8/class-system#free-form-values
 fn json(l: &Literal) -> Result<Tree, LiteralError> {
     Ok(match l {
         Literal::Null => Tree::Null,

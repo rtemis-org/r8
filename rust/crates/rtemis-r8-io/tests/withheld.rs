@@ -1,7 +1,5 @@
 //! The texts of the data that a read withholds: those of a column declared
 //! `sensitive`, and those of every column under the host's option.
-//!
-//! spec: R8/class-system#values-withheld
 
 use rtemis_r8::ir::FieldType;
 use rtemis_r8::problem::{Neutral, Syntax, ValuesHidden};

@@ -604,7 +604,6 @@ test_that("R reads each number of the generator's corpus back to its double", {
   # test `writes_doubles_that_read_back` checks the text of each of its own
   # cases. The test compares the bits of R's value as the same 16 digits,
   # which tell `-0` from `0`.
-  # spec: R8/cleanup#the-r-source-that-the-core-writes
   corpus <- utils::read.delim(
     test_path("fixtures", "r-double.tsv"),
     colClasses = "character"

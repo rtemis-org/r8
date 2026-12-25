@@ -102,7 +102,7 @@ field <- function(
 #'
 #' A bare `calc()` is R8's, also where another package's function masks it or R
 #' finds none; the caller's own function of that name is refused
-#' (`word_ambiguous`). spec: rule r8-words-in-r8-calls
+#' (`word_ambiguous`).
 #'
 #' @param e The unevaluated argument.
 #' @param env Environment: Where the function that takes it is called.
@@ -277,7 +277,7 @@ declare <- function(
 ) {
   # R's integer of the version: a number that R's integers do not hold, a
   # fraction, or an `NA` is refused here, and one below 1 by the core's check of
-  # the declaration (`version_zero`). spec: R8/class-system#declaring-types-in-r
+  # the declaration (`version_zero`).
   version <- argument_value(version, "version", "integer_bound")
   package <- namespace[["package"]]
   namespace <- namespace[["ns"]]
@@ -485,7 +485,6 @@ type_ir <- function(type) {
 #' are named lists, and a type object given as either is refused. The binding
 #' checks the object, and the core words the refusal
 #' (`r8_copied_parts_problem()`).
-#' spec: R8/class-system#declaring-types-in-r
 #'
 #' @param x The type object.
 #' @param arg Character \{"like", "columns", "fields"\}: The argument that

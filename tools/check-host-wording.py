@@ -36,8 +36,8 @@ a total over its allowance, or a file without one that holds wording, fails.
 
 The allowances only fall. `--lower` writes each lower count and drops the files
 at zero; it never raises an allowance. A raise is written by hand on a line
-that ends `# raised YYYY-MM-DD: <reason>`, which the orchestrating session or
-the user approves: an allowance above the lowest value that every committed
+that ends `# raised YYYY-MM-DD: <reason>`, which a
+maintainer approves: an allowance above the lowest value that every committed
 version of the file has held since the key appeared fails without one. A file
 absent from every committed version, such as a file moved, takes its allowance
 without a raise while its host's total of that count holds, and a list of
@@ -47,7 +47,6 @@ branch `main`, and `--show <file>...` each line of wording and of descriptions
 of the files with its signals.
 
 Run from the repository root; `tools/test-check-host-wording.py` tests its raises.
-spec: R8/cleanup#the-guard-of-the-hosts
 """
 
 import re
@@ -109,7 +108,7 @@ RAISE = {
     "c": re.compile(r"\bRf_(?:error|errorcall|warning|warningcall)\s*\("),
 }
 # The argument `closing =` of a record in R, other than the default and the
-# argument passed on (spec: R8/cleanup#the-guard-of-the-hosts).
+# argument passed on.
 CLOSING = re.compile(r"\bclosing\s*=\s*(?!NULL\b|closing\b)\S")
 # Two or more words of letters, the second in lowercase.
 WORDED = re.compile(r"[A-Za-z]+\s+[a-z]+")

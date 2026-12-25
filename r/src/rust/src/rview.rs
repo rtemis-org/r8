@@ -117,7 +117,6 @@ pub(crate) fn option(tag: SEXP) -> SEXP {
 /// `() -> bool`: whether `options(r8.show_values = FALSE)` hides the content of
 /// every value that a problem of a value found from its message and record. Any other value of
 /// the option shows them, as R's `isFALSE()` reads it.
-/// spec: R8/class-system#validation-messages
 pub(crate) fn hides_values() -> bool {
     let x = option(symbol!(c"r8.show_values"));
     sexptype(x) == SEXPTYPE::LGLSXP && xlen(x) == 1 && unsafe { LOGICAL_ELT(x, 0) } == 0
@@ -125,7 +124,6 @@ pub(crate) fn hides_values() -> bool {
 
 /// `() -> ValuesHidden`: R's syntax for the refusal of a table, which writes the
 /// kind of a cell in place of the cell under `options(r8.show_values = FALSE)`.
-/// spec: R8/class-system#validation-messages
 pub(crate) fn refusal_syntax() -> rtemis_r8::problem::ValuesHidden<'static> {
     rtemis_r8::problem::ValuesHidden {
         syntax: &rtemis_r8::problem::RSyntax,
@@ -376,7 +374,6 @@ pub(crate) fn s4_class_of<'a>(x: SEXP) -> Option<S4Class<'a>> {
 /// R8's `dispatch_facts()` gives is read at the first question that needs it.
 /// An error or an interrupt of that call is held as a jump, which the frame of
 /// the walk continues (`crate::interrupt::interruptible_if()`).
-/// spec: R8/class-system#host-classes
 pub(crate) struct HostObject {
     x: SEXP,
     facts: std::cell::OnceCell<extendr_api::Robj>,
@@ -658,7 +655,6 @@ pub(crate) fn missing_level() -> Form {
 /// once for each distinct string of R's cache. The levels are an encoding of
 /// the cells' labels (`stated: false`), which the validator checks against the
 /// declared levels, as it checks a JSON document's labels.
-/// spec: R8/class-system#validation
 fn texts_as_factor<'a>(x: SEXP) -> Read<Factor<'a, RView<'a>>> {
     names_text(x)?;
     let n = xlen(x);
@@ -727,7 +723,6 @@ fn not_semi_structured_found(found: Shown, vector: bool) -> Form {
 /// an atomic vector of another length than one, `NA`, a number that is not
 /// finite, or another kind of object. A vector of another length than one without a class is
 /// one whose list of items, `as.list(x)`, is a value of `type_semi_structured()`.
-/// spec: R8/class-system#free-form-values
 pub(crate) fn not_semi_structured(x: SEXP) -> Form {
     let found = match sexptype(x) {
         SEXPTYPE::LGLSXP | SEXPTYPE::INTSXP | SEXPTYPE::REALSXP | SEXPTYPE::STRSXP
@@ -900,7 +895,7 @@ fn extra_attributes(x: SEXP, allowed: &[fn() -> SEXP]) -> rtemis_r8::access::Hos
 /// beyond `names` and `class` of an R8 value, and beyond `names` of a list
 /// without a class. Each is removable, since R8's value holds its fields
 /// alone. None for another object, such as a data frame, whose reads report
-/// their own. spec: R8/class-system#values-in-r
+/// their own.
 pub(crate) fn value_attributes(x: SEXP) -> rtemis_r8::access::HostAttributes {
     let none = rtemis_r8::access::HostAttributes::default;
     if sexptype(x) != SEXPTYPE::VECSXP {
@@ -929,7 +924,7 @@ pub(crate) fn value_attributes(x: SEXP) -> rtemis_r8::access::HostAttributes {
 /// its problems, and data.table's self-reference, index, and key. A tibble
 /// keeps readr's attributes after dplyr's `group_by()` and `rowwise()`
 /// remove the class `spec_tbl_df`. The stored form drops them, which
-/// `stored_as_data_frame` states. spec: R8/class-system#validation
+/// `stored_as_data_frame` states.
 const TABLE_CLASSES: &[(&str, &[&str])] = &[
     ("data.frame", &[]),
     ("tbl_df", &["spec", "problems"]),
@@ -955,7 +950,6 @@ fn class_vector(x: SEXP) -> Vec<String> {
 /// its stored form and of the tables of `TABLE_CLASSES`: `class` for a class
 /// of no such table, which makes it another kind of object, an attribute
 /// that none of its classes keeps, and `row.names` other than 1 to n.
-/// spec: R8/class-system#validation
 fn table_attributes(x: SEXP) -> rtemis_r8::access::HostAttributes {
     let classes = class_vector(x);
     let known = |c: &str| TABLE_CLASSES.iter().any(|(k, _)| *k == c);
@@ -1004,7 +998,7 @@ pub(crate) fn symbol_of(n: &str) -> SEXP {
 /// The form of a data frame of the classes of `TABLE_CLASSES` other than a
 /// plain `data.frame`, which a table field stores as one: its name, and the
 /// groups and the key that it declares over its columns. `None` for a plain
-/// data frame. spec: R8/class-system#validation
+/// data frame.
 fn table_form(x: SEXP) -> Option<rtemis_r8::access::HostTable> {
     use rtemis_r8::access::TableMeta;
     let classes = class_vector(x);
@@ -1054,7 +1048,6 @@ fn table_form(x: SEXP) -> Option<rtemis_r8::access::HostTable> {
 /// the values of the object without them: `class` makes it another kind of
 /// object, such as a factor or a `difftime`, and `dim` a matrix or an array,
 /// whose values differ from the vector without them.
-/// spec: R8/class-system#validation
 pub(crate) fn removable_attributes(names: &[String]) -> bool {
     !names.iter().any(|n| n == "class" || n == "dim")
 }
@@ -1117,7 +1110,7 @@ fn atomic_kind(x: SEXP, ft: &FieldType) -> Read<()> {
         return Ok(());
     }
     // An instant and a civil date-time convert only in a zone, which the
-    // refusal names. spec: R8/class-system#values-in-r
+    // refusal names.
     let want = match ft {
         FieldType::Logical => ValueKind::Logical,
         FieldType::Integer(_) => ValueKind::Integer,
@@ -1144,7 +1137,6 @@ fn atomic_kind(x: SEXP, ft: &FieldType) -> Read<()> {
 /// cell, and any other `NaN`, such as the `mean()` of no dates, is refused
 /// (`nan_value`). Their types admit no `NaN`, so the suggestion of a
 /// double's, `nan = TRUE`, does not apply (`rtemis_r8::diagnostic::given`).
-/// spec: R8/class-system#values-in-r
 fn time_nan(kind: ValueKind) -> Form {
     Form::problem(
         "nan_value",
@@ -1156,7 +1148,6 @@ fn time_nan(kind: ValueKind) -> Form {
 /// The microseconds of an `r8_civil_datetime`, a double that R8 makes whole;
 /// arithmetic on the double can make it otherwise, which is refused
 /// (`invalid_civil_datetime`), as `NaN` is (`nan_value`).
-/// spec: R8/class-system#values-in-r
 fn civil_micros(m: f64) -> Read<i64> {
     if m.is_nan() {
         return Err(time_nan(ValueKind::TIMES[2]));
@@ -1174,7 +1165,6 @@ fn civil_micros(m: f64) -> Read<i64> {
 
 /// The days of a `Date`, a double that R holds whole: `NaN` is refused
 /// (`nan_value`), and a fraction of a day (`date_fraction`).
-/// spec: R8/class-system#values-in-r
 fn date_days(d: f64) -> Read<i64> {
     if d.is_nan() {
         return Err(time_nan(ValueKind::TIMES[0]));
@@ -1190,7 +1180,7 @@ fn date_days(d: f64) -> Read<i64> {
 }
 
 /// The microseconds of a `POSIXct`, the nearest to its seconds: `NaN` is
-/// refused (`nan_value`). spec: R8/class-system#values-in-r
+/// refused (`nan_value`).
 fn datetime_micros(s: f64) -> Read<i64> {
     if s.is_nan() {
         return Err(time_nan(ValueKind::TIMES[1]));
@@ -1215,7 +1205,7 @@ pub(crate) fn number_elt(x: SEXP, i: usize) -> Option<f64> {
 
 /// The kind of R's object that holds a map whose values are of the type
 /// `inner`: a named list or a named vector, or a named list alone for values
-/// that are not scalars. spec: R8/cleanup#typed-messages
+/// that are not scalars.
 pub(crate) fn map_kind(inner: &FieldType, ordered: bool) -> ValueKind {
     if inner.is_scalar() {
         ValueKind::Map { ordered }
@@ -1227,7 +1217,6 @@ pub(crate) fn map_kind(inner: &FieldType, ordered: bool) -> ValueKind {
 /// The `tzone` of a `POSIXct` vector `x`, which R8 reads as its zone: absent,
 /// or one string that is not `NA`. R writes one name; a vector whose `tzone`
 /// holds several names or `NA` states no zone, and is refused.
-/// spec: R8/class-system#values-in-r
 fn tzone_form(x: SEXP) -> Read<()> {
     let tz = attr(x, sym_tzone());
     let one = is_null(tz)
@@ -1245,7 +1234,7 @@ fn tzone_form(x: SEXP) -> Read<()> {
 
 /// The zone that the `POSIXct` vector `x` states: `HostZone::Unset` for a
 /// `tzone` of `""` or none, R's own reading of an instant in no stated zone,
-/// and the name otherwise. spec: R8/class-system#values-in-r
+/// and the name otherwise.
 pub(crate) fn host_zone<'a>(x: SEXP) -> rtemis_r8::access::HostZone<'a> {
     match attr_string(x, sym_tzone()) {
         Some(z) if !z.is_empty() => rtemis_r8::access::HostZone::Named(Cow::Owned(z.into_owned())),
@@ -1256,7 +1245,7 @@ pub(crate) fn host_zone<'a>(x: SEXP) -> rtemis_r8::access::HostZone<'a> {
 /// The date-time type of the `POSIXct` vector `x`: its zone, unset for `""`
 /// or no `tzone`, and its name otherwise. The open type is never inferred: a
 /// name outside the IANA database gives a type that the vector's validation
-/// refuses (`zone_unknown`). spec: R8/class-system#values-in-r
+/// refuses (`zone_unknown`).
 pub(crate) fn posixct_type(x: SEXP) -> FieldType {
     FieldType::Posixct {
         zone: host_zone(x).name().map(|z| z.to_string().into_boxed_str()),
@@ -1268,7 +1257,6 @@ pub(crate) fn posixct_type(x: SEXP) -> FieldType {
 
 /// The number from which R counts positions, which the binding adds to a
 /// position from 0 that it hands to R and subtracts from one that it reads.
-/// spec: R8/class-system#positions-held-as-data
 pub(crate) const R_POSITION_BASE: i64 = 1;
 
 /// A handle into an R object.
@@ -1446,7 +1434,6 @@ fn relation(x: SEXP, name: &QualifiedName) -> Option<ValueRelation> {
 /// one-line text (`Received::line()`), which is its content, and another
 /// object's kind, its class, and its sizes in words, without the text that it
 /// holds. The validator withholds either within a sensitive field.
-/// spec: R8/class-system#one-line-text
 fn found_object(x: SEXP) -> Shown {
     use rtemis_r8::diagnostic::{Object, Received};
     let r = crate::diagnostic::received_of(x);
@@ -1488,7 +1475,7 @@ pub(crate) fn not_named_type_error(x: Option<SEXP>, name: &QualifiedName) -> For
 /// Whether `x` is the missing value of one value of the scalar type `ft`: a
 /// vector of length 1 whose element is `NA`, of `ft`'s kind with the
 /// attributes that `ft` admits, or R's logical `NA` without attributes, which
-/// R writes for a missing value of any type. spec: R8/class-system#values-in-r
+/// R writes for a missing value of any type.
 pub(crate) fn missing_one(x: SEXP, ft: &FieldType) -> bool {
     if xlen(x) != 1 || sexptype(x) == SEXPTYPE::VECSXP || !RView::Elem(x, 0).is_absent() {
         return false;
@@ -1498,7 +1485,7 @@ pub(crate) fn missing_one(x: SEXP, ft: &FieldType) -> bool {
 
 /// Whether `x` is a logical vector without attributes whose every element is
 /// `NA`, which R makes for missing values of any type, as `c(NA, NA)` and an
-/// empty column of `read.csv()`. spec: R8/class-system#values-in-r
+/// empty column of `read.csv()`.
 pub(crate) fn all_missing_logical(x: SEXP) -> bool {
     attrib_count(x) == 0 && logical_na_alone(x)
 }
@@ -1506,7 +1493,7 @@ pub(crate) fn all_missing_logical(x: SEXP) -> bool {
 /// Whether `x` is a logical vector whose every element is `NA`, whatever its
 /// attributes, as a named vector for a map, `matrix(NA, 2, 2)` for a matrix,
 /// and `c(a = NA)` for a vector, whose attributes the check of the attributes
-/// reads. spec: R8/class-system#values-in-r
+/// reads.
 pub(crate) fn logical_na_alone(x: SEXP) -> bool {
     if sexptype(x) != SEXPTYPE::LGLSXP {
         return false;
@@ -1520,7 +1507,6 @@ pub(crate) fn logical_na_alone(x: SEXP) -> bool {
 /// vector of `NA` alone, for its missing cells, as an atomic type does, and
 /// `logical(0)` for no cell, also where it admits no missing cell. An open
 /// factor type (`None`) has no levels to store them with.
-/// spec: R8/class-system#values-in-r
 pub(crate) fn factor_na_alone(x: SEXP, declared: Option<&[Box<str>]>) -> bool {
     declared.is_some() && logical_na_alone(x)
 }
@@ -1636,7 +1622,7 @@ impl<'a> Access<'a> for RView<'a> {
     /// The storage of a whole R vector: R holds a number, a date, and a
     /// date-time as an integer or a double, and a map as a named vector or a
     /// named list. An element reads its vector's, which the validator
-    /// checks once for the vector. spec: R8/class-system#values-in-r
+    /// checks once for the vector.
     fn storage(self) -> Option<rtemis_r8::access::Storage> {
         use rtemis_r8::access::Storage;
         match self {
@@ -1657,7 +1643,7 @@ impl<'a> Access<'a> for RView<'a> {
     /// vector where they differ from those of its stored form, which
     /// construction writes (`construct::set_stored_attributes()`): a subclass,
     /// such as `data.table`'s `c("IDate", "Date")` or `I()`'s `AsIs`, and
-    /// `c("POSIXt", "POSIXct")`. spec: R8/class-system#values-in-r
+    /// `c("POSIXt", "POSIXct")`.
     fn held_class(self, ft: &FieldType) -> Option<rtemis_r8::access::HeldClass> {
         let RView::Whole(x) = self else {
             return None;
@@ -1680,7 +1666,7 @@ impl<'a> Access<'a> for RView<'a> {
 
     /// The items of a whole `POSIXct` vector of doubles that are not a whole
     /// number of microseconds: R's seconds hold finer times, which the
-    /// stored form does not. spec: R8/class-system#values-in-r
+    /// stored form does not.
     fn sub_microsecond(self, n: usize) -> Option<(usize, usize, f64)> {
         let RView::Whole(x) = self else {
             return None;
@@ -1839,7 +1825,6 @@ impl<'a> Access<'a> for RView<'a> {
 
     /// The type and metadata of a value of an R8 table type, its own rules
     /// included; an empty metadata where the value holds none.
-    /// spec: R8/class-system#validation
     fn table_value(self) -> Option<(QualifiedName, Cow<'a, TableMetadata>)> {
         let RView::Whole(x) = self else {
             return None;
@@ -2014,7 +1999,6 @@ impl<'a> Access<'a> for RView<'a> {
         // Where the join's scope has made the key of a string of another
         // encoding, the keys are the shared keys, which `shared_text_keys_at`
         // then admits, so that the strings of that encoding match in one pass.
-        // spec: R8/joins#keys
         let Some(x) = self.sexp() else { return false };
         if sexptype(x) != SEXPTYPE::STRSXP || xlen(x) < start + out.len() {
             return false;
@@ -2054,7 +2038,6 @@ impl<'a> Access<'a> for RView<'a> {
         // in the native encoding or in Latin-1 has an object of its own, apart
         // from the same text marked as UTF-8, and takes the key of that object,
         // which the join's scope makes and keeps (`crate::text_keys`).
-        // spec: R8/joins#keys
         let Some(x) = self.sexp() else { return false };
         if sexptype(x) != SEXPTYPE::STRSXP || xlen(x) < start + out.len() {
             return false;
@@ -2224,7 +2207,7 @@ impl<'a> Access<'a> for RView<'a> {
         let Some(x) = self.sexp() else { return };
         match sexptype(x) {
             // R's `NA_real_` is a missing cell; another `NaN` is no date
-            // (`date_days()`). spec: R8/class-system#values-in-r
+            // (`date_days()`).
             SEXPTYPE::REALSXP => for_reals(x, start, end, |i, d| {
                 f(
                     i,
@@ -2252,7 +2235,7 @@ impl<'a> Access<'a> for RView<'a> {
         let Some(x) = self.sexp() else { return };
         match sexptype(x) {
             // R's `NA_real_` is a missing cell; another `NaN` is no civil
-            // date-time (`civil_micros()`). spec: R8/class-system#values-in-r
+            // date-time (`civil_micros()`).
             SEXPTYPE::REALSXP => for_reals(x, start, end, |i, m| {
                 f(
                     i,
@@ -2280,7 +2263,7 @@ impl<'a> Access<'a> for RView<'a> {
         let Some(x) = self.sexp() else { return };
         match sexptype(x) {
             // R's `NA_real_` is a missing cell; another `NaN` is no
-            // date-time (`datetime_micros()`). spec: R8/class-system#values-in-r
+            // date-time (`datetime_micros()`).
             SEXPTYPE::REALSXP => for_reals(x, start, end, |i, s| {
                 f(
                     i,
@@ -2356,7 +2339,6 @@ impl<'a> Access<'a> for RView<'a> {
         // the validator checks against the declared levels (`not_a_level`)
         // and reports as a change of storage (`stored_as_factor`). An open
         // factor takes a factor alone.
-        // spec: R8/class-system#validation
         if sexptype(x) == SEXPTYPE::STRSXP && declared.is_some() && is_null(attr(x, sym_class())) {
             return texts_as_factor(x);
         }
@@ -2364,7 +2346,6 @@ impl<'a> Access<'a> for RView<'a> {
         // levels: each a missing cell, which the validator refuses
         // (`na_value`) where the type admits none. `logical(0)` holds none,
         // and is the empty factor of every such type.
-        // spec: R8/class-system#values-in-r
         if factor_na_alone(x, declared) {
             return Ok(Factor {
                 levels: Vec::new(),
@@ -2501,7 +2482,6 @@ impl<'a> Access<'a> for RView<'a> {
     /// names in place, from C, is outside that guarantee: a name that is no
     /// UTF-8 text reads with U+FFFD in place of each byte that is no text
     /// ([`string_elt()`]), where the check of any other table refuses it.
-    /// spec: R8/class-system#values-in-r
     fn table<C: rtemis_r8::ir::Column>(self, _columns: &[C], _open: bool) -> Read<Table<'a, Self>> {
         let Some(x) = self.sexp() else {
             return Err(mismatch(ValueKind::Table));
@@ -2587,7 +2567,6 @@ impl<'a> Access<'a> for RView<'a> {
     /// read as another type, the metadata of its vectors against the columns
     /// that the type read declares, with the types that the value's metadata
     /// stores and its facts, by name.
-    /// spec: R8/class-system#table-metadata
     fn table_metadata<C: rtemis_r8::ir::Column>(
         self,
         columns: &[C],
@@ -2637,7 +2616,6 @@ impl<'a> Access<'a> for RView<'a> {
     /// value whose names R holds in no array or whose rows exceed
     /// [`MAX_ROWS`], is read whole ([`Access::table()`]), so that it is
     /// refused as `table()` refuses it.
-    /// spec: R8/raven#operations
     fn columns_by_name<C: rtemis_r8::ir::Column>(
         self,
         columns: &[C],
@@ -2864,7 +2842,6 @@ pub(crate) fn name_is(names: SEXP, i: usize, name: &str) -> bool {
 /// another `CHARSXP` holds another text. Any other `name` is compared as text
 /// with each string read as UTF-8 ([`string_elt()`]), so a name marked latin1
 /// equals its text marked UTF-8. `NA_STRING` is no name.
-/// spec: R8/class-system#writes
 pub(crate) fn name_position(names: SEXP, name: &str) -> Option<usize> {
     if is_null(names) {
         return None;
@@ -2897,7 +2874,6 @@ pub(crate) fn name_position(names: SEXP, name: &str) -> Option<usize> {
 /// The strings are held in one protected vector while the names are read
 /// ([`names_found()`]), so that the string of a name that `x` lacks keeps its
 /// address while the strings of the next names are made.
-/// spec: R8/raven#operations, R8/class-system#values-in-r
 fn value_columns_by_name<'a, C: rtemis_r8::ir::Column>(
     x: SEXP,
     columns: &[C],
@@ -2935,7 +2911,6 @@ fn value_columns_by_name<'a, C: rtemis_r8::ir::Column>(
 /// `cached_forms()` gives none; `None` where R holds `held` as ALTREP. The
 /// strings are held in one character vector, protected once, so that the
 /// protection stack holds one entry whatever the number of names.
-/// spec: R8/raven#operations
 pub(crate) fn names_found(held: SEXP, names: &[&str]) -> Option<Vec<rtemis_r8::name_index::Found>> {
     let forms: Vec<_> = names.iter().map(|n| cached_forms(n)).collect();
     let count = forms.iter().flatten().map(Vec::len).sum::<usize>();
@@ -2975,7 +2950,6 @@ pub(crate) fn names_found(held: SEXP, names: &[&str]) -> Option<Vec<rtemis_r8::n
 /// U+009F, which Windows reads from Latin-1 as CP1252, and every other text
 /// where the native encoding is no UTF-8, whose native strings
 /// `Rf_translateCharUTF8()` translates, are compared as text.
-/// spec: R8/raven#operations
 fn cached_forms(n: &str) -> Option<Vec<(Cow<'_, [u8]>, cetype_t)>> {
     use cetype_t::{CE_BYTES, CE_LATIN1, CE_NATIVE, CE_UTF8};
     let b = n.as_bytes();
@@ -3000,7 +2974,6 @@ fn cached_forms(n: &str) -> Option<Vec<(Cow<'_, [u8]>, cetype_t)>> {
 /// missing element. `None` in place of all where an element is a string that
 /// is not ASCII, which is found by its text, or where R holds `names` as
 /// ALTREP.
-/// spec: R8/raven#operations
 pub(crate) fn found_ascii(
     names: SEXP,
     from: SEXP,
@@ -3229,7 +3202,6 @@ pub(crate) fn column_kind(col: SEXP) -> Option<ColumnKind> {
 /// check of the column refuses (`rtemis_r8::metadata::Builder::push_given`).
 /// The one build of a table's metadata from R's vectors: a table value holds
 /// the result in its identity from the moment it is made.
-/// spec: R8/class-system#table-metadata
 pub(crate) fn build_metadata<'n, C: rtemis_r8::ir::Column>(
     declared: &[C],
     columns: impl ExactSizeIterator<
@@ -3319,7 +3291,7 @@ pub(crate) fn vector_type(col: SEXP) -> Option<FieldType> {
 /// exactly its levels, unused ones included, or the open factor where its
 /// levels make no type, whose check of the cells refuses those levels; a
 /// date-time of its zone; each with `na = TRUE`. `None` for a vector
-/// that is no column. spec: R8/class-system#table-metadata
+/// that is no column.
 pub(crate) fn infer_column(col: SEXP) -> Option<FieldType> {
     let v = RView::Whole(col);
     rtemis_r8::access::infer_column_type(v, "", v)
@@ -3337,7 +3309,6 @@ fn string_elt_opt<'a>(names: SEXP, i: usize) -> Option<Cow<'a, str>> {
 /// element with its name in the list's order. Another object, an atomic
 /// vector of another length than one, and a name that is `NA` are refused
 /// (`not_semi_structured`), and a text that is not UTF-8 as `not_text`.
-/// spec: R8/class-system#free-form-values
 fn semi_node<'a>(x: SEXP) -> Read<SemiNode<'a, RView<'a>>> {
     let t = sexptype(x);
     match t {

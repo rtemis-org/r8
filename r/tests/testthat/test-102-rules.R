@@ -546,7 +546,6 @@ test_that("a comparison with a missing constant is refused, in R and in JSONLogi
 })
 
 test_that("a minus of a number, a comparison of a comparison, and a reserved word print in their one spelling", {
-  # spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
   for (text in c("x > -(1L)", "x > -(-1L)", "(a < b) == c", "c == (a < b)")) {
     e <- r8_logic(str2lang(text))
     expect_identical(r8_rule_text(e), text)
@@ -569,7 +568,6 @@ test_that("a minus of a number, a comparison of a comparison, and a reserved wor
 })
 
 test_that("an operator of another count of operands than two prints as R's call of it, which reads back", {
-  # spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
   for (text in c(
     "`&&`(a, b, c)",
     "`||`(a)",
@@ -589,7 +587,6 @@ test_that("an operator of another count of operands than two prints as R's call 
 })
 
 test_that("else if is the flat form of if, and a parenthesized if after else the nested one", {
-  # spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
   # The text holds the chain without braces; R's reader reads a brace of one
   # expression, as air writes the branches, as that expression.
   flat <- r8_logic(str2lang("if (a > 0) 1 else if (a < 0) -1 else 0"))
@@ -610,7 +607,6 @@ test_that("else if is the flat form of if, and a parenthesized if after else the
 })
 
 test_that("a brace of one expression reads as that expression, and another brace is refused", {
-  # spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
   expect_identical(
     r8_logic(quote({
       a > 0

@@ -16,8 +16,6 @@
 //! value, date-times by instant. A missing cell is [`MISSING_KEY`], which
 //! matches none, and a key of `x` that no row of `y` holds is [`MISSING_KEY`]
 //! too.
-//!
-//! spec: R8/joins#keys
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -432,7 +430,7 @@ fn to_doubles(n: &mut Numbers, threads: usize) {
 /// consecutive keys in each space: integers, days, and microseconds by
 /// [`integer_key`], and doubles by their bits. The keys reserve their memory
 /// by `try_reserve_exact()`, and a failure is [`MemoryRefusal::Failed`] of
-/// [`MATCH`]. spec: R8/joins#ordered-joins
+/// [`MATCH`].
 pub fn ordered_keys<'a>(
     columns: &[(&dyn KeySource<'a>, ColumnKind)],
     threads: usize,

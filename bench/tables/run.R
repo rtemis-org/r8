@@ -31,7 +31,6 @@
 # R, dplyr, tidyr, and collapse run in the processes of one thread alone: their
 # code runs on one thread in both settings (collapse's default `nthreads` is 1).
 # bench.sh runs this script from the repository root.
-# spec: R8/raven#table-benchmarks
 
 ARGS <- local({
   a <- commandArgs(trailingOnly = TRUE)

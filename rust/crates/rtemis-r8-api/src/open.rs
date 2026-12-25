@@ -2,7 +2,6 @@
 //! that extends another, `subtype(P)`, and [`ImplementorValue`], a field of
 //! any implementor of a trait, `dyn(Trait)`. A holder keeps the R value,
 //! whether or not the package knows its type, and gives it back unchanged.
-//! spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
 
 use std::ffi::{CString, c_void};
 use std::fmt;
@@ -39,7 +38,7 @@ unsafe impl Send for Held {}
 unsafe impl Sync for Held {}
 
 /// `read` -> `thread_not_main`: the read `read` runs on a thread other than
-/// R's main thread, where it calls R. spec: R8/cleanup#the-catalog
+/// R's main thread, where it calls R.
 fn no_r(read: OffThreadRead) -> Error {
     api::worded(&ThreadNotMain { read })
 }

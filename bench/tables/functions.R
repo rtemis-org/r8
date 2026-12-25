@@ -23,7 +23,6 @@
 #   stacked columns, `sbp` and `dbp`.
 #
 # A table of 10 rows has 2 patients of 4 tests in `long`.
-# spec: R8/raven#table-benchmarks
 
 function_data <- function(cfg) {
   D <- new.env()

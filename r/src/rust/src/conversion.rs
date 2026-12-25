@@ -49,8 +49,6 @@
 //! permission argument asked for (`Change::is_permitted()`), since the type
 //! determines the others. The message lists each change at a verbosity of 2
 //! and above, and groups the changes by kind below it.
-//!
-//! spec: R8/class-system#validation
 
 use std::cell::{Cell, RefCell};
 use std::ffi::c_int;
@@ -389,7 +387,6 @@ const DROP_MEMBERS: i32 = 8;
 
 /// The options of validation of the running call: the permission arguments
 /// that a function of R8 entered (`r8_conversion_enter()`); none otherwise.
-/// spec: R8/class-system#validation
 pub(crate) fn options() -> rtemis_r8::validate::Options {
     let p = PERMIT.with(Cell::get);
     rtemis_r8::validate::Options {
@@ -423,7 +420,7 @@ pub(crate) fn note(subject: Subject, mut changes: Vec<Change>) {
 /// Notes the rules that the result of the running call leaves, for the
 /// call's message of the kind `rules` (`rules_dropped`), which the C routine
 /// that ends the call raises as it raises the changes; `verbosity = 0` adds
-/// none. spec: R8/class-system#a-tables-own-rules
+/// none.
 pub(crate) fn note_rules(r: RulesDropped) {
     if r.is_empty() || MODE.with(Cell::get) == SILENT {
         return;
@@ -435,7 +432,7 @@ pub(crate) fn note_rules(r: RulesDropped) {
 /// running call converts to it, for the call's message of the kind `types`
 /// (`convert_replaced`), which the C routine that ends the call raises as it
 /// raises the changes; a declaration that replaces nothing, and `verbosity = 0`,
-/// add none. spec: R8/class-system#conversion-to-a-table-type
+/// add none.
 pub(crate) fn note_replaced(r: Replaced) {
     if r.is_empty() || MODE.with(Cell::get) == SILENT {
         return;
@@ -446,7 +443,7 @@ pub(crate) fn note_replaced(r: Replaced) {
 /// Notes the type that a selection's result leaves, a raven of a value of a
 /// named type without a required column, for the call's message of the kind
 /// `types` (`type_changed`), which the C routine that ends the call raises as
-/// it raises the changes; `verbosity = 0` adds none. spec: R8/raven#operations
+/// it raises the changes; `verbosity = 0` adds none.
 pub(crate) fn note_type_changed(t: rtemis_r8::diagnostic::types::TypeChanged) {
     if MODE.with(Cell::get) == SILENT {
         return;
@@ -463,7 +460,7 @@ pub(crate) fn is_silent() -> bool {
 /// Notes the facts of columns that a write of whole columns drops, for the
 /// call's message of the kind `types` (`facts_dropped`), which the C routine
 /// that ends the call raises as it raises the changes; a write that drops
-/// none, and `verbosity = 0`, add none. spec: R8/class-system#writes
+/// none, and `verbosity = 0`, add none.
 pub(crate) fn note_facts_dropped(f: FactsDropped) {
     if f.is_empty() || MODE.with(Cell::get) == SILENT {
         return;
@@ -474,7 +471,7 @@ pub(crate) fn note_facts_dropped(f: FactsDropped) {
 /// Notes the column types that an unpivot's value columns widen, for the
 /// call's message of the kind `types` (`unpivot_types`), which the C routine
 /// that ends the call raises as it raises the changes; an unpivot that widens
-/// no type, and `verbosity = 0`, add none. spec: R8/reshape#the-result
+/// no type, and `verbosity = 0`, add none.
 pub(crate) fn note_unpivot_types(t: UnpivotTypes) {
     if t.is_empty() || MODE.with(Cell::get) == SILENT {
         return;
@@ -486,7 +483,6 @@ pub(crate) fn note_unpivot_types(t: UnpivotTypes) {
 /// call's message of the kind `conversion` (`names_cleaned`), which the C
 /// routine that ends the call raises as it raises the changes; a cleaning
 /// that states nothing, and `verbosity = 0`, add none.
-/// spec: R8/io#cleaning-names
 pub(crate) fn note_names_cleaned(c: rtemis_r8::name::clean::Cleaning) {
     if !c.is_stated() || MODE.with(Cell::get) == SILENT {
         return;
@@ -503,7 +499,6 @@ pub(crate) fn note_names_cleaned(c: rtemis_r8::name::clean::Cleaning) {
 /// left (`join_rules`), the column types changed (`join_types`), and the
 /// share of the memory limit (`memory_share`). A message that the join gives
 /// replaces the note of its kind; `verbosity = 0` adds none.
-/// spec: R8/joins#rules
 pub(crate) fn note_join(m: JoinMessages<'_>) {
     if MODE.with(Cell::get) == SILENT {
         return;
@@ -526,7 +521,7 @@ pub(crate) fn note_join(m: JoinMessages<'_>) {
 /// Notes the aggregates of the call's rule whose value is missing, for the
 /// call's message of the kind `cost` (`rule_aggregate_na`), which the C
 /// routine that ends the call raises as it raises the changes; `verbosity =
-/// 0` adds none. spec: R8/raven#summaries
+/// 0` adds none.
 pub(crate) fn note_aggregates_na(a: AggregatesNa) {
     if MODE.with(Cell::get) == SILENT {
         return;
@@ -537,7 +532,7 @@ pub(crate) fn note_aggregates_na(a: AggregatesNa) {
 /// Notes the id columns that a pivot takes where the call gives no `by`, for
 /// the call's message of the kind `default` (`pivot_by_default`), which the C
 /// routine that ends the call raises as it raises the changes; `verbosity =
-/// 0` adds none. spec: R8/reshape#the-wide-form
+/// 0` adds none.
 pub(crate) fn note_pivot_by_default(d: PivotByDefault) {
     if MODE.with(Cell::get) == SILENT {
         return;
@@ -549,7 +544,7 @@ pub(crate) fn note_pivot_by_default(d: PivotByDefault) {
 /// sources' types, for the call's message of the kind `types`
 /// (`pivot_types`), which the C routine that ends the call raises as it
 /// raises the changes; a pivot whose new columns keep their sources' types,
-/// and `verbosity = 0`, add none. spec: R8/reshape#the-wide-form
+/// and `verbosity = 0`, add none.
 pub(crate) fn note_pivot_types(t: PivotTypes) {
     if t.is_empty() || MODE.with(Cell::get) == SILENT {
         return;
@@ -560,7 +555,7 @@ pub(crate) fn note_pivot_types(t: PivotTypes) {
 /// Notes the calls of typed functions whose body is R code that the running
 /// call made, for the call's message of the kind `cost` (`calls_in_host`),
 /// which the C routine that ends the call raises as it raises the changes;
-/// `verbosity = 0` adds none. spec: R8/raven#summaries
+/// `verbosity = 0` adds none.
 pub(crate) fn note_host_calls(c: HostCalls) {
     if c.is_empty() || MODE.with(Cell::get) == SILENT {
         return;
@@ -571,7 +566,7 @@ pub(crate) fn note_host_calls(c: HostCalls) {
 /// Notes the memory of a call that needed more than half its limit, for the
 /// call's message of the kind `cost` (`memory_share`), which the C routine
 /// that ends the call raises as it raises the changes; `verbosity = 0` adds
-/// none. spec: R8/class-system#the-memory-of-a-call
+/// none.
 pub(crate) fn note_memory_share(m: MemoryShare) {
     if MODE.with(Cell::get) == SILENT {
         return;
@@ -587,7 +582,6 @@ pub(crate) fn note_memory_share(m: MemoryShare) {
 /// another call's, the stricter mode and each permission of either hold. Returns the state before, which
 /// [`r8_conversion_leave()`] restores. C calls it (`r8_c_enter()` in
 /// `view.c`), so that the entry of each call of R8 costs one `.Call()`.
-/// spec: R8/class-system#validation
 #[unsafe(no_mangle)]
 pub extern "C" fn r8_conversion_enter(
     mode: c_int,
@@ -996,7 +990,6 @@ const MAP: &str = "R8::map";
 /// line with its `wall` and `cpu` seconds; 1 when it prints; 2 when it
 /// prints the command's first message. A start line is counted without a
 /// line of its own: the end line of its map states the map's completion.
-/// spec: R8/raven#summaries
 ///
 /// @param phase Character \{"start", "end"\}: The line's phase.
 /// @param nested Logical: Whether another map was open at the map's start.

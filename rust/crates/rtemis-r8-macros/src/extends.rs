@@ -1,6 +1,5 @@
 //! `extends` in the derive: the field of `#[r8(extends)]`, which embeds the
 //! parent of a struct, and the interface trait of `#[r8(extensible)]`.
-//! spec: R8/class-system#types-declared-in-rust
 
 use proc_macro2::{Span, TokenStream as Tokens};
 use quote::{format_ident, quote, quote_spanned};

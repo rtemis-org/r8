@@ -3,8 +3,6 @@
 //! construction or a refusal in place compares with a second reading of the
 //! same objects. The documents that R8 writes are the core's
 //! (`rtemis_r8::emit`).
-//!
-//! spec: R8/class-system#values-in-r
 
 use extendr_api::prelude::*;
 use rtemis_r8::access::Form;
@@ -117,7 +115,7 @@ impl Encoder<'_> {
     /// of the same form reports it (`rview`): a problem stated by its parts
     /// keeps them, what the value fails and the value found, which the
     /// condition's `expected` and `received` give; a problem stated as text
-    /// is its message. spec: R8/cleanup#typed-messages
+    /// is its message.
     fn form(&mut self, f: Form, path: &str) -> Value {
         let message = f.message().into_owned();
         let (problem, found) = *f.parts;
@@ -168,7 +166,7 @@ impl Encoder<'_> {
     ) -> Option<Vec<Value>> {
         // R's logical `NA` is the missing value of every atomic type: a
         // logical vector of `NA` alone is missing elements, which a type of no
-        // option refuses item by item. spec: R8/class-system#values-in-r
+        // option refuses item by item.
         if crate::rview::logical_na_alone(unsafe { x.get() }) {
             return Some(vec![Value::Null; x.len()]);
         }
@@ -322,7 +320,6 @@ impl Encoder<'_> {
             }
             // A civil date-time is a double of whole microseconds, which
             // arithmetic on the double can make otherwise.
-            // spec: R8/class-system#values-in-r
             FieldType::CivilDatetime => {
                 if !x.inherits("r8_civil_datetime") {
                     self.mismatch(path, ValueKind::CIVIL_DATETIME);
@@ -354,7 +351,6 @@ impl Encoder<'_> {
                 }
                 // A stated or unset zone is the vector's own; JSON writes the
                 // instants in UTC, and the type states the zone.
-                // spec: R8/class-system#validation
                 if let FieldType::Posixct { zone, .. } = inner {
                     let found = crate::rview::host_zone(unsafe { x.get() });
                     if found.name() != zone.as_deref() {
@@ -748,7 +744,7 @@ impl Encoder<'_> {
         let list = x.as_list().unwrap();
         let names = crate::utf8::names(x).unwrap_or_default();
         // A table value's extra column has the type its metadata stores, and
-        // otherwise that of its vector. spec: R8/class-system#table-metadata
+        // otherwise that of its vector.
         let meta =
             crate::value::table_metadata(unsafe { x.get() }).filter(|m| m.len() == names.len());
         // Each name is found through an index of the value's names and of the
@@ -915,7 +911,6 @@ impl Encoder<'_> {
                     m.insert("$facts".into(), Value::Object(facts));
                 }
                 // The table's own rules, in their IR's form.
-                // spec: R8/class-system#table-metadata
                 let own = crate::value::table_metadata(unsafe { x.get() })
                     .map(|meta| meta.rules())
                     .unwrap_or_default();

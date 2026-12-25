@@ -7,8 +7,6 @@
 # A child holds the fields and the rules of its parent, then its own. These
 # tests check what it inherits, the defaults that it changes, and the values
 # of each in the place of the other.
-#
-# spec: R8/class-system#inheritance
 
 test_that("a child holds its parent's fields and rules, then its own", {
   declare_in("ext1", {

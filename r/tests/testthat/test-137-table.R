@@ -4,8 +4,6 @@
 
 # Tables: the declaration of a table, its values, the operations on their columns
 # and rows, documents, and saved values.
-#
-# spec: R8/raven
 
 vitals <- function(ns) {
   declare_in(ns, {

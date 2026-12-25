@@ -6,7 +6,7 @@
 //! class `r8_problems`, or the record of a refusal, of class `r8_refused`.
 //! A civil date-time is R8's S3 class `r8_civil_datetime`, a double of whole
 //! microseconds from the civil reading 1970-01-01T00:00:00, `NA_real_` for a
-//! missing value. spec: R8/class-system#values-in-r
+//! missing value.
 
 use extendr_api::prelude::*;
 use extendr_ffi::{R_xlen_t, REAL, Rf_allocVector, Rf_protect, Rf_unprotect, SEXP, SEXPTYPE};
@@ -186,7 +186,7 @@ fn reading_refusal(
 /// An instant between two microseconds is refused (`not_microsecond`), or
 /// reads at the nearer, a tie at the even one, under the call's
 /// `round_to_microsecond`, which the call's message states
-/// (`datetime_rounded`). Names are kept. spec: R8/class-system#values-in-r
+/// (`datetime_rounded`). Names are kept.
 ///
 /// @param x Character, `POSIXct`, or `r8_civil_datetime`: The values.
 /// @param zone Optional Character: A name of the IANA time zone database.
@@ -292,7 +292,6 @@ fn r8_as_civil(x: Robj, zone: Robj) -> Robj {
 /// `r8as_instant()`: the instants at which the clocks of `zone` read the
 /// civil date-times `x`, a `POSIXct` whose `tzone` is `zone`. A reading that
 /// the zone skips or shows twice is refused. Names are kept.
-/// spec: R8/class-system#values-in-r
 ///
 /// @param x An `r8_civil_datetime`: The civil date-times.
 /// @param zone Character: A name of the IANA time zone database.
@@ -341,7 +340,6 @@ fn r8_as_instant(x: Robj, zone: Robj) -> Robj {
 
 /// `r8with_zone()`: the instants `x` with the zone `zone` as their `tzone`,
 /// `""` for `NULL`, the unset zone; the instants are kept as given.
-/// spec: R8/class-system#values-in-r
 ///
 /// @param x A `POSIXct`: The instants.
 /// @param zone Optional Character: A name of the IANA time zone database.
@@ -370,7 +368,7 @@ fn r8_with_zone(x: Robj, zone: Robj) -> Robj {
 /// the time of day, `YYYY-MM-DD HH:MM:SS`, with the fraction of a second where
 /// it is not zero; `NA` for a missing value. The binding reads the doubles
 /// without a check of their class, which R's methods of `r8_civil_datetime`
-/// give. spec: R8/class-system#values-in-r
+/// give.
 ///
 /// @param x An `r8_civil_datetime`.
 /// @return Character.
@@ -389,7 +387,6 @@ fn r8_civil_format(x: Robj) -> Strings {
 /// `argument` of R's method of `r8_civil_datetime` gives: an
 /// `r8_civil_datetime`, or a vector of `NA`, which is missing civil
 /// date-times; the refusal of a value of another kind (`not_civil_datetime`).
-/// spec: R8/class-system#values-in-r
 ///
 /// @param value The value.
 /// @param argument Character: The argument, such as `"value"`.

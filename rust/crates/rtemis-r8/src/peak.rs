@@ -7,8 +7,7 @@
 //! another thread than the one that allocated it moves the counts of both
 //! threads, so a test of a peak runs its call on one thread. The counts are
 //! two additions to thread-local cells at each allocation and release, and
-//! the library's tests run in the same time with the system allocator alone
-//! (`spec: R8/joins#memory`).
+//! the library's tests run in the same time with the system allocator alone.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;

@@ -1,8 +1,6 @@
 //! The messages of the errors of `rtemis-r8-api`, the crate of a package's
 //! Rust code: the crate returns each as the code and the headline of its
 //! record, which R8 raises as the package's compiled error.
-//!
-//! spec: R8/cleanup#the-catalog, R8/class-system#c-interface
 
 use super::services::TypeRead;
 use super::{Fact, FactError, FactProblem, FactSource, messages};
@@ -133,7 +131,6 @@ pub enum Place<'a> {
 /// `place, line -> String`: the line of an error that the core worded,
 /// prefixed by the argument or the field that gives it, as `rtemis-r8-api`
 /// reports the error of a package's argument or field.
-/// spec: R8/class-system#c-interface
 #[doc(hidden)]
 pub fn placed(place: Place<'_>, line: &str) -> String {
     match place {
@@ -145,7 +142,6 @@ pub fn placed(place: Place<'_>, line: &str) -> String {
 /// `field -> String`: the fact `message` of `declaration_changed` for a
 /// value that lacks the field `field` of the registered declaration of its
 /// type, which `rtemis-r8-api` finds as it reads the value's fields by name.
-/// spec: R8/class-system#c-interface
 #[doc(hidden)]
 pub fn field_absent(field: &str) -> String {
     format!(

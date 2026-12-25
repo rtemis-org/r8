@@ -24,8 +24,6 @@
 //! kind: a call of a function whose message the host's command has printed is
 //! counted, and one message states the counted calls when the command ends
 //! ([`crate::diagnostic::types::repeated()`]).
-//!
-//! spec: R8/joins#the-result
 
 use super::{Given, MustMatch, Side};
 use crate::diagnostic::call::CallExpr;

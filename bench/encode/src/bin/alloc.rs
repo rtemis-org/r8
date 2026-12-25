@@ -3,7 +3,6 @@
 //! operation, one operation's allocations, the bytes they request, and the
 //! peak of live bytes above the operation's start. Prints one line a case and
 //! operation: `case operation allocations bytes peak_bytes`.
-//! spec: R8/cleanup#the-cost-program-of-fieldvalue
 
 #[path = "../cases.rs"]
 mod cases;

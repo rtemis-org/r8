@@ -14,7 +14,6 @@
 //! its place, and the read returns no document. The writer writes each
 //! default in the document form of its type ([`super::Literal::to_tree`]), against
 //! the document's types and then the caller's lookup.
-//! spec: R8/class-system#ir-document
 
 pub mod forms;
 mod lift;
@@ -46,7 +45,6 @@ use crate::tree::Exact;
 /// in the document form of its type: the types of the IR that hold a
 /// default or a field type. A binding whose declarations cross through
 /// serde reads and writes the form, as R's binding does with its lists.
-/// spec: R8/class-system#ir-document
 pub trait Mirrored: Sized {
     /// The form of the type.
     type Form: Serialize + DeserializeOwned;
@@ -372,7 +370,6 @@ impl DocumentSet {
     /// [`crate::ir::ReadError::Document`] with its position; a default that
     /// is no value of its type is [`crate::ir::ReadError::Declaration`], its
     /// path led by its document's position.
-    /// spec: R8/class-system#ir-document
     pub fn from_json<S: AsRef<str>>(
         texts: &[S],
         external: &dyn TypeLookup,
@@ -389,7 +386,6 @@ impl DocumentSet {
     /// and one of `0` are one declaration, with one declaration hash. The
     /// test of a round trip of IR documents through another tool's JSON, such
     /// as JavaScript's, jsonlite, and Python's `json`.
-    /// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
     pub fn reads_same<S: AsRef<str>>(original: &[S], written: &[S]) -> Option<bool> {
         let read = |texts: &[S]| DocumentSet::from_json(texts, &NoLookup).ok();
         let same = |a: &IrDocument, b: &IrDocument| {

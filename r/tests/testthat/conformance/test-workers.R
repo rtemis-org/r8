@@ -5,7 +5,6 @@
 # A `Probe` value crosses to mirai and future workers and back. A worker
 # loads the type's package, so the test runs with the Rust-stored provider,
 # whose package is installed (helper-conformance.R).
-# spec: R8/class-system#conformance-tests
 
 test_that("a value crosses to mirai and future workers and back", {
   p <- conformance_provider()

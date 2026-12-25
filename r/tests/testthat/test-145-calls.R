@@ -5,8 +5,6 @@
 # Descriptions of parameters, the JSON Schema of a function's arguments, and
 # documents of a call: r8check_call(), r8call_from_json(), and
 # r8call_to_json().
-#
-# spec: R8/class-system#typed-functions
 
 clip_of <- function(ns) {
   declare_in(ns, {

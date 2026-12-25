@@ -1,5 +1,4 @@
 //! The names that declarations refer to, over the typed IR.
-//! spec: R8/cleanup#the-r-source-that-the-core-writes
 
 use std::collections::HashSet;
 

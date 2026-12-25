@@ -8,8 +8,6 @@
 //! type does not admit, more rows of `x` than a result's column holds, and a
 //! need of memory above the setting `memory_limit`. Each is a record of the
 //! catalog's codes `pivot_*`.
-//!
-//! spec: R8/reshape#refusals
 
 use crate::diagnostic::call::{CallExpr, call, hole, reference};
 use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};

@@ -4,8 +4,6 @@
 
 # Methods of a parent called on a child, the method that comes next, and the
 # ancestor that a value holds.
-#
-# spec: R8/class-system#inheritance
 
 chain_types <- function(ns) {
   declare_in(ns, {

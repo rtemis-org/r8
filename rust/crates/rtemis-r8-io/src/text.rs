@@ -106,7 +106,7 @@ pub fn integer(t: &str, declared: bool) -> Option<i32> {
 /// the default type of a raven's column of doubles admits them. A whole number,
 /// without an exponent and with no digit but zeros after a point, reads where a
 /// double holds it exactly: `9007199254740993` (2^53 + 1) does not read, and
-/// 2^60 does. spec: R8/io#the-crate
+/// 2^60 does.
 pub fn double(t: &str, declared: bool) -> Option<f64> {
     match t {
         "NaN" => return Some(f64::NAN),

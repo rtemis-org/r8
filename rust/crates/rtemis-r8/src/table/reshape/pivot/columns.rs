@@ -2,8 +2,6 @@
 //! each column's source, its positions, and the cell that a cell that no row
 //! gives takes, from `fill`, a factor's level of `fill`, or the entry's
 //! aggregate of no rows.
-//!
-//! spec: R8/reshape#the-wide-form
 
 use std::borrow::Cow;
 
@@ -113,7 +111,6 @@ impl Pivoted {
     /// one storage; a cell of `fill` or of `no_rows` that the column's
     /// storage does not keep breaks that contract and panics, as does one that
     /// the host gives in no array (`cell_in_storage()`).
-    /// spec: R8/reshape#the-wide-form
     pub fn columns_to_gather<'a, H: HostColumns>(
         &'a self,
         x: &dyn Fn(usize) -> H::Column,

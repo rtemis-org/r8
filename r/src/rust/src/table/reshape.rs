@@ -12,8 +12,6 @@
 //! or by the core's kernels into the arrays of the new vectors. While
 //! `r8bench()` collects plans, an unpivot runs the core traced and records its
 //! plan with the times of its stages (`crate::bench`).
-//!
-//! spec: R8/reshape#the-long-form
 
 use std::borrow::Cow;
 
@@ -604,7 +602,7 @@ fn unpivot_diagnostic(e: &UnpivotRefusal) -> Diagnostic {
 
 /// The value of the unpivot `u` of the table `h`: the columns that the core
 /// writes through R's vectors (`gather::materialize_unpivoted()`), and the
-/// raven of their names, metadata, and rows. spec: R8/reshape#the-long-form
+/// raven of their names, metadata, and rows.
 fn unpivot_value(h: &Held, u: Unpivoted) -> Result<std::result::Result<Robj, Robj>> {
     let x: Vec<SEXP> = (0..h.names.len()).map(|i| h.column(i)).collect();
     let writes = match crate::strings::writes_for(x.iter().copied())? {

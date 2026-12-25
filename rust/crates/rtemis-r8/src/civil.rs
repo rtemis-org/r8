@@ -7,7 +7,7 @@
 //! change to daylight saving time) or repeats it (a fold), which is refused.
 //! The range of a civil date-time is that of an instant
 //! (`access::POSIXCT_MICROS`), so that each reading converts to an instant in
-//! UTC. spec: R8/class-system#ir-document
+//! UTC.
 
 use crate::access::POSIXCT_MICROS;
 use crate::canonical::civil_from_days;

@@ -83,7 +83,6 @@ pub enum Kind {
 
 /// The texts of a report's lines and problems in a host's syntax: the columns
 /// of the tables `rules` and `problems` of `R8::Report` that a host words.
-/// spec: R8/raven#checks
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Texts {
     /// The texts of each line, in order.
@@ -309,7 +308,6 @@ fn value_message(e: &ValueError, s: &dyn Syntax) -> String {
 /// the name: `own` holds the declared columns of the type that the table is a
 /// value of, none for a table of no type, and is `None` where that type's
 /// declaration is not found, so that every column is withheld.
-/// spec: R8/class-system#validation-messages
 fn withheld(own: Option<&[ColumnDef]>, column: &str) -> bool {
     own.is_none_or(|own| {
         own.iter()
