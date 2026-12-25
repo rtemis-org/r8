@@ -541,9 +541,9 @@ impl Refusal for IoRefusal {
                 use rtemis_r8::diagnostic::call::{call, reference};
                 let lower = file.to_ascii_lowercase();
                 let own = if lower.ends_with(".r8d") {
-                    Some(("R8::write", "R8::read", "R8's file of one value"))
+                    Some(("R8::write", "R8::read", "an R8 data file"))
                 } else if lower.ends_with(".rds") {
-                    Some(("R8::write_rds", "R8::read_rds", "R's file of one object"))
+                    Some(("R8::write_rds", "R8::read_rds", "an RDS file"))
                 } else {
                     None
                 };

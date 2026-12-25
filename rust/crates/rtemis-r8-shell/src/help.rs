@@ -31,7 +31,7 @@ const fn about(name: &'static str, does: &'static str, examples: [&'static str; 
 }
 
 /// The functions, in the order in which a session uses them.
-const HELP: [About; 12] = [
+const HELP: [About; 14] = [
     about(
         "read_table",
         "reads a CSV, TSV, or Parquet file",
@@ -46,6 +46,22 @@ const HELP: [About; 12] = [
         [
             "write_table(labs, \"copy.csv\")",
             "labs |> write_table(\"copy.csv\", overwrite = true)",
+        ],
+    ),
+    about(
+        "write",
+        "writes a table with its types to an R8 data file (.r8d)",
+        [
+            "write(labs, \"labs.r8d\")",
+            "labs |> write(\"labs.r8d\", overwrite = true)",
+        ],
+    ),
+    about(
+        "read",
+        "reads a table from an R8 data file (.r8d)",
+        [
+            "labs = read(\"labs.r8d\")",
+            "read(\"labs.r8d\", columns = [\"id\", \"crp\"])",
         ],
     ),
     about(
@@ -126,6 +142,13 @@ const HELP: [About; 12] = [
 pub(crate) fn purpose(function: &str) -> &'static str {
     let about = HELP.iter().find(|a| a.name == function);
     about.map_or("", |a| a.does)
+}
+
+/// The first example of the help of `function`, without the name that it binds.
+pub(crate) fn first_example(function: &str) -> Option<&'static str> {
+    let about = HELP.iter().find(|a| a.name == function)?;
+    let example = about.examples[0];
+    Some(example.strip_prefix("labs = ").unwrap_or(example))
 }
 
 /// The first example of `function`, which takes a table, as a pipeline writes it;
@@ -263,7 +286,8 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
         ("write_table", "descriptor") => {
             "whether the column types are written too, which `read_table()` then uses"
         }
-        ("write_table", "overwrite") => "whether a file of that name is replaced",
+        ("read", "columns") => "the columns to read; every column if left out",
+        ("write" | "write_table", "overwrite") => "whether a file of that name is replaced",
         ("inspect", "head") => "how many values a line shows; 0 shows the types alone",
         ("read_table", "infer_types") => {
             "a column has the type that all its cells fit, that most fit, or is text"
@@ -418,7 +442,7 @@ mod tests {
             let most = if matches!(*topic, "join" | "read_table") {
                 36
             } else {
-                28
+                30
             };
             assert!(
                 text.lines().count() <= most,
@@ -466,13 +490,13 @@ mod tests {
 
     #[test]
     fn a_function_of_a_table_shows_its_call_then_the_pipeline() {
-        for a in HELP.iter().filter(|a| a.name != "read_table") {
+        for a in HELP.iter().filter(|a| !a.name.starts_with("read")) {
             let [call, pipeline] = a.examples;
             assert!(call.starts_with(&format!("{}(labs", a.name)), "{call}");
             let piped = example(a.name).expect("an example");
-            // The second call of `write_table()` writes the file of the first again.
+            // The second call of a writer writes the file of the first again.
             let piped = match a.name {
-                "write_table" => piped.replace(')', ", overwrite = true)"),
+                "write" | "write_table" => piped.replace(')', ", overwrite = true)"),
                 _ => piped,
             };
             assert_eq!(pipeline, piped);

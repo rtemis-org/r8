@@ -886,7 +886,7 @@ fn run_case(
 /// Runs a case of `r8d_read`: the table of the file `input.bytes`, read under the
 /// file's own declarations, has the type, the hash, and the rows that the case
 /// expects and writes the same file, or the read is refused with the code expected.
-/// `None` for a file of a value of no table type.
+/// `None` for a file of a value of no table type, which the read refuses by its type.
 fn run_read(docs: &Snapshot, case: &Value) -> Option<Option<String>> {
     let bytes = base64_decode(case["input"]["bytes"].as_str().unwrap());
     let expect = &case["expect"];
@@ -899,6 +899,16 @@ fn run_read(docs: &Snapshot, case: &Value) -> Option<Option<String>> {
         Err(e) => return refused(e.code()),
     };
     let own = Snapshot::new(Arc::new(reader.contents().lookup.clone()));
+    if reader.contents().table.is_none() {
+        let q = reader.contents().type_name.to_string();
+        let e = Table::from_file(&mut reader, None, docs).expect_err("no table");
+        assert_eq!(e.code(), "r8d_not_table");
+        assert!(
+            e.to_string().contains(&format!("not a value of `{q}`")),
+            "{e}"
+        );
+        return None;
+    }
     let columns = &reader.contents().table.as_ref()?.columns;
     let integers = columns.iter().any(|c| c.form.integers);
     let x = match Table::from_file(&mut reader, None, docs) {

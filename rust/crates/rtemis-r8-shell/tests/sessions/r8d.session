@@ -1,0 +1,196 @@
+R8 data files: a table written with its types and read back, and what each refusal says.
+
+r8> labs = read_table("labs.csv")
+labs: 8 rows, 5 columns
+r8> labs |> write("labs.r8d")
+"labs.r8d"
+r8> read("labs.r8d")
+<raven table> 8 rows × 5 columns
+┌───┬───────────┬───────────┬────────────┬───────────┬───────────┐
+│   │ id        │ site      │ visit      │       crp │       age │
+│   │ character │ character │ date       │    double │   integer │
+│   │           │           │            │ 1 missing │ 1 missing │
+├───┼───────────┼───────────┼────────────┼───────────┼───────────┤
+│ 1 │ p01       │ north     │ 2026-01-12 │       4.2 │        41 │
+│ 2 │ p02       │ south     │ 2026-01-13 │      18.5 │        63 │
+│ 3 │ p03       │ north     │ 2026-01-13 │   missing │        58 │
+│ 4 │ p04       │ east      │ 2026-01-15 │      27.1 │        70 │
+│ 5 │ p05       │ south     │ 2026-01-16 │       9.8 │   missing │
+│ 6 │ p06       │ north     │ 2026-01-19 │      33.4 │        66 │
+│ 7 │ p07       │ east      │ 2026-01-20 │       6.0 │        35 │
+│ 8 │ p08       │ south     │ 2026-01-21 │      12.7 │        52 │
+└───┴───────────┴───────────┴────────────┴───────────┴───────────┘
+r8> read("labs.r8d", columns = ["crp", "id"]) |> filter(crp > 10)
+1 of 8 rows was left out because `crp` is missing in it.
+  Suggestion: keep it with the condition `crp > 10 || is_missing(crp)`;
+              leave it out without this message with the condition `crp > 10 && !is_missing(crp)`
+<raven table> 4 rows × 2 columns
+┌───┬────────┬───────────┐
+│   │    crp │ id        │
+│   │ double │ character │
+├───┼────────┼───────────┤
+│ 1 │   18.5 │ p02       │
+│ 2 │   27.1 │ p04       │
+│ 3 │   33.4 │ p06       │
+│ 4 │   12.7 │ p08       │
+└───┴────────┴───────────┘
+r8> x = read("labs.r8d", columns = ["site"], verbosity = 0)
+x: 8 rows, 1 column
+r8> write(labs, "labs.r8d")
+`labs.r8d` exists, and a write without `overwrite` leaves it as it is. [file_exists]
+    write(labs, "labs.r8d")
+                ^^^^^^^^^^
+  Suggestion: repeat the call with `overwrite = true` to replace the file
+r8> write(labs, "labs.r8d", overwrite = true)
+"labs.r8d"
+r8> write(labs, "labs.csv")
+`file` must name an R8 data file, such as `labs.r8d`, not the CSV file `labs.csv`. [r8d_table_file]
+    write(labs, "labs.csv")
+                ^^^^^^^^^^
+  Suggestion: write_table(labs, file = "labs.csv") writes a CSV file;
+              write(labs, file = "labs.r8d") writes an R8 data file
+r8> labs |> filter(crp > 10) |> write("high.csv.gz")
+1 of 8 rows was left out because `crp` is missing in it.
+  Suggestion: keep it with the condition `crp > 10 || is_missing(crp)`;
+              leave it out without this message with the condition `crp > 10 && !is_missing(crp)`
+`file` must name an R8 data file, such as `high.r8d`, not the CSV file `high.csv.gz`. [r8d_table_file]
+    labs |> filter(crp > 10) |> write("high.csv.gz")
+                                      ^^^^^^^^^^^^^
+  Suggestion: write_table("high.csv.gz") writes a CSV file;
+              write("high.r8d") writes an R8 data file
+r8> write(3, "x.r8d")
+`x` must be a table, not `3`. [argument_form]
+    write(3, "x.r8d")
+          ^
+  Suggestion: give a table, such as `labs`
+r8> write(labs, "none/x.r8d")
+`none/x.r8d` is not written: No such file or directory (os error 2). [file_not_written]
+    write(labs, "none/x.r8d")
+                ^^^^^^^^^^^^
+r8> read("labs.csv")
+`labs.csv` is not an R8 data file: it does not begin with the magic bytes of `.r8d`. [r8d_magic]
+    read("labs.csv")
+         ^^^^^^^^^^
+  Suggestion: read_table("labs.csv") reads a CSV file
+r8> read("lab.r8d")
+`lab.r8d` is not a file. [r8d_not_file]
+    read("lab.r8d")
+         ^^^^^^^^^
+  Suggestion: write `"labs.r8d"`, the nearest name of a file there
+r8> read("labs.r8d", columns = ["crpp"])
+`crpp` is not a column of the table. [unknown_column]
+    read("labs.r8d", columns = ["crpp"])
+                               ^^^^^^^^
+    Expected: one of the columns `id`, `site`, `visit`, `crp`, or `age`
+    Received: the text "crpp", at element 1
+  Suggestion: use the column `crp`, whose name is nearest
+r8> read("labs.r8d", columns = [crp])
+`columns` must be a list of names of columns. [argument_form]
+    read("labs.r8d", columns = [crp])
+                               ^^^^^
+  Suggestion: write `columns = ["crp"]`
+r8> read("labs.r8d", columns = ["crp", "crp"])
+`columns` asks for column `crp` twice. [index_repeated]
+    read("labs.r8d", columns = ["crp", "crp"])
+                               ^^^^^^^^^^^^^^
+    Expected: each column once
+    Received: the text "crp", at element 2
+r8> read(labs.r8d)
+`file` must be the path of a file, in double quotes. [argument_form]
+    read(labs.r8d)
+         ^^^^^^^^
+  Suggestion: write `"labs.r8d"`
+r8> read()
+`file` is not given, and `read()` takes no default for it. [call_argument_missing]
+    read()
+    ^^^^
+    Expected: the path of a file, in double quotes
+    Received: none
+  Suggestion: write it as in `read("labs.r8d")`
+r8> read_table("labs.r8d")
+The name of `labs.r8d` ends in no format of R8. [format_unknown]
+    read_table("labs.r8d")
+               ^^^^^^^^^^
+    Expected: a name that ends in .csv, .tsv, or .parquet, .gz after .csv or .tsv, or `format`
+    Received: the text "labs.r8d"
+  Suggestion: read("labs.r8d") reads an R8 data file
+r8> write_table(labs, "copy.r8d")
+The name of `copy.r8d` ends in no format of R8. [format_unknown]
+    write_table(labs, "copy.r8d")
+                      ^^^^^^^^^^
+    Expected: a name that ends in .csv, .tsv, or .parquet, .gz after .csv or .tsv, or `format`
+    Received: the text "copy.r8d"
+  Suggestion: write(labs, file = "copy.r8d") writes an R8 data file
+r8> path = "labs.r8d"
+path: "labs.r8d"
+r8> read(path, columns = ["age"]) |> filter(age > 65)
+1 of 8 rows was left out because `age` is missing in it.
+  Suggestion: keep it with the condition `age > 65 || is_missing(age)`;
+              leave it out without this message with the condition `age > 65 && !is_missing(age)`
+<raven table> 2 rows × 1 column
+┌───┬─────────┐
+│   │     age │
+│   │ integer │
+├───┼─────────┤
+│ 1 │      70 │
+│ 2 │      66 │
+└───┴─────────┘
+r8> read(labs)
+`file` must be the path of a file, in double quotes. [argument_form]
+    read(labs)
+         ^^^^
+  Suggestion: write it as in `"labs.r8d"`
+r8> read("labs.r8d", ["site"])
+The argument `["site"]` follows `file`, the last parameter of `read()` that takes an argument by position. [call_arguments_unmatched]
+    read("labs.r8d", ["site"])
+                     ^^^^^^^^
+    Expected: arguments of `file` by position or by name, and of `columns` and `verbosity` by their full names
+    Received: the argument `["site"]`
+  Suggestion: write `columns = ["site"]`: the parameters after `file` take their arguments by name
+r8> read("labs.r8d", format = "csv")
+`format` is not a parameter of `read()`. [call_arguments_unmatched]
+    read("labs.r8d", format = "csv")
+                     ^^^^^^^^^^^^^^
+    Expected: arguments of `file` by position or by name, and of `columns` and `verbosity` by their full names
+    Received: the argument `format = "csv"`
+  Suggestion: `:help read` at the prompt explains each argument
+r8> readd("labs.r8d")
+The shell has no function `readd`. [function_unknown]
+    readd("labs.r8d")
+    ^^^^^
+  Suggestion: read("labs.r8d")
+r8> readRDS("labs.rds")
+The shell has no function `readRDS`. [function_unknown]
+    readRDS("labs.rds")
+    ^^^^^^^
+  Suggestion: write one of `drop`, `filter`, `inspect`, `join`, `read`, `read_table`, `rename`, `select`, `set`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
+r8> read_csv("labs.r8d")
+The shell has no function `read_csv`. [function_unknown]
+    read_csv("labs.r8d")
+    ^^^^^^^^
+  Suggestion: read("labs.r8d")
+r8> x
+<raven table> 8 rows × 1 column
+┌───┬───────────┐
+│   │ site      │
+│   │ character │
+├───┼───────────┤
+│ 1 │ north     │
+│ 2 │ south     │
+│ 3 │ north     │
+│ 4 │ east      │
+│ 5 │ south     │
+│ 6 │ north     │
+│ 7 │ east      │
+│ 8 │ south     │
+└───┴───────────┘
+r8> head(labs)
+The shell has no function `head`. [function_unknown]
+    head(labs)
+    ^^^^
+  Suggestion: write one of `drop`, `filter`, `inspect`, `join`, `read`, `read_table`, `rename`, `select`, `set`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
+r8> labs |> head()
+The shell has no function `head`. [function_unknown]
+    labs |> head()
+            ^^^^
+  Suggestion: write one of `drop`, `filter`, `inspect`, `join`, `read`, `read_table`, `rename`, `select`, `set`, `sort`, `summarize`, `type_of`, `write`, or `write_table`

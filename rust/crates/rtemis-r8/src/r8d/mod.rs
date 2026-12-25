@@ -163,6 +163,11 @@ pub enum R8dError {
     /// stated, without a final period: the file system's, or
     /// [`crate::file::NOT_A_FILE`] ([`crate::file::NotWritten::Failed`]).
     NotWritten(String),
+    /// The path of a write ends in the extension of a table file, such as
+    /// `.csv`: whether the value is a table.
+    TableFile(bool),
+    /// The file holds a value of this type, where the read takes a table.
+    NotTable(QualifiedName),
     /// The bytes do not begin with [`MAGIC`].
     Magic,
     /// The bytes are a record of the record codec, which this names: a
@@ -323,6 +328,8 @@ impl R8dError {
             R8dError::Value(code, _) => code,
             R8dError::Cell(c) => c.code,
             R8dError::HostOnly(_) => "r8d_host_only",
+            R8dError::TableFile(_) => "r8d_table_file",
+            R8dError::NotTable(_) => "r8d_not_table",
             R8dError::Build(code, _) => code,
             R8dError::Compiled(..) => "compiled_error",
             R8dError::Zone(..) => "zone_unknown",
@@ -342,6 +349,13 @@ impl R8dError {
             R8dError::NotFile => format!("{file} is not a file."),
             R8dError::Exists => crate::file::exists_headline(&[file.to_string()]),
             R8dError::NotWritten(why) => format!("{file} is not written: {why}."),
+            R8dError::TableFile(_) => {
+                let (format, stem) = named_table(file).unwrap_or(("table", "x"));
+                format!(
+                    "`file` must name an R8 data file, such as `{stem}.r8d`, not the {format} file {file}."
+                )
+            }
+            R8dError::NotTable(q) => format!("{file} must hold a table, not a value of `{q}`."),
             R8dError::Magic => format!(
                 "{file} is not an R8 data file: it does not begin with the magic bytes of `.r8d`."
             ),
@@ -439,6 +453,12 @@ pub struct FileRefused<'a> {
     pub descriptor: bool,
 }
 
+/// The format and the stem of the table file that a host names as `file`, in backticks
+/// ([`crate::file::table_format()`]).
+fn named_table(file: &str) -> Option<(&'static str, &str)> {
+    crate::file::table_format(file.trim_matches('`'))
+}
+
 impl<'a> FileRefused<'a> {
     /// `error -> FileRefused`: the refusal by `error` of a file that the call
     /// gives as its bytes, without a name, whose subject is "the file".
@@ -448,6 +468,38 @@ impl<'a> FileRefused<'a> {
             file: "the file".to_string(),
             descriptor: false,
         }
+    }
+
+    /// The calls that read or write the refused file by its name, that of a table
+    /// file such as `labs.csv`, where the error is about the kind of the file.
+    fn of_table_file(&self) -> Option<Vec<crate::diagnostic::Suggestion>> {
+        use crate::diagnostic::Suggestion;
+        use crate::diagnostic::call::{CallExpr, call, reference};
+        let (format, stem) = named_table(&self.file)?;
+        let file = ("file", CallExpr::from(self.file.trim_matches('`')));
+        let is_table = match self.error {
+            R8dError::Magic | R8dError::Truncated => {
+                let read = call("R8::read_table", &[file]);
+                return Some(vec![Suggestion::call(
+                    read,
+                    format!("reads a {format} file"),
+                )]);
+            }
+            R8dError::TableFile(is_table) => *is_table,
+            _ => return None,
+        };
+        let x = ("x", reference("x"));
+        let own = ("file", CallExpr::from(format!("{stem}.r8d")));
+        let own = Suggestion::call(
+            call("R8::write", &[x.clone(), own]),
+            "writes an R8 data file",
+        );
+        let table = call("R8::write_table", &[x, file]);
+        let table = Suggestion::call(table, format!("writes a {format} file"));
+        Some(match is_table {
+            true => vec![table, own],
+            false => vec![own],
+        })
     }
 
     /// The record of the refusal, of the kind of its code's entry of the
@@ -491,10 +543,10 @@ impl crate::diagnostic::Condition for FileRefused<'_> {
     }
     fn suggestions(&self, s: &dyn crate::problem::Syntax) -> Vec<crate::diagnostic::Suggestion> {
         if self.descriptor {
-            vec![descriptor::read_without_descriptor()]
-        } else {
-            self.error.suggestions(s)
+            return vec![descriptor::read_without_descriptor()];
         }
+        self.of_table_file()
+            .unwrap_or_else(|| self.error.suggestions(s))
     }
 }
 
@@ -1538,6 +1590,26 @@ mod tests {
         assert_eq!(d.suggestions, vec![descriptor::read_without_descriptor()]);
         let d = record(&R8dError::Magic, "`v.r8d`", false);
         assert_eq!((d.code.as_str(), d.kind), ("r8d_magic", Kind::File));
+        // The name of a table file suggests the functions of table files.
+        let calls = |error: &R8dError, file: &str| -> Vec<String> {
+            let d = record(error, file, false);
+            d.suggestions.iter().map(|s| s.text(&Neutral)).collect()
+        };
+        for file in ["`a/v.csv`", "`v.TSV.gz`", "`v.parquet`"] {
+            assert_eq!(calls(&R8dError::Magic, file).len(), 1, "{file}");
+            assert_eq!(calls(&R8dError::TableFile(true), file).len(), 2, "{file}");
+            assert_eq!(calls(&R8dError::TableFile(false), file).len(), 1, "{file}");
+            assert_eq!(calls(&R8dError::NotFile, file).len(), 0, "{file}");
+        }
+        for file in ["`v.r8d`", "`csv`", "`v.csv.r8d`", "the file"] {
+            assert_eq!(calls(&R8dError::Magic, file).len(), 0, "{file}");
+        }
+        let d = record(&R8dError::TableFile(true), "`a/v.csv.gz`", false);
+        assert_eq!((d.code.as_str(), d.kind), ("r8d_table_file", Kind::File));
+        assert_eq!(
+            d.headline,
+            "`file` must name an R8 data file, such as `a/v.r8d`, not the CSV file `a/v.csv.gz`."
+        );
         // A code carried from the value's problem takes its entry's kind, and
         // the headline names the file.
         let zone = R8dError::Zone("`at`".into(), "Mars/Base".into());

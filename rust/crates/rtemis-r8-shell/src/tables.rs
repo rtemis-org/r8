@@ -24,8 +24,10 @@ type MadeTable = Result<(Table, Notes), Error>;
 pub(crate) fn run(name: &str, a: &Arguments) -> Option<Made> {
     let x = || a.table("x");
     let made = match name {
-        "read_table" => return Some(files::read(a)),
-        "write_table" => return Some(files::write(a)),
+        "read" => return Some(files::read(a)),
+        "write" => return Some(files::write(a)),
+        "read_table" => return Some(files::read_cells(a)),
+        "write_table" => return Some(files::write_cells(a)),
         "filter" => x().filter(a.condition("rule"), &settings(a)),
         "set" => set(x(), a),
         "sort" => x().sort(&a.strings("by"), &a.strings("descending"), &settings(a)),

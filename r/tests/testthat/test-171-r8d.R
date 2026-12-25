@@ -232,6 +232,26 @@ test_that("r8write() refuses what is not an R8 value, and suggests a raven of a 
   expect_false(file.exists(file))
 })
 
+test_that("a write refuses the name of a table file, and suggests what writes one", {
+  x <- r8to_raven(data.frame(a = 1))
+  dir <- tempfile()
+  dir.create(dir)
+  on.exit(unlink(dir, recursive = TRUE), add = TRUE)
+  for (end in c(".csv", ".TSV", ".parquet", ".csv.gz")) {
+    file <- file.path(dir, paste0("x", end))
+    e <- refuses(r8write(x, file), "r8d_table_file")
+    expect_match(conditionMessage(e), "`file` must name an R8", fixed = TRUE)
+    expect_match(conditionMessage(e), "r8write_table(x, file = ", fixed = TRUE)
+    expect_false(file.exists(file))
+    # No table: the call with the name of an R8 data file alone.
+    e <- refuses(r8write(every_kind(), file), "r8d_table_file")
+    expect_no_match(conditionMessage(e), "r8write_table(", fixed = TRUE)
+  }
+  file <- file.path(dir, "x.data")
+  r8write(x, file, verbosity = 0L)
+  expect_true(r8equal(r8read(file, verbosity = 0L), x))
+})
+
 test_that("a write refuses a file that exists, and replaces it with overwrite = TRUE", {
   dir <- tempfile()
   dir.create(dir)
@@ -483,5 +503,11 @@ scenario(
     e <- refuses(r8read(file), "r8d_magic")
     expect_match(conditionMessage(e), file, fixed = TRUE)
     refuses(r8read(tempfile()), "r8d_not_file")
+    # The name of a table file suggests the function that reads it.
+    cells <- tempfile(fileext = ".csv")
+    on.exit(unlink(cells), add = TRUE)
+    writeLines("id,name", cells)
+    e <- refuses(r8read(cells), "r8d_magic")
+    expect_match(conditionMessage(e), "r8read_table(", fixed = TRUE)
   }
 )

@@ -381,7 +381,7 @@ fn an_unknown_function_names_those_that_the_shell_has() {
             "Suggestion: filter(labs, a > 1)",
         ),
         (
-            "x = read(\"a.csv\")",
+            "x = load_table(\"a.csv\")",
             "Suggestion: x = read_table(\"a.csv\")",
         ),
         ("read_csv(\"a.csv\", sep = 1)", "write `read_table`"),

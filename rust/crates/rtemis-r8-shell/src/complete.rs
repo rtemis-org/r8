@@ -136,7 +136,7 @@ impl Session {
             return Some(self.held(|_| true));
         }
         if last.is("|>") && !in_string {
-            let steps = FUNCTIONS.iter().filter(|f| **f != "read_table");
+            let steps = FUNCTIONS.iter().filter(|f| !f.starts_with("read"));
             return Some(steps.map(|f| function(f)).collect());
         }
         // An operator, and no value, follows a value.
@@ -270,7 +270,7 @@ impl Session {
                     _ => found,
                 }
             }
-            (Takes::Constant, None) if begins => constants(p, typed),
+            (Takes::Constant, None) if begins => constants(&call.function, p, typed),
             _ => Vec::new(),
         }
     }
@@ -285,10 +285,8 @@ impl Session {
     /// The table that `text` gives, without its rows: a name, a call, or a
     /// pipeline that reads and writes no file.
     fn table_of(&self, text: &str) -> Option<Table> {
-        if ["read_table", "write_table"]
-            .iter()
-            .any(|f| text.contains(f))
-        {
+        let mut words = text.split(|c: char| !c.is_alphanumeric() && c != '_');
+        if words.any(|w| matches!(w, "read" | "read_table" | "write" | "write_table")) {
             return None;
         }
         let script = parse(text).ok()?;
@@ -482,13 +480,13 @@ fn functions() -> Found {
     names
 }
 
-/// The values of the parameter `p` where it takes a few, and the files where it
+/// The values of the parameter `p` of `function` where it takes a few, and the files where it
 /// takes a path.
-fn constants(p: &ParamDef, typed: &str) -> Found {
+fn constants(function: &str, p: &ParamDef, typed: &str) -> Found {
     let quoted = |v: &str| (SYNTAX.string(v), String::new());
     match p.ty() {
         _ if p.name() == "file" => {
-            let files = files::beside(typed.trim_start_matches('"'));
+            let files = files::beside(typed.trim_start_matches('"'), function);
             let quoted = |path: String| match path.ends_with('/') {
                 // The path goes on, without its closing quote.
                 true => SYNTAX.string(&path).trim_end_matches('"').to_string(),
@@ -529,10 +527,10 @@ mod tests {
     #[test]
     fn a_statement_and_a_step_take_a_function() {
         assert_eq!(at("la‸"), ["labs"]);
-        assert_eq!(at("x = r‸"), ["read_table(", "rename("]);
+        assert_eq!(at("x = r‸"), ["read(", "read_table(", "rename("]);
         assert_eq!(at("labs |> s‸"), ["select(", "set(", "sort(", "summarize("]);
         assert_eq!(at("labs |>\n  dr‸"), ["drop("]);
-        assert_eq!(at("labs |> ‸").len(), 11);
+        assert_eq!(at("labs |> ‸").len(), 12);
         assert_eq!(at("labs ‸"), [""; 0]);
         assert_eq!(at("labs |> filter(crp > 1‸"), [""; 0]);
         assert_eq!(at("labs # l‸"), [""; 0]);
@@ -680,12 +678,18 @@ mod tests {
     fn a_path_completes_as_a_string_of_r8() {
         let place = std::env::temp_dir().join(format!("r8-paths-{}", std::process::id()));
         std::fs::create_dir_all(place.join("b\u{202e}c")).expect("a directory");
-        std::fs::write(place.join("labs.CSV"), "").expect("a file");
+        for file in ["labs.CSV", "labs.r8d"] {
+            std::fs::write(place.join(file), "").expect("a file");
+        }
         let text = format!("read_table(\"{}/", place.display());
         let found = Session::new().completions(&text, text.len());
+        let own = format!("read(\"{}/l", place.display());
+        let own = Session::new().completions(&own, own.len());
         std::fs::remove_dir_all(&place).expect("the directory");
         let ends: Vec<&str> = found.iter().map(|c| &c.text[text.len() - 11..]).collect();
         assert_eq!(ends, ["b\\u{202e}c/", "labs.CSV\""]);
+        // A read of an R8 data file takes files of that kind.
+        assert!(own.len() == 1 && own[0].text.ends_with("labs.r8d\""));
     }
 
     #[test]

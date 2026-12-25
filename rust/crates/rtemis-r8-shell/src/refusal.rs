@@ -477,8 +477,9 @@ pub(crate) fn not_a_descriptor(at: SourceSpan, found: String) -> Refusal {
     hinted(refusal, write("descriptor = \"labs.csv.r8h\""))
 }
 
-/// The path of a file that the call writes as `text`, which is no string.
-pub(crate) fn not_a_path(at: SourceSpan, text: &str) -> Refusal {
+/// The path of a file that the call writes as `text`, which is no string; `example`
+/// is the name of a file that the function takes.
+pub(crate) fn not_a_path(at: SourceSpan, text: &str, example: &str) -> Refusal {
     let refusal = must(
         ARGUMENT,
         at,
@@ -491,7 +492,10 @@ pub(crate) fn not_a_path(at: SourceSpan, text: &str) -> Refusal {
         true => hinted(refusal, write(&format!("\"{text}\""))),
         false => hinted(
             refusal,
-            phrase([Part::Words("write it as in "), code("\"labs.csv\"")]),
+            phrase([
+                Part::Words("write it as in "),
+                code(&format!("\"{example}\"")),
+            ]),
         ),
     }
 }

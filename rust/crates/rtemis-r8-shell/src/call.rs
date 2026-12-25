@@ -16,6 +16,7 @@ use rtemis_r8::ir::build::integer;
 use rtemis_r8::ir::{FieldType, Literal, LiteralRef, Logic, Operator, Param, ParamDef};
 use rtemis_r8::name::{QualifiedName, is_identifier, is_one_edit, nearest, sharing_word};
 use rtemis_r8::name_index::Found;
+use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::calc::NotComputed;
 use rtemis_r8::rules::{ExprPlace, TypeLookup, from_parsed, parse};
 use rtemis_r8::table::argument_missing;
@@ -28,17 +29,19 @@ use rtemis_r8_parser::{ParsedExpr, ParsedExprKind, is_expression_function};
 use crate::calculation::{bare_names, over_rows, with_names};
 use crate::files;
 use crate::habits::{Habit, all_left_out, habit, is_descending};
+use crate::help::first_example;
 use crate::refusal::{self as refuse, Refusal};
 use crate::session::{Run, SYNTAX, Session};
 use crate::tables;
 use crate::value::{Table, Value, literal, type_of};
 
 /// r8's functions that the shell has, in code-point order.
-pub(crate) const FUNCTIONS: [&str; 12] = [
+pub(crate) const FUNCTIONS: [&str; 14] = [
     "drop",
     "filter",
     "inspect",
     "join",
+    "read",
     "read_table",
     "rename",
     "select",
@@ -46,33 +49,58 @@ pub(crate) const FUNCTIONS: [&str; 12] = [
     "sort",
     "summarize",
     "type_of",
+    "write",
     "write_table",
 ];
 
 /// The parameters of `inspect()`, of which `type_of()` takes the first, functions of
 /// the shell alone: any value, and the number of its values that a line shows.
 static OF_ANY_VALUE: LazyLock<[ParamDef; 2]> = LazyLock::new(|| {
-    let x = Param {
-        name: "x".into(),
+    let x = parameter("x", "A value, such as a table.");
+    let count = integer(Some(0.0), None, None, true).expect("the type of a count");
+    let head = Param {
+        ty: Some(count),
+        default: Some(Box::new(Literal::Integer(8))),
+        ..parameter("head", "The number of values that a line shows.")
+    };
+    [ParamDef::Full(x), ParamDef::Full(head)]
+});
+
+/// The parameters of `read()` and of `write()`, whose bodies read and write a `.r8d`
+/// file: those of `read_table()` and `write_table()` that such a file has too, and the
+/// columns that a read takes.
+static OF_FILE: LazyLock<[Vec<ParamDef>; 2]> = LazyLock::new(|| {
+    let declarations = Registry::new().snapshot();
+    let of = |function: &str, names: &[&str]| -> Vec<ParamDef> {
+        let q = QualifiedName::parse(function).expect("a name");
+        let params = &declarations.function_of(&q).expect("a function").params;
+        let shared = params.iter().filter(|p| names.contains(&p.name()));
+        shared.cloned().collect()
+    };
+    let columns = Param {
+        default: Some(Box::new(Literal::Null)),
+        ..parameter("columns", "The columns to read; every column if left out.")
+    };
+    let mut read = of("R8::read_table", &["file", "verbosity"]);
+    read.insert(1, ParamDef::Full(columns));
+    let write = of("R8::write_table", &["x", "file", "overwrite", "verbosity"]);
+    [read, write]
+});
+
+/// The parameter `name` of a function of the shell alone, which takes any value.
+fn parameter(name: &str, description: &str) -> Param {
+    Param {
+        name: name.into(),
         dispatch: false,
         ty: None,
         default: None,
         host_default: None,
         decided_default: false,
         compute: None,
-        description: "A value, such as a table.".into(),
+        description: description.into(),
         columns_of: None,
-    };
-    let count = integer(Some(0.0), None, None, true).expect("the type of a count");
-    let head = Param {
-        name: "head".into(),
-        ty: Some(count),
-        default: Some(Box::new(Literal::Integer(8))),
-        description: "The number of values that a line shows.".into(),
-        ..x.clone()
-    };
-    [ParamDef::Full(x), ParamDef::Full(head)]
-});
+    }
+}
 
 /// An argument as the function takes it.
 #[derive(Debug, Clone)]
@@ -290,6 +318,8 @@ impl Session {
         match (q.namespace.as_str(), q.name.as_str()) {
             ("R8", "type_of") => return Some((&OF_ANY_VALUE[..1], None, None)),
             ("R8", "inspect") => return Some((&*OF_ANY_VALUE, Some(1), None)),
+            ("R8", "read") => return Some((&OF_FILE[0], Some(1), None)),
+            ("R8", "write") => return Some((&OF_FILE[1], Some(2), None)),
             _ => {}
         }
         if let Some(f) = self.declarations.function_of(q) {
@@ -359,7 +389,7 @@ impl Session {
                 }
             }
             if let Refusal::Record { error, .. } = &mut refused
-                && error.code == "file_missing"
+                && matches!(&*error.code, "file_missing" | "r8d_not_file")
                 && let of = error.argument.as_deref().unwrap_or("file")
                 && let Some(near) = arguments.string(of).and_then(files::nearest_file)
                 && (of == "file" || near.ends_with(".r8h"))
@@ -493,14 +523,15 @@ impl Session {
             None => sharing_word(name, FUNCTIONS),
         };
         let near = near.into_iter().map(|f| (f, None));
-        near.filter(|f| {
-            is_one_edit(name, f.0)
-                || self.rewritten(c, *f, piped, text).is_some()
-                || self
-                    .placed(c, f.0, piped)
-                    .is_some_and(|p| self.is_enough(&p))
-        })
-        .collect()
+        near.filter(|f| self.takes_file(c, f.0, piped))
+            .filter(|f| {
+                is_one_edit(name, f.0)
+                    || self.rewritten(c, *f, piped, text).is_some()
+                    || self
+                        .placed(c, f.0, piped)
+                        .is_some_and(|p| self.is_enough(&p))
+            })
+            .collect()
     }
 
     /// The statement that runs with `call` in place of its call `c`, or, where it
@@ -657,28 +688,30 @@ impl Session {
                     Source::Written(v) => Some(*v),
                     Source::Piped(_) => None,
                 };
-                let argument = self
-                    .argument(p, source, at, &read, run)
-                    .map_err(|refused| {
-                        let is_list = matches!(Takes::of(p), Takes::Strings { .. });
-                        let down = given.filter(|v| is_list && is_descending(v, run.text));
-                        // `select(-visit)` leaves the column out.
-                        if let Some(v) = given
-                            && *function == "select"
-                            && let Some(names) = all_left_out(v, run.text)
-                        {
-                            return refuse::descending(p.name(), at, &format!("drop({names})"));
-                        }
-                        // `rename({patient: id})` gives both lists as one.
-                        if given.is_some_and(|v| matches!(v.kind(), ValueKind::Record(_)))
-                            && *function == "rename"
-                            && let Some(call) = renamed(c, &columns, is_piped, run.text)
-                        {
-                            return refuse::descending(p.name(), at, &call);
-                        }
-                        down.and_then(|_| self.rewritten(c, (function, None), is_piped, run.text))
+                let argument =
+                    self.argument(function, p, source, at, &read, run)
+                        .map_err(|refused| {
+                            let is_list = matches!(Takes::of(p), Takes::Strings { .. });
+                            let down = given.filter(|v| is_list && is_descending(v, run.text));
+                            // `select(-visit)` leaves the column out.
+                            if let Some(v) = given
+                                && *function == "select"
+                                && let Some(names) = all_left_out(v, run.text)
+                            {
+                                return refuse::descending(p.name(), at, &format!("drop({names})"));
+                            }
+                            // `rename({patient: id})` gives both lists as one.
+                            if given.is_some_and(|v| matches!(v.kind(), ValueKind::Record(_)))
+                                && *function == "rename"
+                                && let Some(call) = renamed(c, &columns, is_piped, run.text)
+                            {
+                                return refuse::descending(p.name(), at, &call);
+                            }
+                            down.and_then(|_| {
+                                self.rewritten(c, (function, None), is_piped, run.text)
+                            })
                             .map_or(refused, |call| refuse::descending(p.name(), at, &call))
-                    })?;
+                        })?;
                 read.push((p.name().to_string(), argument, at));
             } else if let ParamDef::Full(d) = p
                 && let Some(l) = &d.default
@@ -699,6 +732,10 @@ impl Session {
                 });
                 if let Some((expected, example)) = Takes::of(p).form(p.name()) {
                     error.expected = Some(expected.to_string());
+                    let example = match p.name() {
+                        "file" => first_example(function).unwrap_or(example),
+                        _ => example,
+                    };
                     let example = format!("write it as in `{example}`");
                     error.suggestions = vec![Suggestion::words(example)];
                 }
@@ -718,6 +755,7 @@ impl Session {
     /// holds the arguments of the parameters before it.
     fn argument(
         &self,
+        function: &str,
         p: &ParamDef,
         source: Source,
         at: SourceSpan,
@@ -828,7 +866,11 @@ impl Session {
                     Err(why) if !is_bare(v) => return Err(why),
                     _ => {
                         let text = &run.text[at.start as usize..at.end as usize];
-                        return Err(refuse::not_a_path(at, text));
+                        let example = match function {
+                            "read" | "write" => "labs.r8d",
+                            _ => "labs.csv",
+                        };
+                        return Err(refuse::not_a_path(at, text, example));
                     }
                 }
             }

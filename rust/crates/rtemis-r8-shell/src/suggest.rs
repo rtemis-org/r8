@@ -3,7 +3,7 @@
 
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::call::{CallExpr, source};
-use rtemis_r8::ir::ParamDef;
+use rtemis_r8::ir::{Logic, ParamDef};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::{ExprPlace, from_parsed};
 use rtemis_r8_lang::{Call, StatementKind, Value as Written, ValueKind, parse};
@@ -11,6 +11,7 @@ use rtemis_r8_parser::ParsedExprKind;
 
 use crate::call::{FUNCTIONS, Takes, is_required};
 use crate::session::{SYNTAX, Session};
+use crate::value::Value;
 
 /// The arguments of a call by the parameters of a function.
 pub(crate) struct Placed<'a> {
@@ -90,7 +91,7 @@ impl Session {
             (Takes::Strings { .. }, kind) => matches!(kind, ValueKind::List(_)),
             (Takes::Condition, _) => true,
             (Takes::Constant, ValueKind::Expression(e)) if p.name() == "file" => match e.kind() {
-                ParsedExprKind::Path(_) => self.is_held(v),
+                ParsedExprKind::Path(_) => self.is_path(v),
                 kind => matches!(
                     kind,
                     ParsedExprKind::String(_) | ParsedExprKind::SessionValue(_)
@@ -103,6 +104,39 @@ impl Session {
                 .given
                 .iter()
                 .all(|(p, v)| self.reads(v) && takes(p, v))
+    }
+
+    /// Whether `function` can take the file that `c` gives: a path, where `read()`, one
+    /// letter from `head()`, takes no table from a pipeline or a name; and one of its
+    /// kind, a `.r8d` file for `read()` and `write()` alone.
+    pub(crate) fn takes_file(&self, c: &Call, function: &str, piped: bool) -> bool {
+        let is_reader = function.starts_with("read");
+        let placed = self.placed(c, function, piped);
+        !(is_reader && piped)
+            && placed.is_none_or(|p| {
+                let mut files = p.given.iter().filter(|(p, _)| p.name() == "file");
+                files.all(|(_, v)| match v.kind() {
+                    ValueKind::Expression(e) if let ParsedExprKind::String(s) = e.kind() => {
+                        s.to_ascii_lowercase().ends_with(".r8d")
+                            == matches!(function, "read" | "write")
+                    }
+                    _ => !self.is_held(v) || self.is_path(v),
+                })
+            })
+    }
+
+    /// Whether `v` can be the path of a file: no name, or one of a string.
+    fn is_path(&self, v: &Written) -> bool {
+        match v.kind() {
+            ValueKind::Expression(e) => match e.kind() {
+                ParsedExprKind::Path(names) => matches!(
+                    &**names,
+                    [(name, _)] if matches!(self.get(name), Some(Value::Constant(Logic::String(_))))
+                ),
+                _ => true,
+            },
+            _ => true,
+        }
     }
 
     /// The arguments of `c` as those of r8's function `function`.
