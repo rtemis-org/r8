@@ -442,5 +442,5 @@ fn an_each_of_no_column_is_refused() {
     let refused = refused.unwrap_err();
     assert_eq!(refused.code(), "expression_problems");
     let text = format!("{refused:#}");
-    assert!(text.contains("each_none"), "{text}");
+    assert!(text.contains("must select one column or more"), "{text}");
 }

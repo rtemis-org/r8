@@ -6,6 +6,7 @@
 
 use std::sync::{Arc, LazyLock};
 
+use rtemis_r8::Error;
 use rtemis_r8::ir::{Double, Logic, Operator};
 use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::rules::calc::NotComputed;
@@ -85,8 +86,8 @@ pub(crate) fn calculate(
 
 /// The refusal `why` of the calculation `written` at `at`, in the words of the
 /// core, without the row and the column in which it is computed.
-fn not_computed(why: TableError, written: &str, at: SourceSpan) -> Refusal {
-    if let TableError::NotComputed { why, .. } = &why {
+fn not_computed(error: Error, written: &str, at: SourceSpan) -> Refusal {
+    if let TableError::NotComputed { why, .. } = error.why() {
         match &**why {
             NotComputed::Rule { errors, .. } if !errors.is_empty() => {
                 let (code, fault) = (errors[0].code, errors[0].fault.clone());
@@ -96,7 +97,7 @@ fn not_computed(why: TableError, written: &str, at: SourceSpan) -> Refusal {
             _ => {}
         }
     }
-    refused(&why, &ROW, "set", at)
+    refused(&error, at)
 }
 
 /// The first cell of a column; `None` for one that no constant holds.

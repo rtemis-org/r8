@@ -249,10 +249,10 @@ impl Session {
         let Some(made) = tables::run(c.name().name(), &arguments) else {
             return Err(refuse::not_run(c.name().name(), at));
         };
-        let (table, notes) = made.map_err(|(error, x)| {
-            let mut refused = tables::refused(&error, x, c.name().name(), at);
+        let (table, notes) = made.map_err(|error| {
+            let mut refused = tables::refused(&error, at);
             if let Refusal::Record { error, .. } = &mut refused
-                && let Some(write) = self.marked(c, x, run.text)
+                && let Some(write) = self.marked(c, arguments.table("x"), run.text)
             {
                 // The core suggests the mark for its name alone as well.
                 error
@@ -264,7 +264,7 @@ impl Session {
         })?;
         let notes = match arguments.integer("verbosity") {
             Some(0) => Vec::new(),
-            _ => notes.records(table.type_name(), SYNTAX),
+            _ => notes.diagnostics(SYNTAX),
         };
         Ok((Value::Table(table), notes))
     }

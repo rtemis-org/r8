@@ -1,11 +1,9 @@
 //! The functions of tables: each call of the core's operation, and the record
 //! of its refusal.
 
-use rtemis_r8::diagnostic::{Diagnostic, Kind, Severity};
-use rtemis_r8::rules::calc::expand;
-use rtemis_r8::rules::each::{Entry, Naming};
+use rtemis_r8::Error;
 use rtemis_r8::table::join::{How, Join, MustMatch, Relationship};
-use rtemis_r8::table::owned::{Assignment, Notes, OwnedView, Settings, TableError, Values};
+use rtemis_r8::table::owned::{Assignment, Notes, Settings, Values};
 use rtemis_r8::table::reshape::pivot::Aggregate;
 use rtemis_r8_lang::SourceSpan;
 
@@ -14,15 +12,14 @@ use crate::refusal::Refusal;
 use crate::session::SYNTAX;
 use crate::value::Table;
 
-/// The table that an operation gives, or its refusal with the table that the
-/// record of the refusal reads.
-type Made<'a> = Result<(Table, Notes), (TableError, &'a Table)>;
+/// What an operation gives.
+type Made = Result<(Table, Notes), Error>;
 
 /// The result of the function `name` of `a`; `None` for a function that this
 /// version does not run.
-pub(crate) fn run<'a>(name: &str, a: &'a Arguments) -> Option<Made<'a>> {
+pub(crate) fn run(name: &str, a: &Arguments) -> Option<Made> {
     let x = || a.table("x");
-    let made = match name {
+    Some(match name {
         "filter" => x().filter(a.condition("rule"), &settings(a)),
         "set" => set(x(), a),
         "sort" => x().sort(&a.strings("by"), &a.strings("descending"), &settings(a)),
@@ -42,12 +39,11 @@ pub(crate) fn run<'a>(name: &str, a: &'a Arguments) -> Option<Made<'a>> {
         "rename" => x().rename(&a.strings("from"), &a.strings("to"), &settings(a)),
         "join" => join(x(), a),
         _ => return None,
-    };
-    Some(made.map_err(|e| (e, x())))
+    })
 }
 
 /// The join of `x` and the call's `y`. The declaration has checked each word.
-fn join(x: &Table, a: &Arguments) -> Result<(Table, Notes), TableError> {
+fn join(x: &Table, a: &Arguments) -> Made {
     let (by, by_y) = (a.strings_given("by"), a.strings_given("by_y"));
     let settings = settings(a);
     let call = Join {
@@ -79,53 +75,23 @@ fn settings(a: &Arguments) -> Settings {
     settings
 }
 
-// The two functions below do what a method of the core will do: `set()` the
-// expansion of `each()` and its refusal, and `refused()` the records of the
-// refusals that have a sentence alone.
-
-/// `x` with the columns of the call's record, an entry with `each()` giving a
-/// column for each that it selects.
-fn set(x: &Table, a: &Arguments) -> Result<(Table, Notes), TableError> {
-    let by = a.strings("by");
-    let items = a.entries("values");
-    let entries: Vec<Entry> = (items.iter())
-        .map(|(name, expr)| Entry {
-            name: Some(name),
-            expr,
-            names: None,
-        })
-        .collect();
-    let view = OwnedView::new(x);
-    let expanded = expand(view, x.table_type().def(), &by, &entries, Naming::Entries);
-    let expanded = expanded.map_err(|why| TableError::NotComputed {
-        columns: items.iter().map(|(n, _)| n.to_string()).collect(),
-        groups: by.iter().map(ToString::to_string).collect(),
-        why: Box::new(why),
-        no_rows: false,
-    })?;
-    let columns = expanded.columns.iter();
+/// `x` with the columns of the call's record.
+fn set(x: &Table, a: &Arguments) -> Made {
+    let columns = a.entries("values").iter();
     let columns: Vec<_> = columns
-        .map(|c| Assignment {
-            column: &c.name,
-            values: Values::Expr(&c.expr),
+        .map(|(column, expr)| Assignment {
+            column,
+            values: Values::Expr(expr),
             ty: None,
         })
         .collect();
-    x.assign(&columns, &by, &settings(a))
+    x.assign(&columns, &a.strings("by"), &settings(a))
 }
 
-/// The refusal `error` of the function `name` over `x`, called at `at`.
-pub(crate) fn refused(error: &TableError, x: &Table, name: &str, at: SourceSpan) -> Refusal {
-    let record = error.record(x, SYNTAX).unwrap_or_else(|| {
-        // The refusal of the memory has no code of its own, and that of a table
-        // of another declaration has no record.
-        let code = error.code();
-        let code = code.unwrap_or_else(|| format!("{name}_memory").into());
-        let sentence = error.sentence(SYNTAX).unwrap_or_default();
-        Diagnostic::new(code, Kind::Value, Severity::Error, sentence)
-    });
+/// The refusal `error` of an operation called at `at`.
+pub(crate) fn refused(error: &Error, at: SourceSpan) -> Refusal {
     Refusal::Record {
-        error: Box::new(record),
+        error: Box::new(error.diagnostic(SYNTAX)),
         at,
     }
 }
