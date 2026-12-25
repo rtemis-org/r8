@@ -20,10 +20,14 @@ const FURTHER: &str = "  > ";
 /// Reads and runs statements until `:quit`, Ctrl-D, or the end of the input. A
 /// line that leaves a statement open is read on with the next. A terminal that
 /// takes no cursor movement (`TERM=dumb`), or a standard output or error that is
-/// no terminal, has its lines read without the editor.
-pub fn prompt() {
+/// no terminal, has its lines read without the editor. The banner stands first,
+/// but where `quiet`, at `TERM=dumb`, and where the output is no terminal.
+pub fn prompt(quiet: bool) {
     listen();
     let dumb = std::env::var_os("TERM").is_some_and(|t| t == "dumb");
+    if !quiet && !dumb && io::stdout().is_terminal() {
+        println!("{}", crate::banner::banner(crate::width(), crate::colors()));
+    }
     if dumb || !io::stdout().is_terminal() || !io::stderr().is_terminal() {
         return read_plain(&mut io::stdin().lock());
     }

@@ -26,7 +26,7 @@ default = ["program"]
 # The binary `r8`: the editor of its prompt, the width of its terminal, and
 # Ctrl-C while a statement runs.
 # The library builds without them, also for WebAssembly.
-program = ["dep:reedline", "dep:crossterm", "dep:signal-hook"]
+program = ["rtemis-r8/resources", "dep:reedline", "dep:crossterm", "dep:signal-hook"]
 
 [[bin]]
 name = "r8"

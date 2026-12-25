@@ -268,7 +268,7 @@ impl<'a> Names<'a> {
             let (token, at) = tokens.next();
             let next = tokens.peek().0;
             if let Token::Name(n) | Token::QuotedName(n) = &token {
-                let begins = matches!(before, Token::LineEnd) || before.is(";");
+                let begins = matches!(before, Token::LineEnd);
                 let bound_first = before.is("=") && matches!(first, Token::Name(_));
                 if begins && next.is("=") {
                     self.bound.push(n.to_string());

@@ -57,7 +57,7 @@ fn a_wrong_use_ends_with_status_2() {
     assert!(text(&out.stderr).starts_with("r8 could not read no-such-file.r8: "));
     let out = r8(&["--unknown"], "");
     assert_eq!(out.status.code(), Some(2));
-    assert!(text(&out.stderr).starts_with("Usage: r8 [FILE]"));
+    assert!(text(&out.stderr).starts_with("Usage: r8 [OPTION] [FILE]"));
 }
 
 #[test]

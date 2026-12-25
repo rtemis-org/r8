@@ -1,6 +1,7 @@
 //! The binary `r8`: a prompt, a file, or the standard input, each run by one
 //! [`Session`].
 
+mod banner;
 mod interrupt;
 mod prompt;
 
@@ -8,12 +9,14 @@ use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;
 
 use rtemis_r8::diagnostic::Diagnostic;
-use rtemis_r8::text::{Facts, HostKind, OutputType, Theme, determine, encode_ansi, encode_plain};
+use rtemis_r8::text::{
+    ColorDepth, Facts, HostKind, OutputType, Theme, determine, encode_ansi, encode_plain,
+};
 use rtemis_r8_lang::SourceSpan;
 use rtemis_r8_shell::{Session, Sink, Value, message_text};
 
 const USAGE: &str = "\
-Usage: r8 [FILE]
+Usage: r8 [OPTION] [FILE]
 
 Runs the statements of FILE. Without FILE, r8 starts a prompt, or runs the
 statements that another program pipes to it. Only the prompt prints a line when
@@ -24,8 +27,9 @@ At the prompt:
   Ctrl-C     clears the line, or stops the statement that runs
 
 Options:
-  --help     prints this text
-  --version  prints the version
+  -q, --quiet  starts the prompt without the logo and the versions
+  --help       prints this text
+  --version    prints the version
 
 The variable NO_COLOR, set to any value, turns off the colors of the prompt.
 ";
@@ -43,20 +47,29 @@ impl Terminal {
         if !matches!(value, Value::Table(_)) || !io::stdout().is_terminal() {
             return value.text();
         }
-        let set = |name| std::env::var_os(name).filter(|v| !v.is_empty());
-        let depth = set("COLORTERM").filter(|v| v == "truecolor" || v == "24bit");
-        let facts = Facts {
-            no_color: set("NO_COLOR").is_some() || set("TERM").is_some_and(|t| t == "dumb"),
-            knitr: false,
-            host: HostKind::Other,
-            terminal: true,
-            truecolor: depth.is_some(),
-        };
         let table = value.layout(width());
-        match determine(&facts) {
-            (OutputType::Ansi, depth) => encode_ansi(&table, &Theme::rtemis(), depth),
-            _ => encode_plain(&table),
+        match colors() {
+            Some(depth) => encode_ansi(&table, &Theme::rtemis(), depth),
+            None => encode_plain(&table),
         }
+    }
+}
+
+/// The colors of the terminal at the standard output, and `None` where it takes
+/// none.
+fn colors() -> Option<ColorDepth> {
+    let set = |name| std::env::var_os(name).filter(|v| !v.is_empty());
+    let depth = set("COLORTERM").filter(|v| v == "truecolor" || v == "24bit");
+    let facts = Facts {
+        no_color: set("NO_COLOR").is_some() || set("TERM").is_some_and(|t| t == "dumb"),
+        knitr: false,
+        host: HostKind::Other,
+        terminal: true,
+        truecolor: depth.is_some(),
+    };
+    match determine(&facts) {
+        (OutputType::Ansi, depth) => Some(depth),
+        _ => None,
     }
 }
 
@@ -87,10 +100,16 @@ impl Sink for Terminal {
 }
 
 fn main() -> ExitCode {
-    let arguments: Vec<_> = std::env::args_os().skip(1).collect();
+    let mut arguments: Vec<_> = std::env::args_os().skip(1).collect();
+    let quiet = arguments
+        .first()
+        .is_some_and(|a| a == "-q" || a == "--quiet");
+    if quiet {
+        arguments.remove(0);
+    }
     let text = match &arguments[..] {
         [] if io::stdin().is_terminal() => {
-            prompt::prompt();
+            prompt::prompt(quiet);
             return ExitCode::SUCCESS;
         }
         [] => io::read_to_string(io::stdin()).map_err(|e| format!("the standard input: {e}")),

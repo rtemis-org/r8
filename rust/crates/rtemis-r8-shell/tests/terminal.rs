@@ -18,16 +18,21 @@ struct Screen {
 
 impl Screen {
     /// `r8` in `directory`, at a terminal of `width` characters.
+    /// The terminal is `dumb`, whose lines r8 reads without the editor.
     fn new(directory: &std::path::Path, width: usize) -> Screen {
+        Screen::of("dumb", "", directory, width)
+    }
+
+    /// `r8` with `options`, at a terminal of the kind `term`.
+    fn of(term: &str, options: &str, directory: &std::path::Path, width: usize) -> Screen {
         let r8 = env!("CARGO_BIN_EXE_r8");
-        let line = format!("stty cols {width} && exec '{r8}'");
+        let line = format!("stty cols {width} && exec '{r8}' {options}");
         let mut script = Command::new("script");
         match cfg!(target_os = "macos") {
             true => script.args(["-q", "/dev/null", "sh", "-c", &line]),
             false => script.args(["-qec", &line, "/dev/null"]),
         };
-        // The prompt without the editor, whose lines the terminal itself echoes.
-        script.env("TERM", "dumb").current_dir(directory);
+        script.env("TERM", term).current_dir(directory);
         let pipes = script.stdin(Stdio::piped()).stdout(Stdio::piped());
         let mut child = pipes.spawn().expect("the program script");
         let mut out = child.stdout.take().expect("a pipe");
@@ -131,4 +136,29 @@ fn a_table_takes_the_width_of_the_terminal() {
         screen.press(":quit\n");
     }
     std::fs::remove_dir_all(&directory).expect("the directory");
+}
+
+/// The prompt begins with the logo and the versions, but where `--quiet` or a
+/// terminal that shows no more than lines leaves them out.
+#[test]
+fn a_prompt_begins_with_the_logo() {
+    let directory = std::env::temp_dir();
+    let mut screen = Screen::of("xterm", "", &directory, 100);
+    let logo = screen.wait_for("https://r8.rtemis.org");
+    assert!(
+        logo.contains('⣿') && logo.contains("the r8 shell"),
+        "{logo}"
+    );
+    let mut screen = Screen::of("xterm", "", &directory, 60);
+    let text = screen.wait_for("https://r8.rtemis.org");
+    assert!(!text.contains('⣿'), "{text}");
+    for (term, options) in [("xterm", "--quiet"), ("xterm", "-q"), ("dumb", "")] {
+        let mut screen = Screen::of(term, options, &directory, 100);
+        let first = match term {
+            "dumb" => screen.wait_for("r8> "),
+            // The editor's first act, before its prompt.
+            _ => screen.wait_for("\u{1b}["),
+        };
+        assert!(!first.contains("rtemis"), "{first}");
+    }
 }
