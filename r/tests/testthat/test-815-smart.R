@@ -975,3 +975,13 @@ test_that("recode_in and limits_in are checked against the type that smart decid
   )
   expect_identical(x$x, rep(12, 12L))
 })
+
+test_that("r8set_types() of an R8 table without a column to read gives its raven", {
+  x <- Raven(a = c(1.5, 2), b = c("x", "y"))
+  expect_identical(r8set_types(x), x)
+  Kept <- declare_in(
+    "set_types_kept",
+    new_table_type("Kept", columns = list(a = type_double(min = 0)))
+  )
+  expect_identical(r8set_types(Kept(a = 1)), r8to_raven(Kept(a = 1)))
+})

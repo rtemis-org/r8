@@ -366,7 +366,13 @@ retyped_table <- function(x, columns, read, types, verbosity) {
   out <- r8to_raven(x, verbosity = verbosity)
   # Only a column read can differ from that of `x`.
   held <- as.list(out)[match(read, names(out))]
-  same <- unlist(Map(identical, unname(columns[read]), unname(held)))
+  same <- vapply(
+    seq_along(read),
+    function(i) {
+      identical(columns[[read[[i]]]], held[[i]])
+    },
+    NA
+  )
   set <- names(columns) %in% c(read[!same], names(types))
   if (!any(set)) {
     return(out)
