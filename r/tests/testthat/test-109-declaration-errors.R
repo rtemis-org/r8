@@ -173,3 +173,99 @@ test_that("a bound, an element, and a default state what the type must be", {
     )
   })
 })
+
+test_that("a name, a version, and a field state what each must be", {
+  declare_in("nameerrors", {
+    P <- new_struct(
+      "P",
+      fields = list(x = type_double(), n = field(type_integer(), default = 1L))
+    )
+    struct_of <- function(...) new_struct("S", fields = list(...))
+    enum_of <- function(...) new_enum("En", variants = list(...))
+    # A name states what it names.
+    expect_problem(
+      struct_of("a b" = type_double()),
+      paste0(
+        "the field name `a b` must be a letter followed by letters, digits, ",
+        "or underscores"
+      )
+    )
+    expect_problem(
+      struct_of("if" = type_double()),
+      "the field name `if` must not be a reserved word of R or Rust"
+    )
+    expect_problem(
+      enum_of("a b" = variant()),
+      "the variant name `a b` must be a letter followed by"
+    )
+    expect_problem(
+      new_table_type("T", columns = list("$a" = type_double())),
+      paste0(
+        "the name of a column must not be empty, begin with `$`, or hold a ",
+        "control character, as `$a` does"
+      )
+    )
+    expect_problem(
+      new_struct("class", fields = list(a = type_double())),
+      paste0(
+        "the type name `class` must not be a reserved word of Rust, Python, or ",
+        "JavaScript, since the type's name is a class name there"
+      )
+    )
+    expect_problem(
+      enum_of(from = variant()),
+      paste0(
+        "the variant name `from` must be another name: `En@from()` converts a ",
+        "value to the enum"
+      )
+    )
+    expect_problem(
+      struct_of(a = type_double(), a = type_double()),
+      "`fields` of `S` must name each element once; `a` is given twice."
+    )
+    # The fields of a parent.
+    expect_problem(
+      new_struct("C", extends = P, fields = list(x = type_double())),
+      paste0(
+        "`fields` must leave out `x`, which `nameerrors::P` gives; change its ",
+        "default with `defaults = list(x = ...)`"
+      )
+    )
+    expect_problem(
+      new_struct("C", extends = P, defaults = list(q = 1)),
+      "`defaults` must name fields of `nameerrors::P`, `x` or `n`, not `q`"
+    )
+    # The attributes of a field.
+    expect_problem(
+      struct_of(a = field(type_double(), unit = "")),
+      paste0(
+        "the unit of field `a` must not be empty or begin or end with a space; ",
+        "leave `unit` out for a field without a unit"
+      )
+    )
+    expect_problem(
+      struct_of(a = field(type_double(), extensions = list(foo = 1))),
+      paste0(
+        "field `a`: the name of extension `foo` must have the form `namespace:name`, ",
+        "such as `lab:foo`"
+      )
+    )
+    # The name of a tag.
+    K <- new_struct("K", fields = list(k = type_double()))
+    expect_problem(
+      new_enum("En", tag = "k", variants = list(A = variant(of = K))),
+      paste0(
+        "variant `A`: the struct `nameerrors::K`, given as a variant, must not ",
+        "have a field named `k`, which is the enum's tag in JSON; rename the ",
+        "field, or set `tag =`"
+      )
+    )
+    expect_problem(
+      enum_of(A = variant(fields = list(type = type_double()))),
+      paste0(
+        "field `type` of variant `A` must have another name, because the enum's ",
+        "tag in JSON is `type`; rename the field, or set `tag =`"
+      )
+    )
+  })
+})

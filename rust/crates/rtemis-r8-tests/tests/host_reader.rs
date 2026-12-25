@@ -84,7 +84,7 @@ fn a_column_takes_no_fill_policy_and_a_required_field_its_type_and_description()
         (
             "resolve_position",
             "/columns/0/resolve",
-            "column `c` has a fill policy, which the fields of a struct or a struct variant take"
+            "column `c` must have no `compute` and no `context`, which a field of a struct takes"
                 .to_string()
         )
     );
@@ -230,7 +230,7 @@ fn a_build_error_is_worded_in_the_syntax_of_the_host() {
         (
             "name_reserved",
             "/fields/0/name",
-            "`if` is a reserved word in R or Rust; choose another name".to_string()
+            "the field name `if` must not be a reserved word of R or Rust".to_string()
         )
     );
 }

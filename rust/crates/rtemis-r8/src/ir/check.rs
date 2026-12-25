@@ -329,6 +329,15 @@ impl DeclError {
         let message = match (&self.fault, &self.kind) {
             (Some(f), _) => f.sentence(s),
             (None, Some(k)) => match &**k {
+                K::Name { error } => {
+                    let of = places(&self.path, &self.names).pop();
+                    let what = match of {
+                        Some((noun, ..)) => format!("{noun} name"),
+                        None if self.path == "/tag" => "tag".to_string(),
+                        None => "name".to_string(),
+                    };
+                    super::decl_error::name_sentence(error, &what)
+                }
                 K::Build { error, given } => {
                     let of = places(&self.path, &self.names).pop();
                     let of = of.and_then(|(noun, _, _, name)| Some(format!("{noun} `{}`", name?)));

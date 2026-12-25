@@ -1096,10 +1096,13 @@ messages! {
         dup: Vec<String>,
     }
     |m, s| format!(
-        "`{}` of {} names `{}` twice.",
+        "`{}` of {} must name each element once; {} given twice.",
         m.what,
         m.owner_kind.text(m.owner.as_deref()),
-        m.dup.join("`, `")
+        match m.dup.as_slice() {
+            [one] => format!("`{one}` is"),
+            dup => format!("`{}` are", dup.join("`, `")),
+        }
     );
 
     /// A value was made under another declaration of its type than the

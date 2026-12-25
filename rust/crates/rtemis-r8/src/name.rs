@@ -150,7 +150,7 @@ impl NameError {
 /// The message of a name `s` that is not a column name.
 pub fn column_name_text(s: &str) -> String {
     format!(
-        "the name of a column must not be empty, begin with `$`, or hold a control character; received `{}`",
+        "the name of a column must not be empty, begin with `$`, or hold a control character, as `{}` does",
         s.escape_debug()
     )
 }

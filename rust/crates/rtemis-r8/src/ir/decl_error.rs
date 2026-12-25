@@ -743,16 +743,16 @@ impl DeclErrorKind {
         use DeclErrorKind as K;
         match self {
             K::NameHostKeyword { item, name } => format!(
-                "{} name `{name}` is a reserved word of Rust, Python, or ECMAScript, where it becomes a class name; choose another name",
+                "the {0} name `{name}` must not be a reserved word of Rust, Python, or JavaScript, since the {0}'s name is a class name there; choose another name",
                 item.noun()
             ),
             K::Duplicate { item, name } => format!("duplicate {} `{name}`", item.noun()),
-            K::VersionZero => "a version starts at 1".to_string(),
+            K::VersionZero => "`version` must be at least 1".to_string(),
             K::ComputedCycle { field } => format!(
-                "computed field `{field}` depends on itself through other computed fields"
+                "`compute` of field `{field}` must not read `{field}`, also through another computed field; give one of the fields a value"
             ),
             K::ResolvePosition { field, column } => format!(
-                "{} `{field}` has a fill policy, which the fields of a struct or a struct variant take",
+                "{} `{field}` must have no `compute` and no `context`, which a field of a struct takes",
                 if *column { "column" } else { "field" }
             ),
             K::ResolveOption { field } => format!(
@@ -761,11 +761,12 @@ impl DeclErrorKind {
             K::HostResolve { field } => format!(
                 "field `{field}` holds an R value, which is filled from a context; use context = TRUE or none"
             ),
-            K::UnitBlank { field } => {
-                format!("unit of field `{field}` is empty or has surrounding spaces")
-            }
+            K::UnitBlank { field } => format!(
+                "the unit of field `{field}` must not be empty or begin or end with a space; leave `unit` out for a field without a unit"
+            ),
             K::ExtensionNamespace { key } => format!(
-                "extension `{key}` is not namespaced; write it as `namespace:name`, such as `rtemis:tunable`"
+                "the name of extension `{key}` must have the form `namespace:name`, such as `lab:{}`",
+                if key.contains([':', ' ']) { "name" } else { key }
             ),
             K::BoundsInverted(b) => {
                 let (of, lo, hi) = match b {
@@ -988,14 +989,14 @@ impl DeclErrorKind {
                 format!("`{of}` is wrapped by two variants; a value would not name its variant")
             }
             K::NewtypeFieldIsTag { of, tag } => format!(
-                "`{of}` has a field named `{tag}`, the enum's tag member, which the flattened variant would write twice"
+                "the struct `{of}`, given as a variant, must not have a field named `{tag}`, which is the enum's tag in JSON; rename the field, or set `tag =`"
             ),
             K::VariantFieldIsTag { tag, variant } => format!(
-                "field `{tag}` of variant `{variant}` has the name of the enum's tag member; rename the field or set `tag =`"
+                "field `{tag}` of variant `{variant}` must have another name, because the enum's tag in JSON is `{tag}`; rename the field, or set `tag =`"
             ),
-            K::RequiredFieldIsTag { tag } => {
-                format!("required field `{tag}` has the name of the trait's tag member")
-            }
+            K::RequiredFieldIsTag { tag } => format!(
+                "required field `{tag}` must have another name, because the trait's tag is `{tag}`; rename the field, or set `tag =`"
+            ),
             K::NewtypeNotStruct { of, table } => format!(
                 "`{of}` is {}; a newtype variant wraps a struct",
                 if *table { "a table" } else { "an enum" }
@@ -1068,7 +1069,7 @@ impl DeclErrorKind {
             ),
             K::EnumEmpty { name } => format!("enum `{name}` has no variants"),
             K::NameReserved { r#enum } => format!(
-                "variant name `{RESERVED_VARIANT}` is reserved: `{enum}@{RESERVED_VARIANT}` converts to the enum through its `From` impls"
+                "the variant name `{RESERVED_VARIANT}` must be another name: `{enum}@{RESERVED_VARIANT}()` converts a value to the enum"
             ),
             K::TooDeep => format!(
                 "a field type must nest at most {} levels deep",
@@ -1194,7 +1195,7 @@ impl DeclErrorKind {
                 )
             }
             K::FieldInherited { field, parent } => format!(
-                "field `{field}` is inherited from `{parent}`; change its default with `defaults =`"
+                "`fields` must leave out `{field}`, which `{parent}` gives; change its default with `defaults = list({field} = ...)`"
             ),
             K::DefaultNamedTwice { field } => format!("`{field}` is named twice"),
             K::ExtendsOrder(cause) => match cause {
@@ -1220,15 +1221,14 @@ impl DeclErrorKind {
                 parent,
                 fields,
             } => format!(
-                "`{field}` is not a field of `{parent}`, whose fields are {}",
-                if fields.is_empty() {
-                    "none".to_string()
-                } else {
-                    fields
-                        .iter()
-                        .map(|f| format!("`{f}`"))
-                        .collect::<Vec<_>>()
-                        .join(", ")
+                "`defaults` must {}",
+                match fields.as_slice() {
+                    [] => format!("be left out, because `{parent}` has no fields"),
+                    fields => {
+                        let names: Vec<_> = fields.iter().map(|f| format!("`{f}`")).collect();
+                        let names = crate::problem::or_list(&names);
+                        format!("name fields of `{parent}`, {names}, not `{field}`")
+                    }
                 }
             ),
             K::DefaultRemoved { field, missing } => format!(
@@ -1308,7 +1308,7 @@ impl DeclErrorKind {
                 "the default of `{name}` must be a value of `{ty}`{}",
                 not_given(given.as_ref(), s)
             ),
-            K::Name { error } => error.to_string(),
+            K::Name { error } => name_sentence(error, "name"),
             K::DefaultUnheld {
                 name,
                 site,
@@ -1355,6 +1355,20 @@ fn not_given(given: Option<&Received>, s: &dyn Syntax) -> String {
         (Object::Function, Some(call)) => format!(", not a function; write `{call}`"),
         _ => format!(", not {}", r.words(s)),
     })
+}
+
+/// `(mistake, what) -> sentence`: the sentence of a name of a declaration that
+/// is outside the grammar of its names; `what` it names, such as `field name`.
+pub(crate) fn name_sentence(error: &NameError, what: &str) -> String {
+    match error {
+        NameError::Pattern(n) => {
+            format!("the {what} `{n}` must be a letter followed by letters, digits, or underscores")
+        }
+        NameError::Reserved(n) => {
+            format!("the {what} `{n}` must not be a reserved word of R or Rust")
+        }
+        error => error.to_string(),
+    }
 }
 
 /// `(mistake, member, object, syntax) -> sentence`: the sentence of a member of
@@ -2064,7 +2078,7 @@ mod tests {
                     parent: s("pkg::P"),
                 },
                 "duplicate_field",
-                "field `x` is inherited from `pkg::P`; change its default with `defaults =`",
+                "`fields` must leave out `x`, which `pkg::P` gives; change its default with `defaults = list(x = ...)`",
             ),
             (
                 K::DefaultNamedTwice { field: s("x") },
@@ -2112,7 +2126,7 @@ mod tests {
                     fields: vec![s("x"), s("y")],
                 },
                 "inherited_unknown",
-                "`z` is not a field of `pkg::P`, whose fields are `x`, `y`",
+                "`defaults` must name fields of `pkg::P`, `x` or `y`, not `z`",
             ),
             (
                 K::InheritedUnknown {
@@ -2121,7 +2135,7 @@ mod tests {
                     fields: vec![],
                 },
                 "inherited_unknown",
-                "`z` is not a field of `pkg::P`, whose fields are none",
+                "`defaults` must be left out, because `pkg::P` has no fields",
             ),
             (
                 K::ParamNameResult,
@@ -2403,14 +2417,14 @@ mod tests {
                     error: NameError::Reserved(s("if")),
                 },
                 "name_reserved",
-                "`if` is a reserved word in R or Rust; choose another name",
+                "the name `if` must not be a reserved word of R or Rust",
             ),
             (
                 K::Name {
                     error: NameError::Column(s("$a")),
                 },
                 "column_name",
-                "the name of a column must not be empty, begin with `$`, or hold a control character; received `$a`",
+                "the name of a column must not be empty, begin with `$`, or hold a control character, as `$a` does",
             ),
             (
                 K::ResolvePosition {
@@ -2418,7 +2432,7 @@ mod tests {
                     column: true,
                 },
                 "resolve_position",
-                "column `a` has a fill policy, which the fields of a struct or a struct variant take",
+                "column `a` must have no `compute` and no `context`, which a field of a struct takes",
             ),
             (
                 K::ExtendsUnknown {

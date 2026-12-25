@@ -811,7 +811,7 @@ test_that("a field with a reserved name fails as a declaration, with its code an
   )
   expect_match(
     conditionMessage(e),
-    "choose another name [name_reserved]",
+    "must not be a reserved word of R or Rust [name_reserved]",
     fixed = TRUE
   )
   expect_problem_at(e, "name_reserved at /fields/0/name")
@@ -954,7 +954,7 @@ test_that("a type's version is a whole number from 1 that R's integers hold", {
         )
         expect_match(
           conditionMessage(e),
-          "a version starts at 1 [version_zero]",
+          "`version` must be at least 1 [version_zero]",
           fixed = TRUE
         )
         expect_problem_at(e, "version_zero at /version")
@@ -1207,8 +1207,8 @@ test_that("a fill policy is a struct field's, whose type admits an absent value"
     expect_match(
       conditionMessage(e),
       paste(
-        "column `c` has a fill policy, which the fields of a struct or a",
-        "struct variant take [resolve_position]"
+        "column `c` must have no `compute` and no `context`, which a field of",
+        "a struct takes [resolve_position]"
       ),
       fixed = TRUE
     )

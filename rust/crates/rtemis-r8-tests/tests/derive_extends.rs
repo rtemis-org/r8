@@ -315,7 +315,7 @@ fn a_declaration_that_cannot_extend_its_parent_panics_at_registration() {
     let twice = message(Twice::type_def);
     assert!(
         twice.starts_with("`Twice` does not extend `demo::Range`:")
-            && twice.contains("field `lo` is inherited")
+            && twice.contains("`fields` must leave out `lo`")
             && twice.contains("[duplicate_field]"),
         "{twice}"
     );

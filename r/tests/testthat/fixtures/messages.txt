@@ -1561,17 +1561,17 @@ kind: called
 ## members_named_twice (error)
 class: r8_error_members_named_twice r8_declaration_error r8_error error condition
 kind: declaration
-`fields` of `Dup` names `a` twice. [members_named_twice]
+`fields` of `Dup` must name each element once; `a` is given twice. [members_named_twice]
 
 ## members_named_twice (error)
 class: r8_error_members_named_twice r8_declaration_error r8_error error condition
 kind: declaration
-`variants` of `DupV` names `A` twice. [members_named_twice]
+`variants` of `DupV` must name each element once; `A` is given twice. [members_named_twice]
 
 ## members_named_twice (error)
 class: r8_error_members_named_twice r8_declaration_error r8_error error condition
 kind: declaration
-`defaults` of `B` names `a` twice. [members_named_twice]
+`defaults` of `B` must name each element once; `a` is given twice. [members_named_twice]
 
 ## members_not_list (error)
 class: r8_error_members_not_list r8_declaration_error r8_error error condition

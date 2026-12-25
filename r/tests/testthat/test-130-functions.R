@@ -595,8 +595,8 @@ test_that("a typed function's version is an integer from 1", {
     declare_in("fn7v", new_function("f", function(x) x, version = version))
   }
   expect_output(print(declared(1L)), "<r8 function fn7v::f v1>", fixed = TRUE)
-  expect_error(declared(0L), "a version starts at 1", fixed = TRUE)
-  expect_error(declared(-1L), "a version starts at 1", fixed = TRUE)
+  expect_error(declared(0L), "`version` must be at least 1", fixed = TRUE)
+  expect_error(declared(-1L), "`version` must be at least 1", fixed = TRUE)
   expect_error(declared(1.5), class = "r8_error_value_problems_argument")
   expect_error(
     declared(NA_integer_),

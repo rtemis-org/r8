@@ -1834,7 +1834,7 @@ mod tests {
                 ])
             )
             .expect("its facts"),
-            "`fields` of `Dup` names `a`, `b` twice."
+            "`fields` of `Dup` must name each element once; `a`, `b` are given twice."
         );
     }
 
