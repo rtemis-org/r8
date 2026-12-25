@@ -112,7 +112,11 @@ test_that("%in% finds a value where `==` does, in a list, a vector, or a factor"
     n = 1:3
   )
   says <- function(rule, ...) {
-    e <- expect_error(r8filter(x, rule), class = "r8_error_rule_type")
+    e <- expect_error(
+      r8filter(x, rule),
+      class = "r8_error_expression_problems"
+    )
+    expect_identical(e$problems$code, "rule_type")
     for (text in c(...)) {
       expect_match(conditionMessage(e), text, fixed = TRUE)
     }
