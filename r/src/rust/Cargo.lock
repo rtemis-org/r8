@@ -539,7 +539,7 @@ checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
 
 [[package]]
 name = "r8-r"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
  "extendr-api",
  "extendr-ffi",
@@ -591,9 +591,9 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "rtemis-r8"
-version = "0.7.1"
+version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "95d801dd4b0f56dc7c02cd58234d07b528e55a99ee56aa4577577d239c900999"
+checksum = "406bb636c234601cfe9e723829b5612ab1b9630cbe379c18fc115109b60f3e8e"
 dependencies = [
  "hashbrown",
  "jiff",
@@ -614,9 +614,9 @@ dependencies = [
 
 [[package]]
 name = "rtemis-r8-io"
-version = "0.7.1"
+version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eb86176f660d411b50637539290af07fe522c327b7140780dc89ae1a33d88517"
+checksum = "f5079135fc74e11918d3a08a9d016d7abf11eb7fc0c0d3cafa491993b7bada9f"
 dependencies = [
  "jiff",
  "memchr",
@@ -626,9 +626,9 @@ dependencies = [
 
 [[package]]
 name = "rtemis-r8-parser"
-version = "0.7.1"
+version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "80ac657e0e21cea09d6ef3a6006c364f6fcf6e6e00ddb23cf1eb8328c0dcbbdf"
+checksum = "96d50ca301b165f8b61ac3fb559b147f72908e250b115bd1df3941e9df198fbd"
 
 [[package]]
 name = "rustversion"
