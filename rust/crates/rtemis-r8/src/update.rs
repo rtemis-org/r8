@@ -125,10 +125,10 @@ impl OtherDeclaration {
     pub fn what(&self) -> String {
         let q = &self.name;
         match self.differences(Effect::Form) {
-            _ if !self.read => format!(
-                "made before `{q}` was declared again, under a declaration that cannot be read"
-            ),
-            lines => format!("made before `{q}` was declared again: {lines}"),
+            _ if !self.read => {
+                format!("made with another declaration of `{q}`, which cannot be read")
+            }
+            lines => format!("made with another declaration of `{q}`: {lines}"),
         }
     }
 
@@ -162,7 +162,7 @@ impl OtherDeclaration {
             None => "what changed is unknown",
             Some(c) => match c.code {
                 "field_added" => "it lacks a field without a default",
-                "column_added" => "it lacks a column that the new declaration requires",
+                "column_added" => "it lacks a column that the current declaration requires",
                 "field_removed" => "it holds a field that was removed",
                 "variant_removed" => "its variant was removed",
                 "version_changed" => "another version states that the fields mean something else",
@@ -177,7 +177,7 @@ impl OtherDeclaration {
         let update = s.function("R8::update");
         if self.keeps_meaning() {
             format!(
-                "{}; {update} gives it under the new declaration",
+                "{}; {update} converts it to the current declaration",
                 self.what()
             )
         } else {
@@ -784,9 +784,9 @@ impl Updated {
         let values = if n == 1 { "value" } else { "values" };
         let headline = match self.values.as_slice() {
             [] => return None,
-            [(q, _)] => format!("Updated {n} {values} made before `{q}` was declared again."),
+            [(q, _)] => format!("Updated {n} {values} made with another declaration of `{q}`."),
             more => format!(
-                "Updated {n} values made before their {} types were declared again.",
+                "Updated {n} values made with other declarations of their {} types.",
                 more.len()
             ),
         };
@@ -944,7 +944,7 @@ mod tests {
         assert!(d.kind.classes(d.severity).is_empty());
         assert_eq!(
             d.render(&Neutral),
-            "Updated 1 value made before `demo::Visit` was declared again. [updated]\n  \
+            "Updated 1 value made with another declaration of `demo::Visit`. [updated]\n  \
              `demo::Visit`: `site` was added as optional [field_added]"
         );
         let unit = change(
@@ -957,7 +957,7 @@ mod tests {
         u.add("demo::Dose", std::slice::from_ref(&unit));
         assert_eq!(
             u.record(&Neutral).unwrap().render(&Neutral),
-            "Updated 3 values made before their 2 types were declared again. [updated]\n  \
+            "Updated 3 values made with other declarations of their 2 types. [updated]\n  \
              `demo::Visit`: `site` was added as optional [field_added]\n  \
              `demo::Dose`: the default of `n` differs [default_changed]"
         );

@@ -53,7 +53,7 @@ test_that("a value of another declaration is read, shown, and not used", {
   shown <- format(x)
   expect_match(shown, "a: 1", all = FALSE)
   expect_match(shown, "`a` was without a unit, and is in `kg`", all = FALSE)
-  expect_output(print(x), "Made before `up2::S` was declared again")
+  expect_output(print(x), "Made with another declaration of `up2::S`")
   expect_output(str(x), "a: 1")
   # What uses.
   expect_error(r8validate(x), class = "r8_error_value_problems")
@@ -364,7 +364,7 @@ test_that("r8update() writes no message, and at verbosity 2 lists what differs",
   expect_identical(
     conditionMessage(m),
     paste0(
-      "Updated 1 value made before `up15::S` was declared again. [updated]\n",
+      "Updated 1 value made with another declaration of `up15::S`. [updated]\n",
       "  `up15::S`: `f` was factor {\"a\", \"b\"}, and is factor {\"b\"} [constraint_changed]\n"
     )
   )
@@ -375,7 +375,7 @@ test_that("r8update() writes no message, and at verbosity 2 lists what differs",
   expect_identical(
     conditionMessage(m),
     paste0(
-      "Updated 3 values made before their 2 types were declared again. [updated]\n",
+      "Updated 3 values made with other declarations of their 2 types. [updated]\n",
       "  `up15::S`: `f` was factor {\"a\", \"b\"}, and is factor {\"b\"} [constraint_changed]\n",
       "  `up15::P`: `x` was double, and is double [0, Inf) [constraint_changed]\n"
     )
@@ -390,6 +390,26 @@ test_that("an update that the new declaration does not admit names its type", {
   x <- S(a = -1)
   declare_in("up14", new_struct("S", fields = list(a = type_double(min = 0))))
   expect_error(r8update(x), class = "r8_error_value_problems")
+})
+
+test_that("an update to another time zone suggests the call that converts the table", {
+  visits <- function(zone) {
+    declare_in(
+      "up17",
+      new_table_type("Visits", columns = list(at = type_posixct(zone = zone)))
+    )
+  }
+  at <- as.POSIXct(c(0, 3600), tz = "UTC")
+  x <- visits("UTC")(at = at)
+  Visits <- visits("Europe/Athens")
+  e <- expect_error(r8update(x), class = "r8_error_value_problems")
+  call <- "r8convert(as.data.frame(x), type = Visits, convert_zones = TRUE)"
+  expect_match(conditionMessage(e), call, fixed = TRUE)
+  expect_no_match(conditionMessage(e), "r8with_zone", fixed = TRUE)
+  y <- converted(eval(str2lang(call)))
+  expect_identical(as.double(y[["at"]]), as.double(at))
+  expect_identical(attr(y[["at"]], "tzone"), "Europe/Athens")
+  expect_identical(r8validate(y), y)
 })
 
 test_that("a value of another declaration inside another shows without its own text", {

@@ -3,12 +3,13 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 use super::super::test_support::snapshot;
-use super::super::{ColumnNames, ConvertOptions, FactorColumn, OwnedColumn};
+use super::super::{ColumnNames, ConvertOptions, DateTimeColumn, FactorColumn, OwnedColumn};
 use super::*;
 use crate::access::ColumnFacts;
 use crate::ir::json::test_support::from_value;
 use crate::metadata::TableMetadata;
 use crate::name::QualifiedName;
+use crate::problem::RSyntax;
 use crate::rules::NoLookup;
 
 /// The table type `t::<name>` of `columns`, open, with the rules `rules`.
@@ -170,5 +171,43 @@ fn what_an_update_refuses() {
     assert_eq!(
         other.to_string(),
         "The type to update the table to must be `t::Visits`, the type of the table, not `t::Doses`. [value_problems_argument]"
+    );
+}
+
+/// Date-times of another zone than the declaration's are refused by an update, whose
+/// suggestion names the calls that convert the table, here made in the core.
+#[test]
+fn an_update_to_another_zone_names_the_calls_that_convert_the_table() {
+    let of = |zone: &str| {
+        let at = json!({"name": "at", "type": {"kind": "posixct", "zone": zone}});
+        declared("Visits", json!([at]), json!([]))
+    };
+    let cells = vec![0, 3_600_000_000].into();
+    let at = OwnedColumn::DateTime(DateTimeColumn::new(cells, Some("UTC".into())).unwrap());
+    let mut meta = TableMetadata::builder(1);
+    let instant = serde_json::from_value(json!({"kind": "posixct", "zone": "UTC"}));
+    meta.push(Some(instant.unwrap()), ColumnFacts::default());
+    let names = Arc::new(ColumnNames::from_iter(["at"]));
+    let x = Table::new(2, names, vec![at], Arc::new(meta.finish())).unwrap();
+    let settings = Settings::default();
+    let zones = ConvertOptions::default().with_convert_zones(true);
+    let (x, _) = x.convert(&of("UTC"), &zones, &settings).unwrap();
+    let to = of("Europe/Athens");
+    let e = x.update(&to, &settings).unwrap_err();
+    assert_eq!(e.code(), "value_problems");
+    let text = e.diagnostic(&RSyntax).render(&RSyntax);
+    let call = "`r8convert(as.data.frame(x), type = Visits, convert_zones = TRUE)`";
+    assert!(text.contains("Cannot update to `t::Visits`"), "{text}");
+    assert!(text.contains(call), "{text}");
+    assert!(!text.contains("r8with_zone"), "{text}");
+    let (raven, _) = x.convert(TableType::raven(), &zones, &settings).unwrap();
+    let (y, _) = raven.convert(&to, &zones, &settings).unwrap();
+    assert_eq!(y.table_type().hash(), to.hash());
+    let [OwnedColumn::DateTime(at)] = y.columns() else {
+        panic!("other columns: {:?}", y.columns());
+    };
+    assert_eq!(
+        (&at.cells()[..], at.zone()),
+        (&[0, 3_600_000_000][..], Some("Europe/Athens"))
     );
 }

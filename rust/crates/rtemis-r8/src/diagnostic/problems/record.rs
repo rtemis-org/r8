@@ -20,6 +20,7 @@ use crate::diagnostic::messages::{FactError, FactProblem, FactSource, named_argu
 use crate::diagnostic::{Diagnostic, ProblemRow, Received, Suggestion, catalog};
 use crate::ir::{TypeDef, VariantKind};
 use crate::name::QualifiedName;
+use crate::problem::action::HostAction;
 use crate::problem::{Lit, Neutral, Problem, Segment, Syntax, ValuesHidden, and_list};
 use crate::rules::TypeLookup;
 use crate::validate::ValueError;
@@ -465,7 +466,15 @@ pub fn record(
     });
     let words = |t: Vec<String>| t.into_iter().map(Suggestion::words);
     let mut suggested: Vec<Suggestion> = words(suggestions(&groups)).collect();
-    let given = given_suggestions(errors, context.given.as_ref(), objects, s);
+    let mut given = given_suggestions(errors, context.given.as_ref(), objects, s);
+    if context.attempt == Attempt::Update {
+        let converted = zones_converted(&context.label, lookup, s);
+        for (e, hint) in errors.iter().zip(&mut given) {
+            if e.code == "zone_mismatch" && e.segments.len() == 1 && converted.is_some() {
+                hint.clone_from(&converted);
+            }
+        }
+    }
     let admitted = admits.is_some();
     let hints = errors.iter().zip(&given).filter_map(|(e, h)| {
         let covered = admitted && e.code == "nan_value" && !is_time_nan(e);
@@ -515,6 +524,34 @@ pub fn record(
         problems,
         cause: None,
     }
+}
+
+/// The conversion of a table whose date-times are in another zone than the
+/// declaration of its type `of` to which an update converts it: the calls that
+/// read the columns without the type, which a conversion between two
+/// declarations of one type requires, and convert them with their zones; `None`
+/// where `of` is no table type.
+fn zones_converted(of: &str, lookup: &dyn TypeLookup, s: &dyn Syntax) -> Option<String> {
+    let name = QualifiedName::parse(of).ok()?;
+    let Some(TypeDef::Table(_)) = lookup.find(&name) else {
+        return None;
+    };
+    let x = || CallExpr::Reference("x".to_string());
+    let columns = s
+        .action(&HostAction::PlainDataFrame)
+        .map_or_else(|| call("R8::to_raven", &[("x", x())]), CallExpr::Source);
+    let convert = call(
+        "R8::convert",
+        &[
+            ("x", columns),
+            ("type", CallExpr::Type(of.to_string())),
+            ("convert_zones", CallExpr::Logical(true)),
+        ],
+    );
+    Some(format!(
+        "keep the instants and give them the zone of the type with `{}`",
+        s.call(&convert)
+    ))
 }
 
 /// `(problems, hints, hidden, syntax) -> rows`: the rows of the problems

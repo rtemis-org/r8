@@ -7,7 +7,7 @@ use crate::update::{Effect, Updated};
 use crate::validate::Options;
 
 /// The qualified name of the function of an update.
-const FUNCTION: &str = "R8::update";
+pub(super) const FUNCTION: &str = "R8::update";
 
 impl Table {
     /// `(table, type) -> (table, notes)`: the table under the declaration `to` of its

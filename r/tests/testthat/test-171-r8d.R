@@ -420,7 +420,7 @@ scenario(
     ))
     m <- expect_message(
       v <- r8read(file),
-      "`arm` was added as an optional column; r8update() gives it under the new declaration",
+      "`arm` was added as an optional column; r8update() converts it to the current declaration",
       fixed = TRUE
     )
     # The headline is the first line of the message, and the detail its second.
@@ -442,7 +442,7 @@ scenario(
     declare_visits(list(arm = type_character(na = TRUE)))
     expect_message(
       v <- r8read(file),
-      "it lacks a column that the new declaration requires, so r8update() does not convert it",
+      "it lacks a column that the current declaration requires, so r8update() does not convert it",
       fixed = TRUE
     )
     refuses(r8update(v), "update_refused")

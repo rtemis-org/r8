@@ -398,7 +398,7 @@
       "expect": {
         "refused": {
           "code": "declaration_changed",
-          "headline": "The table was made before `again::Visits` was declared again: the rules of `again::Visits` differ; r8update() gives it under the new declaration.",
+          "headline": "The table was made with another declaration of `again::Visits`: the rules of `again::Visits` differ; r8update() converts it to the current declaration.",
           "suggestions": []
         }
       }
@@ -480,7 +480,7 @@
       "expect": {
         "refused": {
           "code": "declaration_changed",
-          "headline": "The table was made before `again::Visits` was declared again: `dose` was in `mg`, and is in `g`; its fields may mean something else, so r8update() does not convert it: make it again from its data.",
+          "headline": "The table was made with another declaration of `again::Visits`: `dose` was in `mg`, and is in `g`; its fields may mean something else, so r8update() does not convert it: make it again from its data.",
           "suggestions": []
         }
       }
@@ -640,7 +640,7 @@
       "expect": {
         "refused": {
           "code": "declaration_changed",
-          "headline": "The table was made before `again::Visits` was declared again: the rules of `again::Visits` differ; r8update() gives it under the new declaration.",
+          "headline": "The table was made with another declaration of `again::Visits`: the rules of `again::Visits` differ; r8update() converts it to the current declaration.",
           "suggestions": []
         }
       }
@@ -729,7 +729,7 @@
       "expect": {
         "refused": {
           "code": "declaration_changed",
-          "headline": "The table was made before `again::Visits` was declared again: the rules of `again::Visits` differ; r8update() gives it under the new declaration.",
+          "headline": "The table was made with another declaration of `again::Visits`: the rules of `again::Visits` differ; r8update() converts it to the current declaration.",
           "suggestions": []
         }
       }
@@ -910,9 +910,9 @@
       "expect": {
         "refused": {
           "code": "update_refused",
-          "headline": "Cannot update the value: it was made before `again::Visits` was declared again: `dose` was in `mg`, and is in `g`; its fields may mean something else.",
+          "headline": "Cannot update the value: it was made with another declaration of `again::Visits`: `dose` was in `mg`, and is in `g`; its fields may mean something else.",
           "suggestions": [
-            "make the value again from its data, as its type is now declared"
+            "make the value again from its data, with the current declaration"
           ]
         }
       }

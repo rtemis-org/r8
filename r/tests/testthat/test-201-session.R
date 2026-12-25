@@ -53,7 +53,7 @@ scenario(
     shown <- paste(format(p), collapse = " ")
     expect_match(shown, "x: 6")
     expect_match(shown, "in the order x, y, and are in the order y, x")
-    other <- "declared again.*in the order x, y.*r8update\\(\\) gives"
+    other <- "another declaration of.*in the order x, y.*r8update\\(\\) converts"
     expect_error(p$y <- 9, class = "r8_error_value_problems")
     expect_error(p["y"] <- list(9), class = "r8_error_value_problems")
     expect_error(p[["y"]] <- 9, class = "r8_error_value_problems")

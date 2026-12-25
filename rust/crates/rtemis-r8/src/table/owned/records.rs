@@ -1,10 +1,11 @@
 //! The records of the messages and of the refusals of an operation over a table of
 //! the core, which every host raises as its conditions.
 
+use super::update::FUNCTION as UPDATE;
 use super::{Notes, OwnedView, Table, TableError};
 use crate::diagnostic::conversions::{Conversions, Named, Subject};
 use crate::diagnostic::messages::dispatch::UpdateRefused;
-use crate::diagnostic::problems::{Context, NoObjects, Site, record};
+use crate::diagnostic::problems::{Attempt, Context, NoObjects, Site, record};
 use crate::diagnostic::relations::Relation;
 use crate::diagnostic::tables::{
     CalcRefusal, Check, ExpressionNoValue, Internal, calc_refusal, expression_problems,
@@ -123,7 +124,10 @@ impl TableError {
             ),
             TableError::Other(o) => o.record(s),
             TableError::Invalid(errors) => {
-                let context = Context::of(Site::Value, &name.to_string());
+                let mut context = Context::of(Site::Value, &name.to_string());
+                if function == Some(UPDATE) {
+                    context.attempt = Attempt::Update;
+                }
                 let docs = of.map_or(&NoLookup as &dyn TypeLookup, |of| of);
                 record(errors, &context, &NoObjects, docs, s)
             }
