@@ -26,10 +26,10 @@ mod methods;
 mod output;
 mod refusal;
 mod session;
-#[cfg(test)]
-mod sessions;
 mod suggest;
 mod tables;
+#[cfg(test)]
+mod tests;
 mod value;
 
 pub use complete::Completion;

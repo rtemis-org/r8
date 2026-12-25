@@ -5,7 +5,9 @@
 use crate::ir::build::call;
 use crate::ir::{FieldPath, Logic, Operator};
 use crate::name::nearest;
-use crate::rules::fault::{Among, ExprPlace, Fault, Part, Phrase, Shape, if_without_else, phrase};
+use crate::rules::fault::{
+    Among, ExprPlace, Fault, Part, Phrase, Shape, if_without_else, must, phrase,
+};
 use crate::rules::parsed::logic;
 use crate::rules::read::{PathFound, ReadFault};
 use rtemis_r8_parser::{
@@ -69,12 +71,6 @@ pub(crate) fn word_kind(
         }),
         Err(inner) => inner,
     }
-}
-
-/// A requirement of the text's form, `subject verb expected`, under
-/// `rule_syntax`; the verb begins with "must".
-fn must(subject: impl Into<Phrase>, verb: &'static str, expected: impl Into<Phrase>) -> Fault {
-    Fault::required(Shape::Form, subject, verb, expected)
 }
 
 /// The hint that writes `code` in place of the text.

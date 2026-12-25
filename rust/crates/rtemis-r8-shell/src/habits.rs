@@ -324,7 +324,7 @@ mod tests {
     /// what its refusal suggests.
     #[test]
     fn each_habit_is_typed_in_a_session() {
-        let typed = crate::sessions::typed();
+        let typed = crate::tests::typed();
         for (n, _) in HABITS {
             let calls = |(i, _)| {
                 let before: Option<char> = typed[..i].chars().next_back();

@@ -3,7 +3,7 @@
 //! before the first prompt describe the file.
 //!
 //! Each file runs in a session of its own, in a directory with the files of
-//! `tests/sessions/files`. `R8_UPDATE_SESSIONS=1 cargo test -p rtemis-r8-shell sessions` writes
+//! `tests/sessions/files`. `R8_UPDATE_SESSIONS=1 cargo test -p rtemis-r8-shell each_session` writes
 //! what the shell prints into the files, for a review of their difference.
 
 use std::path::Path;

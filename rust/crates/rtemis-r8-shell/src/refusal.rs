@@ -5,6 +5,7 @@ use rtemis_r8::diagnostic::call::{CallExpr, source};
 use rtemis_r8::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
 use rtemis_r8::ir::{Logic, Operator};
 use rtemis_r8::name::nearest;
+use rtemis_r8::rules::fault::{self, code, phrase_of as phrase};
 use rtemis_r8::rules::{Fault, ParseFault, Part, Phrase, Shape, Undefined};
 use rtemis_r8_lang::{SourceSpan, marked, refusal};
 
@@ -49,10 +50,7 @@ impl From<Box<ParseFault>> for Refusal {
     }
 }
 
-fn phrase<const N: usize>(parts: [Part; N]) -> Phrase {
-    Phrase(parts.into())
-}
-
+/// The refusal `code` at `at`: "`subject` must be `expected`".
 fn must(
     code: &'static str,
     at: SourceSpan,
@@ -60,7 +58,7 @@ fn must(
     verb: &'static str,
     expected: impl Into<Phrase>,
 ) -> Refusal {
-    let fault = Box::new(Fault::required(Shape::Form, subject, verb, expected));
+    let fault = Box::new(fault::must(subject, verb, expected));
     Refusal::Fault(Box::new(ParseFault { code, at, fault }))
 }
 
@@ -205,11 +203,6 @@ pub(crate) fn write(text: &str) -> Phrase {
 /// The suggestion for a call that r8 writes otherwise, `lead`, with an example.
 pub(crate) fn write_as_in(lead: &'static str, example: &str) -> Phrase {
     phrase([Part::Words(lead), code(example)])
-}
-
-/// Code of r8, as it is written.
-fn code(text: &str) -> Part {
-    Part::Call(Box::new(source(text)))
 }
 
 /// An argument that both its position and its name give; `call` is the call

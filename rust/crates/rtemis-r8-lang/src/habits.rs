@@ -4,10 +4,8 @@
 
 use std::ops::Range;
 
-use rtemis_r8::diagnostic::call::source;
+use rtemis_r8::rules::fault::{code, must, phrase_of as phrase};
 use rtemis_r8::rules::{Fault, Part};
-
-use crate::message::{must, phrase};
 
 /// A part of a text as another language writes it.
 pub(crate) struct Habit {
@@ -179,11 +177,6 @@ fn is_word(text: &str, at: Range<usize>) -> bool {
     let starts = goes_on(part.chars().next()) && goes_on(text[..at.start].chars().next_back());
     let ends = goes_on(part.chars().next_back()) && goes_on(text[at.end..].chars().next());
     !starts && !ends
-}
-
-/// Code, as it is written.
-fn code(text: &str) -> Part {
-    Part::Call(Box::new(source(text)))
 }
 
 #[cfg(test)]

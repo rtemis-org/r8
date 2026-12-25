@@ -13,18 +13,20 @@
 0	host:python/src:descriptions
 0	host:python/src:raises
 21	host:python/src:wording
-186	host:r/R:codes  # raised 2026-12-22: a function whose name was declared again is refused under its own code
+184	host:r/R:codes  # raised 2026-12-22: a function whose name was declared again is refused under its own code
 0	host:r/R:descriptions  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 8	host:r/R:raises
-313	host:r/R:wording  # raised 2026-12-25: the format() method of a workflow calls the generic format() on its text, as that of a typed function does
+311	host:r/R:wording  # raised 2026-12-25: the format() method of a workflow calls the generic format() on its text, as that of a typed function does
 66	host:r/src/rust/src:codes  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 0	host:r/src/rust/src:descriptions
-86	host:r/src/rust/src:raises  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
-549	host:r/src/rust/src:wording  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
+83	host:r/src/rust/src:raises  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
+546	host:r/src/rust/src:wording  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 8	host:r/src:codes  # raised 2026-12-13: The C glue's codes raise the C glue's lines and codes
 0	host:r/src:descriptions
 0	host:r/src:raises
 18	host:r/src:wording
+12	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
+330	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 0	list:python/tests/conditions-without-code.tsv
 0	list:r/tests/testthat/conditions-without-code.tsv  # raised 2026-12-22: The write of one row and one column, the singular of a sentence listed; its code comes with the other messages of files
 1	python/src/lib.rs
@@ -41,9 +43,8 @@
 5	r/R/explain.R
 6	r/R/extends.R
 4	r/R/file_infer.R  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
-4	r/R/file_read.R  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
+3	r/R/file_read.R  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
 2	r/R/file_report.R  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
-1	r/R/file_write.R  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
 1	r/R/format.R
 3	r/R/function.R
 11	r/R/generate.R
@@ -84,7 +85,7 @@
 8	r/src/rust/src/format.rs
 1	r/src/rust/src/interrupt.rs
 3	r/src/rust/src/io/parquet.rs  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
-9	r/src/rust/src/io/read.rs  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
+6	r/src/rust/src/io/read.rs  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
 10	r/src/rust/src/io/vectors.rs  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
 12	r/src/rust/src/irde.rs
 2	r/src/rust/src/irser.rs
@@ -120,3 +121,21 @@
 2	r/src/rust_stored.c
 3	r/src/value.c
 12	r/src/view.c
+13	rust/crates/rtemis-r8-shell/src/banner.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
+6	rust/crates/rtemis-r8-shell/src/calculation.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
+46	rust/crates/rtemis-r8-shell/src/call.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
+8	rust/crates/rtemis-r8-shell/src/complete.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
+9	rust/crates/rtemis-r8-shell/src/files.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
+10	rust/crates/rtemis-r8-shell/src/habits.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
+65	rust/crates/rtemis-r8-shell/src/help.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
+1	rust/crates/rtemis-r8-shell/src/interrupt.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
+23	rust/crates/rtemis-r8-shell/src/main.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
+2	rust/crates/rtemis-r8-shell/src/methods.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
+4	rust/crates/rtemis-r8-shell/src/output.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
+9	rust/crates/rtemis-r8-shell/src/prompt.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
+121	rust/crates/rtemis-r8-shell/src/refusal.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
+2	rust/crates/rtemis-r8-shell/src/session.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
+1	rust/crates/rtemis-r8-shell/src/suggest.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
+6	rust/crates/rtemis-r8-shell/src/system.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
+1	rust/crates/rtemis-r8-shell/src/tables.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
+3	rust/crates/rtemis-r8-shell/src/value.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count

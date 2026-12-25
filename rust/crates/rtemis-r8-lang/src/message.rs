@@ -8,7 +8,8 @@ use rtemis_r8::diagnostic::{Condition, Diagnostic, Severity, StateKind, Suggesti
 use rtemis_r8::layout::display_width;
 use rtemis_r8::name::{is_one_edit, nearest};
 use rtemis_r8::problem::Syntax;
-use rtemis_r8::rules::{ExprPlace, Fault, ParseFault, Part, Phrase, Shape};
+use rtemis_r8::rules::fault::{must, phrase_of as phrase};
+use rtemis_r8::rules::{ExprPlace, Fault, ParseFault, Part, Phrase};
 use rtemis_r8::text::escape_controls;
 use rtemis_r8_parser::{
     Form, Operator, ParseErrorKind as P, SourceSpan, TokenFound, is_expression_function,
@@ -401,14 +402,6 @@ fn code(kind: &K) -> &'static str {
     }
 }
 
-pub(crate) fn must(
-    subject: impl Into<Phrase>,
-    verb: &'static str,
-    expected: impl Into<Phrase>,
-) -> Fault {
-    Fault::required(Shape::Form, subject, verb, expected)
-}
-
 /// `(labs |> filter(crp > 10))`: a pipeline in parentheses that are no call's.
 fn parenthesized() -> Fault {
     must(
@@ -435,10 +428,6 @@ fn dollar() -> Fault {
         Words(", or "),
         Token("filter(labs, crp > 10)"),
     ]))
-}
-
-pub(crate) fn phrase<const N: usize>(parts: [Part; N]) -> Phrase {
-    Phrase(parts.into())
 }
 
 fn fault(kind: &K) -> Fault {

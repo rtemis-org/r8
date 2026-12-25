@@ -12,7 +12,7 @@
 
 use super::read::ReadFault;
 use super::ty::Ty;
-use crate::diagnostic::call::{CallExpr, call};
+use crate::diagnostic::call::{CallExpr, call, source};
 use crate::diagnostic::messages::{named_argument, string_literal};
 use crate::ir::{Double, FieldPath, FieldType, Logic, Operator};
 use crate::problem::{Lit, Notation, Syntax};
@@ -506,6 +506,22 @@ macro_rules! phrase {
     };
 }
 pub(crate) use phrase;
+
+/// The phrase of `parts`, in their order.
+pub fn phrase_of<const N: usize>(parts: [Part; N]) -> Phrase {
+    Phrase(parts.into())
+}
+
+/// `(subject, verb, expected) -> fault`: a wrong form of the text, by
+/// [`Fault::required()`]: "`subject` must be `expected`".
+pub fn must(subject: impl Into<Phrase>, verb: &'static str, expected: impl Into<Phrase>) -> Fault {
+    Fault::required(Shape::Form, subject, verb, expected)
+}
+
+/// The part that shows `text`, code of r8, as it is written.
+pub fn code(text: &str) -> Part {
+    Part::Call(Box::new(source(text)))
+}
 
 impl Phrase {
     /// The phrase's text in the syntax `s`.
