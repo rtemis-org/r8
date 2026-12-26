@@ -1670,8 +1670,8 @@ r8_new_impl <- function(call, observe) .Call(wrap__r8_new_impl, call, observe)
 #'
 #' @param type A registered R8 table type, or a `type_table()`.
 #' @return `list(columns, types, facts, open)`: `columns` a list of vectors of
-#'   one length, `types` the field types by name, and `facts` the `unit` and the
-#'   `description` of each column that states one, by name.
+#'   one length, `types` the field types by name, and `facts` the `unit`, the
+#'   `description`, and `sensitive`, `TRUE`, of each column that states one, by name.
 #' @keywords internal
 #' @noRd
 r8_table_type_columns <- function(type) .Call(wrap__r8_table_type_columns, type)
@@ -2522,8 +2522,8 @@ r8_table_get <- function(x, i, j, threads, args, written) .Call(wrap__r8_table_g
 
 #' The facts of the columns of the table value `x`, for `.tabular_facts()`:
 #' for each column that has facts, by name, the list of its facts by name, in
-#' the order unit, description, `of`, and `source_name`, each one string
-#' (`rtemis_r8::table::columns::column_facts()`).
+#' the order unit, description, `of`, and `source_name`, each one string, and
+#' `sensitive`, `TRUE` (`rtemis_r8::table::columns::column_facts()`).
 #'
 #' @param x An R8 table.
 #' @return Named list.
@@ -2543,8 +2543,8 @@ r8_columns_value <- function(x) .Call(wrap__r8_columns_value, x)
 
 #' The type object of the columns of the table value `x`, as `r8schema()` gives
 #' it (`rtemis_r8::table::columns::schema()`): `type_table()` of each column with
-#' its exact type, unit, and description, closed, with the rules of the value's
-#' type. An extra column has the type that its vector holds as a column of a
+#' its exact type, unit, description, and mark `sensitive`, closed, with the rules
+#' of the value's type. An extra column has the type that its vector holds as a column of a
 #' raven.
 #'
 #' @param x An R8 table.
@@ -2633,7 +2633,8 @@ r8_table_copy <- function(x) .Call(wrap__r8_table_copy, x)
 #'
 #' @param x An R8 table.
 #' @param facts Named list, or `NULL`: By column, a list of `unit`,
-#'   `description`, `of`, and `source_name`, each a string.
+#'   `description`, `of`, and `source_name`, each a string, and `sensitive`,
+#'   `TRUE` or `FALSE`.
 #' @return The value, or an object of class `r8_refused`.
 #' @keywords internal
 #' @noRd

@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 115 files of 1565 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 115 files of 1570 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -22,10 +22,10 @@ What each feature does, in 115 files of 1565 tests. The runtime has its own test
 | `test-112-values.R` | Values: construction, the read and the write of a field, documents, equality, and hashes. | 30 |
 | `test-113-fields.R` | Several fields replaced at once, x[names] <- list(...), with one check of the rules between them. | 7 |
 | `test-114-variant.R` | The name of an enum value's variant, and the test of one. | 6 |
-| `test-115-resolve.R` | Fields that are filled when a value is resolved: computed from other fields, or given by the context of a call. | 3 |
+| `test-115-resolve.R` | Fields that are filled when a value is resolved: computed from other fields, or given by the context of a call. | 4 |
 | `test-116-idioms.R` | R's own functions on values and type objects: as.list(), `[`, inherits(), lapply(), and others give the fields, several fields, and a value's type. | 3 |
 | `test-117-altrep.R` | Vectors that R has not written out in memory, such as 1:1e9, stay so. | 8 |
-| `test-118-messages.R` | The messages of a value that does not satisfy its type: the subject in R syntax, the requirement, the value found, the nearest name, hints for R objects, and the header. | 45 |
+| `test-118-messages.R` | The messages of a value that does not satisfy its type: the subject in R syntax, the requirement, the value found, the nearest name, hints for R objects, and the header. | 46 |
 | `test-119-representation.R` | A value as an R object: its identity and fields are in an ALTREP object, where R code does not reach, and its attributes are its names and its class. | 9 |
 | `test-120-update.R` | Values of another declaration of their type than the registered one: what reads them, what refuses them, and what r8update() does with them. The scenarios tell the same of users' work. | 26 |
 | `test-121-traits.R` | Traits: named sets of methods that types implement. | 27 |
@@ -44,7 +44,7 @@ What each feature does, in 115 files of 1565 tests. The runtime has its own test
 | `test-134-conformance.R` | The same behavior of a type with fields of every kind, stored by R and by Rust. | 1 |
 | `test-135-rds.R` | Files with a checksum: `r8write_rds()` and `r8read_rds()`. | 7 |
 | `test-136-sharing.R` | What a value shares with the code around it: a vector or a data frame given, and what a read gives, are not copied, and R's own functions and data.table's change no value. | 9 |
-| `test-137-table.R` | Tables: the declaration of a table, its values, the operations on their columns and rows, documents, and saved values. | 60 |
+| `test-137-table.R` | Tables: the declaration of a table, its values, the operations on their columns and rows, documents, and saved values. | 61 |
 | `test-138-filter.R` | Rules that choose the rows of tables: what is kept, what is refused, and rules as values. The conformance corpus has the semantics of each operator. | 22 |
 | `test-138-rules-against-r.R` | Each operator and function that rules and calc() share with R gives what R gives, over a fixed set of values; a line of `differs()` states each difference with its reason. | 6 |
 | `test-139-columns.R` | The functions on tables that change columns and order rows: r8set(), r8drop(), r8rename(), and r8sort(). | 32 |
@@ -117,7 +117,7 @@ What each feature does, in 115 files of 1565 tests. The runtime has its own test
 | `test-814-parquet.R` | Parquet files: those of other writers, typed values under a declared type, and clock readings of a time zone. | 8 |
 | `test-815-smart.R` | `"smart"`: types decided from samples, the texts that do not fit, limits, and categorical columns; the types of a table in memory and their conversion. | 24 |
 | `test-816-corpus.R` | The cases of the operation `read` of the conformance corpus at the root of the repository (`conformance/README.md`), which the crate's tests run too: a delimited text, written to a file and read, or a table in memory of character vectors, read as `r8infer()` reads one. The runner reports each case and checks its skips against `conformance/hosts.json` (`corpus_report()`). A source package has no corpus, so the test skips outside the repository. | 1 |
-| `test-817-texts.R` | The original texts of the cells that did not read as written: `keep_text_in`. | 4 |
+| `test-817-texts.R` | The original texts of the cells that did not read as written: `keep_text_in`. | 6 |
 | `test-818-calls.R` | An error of a function of table files names the user's call of the function that refused, and the calls that a message writes read back with R's parser. | 3 |
 | `test-819-civil.R` | Date-times without an offset: civil date-times without `time_zone`, and the instants at which the clocks of its zone show them with it. | 5 |
 | `test-820-descriptor.R` | A table's descriptor: `r8write_table(descriptor = TRUE)` writes it under the key `r8` of a Parquet file and beside a CSV or TSV file, as `<file>.r8h`, and `r8read_table()` reads the value it describes, identical to the value written; cells other than those it describes, and an option of a read of the cells, are refused. | 12 |

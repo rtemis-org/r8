@@ -2972,9 +2972,9 @@ fn about_columns(h: &Held) -> Result<Vec<Robj>> {
         notations(rows.len(), types)?,
     ];
     out.extend((0..4).map(|k| text(&|i| rows[i].facts()[k].map_or(na, mkchar))));
-    let flags = |f: fn(&ColumnRow) -> bool| rows.iter().map(f).collect::<Vec<bool>>();
-    out.push(flags(ColumnRow::is_sensitive).into());
-    out.push(flags(|r| r.declared.is_some()).into());
+    let flags = |f: &dyn Fn(&ColumnRow) -> bool| rows.iter().map(f).collect::<Vec<bool>>();
+    out.push(flags(&|r| r.is_sensitive()).into());
+    out.push(flags(&|r| r.declared.is_some()).into());
     Ok(out)
 }
 

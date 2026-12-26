@@ -561,7 +561,11 @@ test_that("r8columns() gives the rows of R8::Columns of the corpus", {
       }
       for (k in c("sensitive", "declared")) {
         want <- vapply(rows, function(r) r[[k]], NA)
-        expect_identical(as.logical(got[[k]]), want, info = paste(case[["id"]], k))
+        expect_identical(
+          as.logical(got[[k]]),
+          want,
+          info = paste(case[["id"]], k)
+        )
       }
     })
   }

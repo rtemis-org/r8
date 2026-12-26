@@ -2348,7 +2348,7 @@ subset.r8_table <- function(x, ...) {
 #' @param sensitive Optional named Logical: Whether columns are sensitive, by the names
 #'   of the columns: `TRUE` marks a column, whose values no print and no message
 #'   shows, and `FALSE` removes the mark. A call that replaces the values of a sensitive
-#'   column keeps the mark, and a column that a [calc()] computes from a sensitive one is
+#'   column keeps the mark, and a column that an expression computes from a sensitive one is
 #'   marked, so `FALSE` is the one way to remove it. `TRUE` marks the column of the
 #'   original texts too, which `FALSE` leaves marked.
 #' @param types Optional List: The new types of columns, field types named by

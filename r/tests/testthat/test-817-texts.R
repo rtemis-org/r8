@@ -81,7 +81,7 @@ test_that("the original texts of a sensitive column are withheld with it", {
     ),
     open = TRUE
   )
-  Labs <- declare_in("texts", new_table_type("Labs", like = t))
+  Labs <- declare_in("texts", new_table_type("Labs", like = t, open = TRUE))
   marks <- c(id = FALSE, crp = TRUE, crp.text = TRUE)
   for (type in list(t, Labs)) {
     x <- r8read_table(
@@ -125,7 +125,11 @@ test_that("a mark of a column extends to the column of its original texts", {
     y <- r8set(x, sensitive = c(crp = TRUE)),
     class = "r8_info_texts_sensitive"
   )
-  expect_match(conditionMessage(m), "`crp.text` is marked as sensitive together with `crp`", fixed = TRUE)
+  expect_match(
+    conditionMessage(m),
+    "`crp.text` is marked as sensitive together with `crp`",
+    fixed = TRUE
+  )
   expect_identical(marks(y), c(TRUE, TRUE))
   # A dry run lists both marks.
   d <- r8dry_run(r8set(x, sensitive = c(crp = TRUE)))
@@ -139,7 +143,11 @@ test_that("a mark of a column extends to the column of its original texts", {
     z <- r8set(y, sensitive = c(crp = FALSE)),
     class = "r8_info_texts_sensitive"
   )
-  expect_match(conditionMessage(m), "`crp` is not sensitive, but `crp.text`", fixed = TRUE)
+  expect_match(
+    conditionMessage(m),
+    "`crp` is not sensitive, but `crp.text`",
+    fixed = TRUE
+  )
   expect_identical(marks(z), c(FALSE, TRUE))
   expect_no_message(z <- r8set(y, sensitive = c(crp = FALSE), verbosity = 0L))
   expect_identical(marks(z), c(FALSE, TRUE))

@@ -737,7 +737,11 @@ test_that("a column computed from a sensitive column is refused where the type s
   # removed, and the conversion to the type.
   way <- 'r8convert(r8set(y, sensitive = c("dose" = FALSE)), type = Labs)'
   expect_match(m, way, fixed = TRUE)
-  expect_match(m, "`y` is what this call gives for `r8to_raven(x)` in place of `x`", fixed = TRUE)
+  expect_match(
+    m,
+    "`y` is what this call gives for `r8to_raven(x)` in place of `x`",
+    fixed = TRUE
+  )
   y <- r8set(r8to_raven(x), list(dose = calc(crp * 2)))
   z <- r8convert(r8set(y, sensitive = c(dose = FALSE)), Labs)
   expect_identical(z$dose, 2 * x$crp)
@@ -752,6 +756,9 @@ test_that("r8set() marks a column as sensitive and removes the mark", {
     k <- r8columns(x)
     k$name[k$sensitive]
   }
+  refuses <- function(call, key) {
+    expect_error(call, class = paste0("r8_error_", key))
+  }
   marked <- r8set(x, sensitive = c(crp = TRUE))
   expect_identical(marks(marked), "crp")
   expect_no_match(paste(format(marked), collapse = "\n"), "700[78]")
@@ -763,11 +770,18 @@ test_that("r8set() marks a column as sensitive and removes the mark", {
   given <- list(crp = c(1, 2))
   expect_identical(marks(r8set(marked, given)), "crp")
   expect_identical(marks(r8set(marked, given, unit = c(crp = "mg/L"))), "crp")
-  expect_identical(marks(r8set(marked, given, sensitive = c(crp = FALSE))), character())
+  expect_identical(
+    marks(r8set(marked, given, sensitive = c(crp = FALSE))),
+    character()
+  )
   half <- r8set(marked, list(half = calc(crp / 2)), unit = c(id = "1"))
   expect_identical(marks(half), c("crp", "half"))
   expect_identical(
-    marks(r8set(marked, list(half = calc(crp / 2)), sensitive = c(half = FALSE))),
+    marks(r8set(
+      marked,
+      list(half = calc(crp / 2)),
+      sensitive = c(half = FALSE)
+    )),
     "crp"
   )
   facts <- r8dry_run(r8set(marked, sensitive = c(crp = FALSE, id = TRUE)))$facts

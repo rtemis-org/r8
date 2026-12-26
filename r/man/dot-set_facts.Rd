@@ -10,8 +10,8 @@
 \item{x}{An R8 table.}
 
 \item{facts}{Named list: For each column, by name, a named list of its facts,
-\code{unit}, \code{description}, \code{of}, and \code{source_name}, each one string, as
-\code{\link[=.tabular_facts]{.tabular_facts()}} and \code{\link[=.table_type]{.table_type()}} give them.}
+\code{unit}, \code{description}, \code{of}, and \code{source_name}, each one string, and
+\code{sensitive}, \code{TRUE}, as \code{\link[=.tabular_facts]{.tabular_facts()}} and \code{\link[=.table_type]{.table_type()}} give them.}
 }
 \value{
 A value of the type of \code{x}; a column that \code{x} lacks, or a fact of a
@@ -20,7 +20,8 @@ column that its type declares, raises the error of \code{\link[=r8set]{r8set()}}
 \description{
 For packages built on R8 that make a table of data of another form, such as
 \code{r8read_table()}: the table \code{x} in which each column that \code{facts} names has
-those facts in place of its own, and every other column keeps its own.
+those facts in place of its own, and every other column keeps its own. A
+sensitive column stays sensitive, and a column \code{of} a sensitive one is sensitive.
 }
 \examples{
 r <- Raven(age = c(40L, 52L), id = 1:2)

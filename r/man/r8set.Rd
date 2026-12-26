@@ -12,6 +12,7 @@ r8set(
   unit = NULL,
   description = NULL,
   of = NULL,
+  sensitive = NULL,
   types = NULL,
   n_threads = NULL,
   reorder_levels = FALSE,
@@ -42,6 +43,13 @@ names of the columns. \code{NA} removes a description.}
 
 \item{of}{Optional named Character: The column whose original texts a column
 holds, by the names of the columns that hold the texts. \code{NA} removes it.}
+
+\item{sensitive}{Optional named Logical: Whether columns are sensitive, by the names
+of the columns: \code{TRUE} marks a column, whose values no print and no message
+shows, and \code{FALSE} removes the mark. A call that replaces the values of a sensitive
+column keeps the mark, and a column that an expression computes from a sensitive one is
+marked, so \code{FALSE} is the one way to remove it. \code{TRUE} marks the column of the
+original texts too, which \code{FALSE} leaves marked.}
 
 \item{types}{Optional List: The new types of columns, field types named by
 the columns, such as \code{list(age = type_double())}: of a column that a
@@ -123,6 +131,20 @@ differs from the one that the expression gives is refused (\code{unit_differs}).
 \code{of} names, for a column of texts, the column whose original texts it holds.
 \code{r8read_table(keep_text_in = "crp")} gives such a column: \code{crp.text}
 holds the texts, such as \code{"<0.3"}, that \code{crp} cannot hold as numbers.
+}
+
+\section{Sensitive columns}{
+
+\code{r8set(x, sensitive = c(crp = TRUE))} marks a column whose values a print shows as
+\verb{<sensitive>}. A column that an expression computes from a sensitive one is sensitive
+too, also where it is a mean or a count, and so is a column that \code{of} states to hold
+the original texts of a sensitive one. \code{sensitive = c(crp = TRUE)} marks \code{crp.text},
+the column of the original texts of \code{crp}, as well, and \code{sensitive = c(crp = FALSE)}
+leaves the mark of \code{crp.text}; a message states either, and
+\code{sensitive = c(crp.text = FALSE)} decides it. The mark stays with the column when the call
+gives it other values, and \code{sensitive = c(crp = FALSE)} removes it. The
+mark of a column that the type of \code{x} declares is that of its declaration, and
+\code{\link[=r8to_raven]{r8to_raven()}} gives a table whose mark \code{r8set()} can remove.
 }
 
 \section{Values of a group}{
@@ -225,6 +247,9 @@ r8set(
   unit = c(bmi = "kg/m2"),
   description = c(bmi = "Body mass index")
 )
+
+# A sensitive column, whose values are not shown.
+r8set(visits, sensitive = c(weight = TRUE))
 
 # The difference of each weight from the mean of its patient.
 r8set(visits, calcs(change = weight - mean(weight)), by = "patient")

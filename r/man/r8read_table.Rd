@@ -222,8 +222,8 @@ missing where the cell read as written. \code{\link[=r8columns]{r8columns()}} st
 is \code{of} \code{crp}, and \code{\link[=r8filter]{r8filter()}} finds the cells by their texts:
 \code{r8filter(x, rule(crp.text == "<0.3"))}. A column \code{crp.text} of the file is an
 error, as is a closed type, which holds no column that it does not declare.
-\code{crp.text} is no column of the type, and holds no mark \code{sensitive}: a print shows
-the original texts of a column that the type marks.
+\code{crp.text} is no column of the type. It is sensitive where the type marks \code{crp}
+\code{sensitive}, so that a print withholds the original texts too.
 }
 
 \section{Values withheld}{

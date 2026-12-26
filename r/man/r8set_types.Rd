@@ -50,8 +50,8 @@ than half the setting \code{memory_limit} (section "Memory" of
 \code{\link[=r8read_table]{r8read_table()}}).}
 }
 \value{
-A \link{Raven}, whose columns of \code{types} store their types and the unit
-and the description that a \code{column()} of \code{types} states, and whose other
+A \link{Raven}, whose columns of \code{types} store their types and the unit,
+the description, and the mark \code{sensitive} that a \code{column()} of \code{types} states, and whose other
 columns keep their types and their facts (\code{\link[=r8columns]{r8columns()}}), with the rules of an
 R8 table; raises \code{r8_value_error} where a text does not read, a column does
 not satisfy its type, a row violates a rule, or a data frame has row names, and \code{r8_argument_error} for a factor of no

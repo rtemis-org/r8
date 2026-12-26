@@ -1004,6 +1004,7 @@ fn read_call(
         units,
         descriptions,
         of,
+        sensitive,
     };
     let mut set = match SetCall::of(&args) {
         Ok(s) => s,
@@ -1018,10 +1019,13 @@ fn read_call(
                 SetFault::NameRepeated { name } => name.as_str().into(),
                 SetFault::ByWithoutAggregate => by.clone().into(),
                 SetFault::NotColumnFacts { fact } => {
-                    let k = [3, 4, 5][rtemis_r8::table::facts::Fact::ALL
-                        .iter()
-                        .position(|f| f == fact)
-                        .unwrap_or(0)];
+                    use rtemis_r8::table::facts::Fact;
+                    let k = match fact {
+                        Fact::Unit | Fact::SourceName => 3,
+                        Fact::Description => 4,
+                        Fact::Of => 5,
+                        Fact::Sensitive => 6,
+                    };
                     unsafe { Robj::from_sexp(arg(k)) }
                 }
                 SetFault::NotColumnTypes => unsafe { Robj::from_sexp(types_arg) },
@@ -1066,12 +1070,12 @@ fn read_call(
         })
         .collect();
     let stated = set.statements.clone();
-    let threads = match call_threads(arg(7))? {
+    let threads = match call_threads(arg(8))? {
         Ok(t) => t,
         Err(refused) => return Ok(Err(refused)),
     };
     let flag = |k: usize| unsafe { extendr_ffi::LOGICAL_ELT(arg(k), 0) } == 1;
-    let verbosity = unsafe { extendr_ffi::INTEGER_ELT(arg(11), 0) };
+    let verbosity = unsafe { extendr_ffi::INTEGER_ELT(arg(12), 0) };
     let functions = typed_functions(
         values
             .iter()
@@ -1109,9 +1113,9 @@ fn read_call(
         stated,
         threads,
         types,
-        reorder_levels: flag(8),
-        round_to_microsecond: flag(9),
-        convert_zones: flag(10),
+        reorder_levels: flag(9),
+        round_to_microsecond: flag(10),
+        convert_zones: flag(11),
         verbosity,
         functions,
     }))

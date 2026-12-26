@@ -12,15 +12,15 @@ r8columns(x)
 \value{
 A value of the table type \code{R8::Columns}, one row for each column of \code{x},
 with the columns \code{name}, \code{base_type}, \code{type}, the type's text, \code{unit},
-\code{description}, \code{of}, \code{source_name}, and \code{declared}, whether the type of \code{x}
-declares the column.
+\code{description}, \code{of}, \code{source_name}, \code{sensitive}, whether the column is sensitive, and
+\code{declared}, whether the type of \code{x} declares the column.
 }
 \description{
 \code{r8columns()} gives a table that describes the columns of \code{x}, one row for each:
 its name, its type, and what \code{x} states of it.
 }
 \details{
-A table states up to four facts of a column:
+A table states up to five facts of a column:
 \itemize{
 \item \code{unit}, the unit of its values, and \code{description}, a text. \code{\link[=r8set]{r8set()}} sets both.
 \item \code{of}, for a column of texts, the column whose original texts it holds.
@@ -29,11 +29,12 @@ names is removed or receives new values, and follows that column under another
 name.
 \item \code{source_name}, the name that the column had before \code{\link[=r8clean_names]{r8clean_names()}} with
 \code{keep_names = TRUE} renamed it.
+\item \code{sensitive}, that no print shows the column's values. \code{\link[=r8set]{r8set()}} sets and removes it.
 }
 
-A column that the type of \code{x} declares has the unit and the description of its
-declaration. Two tables that differ only in \code{description}, \code{of}, or
-\code{source_name} are equal (\code{\link[=r8equal]{r8equal()}}) and have one hash (\code{\link[=r8hash]{r8hash()}}); a
+A column that the type of \code{x} declares has the unit, the description, and the mark
+\code{sensitive} of its declaration. Two tables that differ only in \code{description}, \code{of},
+\code{source_name}, or \code{sensitive} are equal (\code{\link[=r8equal]{r8equal()}}) and have one hash (\code{\link[=r8hash]{r8hash()}}); a
 different unit makes them differ.
 }
 \section{Base types}{
@@ -62,5 +63,5 @@ r8columns(r8set(lab, of = c(crp.text = "crp")))
 
 }
 \seealso{
-\code{\link[=r8set]{r8set()}}, which sets \code{unit}, \code{description}, and \code{of}, and \code{\link[=r8schema]{r8schema()}}.
+\code{\link[=r8set]{r8set()}}, which sets \code{unit}, \code{description}, \code{of}, and \code{sensitive}, and \code{\link[=r8schema]{r8schema()}}.
 }
