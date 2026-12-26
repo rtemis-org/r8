@@ -6,15 +6,19 @@ use std::io::{Read, Seek};
 use std::sync::Arc;
 
 use super::extract::columns_at;
+use super::table::inner;
 use super::{ColumnBuilder, ColumnNames, Notes, OwnedColumn, OwnedView, Settings, Table};
 use super::{Error, TableError, TextColumn};
 use crate::compiled::Snapshot;
+use crate::diagnostic::rules_dropped::RulesDropped;
+use crate::diagnostic::types::TypeChanged;
 use crate::identity::declaration_hash;
 use crate::ir::{FieldType, TypeDef};
 use crate::memory::try_vec;
+use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::QualifiedName;
 use crate::r8d::{Buffer, Cells, Reader};
-use crate::r8d::{Contents, Descriptor, R8dError};
+use crate::r8d::{Contents, Descriptor, R8dError, TableContents};
 use crate::table::extract::{ExtractCall, Extracted, Rows, extract};
 use crate::table_type::TableType;
 use crate::validate::{Options, RuleCache, ValueError, check_access};
@@ -45,65 +49,40 @@ impl Table {
         columns: Option<&[&str]>,
         docs: &Snapshot,
     ) -> Result<(Table, Notes), Error> {
-        const READS: Option<&str> = Some("R8::read");
-        let contents = reader.contents();
-        let q = &contents.type_name.clone();
+        let q = &reader.contents().type_name.clone();
         let refused = |why: TableError| why.of_named(READS, q, None);
-        let (TypeDef::Table(def), Some(table)) = (contents.def(), &contents.table) else {
-            return Err(refused(R8dError::NotTable(q.clone()).into()));
-        };
-        let names: ColumnNames = table.columns.iter().map(|c| c.name.as_str()).collect();
-        let at = match columns {
-            Some(asked) => columns_at(&names, asked, "columns").map_err(refused)?,
-            None => (0..names.len()).collect(),
-        };
-        let Extracted {
-            columns: order,
-            keeps_columns,
-            keeps_type,
-            meta,
-            rules_dropped,
-            type_changed,
-            ..
-        } = extract(
-            def,
-            q,
-            TableType::raven(),
-            &table.metadata,
-            &|name| names.find(name).first(),
-            &|i| Cow::Borrowed(names.get(i)),
-            &at,
-            Rows::Every,
-            ExtractCall::Read,
-        )
-        .expect("the type of a raven finds itself");
-        let of = match keeps_type {
-            true => declared(contents, docs).map_err(refused)?,
-            false => TableType::raven().clone(),
-        };
-        let rows = table.rows as usize;
-        let names = match keeps_columns {
-            true => names,
-            false => order.iter().map(|&k| names.get(k)).collect(),
-        };
-        let meta = Arc::new(meta.into_owned());
+        let taken = taken(reader.contents(), columns, docs).map_err(refused)?;
+        let rows = taken.table.rows as usize;
+        let (order, taken) = (taken.order, taken.made);
         let read = order.iter().map(|&k| column(reader.column(k), rows));
         let columns = read.collect::<Result<Vec<_>, _>>().map_err(refused)?;
-        let made = Table::of_type(
-            Some(of.clone()),
-            &of.def().columns,
-            rows,
-            Arc::new(names),
-            columns,
-            meta,
-        );
-        let made = made.map_err(TableError::Parts).map_err(refused)?;
+        let made = taken.of_columns(rows, columns).map_err(refused)?;
         let notes = Notes {
-            rules_dropped,
-            type_changed,
-            ..checked(&made, &of, READS)?
+            rules_dropped: taken.rules_dropped,
+            type_changed: taken.type_changed,
+            ..checked(&made, &taken.of, READS)?
         };
         Ok((made, notes.of(q)))
+    }
+
+    /// `(contents, columns, declarations) -> table`: the table that
+    /// [`Table::from_file()`] gives of a file with the footer `contents`, or that a
+    /// descriptor with them describes, without its rows: its columns, their types and
+    /// facts, and its rules. No cell is read. An open factor has no levels, and an open
+    /// date-time no zone, since the cells hold them.
+    pub fn without_rows(
+        contents: &Contents,
+        columns: Option<&[&str]>,
+        docs: &Snapshot,
+    ) -> Result<Table, Error> {
+        let refused = |why: TableError| why.of_named(READS, &contents.type_name, None);
+        let taken = taken(contents, columns, docs).map_err(refused)?;
+        let columns = taken.order.iter().map(|&k| {
+            let c = &taken.table.columns[k];
+            empty_column(c.form.kind, &c.ty)
+        });
+        let columns = columns.collect::<Result<Vec<_>, _>>().map_err(refused)?;
+        taken.made.of_columns(0, columns).map_err(refused)
     }
 
     /// `(descriptor, names, rows, columns, declarations, settings) -> (table, notes)`:
@@ -140,6 +119,109 @@ impl Table {
         let notes = checked(&made, &of, READS)?;
         Ok((made, notes.of(q)))
     }
+}
+
+/// The function that a refusal of a `.r8d` file names.
+const READS: Option<&str> = Some("R8::read");
+
+/// The columns that a read takes of the table `table` of a file, at `order` there.
+struct Taken<'c> {
+    table: &'c TableContents,
+    order: Vec<usize>,
+    made: Made,
+}
+
+/// The table of the columns that a read takes, without the columns.
+struct Made {
+    of: TableType,
+    names: Arc<ColumnNames>,
+    meta: Arc<TableMetadata>,
+    rules_dropped: Option<RulesDropped>,
+    type_changed: Option<TypeChanged>,
+}
+
+impl Made {
+    fn of_columns(&self, rows: usize, columns: Vec<OwnedColumn>) -> Result<Table, TableError> {
+        let (names, meta) = (self.names.clone(), self.meta.clone());
+        let def = &self.of.def().columns;
+        Table::of_type(Some(self.of.clone()), def, rows, names, columns, meta)
+            .map_err(TableError::Parts)
+    }
+}
+
+/// The columns `asked`, every one where `None`, of the table that `contents` states.
+fn taken<'c>(
+    contents: &'c Contents,
+    asked: Option<&[&str]>,
+    docs: &Snapshot,
+) -> Result<Taken<'c>, TableError> {
+    let q = &contents.type_name;
+    let (TypeDef::Table(def), Some(table)) = (contents.def(), &contents.table) else {
+        return Err(R8dError::NotTable(q.clone()).into());
+    };
+    let names: ColumnNames = table.columns.iter().map(|c| c.name.as_str()).collect();
+    let at = match asked {
+        Some(asked) => columns_at(&names, asked, "columns")?,
+        None => (0..names.len()).collect(),
+    };
+    let Extracted {
+        columns: order,
+        keeps_columns,
+        keeps_type,
+        meta,
+        rules_dropped,
+        type_changed,
+        ..
+    } = extract(
+        def,
+        q,
+        TableType::raven(),
+        &table.metadata,
+        &|name| names.find(name).first(),
+        &|i| Cow::Borrowed(names.get(i)),
+        &at,
+        Rows::Every,
+        ExtractCall::Read,
+    )
+    .expect("the type of a raven finds itself");
+    let of = match keeps_type {
+        true => declared(contents, docs)?,
+        false => TableType::raven().clone(),
+    };
+    let names = match keeps_columns {
+        true => names,
+        false => order.iter().map(|&k| names.get(k)).collect(),
+    };
+    Ok(Taken {
+        table,
+        order,
+        made: Made {
+            of,
+            names: Arc::new(names),
+            meta: Arc::new(meta.into_owned()),
+            rules_dropped,
+            type_changed,
+        },
+    })
+}
+
+/// A column of the kind `kind` and the type `ty` without a cell.
+fn empty_column(kind: ColumnKind, ty: &FieldType) -> Result<OwnedColumn, TableError> {
+    let ty = inner(ty);
+    let mut out = ColumnBuilder::with_capacity(kind, 0, READ)?;
+    match &mut out {
+        ColumnBuilder::DateTime { zone, .. } => {
+            if let FieldType::Posixct { zone: stated, .. } = ty {
+                *zone = stated.as_deref().map(Arc::from);
+            }
+        }
+        ColumnBuilder::Factor { levels, .. } => {
+            let stated = ty.factor_parts().and_then(|(levels, _)| levels);
+            *levels = stated.map(Into::into).unwrap_or_default();
+        }
+        _ => {}
+    }
+    Ok(out.finish()?)
 }
 
 /// The type of the table that `contents` states: that of `docs` where they declare it

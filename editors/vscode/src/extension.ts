@@ -11,6 +11,9 @@ import { faultOfVersion, runnable, sent } from "./text.ts";
 
 const LANGUAGE = "r8";
 
+/** The settings that the server starts with. */
+const SETTINGS = ["r8.path", "r8.readColumns"];
+
 /** The language server, and the program that it runs. */
 let running: { client: LanguageClient; program: string } | undefined;
 
@@ -29,7 +32,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand("r8.startRepl", startRepl),
     vscode.workspace.onDidGrantWorkspaceTrust(start),
     vscode.workspace.onDidChangeConfiguration(async (e) => {
-      if (e.affectsConfiguration("r8.path")) {
+      if (SETTINGS.some((s) => e.affectsConfiguration(s))) {
         await deactivate();
         await start();
       }
@@ -60,11 +63,12 @@ async function start(): Promise<void> {
     });
     return;
   }
+  const readColumns = vscode.workspace.getConfiguration("r8").get("readColumns", true);
   const client = new LanguageClient(
     LANGUAGE,
     "r8",
     { command: program, args: ["lsp"] },
-    { documentSelector: [{ language: LANGUAGE }] },
+    { documentSelector: [{ language: LANGUAGE }], initializationOptions: { readColumns } },
   );
   // The client states a failed start itself.
   await client.start();

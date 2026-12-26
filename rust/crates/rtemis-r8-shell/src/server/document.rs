@@ -7,6 +7,8 @@ use rtemis_r8_lang::{Section, SourceSpan, StatementText, sections, statements};
 /// An open document.
 pub struct Document {
     text: String,
+    /// The editor's number of the text.
+    version: i32,
     /// The byte at which each line begins.
     lines: Vec<usize>,
     statements: Vec<StatementText>,
@@ -14,7 +16,7 @@ pub struct Document {
 }
 
 impl Document {
-    pub fn new(text: String) -> Document {
+    pub fn new(text: String, version: i32) -> Document {
         let ends = text.match_indices('\n').map(|(i, _)| i + 1);
         let statements = statements(&text);
         Document {
@@ -22,7 +24,12 @@ impl Document {
             sections: sections(&text, &statements),
             statements,
             text,
+            version,
         }
+    }
+
+    pub fn version(&self) -> i32 {
+        self.version
     }
 
     pub fn text(&self) -> &str {
@@ -140,7 +147,7 @@ mod tests {
 
     #[test]
     fn a_place_counts_utf_16_units_from_its_line() {
-        let d = Document::new("a\r\né日😀b\n".into());
+        let d = Document::new("a\r\né日😀b\n".into(), 1);
         let of = |c: char| {
             let start = d.text.find(c).expect("the character") as u32;
             let end = start + c.len_utf8() as u32;

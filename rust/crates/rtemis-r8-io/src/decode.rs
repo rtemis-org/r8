@@ -66,6 +66,28 @@ const WINDOWS_1252: [char; 32] = [
     '\u{02DC}', '\u{2122}', '\u{0161}', '\u{203A}', '\u{0153}', '\u{FFFD}', '\u{017E}', '\u{0178}',
 ];
 
+/// `bytes`, the start of a longer text, without the character that its end cuts.
+pub(crate) fn whole_characters(bytes: &[u8], encoding: Encoding) -> &[u8] {
+    if encoding != Encoding::Utf8 {
+        return bytes;
+    }
+    // The upper byte of the last unit of UTF-16, of which D8 to DB begins a pair.
+    let (is_wide, upper) = match bytes {
+        [0xFF, 0xFE, ..] => (true, 1),
+        [0xFE, 0xFF, ..] => (true, 0),
+        _ => (false, 0),
+    };
+    if is_wide {
+        let even = &bytes[..bytes.len() / 2 * 2];
+        let begins_pair = matches!(even[even.len() - 2 + upper], 0xD8..=0xDB);
+        return &even[..even.len() - if begins_pair { 2 } else { 0 }];
+    }
+    match std::str::from_utf8(bytes) {
+        Err(e) if e.error_len().is_none() => &bytes[..e.valid_up_to()],
+        _ => bytes,
+    }
+}
+
 /// The text of `bytes`, without its byte-order mark. UTF-8 is not copied.
 pub fn decode(bytes: &[u8], encoding: Encoding) -> Result<Cow<'_, str>, NotText> {
     let at = |k: usize, nul: bool| {

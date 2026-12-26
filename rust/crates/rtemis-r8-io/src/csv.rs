@@ -302,6 +302,25 @@ impl<'a> Rows<'a> {
     }
 }
 
+/// The lines of `text` up to the last one that ends in it, where `text` is the start
+/// of a longer one, with the delimiter `delimiter`. A line end in quotes ends no line.
+pub(crate) fn whole_lines(text: &str, delimiter: u8) -> &str {
+    let mut rows = Rows {
+        text,
+        at: 0,
+        line: 1,
+        delimiter,
+    };
+    let (mut cells, mut end) = (Vec::new(), 0);
+    while let Ok(true) = rows.next(&mut cells) {
+        if !text[..rows.at].ends_with(['\n', '\r']) {
+            break;
+        }
+        end = rows.at;
+    }
+    &text[..end]
+}
+
 /// The line ends within a cell.
 fn lines(b: &[u8]) -> u64 {
     let mut n = 0;

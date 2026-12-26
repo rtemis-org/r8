@@ -237,3 +237,35 @@ fn a_descriptor_refuses_other_cells() {
         "{refused:?}"
     );
 }
+
+/// The table without its rows has the type, the names, the kinds, and the facts that a
+/// read gives, for every column and for those that a call asks for.
+#[test]
+fn a_table_without_rows_has_the_columns_of_the_read() {
+    let docs = types(5);
+    let kinds = every_kind(8);
+    for (x, docs, asked) in [
+        (
+            &dose(&docs, &[1.5, 2.5]),
+            &docs,
+            vec![None, Some(vec!["note", "w"])],
+        ),
+        (&kinds, &snapshot([]), vec![None]),
+    ] {
+        let bytes = file(x, docs);
+        for asked in asked {
+            let (made, _) = read(bytes.clone(), asked.as_deref(), docs).unwrap();
+            let reader = Reader::open(Cursor::new(bytes.clone())).unwrap();
+            let bare = Table::without_rows(reader.contents(), asked.as_deref(), docs).unwrap();
+            assert_eq!((bare.rows(), bare.type_name()), (0, made.type_name()));
+            assert!(bare.names().iter().eq(made.names().iter()));
+            let kinds =
+                |t: &Table| -> Vec<_> { t.columns().iter().map(OwnedColumn::kind).collect() };
+            assert_eq!(kinds(&bare), kinds(&made));
+            assert_eq!(bare.metadata(), made.metadata());
+        }
+        let reader = Reader::open(Cursor::new(bytes)).unwrap();
+        let refused = Table::without_rows(reader.contents(), Some(&["no"]), docs).unwrap_err();
+        assert_eq!(refused.code(), "unknown_column");
+    }
+}

@@ -31,8 +31,12 @@ impl Editor {
     }
 
     fn new() -> Editor {
+        Editor::with(InitializeParams::default())
+    }
+
+    fn with(params: InitializeParams) -> Editor {
         let editor = Editor::silent();
-        let told = editor.ask::<InitializeRequest>(InitializeParams::default());
+        let told = editor.ask::<InitializeRequest>(params);
         assert!(
             told.contains(r#""serverInfo":{"name":"r8","version":""#),
             "{told}"
@@ -215,7 +219,7 @@ fn at_mark(text: &str, mark: &str, only: Option<Vec<CodeActionKind>>) -> CodeAct
     };
     CodeActionParams {
         text_document: document(),
-        range: Document::new(text.into()).range(at),
+        range: Document::new(text.into(), 1).range(at),
         context,
         work_done_progress_params: Default::default(),
         partial_result_params: Default::default(),
@@ -224,8 +228,12 @@ fn at_mark(text: &str, mark: &str, only: Option<Vec<CodeActionKind>>) -> CodeAct
 
 fn fixes_of(text: &str, mark: &str, only: Option<Vec<CodeActionKind>>) -> Vec<CodeAction> {
     let server = Server::new(Connection::memory().0);
-    let d = Document::new(text.into());
-    fixes::fixes(&d, server.failures(&d), &at_mark(text, mark, only))
+    let d = Document::new(text.into(), 1);
+    fixes::fixes(
+        &d,
+        server.failures(&document().uri, &d),
+        &at_mark(text, mark, only),
+    )
 }
 
 /// `text` as the fix at `mark` leaves it, below the title of the fix.
@@ -236,7 +244,7 @@ fn fixed(text: &str, mark: &str) -> Option<String> {
     let [edit] = &edits[0][..] else {
         panic!("{edits:?}");
     };
-    let d = Document::new(text.into());
+    let d = Document::new(text.into(), 1);
     let mut text = text.to_string();
     let at = d.offset(edit.range.start) as usize..d.offset(edit.range.end) as usize;
     text.replace_range(at, &edit.new_text);
@@ -320,7 +328,7 @@ fn a_fix_is_offered_for_an_error_that_it_corrects_alone() {
 
 /// The names and the kinds of the outline of `text`, a name inside its section.
 fn outline_of(text: &str) -> Vec<(String, Vec<String>)> {
-    let found = outline::outline(&Document::new(text.into()));
+    let found = outline::outline(&Document::new(text.into(), 1));
     let of = |s: &gen_lsp_types::DocumentSymbol| {
         let children = s.children.iter().flatten().map(|c| c.name.clone());
         (s.name.clone(), children.collect())
@@ -352,7 +360,7 @@ fn the_outline_holds_the_sections_and_the_names_in_them() {
 #[test]
 fn a_place_gives_its_statement_its_cell_and_the_text() {
     let text = "a = 1 # one\n\n# %% two\nb = [\n  2]\n  c\n\n";
-    let d = Document::new(text.into());
+    let d = Document::new(text.into(), 1);
     let around = |line, character| {
         let mut found = Vec::new();
         let mut next = Some(Box::new(outline::around(&d, Position { line, character })));
@@ -387,7 +395,7 @@ fn a_place_gives_its_statement_its_cell_and_the_text() {
 /// The document of `text` without its `‸`, and the place of that mark.
 fn marked(text: &str) -> (Document, Position) {
     let at = text.find('‸').expect("a mark");
-    let d = Document::new(text.replace('‸', ""));
+    let d = Document::new(text.replace('‸', ""), 1);
     let at = d.position(at);
     (d, at)
 }
@@ -395,7 +403,7 @@ fn marked(text: &str) -> (Document, Position) {
 /// The first completions at the mark of `text`, each as the statement that it gives.
 fn completed(text: &str) -> Vec<String> {
     let (d, at) = marked(text);
-    let list = writing::completions(&d, at, true);
+    let list = writing::completions(&d, at, Session::following(), true);
     let given = list.items.into_iter().take(3).map(|item| {
         let Some(gen_lsp_types::CompletionItemTextEdit::TextEdit(edit)) = item.text_edit else {
             panic!("{}", item.label);
@@ -551,4 +559,77 @@ fn an_editor_that_goes_without_a_word_ends_the_server() {
     let Editor { connection, server } = Editor::new();
     drop(connection);
     assert!(!server.join().expect("the server"));
+}
+
+/// The errors of a file's columns come once the file is read, and again once it has
+/// changed; without the editor's option no file is read.
+#[test]
+fn the_columns_of_a_file_arrive_beside_the_answers() {
+    let folder = std::env::temp_dir().join(format!("r8 é {}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("a folder");
+    std::fs::write(folder.join("labs.csv"), "id,crp\na,1.5\n").expect("a file");
+    let params = |reads: bool| {
+        let path = folder.to_str().expect("a path");
+        let path = path.replace(std::path::MAIN_SEPARATOR, "/");
+        let path = path.replace(' ', "%20").replace('é', "%C3%A9");
+        let root = if cfg!(windows) { "/" } else { "" };
+        let uri = Uri(format!("file://{root}{path}"));
+        let folders = vec![gen_lsp_types::WorkspaceFolder::new(uri, "labs".into())];
+        let options = [("readColumns".to_string(), reads.into())];
+        let options: gen_lsp_types::LspObject = options.into_iter().collect();
+        let mut p = InitializeParams {
+            initialization_options: Some(options.into()),
+            ..InitializeParams::default()
+        };
+        p.workspace_folders_initialize_params.workspace_folders =
+            Some(WorkspaceFolders::WorkspaceFolderList(folders));
+        p
+    };
+    let text = "labs = read_table(\"labs.csv\")\nlabs |> filter(crpp > 1)\n";
+    let none =
+        |version| format!(r#"{{"uri":"file:///a.r8","version":{version},"diagnostics":[]}}"#);
+    let editor = Editor::with(params(true));
+    assert_eq!(editor.open(text), none(1));
+    let told = editor.errors();
+    assert!(told.contains("The table has no column `crpp`."), "{told}");
+    assert!(told.contains(r#""version":1"#), "{told}");
+    assert_eq!(told.matches(r#""severity""#).count(), 1, "{told}");
+    editor.change(2, "labs = read_table(\"labs.csv\")\nlabs |> filter(cr");
+    let at = Position {
+        line: 1,
+        character: 17,
+    };
+    let found = editor.ask::<CompletionRequest>(CompletionParams::new(
+        None,
+        Default::default(),
+        Default::default(),
+        gen_lsp_types::TextDocumentPositionParams::new(document(), at),
+    ));
+    assert!(found.contains(r#""label":"crp","#), "{found}");
+    assert!(found.contains(r#""detail":"double""#), "{found}");
+    assert!(!found.contains("1.5"), "{found}");
+    // The file is looked at again at a change some time after its read.
+    std::fs::write(folder.join("labs.csv"), "id,crpp\na,1.5\nb,2\n").expect("a file");
+    std::thread::sleep(Duration::from_millis(2100));
+    let told = editor.change(3, text);
+    assert!(told.contains("The table has no column `crpp`."), "{told}");
+    assert_eq!(editor.errors(), none(3));
+    let editor = Editor::with(params(false));
+    assert_eq!(editor.open(text), none(1));
+    std::fs::remove_dir_all(&folder).expect("the folder");
+    assert!(editor.end());
+}
+
+#[test]
+fn a_uri_gives_a_path_of_this_machine_alone() {
+    let path = |uri: &str| files::path_of(&Uri(uri.into()));
+    assert_eq!(path("file:///a%20b/%C3%A9.r8"), Some("/a b/é.r8".into()));
+    for uri in [
+        "untitled:Untitled-1",
+        "file://host/a.r8",
+        "file:///a%2",
+        "file:///%FF",
+    ] {
+        assert_eq!(path(uri), None, "{uri}");
+    }
 }

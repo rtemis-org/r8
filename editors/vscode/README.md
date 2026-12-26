@@ -17,11 +17,15 @@ A cell begins at a comment `# %%`, or `# %% Read the data`, and a section at `# 
 
 Statements run in a terminal named "r8", where their names stay for the statements after them. A line that is half typed there is cleared. While another program runs in that terminal, such as `less` after `;`, it reads what is sent.
 
+A script that reads a table, `labs = read_table("labs.csv")`, is checked against the file's columns: `labs |> filter(crpp > 1)` is an error with a fix where the column is `crp`. r8 reads the names of the columns and their types, from the first 64 KB of a CSV or TSV file, and shows no value of a cell. A file whose content is only online, or that is on another computer (`\\server\labs.csv`), is not read. A network disk that is mounted as a folder is read like any other: where it does not answer, r8 gives up after 10 seconds, and the script is checked without the columns. The setting `r8.readColumns` turns this off.
+
 In a workspace without trust, r8 does not start, and its scripts have no colors.
 
 ## Build
 
 `just install` builds `target/vscode/r8.vsix` and installs it. It needs Node 23.6 or later and VS Code's command `code`.
+
+`icons/` holds the hexagon of `r/man/figures/logo.svg` as the extension's icon, and the mark of `macos/Icons/r8.svg` in a square as the icon of `.r8` files, in the colors of a light and a dark theme.
 
 ## Trial by hand
 
@@ -47,4 +51,6 @@ c = $
 7. Cmd+Enter on `c = 1` in the last line, without a line after it, adds an empty line and puts the cursor there. A second Cmd+Enter adds none, and one Undo removes it.
 8. Start REPL shows the open terminal with the cursor in it, and opens a new one after `:quit`.
 9. After `c = 1`, `lab` offers `labs`, the pointer on `filter` in `labs |> filter(a > 1)` shows its help, and `lab |> filter(a > 1)` is underlined with a fix.
-10. In a folder that is not trusted, no terminal opens and nothing is underlined.
+10. After `labs = read_table("labs.csv")`, `labs |> filter(` offers the file's columns with their types, and a column that the file does not have is underlined. A column added to the file is offered after the next edit. With `r8.readColumns` off, neither happens. `read_table("` offers the files of the folder.
+11. The explorer shows r8's mark beside `trial.r8`, in a light and in a dark theme, where the theme of file icons has none of its own for `.r8`.
+12. In a folder that is not trusted, no terminal opens and nothing is underlined.

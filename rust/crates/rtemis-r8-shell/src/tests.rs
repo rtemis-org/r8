@@ -7,6 +7,7 @@
 //! what the shell prints into the files, for a review of their difference.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use rtemis_r8::ir::ParamDef;
 use rtemis_r8::name::QualifiedName;
@@ -16,13 +17,33 @@ use crate::call::Takes;
 use crate::files::is_carried;
 use crate::help::examples;
 use crate::session::SYNTAX;
-use crate::{Output, Session, Transcript, message_text};
+use crate::{
+    FileRead, KnownFiles, Output, Session, Table, Transcript, Value, files_beside, message_text,
+};
+
+/// The files of the current directory, which a followed text knows at once.
+#[derive(Debug)]
+struct Files;
+
+impl KnownFiles for Files {
+    fn folder(&self) -> &Path {
+        Path::new("")
+    }
+
+    fn columns(&self, read: &FileRead) -> Option<Table> {
+        read.columns(64 * 1024)
+    }
+
+    fn beside(&self, typed: &str, function: &str) -> Vec<String> {
+        files_beside(self.folder(), typed, function)
+    }
+}
 
 /// `(file's text, session) -> text`: the text with the output that `session`
-/// gives. Each error of a text that is followed without a run is that of its run;
-/// `followed` counts them.
-fn replayed(text: &str, session: &mut Session, followed: &mut usize) -> String {
-    let mut follow = Session::following();
+/// gives. Each error of a text that is followed without a run is that of its run,
+/// and the columns of a table that it knows are those of the run. `followed` counts both.
+fn replayed(text: &str, session: &mut Session, followed: &mut (usize, usize)) -> String {
+    let mut follow = Session::following().with_files(Arc::new(Files));
     follow.is_of_file = false;
     let mut refused = String::new();
     let start = text.find("r8> ").expect("a line of the prompt");
@@ -45,11 +66,29 @@ fn replayed(text: &str, session: &mut Session, followed: &mut usize) -> String {
         let mut printed = Transcript::default();
         let ran = session.run(&typed, &mut printed);
         let statements = rtemis_r8_lang::statements(&typed);
-        if let Some(f) = statements.iter().find_map(|s| follow.follow(s, &typed)) {
-            let run = ran.as_ref().expect_err(&typed);
+        if let Some(f) = statements
+            .iter()
+            .find_map(|s| follow.follow(s, &typed).failure)
+        {
+            let Err(run) = &ran else {
+                panic!("{typed}\n{}", f.error.headline);
+            };
             let shown = |f: &crate::Failure| (f.error.headline.clone(), f.at);
             assert_eq!(shown(&f), shown(run), "{typed}");
-            *followed += 1;
+            followed.0 += 1;
+        }
+        // Each table that is known has the columns of the run.
+        for name in follow.names() {
+            if let (Some(Value::Table(a)), Some(Value::Table(b))) =
+                (follow.get(name), session.get(name))
+                && ran.is_ok()
+            {
+                assert!(
+                    a.names().iter().eq(b.names().iter()),
+                    "{name} after {typed}"
+                );
+                followed.1 += 1;
+            }
         }
         out += &printed.text();
         for (output, at) in &printed.outputs {
@@ -175,7 +214,7 @@ fn refused_again(typed: &str, at: SourceSpan, hint: &str, session: &Session) -> 
 fn each_session_prints_what_its_file_holds() {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sessions");
     let update = std::env::var_os("R8_UPDATE_SESSIONS").is_some();
-    let (mut files, mut followed) = (0, 0);
+    let (mut files, mut followed) = (0, (0, 0));
     let place = std::env::temp_dir().join(format!("r8-sessions-{}", std::process::id()));
     std::fs::create_dir_all(&place).expect("a directory");
     for entry in std::fs::read_dir(directory.join("files")).expect("the files") {
@@ -221,8 +260,8 @@ fn each_session_prints_what_its_file_holds() {
     std::env::set_current_dir(env!("CARGO_MANIFEST_DIR")).expect("the directory");
     std::fs::remove_dir_all(&place).expect("the copies");
     assert!(
-        files > 0 && followed > 50,
-        "{followed} errors without a run"
+        files > 0 && followed.0 > 60 && followed.1 > 200,
+        "{followed:?} errors and tables without a run"
     );
 }
 
@@ -272,7 +311,7 @@ fn no_message_suggests_an_argument_that_the_shell_refuses() {
 #[test]
 fn a_replay_replaces_the_output_alone() {
     let text = "About.\n\nr8> a = [1,\n  > 2]\nold\nr8> a\nr8> # b\nolder\n";
-    let found = replayed(text, &mut Session::new(), &mut 0);
+    let found = replayed(text, &mut Session::new(), &mut (0, 0));
     let expected = "About.\n\nr8> a = [1,\n  > 2]\na: 2 values\nr8> a\n[1, 2]\nr8> # b\n";
     assert_eq!(found, expected);
 }

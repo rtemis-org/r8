@@ -5,7 +5,7 @@
 //! The parameter decides what a bare name means: a value of the session for a
 //! table, and a column in a condition or a calculation.
 
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use rtemis_r8::Error;
 use rtemis_r8::diagnostic::call::CallExpr;
@@ -28,15 +28,62 @@ use rtemis_r8_lang::{Call, SourceSpan, Value as Written, ValueKind};
 use rtemis_r8_parser::{ParsedExpr, ParsedExprKind, is_expression_function};
 
 use crate::calculation::{bare_names, over_rows, with_names};
+use crate::complete::bare;
 use crate::files;
 use crate::habits::{Habit, all_left_out, habit, is_descending};
 use crate::help::first_example;
+use crate::known::{FileRead, KnownFiles};
 use crate::log::{FileUse, place_of};
 use crate::refusal::{self as refuse, Refusal};
 use crate::select::with_each;
 use crate::session::{Run, SYNTAX, Session};
 use crate::tables;
 use crate::value::{Table, Value, literal, type_of};
+
+/// Whether `error` states nothing but a column that a table lacks. The columns of a file
+/// are known before a run, and their types, which the first cells of a file can give, are
+/// not.
+fn is_of_names(error: &Diagnostic) -> bool {
+    let lacks = |code: &str| {
+        matches!(
+            code,
+            "unknown_column" | "join_key_unknown" | "rule_field" | "each_column"
+        )
+    };
+    match &*error.code {
+        "expression_problems" | "selection_problems" => {
+            !error.problems.is_empty() && error.problems.iter().all(|p| lacks(&p.code))
+        }
+        code => lacks(code),
+    }
+}
+
+/// The column that `error` suggests for the one at `at` of `text`, a name or a string,
+/// as the text writes it.
+fn near_column(error: &Diagnostic, a: &Arguments, at: SourceSpan, text: &str) -> Option<String> {
+    let written = &text[at.start as usize..at.end as usize];
+    let is_string = written.starts_with('"');
+    let name = written.trim_matches(['"', '`']);
+    let near = ["x", "y"].iter().find_map(|table| {
+        let Some(Given::Value(Value::Table(t))) = a.get(table) else {
+            return None;
+        };
+        let near = nearest(name, t.names().iter())?;
+        let is_told = |s: &Suggestion| s.text(SYNTAX).contains(&format!("`{near}`"));
+        (is_of_names(error) && error.suggestions.iter().any(is_told)).then_some(near)
+    })?;
+    match is_string {
+        true => Some(SYNTAX.string(near)),
+        false => Some(bare(near)),
+    }
+}
+
+/// Whether the call `c` of `text` selects columns by their types, as
+/// `each(base_type = "double")` does.
+fn selects_by_type(c: &Call, text: &str) -> bool {
+    let SourceSpan { start, end } = c.span();
+    text[start as usize..end as usize].contains("base_type")
+}
 
 /// r8's functions that the shell has, in code-point order.
 pub(crate) const FUNCTIONS: [&str; 14] = [
@@ -314,7 +361,7 @@ impl Session {
             self.keep_runnable(d, &|name| written(c, input, params, name, text));
         };
         let (value, notes) = self.called(c, piped, run).map_err(|mut refused| {
-            if let Refusal::Record { error, .. } = &mut refused {
+            if let Some(error) = refused.record() {
                 words(error);
             }
             refused
@@ -359,7 +406,10 @@ impl Session {
         piped: Option<(Value, SourceSpan)>,
         run: &mut Run<'_>,
     ) -> Result<(Value, Vec<Diagnostic>), Refusal> {
-        let arguments = self.arguments(c, piped, run)?;
+        let by_type = self.follows && selects_by_type(c, run.text);
+        let arguments = self
+            .arguments(c, piped, run)
+            .map_err(|refused| if by_type { Refusal::NotKnown } else { refused })?;
         let mut given = arguments.given.iter();
         let is_unknown = given.any(|(_, g, _)| matches!(g, Given::Value(Value::Unknown)));
         if let Some(Given::Value(x)) = arguments.get("x") {
@@ -390,10 +440,16 @@ impl Session {
                 ));
             }
         }
-        // A text that is followed reads and writes no file.
-        let is_of_file = || arguments.string("file").is_some();
-        if is_unknown || self.follows && is_of_file() {
+        if is_unknown || by_type {
             return Ok((Value::Unknown, Vec::new()));
+        }
+        // A text that is followed reads and writes no file.
+        if self.follows && arguments.string("file").is_some() {
+            let read = |k: &Arc<dyn KnownFiles>| {
+                k.columns(&FileRead::of(c.name().name(), &arguments, k.folder())?)
+            };
+            let table = self.known.as_ref().and_then(read);
+            return Ok((table.map_or(Value::Unknown, Value::Table), Vec::new()));
         }
         let at = c.name().span();
         let Some(made) = tables::run(c.name().name(), &arguments) else {
@@ -472,7 +528,16 @@ impl Session {
                     .retain(|s| !s.text(SYNTAX).starts_with('@'));
                 error.suggestions.insert(0, write);
             }
-            refused
+            match refused {
+                Refusal::Record { error, .. } if self.follows && !is_of_names(&error) => {
+                    Refusal::NotKnown
+                }
+                Refusal::Record { error, at } => {
+                    let near = near_column(&error, &arguments, at, run.text);
+                    Refusal::Record { error, at }.renamed(near)
+                }
+                refused => refused,
+            }
         })?;
         for name in ["file", "descriptor"] {
             if let (Some(path), Some(at)) = (arguments.string(name), arguments.place(name)) {

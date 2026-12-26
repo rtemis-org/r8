@@ -398,7 +398,7 @@ impl Session {
         let (typed, texts) = if let Some(typed) = line.strip_prefix(":run ") {
             let typed = typed.trim_start();
             let path = typed.strip_prefix('"').unwrap_or(typed);
-            let files = beside(path, ":run").filter(|f| f.starts_with(path));
+            let files = beside(Path::new(""), path, ":run").filter(|f| f.starts_with(path));
             let text = |f: String| match typed.starts_with('"') || f.contains(' ') {
                 // The path of a directory goes on, without its closing quote.
                 true if f.ends_with('/') => SYNTAX.string(&f).trim_end_matches('"').to_string(),
