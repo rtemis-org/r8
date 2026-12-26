@@ -1,0 +1,232 @@
+// The places of a table's cells on the page: what is in sight, and which parts of the table
+// to ask r8 for. Nothing here draws.
+
+import type { Column, Decimals, Page, Range } from "../messages.ts";
+
+/** The longest side of an element, in pixels, which every browser of VS Code draws. */
+const LONGEST = 15_000_000;
+/** The rows and the columns of a tile, the part of a table that r8 gives at once. */
+export const TILE = { rows: 200, columns: 50 };
+/** The tiles kept at most. */
+const MOST_TILES = 24;
+
+/** `(value, from, to) -> number`: the value, or the end that it passes. */
+export function within(value: number, from: number, to: number): number {
+  return Math.max(from, Math.min(value, to));
+}
+
+/** One direction of the page: how far the table has moved, and where its scrollbar stands,
+ * which moves by less than the table where the table is longer than an element can be. */
+export class Way {
+  /** The pixels of the table before the first one in sight. */
+  offset = 0;
+  #total = 0;
+  #view = 0;
+
+  /** The length of the table is `total`, of which `view` is in sight. */
+  resize(total: number, view: number): void {
+    this.#total = total;
+    this.#view = view;
+    this.offset = this.#within(this.offset);
+  }
+
+  /** The length of the element that the scrollbar measures. */
+  get length(): number {
+    return Math.min(this.#total, LONGEST);
+  }
+
+  get isScaled(): boolean {
+    return this.#total > LONGEST;
+  }
+
+  /** The place of the scrollbar. */
+  get bar(): number {
+    const [moves, all] = [this.length - this.#view, this.#total - this.#view];
+    return all <= 0 ? 0 : (this.offset * moves) / all;
+  }
+
+  /** Moves the table by `pixels`. */
+  move(pixels: number): void {
+    this.offset = this.#within(this.offset + pixels);
+  }
+
+  /** Moves the table to where the user has put the scrollbar. A place that differs by less
+   * than two pixels is the one that this side gave it, which the browser rounds. */
+  follow(bar: number): void {
+    if (Math.abs(bar - this.bar) >= 2 || !this.isScaled) {
+      const moves = this.length - this.#view;
+      const offset = moves <= 0 ? 0 : Math.round((bar * (this.#total - this.#view)) / moves);
+      this.offset = this.#within(offset);
+    }
+  }
+
+  /** Moves the table no further than it takes to show the part from `start` to `end`, of
+   * which the start wins. */
+  reveal(start: number, end: number): void {
+    this.offset = this.#within(Math.min(Math.max(this.offset, end - this.#view), start));
+  }
+
+  #within(offset: number): number {
+    return within(offset, 0, Math.max(0, this.#total - this.#view));
+  }
+}
+
+/** The widths of the columns in characters, each `first` until its cells are known. */
+export class Widths {
+  readonly #widths: Float64Array;
+  /** Where each column starts, and where the last one ends. */
+  readonly #starts: Float64Array;
+
+  constructor(count: number, first: number) {
+    this.#widths = new Float64Array(count).fill(first);
+    this.#starts = Float64Array.from({ length: count + 1 }, (_, i) => i * first);
+  }
+
+  get total(): number {
+    return this.#starts.at(-1) ?? 0;
+  }
+
+  start(column: number): number {
+    return this.#starts[column] ?? this.total;
+  }
+
+  width(column: number): number {
+    return this.#widths[column] ?? 0;
+  }
+
+  /** Gives the columns from `from` on these widths. */
+  set(from: number, widths: number[]): void {
+    this.#widths.set(widths, from);
+    for (let i = from; i < this.#widths.length; i++) {
+      this.#starts[i + 1] = this.start(i) + this.width(i);
+    }
+  }
+
+  /** The column that holds the place `x`, in characters. */
+  at(x: number): number {
+    let [low, high] = [0, Math.max(0, this.#widths.length - 1)];
+    while (low < high) {
+      const middle = (low + high + 1) >> 1;
+      if (this.start(middle) <= x) {
+        low = middle;
+      } else {
+        high = middle - 1;
+      }
+    }
+    return low;
+  }
+}
+
+/** The parts of a table that r8 gave, of which those in sight stay. */
+export class Tiles {
+  /** Each page by its place, the one that was in sight last at the end. */
+  readonly #pages = new Map<string, Page>();
+  readonly #decimals = new Map<number, Decimals>();
+  readonly #missing = new Map<number, number>();
+
+  /** The part to ask r8 for next to show `rows` and `columns`; nothing where r8 gave it. */
+  next(rows: Range, columns: Range): { rows: Range; columns: Range } | undefined {
+    const places = [...tiles(rows, TILE.rows)].flatMap((r) =>
+      [...tiles(columns, TILE.columns)].map((c): [number, number] => [r, c]),
+    );
+    const isHeld = places.map(([r, c]) => this.#touch(r, c));
+    // The first page of a part far from the others gives its columns their decimals.
+    if (places.length > 0 && !isHeld.includes(true)) {
+      this.#pages.clear();
+      this.#decimals.clear();
+    }
+    const place = places[isHeld.indexOf(false)];
+    return place && {
+      rows: [place[0], place[0] + TILE.rows],
+      columns: [place[1], place[1] + TILE.columns],
+    };
+  }
+
+  /** The decimals of `columns` as an earlier page gave them. */
+  decimals([from, to]: Range): (Decimals | null)[] {
+    return Array.from({ length: to - from }, (_, i) => this.#decimals.get(from + i) ?? null);
+  }
+
+  add(page: Page): void {
+    this.#pages.set(key(page.first_row, page.first_column), page);
+    this.count(page);
+    page.page.forEach(({ decimals }, i) => {
+      if (decimals !== undefined) {
+        this.#decimals.set(page.first_column + i, decimals);
+      }
+    });
+    for (const [oldest] of this.#pages) {
+      if (this.#pages.size <= MOST_TILES) {
+        break;
+      }
+      this.#pages.delete(oldest);
+    }
+  }
+
+  /** Keeps the counts of missing cells that `page` states. */
+  count(page: Page): void {
+    page.page.forEach(({ missing }, i) => {
+      if (missing !== null) {
+        this.#missing.set(page.first_column + i, missing);
+      }
+    });
+  }
+
+  /** The missing cells of the whole column `column`, where they are counted. */
+  missing(column: number): number | undefined {
+    return this.#missing.get(column);
+  }
+
+  /** The column at the position `column` with the cells of a page that holds `row`, and the
+   * place of the row among them. */
+  at(row: number, column: number): { column: Column; at: number } | undefined {
+    const first = row - (row % TILE.rows);
+    const page = this.#pages.get(key(first, column - (column % TILE.columns)));
+    const found = page?.page[column % TILE.columns];
+    return found && { column: found, at: row - first };
+  }
+
+  #touch(row: number, column: number): boolean {
+    const page = this.#pages.get(key(row, column));
+    if (page !== undefined) {
+      this.#pages.delete(key(row, column));
+      this.#pages.set(key(row, column), page);
+    }
+    return page !== undefined;
+  }
+}
+
+const key = (row: number, column: number) => `${row} ${column}`;
+
+/** The first position of each tile of `size` that `range` touches. */
+function* tiles([from, to]: Range, size: number): Generator<number> {
+  for (let i = from - (from % size); i < to; i += size) {
+    yield i;
+  }
+}
+
+/** The text of a cell on the page, and the one that a copy takes. A sensitive column's
+ * cells, which stay in r8, have none to copy. */
+export function cell(column: Column, at: number): { text: string; copy: string; isMuted: boolean } {
+  const shown = column.cells?.[at];
+  if (column.sensitive || column.cells === undefined) {
+    return { text: "<sensitive>", copy: "", isMuted: true };
+  }
+  return typeof shown === "string"
+    ? { text: shown, copy: column.exact?.[at] ?? shown, isMuted: false }
+    : { text: column.missing_text, copy: column.missing_text, isMuted: true };
+}
+
+/** The lines of a column's header: its name, its type with the unit, and its missing cells. */
+export function headerOf(column: Column, missing: number | undefined): string[] {
+  const type = [column.type, column.qualifier].filter(Boolean).join(" ");
+  return [column.name, type, missing ? `${missing.toLocaleString("en-US")} missing` : ""];
+}
+
+/** The characters of the widest text of a column, its header among them. */
+export function widest(column: Column): number {
+  const lengths = (column.cells ?? []).map((_, i) => cell(column, i).text.length);
+  // The count of the missing cells can come later.
+  const header = headerOf(column, undefined).map((l) => l.length);
+  return lengths.concat(header, 13).reduce((a, b) => Math.max(a, b));
+}
