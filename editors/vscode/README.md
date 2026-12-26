@@ -131,6 +131,12 @@ When the file changes on the disk, the tab reads it again and keeps the filter a
 
 Charts appear in a pane at the right of the window, in the colors of the editor. An editor that keeps that place for itself, such as Cursor, shows them in a tab beside the script. The pane keeps the last 30 charts of the window, or fewer where their data exceed 200 MB. A saved chart has a white background.
 
+## Notebooks
+
+`r8 kernel install` in a terminal lets VS Code, JupyterLab, and Quarto run notebooks of r8. In VS Code a notebook also needs the extension Jupyter, and "r8" is then in the list of its kernels. The cells of a notebook run in one session of their own, apart from r8's terminal, and Shift+Enter and Ctrl+Enter run a cell. A name that an earlier cell gives has its completions, its help, and its checks in the cells below.
+
+A chart stands under its cell, and so does a table, with a plot of each column in its header after `:distributions on`. The saved notebook holds what its outputs show: the first 20 rows and 20 columns of a table, and the values of the columns that a chart draws. The first chart of a notebook adds about 600 KB, the script that draws the charts in JupyterLab and Quarto. The cells of a sensitive column are in neither. A chart that JupyterLab does not draw, since the notebook is not trusted, says so in its place, and a new run draws it.
+
 ## Settings
 
 | Setting | Default | What it does |
