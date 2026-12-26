@@ -448,5 +448,21 @@ fn an_install_writes_its_file_and_says_where() {
     let _ = std::fs::remove_dir_all(&folder);
     let help = r8(&["--help"]);
     assert!(String::from_utf8_lossy(&help.stdout).contains("r8 kernel install"));
-    assert_eq!(r8(&["kernel"]).status.code(), Some(2));
+    // A question gets the help on the standard output, and a mistake gets it as an error.
+    let line = "Usage: r8 kernel install\n";
+    for asked in [&["kernel", "--help"][..], &["kernel", "install", "--help"]] {
+        let out = r8(asked);
+        assert!(String::from_utf8_lossy(&out.stdout).starts_with(line));
+        assert_eq!((out.stderr.len(), out.status.code()), (0, Some(0)));
+    }
+    for wrong in [
+        &["kernel"][..],
+        &["kernel", "--hlep"],
+        &["kernel", "install", "r8"],
+    ] {
+        let out = r8(wrong);
+        assert!(String::from_utf8_lossy(&out.stderr).starts_with(line));
+        assert_eq!((out.stdout.len(), out.status.code()), (0, Some(2)));
+    }
+    assert!(!folder.exists(), "a help writes no file");
 }

@@ -84,6 +84,22 @@ fn usage() -> String {
         )
 }
 
+/// The text of `r8 kernel --help`.
+#[cfg(feature = "kernel")]
+const KERNEL_USAGE: &str = "\
+Usage: r8 kernel install
+       r8 kernel FILE
+
+`r8 kernel install` lets JupyterLab, VS Code, and Quarto start r8 for a
+notebook. It writes a file into your folder of Jupyter's kernels, and says
+where. Run it again after you move r8 to another folder.
+
+Jupyter itself runs `r8 kernel FILE`, with a file that it writes, when you
+open a notebook.
+
+To take r8 out of Jupyter, run `jupyter kernelspec remove r8`, or delete the
+folder of the file that `r8 kernel install` names.";
+
 /// Prints `text` and a line break on standard output. A reader that closes the
 /// pipe, such as `head`, ends no session.
 fn print_line(text: impl Display) {
@@ -213,7 +229,12 @@ fn main() -> ExitCode {
             };
         }
         #[cfg(feature = "kernel")]
-        [a, file] if a == "kernel" => {
+        [a, rest @ ..] if a == "kernel" && rest.last().is_some_and(|l| l == "--help") => {
+            print_line(KERNEL_USAGE);
+            return ExitCode::SUCCESS;
+        }
+        #[cfg(feature = "kernel")]
+        [a, file] if a == "kernel" && !file.to_string_lossy().starts_with('-') => {
             return match kernel::serve(file.as_ref()) {
                 Ok(never) => match never {},
                 Err(e) => {
@@ -222,6 +243,11 @@ fn main() -> ExitCode {
                 }
             };
         }
+        #[cfg(feature = "kernel")]
+        [a, ..] if a == "kernel" => {
+            print_message(KERNEL_USAGE);
+            return ExitCode::from(2);
+        }
         [a, files @ ..] if a == "format" && scripts::is_format(files) => {
             return ExitCode::from(scripts::format(files));
         }
@@ -229,10 +255,7 @@ fn main() -> ExitCode {
             return ExitCode::from(scripts::lint(files));
         }
         [file]
-            if !(cfg!(feature = "kernel") && file == "kernel")
-                && file != "format"
-                && file != "lint"
-                && !file.to_string_lossy().starts_with('-') =>
+            if file != "format" && file != "lint" && !file.to_string_lossy().starts_with('-') =>
         {
             std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.to_string_lossy()))
         }
