@@ -1,0 +1,383 @@
+use std::io::Cursor;
+use std::sync::Arc;
+
+use super::*;
+use crate::access::{Access, Json};
+use crate::compiled::Snapshot;
+use crate::name::QualifiedName;
+use crate::r8d::{Reader, write};
+use crate::rules::{DocumentSet, NoLookup};
+use crate::table::owned::{LogicalColumn, OwnedColumn, OwnedView, Settings};
+use crate::validate::{MAX_NESTING, Options};
+
+/// The types of the tests, where `limit` is the greatest `size` of a `t::Box`.
+fn docs(limit: i32) -> Snapshot {
+    let named = |n: &str| serde_json::json!({"kind": "named", "name": n});
+    let optional = |t: serde_json::Value| serde_json::json!({"kind": "option", "inner": t});
+    let vec = |t: serde_json::Value| serde_json::json!({"kind": "vec", "element": t});
+    let types = serde_json::json!([
+        {"kind": "struct", "name": "Box", "version": 1, "fields": [
+            {"name": "size", "type": {"kind": "integer", "max": limit}},
+        ]},
+        {"kind": "struct", "name": "Crate", "version": 1, "extends": "t::Box", "fields": [
+            {"name": "size", "type": {"kind": "integer", "max": limit}},
+            {"name": "weight", "type": {"kind": "integer", "max": limit}},
+        ]},
+        {"kind": "struct", "name": "Fit", "version": 1, "fields": [
+            {"name": "rate", "type": {"kind": "double", "min": 0}, "default": 0.5},
+            {"name": "steps", "type": vec(serde_json::json!({"kind": "double"}))},
+            {"name": "note", "type": optional(serde_json::json!({"kind": "character"}))},
+            {"name": "held", "type": optional(named("t::Box"))},
+        ], "rules": [
+            {"id": "low", "invariant": {"<": [{"val": ["rate"]}, 1]}, "description": "`rate` is below 1"},
+        ]},
+        {"kind": "struct", "name": "Node", "version": 1, "fields": [
+            {"name": "node", "type": optional(named("t::Node"))},
+            {"name": "list", "type": optional(vec(named("t::Node")))},
+            {"name": "map", "type": optional(serde_json::json!(
+                {"kind": "btree_map", "value": named("t::Node")}
+            ))},
+        ]},
+        {"kind": "struct", "name": "Times", "version": 1, "fields": [
+            {"name": "at", "type": vec(serde_json::json!({"kind": "posixct_open"}))},
+        ]},
+        {"kind": "struct", "name": "Any", "version": 1, "fields": [
+            {"name": "x", "type": {"kind": "subtype", "of": "t::Box"}},
+            {"name": "secret", "type": named("t::Box"), "sensitive": true},
+        ]},
+    ]);
+    let text = serde_json::json!({"$ir": 1, "namespace": "t", "types": types});
+    let set = DocumentSet::from_json(&[text.to_string()], &NoLookup).unwrap();
+    Snapshot::new(Arc::new(set))
+}
+
+fn ty(name: &str, docs: &Snapshot) -> ValueType {
+    docs.value_type(&QualifiedName::parse(name).unwrap())
+        .unwrap()
+}
+
+type Made = Result<(OwnedValue, Vec<crate::validate::Change>), Refused>;
+
+fn make(name: &str, cells: Vec<Cell>, docs: &Snapshot) -> Made {
+    OwnedValue::construct(&ty(name, docs), 0, cells, docs, Options::default())
+}
+
+fn codes(made: Made) -> Vec<&'static str> {
+    match made {
+        Err(Refused::Invalid(e)) => e.iter().map(|e| e.code).collect(),
+        other => panic!("{other:?}"),
+    }
+}
+
+fn doubles(x: &[f64]) -> Cell {
+    Cell::column(OwnedColumn::Double(x.to_vec().into())).unwrap()
+}
+
+fn boxed(size: i32, docs: &Snapshot) -> Cell {
+    Cell::Value(make("t::Box", vec![Cell::integer(size)], docs).unwrap().0)
+}
+
+fn fit(docs: &Snapshot) -> OwnedValue {
+    let cells = vec![
+        Cell::Omitted,
+        doubles(&[1.0, 2.0]),
+        Cell::Omitted,
+        boxed(3, docs),
+    ];
+    make("t::Fit", cells, docs).unwrap().0
+}
+
+/// The bytes of the file of `x`, and the value that they hold.
+fn file(x: &OwnedValue, docs: &Snapshot) -> (Vec<u8>, OwnedValue) {
+    let view = OwnedView::of_value(x);
+    let bytes = write(Vec::new(), view, x.value_type().name(), &x.definitions()).unwrap();
+    let mut reader = Reader::open(Cursor::new(bytes.clone())).unwrap();
+    match Cell::from_file(&mut reader, docs).unwrap().0 {
+        Cell::Value(x) => (bytes, x),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_cell_and_a_handle_take_few_bytes() {
+    assert_eq!(size_of::<Cell>(), 24);
+    assert_eq!(size_of::<OwnedView<'_>>(), 16);
+    assert_eq!(size_of::<OwnedValue>(), 8);
+}
+
+#[test]
+fn a_missing_number_has_one_form() {
+    let missing = [
+        Cell::integer(i32::MIN),
+        Cell::position(i32::MIN),
+        Cell::date(i32::MIN),
+        Cell::double(f64::from_bits(crate::abi::NA_DOUBLE_BITS)),
+        Cell::civil_datetime(i64::MIN),
+        Cell::datetime(i64::MIN, None),
+    ];
+    assert!(missing.iter().all(|x| matches!(x, Cell::Missing)));
+    assert!(matches!(Cell::double(f64::NAN), Cell::Double(x) if x.is_nan()));
+}
+
+#[test]
+fn a_vector_has_at_most_the_rows_of_a_table() {
+    assert!(check_length(2_147_483_647).is_ok());
+    assert_eq!(
+        check_length(2_147_483_648).unwrap_err().code,
+        "length_above_max"
+    );
+}
+
+#[test]
+fn a_construction_fills_the_fields_not_given() {
+    let docs = docs(10);
+    let x = fit(&docs);
+    assert!(matches!(x.cells()[0], Cell::Double(0.5)));
+    assert!(matches!(x.cells()[2], Cell::Absent));
+    assert_eq!(
+        codes(make("t::Fit", vec![Cell::Omitted; 4], &docs)),
+        ["missing_field"]
+    );
+    assert_eq!(
+        codes(make("t::Fit", vec![Cell::Omitted; 3], &docs)),
+        ["type_mismatch"]
+    );
+    let low = vec![
+        Cell::double(-1.0),
+        doubles(&[]),
+        Cell::Omitted,
+        Cell::Omitted,
+    ];
+    assert_eq!(codes(make("t::Fit", low, &docs)).len(), 1);
+    let rule = vec![
+        Cell::double(2.0),
+        doubles(&[]),
+        Cell::Omitted,
+        Cell::Omitted,
+    ];
+    let Err(Refused::Invalid(e)) = make("t::Fit", rule, &docs) else {
+        panic!("a rule fails")
+    };
+    assert_eq!(e[0].code, "rule_violation");
+}
+
+#[test]
+fn a_construction_stores_each_field_in_the_form_of_its_type() {
+    let docs = docs(10);
+    let list = OwnedList::new(vec![Cell::double(1.0), Cell::integer(2)]).unwrap();
+    let integers = Cell::column(OwnedColumn::Integer(vec![1, 2].into())).unwrap();
+    for steps in [Cell::List(Arc::new(list)), integers] {
+        let cells = vec![Cell::integer(0), steps, Cell::Omitted, Cell::Omitted];
+        let (x, changes) = make("t::Fit", cells, &docs).unwrap();
+        assert!(matches!(x.cells()[0], Cell::Double(0.0)));
+        assert!(matches!(&x.cells()[1], Cell::Column(x)
+            if matches!(&**x, OwnedColumn::Double(x) if **x == [1.0, 2.0])));
+        assert!(
+            changes.iter().any(|c| c.code == "stored_as_double"),
+            "{changes:?}"
+        );
+    }
+    // An empty list has the kind of its field.
+    let empty = Cell::List(Arc::new(OwnedList::new(Vec::new()).unwrap()));
+    let (x, _) = make(
+        "t::Fit",
+        vec![Cell::Omitted, empty, Cell::Omitted, Cell::Omitted],
+        &docs,
+    )
+    .unwrap();
+    assert!(matches!(&x.cells()[1], Cell::Column(x) if matches!(**x, OwnedColumn::Double(_))));
+    // A vector of missing logicals alone is one of missing values, and refused here.
+    let missing = LogicalColumn::new(vec![i32::MIN].into()).unwrap();
+    let missing = Cell::column(OwnedColumn::Logical(missing)).unwrap();
+    let cells = vec![Cell::Omitted, missing, Cell::Omitted, Cell::Omitted];
+    assert_eq!(codes(make("t::Fit", cells, &docs)), ["missing_value"]);
+}
+
+#[test]
+fn the_date_times_of_a_list_have_one_zone() {
+    let docs = docs(10);
+    let at = |zones: [&str; 2]| {
+        let items = zones.map(|z| Cell::datetime(0, Some(z.into())));
+        let list = OwnedList::new(items.to_vec()).unwrap();
+        make("t::Times", vec![Cell::List(Arc::new(list))], &docs)
+    };
+    let (x, _) = at(["Asia/Tokyo", "Asia/Tokyo"]).unwrap();
+    assert!(matches!(&x.cells()[0], Cell::Column(x)
+        if matches!(&**x, OwnedColumn::DateTime(x) if x.zone() == Some("Asia/Tokyo"))));
+    assert_eq!(codes(at(["Asia/Tokyo", "UTC"])), ["zones_differ"]);
+}
+
+#[test]
+fn a_change_shares_the_other_fields() {
+    let docs = docs(10);
+    let x = fit(&docs);
+    let change = |cells| x.with_fields(cells, &docs, Options::default());
+    let (y, _) = change(vec![(0, Cell::double(0.25))]).unwrap();
+    assert!(x != y && matches!(y.cells()[0], Cell::Double(0.25)));
+    let (Cell::Column(a), Cell::Column(b)) = (&x.cells()[1], &y.cells()[1]) else {
+        panic!("a vector")
+    };
+    assert!(Arc::ptr_eq(a, b));
+    // An omitted field returns to its default.
+    let back = y.with_fields(vec![(0, Cell::Omitted)], &docs, Options::default());
+    let back = back.unwrap().0;
+    assert_eq!(back, x);
+    assert_eq!(
+        back.content_hash(&Settings::default()),
+        x.content_hash(&Settings::default())
+    );
+    assert_eq!(
+        codes(change(vec![(0, Cell::double(2.0))])),
+        ["rule_violation"]
+    );
+    assert_eq!(codes(change(vec![(1, Cell::Omitted)])), ["missing_field"]);
+    assert_eq!(codes(change(vec![(9, Cell::Absent)])), ["type_mismatch"]);
+}
+
+#[test]
+fn a_value_keeps_the_type_that_it_was_checked_under() {
+    let (wide, narrow) = (docs(10), docs(2));
+    let x = fit(&wide);
+    let hash = x.content_hash(&Settings::default());
+    // A change of another field reads the value under its own definition.
+    let change = vec![(0, Cell::double(0.25))];
+    let (y, _) = x.with_fields(change, &narrow, Options::default()).unwrap();
+    assert!(y.value_type().is_same(x.value_type()));
+    assert!(!ty("t::Fit", &narrow).is_same(x.value_type()));
+    // Its file states that definition, which a session that declares another reads.
+    let (_, read) = file(&x, &narrow);
+    assert_eq!(read, x);
+    assert_eq!(read.content_hash(&Settings::default()), hash);
+    // A value given for a field is one of the definition in force there.
+    let cells = vec![Cell::Omitted, doubles(&[]), Cell::Omitted, boxed(3, &wide)];
+    assert_eq!(codes(make("t::Fit", cells, &narrow)).len(), 1);
+    let cells = vec![Cell::Omitted, doubles(&[]), Cell::Omitted, boxed(1, &wide)];
+    let (z, _) = make("t::Fit", cells, &narrow).unwrap();
+    let Cell::Value(held) = &z.cells()[3] else {
+        panic!("a value")
+    };
+    assert!(held.value_type().is_same(&ty("t::Box", &narrow)));
+}
+
+/// The definition of `t::Any` does not name `t::Crate`, so a change reads a value of it
+/// under the declaration in force.
+#[test]
+fn a_value_of_an_unnamed_type_is_read_again_after_its_type_changes() {
+    let (wide, narrow) = (docs(10), docs(2));
+    let any = |weight| {
+        let cells = vec![Cell::integer(1), Cell::integer(weight)];
+        let held = Cell::Value(make("t::Crate", cells, &wide).unwrap().0);
+        make("t::Any", vec![held, boxed(1, &wide)], &wide)
+            .unwrap()
+            .0
+    };
+    let change =
+        |x: &OwnedValue, docs| x.with_fields(vec![(1, boxed(2, &wide))], docs, Options::default());
+    let x = any(3);
+    assert!(change(&x, &wide).is_ok());
+    assert_eq!(codes(change(&x, &narrow)).len(), 1);
+    let (y, _) = change(&any(1), &narrow).unwrap();
+    let Cell::Value(held) = &y.cells()[0] else {
+        panic!("a value")
+    };
+    assert!(held.value_type().is_same(&ty("t::Crate", &narrow)));
+    // Its file and its hash read the type that the definition does not name.
+    assert_eq!(file(&x, &narrow).1, x);
+    assert_ne!(
+        x.content_hash(&Settings::default()),
+        y.content_hash(&Settings::default())
+    );
+}
+
+#[test]
+fn a_path_leads_to_a_field_and_states_whether_it_is_sensitive() {
+    let docs = docs(10);
+    let x = make("t::Any", vec![boxed(3, &docs), boxed(4, &docs)], &docs);
+    let x = x.unwrap().0;
+    let open = x.at(&["x", "size"]).unwrap();
+    assert!(!open.sensitive && open.view.integer().unwrap() == 3);
+    let secret = x.at(&["secret", "size"]).unwrap();
+    assert!(secret.sensitive && secret.view.integer().unwrap() == 4);
+    assert!(x.at(&["secret", "width"]).is_none() && x.at(&[]).is_none());
+    assert_eq!(format!("{x:?}"), "a value of `t::Any`");
+}
+
+/// `x` within a `t::Node`, at the field `at`: directly, in a list, or in a map.
+fn within(x: Cell, at: usize, docs: &Snapshot) -> Result<Cell, Refused> {
+    let held = match at {
+        0 => x,
+        1 => Cell::List(Arc::new(OwnedList::new(vec![x])?)),
+        _ => {
+            let values = Cell::List(Arc::new(OwnedList::new(vec![x])?));
+            Cell::Map(Arc::new(OwnedMap::new(vec!["a".into()], values)?))
+        }
+    };
+    let mut cells = vec![Cell::Omitted; 3];
+    cells[at] = held;
+    Ok(Cell::Value(make("t::Node", cells, docs)?.0))
+}
+
+/// Runs `f` on a thread of `kb` KB of stack.
+fn on_stack<T: Send + 'static>(kb: usize, f: impl FnOnce() -> T + Send + 'static) -> T {
+    let thread = std::thread::Builder::new().stack_size(kb * 1024);
+    thread.spawn(f).unwrap().join().unwrap()
+}
+
+/// The deepest `t::Node` of the steps `steps`, repeated.
+fn deepest(steps: &[usize], docs: &Snapshot) -> OwnedValue {
+    let leaf = make("t::Node", vec![Cell::Omitted; 3], docs).unwrap().0;
+    let (mut x, mut levels) = (Cell::Value(leaf), 1);
+    for &at in steps.iter().cycle() {
+        // A list and a map are a level of their own.
+        match within(x.clone(), at, docs) {
+            Ok(made) => (x, levels) = (made, levels + 1 + u32::from(at > 0)),
+            Err(e) => {
+                assert_eq!(codes(Err(e)), ["too_deep"]);
+                break;
+            }
+        }
+    }
+    assert!(
+        levels <= MAX_NESTING && levels + 2 > MAX_NESTING,
+        "{steps:?}: {levels}"
+    );
+    let Cell::Value(x) = x else { panic!("a node") };
+    x
+}
+
+/// Every walk of the deepest value ends within the stack of a thread of Rust, 2 MB, in a
+/// debug build, whose frames are the largest, and its drop within an eighth of it.
+#[test]
+fn a_value_made_in_steps_nests_as_deep_as_every_walk_goes() {
+    for steps in [&[0][..], &[1], &[2], &[0, 1, 2]] {
+        let held = on_stack(2048, move || {
+            let docs = docs(10);
+            let (x, y) = (deepest(steps, &docs), deepest(steps, &docs));
+            assert_eq!(x, y);
+            let settings = Settings::default();
+            assert_eq!(x.content_hash(&settings), y.content_hash(&settings));
+            let (bytes, read) = file(&x, &docs);
+            assert_eq!(read, x);
+            assert_eq!(file(&read, &docs).0, bytes);
+            assert_eq!(format!("{x:?}"), "a value of `t::Node`");
+            [x, y, read]
+        });
+        on_stack(256, move || drop(held));
+    }
+}
+
+#[test]
+fn a_host_s_value_becomes_cells() {
+    let docs = docs(10);
+    let input = serde_json::json!({"steps": [1.0, 2.0], "held": {"size": 3}});
+    let within = Within::session(&docs);
+    let name = QualifiedName::parse("t::Fit").unwrap();
+    let Ok(Cell::Value(x)) = Cell::of_named(Json::new(&input), &name, &within) else {
+        panic!("a value")
+    };
+    assert_eq!(x, fit(&docs));
+}
+
+fn _is_shared_between_threads(x: OwnedValue) -> impl Send + Sync {
+    x
+}

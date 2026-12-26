@@ -67,6 +67,7 @@ pub use convert::ConvertOptions;
 pub use error::Error;
 #[doc(hidden)]
 pub use error::TableError;
+pub(crate) use file::file_column;
 pub use names::ColumnNames;
 pub use table::Table;
 pub use text::{TextBuilder, TextColumn};

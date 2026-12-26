@@ -199,7 +199,7 @@ impl Table {
     }
 
     /// The type, `None` for the parts of a table.
-    pub(super) fn of(&self) -> Option<&TableType> {
+    pub(crate) fn of(&self) -> Option<&TableType> {
         self.of.as_ref()
     }
 

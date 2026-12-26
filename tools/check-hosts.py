@@ -24,6 +24,7 @@ CORPUS, OUT = ROOT / "conformance", ROOT / "target" / "conformance"
 REPORTS = {
     ("rust", "rtemis-r8"): "rtemis-r8/report.jsonl",
     ("rust", "rtemis-r8-table"): "rtemis-r8-table/report.jsonl",
+    ("rust", "rtemis-r8-value"): "rtemis-r8-value/report.jsonl",
     ("rust", "rtemis-r8-io"): "rtemis-r8-io/report.jsonl",
     ("rust", "rtemis-r8-rules"): "rtemis-r8-rules/report.jsonl",
     ("R", "R8"): "R8/*.jsonl",

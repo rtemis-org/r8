@@ -19,6 +19,7 @@ use crate::name_index::NameIndex;
 use crate::rules::{CompiledRule, DocumentSet, RowRule, TypeLookup};
 use crate::table_type::TableType;
 use crate::validate::ValueError;
+use crate::value::ValueType;
 
 /// The rules of a table, each compiled against its columns, in the order of
 /// the declaration; `None` for a rule that does not compile.
@@ -269,7 +270,7 @@ impl CompiledType {
 }
 
 /// A slot for each type of each document, in the documents' order.
-type Slots = Box<[Box<[OnceLock<CompiledType>]>]>;
+type Slots<T> = Box<[Box<[OnceLock<T>]>]>;
 
 /// The compiled types of one set of declarations: a slot for each type of
 /// each document, in the documents' order, made on the first use of any; a
@@ -278,7 +279,10 @@ type Slots = Box<[Box<[OnceLock<CompiledType>]>]>;
 /// set when they change. A copy starts empty.
 #[derive(Debug, Default)]
 pub struct CompiledTypes {
-    slots: OnceLock<Slots>,
+    slots: OnceLock<Slots<Arc<CompiledType>>>,
+    /// The type that the values of a struct or an enum hold, beside the compiled
+    /// type, which it shares ([`Snapshot::value_type()`]).
+    value_types: OnceLock<Slots<ValueType>>,
 }
 
 impl Clone for CompiledTypes {
@@ -297,12 +301,13 @@ impl CompiledTypes {
         name: &QualifiedName,
         documents: &'s DocumentSet,
         lookup: &dyn TypeLookup,
-    ) -> Option<&'s CompiledType> {
+    ) -> Option<&'s Arc<CompiledType>> {
         let (d, t) = documents.position(name)?;
         let slots = self.slots.get_or_init(|| documents.slots());
         let slot = &slots[d as usize][t as usize];
         Some(slot.get_or_init(|| {
-            CompiledType::compile(name, documents.type_at((d, t)), lookup, documents)
+            let def = documents.type_at((d, t));
+            Arc::new(CompiledType::compile(name, def, lookup, documents))
         }))
     }
 }
@@ -369,6 +374,24 @@ impl Snapshot {
             TableType::new(name, def, compiled)
         };
         Some(ty.table_type.get_or_init(made).clone())
+    }
+
+    /// `name -> value type`: the type that a value of the struct or the enum `name`
+    /// holds, made once; `None` where the declarations hold no such type.
+    pub fn value_type(&self, name: &QualifiedName) -> Option<ValueType> {
+        let (d, t) = self.documents.position(name)?;
+        if matches!(self.documents.type_at((d, t)), TypeDef::Table(_)) {
+            return None;
+        }
+        let slots = (self.compiled.value_types).get_or_init(|| self.documents.slots());
+        let slot = &slots[d as usize][t as usize];
+        let made = || ValueType::new(name, self).expect("a struct or an enum");
+        Some(slot.get_or_init(made).clone())
+    }
+
+    /// The type `name` compiled, shared with this snapshot.
+    pub(crate) fn compiled_shared(&self, name: &QualifiedName) -> Option<Arc<CompiledType>> {
+        self.compiled.get(name, &self.documents, self).cloned()
     }
 
     /// The impls of the trait `tr`, each with the namespace that declares
@@ -468,6 +491,7 @@ impl TypeLookup for Snapshot {
     }
 
     fn compiled(&self, name: &QualifiedName) -> Option<&CompiledType> {
-        self.compiled.get(name, &self.documents, self)
+        let compiled = self.compiled.get(name, &self.documents, self)?;
+        Some(compiled)
     }
 }

@@ -2,23 +2,26 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use super::table::inner;
 use super::{OwnedColumn, Table};
 use crate::access::{
-    self, Access, Codes, ColumnsByName, Dense, Factor, Form, HostZone, MISSING_CODE, Read,
-    SemiNode, Sparse, Storage, Unnamed, integer_of_double, is_na_real,
+    self, Access, Codes, ColumnsByName, Dense, Dimnames, Factor, Form, HostZone, Indices,
+    MISSING_CODE, Names, Read, SemiNode, Sparse, Storage, Unnamed, integer_of_double, is_na_real,
 };
-use crate::ir::{Column, EnumDef, FieldType};
+use crate::ir::{Column, EnumDef, FieldDef, FieldType, Literal};
 use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::QualifiedName;
 use crate::problem::{Problem, ValueKind};
 use crate::rules::{Shown, TypeLookup};
+use crate::semi_structured::literal_node;
+use crate::value::{Cell, OwnedValue};
 
-/// A handle into a [`Table`] for the value-access trait ([`Access`]), so
-/// that validation, the rules, the hash, equality, and the writers read a table
-/// of the core as they read a host's: the table, one of its columns, a cell, or
-/// a row.
+/// A handle into a [`Table`] or a value of a struct or an enum ([`OwnedValue`]) for
+/// the value-access trait ([`Access`]), so that validation, the rules, the hash,
+/// equality, and the writers read a value of the core as they read a host's: a table,
+/// one of its columns, a cell, or a row; a value, or the cell of a field ([`Cell`]).
 ///
 /// A column reads whole, from its array, as its own kind; a column of integers
 /// as doubles too, one of doubles as integers where each is whole, and one of
@@ -39,8 +42,26 @@ enum At<'a> {
     /// no column reports.
     Cell(&'a OwnedColumn, u32, bool),
     Row(&'a Table, u32),
-    /// A column that the table lacks, or a cell beyond a column.
+    /// A value of a struct or an enum.
+    Value(&'a OwnedValue),
+    /// A cell of no place above: a scalar, a list, a map, a matrix, or a
+    /// semi-structured value ([`OwnedView::of()`]).
+    Held(&'a Cell),
+    /// A node within a semi-structured value.
+    Node(&'a Literal),
+    /// A column that the table lacks, a cell beyond a column, or a field that a value
+    /// under construction is not given.
     Missing,
+}
+
+impl<'a> At<'a> {
+    /// The item of a list within a semi-structured value.
+    fn item(self, i: usize) -> At<'a> {
+        match self {
+            At::Node(Literal::List(xs)) => xs.get(i).map_or(At::Missing, At::Node),
+            _ => At::Missing,
+        }
+    }
 }
 
 /// Calls `f` with each cell of `start..end` of `cells`, `None` for a missing one.
@@ -79,6 +100,39 @@ impl<'a> OwnedView<'a> {
         OwnedView(At::Column(column))
     }
 
+    /// The handle of the value `x`.
+    pub fn of_value(x: &'a OwnedValue) -> Self {
+        OwnedView(At::Value(x))
+    }
+
+    /// The handle of the cell `x`: a vector is read as a column of a table is, and a
+    /// table and a value as those given whole.
+    pub fn of(x: &'a Cell) -> Self {
+        OwnedView(match x {
+            Cell::Column(c) => At::Column(c),
+            Cell::Table(t) => At::Table(t),
+            Cell::Value(v) => At::Value(v),
+            Cell::Omitted => At::Missing,
+            other => At::Held(other),
+        })
+    }
+
+    /// The items of a list.
+    fn list_at(self) -> Option<&'a [Cell]> {
+        match self.0 {
+            At::Held(Cell::List(x)) => Some(x.items()),
+            _ => None,
+        }
+    }
+
+    /// The value, where it is one of the type `name`.
+    fn value_at(self, name: &QualifiedName) -> Read<&'a OwnedValue> {
+        match self.0 {
+            At::Value(x) if x.value_type().name() == name => Ok(x),
+            _ => Err(self.not_value_of(name)),
+        }
+    }
+
     fn table_at(self) -> Option<&'a Table> {
         match self.0 {
             At::Table(t) => Some(t),
@@ -101,6 +155,9 @@ impl<'a> OwnedView<'a> {
             At::Cell(..) if self.is_absent() => "a missing cell".to_string(),
             At::Cell(c, ..) => c.kind().noun().to_string(),
             At::Row(..) => "a row of a table".to_string(),
+            At::Value(x) => format!("a value of `{}`", x.value_type().name()),
+            At::Held(x) => x.noun().to_string(),
+            At::Node(l) => l.kind().to_string(),
             At::Missing => "a missing column".to_string(),
         }
     }
@@ -141,20 +198,59 @@ impl<'a> OwnedView<'a> {
         .ok_or_else(|| self.mismatch(want))
     }
 
-    /// The cells `start..end` of a column of another kind: each missing in one of
-    /// missing logicals alone ([`Access::all_missing()`]), and otherwise the
-    /// refusal of each.
-    fn each_mismatch<R>(
+    /// The items `start..end` of a list, each given by `read`, and the cells of a column
+    /// of another kind: each missing in one of missing logicals alone
+    /// ([`Access::all_missing()`]), and otherwise the refusal of each.
+    fn each_other<R>(
         self,
         want: ValueKind,
         start: usize,
         end: usize,
+        read: impl Fn(Self) -> Read<R>,
         mut f: impl FnMut(usize, Read<Option<R>>),
     ) {
+        if let Some(items) = self.list_at() {
+            for (i, x) in (start..end).zip(&items[start..end]) {
+                let x = OwnedView::of(x);
+                f(i, (!x.is_absent()).then(|| read(x)).transpose());
+            }
+            return;
+        }
         match self.all_missing() {
             true => (start..end).for_each(|i| f(i, Ok(None))),
             false => (start..end).for_each(|i| f(i, Err(self.mismatch(want)))),
         }
+    }
+
+    /// The factor of the texts `cells` under declared levels, whose levels are the
+    /// distinct texts in their order of appearance.
+    fn factor_of(cells: impl Iterator<Item = Option<&'a str>>) -> Factor<'a, Self> {
+        let mut at: HashMap<&str, i32> = HashMap::new();
+        let mut levels = Vec::new();
+        let code = |t: Option<&'a str>| {
+            t.map_or(MISSING_CODE, |t| {
+                *at.entry(t).or_insert_with(|| {
+                    levels.push(Cow::Borrowed(t));
+                    levels.len() as i32
+                })
+            })
+        };
+        let codes = Codes::Owned(cells.map(code).collect());
+        Factor {
+            levels,
+            codes,
+            problems: Vec::new(),
+            stated: false,
+        }
+    }
+
+    /// The names of the dimensions of a matrix or an array.
+    fn dimnames(names: Option<&'a [Option<OwnedColumn>]>) -> Option<Dimnames<Self>> {
+        let of = |n: &'a OwnedColumn| Names {
+            seq: OwnedView(At::Column(n)),
+            len: n.len(),
+        };
+        Some(names?.iter().map(|n| n.as_ref().map(of)).collect())
     }
 }
 
@@ -177,6 +273,8 @@ impl<'a> Access<'a> for OwnedView<'a> {
                     OwnedColumn::Factor(x) => x.codes()[i] == i32::MIN,
                 }
             }
+            At::Held(Cell::Absent | Cell::Missing) | At::Node(Literal::Null) => true,
+            At::Held(Cell::SemiStructured(x)) => *x.value().as_literal() == Literal::Null,
             _ => false,
         }
     }
@@ -191,6 +289,9 @@ impl<'a> Access<'a> for OwnedView<'a> {
     }
 
     fn logical(self) -> Read<bool> {
+        if let At::Held(Cell::Logical(x)) = self.0 {
+            return Ok(*x);
+        }
         self.cell(ValueKind::Logical, |c, i| match c {
             OwnedColumn::Logical(x) => Some(x.cells()[i] == 1),
             _ => None,
@@ -198,6 +299,11 @@ impl<'a> Access<'a> for OwnedView<'a> {
     }
 
     fn integer(self) -> Read<i64> {
+        match self.0 {
+            At::Held(Cell::Integer(x)) => return Ok(i64::from(*x)),
+            At::Held(Cell::Double(x)) => return integer_of_double(*x),
+            _ => {}
+        }
         self.cell(ValueKind::Integer, |c, i| match c {
             OwnedColumn::Integer(x) => Some(Ok(i64::from(x[i]))),
             OwnedColumn::Double(x) => Some(integer_of_double(x[i])),
@@ -205,7 +311,20 @@ impl<'a> Access<'a> for OwnedView<'a> {
         })?
     }
 
+    /// A position, or an integer, which counts from 0 as well.
+    fn position(self) -> Read<i64> {
+        match self.0 {
+            At::Held(Cell::Position(x)) => Ok(i64::from(*x)),
+            _ => self.integer(),
+        }
+    }
+
     fn double(self) -> Read<f64> {
+        match self.0 {
+            At::Held(Cell::Double(x)) => return Ok(*x),
+            At::Held(Cell::Integer(x)) => return Ok(f64::from(*x)),
+            _ => {}
+        }
         self.cell(ValueKind::Double, |c, i| match c {
             OwnedColumn::Double(x) => Some(x[i]),
             OwnedColumn::Integer(x) => Some(f64::from(x[i])),
@@ -214,6 +333,9 @@ impl<'a> Access<'a> for OwnedView<'a> {
     }
 
     fn character(self) -> Read<Cow<'a, str>> {
+        if let At::Held(Cell::Text(x)) = self.0 {
+            return Ok(Cow::Borrowed(x));
+        }
         self.cell(ValueKind::Character, |c, i| match c {
             OwnedColumn::Character(x) => x.get(i).map(Cow::Borrowed),
             _ => None,
@@ -221,6 +343,9 @@ impl<'a> Access<'a> for OwnedView<'a> {
     }
 
     fn date(self) -> Read<i64> {
+        if let At::Held(Cell::Date(x)) = self.0 {
+            return Ok(i64::from(*x));
+        }
         self.cell(ValueKind::Date, |c, i| match c {
             OwnedColumn::Date(x) => Some(i64::from(x[i])),
             _ => None,
@@ -228,6 +353,9 @@ impl<'a> Access<'a> for OwnedView<'a> {
     }
 
     fn datetime(self) -> Read<i64> {
+        if let At::Held(Cell::Datetime(x)) = self.0 {
+            return Ok(x.micros);
+        }
         self.cell(ValueKind::DATETIME, |c, i| match c {
             OwnedColumn::DateTime(x) => Some(x.cells()[i]),
             _ => None,
@@ -235,52 +363,94 @@ impl<'a> Access<'a> for OwnedView<'a> {
     }
 
     fn civil_datetime(self) -> Read<i64> {
+        if let At::Held(Cell::CivilDatetime(x)) = self.0 {
+            return Ok(*x);
+        }
         self.cell(ValueKind::CIVIL_DATETIME, |c, i| match c {
             OwnedColumn::CivilDatetime(x) => Some(x[i]),
             _ => None,
         })
     }
 
-    /// The zone of a column of date-times and of its cells.
+    /// The zone of a column of date-times and of its cells, and that of the first
+    /// date-time of a list, whose others state the same ([`Access::each_datetime_in()`]).
     fn datetime_zone(self) -> Option<HostZone<'a>> {
+        let named = |z: Option<&'a str>| match z {
+            Some(z) => HostZone::Named(Cow::Borrowed(z)),
+            None => HostZone::Unset,
+        };
         match self.0 {
             At::Column(OwnedColumn::DateTime(x)) | At::Cell(OwnedColumn::DateTime(x), ..) => {
-                Some(match x.zone() {
-                    Some(z) => HostZone::Named(Cow::Borrowed(z)),
-                    None => HostZone::Unset,
-                })
+                Some(named(x.zone()))
             }
+            At::Held(Cell::Datetime(x)) => Some(named(x.zone.as_deref())),
+            At::Held(Cell::List(x)) => x.items().iter().find_map(|x| match x {
+                Cell::Datetime(x) => Some(named(x.zone.as_deref())),
+                _ => None,
+            }),
             _ => None,
         }
     }
 
     fn raw(self) -> Read<()> {
-        Err(self.mismatch(ValueKind::Raw))
+        self.bytes().map(|_| ())
     }
 
     fn bytes(self) -> Read<Cow<'a, [u8]>> {
-        Err(self.mismatch(ValueKind::Raw))
+        match self.0 {
+            At::Held(Cell::Raw(x)) => Ok(Cow::Borrowed(x)),
+            _ => Err(self.mismatch(ValueKind::Raw)),
+        }
     }
 
+    /// A node of a semi-structured value, or a scalar, a list, or a map of the seven
+    /// kinds given for one.
     fn semi_structured(self) -> Read<SemiNode<'a, Self>> {
-        Err(Form::new(
-            "not_semi_structured",
-            "a table of the core holds no value of type_semi_structured()",
-        ))
+        let node = |l: &'a Literal| literal_node(l, |x| OwnedView(At::Node(x)));
+        Ok(match self.0 {
+            At::Node(l) => return node(l),
+            At::Held(Cell::SemiStructured(x)) => return node(x.value().as_literal()),
+            At::Missing | At::Held(Cell::Absent) => SemiNode::Null,
+            At::Held(Cell::Logical(_)) | At::Cell(OwnedColumn::Logical(_), ..) => {
+                SemiNode::Logical(self.logical()?)
+            }
+            At::Held(Cell::Integer(x)) => SemiNode::Integer(*x),
+            At::Cell(OwnedColumn::Integer(x), i, _) => SemiNode::Integer(x[i as usize]),
+            At::Held(Cell::Double(_)) | At::Cell(OwnedColumn::Double(_), ..) => {
+                SemiNode::Double(self.double()?)
+            }
+            At::Held(Cell::Text(_)) | At::Cell(OwnedColumn::Character(_), ..) => {
+                SemiNode::Character(self.character()?)
+            }
+            At::Held(Cell::List(x)) => SemiNode::List(x.items().len()),
+            At::Held(Cell::Map(x)) => {
+                let mut entries = Vec::with_capacity(x.names().len());
+                self.each_entry(|_, e| entries.extend(e));
+                SemiNode::Map(entries)
+            }
+            _ => {
+                let why = format!("{} is not a value of type_semi_structured()", self.found());
+                return Err(Form::new("not_semi_structured", why));
+            }
+        })
     }
 
     fn host_class(self, _host: &str, _class: &str, _package: Option<&str>) -> Read<()> {
         Err(Form::new(
             "host_only",
-            "a table of the core holds no host-only value",
+            "a value of the core holds no host-only value",
         ))
     }
 
     /// The storage of a column, or of a cell given alone, of numbers or of texts,
     /// which a type of another kind admits ([`ColumnKind::admits()`]).
     fn storage(self) -> Option<Storage> {
-        let (At::Column(column) | At::Cell(column, _, true)) = self.0 else {
-            return None;
+        let column = match self.0 {
+            At::Column(column) | At::Cell(column, _, true) => column,
+            At::Held(Cell::Integer(_)) => return Some(Storage::Integers),
+            At::Held(Cell::Double(_)) => return Some(Storage::Doubles),
+            At::Held(Cell::Text(_)) => return Some(Storage::Atomic),
+            _ => return None,
         };
         match column {
             OwnedColumn::Integer(_) => Some(Storage::Integers),
@@ -292,10 +462,19 @@ impl<'a> Access<'a> for OwnedView<'a> {
 
     /// A column whose kind is that of `element`, or of numbers in the other
     /// storage, or one of missing logicals alone where `element` takes them
-    /// ([`FieldType::takes_untyped_missing()`]): the number of its cells.
+    /// ([`FieldType::takes_untyped_missing()`]): the number of its cells. A list is a
+    /// vector of any element, whose items the check reads one by one.
     fn vec(self, element: &FieldType) -> Read<usize> {
+        if let Some(items) = self.list_at() {
+            return Ok(items.len());
+        }
+        // A position is held as an integer from 0.
+        let kind = match inner(element) {
+            FieldType::Position => Some(ColumnKind::Integer),
+            _ => ColumnKind::of(element),
+        };
         let admits = |c: &&OwnedColumn| {
-            ColumnKind::of(element).is_some_and(|k| {
+            kind.is_some_and(|k| {
                 k.admits(c.kind()) && !matches!(k, ColumnKind::Factor { .. } if k != c.kind())
             }) || (inner(element).takes_untyped_missing() && self.all_missing())
         };
@@ -308,6 +487,14 @@ impl<'a> Access<'a> for OwnedView<'a> {
     fn item(self, i: usize) -> Self {
         OwnedView(match self.0 {
             At::Column(c) if i < c.len() => At::Cell(c, i as u32, false),
+            At::Held(Cell::List(x)) => {
+                return x
+                    .items()
+                    .get(i)
+                    .map_or(OwnedView(At::Missing), OwnedView::of);
+            }
+            At::Held(Cell::SemiStructured(x)) => At::Node(x.value().as_literal()).item(i),
+            At::Node(_) => self.0.item(i),
             _ => At::Missing,
         })
     }
@@ -369,7 +556,7 @@ impl<'a> Access<'a> for OwnedView<'a> {
             Some(OwnedColumn::Integer(x)) => {
                 each(x, start, end, |x| x == i32::MIN, f64::from, f);
             }
-            _ => self.each_mismatch(ValueKind::Double, start, end, f),
+            _ => self.each_other(ValueKind::Double, start, end, Self::double, f),
         }
     }
 
@@ -389,7 +576,14 @@ impl<'a> Access<'a> for OwnedView<'a> {
                     f(i, read.transpose());
                 }
             }
-            _ => self.each_mismatch(ValueKind::Integer, start, end, f),
+            _ => self.each_other(ValueKind::Integer, start, end, Self::integer, f),
+        }
+    }
+
+    fn each_position_in(self, start: usize, end: usize, f: impl FnMut(usize, Read<Option<i64>>)) {
+        match self.list_at() {
+            Some(_) => self.each_other(ValueKind::Position, start, end, Self::position, f),
+            None => self.each_integer_in(start, end, f),
         }
     }
 
@@ -398,7 +592,7 @@ impl<'a> Access<'a> for OwnedView<'a> {
             Some(OwnedColumn::Logical(x)) => {
                 each(x.cells(), start, end, |x| x == i32::MIN, |x| x == 1, f);
             }
-            _ => self.each_mismatch(ValueKind::Logical, start, end, f),
+            _ => self.each_other(ValueKind::Logical, start, end, Self::logical, f),
         }
     }
 
@@ -414,14 +608,14 @@ impl<'a> Access<'a> for OwnedView<'a> {
                 let cells = x.iter_in(start..end).enumerate();
                 cells.for_each(|(i, t)| f(start + i, Ok(t.map(Cow::Borrowed))));
             }
-            _ => self.each_mismatch(ValueKind::Character, start, end, f),
+            _ => self.each_other(ValueKind::Character, start, end, Self::character, f),
         }
     }
 
     fn each_date_in(self, start: usize, end: usize, f: impl FnMut(usize, Read<Option<i64>>)) {
         match self.column_at() {
             Some(OwnedColumn::Date(x)) => each(x, start, end, |x| x == i32::MIN, i64::from, f),
-            _ => self.each_mismatch(ValueKind::Date, start, end, f),
+            _ => self.each_other(ValueKind::Date, start, end, Self::date, f),
         }
     }
 
@@ -430,7 +624,19 @@ impl<'a> Access<'a> for OwnedView<'a> {
             Some(OwnedColumn::DateTime(x)) => {
                 each(x.cells(), start, end, |x| x == i64::MIN, |x| x, f);
             }
-            _ => self.each_mismatch(ValueKind::DATETIME, start, end, f),
+            _ => {
+                // A vector has one zone.
+                let zone = self.datetime_zone();
+                let read = |x: Self| match (x.datetime_zone(), &zone) {
+                    (Some(a), Some(b)) if a != *b => {
+                        let zones = [b, &a].map(|z| z.name().map(str::to_string));
+                        let found = Some(Shown::Zones(Box::new(zones)));
+                        Err(Form::problem("zones_differ", Problem::OneZone, found))
+                    }
+                    _ => x.datetime(),
+                };
+                self.each_other(ValueKind::DATETIME, start, end, read, f);
+            }
         }
     }
 
@@ -444,15 +650,47 @@ impl<'a> Access<'a> for OwnedView<'a> {
             Some(OwnedColumn::CivilDatetime(x)) => {
                 each(x, start, end, |x| x == i64::MIN, |x| x, f);
             }
-            _ => self.each_mismatch(ValueKind::CIVIL_DATETIME, start, end, f),
+            _ => self.each_other(
+                ValueKind::CIVIL_DATETIME,
+                start,
+                end,
+                Self::civil_datetime,
+                f,
+            ),
         }
     }
 
-    fn map(self, _value: &FieldType, ordered: bool) -> Read<usize> {
-        Err(self.mismatch(ValueKind::Map { ordered }))
+    /// `true`: a map holds its names in the order given, or in that of its type.
+    fn has_ordered_names(self) -> bool {
+        true
     }
 
-    fn each_entry(self, _f: impl FnMut(usize, Read<(Cow<'a, str>, Self)>)) {}
+    fn map(self, _value: &FieldType, ordered: bool) -> Read<usize> {
+        match self.0 {
+            At::Held(Cell::Map(x)) => Ok(x.names().len()),
+            _ => Err(self.mismatch(ValueKind::Map { ordered })),
+        }
+    }
+
+    fn each_entry(self, mut f: impl FnMut(usize, Read<(Cow<'a, str>, Self)>)) {
+        if let At::Held(Cell::Map(x)) = self.0 {
+            let values = OwnedView::of(x.values());
+            for (i, name) in x.names().iter().enumerate() {
+                f(i, Ok((Cow::Borrowed(name), values.item(i))));
+            }
+        }
+    }
+
+    fn owned_cell(self) -> Option<Cell> {
+        match self.0 {
+            At::Held(x) => Some(x.clone()),
+            At::Value(x) => Some(Cell::Value(x.clone())),
+            At::Table(x) => Some(Cell::Table(Arc::new(x.clone()))),
+            At::Column(x) => Cell::column(x.clone()).ok(),
+            At::Cell(x, i, _) => Some(Cell::item_of(x, i as usize)),
+            At::Row(..) | At::Node(_) | At::Missing => None,
+        }
+    }
 
     /// Whether the table names no type, as a host's plain data frame.
     fn is_untyped_table(self) -> bool {
@@ -471,23 +709,19 @@ impl<'a> Access<'a> for OwnedView<'a> {
                 (x, Codes::Owned(vec![x.codes()[i as usize]]))
             }
             At::Column(OwnedColumn::Character(x)) if declared.is_some() => {
-                let mut at: HashMap<&str, i32> = HashMap::new();
-                let mut levels = Vec::new();
-                let code = |t: Option<&'a str>| {
-                    t.map_or(MISSING_CODE, |t| {
-                        *at.entry(t).or_insert_with(|| {
-                            levels.push(Cow::Borrowed(t));
-                            levels.len() as i32
-                        })
-                    })
+                return Ok(OwnedView::factor_of(x.iter()));
+            }
+            At::Held(Cell::List(x)) if declared.is_some() => {
+                let text = |x: &'a Cell| match x {
+                    Cell::Text(t) => Ok(Some(&**t)),
+                    Cell::Absent | Cell::Missing => Ok(None),
+                    x => Err(OwnedView::of(x).mismatch(ValueKind::Level)),
                 };
-                let codes = Codes::Owned(x.iter().map(code).collect());
-                return Ok(Factor {
-                    levels,
-                    codes,
-                    problems: Vec::new(),
-                    stated: false,
-                });
+                let texts = x.items().iter().map(text).collect::<Read<Vec<_>>>()?;
+                return Ok(OwnedView::factor_of(texts.into_iter()));
+            }
+            At::Held(Cell::Text(x)) => {
+                return Ok(OwnedView::factor_of(std::iter::once(Some(&**x))));
             }
             At::Column(OwnedColumn::Logical(x)) if declared.is_some() && x.all_missing() => {
                 return Ok(Factor {
@@ -498,13 +732,7 @@ impl<'a> Access<'a> for OwnedView<'a> {
                 });
             }
             At::Cell(OwnedColumn::Character(x), i, _) => {
-                let level = x.get(i as usize);
-                return Ok(Factor {
-                    levels: level.into_iter().map(Cow::Borrowed).collect(),
-                    codes: Codes::Owned(vec![level.map_or(MISSING_CODE, |_| 1)]),
-                    problems: Vec::new(),
-                    stated: false,
-                });
+                return Ok(OwnedView::factor_of(std::iter::once(x.get(i as usize))));
             }
             _ => return Err(self.mismatch(ValueKind::Factor { ordered: None })),
         };
@@ -530,11 +758,35 @@ impl<'a> Access<'a> for OwnedView<'a> {
     }
 
     fn dense(self, _element: &FieldType) -> Read<Dense<Self>> {
-        Err(self.mismatch(ValueKind::Dense))
+        match self.0 {
+            At::Held(Cell::Dense(x)) => Ok(Dense {
+                shape: x.shape().to_vec(),
+                data: OwnedView(At::Column(x.data())),
+                dimnames: OwnedView::dimnames(x.names()),
+                len: x.data().len(),
+                problems: Vec::new(),
+            }),
+            _ => Err(self.mismatch(ValueKind::Dense)),
+        }
     }
 
     fn sparse(self, _element: &FieldType) -> Read<Sparse<Self>> {
-        Err(self.mismatch(ValueKind::Sparse))
+        let At::Held(Cell::Sparse(x)) = self.0 else {
+            return Err(self.mismatch(ValueKind::Sparse));
+        };
+        let indices = |x: &'a OwnedColumn| Indices {
+            seq: OwnedView(At::Column(x)),
+            len: x.len(),
+        };
+        Ok(Sparse {
+            shape: x.shape(),
+            data: OwnedView(At::Column(x.data())),
+            len: x.data().len(),
+            indptr: indices(x.offsets()),
+            indices: indices(x.rows()),
+            dimnames: OwnedView::dimnames(x.names()),
+            problems: Vec::new(),
+        })
     }
 
     fn table<C: Column>(self, _columns: &[C], _open: bool) -> Read<access::Table<'a, Self>> {
@@ -636,14 +888,24 @@ impl<'a> Access<'a> for OwnedView<'a> {
     /// none, so that a check holds its columns against the type that a caller
     /// states ([`Table::from_access()`]).
     fn record(self, name: &QualifiedName) -> Read<()> {
+        if let At::Value(_) = self.0 {
+            return self.value_at(name).map(|_| ());
+        }
         match self.table_at().map(Table::of) {
             Some(t) if t.is_none_or(|t| t.name() == name) => Ok(()),
             _ => Err(self.not_value_of(name)),
         }
     }
 
-    /// The first column named `name`, or its cell in the row.
+    /// The first column named `name`, or its cell in the row, or the field `name`.
     fn member(self, name: &str) -> Self {
+        if let At::Value(x) = self.0 {
+            let found = x
+                .fields()
+                .zip(x.cells())
+                .find(|(f, _)| f.name.as_str() == name);
+            return found.map_or(OwnedView(At::Missing), |(_, x)| OwnedView::of(x));
+        }
         let (At::Table(t) | At::Row(t, _)) = self.0 else {
             return OwnedView(At::Missing);
         };
@@ -660,12 +922,44 @@ impl<'a> Access<'a> for OwnedView<'a> {
     fn members(self) -> Vec<Cow<'a, str>> {
         match self.0 {
             At::Table(t) | At::Row(t, _) => t.names().iter().map(Cow::Borrowed).collect(),
+            At::Value(x) => {
+                let given = |(f, x): (&'a FieldDef, &Cell)| match x {
+                    Cell::Omitted => None,
+                    _ => Some(Cow::Borrowed(f.name.as_str())),
+                };
+                x.fields().zip(x.cells()).filter_map(given).collect()
+            }
             _ => Vec::new(),
         }
     }
 
+    /// The field at `index`, where the value's own declaration names it so.
+    fn member_at(self, index: usize, name: &str) -> Self {
+        if let At::Value(x) = self.0
+            && let Some(f) = x.field_defs().get(index)
+            && f.name.as_str() == name
+        {
+            return OwnedView::of(&x.cells()[index]);
+        }
+        self.member(name)
+    }
+
+    /// Whether `fields` are those that the value holds, which its cells follow.
+    fn members_in_order(self, fields: &[FieldDef]) -> bool {
+        match self.0 {
+            At::Value(x) if std::ptr::eq(x.field_defs(), fields) => true,
+            _ => {
+                let members = self.members();
+                let mut pairs = members.iter().zip(fields);
+                members.len() <= fields.len() && pairs.all(|(k, f)| k == f.name.as_str())
+            }
+        }
+    }
+
     fn variant(self, name: &QualifiedName, _def: &EnumDef) -> Read<Cow<'a, str>> {
-        Err(self.not_value_of(name))
+        let x = self.value_at(name)?;
+        let variant = x.variant().ok_or_else(|| self.not_value_of(name))?;
+        Ok(Cow::Borrowed(variant))
     }
 
     fn implementor(
@@ -676,8 +970,14 @@ impl<'a> Access<'a> for OwnedView<'a> {
         self.value_type_name()
     }
 
-    /// The type that the table names; no column names it.
+    /// The type of the value, or the one that the table names; no member names it.
     fn value_type_name(self) -> Result<(QualifiedName, Option<String>), Unnamed> {
+        if let At::Value(x) = self.0 {
+            return Ok((x.value_type().name().clone(), None));
+        }
+        if self.table_at().is_none() {
+            return Err(Unnamed::NotValue(self.found()));
+        }
         self.table_at()
             .and_then(Table::of)
             .map(|t| (t.name().clone(), None))
@@ -688,6 +988,9 @@ impl<'a> Access<'a> for OwnedView<'a> {
         match (self.0, other.0) {
             (At::Table(a), At::Table(b)) => std::ptr::eq(a, b),
             (At::Column(a), At::Column(b)) => std::ptr::eq(a, b),
+            (At::Value(a), At::Value(b)) => a.is_shared(b),
+            (At::Held(a), At::Held(b)) => std::ptr::eq(a, b),
+            (At::Node(a), At::Node(b)) => std::ptr::eq(a, b),
             _ => false,
         }
     }

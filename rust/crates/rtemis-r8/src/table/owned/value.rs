@@ -5,7 +5,7 @@ use std::path::Path;
 use super::{Error, OwnedView, Settings, Table, Worded};
 use crate::equal::equal_access;
 use crate::hash::{HashOptions, content_hash};
-use crate::r8d::{self, FileRefused};
+use crate::r8d::{self, FileRefused, R8dError};
 
 /// Two tables are equal where they are of one type, declared alike, and hold equal
 /// cells, facts, and rules, as every host compares two values: a missing cell equals a
@@ -45,19 +45,25 @@ impl Table {
     /// hold, such as a text with a NUL character.
     pub fn write_file(&self, path: &Path, overwrite: bool) -> Result<u64, Error> {
         let ty = self.table_type();
-        r8d::write_file(path, OwnedView::new(self), ty.name(), ty, overwrite).map_err(|error| {
-            let file = format!("`{}`", path.display());
-            let word = Worded::new(move |s| {
-                let (error, file) = (&error, file.clone());
-                FileRefused {
-                    error,
-                    file,
-                    descriptor: false,
-                }
-                .record(s)
-            });
-            word.error("R8::write")
-        })
+        r8d::write_file(path, OwnedView::new(self), ty.name(), ty, overwrite)
+            .map_err(|e| Error::not_written(e, path))
+    }
+}
+
+impl Error {
+    /// The refusal `error` of the write of the `.r8d` file `path`.
+    pub(crate) fn not_written(error: R8dError, path: &Path) -> Error {
+        let file = format!("`{}`", path.display());
+        let word = Worded::new(move |s| {
+            let (error, file) = (&error, file.clone());
+            FileRefused {
+                error,
+                file,
+                descriptor: false,
+            }
+            .record(s)
+        });
+        word.error("R8::write")
     }
 }
 

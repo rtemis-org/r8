@@ -92,6 +92,9 @@ mod plan_hash_cases;
 #[path = "conformance/owned.rs"]
 mod owned_cases;
 
+#[path = "conformance/values.rs"]
+mod value_cases;
+
 #[path = "conformance/round_trip.rs"]
 mod round_trip;
 

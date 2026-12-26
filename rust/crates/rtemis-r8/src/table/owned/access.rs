@@ -3,17 +3,20 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use super::table::agrees;
 use super::{ColumnBuilder, ColumnNames, Error, Notes, OwnedColumn, Table, TableError, TextColumn};
 use crate::abi::NA_DOUBLE_BITS;
 use crate::access::{Access, Form, HostZone, Read, column_type};
 use crate::compiled::Snapshot;
-use crate::ir::FieldType;
+use crate::ir::{ColumnDef, FieldType};
 use crate::memory::try_collect;
 use crate::metadata::{ColumnKind, column_order};
 use crate::name::QualifiedName;
 use crate::name_index::NameIndex;
 use crate::problem::ValueKind;
+use crate::table_type::TableType;
 use crate::validate::{Options, RuleCache, ValueError, check_access};
+use crate::value::Cell;
 
 /// The part of a call's memory that the columns of a host's value take.
 const COPIED: &str = "the columns of the table";
@@ -51,33 +54,42 @@ impl Table {
             return Err(refused(at_root(form)));
         };
         let def = of.def();
-        let table = v
-            .table(&def.columns, def.open)
-            .map_err(|f| refused(at_root(f)))?;
-        let meta = v
-            .table_metadata(&def.columns, &table)
-            .map_err(|f| refused(at_root(f)))?;
-        let names: Vec<&str> = table.columns.iter().map(|(n, _)| &**n).collect();
-        let order = column_order(def, &names);
-        let rows = table.rows as usize;
-        let mut columns = Vec::with_capacity(order.len());
-        let declared = NameIndex::new(def.columns.len());
-        for &i in &order {
-            let (name, cells) = (names[i], table.columns[i].1);
-            let own = declared.find(name, |j| def.columns[j].name.as_str());
-            let own = own.first().map(|j| &def.columns[j].ty);
-            let held =
-                column_type(&meta, i, name, own, v, cells).map_err(|f| refused(at_root(f)))?;
-            columns.push(OwnedColumn::from_access(cells, &held, rows)?);
-        }
-        let names = Arc::new(order.iter().map(|&i| names[i]).collect::<ColumnNames>());
-        let meta = Arc::new(meta.gather(&order));
-        let made = Table::of_type(Some(of.clone()), &def.columns, rows, names, columns, meta);
+        let made = Table::copied(v, Some(of.clone()), &def.columns, def.open);
+        let made = made.map_err(refused)?;
         let notes = Notes {
             changes: found.changes,
             ..Notes::default()
         };
-        Ok((made.map_err(TableError::Parts)?, notes.of(ty)))
+        Ok((made, notes.of(ty)))
+    }
+
+    /// `(value, type, columns) -> table`: the table that `v` holds, a value of a type
+    /// that declares `declared`, or of the field type of an anonymous table where `of` is
+    /// `None`, which a check has accepted: its declared columns first, each in the storage
+    /// of its type.
+    pub(crate) fn copied<'a, A: Access<'a>>(
+        v: A,
+        of: Option<TableType>,
+        declared: &[ColumnDef],
+        open: bool,
+    ) -> Result<Table, TableError> {
+        let table = v.table(declared, open).map_err(at_root)?;
+        let meta = v.table_metadata(declared, &table).map_err(at_root)?;
+        let names: Vec<&str> = table.columns.iter().map(|(n, _)| &**n).collect();
+        let order = column_order(declared, &names);
+        let rows = table.rows as usize;
+        let mut columns = Vec::with_capacity(order.len());
+        let index = NameIndex::new(declared.len());
+        for &i in &order {
+            let (name, cells) = (names[i], table.columns[i].1);
+            let own = index.find(name, |j| declared[j].name.as_str());
+            let own = own.first().map(|j| &declared[j].ty);
+            let held = column_type(&meta, i, name, own, v, cells).map_err(at_root)?;
+            columns.push(OwnedColumn::from_access(cells, &held, rows)?);
+        }
+        let names = Arc::new(order.iter().map(|&i| names[i]).collect::<ColumnNames>());
+        let meta = Arc::new(meta.gather(&order));
+        Table::of_type(of, declared, rows, names, columns, meta).map_err(TableError::Parts)
     }
 }
 
@@ -86,13 +98,20 @@ impl OwnedColumn {
     /// in the storage of `ty`, or the first cell that has no form in it
     /// (`value_problems_argument`), or the refusal of their memory. The limits of
     /// `ty` are not checked. A factor takes the levels that `ty` states, and those
-    /// of the cells under an open type; a date-time takes its zone so.
+    /// of the cells under an open type; a date-time takes its zone so. A column of the
+    /// core that is stored so shares its cells.
     pub fn from_access<'a, A: Access<'a>>(
         cells: A,
         ty: &FieldType,
         rows: usize,
     ) -> Result<OwnedColumn, Error> {
         let ty = &*ty.split_missing().0;
+        if let Some(Cell::Column(x)) = cells.owned_cell()
+            && x.len() == rows
+            && agrees(&x, Some(ty))
+        {
+            return Ok((*x).clone());
+        }
         let kind = ColumnKind::of(ty)
             .ok_or_else(|| TableError::Parts("the type is that of no column".into()))?;
         if kind == ColumnKind::Character

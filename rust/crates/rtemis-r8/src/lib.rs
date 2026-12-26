@@ -230,6 +230,7 @@ pub mod text;
 pub mod tree;
 pub mod update;
 pub mod validate;
+pub mod value;
 pub mod value_schema;
 #[cfg(test)]
 mod wide;

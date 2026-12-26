@@ -513,7 +513,7 @@ pub fn assign<'m, 'n>(
                 })
                 .collect();
             let names: Vec<&str> = names.iter().map(|n| &**n).collect();
-            let order = column_order(def, &names);
+            let order = column_order(&def.columns, &names);
             if order.iter().enumerate().all(|(k, &i)| k == i) {
                 Cow::Owned(composed)
             } else {
