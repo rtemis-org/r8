@@ -50,9 +50,15 @@ use crate::types::{Given, Read, arguments_of, declared_type, declined, received_
 use crate::unbuilt;
 use crate::value::{object, raised, undeclared};
 
-/// Whether a class statement declared a type otherwise than an earlier one, so that a
-/// value can be of an earlier declaration.
+/// Whether a value can be of another declaration than the registered one of its type
+/// ([`note_redeclared()`]).
 static REDECLARED: AtomicBool = AtomicBool::new(false);
+
+/// States that the session holds a value, or can hold one, of another declaration than the
+/// registered one: an earlier class statement's, or a file's.
+pub(crate) fn note_redeclared() {
+    REDECLARED.store(true, Ordering::Relaxed);
+}
 
 /// The registered declarations, where a value can be of an earlier one; `None` costs a
 /// read of an attribute no look at them.
@@ -632,7 +638,7 @@ fn namespace_of<'a>(
 /// unchanged.
 fn register(py: Python<'_>, name: &QualifiedName, package: &str, def: TypeDef) -> PyResult<()> {
     if registry().snapshot().find(name).is_some_and(|d| *d != def) {
-        REDECLARED.store(true, Ordering::Relaxed);
+        note_redeclared();
     }
     let out = registry()
         .declare_type_for(&name.namespace, package, def)

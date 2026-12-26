@@ -71,11 +71,11 @@ def test_a_class_that_names_an_earlier_declaration_is_refused(run: Any) -> None:
     now = run(first("max=9000"))
     t = now["T"](a=CONTENT)
     text = refused(r8.DeclarationError, lambda: held["S"](t=t, more=[]))
-    assert "`S` was declared with an earlier `T`." in text
-    assert "run the class statement of `S` again" in text
+    assert "`S` was declared with a `T` that was declared again later." in text
+    assert "declare `S` again, so that it takes the newer `T`" in text
     # `T` is two levels down from `Outer`.
     text = refused(r8.DeclarationError, lambda: held["Outer"](s=s))
-    assert "`Outer` was declared with an earlier `T`." in text
+    assert "`Outer` was declared with a `T` that was declared again later." in text
     refused(r8.DeclarationError, lambda: copy.replace(s, t=t))
     refused(r8.DeclarationError, lambda: r8.from_json(held["S"], "{}"))
     after = run(S, OUTER)
@@ -87,7 +87,7 @@ def test_the_class_of_an_earlier_statement_makes_no_value(run: Any) -> None:
     held = run(first())
     run(first("max=9000"))
     text = refused(r8.DeclarationError, lambda: held["T"](a=CONTENT))
-    assert "This `T` is the class of an earlier class statement" in text
+    assert "The class `T` was declared again after this one." in text
     table = """
 class V(r8.Table, namespace="redeclare_test"):
     a: r8.Vec[float] = r8.column(r8.type_double({0}))
@@ -134,7 +134,9 @@ class Both(r8.Struct, namespace="redeclare_test"):
     now = run(pair.format("max=9"))
     make = lambda: held["Both"](a=now["A"](a=1), b=now["B"](b=1))
     text = refused(r8.DeclarationError, make)
-    assert "`Both` was declared with earlier declarations of `A` and `B`." in text
+    says = "`Both` was declared with `A` and `B`, which were declared again later."
+    assert says in text
+    assert "so that it takes the newer `A` and `B`" in text
     assert run(pair.format("max=8") + both)["Both"]
 
 
@@ -181,3 +183,34 @@ class V(r8.Table, namespace="redeclare_test"):
     with pytest.raises(TypeError, match="column_sensitive"):
         x["a"]
     assert "sensitive" in repr(x) and "7320" not in repr(x) + x._repr_html_()
+
+
+def test_a_mark_holds_whatever_else_the_statements_differ_in(
+    run: Any, tmp_path: Path
+) -> None:
+    table = """
+class V(r8.Table, namespace="redeclare_test", open=True):
+    a: r8.Vec[float] = r8.column(r8.type_double({0}), sensitive={1})
+    {2}
+"""
+    held = run(first(), S, table.format("", False, ""))
+    t, v = held["T"](a=CONTENT), held["V"](a=[CONTENT], extra=[CONTENT])
+    s = held["S"](t=t, more=[t])
+    r8.write(s, tmp_path / "s.r8d")
+    extra = "extra: r8.Vec[float] = r8.column(r8.type_double(), sensitive=True)"
+    run(first("max=9000", True), S, table.format("max=9000", True, extra))
+    for x in (s, r8.read(tmp_path / "s.r8d")):
+        for z in (x.t, *x.more):
+            with pytest.raises(TypeError, match="field_sensitive"):
+                _ = z.a
+            assert r8.expose(z, "a") == CONTENT
+        assert "7319" not in repr(x) + x._repr_html_()
+    for name in ("a", "extra"):
+        with pytest.raises(TypeError, match="column_sensitive"):
+            v[name]
+    assert "732" not in repr(v) + v._repr_html_()
+    # A mark of the earlier statement stays in its values.
+    run(first("max=8000"), S, table.format("max=8000", False, ""))
+    marked = run(first("max=8000", True))["T"](a=CONTENT)
+    run(first("max=7500"))
+    assert "7319" not in repr(marked)

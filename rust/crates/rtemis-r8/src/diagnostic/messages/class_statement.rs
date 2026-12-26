@@ -74,18 +74,19 @@ impl Fact for Declares {
 pub fn class_changed(class: &str, types: &[String]) -> Diagnostic {
     let named: Vec<_> = types.iter().map(|t| format!("`{t}`")).collect();
     let headline = match named.as_slice() {
-        [] => format!(
-            "This `{class}` is the class of an earlier class statement, and a later one declares its type with a difference."
-        ),
-        [one] => format!("`{class}` was declared with an earlier {one}."),
+        [] => format!("The class `{class}` was declared again after this one."),
+        [one] => format!("`{class}` was declared with a {one} that was declared again later."),
         types => format!(
-            "`{class}` was declared with earlier declarations of {}.",
+            "`{class}` was declared with {}, which were declared again later.",
             and_list(types)
         ),
     };
     let suggestion = match named.is_empty() {
-        true => format!("call the class that the last class statement of `{class}` made"),
-        false => format!("run the class statement of `{class}` again"),
+        true => format!("use the newer `{class}`; import it again if this one came from an import"),
+        false => format!(
+            "declare `{class}` again, so that it takes the newer {}",
+            and_list(&named)
+        ),
     };
     Diagnostic {
         suggestions: vec![suggestion.into()],

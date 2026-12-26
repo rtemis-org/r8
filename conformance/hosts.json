@@ -266,6 +266,7 @@
             "table/index:column-past-the-end": "an index of R's dialect, which R reads before the core takes its positions",
             "table/index:columns-logical-length": "an index of R's dialect, which R reads before the core takes its positions",
             "table/select:select-a-name-twice": "a refusal of R's typed argument `columns`, before the core reads the names",
+            "table/select:select-each-by-an-empty-text": "a list of names and `each()`, which the host reads, and Python's operations take names",
             "table/select:select-each-by-base-type": "a selection by `each()`, which the host reads, and Python's operations take names",
             "table/select:select-each-by-names-in-the-order-given": "a selection by `each()`, which the host reads, and Python's operations take names",
             "table/select:drop-each-by-starts-with": "a selection by `each()`, which the host reads, and Python's operations take names",

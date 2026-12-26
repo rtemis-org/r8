@@ -7,6 +7,7 @@ use super::Cell;
 use crate::compiled::{CompiledType, Snapshot};
 use crate::identity::{Digest, declaration_hash};
 use crate::ir::{FieldDef, LiteralRef, Reference, TypeDef, VariantKind};
+use crate::marks::marked;
 use crate::name::QualifiedName;
 use crate::problem::Syntax;
 use crate::rules::TypeLookup;
@@ -178,6 +179,33 @@ impl ValueType {
             registered,
             s,
         )
+    }
+
+    /// `(type, declarations) -> type`: the type with the marks of sensitive fields that
+    /// `docs` adds to it and to the types that it names; `None` where it adds none.
+    pub(super) fn marked(&self, docs: &Snapshot) -> Option<ValueType> {
+        let marked = |q: &QualifiedName, d: &Definition| marked(&d.def, docs.find(q)?);
+        let mut added = false;
+        let mut definition = |q: &QualifiedName, d: &Definition| {
+            let def = marked(q, d);
+            added |= def.is_some();
+            Definition {
+                def: def.unwrap_or_else(|| d.def.clone()),
+                compiled: Arc::clone(&d.compiled),
+                hash: OnceLock::new(),
+                defaults: OnceLock::new(),
+            }
+        };
+        let own = definition(self.name(), &self.0.own);
+        let others = self.0.others.iter();
+        let others = others.map(|(q, d)| (q.clone(), definition(q, d))).collect();
+        let held = Held {
+            name: self.name().clone(),
+            own,
+            others,
+            unnamed: self.0.unnamed,
+        };
+        added.then(|| ValueType(Arc::new(held)))
     }
 
     /// `(type, declarations) -> names`: the types, this one or those that it names, whose

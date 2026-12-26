@@ -673,14 +673,15 @@ pub(crate) fn table_metadata_of<'a>(id: SEXP) -> Option<&'a TableMetadata> {
 
 /// The sensitive columns of the table values of the identity `id`, each its position
 /// and whether the table's type declares it, by the registered declaration of their
-/// type, or by their own where it is another; none for a value of another kind.
+/// type, or by their own where it is another, with the marks of the registered one; none
+/// for a value of another kind.
 fn sensitive_columns_of(id: SEXP) -> Vec<(usize, bool)> {
     let name = string_elt(unsafe { VECTOR_ELT(id, ID_TYPE) }, 0).unwrap_or_default();
     let Ok(q) = QualifiedName::parse(&name) else {
         return Vec::new();
     };
     let docs = match standing(id) {
-        Standing::Other => value_declarations(id),
+        Standing::Other => shown_declarations(id),
         _ => Some(crate::declare::registry().snapshot()),
     };
     let empty = TableMetadata::empty(0);
@@ -909,7 +910,7 @@ fn saved_difference(x: SEXP) -> Option<ColumnDifference> {
     } else {
         names_of(base)
     }) > 0;
-    let made = declares.then(|| value_declarations(id)).flatten();
+    let made = declares.then(|| shown_declarations(id)).flatten();
     let q = QualifiedName::parse(&type_name(x)?).ok()?;
     let declared: &[rtemis_r8::ir::ColumnDef] = match made.as_deref().and_then(|m| m.find(&q)) {
         Some(TypeDef::Table(t)) => &t.columns,
@@ -1312,6 +1313,15 @@ pub(crate) fn value_declarations(id: SEXP) -> Option<std::sync::Arc<Snapshot>> {
     let docs = Arc::new(Snapshot::new(Arc::new(docs)));
     hold_declarations(p, docs.clone());
     Some(docs)
+}
+
+/// [`value_declarations()`] as a print, a read of a field, and a message take them: with
+/// the marks of the sensitive fields that the registered declarations add, whatever else
+/// they declare otherwise ([`Snapshot::marked()`]).
+pub(crate) fn shown_declarations(id: SEXP) -> Option<Arc<Snapshot>> {
+    let made = value_declarations(id)?;
+    let marked = made.marked(&*crate::declare::registry().snapshot());
+    Some(marked.map_or(made, Arc::new))
 }
 
 /// A value within another, the first that a walk meets of its declaration: its
@@ -1800,7 +1810,7 @@ pub extern "C" fn r8_registry_generation() -> f64 {
 fn with_fields<T>(id: SEXP, f: impl FnOnce(&str, &[FieldDef]) -> T) -> Option<T> {
     let q = QualifiedName::parse(&type_name_of(id)?).ok()?;
     let docs = match standing(id) {
-        Standing::Other => value_declarations(id)?,
+        Standing::Other => shown_declarations(id)?,
         _ => crate::declare::registry().snapshot(),
     };
     let variant = unsafe { VECTOR_ELT(id, ID_VARIANT) };

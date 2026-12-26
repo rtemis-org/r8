@@ -276,6 +276,13 @@ impl Table {
         Ok(self.clone().with_type(of))
     }
 
+    /// `(table, declarations) -> table`: the table as a print and a read show it, which
+    /// withholds each column that `docs` marks as sensitive, whatever else `docs` declares
+    /// otherwise; `None` where the table has every mark.
+    pub fn marked(&self, docs: &Snapshot) -> Option<Table> {
+        Some(self.clone().with_type(self.table_type().marked(docs)?))
+    }
+
     /// The table with the type `of` in place of its own.
     pub(super) fn with_type(self, of: TableType) -> Table {
         Table {

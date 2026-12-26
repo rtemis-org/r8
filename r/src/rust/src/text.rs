@@ -323,7 +323,7 @@ fn r8_layout_value(
 fn declarations_of(xs: SEXP) -> Result<(std::sync::Arc<rtemis_r8::compiled::Snapshot>, bool)> {
     let made = crate::value::id(xs)
         .filter(|&id| !crate::value::current(id))
-        .and_then(crate::value::value_declarations);
+        .and_then(crate::value::shown_declarations);
     let other = made.is_some();
     Ok((made.map_or_else(crate::declare::snapshot, Ok)?, other))
 }

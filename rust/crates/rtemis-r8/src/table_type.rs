@@ -8,6 +8,7 @@ use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
 use crate::identity::{Digest, declaration_hash};
 use crate::ir::dispatch::RAVEN;
 use crate::ir::{IR_VERSION, IrDocument, TableDef, TypeDef};
+use crate::marks::marked;
 use crate::message::group_digits;
 use crate::name::QualifiedName;
 use crate::name_index::NameIndex;
@@ -136,6 +137,19 @@ impl TableType {
                 beside: Beside::Registered,
             }),
         }
+    }
+
+    /// `(type, declarations) -> type`: the type with the marks of sensitive columns that
+    /// `docs` adds; `None` where it adds none, and for a raven.
+    pub(crate) fn marked(&self, docs: &Snapshot) -> Option<TableType> {
+        let def = marked(&self.0.def, docs.find(self.name())?)?;
+        let document = IrDocument {
+            types: vec![def],
+            ..self.snapshot().document_set().documents()[0].clone()
+        };
+        let own = Snapshot::new(Arc::new(DocumentSet::from(vec![document])));
+        // `None` would show the columns.
+        Some(own.find_table_type(self.name()).expect("the same name"))
     }
 
     /// The refusal of a table of the type `other` beside one of this type, where
