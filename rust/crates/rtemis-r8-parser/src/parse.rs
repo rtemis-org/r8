@@ -485,8 +485,8 @@ impl Tokens {
         };
         let mut positional = Vec::new();
         let mut na_rm: Option<SourceSpan> = None;
-        if let Some(name) = named_argument(op) {
-            return self.function_with_name(op, name, args, whole);
+        if let Some(named) = named_argument(op) {
+            return self.function_with_name(op, named, args, whole);
         }
         let mut args = args.into_iter();
         while let Some(a) = args.next() {
@@ -554,11 +554,12 @@ impl Tokens {
         }
     }
 
-    /// A call of `op`, whose argument `name` is written by its name, after the others.
+    /// A call of `op`, whose argument `name` is written by its name, after the `before`
+    /// others.
     fn function_with_name(
         &mut self,
         op: Operator,
-        name: &'static str,
+        (name, before): (&'static str, usize),
         args: Vec<Arg>,
         whole: SourceSpan,
     ) -> Parse<Built> {
@@ -585,8 +586,7 @@ impl Tokens {
                 }
             }
         }
-        // The string and the pattern have no name, and a third argument needs its own.
-        wrong |= named.is_none() && out.len() == 3;
+        wrong |= named.is_none() && out.len() == before + 1;
         out.extend(named);
         if wrong {
             let args = out.into_iter().map(|a| a.0).collect();
@@ -786,6 +786,9 @@ fn translated(
             Some("group") if op == Operator::ExtractMatch && out.len() == 2 => {
                 out.push(a.value.0);
             }
+            Some("format" | "date_format") if op == Operator::ParseDate && out.len() == 1 => {
+                out.push(a.value.0);
+            }
             Some(_) => return (op, Vec::new()),
         }
     }
@@ -794,6 +797,12 @@ fn translated(
         ArgumentOrder::StringLast if out.is_empty() => {}
         ArgumentOrder::StringLast => out.rotate_right(1),
         ArgumentOrder::Other => out.clear(),
+    }
+    // SQL writes the parts of a date as letters alone: `DD/MM/YYYY`.
+    let is_format =
+        |x: &ParsedExpr| matches!(x.kind(), ParsedExprKind::String(f) if f.contains('%'));
+    if op == Operator::ParseDate && out.get(1).is_some_and(|x| !is_format(x)) {
+        out.clear();
     }
     if op == Operator::ReplaceMatches && out.len() == 3 {
         let to = out.remove(2);

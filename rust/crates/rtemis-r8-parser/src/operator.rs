@@ -240,4 +240,7 @@ operators! {
     ExtractPart = "extract_part",
     /// `parse_double`: the number that a string writes, a double.
     ParseDouble = "parse_double",
+    /// `parse_date`: the date that a string writes, as `2026-01-31` or by a format, the
+    /// second operand.
+    ParseDate = "parse_date",
 }

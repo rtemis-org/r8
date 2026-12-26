@@ -376,6 +376,43 @@ fn the_strings_of_a_block_are_those_of_each_row() {
     assert!(chosen > 10_000 && missing > 10_000, "{chosen} {missing}");
 }
 
+/// Over every block, a number and a date read from their own text are the cell, and a text
+/// that is neither is an error of its row.
+#[test]
+fn a_text_reads_as_the_cell_that_it_writes() {
+    let fields = fields();
+    let docs = DocumentSet::from(Vec::new());
+    let table = table(&mut Random(0x51_7cc1_b727_220a));
+    let choose = |condition: Value| {
+        let logic = Logic::from_value(&condition).unwrap();
+        let filter = RowRule::filter(&logic, &fields.as_slice(), &docs).unwrap();
+        filter.choose(Json::new(&table), ROWS, true).unwrap()
+    };
+    let present = |name: &str| -> Vec<u32> {
+        let cell = |i: &u32| !table[name][*i as usize].is_null();
+        (0..ROWS as u32).filter(cell).collect()
+    };
+    for (name, read) in [
+        ("i", json!({"parse_double": [{"cat": [{"val": ["i"]}]}]})),
+        ("d", json!({"parse_date": [{"cat": [{"val": ["d"]}]}]})),
+        (
+            "d",
+            json!({"parse_date": [{"cat": [{"val": ["d"]}, "."]}, "%Y-%m-%d."]}),
+        ),
+    ] {
+        let chosen = choose(json!({"===": [read, {"val": [name]}]})).unwrap();
+        assert_eq!(chosen.rows, present(name), "{read}");
+    }
+    for op in ["parse_double", "parse_date"] {
+        let refused = choose(json!({"is_na": [{op: [{"val": ["s"]}]}]})).unwrap_err();
+        let texts = present("s");
+        assert_eq!(
+            (refused.row, refused.count),
+            (texts[0] as usize, texts.len())
+        );
+    }
+}
+
 #[test]
 fn an_aggregate_reads_every_row_once() {
     let docs = DocumentSet::from(Vec::new());

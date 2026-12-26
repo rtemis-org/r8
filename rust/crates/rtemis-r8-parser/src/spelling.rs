@@ -159,9 +159,12 @@ const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
     use ArgumentOrder::{Other, Same, StringLast};
     use Operator as O;
     &[
+        ("as.Date", O::ParseDate, Same),
         ("as.double", O::ParseDouble, Same),
         ("as.numeric", O::ParseDouble, Same),
+        ("as_date", O::ParseDate, Same),
         ("concat_ws", O::Cat, Other),
+        ("dmy", O::ParseDate, Other),
         ("endsWith", O::EndsWith, Same),
         ("endswith", O::EndsWith, Same),
         ("float", O::ParseDouble, Same),
@@ -169,6 +172,7 @@ const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
         ("gsub", O::ReplaceMatches, StringLast),
         ("len_chars", O::Nchar, Same),
         ("lower", O::ToLowercase, Same),
+        ("mdy", O::ParseDate, Other),
         ("paste", O::Cat, Other),
         ("paste0", O::Cat, Same),
         ("regexp_extract", O::ExtractMatch, Other),
@@ -190,9 +194,11 @@ const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
         ("str_to_upper", O::ToUppercase, Same),
         ("str_trim", O::Trim, Same),
         ("strip", O::Trim, Same),
+        ("strptime", O::ParseDate, Same),
         ("sub", O::ReplaceMatches, Other),
         ("substr", O::ExtractMatch, Other),
         ("substring", O::ExtractMatch, Other),
+        ("to_date", O::ParseDate, Same),
         ("to_lower", O::ToLowercase, Same),
         ("to_numeric", O::ParseDouble, Same),
         ("to_upper", O::ToUppercase, Same),
@@ -200,6 +206,7 @@ const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
         ("toupper", O::ToUppercase, Same),
         ("trimws", O::Trim, Same),
         ("upper", O::ToUppercase, Same),
+        ("ymd", O::ParseDate, Other),
     ]
 };
 
@@ -238,10 +245,15 @@ pub fn foreign_replacement(name: &str, to: &str) -> Option<String> {
     Some(out)
 }
 
-/// The argument of `op` that every call writes by its name, after the others:
-/// `group` of `extract_match()`.
-pub fn named_argument(op: Operator) -> Option<&'static str> {
-    (op == Operator::ExtractMatch).then_some("group")
+/// The argument of `op` that every call writes by its name, and the count of the operands
+/// before it, which have none: `group` of `extract_match()`, after 2 operands, and
+/// `date_format` of `parse_date()`, after 1.
+pub fn named_argument(op: Operator) -> Option<(&'static str, usize)> {
+    match op {
+        Operator::ExtractMatch => Some(("group", 2)),
+        Operator::ParseDate => Some(("date_format", 1)),
+        _ => None,
+    }
 }
 
 /// Whether `op` is one of [`VARIADIC`]: `and`, `or`, `+`, or `*`.
@@ -322,7 +334,8 @@ fn is_function(op: Operator) -> bool {
         | O::ReplaceMatches
         | O::ExtractMatch
         | O::ExtractPart
-        | O::ParseDouble => true,
+        | O::ParseDouble
+        | O::ParseDate => true,
         O::StrictEq
         | O::StrictNe
         | O::LooseEq

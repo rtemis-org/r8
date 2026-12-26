@@ -236,10 +236,10 @@ fn refused_again(typed: &str, at: SourceSpan, hint: &str, session: &Session) -> 
     let mut out = String::new();
     for piece in pieces {
         let name = piece.trim_end_matches("()");
-        // A name, a mark, a file, and a write of a file, which stays unwritten.
+        // A name, a mark, a part of a date's format, a file, and a write of a file, which stays unwritten.
         if name
             .chars()
-            .all(|c| c.is_alphanumeric() || "_@=|>".contains(c))
+            .all(|c| c.is_alphanumeric() || "_@=|>%".contains(c))
             || piece.ends_with(".r8h")
             || piece.contains("write_table")
         {
@@ -275,8 +275,10 @@ fn refused_again(typed: &str, at: SourceSpan, hint: &str, session: &Session) -> 
             format!("labs |> filter({piece})"),
             format!("{table} |> filter({piece})"),
             format!("labs |> summarize({{x: {piece}}})"),
-            // A calculation of the strings `x`, which write numbers here.
+            // A calculation of the strings `x`, which write numbers or dates here.
             format!("labs |> set({{x: concat(crp)}}) |> set({{y: {piece}}})"),
+            format!("labs |> set({{x: concat(visit)}}) |> set({{y: {piece}}})"),
+            format!("labs |> set({{x: \"31/1/2026\"}}) |> set({{y: {piece}}})"),
         ];
         if !lines.iter().any(|l| l != typed && runs(l)) {
             out += &format!("  {typed}\n    {piece}\n");

@@ -717,7 +717,7 @@ pub(super) fn shown_scalar(s: Scalar) -> Shown {
         Scalar::Array(xs) => Shown::Length(xs.len() as u64),
         Scalar::Types(xs) => Shown::Length(xs.len() as u64),
         Scalar::Other(t) => Shown::Kind(t.describe()),
-        Scalar::Sought(_) | Scalar::Rewrite(_) => Shown::Other,
+        Scalar::Sought(_) | Scalar::Rewrite(_) | Scalar::DateFormat(_) => Shown::Other,
     }
 }
 

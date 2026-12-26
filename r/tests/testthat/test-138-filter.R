@@ -141,6 +141,57 @@ test_that("parse_double() reads the numbers of a text and of a factor column", {
   refuses(r8set(z, calcs(n = parse_double(level))), "expression_problems")
 })
 
+test_that("parse_date() reads the dates of a text and of a factor column", {
+  day <- as.Date(c("2026-02-01", NA, "2025-12-31"))
+  x <- Raven(
+    iso = c("2026-02-01", NA, " 2025-12-31 "),
+    uk = c("1/2/2026", NA, "31/12/2025"),
+    named = factor(c("1 Feb 2026", NA, "31 dec 2025"))
+  )
+  z <- r8set(
+    x,
+    calcs(
+      a = parse_date(iso),
+      b = parse_date(uk, date_format = "%d/%m/%Y"),
+      c = parse_date(named, date_format = "%d %b %Y")
+    ),
+    verbosity = 0L
+  )
+  for (n in c("a", "b", "c")) {
+    expect_equal(as.Date(z[[n]]), day)
+  }
+  y <- r8filter(x, rule(parse_date(iso) >= "2026-01-01"), verbosity = 0L)
+  expect_identical(y$iso, "2026-02-01")
+  e <- expect_error(
+    r8set(x, calcs(day = parse_date(uk))),
+    class = "r8_error_expression_no_value"
+  )
+  m <- conditionMessage(e)
+  expect_match(m, "a text that does not read as a date in row 1", fixed = TRUE)
+  expect_match(m, 'parse_date(x, date_format = "%d/%m/%Y")', fixed = TRUE)
+  expect_no_match(m, "31/12")
+  # The calls of R's function, and a format without its name.
+  expect_error(
+    calc(as.Date(uk, format = "%d/%m/%Y")),
+    'write `parse_date(uk, date_format = "%d/%m/%Y")`',
+    fixed = TRUE
+  )
+  expect_error(
+    rule(iso >= as.Date("2026-01-01")),
+    'write `"2026-01-01"`',
+    fixed = TRUE
+  )
+  expect_error(
+    calc(parse_date(uk, "%d/%m/%Y")),
+    "must be given by its name",
+    fixed = TRUE
+  )
+  refuses(
+    r8set(x, calcs(day = parse_date(uk, date_format = "%d/%m/%y"))),
+    "expression_problems"
+  )
+})
+
 test_that("r8filter() keeps the rows where a rule is true", {
   x <- visits()
   expect_identical(kept(x, rule(age >= 18)), c(2L, 5L))

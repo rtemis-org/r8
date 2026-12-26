@@ -84,7 +84,8 @@
 #' `is.finite()`, `coalesce()`, `length()`, `nchar()` or `n_chars()`,
 #' `contains()`, `starts_with()`, `ends_with()`, `matches()`,
 #' `trim()`, `to_lowercase()`, `to_uppercase()`, `replace()`, `replace_matches()`,
-#' `extract_match()`, `extract_part()`, `parse_double()`, `nrow()`, `ncol()`,
+#' `extract_match()`, `extract_part()`, `parse_double()`, `parse_date()`,
+#' `nrow()`, `ncol()`,
 #' `dim()`, `colnames()`, `rownames()`, `column_types()`, `levels()`,
 #' `abs()`, `sign()`, `sqrt()`, `log()`, `log10()`,
 #' `log2()`, `log1p()`, `exp()`, `floor()`, `ceiling()`, `trunc()`, `round()`,
@@ -121,8 +122,13 @@
 #' [r8read_table()] does: `"5.4"`, `"+5"`, `"007"`, and `"1e3"`, with or without spaces around it. A
 #' string that is not a number, such as `"<0.3"`, `"NA"`, `"1,5"`, or an empty one, is an error of
 #' its row, which counts the rows and shows no string; `if` gives such a string `NA`, as in
-#' `calc(if (crp == "NA") NA else parse_double(crp))`. These five stand in a filter and in
-#' [calc()], and a rule of a type refuses them.
+#' `calc(if (crp == "NA") NA else parse_double(crp))`. `parse_date(x)` reads dates written as
+#' `"2026-01-31"`, and `parse_date(x, date_format = "%d/%m/%Y")` those of another form: `%Y` is
+#' the year in four digits, `%m` the month in one or two, `%b` its short English name (`Jan`),
+#' `%B` its whole one, `%d` the day in one or two digits, and `%%` a percent sign. A format gives
+#' the year, the month, and the day once each. In `"%Y%m%d"`, without a text between them, the
+#' month and the day take two digits. A string that is not such a date is an error of its row.
+#' These six stand in a filter and in [calc()], and a rule of a type refuses them.
 #' `paste0()`, or `concat()`, joins strings, numbers, and dates, without anything between them.
 #'
 #' Rules follow the strict semantics of R8's rule language, which is the

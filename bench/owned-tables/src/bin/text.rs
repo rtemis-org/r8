@@ -115,6 +115,10 @@ fn operations(c: &str) -> Vec<(String, Expr)> {
             s().extract(lit("[0-9]+"), 0).str().len_chars(),
         ),
         (
+            format!("parse_double(extract_match({c}, \"[0-9]+\"))"),
+            s().extract(lit("[0-9]+"), 0).cast(DataType::Float64),
+        ),
+        (
             format!("n_chars(extract_part({c}, \" \", 2))"),
             s().split(lit(" ")).list().get(lit(1), true).str().len_chars(),
         ),
@@ -144,7 +148,7 @@ fn main() {
     let settings = Settings::default().with_threads(threads);
     for (c, column) in [("s", "text"), ("f", "factor")] {
         for (call, peer) in operations(c) {
-            let is_number = call.starts_with("n_chars");
+            let is_number = call.starts_with("n_chars") || call.starts_with("parse_double");
             let aggregate = if is_number { "mean" } else { "count" };
             let text = format!("{aggregate}({call})");
             let expr = parse(&text, ExprPlace::Calculation, &NoSession);

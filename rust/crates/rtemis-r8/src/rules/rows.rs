@@ -82,7 +82,7 @@ const EXACT_STATES: usize = 1 << 16;
 pub(super) const MISSING: u8 = 1;
 /// The cause of each state of a cell without a value: none for a cell with a
 /// value and for a missing one, and the cause of each error.
-pub(super) const CAUSES: [Option<Undefined>; 10] = [
+pub(super) const CAUSES: [Option<Undefined>; 11] = [
     None,
     None,
     Some(Undefined::DivisionByZero),
@@ -93,6 +93,7 @@ pub(super) const CAUSES: [Option<Undefined>; 10] = [
     Some(Undefined::NotWhole),
     Some(Undefined::NotNumber),
     Some(Undefined::EmptyText),
+    Some(Undefined::NotDate),
 ];
 const ZERO_STATE: u8 = 2;
 const ROOT_STATE: u8 = 3;
@@ -3431,8 +3432,25 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     _ => Err(RowsNotEvaluated::Internal(OperandFault::MemberOperand)),
                 }
             }
-            Op::Nchar => self.number_of_text(e, &one(0)?, n, |t| Ok(t.chars().count() as f64)),
-            Op::ParseDouble => self.number_of_text(e, &one(0)?, n, super::read_text::double),
+            Op::Nchar | Op::ParseDouble => {
+                let (x, states) = match op {
+                    Op::Nchar => {
+                        self.number_of_text(e, &one(0)?, n, |t| Ok(t.chars().count() as f64))?
+                    }
+                    _ => self.number_of_text(e, &one(0)?, n, super::read_text::double)?,
+                };
+                Ok(Block::Number(Numbers::Own(x), states))
+            }
+            Op::ParseDate => {
+                let format = match args.get(1) {
+                    Some(Expr::Lit(Scalar::DateFormat(format))) => Some(&**format),
+                    _ => None,
+                };
+                let day = |t: &str| super::read_text::date(t, format).map(f64::from);
+                let (days, states) = self.number_of_text(e, &one(0)?, n, day)?;
+                let days = days.into_iter().map(|day| day as i64).collect();
+                Ok(Block::Time(days, states, Instant::Date))
+            }
             Op::Trim | Op::ToLowercase | Op::ToUppercase => {
                 self.changed(e, Change::Of(op), one(0)?, None, n)
             }
@@ -3623,7 +3641,8 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         }
     }
 
-    /// The number that `f` gives for each string of the block `x`, or its error. The
+    /// The number that `f` gives for each string of the block `x`, or its error, with the
+    /// state of each row. The
     /// levels of a factor are read once for the evaluation.
     fn number_of_text<'e>(
         &'e self,
@@ -3631,7 +3650,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         x: &Block<'e, 'a>,
         n: usize,
         f: impl Fn(&str) -> Result<f64, Undefined>,
-    ) -> Result<Block<'e, 'a>, RowsNotEvaluated> {
+    ) -> Result<(Vec<f64>, States), RowsNotEvaluated> {
         let of = |t: &str| f(t).map_or_else(|cause| (f64::NAN, state_of_cause(cause)), |v| (v, 0));
         let mut out = vec![f64::NAN; n];
         let mut states: States = None;
@@ -3659,7 +3678,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 put(i, x.text(i).map_or_else(|state| (f64::NAN, state), of));
             }
         }
-        Ok(Block::Number(Numbers::Own(out), states))
+        Ok((out, states))
     }
 
     /// The strings that `change` gives for the block `x`, with the strings `to` of the

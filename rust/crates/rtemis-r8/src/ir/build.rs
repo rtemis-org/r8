@@ -599,11 +599,15 @@ impl Message for BuildError {
                 // it refuses; any other function takes no `na.rm`.
                 let na_rm_allowed = crate::rules::spelling::r_operator(function)
                     .is_some_and(crate::rules::spelling::is_na_rm_allowed);
-                let is_group = crate::rules::spelling::r_operator(function)
+                let is_named = crate::rules::spelling::r_operator(function)
                     .is_some_and(|op| is_named_argument(op, argument));
-                if is_group {
+                if is_named {
+                    let arguments = match argument.as_str() {
+                        "date_format" => "date_format = \"%d/%m/%Y\"",
+                        _ => "\"([0-9]+) mg\", group = 1",
+                    };
                     format!(
-                        "`{argument}` of `{function}()` must be given by its name, once, as in `{function}(x, \"([0-9]+) mg\", {argument} = 1)`."
+                        "`{argument}` of `{function}()` must be given by its name, once, as in `{function}(x, {arguments})`."
                     )
                 } else if function == "quantile" {
                     format!(
@@ -1453,6 +1457,7 @@ pub fn foreign_call(of: &str, args: Vec<(&str, Logic)>) -> Option<Logic> {
             ("fixed", Logic::Bool(true)) if op == O::Matches => op = O::Contains,
             ("fixed", Logic::Bool(true)) if op == O::ReplaceMatches => op = O::Replace,
             ("group", x) if op == O::ExtractMatch && operands.len() == 2 => operands.push(x),
+            ("format", x) if op == O::ParseDate && operands.len() == 1 => operands.push(x),
             _ => return None,
         }
     }
@@ -1466,6 +1471,15 @@ pub fn foreign_call(of: &str, args: Vec<(&str, Logic)>) -> Option<Logic> {
             return None;
         };
         *to = Logic::String(rtemis_r8_parser::foreign_replacement(of, text)?.into());
+    }
+    match (op, operands.as_slice()) {
+        // A date as every comparison and calculation takes it.
+        (O::ParseDate, [Logic::String(day)]) if crate::cell_text::date(day).is_some() => {
+            return operands.pop();
+        }
+        (O::ParseDate, [_, Logic::String(format)]) if format.contains('%') => {}
+        (O::ParseDate, [_, _]) => return None,
+        _ => {}
     }
     let counts = crate::rules::operand_counts(op)?;
     counts.contains(&operands.len()).then(|| call(op, operands))
@@ -1502,9 +1516,9 @@ pub fn unknown_function(
 }
 
 /// Whether every call of `op` writes its argument `name` by that name, after the
-/// others: `group` of `extract_match()`.
+/// others: `group` of `extract_match()`, and `date_format` of `parse_date()`.
 pub fn is_named_argument(op: super::Operator, name: &str) -> bool {
-    rtemis_r8_parser::named_argument(op) == Some(name)
+    rtemis_r8_parser::named_argument(op).is_some_and(|(own, _)| own == name)
 }
 
 /// The refusal of an argument of the call `function` of `op`, given without the name
@@ -1515,7 +1529,7 @@ pub fn argument_without_name(
     op: super::Operator,
     unnamed: usize,
 ) -> Option<BuildError> {
-    let argument = rtemis_r8_parser::named_argument(op).filter(|_| unnamed > 2)?;
+    let (argument, _) = rtemis_r8_parser::named_argument(op).filter(|of| unnamed > of.1)?;
     Some(BuildError::RuleArgument {
         rule_function: function.to_string(),
         argument: argument.to_string(),
