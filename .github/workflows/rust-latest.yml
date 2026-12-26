@@ -30,14 +30,14 @@ jobs:
     env:
       RUSTUP_TOOLCHAIN: ${{ matrix.toolchain }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
         with:
           ref: devel
       # extendr-ffi links against R, so R is present for the binding crate.
-      - uses: r-lib/actions/setup-r@v2
+      - uses: r-lib/actions/setup-r@1e03434f9fdf4224c0fdecbfa86c12cc9505979a  # v2.14.1
         with:
           r-version: release
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31  # master, 2026-12-10
         with:
           toolchain: ${{ matrix.toolchain }}
           targets: wasm32-unknown-emscripten

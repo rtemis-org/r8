@@ -269,9 +269,7 @@ impl Session {
     /// of the prompt where `topic` is empty, laid out for a terminal; the error is the sentence of a topic without
     /// help and its suggestion.
     pub fn help(&self, topic: &str) -> Result<HelpText, String> {
-        // `:help filter()` and `:help "filter"` ask for `filter`.
-        let topic = topic.trim().trim_end_matches("()");
-        let topic = topic.trim_matches(['"', '`']);
+        let topic = name_of(topic);
         if topic.is_empty() {
             return Ok(overview());
         }
@@ -348,6 +346,7 @@ impl Session {
         arguments.sort_by_key(|a| (a.name == "verbosity", a.is_by_name_alone));
         Some(FunctionHelp {
             function: about.name,
+            group: "Functions",
             about: about.does.into(),
             examples: &about.examples,
             more: about.more,
@@ -364,6 +363,8 @@ impl Session {
 pub struct FunctionHelp {
     /// The name of the function.
     pub function: &'static str,
+    /// The functions that it is listed with: "Functions of many rows".
+    pub group: &'static str,
     /// What the function does, after its name: "keeps the rows where a condition is
     /// true".
     pub about: String,
@@ -841,6 +842,13 @@ const COMMANDS: [(&str, &str); 13] = [
         "clears the line, or stops the statement that runs",
     ),
 ];
+
+/// `"filter()" -> "filter"`: the name in a topic, as `:help filter()` and `:help "filter"`
+/// ask for `filter`.
+pub(crate) fn name_of(topic: &str) -> &str {
+    let topic = topic.trim().trim_end_matches("()");
+    topic.trim_matches(['"', '`'])
+}
 
 fn overview() -> HelpText {
     let mut out = HelpText::default();

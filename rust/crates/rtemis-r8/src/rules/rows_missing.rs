@@ -147,11 +147,20 @@ impl RowsMissing {
     }
 
     /// The expression that is missing in the rows left out and in no other: the
-    /// column of a comparison of one column with a constant, and otherwise the
-    /// whole condition. `is.na()` of each column of a longer condition would also
-    /// hold in a row that another column decides.
+    /// column of a comparison of a column with a constant, or with an expression
+    /// that is missing in none of these rows by itself, such as `mean(bill_len)`,
+    /// and otherwise the whole condition. `is.na()` of each column of a longer
+    /// condition would also hold in a row that another column decides.
     fn tested(&self) -> &Logic {
         use Operator::{Ge, Gt, Le, Lt, StrictEq, StrictNe};
+        // A comparison is missing in each row where its column is, so the column
+        // that is missing in every row left out is missing in no other row.
+        let explains = |column: &Logic| match (column, &self.missing.columns[..]) {
+            (Logic::Path(path), [(name, n)]) => {
+                *n == self.missing.count && matches!(path.names(), [of] if **of == **name)
+            }
+            _ => false,
+        };
         match &self.condition {
             Logic::Call {
                 op: StrictEq | StrictNe | Lt | Le | Gt | Ge,
@@ -160,6 +169,7 @@ impl RowsMissing {
                 [column @ Logic::Path(_), x] | [x, column @ Logic::Path(_)] if x.is_constant() => {
                     column
                 }
+                [column, _] | [_, column] if explains(column) => column,
                 _ => &self.condition,
             },
             _ => &self.condition,
@@ -229,6 +239,31 @@ mod tests {
         let text = m.record(&Neutral).render(&Neutral);
         let kept = "with the condition `site.text` == \"north\" || is_missing(`site.text`);";
         assert!(text.contains(kept), "{text}");
+    }
+
+    #[test]
+    fn a_comparison_is_tested_by_the_one_column_that_is_missing_in_its_rows() {
+        let col = |name: &str| json!({"val": [name]});
+        let suggested = |condition, count, columns: &[(&str, u64)]| {
+            let m = message(condition, count, columns, ChosenFor::Result);
+            m.record(&Neutral).render(&Neutral)
+        };
+        // A mean that is present leaves the column alone to be missing.
+        let above = json!({">": [col("bill_len"), {"mean": [col("bill_len")]}]});
+        let text = suggested(above, 2, &[("bill_len", 2)]);
+        let kept = "`bill_len > mean(bill_len) || is_missing(bill_len)`";
+        let left = "`bill_len > mean(bill_len) && !is_missing(bill_len)`";
+        assert!(text.contains(kept) && text.contains(left), "{text}");
+        // Either side of a comparison of two columns.
+        let two = json!({"<": [col("a"), col("b")]});
+        for name in ["a", "b"] {
+            let text = suggested(two.clone(), 2, &[(name, 2)]);
+            let kept = format!("`a < b || is_missing({name})`");
+            assert!(text.contains(&kept), "{text}");
+        }
+        // Two columns share the rows, so neither tests all of them.
+        let text = suggested(two, 2, &[("a", 1), ("b", 1)]);
+        assert!(text.contains("`a < b || is_missing(a < b)`"), "{text}");
     }
 
     #[test]

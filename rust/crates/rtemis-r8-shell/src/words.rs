@@ -114,6 +114,7 @@ pub(crate) fn help_of(name: &str) -> Option<FunctionHelp> {
     let returns: Vec<_> = returns.into_iter().flatten().collect();
     Some(FunctionHelp {
         function: word.name,
+        group: group.heading,
         about: format!("gives {}", word.gives),
         examples: std::slice::from_ref(&word.example),
         more: None,
@@ -149,8 +150,6 @@ pub(crate) fn words() -> impl Iterator<Item = &'static Word> {
 /// Words that read alike.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Group {
-    // For a list of the words, by group.
-    #[expect(dead_code)]
     pub heading: &'static str,
     /// What all of them read or give.
     pub all: &'static str,
@@ -162,7 +161,7 @@ pub(crate) struct Group {
 /// The words, in the order in which the index lists them.
 pub(crate) const GROUPS: [Group; 3] = [
     Group {
-        heading: "Of many rows",
+        heading: "Functions of many rows",
         all: "It reads all rows, or those of each group of `by`.",
         missing: Some(
             "If one value is missing, the result is `missing`. \
@@ -171,13 +170,13 @@ pub(crate) const GROUPS: [Group; 3] = [
         words: &OF_MANY_ROWS,
     },
     Group {
-        heading: "Of each row",
+        heading: "Functions of each row",
         all: "It gives one value for each row.",
         missing: Some("Where it reads a missing value, it gives `missing`."),
         words: &OF_EACH_ROW,
     },
     Group {
-        heading: "Of several columns",
+        heading: "Functions of several columns",
         all: "It stands for a column in a calculation, or for names in `select()` and `drop()`.",
         missing: None,
         words: &[EACH],

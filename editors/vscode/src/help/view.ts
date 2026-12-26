@@ -15,6 +15,8 @@ type About = { name: string; about: string };
 export type Help = {
   /** Reads the list of functions again, from a server that has started or ended. */
   refresh: () => void;
+  /** Shows a page that the r8 of a terminal wrote. */
+  show: (html: string) => Promise<void>;
 };
 
 export function registerHelp(
@@ -42,10 +44,11 @@ export function registerHelp(
     vscode.window.registerTreeDataProvider(FUNCTIONS, functions),
     vscode.commands.registerCommand(OPEN, open),
   );
-  return functions;
+  return { refresh: () => functions.refresh(), show: (html) => page.show(html) };
 }
 
-/** What the server is asked for: the help of the function `named`, or else of the one at
+/** What the server is asked for: the help of the function `named`, the list of all where it
+ * is empty, or else of the one at
  * the cursor of a script. */
 function asked(client: LanguageClient, named: unknown): object | undefined {
   if (typeof named === "string") {
@@ -78,12 +81,12 @@ class HelpPage extends SidePage {
 
   protected fill(webview: vscode.Webview, place: Place): void {
     this.#place = place;
-    webview.options = { enableScripts: false, localResourceRoots: [] };
+    webview.options = { enableScripts: false, enableCommandUris: [OPEN], localResourceRoots: [] };
     webview.html = pageOf(this.#help, place);
   }
 }
 
-class Functions implements vscode.TreeDataProvider<About>, vscode.Disposable, Help {
+class Functions implements vscode.TreeDataProvider<About>, vscode.Disposable {
   readonly #client: () => LanguageClient | undefined;
   readonly #changed = new vscode.EventEmitter<void>();
   readonly onDidChangeTreeData = this.#changed.event;

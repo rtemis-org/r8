@@ -35,7 +35,7 @@ jobs:
     steps:
       # The whole history: the check of host wording compares each allowance
       # with every committed version of tools/host-wording-allow.tsv.
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
         with:
           fetch-depth: 0
       - name: Check that the R package and the crates share a major and minor version
@@ -57,16 +57,16 @@ jobs:
       # The tests check each condition that R8 signals (helper-conditions.R).
       R8_CHECK_CONDITIONS: "true"
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
       # R CMD check runs checkbashisms (from devscripts) on configure and cleanup.
       - name: Install checkbashisms
         run: sudo apt-get update && sudo apt-get install -y devscripts
-      - uses: r-lib/actions/setup-pandoc@v2
-      - uses: r-lib/actions/setup-r@v2
+      - uses: r-lib/actions/setup-pandoc@1e03434f9fdf4224c0fdecbfa86c12cc9505979a  # v2.14.1
+      - uses: r-lib/actions/setup-r@1e03434f9fdf4224c0fdecbfa86c12cc9505979a  # v2.14.1
         with:
           r-version: release
           use-public-rspm: true
-      - uses: r-lib/actions/setup-r-dependencies@v2
+      - uses: r-lib/actions/setup-r-dependencies@1e03434f9fdf4224c0fdecbfa86c12cc9505979a  # v2.14.1
         with:
           working-directory: r
           extra-packages: any::rcmdcheck
@@ -74,7 +74,7 @@ jobs:
           # Save dependencies even when a later check fails.
           cache: always
           cache-version: 1
-      - uses: r-lib/actions/check-r-package@v2
+      - uses: r-lib/actions/check-r-package@1e03434f9fdf4224c0fdecbfa86c12cc9505979a  # v2.14.1
         timeout-minutes: 20
         with:
           working-directory: r
@@ -111,11 +111,11 @@ jobs:
       run:
         working-directory: python
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
       - name: Install the toolchain of rust/rust-toolchain.toml
         working-directory: rust
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
           workspaces: python -> ../target/python
       - name: Install uv and just
@@ -140,18 +140,18 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
       - name: Install the toolchain of rust/rust-toolchain.toml
         working-directory: rust
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
           workspaces: rust
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: conformance-R
           path: target/conformance/R8
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: conformance-python
           path: target/conformance/python
@@ -186,26 +186,26 @@ jobs:
       # The tests compare file contents with literal line ends.
       - name: Keep the line ends of the repository
         run: git config --global core.autocrlf false
-      - uses: actions/checkout@v6
-      - uses: r-lib/actions/setup-pandoc@v2
-      - uses: r-lib/actions/setup-r@v2
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
+      - uses: r-lib/actions/setup-pandoc@1e03434f9fdf4224c0fdecbfa86c12cc9505979a  # v2.14.1
+      - uses: r-lib/actions/setup-r@1e03434f9fdf4224c0fdecbfa86c12cc9505979a  # v2.14.1
         with:
           r-version: ${{ matrix.r }}
           use-public-rspm: true
       # Rtools45 has GNU Binutils 2.43.1, and Rust needs 2.44 on Windows from
       # 1.101 (r/tools/msrv.R). An Rtools with 2.44 takes `stable` again.
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31  # master, 2026-12-10
         with:
           toolchain: ${{ runner.os == 'Windows' && '1.100.1' || 'stable' }}
           targets: ${{ runner.os == 'Windows' && 'x86_64-pc-windows-gnu' || '' }}
-      - uses: r-lib/actions/setup-r-dependencies@v2
+      - uses: r-lib/actions/setup-r-dependencies@1e03434f9fdf4224c0fdecbfa86c12cc9505979a  # v2.14.1
         with:
           working-directory: r
           extra-packages: any::rcmdcheck
           needs: check
           cache: always
           cache-version: 1
-      - uses: r-lib/actions/check-r-package@v2
+      - uses: r-lib/actions/check-r-package@1e03434f9fdf4224c0fdecbfa86c12cc9505979a  # v2.14.1
         with:
           working-directory: r
           upload-snapshots: true
@@ -222,9 +222,9 @@ jobs:
       run:
         working-directory: r/src/rust
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
       # extendr-ffi links against R, so R is present for the build.
-      - uses: r-lib/actions/setup-r@v2
+      - uses: r-lib/actions/setup-r@1e03434f9fdf4224c0fdecbfa86c12cc9505979a  # v2.14.1
         with:
           r-version: release
       # The lints use the toolchain of rust/rust-toolchain.toml, which the
@@ -234,7 +234,7 @@ jobs:
         run: |
           rustup toolchain install
           echo "RUSTUP_TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" >> "$GITHUB_ENV"
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
           workspaces: r/src/rust
       - run: cargo fmt --check
@@ -254,15 +254,15 @@ jobs:
       run:
         working-directory: r
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
       # The minimum version is the rustc entry of SystemRequirements in DESCRIPTION.
       - name: Read the minimum Rust version
         id: msrv
         run: echo "version=$(grep -oE 'rustc >= [0-9.]+' DESCRIPTION | awk '{print $3}')" >> "$GITHUB_OUTPUT"
-      - uses: r-lib/actions/setup-r@v2
+      - uses: r-lib/actions/setup-r@1e03434f9fdf4224c0fdecbfa86c12cc9505979a  # v2.14.1
         with:
           r-version: release
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31  # master, 2026-12-10
         with:
           toolchain: ${{ steps.msrv.outputs.version }}
       - name: Build and install the source package
@@ -303,14 +303,16 @@ jobs:
       R8_CRATES_PATH: ""
       R8_ORACLE: ""
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
       - name: Check that the tree is a release tree
         working-directory: "."
         run: bash tools/check-versions.sh --release
-      - uses: r-lib/actions/setup-r@v2
+      - uses: r-lib/actions/setup-r@1e03434f9fdf4224c0fdecbfa86c12cc9505979a  # v2.14.1
         with:
           r-version: release
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31  # master, 2026-12-10
+        with:
+          toolchain: stable
       - name: Build and install the source package
         run: |
           R CMD build --no-manual .

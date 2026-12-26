@@ -166,6 +166,11 @@
         "command": "r8.runCell",
         "key": "shift+enter",
         "when": "editorTextFocus && editorLangId == r8 && !notebookEditorFocused && isWorkspaceTrusted"
+      },
+      {
+        "command": "r8.openHelp",
+        "key": "shift+f1",
+        "when": "editorTextFocus && editorLangId == r8"
       }
     ],
     "menus": {

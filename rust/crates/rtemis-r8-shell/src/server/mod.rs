@@ -12,7 +12,7 @@ mod document;
 pub mod files;
 mod fixes;
 mod format;
-mod help;
+pub mod help;
 mod hints;
 mod outline;
 #[cfg(test)]
@@ -347,6 +347,10 @@ impl Server {
                             functions.map(|h| json!({"name": h.function, "about": h.about}));
                         let functions: Vec<_> = functions.collect();
                         return Response::new_ok(id, json!({"functions": functions}));
+                    }
+                    (Some(name), _) if name == "" => {
+                        let html = help::list(self.session.function_helps());
+                        return Response::new_ok(id, json!({"html": html}));
                     }
                     (Some(name), _) => name.as_str().and_then(|n| self.session.function_help(n)),
                     _ => match r.extract(HELP) {

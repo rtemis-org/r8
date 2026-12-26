@@ -25,12 +25,13 @@ use rtemis_r8::progress;
 use rtemis_r8::table::owned::{PageOptions, Settings};
 use rtemis_r8_lang::{SourceSpan, parse};
 use rtemis_r8_shell::{
-    Arrangement, Entry, Failure, Session, Sink, Table, Transcript, Value, call_fault_text,
-    document, message_text,
+    Arrangement, Entry, Failure, FunctionHelp, Session, Sink, Table, Transcript, Value,
+    call_fault_text, document, message_text,
 };
 use serde_json::{Value as Json, json};
 
 use crate::browser::Pages;
+use crate::server::help;
 use crate::{Terminal, print_message};
 
 /// The variables of the editor's address, and of the secret that it gave this terminal.
@@ -228,6 +229,17 @@ impl Channel {
             "r8/view",
             || json!({"input": input, "output": output, "text": text}),
         );
+    }
+
+    /// Asks the editor to show the page of `about` beside the script, and tells whether an
+    /// editor took it. The message holds the whole page, so that the editor asks no server.
+    pub fn help(&mut self, about: &FunctionHelp) -> bool {
+        let input = self.input;
+        self.send(
+            "r8/help",
+            || json!({"input": input, "html": help::page(about)}),
+        );
+        self.is_open()
     }
 
     /// Gives the editor `chart` to draw under `title`, or opens it in the browser where no
@@ -872,6 +884,28 @@ mod tests {
     }
 
     /// A chart goes to the editor where a statement prints it, and not where a name takes it.
+    #[test]
+    fn an_editor_shows_the_help_of_a_function_and_the_prompt_every_other_answer() {
+        let mut editor = Editor::new("help");
+        let mut stream = editor.connection();
+        for (input, text) in ["?read", ":help mean"].into_iter().enumerate() {
+            editor.enter(text);
+            let told = json!({"input": input + 1, "text": text});
+            assert_eq!(next(&mut stream), ("r8/input".to_string(), told));
+            let (method, told) = next(&mut stream);
+            assert_eq!((&*method, &told["input"]), ("r8/help", &json!(input + 1)));
+            let html = told["html"].as_str().expect("a page");
+            assert!(html.contains("<h1>"), "{html}");
+            assert_eq!(next(&mut stream).0, "r8/ready");
+        }
+        for (input, text) in ["?", "?fitler", "help(read)"].into_iter().enumerate() {
+            editor.enter(text);
+            assert!(statements(&mut stream, input + 3, text).is_empty());
+        }
+        let help = Session::new().function_help("read").expect("a help");
+        assert!(!Channel::to(None).help(&help));
+    }
+
     #[test]
     fn an_editor_draws_the_chart_that_a_statement_prints() {
         let mut editor = Editor::new("chart");
