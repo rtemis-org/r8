@@ -1,6 +1,8 @@
 //! What an editor shows beside a statement that is being written: its completions, the
 //! help of a function, and that of the arguments of a call.
 
+use std::ops::Range;
+
 use gen_lsp_types::{
     CompletionItem, CompletionItemKind, CompletionList, Hover, InsertTextFormat, MarkupContent,
     MarkupKind, ParameterInformation, Position, SignatureHelp, SignatureInformation, TextEdit,
@@ -9,6 +11,7 @@ use rtemis_r8_lang::SourceSpan;
 use rtemis_r8_shell::{CallHelp, Completion, FunctionHelp, Highlight, Session, highlight_tokens};
 
 use super::document::Document;
+use super::help;
 
 /// The statement of `document` at `position`, the byte of `position` in it, and the
 /// session that holds the names bound before it.
@@ -22,8 +25,8 @@ struct Written<'a> {
 fn written(document: &Document, position: Position, mut session: Session) -> Written<'_> {
     let offset = document.offset(position);
     let (at, before) = document.written_at(offset);
-    for s in before {
-        session.follow(s, document.text());
+    for followed in before {
+        session.hold(followed);
     }
     Written {
         at,
@@ -81,61 +84,85 @@ pub fn completions(
     }
 }
 
-/// The help of the function of the shell whose name stands at `position`.
-pub fn hover(document: &Document, position: Position) -> Option<Hover> {
+/// The help of the function of the shell whose name stands at `position`, or of the
+/// argument of a call whose name stands there; in HTML inside the Markdown where the
+/// editor `takes_html`.
+pub fn hover(document: &Document, position: Position, takes_html: bool) -> Option<Hover> {
     let offset = document.offset(position);
     let (at, _) = document.written_at(offset);
-    let mut start = at.start;
-    for (kind, part) in highlight_tokens(document.part(at)) {
-        let end = start + part.len() as u32;
-        if (start..end).contains(&offset) {
-            if kind != Highlight::Function {
-                return None;
-            }
-            let help = Session::following().function_help(part)?;
-            let contents = MarkupContent {
-                kind: MarkupKind::Markdown,
-                value: markdown(&help),
+    let text = document.part(at);
+    let mut start = 0;
+    let of = (offset - at.start) as usize;
+    let (kind, part) = highlight_tokens(text).into_iter().find(|(_, part)| {
+        let is_there = (start..start + part.len()).contains(&of);
+        if !is_there {
+            start += part.len();
+        }
+        is_there
+    })?;
+    let session = Session::following();
+    let (name, value) = match kind {
+        Highlight::Function => {
+            let help = session.function_help(part)?;
+            let value = match takes_html {
+                true => help::function_in_html(&help),
+                false => help::function_in_markdown(&help),
             };
-            return Some(Hover {
-                contents: contents.into(),
-                range: Some(document.range(SourceSpan { start, end })),
-            });
+            (start..start + part.len(), value)
         }
-        start = end;
-    }
-    None
+        Highlight::Plain => {
+            let name = named_at(text, of)?;
+            let call = session.call_help(text, name.end + text[name.end..].find('=')? + 1)?;
+            let help = session.function_help(&call.function)?;
+            let help = help
+                .arguments
+                .iter()
+                .find(|a| a.name == text[name.clone()])?;
+            let value = match takes_html {
+                true => help::argument_in_html(help),
+                false => help::argument_in_markdown(help),
+            };
+            (name, value)
+        }
+        _ => return None,
+    };
+    let range = document.range(SourceSpan {
+        start: at.start + name.start as u32,
+        end: at.start + name.end as u32,
+    });
+    let contents = MarkupContent {
+        kind: MarkupKind::Markdown,
+        value,
+    };
+    Some(Hover {
+        contents: contents.into(),
+        range: Some(range),
+    })
 }
 
-/// `help` in Markdown: its examples in blocks of code, and its arguments in lists.
-fn markdown(help: &FunctionHelp) -> String {
-    let code = |calls: &[&str]| format!("```r8\n{}\n```\n", calls.join("\n"));
-    let mut out = format!("**{}** {}.\n\n", help.function, escaped(help.about));
-    out += &code(help.examples);
-    if let Some((does, calls)) = help.more {
-        out += &format!("\n{}\n\n{}", escaped(does), code(calls));
-    }
-    for (heading, of) in help.arguments() {
-        out += &format!("\n**{heading}**\n\n");
-        for (name, takes) in of {
-            out += &format!("- `{name}`: {}\n", escaped(takes));
-        }
-    }
-    out
+/// The function whose name stands at `position`, or else that of the call around it.
+pub fn function_at(document: &Document, position: Position) -> Option<FunctionHelp> {
+    let offset = document.offset(position);
+    let (at, _) = document.written_at(offset);
+    let text = document.part(at);
+    let of = (offset - at.start) as usize;
+    let is_part = |c: char| c.is_alphanumeric() || c == '_';
+    let start = text[..of].trim_end_matches(is_part).len();
+    let end = text.len() - text[of..].trim_start_matches(is_part).len();
+    let session = Session::following();
+    session.function_help(&text[start..end]).or_else(|| {
+        let call = session.call_help(text, of)?;
+        session.function_help(&call.function)
+    })
 }
 
-/// `text` with the marks of Markdown escaped outside the code between its backticks.
-fn escaped(text: &str) -> String {
-    let mut is_code = false;
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        is_code ^= c == '`';
-        if !is_code && r"\*_[]<>".contains(c) {
-            out.push('\\');
-        }
-        out.push(c);
-    }
-    out
+/// The place in `text` of the name at the byte `at` that an `=` follows.
+fn named_at(text: &str, at: usize) -> Option<Range<usize>> {
+    let is_part = |c: char| c.is_alphanumeric() || c == '_';
+    let start = text[..at].trim_end_matches(is_part).len();
+    let end = text.len() - text[at..].trim_start_matches(is_part).len();
+    let rest = text[end..].trim_start().strip_prefix('=')?;
+    (start < end && !rest.starts_with('=')).then_some(start..end)
 }
 
 /// The function of the call around `position` and its arguments, with the one there

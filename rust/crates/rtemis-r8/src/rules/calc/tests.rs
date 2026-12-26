@@ -715,3 +715,60 @@ fn a_result_that_is_no_value_of_a_call_is_worded() {
         assert_eq!(given.to_string(), text);
     }
 }
+
+/// The refusal of a column outside an aggregate shows an aggregate that takes
+/// the column, for a column of each base type, and none where neither the mean
+/// nor the first cell is one.
+#[test]
+fn the_refusal_of_a_column_outside_an_aggregate_shows_one_that_takes_it() {
+    let types = [
+        (json!({"kind": "logical"}), Some("first(x)")),
+        (json!({"kind": "integer"}), Some("mean(x)")),
+        (json!({"kind": "position"}), None),
+        (json!({"kind": "double"}), Some("mean(x)")),
+        (json!({"kind": "character"}), Some("first(x)")),
+        (json!({"kind": "raw"}), None),
+        (json!({"kind": "date"}), Some("first(x)")),
+        (json!({"kind": "posixct", "zone": "UTC"}), Some("first(x)")),
+        (json!({"kind": "posixct_open"}), Some("first(x)")),
+        (json!({"kind": "civil_datetime"}), Some("first(x)")),
+        (
+            json!({"kind": "factor", "levels": ["a", "b"]}),
+            Some("first(x)"),
+        ),
+        (json!({"kind": "factor_open"}), Some("first(x)")),
+        (json!({"kind": "semi_structured"}), None),
+        (json!({"kind": "vec", "element": {"kind": "double"}}), None),
+    ];
+    let x = Logic::from_value(&json!({"val": ["x"]})).unwrap();
+    let mut wrong = Vec::new();
+    for (ty, example) in types {
+        for ty in [ty.clone(), json!({"kind": "option", "inner": ty})] {
+            let def: Result<TableDef, _> = crate::ir::json::test_support::from_value(
+                json!({"name": "T", "version": 1, "columns": [{"name": "x", "type": ty}]}),
+                &crate::rules::NoLookup,
+            );
+            let def = match def {
+                Ok(def) => def,
+                Err(e) => {
+                    wrong.push(format!("{ty}: {e:?}"));
+                    continue;
+                }
+            };
+            let columns = &def.columns[..];
+            let errors = compile_calc(&x, &columns, &NoTypes, true, None, None)
+                .err()
+                .unwrap();
+            let refusal = errors.iter().find(|e| e.code == "calc_summary").unwrap();
+            let want = match example {
+                Some(e) => format!("`x` must be inside an aggregate, such as `{e}`"),
+                None => "`x` must be inside an aggregate".to_string(),
+            };
+            let got = refusal.fault.first_sentence(&RSyntax);
+            if got != want {
+                wrong.push(format!("{ty}: {got}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

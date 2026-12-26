@@ -593,6 +593,11 @@ fn a_write_refuses_no_column_and_a_sensitive_one() {
         text.contains("The sensitive column `crp` must be left out"),
         "{text}"
     );
+    // A raven keeps the mark that the type of `x` states.
+    let (raven, _) = x.select(&["crp", "id"], &settings).unwrap();
+    assert!(raven.table_type().is_raven());
+    let e = write_table(&raven, &path, &o()).unwrap_err();
+    assert_eq!(e.code(), "columns_sensitive");
     let (rest, _) = x.drop(&["crp"], &settings).unwrap();
     let (none, _) = x.drop(&["id", "crp", "site"], &settings).unwrap();
     let e = write_table(&none, &path, &o()).unwrap_err();
@@ -660,6 +665,28 @@ fn a_descriptor_without_its_place_is_stated_with_what_stands_beside_the_cells() 
             .flatten()
             .all(|f| !f.file_name().to_string_lossy().ends_with(".tmp"))
     );
+}
+
+/// A write over a table file that its owner alone reads gives its new descriptor, which
+/// holds the levels of its factors, no other reader.
+#[cfg(unix)]
+#[test]
+fn a_new_descriptor_admits_the_readers_of_its_table_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = Dir::new("readers");
+    let path = dir.file("x.csv", "");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let mode = |p: &str| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    write_table(
+        &every_kind(),
+        &path,
+        &WriteTableOptions::default()
+            .overwrite(true)
+            .descriptor(true),
+    )
+    .unwrap();
+    let path = path.to_str().unwrap();
+    assert_eq!((mode(path), mode(&path_beside(path))), (0o600, 0o600));
 }
 
 /// A file that exists stays unless the call replaces it, and a descriptor of an

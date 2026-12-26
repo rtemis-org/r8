@@ -10,6 +10,9 @@ mod colors;
 mod document;
 mod files;
 mod fixes;
+mod format;
+mod help;
+mod hints;
 mod outline;
 #[cfg(test)]
 mod tests;
@@ -25,16 +28,21 @@ use gen_lsp_types::{
     CompletionParams, CompletionRequest, Diagnostic, DiagnosticSeverity,
     DidChangeTextDocumentNotification, DidChangeTextDocumentParams,
     DidCloseTextDocumentNotification, DidCloseTextDocumentParams, DidOpenTextDocumentNotification,
-    DidOpenTextDocumentParams, DocumentSymbolParams, DocumentSymbolRequest, HoverParams,
-    HoverRequest, InitializeParams, InitializeResult, Notification as _,
+    DidOpenTextDocumentParams, DocumentFormattingParams, DocumentFormattingRequest,
+    DocumentRangeFormattingParams, DocumentRangeFormattingRequest, DocumentSymbolParams,
+    DocumentSymbolRequest, HoverParams, HoverRequest, InitializeParams, InitializeResult,
+    InlayHintParams, InlayHintRefreshRequest, InlayHintRequest, Notification as _,
     PublishDiagnosticsNotification, PublishDiagnosticsParams, Request as _, SelectionRangeParams,
     SelectionRangeRequest, SemanticTokens, SemanticTokensOptions, SemanticTokensParams,
     SemanticTokensRequest, ServerCapabilities, ServerInfo, SignatureHelpOptions,
     SignatureHelpParams, SignatureHelpRequest, TextDocumentContentChangeEvent as Change,
-    TextDocumentIdentifier, TextDocumentSyncKind, Uri, WorkspaceFolders,
+    TextDocumentIdentifier, TextDocumentPositionParams, TextDocumentSyncKind, Uri,
+    WorkspaceFolders,
 };
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, RequestId, Response};
+use rtemis_r8::diagnostic::Severity;
 use rtemis_r8_shell::{Failure, Session, message_text};
+use serde_json::json;
 
 use self::document::Document;
 use self::files::{Reads, path_of};
@@ -72,6 +80,10 @@ struct Server {
     folders: Vec<PathBuf>,
     /// Whether the editor takes a completion that states where the cursor goes.
     takes_snippets: bool,
+    /// Whether the editor shows a help in HTML, with links to its commands.
+    takes_html: bool,
+    /// Whether the editor asks for the types beside the lines again when it is told to.
+    asks_again: bool,
 }
 
 impl Server {
@@ -83,6 +95,8 @@ impl Server {
             reads: None,
             folders: Vec::new(),
             takes_snippets: false,
+            takes_html: false,
+            asks_again: false,
         }
     }
 
@@ -117,7 +131,7 @@ impl Server {
                     Ended::Whole(()) => {}
                     ended => eprintln!("{}", fault(ended)),
                 },
-                // The server sends no request.
+                // The answer to the one request that the server sends, without content.
                 Message::Response(_) => {}
             }
         }
@@ -126,9 +140,9 @@ impl Server {
 
     /// The next message of the editor, `None` once it has gone. The errors of each
     /// document are sent again where the columns of a file have changed before it.
-    fn next(&self) -> Option<Message> {
+    fn next(&mut self) -> Option<Message> {
         loop {
-            let Some(reads) = self.reads.as_ref().filter(|r| r.is_busy()) else {
+            let Some(reads) = self.reads.clone().filter(Reads::is_busy) else {
                 return self.connection.receiver.recv().ok();
             };
             match self.connection.receiver.recv_timeout(BUSY) {
@@ -137,14 +151,28 @@ impl Server {
                 Err(_) => {}
             }
             if reads.take_change() {
-                for (uri, d) in &self.documents {
-                    self.publish_errors(uri, d);
-                }
+                self.follow_again();
             }
         }
     }
 
-    /// Takes what the editor states in the first request `r`: whether it takes snippets,
+    /// Follows each document again, with the columns that files have at the call, and
+    /// sends its errors. An editor that shows the types asks for them again.
+    fn follow_again(&mut self) {
+        let mut documents = std::mem::take(&mut self.documents);
+        for (uri, d) in &mut documents {
+            d.follow(self.session_of(uri));
+            self.publish_errors(uri, d);
+        }
+        self.documents = documents;
+        if self.asks_again {
+            let method = InlayHintRefreshRequest::METHOD.as_str().to_string();
+            self.send(Request::new("types".to_string().into(), method, ()));
+        }
+    }
+
+    /// Takes what the editor states in the first request `r`: whether it takes snippets
+    /// and asks for types again,
     /// whether the columns of files are read, and its folders.
     fn take_options(&mut self, r: &Request) {
         let Ok((_, p)) = r.clone().extract::<InitializeParams>("initialize") else {
@@ -153,9 +181,15 @@ impl Server {
         let documents = p.capabilities.text_document;
         let item = documents.and_then(|d| d.completion?.completion_item);
         self.takes_snippets = item.and_then(|i| i.snippet_support).unwrap_or(false);
+        let hints = p.capabilities.workspace.and_then(|w| w.inlay_hint);
+        self.asks_again = hints.and_then(|h| h.refresh_support).unwrap_or(false);
         let options = p.initialization_options;
-        let reads = options.and_then(|o| o.get("readColumns")?.as_bool());
-        self.reads = reads.unwrap_or(false).then(Reads::default);
+        let is_on = |name| {
+            let option = options.as_ref().and_then(|o| o.get(name)?.as_bool());
+            option.unwrap_or(false)
+        };
+        self.reads = is_on("readColumns").then(Reads::default);
+        self.takes_html = is_on("takesHtml");
         let folders = p.workspace_folders_initialize_params.workspace_folders;
         let folders = match folders {
             Some(WorkspaceFolders::WorkspaceFolderList(folders)) => folders,
@@ -193,6 +227,12 @@ impl Server {
         const HOVER: &str = HoverRequest::METHOD.as_str();
         const CALL: &str = SignatureHelpRequest::METHOD.as_str();
         const FIXES: &str = CodeActionRequest::METHOD.as_str();
+        const FORMAT: &str = DocumentFormattingRequest::METHOD.as_str();
+        const FORMAT_RANGE: &str = DocumentRangeFormattingRequest::METHOD.as_str();
+        const TYPES: &str = InlayHintRequest::METHOD.as_str();
+        // A request of r8's own: the names of the functions, or the page of the help of
+        // the one that `function` names or that stands at `position` in `textDocument`.
+        const HELP: &str = "r8/help";
         let id = r.id.clone();
         let open = |d: TextDocumentIdentifier| self.documents.get(&d.uri);
         let answer = match r.method.as_str() {
@@ -226,7 +266,8 @@ impl Server {
                 }),
             HOVER => r.extract(HOVER).map(|(id, p): (_, HoverParams)| {
                 let p = p.text_document_position_params;
-                let help = open(p.text_document).and_then(|d| writing::hover(d, p.position));
+                let help = open(p.text_document)
+                    .and_then(|d| writing::hover(d, p.position, self.takes_html));
                 Response::new_ok(id, help)
             }),
             CALL => r.extract(CALL).map(|(id, p): (_, SignatureHelpParams)| {
@@ -237,9 +278,46 @@ impl Server {
             FIXES => r.extract(FIXES).map(|(id, p): (_, CodeActionParams)| {
                 let uri = &p.text_document.uri;
                 let document = self.documents.get(uri);
-                let fixes = document.map(|d| fixes::fixes(d, self.failures(uri, d), &p));
+                let fixes = document.map(|d| fixes::fixes(d, d.failures(), &p));
                 Response::new_ok(id, fixes)
             }),
+            FORMAT => r
+                .extract(FORMAT)
+                .map(|(id, p): (_, DocumentFormattingParams)| {
+                    Response::new_ok(id, open(p.text_document).and_then(format::whole))
+                }),
+            FORMAT_RANGE => {
+                r.extract(FORMAT_RANGE)
+                    .map(|(id, p): (_, DocumentRangeFormattingParams)| {
+                        let edits = open(p.text_document).and_then(|d| format::part(d, p.range));
+                        Response::new_ok(id, edits)
+                    })
+            }
+            TYPES => r.extract(TYPES).map(|(id, p): (_, InlayHintParams)| {
+                Response::new_ok(id, open(p.text_document).map(|d| hints::hints(d, p.range)))
+            }),
+            HELP => {
+                let of = |name| r.params.get(name);
+                let help = match (of("function"), of("position")) {
+                    (None, None) => {
+                        let functions = self.session.function_helps();
+                        let functions =
+                            functions.map(|h| json!({"name": h.function, "about": h.about}));
+                        let functions: Vec<_> = functions.collect();
+                        return Response::new_ok(id, json!({"functions": functions}));
+                    }
+                    (Some(name), _) => name.as_str().and_then(|n| self.session.function_help(n)),
+                    _ => match r.extract(HELP) {
+                        Ok((_, p)) => {
+                            let p: TextDocumentPositionParams = p;
+                            open(p.text_document).and_then(|d| writing::function_at(d, p.position))
+                        }
+                        Err(e) => return refused(id, ErrorCode::InvalidParams, e.to_string()),
+                    },
+                };
+                let help = help.map(|h| json!({"name": h.function, "html": help::page(&h)}));
+                return Response::new_ok(id, help);
+            }
             other => {
                 let told = format!("r8 answers no request `{other}`.");
                 return refused(id, ErrorCode::MethodNotFound, told);
@@ -281,13 +359,13 @@ impl Server {
 
     /// Keeps `text` as that of the document `uri`, and sends its errors.
     fn read(&mut self, uri: Uri, version: i32, text: String) {
-        let document = Document::new(text, version);
+        let document = Document::new(text, version, self.session_of(&uri));
         self.publish_errors(&uri, &document);
         self.documents.insert(uri, document);
     }
 
     fn publish_errors(&self, uri: &Uri, document: &Document) {
-        let errors = self.failures(uri, document);
+        let errors = document.failures();
         let errors = errors.map(|f| diagnostic(document, f)).collect();
         self.publish(uri.clone(), Some(document.version()), errors);
     }
@@ -300,18 +378,6 @@ impl Server {
             diagnostics,
         };
         self.send(Notification::new(method, params));
-    }
-
-    /// The error of each statement of `document`, as far as the document tells: it is
-    /// that of a run of its file, which holds no name of the prompt.
-    fn failures<'a>(
-        &self,
-        uri: &Uri,
-        document: &'a Document,
-    ) -> impl Iterator<Item = Failure> + use<'a> {
-        let mut session = self.session_of(uri);
-        let statements = document.statements().iter();
-        statements.filter_map(move |s| session.follow(s, document.text()).failure)
     }
 
     fn send(&self, message: impl Into<Message>) {
@@ -353,10 +419,13 @@ fn initialized() -> InitializeResult {
                 ..CompletionOptions::default()
             }),
             hover_provider: Some(true.into()),
+            inlay_hint_provider: Some(true.into()),
             signature_help_provider: Some(SignatureHelpOptions {
                 trigger_characters: Some(["(", ","].map(String::from).into()),
                 ..SignatureHelpOptions::default()
             }),
+            document_formatting_provider: Some(true.into()),
+            document_range_formatting_provider: Some(true.into()),
             document_symbol_provider: Some(true.into()),
             selection_range_provider: Some(true.into()),
             ..ServerCapabilities::default()
@@ -372,7 +441,10 @@ fn initialized() -> InitializeResult {
 fn diagnostic(document: &Document, failure: Failure) -> Diagnostic {
     Diagnostic {
         range: document.range(failure.at),
-        severity: Some(DiagnosticSeverity::Error),
+        severity: Some(match failure.error.severity {
+            Severity::Error => DiagnosticSeverity::Error,
+            _ => DiagnosticSeverity::Warning,
+        }),
         code: Some(failure.error.code.as_str().into()),
         source: Some("r8".into()),
         message: told(failure).into(),

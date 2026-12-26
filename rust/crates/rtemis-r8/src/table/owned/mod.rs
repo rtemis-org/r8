@@ -39,11 +39,14 @@ mod file;
 mod host;
 mod join;
 mod names;
+mod page;
 mod pools;
 mod records;
 mod rename;
 mod reshape;
 mod results;
+#[cfg(test)]
+mod sensitive_tests;
 mod summarize;
 mod table;
 #[cfg(test)]
@@ -69,6 +72,7 @@ pub use error::Error;
 pub use error::TableError;
 pub(crate) use file::file_column;
 pub use names::ColumnNames;
+pub use page::{Cells, PageColumn, PageOptions, TablePage};
 pub use table::Table;
 pub use text::{TextBuilder, TextColumn};
 pub use view::OwnedView;

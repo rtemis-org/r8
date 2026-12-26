@@ -1,0 +1,522 @@
+//! The layout of a text of statements in r8's one style.
+//!
+//! The formatter reads the tokens of a text and the comments between them, and lays
+//! them out again: what fits in [`WIDTH`] characters stands on one line, and what does
+//! not takes one line for each of its parts. The tree decides only the
+//! brackets that take a comma after their last part: an expression takes none.
+
+use std::collections::HashSet;
+
+use rtemis_r8_parser::{Mode, Token, Tokens, infix_precedence};
+
+use crate::error::SyntaxError;
+use crate::parse::parse;
+use crate::tree::{Call, StatementKind, Value, ValueKind};
+
+/// The characters of a line at most, without the comment at its end.
+const WIDTH: usize = 80;
+
+/// The spaces of one step of the indentation.
+const STEP: usize = 2;
+
+/// `text -> text`: the statements of `text` in r8's one style, or the first refusal of
+/// a text that [`parse()`] does not read.
+///
+/// - A call or a list that fits in 80 characters stands on one line. Otherwise each part
+///   has its own line, with a comma after the last one where the grammar takes it.
+/// - `|>` ends its line, and each step of a pipeline has its own.
+/// - Each entry of braces, `{n: n()}`, has its own line. The braces of an `if` and of a
+///   rule hold one value, which stays on their line where it fits.
+/// - A long calculation goes on after its operators of the lowest precedence.
+/// - Numbers, strings, names, parentheses, and comments stay as written. A comment on a
+///   line of its own keeps its line, and one after code stays after the same token. One
+///   empty line between statements, or between the parts in a bracket, stays, and several
+///   become one.
+/// - The lines end as those of `text` do, and the last line has an end.
+///
+/// # Panics
+///
+/// Where the new text has other tokens or comments than `text`, or would be laid out in
+/// another way again: a fault of the formatter, whose text no caller may write.
+pub fn format(text: &str) -> Result<String, SyntaxError> {
+    let new = lay_out(text)?;
+    let is_faithful = contents(&new).ok() == contents(text).ok();
+    assert!(is_faithful, "the formatter changed the content of a text");
+    let again = lay_out(&new).ok();
+    assert!(again.as_ref() == Some(&new), "the formatter is not stable");
+    Ok(new)
+}
+
+/// A comment on a line of its own.
+struct Comment<'a> {
+    text: &'a str,
+    /// Whether an empty line stands before it.
+    is_apart: bool,
+}
+
+/// A token but for a comma and the end of a line, with the comments beside it.
+struct Part<'a> {
+    token: Token,
+    text: &'a str,
+    /// Whether it begins a statement.
+    is_first: bool,
+    /// Whether an empty line stands directly before it.
+    is_apart: bool,
+    /// The comments on the lines before it.
+    before: Vec<Comment<'a>>,
+    /// The comment after it on its line.
+    after: Option<&'a str>,
+    /// Whether a comma follows.
+    comma: bool,
+    /// The place of the closing half of an opening bracket, by the count of parts.
+    close: usize,
+    /// Whether it closes a bracket that takes a comma after its last part.
+    takes_comma: bool,
+    /// Whether it is a brace around one value, `rule { a > 1 }`, and not around names
+    /// with values, `{a: 1}`.
+    is_block: bool,
+}
+
+impl Part<'_> {
+    fn is_open(&self) -> bool {
+        ["(", "[", "{"].iter().any(|p| self.token.is(p))
+    }
+
+    fn is_close(&self) -> bool {
+        [")", "]", "}"].iter().any(|p| self.token.is(p))
+    }
+
+    /// Whether the token ends an operand, so that a `-` after it stands between two.
+    fn ends_operand(&self) -> bool {
+        match &self.token {
+            Token::Name(n) => !["if", "else", "in"].contains(&n.as_str()),
+            Token::Punctuation(_) => self.is_close(),
+            _ => true,
+        }
+    }
+}
+
+/// The parts of `text`, of which the last is its end.
+fn parts(text: &str) -> Result<Vec<Part<'_>>, SyntaxError> {
+    let script = parse(text)?;
+    let mut takes_comma = HashSet::new();
+    let mut firsts = HashSet::new();
+    for s in script.statements() {
+        firsts.insert(s.span().start);
+        if let StatementKind::Binding { value, .. } | StatementKind::Value(value) = s.kind() {
+            brackets_of(value, &mut takes_comma);
+        }
+    }
+    let mut tokens = Tokens::new(text, Mode::Statements)?;
+    let mut parts: Vec<Part> = Vec::new();
+    let mut open = Vec::new();
+    let mut before = Vec::new();
+    let mut is_apart = false;
+    let mut end = 0;
+    loop {
+        let (token, at) = tokens.next();
+        if token == Token::LineEnd {
+            continue;
+        }
+        // Between two tokens stand spaces, ends of lines, and comments alone.
+        let mut lines = text[end..at.start as usize].split('\n').peekable();
+        let mut is_same_line = end > 0;
+        while let Some(line) = lines.next() {
+            let comment = line.find('#').map(|n| line[n..].trim_end());
+            match (comment, parts.last_mut()) {
+                (Some(text), Some(last)) if is_same_line && last.after.is_none() => {
+                    last.after = Some(text);
+                }
+                (Some(text), _) => {
+                    before.push(Comment { text, is_apart });
+                    is_apart = false;
+                }
+                (None, _) => is_apart |= !is_same_line && lines.peek().is_some(),
+            }
+            is_same_line = false;
+        }
+        end = at.end as usize;
+        if token.is(",") {
+            parts.last_mut().expect("a comma follows a part").comma = true;
+            continue;
+        }
+        let count = parts.len();
+        let is_end = token == Token::End;
+        let mut part = Part {
+            token,
+            text: &text[at.start as usize..end],
+            is_first: firsts.contains(&at.start),
+            is_apart: std::mem::take(&mut is_apart),
+            before: std::mem::take(&mut before),
+            after: None,
+            comma: false,
+            close: count,
+            takes_comma: takes_comma.contains(&at.end),
+            is_block: false,
+        };
+        if part.is_open() {
+            let follows = |p: &Part| !p.comma && (p.ends_operand() || p.token.is("else"));
+            part.is_block =
+                part.token.is("{") && !part.is_first && parts.last().is_some_and(follows);
+            open.push(count);
+        } else if part.is_close() {
+            let opening: usize = open.pop().expect("the brackets of a script match");
+            parts[opening].close = count;
+            part.is_block = parts[opening].is_block;
+        }
+        parts.push(part);
+        if is_end {
+            return Ok(parts);
+        }
+    }
+}
+
+/// Adds to `ends` the end of each bracket of `value` that takes a comma after its last
+/// part. The brackets of a call with a namespace stay as written: a comma decides there
+/// whether the call is also an expression.
+fn brackets_of(value: &Value, ends: &mut HashSet<u32>) {
+    match value.kind() {
+        ValueKind::Call(call) => brackets_of_call(call, ends),
+        ValueKind::Pipeline { input, calls } => {
+            brackets_of(input, ends);
+            calls.iter().for_each(|c| brackets_of_call(c, ends));
+        }
+        ValueKind::List(items) => {
+            ends.insert(value.span().end);
+            items.iter().for_each(|v| brackets_of(v, ends));
+        }
+        ValueKind::Record(entries) => {
+            ends.insert(value.span().end);
+            entries.iter().for_each(|e| brackets_of(e.value(), ends));
+        }
+        ValueKind::Expression(_) | ValueKind::Rule(_) | ValueKind::Nothing => {}
+    }
+}
+
+fn brackets_of_call(call: &Call, ends: &mut HashSet<u32>) {
+    if call.namespace().is_none() {
+        ends.insert(call.span().end);
+        let values = call.arguments().iter().map(|a| a.value());
+        values.for_each(|v| brackets_of(v, ends));
+    }
+}
+
+/// The tokens and the comments of a text.
+#[derive(PartialEq)]
+struct Contents {
+    /// The tokens but for the comma after a last part, and `\n` before each statement.
+    tokens: Vec<String>,
+    /// The comments, each with the count of tokens before it, commas not counted.
+    comments: Vec<(usize, String)>,
+}
+
+fn contents(text: &str) -> Result<Contents, SyntaxError> {
+    let parts = parts(text)?;
+    let (mut tokens, mut comments) = (Vec::new(), Vec::new());
+    for (i, p) in parts.iter().enumerate() {
+        comments.extend(p.before.iter().map(|c| (i, c.text.to_string())));
+        comments.extend(p.after.map(|c| (i + 1, c.to_string())));
+        tokens.extend(p.is_first.then(|| "\n".to_string()));
+        tokens.push(p.text.to_string());
+        tokens.extend((p.comma && !parts[i + 1].is_close()).then(|| ",".to_string()));
+    }
+    Ok(Contents { tokens, comments })
+}
+
+/// The new text of `text`, before it is checked.
+fn lay_out(text: &str) -> Result<String, SyntaxError> {
+    let mut l = Layout {
+        parts: parts(text)?,
+        out: String::new(),
+        indent: 0,
+        is_new_line: true,
+        comment: None,
+    };
+    let last = l.parts.len() - 1;
+    let mut start = 0;
+    while start <= last {
+        let is_next = |i: &usize| *i == last || l.parts[*i].is_first;
+        let end = (start + 1..=last).find(is_next).unwrap_or(last + 1);
+        if start > 0 {
+            l.new_line(0);
+        }
+        l.begin(start, start > 0);
+        if start < last {
+            l.lay(start, end, 0, 0);
+        }
+        start = end;
+    }
+    let mut new = l.out.trim_end().to_string();
+    if !new.is_empty() {
+        new.push('\n');
+    }
+    if text.contains("\r\n") {
+        new = new.replace('\n', "\r\n");
+    }
+    Ok(new)
+}
+
+/// The new text as far as it is written.
+struct Layout<'a> {
+    parts: Vec<Part<'a>>,
+    out: String,
+    /// The indentation of the line, written with its first text.
+    indent: usize,
+    /// Whether the line holds no text.
+    is_new_line: bool,
+    /// The comment that ends the line, written before its end.
+    comment: Option<&'a str>,
+}
+
+impl Layout<'_> {
+    fn new_line(&mut self, indent: usize) {
+        if let Some(comment) = self.comment.take() {
+            self.out += "  ";
+            self.out += comment;
+        }
+        self.out.push('\n');
+        self.indent = indent;
+        self.is_new_line = true;
+    }
+
+    fn write(&mut self, text: &str) {
+        if self.is_new_line {
+            self.out += &" ".repeat(self.indent);
+        }
+        self.is_new_line = false;
+        self.out += text;
+    }
+
+    /// The characters of the line.
+    fn column(&self) -> usize {
+        match self.is_new_line {
+            true => self.indent,
+            false => self.out.chars().rev().take_while(|c| *c != '\n').count(),
+        }
+    }
+
+    /// Writes the comments before the part `i`, at the start of a line, and the empty
+    /// lines between them; the first empty line where `is_apart`.
+    fn begin(&mut self, i: usize, mut is_apart: bool) {
+        for c in std::mem::take(&mut self.parts[i].before) {
+            if c.is_apart && is_apart {
+                self.out.push('\n');
+            }
+            self.write(c.text);
+            self.new_line(self.indent);
+            is_apart = true;
+        }
+        if self.parts[i].is_apart && is_apart {
+            self.out.push('\n');
+        }
+    }
+
+    /// Goes to a new line, at `indent`, where a comment stands before the part `i`.
+    fn pass_comments(&mut self, i: usize, indent: usize) {
+        let is_commented = self.comment.is_some() || !self.parts[i].before.is_empty();
+        if is_commented && !self.is_new_line {
+            self.new_line(indent);
+        }
+        for c in std::mem::take(&mut self.parts[i].before) {
+            self.write(c.text);
+            self.new_line(self.indent);
+        }
+    }
+
+    /// Writes the part `i`, on a line at `indent` where a comment stands before it.
+    fn part(&mut self, i: usize, indent: usize) {
+        self.pass_comments(i, indent);
+        if !self.is_new_line && self.is_spaced(i) {
+            self.write(" ");
+        }
+        self.write(self.parts[i].text);
+        self.comment = self.parts[i].after;
+    }
+
+    /// Whether the part `i` is a `-` or a `!` before its one operand.
+    fn is_prefix(&self, i: usize) -> bool {
+        let is_after = |p: &Part| !p.comma && p.ends_operand();
+        let token = &self.parts[i].token;
+        token.is("!") || token.is("-") && (self.parts[i].is_first || !is_after(&self.parts[i - 1]))
+    }
+
+    /// Whether a space stands between the part `i` and the one before it on its line.
+    fn is_spaced(&self, i: usize) -> bool {
+        let (before, part) = (&self.parts[i - 1], &self.parts[i]);
+        let is_any = |t: &Token, of: &[&str]| of.iter().any(|p| t.is(p));
+        if part.is_close() {
+            return part.is_block;
+        }
+        if before.comma {
+            return true;
+        }
+        if before.is_open() {
+            return before.is_block;
+        }
+        let is_name = matches!(before.token, Token::Name(_)) && before.ends_operand();
+        let is_joined = is_any(&part.token, &[":", "::"])
+            || part.token.is(".") && before.ends_operand()
+            || part.token.is("(") && is_name;
+        !is_joined && !is_any(&before.token, &["@", ".", "::"]) && !self.is_prefix(i - 1)
+    }
+
+    /// The places from `start` to `end` outside the brackets among them.
+    fn outer(&self, start: usize, end: usize) -> impl Iterator<Item = usize> {
+        let next = |i: &usize| Some(self.parts[*i].close.max(*i) + 1);
+        std::iter::successors(Some(start), next).take_while(move |i| *i < end)
+    }
+
+    /// The parts from `start` to `end` on one line, where no comment stands between them
+    /// and no pipeline and no braces with entries are among them.
+    fn flat(&self, start: usize, end: usize) -> Option<String> {
+        let mut line = String::new();
+        for i in start..end {
+            let part = &self.parts[i];
+            if i > start && !part.before.is_empty() || i + 1 < end && part.after.is_some() {
+                return None;
+            }
+            let has_entries = part.token.is("{") && !part.is_block && part.close > i + 1;
+            if has_entries || part.token.is("|>") {
+                return None;
+            }
+            if i > start && self.is_spaced(i) {
+                line.push(' ');
+            }
+            line += part.text;
+            if part.comma && i + 1 < end && !self.parts[i + 1].takes_comma {
+                line.push(',');
+            }
+        }
+        Some(line)
+    }
+
+    /// Writes the parts from `start` to `end`, a whole value, from a line at `indent`,
+    /// where `tail` characters follow on the last line.
+    fn lay(&mut self, start: usize, end: usize, indent: usize, tail: usize) {
+        let next = indent + STEP;
+        self.pass_comments(start, next);
+        let space = usize::from(!self.is_new_line && self.is_spaced(start));
+        if let Some(line) = self.flat(start, end)
+            && self.column() + space + line.chars().count() + tail <= WIDTH
+        {
+            self.write(&" ".repeat(space));
+            self.write(&line);
+            self.comment = self.parts[end - 1].after;
+            return;
+        }
+        // A name before its value.
+        if start + 2 < end && ["=", ":"].iter().any(|p| self.parts[start + 1].token.is(p)) {
+            self.part(start, next);
+            self.part(start + 1, next);
+            return self.lay(start + 2, end, indent, tail);
+        }
+        let of = |test: &dyn Fn(usize) -> bool| -> Vec<usize> {
+            self.outer(start, end).filter(|i| test(*i)).collect()
+        };
+        let pipes = of(&|i| self.parts[i].token.is("|>"));
+        if !pipes.is_empty() {
+            return self.lay_between(&pipes, start, end, indent, tail);
+        }
+        if self.parts[start].token.is("if") {
+            let braces = of(&|i| self.parts[i].is_block);
+            return self.lay_branches(&braces, start, indent);
+        }
+        let precedence = |i: usize| match self.is_prefix(i) {
+            true => None,
+            false => infix_precedence(&self.parts[i].token),
+        };
+        if let Some(lowest) = self.outer(start, end).filter_map(precedence).min() {
+            let operators = of(&|i| precedence(i) == Some(lowest));
+            return self.lay_between(&operators, start, end, indent, tail);
+        }
+        let mut i = start;
+        while i < end {
+            let close = self.parts[i].close;
+            if self.parts[i].is_open() {
+                self.lay_bracket(i, close, indent);
+            } else {
+                self.part(i, next);
+            }
+            i = close + 1;
+        }
+    }
+
+    /// Writes the values from `start` to `end` that the parts at `between` divide, each
+    /// of these at the end of a line.
+    fn lay_between(
+        &mut self,
+        between: &[usize],
+        start: usize,
+        end: usize,
+        indent: usize,
+        tail: usize,
+    ) {
+        let next = indent + STEP;
+        let (mut from, mut at) = (start, indent);
+        for &i in between {
+            self.lay(from, i, at, 1 + self.parts[i].text.len());
+            self.part(i, next);
+            from = i + 1;
+            // `site in [` opens a list on the line of its operator.
+            if !self.parts[from].token.is("[") || self.parts[i].token.is("|>") {
+                self.new_line(next);
+                at = next;
+            }
+        }
+        self.lay(from, end, at, tail);
+    }
+
+    /// Writes the branches of an `if` from `start`, the value of each on its own line
+    /// between its braces, which are at `braces`.
+    fn lay_branches(&mut self, braces: &[usize], start: usize, indent: usize) {
+        let next = indent + STEP;
+        let mut from = start;
+        for &open in braces {
+            // `if`, `else`, or `else if`, and a condition.
+            while from < open && ["if", "else"].iter().any(|p| self.parts[from].token.is(p)) {
+                self.part(from, next);
+                from += 1;
+            }
+            if from < open {
+                self.lay(from, open, indent, 2);
+            }
+            let close = self.parts[open].close;
+            self.lay_bracket(open, close, indent);
+            from = close + 1;
+        }
+    }
+
+    /// Writes the bracket from `open` to `close`, each of its parts on its own line.
+    fn lay_bracket(&mut self, open: usize, close: usize, indent: usize) {
+        let next = indent + STEP;
+        self.part(open, next);
+        let takes_comma = self.parts[close].takes_comma;
+        let mut start = open + 1;
+        while start < close {
+            let last = {
+                let mut places = self.outer(start, close).map(|i| self.parts[i].close);
+                places.find(|i| self.parts[*i].comma)
+            };
+            let end = last.unwrap_or(close - 1) + 1;
+            self.new_line(next);
+            self.begin(start, start > open + 1);
+            self.lay(start, end, next, 1);
+            if takes_comma || self.parts[end - 1].comma {
+                self.write(",");
+            }
+            start = end;
+        }
+        if !self.parts[close].before.is_empty() {
+            self.new_line(next);
+            self.parts[close].is_apart = false;
+            self.begin(close, close > open + 1);
+        }
+        // The comments before it have ended their line.
+        match self.is_new_line {
+            true => self.indent = indent,
+            false => self.new_line(indent),
+        }
+        self.write(self.parts[close].text);
+        self.comment = self.parts[close].after;
+    }
+}

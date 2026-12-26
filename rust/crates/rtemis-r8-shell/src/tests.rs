@@ -11,14 +11,15 @@ use std::sync::Arc;
 
 use rtemis_r8::ir::ParamDef;
 use rtemis_r8::name::QualifiedName;
-use rtemis_r8_lang::SourceSpan;
+use rtemis_r8_lang::{SourceSpan, format};
 
 use crate::call::Takes;
 use crate::files::is_carried;
 use crate::help::examples;
 use crate::session::SYNTAX;
 use crate::{
-    FileRead, KnownFiles, Output, Session, Table, Transcript, Value, files_beside, message_text,
+    FileColumns, FileRead, KnownFiles, Output, Session, Transcript, Value, editing, files_beside,
+    message_text,
 };
 
 /// The files of the current directory, which a followed text knows at once.
@@ -30,7 +31,7 @@ impl KnownFiles for Files {
         Path::new("")
     }
 
-    fn columns(&self, read: &FileRead) -> Option<Table> {
+    fn columns(&self, read: &FileRead) -> Option<FileColumns> {
         read.columns(64 * 1024)
     }
 
@@ -66,10 +67,11 @@ fn replayed(text: &str, session: &mut Session, followed: &mut (usize, usize)) ->
         let mut printed = Transcript::default();
         let ran = session.run(&typed, &mut printed);
         let statements = rtemis_r8_lang::statements(&typed);
-        if let Some(f) = statements
-            .iter()
-            .find_map(|s| follow.follow(s, &typed).failure)
-        {
+        let of = statements.iter().map(|s| follow.follow(s, &typed));
+        let of: Vec<_> = of.collect();
+        // No session holds a mistake that runs.
+        assert!(of.iter().all(|f| f.warnings.is_empty()), "{typed}");
+        if let Some(f) = of.into_iter().find_map(|f| f.failure) {
             let Err(run) = &ran else {
                 panic!("{typed}\n{}", f.error.headline);
             };
@@ -314,4 +316,74 @@ fn a_replay_replaces_the_output_alone() {
     let found = replayed(text, &mut Session::new(), &mut (0, 0));
     let expected = "About.\n\nr8> a = [1,\n  > 2]\na: 2 values\nr8> a\n[1, 2]\nr8> # b\n";
     assert_eq!(found, expected);
+}
+
+/// `text` with its lines joined, as it is typed at the prompt.
+fn on_one_line(text: &str) -> String {
+    let join = |mut out: String, line: &str| {
+        let is_last = line.starts_with([')', ']', '}']);
+        out.truncate(out.trim_end_matches(|c| is_last && c == ',').len());
+        let is_apart = !is_last && !out.is_empty() && !out.ends_with(['(', '[', '{']);
+        out + if is_apart { " " } else { "" } + line
+    };
+    text.lines().map(str::trim).fold(String::new(), join)
+}
+
+/// The script of the extension's page is laid out in r8's one style. The examples of
+/// the help are lines to type at the prompt, with the spaces of that style, and have no
+/// warning.
+#[test]
+fn the_examples_are_formatted() {
+    for example in examples() {
+        assert_eq!(on_one_line(&format(example).expect(example)), example);
+        let s = &rtemis_r8_lang::statements(example)[0];
+        let warnings = Session::following().follow(s, example).warnings;
+        assert!(warnings.is_empty(), "{example}");
+    }
+    let page = include_str!("../../../../editors/vscode/README.md");
+    let mut scripts = page.split("```\n").filter(|t| t.starts_with("# %%"));
+    let script = scripts.next().expect("a script");
+    assert_eq!(format(script).as_deref(), Ok(script));
+}
+
+/// The key Enter and the closing brackets of the prompt indent as the formatter does.
+#[test]
+fn the_prompt_indents_as_the_formatter() {
+    let laid_out = "\
+high = labs |>
+  filter(
+    crp > @cutoff && age >= 18 && is_fasting && !is_missing(the_last_visit) ||
+      site == \"Oslo\",
+  ) |>
+  set(
+    {
+      group: if age >= 65 {
+        \"older\"
+      } else {
+        \"younger, or without a date of birth in the table of the visits\"
+      },
+      middle: mean(
+        crp_at_the_first_visit_of_the_patient,
+        crp_at_the_second_visit_of_the_patient
+      ),
+    },
+    unit = {
+      crp: \"mg/L\",
+    },
+  )
+is_high = crp_at_the_first_visit_of_the_patient > 10 &&
+  crp_at_the_second_visit_of_the_patient > 10
+";
+    assert_eq!(format(laid_out).as_deref(), Ok(laid_out));
+    let mut typed = String::new();
+    for line in laid_out.split_inclusive('\n') {
+        let words = line.trim();
+        if words.starts_with([')', ']', '}']) {
+            let step = editing::step_of_closer(&typed, typed.len());
+            typed.truncate(typed.len() - step);
+        }
+        typed += words;
+        typed += &editing::new_line(&typed, typed.len()).0;
+    }
+    assert_eq!(typed, laid_out);
 }

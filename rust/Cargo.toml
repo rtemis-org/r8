@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/rtemis-r8", "crates/rtemis-r8-parser", "crates/rtemis-r8-macros", "crates/rtemis-r8-api", "crates/rtemis-r8-abi-check", "crates/rtemis-r8-tests", "crates/rtemis-r8-io", "crates/rtemis-r8-lang", "crates/rtemis-r8-shell"]
+members = ["crates/rtemis-r8", "crates/rtemis-r8-parser", "crates/rtemis-r8-macros", "crates/rtemis-r8-api", "crates/rtemis-r8-abi-check", "crates/rtemis-r8-tests", "crates/rtemis-r8-io", "crates/rtemis-r8-lang", "crates/rtemis-r8-shell", "crates/rtemis-r8-web"]
 resolver = "3"
 
 # A test's panic names its line; full debug information would keep, on macOS,

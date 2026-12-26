@@ -5,12 +5,13 @@
 //! against rules, and [`check_table`] against the columns and the rules of a
 //! type; a rule is read where the columns it names read, whatever their cells.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use crate::access::{Access, Form};
+use crate::access::{Access, Form, Table};
 use crate::ir::notation::notation;
 use crate::ir::{Column, ColumnDef, RuleDef};
 use crate::message::{group_digits, pluralize};
+use crate::metadata::TableMetadata;
 use crate::problem::{Segment, Syntax};
 use crate::rules::Shown;
 use crate::rules::fault::{Part, name, phrase};
@@ -304,21 +305,43 @@ fn value_message(e: &ValueError, s: &dyn Syntax) -> String {
     }
 }
 
-/// `(own, column) -> bool`: whether a report withholds the cells of the column of
-/// the name: `own` holds the declared columns of the type that the table is a
-/// value of, none for a table of no type, and is `None` where that type's
-/// declaration is not found, so that every column is withheld.
-fn withheld(own: Option<&[ColumnDef]>, column: &str) -> bool {
-    own.is_none_or(|own| {
-        own.iter()
-            .any(|c| c.field.sensitive && c.field.name.as_str() == column)
-    })
+/// The columns whose cells a report withholds.
+struct Withheld<'a> {
+    /// The declared columns of the type that the table is a value of, none for a table of
+    /// no type; `None` where that type's declaration is not found, so that every column is
+    /// withheld.
+    own: Option<&'a [ColumnDef]>,
+    /// The columns that the table's metadata marks sensitive.
+    marked: HashSet<&'a str>,
+}
+
+impl<'a> Withheld<'a> {
+    fn of<A>(
+        own: Option<&'a [ColumnDef]>,
+        table: &'a Table<'_, A>,
+        meta: &TableMetadata,
+    ) -> Withheld<'a> {
+        let names = table.columns.iter().enumerate();
+        let marked = names.filter(|(i, _)| meta.is_sensitive(*i));
+        Withheld {
+            own,
+            marked: marked.map(|(_, (name, _))| name.as_ref()).collect(),
+        }
+    }
+
+    fn has(&self, column: &str) -> bool {
+        self.marked.contains(column)
+            || self.own.is_none_or(|own| {
+                own.iter()
+                    .any(|c| c.field.sensitive && c.field.name.as_str() == column)
+            })
+    }
 }
 
 /// The rows of `table` held against `rules`, with at most `limit` problems for
 /// each: the number of rows, and a line for each rule. The cells of the columns
-/// that the table's own type marks `sensitive`, `own`, are withheld
-/// (`withheld()`).
+/// that the table's own type, `own`, or its metadata marks sensitive are
+/// withheld.
 pub fn check_rules<'a, A: Access<'a>>(
     table: A,
     own: Option<&[ColumnDef]>,
@@ -329,12 +352,13 @@ pub fn check_rules<'a, A: Access<'a>>(
     let t = table.table::<ColumnDef>(&[], true)?;
     let meta = table.table_metadata::<ColumnDef>(&[], &t)?;
     let held = Held::<A, ColumnDef>::new(&[], table, &t, &meta);
+    let withheld = Withheld::of(own, &t, &meta);
     let lines = rules
         .iter()
         .enumerate()
         .map(|(i, r)| {
             let rule = RowRule::report(r, &held, lookup);
-            rule_line(i, rule, table, own, t.rows, limit)
+            rule_line(i, rule, table, &withheld, t.rows, limit)
         })
         .collect();
     Ok((t.rows, lines))
@@ -346,7 +370,7 @@ pub fn check_rules<'a, A: Access<'a>>(
 /// and for each rule. `unit_of` gives the unit of a column of `table` by its
 /// name, which is held against the declared one
 /// ([`crate::metadata::unit_problem`]). The cells of the columns that `columns` or
-/// the table's own type, `own`, marks `sensitive` are withheld (`withheld()`).
+/// the table's own type, `own`, or its metadata marks sensitive are withheld.
 #[allow(
     clippy::too_many_arguments,
     reason = "the parts of a table type and of its value, which a host holds apart"
@@ -362,6 +386,8 @@ pub fn check_table<'a, A: Access<'a>, C: Column>(
     limit: usize,
 ) -> Result<(u64, Vec<Line>), Form> {
     let t = table.table(columns, open)?;
+    let meta = table.table_metadata(columns, &t)?;
+    let withheld = Withheld::of(own, &t, &meta);
     let mut cache = RuleCache::new();
     let mut lines = Vec::new();
     // Whether each column reads.
@@ -409,7 +435,7 @@ pub fn check_table<'a, A: Access<'a>, C: Column>(
                     &mut cache,
                     limit,
                     Options {
-                        sensitive: f.sensitive || withheld(own, name),
+                        sensitive: f.sensitive || withheld.has(name),
                         ..Options::default()
                     },
                 );
@@ -435,7 +461,6 @@ pub fn check_table<'a, A: Access<'a>, C: Column>(
         }
         lines.push(line);
     }
-    let meta = table.table_metadata(columns, &t)?;
     for (i, (k, cells)) in t.columns.iter().enumerate() {
         if columns.iter().any(|c| c.field().name.as_str() == &**k) {
             continue;
@@ -492,7 +517,7 @@ pub fn check_table<'a, A: Access<'a>, C: Column>(
                 None => Ok(rule),
             }
         });
-        lines.push(rule_line(i, rule, table, own, t.rows, limit));
+        lines.push(rule_line(i, rule, table, &withheld, t.rows, limit));
     }
     Ok((t.rows, lines))
 }
@@ -501,7 +526,7 @@ fn rule_line<'a, A: Access<'a>>(
     index: usize,
     rule: Result<RowRule, Vec<RuleError>>,
     table: A,
-    own: Option<&[ColumnDef]>,
+    withheld: &Withheld<'_>,
     rows: u64,
     limit: usize,
 ) -> Line {
@@ -513,7 +538,7 @@ fn rule_line<'a, A: Access<'a>>(
     };
     let rule = match rule {
         Ok(mut rule) => {
-            rule.withhold(|column| withheld(own, column));
+            rule.withhold(|column| withheld.has(column));
             rule
         }
         Err(errors) => {
@@ -561,6 +586,8 @@ fn rule_line<'a, A: Access<'a>>(
 pub struct Count {
     /// The rule's ID, or the column.
     pub rule: String,
+    /// What it requires ([`LineText::requirement`]).
+    pub requirement: String,
     /// The rows read: 0 where it was not read.
     pub checked: u64,
     /// The rows that do not satisfy it.
@@ -576,10 +603,47 @@ pub struct Count {
 pub struct Listed {
     /// The rule's ID, or the column.
     pub rule: String,
+    /// The columns read ([`ProblemText::columns`]).
+    pub columns: String,
+    /// The code ([`ProblemText::code`]).
+    pub code: String,
     /// What was found.
     pub message: String,
     /// The row, from 1.
     pub row: Option<u64>,
+}
+
+/// Whether a problem of the columns `columns` and the code `code`, as a report
+/// holds them ([`ProblemText`]), is a rule's, not a column's: a problem of a
+/// column names it, and one of a rule has a code of its own or, where the rule
+/// was not read, names no column.
+pub fn is_of_rule(columns: &str, code: &str) -> bool {
+    columns.is_empty() || matches!(code, "rule_violation" | "rule_error")
+}
+
+/// The problems of each line of `rules`, in the order of `problems`. A rule may
+/// have the name of a column: its line follows the column's and has a
+/// requirement. Several columns of one name are columns that the type does not
+/// declare, whose lines have none.
+fn problems_of<'p>(rules: &[Count], problems: &'p [Listed]) -> Vec<Vec<&'p Listed>> {
+    let mut named: HashMap<&str, Vec<&'p Listed>> = HashMap::new();
+    for p in problems {
+        named.entry(&p.rule).or_default().push(p);
+    }
+    let mut lines: HashMap<&str, usize> = HashMap::new();
+    for r in rules {
+        *lines.entry(&r.rule).or_default() += 1;
+    }
+    let mut met: HashSet<&str> = HashSet::new();
+    let of = |r: &Count, follows: bool| {
+        let mut own = named.get(r.rule.as_str()).cloned().unwrap_or_default();
+        if lines[r.rule.as_str()] > 1 {
+            let is_rule = follows && !r.requirement.is_empty();
+            own.retain(|p| is_of_rule(&p.columns, &p.code) == is_rule);
+        }
+        own
+    };
+    rules.iter().map(|r| of(r, !met.insert(&r.rule))).collect()
 }
 
 /// Where a reader finds the problems of a report that [`summary_lines`] words.
@@ -624,18 +688,18 @@ pub fn summary_lines(
     s: &dyn Syntax,
 ) -> Vec<String> {
     let n = rules.len();
+    let own = problems_of(rules, problems);
     let unread: Vec<bool> = rules
         .iter()
-        .map(|r| r.checked == 0 && problems.iter().any(|p| p.rule == r.rule))
+        .zip(&own)
+        .map(|(r, own)| r.checked == 0 && !own.is_empty())
         .collect();
     // A problem of the column as a whole, such as its unit, beside cells that
     // each hold.
     let whole: Vec<bool> = rules
         .iter()
-        .map(|r| {
-            (r.checked > 0 && r.failed == 0 && r.errors == 0)
-                && problems.iter().any(|p| p.rule == r.rule)
-        })
+        .zip(&own)
+        .map(|(r, own)| r.checked > 0 && r.failed == 0 && r.errors == 0 && !own.is_empty())
         .collect();
     let holds: Vec<bool> = rules
         .iter()
@@ -685,7 +749,7 @@ pub fn summary_lines(
     };
     let status = |k: usize| -> String {
         let r = &rules[k];
-        let at: Vec<&Listed> = problems.iter().filter(|p| p.rule == r.rule).collect();
+        let at = &own[k];
         let first = at.first().map_or("", |p| p.message.as_str());
         if unread[k] {
             return format!("is not checked: {first}");
@@ -839,6 +903,7 @@ mod summary_tests {
             rule: rule.into(),
             message: message.into(),
             row,
+            ..Listed::default()
         }
     }
 
@@ -871,6 +936,55 @@ mod summary_tests {
         }
     }
 
+    /// A rule that has the name of a column has its own problems and status.
+    #[test]
+    fn a_rule_named_as_a_column_has_its_own_problems() {
+        let rule = |checked, failed| Count {
+            requirement: "z > 1".into(),
+            checked,
+            ..count("z", failed)
+        };
+        let of = |columns: &str, code: &str, row| Listed {
+            columns: columns.into(),
+            code: code.into(),
+            ..listed("z", code, row)
+        };
+        let lines = |rules: &[Count], problems: &[Listed]| {
+            printed(10, Some("T"), rules, problems)[1..=rules.len()].join("\n")
+        };
+        let high = || of("z", "above_max", Some(1));
+        assert_eq!(
+            lines(&[rule(10, 1), rule(10, 0)], &[high()]),
+            "  z  1 row fails (row 1)\n  z  holds"
+        );
+        assert_eq!(
+            lines(
+                &[rule(10, 1), rule(10, 1)],
+                &[high(), of("z", "rule_violation", Some(4))]
+            ),
+            "  z  1 row fails (row 1)\n  z  1 row fails (row 4)"
+        );
+        // `column_type` is a code of a column, and of a rule that reads one
+        // whose cells do not read, which names no column.
+        assert_eq!(
+            lines(
+                &[rule(0, 0), rule(0, 0)],
+                &[of("z", "type_mismatch", None), of("", "column_type", None)]
+            ),
+            "  z  is not checked: type_mismatch\n  z  is not checked: column_type"
+        );
+        // Two columns `z` that the type does not declare, and the rule.
+        let column = || Count {
+            requirement: String::new(),
+            ..rule(0, 0)
+        };
+        let unknown = || of("z", "unknown_column", None);
+        assert_eq!(
+            lines(&[column(), column(), rule(10, 0)], &[unknown(), unknown()]),
+            "  z  is not checked: unknown_column\n  z  is not checked: unknown_column\n  z  holds"
+        );
+    }
+
     /// A rule over whole columns is checked once, so its line states no row.
     #[test]
     fn a_rule_over_whole_columns_states_no_row() {
@@ -881,6 +995,7 @@ mod summary_tests {
                 failed,
                 errors,
                 missing,
+                ..Count::default()
             };
             printed(rows, None, &[rule], problem.as_slice()).swap_remove(1)
         };

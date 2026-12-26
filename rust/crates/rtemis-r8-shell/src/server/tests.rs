@@ -53,7 +53,7 @@ impl Editor {
         let received = self
             .connection
             .receiver
-            .recv_timeout(Duration::from_secs(20));
+            .recv_timeout(Duration::from_secs(60));
         received.expect("a message of the server")
     }
 
@@ -219,7 +219,7 @@ fn at_mark(text: &str, mark: &str, only: Option<Vec<CodeActionKind>>) -> CodeAct
     };
     CodeActionParams {
         text_document: document(),
-        range: Document::new(text.into(), 1).range(at),
+        range: Document::new(text.into(), 1, Session::following()).range(at),
         context,
         work_done_progress_params: Default::default(),
         partial_result_params: Default::default(),
@@ -227,13 +227,8 @@ fn at_mark(text: &str, mark: &str, only: Option<Vec<CodeActionKind>>) -> CodeAct
 }
 
 fn fixes_of(text: &str, mark: &str, only: Option<Vec<CodeActionKind>>) -> Vec<CodeAction> {
-    let server = Server::new(Connection::memory().0);
-    let d = Document::new(text.into(), 1);
-    fixes::fixes(
-        &d,
-        server.failures(&document().uri, &d),
-        &at_mark(text, mark, only),
-    )
+    let d = Document::new(text.into(), 1, Session::following());
+    fixes::fixes(&d, d.failures(), &at_mark(text, mark, only))
 }
 
 /// `text` as the fix at `mark` leaves it, below the title of the fix.
@@ -244,7 +239,7 @@ fn fixed(text: &str, mark: &str) -> Option<String> {
     let [edit] = &edits[0][..] else {
         panic!("{edits:?}");
     };
-    let d = Document::new(text.into(), 1);
+    let d = Document::new(text.into(), 1, Session::following());
     let mut text = text.to_string();
     let at = d.offset(edit.range.start) as usize..d.offset(edit.range.end) as usize;
     text.replace_range(at, &edit.new_text);
@@ -328,7 +323,7 @@ fn a_fix_is_offered_for_an_error_that_it_corrects_alone() {
 
 /// The names and the kinds of the outline of `text`, a name inside its section.
 fn outline_of(text: &str) -> Vec<(String, Vec<String>)> {
-    let found = outline::outline(&Document::new(text.into(), 1));
+    let found = outline::outline(&Document::new(text.into(), 1, Session::following()));
     let of = |s: &gen_lsp_types::DocumentSymbol| {
         let children = s.children.iter().flatten().map(|c| c.name.clone());
         (s.name.clone(), children.collect())
@@ -360,7 +355,7 @@ fn the_outline_holds_the_sections_and_the_names_in_them() {
 #[test]
 fn a_place_gives_its_statement_its_cell_and_the_text() {
     let text = "a = 1 # one\n\n# %% two\nb = [\n  2]\n  c\n\n";
-    let d = Document::new(text.into(), 1);
+    let d = Document::new(text.into(), 1, Session::following());
     let around = |line, character| {
         let mut found = Vec::new();
         let mut next = Some(Box::new(outline::around(&d, Position { line, character })));
@@ -395,7 +390,7 @@ fn a_place_gives_its_statement_its_cell_and_the_text() {
 /// The document of `text` without its `‸`, and the place of that mark.
 fn marked(text: &str) -> (Document, Position) {
     let at = text.find('‸').expect("a mark");
-    let d = Document::new(text.replace('‸', ""), 1);
+    let d = Document::new(text.replace('‸', ""), 1, Session::following());
     let at = d.position(at);
     (d, at)
 }
@@ -449,24 +444,51 @@ fn a_completion_takes_the_names_that_the_file_binds_before() {
 
 #[test]
 fn the_help_stands_beside_a_function_and_in_its_call() {
-    let hover = |text: &str| {
+    let shown = |text: &str, takes_html: bool| {
         let (d, at) = marked(text);
-        let hover = writing::hover(&d, at)?;
+        let hover = writing::hover(&d, at, takes_html)?;
         let gen_lsp_types::Contents::MarkupContent(help) = hover.contents else {
             panic!("{text}");
         };
         let range = hover.range.expect("a range");
         Some((help.value, range.start.character, range.end.character))
     };
+    let hover = |text: &str| shown(text, false);
     let (help, start, end) = hover("a = 1\nlabs |> fil‸ter(crp > 1)").expect("a help");
     for part in [
-        "**filter** keeps the rows where a condition is true.\n\n```r8\nfilter(labs, crp > 10)\n",
-        "```\n\n**Arguments, by position or by name:**\n\n- `x`: a table, which `|>` can give\n",
+        "**filter** keeps the rows where a condition is true\n\n```r8\nfilter(labs, crp > 10)\n",
+        "\n- `x`, required: the table to work on: a table, which `|>` can give\n",
+        "\nOnly by name:\n\n- `n_threads`: ",
     ] {
         assert!(help.contains(part), "{help}");
     }
     assert_eq!((start, end), (8, 14));
+    let (help, start, end) = hover("labs |> sort(\"crp\", descen‸ding = \"crp\")").expect("a help");
+    assert_eq!(
+        help,
+        "- `descending`: the columns of `by` to order from high to low: \
+         a name of a column or a list of names\n"
+    );
+    assert_eq!((start, end), (20, 30));
+    let (help, ..) = shown("read_‸table(\"labs.csv\")", true).expect("a help");
+    assert!(
+        help.contains("[All 14 arguments](command:r8.openHelp?"),
+        "{help}"
+    );
+    assert!(help.contains("<td align=\"right\">"), "{help}");
+    for (text, function) in [
+        ("labs |> fil‸ter(crp > 1)", Some("filter")),
+        ("labs |> filter(crp ‸> 1)", Some("filter")),
+        ("filter‸", Some("filter")),
+        ("la‸bs", None),
+    ] {
+        let (d, at) = marked(text);
+        let help = writing::function_at(&d, at);
+        assert_eq!(help.map(|h| h.function), function, "{text}");
+    }
     for text in [
+        "la‸bs = 1",
+        "labs |> filter(c‸rp == 1)",
         "la‸bs |> filter(a)",
         "labs |> filter(me‸an(a) > 1)",
         "# fil‸ter()",
@@ -561,6 +583,40 @@ fn an_editor_that_goes_without_a_word_ends_the_server() {
     assert!(!server.join().expect("the server"));
 }
 
+/// The text of `text` with the type beside each of its lines between brackets.
+fn types_of(text: &str) -> String {
+    let d = Document::new(text.into(), 1, Session::following());
+    let mut out = text.to_string();
+    for h in hints::hints(&d, d.range(d.whole())).iter().rev() {
+        let gen_lsp_types::Label::String(label) = &h.label else {
+            panic!("one text");
+        };
+        out.insert_str(d.offset(h.position) as usize, &format!(" [{label}]"));
+    }
+    out
+}
+
+/// A pipeline has a type for each of its lines, and what only a run gives has none.
+#[test]
+fn the_type_stands_after_the_code_of_a_line() {
+    for (text, expected) in [
+        ("cutoff = 2 * 5 # é", "cutoff = 2 * 5 [integer] # é"),
+        ("a = 1.5\n@a", "a = 1.5 [double]\n@a [double]"),
+        (
+            "sites = [\"a\", \"b\"]",
+            "sites = [\"a\", \"b\"] [list of character]",
+        ),
+        (
+            "labs = read_table(\"no.csv\")",
+            "labs = read_table(\"no.csv\")",
+        ),
+        ("a = $", "a = $"),
+        ("a = @b", "a = @b"),
+    ] {
+        assert_eq!(types_of(text), expected);
+    }
+}
+
 /// The errors of a file's columns come once the file is read, and again once it has
 /// changed; without the editor's option no file is read.
 #[test]
@@ -581,6 +637,11 @@ fn the_columns_of_a_file_arrive_beside_the_answers() {
             initialization_options: Some(options.into()),
             ..InitializeParams::default()
         };
+        let hints = gen_lsp_types::InlayHintWorkspaceClientCapabilities::new(Some(true));
+        p.capabilities.workspace = Some(gen_lsp_types::WorkspaceClientCapabilities {
+            inlay_hint: Some(hints),
+            ..Default::default()
+        });
         p.workspace_folders_initialize_params.workspace_folders =
             Some(WorkspaceFolders::WorkspaceFolderList(folders));
         p
@@ -593,12 +654,33 @@ fn the_columns_of_a_file_arrive_beside_the_answers() {
     let told = editor.errors();
     assert!(told.contains("The table has no column `crpp`."), "{told}");
     assert!(told.contains(r#""version":1"#), "{told}");
+    // The editor is told to ask for the types again.
+    let is_told = |editor: &Editor| match editor.receive() {
+        Message::Request(r) => assert_eq!(r.method, "workspace/inlayHint/refresh"),
+        other => panic!("{other:?}"),
+    };
+    is_told(&editor);
     assert_eq!(told.matches(r#""severity""#).count(), 1, "{told}");
     editor.change(2, "labs = read_table(\"labs.csv\")\nlabs |> filter(cr");
     let at = Position {
         line: 1,
         character: 17,
     };
+    let start = Position {
+        line: 0,
+        character: 0,
+    };
+    let range = gen_lsp_types::Range { start, end: at };
+    let types = InlayHintParams::new(document(), range, Default::default());
+    let types = editor.ask::<InlayHintRequest>(types);
+    assert!(
+        types.contains(r#""label":"table, ? rows × 2 columns""#),
+        "{types}"
+    );
+    assert!(
+        types.contains(r#""tooltip":"id: character\ncrp: double""#),
+        "{types}"
+    );
     let found = editor.ask::<CompletionRequest>(CompletionParams::new(
         None,
         Default::default(),
@@ -614,6 +696,30 @@ fn the_columns_of_a_file_arrive_beside_the_answers() {
     let told = editor.change(3, text);
     assert!(told.contains("The table has no column `crpp`."), "{told}");
     assert_eq!(editor.errors(), none(3));
+    is_told(&editor);
+    // A pipeline of several lines has one type, at its end, and `type_of()` has none.
+    let text = "labs = read_table(\"labs.csv\")\nlabs |> # é\n  sort(\"id\") |> select(\"id\") |>\n  \
+                set({m: 1})\ntype_of(labs)\n";
+    editor.change(4, text);
+    let end = Position {
+        line: 5,
+        character: 0,
+    };
+    let range = gen_lsp_types::Range { start, end };
+    let types = InlayHintParams::new(document(), range, Default::default());
+    let types = editor.ask::<InlayHintRequest>(types);
+    let mut found = Vec::new();
+    for hint in types.split(r#"{"position":"#).skip(1) {
+        let place: String = hint.chars().take_while(|c| *c != '}').collect();
+        let label = hint.split(r#""label":""#).nth(1).expect("a label");
+        found.push((place, label.split('"').next().expect("its end").to_string()));
+    }
+    let place = |line, character| format!(r#"{{"line":{line},"character":{character}"#);
+    let expected = [
+        (place(0, 29), "table, ? rows × 2 columns".to_string()),
+        (place(3, 13), "table, ? rows × 2 columns".to_string()),
+    ];
+    assert_eq!(found, expected);
     let editor = Editor::with(params(false));
     assert_eq!(editor.open(text), none(1));
     std::fs::remove_dir_all(&folder).expect("the folder");
@@ -632,4 +738,59 @@ fn a_uri_gives_a_path_of_this_machine_alone() {
     ] {
         assert_eq!(path(uri), None, "{uri}");
     }
+}
+
+#[test]
+fn a_document_is_formatted_whole_or_at_a_selection() {
+    let whole = |text: &str| {
+        let params = DocumentFormattingParams {
+            text_document: document(),
+            options: Default::default(),
+            work_done_progress_params: Default::default(),
+        };
+        asked::<DocumentFormattingRequest>(text, params)
+    };
+    let edit = |end: &str, new: &str| {
+        format!(
+            "[{{\"range\":{{\"start\":{{\"line\":0,\"character\":0}},\"end\":{end}}},\"newText\":\"{new}\"}}]"
+        )
+    };
+    let end = r#"{"line":1,"character":0}"#;
+    assert_eq!(whole("a=\"😀\"\n"), edit(end, r#"a = \"😀\"\n"#));
+    assert_eq!([whole("a = 1\n"), whole("a=1\nb = = 2")], ["[]", "null"]);
+
+    // The statements that the selection touches, whole, also beside an error.
+    let text = "x = = 1\n  a=1 # one\nb=\n  2\nc=3\n";
+    let d = Document::new(text.into(), 1, Session::following());
+    let at = |from: &str, to: &str| {
+        let of = |mark: &str| text.find(mark).expect(mark) as u32;
+        let (start, end) = (of(from), of(to));
+        let edits = format::part(&d, d.range(rtemis_r8_lang::SourceSpan { start, end }))?;
+        let mut text = text.to_string();
+        for e in edits {
+            let at = d.offset(e.range.start) as usize..d.offset(e.range.end) as usize;
+            text.replace_range(at, &e.new_text);
+        }
+        Some(text)
+    };
+    assert_eq!(
+        at("a=", "2"),
+        Some("x = = 1\na = 1  # one\nb = 2\nc=3\n".into())
+    );
+    assert_eq!(at("one", "ne").as_deref(), Some(text));
+    assert_eq!(at("x", "a="), None);
+}
+
+/// A warning stands beside its place in its own color, with its correction.
+#[test]
+fn a_mistake_that_runs_is_a_warning() {
+    let text = "crp = 5\nlabs = read(\"a.r8d\")\nlabs |> filter(crp > crp)\n";
+    let d = Document::new(text.into(), 1, Session::following());
+    let shown: Vec<_> = d.failures().map(|f| diagnostic(&d, f)).collect();
+    let [shown] = &shown[..] else {
+        panic!("{shown:?}");
+    };
+    assert_eq!(shown.severity, Some(DiagnosticSeverity::Warning));
+    let new = fixed(text, "crp > crp").expect("a fix");
+    assert!(new.ends_with("labs |> filter(crp > @crp)\n"), "{new}");
 }

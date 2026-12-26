@@ -36,7 +36,7 @@ use rtemis_r8::table::part::Numbers;
 
 use super::{
     CalcCall, CalcDone, CalcEntries, CallColumns, DryRunColumn, Held, Mode, calc_kinds, calc_plan,
-    calc_run_recorded, call_threads, check_set_columns, computed_unit_refusal, declaration_changed,
+    calc_run_recorded, call_threads, check_set_columns, computed_refusal, declaration_changed,
     dry_run_list, held_column_type, held_column_types, held_facts, held_result_columns, names_of,
     not_held_refusal_of, notations, refusal, set_columns, texts_of, typed_functions, with_facts,
     with_members, with_threads,
@@ -410,7 +410,8 @@ impl Call {
             }
         }
         let (mut names, mut vectors, mut finite) = (vec![], vec![], vec![]);
-        let (mut types, mut units, mut origins) = (vec![], vec![], vec![]);
+        let (mut types, mut origins) = (vec![], vec![]);
+        let (mut units, mut sensitive) = (vec![], vec![]);
         let converts: Vec<bool> = columns
             .columns
             .iter()
@@ -424,7 +425,8 @@ impl Call {
                     vectors.push(unsafe { o.columns[k].get() });
                     finite.push(o.finite[k]);
                     types.push(c.types[k].clone());
-                    units.push(o.units[k].clone());
+                    units.push(o.types[k].unit.clone());
+                    sensitive.push(o.types[k].sensitive);
                     origins.push(Some(Numbers::of(&c.logic[k], true)));
                 }
                 (Ok(v), _, _) => {
@@ -432,6 +434,7 @@ impl Call {
                     finite.push(false);
                     types.push(self.types.get(name).cloned());
                     units.push(None);
+                    sensitive.push(false);
                     origins.push(None);
                 }
                 (Err(_), _, _) => {
@@ -441,11 +444,8 @@ impl Call {
                 }
             }
         }
-        let computed_units = names
-            .iter()
-            .copied()
-            .zip(units.iter().map(Option::as_deref));
-        if let Some(refused) = computed_unit_refusal(&self.h, computed_units) {
+        let described = (0..names.len()).map(|i| (names[i], units[i].as_deref(), sensitive[i]));
+        if let Some(refused) = computed_refusal(&self.h, described) {
             return Ok(Err(refused));
         }
         let facts: Option<Vec<ColumnFacts>> = if self.stated.is_empty() {
@@ -487,6 +487,7 @@ impl Call {
             &types,
             &origins,
             &units,
+            &sensitive,
             facts.as_deref(),
             &self.stated,
             &converts,
@@ -598,14 +599,14 @@ impl Call {
         let columns: Vec<(&str, std::result::Result<SEXP, usize>)> = (0..set.columns.len())
             .map(|i| (set.name(i), self.vector(&set, i)))
             .collect();
-        let computed_units = columns.iter().filter_map(|&(name, column)| match column {
-            Err(k) => Some((name, kinds[k].1.as_deref())),
+        let described = columns.iter().filter_map(|&(name, column)| match column {
+            Err(k) => Some((name, kinds[k].unit.as_deref(), kinds[k].sensitive)),
             Ok(_) => None,
         });
         if let Some(refused) = self.stated_refusal(Some(&set)) {
             return Ok(Err(refused));
         }
-        if let Some(refused) = computed_unit_refusal(&self.h, computed_units) {
+        if let Some(refused) = computed_refusal(&self.h, described) {
             return Ok(Err(refused));
         }
         let set: Vec<SetCells<'_, '_>> = columns
@@ -613,9 +614,9 @@ impl Call {
             .zip(&set.columns)
             .map(|(&(name, column), &c)| SetCells {
                 name,
-                unit: column.err().and_then(|k| kinds[k].1.as_deref()),
+                unit: column.err().and_then(|k| kinds[k].unit.as_deref()),
                 text: match column {
-                    Err(k) => ColumnKind::of(&kinds[k].0) == Some(ColumnKind::Character),
+                    Err(k) => ColumnKind::of(&kinds[k].ty) == Some(ColumnKind::Character),
                     Ok(v) => is_text(v, self.types.get(name)),
                 },
                 converts: set.converts(c),
@@ -643,7 +644,7 @@ impl Call {
                     pending.push(GivenColumn {
                         name: k,
                         stated_type,
-                        computed_type: Some(kinds[i].0.clone()),
+                        computed_type: Some(kinds[i].ty.clone()),
                         numbers: numbers.unwrap_or_default(),
                         ..Default::default()
                     });
@@ -672,7 +673,7 @@ impl Call {
                     return (at, name, None);
                 }
                 let t = match column {
-                    Err(k) => notation(&kinds[k].0, &RSyntax),
+                    Err(k) => notation(&kinds[k].ty, &RSyntax),
                     // A replaced column keeps its type, unless `types` states
                     // one.
                     Ok(v) => match self.types.get(name) {

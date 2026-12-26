@@ -3,7 +3,7 @@
 //! alone, with the line that r8 runs.
 
 use rtemis_r8::name::{QualifiedName, is_identifier};
-use rtemis_r8_lang::{Call, SourceSpan, StatementKind, ValueKind, corrected, parse};
+use rtemis_r8_lang::{Call, SourceSpan, StatementKind, ValueKind, corrected, parse, statements};
 
 use crate::call::FUNCTIONS;
 use crate::complete::enclosing;
@@ -191,6 +191,40 @@ impl Session {
         refuse::unknown_function(name, at, refuse::write_any(names).text(SYNTAX))
     }
 
+    /// The refusal of the bracket at the byte `at` of `text` after a name that holds a
+    /// constant or a list, `sites[1]`; `None` for another name, such as that of a table.
+    pub(crate) fn indexed(&self, text: &str, at: usize) -> Option<Refusal> {
+        let is_name = |c: char| c.is_alphanumeric() || c == '_';
+        let before = text[..at].trim_end();
+        let name = &before[before.trim_end_matches(is_name).len()..];
+        if !text[at..].starts_with('[') || !is_identifier(name) {
+            return None;
+        }
+        // No line of the text has run.
+        let mut session = self.clone();
+        session.follows = true;
+        for s in statements(text) {
+            if s.span().end as usize <= at {
+                session.follow(&s, text);
+            }
+        }
+        let place = SourceSpan {
+            start: at as u32,
+            end: at as u32 + 1,
+        };
+        match session.get(name)? {
+            Value::Constant(held) => {
+                let start = before.len() - name.len();
+                let end = text[at..]
+                    .find([']', '\n'])
+                    .map_or(text.len(), |i| at + i + 1);
+                let written = text[start..end].trim_end();
+                Some(refuse::no_position(name, written, held, place))
+            }
+            _ => None,
+        }
+    }
+
     fn chained(&self, chain: &Chain, text: &str) -> Option<Refusal> {
         let at = |from: usize, length: usize| SourceSpan {
             start: from as u32,
@@ -256,6 +290,32 @@ mod tests {
             let last = format!("Suggestion: write {ours}");
             assert!(shown.ends_with(&last), "{shown}");
         }
+    }
+
+    /// The advice for a table is wrong for a list.
+    #[test]
+    fn a_position_in_a_list_is_refused_as_one() {
+        let shown = |session: &mut Session, text: &str| {
+            let ran = session.run(text, &mut Transcript::default());
+            message_text(&ran.expect_err(text).error)
+        };
+        let text = "x = [10, 20]\nx[1]";
+        let list = "`x[1]` was not read, since r8 does not take one value out of a list by its \
+                    position yet. [token_unexpected]";
+        let found = shown(&mut Session::new(), text);
+        assert!(found.starts_with(list), "{found}");
+        assert!(
+            found.ends_with("write `10`, the first value of `x`"),
+            "{found}"
+        );
+        let mut session = Session::new();
+        let ran = session.run("x = [10, 20]\ny = 5\ngone = []", &mut Transcript::default());
+        assert!(ran.is_ok());
+        assert!(shown(&mut session, "x[1]").starts_with(list));
+        let one = "`y` must be written without brackets, since it holds one value.";
+        assert!(shown(&mut session, "y[1]").starts_with(one));
+        assert!(shown(&mut session, "gone[1]").starts_with("`gone[1]` was not read"));
+        assert!(shown(&mut session, "labs[1]").starts_with("A part of a table must"));
     }
 
     #[test]

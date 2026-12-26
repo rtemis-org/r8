@@ -57,13 +57,9 @@ fn r8_table_changes(x: Robj, result: List) -> Result<Robj> {
         .collect();
     let ty: Vec<Option<&str>> = ty.iter().map(Option::as_deref).collect();
     let out = changes(&names, &ty, &result);
-    // The declared columns that the type of `x` marks, few, read by name.
-    let marked: std::collections::HashSet<&str> = (h.def().columns.iter())
-        .filter(|c| c.field.sensitive)
-        .map(|c| c.name.as_str())
-        .collect();
     let hides = crate::rview::hides_values();
-    let withheld = |c: &ChangedColumn| hides || c.column.is_some_and(|i| marked.contains(names[i]));
+    let withheld =
+        |c: &ChangedColumn| hides || c.column.is_some_and(|i| h.is_sensitive(i, names[i]));
     let na = unsafe { R_NaString };
     let at = |v: &Robj, k: Option<usize>| k.map_or(na, |k| unsafe { STRING_ELT(v.get(), k as _) });
     let names_of = unsafe { Robj::from_sexp(h.names_of) };

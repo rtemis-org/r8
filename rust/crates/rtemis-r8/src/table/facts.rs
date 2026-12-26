@@ -282,14 +282,16 @@ impl<'n> Facts<'n> {
     }
 
     /// Gives each of `columns`, a name and its facts, those facts in place of
-    /// its own; a name that is no column changes nothing.
+    /// its own, except that a sensitive column stays one; a name that is no column
+    /// changes nothing.
     pub fn replace(&mut self, columns: impl IntoIterator<Item = (impl AsRef<str>, ColumnFacts)>) {
         let columns: Vec<_> = columns.into_iter().collect();
         let asked = columns.iter().map(|c| c.0.as_ref());
         let at = places(self.names.len(), |i| self.names[i], asked);
         for (i, (_, facts)) in at.into_iter().zip(columns) {
             if let Some(i) = i {
-                self.facts[i] = facts;
+                let sensitive = self.facts[i].sensitive || facts.sensitive;
+                self.facts[i] = ColumnFacts { sensitive, ..facts };
             }
         }
     }

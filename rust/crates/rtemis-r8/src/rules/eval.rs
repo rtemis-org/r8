@@ -1487,7 +1487,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                                 .expect("a column of a kind states a type")
                         })?,
                     };
-                    let sensitive = declared.is_some_and(|f| f.sensitive);
+                    let sensitive = crate::access::is_sensitive(declared, &meta, i);
                     Ok(ColumnType {
                         name: Box::from(&**name),
                         ty,
@@ -2201,6 +2201,17 @@ pub(super) fn power_of(power: crate::math::Power, x: f64, y: f64) -> f64 {
     }
 }
 
+/// `x^y` where `x` or `y` may be a `NaN`: 1 where `x` is 1 or `y` is 0, a `NaN`
+/// or a missing cell as the other included, as in R, and `power` elsewhere.
+///
+/// The test stands before the library's function: R's missing double is a
+/// signaling `NaN`, for which `pow()` of glibc gives a `NaN` in both cases,
+/// where that of macOS gives 1.
+#[inline(always)]
+pub(super) fn one_or(x: f64, y: f64, power: impl FnOnce() -> f64) -> f64 {
+    if x == 1.0 || y == 0.0 { 1.0 } else { power() }
+}
+
 /// `x^y` for the exponents 2, 3, and 4. `x^2` is `x * x`, one rounded product,
 /// as in R. `x^3` and `x^4` are the nearest doubles, by products, where
 /// [`has_exact_products()`] admits `x`.
@@ -2360,7 +2371,9 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, Failure> {
             let (x, y) = (want_number(&a[0], op)?, want_number(&a[1], op)?);
             match power_undefined(x, y) {
                 Some(e) => Err(e.into()),
-                None => Ok(Scalar::Num(power_of(crate::math::power(), x, y))),
+                None => Ok(Scalar::Num(one_or(x, y, || {
+                    power_of(crate::math::power(), x, y)
+                }))),
             }
         }
         Op::N | Op::Count => Err(Box::new(EvalError::Misplaced(Misplaced::Aggregate(

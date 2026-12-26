@@ -1,0 +1,312 @@
+//! What a statement gives, as JSON documents for a reader outside r8, such as the script
+//! of a web page.
+//!
+//! Each output is a document of its own, so that a host shows it as it comes, and a last
+//! one ends the statement. The core words and lays out every text, and the host draws it:
+//! a span is `[text, role]`, and a table is a page of its cells as texts. A place is a
+//! line, from 0, and the UTF-16 units before it there, as an editor counts. A reader
+//! skips a document whose `kind` it does not know.
+
+use rtemis_r8::diagnostic::{Diagnostic, Severity, styled};
+use rtemis_r8::table::owned::{Cells, PageColumn, TablePage};
+use rtemis_r8::text::{Line, Role, Span, Text};
+use rtemis_r8_lang::SourceSpan;
+use serde_json::{Value as Json, json};
+
+use crate::help::{HelpPart, HelpText};
+use crate::highlight::Highlight;
+use crate::{Completion, Entry, Failure, message_text};
+
+/// One output of a statement, or the end of one.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum OutputDocument<'a> {
+    /// A page of a table, which the host keeps under the number `output`.
+    Table {
+        /// The number by which the reader asks for another page.
+        output: usize,
+        /// The page.
+        page: &'a TablePage,
+    },
+    /// A value that is no table, as the prompt prints it.
+    Value(&'a Text),
+    /// The line of a name that takes a value.
+    Binding(&'a Diagnostic),
+    /// A message of a statement that goes on.
+    Message(&'a Diagnostic),
+    /// The error that ends the text `text`.
+    Error {
+        /// The error, with its place and the edit that corrects it.
+        failure: &'a Failure,
+        /// The text that ran.
+        text: &'a str,
+    },
+    /// The end of a statement.
+    Ended(End<'a>),
+}
+
+/// How a statement ended.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum End<'a> {
+    /// It ran whole.
+    Whole {
+        /// Its entry in the log of the session.
+        entry: &'a Entry,
+        /// The position of the entry, from 0.
+        position: usize,
+        /// The statement in the text that ran.
+        at: SourceSpan,
+        /// The text that ran.
+        text: &'a str,
+    },
+    /// An error ended it, which has a document of its own.
+    Failed,
+    /// The user stopped it.
+    Stopped,
+    /// A fault of r8 at this place ended it, `calculation.rs:47`.
+    Fault(&'a str),
+}
+
+impl OutputDocument<'_> {
+    /// `(document, statement) -> json`: the document of the statement `statement` of the
+    /// text that runs, from 0.
+    pub fn json(&self, statement: usize) -> String {
+        let mut of = match self {
+            OutputDocument::Table { output, page } => {
+                let mut of = table(page);
+                of["output"] = json!(output);
+                of
+            }
+            OutputDocument::Value(text) => json!({"kind": "value", "lines": lines(&text.lines)}),
+            OutputDocument::Binding(m) => message("binding", m),
+            OutputDocument::Message(m) => message("message", m),
+            OutputDocument::Error { failure, text } => {
+                let mut of = message("error", &failure.error);
+                of["at"] = range(text, failure.at);
+                of["correction"] = match &failure.correction {
+                    Some(c) => json!({"at": range(text, c.at), "new": c.new}),
+                    None => Json::Null,
+                };
+                of
+            }
+            OutputDocument::Ended(end) => ended(end),
+        };
+        of["statement"] = json!(statement);
+        of.to_string()
+    }
+}
+
+/// `(output, page) -> json`: another page of the table that the host keeps under the
+/// number `output`.
+pub fn page_json(output: usize, page: &TablePage) -> String {
+    let mut of = table(page);
+    of["output"] = json!(output);
+    of.to_string()
+}
+
+/// `help -> json`: a help in its lines, each part with what it is.
+pub fn help_json(help: &HelpText) -> String {
+    let line = |line: &Vec<(HelpPart, String)>| -> Json {
+        let part = |(part, text): &(HelpPart, String)| json!([text, part_name(*part)]);
+        line.iter().map(part).collect()
+    };
+    let lines: Json = help.lines.iter().map(line).collect();
+    json!({"kind": "help", "lines": lines}).to_string()
+}
+
+/// `message -> json`: a message that belongs to no statement, such as the one of a topic
+/// that no help explains.
+pub fn message_json(text: &str, severity: Severity) -> String {
+    let lines = lines(&styled::message_text(text, severity).lines);
+    json!({"kind": "message", "severity": severity_name(severity), "lines": lines}).to_string()
+}
+
+/// `(text, completions) -> json`: the completions of `text`, each with the part of it that
+/// it replaces.
+pub fn completions_json(text: &str, completions: &[Completion]) -> String {
+    let of = |c: &Completion| json!({"text": c.text, "at": range(text, c.at), "about": c.about});
+    let of: Json = completions.iter().map(of).collect();
+    json!({"kind": "completions", "completions": of}).to_string()
+}
+
+fn table(page: &TablePage) -> Json {
+    let columns: Json = page.page.iter().map(column).collect();
+    json!({
+        "kind": "table",
+        "header": spans(&page.header.spans),
+        "rows": page.rows,
+        "columns": page.columns,
+        "first_row": page.row_range.start,
+        "first_column": page.first_column,
+        "first_number": page.first_number,
+        "missing_word": page.missing_word,
+        "page": columns,
+        "rules": lines(&page.rules),
+    })
+}
+
+/// A column of a page: a sensitive one has no cells, and a missing cell is `null`.
+fn column(c: &PageColumn) -> Json {
+    let mut of = json!({
+        "name": c.name,
+        "type": c.ty,
+        "role": c.role.name(),
+        "qualifier": c.qualifier,
+        "description": c.description,
+        "missing": c.missing,
+        "missing_text": c.missing_text,
+        "is_number": c.is_number,
+    });
+    match &c.cells {
+        Cells::Withheld => of["sensitive"] = json!(true),
+        Cells::Texts { shown, exact } => {
+            of["cells"] = json!(shown);
+            if !exact.is_empty() {
+                of["exact"] = json!(exact);
+            }
+        }
+    }
+    of
+}
+
+fn message(kind: &str, m: &Diagnostic) -> Json {
+    json!({
+        "kind": kind,
+        "severity": severity_name(m.severity),
+        "code": m.code,
+        "headline": m.headline,
+        "lines": lines(&styled::message_text(&message_text(m), m.severity).lines),
+    })
+}
+
+fn ended(end: &End) -> Json {
+    let told = |state: &str, text: &str| {
+        let lines = lines(&styled::message_text(text, Severity::Error).lines);
+        json!({"kind": "ended", "state": state, "lines": lines})
+    };
+    match end {
+        End::Whole {
+            entry,
+            position,
+            at,
+            text,
+        } => json!({
+            "kind": "ended",
+            "state": "value",
+            "at": range(text, *at),
+            "name": entry.name(),
+            "position": position,
+            "reads": entry.reads(),
+        }),
+        End::Failed => json!({"kind": "ended", "state": "failed"}),
+        End::Stopped => told("stopped", &crate::stopped_text()),
+        End::Fault(place) => told("fault", &crate::fault_text(place, true)),
+    }
+}
+
+fn severity_name(severity: Severity) -> &'static str {
+    match severity {
+        Severity::Error => "error",
+        Severity::Warning => "warning",
+        Severity::Info => "info",
+    }
+}
+
+fn lines(lines: &[Line]) -> Json {
+    let line = |l: &Line| match l.indent() {
+        indent if indent.is_empty() => spans(&l.spans),
+        indent => {
+            let all = [&[Span::new(indent, Role::Plain)], &l.spans[..]].concat();
+            spans(&all)
+        }
+    };
+    lines.iter().map(line).collect()
+}
+
+fn spans(spans: &[Span]) -> Json {
+    let span = |s: &Span| json!([s.text, s.role.name()]);
+    spans.iter().map(span).collect()
+}
+
+fn part_name(part: HelpPart) -> &'static str {
+    match part {
+        HelpPart::Plain | HelpPart::Code(Highlight::Plain) => "plain",
+        HelpPart::Strong => "strong",
+        HelpPart::Muted => "muted",
+        HelpPart::Function | HelpPart::Code(Highlight::Function) => "function",
+        HelpPart::Argument => "argument",
+        HelpPart::Code(Highlight::String) => "string",
+        HelpPart::Code(Highlight::Number) => "number",
+        HelpPart::Code(Highlight::Constant) => "constant",
+        HelpPart::Code(Highlight::Word) => "word",
+        HelpPart::Code(Highlight::Comment) => "comment",
+        HelpPart::Code(Highlight::SessionValue) => "session_value",
+        HelpPart::Code(Highlight::Unknown) => "unknown",
+        HelpPart::Code(Highlight::Error) => "error",
+    }
+}
+
+/// The places of the bytes `at` of `text`.
+fn range(text: &str, at: SourceSpan) -> Json {
+    let place = |offset: u32| {
+        let (line, character) = place(text, offset as usize);
+        json!({"line": line, "character": character})
+    };
+    json!({"start": place(at.start), "end": place(at.end)})
+}
+
+/// The starts of the lines of `text`, each of which `\n`, `\r\n`, or `\r` ends.
+fn line_starts(text: &str) -> impl Iterator<Item = usize> {
+    let bytes = text.as_bytes();
+    let ends = move |i: &usize| match bytes[*i] {
+        b'\n' => true,
+        b'\r' => bytes.get(i + 1) != Some(&b'\n'),
+        _ => false,
+    };
+    [0].into_iter()
+        .chain((0..bytes.len()).filter(ends).map(|i| i + 1))
+}
+
+/// `(text, byte) -> (line, units)`: the line of a byte of `text`, from 0, and the UTF-16
+/// units before it there.
+pub fn place(text: &str, offset: usize) -> (usize, usize) {
+    let before = line_starts(text).take_while(|start| *start <= offset);
+    let (line, start) = before.enumerate().last().unwrap_or_default();
+    (line, text[start..offset].encode_utf16().count())
+}
+
+/// `(text, line, units) -> byte`: the byte of a place of `text`: one past the end of its
+/// line is that end, and one past the last line the end of the text.
+pub fn offset(text: &str, line: usize, character: usize) -> usize {
+    let Some(start) = line_starts(text).nth(line) else {
+        return text.len();
+    };
+    let of = text[start..].split(['\r', '\n']).next().unwrap_or_default();
+    let mut units = 0;
+    let before = of.chars().take_while(|c| {
+        units += c.len_utf16();
+        units <= character
+    });
+    start + before.map(char::len_utf8).sum::<usize>()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_place_counts_utf_16_units_from_its_line() {
+        let text = "a\r\né日😀b\rc\n";
+        for (c, at) in [('é', (1, 0)), ('😀', (1, 2)), ('b', (1, 4)), ('c', (2, 0))] {
+            let byte = text.find(c).expect("the character");
+            assert_eq!(place(text, byte), at, "{c}");
+            assert_eq!(offset(text, at.0, at.1), byte, "{c}");
+        }
+        assert_eq!(place(text, text.len()), (3, 0));
+        assert_eq!(offset(text, 0, 9), 1);
+        assert_eq!(offset(text, 9, 0), text.len());
+        // A place within a character of two units is the start of the character.
+        assert_eq!(offset(text, 1, 3), text.find('😀').expect("the character"));
+    }
+}

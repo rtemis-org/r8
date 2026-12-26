@@ -7,21 +7,39 @@ import { accessSync, constants, statSync } from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { LanguageClient } from "vscode-languageclient/node";
+import { Besides } from "./beside.ts";
+import { type Channel, registerChannel } from "./channel.ts";
+import { registerCharts } from "./chart/pane.ts";
+import { type Help, registerHelp } from "./help/view.ts";
 import { faultOfVersion, runnable, sent } from "./text.ts";
+import { registerValues } from "./values/view.ts";
 
 const LANGUAGE = "r8";
 
 /** The settings that the server starts with. */
 const SETTINGS = ["r8.path", "r8.readColumns"];
 
+/** What the statements in r8's terminals gave. */
+let channel: Channel | undefined;
+
+/** Their results, and the types of the statements, beside the code. */
+let besides: Besides | undefined;
+
+/** The help of the functions. */
+let help: Help | undefined;
+
 /** The language server, and the program that it runs. */
 let running: { client: LanguageClient; program: string } | undefined;
 
-export async function activate(context: vscode.ExtensionContext): Promise<void> {
+/** The start that has not ended, which every command waits for. */
+let starting: Promise<void> | undefined;
+
+export function activate(context: vscode.ExtensionContext): void {
   const run = (name: string, command: (editor: vscode.TextEditor) => Promise<void>) =>
     vscode.commands.registerCommand(name, async () => {
       const editor = vscode.window.activeTextEditor;
       if (editor?.document.languageId === LANGUAGE && vscode.workspace.isTrusted) {
+        await start();
         await command(editor);
       }
     });
@@ -38,20 +56,33 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       }
     }),
   );
-  await start();
+  channel = registerChannel(context, registerCharts(context));
+  besides = new Besides(channel, () => running?.client);
+  context.subscriptions.push(besides);
+  registerValues(context, channel);
+  help = registerHelp(context, () => running?.client, start);
+  // VS Code fills the extension's views once this function has returned.
+  void start();
 }
 
 export async function deactivate(): Promise<void> {
+  await starting;
   const client = running?.client;
   running = undefined;
   await client?.dispose();
 }
 
-/** Starts the server in a trusted workspace, or states why r8 cannot start. */
-async function start(): Promise<void> {
-  if (!vscode.workspace.isTrusted || running) {
-    return;
+/** Starts the server in a trusted workspace where none runs, or states why r8 cannot
+ * start. */
+function start(): Promise<void> {
+  if (!vscode.workspace.isTrusted || running !== undefined) {
+    return Promise.resolve();
   }
+  starting ??= startServer().finally(() => (starting = undefined));
+  return starting;
+}
+
+async function startServer(): Promise<void> {
   const program = findProgram();
   const fault = program === undefined ? MISSING : await faultOf(program);
   if (program === undefined || fault !== undefined) {
@@ -68,11 +99,21 @@ async function start(): Promise<void> {
     LANGUAGE,
     "r8",
     { command: program, args: ["lsp"] },
-    { documentSelector: [{ language: LANGUAGE }], initializationOptions: { readColumns } },
+    {
+      documentSelector: [{ language: LANGUAGE }],
+      initializationOptions: { readColumns, takesHtml: true },
+      markdown: { supportHtml: true, isTrusted: { enabledCommands: ["r8.openHelp"] } },
+      middleware: besides?.middleware ?? {},
+    },
   );
-  // The client states a failed start itself.
-  await client.start();
-  running = { client, program };
+  try {
+    await client.start();
+    running = { client, program };
+    besides?.follow(client);
+    help?.refresh();
+  } catch {
+    // The client has stated why.
+  }
 }
 
 const MISSING =
@@ -126,19 +167,19 @@ async function faultOf(program: string): Promise<string | undefined> {
 async function runStatement(editor: vscode.TextEditor): Promise<void> {
   const { document, selection } = editor;
   if (!selection.isEmpty) {
-    send(document, document.getText(selection));
+    send(document, selection);
     return;
   }
   const client = running?.client;
   if (client === undefined) {
-    return start();
+    return;
   }
   const answer = await client.sendRequest<Around[] | null>("textDocument/selectionRange", {
     textDocument: { uri: client.code2ProtocolConverter.asUri(document.uri) },
     positions: [selection.active],
   });
   const found = answer?.[0];
-  if (found !== undefined && send(document, document.getText(rangeOf(found)))) {
+  if (found !== undefined && send(document, rangeOf(found))) {
     await moveTo(editor, found.range.end.line + 1);
   }
 }
@@ -149,7 +190,7 @@ async function runCell(editor: vscode.TextEditor): Promise<void> {
   const { document, selection } = editor;
   const client = running?.client;
   if (client === undefined) {
-    return start();
+    return;
   }
   const found = await client.sendRequest<Marked[] | null>("textDocument/documentSymbol", {
     textDocument: { uri: client.code2ProtocolConverter.asUri(document.uri) },
@@ -157,7 +198,7 @@ async function runCell(editor: vscode.TextEditor): Promise<void> {
   const cells = (found ?? []).filter((s) => s.kind === MODULE).map(rangeOf);
   // Text before the first mark that binds nothing is no cell.
   const cell = cells.findLast((c) => !c.start.isAfter(selection.active)) ?? cells[0];
-  if (send(document, document.getText(cell)) && cell !== undefined) {
+  if (send(document, cell) && cell !== undefined) {
     // A cell ends where the next one starts, and the last one after its last line's text.
     await moveTo(editor, cell.end.character === 0 ? cell.end.line : cell.end.line + 1);
   }
@@ -218,9 +259,10 @@ async function moveTo(editor: vscode.TextEditor, line: number): Promise<void> {
   editor.revealRange(new vscode.Range(at, at));
 }
 
-/** Runs `text` in r8's terminal, and gives whether it was sent. */
-function send(document: vscode.TextDocument, text: string): boolean {
-  const checked = runnable(text);
+/** Runs the text at `range`, or the whole one, in r8's terminal, and gives whether it was
+ * sent. */
+function send(document: vscode.TextDocument, range?: vscode.Range): boolean {
+  const checked = runnable(document.getText(range));
   if (typeof checked !== "string") {
     if (checked.fault !== undefined) {
       void vscode.window.showErrorMessage(checked.fault);
@@ -228,25 +270,37 @@ function send(document: vscode.TextDocument, text: string): boolean {
     return false;
   }
   if (running === undefined) {
-    void start();
     return false;
   }
   const terminal = terminalOf(running.program, document);
   terminal.show(true);
+  besides?.sent(terminal, checked, document, range);
   terminal.sendText(sent(checked), false);
   return true;
 }
 
+/** The program of each terminal that this window opened. */
+const opened = new WeakMap<vscode.Terminal, string>();
+
 /** The open terminal of `program`, or a new one in the folder of `document`. */
 function terminalOf(program: string, document?: vscode.TextDocument): vscode.Terminal {
+  // A terminal that outlived a reload of the window states another program, and is known
+  // by its r8, which answers over the channel.
   const isOpen = (t: vscode.Terminal) =>
     t.exitStatus === undefined &&
-    "shellPath" in t.creationOptions &&
-    t.creationOptions.shellPath === program;
-  return (
-    vscode.window.terminals.find(isOpen) ??
-    vscode.window.createTerminal({ name: "r8", shellPath: program, cwd: folderOf(document) })
-  );
+    (opened.has(t) ? opened.get(t) === program : channel?.sessions.includes(t) === true);
+  const found = vscode.window.terminals.find(isOpen);
+  if (found !== undefined) {
+    return found;
+  }
+  const terminal = vscode.window.createTerminal({
+    name: "r8",
+    shellPath: program,
+    cwd: folderOf(document),
+    env: channel?.environment() ?? {},
+  });
+  opened.set(terminal, program);
+  return terminal;
 }
 
 /** The folder of the workspace that holds `document`, from which its paths are read. */

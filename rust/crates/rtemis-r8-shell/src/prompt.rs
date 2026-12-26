@@ -15,9 +15,10 @@ use reedline::{
     default_emacs_keybindings,
 };
 use rtemis_r8::text::escape_controls;
-use rtemis_r8_shell::{Highlight, Session, editing};
+use rtemis_r8_shell::{HelpPart, HelpText, Highlight, Session, editing};
 use signal_hook::consts::SIGINT;
 
+use crate::channel::{Channel, Told};
 #[cfg(unix)]
 use crate::interrupt::end_with_terminal;
 use crate::interrupt::{Ended, guarded, listen, or_else, within_terminal};
@@ -57,6 +58,10 @@ enum Reads {
     Shell,
 }
 
+/// The columns up to which a table is known while a line is typed: each key follows the
+/// line again.
+const WIDEST: usize = 10_000;
+
 /// What the parts of the editor share: what the line is, and what the key Tab
 /// completes.
 #[derive(Default)]
@@ -70,6 +75,10 @@ struct Mode {
     menu: AtomicBool,
     /// Whether the keys go to the search of the session's lines by Ctrl-R.
     search: AtomicBool,
+    /// Whether the last key was Enter, after which the line's type vanishes.
+    entered: AtomicBool,
+    /// The session that follows the line that is typed.
+    typed: Mutex<Session>,
     /// The session, and the line and its cursor as they were last drawn.
     line: Mutex<(Session, String, usize)>,
 }
@@ -97,6 +106,22 @@ impl Mode {
             }
             Reads::Shell => Vec::new(),
         }
+    }
+
+    fn typed(&self) -> std::sync::MutexGuard<'_, Session> {
+        self.typed.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The type of what the line as it was last drawn gives, and nothing for a command.
+    fn type_of_line(&self) -> String {
+        if self.reads() != Reads::R8 || self.entered.load(Relaxed) || self.search.load(Relaxed) {
+            return String::new();
+        }
+        let text = self.line().1.clone();
+        if is_command(text.trim()) {
+            return String::new();
+        }
+        or_else(String::new(), || self.typed().type_of_text(&text))
     }
 
     fn line(&self) -> std::sync::MutexGuard<'_, (Session, String, usize)> {
@@ -173,6 +198,8 @@ impl Mode {
 /// no terminal, has its lines read without the editor. The banner stands first,
 /// but where `quiet`, at `TERM=dumb`, and where the output is no terminal.
 pub fn prompt(quiet: bool) {
+    // SAFETY: this is the program's first thread, and it has started no other.
+    let mut channel = unsafe { Channel::open() };
     listen(&[SIGINT]);
     #[cfg(unix)]
     end_with_terminal();
@@ -181,16 +208,16 @@ pub fn prompt(quiet: bool) {
         print_line(crate::banner::banner(crate::width(), crate::colors()));
     }
     if dumb || !io::stdout().is_terminal() || !io::stderr().is_terminal() {
-        return read_plain(&mut io::stdin().lock());
-    }
-    if let Err(e) = read_edited() {
+        read_plain(&mut io::stdin().lock(), &mut channel);
+    } else if let Err(e) = read_edited(&mut channel) {
         print_message(format_args!("r8 could not read the terminal: {e}"));
     }
+    channel.close();
 }
 
 /// Reads through the editor, which keeps the lines of the session in memory
 /// alone.
-fn read_edited() -> io::Result<()> {
+fn read_edited(channel: &mut Channel) -> io::Result<()> {
     let mut session = Session::new();
     let mut system = System::default();
     let mode = Arc::new(Mode::default());
@@ -224,13 +251,16 @@ fn read_edited() -> io::Result<()> {
         editor = editor.with_highlighter(Box::new(Colors(session.clone(), mode.clone())));
         editor = editor.with_completer(Box::new(Names(session.clone(), mode.clone())));
         mode.line().0 = session.clone();
+        *mode.typed() = session.without_rows(WIDEST);
         match editor.read_line(&Marks(mode.clone()))? {
             Signal::Success(text) if mode.reads() == Reads::Shell => system.run(&text),
             Signal::Success(text) if mode.reads() == Reads::Help => {
                 mode.read(Reads::R8);
-                enter(&mut session, &mut system, &question(&text));
+                enter(&mut session, &mut system, channel, &question(&text));
             }
-            Signal::Success(text) if !enter(&mut session, &mut system, &text) => return Ok(()),
+            Signal::Success(text) if !enter(&mut session, &mut system, channel, &text) => {
+                return Ok(());
+            }
             Signal::Success(_) => {}
             Signal::CtrlD if mode.reads() == Reads::R8 => return Ok(()),
             // Ctrl-C leaves the text and starts the next line, of r8.
@@ -240,7 +270,7 @@ fn read_edited() -> io::Result<()> {
 }
 
 /// Reads line by line from `lines`.
-fn read_plain(lines: &mut dyn BufRead) {
+fn read_plain(lines: &mut dyn BufRead, channel: &mut Channel) {
     let mut session = Session::new();
     let mut system = System::default();
     let mut text = String::new();
@@ -250,7 +280,12 @@ fn read_plain(lines: &mut dyn BufRead) {
         let _ = io::stdout().flush();
         let ended = !matches!(lines.read_line(&mut text), Ok(1..));
         if (is_whole(&text) || ended)
-            && !enter(&mut session, &mut system, &std::mem::take(&mut text))
+            && !enter(
+                &mut session,
+                &mut system,
+                channel,
+                &std::mem::take(&mut text),
+            )
         {
             return;
         }
@@ -264,25 +299,83 @@ fn read_plain(lines: &mut dyn BufRead) {
 /// Runs `text`, a command of the prompt, one of the system's shell after `;`, or
 /// statements, and gives whether the prompt goes on. A fault of r8 ends the
 /// statement alone.
-fn enter(session: &mut Session, system: &mut System, text: &str) -> bool {
+pub fn enter(
+    session: &mut Session,
+    system: &mut System,
+    channel: &mut Channel,
+    text: &str,
+) -> bool {
     if text.trim() == ":quit" {
         return false;
     }
-    match guarded(|| answer(session, system, text)) {
+    channel.begin(text);
+    match guarded(|| answer(session, system, channel, text)) {
         Ended::Whole(()) => {}
         Ended::Signal(_) => {
-            print_message("The statement was stopped by Ctrl-C and bound no name.");
+            let told = "The statement was stopped by Ctrl-C and bound no name.";
+            print_message(told);
+            channel.broke(text, "stopped", told, told, None);
         }
-        Ended::Fault(place) => print_message(fault_text(&place, true)),
+        Ended::Fault(place) => {
+            let told = fault_text(&place, true);
+            print_message(&told);
+            let first = told.lines().next().unwrap_or_default();
+            channel.broke(text, "failed", first, &told, None);
+        }
     }
+    channel.end(session);
     true
 }
 
+/// The color of a part of r8's text, one of the terminal's own sixteen, which its theme
+/// makes legible.
+fn color_of(part: Highlight) -> Color {
+    match part {
+        Highlight::String => Color::Green,
+        Highlight::Number | Highlight::Constant => Color::Cyan,
+        Highlight::Word => Color::Purple,
+        Highlight::Function => Color::Blue,
+        Highlight::SessionValue => Color::Yellow,
+        Highlight::Unknown | Highlight::Error => Color::Red,
+        _ => Color::Default,
+    }
+}
+
+/// `help` in its colors and weights at a terminal, the weights alone where `NO_COLOR`
+/// asks for no color, and plain at `TERM=dumb` and where the output is no terminal.
+fn painted(help: &HelpText) -> String {
+    if !io::stdout().is_terminal() || std::env::var_os("TERM").is_some_and(|t| t == "dumb") {
+        return help.to_string();
+    }
+    let has_colors = crate::colors().is_some();
+    let paint = |(part, text): &(HelpPart, String)| {
+        let color = match part {
+            HelpPart::Function => color_of(Highlight::Function),
+            // An argument has the color of a name that holds a value.
+            HelpPart::Argument => color_of(Highlight::SessionValue),
+            HelpPart::Code(part) => color_of(*part),
+            _ => Color::Default,
+        };
+        let mut style = match part {
+            HelpPart::Strong | HelpPart::Argument => color.bold(),
+            // A terminal can draw a bold blue as its bright blue, a gray in some themes.
+            HelpPart::Function if !has_colors => color.bold(),
+            HelpPart::Muted => color.dimmed(),
+            _ => color.normal(),
+        };
+        style.foreground = Some(color).filter(|c| has_colors && *c != Color::Default);
+        style.paint(text).to_string()
+    };
+    let lines = help.lines.iter();
+    let lines = lines.map(|line| line.iter().map(paint).collect::<String>());
+    lines.collect::<Vec<_>>().join("\n")
+}
+
 /// Runs `text` as [`enter()`] does, and prints what it gives.
-fn answer(session: &mut Session, system: &mut System, text: &str) {
+fn answer(session: &mut Session, system: &mut System, channel: &mut Channel, text: &str) {
     match text.trim() {
         command if let Some(topic) = help_topic(command) => match session.help(topic) {
-            Ok(text) => print_line(crate::emphasized(&text)),
+            Ok(text) => print_line(painted(&text)),
             Err(text) => print_message(as_asked(command, text)),
         },
         command if let Some(topic) = help_of_r(command) => {
@@ -300,9 +393,11 @@ fn answer(session: &mut Session, system: &mut System, text: &str) {
         }
         command if let Some(file) = arguments_of(":run", command) => {
             let mut sink = Terminal { bindings: false };
+            let ran = session.log().entries().len();
             match within_terminal(|| session.run_file(file, &mut sink)) {
                 Ok(message) | Err(message) => print_message(message),
             }
+            channel.gained(session, ran);
         }
         // A line that is pasted, or read without the editor.
         command if command.starts_with(';') => system.run(&command[1..]),
@@ -310,7 +405,15 @@ fn answer(session: &mut Session, system: &mut System, text: &str) {
             "`{command}` must be a command of the shell, such as `:help` or `:save`."
         )),
         _ => {
-            within_terminal(|| run(session, text, true));
+            let terminal = Terminal { bindings: true };
+            let mut sink = Told {
+                terminal,
+                channel,
+                text,
+            };
+            if let Err(failure) = within_terminal(|| run(session, text, &mut sink)) {
+                channel.failed(text, &failure);
+            }
         }
     }
 }
@@ -522,6 +625,10 @@ impl EditMode for Keys {
             let clear = ReedlineEvent::Edit(vec![EditCommand::Clear]);
             return ReedlineEvent::Multiple(vec![ReedlineEvent::Esc, clear]);
         }
+        // Enter that is pressed while r8 starts arrives as Ctrl-J.
+        let is_enter = matches!(&event, Event::Key(k) if k.code == KeyCode::Enter
+            || k.code == KeyCode::Char('j') && k.modifiers == KeyModifiers::CONTROL);
+        self.mode.entered.store(is_enter, Relaxed);
         let is_first = self.mode.keys.fetch_add(1, Relaxed) == 0;
         let was_empty = self.mode.empty.swap(false, Relaxed);
         let was_drawn = is_first && !self.mode.search.load(Relaxed);
@@ -703,17 +810,10 @@ impl Highlighter for Colors {
         let marked = marked.map_or(Vec::new(), |(open, close)| vec![open, close]);
         let mut start = 0;
         for (part, text) in parts {
-            // The terminal's own sixteen colors, which its theme makes legible.
             let style = match part {
-                Highlight::String => Color::Green.normal(),
-                Highlight::Number | Highlight::Constant => Color::Cyan.normal(),
-                Highlight::Word => Color::Purple.normal(),
-                Highlight::Function => Color::Blue.normal(),
-                Highlight::SessionValue => Color::Yellow.normal(),
                 Highlight::Comment => Color::Default.dimmed(),
-                Highlight::Unknown => Color::Red.normal(),
-                Highlight::Error => Color::Red.underline(),
-                _ => Color::Default.normal(),
+                Highlight::Error => color_of(part).underline(),
+                _ => color_of(part).normal(),
             };
             // The bracket at the cursor and its other half, in the terminal's own color.
             let mut rest = text;
@@ -764,8 +864,14 @@ impl reedline::Prompt for Marks {
         "".into()
     }
 
+    /// The type of the line, at the right end of the terminal, where no key takes it as a
+    /// text to accept. The editor leaves it out where the line reaches it.
     fn render_prompt_right(&self) -> Cow<'_, str> {
-        "".into()
+        self.0.type_of_line().into()
+    }
+
+    fn get_prompt_right_color(&self) -> Color {
+        Color::DarkGray
     }
 
     fn render_prompt_indicator(&self, _: PromptEditMode) -> Cow<'_, str> {
@@ -827,6 +933,7 @@ mod tests {
     fn a_command_ends_the_prompt_and_an_error_does_not() {
         let mut session = Session::new();
         let mut system = System::default();
+        let mut channel = Channel::to(None);
         for (text, goes_on) in [
             ("a = 1", true),
             (";exit 0", true),
@@ -836,7 +943,11 @@ mod tests {
             ("help(filter)", true),
             (" :quit\n", false),
         ] {
-            assert_eq!(enter(&mut session, &mut system, text), goes_on, "{text}");
+            assert_eq!(
+                enter(&mut session, &mut system, &mut channel, text),
+                goes_on,
+                "{text}"
+            );
         }
         assert!(session.get("a").is_some());
     }

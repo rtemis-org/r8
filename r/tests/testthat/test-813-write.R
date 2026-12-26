@@ -282,3 +282,38 @@ test_that("a file is given by one path, with names or of a class of R", {
   refused(c("a.csv", "b.csv"), "`file` must be one value, not length 2.")
   refused(NA_character_, "`file` must be a string, not NA.")
 })
+
+test_that("a sensitive column enters no file that other programs read", {
+  Labs <- declare_in(
+    "writesensitive",
+    new_table_type(
+      "Labs",
+      columns = list(
+        id = type_integer(),
+        crp = column(type_double(), sensitive = TRUE)
+      )
+    )
+  )
+  x <- Labs(id = 1:2, crp = c(7007.25, 7008.25))
+  computed <- r8set(r8to_raven(x), list(half = calc(crp / 2)))
+  for (ext in c(".csv", ".tsv", ".parquet")) {
+    f <- tempfile(fileext = ext)
+    for (table in list(x, r8to_raven(x))) {
+      refuses_file(
+        r8write_table(table, f, descriptor = TRUE),
+        "The sensitive column `crp` must be left out",
+        "r8_error_columns_sensitive"
+      )
+    }
+    refuses_file(
+      r8write_table(computed, f),
+      "The sensitive columns `crp` and `half` must be left out",
+      "r8_error_columns_sensitive"
+    )
+    expect_false(file.exists(f))
+    # The call that the refusal suggests.
+    r8write_table(r8drop(computed, c("crp", "half")), f, verbosity = 0L)
+    expect_named(r8read_table(f, verbosity = 0L), "id")
+    unlink(f)
+  }
+})

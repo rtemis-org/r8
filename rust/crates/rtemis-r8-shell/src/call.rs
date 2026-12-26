@@ -24,7 +24,7 @@ use rtemis_r8::table::join::How;
 use rtemis_r8::table::owned::{Assignment, OwnedColumn, Settings, TableError, Values};
 use rtemis_r8::table::reshape::pivot::Aggregate;
 use rtemis_r8::validate::{Options, RuleCache, check_argument_access};
-use rtemis_r8_lang::{Call, SourceSpan, Value as Written, ValueKind};
+use rtemis_r8_lang::{Call, SourceSpan, Statement, Value as Written, ValueKind};
 use rtemis_r8_parser::{ParsedExpr, ParsedExprKind, is_expression_function};
 
 use crate::calculation::{bare_names, over_rows, with_names};
@@ -448,8 +448,13 @@ impl Session {
             let read = |k: &Arc<dyn KnownFiles>| {
                 k.columns(&FileRead::of(c.name().name(), &arguments, k.folder())?)
             };
-            let table = self.known.as_ref().and_then(read);
-            return Ok((table.map_or(Value::Unknown, Value::Table), Vec::new()));
+            let Some(found) = self.known.as_ref().and_then(read) else {
+                return Ok((Value::Unknown, Vec::new()));
+            };
+            if found.is_guessed {
+                run.guessed.extend(arguments.string("file").map(Into::into));
+            }
+            return Ok((Value::Table(found.table), Vec::new()));
         }
         let at = c.name().span();
         let Some(made) = tables::run(c.name().name(), &arguments) else {
@@ -520,13 +525,17 @@ impl Session {
             }
             if let Refusal::Record { error, .. } = &mut refused
                 && let Some(Given::Value(Value::Table(x))) = arguments.get("x")
-                && let Some(write) = self.marked(c, x, run.text)
+                && let Some((call, name)) = self.marked(c, x, run.text)
             {
                 // The core suggests the mark for its name alone as well.
                 error
                     .suggestions
                     .retain(|s| !s.text(SYNTAX).starts_with('@'));
-                error.suggestions.insert(0, write);
+                // `@cutoff > @cutoff` runs and is a mistake as well.
+                if !self.is_warned(&call) {
+                    let write = format!("write `{call}` for the value that you named `{name}`");
+                    error.suggestions.insert(0, Suggestion::words(write));
+                }
             }
             match refused {
                 Refusal::Record { error, .. } if self.follows && !is_of_names(&error) => {
@@ -558,10 +567,16 @@ impl Session {
         Ok((value, notes))
     }
 
-    /// The suggestion of the call `c` with `@` before each name that the table
-    /// `x` has no column of and that the session holds a constant under, or under
-    /// a near name: `filter(crp > @cutoff)`.
-    fn marked(&self, c: &Call, x: &Table, text: &str) -> Option<Suggestion> {
+    /// Whether a statement of `text` has a warning.
+    fn is_warned(&self, text: &str) -> bool {
+        let is_warned = |s: &Statement| !self.warnings(s, text).is_empty();
+        rtemis_r8_lang::parse(text).is_ok_and(|script| script.statements().iter().any(is_warned))
+    }
+
+    /// The text of the call `c` with `@` before each name that the table `x` has no
+    /// column of and that the session holds a constant under, or under a near name,
+    /// `filter(crp > @cutoff)`; and the first of these names.
+    fn marked(&self, c: &Call, x: &Table, text: &str) -> Option<(String, String)> {
         let held = |n: &&str| matches!(self.get(n), Some(Value::Constant(_)));
         let mut first = None;
         let mut sought = 0;
@@ -589,9 +604,7 @@ impl Session {
             first.get_or_insert_with(|| value.to_string());
             names.push((format!("@{value}"), at));
         }
-        let call = with_names(c.span(), &names, text);
-        let write = format!("write `{call}` for the value that you named `{}`", first?);
-        Some(Suggestion::words(write))
+        Some((with_names(c.span(), &names, text), first?))
     }
 
     /// What to write in place of `c`, a call of a function that r8 lacks: what r8
@@ -1464,6 +1477,28 @@ fn without(text: &str, call: SourceSpan, argument: SourceSpan) -> String {
     }
 }
 
+/// The call `c` of `text` whose first argument is `table`, the value of the argument at
+/// `argument`, before the others.
+fn table_first(text: &str, c: &Call, argument: SourceSpan, table: SourceSpan) -> String {
+    let of = |at: SourceSpan| &text[at.start as usize..at.end as usize];
+    let others = without(text, c.span(), argument);
+    let (function, others) = others.split_once('(').unwrap_or((&others, ")"));
+    format!("{function}({}, {}", of(table), others.trim_start())
+}
+
+/// Whether `v` can be a table: a name, a call, or a pipeline.
+fn is_value_of_name(v: &Written) -> bool {
+    match v.kind() {
+        ValueKind::Expression(e) => {
+            matches!(
+                e.kind(),
+                ParsedExprKind::Path(_) | ParsedExprKind::SessionValue(_)
+            )
+        }
+        v => matches!(v, ValueKind::Call(_) | ValueKind::Pipeline { .. }),
+    }
+}
+
 /// The list of the one column of `by` among `before`, or an example.
 fn one_key(before: &[(String, Given, SourceSpan)]) -> CallExpr {
     let by = before.iter().find(|(n, ..)| n == "by");
@@ -1509,7 +1544,13 @@ fn matched<'a>(
         let at = a.name().map_or(v.span(), |n| join(n.span(), v.span()));
         match place {
             Some(i) if given[i].is_some() => {
-                let call = without(text, c.span(), at);
+                let call = match &given[i] {
+                    // The first argument by position was meant for the next one.
+                    Some((Source::Written(first), _)) if i == 0 && !is_value_of_name(first) => {
+                        table_first(text, c, at, v.span())
+                    }
+                    _ => without(text, c.span(), at),
+                };
                 return Err(refuse::given_twice(params[i].name(), at, &call));
             }
             Some(i) => given[i] = Some((Source::Written(v), v.span())),

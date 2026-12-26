@@ -126,6 +126,19 @@ The table has no column `cutoff`. [expression_problems]
     Expected: a column of the table: `id`, `site`, `visit`, `crp`, `age`
     Received: `cutoff`
   Suggestion: write `filter(crp > @cutoff)` for the value that you named `cutoff`
+r8> labs |> filter(cutoff > cutoff)
+The rule does not fit the table's columns. [expression_problems]
+    labs |> filter(cutoff > cutoff)
+                   ^^^^^^
+  the rule [rule_field]
+    Expected: a column of the table: `id`, `site`, `visit`, `crp`, `age`
+    Received: `cutoff` (2)
+r8> labs |> filter(cutoff > @cutoff)
+The table has no column `cutoff`. [expression_problems]
+    labs |> filter(cutoff > @cutoff)
+                   ^^^^^^
+    Expected: a column of the table: `id`, `site`, `visit`, `crp`, `age`
+    Received: `cutoff`
 r8> head(labs)
 The shell has no function `head`. [function_unknown]
     head(labs)
@@ -526,3 +539,31 @@ r8> labs |> filter(crp > 10 or age > 60)
     labs |> filter(crp > 10 or age > 60)
                             ^^
   Suggestion: labs |> filter(crp > 10 || age > 60)
+r8> # A position in a list, and a table given by its name after another argument.
+r8> x = [10, 20, 30]
+x: 3 values
+r8> x[1]
+`x[1]` was not read, since r8 does not take one value out of a list by its position yet. [token_unexpected]
+    x[1]
+     ^
+  Suggestion: write `10`, the first value of `x`
+r8> select("age", x = labs)
+The argument `x` must be given once. [argument_repeated]
+    select("age", x = labs)
+                  ^^^^^^^^
+  Suggestion: write `select(labs, "age")`
+r8> labs |> filter(crp > 10, x = labs)
+The argument `x` must be given once. [argument_repeated]
+    labs |> filter(crp > 10, x = labs)
+                             ^^^^^^^^
+  Suggestion: write `filter(crp > 10)`
+r8> filter(crp > 10, x = labs)
+The argument `x` must be given once. [argument_repeated]
+    filter(crp > 10, x = labs)
+                     ^^^^^^^^
+  Suggestion: write `filter(labs, crp > 10)`
+r8> filter(labs, crp > 10, x = labs)
+The argument `x` must be given once. [argument_repeated]
+    filter(labs, crp > 10, x = labs)
+                           ^^^^^^^^
+  Suggestion: write `filter(labs, crp > 10)`

@@ -479,12 +479,13 @@ pub fn unit_at<'m>(
     }
 }
 
-/// The unit and the description that the declaration of the column `c` states,
+/// The unit, the description, and the mark `sensitive` of the declaration of `c`,
 /// as the facts of a column that no type declares.
 pub fn declared_facts(c: &crate::ir::ColumnDef) -> ColumnFacts {
     ColumnFacts {
         unit: c.unit.as_deref().map(str::to_string),
         description: (!c.description.is_empty()).then(|| c.description.to_string()),
+        sensitive: c.sensitive,
         ..Default::default()
     }
 }
@@ -534,9 +535,9 @@ pub fn retarget(f: Option<&ColumnFacts>, to: &dyn Fn(&str) -> Option<String>) ->
 
 /// `meta` with the fact `of` of each column naming the column that `to` gives
 /// for it, or none where `to` gives `None`; `meta` itself where no column has
-/// facts.
+/// a fact that is a text.
 pub fn retarget_facts(meta: TableMetadata, to: &dyn Fn(&str) -> Option<String>) -> TableMetadata {
-    if !meta.has_facts() {
+    if !meta.has_texts() {
         return meta;
     }
     meta.map_facts(|_, f| retarget(f, to))
@@ -582,7 +583,7 @@ pub fn select<'n>(
     meta: &TableMetadata,
     at: &[usize],
 ) -> Selected {
-    if def.columns.is_empty() && !meta.has_facts() && meta.rules().is_empty() {
+    if def.columns.is_empty() && !meta.has_texts() && meta.rules().is_empty() {
         return Selected {
             keeps_type: true,
             order: (0..at.len()).collect(),
@@ -839,8 +840,12 @@ pub struct TableMetadata {
     types: Arc<[FieldType]>,
     /// Each column's entry.
     index: Index,
-    /// Each column's facts, or none where no column has any.
+    /// Each column's facts that are texts, or none where no column has any; the
+    /// marks of `marks` are in them too.
     facts: Box<[Option<Box<ColumnFacts>>]>,
+    /// A byte for each column, [`SENSITIVE`] or 0, or none where every byte is 0, so
+    /// that a table of many marked columns holds no box for each.
+    marks: Box<[u8]>,
     /// The table's own rules, which its rows satisfy beside the rules of its
     /// type; shared by a structure made from this one, and `None` where the
     /// table has none, so that a structure without rules allocates none.
@@ -963,6 +968,27 @@ fn stored_types(types: Vec<FieldType>) -> Arc<[FieldType]> {
     }
 }
 
+/// The bit of a column's mark that states it sensitive.
+const SENSITIVE: u8 = 1;
+
+/// The marks of the columns of which `sensitive` gives whether each is sensitive, in
+/// the one form of [`TableMetadata`]: none where no column is.
+fn marks(sensitive: impl IntoIterator<Item = bool>) -> Box<[u8]> {
+    let marks: Vec<u8> = (sensitive.into_iter())
+        .map(|s| if s { SENSITIVE } else { 0 })
+        .collect();
+    match marks.iter().any(|&m| m != 0) {
+        true => marks.into(),
+        false => Box::default(),
+    }
+}
+
+/// The facts `facts` as a table holds those of a column: none without a text, since the
+/// marks have their own place.
+fn boxed(facts: ColumnFacts) -> Option<Box<ColumnFacts>> {
+    facts.has_texts().then(|| Box::new(facts))
+}
+
 impl TableMetadata {
     /// The metadata of `len` columns that store no type and have no facts.
     pub fn empty(len: usize) -> TableMetadata {
@@ -971,6 +997,7 @@ impl TableMetadata {
             types: stored_types(Vec::new()),
             index: Index::Default,
             facts: Box::new([]),
+            marks: Box::new([]),
             rules: None,
         }
     }
@@ -980,6 +1007,7 @@ impl TableMetadata {
         Builder {
             stored: Vec::with_capacity(len),
             facts: Vec::new(),
+            marks: Vec::new(),
         }
     }
 
@@ -997,7 +1025,7 @@ impl TableMetadata {
     /// rules of its own, so that a value of a named table with these columns
     /// needs no metadata of its own.
     pub fn stores_nothing(&self) -> bool {
-        self.types.is_empty() && self.facts.is_empty() && self.rules.is_none()
+        self.types.is_empty() && !self.has_texts() && self.marks.is_empty() && self.rules.is_none()
     }
 
     /// The distinct stored types, in the order of their encoded bytes.
@@ -1022,11 +1050,24 @@ impl TableMetadata {
 
     /// The facts of column `i`, or `None` where it has none.
     pub fn facts(&self, i: usize) -> Option<&ColumnFacts> {
-        self.facts.get(i).and_then(|f| f.as_deref())
+        (self.facts.get(i).and_then(|f| f.as_deref()))
+            .or_else(|| self.is_sensitive(i).then_some(&ColumnFacts::SENSITIVE))
     }
 
-    /// Whether some column has facts.
-    pub fn has_facts(&self) -> bool {
+    /// Whether column `i` is marked sensitive, which its declaration states for a
+    /// column of a named type ([`crate::access::is_sensitive()`]).
+    pub fn is_sensitive(&self, i: usize) -> bool {
+        self.marks.get(i).is_some_and(|m| m & SENSITIVE != 0)
+    }
+
+    /// Whether some column is marked sensitive.
+    pub fn has_sensitive(&self) -> bool {
+        self.marks.iter().any(|m| m & SENSITIVE != 0)
+    }
+
+    /// Whether some column has a fact that is a text, such as its unit; the marks are
+    /// apart ([`TableMetadata::has_sensitive()`]).
+    pub fn has_texts(&self) -> bool {
         !self.facts.is_empty()
     }
 
@@ -1211,11 +1252,21 @@ impl TableMetadata {
                 .collect();
             (Arc::from(kept), entries)
         };
+        // The marks are gathered in the one pass over the parts, and take no
+        // byte until a column is sensitive.
+        let mut marks = Vec::new();
         let gathered: Vec<Option<Box<ColumnFacts>>> = parts
             .into_iter()
-            .map(|p| match p {
-                Part::At(i) => self.facts.get(i).cloned().flatten(),
-                Part::New(c) => (!c.facts.is_empty()).then(|| Box::new(c.facts)),
+            .enumerate()
+            .map(|(i, p)| {
+                if self.mark_of(&p) {
+                    marks.resize(entries.len(), 0);
+                    marks[i] = SENSITIVE;
+                }
+                match p {
+                    Part::At(i) => self.facts.get(i).cloned().flatten(),
+                    Part::New(c) => boxed(c.facts),
+                }
             })
             .collect();
         let facts: Box<[Option<Box<ColumnFacts>>]> = if gathered.iter().all(Option::is_none) {
@@ -1228,7 +1279,16 @@ impl TableMetadata {
             index: Index::new(&entries, types.len()),
             types,
             facts,
+            marks: marks.into(),
             rules: self.rules.clone(),
+        }
+    }
+
+    /// The mark of the column that `part` gives.
+    fn mark_of(&self, part: &Part) -> bool {
+        match part {
+            Part::At(i) => self.is_sensitive(*i),
+            Part::New(c) => c.facts.sensitive,
         }
     }
 
@@ -1317,11 +1377,19 @@ impl TableMetadata {
             .map(|r| &r[..n])
             .filter(|r| r.iter().enumerate().any(|(k, &e)| e != k as u32 + 1));
         let index = self.index.extend(self.len, old, &more, types.len());
+        let marks = match self.marks.is_empty() && !added.iter().any(|p| self.mark_of(p)) {
+            true => Box::default(),
+            false => marks(
+                (0..self.len)
+                    .map(|i| self.is_sensitive(i))
+                    .chain(added.iter().map(|p| self.mark_of(p))),
+            ),
+        };
         let tail: Vec<Option<Box<ColumnFacts>>> = added
             .into_iter()
             .map(|p| match p {
                 Part::At(i) => self.facts.get(i).cloned().flatten(),
-                Part::New(c) => (!c.facts.is_empty()).then(|| Box::new(c.facts)),
+                Part::New(c) => boxed(c.facts),
             })
             .collect();
         // The facts are none, or one entry for each column.
@@ -1341,6 +1409,7 @@ impl TableMetadata {
             types,
             index,
             facts,
+            marks,
             rules: self.rules.clone(),
         }
     }
@@ -1352,10 +1421,12 @@ impl TableMetadata {
         &self,
         mut f: impl FnMut(usize, Option<&ColumnFacts>) -> ColumnFacts,
     ) -> TableMetadata {
+        let mut marked = Vec::with_capacity(self.len);
         let each: Vec<Option<Box<ColumnFacts>>> = (0..self.len)
             .map(|i| {
                 let g = f(i, self.facts(i));
-                (!g.is_empty()).then(|| Box::new(g))
+                marked.push(g.sensitive);
+                boxed(g)
             })
             .collect();
         TableMetadata {
@@ -1367,6 +1438,7 @@ impl TableMetadata {
             } else {
                 each.into()
             },
+            marks: marks(marked),
             rules: self.rules.clone(),
         }
     }
@@ -1415,8 +1487,12 @@ impl TableMetadata {
             ));
         }
         let mut by_column: Vec<Option<Box<ColumnFacts>>> = Vec::new();
+        let mut marked = Vec::new();
         if !facts.is_empty() {
-            by_column = vec![None; len];
+            if facts.iter().any(|(_, f)| f.has_texts()) {
+                by_column = vec![None; len];
+            }
+            marked = vec![false; len];
             let mut last: Option<usize> = None;
             for (p, f) in facts {
                 if p >= len || last.is_some_and(|l| p <= l) {
@@ -1428,7 +1504,10 @@ impl TableMetadata {
                     ));
                 }
                 last = Some(p);
-                by_column[p] = Some(Box::new(f));
+                marked[p] = f.sensitive;
+                if f.has_texts() {
+                    by_column[p] = Some(Box::new(f));
+                }
             }
         }
         if let Some((k, e)) = crate::ir::rule_set(&rules, "").first() {
@@ -1448,6 +1527,7 @@ impl TableMetadata {
             index: Index::new(entries, types.len()),
             types: stored_types(types),
             facts: by_column.into(),
+            marks: marks(marked),
             rules: own_rules(rules),
         })
     }
@@ -1461,6 +1541,8 @@ pub struct Builder {
     stored: Vec<Option<FieldType>>,
     /// Each column's facts, filled once a column has any.
     facts: Vec<Option<Box<ColumnFacts>>>,
+    /// Whether each column is sensitive, filled once one is.
+    marks: Vec<bool>,
 }
 
 impl Builder {
@@ -1471,10 +1553,11 @@ impl Builder {
     pub fn push(&mut self, ty: Option<FieldType>, facts: ColumnFacts) {
         let i = self.stored.len();
         self.stored.push(ty.filter(|t| !is_default(t)));
-        if !facts.is_empty() {
-            if self.facts.is_empty() {
-                self.facts = vec![None; i];
-            }
+        if facts.sensitive {
+            self.marks.resize(i, false);
+            self.marks.push(true);
+        }
+        if facts.has_texts() {
             self.facts.resize(i, None);
             self.facts.push(Some(Box::new(facts)));
         }
@@ -1593,11 +1676,16 @@ impl Builder {
         if !facts.is_empty() {
             facts.resize(len, None);
         }
+        let mut marked = self.marks;
+        if !marked.is_empty() {
+            marked.resize(len, false);
+        }
         TableMetadata {
             len,
             index: Index::new(&entries, types.len()),
             types: stored_types(types),
             facts: facts.into(),
+            marks: marks(marked),
             rules: None,
         }
     }
@@ -1630,6 +1718,72 @@ mod tests {
             unit: Some(u.to_string()),
             ..Default::default()
         }
+    }
+
+    /// The metadata of `marked.len()` columns, column `i` sensitive where `marked[i]`.
+    fn with_marks(marked: &[bool]) -> TableMetadata {
+        let mut b = TableMetadata::builder(marked.len());
+        for &sensitive in marked {
+            b.push(
+                None,
+                ColumnFacts {
+                    sensitive,
+                    ..Default::default()
+                },
+            );
+        }
+        b.finish()
+    }
+
+    fn marked(m: &TableMetadata) -> Vec<bool> {
+        (0..m.len()).map(|i| m.is_sensitive(i)).collect()
+    }
+
+    /// A column that has the mark alone takes a byte and no box, and columns without a
+    /// mark take no byte, however they are made: two equal tables have one form.
+    #[test]
+    fn a_mark_takes_a_byte_a_column() {
+        let every = with_marks(&[true; 5_000]);
+        assert_eq!((every.facts.len(), every.marks.len()), (0, 5_000));
+        assert_eq!(every.facts(4_999), Some(&ColumnFacts::SENSITIVE));
+        assert!(every.has_sensitive() && !every.has_texts() && !every.stores_nothing());
+        let one = with_marks(&[false, true, false]);
+        for none in [
+            one.gather(&[0, 2]),
+            one.compose(vec![Part::At(2), Part::new(None, ColumnFacts::default())]),
+            one.map_facts(|_, _| ColumnFacts::default()),
+        ] {
+            assert_eq!(none, TableMetadata::empty(none.len()));
+            assert!(none.stores_nothing());
+        }
+    }
+
+    /// Each structure made from another one carries the marks to the columns' new
+    /// places, beside facts that are texts and beside types.
+    #[test]
+    fn a_mark_follows_its_column() {
+        let one = with_marks(&[false, true, false]);
+        let hidden = |facts: ColumnFacts| ColumnFacts {
+            sensitive: true,
+            ..facts
+        };
+        assert_eq!(marked(&one.gather(&[1, 0, 1])), [true, false, true]);
+        for ty in [None, Some(double(0.0))] {
+            let new = || Part::new(ty.clone(), hidden(unit("mg")));
+            let made = one.compose(vec![new(), Part::At(0), Part::At(1)]);
+            assert_eq!(marked(&made), [true, false, true]);
+            assert_eq!(made.facts(0), Some(&hidden(unit("mg"))));
+            let made = one.extend(vec![Part::At(1), Part::At(0), new()]);
+            assert_eq!(marked(&made), [false, true, false, true, false, true]);
+            assert_eq!(made.facts(5), Some(&hidden(unit("mg"))));
+            let plain = TableMetadata::empty(2).extend(vec![new()]);
+            assert_eq!(marked(&plain), [false, false, true]);
+        }
+        let shown = one.map_facts(|i, f| match i {
+            1 => ColumnFacts::default(),
+            _ => hidden(f.cloned().unwrap_or_default()),
+        });
+        assert_eq!(marked(&shown), [true, false, true]);
     }
 
     #[test]
@@ -1843,7 +1997,7 @@ mod tests {
         assert_eq!(m.stored_type(1), None);
         assert_eq!(m.stored_type(2), Some(&double(0.0)));
         assert_eq!(m.types().len(), 1);
-        assert!(!m.has_facts());
+        assert!(!m.has_texts());
         // A declaration of R's own types gives the structure of none.
         let mut b = TableMetadata::builder(2);
         b.push(Some(r_double.clone()), ColumnFacts::default());
@@ -1941,7 +2095,7 @@ mod tests {
         assert_eq!(m.facts(0), None);
         assert_eq!(m.facts(1).and_then(|f| f.unit.as_deref()), Some("mmHg"));
         assert_eq!(m.facts(3), None);
-        assert!(m.has_facts());
+        assert!(m.has_texts());
         assert!(!m.stores_nothing());
     }
 
@@ -1963,7 +2117,7 @@ mod tests {
         assert_eq!(some.types(), &[double(1.0)]);
         assert_eq!(some.stored_type(0), None);
         assert_eq!(some.stored_type(1), Some(&double(1.0)));
-        assert!(!some.has_facts());
+        assert!(!some.has_texts());
         // Equal to the structure built from the same columns.
         let mut b = TableMetadata::builder(2);
         b.push(None, ColumnFacts::default());
@@ -2013,7 +2167,7 @@ mod tests {
         assert!(Arc::ptr_eq(&f.types, &m.types));
         assert_eq!(f.facts(0), None);
         assert_eq!(f.facts(1).and_then(|f| f.unit.as_deref()), Some("s"));
-        assert!(!m.map_facts(|_, _| ColumnFacts::default()).has_facts());
+        assert!(!m.map_facts(|_, _| ColumnFacts::default()).has_texts());
     }
 
     #[test]

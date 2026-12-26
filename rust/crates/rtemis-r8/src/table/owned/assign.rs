@@ -13,14 +13,14 @@ use crate::metadata::{ColumnKind, is_default};
 use crate::name_index::NameIndex;
 use crate::problem::Segment;
 use crate::rules::calc::{
-    COMPUTED, Data, Entry, Expansion, Grouping, Naming, NoFunctions, NotComputed, Output,
-    compute_grouped_into, expand, holds_each, kinds,
+    COMPUTED, ComputedType, Data, Entry, Expansion, Grouping, Naming, NoFunctions, NotComputed,
+    Output, compute_grouped_into, expand, holds_each, kinds,
 };
 use crate::rules::fault::{Fault, Part, Shape, phrase};
 use crate::rules::{RuleError, calls};
 use crate::table::assign::{AssignCall, Assigned, GivenColumn, NotAssigned, Source, assign};
 use crate::table::facts::{Facts, Statement, stated_unit_refusal};
-use crate::table::part::{Numbers, check_part, units_refusal};
+use crate::table::part::{Numbers, check_part, sensitive_refusal, units_refusal};
 use crate::validate::Options;
 
 /// The qualified name of the function of an assignment.
@@ -130,6 +130,8 @@ impl Table {
     ///
     /// An expression reads the columns of this table, and an aggregate in it is
     /// over the row's group by the columns `by`, or over the table without them.
+    /// A column computed from a sensitive column is sensitive, and so are the new cells of
+    /// a sensitive column.
     /// A replaced column keeps its type and an added one takes the type of its
     /// cells, unless the assignment states a type, which a column that the table's
     /// type declares does not take. The given columns are checked against their
@@ -141,7 +143,9 @@ impl Table {
     /// [`Table::summarize()`] refuses it.
     ///
     /// The refusals: an expression that computes no column; a computed column in
-    /// another unit than its declaration's; the problems of the names, the types,
+    /// another unit than its declaration's; one that reads a sensitive column, where the
+    /// table's type declares the computed column without `sensitive`
+    /// (`sensitive_undeclared`); the problems of the names, the types,
     /// the cells, and the rules, and a given column of another length than the
     /// table (`column_length`), one cell included (`value_problems`); and the
     /// memory ([`Error::is_out_of_memory()`]). `memory_limit` covers the grouping
@@ -277,6 +281,10 @@ impl Table {
             .collect();
         let units = given.iter().map(|g| (g.name, g.unit));
         if let Some(r) = units_refusal(units, &def.columns, name, |_| Taking::Computed) {
+            return Err(TableError::Refused(Box::new(r)));
+        }
+        let marks = given.iter().map(|g| (g.name, g.sensitive));
+        if let Some(r) = sensitive_refusal(marks, &def.columns, name, |_| Taking::Computed) {
             return Err(TableError::Refused(Box::new(r)));
         }
         let facts = match statements {
@@ -489,27 +497,34 @@ fn expressions<'a>(assignments: &[Assignment<'a>]) -> Expressions<'a> {
 }
 
 /// The description of the assignment `a`, whose expression takes the next of
-/// `kinds`, the type and the unit that each expression computes.
+/// `kinds`, what each expression computes.
 fn given_column<'a>(
     a: &Assignment<'a>,
-    kinds: &mut impl Iterator<Item = &'a (FieldType, Option<String>)>,
+    kinds: &mut impl Iterator<Item = &'a ComputedType>,
 ) -> GivenColumn<'a> {
-    let (computed_type, numbers, unit, own) = match a.values {
+    let (computed_type, numbers, unit, sensitive, own) = match a.values {
         Values::Cells(c) => {
             let cells = OwnedView::of_column(c);
             (
                 None,
                 Numbers::Data,
                 None,
+                false,
                 infer_column_type(cells, a.column, cells),
             )
         }
         Values::Expr(e) => {
-            let (ty, unit) = kinds.next().expect("a type for each expression");
-            let kind = ColumnKind::of(ty).and_then(ColumnKind::default_type);
+            let c = kinds.next().expect("a type for each expression");
+            let kind = ColumnKind::of(&c.ty).and_then(ColumnKind::default_type);
             // An integer constant marks its kind in R alone.
             let numbers = Numbers::of(e, false);
-            (kind, numbers, unit.as_deref(), Some(ty.clone()))
+            (
+                kind,
+                numbers,
+                c.unit.as_deref(),
+                c.sensitive,
+                Some(c.ty.clone()),
+            )
         }
     };
     GivenColumn {
@@ -518,6 +533,7 @@ fn given_column<'a>(
         computed_type,
         numbers,
         unit,
+        sensitive,
         inferred_type: own.filter(|t| !is_default(t)),
         ..GivenColumn::default()
     }

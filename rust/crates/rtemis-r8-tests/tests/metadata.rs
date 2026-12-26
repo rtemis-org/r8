@@ -387,8 +387,8 @@ fn a_form_other_than_the_one_encoding_is_refused() {
     assert!(refused(&[2, 0, 1, 0, 0, 0], 2).contains("are none"));
     // An unknown bit of the facts' flags.
     assert!(matches!(
-        record::decode_table_metadata(&sealed(&[1, 0, 1, 0, 0x10, 0]), 1),
-        Err(RecordError::Tag("column facts", 0x10))
+        record::decode_table_metadata(&sealed(&[1, 0, 1, 0, 0x20, 0]), 1),
+        Err(RecordError::Tag("column facts", 0x20))
     ));
     // Rules that their check refuses: two of one ID, a rule without an ID
     // repeated, a blank message, and a rule inherited from a type.

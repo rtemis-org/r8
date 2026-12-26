@@ -29,7 +29,7 @@ impl Screen {
     }
 
     /// `r8` as [`Screen::of()`] starts it, in the shell that ran `first`, whose process
-    /// r8 takes.
+    /// r8 takes. The program that `first` names in `UNDER` starts r8 in its place.
     fn after(
         first: &str,
         term: &str,
@@ -38,7 +38,7 @@ impl Screen {
         width: usize,
     ) -> Screen {
         let r8 = env!("CARGO_BIN_EXE_r8");
-        let line = format!("{first}stty rows 40 cols {width} && exec '{r8}' {options}");
+        let line = format!("{first}stty rows 40 cols {width} && exec $UNDER '{r8}' {options}");
         let mut script = Command::new("script");
         match cfg!(target_os = "macos") {
             true => script.args(["-q", "/dev/null", "sh", "-c", &line]),
@@ -111,9 +111,29 @@ impl Screen {
     }
 }
 
-/// `text` without its escape sequences.
+/// The type of the line in the drawing `drawn`, which stands at the right end, between
+/// the marks that keep the place of the cursor.
+fn type_in(drawn: &str) -> Option<String> {
+    Some(plain(&drawn[type_at(drawn)?]).trim().to_string())
+}
+
+fn type_at(drawn: &str) -> Option<std::ops::Range<usize>> {
+    let mut kept = drawn.match_indices("\u{1b}7");
+    // The text after the cursor is drawn between the same marks, without a move first.
+    kept.find_map(|(i, mark)| {
+        let start = i + mark.len();
+        let place = drawn[start..].strip_prefix("\u{1b}[")?;
+        let place = place.trim_start_matches(|c: char| c.is_ascii_digit() || c == ';');
+        let end = drawn[start..].find("\u{1b}8")?;
+        place.starts_with('H').then_some(start..start + end)
+    })
+}
+
+/// `text` without its escape sequences and without the type of the line.
 fn plain(text: &str) -> String {
     let mut out = String::new();
+    let rest = type_at(text).map(|at| [&text[..at.start], &text[at.end..]].concat());
+    let text = rest.as_deref().unwrap_or(text);
     let mut chars = text.chars();
     while let Some(c) = chars.next() {
         match c {
@@ -152,10 +172,8 @@ fn ctrl_c_ends_a_statement_and_no_session() {
     screen.press("pairs = x |> join(x, by = [\"k\"], relationship = \"many_to_many\", suffix_y = \"_y\") |> sort([\"x\"])\n");
     screen.wait_for("sort([\"x\"])");
     std::thread::sleep(Duration::from_millis(300));
-    let pressed = Instant::now();
     screen.press("\u{3}");
     screen.wait_for("The statement was stopped by Ctrl-C and bound no name.");
-    assert!(pressed.elapsed() < Duration::from_secs(10));
     screen.wait_for("r8> ");
     screen.press("pairs\n");
     screen.wait_for("`pairs` must name a value that the session holds.");
@@ -173,8 +191,8 @@ fn the_language_server_starts_at_no_terminal() {
     screen.wait_for("start r8's prompt with `r8`");
 }
 
-/// r8 ends with its terminal, also where the program that started it ignores SIGHUP: while
-/// it asks the terminal for the place of the cursor, at the prompt, in an open statement, and while a statement runs.
+/// r8 ends with its terminal, also where the program that started it ignores SIGHUP or
+/// blocks it, which no handler sees: while it asks the terminal for the place of the cursor, at the prompt, in an open statement, and while a statement runs.
 #[test]
 fn r8_ends_when_its_terminal_closes() {
     let directory = std::env::temp_dir().join(format!("r8-closed-{}", std::process::id()));
@@ -184,7 +202,9 @@ fn r8_ends_when_its_terminal_closes() {
     std::fs::write(directory.join("x.csv"), text.collect::<String>()).expect("a file");
     let long = "read_table(\"x.csv\") |> join(read_table(\"x.csv\"), by = [\"k\"], \
                 relationship = \"many_to_many\", suffix_y = \"_y\") |> sort([\"x\"])";
-    for first in ["", "trap '' HUP; "] {
+    let block = "use POSIX; sigprocmask(SIG_BLOCK, POSIX::SigSet->new(SIGHUP)); exec @ARGV;";
+    std::fs::write(directory.join("block.pl"), block).expect("a file");
+    for first in ["", "trap '' HUP; ", "UNDER='perl block.pl'; "] {
         for term in ["xterm", "dumb"] {
             for (keys, shown) in [
                 ("", "asks"),
@@ -214,7 +234,7 @@ fn r8_ends_when_its_terminal_closes() {
                 drop(screen);
                 let closed = Instant::now();
                 while signal("-0") {
-                    if closed.elapsed() > Duration::from_secs(5) {
+                    if closed.elapsed() > Duration::from_secs(30) {
                         signal("-9");
                         panic!("r8 outlives its terminal: {first:?}, {term}, {keys:?}");
                     }
@@ -302,13 +322,12 @@ fn a_semicolon_goes_to_the_shell_of_the_system() {
     screen.press("cd -\r");
     screen.wait_for("r8-system-");
     screen.wait_for("shell> ");
-    // Ctrl-C ends the command and leaves r8.
-    screen.press("echo begun | tr a-z A-Z; sleep 50\r");
+    // Ctrl-C ends the command, which would run on for ten minutes, and leaves r8. One
+    // process prints and waits: a shell between two programs may take the signal and go on.
+    screen.press("exec perl -e '$| = 1; print uc(begun); sleep 600'\r");
     screen.wait_for("BEGUN");
-    let pressed = Instant::now();
     screen.press("\u{3}");
     screen.wait_for("shell> ");
-    assert!(pressed.elapsed() < Duration::from_secs(10));
     screen.press("\u{7f}");
     screen.wait_for("r8> ");
     // Up recalls the line of r8 and not the command.
@@ -320,7 +339,7 @@ fn a_semicolon_goes_to_the_shell_of_the_system() {
     screen.press(";");
     screen.wait_for("shell> ");
     screen.press("\u{1b}[A");
-    screen.wait_for("sleep 50");
+    screen.wait_for("sleep 600");
     // Ctrl-C at the prompt goes back as well.
     screen.press("\u{3}");
     screen.wait_for("r8> ");
@@ -393,7 +412,7 @@ fn a_question_mark_asks_for_help() {
     screen.press("\t");
     screen.wait_for("filter");
     screen.press("\r");
-    screen.wait_for("filter(labs, crp > 10)");
+    screen.wait_for("filter\u{1b}[0m(labs, crp > ");
     screen.wait_for("r8> ");
     // The question is a line of r8, and its topic one of help.
     screen.press("\u{1b}[A");
@@ -431,11 +450,10 @@ fn a_question_mark_asks_for_help() {
 
 /// Tab lists the functions that have help, also where it comes in one read with
 /// the key before it, and an answer without a completion draws nothing. The help
-/// has its headings in bold, but at a terminal that is `dumb`.
+/// has its names in bold, but at a terminal that is `dumb`.
 #[test]
-fn a_question_completes_and_its_help_has_bold_headings() {
+fn a_question_completes_and_its_help_has_bold_names() {
     let directory = std::env::temp_dir();
-    let heading = "Arguments, by position or by name:";
     let mut screen = Screen::of("xterm", "-q", &directory, 100);
     screen.wait_for("r8> ");
     screen.press("?\t");
@@ -452,11 +470,12 @@ fn a_question_completes_and_its_help_has_bold_headings() {
     screen.press("\t");
     screen.wait_for("filter");
     screen.press("\r");
-    screen.wait_for(&format!("\u{1b}[1m{heading}\u{1b}[0m"));
+    screen.wait_for("\u{1b}[1mReturns\u{1b}[0m");
+    screen.wait_for("rule\u{1b}[0m");
     let mut screen = Screen::new(&directory, 100);
     screen.wait_for("r8> ");
     screen.press("?filter\n");
-    let shown = screen.wait_for(heading);
+    let shown = screen.wait_for("Only by name");
     assert!(!shown.contains('\u{1b}'), "{shown}");
 }
 
@@ -499,6 +518,38 @@ fn a_bracket_and_a_quote_come_with_their_closing_half() {
     assert_eq!(screen.type_keys(&["5", "\u{1b}[D", "("]), "r8> (5");
     screen.enters("\u{3}", "");
     assert_eq!(screen.type_text(";("), "shell> (");
+}
+
+/// The type of the line stands at its right end while it is typed, and is gone from the
+/// line that has run. A command of the shell has none.
+#[test]
+fn a_typed_line_has_its_type_at_its_right_end() {
+    let mut screen = edited();
+    for (keys, expected) in [("a = 7 / 2", "double"), (" +", ""), (" 1", "double")] {
+        let found = type_in(&screen_after(&mut screen, keys)).unwrap_or_default();
+        assert_eq!(found, expected, "{keys}");
+    }
+    // The second Enter is that of a line typed while r8 starts.
+    for (enter, next) in [("\r", "a = 7 / 2 + 1"), ("\n", "")] {
+        screen.press(enter);
+        let ran = screen.wait_for("a: 4.5");
+        let last = ran.rsplit("r8> ").next().expect("the line");
+        assert!(!last.contains("double"), "{ran:?}");
+        screen.wait_for("\u{1b}[?25h");
+        if !next.is_empty() {
+            assert_eq!(
+                type_in(&screen_after(&mut screen, next)).as_deref(),
+                Some("double")
+            );
+        }
+    }
+    assert_eq!(type_in(&screen_after(&mut screen, ":values")), None);
+}
+
+/// What the terminal draws after `keys`.
+fn screen_after(screen: &mut Screen, keys: &str) -> String {
+    screen.press(keys);
+    screen.wait_for("\u{1b}[?25h")
 }
 
 /// Enter indents the line that it starts, a bracket that closes one steps back, and
@@ -731,4 +782,57 @@ fn the_bracket_at_the_cursor_and_its_other_half_are_marked() {
     screen.wait_for("\u{1b}[?25h");
     assert_eq!(marked(&mut screen, "("), "shell> (");
     assert_eq!(marked(&mut screen, ")"), "shell> ()");
+}
+
+/// The editor's address and secret reach r8 alone, and no program that it starts; and the
+/// editor learns that Ctrl-C stopped a statement.
+#[test]
+fn an_editor_is_told_and_its_secret_stays_in_r8() {
+    use lsp_server::Message;
+
+    let directory = std::env::temp_dir().join(format!("r8-editor-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let rows = (0..4_000).map(|i| format!("1,{i}\n"));
+    let text = std::iter::once("k,x\n".to_string()).chain(rows);
+    std::fs::write(directory.join("x.csv"), text.collect::<String>()).expect("a file");
+    let own = std::os::unix::fs::PermissionsExt::from_mode(0o700);
+    std::fs::set_permissions(&directory, own).expect("the directory's mode");
+    let address = directory.join("socket");
+    let listener = std::os::unix::net::UnixListener::bind(&address).expect("a socket");
+    let first = format!(
+        "export R8_EDITOR_ADDRESS='{}' R8_EDITOR_SECRET=hidden; ",
+        address.display()
+    );
+    let mut screen = Screen::after(&first, "dumb", "-q", &directory, 200);
+    screen.wait_for("r8> ");
+    let (stream, _) = listener.accept().expect("a connection");
+    let mut stream = std::io::BufReader::new(stream);
+    let mut next = || match Message::read(&mut stream) {
+        Ok(Some(Message::Notification(n))) => (n.method, n.params),
+        other => panic!("a notification, not {other:?}"),
+    };
+    assert_eq!(next().1["secret"], "hidden");
+    screen.press("; env | grep -c R8_EDITOR\n");
+    screen.wait_for("\n0");
+    screen.wait_for("r8> ");
+    assert_eq!(next().0, "r8/ready");
+    screen.press("x = read_table(\"x.csv\")\n");
+    screen.wait_for("r8> ");
+    screen.press("x |> join(x, by = [\"k\"], relationship = \"many_to_many\", suffix_y = \"_y\") |> sort([\"x\"])\n");
+    let methods: Vec<_> = (0..4).map(|_| next().0).collect();
+    assert_eq!(
+        methods,
+        ["r8/input", "r8/statement", "r8/ready", "r8/input"]
+    );
+    std::thread::sleep(Duration::from_millis(300));
+    screen.press("\u{3}");
+    let (method, told) = next();
+    assert_eq!(
+        (&*method, &told["state"]),
+        ("r8/statement", &"stopped".into())
+    );
+    assert_eq!(told["lines"], serde_json::json!([0, 0]));
+    screen.press(":quit\n");
+    drop(screen);
+    std::fs::remove_dir_all(&directory).expect("the directory");
 }

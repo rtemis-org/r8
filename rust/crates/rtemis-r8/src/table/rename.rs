@@ -8,7 +8,7 @@
 //! every check is linear in the columns and the names renamed. It checks the
 //! call in a fixed order, each refusal a [`RenameRefusal`]: the number of new
 //! names, each a column name, no name taken twice, no declared column renamed,
-//! the unit of each column that takes a declared name, and the values of
+//! the unit and the mark `sensitive` of each column that takes a declared name, and the values of
 //! those columns against the declarations and the type's rules that read
 //! them. The result, [`Renamed`], states the order of the result's columns
 //! where it moves one and the result's metadata.
@@ -35,7 +35,7 @@ use crate::name::QualifiedName;
 use crate::name::clean::{Cleaning, Like, Style, cleaning};
 use crate::name_index::{HostNames, NameIndex};
 use crate::problem::Syntax;
-use crate::table::part::{Part, units_refusal};
+use crate::table::part::{Part, sensitive_refusal, units_refusal};
 use crate::validate::ValueError;
 
 /// The most columns that a rename finds among the names one by one. A call of
@@ -90,6 +90,8 @@ pub enum RenameRefusal {
     /// A column whose unit differs from that of the declared column whose name
     /// it takes (`unit_differs`).
     Unit(Box<TableRefusal>),
+    /// A sensitive column that takes a name that the type declares without `sensitive`.
+    Sensitive(Box<TableRefusal>),
     /// The problems of the values of the columns that take a declared name,
     /// which a host reports as `value_problems`.
     Values(Vec<ValueError>),
@@ -102,7 +104,9 @@ impl RenameRefusal {
         match self {
             RenameRefusal::From(r) => r.code(),
             RenameRefusal::Count { .. } | RenameRefusal::Declared { .. } => Own(self).code(),
-            RenameRefusal::Name(r) | RenameRefusal::Unit(r) => r.code(),
+            RenameRefusal::Name(r) | RenameRefusal::Unit(r) | RenameRefusal::Sensitive(r) => {
+                r.code()
+            }
             RenameRefusal::Relation(r) => r.code(),
             RenameRefusal::Values(_) => "value_problems".to_string(),
         }
@@ -117,7 +121,9 @@ impl RenameRefusal {
             RenameRefusal::Count { .. } | RenameRefusal::Declared { .. } => {
                 Diagnostic::refusal(&Own(self), s)
             }
-            RenameRefusal::Name(r) | RenameRefusal::Unit(r) => Diagnostic::refusal(&**r, s),
+            RenameRefusal::Name(r) | RenameRefusal::Unit(r) | RenameRefusal::Sensitive(r) => {
+                Diagnostic::refusal(&**r, s)
+            }
             RenameRefusal::Relation(r) => Diagnostic::refusal(&**r, s),
             RenameRefusal::Values(_) => return None,
         })
@@ -217,7 +223,8 @@ impl Refusal for Own<'_> {
 /// first in the order of the columns at its second place
 /// ([`RenameRefusal::Relation`]); no declared column renamed
 /// ([`RenameRefusal::Declared`]); the unit of each renamed column against the
-/// declared column whose name it takes ([`RenameRefusal::Unit`]); and the
+/// declared column whose name it takes ([`RenameRefusal::Unit`]); no sensitive column
+/// under a name declared without `sensitive` ([`RenameRefusal::Sensitive`]); and the
 /// values of each column that takes a declared name, with the columns that the
 /// type's rules reading it read, against those declarations and rules
 /// ([`RenameRefusal::Values`]). For the last, the core calls `check` once with
@@ -260,7 +267,7 @@ pub fn rename<'n>(
     // A rename of every column of a table without declared columns, facts,
     // and rules of its own reads no name of `x`: the result's names are `to`,
     // and its metadata that of `x`.
-    let plain = def.columns.is_empty() && !meta.has_facts() && meta.rules().is_empty();
+    let plain = def.columns.is_empty() && !meta.has_texts() && meta.rules().is_empty();
     if plain && from.len() == meta.len() {
         return match first_repeated(&renamed, meta.len()) {
             Some(name) => Err(RenameRefusal::Relation(Box::new(relation(name, to)))),
@@ -322,12 +329,16 @@ pub fn rename<'n>(
         .zip(&olds)
         .take_while(|_| !def.columns.is_empty())
         .map(|(&(k, t), o)| (t, unit_at(def, &declared, meta, o, k)));
-    let refused = units_refusal(units, &def.columns, type_name, |i| Taking::Renamed {
+    let taking = |i: usize| Taking::Renamed {
         declared: is_declared(&olds[i]),
         from: olds[i].to_string(),
-    });
-    if let Some(r) = refused {
+    };
+    if let Some(r) = units_refusal(units, &def.columns, type_name, taking) {
         return Err(RenameRefusal::Unit(Box::new(r)));
+    }
+    let marks = renamed.iter().map(|&(k, t)| (t, meta.is_sensitive(k)));
+    if let Some(r) = sensitive_refusal(marks, &def.columns, type_name, taking) {
+        return Err(RenameRefusal::Sensitive(Box::new(r)));
     }
     // A declaration without columns has no declared name to take.
     let taken: HashSet<&str> = renamed
@@ -364,7 +375,7 @@ pub fn rename<'n>(
     // table's own rules, read each renamed column by its new name.
     // The map from old names to new ones is made only where a fact or a rule
     // reads it.
-    let meta = if meta.has_facts() || !meta.rules().is_empty() {
+    let meta = if meta.has_texts() || !meta.rules().is_empty() {
         let moved: HashMap<&str, &str> = olds
             .iter()
             .zip(&renamed)

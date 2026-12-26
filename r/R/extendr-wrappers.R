@@ -1903,7 +1903,7 @@ file_report_lines <- function(other_lines, unread, columns, replaced, recoded) .
 #' (`rtemis_r8_io::report::merge_unread()`).
 #'
 #' @param rules Character: The rules of the check.
-#' @param problems List: `rule`, `columns`, and `row` of its problems.
+#' @param problems List: `rule`, `columns`, `code`, and `row` of its problems.
 #' @param read List: What the read gives, with `unread` and `cells`.
 #' @param declared List: What R's `declared_columns()` gives.
 #' @param limit Integer: The problems listed for each rule.
@@ -2552,8 +2552,8 @@ r8_columns_value <- function(x) .Call(wrap__r8_columns_value, x)
 #' @noRd
 r8_table_schema <- function(x) .Call(wrap__r8_table_schema, x)
 
-#' The positions, from 1, of the columns of the table value `x` that its type
-#' marks `sensitive`.
+#' The positions, from 1, of the sensitive columns of the table value `x`, as its type
+#' or, for a column that the type does not declare, its metadata marks them.
 #'
 #' @param x An R8 table.
 #' @return Integer.

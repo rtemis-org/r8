@@ -3,7 +3,7 @@
 use super::extract::taken;
 use super::results::part_table;
 use super::{Error, Notes, OwnedColumn, OwnedView, Settings, Table, TableError};
-use crate::access::column_type;
+use crate::access::{column_type, is_sensitive};
 use crate::diagnostic::relations::{Operation, OperationRefused};
 use crate::name_index::NameIndex;
 use crate::table::assign::{AssignCall, GivenColumn, WriteRefusal};
@@ -80,7 +80,7 @@ impl Table {
             let view = OwnedView::of_column(&columns[i]);
             let ty = column_type(x.metadata(), i, name, own.map(|c| &c.ty), view, view)
                 .expect("a type of each column of a table");
-            let sensitive = own.is_some_and(|c| c.sensitive);
+            let sensitive = is_sensitive(own.map(|c| &c.field), x.metadata(), i);
             let (column, changes) = columns[i].with_cells(rows, new, name, &ty, sensitive)?;
             columns[i] = column;
             notes.changes.extend(changes);

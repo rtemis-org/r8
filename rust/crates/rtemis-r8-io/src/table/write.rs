@@ -7,12 +7,10 @@ use rtemis_r8::Error;
 #[cfg(feature = "parquet")]
 use rtemis_r8::access::base64_encode;
 use rtemis_r8::canonical::{date_text, datetime_text};
-use rtemis_r8::declared::of_columns;
 use rtemis_r8::diagnostic::{Object, Received};
 use rtemis_r8::file::{
     DescriptorWritten, NotWritten, Replacement, WriteError, check, write_message,
 };
-use rtemis_r8::name_index::Found;
 use rtemis_r8::problem::Syntax;
 #[cfg(feature = "parquet")]
 use rtemis_r8::r8d::Described;
@@ -81,7 +79,7 @@ impl WriteTableOptions {
 /// The notes state the files with their sizes, a descriptor that is large for the key
 /// of a Parquet file, and a descriptor of an earlier write that is kept beside the
 /// file. The refusals: a table without columns (`no_columns`), or with a column that
-/// its type marks `sensitive` (`columns_sensitive`); a file that exists, without `overwrite`
+/// is sensitive (`columns_sensitive`); a file that exists, without `overwrite`
 /// (`file_exists`); a file that is not written (`file_not_written`); and an option
 /// or a name that does not apply.
 pub fn write_table(
@@ -119,19 +117,11 @@ fn written(
         class: Some(x.type_name().to_string()),
         ..Received::of(Object::Value)
     };
-    if let Some(r) = IoRefusal::of_columns(x.columns().len(), of_table) {
+    let columns = x.columns().len();
+    let refusal = IoRefusal::of_columns(columns, of_table)
+        .or_else(|| IoRefusal::of_sensitive(x.sensitive_columns(), columns, of_table));
+    if let Some(r) = refusal {
         return Err(Worded::refusal(r));
-    }
-    let columns: Vec<String> = of_columns(&x.table_type().def().columns)
-        .filter(|c| c.sensitive && x.names().find(c.name) != Found::Absent)
-        .map(|c| c.name.to_string())
-        .collect();
-    if !columns.is_empty() {
-        return Err(Worded::refusal(IoRefusal::ColumnsSensitive {
-            others: columns.len() < x.columns().len(),
-            columns,
-            received: of_table(),
-        }));
     }
     let refused = |e: WriteError| {
         let state = NotWritten::of(&e, |p| match p == path {
@@ -188,7 +178,8 @@ fn written(
     drop(out);
     let mut new_beside = None;
     if let Some(d) = described.as_ref().filter(|_| !is_parquet) {
-        let (mut file, new) = Replacement::open(beside, options.overwrite).map_err(refused)?;
+        let (mut file, new) =
+            Replacement::open_beside(beside, path, options.overwrite).map_err(refused)?;
         file.write_all(&d.bytes)
             .map_err(|e| refused(WriteError::Io(beside.to_path_buf(), e.to_string())))?;
         new_beside = Some(new);

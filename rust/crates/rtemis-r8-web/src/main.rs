@@ -1,0 +1,113 @@
+//! The C functions of the module of WebAssembly that a page loads.
+//!
+//! A text enters as its bytes of UTF-8 and their count, and every answer leaves as a
+//! document of JSON through the page's `send()`: `r8_run()` sends one for each output as
+//! it comes, and the other functions one each. The module runs on one thread, which no
+//! message reaches while a function runs.
+
+fn main() {}
+
+#[cfg(target_os = "emscripten")]
+mod exports {
+    use std::cell::RefCell;
+
+    use rtemis_r8_web::{Host, with_host};
+
+    unsafe extern "C" {
+        /// Gives the page a document. The page keeps it and calls no function of the module
+        /// before `r8_web_send()` returns: such a call gets an error message for an answer.
+        fn r8_web_send(text: *const u8, length: usize);
+    }
+
+    thread_local! {
+        static HOST: RefCell<Host> = RefCell::default();
+    }
+
+    fn send(document: &str) {
+        // SAFETY: the pointer and the length are those of a text that lives through the call.
+        unsafe { r8_web_send(document.as_ptr(), document.len()) }
+    }
+
+    /// Calls `call` with the host and what takes its documents.
+    fn with(call: impl FnOnce(&mut Host, &mut dyn FnMut(String))) {
+        HOST.with(|host| with_host(host, &mut |d| send(&d), call));
+    }
+
+    /// The text of `length` bytes at `text`, with U+FFFD in place of each byte that is no
+    /// UTF-8.
+    ///
+    /// # Safety
+    ///
+    /// `text` points to `length` bytes, which nothing changes while the function runs.
+    unsafe fn read(text: *const u8, length: usize) -> String {
+        let bytes = match length {
+            0 => &[],
+            // SAFETY: the caller states it.
+            _ => unsafe { std::slice::from_raw_parts(text, length) },
+        };
+        String::from_utf8_lossy(bytes).into_owned()
+    }
+
+    /// Runs the statements of the text, and sends what each gives.
+    ///
+    /// # Safety
+    ///
+    /// `text` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_run(text: *const u8, length: usize) {
+        // SAFETY: the caller states it.
+        let text = unsafe { read(text, length) };
+        with(|h, send| h.run(&text, send));
+    }
+
+    /// Sends `rows` rows from `first_row` and `columns` columns from `first_column` of the
+    /// table of the output `output`.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn r8_page(
+        output: usize,
+        first_row: usize,
+        rows: usize,
+        first_column: usize,
+        columns: usize,
+    ) {
+        let rows = first_row..first_row.saturating_add(rows);
+        let columns = first_column..first_column.saturating_add(columns);
+        with(|h, send| send(h.page(output, rows, columns)));
+    }
+
+    /// Lets the table of the output `output` go, whose place on the page is cleared.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn r8_release(output: usize) {
+        with(|h, _| h.release(output));
+    }
+
+    /// Sends the help of a topic, or of r8 for an empty text.
+    ///
+    /// # Safety
+    ///
+    /// `topic` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_help(topic: *const u8, length: usize) {
+        // SAFETY: the caller states it.
+        let topic = unsafe { read(topic, length) };
+        with(|h, send| send(h.help(&topic)));
+    }
+
+    /// Sends the completions of the text at a place, a line from 0 and the UTF-16 units
+    /// before it there.
+    ///
+    /// # Safety
+    ///
+    /// `text` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_complete(
+        text: *const u8,
+        length: usize,
+        line: usize,
+        character: usize,
+    ) {
+        // SAFETY: the caller states it.
+        let text = unsafe { read(text, length) };
+        with(|h, send| send(h.complete(&text, line, character)));
+    }
+}

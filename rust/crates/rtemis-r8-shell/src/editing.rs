@@ -180,7 +180,8 @@ pub fn is_open_before_closers(text: &str, cursor: usize) -> bool {
 
 /// `(text, cursor) -> (inserted, moved)`: the text of a new line at `cursor`, with its
 /// indentation, and the bytes of it before the cursor. The line stands one step after the
-/// line of the innermost open bracket, and outside brackets one step after a `|>`.
+/// line of the innermost open bracket, and one step more after an operator or a `|>`, as
+/// the formatter lays a statement out.
 /// Between a bracket and its closing half, `{‸}`, the closing half takes a line of its
 /// own, at the indentation of the line that opens it. A line inside a string has none.
 pub fn new_line(text: &str, cursor: usize) -> (String, usize) {
@@ -188,14 +189,15 @@ pub fn new_line(text: &str, cursor: usize) -> (String, usize) {
     let open = Open::of(before);
     // A comment ends with its line.
     let in_string = open.inside.is_some_and(|at| !text[at..].starts_with('#'));
-    let is_piped = open.last.as_ref().is_some_and(|t| t.is("|>"));
     let bracket = open.brackets.last().filter(|_| !in_string);
     let of_bracket = bracket.map(|at| indentation(text, *at));
-    let spaces = match of_bracket {
-        Some(line) => line + STEP,
-        None if is_piped && !in_string => STEP,
-        None => 0,
-    };
+    // The first line of the parts in a bracket, `join(labs |>`, holds no whole part.
+    let ends_line = |at: &usize| before[*at + 1..].split('\n').next().is_some_and(is_blank);
+    let goes_on = |t: &Token| t.is("|>") || is_infix(t);
+    let is_continued =
+        !in_string && bracket.is_none_or(ends_line) && open.last.as_ref().is_some_and(goes_on);
+    let step = if is_continued { STEP } else { 0 };
+    let spaces = of_bracket.map_or(0, |line| line + STEP) + step;
     let mut inserted = ["\n", &" ".repeat(spaces)].concat();
     let moved = inserted.len();
     if let (Some(at), Some(line)) = (bracket, of_bracket)
@@ -238,6 +240,12 @@ pub fn step_of_backspace(text: &str, cursor: usize) -> usize {
             over => over,
         },
     }
+}
+
+/// Whether `line` holds no code.
+fn is_blank(line: &str) -> bool {
+    let line = line.trim_start();
+    line.is_empty() || line.starts_with('#')
 }
 
 /// The spaces of the last line of `before`, where it holds nothing else.

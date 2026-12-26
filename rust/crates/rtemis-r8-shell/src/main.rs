@@ -1,10 +1,13 @@
 //! The binary `r8`: a prompt, a file, or the standard input, each run by one
-//! [`Session`]; or the language server, `r8 lsp`.
+//! [`Session`]; the language server, `r8 lsp`; or `r8 format` and
+//! `r8 lint`, which run no script.
 
 mod banner;
+mod channel;
 mod interrupt;
 mod menu;
 mod prompt;
+mod scripts;
 mod server;
 mod system;
 
@@ -14,22 +17,33 @@ use std::process::ExitCode;
 
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::text::{
-    ColorDepth, Facts, HostKind, OutputType, Text, Theme, determine, encode_ansi, encode_plain,
+    ColorDepth, Facts, HostKind, OutputType, Theme, determine, encode_ansi, encode_plain,
 };
 use rtemis_r8_lang::SourceSpan;
-use rtemis_r8_shell::{Session, Sink, Value, message_text};
+use rtemis_r8_shell::{Failure, Session, Sink, Value, fault_text, message_text};
 use signal_hook::consts::{SIGINT, SIGTERM};
 
 use crate::interrupt::{Ended, guarded, listen};
 
 const USAGE: &str = "\
 Usage: r8 [OPTION] [FILE]
+       r8 format [--check] FILE...
+       r8 lint FILE...
        r8 lsp
 
 Runs the statements of FILE. Without FILE, r8 starts a prompt, or runs the
 statements that another program pipes to it. Only the prompt prints a line when
 a name takes a value, such as `a: 1`. With `lsp`, r8 is the language server
 that an editor starts; a file of that name is written `./lsp`.
+
+`r8 format` lays out each FILE in r8's one style, in place, and changes no
+value, name, or comment. With `--check` it writes nothing and says which files
+would change. The exit code is then 1 where a file would change.
+
+`r8 lint` looks for mistakes in each FILE and runs none of it. It prints errors,
+such as a name that has no value, and warnings for code that runs and is a
+mistake, such as `age > age`. The exit code is 1 where it prints an error or a
+warning.
 
 At the prompt:
   :help      explains the functions, and `:help filter` one of them
@@ -85,16 +99,6 @@ impl Terminal {
             Some(depth) => encode_ansi(&table, &Theme::rtemis(), depth),
             None => encode_plain(&table),
         }
-    }
-}
-
-/// `text` with its emphasis in bold at a terminal, also where `NO_COLOR` leaves
-/// the colors out, and plain at `TERM=dumb` and where the output is no terminal.
-fn emphasized(text: &Text) -> String {
-    let dumb = std::env::var_os("TERM").is_some_and(|t| t == "dumb");
-    match io::stdout().is_terminal() && !dumb {
-        true => encode_ansi(text, &Theme::rtemis(), ColorDepth::Colors256),
-        false => encode_plain(text),
     }
 }
 
@@ -173,7 +177,15 @@ fn main() -> ExitCode {
                 }
             };
         }
-        [file] if !file.to_string_lossy().starts_with('-') => {
+        [a, files @ ..] if a == "format" && scripts::is_format(files) => {
+            return ExitCode::from(scripts::format(files));
+        }
+        [a, files @ ..] if a == "lint" && scripts::are_files(files) => {
+            return ExitCode::from(scripts::lint(files));
+        }
+        [file]
+            if file != "format" && file != "lint" && !file.to_string_lossy().starts_with('-') =>
+        {
             std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.to_string_lossy()))
         }
         _ => {
@@ -196,7 +208,7 @@ fn main() -> ExitCode {
         true => Session::new(),
         false => Session::of_file(),
     };
-    match guarded(|| run(&mut session, text, false)) {
+    match guarded(|| run(&mut session, text, &mut Terminal { bindings: false }).is_ok()) {
         Ended::Whole(true) => ExitCode::SUCCESS,
         Ended::Whole(false) => ExitCode::FAILURE,
         Ended::Signal(signal) => ExitCode::from(128 + signal as u8),
@@ -207,26 +219,11 @@ fn main() -> ExitCode {
     }
 }
 
-/// Runs `text`, with the line of each binding where `bindings`, and gives
-/// whether every statement ran.
-fn run(session: &mut Session, text: &str, bindings: bool) -> bool {
-    let ran = session.run(text, &mut Terminal { bindings });
+/// Runs `text`, whose outputs `sink` takes, and prints the error that ends it.
+fn run(session: &mut Session, text: &str, sink: &mut dyn Sink) -> Result<(), Box<Failure>> {
+    let ran = session.run(text, sink);
     if let Err(failure) = &ran {
         print_message(message_text(&failure.error));
     }
-    ran.is_ok()
-}
-
-/// The message of a fault of r8 itself at `place`, which the user can report;
-/// `keeps` where the prompt goes on with the values of the session.
-fn fault_text(place: &str, keeps: bool) -> String {
-    let kept = match keeps {
-        true => " The statement gave no value, and each name keeps the one that it had.",
-        false => "",
-    };
-    format!(
-        "r8 failed by a fault of its own, not of the statement.{kept}\n  \
-         Suggestion: report the statement with the place of the fault, `{place}`, at {}/issues",
-        env!("CARGO_PKG_REPOSITORY")
-    )
+    ran
 }

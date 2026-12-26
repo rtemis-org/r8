@@ -46,10 +46,10 @@ target-size:
 # Remove the build artifacts older than `days` days from every build directory
 # (their profile directories' deps, incremental, build, and .fingerprint), then
 # each `debug` and `release` directory that is still larger than `max_gb`
-# GB; a later build rebuilds what it needs. The second step waits for a run
-# during which no cargo or rustc is active. Each change of a crate leaves a new
-# copy of its artifacts, and a day of work can leave tens of GB. rust-check, and
-# in r/ install and rust-check, run it first.
+# GB; a later build rebuilds what it needs. The second step leaves a directory
+# whose lock a cargo holds, or whose programs run. Each change of a crate leaves
+# a new copy of its artifacts, and a day of work can leave tens of GB.
+# rust-check, and in r/ install and rust-check, run it first.
 [doc("Remove old build artifacts, then build directories over `max_gb` GB")]
 prune days="2" max_gb="15":
     @just build-dirs | while read -r d; do \
@@ -58,7 +58,7 @@ prune days="2" max_gb="15":
         for p in "$d/debug" "$d/release"; do \
             test -d "$p" || continue; \
             gb=$(du -sk "$p" 2>/dev/null | awk '{print int($1 / 1048576)}'); \
-            if [ "$gb" -ge {{ max_gb }} ] && ! pgrep -x 'cargo|rustc' >/dev/null; then \
+            if [ "$gb" -ge {{ max_gb }} ] && ! lsof "$p/.cargo-lock" >/dev/null 2>&1 && ! pgrep -f "$p/" >/dev/null; then \
                 echo "Removing $p: $gb GB"; \
                 rm -rf "$p"; \
             fi; \
@@ -118,6 +118,7 @@ ci: check-versions check-json check-host-wording rust-check
 ci-wasm32:
     cargo clippy -p rtemis-r8 -p rtemis-r8-tests --all-features --all-targets --target wasm32-unknown-emscripten --locked -- -D warnings
     cargo clippy -p rtemis-r8-io --features parquet --all-targets --target wasm32-unknown-emscripten --locked -- -D warnings
+    cargo clippy -p rtemis-r8-web --target wasm32-unknown-emscripten --locked -- -D warnings
     cargo build -p rtemis-r8 --lib --all-features --target wasm32-unknown-emscripten --locked
     cargo build -p rtemis-r8-io --lib --features parquet --target wasm32-unknown-emscripten --locked
 
@@ -186,11 +187,18 @@ check-versions:
 open-version version:
     bash tools/open-version.sh {{ version }}
 
-# The versions, `rust-check`, `msrv`, a dry run of the publication, R CMD check
-# --as-cran against this checkout's crates, the load time of R8, and the tests
-# of protection under gctorture(TRUE).
+# Needs the network, and cargo-audit, npm, and uv. An accepted advisory stands in
+# tools/advisories-accepted.tsv with its date and reason.
+# Check every locked dependency against the security advisories
+audit:
+    python3 tools/test-audit.py
+    python3 tools/audit.py
+
+# The security advisories, the versions, `rust-check`, `msrv`, a dry run of the
+# publication, R CMD check --as-cran against this checkout's crates, the load
+# time of R8, and the tests of protection under gctorture(TRUE).
 # Run every check that a release passes before the crates are published
-release-check: check-versions _r-format rust-check msrv
+release-check: audit check-versions _r-format rust-check msrv
     just _publish --dry-run --allow-dirty
     cd r && R8_ORACLE= just check --as-cran
     cd r && just load-time

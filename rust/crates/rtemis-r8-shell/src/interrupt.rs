@@ -4,11 +4,19 @@
 //! thread that runs the statement and ends the walk by unwinding. A name is
 //! bound to a whole value alone, so a statement that ends early binds none.
 
+#[cfg(unix)]
+use std::fs::File;
+#[cfg(unix)]
+use std::io::{IsTerminal, Write};
+#[cfg(unix)]
+use std::os::fd::AsFd;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind, set_hook, take_hook};
 #[cfg(unix)]
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, LazyLock, Mutex, Once, PoisonError};
+#[cfg(unix)]
+use std::time::Duration;
 
 use rtemis_r8::progress;
 
@@ -62,6 +70,39 @@ pub fn end_with_terminal() {
     let _ = flag::register(SIGHUP, Arc::clone(&CLOSED));
     let _ = flag::register_usize(SIGHUP, Arc::clone(&SIGNAL), SIGHUP as usize);
     let _ = flag::register_conditional_shutdown(SIGHUP, 129, Arc::clone(&ENDS));
+    if let Ok(terminal) = std::io::stdout().as_fd().try_clone_to_owned()
+        && terminal.is_terminal()
+    {
+        std::thread::spawn(move || watch(&terminal.into()));
+    }
+}
+
+/// Asks each second whether `terminal` still answers, and does what SIGHUP does once it
+/// has closed. The signal reaches no program that started with it blocked, and a program
+/// that waits for a closed terminal, for its size or for the place of its cursor, waits
+/// without end.
+#[cfg(unix)]
+fn watch(terminal: &File) {
+    loop {
+        if has_closed(terminal) {
+            CLOSED.store(true, SeqCst);
+            SIGNAL.store(signal_hook::consts::SIGHUP as usize, SeqCst);
+            if ENDS.load(SeqCst) {
+                signal_hook::low_level::exit(129);
+            }
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
+/// `terminal -> whether it has closed`: Linux then calls it no terminal. macOS still
+/// does, and refuses a write, also one of no bytes, with the error EIO.
+#[cfg(unix)]
+fn has_closed(mut terminal: &File) -> bool {
+    const EIO: i32 = 5;
+    !terminal.is_terminal()
+        || cfg!(target_os = "macos")
+            && matches!(terminal.write(&[]), Err(e) if e.raw_os_error() == Some(EIO))
 }
 
 /// `run -> value`: runs a statement of the prompt, and ends the program after it where the

@@ -1,0 +1,39 @@
+// The page of help: the help of a function as the language server lays it out, in the
+// colors and the fonts of the editor. The page runs no script and loads nothing.
+
+/** The page that shows `help`, HTML in which the server has escaped each text; `place`
+ * names the colors of its background. */
+export function pageOf(help: string, place: string): string {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Help</title>
+<style>
+body { max-width: 56em; margin: 0; padding: 8px 16px 16px; background: var(--vscode-${place}-background); color: var(--vscode-foreground); font: var(--vscode-font-size) / 1.5 var(--vscode-font-family); }
+p { margin: 0 0 12px; }
+pre { margin: 0 0 12px; overflow-x: auto; }
+pre, code { background: none; color: inherit; font-family: var(--vscode-editor-font-family); font-size: var(--vscode-editor-font-size); font-variant-ligatures: none; }
+table { border-collapse: collapse; width: 100%; }
+td { padding: 0 0 6px; vertical-align: top; }
+td:last-child { white-space: nowrap; }
+code { padding: 0; }
+@media (max-width: 480px) {
+  /* The name and the default share a line, and the text takes the width under them. */
+  tr { display: grid; grid-template-columns: 1fr auto; }
+  td { padding: 0; }
+  td:nth-child(2) { grid-area: 2 / 1 / 3 / 3; padding: 0 0 8px 16px; }
+  td:first-child br, td:last-child br { display: none; }
+}
+</style>
+</head>
+<body>
+${help}
+</body>
+</html>`;
+}
+
+/** The page before a function is asked for. */
+export const EMPTY =
+  "<p>No function is chosen yet. Choose one under Functions in the tab r8, or place the cursor on its name in a script and run the command <strong>r8: Open Help</strong>.</p>";

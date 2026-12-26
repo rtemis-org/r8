@@ -106,6 +106,7 @@ fn a_computed_column_has_the_cells_of_its_kind() {
             data: Some(data),
             zone: zone.map(Box::from),
             non_finite: None,
+            sensitive: false,
         };
         OwnedColumn::from_computed(computed, "x", None, false).unwrap()
     };
@@ -157,6 +158,7 @@ fn a_computed_date_beyond_an_i32_is_refused() {
             data: Some(Data::Date(vec![None, Some(days)])),
             zone: None,
             non_finite: None,
+            sensitive: false,
         };
         let refused = OwnedColumn::from_computed(computed, "x", None, false).unwrap_err();
         let TableError::Invalid(e) = refused else {
@@ -180,6 +182,7 @@ fn a_computed_column_takes_the_storage_of_the_type_that_the_call_states() {
             data: Some(data),
             zone: None,
             non_finite: None,
+            sensitive: false,
         };
         OwnedColumn::from_computed(computed, "x", Some(ty), false)
     };

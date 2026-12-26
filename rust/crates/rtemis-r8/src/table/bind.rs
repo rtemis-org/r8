@@ -9,7 +9,7 @@
 
 use std::borrow::Cow;
 
-use crate::access::HostZone;
+use crate::access::{HostZone, is_sensitive};
 use crate::diagnostic::Received;
 use crate::diagnostic::bind::ColumnDiffers;
 use crate::diagnostic::tables::TableRefusal;
@@ -70,7 +70,11 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
             .first()
             .map(|j| &def.columns[j])
     };
-    let sensitive = |i: usize| declared(names[i].as_ref()).is_some_and(|c| c.field.sensitive);
+    // A column is withheld where any of the values holds it sensitive.
+    let sensitive = |i: usize| {
+        let of = declared(names[i].as_ref()).map(|c| &c.field);
+        values.iter().any(|(_, meta)| is_sensitive(of, meta, i))
+    };
     let type_of = |k: usize, i: usize| {
         declared(names[i].as_ref())
             .map(|c| Cow::Borrowed(&c.ty))

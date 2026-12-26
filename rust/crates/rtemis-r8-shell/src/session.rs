@@ -51,6 +51,9 @@ pub(crate) struct Run<'a> {
     pub reads: Vec<Box<str>>,
     /// The files that it read and wrote.
     pub files: Vec<FileUse>,
+    /// The files whose first cells alone gave a type that it reads, in a session that
+    /// follows a text.
+    pub guessed: Vec<Box<str>>,
 }
 
 impl<'a> Run<'a> {
@@ -62,6 +65,7 @@ impl<'a> Run<'a> {
             sink,
             reads: Vec::new(),
             files: Vec::new(),
+            guessed: Vec::new(),
         }
     }
 }
@@ -82,6 +86,9 @@ pub struct Session {
     pub(crate) follows: bool,
     /// The files that a text that the session follows names, where it knows them.
     pub(crate) known: Option<Arc<dyn KnownFiles>>,
+    /// The names whose value has a type that the first cells of files gave, with those
+    /// files.
+    guessed: Vec<(Box<str>, Vec<Box<str>>)>,
     /// Whether every value comes from the lines of one file, as messages then say.
     pub(crate) is_of_file: bool,
 }
@@ -103,6 +110,7 @@ impl Session {
             declarations: Registry::new().snapshot(),
             follows: false,
             known: None,
+            guessed: Vec::new(),
             is_of_file: false,
         }
     }
@@ -126,6 +134,11 @@ impl Session {
     /// The names, in the order in which each was first bound.
     pub fn names(&self) -> impl Iterator<Item = &str> {
         self.bindings.iter().map(|(n, _)| &**n)
+    }
+
+    /// The names and their values, in the same order.
+    pub fn bindings(&self) -> impl Iterator<Item = (&str, &Value)> {
+        self.bindings.iter().map(|(n, v)| (&**n, v))
     }
 
     /// The statements that ran, each with those whose values it read.
@@ -153,7 +166,9 @@ impl Session {
             for f in &mut files {
                 (f.at.start, f.at.end) = (f.at.start - at.start, f.at.end - at.start);
             }
-            self.log.add(written, name, &run.reads, files);
+            let reads = run.reads;
+            self.log.add(written, name, &reads, files);
+            sink.ended(self, at);
         }
         Ok(())
     }
@@ -229,6 +244,20 @@ impl Session {
         }
     }
 
+    /// The files whose first cells gave a type of the value of `name`.
+    fn guessed_of(&self, name: &str) -> &[Box<str>] {
+        let of = self.guessed.iter().find(|(n, _)| **n == *name);
+        of.map_or(&[], |(_, files)| files)
+    }
+
+    /// Gives `name` the files whose first cells gave a type of its value.
+    pub(crate) fn guess(&mut self, name: &str, files: &[Box<str>]) {
+        self.guessed.retain(|(n, _)| **n != *name);
+        if !files.is_empty() {
+            self.guessed.push((name.into(), files.to_vec()));
+        }
+    }
+
     /// The value of `v`, a part of the text that stands in a list or as an argument
     /// that takes a constant.
     pub(crate) fn value(
@@ -288,6 +317,7 @@ impl Session {
             && let [(name, _)] = &**names
         {
             let held = self.get(name).cloned();
+            run.guessed.extend_from_slice(self.guessed_of(name));
             let marked = matches!(e.kind(), ParsedExprKind::SessionValue(_));
             if !marked {
                 run.reads.push(name.clone());
@@ -322,6 +352,9 @@ impl Session {
             }
         }
         if let Some(refused) = self.dotted(text, at.start as usize) {
+            return refused.failure(text);
+        }
+        if let Some(refused) = self.indexed(text, at.start as usize) {
             return refused.failure(text);
         }
         let mut error = e.record(text, SYNTAX);

@@ -4,10 +4,10 @@
 use std::sync::Arc;
 
 use rtemis_r8::name::is_identifier;
-use rtemis_r8_lang::{StatementKind, StatementText, parse};
+use rtemis_r8_lang::{StatementKind, StatementText, parse, statements};
 
 use crate::Transcript;
-use crate::help::{purpose, takes};
+use crate::help::{argument_help, purpose};
 use crate::known::KnownFiles;
 use crate::refusal::{self as refuse, Refusal};
 use crate::session::{Failure, Run, Session};
@@ -23,7 +23,7 @@ pub struct CallHelp {
     /// true".
     pub about: &'static str,
     /// The arguments without the one that a pipeline gives: the name of each, and
-    /// what it takes.
+    /// its help in one line.
     pub arguments: Vec<(String, String)>,
     /// The place in `arguments` of the one at the cursor.
     pub active: Option<usize>,
@@ -37,6 +37,14 @@ pub struct Followed {
     pub value: Value,
     /// Why the statement fails.
     pub failure: Option<Failure>,
+    /// The mistakes in a statement that does not fail: code that runs, and that no reader
+    /// means as it stands.
+    pub warnings: Vec<Failure>,
+    /// The name that the statement binds.
+    pub name: Option<Box<str>>,
+    /// The files, as the statements name them, whose first cells gave the types of the
+    /// columns, which the whole file can change.
+    pub guessed: Vec<Box<str>>,
 }
 
 impl Session {
@@ -67,42 +75,91 @@ impl Session {
     pub fn follow(&mut self, s: &StatementText, text: &str) -> Followed {
         let start = s.span().start;
         let own = &text[start as usize..s.span().end as usize];
-        let followed = match s.error() {
+        let read = match s.error() {
             Some(e) => Err(Some(self.syntax_failure(e, own))),
             None => self.followed(own).map_err(|refused| match refused {
                 Refusal::NotKnown => None,
                 refused => Some(refused.failure(own)),
             }),
         };
-        let (value, mut failure) = match followed {
-            Ok(value) => (value, None),
-            Err(failure) => (Value::Unknown, failure),
-        };
-        if let Some(name) = bound(own) {
-            self.bind(name, value.clone());
-        }
-        if let Some(f) = &mut failure {
+        let mut followed = read.unwrap_or_else(|failure| Followed {
+            value: Value::Unknown,
+            failure,
+            warnings: Vec::new(),
+            name: None,
+            guessed: Vec::new(),
+        });
+        followed.name = bound(own).map(Into::into);
+        self.hold(&followed);
+        for f in followed.failure.iter_mut().chain(&mut followed.warnings) {
             let corrects = f.correction.as_mut().map(|c| &mut c.at);
             for at in [Some(&mut f.at), corrects].into_iter().flatten() {
                 (at.start, at.end) = (start + at.start, start + at.end);
             }
         }
-        Followed { value, failure }
+        followed
     }
 
-    /// The value of the statement `text`.
-    fn followed(&self, text: &str) -> Result<Value, Refusal> {
+    /// Gives the name that the statement of `followed` binds its value, as
+    /// [`Session::follow()`] did in the session that followed it.
+    pub fn hold(&mut self, followed: &Followed) {
+        if let Some(name) = &followed.name {
+            self.bind(name, followed.value.clone());
+            self.guess(name, &followed.guessed);
+        }
+    }
+
+    /// `width -> session`: a session that follows the text typed at the prompt: the
+    /// values of this one, a table without its rows, and one of more than `width`
+    /// columns unknown, since a text is followed at every key.
+    pub fn without_rows(&self, width: usize) -> Session {
+        let mut session = self.clone();
+        session.follows = true;
+        for name in self.names() {
+            if let Some(Value::Table(t)) = self.get(name) {
+                let is_wide = t.columns().len() > width;
+                let empty = (!is_wide).then(|| Value::Table(t.slice(0..0)));
+                session.bind(name, empty.unwrap_or(Value::Unknown));
+            }
+        }
+        session
+    }
+
+    /// `text -> type`: the type of what the last statement of `text` gives, as
+    /// [`Value::type_line()`] words it, in a session of [`Session::without_rows()`];
+    /// empty where the text does not tell it.
+    pub fn type_of_text(&self, text: &str) -> String {
+        let mut session = self.clone();
+        let followed = statements(text)
+            .iter()
+            .map(|s| session.follow(s, text))
+            .last();
+        followed.map_or_else(String::new, |f| f.value.type_line())
+    }
+
+    /// What the statement `text` gives.
+    fn followed(&self, text: &str) -> Result<Followed, Refusal> {
         let script = parse(text).ok();
         let Some(s) = script.as_ref().and_then(|s| s.statements().first()) else {
             return Err(Refusal::NotKnown);
         };
         let sink = &mut Transcript::default();
         let mut run = Run::new(text, s.span(), sink);
-        match s.kind() {
+        let value = match s.kind() {
             StatementKind::Value(v) => self.printed(v, &mut run),
             StatementKind::Binding { value, .. } => self.any_value(value, &mut run),
             _ => Err(refuse::namespace(s.span())),
-        }
+        }?;
+        let mut guessed = run.guessed;
+        guessed.sort_unstable();
+        guessed.dedup();
+        Ok(Followed {
+            value,
+            failure: None,
+            warnings: self.warnings(s, text),
+            name: None,
+            guessed,
+        })
     }
 
     /// `(text, cursor) -> call`: the call of a function of the shell in whose
@@ -112,7 +169,8 @@ impl Session {
         let read = self.arguments_read(&function)?;
         let read = read.filter(|p| !(is_piped && p.name() == "x"));
         let arguments: Vec<_> = read
-            .map(|p| (p.name().to_string(), takes(&function, p)))
+            .map(|p| argument_help(&function, p, false))
+            .map(|a| (a.name.clone(), a.line()))
             .collect();
         Some(CallHelp {
             about: purpose(&function),
@@ -139,10 +197,8 @@ fn bound(text: &str) -> Option<&str> {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use rtemis_r8_lang::{SourceSpan, statements};
-
     use super::*;
-    use crate::{FileRead, Table, files_beside};
+    use crate::{FileColumns, FileRead, files_beside};
 
     /// The code and the marked part of each failure of `text`.
     fn failures(text: &str) -> Vec<String> {
@@ -153,7 +209,7 @@ mod tests {
         let found = statements(text);
         let failures = found.iter().filter_map(|s| session.follow(s, text).failure);
         let shown = failures.map(|f| {
-            let SourceSpan { start, end } = f.at;
+            let rtemis_r8_lang::SourceSpan { start, end } = f.at;
             let new = f
                 .correction
                 .map_or(String::new(), |c| [" -> ", &c.new].concat());
@@ -219,8 +275,10 @@ mod tests {
     struct Folder(PathBuf);
 
     impl Folder {
-        fn new() -> Folder {
-            let at = std::env::temp_dir().join(format!("r8-follow-{}", std::process::id()));
+        /// The folder of the test `name`, since tests run beside each other.
+        fn new(name: &str) -> Folder {
+            let name = format!("r8-{name}-{}", std::process::id());
+            let at = std::env::temp_dir().join(name);
             let _ = std::fs::remove_dir_all(&at);
             std::fs::create_dir_all(at.join("more")).expect("a directory");
             // The last cell of `n` is a text, beyond the start that is read.
@@ -248,7 +306,7 @@ mod tests {
             &self.0
         }
 
-        fn columns(&self, read: &FileRead) -> Option<Table> {
+        fn columns(&self, read: &FileRead) -> Option<FileColumns> {
             read.columns(40)
         }
 
@@ -260,7 +318,7 @@ mod tests {
     /// A column that a file lacks is an error before a run, and a type is none.
     #[test]
     fn the_columns_of_files_decide_the_errors_of_names_alone() {
-        let folder = Arc::new(Folder::new());
+        let folder = Arc::new(Folder::new("errors"));
         let read = "labs = read_table(\"labs.csv\")\nsites = read_table(\"sites.csv\")\n\
                     late = read_table(\"late.csv\")\nbad = read_table(\"bad.csv\")\n";
         for (line, expected) in [
@@ -327,6 +385,69 @@ mod tests {
         assert_eq!(at("read_table(\"mo"), ["\"more/"]);
         assert_eq!(at("read_table(\"//host/"), [""; 0]);
         assert_eq!(at("read_table(\"labs.csv\") |> sort(\"n"), ["\"n beds\""]);
+    }
+
+    /// A type of the first cells stays marked through names and steps.
+    #[test]
+    fn the_types_and_the_guessed_ones_are_known() {
+        let folder = Arc::new(Folder::new("steps"));
+        let mut session = Session::following().with_files(folder);
+        let text = "labs = read_table(\"labs.csv\")\nsites = read_table(\"sites.csv\")\nlate = read_table(\"late.csv\")\n\
+                    labs |> join(sites |> select(\"id\"), by = \"id\") |> set({m: crp * 2})\n\
+                    labs |> select(\"id\")\nall = late |> sort(\"n\")\nall |> filter(m > 1)\ntype_of(all)";
+        let shown = |f: Followed| format!("{} {:?}", f.value.type_line(), f.guessed);
+        let statements = statements(text);
+        let found: Vec<_> = (statements.iter())
+            .map(|s| shown(session.follow(s, text)))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                "table, ? rows × 3 columns []",
+                "table, ? rows × 2 columns []",
+                "table, ? rows × 2 columns [\"late.csv\"]",
+                "table, ? rows × 4 columns []",
+                "table, ? rows × 1 column []",
+                "table, ? rows × 2 columns [\"late.csv\"]",
+                " []",
+                " [\"late.csv\"]",
+            ]
+        );
+        let labs = session.get("labs").expect("a table");
+        let columns = "id: character\ncrp: double\nand 1 more column";
+        assert_eq!(labs.columns_text(2).as_deref(), Some(columns));
+        let all = "id: character\ncrp: double\n`n beds`: integer";
+        assert_eq!(labs.columns_text(3).as_deref(), Some(all));
+    }
+
+    /// The type of a typed line comes from the tables without their rows, and a
+    /// table above the given width has none.
+    #[test]
+    fn a_typed_line_has_a_type() {
+        let place = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions/files");
+        let mut session = Session::new();
+        let read = format!("labs = read_table(\"{place}/labs.csv\")\ncutoff = 10");
+        assert!(session.run(&read, &mut Transcript::default()).is_ok());
+        let typed = session.without_rows(100);
+        for (text, expected) in [
+            (
+                "labs |> select([\"id\", \"crp\"])",
+                "table, ? rows × 2 columns",
+            ),
+            (
+                "high = labs |> filter(crp > @cutoff)",
+                "table, ? rows × 5 columns",
+            ),
+            ("@cutoff / 4", "double"),
+            ("a = 1\n[@a, 2]", "list of integer"),
+            ("labs |> filter(", ""),
+            ("labs |> filter(no > 1)", ""),
+            ("read_table(\"labs.csv\")", ""),
+            ("", ""),
+        ] {
+            assert_eq!(typed.type_of_text(text), expected, "{text}");
+        }
+        assert_eq!(session.without_rows(4).type_of_text("labs"), "");
     }
 
     #[test]

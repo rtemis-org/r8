@@ -108,6 +108,24 @@ test_that("a cell that does not read is of its column, not of a rule of its name
   expect_identical(r$problems$code, c("unread", "rule_violation"))
 })
 
+test_that("a rule named as a column keeps its problems beside the cells that do not read", {
+  Type <- new_table_type(
+    "K",
+    columns = list(a = type_double(max = 10, na = TRUE)),
+    rules = list(a = rule(!is.na(a)))
+  )
+  file <- file_of("a", "20", "30", "x")
+  p <- r8check_file(file, Type)$problems
+  expect_identical(p$row, c(1L, 2L, 3L, 3L))
+  expect_identical(
+    p$code,
+    c("above_max", "above_max", "unread", "rule_violation")
+  )
+  # The limit is of the column and of the rule, each.
+  p <- r8check_file(file, Type, limit = 1L)$problems
+  expect_identical(p$code, c("above_max", "rule_violation"))
+})
+
 test_that("problems are limited, and counts are not", {
   Type <- new_table_type(
     "L",

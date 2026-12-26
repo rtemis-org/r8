@@ -175,7 +175,7 @@ pub(crate) fn over_rows(e: &ParsedExpr) -> Option<(Operator, SourceSpan, SourceS
 }
 
 /// The nodes under `e`, none for a leaf.
-fn operands(e: &ParsedExpr) -> &[ParsedExpr] {
+pub(crate) fn operands(e: &ParsedExpr) -> &[ParsedExpr] {
     match e.kind() {
         ParsedExprKind::Array(items) | ParsedExprKind::Call { args: items, .. } => items,
         _ => &[],

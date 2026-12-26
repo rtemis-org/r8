@@ -2,7 +2,7 @@
 //! operations on its columns and its rows that keep a valid value valid.
 
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use crate::checks::{check_access, check_table_access, validate_field_access};
 use extendr_api::SEXP;
@@ -34,6 +34,7 @@ use rtemis_r8::name::QualifiedName;
 use rtemis_r8::name_index::{NameIndex, NamesRead, declared_at};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::progress::tick_block;
+use rtemis_r8::rules::calc::ComputedType;
 use rtemis_r8::rules::{Chosen, ChosenFor, NotChosen, TableNotRead, TypeLookup, choose_rows};
 use rtemis_r8::settings::StringWrites;
 use rtemis_r8::table::assign::{AssignCall, GivenColumn, NotAssigned, Source, assign, dry_run};
@@ -41,7 +42,9 @@ use rtemis_r8::table::bind::CombinedLevels;
 use rtemis_r8::table::columns::{COLUMN_NAMES, ColumnRow, columns};
 use rtemis_r8::table::extract::{ExtractCall, KeptColumn, Rows, extract, kept_columns};
 use rtemis_r8::table::facts::Facts;
-use rtemis_r8::table::part::{Numbers, Part as CheckedPart, number_rules, units_refusal};
+use rtemis_r8::table::part::{
+    Numbers, Part as CheckedPart, number_rules, sensitive_refusal, units_refusal,
+};
 use rtemis_r8::table::rename::RenameRefusal;
 use rtemis_r8::table::summary::{Summary, TypeOrigin};
 use rtemis_r8::validate::{Change, Options, ValueError};
@@ -941,6 +944,12 @@ impl Held {
             at.unwrap_or(usize::MAX),
             name,
         )
+    }
+
+    /// Whether the column `name` at `i` of the table is sensitive.
+    fn is_sensitive(&self, i: usize, name: &str) -> bool {
+        let declared = self.declared(Some(i), name).map(|c| &c.field);
+        rtemis_r8::access::is_sensitive(declared, &self.meta, i)
     }
 
     /// The first position of each of `names`, found in one pass of the names
@@ -2564,6 +2573,7 @@ fn set_given<'a>(
     types: &[Option<FieldType>],
     computed: &[Option<Numbers>],
     units: &'a [Option<String>],
+    sensitive: &[bool],
     converts: &[bool],
 ) -> Vec<GivenColumn<'a>> {
     keys.iter()
@@ -2580,6 +2590,7 @@ fn set_given<'a>(
                 .and_then(rtemis_r8::metadata::ColumnKind::default_type),
             numbers: computed.get(j).copied().flatten().unwrap_or_default(),
             unit: units.get(j).and_then(|u| u.as_deref()),
+            sensitive: sensitive.get(j).copied().unwrap_or(false),
             converts: converts.get(j).copied().unwrap_or(false),
             inferred_type: crate::rview::vector_type(v),
             removes: false,
@@ -2590,8 +2601,8 @@ fn set_given<'a>(
 /// The table value `h` with the columns `keys` set to `columns`, each new or
 /// replaced, or the problems of it, for `r8set()`. A new or replaced column
 /// takes the type that `types` gives it, or else the type of its vector, and a
-/// column that the table's type does not declare has the unit that `units`
-/// gives it as its one fact, or the facts that `facts` gives it, where the call
+/// column that the table's type does not declare is sensitive where `sensitive` marks
+/// it and has the unit that `units` gives it as its one text, or the facts that `facts` gives it, where the call
 /// states facts by its `statements`; a column that `converts` marks keeps its
 /// facts. A column whose entry of `finite` is true is known
 /// to hold only finite numbers and missing cells, as a computation reports for
@@ -2608,11 +2619,12 @@ fn set_columns(
     types: &[Option<FieldType>],
     computed: &[Option<Numbers>],
     units: &[Option<String>],
+    sensitive: &[bool],
     facts: Option<&[ColumnFacts]>,
     statements: &[rtemis_r8::table::facts::Statement],
     converts: &[bool],
 ) -> Result<std::result::Result<Robj, NotAssigned>> {
-    let given = set_given(keys, columns, types, computed, units, converts);
+    let given = set_given(keys, columns, types, computed, units, sensitive, converts);
     let known: Vec<SEXP> = columns
         .iter()
         .zip(finite)
@@ -2653,7 +2665,7 @@ fn check_set_columns(
     types: &[Option<FieldType>],
     pending: &[GivenColumn<'_>],
 ) -> Result<std::result::Result<(), Vec<ValueError>>> {
-    let given = set_given(keys, columns, types, &[], &[], &[]);
+    let given = set_given(keys, columns, types, &[], &[], &[], &[]);
     let (sources, part) = match dry_run(
         h.def(),
         h.declared_names(),
@@ -2680,14 +2692,19 @@ fn held_column_type(h: &Held, at: Option<usize>, k: &str) -> Option<FieldType> {
     held_type_at(h, at?)
 }
 
-/// The refusal of the first computed column of `columns`, each its name and the
-/// unit of its expression, whose unit differs from the unit that the type of the
-/// table `h` declares for it.
-fn computed_unit_refusal<'a>(
+/// The refusal of the first computed column of `columns`, each its name, the unit of
+/// its expression, and whether it is sensitive, whose unit differs from the unit that
+/// the type of the table `h` declares for it, or that is sensitive where the type
+/// declares it without `sensitive`.
+fn computed_refusal<'a>(
     h: &Held,
-    columns: impl IntoIterator<Item = (&'a str, Option<&'a str>)>,
+    columns: impl Iterator<Item = (&'a str, Option<&'a str>, bool)> + Clone,
 ) -> Option<Robj> {
-    units_refusal(columns, &h.def().columns, &h.q, |_| Taking::Computed)
+    let (declared, taking) = (&h.def().columns, |_| Taking::Computed);
+    let units = columns.clone().map(|(name, unit, _)| (name, unit));
+    let marks = columns.map(|(name, _, sensitive)| (name, sensitive));
+    units_refusal(units, declared, &h.q, taking)
+        .or_else(|| sensitive_refusal(marks, declared, &h.q, taking))
         .map(|r| refusal(&Diagnostic::refusal(&r, &RSyntax)))
 }
 
@@ -3388,8 +3405,8 @@ fn r8_table_schema(x: Robj) -> Result<Robj> {
     Ok(out)
 }
 
-/// The positions, from 1, of the columns of the table value `x` that its type
-/// marks `sensitive`.
+/// The positions, from 1, of the sensitive columns of the table value `x`, as its type
+/// or, for a column that the type does not declare, its metadata marks them.
 ///
 /// @param x An R8 table.
 /// @return Integer.
@@ -3398,12 +3415,19 @@ fn r8_table_schema(x: Robj) -> Result<Robj> {
 #[extendr]
 fn r8_table_sensitive(x: Robj) -> Result<Vec<i32>> {
     let h = Held::of(unsafe { x.get() }).map_err(fail)?;
-    let marked = h.def().columns.iter().filter(|c| c.field.sensitive);
-    let marked: HashSet<&str> = marked.map(|c| c.field.name.as_str()).collect();
-    let names = h.names.iter().zip(1..);
-    Ok(names
-        .filter_map(|(n, i)| marked.contains(&**n).then_some(i))
-        .collect())
+    Ok(sensitive_at(&h).map(|i| i as i32 + 1).collect())
+}
+
+/// The positions, from 0, of the sensitive columns of the table value `h`.
+fn sensitive_at(h: &Held) -> impl Iterator<Item = usize> + '_ {
+    (0..h.names.len()).filter(|&i| h.is_sensitive(i, &h.names[i]))
+}
+
+/// The names of the sensitive columns of the table value `x`, which no file that other
+/// programs read holds.
+pub(crate) fn sensitive_columns(x: &Robj) -> Result<Vec<String>> {
+    let h = Held::of(unsafe { x.get() }).map_err(fail)?;
+    Ok(sensitive_at(&h).map(|i| h.names[i].to_string()).collect())
 }
 
 /// The table value `x` in which each column that `facts` names has those facts
@@ -3991,14 +4015,13 @@ struct CalcTrace {
     before: f64,
 }
 
-/// The columns that a computation gives: by column, its vector, its unit, its
-/// column type (`rules::calc::Computed::column_type()`), and whether its
+/// The columns that a computation gives: by column, its vector, its type, its
+/// unit, and whether it is sensitive (`rules::calc::ComputedType`), and whether its
 /// vector of doubles holds only finite numbers and missing cells; and the
 /// first row of each group, from 1, `None` without keys.
 struct Computed {
     columns: Vec<Robj>,
-    units: Vec<Option<String>>,
-    types: Vec<FieldType>,
+    types: Vec<ComputedType>,
     finite: Vec<bool>,
     first: Option<Vec<i32>>,
 }
@@ -4123,7 +4146,7 @@ fn summary_of<'a>(
     h: &Held,
     keys: &[&'a str],
     computed: &'a CallColumns,
-    typed: impl IntoIterator<Item = (FieldType, Option<String>)>,
+    typed: impl IntoIterator<Item = ComputedType>,
     map: bool,
 ) -> Summary<'a> {
     Summary::of(
@@ -4137,15 +4160,14 @@ fn summary_of<'a>(
             .iter()
             .zip(typed)
             .enumerate()
-            .map(
-                |(at, (name, (ty, unit)))| rtemis_r8::table::summary::Computed {
-                    name: name.as_str(),
-                    from: computed.from[at].as_deref().filter(|_| map),
-                    ty,
-                    stated: computed.types[at].is_some(),
-                    unit,
-                },
-            ),
+            .map(|(at, (name, c))| rtemis_r8::table::summary::Computed {
+                name: name.as_str(),
+                from: computed.from[at].as_deref().filter(|_| map),
+                ty: c.ty,
+                stated: computed.types[at].is_some(),
+                unit: c.unit,
+                sensitive: c.sensitive,
+            }),
     )
 }
 
@@ -4381,12 +4403,15 @@ fn calc_run(
             _ => computed_vector(col),
         })
         .collect();
-    let units: Vec<Option<String>> = out.columns.iter().map(|col| col.unit.clone()).collect();
-    let types: Vec<FieldType> = out
+    let types: Vec<ComputedType> = out
         .columns
         .iter()
         .zip(&c.computed.types)
-        .map(|(col, stated)| col.column_type(stated.as_ref()))
+        .map(|(col, stated)| ComputedType {
+            ty: col.column_type(stated.as_ref()),
+            unit: col.unit.clone(),
+            sensitive: col.sensitive,
+        })
         .collect();
     let first = out
         .groups
@@ -4408,7 +4433,6 @@ fn calc_run(
     (
         CalcDone::Done(Computed {
             columns,
-            units,
             types,
             finite,
             first,
@@ -5052,7 +5076,7 @@ fn with_members(r: Robj, members: &[(&str, Robj)]) -> Robj {
 }
 
 /// The type of each column `computed` over the table value `x`, held as `h`,
-/// every row or, where `summary`, each group of rows, and its unit: the
+/// every row or, where `summary`, each group of rows, its unit, and whether it is sensitive: the
 /// expressions are compiled against the types of the columns, and no cell is read
 /// (`rules::calc::kinds()`). A computed column holds the type of its
 /// `calc(type = )`, or else the default type of its kind, of a date-time in its
@@ -5062,7 +5086,7 @@ fn calc_kinds(
     h: &Held,
     computed: &CallColumns,
     summary: bool,
-) -> std::result::Result<Vec<(FieldType, Option<String>)>, Robj> {
+) -> std::result::Result<Vec<ComputedType>, Robj> {
     let refs: Vec<&rtemis_r8::ir::Logic> = computed.logic.iter().collect();
     rtemis_r8::rules::calc::kinds(
         RView::Whole(x),

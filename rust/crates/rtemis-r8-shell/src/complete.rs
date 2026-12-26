@@ -10,6 +10,7 @@ use rtemis_r8::name::{QualifiedName, is_identifier};
 use rtemis_r8::problem::Notation;
 use rtemis_r8::rules::each::{ARGUMENTS, ArgumentTakes};
 use rtemis_r8::rules::operand_counts;
+use rtemis_r8::table::owned::OwnedColumn;
 use rtemis_r8_lang::{SourceSpan, StatementKind, parse};
 use rtemis_r8_parser::{Form, Mode, Operator, Token, Tokens, is_na_rm_allowed, r8_spelling};
 
@@ -260,7 +261,9 @@ impl Session {
             let named = |(_, p): (usize, &ParamDef)| {
                 (
                     argument(p.name()),
-                    help::takes(&call.function, p).replace('`', ""),
+                    help::argument_help(&call.function, p, false)
+                        .line()
+                        .replace('`', ""),
                 )
             };
             found.extend(names.map(named));
@@ -305,7 +308,7 @@ impl Session {
         let in_string = typed.starts_with('"');
         let columns = |of: &str| {
             let table = call.given(params, of).and_then(|t| self.table_of(t));
-            table.map_or_else(Vec::new, |t| columns_of(&t))
+            table.map_or_else(Vec::new, |t| columns_of(&t).collect())
         };
         let calculation = || {
             let mut found = columns("x");
@@ -420,7 +423,7 @@ impl Session {
         let is_named = each.before.iter().any(|(name, _)| name.is_some());
         let mut found = match (takes, &table) {
             _ if each.name.is_none() && is_named => Vec::new(),
-            (ArgumentTakes::Columns, Some(t)) => columns_of(t),
+            (ArgumentTakes::Columns, Some(t)) => columns_of(t).collect(),
             (ArgumentTakes::BaseTypes, _) => {
                 let held = |base: &&str| {
                     let is_of = |t: &Table| {
@@ -650,13 +653,16 @@ fn opened(text: &str) -> Option<(Vec<Open>, Token)> {
 }
 
 /// The columns of `t` and their types.
-fn columns_of(t: &Table) -> Found {
-    let types = t.columns().iter().map(|c| {
-        // A column of the default type of its kind stores none.
-        let ty = c.stored_type().or_else(|| c.kind().default_type());
-        ty.map_or_else(String::new, |ty| short_type(&ty, None, Notation::R8))
-    });
-    t.names().iter().map(str::to_string).zip(types).collect()
+pub(crate) fn columns_of(t: &Table) -> impl Iterator<Item = (String, String)> {
+    let types = t.columns().iter().map(type_words);
+    t.names().iter().map(str::to_string).zip(types)
+}
+
+/// The type of the column `c` in brief: `double`, `factor (3 levels)`.
+pub(crate) fn type_words(c: &OwnedColumn) -> String {
+    // A column of the default type of its kind stores none.
+    let ty = c.stored_type().or_else(|| c.kind().default_type());
+    ty.map_or_else(String::new, |ty| short_type(&ty, None, Notation::R8))
 }
 
 /// The name of a column as a calculation writes it.
@@ -979,7 +985,7 @@ mod tests {
             }
             let help = session.help(function).expect("a help").to_string();
             for p in &names {
-                let mut entries = help.lines().filter_map(|l| l.strip_prefix("  "));
+                let mut entries = help.lines();
                 let is_listed = entries.any(|l| l.split(' ').next() == Some(p));
                 if is_listed == is_left_out(p) {
                     wrong.push(format!("help of {function}: {p}"));
