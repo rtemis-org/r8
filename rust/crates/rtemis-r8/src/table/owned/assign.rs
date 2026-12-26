@@ -21,6 +21,7 @@ use crate::rules::{RuleError, calls};
 use crate::table::assign::{AssignCall, Assigned, GivenColumn, NotAssigned, Source, assign};
 use crate::table::facts::{Facts, Statement, stated_unit_refusal};
 use crate::table::part::{Numbers, check_part, sensitive_refusal, units_refusal};
+use crate::table::text_marks::TextMarks;
 use crate::validate::Options;
 
 /// The qualified name of the function of an assignment.
@@ -210,13 +211,14 @@ impl Table {
     }
 
     /// The facts of the columns of the result, in order, after the call gives the
-    /// columns `given` of `assignments` and states `statements`.
+    /// columns `given` of `assignments` and states `statements`, with the columns of
+    /// texts whose marks the statements decide.
     fn facts_after(
         &self,
         assignments: &[Assignment<'_>],
         given: &[GivenColumn<'_>],
         statements: &[Statement],
-    ) -> Result<Vec<ColumnFacts>, TableError> {
+    ) -> Result<(Vec<ColumnFacts>, TextMarks), TableError> {
         let refused = |r| TableError::Refused(Box::new(r));
         let (x, declared) = (self, &self.def().columns);
         let units = || given.iter().map(|g| (g.name, g.unit));
@@ -247,7 +249,10 @@ impl Table {
         };
         match facts.fault(is_text) {
             Some(r) => Err(refused(r)),
-            None => Ok(facts.into_facts()),
+            None => {
+                let marks = facts.text_marks().clone();
+                Ok((facts.into_facts(), marks))
+            }
         }
     }
 
@@ -289,9 +294,12 @@ impl Table {
         if let Some(r) = sensitive_refusal(marks, &def.columns, name, |_| Taking::Computed) {
             return Err(TableError::Refused(Box::new(r)));
         }
-        let facts = match statements {
-            [] => None,
-            _ => Some(self.facts_after(assignments, &given, statements)?),
+        let (facts, text_marks) = match statements {
+            [] => (None, TextMarks::default()),
+            _ => {
+                let (facts, marks) = self.facts_after(assignments, &given, statements)?;
+                (Some(facts), marks)
+            }
         };
         let call = AssignCall::Set {
             facts: facts.as_deref(),
@@ -340,6 +348,7 @@ impl Table {
         let notes = Notes {
             changes,
             facts_dropped,
+            text_marks,
             memory_share: budget.share(),
             ..Notes::default()
         };

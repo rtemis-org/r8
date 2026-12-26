@@ -2262,7 +2262,10 @@ subset.r8_table <- function(x, ...) {
 #' `r8set(x, sensitive = c(crp = TRUE))` marks a column whose values a print shows as
 #' `<sensitive>`. A column that an expression computes from a sensitive one is sensitive
 #' too, also where it is a mean or a count, and so is a column that `of` states to hold
-#' the original texts of a sensitive one. The mark stays with the column when the call
+#' the original texts of a sensitive one. `sensitive = c(crp = TRUE)` marks `crp.text`,
+#' the column of the original texts of `crp`, as well, and `sensitive = c(crp = FALSE)`
+#' leaves the mark of `crp.text`; a message states either, and
+#' `sensitive = c(crp.text = FALSE)` decides it. The mark stays with the column when the call
 #' gives it other values, and `sensitive = c(crp = FALSE)` removes it. The
 #' mark of a column that the type of `x` declares is that of its declaration, and
 #' [r8to_raven()] gives a table whose mark `r8set()` can remove.
@@ -2346,7 +2349,8 @@ subset.r8_table <- function(x, ...) {
 #'   of the columns: `TRUE` marks a column, whose values no print and no message
 #'   shows, and `FALSE` removes the mark. A call that replaces the values of a sensitive
 #'   column keeps the mark, and a column that a [calc()] computes from a sensitive one is
-#'   marked, so `FALSE` is the one way to remove it.
+#'   marked, so `FALSE` is the one way to remove it. `TRUE` marks the column of the
+#'   original texts too, which `FALSE` leaves marked.
 #' @param types Optional List: The new types of columns, field types named by
 #'   the columns, such as `list(age = type_double())`: of a column that a
 #'   vector of `values` adds or replaces, or of a column of `x` that no entry

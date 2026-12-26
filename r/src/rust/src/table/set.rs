@@ -372,7 +372,10 @@ impl Call {
                 return Ok(Err(refused));
             }
             return match self.facts_after(&[]) {
-                Ok(f) => Ok(Ok(with_facts(&self.h, &f.into_facts())?)),
+                Ok(f) => {
+                    crate::conversion::note_text_marks(f.text_marks());
+                    Ok(Ok(with_facts(&self.h, &f.into_facts())?))
+                }
                 Err(refused) => Ok(Err(refused)),
             };
         }
@@ -467,7 +470,10 @@ impl Call {
                 })
                 .collect();
             match self.facts_after(&set) {
-                Ok(f) => Some(f.into_facts()),
+                Ok(f) => {
+                    crate::conversion::note_text_marks(f.text_marks());
+                    Some(f.into_facts())
+                }
                 Err(refused) => return Ok(Err(refused)),
             }
         };

@@ -15,6 +15,7 @@ use crate::table::join::types::JoinTypes;
 use crate::table::join::{DefaultKeys, MissingEndpoints, SortMemory};
 use crate::table::reshape::pivot::{PivotByDefault, PivotTypes};
 use crate::table::reshape::unpivot::UnpivotTypes;
+use crate::table::text_marks::TextMarks;
 use crate::update::Updated;
 use crate::validate::Change;
 
@@ -87,6 +88,9 @@ pub struct Notes {
     pub changes: Vec<Change>,
     /// The facts of columns that the result lacks, for `facts_dropped`.
     pub facts_dropped: FactsDropped,
+    /// The columns of original texts whose marks the call decides without naming them,
+    /// for `texts_sensitive`.
+    pub text_marks: TextMarks,
     /// The rules of the table that the result leaves out, for `rules_dropped`.
     pub rules_dropped: Option<RulesDropped>,
     /// The change of the result to a raven, for `type_changed`.

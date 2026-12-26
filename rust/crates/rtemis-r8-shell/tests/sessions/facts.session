@@ -179,3 +179,31 @@ r8> set(labs, sensitive = {cpr: true})
     Expected: one of the columns `id` or `crp`
     Received: the text "cpr"
   Suggestion: use the column `crp`, whose name is nearest
+r8> texts = set(labs, {crp_text: id}, of = {crp_text: "crp"})
+texts: 8 rows, 3 columns
+r8> hidden = set(texts, sensitive = {crp: true})
+`crp_text` is marked as sensitive together with `crp`, because it holds the original texts of `crp`. A print shows `<sensitive>` in place of its values.
+  Suggestion: set(texts, sensitive = {crp: true, crp_text: false}) shows the values of `crp_text`
+hidden: 8 rows, 3 columns
+r8> set(texts, sensitive = {crp: true, crp_text: false}) |> filter(crp > 30, verbosity = 0)
+<raven table> 3 rows × 3 columns
+┌───┬───────────┬─────────────┬───────────┐
+│   │ id        │         crp │ crp_text  │
+│   │ character │      double │ character │
+├───┼───────────┼─────────────┼───────────┤
+│ 1 │ p02       │ <sensitive> │ p02       │
+│ 2 │ p04       │ <sensitive> │ p04       │
+│ 3 │ p06       │ <sensitive> │ p06       │
+└───┴───────────┴─────────────┴───────────┘
+r8> set(hidden, sensitive = {crp: false}) |> filter(crp > 30, verbosity = 0)
+`crp` is not sensitive, but `crp_text`, which holds its original texts, still is.
+  Suggestion: set(hidden, sensitive = {crp: false, crp_text: false}) shows the values of `crp_text`
+<raven table> 3 rows × 3 columns
+┌───┬───────────┬────────┬─────────────┐
+│   │ id        │    crp │ crp_text    │
+│   │ character │ double │ character   │
+├───┼───────────┼────────┼─────────────┤
+│ 1 │ p02       │   37.0 │ <sensitive> │
+│ 2 │ p04       │   54.2 │ <sensitive> │
+│ 3 │ p06       │   66.8 │ <sensitive> │
+└───┴───────────┴────────┴─────────────┘

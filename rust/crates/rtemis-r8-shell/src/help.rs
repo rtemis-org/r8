@@ -637,7 +637,7 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
             "the column whose original strings a column holds, as in `{crp_text: \"crp\"}`"
         }
         ("set", "sensitive") => {
-            "whether columns are sensitive, as in `{crp: true}`: a print shows `<sensitive>` in place of each cell, and `false` removes the mark"
+            "which columns print as `<sensitive>`: `{crp: true}` marks `crp` and the column of its original texts, `{crp: false}` unmarks `crp` alone"
         }
         ("sort", "by") => "the columns to order by, the most important first",
         ("sort", "descending") => "the columns of `by` to order from high to low",

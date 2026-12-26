@@ -9,7 +9,7 @@
 //! result, so that a statement names a column that the call adds as it names one
 //! that the table has.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Display;
 
 use crate::access::{ColumnFacts, FactColumn};
@@ -20,6 +20,7 @@ use crate::ir::ColumnDef;
 use crate::metadata::differing_units;
 use crate::name_index::{NameIndex, places};
 use crate::problem::Syntax;
+use crate::table::text_marks::TextMarks;
 
 /// A fact of a column ([`ColumnFacts`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -203,13 +204,18 @@ impl StatementFault {
 pub struct Facts<'n> {
     names: Vec<&'n str>,
     facts: Vec<ColumnFacts>,
+    text_marks: TextMarks,
 }
 
 impl<'n> Facts<'n> {
     /// The columns `names` with their `facts`, one for each.
     pub fn new(names: Vec<&'n str>, mut facts: Vec<ColumnFacts>) -> Facts<'n> {
         facts.resize(names.len(), ColumnFacts::default());
-        Facts { names, facts }
+        Facts {
+            names,
+            facts,
+            text_marks: TextMarks::default(),
+        }
     }
 
     /// The names of the columns, in order.
@@ -336,22 +342,47 @@ impl<'n> Facts<'n> {
     /// column, which [`Facts::columns_refusal`] refuses, changes nothing. A column
     /// that the call states to hold the original texts of a sensitive column, among
     /// the columns of the table and those that `declared` holds, is sensitive, unless
-    /// the call states its mark too.
+    /// the call states its mark too. A mark that the call gives a column extends to the
+    /// column of its original texts in the same way; one that the call removes stays on
+    /// the column of the texts ([`Facts::text_marks()`]).
     pub fn state(&mut self, statements: &[Statement], declared: &[ColumnDef]) {
         let index = NameIndex::new(self.names.len());
         let mut texts = Vec::new();
-        let mut marks = HashSet::new();
+        let mut marks = HashMap::new();
         for s in statements {
             if let Some(i) = index.find(&s.column, |i| self.names[i]).first() {
                 s.fact.set(&mut self.facts[i], s.text.clone());
                 match s.fact {
                     Fact::Of => texts.push(i),
-                    Fact::Sensitive => _ = marks.insert(i),
+                    Fact::Sensitive => _ = marks.insert(self.names[i], s.text.is_some()),
                     _ => {}
                 }
             }
         }
-        self.mark_texts(texts.into_iter().filter(|i| !marks.contains(i)), declared);
+        if !marks.is_empty() {
+            for (name, facts) in self.names.iter().zip(&mut self.facts) {
+                let Some(of) = facts.of.as_deref().filter(|_| !marks.contains_key(name)) else {
+                    continue;
+                };
+                let pair = || (name.to_string(), of.to_string());
+                match marks.get(of) {
+                    Some(true) if !facts.sensitive => {
+                        self.text_marks.marked.push(pair());
+                        facts.sensitive = true;
+                    }
+                    Some(false) if facts.sensitive => self.text_marks.kept.push(pair()),
+                    _ => {}
+                }
+            }
+        }
+        texts.retain(|&i| !marks.contains_key(self.names[i]));
+        self.mark_texts(texts.into_iter(), declared);
+    }
+
+    /// The columns of original texts whose marks the statements decide without naming
+    /// them.
+    pub fn text_marks(&self) -> &TextMarks {
+        &self.text_marks
     }
 
     /// Marks as sensitive each column at `at` that holds the original texts of a
@@ -624,6 +655,36 @@ mod tests {
         let facts = [("texts", texts), ("crp", ColumnFacts::SENSITIVE)];
         f.replace(facts, &[]);
         assert!(f.into_facts().iter().all(|f| f.sensitive));
+    }
+
+    #[test]
+    fn a_mark_extends_to_the_original_texts_of_its_column() {
+        let state = |held: [bool; 2], statements: &[(&str, bool)]| {
+            let facts = |sensitive, of: Option<&str>| ColumnFacts {
+                sensitive,
+                of: of.map(str::to_string),
+                ..Default::default()
+            };
+            let held = vec![facts(held[0], None), facts(held[1], Some("crp"))];
+            let mut f = Facts::new(vec!["crp", "crp.text"], held);
+            let mark = |&(c, on): &(&str, bool)| states(c, Fact::Sensitive, on.then_some(MARKED));
+            f.state(&statements.iter().map(mark).collect::<Vec<_>>(), &[]);
+            let TextMarks { marked, kept } = f.text_marks().clone();
+            let facts = f.into_facts();
+            let marks = [facts[0].sensitive, facts[1].sensitive];
+            (marks, marked.len(), kept.len())
+        };
+        let (crp, text) = ("crp", "crp.text");
+        assert_eq!(state([false; 2], &[(crp, true)]), ([true, true], 1, 0));
+        // The mark that the call states for the texts holds, and no message names it.
+        let both = [(text, false), (crp, true)];
+        assert_eq!(state([false; 2], &both), ([true, false], 0, 0));
+        assert_eq!(state([true; 2], &[(crp, false)]), ([false, true], 0, 1));
+        let both = [(crp, false), (text, false)];
+        assert_eq!(state([true; 2], &both), ([false, false], 0, 0));
+        assert_eq!(state([true; 2], &[(crp, true)]), ([true, true], 0, 0));
+        assert_eq!(state([false; 2], &[(crp, false)]), ([false, false], 0, 0));
+        assert_eq!(state([true, false], &[(text, true)]), ([true, true], 0, 0));
     }
 
     #[test]
