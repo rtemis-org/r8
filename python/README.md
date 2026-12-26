@@ -1,6 +1,19 @@
 # rtemis-r8 for Python
 
-The Python binding of R8, in development: the module `rtemis.r8._core` runs the Rust core on Python's objects, and the package exports no interface of its own yet. It is not on PyPI.
+The Python binding of R8, in development. It is not on PyPI, and its names can change.
+
+A class of `r8.Struct` declares a type:
+
+```python
+from rtemis import r8
+
+class GBM(r8.Struct, namespace="demo", rules=r8.rule("learning_rate <= 0.5", id="RATE")):
+    n_trees: int = r8.field(r8.type_integer(min=1), default=100)
+    learning_rate: float = r8.type_double(exclusive_min=0)
+    weights: r8.Vec[float] = r8.type_vec(r8.type_double(min=0))
+```
+
+The core checks the declaration. The package does not build values of the class yet: `GBM(...)` raises `NotImplementedError`. The module `rtemis.r8._core` runs the Rust core on Python's own objects.
 
 The binding checks declarations, validates values, and gives their canonical form, their content hash, and their `.r8d` file. The [conformance corpus](../conformance) runs over it.
 

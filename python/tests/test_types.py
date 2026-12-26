@@ -119,7 +119,7 @@ def test_a_refused_argument(
 
 def test_a_refusal_names_the_argument_in_python() -> None:
     with pytest.raises(r8.DeclarationError) as e:
-        r8.type_vec(float)  # ty: ignore
+        r8.type_vec(float)
     headline, expected, received = str(e.value).splitlines()
     assert headline == (
         "`type` must be a field type, not the class `float`. [not_field_type]"

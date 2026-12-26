@@ -1,12 +1,16 @@
-"""The functions that declare the type of a field, a column, or an argument.
+"""The functions that declare the type of a field, a column, or an argument, and
+`field()`.
 
 Each function gives its arguments by name, `locals()`, to the core, which checks them
-and builds the type.
+and builds the type. `_types.pyi` states each function to type checkers, for which the
+call of a type is a value of the field.
 """
 
 from collections.abc import Buffer, Sequence
+from typing import Any
 
-from rtemis.r8._core import FieldType, field_type
+from rtemis.r8 import _core
+from rtemis.r8._core import Field, FieldType, field_type
 
 # An argument that takes a list takes one value as well, and an array of numbers.
 type Strings = str | Sequence[str]
@@ -197,3 +201,22 @@ def optional(type: FieldType) -> FieldType:
     `type` is that of a whole object, such as a list or a map.
     """
     return field_type("R8::optional", locals())
+
+
+def field(
+    type: FieldType | None = None,
+    *,
+    default: Any = ...,
+    description: str = "",
+    unit: str | None = None,
+    sensitive: bool = False,
+) -> Field:
+    """A field of a class of `r8.Struct` that states more than its type.
+
+    A value that leaves the field out holds `default`, which the type checks where
+    the class is declared; without it, the field is required. `description` says what
+    the field holds, and `unit` its unit, such as "mg/L". The value of a `sensitive`
+    field is withheld from messages and prints. A field of a declared class takes
+    its type from its annotation, and `type` is left out.
+    """
+    return _core.field(locals())

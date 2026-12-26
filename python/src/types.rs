@@ -24,6 +24,7 @@ use rtemis_r8::rules::NoLookup;
 use rtemis_r8::validate::{ErrorList, ValueError};
 
 use crate::capture::{Node, Refused, capture};
+use crate::declare::declaration_of;
 use crate::view::PyView;
 use crate::{coded, unbuilt, worded};
 
@@ -34,7 +35,7 @@ use crate::{coded, unbuilt, worded};
 /// the numbers given: `type_double(min=0) == type_double(min=0.0)`. A type is
 /// immutable and hashable, and `repr()` gives the call that makes it.
 #[pyclass(frozen, module = "rtemis.r8")]
-pub struct FieldType(ir::FieldType);
+pub struct FieldType(pub(crate) ir::FieldType);
 
 #[pymethods]
 impl FieldType {
@@ -63,7 +64,7 @@ impl FieldType {
 }
 
 /// `(code, message) -> DeclarationError`: the refusal of a declaration.
-fn declined(py: Python<'_>, code: &str, message: String) -> PyErr {
+pub(crate) fn declined(py: Python<'_>, code: &str, message: String) -> PyErr {
     static CLASS: PyOnceLock<Py<PyType>> = PyOnceLock::new();
     match CLASS.import(py, "rtemis.r8._errors", "DeclarationError") {
         Ok(class) => coded(py, PyErr::from_type(class.clone(), message), code),
@@ -83,76 +84,83 @@ fn key(function: &str, argument: &str) -> Option<&'static str> {
         (_, "min_length" | "max_length" | "nrow" | "ncol") => "length",
         (_, "dim") => "lengths",
         (_, "levels") => "levels",
-        (_, "pattern" | "zone") => "string",
-        (_, "type" | "keys") => return None,
+        (_, "pattern" | "zone" | "invariant" | "when" | "id") => "string",
+        (_, "description" | "unit" | "namespace") => "string",
+        (_, "version") => "count",
+        (_, "type" | "keys" | "default" | "rules") => return None,
         _ => "flag",
     })
 }
 
 /// The arguments of a call as Python gives them.
-struct Given<'a, 'py>(&'a Bound<'py, PyDict>);
+pub(crate) struct Given<'a, 'py>(pub(crate) &'a Bound<'py, PyDict>);
 
 impl Described for Given<'_, '_> {
     /// The kind of the argument `name`; a class, such as `float`, by its name.
     fn received(&self, name: &str) -> Received {
-        let Some(x) = self.0.get_item(name).ok().flatten() else {
-            return Received::of(Object::Null);
-        };
-        let sized = |object| Received {
-            length: x.len().ok().map(|n| n as u64),
-            ..Received::of(object)
-        };
-        if x.is_none() {
-            Received::of(Object::Null)
-        } else if let Ok(t) = x.cast::<FieldType>() {
-            Received {
-                text: Some(t.get().__repr__()),
-                ..Received::of(Object::FieldType)
-            }
-        } else if let Ok(t) = x.extract::<String>() {
-            Received {
-                text: Some(t),
-                ..Received::of(Object::Text)
-            }
-        } else if x.is_instance_of::<PyBool>() {
-            Received {
-                text: x.repr().ok().map(|t| t.to_string()),
-                ..Received::of(Object::Logical)
-            }
-        } else if x.is_instance_of::<PyInt>() || x.is_instance_of::<PyFloat>() {
-            Received {
-                text: x.repr().ok().map(|t| t.to_string()),
-                ..Received::of(Object::Number)
-            }
-        } else if x.is_instance_of::<PyList>() || x.is_instance_of::<PyTuple>() {
-            sized(Object::List)
-        } else if x.is_instance_of::<PyFunction>() || x.is_instance_of::<PyCFunction>() {
-            Received::of(Object::Function)
-        } else {
-            let name = |t: &Bound<'_, PyType>| t.name().ok().map(|n| n.to_string());
-            Received {
-                class: name(&x.get_type()),
-                text: x.cast::<PyType>().ok().and_then(name),
-                ..Received::of(Object::Other)
-            }
+        match self.0.get_item(name).ok().flatten() {
+            Some(x) => received_of(&x),
+            None => Received::of(Object::Null),
+        }
+    }
+}
+
+/// What a message states of the object `x`.
+pub(crate) fn received_of(x: &Bound<'_, PyAny>) -> Received {
+    let sized = |object| Received {
+        length: x.len().ok().map(|n| n as u64),
+        ..Received::of(object)
+    };
+    if x.is_none() {
+        Received::of(Object::Null)
+    } else if let Ok(t) = x.cast::<FieldType>() {
+        Received {
+            text: Some(t.get().__repr__()),
+            ..Received::of(Object::FieldType)
+        }
+    } else if let Ok(t) = x.extract::<String>() {
+        Received {
+            text: Some(t),
+            ..Received::of(Object::Text)
+        }
+    } else if x.is_instance_of::<PyBool>() {
+        Received {
+            text: x.repr().ok().map(|t| t.to_string()),
+            ..Received::of(Object::Logical)
+        }
+    } else if x.is_instance_of::<PyInt>() || x.is_instance_of::<PyFloat>() {
+        Received {
+            text: x.repr().ok().map(|t| t.to_string()),
+            ..Received::of(Object::Number)
+        }
+    } else if x.is_instance_of::<PyList>() || x.is_instance_of::<PyTuple>() {
+        sized(Object::List)
+    } else if x.is_instance_of::<PyFunction>() || x.is_instance_of::<PyCFunction>() {
+        Received::of(Object::Function)
+    } else {
+        let name = |t: &Bound<'_, PyType>| t.name().ok().map(|n| n.to_string());
+        Received {
+            class: name(&x.get_type()),
+            text: x.cast::<PyType>().ok().and_then(name),
+            ..Received::of(Object::Other)
         }
     }
 }
 
 /// The arguments of a call that have a declared type, each read as a value of it.
-struct Read(Vec<(Box<str>, Literal)>);
+pub(crate) struct Read(Vec<(Box<str>, Literal)>);
 
 impl Read {
     fn get(&self, name: &str) -> Option<&Literal> {
         self.0.iter().find(|(k, _)| **k == *name).map(|(_, v)| v)
     }
-    fn number(&self, name: &str) -> Option<f64> {
+    pub(crate) fn number(&self, name: &str) -> Option<f64> {
         number(self.get(name)?)
     }
-    fn flag(&self, name: &str) -> bool {
+    pub(crate) fn flag(&self, name: &str) -> bool {
         matches!(self.get(name), Some(Literal::Logical(true)))
     }
-    fn text(&self, name: &str) -> Option<&str> {
+    pub(crate) fn text(&self, name: &str) -> Option<&str> {
         text(self.get(name)?)
     }
     /// The items of the list `name`, each by `of`.
@@ -261,19 +269,43 @@ fn read(function: &str, given: &Bound<'_, PyDict>) -> Result<Read, Unread> {
     }
 }
 
+/// `object -> type`: the field type that `x` gives, itself one or a declared class;
+/// `None` for another object.
+pub(crate) fn declared_type(x: &Bound<'_, PyAny>) -> Option<ir::FieldType> {
+    match x.cast::<FieldType>() {
+        Ok(t) => Some(t.get().0.clone()),
+        Err(_) => declaration_of(x).map(|d| build::named_type(d.get().name.clone())),
+    }
+}
+
+/// `(function, arguments) -> Read`: [`read`], whose refusal is raised as a
+/// `DeclarationError`.
+pub(crate) fn arguments_of(
+    py: Python<'_>,
+    function: &str,
+    given: &Bound<'_, PyDict>,
+) -> PyResult<Read> {
+    read(function, given).map_err(|r| match r {
+        Unread::Python(e) => e,
+        Unread::Problems(errors) => {
+            let (code, text) = worded(&errors, &Context::of(Site::Argument, ""));
+            declined(py, &code, text)
+        }
+    })
+}
+
 /// `(function, arguments) -> type`: the type that the constructor `function` of the
 /// package builds.
 fn built(function: &str, given: &Bound<'_, PyDict>, x: &Read) -> Result<ir::FieldType, BuildError> {
     let argument = |name: &str| given.get_item(name).ok().flatten().filter(|t| !t.is_none());
-    let of = |x: Bound<'_, PyAny>| x.cast::<FieldType>().ok().map(|t| t.get().0.clone());
     let element = || {
         argument("type")
-            .and_then(of)
+            .and_then(|t| declared_type(&t))
             .ok_or(BuildError::NotFieldType)
     };
     let keys = || match argument("keys") {
         None => Ok(None),
-        Some(k) => of(k).map(Some).ok_or(BuildError::Keys),
+        Some(k) => declared_type(&k).map(Some).ok_or(BuildError::Keys),
     };
     let (nrow, ncol) = (x.number("nrow"), x.number("ncol"));
     let round = x.flag("round_to_microsecond");
@@ -337,13 +369,7 @@ pub fn field_type(
     function: &str,
     arguments: &Bound<'_, PyDict>,
 ) -> PyResult<FieldType> {
-    let x = read(function, arguments).map_err(|r| match r {
-        Unread::Python(e) => e,
-        Unread::Problems(errors) => {
-            let (code, text) = worded(&errors, &Context::of(Site::Argument, ""));
-            declined(py, &code, text)
-        }
-    })?;
+    let x = arguments_of(py, function, arguments)?;
     let ty = built(function, arguments, &x).map_err(|e| {
         let d = build_refusal(&e, function, &Given(arguments), &PythonSyntax);
         let text = d.render(&PythonSyntax);

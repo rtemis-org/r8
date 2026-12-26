@@ -34,6 +34,7 @@ use rtemis_r8::table::owned::{self, OwnedView};
 use rtemis_r8::validate::{Change, Checked, Options, RuleCache, ValueError, check_access};
 
 mod capture;
+mod declare;
 mod objects;
 mod operations;
 mod table;
@@ -557,7 +558,9 @@ fn read_r8d<'py>(
 mod _core {
     #[pymodule_export]
     use super::{
-        Column, Declarations, R8Error, Table, check_declarations, ir_same, math_library, read_r8d,
-        types::FieldType, types::field_type,
+        Column, Declarations, R8Error, Table, check_declarations, declare::Declaration,
+        declare::Field, declare::Rule, declare::declare_struct, declare::field,
+        declare::refuse_subclass, declare::rule, declare::struct_value, ir_same, math_library,
+        read_r8d, types::FieldType, types::field_type,
     };
 }

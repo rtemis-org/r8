@@ -1,0 +1,88 @@
+"""The functions of `_types.py` as a type checker reads them: the call of a type is a
+value of the field that it declares, so that `n: int = r8.type_integer()` and
+`r8.type_vec(r8.type_double())` at `r8.Vec[float]` are accepted. mypy and pyright
+report an annotation that differs from its type; ty leaves it to the class statement,
+which refuses it. A type whose values have no Python type yet is `Any`.
+"""
+
+from collections.abc import Buffer, Sequence
+from datetime import date, datetime
+from typing import Any, overload
+
+from rtemis.r8._core import Vec
+
+type Strings = str | Sequence[str]
+type Integers = int | Sequence[int] | Buffer
+type Numbers = float | Sequence[float] | Buffer
+
+def type_logical() -> bool: ...
+def type_integer(
+    *,
+    min: int | None = None,
+    max: int | None = None,
+    values: Integers | None = None,
+    whole_doubles: bool = False,
+) -> int: ...
+def type_position() -> int: ...
+def type_double(
+    *,
+    min: float | None = None,
+    max: float | None = None,
+    exclusive_min: float | None = None,
+    exclusive_max: float | None = None,
+    infinite: bool = False,
+    nan: bool = False,
+    values: Numbers | None = None,
+    integers: bool = False,
+) -> float: ...
+def type_character(
+    *, pattern: str | None = None, values: Strings | None = None
+) -> str: ...
+def type_raw() -> bytes: ...
+def type_date() -> date: ...
+def type_posixct(
+    *, zone: str | None = None, round_to_microsecond: bool = False
+) -> datetime: ...
+def type_posixct_open(*, round_to_microsecond: bool = False) -> datetime: ...
+def type_civil_datetime() -> datetime: ...
+def type_factor(levels: Strings, *, ordered: bool = False) -> Any: ...
+def type_factor_open(*, ordered: bool = False) -> Any: ...
+def type_semi_structured() -> Any: ...
+def type_vec[T](
+    type: T,
+    *,
+    min_length: int | None = None,
+    max_length: int | None = None,
+    unique: bool = False,
+) -> Vec[T]: ...
+def type_btree_map(type: Any, *, keys: str | None = None) -> Any: ...
+def type_index_map(type: Any, *, keys: str | None = None) -> Any: ...
+def type_matrix(
+    type: Any, *, nrow: int | None = None, ncol: int | None = None
+) -> Any: ...
+def type_array(type: Any, *, dim: Integers | None = None) -> Any: ...
+def type_sparse_matrix(
+    type: Any = None,
+    *,
+    nrow: int | None = None,
+    ncol: int | None = None,
+) -> Any: ...
+def optional[T](type: T) -> T | None: ...
+@overload
+def field[T](
+    type: T,
+    *,
+    default: Any = ...,
+    description: str = "",
+    unit: str | None = None,
+    sensitive: bool = False,
+) -> T: ...
+@overload
+def field(
+    type: None = None,
+    *,
+    default: Any = ...,
+    description: str = "",
+    unit: str | None = None,
+    sensitive: bool = False,
+) -> Any: ...

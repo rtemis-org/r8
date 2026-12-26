@@ -1,0 +1,261 @@
+"""The class statement of a struct, `class GBM(r8.Struct, namespace="demo")`.
+
+The metaclass reads the statement: the header from the class's keywords, and each
+field from its annotation and the call after `=`. The core checks the declaration
+and declares it.
+"""
+
+import datetime
+import keyword
+import sys
+from collections.abc import Sequence
+from types import NoneType, UnionType
+from typing import (
+    Any,
+    ClassVar,
+    ForwardRef,
+    Self,
+    TypeAliasType,
+    Union,
+    dataclass_transform,
+    get_args,
+    get_origin,
+)
+
+from rtemis.r8 import _core, _types
+from rtemis.r8._core import Rule, Vec
+
+_NAMES = {
+    Vec: "r8.Vec",
+    datetime.date: "datetime.date",
+    datetime.datetime: "datetime.datetime",
+}
+
+
+def rule(
+    invariant: str,
+    *,
+    when: str | None = None,
+    description: str | None = None,
+    id: str | None = None,
+) -> Rule:
+    """A condition that each value of a type satisfies, for `rules=` of its class.
+
+    `invariant` is an expression of r8 over the names of the fields, such as
+    `"learning_rate <= 0.5"`, and `when` the condition under which the rule applies.
+    A violation shows `description`, or without one the invariant. `id` names the
+    rule, unique within its type.
+    """
+    return _core.rule(locals())
+
+
+class _Undefined:
+    """A name that an annotation holds and that is not defined."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+
+def _resolved(annotation: Any, module: str) -> Any:
+    """The object that `annotation` states, or an `_Undefined`. Python gives an
+    annotation as text where the module defers it or where it is a string."""
+    try:
+        if isinstance(annotation, str):
+            return _resolved(eval(annotation, vars(sys.modules[module])), module)
+        # A name that is not defined, from Python 3.14 on.
+        if isinstance(annotation, ForwardRef) and sys.version_info >= (3, 14):
+            return _resolved(annotation.evaluate(), module)
+    except NameError as e:
+        return _Undefined(e.name or str(e))
+    if isinstance(annotation, TypeAliasType):
+        return _resolved(annotation.__value__, module)
+    return annotation
+
+
+def _tree(annotation: Any, module: str) -> tuple[str, Any]:
+    """An annotation in the form that the core reads: its kind, with a name or with its
+    parts. A class of R8 has its qualified name."""
+    a = _resolved(annotation, module)
+    if isinstance(a, _Undefined):
+        return "undefined", a.name
+    if a is None or a is NoneType:
+        return "class", "None"
+    origin = get_origin(a)
+    if origin in (Union, UnionType):
+        return "union", [_tree(x, module) for x in get_args(a)]
+    if origin is Vec:
+        return "vec", [_tree(x, module) for x in get_args(a)]
+    if not isinstance(a, type) or origin is not None:
+        return "class", repr(a)
+    if isinstance(a, StructMeta) and a is not Struct:
+        return "class", a.__r8_declaration__.name
+    if a.__module__ == "builtins":
+        return "class", a.__name__
+    return "class", _NAMES.get(a, a.__module__ + "." + a.__qualname__)
+
+
+def _named(annotation: Any, module: str) -> Any:
+    """The type that an annotation declares without a call: a declared class, or an
+    option of one. `None` for another annotation."""
+    a = _resolved(annotation, module)
+    if get_origin(a) in (Union, UnionType):
+        parts = [x for x in get_args(a) if x is not NoneType]
+        inner = _named(parts[0], module) if len(parts) == 1 else None
+        return None if inner is None else _types.optional(inner)
+    return a if isinstance(a, StructMeta) and a is not Struct else None
+
+
+def _annotations(namespace: dict[str, Any]) -> dict[str, Any]:
+    """The annotations of the class body `namespace`, in their order. Python 3.14 and
+    later evaluate them on request, here with a mark for a name that is not
+    defined."""
+    given = namespace.get("__annotations__")
+    if given is None and sys.version_info >= (3, 14):
+        import annotationlib
+
+        annotate = annotationlib.get_annotate_from_class_namespace(namespace)
+        if annotate is not None:
+            given = annotationlib.call_annotate_function(
+                annotate, annotationlib.Format.FORWARDREF
+            )
+    return given or {}
+
+
+def _is_class_variable(annotation: Any) -> bool:
+    if isinstance(annotation, str):
+        return annotation.startswith(("ClassVar", "typing.ClassVar"))
+    return annotation is ClassVar or get_origin(annotation) is ClassVar
+
+
+def _fields(namespace: dict[str, Any]) -> list[dict[str, Any]]:
+    """The fields of a class body, which leave `namespace`: each annotation, and each
+    type without one."""
+    module = namespace["__module__"]
+    fields = []
+    for name, annotation in _annotations(namespace).items():
+        if _is_class_variable(annotation):
+            continue
+        field = _field(name, namespace.pop(name, None))
+        field["annotation"] = _tree(annotation, module)
+        field["named"] = _named(annotation, module)
+        fields.append(field)
+    typed = (_core.FieldType, _core.Field)
+    fields += [_field(k, v) for k, v in namespace.items() if isinstance(v, typed)]
+    return fields
+
+
+def _field(name: str, value: Any) -> dict[str, Any]:
+    # A field named by a keyword of Python is written with an underscore after it.
+    if name.endswith("_") and keyword.iskeyword(name[:-1]):
+        name = name[:-1]
+    return {"name": name, "value": value, "annotation": None, "named": None}
+
+
+def _package(module: str) -> tuple[str | None, str]:
+    """The namespace that the package of `module` gives, and that package: the first
+    regular package on the module's path, which gives a namespace where it is the
+    top-level one. A namespace package, which several distributions share, a script,
+    and a notebook give none."""
+    ends = [i for i, c in enumerate(module) if c == "."] + [len(module)]
+    for end in ends:
+        package = module[:end]
+        held = sys.modules.get(package)
+        if hasattr(held, "__path__") and getattr(held, "__file__", None):
+            return (package if end == ends[0] else None), package
+    return None, ""
+
+
+@dataclass_transform(
+    kw_only_default=True,
+    frozen_default=True,
+    field_specifiers=(
+        _types.field,
+        _types.optional,
+        _types.type_array,
+        _types.type_btree_map,
+        _types.type_character,
+        _types.type_civil_datetime,
+        _types.type_date,
+        _types.type_double,
+        _types.type_factor,
+        _types.type_factor_open,
+        _types.type_index_map,
+        _types.type_integer,
+        _types.type_logical,
+        _types.type_matrix,
+        _types.type_position,
+        _types.type_posixct,
+        _types.type_posixct_open,
+        _types.type_raw,
+        _types.type_semi_structured,
+        _types.type_sparse_matrix,
+        _types.type_vec,
+    ),
+)
+class StructMeta(type):
+    """The class of each struct, which declares it."""
+
+    __r8_declaration__: _core.Declaration
+
+    def __new__(
+        meta,
+        name: str,
+        bases: tuple[type, ...],
+        body: dict[str, Any],
+        /,
+        *,
+        namespace: str | None = None,
+        description: str = "",
+        rules: Rule | Sequence[Rule] = (),
+        version: int = 1,
+    ) -> "StructMeta":
+        if not bases:
+            return super().__new__(meta, name, bases, body)
+        for base in bases:
+            if isinstance(base, StructMeta) and base is not Struct:
+                _core.refuse_subclass(name, base.__name__)
+        header = {"description": description, "rules": rules, "version": version}
+        if namespace is not None:
+            header["namespace"] = namespace
+        body = dict(body)
+        declaration = _core.declare_struct(
+            name, header, _fields(body), *_package(body["__module__"])
+        )
+        body["__r8_declaration__"] = declaration
+        return super().__new__(meta, name, bases, body)
+
+    # A class statement that runs again, as a cell of a notebook does, makes another
+    # class. Values of the earlier one are values of it where both declare the same.
+    def __instancecheck__(cls, instance: Any) -> bool:
+        return cls.__subclasscheck__(type(instance))
+
+    def __subclasscheck__(cls, subclass: type) -> bool:
+        if super().__subclasscheck__(subclass):
+            return True
+        own = cls.__dict__.get("__r8_declaration__")
+        return own is not None and own == getattr(subclass, "__r8_declaration__", None)
+
+
+class Struct(metaclass=StructMeta):
+    """The base of a declared struct.
+
+    A class of it declares a type, each field an annotation and the call of its R8
+    type::
+
+        class GBM(r8.Struct, namespace="demo", rules=r8.rule("learning_rate <= 0.5")):
+            n_trees: int = r8.field(r8.type_integer(min=1), default=100)
+            learning_rate: float = r8.type_double(exclusive_min=0)
+
+    The keywords of the class are its `namespace`, its `description`, its `rules`,
+    one or a list, and its `version`. The namespace is by default the package of the
+    module, and a script or a notebook states it. A field of a declared class is the
+    annotation alone, `kernel: Kernel`. A field named by a keyword of Python takes an
+    underscore, `lambda_`, and is `lambda` in the declaration.
+    """
+
+    def __new__(cls, **members: Any) -> Self:
+        return _core.struct_value(cls.__name__, members)
+
+
+# A traceback and `help()` name each object by the module that exports it.
+Struct.__module__ = rule.__module__ = "rtemis.r8"

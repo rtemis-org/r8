@@ -1,13 +1,15 @@
 """Python binding of the R8 type system.
 
-`type_double()` and the other functions of types declare the type of a value; the
-Rust core checks each declaration. The module `rtemis.r8._core` holds the operations
+A class of `Struct` declares a type, whose fields take their types from `type_double()`
+and the other functions of types; the Rust core checks each declaration. The module `rtemis.r8._core` holds the operations
 of the core over Python's objects.
 """
 
-from rtemis.r8._core import FieldType
+from rtemis.r8._core import FieldType, Rule, Vec
 from rtemis.r8._errors import DeclarationError, Error
+from rtemis.r8._struct import Struct, rule
 from rtemis.r8._types import (
+    field,
     optional,
     type_array,
     type_btree_map,
@@ -34,7 +36,12 @@ __all__ = [
     "DeclarationError",
     "Error",
     "FieldType",
+    "Rule",
+    "Struct",
+    "Vec",
+    "field",
     "optional",
+    "rule",
     "type_array",
     "type_btree_map",
     "type_character",
