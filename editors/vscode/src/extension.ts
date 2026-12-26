@@ -7,6 +7,7 @@ import { accessSync, constants, statSync } from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { LanguageClient } from "vscode-languageclient/node";
+import { type Channel, registerChannel } from "./channel.ts";
 import { registerCharts } from "./chart/pane.ts";
 import { faultOfVersion, runnable, sent } from "./text.ts";
 
@@ -14,6 +15,9 @@ const LANGUAGE = "r8";
 
 /** The settings that the server starts with. */
 const SETTINGS = ["r8.path", "r8.readColumns"];
+
+/** What the statements in r8's terminals gave. */
+let channel: Channel | undefined;
 
 /** The language server, and the program that it runs. */
 let running: { client: LanguageClient; program: string } | undefined;
@@ -40,6 +44,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }),
   );
   registerCharts(context);
+  channel = registerChannel(context);
   await start();
 }
 
@@ -247,7 +252,12 @@ function terminalOf(program: string, document?: vscode.TextDocument): vscode.Ter
     t.creationOptions.shellPath === program;
   return (
     vscode.window.terminals.find(isOpen) ??
-    vscode.window.createTerminal({ name: "r8", shellPath: program, cwd: folderOf(document) })
+    vscode.window.createTerminal({
+      name: "r8",
+      shellPath: program,
+      cwd: folderOf(document),
+      env: channel?.environment() ?? {},
+    })
   );
 }
 
