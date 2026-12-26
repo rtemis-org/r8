@@ -72,7 +72,8 @@ drive's own cache, which \code{F_FULLFSYNC} would also flush. A write without
 system refuses, such as one into a directory that does not exist, is
 refused with \code{file_not_written} and the file system's reason. A \code{file} whose
 name ends in \code{.csv}, \code{.tsv}, or \code{.parquet}, also before \code{.gz}, is refused with
-\code{r8d_table_file}: \code{\link[=r8write_table]{r8write_table()}} writes these. The write
+\code{r8d_table_file}: \code{\link[=r8write_table]{r8write_table()}} writes these. A name that ends in \code{.html},
+that of a page, is refused with \code{r8d_page}. The write
 states the file as the call gave it, the rows and the columns of a table or
 the type of another value, the format, and the size, such as \verb{Wrote 150 rows x 5 columns to data/visits.r8d (r8d, 7.07 KiB).}
 }

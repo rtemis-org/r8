@@ -250,6 +250,10 @@ test_that("a write refuses the name of a table file, and suggests what writes on
     e <- refuses(r8write(Point(x = 1), file), "r8d_table_file")
     expect_no_match(conditionMessage(e), "r8write_table(", fixed = TRUE)
   }
+  file <- file.path(dir, "x.html")
+  e <- refuses(r8write(x, file), "r8d_page")
+  expect_match(conditionMessage(e), "`file` must name an R8", fixed = TRUE)
+  expect_false(file.exists(file))
   file <- file.path(dir, "x.data")
   r8write(x, file, verbosity = 0L)
   expect_true(r8equal(r8read(file, verbosity = 0L), x))

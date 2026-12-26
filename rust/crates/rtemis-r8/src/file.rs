@@ -89,6 +89,14 @@ pub fn escaped_path_suggestion(path: &str, s: &dyn Syntax) -> Option<Suggestion>
     )))
 }
 
+/// `path -> path`: the name `file` without its end `.html`, in either case, which is that of
+/// a page; `None` for another name.
+pub fn page_stem(file: &str) -> Option<&str> {
+    let at = file.len().checked_sub(".html".len())?;
+    let is_page = file.get(at..)?.eq_ignore_ascii_case(".html");
+    is_page.then(|| &file[..at])
+}
+
 /// `path -> (format, path)`: the format of table files that the name `file` ends in,
 /// in either case and before `.gz`, as a sentence names it, and `file` without that
 /// end; `None` for another name.

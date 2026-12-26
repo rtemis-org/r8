@@ -126,6 +126,7 @@ def test_a_file_that_is_not_read(tmp_path: Path) -> None:
 def test_a_file_that_is_not_written(tmp_path: Path) -> None:
     raised(OSError, "file_not_written", r8.write, FIT, tmp_path / "none" / "fit.r8d")
     raised(r8.DocumentError, "r8d_table_file", r8.write, FIT, tmp_path / "fit.csv")
+    raised(r8.DocumentError, "r8d_page", r8.write, FIT, tmp_path / "fit.html")
     assert list(tmp_path.iterdir()) == []
 
 
