@@ -74,6 +74,11 @@ export class Besides implements vscode.Disposable {
     this.#marks.send(terminal, text, document.uri.toString(), isWhole ? line : undefined);
   }
 
+  /** Forgets the texts that wait for `terminal`, which do not run. */
+  dropped(terminal: vscode.Terminal): void {
+    this.#marks.drop(terminal);
+  }
+
   /** VS Code itself draws no type. */
   readonly middleware: Middleware = { provideInlayHints: () => [] };
 

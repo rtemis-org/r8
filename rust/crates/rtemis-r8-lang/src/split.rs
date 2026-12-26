@@ -99,6 +99,11 @@ fn pass_statement(tokens: &mut Tokens) -> u32 {
             Token::LineEnd => {
                 let goes_on = ["=", "|>", "!", "else"].iter().any(|p| last.is(p));
                 let after = tokens.peek_nth(1).0;
+                // An `else` on a line of its own belongs to the `if` that lacks it.
+                if after.is("else") && !tokens.peek_nth(2).0.is("=") {
+                    tokens.next();
+                    continue;
+                }
                 let is_new = matches!(after, Token::LineEnd | Token::End)
                     || matches!(after, Token::Name(_)) && tokens.peek_nth(2).0.is("=");
                 if is_new || !(goes_on || is_infix(&last)) {

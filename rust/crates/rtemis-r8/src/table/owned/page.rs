@@ -7,8 +7,8 @@ use super::{OwnedColumn, OwnedView, Table};
 use crate::access::{column_type, is_sensitive};
 use crate::ir::FieldType;
 use crate::layout::{
-    COUNTED_CELLS, GridColumn, LayoutOptions, SHOWN_RULES, Words, grid_column, rule_lines,
-    table_header,
+    COUNTED_CELLS, Decimals, GridColumn, LayoutOptions, SHOWN_RULES, Words, grid_column,
+    rule_lines, table_header,
 };
 use crate::message::{group_digits, pluralize};
 use crate::metadata::declared_facts;
@@ -27,6 +27,14 @@ pub struct PageOptions {
     /// The page states the exact text of each cell whose printed text differs from it
     /// ([`Cells::Texts`]).
     pub exact: bool,
+    /// The decimals of the doubles of each column of the page, in the order of its columns,
+    /// such as those that another page of the same columns states
+    /// ([`PageColumn::decimals`]), so that a column keeps its form from page to page. A
+    /// column without them takes those of its own cells on the page.
+    pub decimals: Vec<Option<Decimals>>,
+    /// The missing cells of the page's columns are counted in a table of any size, which
+    /// reads each of these columns whole.
+    pub count_missing: bool,
 }
 
 impl Default for PageOptions {
@@ -36,6 +44,8 @@ impl Default for PageOptions {
             syntax,
             base,
             exact: false,
+            decimals: Vec::new(),
+            count_missing: false,
         }
     }
 }
@@ -56,6 +66,18 @@ impl PageOptions {
     /// The settings with `exact`.
     pub fn exact(mut self, exact: bool) -> Self {
         self.exact = exact;
+        self
+    }
+
+    /// The settings with `decimals`.
+    pub fn decimals(mut self, decimals: Vec<Option<Decimals>>) -> Self {
+        self.decimals = decimals;
+        self
+    }
+
+    /// The settings with `count_missing`.
+    pub fn count_missing(mut self, count_missing: bool) -> Self {
+        self.count_missing = count_missing;
         self
     }
 }
@@ -100,8 +122,11 @@ pub struct PageColumn {
     /// The description that the table's type or its metadata states.
     pub description: Option<String>,
     /// The missing cells of the whole column; `None` for a table of more cells than
-    /// the print counts.
+    /// the print counts, where [`PageOptions::count_missing`] is not set.
     pub missing: Option<u64>,
+    /// The decimals of the cells of a column of doubles; `None` for any other column and
+    /// for a sensitive one.
+    pub decimals: Option<Decimals>,
     /// The cells are numbers, which a print aligns at the right.
     pub is_number: bool,
     /// The text of a missing cell, as the print writes it: `missing`, or `<NA>` for a
@@ -119,7 +144,7 @@ pub enum Cells {
     /// The cells of the page's rows, as texts.
     Texts {
         /// The text of each cell as the print writes it; `None` for a missing one. The
-        /// decimals of a double depend on the cells of the page.
+        /// decimals of a double are those of [`PageColumn::decimals`].
         shown: Vec<Option<String>>,
         /// The text of each cell whose printed text differs from the value: the
         /// shortest digits that read back as the double, and a text without escapes or
@@ -133,9 +158,10 @@ impl Table {
     /// `(table, rows, columns, options) -> page`: the cells of `rows` and `columns`,
     /// positions from 0, as the print of the table writes them, with what the print
     /// states of each column. The decimals of a double depend on the cells of the page, as
-    /// in the print, so that two pages of one column can write a value with different ones:
-    /// [`PageOptions::exact`] gives the value. A range beyond the table is cut to it. No other column is
-    /// read, and the cells of a sensitive column are withheld.
+    /// in the print, so that two pages of one column can write a value with different ones,
+    /// unless [`PageOptions::decimals`] gives them; [`PageOptions::exact`] gives the value.
+    /// A range beyond the table is cut to it. No other column is read, and the cells of a
+    /// sensitive column are withheld.
     pub fn page(
         &self,
         rows: Range<usize>,
@@ -152,7 +178,7 @@ impl Table {
             .syntax(options.syntax)
             .width(usize::MAX);
         let shown: Vec<usize> = rows.clone().collect();
-        let counted = (n as u64).saturating_mul(k as u64) <= COUNTED_CELLS;
+        let counted = options.count_missing || (n as u64).saturating_mul(k as u64) <= COUNTED_CELLS;
         let mut rules = Vec::new();
         rule_lines(&mut rules, self.metadata().rules(), &layout, SHOWN_RULES);
         TablePage {
@@ -163,17 +189,19 @@ impl Table {
             row_range: rows,
             first_column: columns.start,
             page: columns
-                .map(|i| self.page_column(i, &shown, counted, options))
+                .enumerate()
+                .map(|(nth, i)| self.page_column(nth, i, &shown, counted, options))
                 .collect(),
             missing_word: Words::of(options.syntax).missing,
             rules,
         }
     }
 
-    /// The column `i` of a page of the rows `shown`, whose missing cells are counted
-    /// where `counted`.
+    /// The column `i` of the table, the one at `nth` of a page of the rows `shown`, whose
+    /// missing cells are counted where `counted`.
     fn page_column(
         &self,
+        nth: usize,
         i: usize,
         shown: &[usize],
         counted: bool,
@@ -213,6 +241,7 @@ impl Table {
             qualifier,
             missing,
             cells,
+            decimals,
             missing_text,
             right,
             ..
@@ -225,6 +254,7 @@ impl Table {
             shown,
             self.rows(),
             counted,
+            options.decimals.get(nth).copied().flatten(),
             words,
         );
         PageColumn {
@@ -234,6 +264,7 @@ impl Table {
             qualifier,
             description: facts.description,
             missing: counted.then_some(missing),
+            decimals,
             is_number: right,
             missing_text,
             cells: match sensitive {

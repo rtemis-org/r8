@@ -27,7 +27,7 @@
 18	host:r/src:wording
 18	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-25: the command r8 lint and its warnings
 1	host:rust/crates/rtemis-r8-shell/src:raises  # raised 2026-12-25: the language server
-677	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-25: the command :distributions
+702	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-25: the command :distributions
 0	list:python/tests/conditions-without-code.tsv
 0	list:r/tests/testthat/conditions-without-code.tsv  # raised 2026-12-22: The write of one row and one column, the singular of a sentence listed; its code comes with the other messages of files
 1	python/src/lib.rs
@@ -125,23 +125,25 @@
 13	rust/crates/rtemis-r8-shell/src/banner.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 6	rust/crates/rtemis-r8-shell/src/calculation.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 64	rust/crates/rtemis-r8-shell/src/call.rs  # raised 2026-12-25: a position in a list, and a table given last
+9	rust/crates/rtemis-r8-shell/src/command.rs  # raised 2026-12-26: unknown commands with their suggestions
 9	rust/crates/rtemis-r8-shell/src/complete.rs  # raised 2026-12-25: the facts of set()
 8	rust/crates/rtemis-r8-shell/src/files.rs  # raised 2026-12-25: the columns of files
-10	rust/crates/rtemis-r8-shell/src/habits.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
+1	rust/crates/rtemis-r8-shell/src/follow.rs  # raised 2026-12-26: the rows of a table of unknown columns
+12	rust/crates/rtemis-r8-shell/src/habits.rs  # raised 2026-12-26: the texts exit and quit
 127	rust/crates/rtemis-r8-shell/src/help.rs  # raised 2026-12-25: the command :distributions
 1	rust/crates/rtemis-r8-shell/src/interrupt.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 2	rust/crates/rtemis-r8-shell/src/known.rs  # raised 2026-12-25: the columns of files
 17	rust/crates/rtemis-r8-shell/src/lint.rs  # raised 2026-12-25: the command r8 lint and its warnings
 31	rust/crates/rtemis-r8-shell/src/main.rs  # raised 2026-12-25: the command r8 lint and its warnings
 2	rust/crates/rtemis-r8-shell/src/methods.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
-10	rust/crates/rtemis-r8-shell/src/output.rs  # raised 2026-12-25: the message of a fault serves the prompt and a page
-19	rust/crates/rtemis-r8-shell/src/prompt.rs  # raised 2026-12-25: the command :distributions
+23	rust/crates/rtemis-r8-shell/src/output.rs  # raised 2026-12-25: what is lost when r8 restarts on a page, and what to do
+14	rust/crates/rtemis-r8-shell/src/prompt.rs  # raised 2026-12-25: the command :distributions
 133	rust/crates/rtemis-r8-shell/src/refusal.rs  # raised 2026-12-25: a position in a list, and a table given last
 53	rust/crates/rtemis-r8-shell/src/script.rs  # raised 2026-12-25: a name that a script cannot read
 14	rust/crates/rtemis-r8-shell/src/scripts.rs  # raised 2026-12-25: the command r8 lint and its warnings
 2	rust/crates/rtemis-r8-shell/src/select.rs  # raised 2026-12-25: each() in select() and drop(), its help and its completion
 1	rust/crates/rtemis-r8-shell/src/server/fixes.rs  # raised 2026-12-25: the title of a quick fix
-19	rust/crates/rtemis-r8-shell/src/server/help.rs  # raised 2026-12-25: the help in its layout, and what each function returns
+25	rust/crates/rtemis-r8-shell/src/server/help.rs  # raised 2026-12-26: the usage in the help
 3	rust/crates/rtemis-r8-shell/src/server/hints.rs  # raised 2026-12-25: the types beside the lines
 8	rust/crates/rtemis-r8-shell/src/server/mod.rs  # raised 2026-12-25: the language server
 2	rust/crates/rtemis-r8-shell/src/server/outline.rs  # raised 2026-12-25: the language server
@@ -150,5 +152,5 @@
 1	rust/crates/rtemis-r8-shell/src/suggest.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 6	rust/crates/rtemis-r8-shell/src/system.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 1	rust/crates/rtemis-r8-shell/src/tables.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
-13	rust/crates/rtemis-r8-shell/src/value.rs  # raised 2026-12-25: the types beside the lines
+12	rust/crates/rtemis-r8-shell/src/value.rs  # raised 2026-12-25: the types beside the lines
 91	rust/crates/rtemis-r8-shell/src/words.rs  # raised 2026-12-25: the help of the words of a calculation

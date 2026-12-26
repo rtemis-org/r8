@@ -4,6 +4,8 @@
 
 use rtemis_r8::ir::{Operator, ParamDef};
 use rtemis_r8::name::QualifiedName;
+use rtemis_r8::rules::fault::{code, phrase_of};
+use rtemis_r8::rules::{Part, Phrase};
 use rtemis_r8_lang::{Call, SourceSpan, Value as Written, ValueKind};
 use rtemis_r8_parser::ParsedExprKind;
 
@@ -28,6 +30,8 @@ pub(crate) enum Habit {
     Values,
     /// Nothing: r8's functions need no loading.
     Loading,
+    /// The command `:quit` of the prompt.
+    Quit,
 }
 
 const fn function(name: &'static str, example: &'static str) -> Habit {
@@ -67,7 +71,7 @@ const TYPE_OF: Habit = function("type_of", "type_of(labs)");
 /// Names of functions of R, dplyr, data.table, pandas, and polars that have a
 /// counterpart in r8, in code-point order. A name near a function of r8, such as
 /// `summarise`, or with a word of one, such as `read_csv`, needs no row.
-const HABITS: [(&str, Habit); 43] = [
+const HABITS: [(&str, Habit); 46] = [
     ("agg", SUMMARIZE),
     ("aggregate", SUMMARIZE),
     ("anti_join", join("how = \"anti\"")),
@@ -79,6 +83,7 @@ const HABITS: [(&str, Habit); 43] = [
     ("desc", SORT),
     ("describe", DISTRIBUTION),
     ("dtypes", TYPES),
+    ("exit", Habit::Quit),
     ("fread", READ),
     ("full_join", join("how = \"full\"")),
     ("fwrite", WRITE),
@@ -96,7 +101,9 @@ const HABITS: [(&str, Habit); 43] = [
     ("mutate", SET),
     ("order", SORT),
     ("order_by", SORT),
+    ("q", Habit::Quit),
     ("query", FILTER),
+    ("quit", Habit::Quit),
     ("require", Habit::Loading),
     ("right_join", join("how = \"right\"")),
     ("semi_join", join("how = \"semi\"")),
@@ -112,6 +119,39 @@ const HABITS: [(&str, Habit); 43] = [
     ("where", FILTER),
     ("with_columns", SET),
 ];
+
+/// Commands of other programs, each with the one of r8's prompt that does the same.
+const COMMANDS: [(&str, &str); 11] = [
+    (":?", ":help"),
+    (":bye", ":quit"),
+    (":exit", ":quit"),
+    (":h", ":help"),
+    (":history", ":log"),
+    (":load", ":run"),
+    (":ls", ":values"),
+    (":q", ":quit"),
+    (":source", ":run"),
+    (":vars", ":values"),
+    (":who", ":values"),
+];
+
+/// The command of r8's prompt that does what `name`, one of another program, does.
+pub(crate) fn command(name: &str) -> Option<&'static str> {
+    let at = COMMANDS.binary_search_by_key(&name, |(n, _)| n).ok()?;
+    Some(COMMANDS[at].1)
+}
+
+/// How a session ends: at the prompt, or in a file, whose last statement ends it.
+pub(crate) fn leaving(is_of_file: bool) -> Phrase {
+    match is_of_file {
+        true => "leave this line out, since r8 ends after the last line of the file".into(),
+        false => phrase_of([
+            Part::Words("leave r8 with "),
+            code(":quit"),
+            Part::Words(", or Ctrl-D"),
+        ]),
+    }
+}
 
 /// What r8 has in place of the function `name`.
 pub(crate) fn habit(name: &str) -> Option<Habit> {
@@ -330,6 +370,7 @@ mod tests {
     #[test]
     fn each_habit_names_what_r8_has() {
         assert!(HABITS.is_sorted_by_key(|(n, _)| n));
+        assert!(COMMANDS.is_sorted_by_key(|(n, _)| n));
         let session = session();
         for (n, habit) in HABITS {
             assert!(!FUNCTIONS.contains(&n), "{n}");

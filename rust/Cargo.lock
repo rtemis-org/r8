@@ -1140,6 +1140,7 @@ name = "rtemis-r8-web"
 version = "0.8.0"
 dependencies = [
  "rtemis-r8",
+ "rtemis-r8-io",
  "rtemis-r8-lang",
  "rtemis-r8-shell",
  "serde_json",
