@@ -67,6 +67,12 @@
         "category": "r8",
         "icon": "$(play)",
         "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "r8.startRepl",
+        "title": "Start REPL",
+        "category": "r8",
+        "enablement": "isWorkspaceTrusted"
       }
     ],
     "keybindings": [

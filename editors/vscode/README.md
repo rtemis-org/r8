@@ -1,14 +1,17 @@
 # r8 for VS Code
 
-Errors, colors, and the outline of r8's scripts, `.r8` files, and commands that run their statements in a terminal.
+Errors with their fixes, completion, help, colors, and the outline for r8's scripts, `.r8` files, and commands that run their statements in a terminal.
 
 The extension needs the program `r8` on the `PATH`, or its full path in the setting `r8.path`.
 
-| Command | Key | What it runs |
+| Command | Key | What it does |
 |---|---|---|
-| Run Statement or Selection | Cmd+Enter, Ctrl+Enter | the selection, or the statement at the cursor or after it |
-| Run Cell | Shift+Enter | the cell at the cursor, or the whole script where it has no marks |
-| Run File | the play button | the saved file, by `r8 <file>` |
+| Run Statement or Selection | Cmd+Enter, Ctrl+Enter | runs the selection, or the statement at the cursor or after it |
+| Run Cell | Shift+Enter | runs the cell at the cursor, or the whole script where it has no marks |
+| Run File | the play button | runs the saved file, by `r8 <file>` |
+| Start REPL | | opens r8's terminal, or shows the one that is open |
+
+After a statement or a cell runs, the cursor goes to the next one. After the last one it goes to an empty line at the end of the script, which is added where there is none.
 
 A cell begins at a comment `# %%`, or `# %% Read the data`, and a section at `# Read the data ----`. Both end at the next mark.
 
@@ -41,4 +44,7 @@ c = $
 4. In the terminal, type `;`. Cmd+Enter on `labs` prints its line at `r8>`, not at `shell>`.
 5. A selected line `:quit` is refused, and the terminal stays.
 6. Run File prints the error of `c` and keeps its output.
-7. In a folder that is not trusted, no terminal opens and nothing is underlined.
+7. Cmd+Enter on `c = 1` in the last line, without a line after it, adds an empty line and puts the cursor there. A second Cmd+Enter adds none, and one Undo removes it.
+8. Start REPL shows the open terminal with the cursor in it, and opens a new one after `:quit`.
+9. After `c = 1`, `lab` offers `labs`, the pointer on `filter` in `labs |> filter(a > 1)` shows its help, and `lab |> filter(a > 1)` is underlined with a fix.
+10. In a folder that is not trusted, no terminal opens and nothing is underlined.

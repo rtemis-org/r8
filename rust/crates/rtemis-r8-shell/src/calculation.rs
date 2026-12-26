@@ -10,7 +10,7 @@ use rtemis_r8::Error;
 use rtemis_r8::ir::{Double, Logic, Operator};
 use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::rules::calc::NotComputed;
-use rtemis_r8::rules::{ExprPlace, ParseFault, from_parsed};
+use rtemis_r8::rules::{ExprPlace, ParseFault};
 use rtemis_r8::table::owned::{Assignment, OwnedColumn, Settings, TableError, Values};
 use rtemis_r8_lang::{ParsedExpr, SourceSpan};
 use rtemis_r8_parser::ParsedExprKind;
@@ -47,8 +47,11 @@ pub(crate) fn calculate(
         && let [of, condition, ..] = &**args
         && let ParsedExprKind::Path(names) = of.kind()
         && let [(name, _)] = &**names
-        && let Some(Value::Table(_)) = session.get(name)
+        && let Some(held @ (Value::Table(_) | Value::Unknown)) = session.get(name)
     {
+        if let Value::Unknown = held {
+            return Err(Refusal::NotKnown);
+        }
         let text_of = |x: &ParsedExpr| &text[x.span().start as usize..x.span().end as usize];
         let call = format!("filter({name}, {})", text_of(condition));
         return Err(refuse::subset_of_table(e.span(), &call));
@@ -56,7 +59,11 @@ pub(crate) fn calculate(
     let mut names = Vec::new();
     bare_names(e, &mut names);
     if let Some((name, at)) = names.iter().find(|(n, _)| session.get(n).is_none()) {
-        return Err(refuse::unknown_name(name, *at, true, session.names()));
+        return Err(refuse::unknown_name(name, *at, true, session));
+    }
+    let is_unknown = |(n, _): &(String, SourceSpan)| matches!(session.get(n), Some(Value::Unknown));
+    if names.iter().any(is_unknown) {
+        return Err(Refusal::NotKnown);
     }
     if let Some((name, at)) =
         (names.iter()).find(|(n, _)| matches!(session.get(n), Some(Value::Table(_))))
@@ -76,7 +83,7 @@ pub(crate) fn calculate(
             &with_names(e.span(), &marks, text),
         ));
     }
-    let logic = from_parsed(e, ExprPlace::Calculation, session)?;
+    let logic = session.logic(e, ExprPlace::Calculation)?;
     if is_scalar(&logic) {
         return Ok(logic);
     }
@@ -187,6 +194,14 @@ pub(crate) fn bare_names(e: &ParsedExpr, out: &mut Vec<(String, SourceSpan)>) {
     for x in operands(e) {
         bare_names(x, out);
     }
+}
+
+/// The names of the session's values that `e` reads, `@name`.
+pub(crate) fn marked_names<'a>(e: &'a ParsedExpr, out: &mut Vec<&'a str>) {
+    if let ParsedExprKind::SessionValue(names) = e.kind() {
+        out.extend(names.first().map(|(n, _)| &**n));
+    }
+    operands(e).iter().for_each(|x| marked_names(x, out));
 }
 
 /// The part `of` of the text with each of `names` at its place.

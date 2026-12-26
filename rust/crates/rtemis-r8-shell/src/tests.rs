@@ -19,8 +19,11 @@ use crate::session::SYNTAX;
 use crate::{Output, Session, Transcript, message_text};
 
 /// `(file's text, session) -> text`: the text with the output that `session`
-/// gives.
-fn replayed(text: &str, session: &mut Session) -> String {
+/// gives. Each error of a text that is followed without a run is that of its run;
+/// `followed` counts them.
+fn replayed(text: &str, session: &mut Session, followed: &mut usize) -> String {
+    let mut follow = Session::following();
+    follow.is_of_file = false;
     let mut refused = String::new();
     let start = text.find("r8> ").expect("a line of the prompt");
     let mut out = text[..start].to_string();
@@ -41,6 +44,13 @@ fn replayed(text: &str, session: &mut Session) -> String {
         assert!(!open, "the prompt reads on after: {typed}");
         let mut printed = Transcript::default();
         let ran = session.run(&typed, &mut printed);
+        let statements = rtemis_r8_lang::statements(&typed);
+        if let Some(f) = statements.iter().find_map(|s| follow.follow(s, &typed)) {
+            let run = ran.as_ref().expect_err(&typed);
+            let shown = |f: &crate::Failure| (f.error.headline.clone(), f.at);
+            assert_eq!(shown(&f), shown(run), "{typed}");
+            *followed += 1;
+        }
         out += &printed.text();
         for (output, at) in &printed.outputs {
             let Output::Message(m) = output else { continue };
@@ -165,7 +175,7 @@ fn refused_again(typed: &str, at: SourceSpan, hint: &str, session: &Session) -> 
 fn each_session_prints_what_its_file_holds() {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sessions");
     let update = std::env::var_os("R8_UPDATE_SESSIONS").is_some();
-    let mut files = 0;
+    let (mut files, mut followed) = (0, 0);
     let place = std::env::temp_dir().join(format!("r8-sessions-{}", std::process::id()));
     std::fs::create_dir_all(&place).expect("a directory");
     for entry in std::fs::read_dir(directory.join("files")).expect("the files") {
@@ -180,7 +190,7 @@ fn each_session_prints_what_its_file_holds() {
             continue;
         }
         let text = std::fs::read_to_string(&path).expect("a text");
-        let found = replayed(&text, &mut Session::new());
+        let found = replayed(&text, &mut Session::new(), &mut followed);
         files += 1;
         if update {
             std::fs::write(&path, found).expect("a file that is written");
@@ -210,7 +220,10 @@ fn each_session_prints_what_its_file_holds() {
     }
     std::env::set_current_dir(env!("CARGO_MANIFEST_DIR")).expect("the directory");
     std::fs::remove_dir_all(&place).expect("the copies");
-    assert!(files > 0);
+    assert!(
+        files > 0 && followed > 50,
+        "{followed} errors without a run"
+    );
 }
 
 /// No output of a session names an argument of `read_table()` or `set()` that the shell
@@ -259,7 +272,7 @@ fn no_message_suggests_an_argument_that_the_shell_refuses() {
 #[test]
 fn a_replay_replaces_the_output_alone() {
     let text = "About.\n\nr8> a = [1,\n  > 2]\nold\nr8> a\nr8> # b\nolder\n";
-    let found = replayed(text, &mut Session::new());
+    let found = replayed(text, &mut Session::new(), &mut 0);
     let expected = "About.\n\nr8> a = [1,\n  > 2]\na: 2 values\nr8> a\n[1, 2]\nr8> # b\n";
     assert_eq!(found, expected);
 }

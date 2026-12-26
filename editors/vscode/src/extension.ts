@@ -26,6 +26,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     run("r8.runStatement", runStatement),
     run("r8.runCell", runCell),
     run("r8.runFile", runFile),
+    vscode.commands.registerCommand("r8.startRepl", startRepl),
     vscode.workspace.onDidGrantWorkspaceTrust(start),
     vscode.workspace.onDidChangeConfiguration(async (e) => {
       if (e.affectsConfiguration("r8.path")) {
@@ -134,7 +135,7 @@ async function runStatement(editor: vscode.TextEditor): Promise<void> {
   });
   const found = answer?.[0];
   if (found !== undefined && send(document, document.getText(rangeOf(found)))) {
-    moveTo(editor, found.range.end.line + 1);
+    await moveTo(editor, found.range.end.line + 1);
   }
 }
 
@@ -153,7 +154,16 @@ async function runCell(editor: vscode.TextEditor): Promise<void> {
   // Text before the first mark that binds nothing is no cell.
   const cell = cells.findLast((c) => !c.start.isAfter(selection.active)) ?? cells[0];
   if (send(document, document.getText(cell)) && cell !== undefined) {
-    moveTo(editor, cell.end.line);
+    // A cell ends where the next one starts, and the last one after its last line's text.
+    await moveTo(editor, cell.end.character === 0 ? cell.end.line : cell.end.line + 1);
+  }
+}
+
+/** Shows r8's terminal, with the cursor in it, and opens one where none runs. */
+async function startRepl(): Promise<void> {
+  await start();
+  if (running !== undefined) {
+    terminalOf(running.program, vscode.window.activeTextEditor?.document).show();
   }
 }
 
@@ -187,15 +197,19 @@ function rangeOf({ range: { start, end } }: Around): vscode.Range {
   return new vscode.Range(start.line, start.character, end.line, end.character);
 }
 
-/** Moves the cursor to the first line from `line` on that holds more than a comment. */
-function moveTo(editor: vscode.TextEditor, line: number): void {
+/** Moves the cursor to the first line from `line` on that holds more than a comment, or
+ * else to an empty line at the end, which it adds where the text has none. */
+async function moveTo(editor: vscode.TextEditor, line: number): Promise<void> {
   const { document } = editor;
   let next = line;
   while (next < document.lineCount && /^\s*(#(?!\s*%%).*)?$/.test(document.lineAt(next).text)) {
     next += 1;
   }
-  const last = document.lineAt(document.lineCount - 1).range.end;
-  const at = next < document.lineCount ? new vscode.Position(next, 0) : last;
+  const end = () => document.lineAt(document.lineCount - 1).range.end;
+  if (next >= document.lineCount && !document.lineAt(document.lineCount - 1).isEmptyOrWhitespace) {
+    await editor.edit((e) => e.insert(end(), "\n"));
+  }
+  const at = next < document.lineCount ? new vscode.Position(next, 0) : end();
   editor.selection = new vscode.Selection(at, at);
   editor.revealRange(new vscode.Range(at, at));
 }
@@ -213,23 +227,28 @@ function send(document: vscode.TextDocument, text: string): boolean {
     void start();
     return false;
   }
-  const { program } = running;
-  const isOpen = (t: vscode.Terminal) =>
-    t.exitStatus === undefined &&
-    "shellPath" in t.creationOptions &&
-    t.creationOptions.shellPath === program;
-  const terminal =
-    vscode.window.terminals.find(isOpen) ??
-    vscode.window.createTerminal({ name: "r8", shellPath: program, cwd: folderOf(document) });
+  const terminal = terminalOf(running.program, document);
   terminal.show(true);
   terminal.sendText(sent(checked), false);
   return true;
 }
 
+/** The open terminal of `program`, or a new one in the folder of `document`. */
+function terminalOf(program: string, document?: vscode.TextDocument): vscode.Terminal {
+  const isOpen = (t: vscode.Terminal) =>
+    t.exitStatus === undefined &&
+    "shellPath" in t.creationOptions &&
+    t.creationOptions.shellPath === program;
+  return (
+    vscode.window.terminals.find(isOpen) ??
+    vscode.window.createTerminal({ name: "r8", shellPath: program, cwd: folderOf(document) })
+  );
+}
+
 /** The folder of the workspace that holds `document`, from which its paths are read. */
-function folderOf(document: vscode.TextDocument): string | undefined {
-  const folder = vscode.workspace.getWorkspaceFolder(document.uri);
+function folderOf(document?: vscode.TextDocument): string | undefined {
+  const folder = document && vscode.workspace.getWorkspaceFolder(document.uri);
   const first = vscode.workspace.workspaceFolders?.[0];
-  const own = document.uri.scheme === "file" ? path.dirname(document.uri.fsPath) : undefined;
+  const own = document?.uri.scheme === "file" ? path.dirname(document.uri.fsPath) : undefined;
   return folder?.uri.fsPath ?? first?.uri.fsPath ?? own;
 }

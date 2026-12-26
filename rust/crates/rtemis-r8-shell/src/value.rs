@@ -33,6 +33,9 @@ pub enum Value {
     /// The structure of a value, as `inspect()` shows it: the value, and the number
     /// of the values of each part. A host lays it out in its width.
     Structure(Box<Value>, usize),
+    /// A value that only a run gives, such as the table of a file, in a session that
+    /// follows a text ([`Session::follow()`]). No session that runs one holds it.
+    Unknown,
 }
 
 impl Value {
@@ -44,6 +47,7 @@ impl Value {
             Value::Rule(r) => format!("rule {{ {} }}", text(&r.invariant)),
             Value::Table(_) | Value::Structure(..) => encode_plain(&self.layout(80)),
             Value::Type(t) => t.clone(),
+            Value::Unknown => String::new(),
         }
     }
 
@@ -60,6 +64,7 @@ impl Value {
             ),
             Value::Type(t) => span_text(t, Role::TypeName),
             Value::Structure(of, head) => structure(of, *head, width),
+            Value::Unknown => Text::default(),
             _ => span_text(&self.text(), Role::Scalar),
         }
     }
@@ -105,6 +110,7 @@ impl Value {
         match self {
             Value::Constant(l) => SessionValue::Constant(l.clone()),
             Value::Rule(r) => SessionValue::Rule(r.clone()),
+            Value::Unknown => SessionValue::Constant(Logic::Null),
             Value::Table(t) => SessionValue::Other(Received {
                 text: Some(format!("a table of {}", extent(t).replace(", ", " and "))),
                 ..Received::of(Object::Other)
@@ -156,6 +162,7 @@ pub(crate) fn type_of(x: &Value) -> String {
         Value::Rule(_) => "rule".to_string(),
         Value::Type(_) => "type".to_string(),
         Value::Structure(..) => "structure".to_string(),
+        Value::Unknown => String::new(),
         Value::Constant(Logic::Null) => "missing".to_string(),
         Value::Constant(l) => match l {
             // The kinds of the values, in the order in which the list has them.

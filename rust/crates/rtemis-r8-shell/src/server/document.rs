@@ -25,6 +25,10 @@ impl Document {
         }
     }
 
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
     /// The statements, in order.
     pub fn statements(&self) -> &[StatementText] {
         &self.statements
@@ -33,6 +37,32 @@ impl Document {
     /// The sections and the cells, in order.
     pub fn sections(&self) -> &[Section] {
         &self.sections
+    }
+
+    /// The statement that is written at the byte `offset`, up to the end of its line or
+    /// of the statement, and the statements before it. A line that ends in `|>` goes on.
+    /// Between two statements it is the text of the line.
+    pub fn written_at(&self, offset: u32) -> (SourceSpan, &[StatementText]) {
+        let line = |at: u32| self.text[at as usize..].find('\n');
+        let line_end = line(offset).map_or(self.whole().end, |n| offset + n as u32);
+        let count = self
+            .statements
+            .partition_point(|s| s.span().start <= offset);
+        let goes_on = |s: &&StatementText| {
+            let end = s.span().end;
+            offset <= end
+                || !self.text[end as usize..offset as usize].contains('\n')
+                || s.error().is_some_and(|e| e.is_incomplete())
+        };
+        let (start, before) = match self.statements[..count].last().filter(goes_on) {
+            Some(s) => (s.span().start, count - 1),
+            None => {
+                let line = self.text[..offset as usize].rfind('\n');
+                (line.map_or(0, |n| n as u32 + 1), count)
+            }
+        };
+        let end = line_end;
+        (SourceSpan { start, end }, &self.statements[..before])
     }
 
     /// The place of the whole text.

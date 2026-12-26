@@ -152,7 +152,10 @@ impl Session {
         let Some(before) = text.get(..cursor) else {
             return Vec::new();
         };
-        if let Some(found) = self.after_command(before) {
+        // The commands belong to the prompt.
+        if !self.follows
+            && let Some(found) = self.after_command(before)
+        {
             return found;
         }
         let Some((start, in_string)) = word(before) else {
@@ -271,6 +274,21 @@ impl Session {
         Some((params, positional))
     }
 
+    /// The function of the shell in whose parentheses `text` ends, whether a pipeline
+    /// gives its first argument, and the name of the argument there.
+    pub(crate) fn open_call(&self, text: &str) -> Option<(String, bool, Option<String>)> {
+        let (mut open, _) = opened(text)?;
+        let is_call = |o: &Open| matches!(&o.of, Within::Call(c) if c.function != EACH);
+        let place = open.iter().rposition(is_call)?;
+        let Within::Call(call) = open.swap_remove(place).of else {
+            return None;
+        };
+        let (params, positional) = self.parameters_of(&call.function)?;
+        let active = call.parameter(params, positional);
+        let active = active.map(|p| p.name().to_string());
+        Some((call.function, call.piped.is_some(), active))
+    }
+
     /// What the parameter `p` of `call` takes at the cursor: `inside` is the first
     /// bracket that is open in its argument, and `typed` the word at the cursor.
     fn of_parameter(
@@ -300,7 +318,7 @@ impl Session {
         };
         match (Takes::of(p), inside) {
             (Takes::Table, None) if begins && !in_string => {
-                self.held(|v| matches!(v, Value::Table(_)))
+                self.held(|v| matches!(v, Value::Table(_) | Value::Unknown))
             }
             (Takes::Value, None) if begins && !in_string => self.held(|_| true),
             (Takes::Condition, _) if !in_string => calculation(),
@@ -363,6 +381,8 @@ impl Session {
                     _ => found,
                 }
             }
+            // A text that is followed reads no directory.
+            (Takes::Constant, None) if p.name() == "file" && self.follows => Vec::new(),
             (Takes::Constant, None) if begins => constants(&call.function, p, typed),
             _ => Vec::new(),
         }

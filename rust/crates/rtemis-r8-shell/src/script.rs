@@ -233,7 +233,7 @@ impl Session {
                     start: 0,
                     end: name.len() as u32,
                 };
-                let refused = unknown_name(name, at, false, self.names());
+                let refused = unknown_name(name, at, false, self);
                 let mut error = refused.failure(name).error;
                 // The place in the command, which the name alone shows.
                 error.detail = None;
@@ -341,7 +341,7 @@ impl Session {
         })?;
         // Some editors write a byte-order mark before the text.
         let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-        let mut own = Session::new();
+        let mut own = Session::of_file();
         if let Err(mut failure) = own.run(text, sink) {
             // The value of the prompt's session that the file does not see.
             let at = failure.at.start as usize..failure.at.end as usize;

@@ -9,6 +9,7 @@ use crate::call::FUNCTIONS;
 use crate::complete::enclosing;
 use crate::refusal::{self as refuse, Refusal};
 use crate::session::{SYNTAX, Session};
+use crate::value::Value;
 
 /// A chain of calls after a value: `labs.filter(crp > 10).sort("crp")`.
 struct Chain<'a> {
@@ -104,7 +105,7 @@ impl Session {
                 && is_identifier(name.trim())
                 && self.get(name.trim()).is_none()
             {
-                session.bind_unknown(name.trim());
+                session.bind(name.trim(), Value::Unknown);
             }
         }
         session.chained(&chain, text)
@@ -197,12 +198,7 @@ impl Session {
         };
         if self.get(chain.value).is_none() {
             let place = at(chain.start, chain.value.len());
-            return Some(refuse::unknown_name(
-                chain.value,
-                place,
-                false,
-                self.names(),
-            ));
+            return Some(refuse::unknown_name(chain.value, place, false, self));
         }
         let calls: Option<Vec<_>> = chain.calls.iter().map(|c| self.piped(c)).collect();
         let correction = calls.and_then(|calls| {
