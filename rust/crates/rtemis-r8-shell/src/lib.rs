@@ -63,4 +63,4 @@ pub use output::{
 pub use script::write_whole;
 pub use session::{Failure, Session};
 pub use value::{Table, Value};
-pub use view::no_editor_text;
+pub use view::{Arrangement, no_editor_text};

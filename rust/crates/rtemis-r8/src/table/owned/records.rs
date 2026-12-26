@@ -24,11 +24,11 @@ use crate::text::Text;
 impl Table {
     /// The result `made` of the call of `function` over the table, whose notes and
     /// whose error hold the facts of their messages.
-    pub(super) fn done(
+    pub(super) fn done<T>(
         &self,
         function: &'static str,
-        made: Result<(Table, Notes), TableError>,
-    ) -> Result<(Table, Notes), super::Error> {
+        made: Result<(T, Notes), TableError>,
+    ) -> Result<(T, Notes), super::Error> {
         match made {
             Ok((made, notes)) => Ok((made, notes.of(self.type_name()))),
             Err(why) => Err(why.of_call(function, self)),

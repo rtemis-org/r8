@@ -2,11 +2,12 @@
 //! of an editor.
 
 use rtemis_r8::ir::Logic;
-use rtemis_r8::table::owned::Table;
-use rtemis_r8_lang::{Call, Statement, StatementKind, parse};
+use rtemis_r8::name::is_identifier;
+use rtemis_r8::table::owned::{OwnedColumn, Settings, Table};
+use rtemis_r8_lang::{Call, Statement, StatementKind, ValueKind, parse};
 
 use crate::output::{Sink, message_text};
-use crate::session::{Run, Session};
+use crate::session::{Failure, Run, SYNTAX, Session};
 use crate::value::Value;
 
 const FORM: &str = "Suggestion: write `:view labs`";
@@ -55,6 +56,122 @@ impl Session {
             "`:view` must be given a table, not {given}.\n  \
              Suggestion: write the value without `:view` to print it"
         ))
+    }
+}
+
+/// The rows of a table that a view shows, and their order.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Arrangement {
+    /// The condition that a row meets, `age >= 18`; empty for every row.
+    pub condition: String,
+    /// The columns that order the rows, the first foremost, each with whether it descends;
+    /// none for the order of the table.
+    pub by: Vec<(String, bool)>,
+}
+
+impl Session {
+    /// `(table, name, arrangement) -> positions`: the positions in `table` of the rows of
+    /// `arrangement`, from 0 and in its order, as `filter()` and then `sort()` give them. The
+    /// condition reads the values of the session, and `sink` takes its messages. The error is
+    /// that of a call over `name`, the name of `table`. No cell is copied but those of the
+    /// columns that order the rows of a condition.
+    pub fn arranged_rows(
+        &self,
+        table: &Table,
+        name: &str,
+        arrangement: &Arrangement,
+        sink: &mut dyn Sink,
+    ) -> Result<Vec<u32>, String> {
+        let condition = arrangement.condition.trim();
+        let by: Vec<&str> = arrangement.by.iter().map(|(n, _)| &**n).collect();
+        let kept = match condition {
+            "" => None,
+            _ => {
+                is_one_condition(self, table, condition)?;
+                let call = format!("filter({condition})");
+                Some(self.positions(table.clone(), name, &call, sink)?)
+            }
+        };
+        if by.is_empty() {
+            return Ok(kept.unwrap_or_else(|| (0..table.rows() as u32).collect()));
+        }
+        let keys = match &kept {
+            Some(rows) => table.index(rows, &by, &Settings::default()).map(|(t, _)| t),
+            None => Ok(table.clone()),
+        };
+        let keys = keys.map_err(|e| message_text(&e.diagnostic(SYNTAX)))?;
+        let down = arrangement.by.iter().filter(|(_, descends)| *descends);
+        let down: Vec<&str> = down.map(|(n, _)| &**n).collect();
+        let mut call = format!("sort({}", names_text(&by));
+        if !down.is_empty() {
+            call += &format!(", descending = {}", names_text(&down));
+        }
+        let mut order = self.positions(keys, name, &(call + ")"), sink)?;
+        if let Some(kept) = kept {
+            order.iter_mut().for_each(|r| *r = kept[*r as usize]);
+        }
+        Ok(order)
+    }
+
+    /// The positions of the rows that `call`, a `filter()` or a `sort()` without its table,
+    /// gives of `table`, which has the name `name` in the messages.
+    fn positions(
+        &self,
+        table: Table,
+        name: &str,
+        call: &str,
+        sink: &mut dyn Sink,
+    ) -> Result<Vec<u32>, String> {
+        let mut session = self.clone();
+        session.bind(name, Value::Table(table));
+        let text = format!("{name} |> {call}");
+        let failed = |f: Failure| message_text(&f.error);
+        let script = parse(&text).map_err(|e| failed(self.syntax_failure(&e, &text)))?;
+        let mut run = Run::new(&text, script.statements()[0].span(), sink);
+        run.positions = Some(Vec::new());
+        if let StatementKind::Value(v) = script.statements()[0].kind() {
+            session
+                .any_value(v, &mut run)
+                .map_err(|r| failed(r.failure(&text)))?;
+        }
+        Ok(run.positions.unwrap_or_default())
+    }
+}
+
+/// `(session, table, condition)`: refuses a text that is not one expression on one line,
+/// before a call that holds it is read. No other text could leave the parentheses of the
+/// call, or run a statement in them.
+fn is_one_condition(session: &Session, table: &Table, condition: &str) -> Result<(), String> {
+    let script = parse(condition);
+    let script = script.map_err(|e| message_text(&session.syntax_failure(&e, condition).error))?;
+    if let [s] = script.statements()
+        && let StatementKind::Value(v) = s.kind()
+        && let ValueKind::Expression(_) = v.kind()
+        // A comment stands outside the expression.
+        && v.span().start == 0
+        && v.span().end as usize == condition.len()
+        && !condition.contains(['\n', '\r'])
+    {
+        return Ok(());
+    }
+    // A column of numbers whose name stands without backticks.
+    let is_number = |c: &OwnedColumn| matches!(c, OwnedColumn::Double(_) | OwnedColumn::Integer(_));
+    let mut columns = table.names().iter().zip(table.columns());
+    let named = columns.find(|(name, c)| is_number(c) && is_identifier(name));
+    let example = named.map_or(String::new(), |(name, _)| {
+        format!(", such as `{name} > 10`")
+    });
+    Err(format!(
+        "The filter must be one condition on the columns{example}."
+    ))
+}
+
+/// `["site", "crp"]`, or `"site"` for one name.
+fn names_text(names: &[&str]) -> String {
+    let texts: Vec<_> = names.iter().map(|n| SYNTAX.string(n)).collect();
+    match &texts[..] {
+        [one] => one.to_string(),
+        texts => format!("[{}]", texts.join(", ")),
     }
 }
 
@@ -122,5 +239,86 @@ mod tests {
         }
         assert_eq!(session.log().entries().len(), 2);
         std::fs::remove_dir_all(&folder).expect("the folder");
+    }
+
+    /// An arrangement gives the rows, the messages, and the refusals of the prompt's own call.
+    #[test]
+    fn an_arrangement_gives_the_rows_of_the_prompts_calls() {
+        let mut session = crate::tables::tests::session();
+        let run = |s: &mut Session, text: &str| {
+            let mut said = Transcript::default();
+            let ran = s.run(text, &mut said);
+            said.text() + &ran.map_or_else(|f| message_text(&f.error), |()| String::new())
+        };
+        run(&mut session, "least = 1");
+        let Some(Value::Table(labs)) = session.get("labs").cloned() else {
+            panic!("a table")
+        };
+        let rows = |session: &Session, condition: &str, by: &[(&str, bool)]| {
+            let arrangement = Arrangement {
+                condition: condition.to_string(),
+                by: by.iter().map(|(n, d)| (n.to_string(), *d)).collect(),
+            };
+            let mut said = Transcript::default();
+            let rows = session.arranged_rows(&labs, "labs", &arrangement, &mut said);
+            rows.map(|rows| (rows, said.text()))
+        };
+        let settings = Settings::default();
+        for (condition, by, call) in [
+            ("", &[][..], "labs"),
+            (" crp > @least ", &[], "labs |> filter(crp > @least)"),
+            (
+                "",
+                &[("site", false), ("crp", true)],
+                "labs |> sort([\"site\", \"crp\"], descending = \"crp\")",
+            ),
+            (
+                "age > 1",
+                &[("crp", true)],
+                "labs |> filter(age > 1) |> sort(\"crp\", descending = \"crp\")",
+            ),
+        ] {
+            let (rows, said) = rows(&session, condition, by).expect(call);
+            let (made, _) = labs.take(&rows, &settings).expect("the rows");
+            let mut own = Transcript::default();
+            let of_prompt = session.view(call, &mut own).expect(call);
+            assert_eq!((made, said), (of_prompt, own.text()), "{call}");
+        }
+        let mut other = session.clone();
+        for condition in ["crpp > 1", "crp > least", "crp", "crp > @lest"] {
+            let refused = rows(&session, condition, &[]).expect_err(condition);
+            let of_prompt = run(&mut other, &format!("labs |> filter({condition})"));
+            assert_eq!(refused.trim_end(), of_prompt.trim_end());
+        }
+        // No text leaves the parentheses of the call.
+        run(&mut session, "other = labs");
+        let file = std::env::temp_dir().join(format!("r8-left-{}.r8d", std::process::id()));
+        let write = format!("write(\"{}\")", file.display());
+        for condition in [
+            "crp > 1\ncrp > 2",
+            "crp > 1 &&\n  crp > 2",
+            "crp > 1  # high",
+            "# high",
+            "x = 1",
+            "[1, 2]",
+            &format!("labs |> {write}"),
+            &format!("write(labs, \"{}\")", file.display()),
+        ] {
+            let refused = rows(&session, condition, &[]).expect_err(condition);
+            let expected = "The filter must be one condition on the columns, such as `crp > 10`.";
+            assert_eq!(refused, expected, "{condition}");
+        }
+        for condition in [
+            "crp > ",
+            ":run a.r8",
+            "crp > @other",
+            "crp > 1, verbosity = 0",
+            &format!("crp > 1) |> {write} |> filter((crp > 1"),
+            &format!("crp > 1) |> {write}"),
+        ] {
+            assert!(rows(&session, condition, &[]).is_err(), "{condition}");
+        }
+        assert!(!file.exists());
+        assert_eq!(session.log().entries().len(), 2);
     }
 }

@@ -6,8 +6,10 @@
 //! and a second one answers what the session holds, over a connection of its own. Without the
 //! two variables there is no thread and no message.
 
+use std::cell::RefCell;
 use std::io::{self, BufReader, Read, Write};
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, SyncSender, channel, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
@@ -18,9 +20,13 @@ use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::layout::Decimals;
 use rtemis_r8::message::cut_text;
 use rtemis_r8::problem::R8Syntax;
-use rtemis_r8::table::owned::PageOptions;
+use rtemis_r8::progress;
+use rtemis_r8::table::owned::{PageOptions, Settings};
 use rtemis_r8_lang::{SourceSpan, parse};
-use rtemis_r8_shell::{Entry, Failure, Session, Sink, Table, Value, document, message_text};
+use rtemis_r8_shell::{
+    Arrangement, Entry, Failure, Session, Sink, Table, Transcript, Value, call_fault_text,
+    document, message_text,
+};
 use serde_json::{Value as Json, json};
 
 use crate::Terminal;
@@ -69,17 +75,53 @@ struct Holding {
     input: usize,
     session: Session,
     /// The tables of the editor's tabs, each with its number `output`.
-    views: Vec<(usize, Table)>,
+    views: Vec<(usize, View)>,
     /// The number of the last one, from 1.
     last: usize,
+    /// Takes what the thread of an arrangement tells, until the channel closes.
+    queue: Option<SyncSender<Notification>>,
+}
+
+/// A table of a tab, with the rows that the tab shows of it.
+struct View {
+    table: Table,
+    /// What the messages call the table.
+    name: String,
+    /// The number of the arrangement that the tab asked for last, [`GONE`] once the tab has
+    /// closed. The thread of an earlier one ends.
+    asked: Arc<AtomicU64>,
+    /// The number of the arrangement that the pages have, and the positions of its rows;
+    /// `None` for the table as it is.
+    rows: Option<(u64, Arc<Vec<u32>>)>,
+}
+
+/// The number of no arrangement, which ends that of a tab that has closed.
+const GONE: u64 = u64::MAX;
+
+impl Drop for View {
+    fn drop(&mut self) {
+        self.asked.store(GONE, Relaxed);
+    }
 }
 
 impl Holding {
-    /// Keeps `table` for a tab of the editor, and gives its number.
-    fn keep(&mut self, table: Table) -> usize {
+    /// Keeps `table`, which `text` gave, for a tab of the editor, and gives its number.
+    fn keep(&mut self, text: &str, table: Table) -> usize {
         self.last += 1;
-        self.views.push((self.last, table));
+        let is_name = self.session.get(text).is_some();
+        let view = View {
+            table,
+            name: if is_name { text } else { "table" }.to_string(),
+            asked: Arc::default(),
+            rows: None,
+        };
+        self.views.push((self.last, view));
         self.last
+    }
+
+    fn view(&mut self, output: usize) -> Option<&mut View> {
+        let view = self.views.iter_mut().find(|(n, _)| *n == output);
+        view.map(|(_, view)| view)
     }
 }
 
@@ -106,6 +148,7 @@ impl Channel {
         let held = Held::default();
         let queue = editor.map(|(address, secret)| {
             let (queue, messages) = sync_channel(MOST_WAITING);
+            self::held(&held).queue = Some(queue.clone());
             let held = Arc::clone(&held);
             std::thread::spawn(move || {
                 write_to(Editor { address, secret }, &messages, &held);
@@ -171,7 +214,7 @@ impl Channel {
     /// Asks the editor to show `table`, which `text` gave, in a tab. The message holds the
     /// number by which the tab asks for its cells, and none of them.
     pub fn view(&mut self, text: &str, table: Table) {
-        let output = held(&self.held).keep(table);
+        let output = held(&self.held).keep(text.trim(), table);
         let input = self.input;
         self.send(
             "r8/view",
@@ -181,6 +224,7 @@ impl Channel {
 
     /// Waits for the last messages, for [`LAST_WAIT`] at most.
     pub fn close(mut self) {
+        held(&self.held).queue = None;
         if self.queue.take().is_some() {
             let _ = self.written.recv_timeout(LAST_WAIT);
         }
@@ -409,7 +453,7 @@ fn answer(asked: &Request, held: &Held) -> Option<Json> {
                 Some(Value::Table(table)) => Some(table.clone()),
                 _ => None,
             };
-            let output = table.map(|t| held.keep(t));
+            let output = table.map(|t| held.keep(of["name"].as_str().unwrap_or_default(), t));
             Some(json!({"input": held.input, "output": output}))
         }
         "r8/close" => {
@@ -420,22 +464,103 @@ fn answer(asked: &Request, held: &Held) -> Option<Json> {
         "r8/page" => {
             let output = number("output");
             // No statement waits for the page.
-            let table = {
-                let held = self::held(held);
-                let view = held.views.iter().find(|(n, _)| *n == output);
-                view.map(|(_, table)| table.clone())
+            let (table, rows) = {
+                let mut held = self::held(held);
+                let view = held.view(output)?;
+                (view.table.clone(), view.rows.clone())
             };
-            page(&table?, output, of)
+            page(&table, rows, output, of)
+        }
+        "r8/arrange" => {
+            arrange(held, number("output"), of)?;
+            Some(json!({"output": number("output"), "request": of["request"]}))
         }
         _ => None,
     }
 }
 
+thread_local! {
+    /// The arrangement that this thread finds: the number that its tab asked for last, and
+    /// its own.
+    static FINDS: RefCell<Option<(Arc<AtomicU64>, u64)>> = const { RefCell::new(None) };
+}
+
+/// Ends the walk of an arrangement once its tab has asked for another one or has closed.
+fn end_if_late() {
+    let is_late = |f: &Option<(Arc<AtomicU64>, u64)>| {
+        (f.as_ref()).is_some_and(|(asked, own)| asked.load(Relaxed) != *own)
+    };
+    if FINDS.with_borrow(is_late) {
+        resume_unwind(Box::new(()));
+    }
+}
+
+/// Finds, on a thread of its own, the rows that the tab `output` asks for by `of`: `request`,
+/// a number above that of its last question; `condition`, a text of r8, or `null`; and `by`,
+/// the columns that order the rows, `{"name": "crp", "descending": true}` each. The
+/// notification `r8/arranged` then gives the number of the rows, or `null` where the
+/// condition is refused and the pages keep the rows that they had, and what r8 says of it. A
+/// question that a later one follows gets none.
+fn arrange(held: &Held, output: usize, of: &Json) -> Option<()> {
+    let request = of["request"].as_u64().filter(|n| *n != GONE)?;
+    let columns = of["by"].as_array().into_iter().flatten();
+    let column = |c: &Json| Some((c["name"].as_str()?.to_string(), c["descending"] == true));
+    let arrangement = Arrangement {
+        condition: of["condition"].as_str().unwrap_or_default().to_string(),
+        by: columns.map(column).collect::<Option<_>>()?,
+    };
+    let (session, table, name, asked) = {
+        let mut held = self::held(held);
+        let session = held.session.clone();
+        let view = held.view(output)?;
+        view.asked.store(request, Relaxed);
+        let asked = Arc::clone(&view.asked);
+        (session, view.table.clone(), view.name.clone(), asked)
+    };
+    let held = Arc::clone(held);
+    std::thread::spawn(move || {
+        FINDS.set(Some((asked, request)));
+        progress::set_hook(Some(end_if_late));
+        let mut said = Transcript::default();
+        let find = || session.arranged_rows(&table, &name, &arrangement, &mut said);
+        let found = catch_unwind(AssertUnwindSafe(find));
+        let mut held = self::held(&held);
+        let Some(view) = held.view(output) else {
+            return;
+        };
+        if view.asked.load(Relaxed) != request {
+            return;
+        }
+        let (rows, message) = match found {
+            Ok(Ok(rows)) => (Some(rows.len()), {
+                view.rows = Some((request, Arc::new(rows)));
+                said.text()
+            }),
+            Ok(Err(message)) => (None, message),
+            Err(_) => (None, call_fault_text("channel.rs:arrange")),
+        };
+        let told = json!({
+            "output": output, "request": request, "rows": rows, "message": message.trim_end(),
+        });
+        if let Some(queue) = &held.queue {
+            let _ = queue.try_send(Notification::new("r8/arranged".to_string(), told));
+        }
+    });
+    Some(())
+}
+
 /// The page of `table` that the editor asks for by `of`: `rows` and `columns`, each a first
 /// position and one after the last, at most [`LARGEST_PAGE`]; `decimals`, those that an
-/// earlier page gave each of these columns, or `null`; and whether to `count_missing`.
+/// earlier page gave each of these columns, or `null`; and whether to `count_missing`, over
+/// every row of the table. Where the tab shows an arrangement, `rows` are positions in it,
+/// `request` is its number, and `numbers` are those of its rows in the table, from 1.
 /// A cell of a table leaves r8 here alone, and none of a sensitive column does.
-fn page(table: &Table, output: usize, of: &Json) -> Option<Json> {
+fn page(
+    table: &Table,
+    arranged: Option<(u64, Arc<Vec<u32>>)>,
+    output: usize,
+    of: &Json,
+) -> Option<Json> {
     let range = |name: &str, most: usize| {
         let [from, to] = [0, 1].map(|i| of[name][i].as_u64().unwrap_or_default() as usize);
         from..to.clamp(from, from.saturating_add(most))
@@ -450,12 +575,31 @@ fn page(table: &Table, output: usize, of: &Json) -> Option<Json> {
         .syntax(&R8Syntax)
         .base(1)
         .exact(true)
-        .decimals(given.unwrap_or_default())
-        .count_missing(of["count_missing"] == true);
+        .decimals(given.unwrap_or_default());
+    let whole = options.clone().count_missing(of["count_missing"] == true);
     let (rows, columns) = LARGEST_PAGE;
     let (rows, columns) = (range("rows", rows), range("columns", columns));
-    let page = catch_unwind(AssertUnwindSafe(|| table.page(rows, columns, &options)));
-    Some(document::page(output, &page.ok()?))
+    let find = || {
+        let Some((request, found)) = arranged else {
+            return Some(document::page(output, &table.page(rows, columns, &whole)));
+        };
+        let rows = rows.start.min(found.len())..rows.end.min(found.len());
+        let shown = &found[rows.clone()];
+        // The header is that of the table, and the cells are those of the rows shown.
+        let mut page = table.page(0..0, columns, &whole);
+        let names: Vec<&str> = page.page.iter().map(|c| &*c.name).collect();
+        let (cells, _) = table.index(shown, &names, &Settings::default()).ok()?;
+        let cells = cells.page(0..shown.len(), 0..names.len(), &options);
+        for (column, of) in page.page.iter_mut().zip(cells.page) {
+            (column.cells, column.decimals) = (of.cells, of.decimals);
+        }
+        (page.rows, page.row_range) = (found.len(), rows);
+        let mut page = document::page(output, &page);
+        page["request"] = json!(request);
+        page["numbers"] = shown.iter().map(|r| u64::from(*r) + 1).collect();
+        Some(page)
+    };
+    catch_unwind(AssertUnwindSafe(find)).ok()?
 }
 
 /// The session after the last input that ended, and the number of that input.
@@ -519,7 +663,7 @@ mod tests {
     use rtemis_r8::metadata::TableMetadata;
     use rtemis_r8::name::{Name, QualifiedName};
     use rtemis_r8::registry::Registry;
-    use rtemis_r8::table::owned::{ConvertOptions, FactorColumn, OwnedColumn, Settings};
+    use rtemis_r8::table::owned::{ArcSlice, ConvertOptions, FactorColumn, OwnedColumn, Settings};
 
     use super::*;
     use crate::prompt::enter;
@@ -924,6 +1068,142 @@ mod tests {
         close(stream);
         editor.connected(true);
         assert!(held(&editor.channel.held).views.is_empty());
+    }
+
+    /// The next `r8/arranged`, among the notifications of the inputs.
+    fn arranged(stream: &mut BufReader<UnixStream>) -> Json {
+        loop {
+            if let (method, told) = next(stream)
+                && method == "r8/arranged"
+            {
+                return told;
+            }
+        }
+    }
+
+    /// A tab arranges its rows, whose pages then have their numbers in the table, and the
+    /// name's own table stays as it is.
+    #[test]
+    fn a_tab_arranges_the_rows_of_its_table() {
+        let mut editor = Editor::new("channel-arrange");
+        let (mut told, mut stream) = (editor.connection(), editor.connected(true));
+        let file = editor.folder.join("labs.csv");
+        std::fs::write(&file, "id,crp\na,4\nb,\nc,18\nd,27\n").expect("a file");
+        editor.enter(&format!("labs = read_table(\"{}\")", file.display()));
+        ask(&mut stream, "r8/open", json!({"name": "labs"}));
+        let down = json!([{"name": "crp", "descending": true}]);
+        let asked = json!({"output": 1, "request": 1, "condition": "crp > 5", "by": down});
+        let answer = ask(&mut stream, "r8/arrange", asked);
+        assert_eq!(answer, json!({"output": 1, "request": 1}));
+        let of = arranged(&mut told);
+        assert_eq!((&of["request"], &of["rows"]), (&json!(1), &json!(2)));
+        let message = of["message"].as_str().expect("a message");
+        assert!(message.starts_with("1 of 4 rows was left out"), "{message}");
+        let page = json!({
+            "output": 1, "rows": [0, 200], "columns": [0, 2], "count_missing": true,
+        });
+        let shown = ask(&mut stream, "r8/page", page.clone());
+        assert_eq!(shown["numbers"], json!([4, 3]));
+        assert_eq!((&shown["rows"], &shown["request"]), (&json!(2), &json!(1)));
+        assert_eq!(shown["page"][0]["cells"], json!(["d", "c"]));
+        assert_eq!(shown["page"][1]["missing"], 1);
+
+        // A refused condition leaves the rows, also once the name has another table.
+        editor.enter("labs = labs |> filter(id == \"a\")");
+        let asked = json!({"output": 1, "request": 2, "condition": "crpp > 5", "by": []});
+        ask(&mut stream, "r8/arrange", asked);
+        let of = arranged(&mut told);
+        assert_eq!((&of["request"], &of["rows"]), (&json!(2), &Json::Null));
+        assert_eq!(ask(&mut stream, "r8/page", page.clone()), shown);
+        let asked = json!({"output": 1, "request": 3, "condition": null, "by": []});
+        ask(&mut stream, "r8/arrange", asked);
+        assert_eq!(arranged(&mut told)["rows"], 4);
+        // Another tab, and one that has closed, have no arrangement.
+        ask(&mut stream, "r8/open", json!({"name": "labs"}));
+        let own = json!({"output": 2, "rows": [0, 9], "columns": [0, 2]});
+        assert_eq!(ask(&mut stream, "r8/page", own)["numbers"], Json::Null);
+        ask(&mut stream, "r8/close", json!({"output": 1}));
+        let asked = json!({"output": 1, "request": 4, "by": []});
+        assert_eq!(ask(&mut stream, "r8/arrange", asked), Json::Null);
+    }
+
+    /// The last of several questions alone is answered, and a tab that closes ends its own,
+    /// also where the name gets another table meanwhile.
+    #[test]
+    fn a_later_arrangement_ends_the_one_before() {
+        let mut editor = Editor::new("channel-late");
+        let (mut told, mut stream) = (editor.connection(), editor.connected(true));
+        let cells = |k: u64| {
+            (0..2_000_000)
+                .map(|i| ((i * k) % 1_999_993) as f64)
+                .collect::<Vec<_>>()
+        };
+        let column = |k| OwnedColumn::Double(ArcSlice::from(cells(k)));
+        let names = Arc::new(["a", "b"].into_iter().collect());
+        let columns = vec![column(7919), column(104_729)];
+        let meta = Arc::new(TableMetadata::empty(2));
+        let table = Table::new(2_000_000, names, columns, meta).expect("a table");
+        editor.channel.view("big", table);
+        let by = json!([{"name": "a"}, {"name": "b", "descending": true}]);
+        for request in 1..=5 {
+            let asked = json!({
+                "output": 1, "request": request, "condition": "a + b > 9", "by": by,
+            });
+            ask(&mut stream, "r8/arrange", asked);
+        }
+        editor.enter("big = 1");
+        assert_eq!(arranged(&mut told)["request"], 5);
+        let asked = Arc::clone(&held(&editor.channel.held).views[0].1.asked);
+        ask(
+            &mut stream,
+            "r8/arrange",
+            json!({"output": 1, "request": 6, "by": by}),
+        );
+        ask(&mut stream, "r8/close", json!({"output": 1}));
+        assert_eq!(asked.load(Relaxed), GONE);
+        // Each thread lets the number of its tab go.
+        while Arc::strong_count(&asked) > 1 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        editor.enter("b = 1");
+        loop {
+            let (method, of) = next(&mut told);
+            assert_ne!(method, "r8/arranged", "{of}");
+            if of["input"] == 2 && method == "r8/ready" {
+                break;
+            }
+        }
+    }
+
+    /// A sensitive column filters and orders as at the prompt, and no answer and no message
+    /// holds its cells.
+    #[test]
+    fn an_arrangement_tells_no_sensitive_cell() {
+        let mut editor = Editor::new("channel-arrange-sensitive");
+        let (mut told, mut stream) = (editor.connection(), editor.connected(true));
+        editor.channel.view("doses", sensitive());
+        let by = json!([{"name": "dose", "descending": true}]);
+        for (i, (condition, rows)) in [
+            ("dose > 7007", json!(1)),
+            ("dose < 7007", json!(0)),
+            ("dose == \"x\"", Json::Null),
+            ("dose > 1 / 0 || dos > 1", Json::Null),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let request = i + 1;
+            let asked = json!({"output": 1, "request": request, "condition": condition, "by": by});
+            let answer = ask(&mut stream, "r8/arrange", asked);
+            let of = arranged(&mut told);
+            assert_eq!(of["rows"], rows, "{of}");
+            let page = json!({"output": 1, "rows": [0, 9], "columns": [0, 1]});
+            let page = ask(&mut stream, "r8/page", page);
+            assert_eq!(page["page"][0]["sensitive"], true);
+            let all = json!([answer, of["rows"], page]).to_string();
+            assert!(!all.contains("7007"), "{all}");
+            assert!(!of["message"].to_string().contains("7007.25"), "{of}");
+        }
     }
 
     /// A window that is loaded again closes the connection and listens at the address again.
