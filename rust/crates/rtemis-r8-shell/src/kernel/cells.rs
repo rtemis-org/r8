@@ -40,8 +40,8 @@ impl Cells {
     /// gives its reply, and whether the cells after it are left out.
     pub fn run(&mut self, front: &Front, asked: &Asked) -> (Json, bool) {
         if asked.is_left_out {
-            let reply = json!({"status": "aborted", "execution_count": self.count});
-            return (reply, false);
+            // With a number, a front end would show the cell as one that ran.
+            return (json!({"status": "aborted"}), false);
         }
         let code = asked.request.content["code"].as_str().unwrap_or_default();
         let is_silent = asked.flag("silent", false);
@@ -81,10 +81,16 @@ impl Cells {
             Ended::Signal(_) => Failed("stopped".into(), stopped_text()),
             Ended::Fault(place) => Failed("fault".into(), fault_text(&place, true)),
         };
+        let (first, rest) = message.split_once('\n').unwrap_or((&message, ""));
+        // Quarto writes the name and the value above a traceback without styles, which would
+        // state the first line twice.
+        let mut traceback = vec![["\x1b[1m", first, "\x1b[0m"].concat()];
+        traceback.extend(rest.lines().map(str::to_string));
+        let code = [" [", &name, "]"].concat();
         let mut error = json!({
             "ename": name,
-            "evalue": message.lines().next(),
-            "traceback": message.lines().collect::<Vec<_>>(),
+            "evalue": first.strip_suffix(&code).unwrap_or(first),
+            "traceback": traceback,
         });
         outputs.publish("error", error.clone());
         error["status"] = json!("error");

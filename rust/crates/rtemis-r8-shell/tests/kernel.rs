@@ -263,11 +263,18 @@ fn an_error_leaves_out_the_cells_sent_with_it() {
     let replies = ids.each_ref().map(|_| kernel.shell.message().0.content);
     let states = replies.each_ref().map(|r| r["status"].as_str().unwrap());
     assert_eq!(states, ["ok", "error", "aborted"]);
+    assert_eq!(replies[2]["execution_count"], Json::Null);
     let outputs = kernel.outputs(&ids[1]);
     let (kind, error) = &outputs[1];
     assert_eq!(kind, "error");
-    let told = error["traceback"][0].as_str().expect("a line");
+    // The code is the error's name, and the traceback's first line, in bold, states it.
+    let told = error["evalue"].as_str().expect("a line");
     assert!(told.starts_with("`gone` must name a value"), "{told}");
+    let line = format!(
+        "\x1b[1m{told} [{}]\x1b[0m",
+        error["ename"].as_str().unwrap()
+    );
+    assert_eq!(error["traceback"][0], line);
     assert_eq!(kernel.outputs(&ids[2]), []);
     // A cell after the reply runs, and the names keep their values.
     assert_eq!(kernel.run("a").0[0].1["data"]["text/plain"], "1");
