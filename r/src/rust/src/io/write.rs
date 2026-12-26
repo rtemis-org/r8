@@ -186,7 +186,7 @@ fn write_table_file(
         let beside = match &bytes {
             Some(b) => {
                 let r = Path::new(&r8h);
-                let (mut f, new) = match Replacement::open(r, overwrite) {
+                let (mut f, new) = match Replacement::open_beside(r, target, overwrite) {
                     Ok(o) => o,
                     Err(e) => return Ok(refused(&e, false)),
                 };

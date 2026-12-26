@@ -25,6 +25,11 @@
 //! keep no permission. It belongs to the user who writes, and an access control list
 //! or an extended attribute of the earlier file is not kept. On Windows, the new
 //! file takes the access control list that its directory gives a new file.
+//!
+//! A new file that describes another, such as the descriptor of a table file, takes
+//! the group and the permissions of that file
+//! ([`Replacement::open_beside()`]), since the levels of a factor in it are values of
+//! the data.
 
 use std::fs::{self, File, OpenOptions};
 use std::io;
@@ -107,12 +112,34 @@ pub struct Replacement {
     target: PathBuf,
     new: Option<PathBuf>,
     overwrite: bool,
+    /// The file that the new file describes.
+    beside: Option<PathBuf>,
 }
 
 impl Replacement {
     /// The new file for `target`, open for writing, after the [`check()`] of
     /// the target.
     pub fn open(target: &Path, overwrite: bool) -> Result<(File, Replacement), WriteError> {
+        Self::open_new(target, overwrite, None)
+    }
+
+    /// The new file for `target`, which describes the file `described`, as
+    /// [`Replacement::open()`] gives it. Where it replaces no file, it takes the group
+    /// and the permissions that `described` has when it is placed, so that the caller
+    /// places `described` first.
+    pub fn open_beside(
+        target: &Path,
+        described: &Path,
+        overwrite: bool,
+    ) -> Result<(File, Replacement), WriteError> {
+        Self::open_new(target, overwrite, Some(described.to_path_buf()))
+    }
+
+    fn open_new(
+        target: &Path,
+        overwrite: bool,
+        beside: Option<PathBuf>,
+    ) -> Result<(File, Replacement), WriteError> {
         check(&[target], overwrite)?;
         let held = resolved(target).map_err(|e| WriteError::io(target, &e))?;
         let name = held
@@ -123,7 +150,7 @@ impl Replacement {
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]
-        if held.exists() {
+        if beside.is_some() || held.exists() {
             use std::os::unix::fs::OpenOptionsExt;
             options.mode(0o600);
         }
@@ -138,6 +165,7 @@ impl Replacement {
                             target: target.to_path_buf(),
                             new: Some(p),
                             overwrite,
+                            beside,
                         },
                     ));
                 }
@@ -177,7 +205,7 @@ impl Replacement {
     /// gives its size in bytes. The caller writes and closes the file first.
     pub fn place(mut self) -> Result<u64, WriteError> {
         let new = self.new.take().expect("the new file");
-        place(&new, &self.target, self.overwrite)
+        put_or_remove(&new, &self.target, self.overwrite, self.beside.as_deref())
     }
 }
 
@@ -198,24 +226,50 @@ impl Drop for Replacement {
 /// a check that `target` does not exist. `new` is removed where the write
 /// fails, a failed flush included, which leaves `target` as it was.
 pub fn place(new: &Path, target: &Path, overwrite: bool) -> Result<u64, WriteError> {
-    let out = put(new, target, overwrite);
+    put_or_remove(new, target, overwrite, None)
+}
+
+/// Puts `new` in place of `target` ([`put()`]), or removes it where that fails.
+fn put_or_remove(
+    new: &Path,
+    target: &Path,
+    overwrite: bool,
+    beside: Option<&Path>,
+) -> Result<u64, WriteError> {
+    let out = put(new, target, overwrite, beside);
     if out.is_err() {
         let _ = fs::remove_file(new);
     }
     out
 }
 
-fn put(new: &Path, target: &Path, overwrite: bool) -> Result<u64, WriteError> {
+/// Puts the file `new` in place of `target`, as [`place()`] states, with the
+/// permissions of the file that it replaces, or else of the file `beside`.
+fn put(
+    new: &Path,
+    target: &Path,
+    overwrite: bool,
+    beside: Option<&Path>,
+) -> Result<u64, WriteError> {
+    let refused = |e: io::Error| WriteError::io(target, &e);
+    let open = || OpenOptions::new().write(true).open(new);
     let bytes = fs::metadata(new)
         .map_err(|e| WriteError::io(target, &e))?
         .len();
     if overwrite {
-        let refused = |e: io::Error| WriteError::io(target, &e);
         let held = resolved(target).map_err(refused)?;
-        keep_permissions(new, &held).map_err(refused)?;
+        let like = beside.filter(|_| !held.exists()).unwrap_or(&held);
+        // One handle: a file that its owner may not write opens for no second one.
+        let file = open().map_err(refused)?;
+        take_permissions(&file, like).map_err(refused)?;
+        file.sync_all().map_err(refused)?;
         fs::rename(new, &held).map_err(refused)?;
         flush_directory(&held);
         return Ok(bytes);
+    }
+    if let Some(like) = beside {
+        let taken = open().and_then(|file| take_permissions(&file, like));
+        taken.map_err(refused)?;
     }
     match fs::hard_link(new, target) {
         Ok(()) => {
@@ -254,23 +308,21 @@ fn resolved(path: &Path) -> io::Result<PathBuf> {
     Err(io::Error::other("its symbolic links do not end at a file"))
 }
 
-/// Gives the file `new` the group and the permissions of the file `old`, where there
-/// is one, on Unix, and forces it to the drive as [`flush()`] does, through one handle:
-/// a file that its owner may not write opens for no second one.
-fn keep_permissions(new: &Path, old: &Path) -> io::Result<()> {
-    let file = OpenOptions::new().write(true).open(new)?;
+/// Gives `file` the group and the permissions of the file `like`, where there is
+/// one, on Unix; a group that it cannot take has no permission.
+fn take_permissions(file: &File, like: &Path) -> io::Result<()> {
     #[cfg(unix)]
-    if let Ok(old) = fs::metadata(old) {
+    if let Ok(like) = fs::metadata(like) {
         use std::os::unix::fs::{MetadataExt, PermissionsExt, fchown};
-        let mut mode = old.mode() & 0o777;
-        if file.metadata()?.gid() != old.gid() && fchown(&file, None, Some(old.gid())).is_err() {
+        let mut mode = like.mode() & 0o777;
+        if file.metadata()?.gid() != like.gid() && fchown(file, None, Some(like.gid())).is_err() {
             mode &= 0o707;
         }
         file.set_permissions(fs::Permissions::from_mode(mode))?;
     }
     #[cfg(not(unix))]
-    let _ = old;
-    file.sync_all()
+    let _ = (file, like);
+    Ok(())
 }
 
 /// Forces the data and the metadata of the file at `path` to the drive
@@ -588,6 +640,33 @@ mod tests {
                 .unwrap();
             assert_eq!(mode(&new), mode(&plain));
         }
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A new file beside another takes the other's permissions, and one that replaces a
+    /// file keeps that file's.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_that_describes_another_admits_the_same_readers() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = directory("beside");
+        let (table, beside) = (d.join("a.csv"), d.join("a.csv.r8h"));
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let set = |p: &Path, m| fs::set_permissions(p, fs::Permissions::from_mode(m)).unwrap();
+        fs::write(&table, b"").unwrap();
+        for (held, overwrite) in [(0o600, false), (0o600, true), (0o640, false), (0o644, true)] {
+            set(&table, held);
+            let (_, r) = Replacement::open_beside(&beside, &table, overwrite).unwrap();
+            assert_eq!(mode(r.path()), 0o600);
+            r.place().unwrap();
+            assert_eq!(mode(&beside), held, "{held:o} {overwrite}");
+            fs::remove_file(&beside).unwrap();
+        }
+        fs::write(&beside, b"").unwrap();
+        set(&beside, 0o600);
+        let (_, r) = Replacement::open_beside(&beside, &table, true).unwrap();
+        r.place().unwrap();
+        assert_eq!((mode(&table), mode(&beside)), (0o644, 0o600));
         fs::remove_dir_all(&d).unwrap();
     }
 

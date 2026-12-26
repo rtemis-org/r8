@@ -188,7 +188,8 @@ fn written(
     drop(out);
     let mut new_beside = None;
     if let Some(d) = described.as_ref().filter(|_| !is_parquet) {
-        let (mut file, new) = Replacement::open(beside, options.overwrite).map_err(refused)?;
+        let (mut file, new) =
+            Replacement::open_beside(beside, path, options.overwrite).map_err(refused)?;
         file.write_all(&d.bytes)
             .map_err(|e| refused(WriteError::Io(beside.to_path_buf(), e.to_string())))?;
         new_beside = Some(new);
