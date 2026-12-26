@@ -16,11 +16,12 @@ use rtemis_r8::validate::ValueError;
 use rtemis_r8::value::{Cell, JsonContent, Refused, Within};
 use rtemis_r8::value_schema::json_schema_text;
 
+use crate::capture::{Refused as Changed, as_registered, held_cell};
 use crate::declare::{Declaration, declaration_of, registry};
 use crate::files::unread;
 use crate::tables::{TableDeclaration, TableValue, table_declaration_of, table_instance};
 use crate::types::received_of;
-use crate::value::{Value, invalid, object};
+use crate::value::{Value, current, invalid, object};
 use crate::{argument_problem, exception};
 
 /// The type that a class declares.
@@ -88,12 +89,31 @@ pub fn write_document(
         declarations: declarations.is_truthy()?,
         sensitive: sensitive == "write",
     };
-    let written = if let Ok(x) = x.cast::<Value>() {
-        let x = &x.get().0;
-        py.detach(|| x.to_document(holds))
-    } else if let Ok(x) = x.cast::<TableValue>() {
-        let x = &x.get().0;
-        py.detach(|| x.to_document(holds))
+    let written = if x.is_instance_of::<Value>() || x.is_instance_of::<TableValue>() {
+        let held = held_cell(x).expect("held");
+        let (name, held) = match &held {
+            Cell::Value(x) => (x.value_type().name().clone(), as_registered(held.clone())),
+            Cell::Table(x) => (x.table_type().name().clone(), as_registered(held.clone())),
+            _ => unreachable!(),
+        };
+        // A value of another declaration than the registered one has no document.
+        let held = held.map_err(|r| match r {
+            Changed::Python(e) => e,
+            Changed::Form(f, path) => {
+                let errors = [ValueError::of_form(f, path)];
+                let mut context = Context::of(Site::Value, &name.to_string());
+                context.attempt = Attempt::Write;
+                let docs = &*registry().snapshot();
+                let (code, text) =
+                    value_refusal(&errors, &context, &NoObjects, docs, &PythonSyntax);
+                invalid(py, &code, text, &errors)
+            }
+        })?;
+        py.detach(|| match &held {
+            Cell::Value(x) => x.to_document(holds),
+            Cell::Table(x) => x.to_document(holds),
+            _ => unreachable!(),
+        })
     } else {
         let of = Of::declared_by(x).ok_or_else(|| wrong("x", Takes::Json, x))?;
         let docs = &*registry().snapshot();
@@ -120,6 +140,10 @@ pub fn read_document<'py>(
     }
     let any = one_of("declaration", "declaration", declaration)? == "any";
     let text: &str = json.extract()?;
+    match &of {
+        Of::Value(d) => current(py, d.get())?,
+        Of::Table(d) => d.get().current(py)?,
+    }
     let docs = &*registry().snapshot();
     let (name, within) = of.within(docs);
     let refused = |errors: &[ValueError]| {

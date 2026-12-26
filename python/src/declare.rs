@@ -8,6 +8,7 @@
 //! and words each refusal, which is a `DeclarationError`.
 
 use std::cell::OnceCell;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use pyo3::IntoPyObjectExt;
@@ -15,6 +16,7 @@ use pyo3::PyClass;
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyEllipsis, PyList, PyString, PyTuple};
+use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::call::{CallExpr, call, expression, type_text};
 use rtemis_r8::diagnostic::messages::Message;
@@ -35,6 +37,7 @@ use rtemis_r8::layout::declaration::{type_label, type_text as declared_text, var
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::problem::{Annotation, PythonSyntax, annotation, class_name};
 use rtemis_r8::registry::Registry;
+use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::rules::{ExprPlace, SessionValue, SessionValues, parse};
 use rtemis_r8::text::{Text, notebook_html};
 use rtemis_r8::validate::ValueError;
@@ -47,6 +50,18 @@ use crate::types::{Given, Read, arguments_of, declared_type, declined, received_
 use crate::unbuilt;
 use crate::value::{object, raised, undeclared};
 
+/// Whether a class statement declared a type otherwise than an earlier one, so that a
+/// value can be of an earlier declaration.
+static REDECLARED: AtomicBool = AtomicBool::new(false);
+
+/// The registered declarations, where a value can be of an earlier one; `None` costs a
+/// read of an attribute no look at them.
+pub(crate) fn redeclared() -> Option<Arc<Snapshot>> {
+    REDECLARED
+        .load(Ordering::Relaxed)
+        .then(|| registry().snapshot())
+}
+
 /// The registry of the process, whose first declarations are those of the
 /// namespace `R8`.
 pub(crate) fn registry() -> &'static Registry {
@@ -55,7 +70,7 @@ pub(crate) fn registry() -> &'static Registry {
 }
 
 /// `record -> DeclarationError`.
-fn declined_record(py: Python<'_>, d: &Diagnostic) -> PyErr {
+pub(crate) fn declined_record(py: Python<'_>, d: &Diagnostic) -> PyErr {
     declined(py, &d.code, d.render(&PythonSyntax))
 }
 
@@ -616,6 +631,9 @@ fn namespace_of<'a>(
 /// `DeclarationError` for one that the core refuses, which leaves the registry
 /// unchanged.
 fn register(py: Python<'_>, name: &QualifiedName, package: &str, def: TypeDef) -> PyResult<()> {
+    if registry().snapshot().find(name).is_some_and(|d| *d != def) {
+        REDECLARED.store(true, Ordering::Relaxed);
+    }
     let out = registry()
         .declare_type_for(&name.namespace, package, def)
         .map_err(|e| declined_record(py, &e.record(&PythonSyntax)))?;

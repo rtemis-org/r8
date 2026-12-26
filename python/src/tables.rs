@@ -13,7 +13,7 @@ use rtemis_r8::access::is_sensitive;
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::messages::class_statement::{
-    ColumnAttribute, Declares, FieldsUnnamed, Unbuilt,
+    ColumnAttribute, Declares, FieldsUnnamed, Unbuilt, class_changed,
 };
 use rtemis_r8::diagnostic::messages::sensitive::ColumnSensitive;
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, value_refusal};
@@ -30,8 +30,10 @@ use rtemis_r8::text::{Text, notebook_html};
 use rtemis_r8::validate::{Options, RuleCache, ValueError, check_argument_access};
 use rtemis_r8::value::Cell;
 
-use crate::capture::{Node, Refused, capture_held};
-use crate::declare::{attributes_of, equality, first_bytes, registry, unbuilt_error};
+use crate::capture::{Node, Refused, capture_held, table_as_shown};
+use crate::declare::{
+    attributes_of, declined_record, equality, first_bytes, registry, unbuilt_error,
+};
 use crate::given::{Arg, Columns};
 use crate::operations::{own_type, unknown_column};
 use crate::table::{Column, Items};
@@ -73,6 +75,16 @@ impl TableDeclaration {
     /// The type alone, as the class declares it.
     pub fn docs(&self) -> &Snapshot {
         &self.docs
+    }
+
+    /// Refuses the class where a later class statement declares its type otherwise.
+    pub fn current(&self, py: Python<'_>) -> PyResult<()> {
+        let last = registry().snapshot().table_type(self.type_name());
+        if last.is_ok_and(|t| t.hash() != self.hash()) {
+            let class = self.type_name().name.as_str();
+            return Err(declined_record(py, &class_changed(class, &[])));
+        }
+        Ok(())
     }
 
     /// The hash of the type.
@@ -309,6 +321,7 @@ impl TableValue {
             };
             return Err(raised::<PyTypeError>(py, &m));
         }
+        d.current(py)?;
         made(py, d, columns).map(TableValue)
     }
 
@@ -327,7 +340,7 @@ impl TableValue {
     /// The column `name`, a `Vec` that shares the cells of the table. Raises
     /// `ColumnNotFoundError` for a name that no column has.
     fn __getitem__<'py>(&self, name: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-        let (py, x) = (name.py(), &self.0);
+        let (py, x) = (name.py(), &*table_as_shown(&self.0));
         if let Some((code, text)) = argument_problem("string", "name", name)? {
             return Err(exception::<PyTypeError>(py, &code, text));
         }
@@ -388,13 +401,13 @@ impl TableValue {
         let options = LayoutOptions::default()
             .width(size.getattr("columns")?.extract()?)
             .syntax(&PythonSyntax);
-        Ok(self.0.layout(&options).to_string())
+        Ok(table_as_shown(&self.0).layout(&options).to_string())
     }
 
     /// The first rows and columns of the table, which Jupyter shows. The cells of a
     /// sensitive column are withheld.
     fn _repr_html_(&self) -> String {
-        self.0.notebook_html(&PythonSyntax, false)
+        table_as_shown(&self.0).notebook_html(&PythonSyntax, false)
     }
 
     /// Another object is not equal to a table, by Python's own `==`.

@@ -29,6 +29,7 @@ use rtemis_r8::table::owned::{Settings, Table, TableError};
 use rtemis_r8::validate::ValueError;
 use rtemis_r8::value::{Cell, Refused};
 
+use crate::capture::as_registered;
 use crate::declare::{declaration_of, registry};
 use crate::tables::{TableValue, not_found, table_declaration_of, table_instance};
 use crate::types::received_of;
@@ -220,6 +221,9 @@ pub fn read<'py>(
         },
         Refused::Invalid(errors) => outside(&errors),
     })?;
+    // A file whose declaration differs in nothing that a value holds gives a value of the
+    // registered one, which withholds the fields that it marks as sensitive.
+    let cell = as_registered(cell.clone()).unwrap_or(cell);
     let (made, name, shape, lines) = match &cell {
         Cell::Table(x) => {
             let shape = (x.rows() as u64, x.columns().len() as u64);
