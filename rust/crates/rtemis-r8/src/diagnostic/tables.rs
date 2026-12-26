@@ -10,7 +10,7 @@
 //! of R8's own checks ([`Internal`]).
 
 use super::bind::{ColumnDiffers, rule_texts};
-use super::call::{CallExpr, call, hole, reference};
+use super::call::{CallExpr, call, field_type, hole, reference};
 use super::messages::{FactError, FactProblem, FactSource};
 use super::problems::{Item, detail, group};
 use super::{
@@ -1087,6 +1087,18 @@ pub enum TableRefusal {
         /// The table type, by its qualified name.
         type_name: String,
     },
+    /// A sensitive column that takes a column that a table type declares without
+    /// `sensitive`, whose cells the table would show.
+    SensitiveUndeclared {
+        /// The declared column.
+        column: String,
+        /// Its declared type.
+        ty: Box<FieldType>,
+        /// The column that takes it.
+        taking: Taking,
+        /// The table type, by its qualified name.
+        type_name: String,
+    },
     /// A unit that a call states for a column that the same call computes, whose
     /// expression has another unit.
     UnitStated {
@@ -1099,7 +1111,8 @@ pub enum TableRefusal {
     },
 }
 
-/// The column that takes a declared column ([`TableRefusal::UnitDiffers`]).
+/// The column that takes a declared column ([`TableRefusal::UnitDiffers`],
+/// [`TableRefusal::SensitiveUndeclared`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Taking {
     /// A column of the table under another name, which a rename gives the
@@ -1333,6 +1346,7 @@ impl Refusal for TableRefusal {
             TableRefusal::Fact { fault, .. } => fault.code(),
             TableRefusal::KeyUnread { .. } => "key_unread",
             TableRefusal::UnitDiffers { .. } | TableRefusal::UnitStated { .. } => "unit_differs",
+            TableRefusal::SensitiveUndeclared { .. } => "sensitive_undeclared",
         }
         .to_string()
     }
@@ -1345,6 +1359,7 @@ impl Refusal for TableRefusal {
             | TableRefusal::BindRules { .. }
             | TableRefusal::BindRows { .. }
             | TableRefusal::UnitDiffers { .. }
+            | TableRefusal::SensitiveUndeclared { .. }
             | TableRefusal::UnitStated { .. } => PairKind::Value,
             _ => PairKind::Argument,
         }
@@ -1429,6 +1444,28 @@ impl Refusal for TableRefusal {
                     ),
                 }
             }
+            TableRefusal::SensitiveUndeclared {
+                column,
+                taking,
+                type_name,
+                ..
+            } => {
+                let name = s.name(column);
+                match taking {
+                    Taking::Renamed { from, .. } => format!(
+                        "{} is sensitive and cannot be renamed to {name}, which `{type_name}` does not declare as sensitive.",
+                        s.name(from)
+                    ),
+                    Taking::Converted { .. } => {
+                        format!(
+                            "{name} is sensitive, and `{type_name}` does not declare it as sensitive."
+                        )
+                    }
+                    Taking::Computed => format!(
+                        "The expression of {name} reads a sensitive column, and `{type_name}` does not declare {name} as sensitive."
+                    ),
+                }
+            }
             TableRefusal::UnitStated {
                 column,
                 unit,
@@ -1497,6 +1534,11 @@ impl Refusal for TableRefusal {
                     string_lit(declared, s)
                 )
             }
+            TableRefusal::SensitiveUndeclared { taking, .. } => match taking {
+                Taking::Computed => "an expression that reads no sensitive column",
+                _ => "a column that is not sensitive",
+            }
+            .to_string(),
             TableRefusal::UnitStated { unit, .. } => {
                 format!("the unit of the expression, {}", string_lit(unit, s))
             }
@@ -1561,6 +1603,16 @@ impl Refusal for TableRefusal {
                 text: Some(format!("{} in {}", taking.noun(), string_lit(unit, s))),
                 ..Received::of(Object::Other)
             },
+            TableRefusal::SensitiveUndeclared { taking, .. } => Received {
+                text: Some(
+                    match taking {
+                        Taking::Computed => "an expression that reads a sensitive column",
+                        _ => "a sensitive column",
+                    }
+                    .to_string(),
+                ),
+                ..Received::of(Object::Other)
+            },
             TableRefusal::UnitStated { stated, .. } => Received {
                 text: Some(format!("the unit {}", string_lit(stated, s))),
                 ..Received::of(Object::Other)
@@ -1576,6 +1628,23 @@ impl Refusal for TableRefusal {
                 declared,
                 ..
             } => unit_repairs(column, taking, unit, declared, s),
+            TableRefusal::SensitiveUndeclared {
+                column,
+                ty,
+                type_name,
+                ..
+            } => {
+                let ty = field_type(ty).unwrap_or_else(|| hole("the type"));
+                let field = call(
+                    "R8::field",
+                    &[("", ty), ("sensitive", CallExpr::from(true))],
+                );
+                vec![Suggestion::words(format!(
+                    "declare {} in `{type_name}` as `{}`",
+                    s.name(column),
+                    s.call(&field)
+                ))]
+            }
             TableRefusal::UnitStated { unit, stated, .. } => {
                 vec![expression_repair(unit, stated, s)]
             }
@@ -2900,6 +2969,12 @@ mod tests {
                 taking: Taking::Converted { declared: false },
                 unit: "kg".into(),
                 declared: "mg".into(),
+                type_name: "a::A".into(),
+            },
+            TableRefusal::SensitiveUndeclared {
+                column: "log_crp".into(),
+                ty: Box::new(FieldType::Double(Default::default())),
+                taking: Taking::Computed,
                 type_name: "a::A".into(),
             },
             TableRefusal::UnitStated {

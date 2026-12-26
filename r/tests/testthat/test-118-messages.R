@@ -629,7 +629,7 @@ test_that("a table with a sensitive column shows no cell in the refusal of its c
   }
 })
 
-test_that("a result of the type keeps a column's mark, and a raven holds none", {
+test_that("every result keeps a column's mark, of the type and as a raven", {
   Labs <- declare_in(
     "tablemark",
     new_table_type(
@@ -657,7 +657,7 @@ test_that("a result of the type keeps a column's mark, and a raven holds none", 
     expect_match(shown(k), "<sensitive>", fixed = TRUE)
     expect_no_match(shown(k), "k-1", fixed = TRUE)
   }
-  leaves <- list(
+  ravens <- list(
     types_changed(x[, "mrn", drop = FALSE]),
     types_changed(r8select(x, c("mrn", "note"))),
     r8join(x, y, by = "id"),
@@ -665,10 +665,69 @@ test_that("a result of the type keeps a column's mark, and a raven holds none", 
     r8summarize(x, list(n = calc(n())), by = "mrn"),
     r8to_raven(x)
   )
-  for (k in leaves) {
+  for (k in ravens) {
     expect_identical(class(k)[[1L]], class(y)[[1L]])
-    expect_match(shown(k), "k-1", fixed = TRUE)
+    expect_match(shown(k), "<sensitive>", fixed = TRUE)
+    expect_no_match(shown(k), "k-1", fixed = TRUE)
+    s <- summary(k)
+    expect_identical(sum(s == "<sensitive>", na.rm = TRUE), 1L)
   }
+})
+
+test_that("a raven keeps a sensitive column through its operations, and in a file", {
+  t <- declare_in("ravenmark", {
+    labs <- function(name, sensitive) {
+      crp <- column(type_double(), sensitive = sensitive)
+      new_table_type(name, columns = list(id = type_integer(), crp = crp))
+    }
+    list(Marked = labs("Marked", TRUE), Plain = labs("Plain", FALSE))
+  })
+  x <- r8to_raven(t$Marked(id = 1:2, crp = c(7007.25, 7008.25)))
+  plain <- r8to_raven(t$Plain(id = 1:2, crp = c(7007.25, 7008.25)))
+  shown <- function(x) paste(format(x), collapse = "\n")
+  rds <- tempfile(fileext = ".rds")
+  on.exit(unlink(rds))
+  saveRDS(x, rds)
+  results <- list(
+    x,
+    readRDS(rds),
+    r8filter(x, rule(id == 1L)),
+    r8rename(x, "crp", "marker"),
+    r8set(x, list(z = calc(id * 2))),
+    # A column computed from a sensitive one is sensitive.
+    r8select(r8set(x, list(z = calc(crp + 1))), c("id", "z")),
+    r8summarize(x, list(m = calc(max(crp))), by = "id")
+  )
+  for (r in results) {
+    expect_match(shown(r), "<sensitive>", fixed = TRUE)
+    expect_no_match(shown(r), "700[78]")
+  }
+  # A calculation that reads no sensitive cell gives a column that shows.
+  n <- r8summarize(x, list(n = calc(n())))
+  expect_no_match(shown(n), "<sensitive>", fixed = TRUE)
+  # The mark changes neither equality nor the hash.
+  expect_identical(r8hash(x), r8hash(plain))
+})
+
+test_that("a column computed from a sensitive column is refused where the type states no mark", {
+  Labs <- declare_in(
+    "marklost",
+    new_table_type(
+      "Labs",
+      columns = list(
+        crp = column(type_double(), sensitive = TRUE),
+        dose = type_double()
+      )
+    )
+  )
+  x <- Labs(crp = c(7007.25, 7008.25), dose = c(1, 2))
+  e <- expect_error(r8set(x, list(dose = calc(crp * 2))))
+  m <- conditionMessage(e)
+  expect_match(m, "sensitive_undeclared", fixed = TRUE)
+  expect_match(m, "`field(type_double(), sensitive = TRUE)`", fixed = TRUE)
+  expect_no_match(m, "700[78]")
+  # Cells that the call gives are the user's own.
+  expect_identical(r8set(x, list(dose = c(3, 4)))$dose, c(3, 4))
 })
 
 test_that("a long string is cut in a message", {

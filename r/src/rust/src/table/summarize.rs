@@ -200,14 +200,7 @@ impl Call {
             CalcDone::Done(out) => out,
         };
         let vectors = out.columns.iter().map(|c| unsafe { c.get() }).collect();
-        let summary = summary_of(
-            self.x,
-            &self.h,
-            &keys,
-            &computed,
-            out.types.into_iter().zip(out.units),
-            false,
-        );
+        let summary = summary_of(self.x, &self.h, &keys, &computed, out.types, false);
         summary_table(&self.h, &summary, out.first.as_deref(), vectors)
     }
 

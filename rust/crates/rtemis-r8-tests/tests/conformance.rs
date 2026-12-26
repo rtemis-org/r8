@@ -2088,6 +2088,7 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
                 converts: g["converts"].as_bool().unwrap_or(false),
                 inferred_type: type_of(&g["inferred_type"]),
                 removes: g["removes"].as_bool().unwrap_or(false),
+                ..GivenColumn::default()
             })
             .collect()
     }
@@ -3969,6 +3970,7 @@ fn summary_of<'a, 't, A: rtemis_r8::access::Access<'t>>(
             ty: c.column_type(stated.as_ref()),
             stated: stated.is_some(),
             unit: c.unit.clone(),
+            sensitive: c.sensitive,
         });
     let positions = |ks: &[&str]| -> Vec<Option<usize>> {
         ks.iter()

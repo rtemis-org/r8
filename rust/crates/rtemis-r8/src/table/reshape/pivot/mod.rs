@@ -60,7 +60,7 @@ use crate::plan::Plan;
 use crate::plan::trace::{Clock, Stamps};
 use crate::progress::tick_block;
 use crate::rules::calc::{
-    self, Functions, Grouping, KeyError, NotComputed, NotGrouped, Outcome, Output,
+    self, ComputedType, Functions, Grouping, KeyError, NotComputed, NotGrouped, Outcome, Output,
 };
 use crate::rules::key_cells::{KeyCells, KeyColumns, key_columns, key_columns_named};
 use crate::rules::{Groups, Shown, TypeLookup};
@@ -1202,8 +1202,8 @@ fn check<'a, A: Access<'a>>(
             .into());
         }
     }
-    // The aggregates, compiled: the type and the unit of each.
-    let (entry_types, reads): (Vec<(FieldType, Option<String>)>, Vec<String>) = match values {
+    // The aggregates, compiled: the type and the unit of each, and whether it is sensitive.
+    let (entry_types, reads): (Vec<ComputedType>, Vec<String>) = match values {
         Values::Columns(_) => (Vec::new(), Vec::new()),
         Values::Aggregates(entries) => {
             let exprs: Vec<&Logic> = entries.iter().map(|a| a.expr).collect();
@@ -1360,7 +1360,7 @@ fn check<'a, A: Access<'a>>(
     let value_width: u64 = (0..v_count)
         .map(|v| match values {
             Values::Columns(_) => cell_bytes(ColumnKind::of(&cols.keys[1 + v].ty)),
-            Values::Aggregates(_) => cell_bytes(ColumnKind::of(&entry_types[v].0)),
+            Values::Aggregates(_) => cell_bytes(ColumnKind::of(&entry_types[v].ty)),
         })
         .sum();
     let (cell_states, row_states) = match values {
@@ -1487,13 +1487,17 @@ fn check<'a, A: Access<'a>>(
                 )
             }
             Values::Aggregates(_) => {
-                let (ty, unit) = &entry_types[*v];
+                let ComputedType {
+                    ty,
+                    unit,
+                    sensitive,
+                } = &entry_types[*v];
                 (
                     Some(ty.clone()),
                     ColumnKind::of(ty),
                     unit.clone(),
                     None,
-                    false,
+                    *sensitive,
                     Source::Aggregate {
                         entry: *v,
                         name: *j,

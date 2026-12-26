@@ -94,6 +94,8 @@ pub struct GivenColumn<'a> {
     pub numbers: Numbers,
     /// The unit that the call gives it.
     pub unit: Option<&'a str>,
+    /// Whether the call computes it from a sensitive column, which makes it sensitive.
+    pub sensitive: bool,
     /// Whether its vector is the column of `x` of its name, which the call
     /// converts to `stated_type`: the column keeps its facts, as a conversion of
     /// the table does.
@@ -396,9 +398,11 @@ pub fn assign<'m, 'n>(
             }
             return facts;
         }
-        // New cells of a sensitive column are sensitive.
+        // New cells of a sensitive column are sensitive, and so are those that an
+        // expression computes from one.
         let mut facts = ColumnFacts {
-            sensitive: k < width && !declared(given[j].name) && meta.is_sensitive(k),
+            sensitive: !declared(given[j].name)
+                && (given[j].sensitive || k < width && meta.is_sensitive(k)),
             ..ColumnFacts::default()
         };
         if matches!(mode, Mode::Set(_)) && !declared(given[j].name) {
@@ -432,9 +436,13 @@ pub fn assign<'m, 'n>(
         && in_place
         && stated.is_none()
         && current
-        && (cells || !meta.has_facts())
+        && (cells || !meta.has_texts())
         && d.placed.at.iter().enumerate().all(|(j, &k)| {
-            (cells || facts_of(k, j).is_empty())
+            let kept = || {
+                let facts = facts_of(k, j);
+                !facts.has_texts() && facts.sensitive == meta.is_sensitive(k)
+            };
+            (cells || kept())
                 && type_of(k, j).filter(|t| !is_default(t)).as_ref() == meta.stored_type(k)
         });
     let mut columns = d.placed.columns;
@@ -489,7 +497,7 @@ pub fn assign<'m, 'n>(
         // The write drops the facts of a column that it writes, `of` of a
         // column that names one, and `of` of a column that it converts to
         // another kind than texts; the call itself states any other removal.
-        if states_dropped && meta.has_facts() && !cells {
+        if states_dropped && meta.has_texts() && !cells {
             let statements = match call {
                 AssignCall::Set { statements, .. } => statements,
                 _ => &[],

@@ -44,7 +44,8 @@ pub struct SummaryColumn<'a> {
     /// Where the type comes from.
     pub origin: TypeOrigin,
     /// The column's facts: a key's unit, description, source name, and `of`
-    /// where it names another key; a computed column's unit.
+    /// where it names another key; a computed column's unit; and whether each is
+    /// sensitive.
     pub facts: ColumnFacts,
 }
 
@@ -62,6 +63,8 @@ pub struct Computed<'a> {
     pub stated: bool,
     /// The unit of the cells.
     pub unit: Option<String>,
+    /// Whether its expression reads a sensitive column.
+    pub sensitive: bool,
 }
 
 /// The columns of the result of a summary, the keys first.
@@ -114,6 +117,7 @@ impl<'a> Summary<'a> {
             },
             facts: ColumnFacts {
                 unit: c.unit,
+                sensitive: c.sensitive,
                 ..ColumnFacts::default()
             },
         }));

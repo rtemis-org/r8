@@ -539,9 +539,9 @@ pub fn retarget(f: Option<&ColumnFacts>, to: &dyn Fn(&str) -> Option<String>) ->
 
 /// `meta` with the fact `of` of each column naming the column that `to` gives
 /// for it, or none where `to` gives `None`; `meta` itself where no column has
-/// facts.
+/// a fact that is a text.
 pub fn retarget_facts(meta: TableMetadata, to: &dyn Fn(&str) -> Option<String>) -> TableMetadata {
-    if !meta.has_facts() {
+    if !meta.has_texts() {
         return meta;
     }
     meta.map_facts(|_, f| retarget(f, to))
@@ -587,7 +587,7 @@ pub fn select<'n>(
     meta: &TableMetadata,
     at: &[usize],
 ) -> Selected {
-    if def.columns.is_empty() && !meta.has_facts() && meta.rules().is_empty() {
+    if def.columns.is_empty() && !meta.has_texts() && meta.rules().is_empty() {
         return Selected {
             keeps_type: true,
             order: (0..at.len()).collect(),
@@ -1029,7 +1029,7 @@ impl TableMetadata {
     /// rules of its own, so that a value of a named table with these columns
     /// needs no metadata of its own.
     pub fn stores_nothing(&self) -> bool {
-        self.types.is_empty() && !self.has_facts() && self.rules.is_none()
+        self.types.is_empty() && !self.has_texts() && self.marks.is_empty() && self.rules.is_none()
     }
 
     /// The distinct stored types, in the order of their encoded bytes.
@@ -1069,9 +1069,10 @@ impl TableMetadata {
         self.marks.iter().any(|m| m & SENSITIVE != 0)
     }
 
-    /// Whether some column has facts.
-    pub fn has_facts(&self) -> bool {
-        !self.facts.is_empty() || !self.marks.is_empty()
+    /// Whether some column has a fact that is a text, such as its unit; the marks are
+    /// apart ([`TableMetadata::has_sensitive()`]).
+    pub fn has_texts(&self) -> bool {
+        !self.facts.is_empty()
     }
 
     /// The table's own rules, in order.
@@ -1738,7 +1739,7 @@ mod tests {
         let every = with_marks(&[true; 5_000]);
         assert_eq!((every.facts.len(), every.marks.len()), (0, 5_000));
         assert_eq!(every.facts(4_999), Some(&ColumnFacts::SENSITIVE));
-        assert!(every.has_facts() && !every.stores_nothing());
+        assert!(every.has_sensitive() && !every.has_texts() && !every.stores_nothing());
         let one = with_marks(&[false, true, false]);
         for none in [
             one.gather(&[0, 2]),
@@ -1989,7 +1990,7 @@ mod tests {
         assert_eq!(m.stored_type(1), None);
         assert_eq!(m.stored_type(2), Some(&double(0.0)));
         assert_eq!(m.types().len(), 1);
-        assert!(!m.has_facts());
+        assert!(!m.has_texts());
         // A declaration of R's own types gives the structure of none.
         let mut b = TableMetadata::builder(2);
         b.push(Some(r_double.clone()), ColumnFacts::default());
@@ -2087,7 +2088,7 @@ mod tests {
         assert_eq!(m.facts(0), None);
         assert_eq!(m.facts(1).and_then(|f| f.unit.as_deref()), Some("mmHg"));
         assert_eq!(m.facts(3), None);
-        assert!(m.has_facts());
+        assert!(m.has_texts());
         assert!(!m.stores_nothing());
     }
 
@@ -2109,7 +2110,7 @@ mod tests {
         assert_eq!(some.types(), &[double(1.0)]);
         assert_eq!(some.stored_type(0), None);
         assert_eq!(some.stored_type(1), Some(&double(1.0)));
-        assert!(!some.has_facts());
+        assert!(!some.has_texts());
         // Equal to the structure built from the same columns.
         let mut b = TableMetadata::builder(2);
         b.push(None, ColumnFacts::default());
@@ -2159,7 +2160,7 @@ mod tests {
         assert!(Arc::ptr_eq(&f.types, &m.types));
         assert_eq!(f.facts(0), None);
         assert_eq!(f.facts(1).and_then(|f| f.unit.as_deref()), Some("s"));
-        assert!(!m.map_facts(|_, _| ColumnFacts::default()).has_facts());
+        assert!(!m.map_facts(|_, _| ColumnFacts::default()).has_texts());
     }
 
     #[test]

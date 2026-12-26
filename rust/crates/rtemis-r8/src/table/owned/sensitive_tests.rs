@@ -3,50 +3,56 @@
 use std::io::Cursor;
 use std::sync::Arc;
 
-use serde_json::{Value, json};
-
 use super::test_support::{made, snapshot};
 use super::{Aggregate, Assignment, ColumnNames, ConvertOptions, Notes, OwnedColumn, OwnedView};
 use super::{Error, Settings, Table, Values};
+use crate::access::ColumnFacts;
 use crate::compiled::Snapshot;
-use crate::ir::json::test_support::from_value;
-use crate::ir::{Logic, TableDef};
+use crate::ir::{ColumnDef, FieldDef, FieldType, Logic, TableDef};
 use crate::layout::LayoutOptions;
 use crate::memory::MemoryLimit;
 use crate::metadata::TableMetadata;
+use crate::name::{Name, QualifiedName};
+use crate::problem::R8Syntax;
 use crate::r8d::{Reader, write};
-use crate::rules::NoLookup;
+use crate::rules::fault::ExprPlace;
+use crate::rules::parse::parse;
+use crate::rules::session::NoSession;
 use crate::table::join::{Join, Relationship};
 use crate::table::reshape::pivot::{MAX_COLUMNS, Pivot};
 use crate::table::reshape::unpivot::Unpivot;
 use crate::table::reshape::{Columns, RowOrder};
 
+/// A column `name` of doubles, `sensitive` where `sensitive`.
+fn doubles(name: &str, sensitive: bool) -> ColumnDef {
+    let ty = FieldType::Double(Default::default());
+    let mut field = FieldDef::new(Name::new(name).unwrap(), ty);
+    field.sensitive = sensitive;
+    ColumnDef::new(field)
+}
+
 /// The type `t::Labs`: the integers `id`, the doubles `crp`, `sensitive` where
 /// `sensitive`, and the doubles `dose`.
 fn labs(sensitive: bool) -> Snapshot {
-    let double = json!({"kind": "double"});
-    let def: TableDef = from_value(
-        json!({
-            "name": "Labs", "version": 1,
-            "columns": [
-                {"name": "id", "type": {"kind": "integer"}},
-                {"name": "crp", "type": double, "sensitive": sensitive},
-                {"name": "dose", "type": double},
-            ],
-        }),
-        &NoLookup,
-    )
-    .unwrap();
-    snapshot([def])
+    let id = FieldDef::new(
+        Name::new("id").unwrap(),
+        FieldType::Integer(Default::default()),
+    );
+    let columns = vec![
+        ColumnDef::new(id),
+        doubles("crp", sensitive),
+        doubles("dose", false),
+    ];
+    snapshot([TableDef::new(Name::new("Labs").unwrap(), columns)])
 }
 
 /// A table of [`labs()`], whose `crp` holds the cells 7007.25 and 7008.25.
 fn table(docs: &Snapshot) -> Table {
-    let doubles = |x: [f64; 2]| OwnedColumn::Double(x.to_vec().into());
+    let cells = |x: [f64; 2]| OwnedColumn::Double(x.to_vec().into());
     let columns = vec![
         OwnedColumn::Integer(vec![1, 2].into()),
-        doubles([7007.25, 7008.25]),
-        doubles([1.5, 2.5]),
+        cells([7007.25, 7008.25]),
+        cells([1.5, 2.5]),
     ];
     let names = Arc::new(ColumnNames::from_iter(["id", "crp", "dose"]));
     let meta = Arc::new(TableMetadata::empty(3));
@@ -55,7 +61,7 @@ fn table(docs: &Snapshot) -> Table {
 
 /// The raven of the columns of [`table()`].
 fn raven(docs: &Snapshot) -> Table {
-    let to = docs.table_type(&crate::name::QualifiedName::parse("R8::Raven").unwrap());
+    let to = docs.table_type(&QualifiedName::parse("R8::Raven").unwrap());
     of(table(docs).convert(
         &to.unwrap(),
         &ConvertOptions::default(),
@@ -67,8 +73,8 @@ fn of(made: Result<(Table, Notes), Error>) -> Table {
     made.unwrap().0
 }
 
-fn expr(v: Value) -> Logic {
-    serde_json::from_value(v).unwrap()
+fn expr(text: &str) -> Logic {
+    parse(text, ExprPlace::Calculation, &NoSession).unwrap()
 }
 
 fn shown(x: &Table) -> String {
@@ -100,8 +106,8 @@ fn a_raven_keeps_the_marks_of_its_columns() {
     assert_sensitive(&of(x.drop(&["id"], &s)), &["crp"]);
     let r = raven(&docs);
     assert!(r.table_type().is_raven());
-    let none = expr(json!({">": [{"val": ["id"]}, 9]}));
-    let first = expr(json!({"<": [{"val": ["id"]}, 2]}));
+    let none = expr("id > 9");
+    let first = expr("id < 2");
     for y in [
         r.clone(),
         of(r.filter(&first, &s)),
@@ -137,7 +143,7 @@ fn a_mark_is_kept_by_a_write_a_summary_and_a_reshape() {
         ty: None,
     };
     assert_sensitive(&of(r.assign(&[given], &[], &s)), &["crp"]);
-    let n = expr(json!({"n": []}));
+    let n = expr("n()");
     let count = Aggregate {
         name: "n",
         expr: &n,
@@ -189,4 +195,161 @@ fn a_file_keeps_the_marks_and_a_hash_leaves_them_out() {
     assert!(x == plain);
     let settings = Settings::default();
     assert_eq!(x.content_hash(&settings), plain.content_hash(&settings));
+}
+
+/// The sensitive columns of the summary of `x` by `by` that one expression computes.
+fn summary(x: &Table, by: &[&str], e: &str) -> Vec<String> {
+    let e = expr(e);
+    let entry = Aggregate {
+        name: "made",
+        expr: &e,
+        ty: None,
+    };
+    let made = of(x.summarize(&[entry], by, &Settings::default()));
+    if made
+        .sensitive_columns()
+        .iter()
+        .any(|c| c.starts_with("made"))
+    {
+        let text = shown(&made);
+        assert!(
+            text.contains("<sensitive>") && !text.contains("700"),
+            "{text}"
+        );
+    }
+    made.sensitive_columns()
+}
+
+fn computed<'a>(column: &'a str, e: &'a Logic) -> Assignment<'a> {
+    Assignment {
+        column,
+        values: Values::Expr(e),
+        ty: None,
+    }
+}
+
+/// A column is sensitive where its expression reads a sensitive column, whatever it
+/// computes: a mean, a count of the column's cells, a flag, or a column of an `each()`.
+/// `n()` reads no column, also in the groups of a sensitive key.
+#[test]
+fn a_column_computed_from_a_sensitive_one_is_sensitive() {
+    let s = Settings::default();
+    let docs = labs(true);
+    let each = r#"mean(each("dose", "crp"))"#;
+    for x in [table(&docs), raven(&docs)] {
+        for (e, sensitive) in [
+            ("mean(crp)", true),
+            ("n_unique(crp)", true),
+            ("sum(if is_missing(crp) { 1 } else { 0 })", true),
+            ("mean(dose + crp)", true),
+            ("mean(dose)", false),
+            ("n()", false),
+        ] {
+            let want: &[&str] = if sensitive { &["made"] } else { &[] };
+            assert_eq!(summary(&x, &[], e), want, "{e}");
+            assert_eq!(summary(&x, &["id"], e), want, "{e}");
+        }
+        assert_eq!(summary(&x, &["crp"], "n()"), ["crp"]);
+        assert_eq!(summary(&x, &["id"], each).len(), 1);
+    }
+    let r = raven(&docs);
+    let set = |columns: &[Assignment<'_>], by: &[&str]| of(r.assign(columns, by, &s));
+    let missing = expr("is_missing(crp)");
+    let mean = expr("mean(crp)");
+    let double = expr("dose * 2");
+    let made = set(
+        &[
+            computed("a", &missing),
+            computed("b", &mean),
+            computed("c", &double),
+        ],
+        &["id"],
+    );
+    assert_eq!(made.sensitive_columns(), ["crp", "a", "b"]);
+    // A later call reads the computed column as it reads `crp`.
+    let again = expr("b + 1");
+    let made = of(made.assign(&[computed("d", &again)], &[], &s));
+    assert_eq!(made.sensitive_columns(), ["crp", "a", "b", "d"]);
+    // A column that is replaced stays sensitive, whatever replaces its cells, as a
+    // declared column does.
+    assert_eq!(
+        set(&[computed("crp", &double)], &[]).sensitive_columns(),
+        ["crp"]
+    );
+    assert_eq!(
+        set(&[computed("dose", &mean)], &[]).sensitive_columns(),
+        ["crp", "dose"]
+    );
+    // The columns that a pivot computes.
+    let entry = |name, expr| Aggregate {
+        name,
+        expr,
+        ty: None,
+    };
+    let n = expr("n()");
+    let text = expr(r#"if id > 1 { "late" } else { "early" }"#);
+    let named = set(&[computed("arm", &text)], &[]);
+    for (e, want) in [(&mean, 2), (&n, 0)] {
+        let call = Pivot {
+            names_from: "arm",
+            values_from: None,
+            aggregates: Some(&[entry("made", e)]),
+            by: Some(&["id"]),
+            separator: "_",
+            max_columns: MAX_COLUMNS,
+            memory_limit: MemoryLimit::Available,
+            threads: 1,
+        };
+        let wide = of(named.pivot(&call, None, &s));
+        assert_eq!(wide.sensitive_columns().len(), want);
+    }
+}
+
+/// A column that the table's type declares without `sensitive` takes no sensitive cells:
+/// the declaration decides the print, which would show them.
+#[test]
+fn a_column_declared_without_the_mark_takes_no_sensitive_cells() {
+    let s = Settings::default();
+    let x = table(&labs(true));
+    let log = expr("log(crp)");
+    let e = x.assign(&[computed("dose", &log)], &[], &s).unwrap_err();
+    assert_eq!(e.code(), "sensitive_undeclared");
+    assert_eq!(
+        e.diagnostic(&R8Syntax).render(&R8Syntax),
+        "The expression of `dose` reads a sensitive column, and `t::Labs` does not declare `dose` as sensitive. [sensitive_undeclared]\n    \
+         Expected: an expression that reads no sensitive column\n    \
+         Received: an expression that reads a sensitive column\n  \
+         Suggestion: declare `dose` in `t::Labs` as `field(double(), sensitive = true)`"
+    );
+    let half = expr("dose * 0.5");
+    assert!(x.assign(&[computed("dose", &half)], &[], &s).is_ok());
+    assert!(x.assign(&[computed("crp", &half)], &[], &s).is_ok());
+    // A sensitive column does not take such a column's name either.
+    let columns = [("crp", false), ("dose", true)].map(|(name, sensitive)| ColumnDef {
+        required: false,
+        ..doubles(name, sensitive)
+    });
+    let def = TableDef {
+        open: true,
+        ..TableDef::new(Name::new("Open").unwrap(), columns.into())
+    };
+    let docs = snapshot([def]);
+    let mut meta = TableMetadata::builder(1);
+    meta.push(None, ColumnFacts::SENSITIVE);
+    let x = made(
+        "t::Open",
+        &docs,
+        2,
+        Arc::new(ColumnNames::from_iter(["marker"])),
+        vec![OwnedColumn::Double(vec![7007.25, 7008.25].into())],
+        Arc::new(meta.finish()),
+    )
+    .unwrap();
+    assert_sensitive(&x, &["marker"]);
+    let e = x.rename(&["marker"], &["crp"], &s).unwrap_err();
+    assert_eq!(e.code(), "sensitive_undeclared");
+    let text = e.to_string();
+    let first = "`marker` is sensitive and cannot be renamed to `crp`, which `t::Open` does not declare as sensitive.";
+    assert!(text.starts_with(first), "{text}");
+    assert_sensitive(&of(x.rename(&["marker"], &["dose"], &s)), &["dose"]);
 }

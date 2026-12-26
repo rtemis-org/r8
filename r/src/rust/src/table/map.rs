@@ -256,14 +256,7 @@ impl Call {
             CalcDone::Done(out) => out,
         };
         let vectors = out.columns.iter().map(|c| unsafe { c.get() }).collect();
-        let summary = summary_of(
-            self.x,
-            &self.h,
-            &keys,
-            &computed,
-            out.types.into_iter().zip(out.units),
-            true,
-        );
+        let summary = summary_of(self.x, &self.h, &keys, &computed, out.types, true);
         let table = summary_table(&self.h, &summary, out.first.as_deref(), vectors)?;
         self.ended(progress.as_ref(), frame, kept, table)
     }

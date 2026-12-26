@@ -127,6 +127,7 @@ impl Table {
             ty: c.column_type(ty.as_ref()),
             stated: ty.is_some(),
             unit: c.unit.clone(),
+            sensitive: c.sensitive,
         });
         let at = |keys: &[&str]| keys.iter().map(|k| x.names().find(k).first()).collect();
         let summary = Summary::of(view, def, x.metadata(), &at, by, described);
