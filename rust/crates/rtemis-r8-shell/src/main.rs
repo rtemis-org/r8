@@ -5,9 +5,7 @@
 mod banner;
 mod channel;
 mod interrupt;
-// The statements of a front end run over it, and its tests alone use it.
 #[cfg(feature = "kernel")]
-#[expect(dead_code)]
 mod kernel;
 mod menu;
 mod prompt;
@@ -178,6 +176,16 @@ fn main() -> ExitCode {
             return match server::serve() {
                 Ok(true) => ExitCode::SUCCESS,
                 Ok(false) => ExitCode::FAILURE,
+                Err(e) => {
+                    print_message(e);
+                    ExitCode::from(2)
+                }
+            };
+        }
+        #[cfg(feature = "kernel")]
+        [a, file] if a == "kernel" => {
+            return match kernel::serve(file.as_ref()) {
+                Ok(never) => match never {},
                 Err(e) => {
                     print_message(e);
                     ExitCode::from(2)

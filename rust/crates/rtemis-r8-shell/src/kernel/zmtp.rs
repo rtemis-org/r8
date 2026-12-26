@@ -88,6 +88,7 @@ impl Peer {
 /// A socket that listens, and its open connections.
 #[derive(Debug)]
 pub struct Socket {
+    #[cfg(test)]
     address: SocketAddr,
     peers: Peers,
 }
@@ -104,6 +105,7 @@ impl Socket {
     ) -> io::Result<Socket> {
         let listener = TcpListener::bind(address)?;
         let socket = Socket {
+            #[cfg(test)]
             address: listener.local_addr()?,
             peers: Peers::default(),
         };
@@ -126,7 +128,8 @@ impl Socket {
         Ok(socket)
     }
 
-    /// The address at which the socket listens.
+    /// The address at which the socket listens, for a test that takes any free port.
+    #[cfg(test)]
     pub fn address(&self) -> SocketAddr {
         self.address
     }
@@ -355,7 +358,7 @@ fn broken() -> io::Error {
     ErrorKind::InvalidData.into()
 }
 
-fn locked<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
+pub fn locked<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
     of.lock().unwrap_or_else(PoisonError::into_inner)
 }
 

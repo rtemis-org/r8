@@ -1,0 +1,164 @@
+//! The cells of a notebook: each runs in the session of the kernel, and its values and
+//! messages go to the front ends as they come.
+
+use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::problem::R8Syntax;
+use rtemis_r8::table::owned::PageOptions;
+use rtemis_r8::text::{HtmlStyle, Theme};
+use rtemis_r8_lang::SourceSpan;
+use rtemis_r8_shell::{
+    Command, Session, Sink, Value, at_terminal_text, fault_text, message_text, stopped_text,
+};
+use serde_json::{Value as Json, json};
+
+use super::front::{Asked, Front};
+use crate::interrupt::{self, Ended, guarded};
+
+/// The rows and the columns of a table that a cell shows, from the first ones.
+const SHOWN: (usize, usize) = (20, 20);
+/// The characters of a line of `:values`.
+const WIDTH: usize = 80;
+
+/// The session of the kernel, and the number of its last cell.
+#[derive(Default)]
+pub struct Cells {
+    session: Session,
+    count: u64,
+}
+
+/// Why a cell failed: a name, as of a class of errors, and the message.
+struct Failed(String, String);
+
+impl Cells {
+    /// `(front, asked) -> (reply, is_last)`: runs a cell, whose outputs `front` gets, and
+    /// gives its reply, and whether the cells after it are left out.
+    pub fn run(&mut self, front: &Front, asked: &Asked) -> (Json, bool) {
+        if asked.is_left_out {
+            let reply = json!({"status": "aborted", "execution_count": self.count});
+            return (reply, false);
+        }
+        let code = asked.request.content["code"].as_str().unwrap_or_default();
+        let is_silent = asked.flag("silent", false);
+        if !is_silent && asked.flag("store_history", true) {
+            self.count += 1;
+        }
+        let mut outputs = Outputs {
+            front,
+            asked,
+            count: self.count,
+            is_silent,
+        };
+        outputs.publish(
+            "execute_input",
+            json!({"code": code, "execution_count": self.count}),
+        );
+        front.begin();
+        let ended = guarded(|| {
+            // The guard forgets a stop that came before it.
+            if front.is_stopped() {
+                interrupt::stop();
+            }
+            cell(&mut self.session, code, &mut outputs)
+        });
+        front.end();
+        let Failed(name, message) = match ended {
+            Ended::Whole(Ok(())) => {
+                let reply = json!({
+                    "status": "ok",
+                    "execution_count": self.count,
+                    "payload": [],
+                    "user_expressions": {},
+                });
+                return (reply, false);
+            }
+            Ended::Whole(Err(failed)) => failed,
+            Ended::Signal(_) => Failed("stopped".into(), stopped_text()),
+            Ended::Fault(place) => Failed("fault".into(), fault_text(&place, true)),
+        };
+        let mut error = json!({
+            "ename": name,
+            "evalue": message.lines().next(),
+            "traceback": message.lines().collect::<Vec<_>>(),
+        });
+        outputs.publish("error", error.clone());
+        error["status"] = json!("error");
+        error["execution_count"] = json!(self.count);
+        (error, asked.flag("stop_on_error", true))
+    }
+}
+
+/// Runs a cell, which holds statements or one command, such as `:values`.
+fn cell(session: &mut Session, code: &str, outputs: &mut Outputs) -> Result<(), Failed> {
+    let refused = |message| Failed("command".into(), message);
+    let Some(command) = Command::of(code) else {
+        let ran = session.run(code, outputs);
+        return ran.map_err(|f| Failed(f.error.code.to_string(), message_text(&f.error)));
+    };
+    if let Some(help) = command.help(session) {
+        let help = help.map_err(refused)?;
+        outputs.stream("stdout", &help.to_string());
+        return Ok(());
+    }
+    let alone = |name| Err(at_terminal_text(name, "in a notebook"));
+    let done = match command {
+        Command::Values => {
+            outputs.stream("stdout", &session.values(WIDTH));
+            return Ok(());
+        }
+        Command::Log => {
+            outputs.stream("stdout", session.log().text().trim_end());
+            return Ok(());
+        }
+        Command::Save(arguments) => session.save(arguments, 0),
+        Command::Run(file) => session.run_file(file, outputs),
+        Command::Distributions(_) => alone(":distributions"),
+        _ => alone(":quit"),
+    };
+    outputs.stream("stderr", &done.map_err(refused)?);
+    Ok(())
+}
+
+/// The front ends, which take the outputs of a cell.
+struct Outputs<'a> {
+    front: &'a Front,
+    asked: &'a Asked,
+    count: u64,
+    /// Whether the front end asked for no output.
+    is_silent: bool,
+}
+
+impl Outputs<'_> {
+    fn publish(&self, kind: &str, content: Json) {
+        if !self.is_silent {
+            self.front.publish(kind, &content, self.asked);
+        }
+    }
+
+    /// Sends the lines of `text` to the stream `name`, `stdout` or `stderr`.
+    fn stream(&self, name: &str, text: &str) {
+        let text = text.trim_end_matches('\n').to_string() + "\n";
+        self.publish("stream", json!({"name": name, "text": text}));
+    }
+}
+
+/// The line of a binding is the prompt's alone.
+impl Sink for Outputs<'_> {
+    fn value(&mut self, value: &Value, _: SourceSpan) {
+        let mut data = json!({"text/plain": value.text()});
+        if let Value::Table(t) = value {
+            let options = PageOptions::default().syntax(&R8Syntax).base(1);
+            let page = t.page(0..SHOWN.0, 0..SHOWN.1, &options);
+            data["text/html"] = json!(page.html(&Theme::rtemis(), HtmlStyle::Inline));
+        }
+        self.publish(
+            "execute_result",
+            json!({"data": data, "metadata": {}, "execution_count": self.count}),
+        );
+    }
+
+    fn binding(&mut self, _: &Diagnostic, _: SourceSpan) {}
+
+    fn message(&mut self, message: &Diagnostic, _: SourceSpan) {
+        self.stream("stderr", &message_text(message));
+    }
+}

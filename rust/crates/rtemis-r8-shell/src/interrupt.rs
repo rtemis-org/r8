@@ -51,6 +51,12 @@ pub fn listen(signals: &[i32]) {
     }
 }
 
+/// Ends the statement that runs, as Ctrl-C does.
+#[cfg(feature = "kernel")]
+pub fn stop() {
+    SIGNAL.store(signal_hook::consts::SIGINT as usize, Relaxed);
+}
+
 /// Whether the terminal has closed, by the signal SIGHUP.
 #[cfg(unix)]
 static CLOSED: LazyLock<Arc<AtomicBool>> = LazyLock::new(Default::default);
