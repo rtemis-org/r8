@@ -25,14 +25,59 @@ pub struct FileAsked {
     pub descriptor: Option<String>,
 }
 
-/// The columns that a summary gives or that a table takes: each its name and its expression,
-/// and the columns that group the rows.
+/// The columns that a summary gives: each its name and its expression, and the columns that
+/// group the rows.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ColumnsAsked {
     /// The columns, in order.
     pub columns: Vec<(String, Logic)>,
     /// The columns that group the rows.
     pub by: Vec<String>,
+}
+
+/// The columns that a table takes: each its name, and its expression or its cells, and the
+/// columns that group the rows of the expressions.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetAsked {
+    /// The columns, in order.
+    pub columns: Vec<(String, ColumnAsked)>,
+    /// The columns that group the rows.
+    pub by: Vec<String>,
+}
+
+/// What a page gives a column.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ColumnAsked {
+    /// The expression that computes it.
+    Expression(Logic),
+    /// Its cells.
+    Array(ArrayAsked),
+}
+
+/// The cells of a column in the bytes that come from a page beside the text, as
+/// [`ArrayPlace`] states those that go to it, and the facts that the page states.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArrayAsked {
+    /// The kind of its cells.
+    pub kind: ColumnKind,
+    /// The number of its cells.
+    pub rows: usize,
+    /// The values: numbers, the codes of a factor, or the bytes of texts.
+    pub values: Range<usize>,
+    /// The offsets of texts.
+    pub offsets: Range<usize>,
+    /// The bitmap of the cells that hold a value, `None` where no cell is missing.
+    pub valid: Option<Range<usize>>,
+    /// The levels of a factor.
+    pub levels: Vec<String>,
+    /// The zone of a date-time, `None` for an unset one.
+    pub zone: Option<String>,
+    /// The unit, `None` where the page states none.
+    pub unit: Option<String>,
+    /// The description, `None` where the page states none.
+    pub description: Option<String>,
+    /// Whether the page states that the column is sensitive.
+    pub sensitive: bool,
 }
 
 /// The columns by which a table is sorted.
@@ -62,6 +107,10 @@ pub struct ArrayPlace<'a> {
     pub levels: Option<&'a [Box<str>]>,
     /// The zone of a date-time, `None` for an unset one and for another kind.
     pub zone: Option<&'a str>,
+    /// The unit.
+    pub unit: Option<String>,
+    /// The description.
+    pub description: Option<String>,
 }
 
 /// The members of `asked`, which the script of the page writes; `null` for another text.
@@ -126,6 +175,60 @@ pub fn columns_asked(asked: &str) -> Result<ColumnsAsked, Box<Diagnostic>> {
     })
 }
 
+/// `{"columns": [column, ...], "by": [name, ...]} -> columns`, each column
+/// `[name, expression]`, or an object as [`arrays_json()`] writes it with its number of
+/// `rows`; or the refusal of what is no expression.
+pub fn set_asked(asked: &str) -> Result<SetAsked, Box<Diagnostic>> {
+    let of = members(asked);
+    let column = |a: &Json| -> Result<(String, ColumnAsked), Box<Diagnostic>> {
+        let is_array = a.is_object();
+        let name = if is_array { &a["name"] } else { &a[0] };
+        let name = name.as_str().unwrap_or_default();
+        let given = match is_array {
+            true => ColumnAsked::Array(array_asked(a)),
+            false => ColumnAsked::Expression(expression(&a[1], Some(name))?),
+        };
+        Ok((name.to_string(), given))
+    };
+    let columns = of["columns"].as_array().into_iter().flatten();
+    Ok(SetAsked {
+        columns: columns.map(column).collect::<Result<_, _>>()?,
+        by: texts(&of["by"]),
+    })
+}
+
+/// The array `of`, whose kind the script of the page has checked.
+fn array_asked(of: &Json) -> ArrayAsked {
+    let number = |x: &Json| x.as_u64().map_or(0, |n| n as usize);
+    let range = |x: &Json| number(&x[0])..number(&x[1]);
+    let text = |name: &str| of[name].as_str().map(str::to_string);
+    let is = |name: &str| of[name] == true;
+    ArrayAsked {
+        kind: match of["kind"].as_str().unwrap_or_default() {
+            "logical" => ColumnKind::Logical,
+            "integer" => ColumnKind::Integer,
+            "double" => ColumnKind::Double,
+            "character" => ColumnKind::Character,
+            "date" => ColumnKind::Date,
+            "datetime" => ColumnKind::DateTime,
+            "civil_datetime" => ColumnKind::CivilDatetime,
+            "factor" => ColumnKind::Factor {
+                ordered: is("is_ordered"),
+            },
+            _ => unreachable!("a kind that the script checked"),
+        },
+        rows: number(&of["rows"]),
+        values: range(&of["values"]),
+        offsets: range(&of["offsets"]),
+        valid: of["valid"].is_array().then(|| range(&of["valid"])),
+        levels: texts(&of["levels"]),
+        zone: text("zone"),
+        unit: text("unit"),
+        description: text("description"),
+        sensitive: is("sensitive"),
+    }
+}
+
 /// `[name, ...] -> names`.
 pub fn names_asked(asked: &str) -> Vec<String> {
     texts(&members(asked))
@@ -155,7 +258,7 @@ pub fn table_columns_json(table: &Table, from: usize, count: usize) -> String {
     let sensitive = table.sensitive_columns();
     let column = |c: &crate::ColumnSummary| {
         let mut of = column_members(c);
-        of["is_sensitive"] = json!(sensitive.iter().any(|(name, _)| *name == c.name));
+        of["sensitive"] = json!(sensitive.iter().any(|(name, _)| *name == c.name));
         of
     };
     let columns: Json = column_summaries(table, from, count)
@@ -180,6 +283,8 @@ pub fn arrays_json(rows: usize, columns: &[ArrayPlace]) -> String {
             },
             "values": range(&c.values),
             "valid": c.valid.as_ref().map(range),
+            "unit": c.unit,
+            "description": c.description,
         });
         if let Some(offsets) = &c.offsets {
             of["offsets"] = range(offsets);

@@ -217,7 +217,7 @@ for (const name of names) {
         assert.equal(got.order, "dcab");
         assert.deepEqual(got.twice, [18, 6.5, 3]);
         assert.deepEqual(got.page, ["c"]);
-        assert.deepEqual([got.columns?.name, got.columns?.is_sensitive], ["mean crp", false]);
+        assert.deepEqual([got.columns?.name, got.columns?.sensitive], ["mean crp", false]);
         assert.equal(got.refused?.name, "R8Error");
         assert.match(got.refused?.text ?? "", /`crp`/);
         assert.match(got.gone as unknown as string, /^r8 no longer holds this table/);
@@ -226,6 +226,62 @@ for (const name of names) {
         assert.deepEqual(got.valid, [0b1101]);
         assert.deepEqual(got.offsets, [0, 1, 2, 3, 4]);
         assert.deepEqual(got.means, [3.25, 9]);
+      });
+
+      test("a table of arrays gives them back, also after a restart", async () => {
+        await open(page, served.address, "/lost.js");
+        const got = await page.evaluate(async () => {
+          const { session } = r8;
+          const text = "id,crp,day\na,1.5,2026-01-02\nb,,2026-01-03\n\u00e9,3.25,\n";
+          await session.addFile("labs.csv", new Blob([text]));
+          const labs = await session.open("labs.csv");
+          const names = ["id", "crp", "day"];
+          const given = await labs.arrays(names);
+          const crp = given[1];
+          if (crp?.kind !== "double") throw new Error("a column of doubles");
+          const made = await session.tableFromArrays(given);
+          const more = await made.set({
+            dose: { ...crp, unit: "mg", sensitive: true },
+            twice: { "*": [{ val: ["crp"] }, 2] },
+          });
+          const read = async () => {
+            const cells = [];
+            for (const table of [labs, made, more]) {
+              const page = await table.page({ first: 0, count: 3 }, { first: 0, count: 3 });
+              cells.push(page.page.map((c) => c.cells));
+            }
+            const twice = (await more.arrays(["twice"]))[0];
+            const [dose] = await more.columns(3, 1);
+            const doubled = twice?.kind === "double" && [...twice.values].filter((_, i) => i !== 1);
+            return { cells, doubled, dose: [dose?.unit, dose?.sensitive] };
+          };
+          const before = await read();
+          await made.release();
+          await r8.run("x = 1 # lost");
+          const why = (error: Error) => error.message;
+          const after = await more.arrays(["id", "crp"]);
+          const code = {
+            name: "arm",
+            kind: "factor" as const,
+            length: 1,
+            values: new Int32Array([2]),
+            valid: null,
+            levels: ["a"],
+            is_ordered: false,
+          };
+          const refused = await session.tableFromArrays([code]).then(() => "", why);
+          const twiceNamed = await session.tableFromArrays([crp, crp]).then(() => "", why);
+          const ids = after[0]?.kind === "character" && new TextDecoder().decode(after[0].values);
+          const valid = after[1]?.valid && [...after[1].valid];
+          return { before, ids, valid, refused, twiceNamed };
+        });
+        const [labs, made, more] = got.before.cells;
+        assert.deepEqual([made, more], [labs, labs]);
+        assert.deepEqual(got.before.doubled, [3, 6.5]);
+        assert.deepEqual(got.before.dose, ["mg", true]);
+        assert.deepEqual([got.ids, got.valid], ["ab\u00e9", [0b101]]);
+        assert.match(got.refused, /^Row 1 of the column `arm` must hold the code of a level/);
+        assert.match(got.twiceNamed, /Two columns are named `crp`/);
       });
 
       test("a statement that ends r8 leaves every name, output, and file as it was", async () => {

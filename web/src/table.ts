@@ -21,7 +21,18 @@ export type Expression =
  * a value, and `valid` is `null` where no cell is missing. The value in the place of a missing
  * cell has no meaning.
  */
-export type ColumnArray = { name: string; length: number; valid: Uint8Array | null } & (
+export type ColumnArray = {
+  name: string;
+  length: number;
+  valid: Uint8Array | null;
+  unit?: string | null;
+  description?: string | null;
+  /**
+   * Whether r8 withholds the cells, for a column that the page gives. `arrays()` gives no
+   * sensitive column.
+   */
+  sensitive?: boolean;
+} & (
   | { kind: "logical"; values: Uint8Array }
   | { kind: "integer"; values: Int32Array }
   /** A `NaN` whose cell is valid is a value of the data. */
@@ -44,7 +55,12 @@ type Part = { first: number; count: number };
 export type Asks = {
   columns(table: Table, part: Part): Promise<{ count: number; columns: SummaryColumn[] }>;
   page(table: Table, rows: Part, columns: Part): Promise<TableDocument>;
-  make(name: "filter" | "sort" | "set" | "summarize", asked: unknown, table: Table): Promise<Table>;
+  make(
+    name: "filter" | "sort" | "set" | "summarize",
+    asked: unknown,
+    table: Table,
+    bytes?: Blob,
+  ): Promise<Table>;
   arrays(names: string[], table: Table): Promise<ColumnArray[]>;
   release(table: Table): Promise<void>;
 };
@@ -110,15 +126,26 @@ export class Table {
    * `{ ratio: { "/": [{ val: ["crp"] }, { val: ["albumin"] }] } }`. An aggregate in an
    * expression is over the row's group by the columns `by`, or over the table without them.
    *
+   * A `ColumnArray` in place of an expression gives the cells of a column, one for each row of
+   * the table in its order, and the key, not the array's `name`, names the column. A replaced
+   * column keeps its type, and one that is sensitive stays so. The cells are checked against
+   * that type and the rules that read them.
+   *
    * The result shares the other columns. That of a filtered or a sorted table copies them.
    */
   async set(
-    columns: Record<string, Expression>,
+    columns: Record<string, Expression | ColumnArray>,
     { by = [] }: { by?: string[] } = {},
   ): Promise<Table> {
-    const entries = Object.entries(columns);
-    for (const [name, expression] of entries) checkFinite(expression, `column \`${name}\` of \`set()\``);
-    return this.#asks.make("set", { columns: entries, by }, this);
+    const arrays: ColumnArray[] = [];
+    for (const [name, given] of Object.entries(columns)) {
+      if (isArray(given)) arrays.push({ ...given, name });
+      else checkFinite(given, `column \`${name}\` of \`set()\``);
+    }
+    const { places, bytes } = placed(arrays);
+    let at = 0;
+    const entries = Object.entries(columns).map((entry) => (isArray(entry[1]) ? places[at++] : entry));
+    return this.#asks.make("set", { columns: entries, by }, this, arrays.length ? bytes : undefined);
   }
 
   /**
@@ -174,6 +201,8 @@ export type ArrayPlace = {
   levels?: string[];
   is_ordered?: boolean;
   zone?: string | null;
+  unit?: string | null;
+  description?: string | null;
 };
 
 const NUMBERS = {
@@ -190,7 +219,7 @@ const NUMBERS = {
 /** The arrays of the columns whose cells `bytes` holds, which they share. */
 export function arraysOf(rows: number, places: ArrayPlace[], bytes: ArrayBuffer): ColumnArray[] {
   return places.map((place) => {
-    const { name, kind, valid, offsets, levels, is_ordered, zone } = place;
+    const { name, kind, valid, offsets, levels, is_ordered, zone, unit, description } = place;
     const Values = NUMBERS[kind];
     const [from, to] = place.values;
     const made = {
@@ -202,9 +231,76 @@ export function arraysOf(rows: number, places: ArrayPlace[], bytes: ArrayBuffer)
       ...(offsets && { offsets: new Int32Array(bytes, offsets[0], rows + 1) }),
       ...(levels && { levels, is_ordered }),
       ...(zone !== undefined && { zone }),
+      unit,
+      description,
     };
     return made as ColumnArray;
   });
+}
+
+/** Whether what a page gives a column is an array: an expression has one key, its operator. */
+const isArray = (given: Expression | ColumnArray): given is ColumnArray =>
+  typeof given === "object" && given !== null && "kind" in given && "values" in given;
+
+/**
+ * The places of `arrays` in the bytes that hold a copy of them, each at a multiple of 8. An
+ * array of another class than its kind has is refused, whose bytes would be read as other
+ * numbers.
+ */
+export function placed(arrays: ColumnArray[]): { places: unknown[]; bytes: Blob } {
+  const parts: Uint8Array<ArrayBuffer>[] = [];
+  let end = 0;
+  const add = (of: ArrayBufferView): [number, number] => {
+    const from = Math.ceil(end / 8) * 8;
+    parts.push(new Uint8Array(from - end));
+    parts.push(new Uint8Array(of.buffer as ArrayBuffer, of.byteOffset, of.byteLength));
+    end = from + of.byteLength;
+    return [from, end];
+  };
+  const places = arrays.map((array) => {
+    const { name, kind, length, values, valid, ...rest } = array;
+    const of = `of the column \`${name}\``;
+    if (!Object.hasOwn(NUMBERS, kind)) {
+      const kinds = Object.keys(NUMBERS).map((k) => `"${k}"`);
+      throw new TypeError(
+        `\`kind\` ${of} must be ${kinds.slice(0, -1).join(", ")}, or ${kinds.at(-1)}, not ${described(kind)}.`,
+      );
+    }
+    if (!Number.isSafeInteger(length) || length < 0) {
+      throw new TypeError(`\`length\` ${of} must be a whole number of cells, not ${described(length)}.`);
+    }
+    checkClass(values, NUMBERS[kind], `\`values\` ${of}`);
+    if (valid) checkClass(valid, Uint8Array, `\`valid\` ${of}`);
+    if (array.kind === "character") checkClass(array.offsets, Int32Array, `\`offsets\` ${of}`);
+    if (array.kind === "factor") {
+      const { levels } = array;
+      if (!Array.isArray(levels) || levels.some((level) => typeof level !== "string")) {
+        throw new TypeError(`\`levels\` ${of} must be an array of strings.`);
+      }
+    }
+    return {
+      ...rest,
+      name,
+      kind,
+      rows: length,
+      values: add(values),
+      valid: valid ? add(valid) : null,
+      ...(array.kind === "character" && { offsets: add(array.offsets) }),
+    };
+  });
+  return { places, bytes: new Blob(parts) };
+}
+
+function checkClass(of: unknown, expected: { new (): object; name: string }, name: string): void {
+  if (of instanceof expected) return;
+  const article = expected === Int32Array ? "an" : "a";
+  throw new TypeError(`${name} must be ${article} ${expected.name}, not ${described(of)}.`);
+}
+
+/** A value in a message: a string in quotes, and an object by its class. */
+function described(of: unknown): string {
+  if (typeof of === "object" && of !== null) return `a value of the class ${of.constructor?.name}`;
+  return typeof of === "string" ? JSON.stringify(of) : String(of);
 }
 
 /** The texts of the cells `from` to `to` of a column of texts, `null` for a missing one. */

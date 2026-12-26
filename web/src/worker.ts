@@ -29,6 +29,9 @@ let module: Module;
 /** The bytes of the arrays of the call that runs, which go with its document. */
 let taken: Uint8Array<ArrayBuffer> | undefined;
 
+/** The bytes of the arrays that the page gives the call that runs. */
+let given = new Uint8Array();
+
 const tell = (answer: Answer) => postMessage(answer);
 
 async function start(flag: SharedArrayBuffer | null): Promise<void> {
@@ -45,6 +48,9 @@ async function start(flag: SharedArrayBuffer | null): Promise<void> {
     take: (bytes: Uint8Array, at: number, total: number) => {
       taken ??= new Uint8Array(total);
       taken.set(bytes, at);
+    },
+    give: (bytes: Uint8Array, at: number) => {
+      bytes.set(given.subarray(at, at + bytes.length));
     },
   });
   module.FS.mkdir(FOLDER);
@@ -87,7 +93,12 @@ async function answer(question: Question): Promise<Blob | StoredFile[] | null> {
     case "files":
       return files();
     case "call":
-      call(question.name, question.text, question.numbers ?? []);
+      if (question.bytes) given = new Uint8Array(await question.bytes.arrayBuffer());
+      try {
+        call(question.name, question.text, question.numbers ?? []);
+      } finally {
+        given = new Uint8Array();
+      }
       return null;
   }
 }

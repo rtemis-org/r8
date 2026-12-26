@@ -1,6 +1,7 @@
 //! r8 in the browser: a session whose outputs are documents of JSON, for the script of a
 //! page. `src/main.rs` exports its functions from a module of WebAssembly.
 
+mod given;
 mod guard;
 mod levels;
 mod typed;
@@ -19,6 +20,7 @@ use rtemis_r8_shell::document::{
 };
 use rtemis_r8_shell::{Command, HelpText, Session, Sink, Value, call_fault_text, stopped_text};
 
+pub use given::GiveBytes;
 use guard::{Ended, guarded};
 pub use rtemis_r8_shell::document::role_styles_json;
 use typed::Held;

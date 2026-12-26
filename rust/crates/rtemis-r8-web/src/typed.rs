@@ -6,27 +6,31 @@ use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use rtemis_r8::diagnostic::messages::sensitive::ColumnSensitive;
 use rtemis_r8::diagnostic::{Diagnostic, Severity};
 use rtemis_r8::ir::Logic;
+use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::problem::{R8Syntax, Syntax};
 use rtemis_r8::rules::calc::{Entry, Naming, expand};
 use rtemis_r8::rules::reads;
 use rtemis_r8::table::owned::{
-    Aggregate, ArrowValues, Assignment, Error, Notes, OwnedView, PageOptions, Settings, TablePage,
-    Values,
+    Aggregate, ArrowValues, Assignment, ColumnNames, Error, Notes, OwnedColumn, OwnedView,
+    PageOptions, Settings, TablePage, Values,
 };
 use rtemis_r8::text::format_size;
 use rtemis_r8_io::{ReadTableOptions, read_table};
 use rtemis_r8_shell::document::typed::{
-    ArrayPlace, ColumnsAsked, FileAsked, OrderAsked, arrays_json, columns_asked, condition_asked,
-    file_asked, names_asked, order_asked, refusal_json, table_columns_json, table_json,
+    ArrayPlace, ColumnAsked, ColumnsAsked, FileAsked, OrderAsked, SetAsked, arrays_json,
+    columns_asked, condition_asked, file_asked, names_asked, order_asked, refusal_json, set_asked,
+    table_columns_json, table_json,
 };
 use rtemis_r8_shell::document::{End, OutputDocument, message_json};
-use rtemis_r8_shell::{Table, Value, call_fault_text};
+use rtemis_r8_shell::{Table, Value, call_fault_text, column_summaries};
 
 use crate::Host;
+use crate::given::{GiveBytes, column_of, statements};
 use crate::guard::{Ended, guarded};
 
 /// The answer for a number under which the host keeps no table.
@@ -163,23 +167,36 @@ impl Held {
         Ok((held, Notes::default()))
     }
 
-    /// The table with the columns of `asked`, replaced or added, an aggregate in them over the
-    /// row's group. It shares the other columns with a table of every row, and copies those of
+    /// The table with the columns of `asked`, replaced or added: those of an expression, an
+    /// aggregate in it over the row's group, and those whose cells `give` gives. It shares the other columns with a table of every row, and copies those of
     /// the rows at positions.
-    fn set(&self, asked: &ColumnsAsked) -> Result<(Held, Notes), Refusal> {
+    fn set(&self, asked: &SetAsked, give: GiveBytes) -> Result<(Held, Notes), Refusal> {
         let by = strs(&asked.by);
-        let columns = asked.columns.iter().map(|(column, expr)| Assignment {
-            column,
-            values: Values::Expr(expr),
-            ty: None,
+        let mut cells = Vec::new();
+        let mut facts = Vec::new();
+        for (name, given) in &asked.columns {
+            if let ColumnAsked::Array(array) = given {
+                cells.push(column_of(name, array, give)?);
+                facts.extend(statements(&self.table, name, array));
+            }
+        }
+        // Each array has its cells, in the order of the arrays.
+        let mut cells = cells.iter();
+        let columns = asked.columns.iter().filter_map(|(column, given)| {
+            let values = match given {
+                ColumnAsked::Expression(expr) => Values::Expr(expr),
+                ColumnAsked::Array(_) => Values::Cells(cells.next()?),
+            };
+            let ty = None;
+            Some(Assignment { column, values, ty })
         });
         let columns: Vec<Assignment> = columns.collect();
         let settings = Settings::default();
         let (made, notes) = match &self.rows {
-            None => self.table.assign(&columns, &by, &settings)?,
+            None => (self.table).assign_with_facts(&columns, &facts, &by, &settings)?,
             Some(at) => {
                 let (read, _) = self.table.take(at, &silent())?;
-                read.assign(&columns, &by, &settings)?
+                read.assign_with_facts(&columns, &facts, &by, &settings)?
             }
         };
         Ok((Held::whole(made), notes))
@@ -235,10 +252,12 @@ impl Held {
             Some(at) => self.table.index(at, &asked, &silent())?,
         };
         let at = |name: &&str| read.names().find(name).first().expect("a column asked for");
-        let columns: Vec<_> = asked.iter().map(|n| (*n, &read.columns()[at(n)])).collect();
         let mut bytes = Bytes::default();
-        let mut places = Vec::with_capacity(columns.len());
-        for (name, column) in columns {
+        let mut places = Vec::with_capacity(asked.len());
+        for name in &asked {
+            let (at, name) = (at(name), *name);
+            let column = &read.columns()[at];
+            let facts = column_summaries(&read, at, 1).pop();
             let buffers = column.arrow_buffers().map_err(Error::from)?;
             let mut place = ArrayPlace {
                 name,
@@ -248,6 +267,8 @@ impl Held {
                 valid: buffers.validity.map(|bits| bytes.add(bits.into())),
                 levels: None,
                 zone: None,
+                unit: facts.as_ref().and_then(|f| f.unit.clone()),
+                description: facts.and_then(|f| f.description),
             };
             place.values = match buffers.values {
                 ArrowValues::Logical(bits) => {
@@ -291,6 +312,14 @@ impl Held {
     }
 }
 
+/// The table of integer columns named `names`, without a row.
+fn table_without_rows<'a>(names: impl IntoIterator<Item = &'a str>) -> Result<Table, Error> {
+    let names = ColumnNames::from_iter(names);
+    let columns = vec![OwnedColumn::Integer(vec![].into()); names.len()];
+    let facts = TableMetadata::empty(names.len());
+    Table::new(0, Arc::new(names), columns, Arc::new(facts))
+}
+
 /// The refusal of a column whose texts have more bytes than the offsets of an array count.
 fn too_long(name: &str, bytes: u64) -> String {
     format!(
@@ -319,8 +348,9 @@ impl<'a> Bytes<'a> {
     }
 }
 
-/// A number whose every byte is written.
-trait Number: Copy {}
+/// A number whose every byte is written, and of which any bytes are one.
+pub(crate) trait Number: Copy + Default {}
+impl Number for u8 {}
 impl Number for i32 {}
 impl Number for i64 {}
 impl Number for f64 {}
@@ -428,9 +458,23 @@ impl Host {
         self.keep_of(number, |x| x.sort(&order_asked(asked)))
     }
 
-    /// `(columns, number) -> document`: the table with columns computed from expressions.
-    pub fn set(&mut self, asked: &str, number: usize) -> String {
-        self.keep_of(number, |x| x.set(&columns_asked(asked)?))
+    /// `(columns, number, give) -> document`: the table with columns computed from
+    /// expressions, or of the cells whose bytes `give` gives.
+    pub fn set(&mut self, asked: &str, number: usize, give: GiveBytes) -> String {
+        self.keep_of(number, |x| x.set(&set_asked(asked)?, give))
+    }
+
+    /// `(columns, give) -> document`: a table of the cells whose bytes `give` gives, which
+    /// has no declared type.
+    pub fn table_from_arrays(&mut self, asked: &str, give: GiveBytes) -> String {
+        self.keep(|_| {
+            let asked = set_asked(asked)?;
+            // `set()` takes the last of the columns of one name, so a table without a row
+            // refuses names that repeat.
+            table_without_rows(asked.columns.iter().map(|(name, _)| name.as_str()))?;
+            // A table without a column takes the length of the first one that it gets.
+            Held::whole(table_without_rows([])?).set(&asked, give)
+        })
     }
 
     /// `(summary, number) -> document`: the table of a row for each group.

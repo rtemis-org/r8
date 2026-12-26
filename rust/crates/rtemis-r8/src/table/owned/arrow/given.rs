@@ -41,7 +41,7 @@ pub struct GivenBuffers<'a> {
 pub enum GivenValues<'a> {
     /// `bool`: a bit for each cell, in the order of the validity bitmap.
     Logical(&'a [u8]),
-    /// A byte for each cell, 0 or 1, as an array of a browser or of NumPy holds them.
+    /// A byte of 0 or 1 for each cell, as an array of a browser or of NumPy holds them.
     LogicalBytes(&'a [u8]),
     /// `int32`.
     Integer(&'a [i32]),
@@ -565,12 +565,13 @@ impl OwnedColumn {
     /// The refusals (`column_buffers`), which name the column `name`, and the first row at
     /// fault, counted over all chunks, where a cell is refused: no chunk, or chunks of
     /// several kinds, zones, or lists of levels; more rows than a table has; a buffer
-    /// without room for the rows; a logical that is neither 0 nor 1; a code without a level, and a level that repeats or holds
-    /// U+0000; the offsets of a text that fall or leave the bytes, and a text that is not
-    /// UTF-8; a cell with a value that holds the number that the core keeps for a missing
-    /// one, `i32::MIN` or `i64::MIN`; and a zone that the bundled IANA database does not
-    /// name. The refusal of the memory of the column comes beside them. The limits of a date
-    /// and the character U+0000 in a text are checked where a table takes the column.
+    /// without room for the rows; a logical that is neither 0 nor 1; a code without a
+    /// level, and a level that repeats or holds U+0000; the offsets of a text that fall or
+    /// leave the bytes, and a text that is not UTF-8; a cell with a value that holds the
+    /// number that the core keeps for a missing one, `i32::MIN` or `i64::MIN`; and a zone
+    /// that the bundled IANA database does not name. The refusal of the memory of the
+    /// column comes beside them. The limits of a date and the character U+0000 in a text
+    /// are checked where a table takes the column.
     ///
     /// ```
     /// use rtemis_r8::table::owned::{GivenBuffers, GivenValues, OwnedColumn};
