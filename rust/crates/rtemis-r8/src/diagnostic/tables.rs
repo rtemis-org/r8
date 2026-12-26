@@ -105,7 +105,11 @@ impl IndexRefusal {
                 &super::facts::UnknownColumn {
                     name: name.clone(),
                     columns: self.names.clone(),
-                    received: Received::element(Object::Text, name.clone(), *at),
+                    received: Received {
+                        // An index of one name has no elements to count.
+                        at: (!self.one).then_some(*at),
+                        ..Received::element(Object::Text, name.clone(), *at)
+                    },
                 },
                 s,
             ),
