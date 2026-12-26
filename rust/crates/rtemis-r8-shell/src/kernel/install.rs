@@ -1,6 +1,7 @@
 //! `r8 kernel install`: names r8 to Jupyter, by a file in the user's own Jupyter folder.
 
 use std::ffi::OsStr;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use rtemis_r8::file::WriteError;
@@ -41,14 +42,22 @@ fn install_in(folder: &Path, program: &Path) -> Result<String, String> {
         )
     })?;
     // What a user added to the file, such as variables of the environment, stays.
-    let held = std::fs::read_to_string(&file).ok();
-    let held = held.and_then(|text| serde_json::from_str::<Map<String, Json>>(&text).ok());
-    let mut of = held.unwrap_or_default();
+    let mut of: Map<String, Json> = match std::fs::read_to_string(&file) {
+        Ok(text) => serde_json::from_str(&text).map_err(|_| {
+            format!(
+                "{} must be a file of JSON that Jupyter can read. r8 left it as it was.\n  Suggestion: \
+                 correct the file or delete it, and run `r8 kernel install` again",
+                file.display()
+            )
+        })?,
+        Err(e) if e.kind() == ErrorKind::NotFound => Map::new(),
+        Err(e) => return Err(failed(&e.to_string())),
+    };
     of.insert(
         "argv".into(),
         json!([program, "kernel", "{connection_file}"]),
     );
-    of.insert("display_name".into(), json!("r8"));
+    of.entry("display_name").or_insert(json!("r8"));
     of.insert("language".into(), json!("r8"));
     of.insert("interrupt_mode".into(), json!("message"));
     let text = format!("{:#}\n", Json::Object(of));
@@ -146,6 +155,7 @@ mod tests {
         );
         assert_eq!(file["interrupt_mode"], "message");
         file["env"] = json!({"NO_COLOR": "1"});
+        file["display_name"] = json!("r8 of the clinic");
         let place = folder.0.join("kernels/r8/kernel.json");
         std::fs::write(&place, file.to_string()).expect("a file");
         install_in(&folder.0, Path::new("/new/r8")).expect("a message");
@@ -154,6 +164,13 @@ mod tests {
             (&file["argv"][0], &file["env"]["NO_COLOR"]),
             (&json!("/new/r8"), &json!("1"))
         );
+        assert_eq!(file["display_name"], "r8 of the clinic");
+        for text in ["{\"env\": {\"A\": 1},", "[]", ""] {
+            std::fs::write(&place, text).expect("a file");
+            let refused = install_in(&folder.0, Path::new("/r8")).expect_err("a refusal");
+            assert!(refused.starts_with(&*place.to_string_lossy()), "{refused}");
+            assert_eq!(std::fs::read_to_string(&place).expect("a file"), text);
+        }
         // A file stands where the folder must be.
         let refused = install_in(&place, Path::new("/r8")).expect_err("a refusal");
         assert!(refused.contains("`JUPYTER_DATA_DIR`"), "{refused}");
