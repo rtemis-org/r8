@@ -166,6 +166,8 @@ pub enum R8dError {
     /// The path of a write ends in the extension of a table file, such as
     /// `.csv`: whether the value is a table.
     TableFile(bool),
+    /// The path of a write ends in `.html`, the extension of a page, which takes a chart.
+    Page,
     /// The file holds a value of this type, where the read takes a table.
     NotTable(QualifiedName),
     /// The bytes do not begin with [`MAGIC`].
@@ -329,6 +331,7 @@ impl R8dError {
             R8dError::Cell(c) => c.code,
             R8dError::HostOnly(_) => "r8d_host_only",
             R8dError::TableFile(_) => "r8d_table_file",
+            R8dError::Page => "r8d_page",
             R8dError::NotTable(_) => "r8d_not_table",
             R8dError::Build(code, _) => code,
             R8dError::Compiled(..) => "compiled_error",
@@ -355,6 +358,10 @@ impl R8dError {
                     "`file` must name an R8 data file, such as `{stem}.r8d`, not the {format} file {file}."
                 )
             }
+            R8dError::Page => format!(
+                "`file` must name an R8 data file, such as `{}`, not the page {file}, which takes a chart.",
+                named_page(file)
+            ),
             R8dError::NotTable(q) => format!("{file} must hold a table, not a value of `{q}`."),
             R8dError::Magic => format!(
                 "{file} is not an R8 data file: its first bytes are not those of a `.r8d` file."
@@ -459,6 +466,12 @@ fn named_table(file: &str) -> Option<(&'static str, &str)> {
     crate::file::table_format(file.trim_matches('`'))
 }
 
+/// The name of the `.r8d` file in place of the page that a host names as `file`, in backticks.
+fn named_page(file: &str) -> String {
+    let stem = crate::file::page_stem(file.trim_matches('`')).filter(|s| !s.is_empty());
+    format!("{}.r8d", stem.unwrap_or("x"))
+}
+
 impl<'a> FileRefused<'a> {
     /// `error -> FileRefused`: the refusal by `error` of a file that the call
     /// gives as its bytes, without a name, whose subject is "the file".
@@ -485,6 +498,13 @@ impl<'a> FileRefused<'a> {
     fn of_table_file(&self) -> Option<Vec<crate::diagnostic::Suggestion>> {
         use crate::diagnostic::Suggestion;
         use crate::diagnostic::call::{CallExpr, call, reference};
+        let own = |name: String| {
+            let of = [("x", reference("x")), ("file", CallExpr::from(name))];
+            Suggestion::call(call("R8::write", &of), "writes an R8 data file")
+        };
+        if let R8dError::Page = self.error {
+            return Some(vec![own(named_page(&self.file))]);
+        }
         let (format, stem) = named_table(&self.file)?;
         let file = ("file", CallExpr::from(self.file.trim_matches('`')));
         let is_table = match self.error {
@@ -499,11 +519,7 @@ impl<'a> FileRefused<'a> {
             _ => return None,
         };
         let x = ("x", reference("x"));
-        let own = ("file", CallExpr::from(format!("{stem}.r8d")));
-        let own = Suggestion::call(
-            call("R8::write", &[x.clone(), own]),
-            "writes an R8 data file",
-        );
+        let own = own(format!("{stem}.r8d"));
         let table = call("R8::write_table", &[x, file]);
         let table = Suggestion::call(table, format!("writes a {format} file"));
         Some(match is_table {
@@ -1625,6 +1641,13 @@ mod tests {
             d.headline,
             "`file` must name an R8 data file, such as `a/v.r8d`, not the CSV file `a/v.csv.gz`."
         );
+        let d = record(&R8dError::Page, "`a/v.HTML`", false);
+        assert_eq!((d.code.as_str(), d.kind), ("r8d_page", Kind::File));
+        assert_eq!(
+            d.headline,
+            "`file` must name an R8 data file, such as `a/v.r8d`, not the page `a/v.HTML`, which takes a chart."
+        );
+        assert_eq!(calls(&R8dError::Page, "`a/v.HTML`").len(), 1);
         // A code carried from the value's problem takes its entry's kind, and
         // the headline names the file.
         let zone = R8dError::Zone("`at`".into(), "Mars/Base".into());

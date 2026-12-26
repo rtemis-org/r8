@@ -90,7 +90,7 @@ pub(crate) fn write(a: &Arguments) -> Made {
 
 /// Whether `file` names a page, which takes a chart.
 pub(crate) fn is_page(file: &str) -> bool {
-    file.to_ascii_lowercase().ends_with(".html")
+    rtemis_r8::file::page_stem(file).is_some()
 }
 
 /// The path of the page `file`, which draws `chart`.

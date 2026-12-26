@@ -40,7 +40,8 @@
 #' system refuses, such as one into a directory that does not exist, is
 #' refused with `file_not_written` and the file system's reason. A `file` whose
 #' name ends in `.csv`, `.tsv`, or `.parquet`, also before `.gz`, is refused with
-#' `r8d_table_file`: [r8write_table()] writes these. The write
+#' `r8d_table_file`: [r8write_table()] writes these. A name that ends in `.html`,
+#' that of a page, is refused with `r8d_page`. The write
 #' states the file as the call gave it, the rows and the columns of a table or
 #' the type of another value, the format, and the size, such as `Wrote 150 rows
 #' x 5 columns to data/visits.r8d (r8d, 7.07 KiB).`

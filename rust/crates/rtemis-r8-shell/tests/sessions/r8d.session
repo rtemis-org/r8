@@ -49,6 +49,11 @@ r8> write(labs, "labs.csv")
                 ^^^^^^^^^^
   Suggestion: write_table(labs, file = "labs.csv") writes a CSV file;
               write(labs, file = "labs.r8d") writes an R8 data file
+r8> labs |> write("labs.html")
+`file` must name an R8 data file, such as `labs.r8d`, not the page `labs.html`, which takes a chart. [r8d_page]
+    labs |> write("labs.html")
+                  ^^^^^^^^^^^
+  Suggestion: write(labs, file = "labs.r8d") writes an R8 data file
 r8> labs |> filter(crp > 10) |> write("high.csv.gz")
 1 of 8 rows was left out because `crp` is missing in it.
   Suggestion: keep it with the condition `crp > 10 || is_missing(crp)`;

@@ -14,7 +14,7 @@ use super::{
 use crate::access::{
     Access, Dimnames, Form as HostForm, HostZone, MISSING_CODE, Storage, Unnamed, column_type,
 };
-use crate::file::{Replacement, WriteError, table_format};
+use crate::file::{Replacement, WriteError, page_stem, table_format};
 use crate::ir::{Column as ColumnDecl, FieldDef, FieldType, TypeDef};
 use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::QualifiedName;
@@ -357,7 +357,8 @@ pub fn write<'a, A: Access<'a>, S: Write>(
 /// ([`crate::file::Replacement`]). A file at `path` is refused without
 /// `overwrite` ([`R8dError::Exists`]), and replaced with it. A path that ends in
 /// the extension of a table file, `.csv`, `.tsv`, or `.parquet`, also before `.gz`,
-/// is refused ([`R8dError::TableFile`]); any other is written. A write that the
+/// is refused ([`R8dError::TableFile`]), and so is one that ends in `.html`
+/// ([`R8dError::Page`]); any other is written. A write that the
 /// file system refuses, at the path, at the bytes, or at the place, is
 /// [`R8dError::NotWritten`], the code `file_not_written` of every writer. A
 /// write that fails, or that a host ends by unwinding ([`crate::progress`]),
@@ -372,6 +373,9 @@ pub fn write_file<'a, A: Access<'a>>(
     if table_format(&path.to_string_lossy()).is_some() {
         let is_table = matches!(lookup.find(q), Some(TypeDef::Table(_)));
         return Err(R8dError::TableFile(is_table));
+    }
+    if page_stem(&path.to_string_lossy()).is_some() {
+        return Err(R8dError::Page);
     }
     let (file, new) = Replacement::open(path, overwrite)?;
     let written = write(file, v, q, lookup).map_err(|e| match e {
