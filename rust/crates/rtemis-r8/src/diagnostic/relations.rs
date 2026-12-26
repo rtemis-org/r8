@@ -2167,6 +2167,14 @@ pub enum Operation {
         /// The rows that `i` names.
         rows: u64,
     },
+    /// Cells for the column [`OperationRefused::name`] in a call of the core, whose
+    /// number is neither one nor that of the rows (`cells_value_length`).
+    CellsOfColumn {
+        /// The cells given.
+        cells: u64,
+        /// The rows of the call.
+        rows: u64,
+    },
     /// A write (`$<-`, `[[<-`, `[<-`) of a column that the table lacks.
     ColumnAddedByWrite,
     /// A write of `NULL` for a column that the table has.
@@ -2368,7 +2376,9 @@ impl Condition for OperationRefused {
             Operation::StackOfTable => "stack_of_table",
             Operation::UnstackOfTable => "unstack_of_table",
             Operation::CellsSetOfTable => "cells_set_of_table",
-            Operation::CellsValueLength { .. } => "cells_value_length",
+            Operation::CellsValueLength { .. } | Operation::CellsOfColumn { .. } => {
+                "cells_value_length"
+            }
             Operation::ColumnAddedByWrite => "column_added_by_write",
             Operation::ColumnRemovedByWrite => "column_removed_by_write",
             Operation::DropOfTable => "drop_of_table",
@@ -2426,6 +2436,19 @@ impl Condition for OperationRefused {
                 crate::message::pluralize(values, "value", "values"),
                 s.name("i"),
                 crate::message::pluralize(rows, "row", "rows"),
+            ),
+            Operation::CellsOfColumn { cells, rows } => format!(
+                "The column {} must be given one cell{}, not {}.",
+                s.name(self.name.as_deref().unwrap_or_default()),
+                match rows {
+                    0 | 1 => String::new(),
+                    n => format!(
+                        ", or one for each of the {} positions in {}",
+                        crate::message::group_digits(n),
+                        s.name("rows")
+                    ),
+                },
+                crate::message::pluralize(cells, "cell", "cells"),
             ),
             Operation::ColumnAddedByWrite => format!(
                 "A write replaces the cells of a column of the table, and {} is none of its columns.",
@@ -2561,6 +2584,10 @@ impl Condition for OperationRefused {
             Operation::CellsValueLength { .. } => vec![Suggestion::words(
                 "give one value for every row, or one value for each row that `i` names",
             )],
+            Operation::CellsOfColumn { .. } => vec![Suggestion::words(format!(
+                "give one cell for every row, or one cell for each position in {}",
+                s.name("rows")
+            ))],
             Operation::ColumnAddedByWrite => {
                 let name = self.name.as_deref().unwrap_or("name");
                 one(

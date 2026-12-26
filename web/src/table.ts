@@ -241,23 +241,15 @@ export class Table {
     columns: Record<string, ColumnArray>,
   ): Promise<Table> {
     const at = Array.from(rows);
-    const wrong = at.find((row) => !Number.isSafeInteger(row) || row < 0 || row >= this.rows);
+    // The module takes a row as 32 bits, and the core refuses one that the table lacks.
+    const wrong = at.find((row) => !Number.isInteger(row) || row < 0 || row > 0xffffffff);
     if (wrong !== undefined) {
-      const [last, count] = [this.rows - 1, this.rows].map((n) => n.toLocaleString("en-US"));
       throw new RangeError(
-        this.rows === 0
-          ? `The table has no rows, so \`writeCells()\` cannot write into its row ${wrong}.`
-          : `Each row of \`writeCells()\` must be a whole number from 0 to ${last}, since the table has ${count} rows, not ${wrong}.`,
+        `Each row of \`writeCells()\` must be a whole number from 0 to 4,294,967,295, not ${wrong}.`,
       );
     }
     const arrays = Object.entries(columns).map(([name, array]) => ({ ...array, name }));
-    for (const { name, length, unit, description, sensitive } of arrays) {
-      if (length !== 1 && length !== at.length) {
-        const count = at.length.toLocaleString("en-US");
-        throw new RangeError(
-          `The cells of the column \`${name}\` must be one, or one for each row of the call, which has ${count}, not ${length}.`,
-        );
-      }
+    for (const { name, unit, description, sensitive } of arrays) {
       const stated = Object.entries({ unit, description, sensitive }).find(([, fact]) => fact);
       if (!stated) continue;
       throw new TypeError(

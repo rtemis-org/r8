@@ -528,8 +528,22 @@ fn cells_are_written_into_the_rows_of_the_table_that_the_page_sees() {
         let from = if i == 8 || i == 2 { 0 } else { i };
         assert_eq!(after[0][i], before[0][from]);
     }
-    for (rows, column) in [(json!([9]), &one), (json!([0, 1]), &columns[0])] {
-        assert!(!refusal(&write(&mut host, rows, column).to_string()).is_empty());
+    let refused = [
+        (
+            json!([9]),
+            &one,
+            "from 0 to 8, not 9, since the table has 9 rows",
+        ),
+        (
+            json!([0, 1]),
+            &columns[0],
+            "each of the 2 positions in `rows`",
+        ),
+    ];
+    for (rows, column, says) in refused {
+        let document = write(&mut host, rows, column).to_string();
+        assert!(!refusal(&document).is_empty());
+        assert!(document.contains(says), "{document}");
     }
 }
 

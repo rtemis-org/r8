@@ -357,6 +357,9 @@ def test_a_negative_row_counts_from_the_end() -> None:
     with pytest.raises(R8Error, match="asks for row -5") as e:
         t.index([0, -5], ["id"])
     assert e.value.code == "index_out_of_range"
+    with pytest.raises(R8Error, match="asks for row 4; the table has 4 rows") as e:
+        t.take([0, 4])
+    assert "whole positions from 0 to 3, or from -4 to -1" in str(e.value)
 
 
 def test_a_raven_that_an_operation_gives_takes_another() -> None:

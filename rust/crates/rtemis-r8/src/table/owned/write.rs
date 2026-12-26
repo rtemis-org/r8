@@ -57,16 +57,16 @@ impl Table {
             .collect();
         let assigned = self.described(&given, AssignCall::WriteCells { rows })?;
         let other = |c: &&(&str, &OwnedColumn)| c.1.len() != 1 && c.1.len() != rows.len();
-        if let Some((_, c)) = cells.iter().find(other) {
-            let operation = Operation::CellsValueLength {
-                values: c.len() as u64,
+        if let Some((name, c)) = cells.iter().find(other) {
+            let operation = Operation::CellsOfColumn {
+                cells: c.len() as u64,
                 rows: rows.len() as u64,
             };
             return Err(TableError::Write(Box::new(WriteRefusal::Operation(
                 OperationRefused {
                     operation,
                     what: None,
-                    name: None,
+                    name: Some(name.to_string()),
                 },
             ))));
         }
