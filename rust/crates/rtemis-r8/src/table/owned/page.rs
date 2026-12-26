@@ -179,6 +179,12 @@ pub enum Cells {
     },
 }
 
+/// The range `r` cut to `len` places.
+fn within(r: Range<usize>, len: usize) -> Range<usize> {
+    let start = r.start.min(len);
+    start..r.end.clamp(start, len)
+}
+
 impl Table {
     /// `(table, rows, columns, options) -> page`: the cells of `rows` and `columns`,
     /// positions from 0, as the print of the table writes them, with what the print
@@ -194,18 +200,63 @@ impl Table {
         options: &PageOptions,
     ) -> TablePage {
         let (n, k) = (self.rows(), self.columns().len());
-        let within = |r: Range<usize>, len: usize| {
-            let start = r.start.min(len);
-            start..r.end.clamp(start, len)
-        };
-        let (rows, columns) = (within(rows, n), within(columns, k));
-        let layout = LayoutOptions::default()
-            .syntax(options.syntax)
-            .width(usize::MAX);
+        let rows = within(rows, n);
         let shown: Vec<usize> = rows.clone().collect();
         let counted = options.count_missing || (n as u64).saturating_mul(k as u64) <= COUNTED_CELLS;
         let plotted = (options.distributions && n > 0).then(|| plots::sampled(n));
-        let plotted = plotted.as_deref();
+        self.page_of(
+            n,
+            rows,
+            &shown,
+            columns,
+            counted,
+            plotted.as_deref(),
+            options,
+        )
+    }
+
+    /// `(table, positions, rows, columns, options) -> page`: a page of the table of the rows
+    /// at `positions`, from 0, as [`Table::page()`] gives one of [`Table::take()`]'s result:
+    /// `rows` counts from 0 among `positions`. Only the cells of the page are read, so that
+    /// no column states its missing cells or a plot.
+    ///
+    /// # Panics
+    ///
+    /// Panics where a position of the page lies outside the table.
+    pub fn page_at(
+        &self,
+        positions: &[u32],
+        rows: Range<usize>,
+        columns: Range<usize>,
+        options: &PageOptions,
+    ) -> TablePage {
+        let rows = within(rows, positions.len());
+        let shown: Vec<usize> = positions[rows.clone()]
+            .iter()
+            .map(|&r| r as usize)
+            .collect();
+        self.page_of(positions.len(), rows, &shown, columns, false, None, options)
+    }
+
+    /// The page of the rows `shown` of the table, which stand at `rows` among the `n` that
+    /// the page states. Its columns count their missing cells where `counted`, and plot the
+    /// rows `plotted`.
+    #[allow(clippy::too_many_arguments)]
+    fn page_of(
+        &self,
+        n: usize,
+        rows: Range<usize>,
+        shown: &[usize],
+        columns: Range<usize>,
+        counted: bool,
+        plotted: Option<&[usize]>,
+        options: &PageOptions,
+    ) -> TablePage {
+        let k = self.columns().len();
+        let columns = within(columns, k);
+        let layout = LayoutOptions::default()
+            .syntax(options.syntax)
+            .width(usize::MAX);
         let mut rules = Vec::new();
         rule_lines(&mut rules, self.metadata().rules(), &layout, SHOWN_RULES);
         TablePage {
@@ -217,7 +268,7 @@ impl Table {
             first_column: columns.start,
             page: columns
                 .enumerate()
-                .map(|(nth, i)| self.page_column(nth, i, &shown, counted, plotted, options))
+                .map(|(nth, i)| self.page_column(nth, i, shown, counted, plotted, options))
                 .collect(),
             missing_word: Words::of(options.syntax).missing,
             rules,

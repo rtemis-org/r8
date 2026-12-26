@@ -7,6 +7,13 @@ addToLibrary({
     Module["send"](UTF8ToString(text, length));
   },
   r8_web_send__deps: ["$UTF8ToString"],
+  // Takes `length` bytes, which stand at `at` among the `total` bytes of the arrays of a
+  // call. The page's `take()` copies them: a later call can move the module's memory.
+  r8_web_take: function (bytes, length, at, total) {
+    // A place past 2 GB arrives as a negative number.
+    var from = bytes >>> 0;
+    Module["take"](HEAPU8.subarray(from, from + (length >>> 0)), at >>> 0, total >>> 0);
+  },
   // Whether the page asks to stop the statement that runs, which clears the question.
   // `stop` is an Int32Array over shared memory, which another thread sets to 1.
   r8_web_stop_asked: function () {

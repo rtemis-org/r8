@@ -1,0 +1,180 @@
+//! The documents of the typed functions over tables, by which the script of a page asks for
+//! a table, a condition, or aggregates as values, and reads the answer.
+
+use std::ops::Range;
+
+use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::diagnostic::tables::expression_problems;
+use rtemis_r8::ir::Logic;
+use rtemis_r8::metadata::ColumnKind;
+use rtemis_r8::problem::R8Syntax;
+use rtemis_r8::rules::read;
+use rtemis_r8::semi_structured::untyped;
+use rtemis_r8::tree::Tree;
+use serde_json::{Value as Json, json};
+
+use super::{column_members, message, of_kind};
+use crate::{Table, column_summaries};
+
+/// A file that a page asks for, and its descriptor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileAsked {
+    /// The path of the file.
+    pub file: String,
+    /// The path of its descriptor, `None` for the one beside the file.
+    pub descriptor: Option<String>,
+}
+
+/// The aggregates of a summary: each its name and its expression, and the columns that
+/// group the rows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SummaryAsked {
+    /// The aggregates, in order.
+    pub aggregates: Vec<(String, Logic)>,
+    /// The columns that group the rows.
+    pub by: Vec<String>,
+}
+
+/// The cells of a column in the bytes that go to a page beside the document. Each range
+/// counts the bytes from the first one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ArrayPlace<'a> {
+    /// The column's name.
+    pub name: &'a str,
+    /// The kind of its cells.
+    pub kind: ColumnKind,
+    /// The values: numbers, the codes of a factor, or the bytes of texts.
+    pub values: Range<usize>,
+    /// The offsets of texts.
+    pub offsets: Option<Range<usize>>,
+    /// The bitmap of the cells that hold a value, `None` where no cell is missing.
+    pub valid: Option<Range<usize>>,
+    /// The levels of a factor.
+    pub levels: Option<&'a [Box<str>]>,
+    /// The zone of a date-time, `None` for an unset one and for another kind.
+    pub zone: Option<&'a str>,
+}
+
+/// The members of `asked`, which the script of the page writes; `null` for another text.
+fn members(asked: &str) -> Json {
+    serde_json::from_str(asked).unwrap_or_default()
+}
+
+fn texts(of: &Json) -> Vec<String> {
+    let texts = of.as_array().into_iter().flatten();
+    texts
+        .filter_map(|t| Some(t.as_str()?.to_string()))
+        .collect()
+}
+
+/// The expression `of`, which computes the column `name`, or chooses rows without one.
+fn expression(of: &Json, name: Option<&str>) -> Result<Logic, Box<Diagnostic>> {
+    let tree = untyped(of).unwrap_or(Tree::Null);
+    read(&tree, "").map_err(|errors| {
+        Box::new(expression_problems(
+            &[(name.map(str::to_string), errors)],
+            &R8Syntax,
+        ))
+    })
+}
+
+/// `{"file", "descriptor"} -> file`.
+pub fn file_asked(asked: &str) -> FileAsked {
+    let of = members(asked);
+    let text = |name: &str| of[name].as_str().map(str::to_string);
+    FileAsked {
+        file: text("file").unwrap_or_default(),
+        descriptor: text("descriptor"),
+    }
+}
+
+/// `expression -> condition`, or the refusal of what is no expression.
+pub fn condition_asked(asked: &str) -> Result<Logic, Box<Diagnostic>> {
+    expression(&members(asked), None)
+}
+
+/// `{"aggregates": [[name, expression], ...], "by": [name, ...]} -> summary`, or the refusal
+/// of what is no expression.
+pub fn summary_asked(asked: &str) -> Result<SummaryAsked, Box<Diagnostic>> {
+    let of = members(asked);
+    let aggregate = |a: &Json| -> Result<(String, Logic), Box<Diagnostic>> {
+        let name = a[0].as_str().unwrap_or_default();
+        Ok((name.to_string(), expression(&a[1], Some(name))?))
+    };
+    let aggregates = of["aggregates"].as_array().into_iter().flatten();
+    Ok(SummaryAsked {
+        aggregates: aggregates.map(aggregate).collect::<Result<_, _>>()?,
+        by: texts(&of["by"]),
+    })
+}
+
+/// `[name, ...] -> names`.
+pub fn names_asked(asked: &str) -> Vec<String> {
+    texts(&members(asked))
+}
+
+/// `refusal -> document`: an error that belongs to no text.
+pub fn refusal_json(refusal: &Diagnostic) -> String {
+    message("error", refusal).to_string()
+}
+
+/// `(number, rows, columns, messages) -> document`: the table that the host keeps under
+/// `number`, and what the call that made it states beside it.
+pub fn table_json(number: usize, rows: usize, columns: usize, messages: &[Diagnostic]) -> String {
+    let messages: Json = messages.iter().map(|m| message("message", m)).collect();
+    let members = json!({
+        "table": number,
+        "rows": rows,
+        "columns": columns,
+        "messages": messages,
+    });
+    of_kind("table_made", members)
+}
+
+/// `(table, from, count) -> document`: at most `count` columns of the table from the position
+/// `from`, without a cell of them, each with whether it is sensitive.
+pub fn table_columns_json(table: &Table, from: usize, count: usize) -> String {
+    let sensitive = table.sensitive_columns();
+    let column = |c: &crate::ColumnSummary| {
+        let mut of = column_members(c);
+        of["is_sensitive"] = json!(sensitive.iter().any(|(name, _)| *name == c.name));
+        of
+    };
+    let columns: Json = column_summaries(table, from, count)
+        .iter()
+        .map(column)
+        .collect();
+    let count = table.columns().len();
+    of_kind("columns", json!({"count": count, "columns": columns}))
+}
+
+/// `(rows, columns) -> document`: where the cells of each column stand in the bytes beside
+/// the document.
+pub fn arrays_json(rows: usize, columns: &[ArrayPlace]) -> String {
+    let range = |r: &Range<usize>| json!([r.start, r.end]);
+    let column = |c: &ArrayPlace| {
+        let mut of = json!({
+            "name": c.name,
+            "kind": match c.kind {
+                // The base type is named after R's class.
+                ColumnKind::DateTime => "datetime",
+                kind => kind.base_type(),
+            },
+            "values": range(&c.values),
+            "valid": c.valid.as_ref().map(range),
+        });
+        if let Some(offsets) = &c.offsets {
+            of["offsets"] = range(offsets);
+        }
+        if let ColumnKind::Factor { ordered } = c.kind {
+            of["levels"] = json!(c.levels);
+            of["is_ordered"] = json!(ordered);
+        }
+        if c.kind == ColumnKind::DateTime {
+            of["zone"] = json!(c.zone);
+        }
+        of
+    };
+    let columns: Json = columns.iter().map(column).collect();
+    of_kind("arrays", json!({"rows": rows, "columns": columns}))
+}
