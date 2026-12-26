@@ -56,6 +56,7 @@ At the prompt:
   :log       lists the statements that ran
   :save      writes them to a file, such as `:save clean.r8`
   :run       runs the statements of a file and takes the names that it binds
+  :title     gives the session a title, such as `:title Cleaning of the labs`
   :reset     removes every value and starts the session over
   :quit      ends r8, as Ctrl-D does
   Ctrl-C     clears the line, or stops the statement that runs

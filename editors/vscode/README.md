@@ -77,6 +77,8 @@ r8 starts in a trusted workspace alone. In any other one, its scripts have no co
 
 Statements run in a terminal named "r8", where their names stay for the statements after them. A line that is half typed there is cleared. While another program runs in that terminal, such as `less` after `;`, it reads what is sent.
 
+`:title Cleaning of the labs` in the terminal names it "r8: Cleaning of the labs", and `:save clean.r8` writes the title as the first line of the file. `:reset` removes every value and starts the session over, without its title.
+
 After a statement or a cell runs, the cursor goes to the next one. After the last one it goes to an empty line at the end of the script, which is added where there is none.
 
 A cell begins at a comment `# %%`, or `# %% Read the data`, and a section at `# Read the data ----`. Both end at the next mark. Over the line of a cell stand the buttons Run Cell, and Run Above, which runs everything before the cell; VS Code's setting `editor.codeLens` hides them.

@@ -51,6 +51,12 @@ struct Script {
     moved: usize,
 }
 
+/// `title -> text`: what stands above the first cell of a script with this title, a comment
+/// on its first line.
+fn head(title: &str) -> String {
+    format!("# {title}\n\n")
+}
+
 impl Log {
     /// The statements as the command `:log` prints them: each after its number, from 1,
     /// and before the numbers of those that it reads. An empty log gives a sentence that
@@ -247,7 +253,10 @@ impl Session {
             })?,
         };
         let now = std::env::current_dir().unwrap_or_default();
-        let script = log.script(&positions, &now)?;
+        let mut script = log.script(&positions, &now)?;
+        script
+            .text
+            .insert_str(0, &self.title().map_or_else(String::new, head));
         let place = place_of(&*expanded(&file));
         let is_ours = match self.saved.is_as_written(&place) {
             _ if place.symlink_metadata().is_err() => false,
@@ -486,7 +495,8 @@ impl Session {
 }
 
 /// Whether `text`, a script that ran, has a comment outside its statements that is no
-/// cell mark, which `:save` writes itself.
+/// cell mark, which `:save` writes itself. A comment on the first line is the title of the
+/// file, and none of them.
 fn has_comments(text: &str) -> bool {
     let Ok(script) = parse(text) else {
         return false;
@@ -498,7 +508,8 @@ fn has_comments(text: &str) -> bool {
         start = s.span().end as usize;
     }
     between.push(&text[start..]);
-    let mut lines = between.iter().flat_map(|t| t.lines()).map(str::trim);
+    let lines = between.iter().flat_map(|t| t.lines()).map(str::trim);
+    let mut lines = lines.skip(usize::from(text.starts_with('#')));
     lines.any(|l| l.starts_with('#') && !l.starts_with("# %%"))
 }
 
@@ -615,6 +626,37 @@ mod tests {
         run(&mut session, "b = 2");
         session.save(&other, 0).expect("a file");
         assert!(session.reset(true).is_ok());
+    }
+
+    /// A run of the file reads the title as no comment that is left out, and gives the
+    /// session none.
+    #[test]
+    fn a_title_is_the_first_line_of_a_saved_file() {
+        let place = Directory::new("title");
+        let mut session = Session::new();
+        assert!(
+            session
+                .set_title("")
+                .starts_with("The session has no title.")
+        );
+        let told = "The title of the session is `Labs, \"clean\"`.";
+        assert_eq!(session.set_title("%% Labs,\u{1b}\n \"clean\" "), told);
+        assert_eq!(session.set_title(""), told);
+        run(&mut session, "a = 1\nb = 2");
+        for (name, of) in [("all.r8", ""), ("b.r8", "b")] {
+            let file = place.file(name);
+            session.save(&format!("{file} {of}"), 0).expect("a file");
+            let text = std::fs::read_to_string(&file).expect("the file");
+            assert!(text.starts_with("# Labs, \"clean\"\n\n# %% "), "{text}");
+            assert_eq!(rtemis_r8_lang::format(&text).as_deref(), Ok(&*text));
+            let mut other = Session::new();
+            other
+                .run_file(&file, &mut Transcript::default())
+                .expect("a run");
+            assert_eq!(other.title(), None);
+            let told = other.save(&place.file(&format!("again-{name}")), 0);
+            assert!(!told.expect("a file").contains("comments"));
+        }
     }
 
     /// The file of a name holds what makes its value, and gives the same value.

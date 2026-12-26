@@ -66,6 +66,8 @@ pub struct Channel {
     /// The messages of the statement, as the prompt words them.
     messages: Vec<String>,
     held: Held,
+    /// The title that the terminal's tab has.
+    title: Option<String>,
     /// The charts of a prompt without an editor.
     pages: Pages,
 }
@@ -172,6 +174,7 @@ impl Channel {
             line: String::new(),
             messages: Vec::new(),
             held,
+            title: None,
             pages: Pages::default(),
         }
     }
@@ -220,6 +223,18 @@ impl Channel {
     pub fn reset(&mut self) {
         let input = self.input;
         self.send("r8/reset", || json!({"input": input}));
+    }
+
+    /// Asks the editor to give the terminal's tab the title of the session, or its own name
+    /// again for `None`, and tells whether that changes the tab.
+    pub fn title(&mut self, title: Option<&str>) -> bool {
+        if self.title.as_deref() == title {
+            return false;
+        }
+        self.title = title.map(str::to_string);
+        let input = self.input;
+        self.send("r8/title", || json!({"input": input, "title": title}));
+        true
     }
 
     /// Whether an editor takes the messages.
@@ -1415,6 +1430,15 @@ mod tests {
         {
             seen.push(next(&mut told));
         }
+        for text in [":title The labs", ":title", ":reset", ":reset"] {
+            editor.enter(text);
+        }
+        let mut titles = Vec::new();
+        while titles.last() != Some(&Json::Null) {
+            let (method, message) = next(&mut told);
+            titles.extend((method == "r8/title").then(|| message["title"].clone()));
+        }
+        assert_eq!(titles, [json!("The labs"), Json::Null]);
         let resets: Vec<_> = seen.iter().filter(|(m, _)| m == "r8/reset").collect();
         assert_eq!(resets.len(), 1);
         assert_eq!(resets[0].1["input"], 4);

@@ -110,6 +110,8 @@ pub struct Session {
     /// Whether the header of a table that the prompt prints holds a plot of each column
     /// ([`Session::plots()`]).
     plots: bool,
+    /// The title of the session, which `:save` writes into a file.
+    title: Option<Box<str>>,
     /// Whether the last input was a `:reset` that the session refused.
     pub(crate) is_reset_refused: bool,
 }
@@ -136,6 +138,7 @@ impl Session {
             removed: Vec::new(),
             is_of_file: false,
             plots: false,
+            title: None,
             is_reset_refused: false,
         }
     }
@@ -165,6 +168,30 @@ impl Session {
             false => "Tables print without plots.",
         };
         Ok(message.to_string())
+    }
+
+    /// The title that the command `:title` gave the session.
+    pub fn title(&self) -> Option<&str> {
+        self.title.as_deref()
+    }
+
+    /// `title -> message`: the command `:title`, which an empty title asks. A control
+    /// character, a line break among them, is a space of the title, since a terminal would
+    /// act on it. A `%` before the first word is left out: `# %%` begins a cell of a script.
+    pub fn set_title(&mut self, title: &str) -> String {
+        let words = title.split(|c: char| c.is_whitespace() || c.is_control());
+        let words: Vec<_> = words.filter(|w| !w.is_empty()).collect();
+        let title = words.join(" ");
+        let title = title.trim_start_matches(['%', ' ']);
+        if !title.is_empty() {
+            self.title = Some(title.into());
+        }
+        match self.title() {
+            Some(title) => format!("The title of the session is `{title}`."),
+            None => "The session has no title.\n  Suggestion: give it one, such as \
+                     `:title Cleaning of the labs`"
+                .to_string(),
+        }
     }
 
     /// A session that holds no value and runs the text of one file. Its messages name

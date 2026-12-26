@@ -10,13 +10,14 @@ use crate::session::SYNTAX;
 use crate::{FunctionHelp, HelpText, Session};
 
 /// The commands that begin with `:`.
-const COMMANDS: [&str; 9] = [
+const COMMANDS: [&str; 10] = [
     ":help",
     ":values",
     ":view",
     ":log",
     ":save",
     ":run",
+    ":title",
     ":reset",
     ":distributions",
     ":quit",
@@ -49,6 +50,9 @@ pub enum Command<'a> {
     Save(&'a str),
     /// `:run clean.r8`: runs the statements of a file.
     Run(&'a str),
+    /// `:title Cleaning of the labs`: the title of the session, which [`Session::set_title()`]
+    /// reads.
+    Title(&'a str),
     /// `:reset`: starts the session over, by [`Session::reset()`].
     Reset,
     /// `:distributions on`: whether the header of a printed table holds a plot of each
@@ -85,6 +89,7 @@ impl<'a> Command<'a> {
             ":save" => Command::Save(arguments),
             ":run" => Command::Run(arguments),
             ":distributions" => Command::Distributions(arguments),
+            ":title" => Command::Title(arguments),
             ":values" if arguments.is_empty() => Command::Values,
             ":log" if arguments.is_empty() => Command::Log,
             ":reset" if arguments.is_empty() => Command::Reset,
@@ -147,6 +152,7 @@ impl Command<'_> {
             Command::Log => ":log",
             Command::Save(_) => ":save",
             Command::Run(_) => ":run",
+            Command::Title(_) => ":title",
             Command::Distributions(_) => ":distributions",
             Command::Quit => ":quit",
             Command::Unknown(text) => text,
@@ -167,8 +173,9 @@ fn unknown(text: &str) -> String {
     let near = command(name).or_else(|| nearest(name, COMMANDS));
     let suggestion = match near {
         Some(":quit") => leaving(false).text(SYNTAX),
-        // The topic, the table, the name of the file, or the state stands after these.
-        Some(near @ (":help" | ":run" | ":save" | ":view" | ":distributions")) => {
+        // The topic, the table, the name of the file, the title, or the state stands after
+        // these.
+        Some(near @ (":help" | ":run" | ":save" | ":title" | ":view" | ":distributions")) => {
             format!("write `{}`", text.replacen(name, near, 1))
         }
         Some(near) => format!("write `{near}`"),
@@ -223,6 +230,8 @@ mod tests {
             (":log 2", Some(Command::Unknown(":log 2"))),
             (":save", Some(Command::Save(""))),
             (":save a.r8 high", Some(Command::Save("a.r8 high"))),
+            (":title", Some(Command::Title(""))),
+            (":title The labs", Some(Command::Title("The labs"))),
             (":reset", Some(Command::Reset)),
             (":reset a", Some(Command::Unknown(":reset a"))),
             (":run", Some(Command::Run(""))),
@@ -259,6 +268,7 @@ mod tests {
             (":distribution on", "write `:distributions on`"),
             (":source clean.r8", "write `:run clean.r8`"),
             (":restart", "write `:reset`"),
+            (":tilte The labs", "write `:title The labs`"),
             (":veiw labs", "write `:view labs`"),
             (
                 ":values a",
@@ -266,7 +276,7 @@ mod tests {
             ),
             (
                 ":plot",
-                "write `:help`, `:values`, `:view`, `:log`, `:save`, `:run`, `:reset`, `:distributions`, or `:quit`",
+                "write `:help`, `:values`, `:view`, `:log`, `:save`, `:run`, `:title`, `:reset`, `:distributions`, or `:quit`",
             ),
         ] {
             let command = Command::of(text).expect(text);

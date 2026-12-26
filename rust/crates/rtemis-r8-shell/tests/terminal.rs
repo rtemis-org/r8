@@ -404,6 +404,25 @@ fn a_saved_file_reads_from_the_directory_at_the_time() {
     std::fs::remove_dir_all(&directory).expect("the directory");
 }
 
+/// The tab of a terminal has the title of the session until r8 ends, and a dumb one gets
+/// no sequence.
+#[test]
+fn a_title_stands_in_the_tab_until_r8_ends() {
+    let mut screen = Screen::of("xterm", "-q", &std::env::temp_dir(), 100);
+    screen.wait_for("r8> ");
+    screen.press(":title The labs\r");
+    screen.wait_for("\u{1b}]2;r8: The labs\u{7}");
+    screen.wait_for("r8> ");
+    screen.press(":quit\r");
+    screen.wait_for("\u{1b}]2;\u{7}");
+    let mut screen = Screen::of("dumb", "", &std::env::temp_dir(), 100);
+    screen.wait_for("r8> ");
+    screen.press(":title The labs\r");
+    assert!(!screen.wait_for("is `The labs`.").contains("]2;"));
+    let shown = screen.wait_for("r8> ");
+    assert!(!shown.contains("]2;"), "{shown}");
+}
+
 /// `?` at an empty line asks for one topic of help, at a mark of its own. Enter shows
 /// the help and goes back, and Backspace and Ctrl-C go back without it.
 #[test]

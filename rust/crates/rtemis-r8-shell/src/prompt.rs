@@ -40,13 +40,14 @@ const SHELL: &str = "shell> ";
 /// What stands before a question for help.
 const HELP: &str = "help> ";
 /// The commands of the prompt, each with what it does.
-const COMMANDS: [(&str, &str); 9] = [
+const COMMANDS: [(&str, &str); 10] = [
     (":help", "explains the functions"),
     (":values", "lists the names and their values"),
     (":view", "shows a table in a tab of VS Code"),
     (":log", "lists the statements that ran"),
     (":save", "writes the statements to a file"),
     (":run", "runs the statements of a file"),
+    (":title", "gives the session a title"),
     (":reset", "removes every value and starts over"),
     (":distributions", "plots each column in a table's header"),
     (":quit", "ends r8"),
@@ -226,6 +227,8 @@ pub fn prompt(quiet: bool) {
     } else if let Err(e) = read_edited(&mut channel) {
         print_message(format_args!("r8 could not read the terminal: {e}"));
     }
+    // The terminal goes back to the title that it gives itself.
+    show_title(&mut channel, None);
     channel.close();
 }
 
@@ -436,10 +439,15 @@ fn answer(session: &mut Session, system: &mut System, channel: &mut Channel, tex
             }
             channel.gained(session, ran);
         }
+        Some(Command::Title(title)) => {
+            print_message(session.set_title(title));
+            show_title(channel, session.title());
+        }
         Some(Command::Reset) => match session.reset(true) {
             Ok(message) => {
                 system.commands = 0;
                 channel.reset();
+                show_title(channel, None);
                 print_message(message);
             }
             Err(message) => print_message(message),
@@ -461,6 +469,21 @@ fn answer(session: &mut Session, system: &mut System, channel: &mut Channel, tex
                 channel.failed(text, &failure);
             }
         }
+    }
+}
+
+/// Gives the tab of the terminal the title of the session, by the editor that holds the
+/// terminal, or by the terminal's own sequence (OSC 2); `None` takes it away. The channel
+/// knows which title the tab has, so that no title is taken from a tab that got none. At
+/// `TERM=dumb`, and where the output is no terminal, nothing is written.
+fn show_title(channel: &mut Channel, title: Option<&str>) {
+    if !channel.title(title) || channel.is_open() {
+        return;
+    }
+    if io::stdout().is_terminal() && std::env::var_os("TERM").is_none_or(|t| t != "dumb") {
+        let title = title.map_or(String::new(), |t| format!("r8: {t}"));
+        let _ = write!(io::stdout(), "\x1b]2;{title}\x07");
+        let _ = io::stdout().flush();
     }
 }
 
@@ -1074,6 +1097,7 @@ mod tests {
                 ":log",
                 ":save",
                 ":run",
+                ":title",
                 ":reset",
                 ":distributions",
                 ":quit"
