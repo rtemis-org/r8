@@ -718,7 +718,8 @@ mod tests {
     /// number, and a column whose name is no identifier.
     fn at(text: &str) -> Vec<String> {
         let mut session = Session::new();
-        let place = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions/files");
+        let place =
+            crate::tests::path_text(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions/files"));
         let read = format!(
             "labs = read_table(\"{place}/labs.csv\")
              sites = read_table(\"{place}/sites.csv\") |> rename([\"beds\"], [\"n beds\"])
@@ -925,7 +926,7 @@ mod tests {
 
     #[test]
     fn a_path_takes_the_table_files_of_its_directory() {
-        let place = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions");
+        let place = crate::tests::path_text(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions"));
         let path = |p: &str| format!("\"{place}/{p}");
         assert_eq!(at(&format!("read_table({}‸", path("fi"))), [path("files/")]);
         assert_eq!(
@@ -1089,7 +1090,7 @@ mod tests {
         assert_eq!((found[0].at.start, found[0].at.end), (0, 6));
         assert_eq!(found[0].about, "reads a CSV, TSV, or Parquet file");
         // The closing quote that stands is a file's, and a directory leaves it.
-        let place = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions");
+        let place = crate::tests::path_text(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions"));
         for (typed, over) in [("files/si", 1), ("fi", 0)] {
             let text = format!("read_table(\"{place}/{typed}");
             let found = session.completions(&format!("{text}\")"), text.len());
@@ -1107,9 +1108,10 @@ mod tests {
         for file in ["labs.CSV", "labs.r8d"] {
             std::fs::write(place.join(file), "").expect("a file");
         }
-        let text = format!("read_table(\"{}/", place.display());
+        let typed = crate::tests::path_text(&place);
+        let text = format!("read_table(\"{typed}/");
         let found = Session::new().completions(&text, text.len());
-        let own = format!("read(\"{}/l", place.display());
+        let own = format!("read(\"{typed}/l");
         let own = Session::new().completions(&own, own.len());
         std::fs::remove_dir_all(&place).expect("the directory");
         let ends: Vec<&str> = found.iter().map(|c| &c.text[text.len() - 11..]).collect();
@@ -1121,7 +1123,10 @@ mod tests {
     #[test]
     fn a_column_states_its_type() {
         let mut session = Session::new();
-        let place = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions/files/labs.csv");
+        let place = crate::tests::path_text(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/sessions/files/labs.csv"
+        ));
         let read = format!("labs = read_table(\"{place}\")");
         assert!(session.run(&read, &mut Transcript::default()).is_ok());
         let text = "labs |> join(labs, by = [\"id\"], suffix_y = \"_y\") |> filter(v";

@@ -22,6 +22,48 @@ use crate::{
     message_text,
 };
 
+/// The path `path` as a statement takes it on every system: a string of r8 reads a `\`,
+/// which stands between the folders of a path of Windows, as an escape.
+pub(crate) fn path_text(path: impl AsRef<Path>) -> String {
+    let path = path.as_ref().to_str().expect("a path of Unicode");
+    match cfg!(windows) {
+        true => path.replace('\\', "/"),
+        false => path.to_string(),
+    }
+}
+
+/// `text` without the words of the system in its messages, as in `: No such file or
+/// directory (os error 2)`, which differ by system.
+fn without_system_words(text: &str) -> String {
+    let line = |line: &str| {
+        let cut = line.find(" (os error ").and_then(|end| {
+            let start = line[..end].rfind(": ")?;
+            let after = end + line[end..].find(')')? + 1;
+            Some([&line[..start], &line[after..]].concat())
+        });
+        cut.unwrap_or_else(|| line.to_string()) + "\n"
+    };
+    text.lines().map(line).collect()
+}
+
+/// A path with a backslash, which a string writes as two: between two folders on Windows,
+/// and in the name of a file on another system.
+#[test]
+fn a_file_is_read_by_a_path_with_backslashes() {
+    let place = std::env::temp_dir().join(format!("r8-backslash-{}", std::process::id()));
+    let file = place.join("visits\\labs.csv");
+    std::fs::create_dir_all(file.parent().expect("a folder")).expect("a folder");
+    std::fs::write(&file, "id\na\nb\n").expect("a file");
+    let path = file.to_str().expect("a path").replace('\\', "\\\\");
+    assert!(path.contains("visits\\\\labs.csv"));
+    let mut session = Session::new();
+    let text = format!("labs = read_table(\"{path}\")");
+    let ran = session.run(&text, &mut Transcript::default());
+    std::fs::remove_dir_all(&place).expect("the folder");
+    ran.unwrap_or_else(|f| panic!("{text}: {}", f.error.headline));
+    assert!(matches!(session.get("labs"), Some(Value::Table(t)) if t.rows() == 2));
+}
+
 /// The files of the current directory, which a followed text knows at once.
 #[derive(Debug)]
 struct Files;
@@ -237,6 +279,7 @@ fn each_session_prints_what_its_file_holds() {
             std::fs::write(&path, found).expect("a file that is written");
             continue;
         }
+        let (text, found) = (without_system_words(&text), without_system_words(&found));
         let differs = text.lines().zip(found.lines()).position(|(a, b)| a != b);
         let line = differs.unwrap_or_else(|| text.lines().count().min(found.lines().count()));
         assert!(

@@ -506,7 +506,8 @@ mod tests {
     /// table above the given width has none.
     #[test]
     fn a_typed_line_has_a_type() {
-        let place = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions/files");
+        let place =
+            crate::tests::path_text(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions/files"));
         let mut session = Session::new();
         let read = format!("labs = read_table(\"{place}/labs.csv\")\ncutoff = 10\nby = \"id\"");
         assert!(session.run(&read, &mut Transcript::default()).is_ok());
