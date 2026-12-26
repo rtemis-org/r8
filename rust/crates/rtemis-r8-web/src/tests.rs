@@ -596,3 +596,22 @@ fn the_script_of_a_page_names_the_functions_of_the_module() {
     let defined: BTreeSet<&str> = defined.filter_map(|f| f.split('(').next()).collect();
     assert_eq!(asked, defined);
 }
+
+/// A page keeps a removal as any statement, and drops it with those that bound the names.
+#[test]
+fn a_removal_ends_as_a_statement_that_read_the_names() {
+    let mut host = Host::default();
+    run(&mut host, "low = 1\nhigh = 2");
+    let sent = run(&mut host, "remove(high)");
+    assert_eq!(kinds(&sent), [("message", 0), ("ended", 0)]);
+    let ended = &sent[1];
+    assert_eq!(
+        (&ended["state"], &ended["name"]),
+        (&json!("value"), &Json::Null)
+    );
+    assert_eq!(
+        (&ended["position"], &ended["reads"]),
+        (&json!(2), &json!([1]))
+    );
+    assert!(ended["at"].is_object() || ended["at"].is_array(), "{ended}");
+}

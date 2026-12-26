@@ -85,7 +85,9 @@ impl Document {
     pub fn follow_cell(&mut self, session: Session, is_after_file: bool) -> (Session, bool) {
         self.is_after_file = is_after_file;
         let runs_file = matches!(Command::of(&self.text), Some(Command::Run(_)));
-        (self.follow(session), is_after_file || runs_file)
+        let mut session = self.follow(session);
+        session.end_cell();
+        (session, is_after_file || runs_file)
     }
 
     /// The session before the first statement.

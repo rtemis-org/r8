@@ -324,7 +324,7 @@ fn each_session_prints_what_its_file_holds() {
     // writes the file that a session wrote.
     std::fs::remove_file("labs.r8d").expect("the file of a session");
     let mut session = Session::new();
-    for line in ["sites = read_table(\"sites.csv\")"]
+    for line in ["sites = read_table(\"sites.csv\")", "high = 10"]
         .into_iter()
         .chain(examples())
     {

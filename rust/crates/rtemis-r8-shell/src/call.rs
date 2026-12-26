@@ -39,6 +39,7 @@ use crate::known::{FileRead, KnownFiles};
 use crate::log::{FileUse, place_of};
 use crate::output::message_text;
 use crate::refusal::{self as refuse, Refusal};
+use crate::remove::{REMOVE, example};
 use crate::select::with_each;
 use crate::session::{Run, SYNTAX, Session};
 use crate::tables;
@@ -133,7 +134,7 @@ fn selects_by_type(c: &Call, text: &str) -> bool {
 pub(crate) const DISTRIBUTION: &str = "distribution";
 
 /// r8's functions that the shell has, in code-point order.
-pub(crate) const FUNCTIONS: [&str; 18] = [
+pub(crate) const FUNCTIONS: [&str; 19] = [
     DISTRIBUTION,
     ChartKind::Bars.function(),
     ChartKind::Histogram.function(),
@@ -144,6 +145,7 @@ pub(crate) const FUNCTIONS: [&str; 18] = [
     "join",
     "read",
     "read_table",
+    REMOVE,
     "rename",
     "select",
     "set",
@@ -189,6 +191,17 @@ static OF_FILE: LazyLock<[Vec<ParamDef>; 2]> = LazyLock::new(|| {
     read.insert(1, ParamDef::Full(columns));
     let write = of("R8::write_table", &["x", "file", "overwrite", "verbosity"]);
     [read, write]
+});
+
+/// The parameters of `remove()`: the names, of which a call gives any number, and
+/// `verbosity` as every function has it.
+static OF_REMOVE: LazyLock<[ParamDef; 2]> = LazyLock::new(|| {
+    let names = parameter("names", "The names to remove, with their values.");
+    let verbosity = OF_FILE[0].iter().find(|p| p.name() == "verbosity");
+    [
+        ParamDef::Full(names),
+        verbosity.expect("a parameter").clone(),
+    ]
 });
 
 /// The parameters of `distribution()`: a table and the names of its columns.
@@ -369,6 +382,7 @@ impl Takes {
             (None, "x") if matches!(p, ParamDef::Full(p) if !p.dispatch) => Takes::Value,
             // The first parameter of a generic has the type of its dispatch.
             (None, "x" | DATA) => Takes::Table,
+            (None, "names") => Takes::Value,
             (None, "rule") => Takes::Condition,
             (None, "values" | "aggregates") => Takes::Entries,
             (None, "columns") => Takes::Strings { columns: true },
@@ -454,6 +468,9 @@ impl Session {
         run: &mut Run<'_>,
     ) -> Result<Value, Refusal> {
         let input = piped.as_ref().map(|(_, at)| *at);
+        if c.name().name() == REMOVE {
+            return Err(self.misused(c, input, c.name().span(), run));
+        }
         let params = match QualifiedName::parse(&format!("R8::{}", c.name().name())) {
             Ok(q) => self.declared(&q).map_or(&[][..], |(params, ..)| params),
             Err(_) => &[],
@@ -490,6 +507,7 @@ impl Session {
             ("R8", "type_of") => return Some((&OF_ANY_VALUE[..1], None, None)),
             ("R8", "inspect") => return Some((&*OF_ANY_VALUE, Some(1), None)),
             ("R8", DISTRIBUTION) => return Some((&*OF_DISTRIBUTION, Some(2), None)),
+            ("R8", REMOVE) => return Some((&*OF_REMOVE, Some(1), None)),
             ("R8", "read") => return Some((&OF_FILE[0], Some(1), None)),
             ("R8", "write") => return Some((&OF_FILE[1], Some(2), None)),
             _ => {}
@@ -849,6 +867,7 @@ impl Session {
                     ),
                 }
             }
+            Habit::Remove => self.removal_of(c, None, run).unwrap_or_else(example),
             Habit::Quit => leaving(self.is_of_file),
             Habit::Loading => "leave this line out, since r8's functions need no loading".into(),
         };

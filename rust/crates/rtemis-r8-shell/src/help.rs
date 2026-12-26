@@ -12,6 +12,7 @@ use crate::complete::begins_as;
 use crate::files;
 use crate::habits::{Habit, habit};
 use crate::highlight::{Highlight, highlight_tokens};
+use crate::remove::REMOVE;
 use crate::session::{SYNTAX, Session};
 use crate::words;
 
@@ -66,7 +67,7 @@ impl About {
 }
 
 /// The functions, in the order in which a session uses them.
-const HELP: [About; 18] = [
+const HELP: [About; 19] = [
     about(
         "read_table",
         "reads a CSV, TSV, or Parquet file",
@@ -265,6 +266,12 @@ const HELP: [About; 18] = [
         ["type_of(labs)", "labs |> type_of()"],
         "The type of the value, such as `table` or `double`.",
     ),
+    about(
+        REMOVE,
+        "takes names out of the session and frees the memory of their values",
+        ["remove(labs)", "remove(sites, high)"],
+        "Nothing. Where one of the names holds no value, none is removed. A tab that shows a table keeps its copy until it is closed.",
+    ),
 ];
 
 /// The purpose of `function`, after its name: "keeps the rows where a condition is
@@ -284,6 +291,9 @@ pub(crate) fn first_example(function: &str) -> Option<&'static str> {
 /// The first example of `function`, which takes a table, as a pipeline writes it;
 /// `None` for a function that takes no table.
 pub(crate) fn example(function: &str) -> Option<String> {
+    if function == REMOVE {
+        return Some("remove(labs)".to_string());
+    }
     let about = HELP.iter().find(|a| a.name == function)?;
     if let Some(call) = about.examples[0].strip_suffix(", data = labs)") {
         return Some(format!("labs |> {call})"));
@@ -671,6 +681,9 @@ pub(crate) fn argument_help(function: &str, p: &ParamDef, is_by_name_alone: bool
         ParamDef::Name(_) => (None, None),
     };
     let mut form = match (&takes, ty) {
+        _ if (function, p.name()) == (REMOVE, "names") => {
+            "names that hold a value, one after another".to_string()
+        }
         _ if (function, p.name()) == ("read_table", "descriptor") => {
             "`true`, `false`, or the path of a file, in double quotes".to_string()
         }
@@ -720,7 +733,7 @@ pub(crate) fn argument_help(function: &str, p: &ParamDef, is_by_name_alone: bool
         default,
         is_required: is_required(p),
         is_by_name_alone,
-        is_repeated: false,
+        is_repeated: (function, p.name()) == (REMOVE, "names"),
     }
 }
 
@@ -1005,6 +1018,7 @@ mod tests {
             // `draw_histogram()` sixteen, `draw_bar()` seventeen, and `draw_scatter()`
             // twenty-eight; the overview lists every function and command.
             let most = match topic {
+                "" => 46,
                 "read_table" => 65,
                 "join" => 46,
                 "set" => 47,
@@ -1091,6 +1105,7 @@ mod tests {
                         (Some(l), _) => format!("{} = {}", p.name(), written(l)),
                         (_, ("read_table", "encoding")) => "encoding = \"UTF-8\"".into(),
                         (_, ("read_table", "descriptor")) => "descriptor = true".into(),
+                        (_, (REMOVE, "names")) => "names, ...".into(),
                         _ if is_required(p) => p.name().into(),
                         _ => format!("{} = optional", p.name()),
                     }
@@ -1135,7 +1150,8 @@ mod tests {
 
     #[test]
     fn a_function_of_a_table_shows_its_call_then_the_pipeline() {
-        for a in HELP.iter().filter(|a| !a.name.starts_with("read")) {
+        let has_pipeline = |a: &&About| !a.name.starts_with("read") && a.name != REMOVE;
+        for a in HELP.iter().filter(has_pipeline) {
             let [call, pipeline] = a.examples;
             let is_of_labs = call.starts_with(&format!("{}(labs", a.name));
             assert!(is_of_labs || call.ends_with(", data = labs)"), "{call}");

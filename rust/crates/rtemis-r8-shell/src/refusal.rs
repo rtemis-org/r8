@@ -168,6 +168,9 @@ pub(crate) fn unknown_value(
     marked: bool,
     session: &Session,
 ) -> Refusal {
+    if let Some(refused) = session.removed_name(written, at) {
+        return refused;
+    }
     let name = written.trim_start_matches('@');
     let near = nearest(name, session.names()).map(|n| match marked {
         true => ["@", n].concat(),
@@ -531,6 +534,65 @@ pub(crate) fn command_outside_prompt(at: SourceSpan) -> Refusal {
         refusal,
         "leave the line out, and run the command before or after r8",
     )
+}
+
+/// The argument `written` of `remove()`, which is no name.
+pub(crate) fn not_a_name(at: SourceSpan, written: &str, instead: Phrase) -> Refusal {
+    let refusal = must(
+        ARGUMENT,
+        at,
+        code("remove()"),
+        "must be given",
+        "names of values",
+    );
+    hinted(found_as(refusal, code(written)), instead)
+}
+
+/// A name in quotes, which `remove()` takes without them.
+pub(crate) fn name_in_quotes(at: SourceSpan, instead: Phrase) -> Refusal {
+    let subject = phrase([Part::Words("the names in "), code("remove()")]);
+    let refusal = must(ARGUMENT, at, subject, "must be written", "without quotes");
+    hinted(refusal, instead)
+}
+
+/// A call of `remove()` without a name.
+pub(crate) fn no_name(at: SourceSpan, instead: Phrase) -> Refusal {
+    let names = "at least one name of a value";
+    hinted(
+        must(ARGUMENT, at, code("remove()"), "must be given", names),
+        instead,
+    )
+}
+
+/// The `verbosity` of `remove()` that is no whole number.
+pub(crate) fn verbosity(at: SourceSpan) -> Refusal {
+    let name = Part::Name("verbosity".to_string());
+    must(ARGUMENT, at, name, "must be", "a whole number, 0 or more")
+}
+
+/// A call of `remove()` inside a statement.
+pub(crate) fn removal_inside(at: SourceSpan, instead: Phrase) -> Refusal {
+    let refusal = must(
+        ARGUMENT,
+        at,
+        code("remove()"),
+        "must stand",
+        "alone on its line",
+    );
+    hinted(found_as(refusal, "inside another statement"), instead)
+}
+
+/// `word`, such as `del`, which begins the removal of `what` in another language, where r8
+/// has `by`, with the suggestion `instead`.
+pub(crate) fn word_of_removal(
+    word: &str,
+    at: SourceSpan,
+    what: &'static str,
+    by: &str,
+    instead: Phrase,
+) -> Refusal {
+    let refusal = must(UNSUPPORTED, at, what, "must be removed with", code(by));
+    hinted(found_as(refusal, code(word)), instead)
 }
 
 /// A comparison with `missing` outside a table.

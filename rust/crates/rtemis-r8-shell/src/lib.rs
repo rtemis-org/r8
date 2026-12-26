@@ -37,6 +37,7 @@ mod output;
 mod page;
 mod possible;
 mod refusal;
+mod remove;
 mod script;
 mod select;
 mod session;

@@ -14,6 +14,7 @@ test("a table alone opens", () => {
   const table = rowOf({ name: "labs", line: "table, 8 rows × 5 columns", columns: 5 });
   assert.deepEqual([table.label, table.description, table.opens], ["labs", "table, 8 rows × 5 columns", "labs"]);
   assert.equal(rowOf({ name: "cutoff", line: "integer, 10", columns: null }).opens, undefined);
+  assert.equal(table.isValue, true);
   assert.equal(rowOf({ name: "none", line: "table, 0 rows × 0 columns", columns: 0 }).opens, "none");
 });
 

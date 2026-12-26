@@ -88,7 +88,7 @@ export function activate(context: vscode.ExtensionContext): void {
   );
   besides = new Besides(channel, () => running?.client);
   context.subscriptions.push(besides);
-  registerValues(context, channel);
+  registerValues(context, channel, (terminal, statement) => queue.send(terminal, sent(statement)));
   registerTables(context, channel, writeStatement);
   registerFiles(context, findRunnable);
   const follow = (editor?: vscode.TextEditor) => {

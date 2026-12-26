@@ -12,6 +12,7 @@ use crate::complete::open_word;
 use crate::help::{ArgumentHelp, argument_help, purpose};
 use crate::known::KnownFiles;
 use crate::refusal::{self as refuse, Refusal};
+use crate::remove::Removed;
 use crate::session::{Failure, Run, Session};
 use crate::value::{Value, columns_count, type_of};
 
@@ -44,6 +45,8 @@ pub struct Followed {
     pub warnings: Vec<Failure>,
     /// The name that the statement binds.
     pub name: Option<Box<str>>,
+    /// The names that the statement removes, each with its line.
+    removed: Vec<Removed>,
     /// The files, as the statements name them, whose first cells gave the types of the
     /// columns, which the whole file can change.
     pub guessed: Vec<Box<str>>,
@@ -116,11 +119,16 @@ impl Session {
             failure,
             warnings: Vec::new(),
             name: None,
+            removed: Vec::new(),
             guessed: Vec::new(),
             rows: None,
             is_table: false,
         });
         followed.name = bound(own).map(Into::into);
+        let line = 1 + text[..start as usize].matches('\n').count();
+        for (_, of) in &mut followed.removed {
+            *of = self.is_of_file.then_some(line);
+        }
         self.hold(&followed);
         for f in followed.failure.iter_mut().chain(&mut followed.warnings) {
             let corrects = f.correction.as_mut().map(|c| &mut c.at);
@@ -131,13 +139,22 @@ impl Session {
         followed
     }
 
-    /// Gives the name that the statement of `followed` binds its value, as
+    /// Forgets the lines of the removals before, which stand in another cell of a notebook.
+    pub fn end_cell(&mut self) {
+        self.removed.iter_mut().for_each(|(_, line)| *line = None);
+    }
+
+    /// Gives the name that the statement of `followed` binds its value, and takes out those
+    /// that it removes, as
     /// [`Session::follow()`] did in the session that followed it.
     pub fn hold(&mut self, followed: &Followed) {
         if let Some(name) = &followed.name {
             self.bind(name, followed.value.clone());
             self.guess(name, &followed.guessed);
             self.count(name, followed.rows);
+        }
+        for (name, line) in &followed.removed {
+            self.take_out(std::slice::from_ref(name), *line);
         }
     }
 
@@ -178,8 +195,15 @@ impl Session {
         };
         let sink = &mut Transcript::default();
         let mut run = Run::new(text, s.span(), sink);
+        let mut removed = Vec::new();
         let value = match s.kind() {
-            StatementKind::Value(v) => self.printed(v, &mut run),
+            StatementKind::Value(v) => match self.removal(v, &mut run)? {
+                Some(removal) => {
+                    removed.extend(removal.names.into_iter().map(|n| (n, None)));
+                    Ok(Value::Unknown)
+                }
+                None => self.printed(v, &mut run),
+            },
             StatementKind::Binding { value, .. } => self.any_value(value, &mut run),
             _ => Err(refuse::namespace(s.span())),
         }?;
@@ -192,6 +216,7 @@ impl Session {
             failure: None,
             warnings: self.warnings(s, text),
             name: None,
+            removed,
             guessed,
             rows,
             is_table,

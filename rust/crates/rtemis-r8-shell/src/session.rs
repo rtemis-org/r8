@@ -22,6 +22,7 @@ use crate::known::KnownFiles;
 use crate::log::{FileUse, Log};
 use crate::output::{Bound, Sink};
 use crate::refusal::{self as refuse, Refusal};
+use crate::remove::Removed;
 use crate::script::Saved;
 use crate::value::{Value, is_scalar};
 
@@ -100,6 +101,8 @@ pub struct Session {
     /// The names whose value has a type that the first cells of files gave, with those
     /// files.
     guessed: Vec<(Box<str>, Vec<Box<str>>)>,
+    /// The names that `remove()` took out and no statement has bound since.
+    pub(crate) removed: Vec<Removed>,
     /// The rows of the tables that a followed text names, where they are known.
     rows: Vec<(Box<str>, usize)>,
     /// Whether every value comes from the lines of one file, as messages then say.
@@ -128,6 +131,7 @@ impl Session {
             known: None,
             guessed: Vec::new(),
             rows: Vec::new(),
+            removed: Vec::new(),
             is_of_file: false,
             plots: false,
         }
@@ -187,9 +191,12 @@ impl Session {
     }
 
     /// `name -> nothing`: removes `name` and its value, which statements then cannot read.
-    /// The log keeps the statement that bound it.
+    /// The log keeps the statement that bound it, and holds none that removes it, as a
+    /// statement `remove(labs)` is.
     pub fn remove(&mut self, name: &str) {
         self.bindings.retain(|(n, _)| **n != *name);
+        self.guess(name, &[]);
+        self.count(name, None);
     }
 
     /// `(name, value) -> line`: gives `name` a value that the host holds, in place of the one
@@ -244,6 +251,15 @@ impl Session {
     fn statement(&mut self, s: &Statement, run: &mut Run<'_>) -> Result<(), Refusal> {
         match s.kind() {
             StatementKind::Value(v) => {
+                if let Some(removal) = self.removal(v, run)? {
+                    let line = || 1 + run.text[..run.at.start as usize].matches('\n').count();
+                    self.take_out(&removal.names, self.is_of_file.then(line));
+                    if removal.is_told {
+                        run.sink
+                            .message(&Diagnostic::message(&removal, SYNTAX), run.at);
+                    }
+                    return Ok(());
+                }
                 // A calculation at the prompt prints `missing`, which no name keeps.
                 let value = self.printed(v, run)?;
                 run.sink.value(&value, run.at);
@@ -306,6 +322,7 @@ impl Session {
 
     /// Gives `name` the value `value`, in place of the one that it holds.
     pub(crate) fn bind(&mut self, name: &str, value: Value) {
+        self.removed.retain(|(n, _)| **n != *name);
         match self.bindings.iter_mut().find(|(n, _)| **n == *name) {
             Some((_, held)) => *held = value,
             None => self.bindings.push((name.into(), value)),
@@ -427,6 +444,9 @@ impl Session {
                 Some(b'?' | b':') => return refuse::prompt_command_outside(at).failure(text),
                 _ => {}
             }
+        }
+        if let Some(refused) = self.deleted(text, at.start as usize) {
+            return refused.failure(text);
         }
         if let Some(refused) = self.dotted(text, at.start as usize) {
             return refused.failure(text);

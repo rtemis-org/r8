@@ -8,11 +8,20 @@ import { type Columns, columnRows, type Row, rowOf, STEP, type Values } from "./
 const VIEW = "r8.values";
 const MORE = "r8.showMoreColumns";
 
-export function registerValues(context: vscode.ExtensionContext, channel: Channel): void {
+/** Runs a statement in a terminal of r8. */
+export type Run = (terminal: vscode.Terminal, statement: string) => void;
+
+export function registerValues(context: vscode.ExtensionContext, channel: Channel, run: Run): void {
   const values = new ValuesView(channel);
   context.subscriptions.push(
     values,
     vscode.commands.registerCommand(MORE, (name: string) => values.showMore(name)),
+    // The list follows once r8 has run the statement.
+    vscode.commands.registerCommand("r8.removeValue", (row?: Row) => {
+      if (row?.isValue && values.terminal !== undefined) {
+        run(values.terminal, `remove(${row.label})`);
+      }
+    }),
   );
 }
 
@@ -46,6 +55,10 @@ class ValuesView implements vscode.TreeDataProvider<Row>, vscode.Disposable {
     this.#follow();
   }
 
+  get terminal(): vscode.Terminal | undefined {
+    return this.#terminal;
+  }
+
   dispose(): void {
     for (const each of this.#held) {
       each.dispose();
@@ -63,6 +76,7 @@ class ValuesView implements vscode.TreeDataProvider<Row>, vscode.Disposable {
     item.id = row.id;
     item.description = row.description;
     item.tooltip = row.tooltip;
+    item.contextValue = row.isValue ? "value" : undefined;
     if (row.opens !== undefined) {
       item.command = { command: "r8.viewTable", title: "View Table", arguments: [row.opens, this.#terminal] };
     }

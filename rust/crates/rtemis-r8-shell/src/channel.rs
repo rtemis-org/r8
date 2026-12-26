@@ -1349,6 +1349,35 @@ mod tests {
 
     /// The last of several questions alone is answered, and a tab that closes ends its own,
     /// also where the name gets another table meanwhile.
+    /// Nothing but an open tab holds a table that `remove()` took out.
+    #[test]
+    fn a_removed_table_is_freed_and_a_tab_keeps_its_copy() {
+        let mut editor = Editor::new("channel-remove");
+        let mut stream = editor.connected(true);
+        let names = Arc::new(["a"].into_iter().collect());
+        let is_held = Arc::downgrade(&names);
+        let column = OwnedColumn::Double(ArcSlice::from(vec![1.5; 3]));
+        let meta = Arc::new(TableMetadata::empty(1));
+        let table = Table::new(3, names, vec![column], meta).expect("a table");
+        let given = Value::Table(table);
+        editor.session.give("labs", given.clone());
+        editor.enter("labs");
+        editor.enter("remove(labs)");
+        assert_eq!(
+            ask(&mut stream, "r8/values", json!({}))["values"],
+            json!([])
+        );
+        editor.session.give("labs", given);
+        editor.enter("high = labs |> filter(a > 1)");
+        ask(&mut stream, "r8/open", json!({"name": "labs"}));
+        editor.enter("remove(high, labs)");
+        assert!(is_held.upgrade().is_some());
+        let page = ask(&mut stream, "r8/page", json!({"output": 1, "rows": [0, 1]}));
+        assert_ne!(page, Json::Null);
+        ask(&mut stream, "r8/close", json!({"output": 1}));
+        assert!(is_held.upgrade().is_none());
+    }
+
     #[test]
     fn a_later_arrangement_ends_the_one_before() {
         let mut editor = Editor::new("channel-late");
