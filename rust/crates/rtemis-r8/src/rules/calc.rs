@@ -1057,7 +1057,8 @@ fn column_keys<'a, A: Access<'a>>(
                     out.push(u64::from(rank));
                 }
             }
-            Block::One(_) | Block::Nothing(_) => {
+            // The cells of a column are no strings that a function wrote.
+            Block::One(_) | Block::Nothing(_) | Block::Written(..) => {
                 out.extend(std::iter::repeat_n(MISSING_KEY, hi - lo))
             }
         }
@@ -1702,7 +1703,7 @@ pub(super) fn cell_state(b: &Block<'_, '_>, i: usize) -> u8 {
             0 if x[i] == i64::MIN => MISSING,
             s => s,
         },
-        Block::Text(_, s) => s.as_ref().map_or(0, |s| s[i]),
+        Block::Text(_, s) | Block::Written(_, s) => s.as_ref().map_or(0, |s| s[i]),
         Block::Label(..) => u8::from(b.text(i).is_err()) * MISSING,
         Block::One(Scalar::Null) => MISSING,
         Block::One(Scalar::Num(x)) if x.is_nan() => MISSING,

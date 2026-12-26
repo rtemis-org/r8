@@ -34,6 +34,45 @@ visits <- function() {
   )
 }
 
+test_that("a rule searches the strings of a text and of a factor column", {
+  x <- r8to_raven(data.frame(
+    row = 1:5,
+    code = c("I21.4", "E11", NA, "", "xI21"),
+    part = c("21", "e", "a", "", NA),
+    site = factor(c("north", "south", "north", NA, "east"))
+  ))
+  expect_identical(kept(x, rule(contains(code, "I21"))), c(1L, 5L))
+  expect_identical(kept(x, rule(starts_with(code, c("I21", "E")))), 1:2)
+  expect_identical(kept(x, rule(ends_with(code, ".4"))), 1L)
+  expect_identical(kept(x, rule(matches(code, "^[A-Z][0-9]"))), 1:2)
+  expect_identical(kept(x, rule(contains(code, part))), c(1L, 4L))
+  expect_identical(kept(x, rule(ends_with(site, "th"))), 1:3)
+  expect_identical(kept(x, rule(nchar(site) == 4)), 5L)
+  codes <- c("E11", "I10")
+  expect_identical(kept(x, rule(contains(code, val(codes)))), 2L)
+  y <- r8set(x, list(found = calc(starts_with(code, "I"))), verbosity = 0L)
+  expect_identical(y$found, c(TRUE, FALSE, NA, FALSE, FALSE))
+  # A function of R has another order of arguments or another syntax of patterns.
+  for (call in list(
+    quote(rule(grepl("I21", code))),
+    quote(rule(startsWith(code, "I21")))
+  )) {
+    refuses(eval(call), "unknown_rule_function")
+  }
+  expect_error(
+    rule(grepl("I21", code, fixed = TRUE)),
+    "write `contains(code, \"I21\")`",
+    fixed = TRUE
+  )
+  refuses(kept(x, rule(contains(code, ""))), "expression_problems")
+  expect_identical(kept(x, rule(starts_with(to_lowercase(code), "i"))), 1L)
+  z <- r8set(x, list(to = calc(to_uppercase(trim(site)))), verbosity = 0L)
+  expect_identical(z$to, c("NORTH", "SOUTH", "NORTH", NA, "EAST"))
+  refuses(kept(x, rule(to_lowercase(code) == "E11")), "expression_problems")
+  refuses(rule(toupper(code) == "E11"), "unknown_rule_function")
+  refuses(kept(x, rule(matches(code, "("))), "expression_problems")
+})
+
 test_that("r8filter() keeps the rows where a rule is true", {
   x <- visits()
   expect_identical(kept(x, rule(age >= 18)), c(2L, 5L))
@@ -50,6 +89,7 @@ test_that("r8filter() keeps the rows where a rule is true", {
   expect_identical(kept(x, rule(stage == "II")), c(2L, 6L))
   expect_identical(kept(x, rule(stage != "II")), c(1L, 4L, 5L))
   expect_identical(kept(x, rule(nchar(sex) == 1)), c(1:3, 5:6))
+  expect_identical(kept(x, rule(n_chars(sex) == 1)), c(1:3, 5:6))
   expect_identical(kept(x, rule(pmin(n, 4) == 4)), 4:6)
   # Filters keep the type, the order, and every column.
   smokers <- r8filter(x, rule(smoker), verbosity = 0L)

@@ -81,7 +81,9 @@
 #' Comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`), arithmetic (`+`, `-`,
 #' `*`, `/`, `%/%`, `%%`, `^`), logical operators (`&&`, `||`, `!`; `&` and `|` are the
 #' same as `&&` and `||`), `%in%`, `if`, `is.na()`, `is.nan()`, `is.null()`, `is_variant()`,
-#' `is.finite()`, `coalesce()`, `length()`, `nchar()`, `nrow()`, `ncol()`,
+#' `is.finite()`, `coalesce()`, `length()`, `nchar()` or `n_chars()`,
+#' `contains()`, `starts_with()`, `ends_with()`, `matches()`,
+#' `trim()`, `to_lowercase()`, `to_uppercase()`, `nrow()`, `ncol()`,
 #' `dim()`, `colnames()`, `rownames()`, `column_types()`, `levels()`,
 #' `abs()`, `sign()`, `sqrt()`, `log()`, `log10()`,
 #' `log2()`, `log1p()`, `exp()`, `floor()`, `ceiling()`, `trunc()`, `round()`,
@@ -92,6 +94,19 @@
 #' `disjoint()`, `in_bounds()`, `non_decreasing()`, `non_increasing()`, `paste0()`, `c()` of constants, `NA`, and `val()`; in an
 #' expression of [calc()], [each()]. `na.rm = TRUE` in an aggregate other than `n()` and `na_count()`
 #' leaves out the missing cells of a table's column.
+#'
+#' `contains(x, part)`, `starts_with(x, prefix)`, and `ends_with(x, suffix)` search the strings
+#' of `x` for a text as it is written, and `matches(x, pattern)` for a regular
+#' expression, in the syntax of the Rust crate `regex`, which matches anywhere in the string
+#' unless `^` and `$` hold it to the whole. The second argument is one string or `c()` of
+#' several, of which one is enough, or, but for `matches()`, a column, whose empty cell is in
+#' every string. Upper and lower case differ, and a missing string gives a missing answer.
+#' `nchar()`, or `n_chars()`, counts the Unicode code points of a string.
+#'
+#' `trim(x)` gives the strings of `x` without the white space at both ends, the no-break space
+#' included, and `to_lowercase(x)` and `to_uppercase(x)` give them in one case, by Unicode's
+#' mapping without a locale. Each gives a text also for a factor. A constant that such a text can
+#' never hold, as in `contains(to_lowercase(x), "Aspirin")`, is refused.
 #'
 #' Rules follow the strict semantics of R8's rule language, which is the
 #' same in every host: `==` is strict equality, so an integer never equals a

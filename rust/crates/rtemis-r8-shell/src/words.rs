@@ -191,7 +191,7 @@ const OF_MANY_ROWS: [Word; 14] = [
     .missing("If that value is missing, so is the result. `skip_missing = true` takes the last one that is not."),
 ];
 
-const OF_EACH_ROW: [Word; 23] = [
+const OF_EACH_ROW: [Word; 30] = [
     word(
         "is_missing",
         "whether the value is missing",
@@ -301,10 +301,69 @@ const OF_EACH_ROW: [Word; 23] = [
         "labs |> set({growth: exp(crp / 10)})",
     ),
     word(
-        "nchar",
+        "contains",
+        "whether the string holds a text",
+        "labs |> filter(contains(site, \"or\"))",
+    )
+    .note("Upper and lower case differ. An empty cell of `part` is in every string.")
+    .arguments(&[
+        ("x", "the strings to search"),
+        ("part", "a string, a list of which one is enough, or a column"),
+    ]),
+    word(
+        "starts_with",
+        "whether the string begins with a text",
+        "labs |> filter(starts_with(site, [\"n\", \"s\"]))",
+    )
+    .note("Upper and lower case differ. Every string begins with an empty cell of `prefix`.")
+    .arguments(&[
+        ("x", "the strings to search"),
+        ("prefix", "a string, a list of which one is enough, or a column"),
+    ]),
+    word(
+        "ends_with",
+        "whether the string ends with a text",
+        "labs |> filter(ends_with(site, \"th\"))",
+    )
+    .note("Upper and lower case differ. Every string ends with an empty cell of `suffix`.")
+    .arguments(&[
+        ("x", "the strings to search"),
+        ("suffix", "a string, a list of which one is enough, or a column"),
+    ]),
+    word(
+        "matches",
+        "whether a regular expression matches anywhere in the string",
+        "labs |> filter(matches(id, \"^p0[1-3]$\"))",
+    )
+    .note("`^` stands for the beginning of the string and `$` for its end.")
+    .arguments(&[
+        ("x", "the strings to search"),
+        ("pattern", "a string, or a list of which one is enough"),
+    ]),
+    word(
+        "n_chars",
         "the number of characters of the string",
-        "labs |> set({letters: nchar(site)})",
-    ),
+        "labs |> set({letters: n_chars(site)})",
+    )
+    .note("It counts code points of Unicode, so an accent written apart counts too."),
+    word(
+        "trim",
+        "the string without the white space at both ends",
+        "labs |> set({site: trim(site)})",
+    )
+    .note("White space inside the string stays. A factor gives strings."),
+    word(
+        "to_lowercase",
+        "the string in lowercase",
+        "labs |> filter(contains(to_lowercase(site), \"nor\"))",
+    )
+    .note("The mapping is Unicode's, the same in every language. A factor gives strings."),
+    word(
+        "to_uppercase",
+        "the string in uppercase",
+        "labs |> set({code: to_uppercase(site)})",
+    )
+    .note("The mapping is Unicode's: `ß` becomes `SS`. A factor gives strings."),
     word(
         "cat",
         "one string, made of strings and numbers",
@@ -364,7 +423,7 @@ const EACH: Word = word(
 #[cfg(test)]
 mod tests {
     use rtemis_r8::rules::each::ARGUMENTS;
-    use rtemis_r8::rules::operand_counts;
+    use rtemis_r8::rules::{operand_counts, sought_name};
     use rtemis_r8_parser::{Form, Operator, is_na_rm_allowed, r8_spelling};
 
     use super::*;
@@ -454,6 +513,9 @@ mod tests {
             // `min()` and `max()` read one column, as a rule, and `pmin()` and `pmax()` several.
             let is_of_one = *counts.end() <= 1 || matches!(word.name, "min" | "max");
             assert_eq!(word.arguments.is_empty(), is_of_one, "{}", word.name);
+            if let Some(sought) = sought_name(*op) {
+                assert_eq!(word.arguments[1].0, sought, "{}", word.name);
+            }
             let is_aggregate = OF_MANY_ROWS.contains(word);
             let is_told = matches!(word.name, "n" | "n_missing");
             assert_eq!(
@@ -499,7 +561,14 @@ log10 8 log_crp double 0.6232493 1.267172 missing 1.432969 0.9912261 1.523746 ..
 log2 8 log_crp double 2.070389 4.209453 missing 4.760221 3.292782 5.061776 ...
 log1p 8 log_crp double 1.648659 2.970414 missing 3.33577 2.379546 3.538057 ...
 exp 8 growth double 1.521962 6.35982 missing 15.02928 2.664456 28.21913 ...
-nchar 8 letters integer 5 5 5 4 5 5 4 5
+contains 3 age integer 41 58 66
+starts_with 6 age integer 41 63 58 missing 66 52
+ends_with 6 age integer 41 63 58 missing 66 52
+matches 3 age integer 41 63 58
+n_chars 8 letters integer 5 5 5 4 5 5 4 5
+trim 8 age integer 41 63 58 70 missing 66 35 52
+to_lowercase 3 age integer 41 58 66
+to_uppercase 8 code character "NORTH" "SOUTH" "NORTH" "EAST" "SOUTH" "NORTH" "EAST" ...
 cat 8 key character "north-p01" "south-p02" "north-p03" "east-p04" ...
 as_integer 8 rounded integer 4 18 missing 27 10 33 6 13
 as_double 8 age_double double 41 63 58 70 missing 66 35 52
@@ -546,6 +615,12 @@ each 3 age_mean double 52.5 55 57.5
             ("first(crp)", "4.2"),
             ("last(age)", "52"),
             ("n_unique(crp)", "8"),
+            ("contains(site, \"NOR\")", "false"),
+            ("contains(site, if crp > 0 { \"\" } else { site })", "true"),
+            ("contains(site, site)", "true"),
+            ("n_chars(\"e\\u{301}\")", "2"),
+            ("trim(\"\\u{a0} 5 mg \") == \"5 mg\"", "true"),
+            ("to_uppercase(\"Straße\") == \"STRASSE\"", "true"),
             ("n_unique(crp, skip_missing = true)", "7"),
         ] {
             let text = printed(&format!(
@@ -570,6 +645,12 @@ each 3 age_mean double 52.5 55 57.5
             "as_integer(1.5)",
             "cat(site, visit)",
             "age * 2147483647",
+            "contains(site, \"\")",
+            "contains(crp, \"4\")",
+            "matches(site, id)",
+            "trim(crp)",
+            "to_lowercase(site) == \"North\"",
+            "matches(site, \"(\")",
             "n(skip_missing = true)",
             "n_missing(crp, skip_missing = true)",
         ] {

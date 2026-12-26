@@ -16,11 +16,13 @@
 
 use std::borrow::Cow;
 use std::cell::{Cell as Flag, RefCell};
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::aggregate_na::{AggregateNa, Chosen};
 use super::calc::{self, Argument, CallValue, Data, Functions, Kind};
+use super::changed::{Written, changed_cell, changed_levels};
 use super::compile::{
     ArgValue, CallArg, Cell, Expr, Op, RowScope, Rows, RuleError, compile_rows, declared_cell,
     reads_cell_outside,
@@ -48,6 +50,9 @@ use crate::name::QualifiedName;
 use crate::name_index::{self, NameIndex};
 use crate::problem::Segment;
 use crate::table::keys::NAN_KEY;
+
+/// The part of the memory that an expression keeps for each level of a factor.
+const LEVELS: &str = "the levels of the factor";
 
 /// The rows of a block.
 const BLOCK: usize = 1024;
@@ -817,13 +822,35 @@ pub(super) enum Block<'e, 'a> {
     /// Days of dates, or microseconds of date-times.
     Time(Vec<i64>, States, Instant),
     Text(Vec<Cow<'a, str>>, States),
+    /// The strings that a function wrote, which the cells of a column are not.
+    Written(Written, States),
     /// The labels of a factor: 1-based codes, and those outside the levels
     /// missing.
-    Label(Cow<'e, [i32]>, &'e [Cow<'a, str>]),
+    Label(Cow<'e, [i32]>, Levels<'e, 'a>),
     /// One value for every row.
     One(Scalar),
     /// One state for every row.
     Nothing(u8),
+}
+
+/// The levels of a block of labels.
+pub(super) enum Levels<'e, 'a> {
+    /// Those of a column.
+    Column(&'e [Cow<'a, str>]),
+    /// What a function gives for each level of a column, of which two may be one
+    /// text.
+    Changed(Arc<Vec<Cow<'static, str>>>),
+}
+
+impl<'a> std::ops::Deref for Levels<'_, 'a> {
+    type Target = [Cow<'a, str>];
+
+    fn deref(&self) -> &[Cow<'a, str>] {
+        match self {
+            Levels::Column(levels) => levels,
+            Levels::Changed(levels) => levels,
+        }
+    }
 }
 
 impl<'e, 'a> Block<'e, 'a> {
@@ -838,6 +865,7 @@ impl<'e, 'a> Block<'e, 'a> {
             }
             Block::Time(x, s, of) => set(s).then(|| of.scalar(x[0])),
             Block::Text(x, s) => set(s).then(|| Scalar::Str(x[0].to_string())),
+            Block::Written(x, s) => set(s).then(|| Scalar::Str(x.get(0).to_string())),
             Block::Label(codes, levels) => {
                 label(levels, codes[0]).map(|l| Scalar::Str(l.to_string()))
             }
@@ -873,6 +901,10 @@ impl<'e, 'a> Block<'e, 'a> {
                 0 => Ok(&x[i]),
                 s => Err(s),
             },
+            Block::Written(x, s) => match s.as_ref().map_or(0, |s| s[i]) {
+                0 => Ok(x.get(i)),
+                s => Err(s),
+            },
             Block::Label(codes, levels) => label(levels, codes[i]).ok_or(MISSING),
             Block::One(Scalar::Str(t)) => Ok(t),
             Block::Nothing(s) => Err(*s),
@@ -896,7 +928,7 @@ impl<'e, 'a> Block<'e, 'a> {
     fn is_text(&self) -> bool {
         matches!(
             self,
-            Block::Text(..) | Block::Label(..) | Block::One(Scalar::Str(_))
+            Block::Text(..) | Block::Written(..) | Block::Label(..) | Block::One(Scalar::Str(_))
         )
     }
 
@@ -1651,6 +1683,12 @@ impl RowsNotEvaluated {
     }
 }
 
+impl From<MemoryRefusal> for RowsNotEvaluated {
+    fn from(refused: MemoryRefusal) -> Self {
+        RowsNotEvaluated::Memory(Box::new(refused))
+    }
+}
+
 /// The cause in the host-neutral syntax ([`RowsNotEvaluated::text`]).
 impl std::fmt::Display for RowsNotEvaluated {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -1775,6 +1813,12 @@ pub(super) struct Eval<'a, A> {
     /// By the address of a comparison with literals, what it is for strings
     /// that it met, at a place that their key gives.
     met: RefCell<HashMap<usize, Vec<(usize, u8)>>>,
+    /// The number of characters of each level of a factor, by the place of the
+    /// call of `n_chars()` that reads it.
+    lengths: RefCell<HashMap<usize, Vec<f64>>>,
+    /// What `trim()` or a case function gives for each level of a factor, by the
+    /// place of the call.
+    changed: RefCell<HashMap<usize, Arc<Vec<Cow<'static, str>>>>>,
 }
 
 /// The values of an aggregate as its rows are read.
@@ -1886,6 +1930,8 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             threads,
             levels: RefCell::default(),
             met: RefCell::default(),
+            lengths: RefCell::default(),
+            changed: RefCell::default(),
         };
         let mut found: Vec<(usize, Found<'_>)> = Vec::with_capacity(of.aggregates);
         aggregates(&of.invariant, &mut found);
@@ -2338,7 +2384,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         Cow::Owned(out)
                     }
                 },
-                &f.levels,
+                Levels::Column(&f.levels),
             ),
         }
     }
@@ -2770,7 +2816,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     .collect(),
                 Block::Label(codes, levels) => codes
                     .iter()
-                    .map(|&c| u8::from(label(levels, c).is_none()))
+                    .map(|&c| u8::from(label(&levels, c).is_none()))
                     .collect(),
                 b => {
                     let mut out = match &b {
@@ -2784,7 +2830,10 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         _ => vec![0; n],
                     };
                     let states = match b {
-                        Block::Number(_, s) | Block::Time(_, s, _) | Block::Text(_, s) => s,
+                        Block::Number(_, s)
+                        | Block::Time(_, s, _)
+                        | Block::Text(_, s)
+                        | Block::Written(_, s) => s,
                         Block::Nothing(s) if s > MISSING => Some(vec![s; n]),
                         _ => None,
                     };
@@ -3321,15 +3370,68 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             }
             Op::Nchar => {
                 let x = one(0)?;
+                let count = |t: &str| t.chars().count() as f64;
                 let mut out = vec![f64::NAN; n];
                 let mut states: States = None;
+                if let Block::Label(codes, levels) = &x {
+                    let mut held = self.lengths.borrow_mut();
+                    let of = match held.entry(std::ptr::from_ref(e) as usize) {
+                        Entry::Occupied(of) => of.into_mut(),
+                        Entry::Vacant(place) => place.insert(memory::try_collect(
+                            levels.iter().map(|l| count(l)),
+                            LEVELS,
+                        )?),
+                    };
+                    for (i, (o, &c)) in out.iter_mut().zip(codes.iter()).enumerate() {
+                        match usize::try_from(c)
+                            .ok()
+                            .and_then(|c| of.get(c.wrapping_sub(1)))
+                        {
+                            Some(&found) => *o = found,
+                            None => mark_missing(&mut states, n, i),
+                        }
+                    }
+                    return Ok(Block::Number(Numbers::Own(out), states));
+                }
                 for (i, o) in out.iter_mut().enumerate() {
                     match x.text(i) {
-                        Ok(t) => *o = t.chars().count() as f64,
+                        Ok(t) => *o = count(t),
                         Err(s) => states.get_or_insert_with(|| vec![0; n])[i] = s,
                     }
                 }
                 Ok(Block::Number(Numbers::Own(out), states))
+            }
+            Op::Trim | Op::ToLowercase | Op::ToUppercase => self.changed(e, op, one(0)?, n),
+            Op::Contains | Op::StartsWith | Op::EndsWith | Op::Matches => {
+                if let [Expr::Cell(k), Expr::Lit(Scalar::Sought(sought))] = args
+                    && let Some(x) = self.by_key(e, *k, lo, hi, |t| sought.is_in(t))
+                {
+                    return Ok(Block::Bool(x));
+                }
+                let x = one(0)?;
+                let sought = match &args[1] {
+                    Expr::Lit(Scalar::Sought(sought)) => sought,
+                    _ => {
+                        let part = one(1)?;
+                        let holds = |i: usize| match (x.text(i), part.text(i)) {
+                            (Ok(t), Ok(part)) => {
+                                u8::from(super::sought::holds(op.operator(), t, part))
+                            }
+                            (Err(s), Err(t)) => logical_of_state(s.max(t)),
+                            (Err(s), _) | (_, Err(s)) => logical_of_state(s),
+                        };
+                        return Ok(Block::Bool((0..n).map(holds).collect()));
+                    }
+                };
+                if let Block::Label(codes, levels) = &x {
+                    let found = self.by_level(e, levels, codes, |l| sought.is_in(l))?;
+                    return Ok(Block::Bool(found));
+                }
+                let found = |i: usize| match x.text(i) {
+                    Ok(t) => u8::from(sought.is_in(t)),
+                    Err(s) => logical_of_state(s),
+                };
+                Ok(Block::Bool((0..n).map(found).collect()))
             }
             Op::Cat => {
                 let parts = (0..args.len()).map(one).collect::<Result<Vec<_>, _>>()?;
@@ -3474,6 +3576,48 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         }
     }
 
+    /// The strings that `op`, `trim()` or a case function, gives for the block `x`. The
+    /// levels of a factor are changed once for the evaluation, and `trim()` of cells
+    /// that the host holds writes no text.
+    fn changed<'e>(
+        &'e self,
+        e: &Expr,
+        op: Op,
+        x: Block<'e, 'a>,
+        n: usize,
+    ) -> Result<Block<'e, 'a>, RowsNotEvaluated> {
+        match x {
+            Block::Label(codes, levels) => {
+                let mut held = self.changed.borrow_mut();
+                let of = match held.entry(std::ptr::from_ref(e) as usize) {
+                    Entry::Occupied(of) => of.into_mut(),
+                    Entry::Vacant(place) => {
+                        place.insert(Arc::new(changed_levels(op, &levels, LEVELS)?))
+                    }
+                };
+                Ok(Block::Label(codes, Levels::Changed(Arc::clone(of))))
+            }
+            Block::Text(x, states) if op == Op::Trim => {
+                let cells = x.into_iter().map(|t| changed_cell(op, t));
+                Ok(Block::Text(cells.collect::<Result<_, _>>()?, states))
+            }
+            x => {
+                let mut out = Written::with_capacity(n)?;
+                let mut states: States = None;
+                for i in 0..n {
+                    match x.text(i) {
+                        Ok(text) => out.push(op, text)?,
+                        Err(s) => {
+                            out.push_empty()?;
+                            states.get_or_insert_with(|| vec![0; n])[i] = s;
+                        }
+                    }
+                }
+                Ok(Block::Written(out, states))
+            }
+        }
+    }
+
     /// What each level of a factor is under `f`, once for the evaluation.
     fn by_level(
         &self,
@@ -3481,12 +3625,16 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         levels: &[Cow<'a, str>],
         codes: &[i32],
         f: impl Fn(&str) -> bool,
-    ) -> Vec<u8> {
+    ) -> Result<Vec<u8>, RowsNotEvaluated> {
         let mut held = self.levels.borrow_mut();
-        let of = held
-            .entry(std::ptr::from_ref(e) as usize)
-            .or_insert_with(|| levels.iter().map(|l| u8::from(f(l))).collect());
-        codes
+        let of = match held.entry(std::ptr::from_ref(e) as usize) {
+            Entry::Occupied(of) => of.into_mut(),
+            Entry::Vacant(place) => place.insert(memory::try_collect(
+                levels.iter().map(|l| u8::from(f(l))),
+                LEVELS,
+            )?),
+        };
+        Ok(codes
             .iter()
             .map(|&c| {
                 usize::try_from(c)
@@ -3494,7 +3642,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     .and_then(|c| of.get(c.wrapping_sub(1)).copied())
                     .unwrap_or(NA)
             })
-            .collect()
+            .collect())
     }
 
     /// What the strings of the column `k` are under `f`, for a host that has
@@ -3597,7 +3745,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 (Block::Label(codes, levels), Block::One(Scalar::Str(t)))
                 | (Block::One(Scalar::Str(t)), Block::Label(codes, levels)) => {
                     return Ok(Block::Bool(
-                        self.by_level(e, levels, codes, |l| (l == t) == (op == Op::Eq)),
+                        self.by_level(e, levels, codes, |l| (l == t) == (op == Op::Eq))?,
                     ));
                 }
                 (Block::Text(x, s), Block::One(Scalar::Str(t)))
@@ -3653,7 +3801,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         let set = Set::of(xs);
         if let Block::Label(codes, levels) = needle {
             return Ok(Block::Bool(
-                self.by_level(e, levels, codes, |l| set.text(l)),
+                self.by_level(e, levels, codes, |l| set.text(l))?,
             ));
         }
         if needle.is_number() || matches!(needle, Block::Nothing(_)) {

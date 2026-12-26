@@ -289,7 +289,7 @@ pub enum Part {
     /// Words of the core, the same in every syntax, without code.
     Words(&'static str),
     /// An operator of the dialect, as rule text writes it: an infix operator
-    /// bare (`==`) and a function with `()` (`nchar()`).
+    /// bare (`==`) and a function with `()` (`n_chars()`).
     Op(Operator),
     /// An expression of the dialect, as rule text writes it.
     Expr(Box<Logic>),
@@ -998,7 +998,7 @@ mod tests {
         );
         assert_eq!(
             f.sentence(&Neutral),
-            "`nchar()` must take a string, not a number"
+            "`n_chars()` must take a string, not a number"
         );
         assert_eq!(f.expected(&Neutral), "a string");
         assert_eq!(f.received(&Neutral), "a number");
@@ -1022,7 +1022,7 @@ mod tests {
     #[test]
     fn a_fault_that_stands_alone_leaves_the_lists_out() {
         type New = fn(Shape, Operator, &'static str, &'static str) -> Fault;
-        let sentence = "`nchar()` must take a string, not a number";
+        let sentence = "`n_chars()` must take a string, not a number";
         for (new, alone) in [
             (Fault::wrong as New, None),
             (Fault::required as New, Some(sentence.to_string())),

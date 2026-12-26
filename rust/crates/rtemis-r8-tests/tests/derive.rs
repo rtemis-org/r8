@@ -270,7 +270,7 @@ fn a_newtype_variant_is_flattened_with_the_tag() {
 #[r8(rule(invariant = "sqrt(exp(log(pmax(x, 1.0)))) < 10.0"))]
 #[r8(rule(invariant = "pmin(x, 1.0) < 2.0"))]
 #[r8(rule(invariant = "!is_missing(x)"))]
-#[r8(rule(invariant = "nchar(s) < 10.0"))]
+#[r8(rule(invariant = "n_chars(s) < 10.0"))]
 #[r8(rule(invariant = "mean(v) < sum(v)"))]
 #[allow(dead_code)]
 struct Operators {

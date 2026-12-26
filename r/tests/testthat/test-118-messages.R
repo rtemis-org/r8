@@ -784,6 +784,21 @@ test_that("r8set() marks a column as sensitive and removes the mark", {
     )),
     "crp"
   )
+  # A function of strings gives a sensitive column of a sensitive one.
+  coded <- r8set(
+    Raven(code = c("I21", "E11"), site = c("a", "b")),
+    sensitive = c(code = TRUE)
+  )
+  made <- r8set(
+    coded,
+    list(
+      found = calc(contains(code, "I2")),
+      n = calc(n_chars(code)),
+      low = calc(to_lowercase(trim(code))),
+      up = calc(to_uppercase(site))
+    )
+  )
+  expect_identical(marks(made), c("code", "found", "n", "low"))
   facts <- r8dry_run(r8set(marked, sensitive = c(crp = FALSE, id = TRUE)))$facts
   expect_identical(facts$column, c("id", "crp"))
   expect_true(all(facts$fact == "sensitive"))

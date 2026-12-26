@@ -562,7 +562,8 @@ operator_tags! {
     57 NaCount, 58 First, 59 Last, 60 Log10, 61 Log2, 62 Log1p, 63 Sign, 64 Trunc, 65 IsFinite,
     66 Coalesce, 67 InBounds, 68 Disjoint, 69 AsInteger, 70 AsDouble, 71 FloorDiv,
     72 Colnames, 73 Rownames, 74 IsSubsequence,
-    75 ColumnTypes, 76 IsNan,
+    75 ColumnTypes, 76 IsNan, 77 Contains, 78 StartsWith, 79 EndsWith, 80 Matches,
+    81 Trim, 82 ToLowercase, 83 ToUppercase,
 }
 
 /// A literal of the IR ([`crate::ir::Literal`]), each arm at its own tag: 0

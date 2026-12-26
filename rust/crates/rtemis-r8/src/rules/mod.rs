@@ -31,6 +31,7 @@
 
 mod aggregate_na;
 pub mod calc;
+mod changed;
 mod compile;
 mod declared;
 mod diagnose;
@@ -52,6 +53,7 @@ mod rows;
 mod rows_missing;
 mod search;
 pub(crate) mod session;
+mod sought;
 pub mod spelling;
 mod sums;
 pub mod text;
@@ -86,6 +88,7 @@ pub use rows::{
     Tally, choose_rows, when_refusal,
 };
 pub use session::{NoSession, SessionValue, SessionValues};
+pub use sought::sought_name;
 pub(crate) use ty::dollar_type;
 pub use ty::implementors;
 pub use ty::{DocumentSet, ImplementorError, Ty, TypeLookup};

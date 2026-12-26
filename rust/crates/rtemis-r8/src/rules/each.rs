@@ -1580,7 +1580,7 @@ mod tests {
         assert_eq!(f(json!({"val": ["x"]})), None);
     }
 
-    /// A column's name takes R's word for every function but five, whose words
+    /// A column's name takes R's word for every function but six, whose words
     /// differ between R and r8.
     #[test]
     fn a_column_s_name_takes_r8_s_word() {
@@ -1602,6 +1602,7 @@ mod tests {
             [
                 ("paste0", "cat"),
                 ("is_null", "is_nothing"),
+                ("nchar", "n_chars"),
                 ("is_na", "is_missing"),
                 ("var", "variance"),
                 ("na_count", "n_missing"),

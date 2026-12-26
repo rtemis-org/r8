@@ -1784,10 +1784,20 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
                 }
                 build::function_call(op, operands)
             }
-            None => Err(build::unknown_function(
-                rule_function.clone(),
-                nearest_function(&rule_function),
-            )),
+            None => {
+                let names = arg_names(x);
+                let read = |(v, n): (&SEXP, &'_ String)| logic(*v).ok().map(|x| (n.clone(), x));
+                let args: Option<Vec<_>> = a.iter().zip(&names).map(read).collect();
+                let written = args.and_then(|args| {
+                    let args = args.iter().map(|(n, x)| (n.as_str(), x.clone()));
+                    build::foreign_call(&rule_function, args.collect())
+                });
+                Err(build::unknown_function(
+                    rule_function.clone(),
+                    nearest_function(&rule_function),
+                    written,
+                ))
+            }
         },
     }
 }

@@ -209,12 +209,16 @@ pub enum ParseErrorKind {
         name: Box<str>,
     },
     /// A function called by its key in the IR, which the text names by another
-    /// word: `is_na(x)` for `is_missing(x)`, `is_null(x)` for `is_nothing(x)`,
-    /// and `na_count(x)` for `n_missing(x)`.
+    /// word, as `is_na(x)` for `is_missing(x)`, or by the name of another
+    /// language ([`crate::foreign_function()`]), as `grepl("a", x)` for
+    /// `matches(x, "a")`.
     FunctionRenamed {
+        /// The name in the text.
+        name: Box<str>,
         /// The function's operator, whose name `r8_spelling()` gives.
         op: Operator,
-        /// Its arguments.
+        /// Its arguments, in the order of `op`; none where an argument of
+        /// another language has no counterpart.
         args: Vec<ParsedExpr>,
     },
     /// `nothing`, the absent value, as an operand. The constants of an
@@ -476,8 +480,14 @@ mod tests {
             ("if a { b } else if c { d }", |k| matches!(k, K::IfWithoutElse { branches } if branches.len() == 2), "if a { b } else if c { d } else { e }"),
             ("val(x)", |k| *k == K::ValCall, "@x"),
             ("summ(x)", |k| matches!(k, K::FunctionUnknown { name } if &**name == "summ"), "sum(x)"),
-            ("is_na(x)", |k| matches!(k, K::FunctionRenamed { op: Operator::IsNa, args } if args.len() == 1), "is_missing(x)"),
+            ("is_na(x)", |k| matches!(k, K::FunctionRenamed { op: Operator::IsNa, args, .. } if args.len() == 1), "is_missing(x)"),
             ("is_null(x)", |k| matches!(k, K::FunctionRenamed { op: Operator::IsNull, .. }), "is_nothing(x)"),
+            ("nchar(x)", |k| matches!(k, K::FunctionRenamed { op: Operator::Nchar, args, .. } if args.len() == 1), "n_chars(x)"),
+            ("trimws(x, which = \"left\")", |k| matches!(k, K::FunctionRenamed { op: Operator::Trim, args, .. } if args.is_empty()), "trim(x)"),
+            ("toupper(x)", |k| matches!(k, K::FunctionRenamed { op: Operator::ToUppercase, args, .. } if args.len() == 1), "to_uppercase(x)"),
+            ("grepl(\"a\", x)", |k| matches!(k, K::FunctionRenamed { op: Operator::Matches, args, .. } if args.len() == 2), "matches(x, \"a\")"),
+            ("grepl(\"a\", x, fixed = true)", |k| matches!(k, K::FunctionRenamed { op: Operator::Contains, args, .. } if args.len() == 2), "contains(x, \"a\")"),
+            ("grepl(\"a\", x, perl = true)", |k| matches!(k, K::FunctionRenamed { op: Operator::Matches, args, .. } if args.is_empty()), "matches(x, \"a\")"),
             ("if a { nothing } else { b }", |k| *k == K::NothingAsOperand, "if a { missing } else { b }"),
             ("[1, null]", |k| matches!(k, K::MissingWordForeign { word } if &**word == "null"), "[1, missing]"),
             ("a == na", |k| matches!(k, K::MissingWordForeign { word } if &**word == "na"), "a == `na`"),

@@ -407,6 +407,34 @@ fn a_bind_takes_columns_that_agree_in_the_mark() {
     assert_sensitive(&of(Table::bind(&[&x, &again], &s)), &["crp"]);
 }
 
+/// A column computed from a sensitive one by a function of strings is sensitive.
+#[test]
+fn a_function_of_strings_keeps_the_mark() {
+    let s = Settings::default();
+    let r = raven(&labs(true));
+    let hidden = expr(r#"if crp > 7007.5 { "late" } else { "early" }"#);
+    let shown = expr(r#"if dose > 2 { "late" } else { "early" }"#);
+    let texts = [computed("hidden", &hidden), computed("shown", &shown)];
+    let x = of(r.assign(&texts, &[], &s));
+    for (e, sensitive) in [
+        (r#"contains(hidden, "at")"#, true),
+        ("starts_with(shown, hidden)", true),
+        (r#"ends_with(hidden, ["y", "z"])"#, true),
+        (r#"matches(hidden, "^l")"#, true),
+        ("n_chars(hidden)", true),
+        ("trim(hidden)", true),
+        ("to_uppercase(hidden)", true),
+        ("to_uppercase(shown)", false),
+        (r#"matches(shown, "^l")"#, false),
+        ("n_chars(shown)", false),
+    ] {
+        let calc = expr(e);
+        let made = of(x.assign(&[computed("made", &calc)], &[], &s));
+        let marked = self::sensitive(&made).iter().any(|c| c == "made");
+        assert_eq!(marked, sensitive, "{e}");
+    }
+}
+
 /// A column that the table's type declares without `sensitive` takes no sensitive cells:
 /// the declaration decides the print, which would show them.
 #[test]

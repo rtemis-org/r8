@@ -996,6 +996,20 @@ pub fn try_zeros_with_room<T: Zero>(
     Ok(unsafe { Vec::from_raw_parts(at, len, capacity) })
 }
 
+/// Room for `additional` more bytes in `text`, which grows as `String::push_str()`
+/// grows it: the refusal [`MemoryRefusal::Failed`] of `part` where the allocator refuses.
+pub fn try_reserve_text(
+    text: &mut String,
+    additional: usize,
+    part: &'static str,
+) -> Result<(), MemoryRefusal> {
+    text.try_reserve(additional)
+        .map_err(|_| MemoryRefusal::Failed {
+            part,
+            bytes: (text.len() as u64).saturating_add(additional as u64),
+        })
+}
+
 /// Pushes `x` onto `v`, whose room grows as `Vec::push()` grows it, reserved
 /// by `try_reserve()`: the refusal [`MemoryRefusal::Failed`] of `part`, with
 /// the bytes of twice the vector, where the allocator refuses.

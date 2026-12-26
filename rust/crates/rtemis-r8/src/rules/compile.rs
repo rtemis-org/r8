@@ -191,6 +191,18 @@ pub enum Op {
     /// `as_double(x)`: `x` as a double; compiled as `x` itself, of the type
     /// of a double.
     AsDouble,
+    /// `contains(x, part)`, `starts_with(x, prefix)`, `ends_with(x, suffix)`,
+    /// and `matches(x, pattern)`: the second operand is a string of the row, or
+    /// the constants, compiled ([`Scalar::Sought`]).
+    Contains,
+    StartsWith,
+    EndsWith,
+    Matches,
+    /// `trim(x)`: `x` without the white space at both ends.
+    Trim,
+    /// `to_lowercase(x)` and `to_uppercase(x)`: `x` in one case.
+    ToLowercase,
+    ToUppercase,
 }
 
 impl Op {
@@ -257,6 +269,13 @@ impl Op {
             Op::InBounds => O::InBounds,
             Op::AsInteger => O::AsInteger,
             Op::AsDouble => O::AsDouble,
+            Op::Contains => O::Contains,
+            Op::StartsWith => O::StartsWith,
+            Op::EndsWith => O::EndsWith,
+            Op::Matches => O::Matches,
+            Op::Trim => O::Trim,
+            Op::ToLowercase => O::ToLowercase,
+            Op::ToUppercase => O::ToUppercase,
         }
     }
 }
@@ -640,6 +659,7 @@ fn type_of_constant(x: &Scalar) -> Ty {
         Scalar::Array(xs) => Ty::Array(Box::new(xs.first().map_or(Ty::Any, type_of_constant))),
         Scalar::Types(_) => Ty::ColumnTypes,
         Scalar::Other(t) => t.clone(),
+        Scalar::Sought(_) => Ty::String,
     }
 }
 
@@ -665,6 +685,25 @@ fn items_of(e: &Expr, t: &Ty) -> Option<Vec<(Option<usize>, Ty)>> {
         (_, Ty::Any | Ty::SemiStructured) => Some(vec![(None, Ty::Any)]),
         _ => None,
     }
+}
+
+/// The fault of the constant `text`, an item of a list where `is_list`, which
+/// `subject` names, where no string of `of` holds it, since a case function gives
+/// `of` and `text` is in another case; `None` elsewhere.
+fn case_fault(of: &Expr, text: &str, is_list: bool, subject: Phrase) -> Option<Fault> {
+    let (op, fixed) = super::changed::in_its_case(of, text)?;
+    let expected = match op {
+        Op::ToLowercase => "in lowercase, as ",
+        _ => "in uppercase, as ",
+    };
+    let expected = phrase![expected, op.operator(), " gives it"];
+    let text = Part::Str(text.to_string());
+    let fault = Fault::wrong(Shape::Operand, subject, "must be", expected);
+    let fault = fault.found(match is_list {
+        true => phrase![text, " in the list"],
+        false => phrase![text],
+    });
+    Some(fault.hint(phrase!["write ", Part::Str(fixed)]))
 }
 
 /// The hint of a comparison of an array: `all()` tests a condition on each
@@ -861,6 +900,13 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         O::Trunc => (Op::Trunc, 1..=1),
         O::AsInteger => (Op::AsInteger, 1..=1),
         O::AsDouble => (Op::AsDouble, 1..=1),
+        O::Contains => (Op::Contains, 2..=2),
+        O::StartsWith => (Op::StartsWith, 2..=2),
+        O::EndsWith => (Op::EndsWith, 2..=2),
+        O::Matches => (Op::Matches, 2..=2),
+        O::Trim => (Op::Trim, 1..=1),
+        O::ToLowercase => (Op::ToLowercase, 1..=1),
+        O::ToUppercase => (Op::ToUppercase, 1..=1),
         O::IsNa
         | O::IsNan
         | O::LooseEq
@@ -1311,6 +1357,34 @@ impl Compiler<'_> {
             return;
         }
         self.one_type(Operator::In, &[(None, xt.clone())], &items, path);
+    }
+
+    /// Refuses a constant of `==`, `!=`, or `in` that no string of the other operand is,
+    /// since a case function gives that operand and the constant is in another case.
+    fn cases(&mut self, parts: &[(Expr, Ty)], path: &str, args: &[&Logic]) {
+        let [(x, _), (y, _)] = parts else { return };
+        for (i, of, sought) in [(1, x, y), (0, y, x)] {
+            let (items, is_list) = match sought {
+                Expr::Lit(text @ Scalar::Str(_)) => (std::slice::from_ref(text), false),
+                Expr::Lit(Scalar::Array(items)) => (&items[..], true),
+                _ => continue,
+            };
+            let texts = items.iter().enumerate().filter_map(|(k, x)| match x {
+                Scalar::Str(text) => Some((k, text)),
+                _ => None,
+            });
+            for (k, text) in texts {
+                let subject = phrase!["a text compared with ", expr(args[1 - i])];
+                if let Some(fault) = case_fault(of, text, is_list, subject) {
+                    let at = match is_list {
+                        true => format!("{path}/{i}/{k}"),
+                        false => format!("{path}/{i}"),
+                    };
+                    self.error("rule_type", &at, fault);
+                    return;
+                }
+            }
+        }
     }
 
     /// Refuses the first pair of items of the two operands of `op`, `a` and `b`,
@@ -2745,6 +2819,9 @@ impl Compiler<'_> {
             Operator::All | Operator::Any => {
                 return self.quantifier(operator == Operator::All, args, path);
             }
+            Operator::Contains | Operator::StartsWith | Operator::EndsWith | Operator::Matches => {
+                return self.search(op, args, path);
+            }
             Operator::InBounds => return self.in_bounds(args, path),
             Operator::Disjoint => return self.disjoint(args, path),
             Operator::If => {
@@ -2868,6 +2945,9 @@ impl Compiler<'_> {
         }
         if code == Op::In {
             self.membership(&parts, path, args);
+        }
+        if matches!(code, Op::Eq | Op::Ne | Op::In) {
+            self.cases(&parts, path, args);
         }
         if code == Op::Subset
             && let [(a, at), (b, bt)] = &parts[..]
@@ -3065,24 +3145,26 @@ impl Compiler<'_> {
                     num
                 }
             },
-            // The number of characters, an integer, as R's nchar().
-            Op::Nchar => {
+            // The number of characters is an integer, as R's nchar() gives it.
+            Op::Nchar | Op::Trim | Op::ToLowercase | Op::ToUppercase => {
                 if !matches!(t[0], Ty::String | Ty::Any | Ty::SemiStructured) {
                     self.error(
                         "rule_type",
                         &format!("{path}/0"),
-                        Fault::wrong(Shape::Operand, Operator::Nchar, "must take", "a string")
-                            .found(&t[0]),
+                        Fault::wrong(Shape::Operand, op, "must take", "a string").found(&t[0]),
                     );
                 }
-                Ty::Number {
-                    unit: None,
-                    exact: true,
-                    int: true,
+                match code {
+                    Op::Nchar => Ty::Number {
+                        unit: None,
+                        exact: true,
+                        int: true,
+                    },
+                    _ => Ty::String,
                 }
             }
-            // `membership()` checks the operands.
-            Op::In => Ty::Bool,
+            // `membership()` and `search()` check the operands.
+            Op::In | Op::Contains | Op::StartsWith | Op::EndsWith | Op::Matches => Ty::Bool,
             Op::Cat => {
                 for (i, x) in t.iter().enumerate() {
                     if !matches!(
@@ -3309,6 +3391,182 @@ impl Compiler<'_> {
                     );
                 }
                 Ty::Array(Box::new(num))
+            }
+        }
+    }
+
+    /// `contains(x, part)`, `starts_with(x, prefix)`, `ends_with(x, suffix)`, and
+    /// `matches(x, pattern)`: `x` is a string, and the second operand a string,
+    /// a list of strings of which one is enough, or, but for `matches()`, a
+    /// string of the row. The constants are compiled here, once. An empty one is
+    /// refused, since every string holds it.
+    fn search(&mut self, op: Operator, args: &[&Logic], path: &str) -> (Expr, Ty) {
+        let refused = (Expr::Lit(Scalar::Null), Ty::Bool);
+        if !self.arity(op, args, path) {
+            return refused;
+        }
+        let before = self.errors.len();
+        let mut parts = self.operands(args, path);
+        let (Some((sought, sought_type)), Some((x, x_type))) = (parts.pop(), parts.pop()) else {
+            return refused;
+        };
+        if self.errors.len() > before {
+            return refused;
+        }
+        let written =
+            |x: &Logic, y: &Logic| expr(&crate::ir::build::call(op, vec![x.clone(), y.clone()]));
+        let is_string = |t: &Ty| matches!(t, Ty::String | Ty::Any | Ty::SemiStructured);
+        let is_constant = |e: &Expr| matches!(e, Expr::Lit(_));
+        if is_constant(&x) && !is_constant(&sought) {
+            let fault = Fault::wrong(
+                Shape::Operand,
+                phrase!["the first argument of ", op],
+                "must be",
+                "the text that is searched",
+            );
+            let hint = phrase!["write ", written(args[1], args[0])];
+            let fault = fault.found(expr(args[0])).hint(hint);
+            self.error("rule_type", &format!("{path}/0"), fault);
+            return refused;
+        }
+        if !is_string(&x_type) || missing_constant(&x) {
+            let fault = Fault::wrong(Shape::Operand, op, "must take", "a string");
+            let fault = match missing_constant(&x) {
+                true => fault.found(expr(args[0])),
+                false => fault.found(&x_type),
+            };
+            let hint = matches!(x_type, Ty::Array(_)).then(|| {
+                let test = crate::ir::build::call(op, vec![var(".x"), args[1].clone()]);
+                let test = crate::ir::build::call(Operator::All, vec![args[0].clone(), test]);
+                phrase!["to test each element, write ", expr(&test)]
+            });
+            self.error("rule_type", &format!("{path}/0"), fault.hint_of(hint));
+            return refused;
+        }
+        let at = format!("{path}/1");
+        let argument = super::sought::sought_name(op).expect("a function that searches");
+        let subject = || phrase![name(argument), " of ", op];
+        let items = match &sought {
+            Expr::Lit(x @ Scalar::Str(_)) => std::slice::from_ref(x),
+            Expr::Lit(Scalar::Array(xs)) => &xs[..],
+            _ if is_constant(&sought) || !is_string(&sought_type) => {
+                let fault = Fault::wrong(
+                    Shape::Operand,
+                    subject(),
+                    "must be",
+                    "a string or a list of strings",
+                );
+                let fault = match missing_constant(&sought) {
+                    true => fault.found(expr(args[1])),
+                    false => fault.found(&sought_type),
+                };
+                self.error("rule_type", &at, fault);
+                return refused;
+            }
+            _ if op == Operator::Matches => {
+                let fault = Fault::wrong(
+                    Shape::Operand,
+                    subject(),
+                    "must be",
+                    "the same string or list of strings for every row",
+                );
+                let other = crate::ir::build::call(
+                    Operator::Contains,
+                    vec![args[0].clone(), args[1].clone()],
+                );
+                let fault = fault.found(expr(args[1])).hint(phrase![
+                    "to search for the text of ",
+                    expr(args[1]),
+                    " in each row, write ",
+                    expr(&other),
+                ]);
+                self.error("rule_type", &at, fault);
+                return refused;
+            }
+            _ => {
+                let (code, _) = eager_operator(op).expect("a function that searches");
+                return (Expr::Op(code, vec![x, sought]), Ty::Bool);
+            }
+        };
+        let is_list = matches!(sought_type, Ty::Array(_));
+        let place = |i: usize| match is_list {
+            true => format!("{at}/{i}"),
+            false => at.clone(),
+        };
+        let mut texts: Vec<Box<str>> = Vec::with_capacity(items.len());
+        for (i, item) in items.iter().enumerate() {
+            let Scalar::Str(text) = item else {
+                let fault = Fault::wrong(Shape::Operand, subject(), "must hold", "strings alone")
+                    .found(phrase![&type_of_constant(item), " in the list"]);
+                self.error("rule_type", &place(i), fault);
+                return refused;
+            };
+            if text.is_empty() {
+                let empty = crate::ir::build::call(
+                    Operator::StrictEq,
+                    vec![args[0].clone(), Logic::String("".into())],
+                );
+                let fault = Fault::wrong(
+                    Shape::Operand,
+                    subject(),
+                    "must hold",
+                    "at least one character",
+                )
+                .found(match is_list {
+                    true => phrase![Part::Str(String::new()), " in the list"],
+                    false => phrase![Part::Str(String::new())],
+                })
+                .hint(phrase!["to test for an empty string, write ", expr(&empty)]);
+                self.error("rule_type", &place(i), fault);
+                return refused;
+            }
+            if op != Operator::Matches
+                && let Some(fault) = case_fault(&x, text, is_list, subject())
+            {
+                self.error("rule_type", &place(i), fault);
+                return refused;
+            }
+            texts.push(text.as_str().into());
+        }
+        if texts.is_empty() {
+            let fault = Fault::wrong(
+                Shape::Operand,
+                subject(),
+                "must hold",
+                "at least one string",
+            )
+            .found("an empty list");
+            self.error("rule_type", &at, fault);
+            return refused;
+        }
+        match super::sought::Sought::new(op, texts) {
+            Ok(sought) => {
+                let (code, _) = eager_operator(op).expect("a function that searches");
+                let sought = Expr::Lit(Scalar::Sought(Arc::new(sought)));
+                (Expr::Op(code, vec![x, sought]), Ty::Bool)
+            }
+            Err(i) => {
+                let wrong = match args[1] {
+                    Logic::Array(xs) => &xs[i],
+                    x => x,
+                };
+                let literal = crate::ir::build::call(
+                    Operator::Contains,
+                    vec![args[0].clone(), wrong.clone()],
+                );
+                let fault = Fault::wrong(
+                    Shape::Operand,
+                    subject(),
+                    "must be",
+                    "a valid regular expression",
+                )
+                .found(expr(wrong))
+                .hint(phrase![
+                    "to search for this text as it is written, write ",
+                    expr(&literal)
+                ]);
+                self.error("rule_pattern", &place(i), fault);
+                refused
             }
         }
     }

@@ -39,6 +39,7 @@ use super::eval_error::{Condition, EvalError, Misplaced, Takes, Undefined};
 use super::exact::ExactSum;
 use super::guarantee::Kept;
 use super::search::{Items, SCAN, Searches};
+use super::sought::Sought;
 use super::ty::{Ty, TypeLookup};
 use crate::access::{
     Access, Dense, Dimnames, Names, Read, SemiNode, Sparse, Table, absent_at, infer_column_type,
@@ -93,6 +94,9 @@ pub enum Scalar {
     /// semi-structured value. No scalar equals it, and an operator that reads
     /// a number, a string, a logical, or an order refuses it, naming its type.
     Other(Ty),
+    /// The compiled constants of a function that searches a string, its second
+    /// operand alone.
+    Sought(Arc<Sought>),
 }
 
 /// The type of a column, as `column_types()` gives it. Two are equal where the
@@ -130,6 +134,7 @@ impl Scalar {
             Scalar::Array(_) => "an array".to_string(),
             Scalar::Types(_) => Ty::ColumnTypes.describe(),
             Scalar::Other(t) => t.describe(),
+            Scalar::Sought(_) => "a string".to_string(),
         }
     }
 
@@ -1212,6 +1217,11 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 .flatten()
         {
             return present(Scalar::Bool(eq == (op == Op::Eq)));
+        }
+        if let Operand::Lit(Scalar::Sought(sought)) = &b
+            && let Some(found) = self.with_text(&a, |t| sought.is_in(t))
+        {
+            return present(Scalar::Bool(found));
         }
         let vals = [a.into_val(), b.into_val()];
         if let Some(r) = self.in_place(op, &vals) {
@@ -2407,6 +2417,19 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, Failure> {
         Op::Nchar => match &a[0] {
             Scalar::Str(s) => Ok(Scalar::Num(s.chars().count() as f64)),
             other => Err(operand_error(op.operator(), Takes::String, other)),
+        },
+        Op::Trim | Op::ToLowercase | Op::ToUppercase => match &a[0] {
+            Scalar::Str(s) => Ok(Scalar::Str(super::changed::changed(op, s))),
+            other => Err(operand_error(op.operator(), Takes::String, other)),
+        },
+        Op::Contains | Op::StartsWith | Op::EndsWith | Op::Matches => match (&a[0], &a[1]) {
+            (Scalar::Str(t), Scalar::Sought(sought)) => bool_(sought.is_in(t)),
+            (Scalar::Str(t), Scalar::Str(sought)) => {
+                bool_(super::sought::holds(op.operator(), t, sought))
+            }
+            (Scalar::Str(_), other) | (other, _) => {
+                Err(operand_error(op.operator(), Takes::String, other))
+            }
         },
         Op::Add | Op::Mul | Op::Min | Op::Max => {
             let mut xs = Vec::with_capacity(a.len());

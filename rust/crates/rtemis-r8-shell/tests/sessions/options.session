@@ -380,9 +380,17 @@ r8> labs |> select("crpp")
     Received: the text "crpp", at element 1
   Suggestion: use the column `crp`, whose name is nearest
 r8> labs |> filter(starts_with(id, "p0") && site != "north") |> select(["id", "site"])
-The shell has no function `starts_with`. [function_unknown]
-    labs |> filter(starts_with(id, "p0") && site != "north") |> select(["id", "site"])
-                   ^^^^^^^^^^^
+<raven table> 5 rows × 2 columns
+┌───┬───────────┬───────────┐
+│   │ id        │ site      │
+│   │ character │ character │
+├───┼───────────┼───────────┤
+│ 1 │ p02       │ south     │
+│ 2 │ p04       │ east      │
+│ 3 │ p05       │ south     │
+│ 4 │ p07       │ east      │
+│ 5 │ p08       │ south     │
+└───┴───────────┴───────────┘
 r8> labs |> filter(visit > "2026-01-32")
 A text compared with a date must be a date, YYYY-MM-DD, not "2026-01-32". [expression_problems]
     labs |> filter(visit > "2026-01-32")

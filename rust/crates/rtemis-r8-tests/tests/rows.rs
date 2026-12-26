@@ -111,10 +111,14 @@ fn text(r: &mut Random, depth: usize) -> Value {
         };
     }
     let d = depth - 1;
-    match r.next(4) {
+    match r.next(6) {
         0 => json!({"cat": [text(r, d), json!({"val": ["i"]})]}),
         1 => json!({"cat": [text(r, d), number(r, d), text(r, d)]}),
         2 => json!({"if": [logical(r, d), text(r, d), text(r, d)]}),
+        3 => json!({*r.of(&["trim", "to_lowercase"]): [text(r, d)]}),
+        // Joined to a text, since a comparison refuses a constant in lowercase
+        // beside a text in uppercase.
+        4 => json!({"cat": [{"to_uppercase": [text(r, d)]}, " "]}),
         _ => text(r, 0),
     }
 }
@@ -133,7 +137,7 @@ fn logical(r: &mut Random, depth: usize) -> Value {
     let d = depth - 1;
     let compare = *r.of(&["<", "<=", ">", ">=", "===", "!=="]);
     let equal = *r.of(&["===", "!=="]);
-    match r.next(14) {
+    match r.next(15) {
         0 | 1 => json!({"and": [logical(r, d), logical(r, d)]}),
         2 | 3 => json!({"or": [logical(r, d), logical(r, d), logical(r, d)]}),
         4 => json!({"!": [logical(r, d)]}),
@@ -161,6 +165,15 @@ fn logical(r: &mut Random, depth: usize) -> Value {
             2 => date(r, d),
             _ => logical(r, d),
         }]}),
+        13 => {
+            let op = *r.of(&["contains", "starts_with", "ends_with", "matches"]);
+            let sought = match r.next(if op == "matches" { 2 } else { 3 }) {
+                0 => json!(*r.of(&["a", "b", "é"])),
+                1 => json!(["b", "é"]),
+                _ => json!({"val": [*r.of(&["s", "t"])]}),
+            };
+            json!({op: [json!({"cat": [{"val": ["s"]}, text(r, d)]}), sought]})
+        }
         _ => json!({equal: [logical(r, d), logical(r, d)]}),
     }
 }
