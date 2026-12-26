@@ -109,6 +109,13 @@ impl Channel {
         }
     }
 
+    /// Tells that the first prompt reads what the terminal gets, which until then writes it
+    /// on the screen as it comes.
+    pub fn stands(&mut self) {
+        let input = self.input;
+        self.send("r8/prompt", || json!({"input": input}));
+    }
+
     /// Tells that the input `text` runs. A command of the system's shell stays in r8, since
     /// it can hold a password.
     pub fn begin(&mut self, text: &str) {

@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+use crossterm::terminal::enable_raw_mode;
 use reedline::{
     AutoPairAction, AutoPairContext, AutoPairs, Color, ColumnarMenu, Completer, CompletionResult,
     EditCommand, EditMode, Emacs, FileBackedHistory, Highlighter, History, HistoryItem,
@@ -246,6 +247,9 @@ fn read_edited(channel: &mut Channel) -> io::Result<()> {
         .with_quick_completions(true)
         .with_partial_completions(true)
         .use_bracketed_paste(true);
+    // The editor sets this mode at each line, and ends it after each.
+    enable_raw_mode()?;
+    channel.stands();
     loop {
         // A copy of a session shares its tables.
         editor = editor.with_highlighter(Box::new(Colors(session.clone(), mode.clone())));
@@ -274,6 +278,7 @@ fn read_plain(lines: &mut dyn BufRead, channel: &mut Channel) {
     let mut session = Session::new();
     let mut system = System::default();
     let mut text = String::new();
+    channel.stands();
     loop {
         let mark = if text.is_empty() { FIRST } else { FURTHER };
         let _ = write!(io::stdout(), "{mark}");

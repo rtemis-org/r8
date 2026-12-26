@@ -37,10 +37,13 @@ export class Channel implements vscode.Disposable {
   /** The connection over which the r8 of each terminal answers, while it runs. */
   readonly #answering = new Map<vscode.Terminal, MessageConnection>();
   readonly #sessionsChanged = new vscode.EventEmitter<void>();
+  readonly #standing = new vscode.EventEmitter<vscode.Terminal>();
   readonly #closed: vscode.Disposable;
   #address: string | undefined;
 
   readonly onDidChange = this.#changed.event;
+  /** The first prompt of a terminal stands. */
+  readonly onDidStand = this.#standing.event;
   /** An r8 started or ended. */
   readonly onDidChangeSessions = this.#sessionsChanged.event;
 
@@ -63,6 +66,7 @@ export class Channel implements vscode.Disposable {
     this.#listener.close();
     this.#closed.dispose();
     this.#changed.dispose();
+    this.#standing.dispose();
     this.#sessionsChanged.dispose();
   }
 
@@ -161,6 +165,10 @@ export class Channel implements vscode.Disposable {
   async #take(hello: Hello, method: string, message: { input: number }): Promise<void> {
     const terminal = await this.#terminalOf(hello);
     if (terminal === undefined) {
+      return;
+    }
+    if (method === "r8/prompt") {
+      this.#standing.fire(terminal);
       return;
     }
     if (method === "r8/chart") {

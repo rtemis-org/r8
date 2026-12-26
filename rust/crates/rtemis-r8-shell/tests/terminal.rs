@@ -812,6 +812,7 @@ fn an_editor_is_told_and_its_secret_stays_in_r8() {
         other => panic!("a notification, not {other:?}"),
     };
     assert_eq!(next().1["secret"], "hidden");
+    assert_eq!(next().0, "r8/prompt");
     screen.press("; env | grep -c R8_EDITOR\n");
     screen.wait_for("\n0");
     screen.wait_for("r8> ");
