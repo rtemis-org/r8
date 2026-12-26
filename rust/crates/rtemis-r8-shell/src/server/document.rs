@@ -2,7 +2,7 @@
 //! count.
 
 use gen_lsp_types::{Position, Range};
-use rtemis_r8_lang::{SourceSpan, StatementText, statements};
+use rtemis_r8_lang::{Section, SourceSpan, StatementText, sections, statements};
 
 /// An open document.
 pub struct Document {
@@ -10,14 +10,17 @@ pub struct Document {
     /// The byte at which each line begins.
     lines: Vec<usize>,
     statements: Vec<StatementText>,
+    sections: Vec<Section>,
 }
 
 impl Document {
     pub fn new(text: String) -> Document {
         let ends = text.match_indices('\n').map(|(i, _)| i + 1);
+        let statements = statements(&text);
         Document {
             lines: std::iter::once(0).chain(ends).collect(),
-            statements: statements(&text),
+            sections: sections(&text, &statements),
+            statements,
             text,
         }
     }
@@ -25,6 +28,37 @@ impl Document {
     /// The statements, in order.
     pub fn statements(&self) -> &[StatementText] {
         &self.statements
+    }
+
+    /// The sections and the cells, in order.
+    pub fn sections(&self) -> &[Section] {
+        &self.sections
+    }
+
+    /// The place of the whole text.
+    pub fn whole(&self) -> SourceSpan {
+        SourceSpan {
+            start: 0,
+            end: self.text.len() as u32,
+        }
+    }
+
+    /// The statements and the texts between them, in order, which together are the text.
+    pub fn pieces(&self) -> impl Iterator<Item = &str> {
+        let end = self.whole().end;
+        let spans = self
+            .statements
+            .iter()
+            .map(|s| (s.span().start, s.span().end));
+        let mut before = 0;
+        spans.chain([(end, end)]).flat_map(move |(start, end)| {
+            let between = SourceSpan {
+                start: before,
+                end: start,
+            };
+            before = end;
+            [self.part(between), self.part(SourceSpan { start, end })]
+        })
     }
 
     /// The text at `at`.
@@ -42,13 +76,31 @@ impl Document {
 
     /// The line of the byte `offset`, from 0, and the UTF-16 units before it there:
     /// the count that every editor takes.
-    fn position(&self, offset: usize) -> Position {
+    pub fn position(&self, offset: usize) -> Position {
         let line = self.lines.partition_point(|start| *start <= offset) - 1;
         let before = &self.text[self.lines[line]..offset];
         Position {
             line: line as u32,
             character: before.encode_utf16().count() as u32,
         }
+    }
+
+    /// The byte of the editor's place `position`: a place past the end of its line is
+    /// that end, and one past the last line the end of the text.
+    pub fn offset(&self, position: Position) -> u32 {
+        let Some(&start) = self.lines.get(position.line as usize) else {
+            return self.whole().end;
+        };
+        let line = self.text[start..]
+            .split(['\r', '\n'])
+            .next()
+            .unwrap_or_default();
+        let mut units = 0;
+        let before = line.chars().take_while(|c| {
+            units += c.len_utf16() as u32;
+            units <= position.character
+        });
+        (start + before.map(char::len_utf8).sum::<usize>()) as u32
     }
 }
 
@@ -62,7 +114,9 @@ mod tests {
         let of = |c: char| {
             let start = d.text.find(c).expect("the character") as u32;
             let end = start + c.len_utf8() as u32;
-            let Range { start, end } = d.range(SourceSpan { start, end });
+            let range = d.range(SourceSpan { start, end });
+            assert_eq!([d.offset(range.start), d.offset(range.end)], [start, end]);
+            let Range { start, end } = range;
             [start.line, start.character, end.line, end.character]
         };
         assert_eq!(of('a'), [0, 0, 0, 1]);
@@ -73,5 +127,7 @@ mod tests {
         let end = d.text.len() as u32;
         let Range { start, .. } = d.range(SourceSpan { start: end, end });
         assert_eq!((start.line, start.character), (2, 0));
+        let of = |line, character| d.offset(Position { line, character });
+        assert_eq!([of(0, 9), of(1, 3), of(9, 0)], [1, 8, end]);
     }
 }

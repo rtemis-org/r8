@@ -5,11 +5,9 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use gen_lsp_types::{
-    InitializeParams, InitializeRequest, LanguageKind, Request as Requested,
-    TextDocumentContentChangeWholeDocument, TextDocumentIdentifier, TextDocumentItem,
-    VersionedTextDocumentIdentifier,
+    InitializeParams, InitializeRequest, LanguageKind, Position, Request as Requested,
+    TextDocumentContentChangeWholeDocument, TextDocumentItem, VersionedTextDocumentIdentifier,
 };
-use lsp_server::RequestId;
 
 use super::*;
 
@@ -167,6 +165,118 @@ fn a_message_that_the_server_does_not_know_ends_nothing() {
     editor.open("a = 1");
     assert_eq!(editor.change(2, ""), NO_ERRORS);
     assert!(editor.end());
+}
+
+/// `answer` of an editor of `text`, without what each test leaves out.
+fn asked<R: Requested>(text: &str, params: R::Params) -> String {
+    let editor = Editor::new();
+    editor.open(text);
+    editor.ask::<R>(params)
+}
+
+fn document() -> TextDocumentIdentifier {
+    TextDocumentIdentifier { uri: uri() }
+}
+
+#[test]
+fn every_token_has_its_color_also_beside_an_error() {
+    let of = |text: &str| {
+        let params = SemanticTokensParams::new(document(), Default::default(), Default::default());
+        asked::<SemanticTokensRequest>(text, params)
+    };
+    // The line and the unit after those of the token before, the length, the kind, and
+    // whether the token is a constant.
+    let text = "# é\n# b\r\n\na = f(\"😀\", @cutoff) # c\nb = \"open\nc = rule { crp > 1 || true }";
+    let want = [
+        "0,0,3,0,0",  // # é
+        "1,0,3,0,0",  // # b
+        "2,4,1,1,0",  // f
+        "0,2,4,4,0",  // "😀"
+        "0,6,7,5,0",  // @cutoff
+        "0,9,3,0,0",  // # c
+        "1,4,5,4,0",  // "open
+        "1,4,4,2,0",  // rule
+        "0,13,1,3,0", // 1
+        "0,5,4,5,1",  // true
+    ];
+    assert_eq!(of(text), format!("{{\"data\":[{}]}}", want.join(",")));
+    let called = of("labs |> head(5)");
+    assert_eq!(called, r#"{"data":[0,8,4,1,0,0,5,1,3,0]}"#);
+}
+
+/// The names and the kinds of the outline of `text`, a name inside its section.
+fn outline_of(text: &str) -> Vec<(String, Vec<String>)> {
+    let found = outline::outline(&Document::new(text.into()));
+    let of = |s: &gen_lsp_types::DocumentSymbol| {
+        let children = s.children.iter().flatten().map(|c| c.name.clone());
+        (s.name.clone(), children.collect())
+    };
+    found.iter().map(of).collect()
+}
+
+#[test]
+fn the_outline_holds_the_sections_and_the_names_in_them() {
+    let names = |n: &[&str]| n.iter().map(ToString::to_string).collect::<Vec<_>>();
+    let text = "a = 1\n# Read ----\nb = 2\nb\nc = $\n# %%\n# %% high\nd = [\n1]\n";
+    let want = [
+        ("Cell 1", names(&["a"])),
+        ("Read", names(&["b"])),
+        ("Cell 3", names(&[])),
+        ("high", names(&["d"])),
+    ];
+    assert_eq!(outline_of(text), want.map(|(n, c)| (n.to_string(), c)));
+    let alone = outline_of("a = 1\nb = 2");
+    assert_eq!(alone, ["a", "b"].map(|n| (n.to_string(), Vec::new())));
+    let told = asked::<DocumentSymbolRequest>(
+        "\nab = 1",
+        DocumentSymbolParams::new(document(), Default::default(), Default::default()),
+    );
+    let want = r#"[{"name":"ab","kind":13,"range":{"start":{"line":1,"character":0},"end":{"line":1,"character":6}},"selectionRange":{"start":{"line":1,"character":0},"end":{"line":1,"character":2}}}]"#;
+    assert_eq!(told, want);
+}
+
+#[test]
+fn a_place_gives_its_statement_its_cell_and_the_text() {
+    let text = "a = 1 # one\n\n# %% two\nb = [\n  2]\n  c\n\n";
+    let d = Document::new(text.into());
+    let around = |line, character| {
+        let mut found = Vec::new();
+        let mut next = Some(Box::new(outline::around(&d, Position { line, character })));
+        while let Some(s) = next {
+            let (start, end) = (d.offset(s.range.start), d.offset(s.range.end));
+            found.push(&text[start as usize..end as usize]);
+            next = s.parent;
+        }
+        found
+    };
+    let (one, two) = text.split_at(13);
+    assert_eq!(around(0, 2), ["a = 1", one, text]);
+    assert_eq!(around(0, 7), ["a = 1 #", one, text]);
+    assert_eq!(around(4, 0), ["b = [\n  2]", two, text]);
+    // A comment and an empty line before a statement go to it, also from another cell.
+    assert_eq!(around(2, 0), ["# %% two\nb = [\n  2]", two, text]);
+    assert_eq!(around(1, 0), ["\n# %% two\nb = [\n  2]", text]);
+    assert_eq!(around(5, 0), ["  c", two, text]);
+    assert_eq!(around(6, 0), ["", two, text]);
+    let told = asked::<SelectionRangeRequest>(
+        "a",
+        SelectionRangeParams::new(
+            document(),
+            vec![Position::default()],
+            Default::default(),
+            Default::default(),
+        ),
+    );
+    assert!(told.starts_with(r#"[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":1}},"parent":"#), "{told}");
+}
+
+#[test]
+fn a_document_that_is_not_open_has_no_answer() {
+    let editor = Editor::new();
+    let params = DocumentSymbolParams::new(document(), Default::default(), Default::default());
+    assert_eq!(editor.ask::<DocumentSymbolRequest>(params), "null");
+    let refused = editor.ask_by_name("textDocument/documentSymbol");
+    assert!(refused.starts_with("-32602: "), "{refused}");
 }
 
 #[test]

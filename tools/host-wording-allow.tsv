@@ -26,7 +26,7 @@
 0	host:r/src:raises
 18	host:r/src:wording
 11	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
-3	host:rust/crates/rtemis-r8-shell/src:raises  # raised 2026-12-25: the language server
+1	host:rust/crates/rtemis-r8-shell/src:raises  # raised 2026-12-25: the language server
 452	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-25: the language server
 0	list:python/tests/conditions-without-code.tsv
 0	list:r/tests/testthat/conditions-without-code.tsv  # raised 2026-12-22: The write of one row and one column, the singular of a sentence listed; its code comes with the other messages of files
@@ -137,7 +137,8 @@
 125	rust/crates/rtemis-r8-shell/src/refusal.rs  # raised 2026-12-25: the facts of set()
 53	rust/crates/rtemis-r8-shell/src/script.rs  # raised 2026-12-25: a name that a script cannot read
 2	rust/crates/rtemis-r8-shell/src/select.rs  # raised 2026-12-25: each() in select() and drop(), its help and its completion
-10	rust/crates/rtemis-r8-shell/src/server/mod.rs  # raised 2026-12-25: the language server
+8	rust/crates/rtemis-r8-shell/src/server/mod.rs  # raised 2026-12-25: the language server
+2	rust/crates/rtemis-r8-shell/src/server/outline.rs  # raised 2026-12-25: the language server
 2	rust/crates/rtemis-r8-shell/src/session.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 1	rust/crates/rtemis-r8-shell/src/suggest.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 6	rust/crates/rtemis-r8-shell/src/system.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count

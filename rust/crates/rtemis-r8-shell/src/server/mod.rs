@@ -5,7 +5,9 @@
 //! writes no file, and opens no connection. One thread answers in the order of the
 //! messages.
 
+mod colors;
 mod document;
+mod outline;
 #[cfg(test)]
 mod tests;
 
@@ -15,11 +17,13 @@ use std::io::{self, IsTerminal};
 use gen_lsp_types::{
     Diagnostic, DiagnosticSeverity, DidChangeTextDocumentNotification, DidChangeTextDocumentParams,
     DidCloseTextDocumentNotification, DidCloseTextDocumentParams, DidOpenTextDocumentNotification,
-    DidOpenTextDocumentParams, InitializeResult, Notification as _, PublishDiagnosticsNotification,
-    PublishDiagnosticsParams, ServerCapabilities, ServerInfo,
-    TextDocumentContentChangeEvent as Change, TextDocumentSyncKind, Uri,
+    DidOpenTextDocumentParams, DocumentSymbolParams, DocumentSymbolRequest, InitializeResult,
+    Notification as _, PublishDiagnosticsNotification, PublishDiagnosticsParams, Request as _,
+    SelectionRangeParams, SelectionRangeRequest, SemanticTokens, SemanticTokensOptions,
+    SemanticTokensParams, SemanticTokensRequest, ServerCapabilities, ServerInfo,
+    TextDocumentContentChangeEvent as Change, TextDocumentIdentifier, TextDocumentSyncKind, Uri,
 };
-use lsp_server::{Connection, ErrorCode, Message, Notification, Request, Response};
+use lsp_server::{Connection, ErrorCode, Message, Notification, Request, RequestId, Response};
 use rtemis_r8_lang::SourceSpan;
 use rtemis_r8_shell::{Failure, Session, message_text};
 
@@ -75,8 +79,7 @@ impl Server {
                 }
                 Message::Request(r) if !is_ready => {
                     let told = "The first request must be `initialize`.".to_string();
-                    let code = ErrorCode::ServerNotInitialized as i32;
-                    self.send(Response::new_err(r.id, code, told));
+                    self.send(refused(r.id, ErrorCode::ServerNotInitialized, told));
                 }
                 Message::Request(r) if r.method == "shutdown" => {
                     return self.connection.handle_shutdown(&r).is_ok();
@@ -85,10 +88,7 @@ impl Server {
                     let id = r.id.clone();
                     let answer = match guarded(|| self.answer(r)) {
                         Ended::Whole(answer) => answer,
-                        ended => {
-                            let code = ErrorCode::InternalError as i32;
-                            Response::new_err(id, code, fault(ended))
-                        }
+                        ended => refused(id, ErrorCode::InternalError, fault(ended)),
                     };
                     self.send(answer);
                 }
@@ -104,10 +104,39 @@ impl Server {
         false
     }
 
-    /// The answer to a request.
+    /// The answer to a request, `null` where it is about a document that is not open.
     fn answer(&self, r: Request) -> Response {
-        let told = format!("r8 answers no request `{}`.", r.method);
-        Response::new_err(r.id, ErrorCode::MethodNotFound as i32, told)
+        const COLORS: &str = SemanticTokensRequest::METHOD.as_str();
+        const OUTLINE: &str = DocumentSymbolRequest::METHOD.as_str();
+        const AROUND: &str = SelectionRangeRequest::METHOD.as_str();
+        let id = r.id.clone();
+        let open = |d: TextDocumentIdentifier| self.documents.get(&d.uri);
+        let answer = match r.method.as_str() {
+            COLORS => r.extract(COLORS).map(|(id, p): (_, SemanticTokensParams)| {
+                let colors = open(p.text_document).map(|d| SemanticTokens {
+                    result_id: None,
+                    data: colors::colors(d),
+                });
+                Response::new_ok(id, colors)
+            }),
+            OUTLINE => r
+                .extract(OUTLINE)
+                .map(|(id, p): (_, DocumentSymbolParams)| {
+                    Response::new_ok(id, open(p.text_document).map(outline::outline))
+                }),
+            AROUND => r.extract(AROUND).map(|(id, p): (_, SelectionRangeParams)| {
+                let around = |d| -> Vec<_> {
+                    let places = p.positions.iter();
+                    places.map(|at| outline::around(d, *at)).collect()
+                };
+                Response::new_ok(id, open(p.text_document).map(around))
+            }),
+            other => {
+                let told = format!("r8 answers no request `{other}`.");
+                return refused(id, ErrorCode::MethodNotFound, told);
+            }
+        };
+        answer.unwrap_or_else(|e| refused(id, ErrorCode::InvalidParams, e.to_string()))
     }
 
     /// Takes the text of a document that the editor opens, changes, or closes, and
@@ -188,11 +217,26 @@ impl Server {
     }
 }
 
+/// The refusal of the request `id`.
+fn refused(id: RequestId, code: ErrorCode, told: String) -> Response {
+    Response::new_err(id, code as i32, told)
+}
+
 /// What the server does, as the editor asks at the start.
 fn initialized() -> InitializeResult {
     InitializeResult {
         capabilities: ServerCapabilities {
             text_document_sync: Some(TextDocumentSyncKind::Full.into()),
+            semantic_tokens_provider: Some(
+                SemanticTokensOptions {
+                    legend: colors::legend(),
+                    full: Some(true.into()),
+                    ..SemanticTokensOptions::default()
+                }
+                .into(),
+            ),
+            document_symbol_provider: Some(true.into()),
+            selection_range_provider: Some(true.into()),
             ..ServerCapabilities::default()
         },
         server_info: Some(ServerInfo {

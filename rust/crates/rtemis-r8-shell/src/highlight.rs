@@ -85,6 +85,18 @@ impl Session {
     }
 }
 
+/// `text -> parts`: the parts of `text` in order as [`Session::highlight()`] gives them,
+/// but by the tokens alone: no name is unknown, and a [`Highlight::Error`] is a
+/// malformed token.
+pub fn highlight_tokens(text: &str) -> Vec<(Highlight, &str)> {
+    let mut painted = Painted {
+        bytes: vec![Highlight::Plain; text.len()],
+        cursor: None,
+    };
+    tokens(text, &mut painted);
+    painted.parts(text)
+}
+
 /// What each byte of a text is, and the place where the text is written.
 struct Painted {
     bytes: Vec<Highlight>,
