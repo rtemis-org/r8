@@ -17,6 +17,7 @@ use std::sync::Arc;
 use super::compile::{Cell, Op, Rows};
 use super::parallel::{self, Cells, Part, SUM_COLUMNS};
 use super::rows::{Groups, column_aggregates};
+use crate::memory::MemoryRefusal;
 
 /// A column of a sum or a mean.
 struct Summed<'a> {
@@ -111,14 +112,20 @@ impl<'a> SumBatch<'a> {
 
     /// The part of the sum or the mean of the column `name` with `skip`, and
     /// its cells; `None` where the batch does not hold it. The first use of a
-    /// column of a pass runs the pass.
-    pub(super) fn take(&self, name: &str, skip: bool) -> Option<(Part, Cells<'a>)> {
-        let e = self.index.get(name)?[usize::from(skip)]?;
-        let column = self.columns.get(e)?;
+    /// column of a pass runs the pass, whose states the allocator can refuse.
+    pub(super) fn take(
+        &self,
+        name: &str,
+        skip: bool,
+    ) -> Result<Option<(Part, Cells<'a>)>, MemoryRefusal> {
+        let e = self.index.get(name).and_then(|i| i[usize::from(skip)]);
+        let Some((e, column)) = e.and_then(|e| Some((e, self.columns.get(e)?))) else {
+            return Ok(None);
+        };
         let mut held = self.parts.borrow_mut();
         let (parts, uses) = &mut *held;
         if uses[e] == 0 {
-            return None;
+            return Ok(None);
         }
         if parts[e].is_none() {
             let pass = &self.passes[column.pass];
@@ -134,7 +141,7 @@ impl<'a> SumBatch<'a> {
                 self.rows,
                 column.skip,
                 self.threads,
-            );
+            )?;
             for (&c, p) in pass.iter().zip(computed) {
                 if uses[c] > 0 {
                     parts[c] = Some(p);
@@ -147,6 +154,6 @@ impl<'a> SumBatch<'a> {
         } else {
             parts[e].clone()
         };
-        Some((part?, column.cells))
+        Ok(part.map(|p| (p, column.cells)))
     }
 }

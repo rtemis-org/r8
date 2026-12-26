@@ -14,7 +14,7 @@ use crate::index::{IndexFault, positions_found};
 use crate::ir::{ColumnDef, Logic};
 use crate::memory::{Budget, MemoryLimit, MemoryRefusal};
 use crate::rules::key_cells::key_columns;
-use crate::rules::{ChosenFor, choose_rows};
+use crate::rules::{ChosenFor, NotChosen, choose_rows};
 use crate::table::extract::{ExtractCall, Extracted, Rows, extract, kept_columns};
 use crate::table::gather::{GatherColumn, GatherPositions};
 use crate::table::join::MAX_ROWS;
@@ -148,7 +148,10 @@ impl Table {
             self.table_type(),
             settings.verbosity > 0,
         )
-        .map_err(|why| TableError::NotChosen(Box::new(why)))?;
+        .map_err(|why| match why {
+            NotChosen::Memory(refused) => TableError::Memory(*refused),
+            why => TableError::NotChosen(Box::new(why)),
+        })?;
         let function = ExtractCall::Filter.function();
         let (rows, rows_missing) =
             chosen.into_parts(function, rule, ChosenFor::Result, self.rows() as u64);

@@ -35,9 +35,9 @@ use crate::strings::Str;
 /// through `SET_STRING_ELT()`, R's write barrier, and keeps no array.
 pub(super) struct NewVector(SEXP, *mut Str, usize);
 
-/// The result of a gather or an unpivot over R's vectors, which gives no
-/// refusal of memory: R raises an error of its own where it allocates no
-/// vector.
+/// The result of a gather at rows that the call holds, or of an unpivot, over
+/// R's vectors, which gives no refusal of memory: R raises an error of its own
+/// where it allocates no vector.
 fn allocated<T>(result: Result<T, MemoryRefusal>) -> T {
     result.unwrap_or_else(|_| unreachable!())
 }
@@ -71,7 +71,7 @@ pub(super) fn gather_rows(columns: &[SEXP], at: &[u32], writes: StringWrites) ->
 /// lie within the vectors, or are [`NONE`] in a column with a fill: a call
 /// that gives another panics, which R raises as `compiled_panic`.
 pub(super) fn gather_columns(columns: &[GatherColumn<'_, RVectors>], writes: StringWrites) -> Robj {
-    RVectors::new(columns.len(), writes).gather(columns)
+    allocated(RVectors::new(columns.len(), writes).gather(columns))
 }
 
 impl RVectors {
@@ -92,10 +92,14 @@ impl RVectors {
     }
 
     /// A list of the cells of each of `columns`, as [`gather_columns()`]
-    /// gives it.
-    pub(super) fn gather(mut self, columns: &[GatherColumn<'_, RVectors>]) -> Robj {
-        drop(allocated(gather(columns, &mut self, threads())));
-        self.out.into_list()
+    /// gives it, or the refusal of the memory of the positions of a pivot's
+    /// name.
+    pub(super) fn gather(
+        mut self,
+        columns: &[GatherColumn<'_, RVectors>],
+    ) -> std::result::Result<Robj, MemoryRefusal> {
+        drop(gather(columns, &mut self, threads())?);
+        Ok(self.out.into_list())
     }
 }
 
@@ -362,7 +366,7 @@ impl HostColumns for RVectors {
             let (from, fill) = (column.from, column.fill);
             column
                 .positions
-                .with(&mut buf, |at| gather_altrep(from, new, at, fill));
+                .with(&mut buf, |at| gather_altrep(from, new, at, fill))?;
         }
         Ok(())
     }

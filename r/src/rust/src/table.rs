@@ -26,6 +26,7 @@ use rtemis_r8::diagnostic::tables::{
 use rtemis_r8::index::IndexFault;
 use rtemis_r8::ir::notation::notation;
 use rtemis_r8::ir::{ColumnDef, FieldType, Logic, RuleDef, TableDef, TypeDef};
+use rtemis_r8::memory::{CallMemory, MemoryRefusal};
 use rtemis_r8::metadata::{
     ColumnKind, Part as ColumnPart, TableMetadata, column_order, declared_facts, retarget, unit_at,
     unit_problem,
@@ -1869,7 +1870,7 @@ fn altered_refusal(column: Option<&str>, why: &str, x: SEXP) -> Robj {
 /// the message of the call of `function`, by its qualified name, which chose the
 /// rows for `chosen_for` (`crate::conversion::note_rows_missing()`).
 fn choose(h: &Held, x: SEXP, rule: SEXP, function: &str, chosen_for: ChosenFor) -> Asked {
-    let (condition, chosen) = chosen_by(h, x, rule, !crate::conversion::is_silent())?;
+    let (condition, chosen) = chosen_by(h, x, rule, function, !crate::conversion::is_silent())?;
     let (rows, note) = chosen.into_parts(function, &condition, chosen_for, h.rows);
     if let Some(note) = note {
         crate::conversion::note_rows_missing(note);
@@ -1879,11 +1880,13 @@ fn choose(h: &Held, x: SEXP, rule: SEXP, function: &str, chosen_for: ChosenFor) 
 
 /// The condition of `rule`, a list of one `rule()`, and what it chooses of the
 /// rows of the table value `x`, with the count of those where it is missing if
-/// `counts` is true, or why it chooses none.
+/// `counts` is true, or why it chooses none, in the words of a call of
+/// `function`.
 fn chosen_by(
     h: &Held,
     x: SEXP,
     rule: SEXP,
+    function: &str,
     counts: bool,
 ) -> std::result::Result<(Logic, Chosen), NotAsked> {
     let s = RSyntax;
@@ -1927,8 +1930,23 @@ fn chosen_by(
                 &s,
             ),
             NotChosen::Table(t) => Internal::record_of(&Check::from(t), &s),
+            NotChosen::Memory(m) => memory_refused(function, &m, Some(h.rows)),
         }))
     })
+}
+
+/// The refusal `memory` of a call of `function` over a table of `rows` rows.
+pub(crate) fn memory_refused(
+    function: &str,
+    memory: &MemoryRefusal,
+    rows: Option<u64>,
+) -> Diagnostic {
+    let refused = CallMemory {
+        function: Some(function),
+        memory,
+        rows,
+    };
+    Diagnostic::refusal(&refused, &RSyntax)
 }
 
 /// The elements between two ticks of a walk.

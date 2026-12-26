@@ -31,6 +31,7 @@ use crate::diagnostic::facts::UnknownColumn;
 use crate::diagnostic::relations::{Operation, OperationRefused};
 use crate::diagnostic::{Diagnostic, Object, Received};
 use crate::ir::{ColumnDef, FieldDef, FieldType, TableDef};
+use crate::memory::{MemoryRefusal, try_collect};
 use crate::metadata::{
     ColumnKind, Part as ColumnPart, TableMetadata, column_order, is_default, retarget_facts,
 };
@@ -42,6 +43,10 @@ use crate::table::facts::{Fact, Statement, changed_facts};
 use crate::table::facts_dropped::{DroppedFacts, FactsDropped, Loss};
 use crate::table::part::{Numbers, Part, computed_type_problem};
 use crate::validate::ValueError;
+
+/// The part of a call's memory that holds the rows to write, each with its
+/// cell where a column takes texts.
+pub(in crate::table) const PLACES: &str = "the rows to write";
 
 /// The call that writes columns of a table value.
 #[derive(Debug, Clone, Copy)]
@@ -152,6 +157,8 @@ pub enum NotAssigned {
     Refused(Box<WriteRefusal>),
     /// The problems of the given columns.
     Problems(Vec<ValueError>),
+    /// The memory of the rows to write is refused.
+    Memory(MemoryRefusal),
 }
 
 impl From<Vec<ValueError>> for NotAssigned {
@@ -366,7 +373,7 @@ pub fn assign<'m, 'n>(
         && current
         && !d.part.declared.iter().any(|c| c.unique)
     {
-        let mut rows = rows.to_vec();
+        let mut rows = try_collect(rows.iter().copied(), PLACES).map_err(NotAssigned::Memory)?;
         rows.sort_unstable();
         rows.dedup();
         d.part.rows = Some(rows);

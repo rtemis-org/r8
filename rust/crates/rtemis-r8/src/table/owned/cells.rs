@@ -9,6 +9,7 @@ use super::{OwnedColumn, TableError, TextBuilder, TextColumn};
 use crate::access::HostZone;
 use crate::ir::FieldType;
 use crate::memory::{MemoryRefusal, try_collect};
+use crate::table::assign::PLACES;
 use crate::table::assign::cells::{closed_to_levels, type_of_cells};
 use crate::table::part::number_rows;
 use crate::validate::Change;
@@ -16,9 +17,6 @@ use crate::validate::Change;
 /// The part of a call's memory that the cells to write take, in the storage of
 /// their column.
 const CELLS: &str = "the cells to write";
-
-/// The part that the rows of the texts to write take, each with its cell.
-const PLACES: &str = "the rows to write";
 
 impl OwnedColumn {
     /// `(column, rows, cells) -> (column, changes)`: the column with the cells of

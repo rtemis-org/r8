@@ -12,7 +12,7 @@ use crate::diagnostic::tables::{
 };
 use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
 use crate::layout::LayoutOptions;
-use crate::memory::CallMemory;
+use crate::memory::{CallMemory, MemoryRefusal};
 use crate::name::{QualifiedName, nearest_clause};
 use crate::problem::Syntax;
 use crate::r8d::FileRefused;
@@ -118,14 +118,7 @@ impl TableError {
         s: &dyn Syntax,
     ) -> Diagnostic {
         match self {
-            TableError::Memory(memory) => {
-                let refused = CallMemory {
-                    function,
-                    memory,
-                    rows,
-                };
-                Diagnostic::refusal(&refused, s)
-            }
+            TableError::Memory(memory) => memory_refused(function, memory, rows, s),
             TableError::Parts(why) => Diagnostic::new(
                 "value_problems_argument",
                 Kind::Argument,
@@ -227,7 +220,23 @@ impl TableError {
                     Diagnostic::refusal(&no_value, s)
                 }
                 NotChosen::Table(why) => Internal::record_of(&Check::from(why.clone()), s),
+                NotChosen::Memory(memory) => memory_refused(function, memory, rows, s),
             },
         }
     }
+}
+
+/// The record of the refusal `memory` of a call of `function` over a table of `rows` rows.
+fn memory_refused(
+    function: Option<&str>,
+    memory: &MemoryRefusal,
+    rows: Option<u64>,
+    s: &dyn Syntax,
+) -> Diagnostic {
+    let refused = CallMemory {
+        function,
+        memory,
+        rows,
+    };
+    Diagnostic::refusal(&refused, s)
 }

@@ -412,6 +412,7 @@ impl Table {
         .map_err(|e| match e {
             NotAssigned::Problems(p) => TableError::Invalid(p),
             NotAssigned::Refused(r) => TableError::Write(r),
+            NotAssigned::Memory(r) => TableError::Memory(r),
         })
     }
 

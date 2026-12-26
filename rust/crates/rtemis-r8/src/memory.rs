@@ -946,6 +946,7 @@ pub fn try_reserve<T>(
 /// vector of it may be allocated zeroed ([`try_zeros()`]).
 pub trait Zero: Copy {}
 
+impl Zero for bool {}
 impl Zero for u8 {}
 impl Zero for u32 {}
 impl Zero for u64 {}
@@ -955,6 +956,7 @@ impl Zero for i64 {}
 impl Zero for f64 {}
 impl Zero for (u64, u32) {}
 impl Zero for (usize, u32) {}
+impl<const N: usize> Zero for [i64; N] {}
 
 /// A vector of `len` zeros, allocated zeroed (`std::alloc::alloc_zeroed()`),
 /// as `vec![0; len]` allocates it, so that the pages that no one has written
@@ -993,8 +995,8 @@ pub fn try_zeros_with_room<T: Zero>(
     }
     // SAFETY: the global allocator allocated `at` with the layout of
     // `capacity` elements of `T`; each element's bytes are zero, which is a
-    // value of `T` (`Zero`: a number, or a pair of numbers); and `len` is at most
-    // `capacity`.
+    // value of `T` (`Zero`: a number, `false`, or a pair or an array of
+    // numbers); and `len` is at most `capacity`.
     Ok(unsafe { Vec::from_raw_parts(at, len, capacity) })
 }
 
@@ -1012,18 +1014,32 @@ pub fn try_reserve_text(
         })
 }
 
+/// Room for `additional` more elements in `v`, which grows as `Vec::extend()` grows it, for a
+/// vector whose length follows from the cells: the refusal [`MemoryRefusal::Failed`] of
+/// `part`, with the bytes of twice the vector, where the allocator refuses.
+pub fn try_grow<T>(
+    v: &mut Vec<T>,
+    additional: usize,
+    part: &'static str,
+) -> Result<(), MemoryRefusal> {
+    v.try_reserve(additional)
+        .map_err(|_| MemoryRefusal::Failed {
+            part,
+            bytes: bytes(
+                (v.len() as u64)
+                    .saturating_add(additional as u64)
+                    .saturating_mul(2),
+                std::mem::size_of::<T>() as u64,
+            ),
+        })
+}
+
 /// Pushes `x` onto `v`, whose room grows as `Vec::push()` grows it, reserved
 /// by `try_reserve()`: the refusal [`MemoryRefusal::Failed`] of `part`, with
 /// the bytes of twice the vector, where the allocator refuses.
 pub fn try_push<T>(v: &mut Vec<T>, x: T, part: &'static str) -> Result<(), MemoryRefusal> {
     if v.len() == v.capacity() {
-        v.try_reserve(1).map_err(|_| MemoryRefusal::Failed {
-            part,
-            bytes: bytes(
-                (v.len() as u64).saturating_add(1).saturating_mul(2),
-                std::mem::size_of::<T>() as u64,
-            ),
-        })?;
+        try_grow(v, 1, part)?;
     }
     v.push(x);
     Ok(())

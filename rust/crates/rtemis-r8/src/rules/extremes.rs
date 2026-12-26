@@ -16,6 +16,7 @@ use std::sync::Arc;
 use super::compile::{Cell, Op, Rows};
 use super::parallel::{self, Cells, Part};
 use super::rows::{Groups, column_aggregates};
+use crate::memory::MemoryRefusal;
 
 /// A column of both `min()` and `max()`.
 struct Ends<'a> {
@@ -85,19 +86,27 @@ impl<'a> ExtremeBatch<'a> {
 
     /// The part of `op`, `min()` or `max()`, of the column `name` with
     /// `skip`, and its cells; `None` where the batch does not hold it. The
-    /// first use of a column runs its pass.
-    pub(super) fn take(&self, name: &str, skip: bool, op: Op) -> Option<(Part, Cells<'a>)> {
+    /// first use of a column runs its pass, whose states the allocator can refuse.
+    pub(super) fn take(
+        &self,
+        name: &str,
+        skip: bool,
+        op: Op,
+    ) -> Result<Option<(Part, Cells<'a>)>, MemoryRefusal> {
         let mut columns = self.columns.borrow_mut();
-        let column = columns.get_mut(name)?[usize::from(skip)].as_mut()?;
+        let held = columns.get_mut(name);
+        let Some(column) = held.and_then(|c| c[usize::from(skip)].as_mut()) else {
+            return Ok(None);
+        };
         let j = end(op);
         if column.uses[j] == 0 {
-            return None;
+            return Ok(None);
         }
         if column.parts[j].is_none() {
             let ids = self.groups.as_ref().map(|g| &g.ids[..]);
             let g = self.groups.as_ref().map_or(1, |g| g.count);
             let parts =
-                parallel::column_extremes(column.cells, ids, g, self.rows, skip, self.threads);
+                parallel::column_extremes(column.cells, ids, g, self.rows, skip, self.threads)?;
             column.parts = parts.map(Some);
         }
         column.uses[j] -= 1;
@@ -106,6 +115,6 @@ impl<'a> ExtremeBatch<'a> {
         } else {
             column.parts[j].clone()
         };
-        Some((part?, column.cells))
+        Ok(part.map(|p| (p, column.cells)))
     }
 }

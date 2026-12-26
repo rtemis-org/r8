@@ -79,15 +79,16 @@ use guarantee::Kept;
 pub(crate) use guarantee::NotKept;
 pub(crate) use guarantee::kept_parts;
 pub use guarantee::{Guarantees, KeptPart, KeptValues};
+pub(crate) use parallel::STATES;
 pub use parse::parse;
 pub use parse_fault::ParseFault;
 pub use parsed::from_parsed;
 pub use read::{INTEGER_MIN, READ_CODES, ReadFault, read};
-pub(crate) use rows::Held;
 pub use rows::{
     CallCause, Groups, NotChosen, OperandFault, RowError, RowRule, RowsNotEvaluated, TableNotRead,
     Tally, choose_rows, when_refusal,
 };
+pub(crate) use rows::{Held, KEPT};
 pub use session::{NoSession, SessionValue, SessionValues};
 pub use sought::sought_name;
 pub(crate) use ty::dollar_type;

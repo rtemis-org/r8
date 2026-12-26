@@ -403,6 +403,7 @@ impl TableError {
                 NotChosen::Table(why) => Internal::record_of(&Check::from(why.clone()), &Neutral)
                     .code
                     .into(),
+                NotChosen::Memory(_) => "table_memory".into(),
             },
         }
     }

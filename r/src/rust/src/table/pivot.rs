@@ -43,7 +43,7 @@ use std::collections::HashMap;
 use super::gather::{RVectors, held_or_copy};
 use super::{
     CalcEntries, CallColumns, Held, Mode, NewColumns, RColumns, calc_settled, call_threads,
-    computed_table, computed_vector, is_refusal, named_list, not_computed_refusal,
+    computed_table, computed_vector, is_refusal, memory_refused, named_list, not_computed_refusal,
     not_held_refusal_of, raven, refusal, threads, typed_functions, value_of, with_members,
     with_threads,
 };
@@ -581,7 +581,10 @@ fn pivot_value(run: &Run<'_>, p: Pivoted, aggregated: Option<&mut dyn FnMut()>) 
         Ok(w) => host.set_writes(w),
         Err(refused) => return Ok(refused),
     }
-    let gathered = host.gather(&columns);
+    let gathered = match host.gather(&columns) {
+        Ok(gathered) => gathered,
+        Err(m) => return Ok(refusal(&memory_refused("R8::pivot", &m, Some(h.rows)))),
+    };
     let out: Vec<SEXP> = (0..columns.len())
         .map(|k| unsafe { VECTOR_ELT(gathered.get(), k as R_xlen_t) })
         .collect();
@@ -727,7 +730,11 @@ fn place(p: &Pivoted, names: &[&str], no_rows: bool, errors: &mut [ValueError]) 
             continue;
         };
         // The first row of each cell, which the last insertion holds.
-        let at = p.positions(name, &mut buf).iter().copied();
+        // Without memory for the positions, the errors keep the entry's name.
+        let Ok(at) = p.positions(name, &mut buf) else {
+            continue;
+        };
+        let at = at.iter().copied();
         let rows: HashMap<u32, usize> = at.enumerate().rev().map(|(g, k)| (k, g)).collect();
         for (e, placed) in errors
             .iter_mut()

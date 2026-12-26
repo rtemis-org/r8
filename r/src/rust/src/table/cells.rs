@@ -33,8 +33,8 @@ use rtemis_r8::tree::first_repeated;
 use rtemis_r8::validate::{Change, ValueError};
 
 use super::{
-    Held, NotHeld, choose, column_positions, columns_refusal, held_column_type, named_list,
-    not_held_refusal, positions, refusal, rows_refusal,
+    Held, NotHeld, choose, column_positions, columns_refusal, held_column_type, memory_refused,
+    named_list, not_held_refusal, positions, refusal, rows_refusal,
 };
 use crate::construct::{problems, with_cache};
 use crate::rview::{
@@ -206,6 +206,7 @@ fn set_cells(x: SEXP, is: SEXP, js: SEXP, value: SEXP, written: SEXP) -> Result<
         }
         Err(NotAssigned::Refused(r)) => Ok(refusal(&r.diagnostic(&RSyntax))),
         Err(NotAssigned::Problems(errors)) => problems(&errors),
+        Err(NotAssigned::Memory(m)) => Ok(refusal(&memory_refused("base::[<-", &m, Some(h.rows)))),
     }
 }
 

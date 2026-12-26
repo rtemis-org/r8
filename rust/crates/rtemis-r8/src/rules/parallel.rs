@@ -13,6 +13,10 @@ use std::sync::{Arc, Mutex};
 
 use super::compile::Op;
 use super::exact::{Bias, BiasedSums, ExactSum, PairSum, PairSums};
+use crate::memory::{MemoryRefusal, try_collect, try_push, try_vec, try_with_capacity, try_zeros};
+
+/// The part of a call's memory that holds the state of each group for its aggregates.
+pub(crate) const STATES: &str = "the states of the aggregates";
 
 /// The rows of a range below which work stays on one thread.
 const ROWS_PER_THREAD: usize = 1 << 16;
@@ -34,6 +38,25 @@ pub fn over_rows<T: Send>(
     f: impl Fn(usize, usize, &AtomicBool) -> T + Sync,
 ) -> Vec<T> {
     over_ranges(rows, threads_for(rows, threads), f)
+}
+
+/// The results of the ranges `parts`, or the first refusal among them.
+pub(super) fn all_of<T>(parts: Vec<Result<T, MemoryRefusal>>) -> Result<Vec<T>, MemoryRefusal> {
+    parts.into_iter().collect()
+}
+
+/// The values of the ranges `parts` of `n` places, in order, in one vector.
+pub(super) fn joined<T: Copy>(
+    parts: Vec<Result<Vec<T>, MemoryRefusal>>,
+    n: usize,
+) -> Result<Vec<T>, MemoryRefusal> {
+    let mut parts = all_of(parts)?;
+    if parts.len() == 1 {
+        return Ok(parts.remove(0));
+    }
+    let mut out = try_with_capacity(n, STATES)?;
+    parts.iter().for_each(|p| out.extend_from_slice(p));
+    Ok(out)
 }
 
 /// `f` of `threads` ranges of `0..rows` of near-equal length, in order, each
@@ -190,25 +213,34 @@ impl Part {
     /// whose `states` is 0 alone, in order. The first column of a pass to
     /// ask rounds the sums of every column of the pass in one reading of its
     /// states, and each column takes its own.
-    pub(super) fn values(&self, sizes: Option<&[u32]>, states: &[u8]) -> (Vec<f64>, Vec<usize>) {
+    pub(super) fn values(
+        &self,
+        sizes: Option<&[u32]>,
+        states: &[u8],
+    ) -> Result<(Vec<f64>, Vec<usize>), MemoryRefusal> {
         let pass = self.sums.as_ref().expect("the sums of a sum or a mean");
         let taken = {
             let mut held = pass.rounded.lock().unwrap_or_else(|e| e.into_inner());
-            let held = held.get_or_insert_with(|| {
+            if held.is_none() {
                 let all: Vec<usize> = (0..pass.width).collect();
-                pass.sums.round(sizes, &all).into_iter().map(Some).collect()
-            });
-            held[self.column].take()
+                let rounded = pass.sums.round(sizes, &all)?;
+                *held = Some(rounded.into_iter().map(Some).collect());
+            }
+            held.as_mut().and_then(|h| h[self.column].take())
         };
         // A column used twice rounds its sums again.
-        let Rounded { values, undecided } = taken.unwrap_or_else(|| {
-            pass.sums
-                .round(sizes, &[self.column])
-                .pop()
-                .expect("the sums of the column")
-        });
-        let undecided = undecided.into_iter().filter(|&k| states[k] == 0).collect();
-        (values, undecided)
+        let Rounded {
+            values,
+            mut undecided,
+        } = match taken {
+            Some(rounded) => rounded,
+            None => {
+                let mut again = pass.sums.round(sizes, &[self.column])?;
+                again.pop().expect("the sums of the column")
+            }
+        };
+        undecided.retain(|&k| states[k] == 0);
+        Ok((values, undecided))
     }
 
     /// Whether the sums are biased pairs ([`BiasedSums`]).
@@ -307,7 +339,11 @@ trait PassSums: Send + Sync {
     /// The rounded sums of the columns `columns`, in one reading of the
     /// states of the groups, whose rows `sizes` counts (one group without
     /// it).
-    fn round(&self, sizes: Option<&[u32]>, columns: &[usize]) -> Vec<Rounded>;
+    fn round(
+        &self,
+        sizes: Option<&[u32]>,
+        columns: &[usize],
+    ) -> Result<Vec<Rounded>, MemoryRefusal>;
 }
 
 impl<const W: usize> PassSums for Vec<PairSums<W>> {
@@ -316,7 +352,7 @@ impl<const W: usize> PassSums for Vec<PairSums<W>> {
         self[k].column(c).value()
     }
 
-    fn round(&self, _: Option<&[u32]>, columns: &[usize]) -> Vec<Rounded> {
+    fn round(&self, _: Option<&[u32]>, columns: &[usize]) -> Result<Vec<Rounded>, MemoryRefusal> {
         rounded(self.len(), columns, |k, c| self[k].column(c).value())
     }
 }
@@ -327,7 +363,7 @@ impl<const W: usize> PassSums for Vec<[i64; W]> {
         PairSum::of_integer(self[k][c]).value()
     }
 
-    fn round(&self, _: Option<&[u32]>, columns: &[usize]) -> Vec<Rounded> {
+    fn round(&self, _: Option<&[u32]>, columns: &[usize]) -> Result<Vec<Rounded>, MemoryRefusal> {
         rounded(self.len(), columns, |k, c| {
             PairSum::of_integer(self[k][c]).value()
         })
@@ -382,7 +418,11 @@ impl<const W: usize> PassSums for Biased<W> {
     /// loop; the others take [`BiasedSums::value`]; and one with cells kept
     /// aside, which only a column with its certificate holds, takes the
     /// exact sum of the pair and the cells.
-    fn round(&self, sizes: Option<&[u32]>, columns: &[usize]) -> Vec<Rounded> {
+    fn round(
+        &self,
+        sizes: Option<&[u32]>,
+        columns: &[usize],
+    ) -> Result<Vec<Rounded>, MemoryRefusal> {
         let sizes = sizes.expect("the groups of a biased pass");
         let g = self.states.len();
         let certain: [usize; W] = std::array::from_fn(|c| {
@@ -394,7 +434,10 @@ impl<const W: usize> PassSums for Biased<W> {
             }
         });
         let sigma = self.bias.map(|b| b.sigma);
-        let mut values: [Vec<f64>; W] = std::array::from_fn(|_| Vec::with_capacity(g));
+        let mut values: [Vec<f64>; W] = std::array::from_fn(|_| Vec::new());
+        for v in &mut values {
+            *v = try_with_capacity(g, STATES)?;
+        }
         let mut undecided: [Vec<usize>; W] = std::array::from_fn(|_| Vec::new());
         for (k, (s, &n)) in self.states.iter().zip(sizes).enumerate() {
             for c in 0..W {
@@ -403,10 +446,13 @@ impl<const W: usize> PassSums for Biased<W> {
                 let v = if one {
                     (hi - 1.5 * sigma[c]) + s.lo(c)
                 } else {
-                    s.value(c, &self.bias[c], n as usize).unwrap_or_else(|| {
-                        undecided[c].push(k);
-                        super::rows::NA_NUMBER
-                    })
+                    match s.value(c, &self.bias[c], n as usize) {
+                        Some(v) => v,
+                        None => {
+                            try_push(&mut undecided[c], k, STATES)?;
+                            super::rows::NA_NUMBER
+                        }
+                    }
                 };
                 values[c].push(v);
             }
@@ -419,13 +465,11 @@ impl<const W: usize> PassSums for Biased<W> {
                 }
             }
         }
-        columns
-            .iter()
-            .map(|&c| Rounded {
-                values: std::mem::take(&mut values[c]),
-                undecided: std::mem::take(&mut undecided[c]),
-            })
-            .collect()
+        let of = |&c: &usize| Rounded {
+            values: std::mem::take(&mut values[c]),
+            undecided: std::mem::take(&mut undecided[c]),
+        };
+        Ok(columns.iter().map(of).collect())
     }
 }
 
@@ -436,26 +480,26 @@ fn rounded(
     g: usize,
     columns: &[usize],
     value: impl Fn(usize, usize) -> Option<f64>,
-) -> Vec<Rounded> {
-    let mut out: Vec<Rounded> = columns
-        .iter()
-        .map(|_| Rounded {
-            values: Vec::with_capacity(g),
+) -> Result<Vec<Rounded>, MemoryRefusal> {
+    let mut out: Vec<Rounded> = Vec::with_capacity(columns.len());
+    for _ in columns {
+        out.push(Rounded {
+            values: try_with_capacity(g, STATES)?,
             undecided: Vec::new(),
-        })
-        .collect();
+        });
+    }
     for k in 0..g {
         for (o, &c) in out.iter_mut().zip(columns) {
             match value(k, c) {
                 Some(v) => o.values.push(v),
                 None => {
                     o.values.push(super::rows::NA_NUMBER);
-                    o.undecided.push(k);
+                    try_push(&mut o.undecided, k, STATES)?;
                 }
             }
         }
     }
-    out
+    Ok(out)
 }
 
 /// The marks of a missing cell and of a `NaN` of each group and column of a
@@ -473,16 +517,16 @@ struct Marks {
 }
 
 impl Marks {
-    fn new(groups: usize, width: usize, skip: bool) -> Marks {
+    fn new(groups: usize, width: usize, skip: bool) -> Result<Marks, MemoryRefusal> {
         let n = groups * width;
-        Marks {
+        Ok(Marks {
             groups,
             width,
-            missing: vec![false; n],
-            nan: vec![false; n],
-            skipped: if skip { vec![0; n] } else { Vec::new() },
+            missing: try_zeros(n, STATES)?,
+            nan: try_zeros(n, STATES)?,
+            skipped: try_zeros(if skip { n } else { 0 }, STATES)?,
             marked: vec![false; width],
-        }
+        })
     }
 
     /// The place of group `k` in column `c`.
@@ -619,14 +663,14 @@ pub(super) fn column_states(
     rows: usize,
     skip: bool,
     threads: usize,
-) -> Part {
+) -> Result<Part, MemoryRefusal> {
     let ends = if op == Op::Min {
         Ends::Least
     } else {
         Ends::Greatest
     };
-    let mut parts = extremes(ends, x, ids, g, rows, skip, threads);
-    parts.pop().expect("the part of the column")
+    let mut parts = extremes(ends, x, ids, g, rows, skip, threads)?;
+    Ok(parts.pop().expect("the part of the column"))
 }
 
 /// The states of `min` and of `max` of the cells `x` in the groups `ids` (one
@@ -640,11 +684,11 @@ pub(super) fn column_extremes(
     rows: usize,
     skip: bool,
     threads: usize,
-) -> [Part; 2] {
-    let mut parts = extremes(Ends::Both, x, ids, g, rows, skip, threads).into_iter();
+) -> Result<[Part; 2], MemoryRefusal> {
+    let mut parts = extremes(Ends::Both, x, ids, g, rows, skip, threads)?.into_iter();
     let least = parts.next().expect("the part of the least");
     let greatest = parts.next().expect("the part of the greatest");
-    [least, greatest]
+    Ok([least, greatest])
 }
 
 /// The states of the extremes `ends` of [`column_states`] and
@@ -658,15 +702,15 @@ fn extremes(
     rows: usize,
     skip: bool,
     threads: usize,
-) -> Vec<Part> {
+) -> Result<Vec<Part>, MemoryRefusal> {
     let w = ends.width();
-    let none = |n: usize| (0..n * w).map(|i| ends.none(i % w)).collect::<Vec<i64>>();
+    let none = |n: usize| try_collect((0..n * w).map(|i| ends.none(i % w)), STATES);
     let lanes = if g <= LANED_GROUPS { LANES } else { 1 };
     let threads = kernel_threads(rows, g, threads);
     let parts = over_ranges(rows, threads, |lo, hi, cancel| {
         let mut part = Extremes {
-            keys: none(g * lanes),
-            marks: Marks::new(g * lanes, 1, false),
+            keys: none(g * lanes)?,
+            marks: Marks::new(g * lanes, 1, false)?,
         };
         let mut at = lo;
         while at < hi {
@@ -717,11 +761,11 @@ fn extremes(
         }
         // The lanes of each group, merged.
         if lanes == 1 {
-            return part;
+            return Ok(part);
         }
         let mut out = Extremes {
-            keys: none(g),
-            marks: Marks::new(g, 1, false),
+            keys: none(g)?,
+            marks: Marks::new(g, 1, false)?,
         };
         out.marks.marked = part.marks.marked.clone();
         let marked = out.marks.marked[0];
@@ -737,9 +781,9 @@ fn extremes(
                 }
             }
         }
-        out
+        Ok(out)
     });
-    let mut parts = parts.into_iter();
+    let mut parts = all_of(parts)?.into_iter();
     let mut out = parts.next().expect("one part at least");
     for p in parts {
         for (i, (a, &b)) in out.keys.iter_mut().zip(&p.keys).enumerate() {
@@ -755,10 +799,13 @@ fn extremes(
         column: 0,
     };
     if w == 1 {
-        return vec![part(out.keys)];
+        return Ok(vec![part(out.keys)]);
     }
     (0..w)
-        .map(|j| part(out.keys.iter().skip(j).step_by(w).copied().collect()))
+        .map(|j| {
+            let keys = out.keys.iter().skip(j).step_by(w).copied();
+            try_collect(keys, STATES).map(part)
+        })
         .collect()
 }
 
@@ -783,7 +830,7 @@ pub(super) fn sum_states(
     rows: usize,
     skip: bool,
     threads: usize,
-) -> Vec<Part> {
+) -> Result<Vec<Part>, MemoryRefusal> {
     let threads = kernel_threads(rows, g, threads);
     let wide = (rows as u64) < 1 << 32;
     let mut out: Vec<Option<Part>> = (0..cols.len()).map(|_| None).collect();
@@ -817,29 +864,28 @@ pub(super) fn sum_states(
         let at_c: Vec<usize> = chunk.iter().map(|b| b.0).collect();
         let xs: Vec<&[f64]> = chunk.iter().map(|b| b.1).collect();
         let starts: Vec<f64> = chunk.iter().map(|b| b.2).collect();
-        put(&at_c, at.biased(&xs, &starts, |v| v));
+        put(&at_c, at.biased(&xs, &starts, |v| v)?);
     }
     for chunk in biased_integers.chunks(SUM_COLUMNS) {
         let at_c: Vec<usize> = chunk.iter().map(|b| b.0).collect();
         let xs: Vec<&[i32]> = chunk.iter().map(|b| b.1).collect();
         let starts: Vec<f64> = chunk.iter().map(|b| b.2).collect();
-        put(&at_c, at.biased(&xs, &starts, integer_number));
+        put(&at_c, at.biased(&xs, &starts, integer_number)?);
     }
     for chunk in doubles.chunks(SUM_COLUMNS) {
         let (at_c, xs): (Vec<usize>, Vec<&[f64]>) = chunk.iter().copied().unzip();
-        put(&at_c, at.pairs(&xs, |v| v));
+        put(&at_c, at.pairs(&xs, |v| v)?);
     }
     for chunk in integers.chunks(SUM_COLUMNS) {
         let (at_c, xs): (Vec<usize>, Vec<&[i32]>) = chunk.iter().copied().unzip();
-        put(&at_c, at.pairs(&xs, integer_number));
+        put(&at_c, at.pairs(&xs, integer_number)?);
     }
     for chunk in whole.chunks(SUM_COLUMNS) {
         let (at_c, xs): (Vec<usize>, Vec<&[i32]>) = chunk.iter().copied().unzip();
-        put(&at_c, at.integers(&xs));
+        put(&at_c, at.integers(&xs)?);
     }
-    out.into_iter()
-        .map(|p| p.expect("a part for each column"))
-        .collect()
+    let parts = out.into_iter().map(|p| p.expect("a part for each column"));
+    Ok(parts.collect())
 }
 
 /// The states of `sum` and `mean` of column `x` as [`sum_states`] gives
@@ -851,7 +897,7 @@ pub(super) fn paired_states(
     rows: usize,
     skip: bool,
     threads: usize,
-) -> Part {
+) -> Result<Part, MemoryRefusal> {
     let at = Sums {
         ids,
         g,
@@ -863,8 +909,8 @@ pub(super) fn paired_states(
     let mut parts = match x {
         Cells::Doubles(v) => at.pairs(&[v], |v| v),
         Cells::Integers(v) => at.pairs(&[v], integer_number),
-    };
-    parts.pop().expect("the part of the column")
+    }?;
+    Ok(parts.pop().expect("the part of the column"))
 }
 
 /// The columns `xs` whose sums take a [`BiasedSums`] for each group, with
@@ -1071,7 +1117,7 @@ impl Sums<'_> {
         xs: &[&[V]],
         starts: &[f64],
         number: impl Fn(V) -> f64 + Sync,
-    ) -> Vec<Part> {
+    ) -> Result<Vec<Part>, MemoryRefusal> {
         let ids = self.ids.expect("the groups of biased sums");
         match xs.len() {
             1 => self.biased_of::<V, 1>(ids, xs, starts, number),
@@ -1084,7 +1130,11 @@ impl Sums<'_> {
     /// The parts of the columns `xs`, at most [`SUM_COLUMNS`], whose cells
     /// `number` gives as doubles, in a [`PairSum`] for each group, in
     /// [`LANES`] lanes where the groups are at most [`LANED_GROUPS`].
-    fn pairs<V: Copy + Sync>(&self, xs: &[&[V]], number: impl Fn(V) -> f64 + Sync) -> Vec<Part> {
+    fn pairs<V: Copy + Sync>(
+        &self,
+        xs: &[&[V]],
+        number: impl Fn(V) -> f64 + Sync,
+    ) -> Result<Vec<Part>, MemoryRefusal> {
         let laned = self.g <= LANED_GROUPS;
         match (xs.len(), laned) {
             (1, true) => self.pairs_of::<V, 1, LANES>(xs, number),
@@ -1103,13 +1153,13 @@ impl Sums<'_> {
         &self,
         xs: &[&[V]],
         number: impl Fn(V) -> f64 + Sync,
-    ) -> Vec<Part> {
+    ) -> Result<Vec<Part>, MemoryRefusal> {
         let g = self.g;
         let skip = self.skip;
         let xs: [&[V]; W] = std::array::from_fn(|c| xs[c]);
         let parts = over_ranges(self.rows, self.threads, |lo, hi, cancel| {
-            let mut states = vec![PairSums::<W>::default(); g * L];
-            let mut marks = Marks::new(g, W, skip);
+            let mut states = try_vec(g * L, PairSums::<W>::default(), STATES)?;
+            let mut marks = Marks::new(g, W, skip)?;
             let mut at = lo;
             while at < hi {
                 if cancel.load(Ordering::Relaxed) {
@@ -1193,21 +1243,17 @@ impl Sums<'_> {
             let states = if L == 1 {
                 states
             } else {
-                states
-                    .as_chunks::<L>()
-                    .0
-                    .iter()
-                    .map(|lanes| {
-                        let mut s = lanes[0];
-                        lanes[1..].iter().for_each(|l| s.merge(l));
-                        s
-                    })
-                    .collect()
+                let merged = states.as_chunks::<L>().0.iter().map(|lanes| {
+                    let mut s = lanes[0];
+                    lanes[1..].iter().for_each(|l| s.merge(l));
+                    s
+                });
+                try_collect(merged, STATES)?
             };
-            (states, marks)
+            Ok((states, marks))
         });
-        let (sums, marks) = merged(parts, |a, b| a.merge(b), self.threads);
-        Part::of_pass(Box::new(sums), marks, W, false)
+        let (sums, marks) = merged(all_of(parts)?, |a, b| a.merge(b), self.threads);
+        Ok(Part::of_pass(Box::new(sums), marks, W, false))
     }
 
     /// [`Sums::biased`] of `W` columns in a [`BiasedSums`] for each group of
@@ -1227,15 +1273,15 @@ impl Sums<'_> {
         xs: &[&[V]],
         starts: &[f64],
         number: impl Fn(V) -> f64 + Sync,
-    ) -> Vec<Part> {
+    ) -> Result<Vec<Part>, MemoryRefusal> {
         let g = self.g;
         let skip = self.skip;
         let xs: [&[V]; W] = std::array::from_fn(|c| xs[c]);
         let start: [Bias; W] = std::array::from_fn(|c| Bias::new(starts[c], self.largest));
         let parts = over_ranges(self.rows, self.threads, |lo, hi, cancel| {
             let mut bias = start;
-            let mut states = vec![BiasedSums::<W>::new(&bias); g];
-            let mut marks = Marks::new(g, W, skip);
+            let mut states = try_vec(g, BiasedSums::<W>::new(&bias), STATES)?;
+            let mut marks = Marks::new(g, W, skip)?;
             let mut aside: [Vec<(u32, f64)>; W] = std::array::from_fn(|_| Vec::new());
             let most = ((hi - lo) >> ASIDE_SHIFT).max(ASIDE_LEAST);
             let mut at = lo;
@@ -1294,11 +1340,11 @@ impl Sums<'_> {
                     add_aside(&mut states, c, &mut aside[c]);
                 }
             }
-            (states, marks, bias, lo..hi, aside)
+            Ok((states, marks, bias, lo..hi, aside))
         });
         // The ranges held against the largest `σ` of each column, their rows
         // checked against its `λ`: one more error for each range merged.
-        let mut parts = parts;
+        let mut parts = all_of(parts)?;
         let mut bias = parts[0].2;
         for c in 0..W {
             if parts.iter().any(|p| p.2[c].exact_only) {
@@ -1336,7 +1382,7 @@ impl Sums<'_> {
         aside.iter_mut().for_each(|a| a.sort_by_key(|&(k, _)| k));
         let parts = parts.into_iter().map(|(s, m, ..)| (s, m)).collect();
         let (states, marks) = merged(parts, |a, b| a.merge(b, &sigma), self.threads);
-        Part::of_pass(
+        Ok(Part::of_pass(
             Box::new(Biased {
                 states,
                 bias,
@@ -1345,13 +1391,13 @@ impl Sums<'_> {
             marks,
             W,
             true,
-        )
+        ))
     }
 
     /// The parts of the whole-number columns `xs`, at most [`SUM_COLUMNS`],
     /// in an `i64` for each group, which holds the sum of fewer than 2^32
     /// cells.
-    fn integers(&self, xs: &[&[i32]]) -> Vec<Part> {
+    fn integers(&self, xs: &[&[i32]]) -> Result<Vec<Part>, MemoryRefusal> {
         match xs.len() {
             1 => self.integers_of::<1>(xs),
             2 => self.integers_of::<2>(xs),
@@ -1361,13 +1407,13 @@ impl Sums<'_> {
     }
 
     /// [`Sums::integers`] of `W` columns.
-    fn integers_of<const W: usize>(&self, xs: &[&[i32]]) -> Vec<Part> {
+    fn integers_of<const W: usize>(&self, xs: &[&[i32]]) -> Result<Vec<Part>, MemoryRefusal> {
         let g = self.g;
         let skip = self.skip;
         let xs: [&[i32]; W] = std::array::from_fn(|c| xs[c]);
         let parts = over_ranges(self.rows, self.threads, |lo, hi, cancel| {
-            let mut sums = vec![[0i64; W]; g];
-            let mut marks = Marks::new(g, W, skip);
+            let mut sums: Vec<[i64; W]> = try_zeros(g, STATES)?;
+            let mut marks = Marks::new(g, W, skip)?;
             let mut at = lo;
             while at < hi {
                 if cancel.load(Ordering::Relaxed) {
@@ -1410,11 +1456,11 @@ impl Sums<'_> {
                 }
                 at = end;
             }
-            (sums, marks)
+            Ok((sums, marks))
         });
         // The rows are fewer than 2^32, so that each sum holds in an `i64`.
         let (sums, marks) = merged(
-            parts,
+            all_of(parts)?,
             |a: &mut [i64; W], b| {
                 for c in 0..W {
                     a[c] += b[c];
@@ -1422,7 +1468,7 @@ impl Sums<'_> {
             },
             self.threads,
         );
-        Part::of_pass(Box::new(sums), marks, W, false)
+        Ok(Part::of_pass(Box::new(sums), marks, W, false))
     }
 }
 
@@ -1588,7 +1634,7 @@ mod tests {
         threads: usize,
     ) -> Vec<Part> {
         let largest = keys.map_or(rows, |k| *sizes_of(k, g).iter().max().unwrap() as usize);
-        sum_states(cols, keys, g, largest, rows, skip, threads)
+        sum_states(cols, keys, g, largest, rows, skip, threads).unwrap()
     }
 
     /// The states of each group as bits: the sum, the cells left out, the
@@ -1632,7 +1678,8 @@ mod tests {
                                 summed(&[cells], Some(&ids), GROUPS, rows, skip, threads);
                             parts.remove(0)
                         }
-                        _ => column_states(op, cells, Some(&ids), GROUPS, rows, skip, threads),
+                        _ => column_states(op, cells, Some(&ids), GROUPS, rows, skip, threads)
+                            .unwrap(),
                     };
                     states(&part, op, &sizes)
                 };
@@ -1671,8 +1718,10 @@ mod tests {
         for cells in [Cells::Doubles(&x), Cells::Integers(&whole)] {
             for (keys, g) in [(Some(&ids[..]), GROUPS), (Some(&few[..]), 10), (None, 1)] {
                 for (skip, threads) in [(false, 1), (true, 1), (false, 4), (true, 4)] {
-                    let [least, greatest] = column_extremes(cells, keys, g, rows, skip, threads);
-                    let alone = |op| column_states(op, cells, keys, g, rows, skip, threads);
+                    let [least, greatest] =
+                        column_extremes(cells, keys, g, rows, skip, threads).unwrap();
+                    let alone =
+                        |op| column_states(op, cells, keys, g, rows, skip, threads).unwrap();
                     let case = format!("{g} groups, skip {skip}, {threads} threads");
                     assert_eq!(shown(&least, g), shown(&alone(Op::Min), g), "{case}");
                     assert_eq!(shown(&greatest, g), shown(&alone(Op::Max), g), "{case}");
@@ -1766,8 +1815,8 @@ mod tests {
                 skip,
                 threads: 1,
             };
-            let whole = at.integers(&[&ints]);
-            let doubles = at.pairs(&[&ints[..]], integer_number);
+            let whole = at.integers(&[&ints]).unwrap();
+            let doubles = at.pairs(&[&ints[..]], integer_number).unwrap();
             let sizes = sizes_of(&ids, GROUPS);
             let sums = |part: &Part| sums(part, Some(&sizes), rows);
             assert_eq!(sums(&whole[0]), sums(&doubles[0]), "{skip}");
@@ -1964,7 +2013,7 @@ mod tests {
             let sizes = sizes_of(&ids, g);
             let states = vec![0u8; g];
             for (part, cells) in parts.iter().zip([&x, &one, &grown]) {
-                let (values, undecided) = part.values(Some(&sizes), &states);
+                let (values, undecided) = part.values(Some(&sizes), &states).unwrap();
                 assert!(undecided.is_empty());
                 let exact = exact_of(cells, &ids, g);
                 assert!(
