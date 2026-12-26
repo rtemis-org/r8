@@ -1,0 +1,349 @@
+// The page of a table's tab: it draws the cells in sight, asks for the parts of the table
+// that it lacks, and moves by the scrollbar, the wheel, and the keys.
+
+import type { FromPage, Page, Shown, ToPage } from "../messages.ts";
+import { cell, headerOf, TILE, Tiles, Way, widest, Widths, within } from "./grid.ts";
+
+declare function acquireVsCodeApi(): { postMessage(message: FromPage): void };
+
+const editor = acquireVsCodeApi();
+const element = (id: string) => document.getElementById(id) as HTMLElement;
+const [title, note, grid] = [element("title"), element("note"), element("grid")];
+const [space, sight, sample] = [element("space"), element("sight"), element("sample")];
+
+/** The characters of a column at most, and before its cells are known, and those beside its
+ * texts. */
+const [WIDEST, FIRST, BESIDE] = [60, 14, 2];
+/** The cells of the columns of a page at most of which r8 counts the missing ones. */
+const COUNTED = 50_000_000;
+/** The lines of a column's header. */
+const HEADER_LINES = 3;
+
+let shown: Shown | undefined;
+let rows = 0;
+let columns = 0;
+/** The number that r8 gives the first row. */
+let first = 1;
+let tiles = new Tiles();
+let widths = new Widths(0, 0);
+/** The columns whose cells gave their widths, and those whose missing cells were asked for. */
+let measured = new Set<number>();
+let counted = new Set<number>();
+/** The cell with the focus. */
+let chosen = { row: 0, column: 0 };
+const [down, across] = [new Way(), new Way()];
+
+/** The question that r8 has not answered. A new table takes no answer to an earlier one. */
+let waiting: { id: number; counts: boolean } | undefined;
+let id = 0;
+/** Whether r8 answered the last question. */
+let isAnswered = true;
+
+/** The size of a character and of a row, by the editor's font. */
+let unit = { width: 8, height: 22 };
+let isAsked = false;
+
+const numbers = () => (String(first + rows).length + 2) * unit.width;
+const header = () => HEADER_LINES * unit.height;
+const start = (column: number) => widths.start(column) * unit.width;
+const width = (column: number) => widths.width(column) * unit.width;
+
+/** Takes the size of a character, which changes with the editor's font and its zoom. */
+function measure(): void {
+  const box = sample.getBoundingClientRect();
+  unit = { width: box.width / 100 || 8, height: Math.round(box.height * 1.25) || 22 };
+  document.body.style.setProperty("--row", `${unit.height}px`);
+}
+
+function show(next: Shown): void {
+  const isOther = next.text !== shown?.text;
+  shown = next;
+  note.textContent = next.note;
+  tiles = new Tiles();
+  measured = new Set();
+  counted = new Set();
+  waiting = undefined;
+  isAnswered = true;
+  if (isOther) {
+    [rows, columns] = [0, 0];
+    chosen = { row: 0, column: 0 };
+    [down.offset, across.offset] = [0, 0];
+  }
+  ask({ rows: [0, TILE.rows], columns: [0, TILE.columns] }, false);
+}
+
+function ask(part: { rows: [number, number]; columns: [number, number] }, counts: boolean): void {
+  if (shown !== undefined) {
+    id += 1;
+    waiting = { id, counts };
+    const decimals = tiles.decimals(part.columns);
+    const question = { ...part, output: shown.output, decimals, count_missing: counts };
+    editor.postMessage({ ask: question, id });
+  }
+}
+
+function take(page: Page | null): void {
+  const counts = waiting?.counts === true;
+  waiting = undefined;
+  isAnswered = page !== null;
+  if (page === null) {
+    note.textContent = "r8 gives no more of this table: its session has ended, or it let the table go.";
+    return;
+  }
+  if (counts) {
+    tiles.count(page);
+  } else {
+    tiles.add(page);
+    if (page.rows !== rows || page.columns !== columns) {
+      if (page.columns !== columns) {
+        widths = new Widths(page.columns, FIRST + BESIDE);
+      }
+      ({ rows, columns } = page);
+      chosen = { row: within(chosen.row, 0, rows - 1), column: within(chosen.column, 0, columns - 1) };
+    }
+    first = page.first_number - page.first_row;
+    title.textContent = `${shown?.text ?? ""}   ${page.header.map(([text]) => text).join("")}`;
+    fit(page);
+  }
+  draw();
+}
+
+/** Gives the columns of `page` the widths of their texts. A column grows with the cells of a
+ * later page, and never shrinks. */
+function fit(page: Page): void {
+  const given = page.page.map((column, i) => {
+    const at = page.first_column + i;
+    const width = Math.min(widest(column), WIDEST) + BESIDE;
+    const last = measured.has(at) ? widths.width(at) : 0;
+    measured.add(at);
+    return Math.max(width, last);
+  });
+  widths.set(page.first_column, given);
+}
+
+/** Draws the page before the next frame, once for all that has changed. */
+function draw(): void {
+  if (!isAsked) {
+    isAsked = true;
+    requestAnimationFrame(() => {
+      isAsked = false;
+      paint();
+    });
+  }
+}
+
+function paint(): void {
+  const [wide, high] = [grid.clientWidth, grid.clientHeight];
+  // A hidden page has no size, and is drawn once it has one.
+  if (wide === 0 || high === 0 || shown === undefined) {
+    return;
+  }
+  down.resize(rows * unit.height + header(), high);
+  across.resize(widths.total * unit.width + numbers(), wide);
+  space.style.width = `${across.length}px`;
+  space.style.height = `${down.length}px`;
+  sight.style.width = `${wide}px`;
+  sight.style.height = `${high}px`;
+  grid.setAttribute("aria-rowcount", String(rows + 1));
+  grid.setAttribute("aria-colcount", String(columns));
+  if (Math.abs(grid.scrollTop - down.bar) >= 1) {
+    grid.scrollTop = down.bar;
+  }
+  if (Math.abs(grid.scrollLeft - across.bar) >= 1) {
+    grid.scrollLeft = across.bar;
+  }
+
+  const inRows: [number, number] = [
+    Math.floor(down.offset / unit.height),
+    Math.min(rows, Math.ceil((down.offset + high - header()) / unit.height)),
+  ];
+  const inColumns: [number, number] = [
+    widths.at(across.offset / unit.width),
+    columns === 0 ? 0 : widths.at((across.offset + wide - numbers()) / unit.width) + 1,
+  ];
+  const lines = [headerLine(inRows[0], inColumns)];
+  for (let row = inRows[0]; row < inRows[1]; row++) {
+    lines.push(line(row, inColumns));
+  }
+  sight.replaceChildren(...lines);
+
+  if (waiting === undefined && isAnswered) {
+    const next = rows === 0 ? undefined : tiles.next(inRows, inColumns);
+    if (next !== undefined) {
+      ask(next, false);
+    } else {
+      count(inColumns);
+    }
+  }
+}
+
+/** Asks for the missing cells of the columns in sight, once for each column. */
+function count(inSight: [number, number]): void {
+  if (rows * TILE.columns > COUNTED && rows * columns > COUNTED) {
+    return;
+  }
+  for (let i = inSight[0]; i < inSight[1]; i++) {
+    if (!counted.has(i) && tiles.missing(i) === undefined) {
+      const from = i - (i % TILE.columns);
+      for (let c = from; c < from + TILE.columns; c++) {
+        counted.add(c);
+      }
+      ask({ rows: [0, 0], columns: [from, from + TILE.columns] }, true);
+      return;
+    }
+  }
+}
+
+function box(kind: string, left: number, wide: number, role: string): HTMLElement {
+  const made = document.createElement("div");
+  made.className = kind;
+  made.setAttribute("role", role);
+  made.style.left = `${left}px`;
+  made.style.width = `${wide}px`;
+  return made;
+}
+
+function headerLine(row: number, [from, to]: [number, number]): HTMLElement {
+  const made = box("line header", 0, sight.clientWidth, "row");
+  made.style.height = `${header()}px`;
+  for (let i = from; i < to; i++) {
+    const at = box("cell", numbers() + start(i) - across.offset, width(i), "columnheader");
+    at.setAttribute("aria-colindex", String(i + 1));
+    const found = tiles.at(row, i)?.column;
+    if (found !== undefined) {
+      const texts = headerOf(found, tiles.missing(i));
+      at.classList.toggle("number", found.is_number);
+      at.title = [texts[0], texts[1], found.description].filter(Boolean).join("\n");
+      at.append(
+        ...texts.map((text, place) => {
+          const part = document.createElement("div");
+          part.className = place === 0 ? "name" : "muted";
+          part.textContent = text;
+          return part;
+        }),
+      );
+    }
+    made.append(at);
+  }
+  made.append(box("corner", 0, numbers(), "presentation"));
+  return made;
+}
+
+function line(row: number, [from, to]: [number, number]): HTMLElement {
+  const made = box("line", 0, sight.clientWidth, "row");
+  made.style.top = `${header() + row * unit.height - down.offset}px`;
+  made.setAttribute("aria-rowindex", String(row + 2));
+  for (let i = from; i < to; i++) {
+    const at = box("cell", numbers() + start(i) - across.offset, width(i), "gridcell");
+    at.setAttribute("aria-colindex", String(i + 1));
+    at.dataset["column"] = String(i);
+    const found = tiles.at(row, i);
+    if (found !== undefined) {
+      const { text, isMuted } = cell(found.column, found.at);
+      at.textContent = text;
+      at.classList.toggle("muted", isMuted);
+      at.classList.toggle("number", found.column.is_number);
+    }
+    if (row === chosen.row && i === chosen.column) {
+      at.id = "chosen";
+      at.setAttribute("aria-selected", "true");
+    }
+    made.append(at);
+  }
+  const number = box("row-number", 0, numbers(), "rowheader");
+  number.textContent = String(first + row);
+  made.dataset["row"] = String(row);
+  made.append(number);
+  return made;
+}
+
+/** Moves the focus to a cell, or to the last one where there is none, and shows it. */
+function choose(row: number, column: number): void {
+  chosen = { row: within(row, 0, rows - 1), column: within(column, 0, columns - 1) };
+  // The header and the row numbers cover the first pixels.
+  down.reveal(chosen.row * unit.height, (chosen.row + 1) * unit.height + header());
+  const left = start(chosen.column);
+  across.reveal(left, left + width(chosen.column) + numbers());
+  draw();
+}
+
+grid.addEventListener("keydown", (e) => {
+  const { row, column } = chosen;
+  const page = Math.max(1, Math.floor((grid.clientHeight - header()) / unit.height) - 1);
+  const isFar = e.metaKey || e.ctrlKey;
+  const to = ({
+    ArrowUp: [isFar ? 0 : row - 1, column],
+    ArrowDown: [isFar ? rows : row + 1, column],
+    ArrowLeft: [row, isFar ? 0 : column - 1],
+    ArrowRight: [row, isFar ? columns : column + 1],
+    PageUp: [row - page, column],
+    PageDown: [row + page, column],
+    Home: [isFar ? 0 : row, 0],
+    End: [isFar ? rows : row, columns],
+  } as Record<string, [number, number]>)[e.key];
+  if (to !== undefined && !e.altKey) {
+    e.preventDefault();
+    choose(...to);
+  }
+});
+
+sight.addEventListener("mousedown", (e) => {
+  const at = (e.target as HTMLElement).closest<HTMLElement>("[data-column]");
+  const row = at?.parentElement?.dataset["row"];
+  if (at !== null && row !== undefined) {
+    choose(Number(row), Number(at.dataset["column"]));
+  }
+});
+
+document.addEventListener("copy", (e) => {
+  const found = tiles.at(chosen.row, chosen.column);
+  if (found !== undefined && document.getSelection()?.toString() === "") {
+    e.clipboardData?.setData("text/plain", cell(found.column, found.at).copy);
+    e.preventDefault();
+  }
+});
+
+grid.addEventListener("scroll", () => {
+  down.follow(grid.scrollTop);
+  across.follow(grid.scrollLeft);
+  draw();
+});
+
+// The browser moves the scrollbar by the wheel, which in a scaled one would pass many rows.
+grid.addEventListener(
+  "wheel",
+  (e) => {
+    const size = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? unit.height : 1;
+    const isTurned = e.shiftKey && e.deltaX === 0;
+    const [x, y] = isTurned ? [e.deltaY, 0] : [e.deltaX, e.deltaY];
+    if (!e.ctrlKey && (down.isScaled || across.isScaled)) {
+      e.preventDefault();
+      down.move(y * size);
+      across.move(x * size);
+      draw();
+    }
+  },
+  { passive: false },
+);
+
+new ResizeObserver(draw).observe(grid);
+new ResizeObserver(() => {
+  measure();
+  draw();
+}).observe(sample);
+// The keys of the editor bring the focus to the page, which gives it to the table.
+window.addEventListener("focus", () => grid.focus());
+
+window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
+  if ("show" in data) {
+    show(data.show);
+  } else if ("note" in data) {
+    note.textContent = data.note;
+  } else if (data.id === waiting?.id) {
+    take(data.page);
+  }
+});
+
+measure();
+grid.focus();
+editor.postMessage({ ready: true });

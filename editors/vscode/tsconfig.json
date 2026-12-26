@@ -12,5 +12,5 @@
     "noEmit": true
   },
   "include": ["src", "test", "notices.ts"],
-  "exclude": ["src/chart/page", "test/chart.test.ts"]
+  "exclude": ["src/chart/page", "src/table/page/page.ts", "test/chart.test.ts"]
 }
