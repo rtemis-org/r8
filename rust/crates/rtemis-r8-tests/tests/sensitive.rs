@@ -1128,3 +1128,196 @@ fn a_failed_comparison_of_column_types_states_both_types() {
 fn find_text(d: &str, text: &str) -> Option<String> {
     d.lines().find(|l| l.contains(text)).map(str::to_string)
 }
+
+/// `{"kind": "table"}` with the sensitive column `crp`.
+fn labs() -> Value {
+    json!({"kind": "table", "columns": [
+        {"name": "term", "type": {"kind": "character"}},
+        {"name": "crp", "type": {"kind": "double"}, "sensitive": true}
+    ]})
+}
+
+/// The problems of the struct `Fit` whose one field `labs` is `field`, beside
+/// the struct `Patient` with the sensitive field `crp` and the table type
+/// `Labs` with the sensitive column `crp`.
+fn problems_of(field: Value) -> Vec<(&'static str, String)> {
+    let mut field = field;
+    field["name"] = json!("labs");
+    let doc: IrDocument = common::from_value(
+        json!({"$ir": 1, "namespace": "ns", "types": [
+            {"kind": "struct", "name": "Patient", "version": 1, "fields": [labs()["columns"][1]]},
+            {"kind": "table", "name": "Labs", "version": 1, "columns": labs()["columns"]},
+            {"kind": "struct", "name": "Fit", "version": 1, "fields": [field.clone()]},
+            {"kind": "enum", "name": "Any", "version": 1, "tag": "kind", "variants": [
+                {"name": "One", "kind": "struct", "fields": [field]}
+            ]}
+        ]}),
+        &NoLookup,
+    )
+    .unwrap();
+    let found = check_document(&doc);
+    found.into_iter().map(|e| (e.code, e.path)).collect()
+}
+
+/// A field stores `type_table()` as a data frame and `type_matrix()` as a
+/// matrix, which keep no mark of a sensitive column, so its declaration is refused at every depth, in a
+/// struct and in a variant.
+#[test]
+fn a_field_of_a_data_frame_or_a_matrix_declares_no_sensitive_column() {
+    let paths = [
+        "/types/2/fields/0/type".to_string(),
+        "/types/3/variants/0/fields/0/type".to_string(),
+    ];
+    let of = json!({"kind": "table_of", "of": "ns::Patient"});
+    let matrix = json!({"kind": "matrix_of", "of": "ns::Patient"});
+    for (table, code) in [
+        (labs(), "field_table_sensitive"),
+        (of, "field_table_sensitive"),
+        (matrix, "field_matrix_sensitive"),
+    ] {
+        let refused = paths.clone().map(|path| (code, path));
+        for ty in [
+            table.clone(),
+            json!({"kind": "option", "inner": table}),
+            json!({"kind": "vec", "element": table}),
+            json!({"kind": "btree_map", "value": table}),
+            json!({"kind": "index_map", "value": table}),
+            json!({"kind": "option", "inner": {"kind": "vec", "element": table}}),
+        ] {
+            assert_eq!(problems_of(json!({"type": ty})), refused, "{ty}");
+            // The mark of the whole field covers the column.
+            assert_eq!(problems_of(json!({"type": ty, "sensitive": true})), []);
+        }
+    }
+}
+
+/// A table type with a name holds its marks, and a table without a sensitive
+/// column needs none.
+#[test]
+fn a_field_of_a_named_table_type_declares_a_sensitive_column() {
+    let named = json!({"kind": "named", "name": "ns::Labs"});
+    assert_eq!(problems_of(json!({"type": named})), []);
+    let vec = json!({"kind": "vec", "element": named});
+    assert_eq!(problems_of(json!({"type": vec})), []);
+    let mut plain = labs();
+    plain["columns"][1]["sensitive"] = json!(false);
+    assert_eq!(problems_of(json!({"type": plain})), []);
+}
+
+/// The messages of a refused field name the column and the two forms that
+/// hold the mark.
+#[test]
+fn a_refused_field_names_the_forms_that_hold_the_mark() {
+    let texts = |ty: Value| {
+        let doc: IrDocument = common::from_value(
+            json!({"$ir": 1, "namespace": "ns", "types": [
+                {"kind": "struct", "name": "Patient", "version": 1,
+                 "fields": [labs()["columns"][1]]},
+                {"kind": "struct", "name": "Fit", "version": 1,
+                 "fields": [{"name": "labs", "type": ty}]}
+            ]}),
+            &NoLookup,
+        )
+        .unwrap();
+        check_document(&doc)[0].message_in(&RSyntax)
+    };
+    let forms = "since `labs` stores a data frame, which prints every value, those of a sensitive column too; give the table type a name with new_table_type() and declare the field with it, or mark the whole field, `field(type_table(...), sensitive = TRUE)`";
+    assert_eq!(
+        texts(labs()),
+        format!("the column `crp` of the field `labs` must not be sensitive, {forms}")
+    );
+    assert_eq!(
+        texts(json!({"kind": "table_of", "of": "ns::Patient"})),
+        format!(
+            "the field `labs` holds a table of `ns::Patient`, whose field `crp` must not be sensitive, {forms}"
+        )
+    );
+    assert_eq!(
+        texts(json!({"kind": "matrix_of", "of": "ns::Patient"})),
+        "the field `labs` holds a matrix of `ns::Patient`, whose field `crp` must not be sensitive, since `labs` stores a matrix, which prints every value, those of a sensitive column too; mark the whole field, `field(type_matrix(...), sensitive = TRUE)`"
+    );
+}
+
+/// The registry refuses a field that holds a table of a struct of another
+/// namespace with a sensitive field. A struct declared again with one after
+/// the field's type is found at the next value of that type, and at the check
+/// of its namespace.
+#[test]
+fn a_struct_of_another_namespace_with_a_sensitive_field_is_found() {
+    use rtemis_r8::registry::Registry;
+    let ty = |v: Value| -> TypeDef {
+        let doc = json!({"$ir": 1, "namespace": "ns", "types": [v]});
+        let doc: IrDocument = common::from_value(doc, &NoLookup).unwrap();
+        doc.types.into_iter().next().unwrap()
+    };
+    let patient = |sensitive: bool| {
+        ty(
+            json!({"kind": "struct", "name": "Patient", "version": 1, "fields": [
+                {"name": "crp", "type": {"kind": "double"}, "sensitive": sensitive}
+            ]}),
+        )
+    };
+    let of = json!({"kind": "table_of", "of": "base::Patient"});
+    let fit = |sensitive: bool| {
+        ty(
+            json!({"kind": "struct", "name": "Fit", "version": 1, "fields": [
+                {"name": "labs", "type": of, "sensitive": sensitive}
+            ]}),
+        )
+    };
+    let (base, ns) = (Name::new("base").unwrap(), Name::new("ns").unwrap());
+    let codes = |e: Vec<rtemis_r8::ir::DeclError>| e.iter().map(|e| e.code).collect::<Vec<_>>();
+
+    let r = Registry::new();
+    r.declare_type(&base, patient(true)).unwrap();
+    let out = r.type_outcome(&ns, fit(false)).unwrap();
+    assert_eq!(codes(out.problems), ["field_table_sensitive"]);
+    let out = r.declare_type(&ns, fit(true)).unwrap();
+    assert!(out.problems.is_empty());
+
+    let r = Registry::new();
+    r.declare_type(&base, patient(false)).unwrap();
+    assert!(r.declare_type(&ns, fit(false)).unwrap().problems.is_empty());
+    let value = json!({"labs": {"$length": 1, "crp": [7319.5]}});
+    let q = QualifiedName::parse("ns::Fit").unwrap();
+    let check = || {
+        let docs = r.snapshot();
+        validate(&value, &q, &*docs)
+    };
+    assert_eq!(check(), []);
+    let namespaces = ["ns".to_string()];
+    assert!(r.check_namespaces(&namespaces).is_empty());
+
+    r.declare_type(&base, patient(true)).unwrap();
+    let found = check();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(
+        (found[0].code, &*found[0].path),
+        ("declaration_changed", "/labs")
+    );
+    let message = &found[0].message;
+    assert!(
+        message
+            .contains("`base::Patient` was declared again, and its field `crp` is now sensitive"),
+        "{message}"
+    );
+    assert!(!message.contains("7319"));
+    let problems = r.check_namespaces(&namespaces);
+    assert_eq!(
+        codes(problems.into_iter().map(|(_, e)| e).collect()),
+        ["field_table_sensitive"]
+    );
+    // An argument of the same type is no field, and stays accepted.
+    let of = FieldType::TableOf {
+        of: QualifiedName::parse("base::Patient").unwrap(),
+    };
+    let docs = r.snapshot();
+    let found = check_field_access(
+        Json::new(&value["labs"]),
+        &of,
+        &*docs,
+        &mut RuleCache::new(),
+        Options::default(),
+    );
+    assert!(found.errors.is_empty(), "{:?}", found.errors);
+}

@@ -222,6 +222,8 @@ pub static ENTRIES: &[Entry] = &[
     record("extension_not_writable", Declaration, Severity::Error),
     record("field_annotation", Declaration, Severity::Error),
     record("field_annotation_missing", Declaration, Severity::Error),
+    record("field_matrix_sensitive", Declaration, Severity::Error),
+    record("field_table_sensitive", Declaration, Severity::Error),
     record("field_type_missing", Declaration, Severity::Error),
     record("flag_invalid", Declaration, Severity::Error),
     record("from_impl_missing", Dispatch, Severity::Error),

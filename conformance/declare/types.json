@@ -597,6 +597,209 @@
       }
     },
     {
+      "id": "field-table-sensitive-column",
+      "description": "A field stores a table type without a name as a data frame, which keeps no mark of a sensitive column.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "Patient",
+            "version": 1,
+            "fields": [
+              {
+                "name": "crp",
+                "type": {
+                  "kind": "double"
+                },
+                "sensitive": true
+              }
+            ]
+          },
+          {
+            "kind": "struct",
+            "name": "Fit",
+            "version": 1,
+            "fields": [
+              {
+                "name": "labs",
+                "type": {
+                  "kind": "table",
+                  "columns": [
+                    {
+                      "name": "crp",
+                      "type": {
+                        "kind": "double"
+                      },
+                      "sensitive": true
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "field_table_sensitive",
+            "path": "/types/1/fields/0/type"
+          }
+        ]
+      }
+    },
+    {
+      "id": "field-table-of-sensitive-field",
+      "description": "The columns of `type_table(of = )` are the fields of the struct, its sensitive ones included.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "Patient",
+            "version": 1,
+            "fields": [
+              {
+                "name": "crp",
+                "type": {
+                  "kind": "double"
+                },
+                "sensitive": true
+              }
+            ]
+          },
+          {
+            "kind": "struct",
+            "name": "Fit",
+            "version": 1,
+            "fields": [
+              {
+                "name": "labs",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "table_of",
+                    "of": "ns::Patient"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "field_table_sensitive",
+            "path": "/types/1/fields/0/type"
+          }
+        ]
+      }
+    },
+    {
+      "id": "field-matrix-of-sensitive-field",
+      "description": "A field stores a matrix as it is, which keeps no mark of a sensitive field of its struct.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "Patient",
+            "version": 1,
+            "fields": [
+              {
+                "name": "crp",
+                "type": {
+                  "kind": "double"
+                },
+                "sensitive": true
+              }
+            ]
+          },
+          {
+            "kind": "struct",
+            "name": "Fit",
+            "version": 1,
+            "fields": [
+              {
+                "name": "labs",
+                "type": {
+                  "kind": "matrix_of",
+                  "of": "ns::Patient"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "field_matrix_sensitive",
+            "path": "/types/1/fields/0/type"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sensitive-field-table-sensitive-column",
+      "description": "A sensitive field covers the sensitive column of its table.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "Patient",
+            "version": 1,
+            "fields": [
+              {
+                "name": "crp",
+                "type": {
+                  "kind": "double"
+                },
+                "sensitive": true
+              }
+            ]
+          },
+          {
+            "kind": "struct",
+            "name": "Fit",
+            "version": 1,
+            "fields": [
+              {
+                "name": "labs",
+                "type": {
+                  "kind": "table",
+                  "columns": [
+                    {
+                      "name": "crp",
+                      "type": {
+                        "kind": "double"
+                      },
+                      "sensitive": true
+                    }
+                  ]
+                },
+                "sensitive": true
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
       "id": "matrix-of-struct",
       "op": "declare",
       "input": {

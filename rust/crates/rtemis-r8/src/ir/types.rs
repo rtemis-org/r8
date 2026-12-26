@@ -717,6 +717,17 @@ pub(super) fn is_default_keys(k: &CharacterType) -> bool {
     *k == CharacterType::default()
 }
 
+/// A sensitive column whose mark a value does not keep
+/// ([`FieldType::unmarked_sensitive_column`]).
+pub(crate) struct UnmarkedColumn<'t> {
+    /// The column's name.
+    pub column: &'t str,
+    /// The struct whose fields are the columns.
+    pub of: Option<&'t QualifiedName>,
+    /// Whether the value is a matrix, and no data frame.
+    pub matrix: bool,
+}
+
 impl FieldType {
     /// Pushes onto `out` the types that this field type names, in order,
     /// through vectors, matrices, arrays, options, maps, and the columns of a
@@ -731,6 +742,44 @@ impl FieldType {
             FieldType::Subtype { of } if subtypes => out.push(of),
             _ => {}
         });
+    }
+
+    /// The first sensitive column of a table or a matrix that a value of this
+    /// type holds as an object of the host, which keeps no mark. The
+    /// value is the table or the matrix, or holds it in an option, a vector, or
+    /// a map. The column is one of `type_table(columns = )`, or a field of the struct of `type_table(of = )` or `type_matrix(of = )`,
+    /// which is given with it. `None` where `lookup` does not hold that struct,
+    /// and for a table type with a name, whose value holds its marks.
+    pub(crate) fn unmarked_sensitive_column<'t>(
+        &'t self,
+        lookup: &'t dyn crate::rules::TypeLookup,
+    ) -> Option<UnmarkedColumn<'t>> {
+        match self {
+            FieldType::Vec { element: ty, .. }
+            | FieldType::Option { inner: ty }
+            | FieldType::BtreeMap { value: ty, .. }
+            | FieldType::IndexMap { value: ty, .. } => ty.unmarked_sensitive_column(lookup),
+            FieldType::Table { columns, .. } => {
+                let c = columns.iter().find(|c| c.sensitive)?;
+                Some(UnmarkedColumn {
+                    column: c.name.as_str(),
+                    of: None,
+                    matrix: false,
+                })
+            }
+            FieldType::TableOf { of } | FieldType::MatrixOf { of } => match lookup.find(of)? {
+                super::document::TypeDef::Struct(s) => {
+                    let f = s.fields.iter().find(|f| f.sensitive)?;
+                    Some(UnmarkedColumn {
+                        column: f.name.as_str(),
+                        of: Some(of),
+                        matrix: matches!(self, FieldType::MatrixOf { .. }),
+                    })
+                }
+                _ => None,
+            },
+            _ => None,
+        }
     }
 
     /// Pushes onto `out` the traits that this field type names by

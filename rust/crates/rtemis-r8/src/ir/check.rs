@@ -18,7 +18,7 @@ use super::decl_error::{Bounds, DeclErrorKind, DeclErrorKind as K, Item, Owner};
 use super::document::{IrDocument, TypeDef};
 use super::types::{FieldType, Resolve};
 use crate::name::{Name, QualifiedName, is_host_keyword, is_syntactic_r_name};
-use crate::rules::{CompiledRule, NotKept, RowRule, check_computed, kept_parts};
+use crate::rules::{CompiledRule, NotKept, RowRule, TypeLookup, check_computed, kept_parts};
 
 /// A problem in a declaration, located by a JSON Pointer into the document.
 #[derive(Debug, Clone, PartialEq)]
@@ -656,6 +656,50 @@ pub fn rule_set(rules: &[RuleDef], path: &str) -> Vec<(usize, DeclError)> {
     out
 }
 
+/// `field_table_sensitive` or `field_matrix_sensitive` of the field `f` at
+/// `path`: a field that is not sensitive, whose value holds a table as a data
+/// frame of the host, or a matrix, which keeps no mark of a sensitive column.
+fn field_table_problem(f: &FieldDef, path: &str, lookup: &dyn TypeLookup) -> Option<DeclError> {
+    if f.sensitive {
+        return None;
+    }
+    let found = f.ty.unmarked_sensitive_column(lookup)?;
+    let kind = K::FieldTableSensitive {
+        field: f.name.to_string(),
+        column: found.column.to_string(),
+        of: found.of.map(ToString::to_string),
+        matrix: found.matrix,
+    };
+    Some(DeclError::of_kind(format!("{path}/type"), kind))
+}
+
+/// The problems [`field_table_problem`] of the fields of the type `def` at `path`, over the
+/// structs of `lookup`: the check of a declaration reads those of its own
+/// document alone.
+pub(crate) fn field_table_problems(
+    def: &TypeDef,
+    path: &str,
+    lookup: &dyn TypeLookup,
+) -> Vec<DeclError> {
+    let of = |fields: &[FieldDef], path: String| -> Vec<DeclError> {
+        let at = |i: usize| format!("{path}/fields/{i}");
+        let found = fields.iter().enumerate();
+        found
+            .filter_map(|(i, f)| field_table_problem(f, &at(i), lookup))
+            .collect()
+    };
+    match def {
+        TypeDef::Struct(s) => of(&s.fields, path.to_string()),
+        TypeDef::Enum(e) => (e.variants.iter().enumerate())
+            .flat_map(|(j, v)| match &v.kind {
+                VariantKind::Struct { fields, .. } => of(fields, format!("{path}/variants/{j}")),
+                _ => Vec::new(),
+            })
+            .collect(),
+        TypeDef::Table(_) => Vec::new(),
+    }
+}
+
 /// Where a list of fields stands, which decides the members a field takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FieldsAt {
@@ -881,6 +925,9 @@ impl Checker<'_> {
                 f.extensions.iter().flat_map(|m| m.keys()),
                 &format!("{fpath}/extensions"),
             );
+            if !matches!(at, FieldsAt::Column) {
+                (self.errors).extend(field_table_problem(f, &fpath, self.doc));
+            }
             if let Some(d) = &f.default
                 && (matches!(at, FieldsAt::Column)
                     || !self.option_default(f.name.as_str(), &f.ty, d, &fpath))

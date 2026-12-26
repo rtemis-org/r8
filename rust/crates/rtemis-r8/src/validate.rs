@@ -917,6 +917,20 @@ impl<'p> P<'p> {
         out
     }
 
+    /// The field nearest to the path's end.
+    fn field(&self) -> Option<&'p str> {
+        match self {
+            P::Root(_) => None,
+            P::Key(_, k) => Some(k),
+            P::Sensitive(p)
+            | P::MapKey(p, ..)
+            | P::Col(p, _)
+            | P::Idx(p, _)
+            | P::Arr(p, _)
+            | P::Raw(p, _) => p.field(),
+        }
+    }
+
     /// `(path, bool) -> path`: `self`, within a `sensitive` value where
     /// `sensitive` states it.
     fn within(&'p self, sensitive: bool) -> P<'p> {
@@ -1510,6 +1524,9 @@ struct Validator<'l, 'c> {
     /// with its object's type ([`CompiledObject::table_rows`]), which the
     /// table's check takes.
     table_rows: Option<&'l [Option<Arc<RowRule>>]>,
+    /// Whether the value being checked is within a field of a struct or of a
+    /// variant.
+    in_field: bool,
 }
 
 /// The fields of the first object of a check that the check reads, by
@@ -1542,6 +1559,7 @@ impl<'l, 'c> Validator<'l, 'c> {
             covered: 0,
             mask: None,
             table_rows: None,
+            in_field: false,
         }
     }
 
@@ -2057,6 +2075,7 @@ impl<'l> Validator<'l, '_> {
                 let lookup = self.lookup;
                 match lookup.find(of) {
                     Some(TypeDef::Struct(s)) => {
+                        self.unmarked(s, of, true, path);
                         let element = s.fields.first().map_or(&FieldType::Logical, |f| &f.ty);
                         let n = s.fields.len() as u32;
                         self.dense(element, v, path, Some([None, Some(n)]), None);
@@ -2080,6 +2099,7 @@ impl<'l> Validator<'l, '_> {
                 let lookup = self.lookup;
                 match lookup.find(of) {
                     Some(TypeDef::Struct(s)) => {
+                        self.unmarked(s, of, false, path);
                         if self.table_value(&s.fields, v, path) {
                             self.field_table(&s.fields, false, &[], None, v, path);
                         }
@@ -4191,7 +4211,9 @@ impl<'l> Validator<'l, '_> {
                 self.sensitive += u32::from(f.sensitive);
                 self.table_rows = compiled.and_then(|o| o.table_rows(index));
                 let p = P::Key(path, f.name.as_str());
+                let outer = std::mem::replace(&mut self.in_field, true);
                 self.value(&f.ty, x, &p.within(f.sensitive));
+                self.in_field = outer;
                 self.table_rows = None;
                 self.sensitive -= u32::from(f.sensitive);
             }
@@ -4308,6 +4330,43 @@ impl<'l> Validator<'l, '_> {
             }
             self.push(e);
         }
+    }
+
+    /// `declaration_changed` at the table, or the matrix where `matrix`, of
+    /// the struct `s`, named `of`, that a field which is not sensitive holds as
+    /// an object of the host, where a field of `s` is sensitive: `of` was
+    /// declared again after the type of the field, whose declaration the
+    /// registry refuses otherwise (`field_table_sensitive`,
+    /// `field_matrix_sensitive`).
+    fn unmarked(&mut self, s: &crate::ir::StructDef, of: &QualifiedName, matrix: bool, path: &P) {
+        if !self.in_field || self.sensitive > 0 {
+            return;
+        }
+        let Some(column) = s.fields.iter().find(|f| f.sensitive) else {
+            return;
+        };
+        let Some(field) = path.field() else { return };
+        let (noun, stored, named) = if matrix {
+            ("matrix", "matrix", String::new())
+        } else {
+            let named = format!("with a table type that has its own name for `{field}`, or ");
+            ("table", "data frame", named)
+        };
+        let fact = format!(
+            "`{of}` was declared again, and its field `{}` is now sensitive; `{field}` must not store such a {noun}, since it keeps a {stored}, whose print shows every value",
+            column.name
+        );
+        let repair = format!(
+            "declare the type that has the field `{field}` again, {named}with the whole field sensitive"
+        );
+        self.report_with(
+            "declaration_changed",
+            path,
+            Problem::Text(fact),
+            None,
+            None,
+            Some(crate::diagnostic::Suggestion::words(repair)),
+        );
     }
 
     fn named_type<'a, A: Access<'a>>(

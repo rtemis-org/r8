@@ -193,6 +193,15 @@ pub(crate) enum DeclErrorKind {
         /// The type as its call ([`host_class_text`]).
         ty: String,
     },
+    /// A field that is not sensitive and holds a data frame, or a matrix where
+    /// `matrix`, whose column `column` is; `of` names the struct of
+    /// `type_table(of = )` or `type_matrix(of = )`.
+    FieldTableSensitive {
+        field: String,
+        column: String,
+        of: Option<String>,
+        matrix: bool,
+    },
     /// `optional()` of an option.
     OptionOption,
     /// A sparse matrix of the type `ty`, other than doubles or logicals.
@@ -626,6 +635,8 @@ impl DeclErrorKind {
             K::ZoneUnknown { .. } => "zone_unknown",
             K::MatrixElement { .. } => "matrix_element",
             K::HostOutsideOption { .. } => "host_outside_option",
+            K::FieldTableSensitive { matrix: true, .. } => "field_matrix_sensitive",
+            K::FieldTableSensitive { .. } => "field_table_sensitive",
             K::OptionOption => "option_option",
             K::SparseElement { .. } => "sparse_element",
             K::DynDispatch { .. } => "dyn_dispatch",
@@ -833,6 +844,45 @@ impl DeclErrorKind {
                 };
                 format!(
                     "{of} must not hold `{ty}` inside another type; a field takes `optional({ty})`, and a parameter `{ty}`"
+                )
+            }
+            K::FieldTableSensitive {
+                field,
+                column,
+                of,
+                matrix,
+            } => {
+                use crate::diagnostic::call;
+                let (noun, stored, constructor) = if *matrix {
+                    ("matrix", "matrix", "R8::matrix")
+                } else {
+                    ("table", "data frame", "R8::table")
+                };
+                let column = match of {
+                    None => format!("the column `{column}` of the field `{field}`"),
+                    Some(of) => format!(
+                        "the field `{field}` holds a {noun} of `{of}`, whose field `{column}`"
+                    ),
+                };
+                // A matrix type has no name of its own, and no other form.
+                let named = if *matrix {
+                    String::new()
+                } else {
+                    format!(
+                        "give the table type a name with {} and declare the field with it, or ",
+                        s.function("R8::new_table_type")
+                    )
+                };
+                let whole = call::call(
+                    "R8::field",
+                    &[
+                        ("", call::call(constructor, &[("", call::elided())])),
+                        ("sensitive", call::logical(true)),
+                    ],
+                );
+                format!(
+                    "{column} must not be sensitive, since `{field}` stores a {stored}, which prints every value, those of a sensitive column too; {named}mark the whole field, `{}`",
+                    s.call(&whole)
                 )
             }
             K::OptionOption => {

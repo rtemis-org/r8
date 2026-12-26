@@ -23,7 +23,8 @@ use crate::ir::build::held_by_generic;
 use crate::ir::{
     DeclError, FunctionDef, Holder, ImplDef, IrDocument, TraitDef, TypeDef, WorkflowDef,
     check_default_cycles, check_defaults, check_document_records, check_extends, check_function,
-    check_tags, check_trait, check_type, check_workflow, names_in, trait_defaults,
+    check_tags, check_trait, check_type, check_workflow, field_table_problems, names_in,
+    trait_defaults,
 };
 use crate::name::{Name, QualifiedName};
 use crate::record::{self, Declaration, DeclarationRef, Entry};
@@ -412,6 +413,10 @@ impl State {
             let mut p = check_type(docs.document(d), index);
             if p.is_empty() {
                 p = check_default_cycles(&q, &format!("/types/{index}"), &*docs);
+            }
+            if p.is_empty() {
+                let at = format!("/types/{index}");
+                p = field_table_problems(&docs.document(d).types[index], &at, &*docs);
             }
             if p.is_empty()
                 && let TypeDef::Struct(s) = &docs.document(d).types[index]
@@ -1407,6 +1412,13 @@ impl Registry {
                 continue;
             }
             for (i, t) in doc.types.iter().enumerate() {
+                // The check of the document reads the structs of its own
+                // namespace alone.
+                out.extend(
+                    field_table_problems(t, &format!("/types/{i}"), &*docs)
+                        .into_iter()
+                        .map(|e| (doc.namespace.to_string(), e)),
+                );
                 let TypeDef::Struct(s) = t else { continue };
                 let Some(parent) = &s.extends else { continue };
                 // `check_document()` checks a parent in the child's own
