@@ -244,7 +244,7 @@ test_that("a read names its file as the call gave it", {
   )
   refuses_file(
     r8read_table("~/r8-no-such-dir/x.csv"),
-    "`~/r8-no-such-dir/x.csv` is not a file.",
+    "There is no file `~/r8-no-such-dir/x.csv`.",
     class = "r8_file_error"
   )
 })
@@ -657,7 +657,7 @@ test_that("the format is the name's, or the argument's", {
     "x.csv",
     type = type_vec(type_double())
   )
-  refuses_file(r8read_table("no-such.csv"), "is not a file", "r8_file_error")
+  refuses_file(r8read_table("no-such.csv"), "There is no file", "r8_file_error")
 })
 
 test_that("a long read ends at a time limit", {

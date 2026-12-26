@@ -104,8 +104,9 @@ def test_a_file_is_replaced_by_request_alone(tmp_path: Path) -> None:
 def test_a_file_that_is_not_read(tmp_path: Path) -> None:
     file = tmp_path / "fit.r8d"
     text = raised(FileNotFoundError, "r8d_not_file", r8.read, file)
-    assert str(file) in text
-    raised(IsADirectoryError, "r8d_not_file", r8.read, tmp_path)
+    assert f"There is no file `{file}`." in text
+    text = raised(IsADirectoryError, "r8d_not_file", r8.read, tmp_path)
+    assert f"`{tmp_path}` is a directory, not a file." in text
     file.write_bytes(b"x" * 200)
     text = raised(r8.DocumentError, "r8d_magic", r8.read, file)
     assert str(file) in text

@@ -43,6 +43,17 @@ use crate::problem::{Syntax, and_list};
 /// The reason of a write whose path names a directory, or no file.
 pub const NOT_A_FILE: &str = "the path names a directory, or no file";
 
+/// `(file, directory) -> text`: the headline of a read whose path names no file, where
+/// `file` is the path as the message shows it, and `directory` is whether the path names
+/// a directory. Every read of a file states it, whatever its format.
+pub fn no_file_text(file: &str, directory: bool) -> String {
+    if directory {
+        format!("{file} is a directory, not a file.")
+    } else {
+        format!("There is no file {file}.")
+    }
+}
+
 /// `path -> (format, path)`: the format of table files that the name `file` ends in,
 /// in either case and before `.gz`, as a sentence names it, and `file` without that
 /// end; `None` for another name.

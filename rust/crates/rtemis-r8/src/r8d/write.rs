@@ -2235,7 +2235,10 @@ mod tests {
                 .map_err(R8dError::from),
             Err(R8dError::Exists)
         );
-        assert_eq!(super::super::open_file(&dir).err(), Some(R8dError::NotFile));
+        assert_eq!(
+            super::super::open_file(&dir).err(),
+            Some(R8dError::NotFile(true))
+        );
         // A write's failure is `file_not_written`, with its reason.
         let into_directory = R8dError::from(WriteError::NotFile(dir.clone()));
         assert_eq!(into_directory.code(), "file_not_written");
