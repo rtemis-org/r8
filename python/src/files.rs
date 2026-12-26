@@ -30,7 +30,7 @@ use rtemis_r8::validate::ValueError;
 use rtemis_r8::value::{Cell, Refused};
 
 use crate::capture::as_registered;
-use crate::declare::{declaration_of, registry};
+use crate::declare::{declaration_of, note_redeclared, registry};
 use crate::tables::{TableValue, not_found, table_declaration_of, table_instance};
 use crate::types::received_of;
 use crate::value::{Value, invalid, object};
@@ -238,6 +238,9 @@ pub fn read<'py>(
         }
         _ => unreachable!(),
     };
+    if !lines.is_empty() {
+        note_redeclared();
+    }
     let (name, seconds) = (name.as_deref(), start.elapsed().as_secs_f64());
     let message = read_message(&label, name, None, shape, None, seconds, &lines);
     report(py, &message)?;

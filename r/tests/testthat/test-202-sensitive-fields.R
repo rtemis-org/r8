@@ -249,3 +249,47 @@ test_that("a file, equality, and the hash hold the content", {
     expect_identical(r8expose(y, "token"), SECRET)
   }
 })
+
+test_that("a mark that a later declaration adds holds, whatever else it changes", {
+  Later <- new_struct("Later", fields = list(a = type_double(), b = type_double()))
+  Holder <- new_struct("Holder", fields = list(x = Later))
+  Cells <- new_table_type("LaterCells", columns = list(a = type_double()))
+  x <- Later(a = 7319.5, b = 2)
+  held <- Holder(x = x)
+  cells <- Cells(a = 7319.5)
+  Later <- new_struct(
+    "Later",
+    fields = list(
+      a = field(type_double(max = 9000), sensitive = TRUE),
+      b = type_double()
+    )
+  )
+  Cells <- new_table_type(
+    "LaterCells",
+    columns = list(a = column(type_double(max = 9000), sensitive = TRUE))
+  )
+  for (v in list(x, held, cells)) {
+    text <- c(format(v), capture.output(print(v)), capture.output(str(v)))
+    expect_false(any(grepl("73(19|20)", text)))
+    expect_true(any(grepl("<sensitive>", text, fixed = TRUE)))
+  }
+  expect_identical(x$b, 2)
+  expect_error(x$a, class = "r8_error_field_sensitive")
+  expect_error(held$x$a, class = "r8_error_field_sensitive")
+  expect_identical(r8expose(x, "a"), 7319.5)
+  expect_identical(r8expose(held$x, "a"), 7319.5)
+  # The cells of the earlier table leave R8 in no form.
+  expect_error(cells$a, class = "r8_error_column_sensitive")
+  expect_error(cells[["a"]], class = "r8_error_column_sensitive")
+  expect_error(as.data.frame(cells), class = "r8_error_columns_sensitive")
+  expect_error(as.list(cells), class = "r8_error_columns_sensitive")
+  file <- tempfile(fileext = ".csv")
+  text <- conditionMessage(tryCatch(r8write_table(cells, file), error = identity))
+  expect_match(text, "declaration_changed", fixed = TRUE)
+  expect_no_match(text, "73(19|20)")
+  expect_false(file.exists(file))
+  # A message on the earlier value withholds the field as well.
+  text <- conditionMessage(tryCatch(Holder(x = x), error = identity))
+  expect_match(text, "declaration_changed", fixed = TRUE)
+  expect_no_match(text, "7319")
+})

@@ -304,6 +304,16 @@ impl OwnedValue {
         out
     }
 
+    /// `(value, declarations) -> value`: the value as a print and a read show it, which
+    /// withholds each field that `docs` marks as sensitive, whatever else `docs` declares
+    /// otherwise; `None` where the value has every mark. It shares the fields.
+    pub fn marked(&self, docs: &Snapshot) -> Option<OwnedValue> {
+        let ty = self.value_type().marked(docs)?;
+        let shown = OwnedValue::checked(ty, self.variant_index(), self.cells().to_vec());
+        // `None` would show the fields.
+        Some(shown.expect("the same fields"))
+    }
+
     /// The definitions that a read of the whole value takes.
     pub(super) fn definitions(&self) -> Definitions<'_> {
         let own = self.value_type();

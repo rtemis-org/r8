@@ -416,24 +416,17 @@ pub(crate) fn as_registered(x: Cell) -> Result<Cell, Refused> {
     Ok(Cell::List(Arc::new(items)))
 }
 
-/// `value -> value`: `x` as a read or a print shows it: under the registered declaration,
-/// where that differs in nothing that a value holds, so that a field is withheld that a
-/// later class statement marks as sensitive.
+/// `value -> value`: `x` as a read or a print shows it, which withholds each field that a
+/// later class statement marks as sensitive ([`OwnedValue::marked()`]).
 pub(crate) fn as_shown(x: &OwnedValue) -> Cow<'_, OwnedValue> {
-    let now = redeclared().and_then(|docs| {
-        let alike = x.value_type().difference(&docs, &PythonSyntax).is_none();
-        alike.then(|| under_registered(x, &docs)).flatten()
-    });
-    match now {
-        Some(Cell::Value(x)) => Cow::Owned(x),
-        _ => Cow::Borrowed(x),
-    }
+    let marked = redeclared().and_then(|docs| x.marked(&docs));
+    marked.map_or(Cow::Borrowed(x), Cow::Owned)
 }
 
 /// [`as_shown()`] of a table.
 pub(crate) fn table_as_shown(x: &Table) -> Cow<'_, Table> {
-    let now = redeclared().and_then(|docs| x.with_registered_type(&docs).ok());
-    now.map_or(Cow::Borrowed(x), Cow::Owned)
+    let marked = redeclared().and_then(|docs| x.marked(&docs));
+    marked.map_or(Cow::Borrowed(x), Cow::Owned)
 }
 
 /// The value `x` under the declaration of its type in `docs`, whose sensitive fields are
