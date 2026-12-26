@@ -64,8 +64,8 @@ jobs:
         with:
           workspaces: rust
       # RUSTUP_TOOLCHAIN takes precedence over rust-toolchain.toml. The shell's
-      # crate states a later minimum version of its own.
-      - run: cargo test --workspace --exclude rtemis-r8-shell --all-features --locked
+      # and the browser's crates state a later minimum version of their own.
+      - run: cargo test --workspace --exclude rtemis-r8-shell --exclude rtemis-r8-web --all-features --locked
         env:
           RUSTUP_TOOLCHAIN: ${{ steps.msrv.outputs.version }}
 

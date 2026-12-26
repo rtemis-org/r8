@@ -8,6 +8,8 @@
 //! skips a document whose `kind` it does not know.
 
 use rtemis_r8::diagnostic::{Diagnostic, Severity, styled};
+use rtemis_r8::layout::Decimals;
+use rtemis_r8::message::cut_text;
 use rtemis_r8::table::owned::{Cells, PageColumn, TablePage};
 use rtemis_r8::text::{Line, Role, Span, Text};
 use rtemis_r8_lang::SourceSpan;
@@ -15,7 +17,10 @@ use serde_json::{Value as Json, json};
 
 use crate::help::{HelpPart, HelpText};
 use crate::highlight::Highlight;
-use crate::{Completion, Entry, Failure, message_text};
+use crate::{
+    CallHelp, ColumnSummary, Completion, Entry, Failure, Session, Value, column_summaries,
+    message_text,
+};
 
 /// One output of a statement, or the end of one.
 #[derive(Debug)]
@@ -64,6 +69,14 @@ pub enum End<'a> {
     Failed,
     /// The user stopped it.
     Stopped,
+    /// r8 itself ended with it, and the page started r8 again.
+    Restarted {
+        /// Whether the user stopped the statement, which a page without shared memory does
+        /// by a new start. Otherwise the statement ended r8, as where the memory is full.
+        is_stopped: bool,
+        /// The names whose values the page could not restore.
+        lost: &'a [&'a str],
+    },
     /// A fault of r8 at this place ended it, `calculation.rs:47`.
     Fault(&'a str),
 }
@@ -73,11 +86,7 @@ impl OutputDocument<'_> {
     /// text that runs, from 0.
     pub fn json(&self, statement: usize) -> String {
         let mut of = match self {
-            OutputDocument::Table { output, page } => {
-                let mut of = table(page);
-                of["output"] = json!(output);
-                of
-            }
+            OutputDocument::Table { output, page } => self::page(*output, page),
             OutputDocument::Value(text) => json!({"kind": "value", "lines": lines(&text.lines)}),
             OutputDocument::Binding(m) => message("binding", m),
             OutputDocument::Message(m) => message("message", m),
@@ -100,9 +109,15 @@ impl OutputDocument<'_> {
 /// `(output, page) -> json`: another page of the table that the host keeps under the
 /// number `output`.
 pub fn page_json(output: usize, page: &TablePage) -> String {
+    self::page(output, page).to_string()
+}
+
+/// `(output, page) -> document`: a page of the table that the host keeps under the number
+/// `output`, as [`page_json()`] writes it.
+pub fn page(output: usize, page: &TablePage) -> Json {
     let mut of = table(page);
     of["output"] = json!(output);
-    of.to_string()
+    of
 }
 
 /// `help -> json`: a help in its lines, each part with what it is.
@@ -128,6 +143,100 @@ pub fn completions_json(text: &str, completions: &[Completion]) -> String {
     let of = |c: &Completion| json!({"text": c.text, "at": range(text, c.at), "about": c.about});
     let of: Json = completions.iter().map(of).collect();
     json!({"kind": "completions", "completions": of}).to_string()
+}
+
+/// `call -> json`: the function in whose parentheses a user writes, and its
+/// arguments, each with its help; without a function where the place is in no call.
+pub fn call_help_json(call: Option<&CallHelp>) -> String {
+    let Some(call) = call else {
+        return json!({"kind": "call_help", "function": null}).to_string();
+    };
+    let argument = |(name, about): &(String, String)| json!({"name": name, "about": about});
+    let arguments: Json = call.arguments.iter().map(argument).collect();
+    json!({
+        "kind": "call_help",
+        "function": call.function,
+        "about": call.about,
+        "arguments": arguments,
+        "active": call.active,
+    })
+    .to_string()
+}
+
+/// `session -> document`: the names that hold a value, as [`values()`] gives them.
+pub fn values_json(session: &Session, width: usize) -> String {
+    of_kind("values", values(session, width))
+}
+
+/// `(session, name, from, count) -> document`: columns of the table that `name` holds, as
+/// [`columns()`] gives them.
+pub fn columns_json(session: &Session, name: &str, from: usize, count: usize) -> String {
+    of_kind("columns", columns(session, name, from, count))
+}
+
+/// `session -> document`: the statements that ran, each with the name that it bound and
+/// the positions, from 0, of those that it read. An empty log states it in `message`.
+pub fn log_json(session: &Session) -> String {
+    let log = session.log();
+    let entry = |e: &Entry| json!({"text": e.text(), "name": e.name(), "reads": e.reads()});
+    let entries: Vec<Json> = log.entries().iter().map(entry).collect();
+    let none = entries.is_empty().then(|| log.text());
+    of_kind("log", json!({"entries": entries, "message": none}))
+}
+
+fn of_kind(kind: &str, members: Json) -> String {
+    let mut of = json!({"kind": kind});
+    if let (Json::Object(of), Json::Object(members)) = (&mut of, members) {
+        of.extend(members);
+    }
+    of.to_string()
+}
+
+/// `(entry, position) -> members`: what a statement that ran whole did, from its entry at
+/// `position` of the log: the name that it bound, and the positions of those that it read.
+pub fn ran(entry: &Entry, position: usize) -> Json {
+    json!({
+        "state": "value",
+        "name": entry.name(),
+        "position": position,
+        "reads": entry.reads(),
+    })
+}
+
+/// `(session, width) -> members`: the names that hold a value, each with the line that
+/// `:values` prints of its value in `width` characters, and the number of columns of a
+/// table. A session without a name states it in `message`.
+pub fn values(session: &Session, width: usize) -> Json {
+    let value = |(name, value): (&str, &Value)| {
+        let columns = match value {
+            Value::Table(t) => Some(t.columns().len()),
+            _ => None,
+        };
+        json!({"name": name, "line": cut_text(&value.line(), width), "columns": columns})
+    };
+    let values: Vec<Json> = session.bindings().map(value).collect();
+    let none = values.is_empty().then(|| session.values(width));
+    json!({"values": values, "message": none})
+}
+
+/// `(session, name, from, count) -> members`: at most `count` columns of the table that
+/// `name` holds, from the position `from`, without a cell of them, and the number of all.
+/// A name that holds no table has none.
+pub fn columns(session: &Session, name: &str, from: usize, count: usize) -> Json {
+    let (all, columns) = match session.get(name) {
+        Some(Value::Table(t)) => (t.columns().len(), column_summaries(t, from, count)),
+        _ => (0, Vec::new()),
+    };
+    let column = |c: &ColumnSummary| {
+        json!({
+            "name": c.name,
+            "type": c.ty,
+            "unit": c.unit,
+            "description": c.description,
+        })
+    };
+    let columns: Json = columns.iter().map(column).collect();
+    json!({"count": all, "columns": columns})
 }
 
 fn table(page: &TablePage) -> Json {
@@ -158,6 +267,11 @@ fn column(c: &PageColumn) -> Json {
         "missing_text": c.missing_text,
         "is_number": c.is_number,
     });
+    match c.decimals {
+        Some(Decimals::Each) => of["decimals"] = json!("each"),
+        Some(Decimals::Same(d)) => of["decimals"] = json!(d),
+        None => {}
+    }
     match &c.cells {
         Cells::Withheld => of["sensitive"] = json!(true),
         Cells::Texts { shown, exact } => {
@@ -191,16 +305,18 @@ fn ended(end: &End) -> Json {
             position,
             at,
             text,
-        } => json!({
-            "kind": "ended",
-            "state": "value",
-            "at": range(text, *at),
-            "name": entry.name(),
-            "position": position,
-            "reads": entry.reads(),
-        }),
+        } => {
+            let mut of = ran(entry, *position);
+            of["kind"] = json!("ended");
+            of["at"] = range(text, *at);
+            of
+        }
         End::Failed => json!({"kind": "ended", "state": "failed"}),
         End::Stopped => told("stopped", &crate::stopped_text()),
+        End::Restarted { is_stopped, lost } => {
+            let state = if *is_stopped { "stopped" } else { "lost" };
+            told(state, &crate::restarted_text(*is_stopped, lost))
+        }
         End::Fault(place) => told("fault", &crate::fault_text(place, true)),
     }
 }

@@ -18,6 +18,7 @@
 mod calculation;
 mod call;
 mod columns;
+mod command;
 mod complete;
 #[cfg(feature = "documents")]
 pub mod document;
@@ -42,18 +43,24 @@ mod tables;
 #[cfg(test)]
 mod tests;
 mod value;
+mod view;
 // The texts are complete, and their tests alone read them.
 #[expect(dead_code)]
 mod words;
 
 pub use columns::{ColumnSummary, column_summaries};
+pub use command::Command;
 pub use complete::Completion;
 pub use follow::{CallHelp, Followed};
 pub use help::{ArgumentHelp, FunctionHelp, HelpPart, HelpText, code_parts};
 pub use highlight::{Highlight, highlight_tokens};
 pub use known::{FileColumns, FileRead, KnownFiles, files_beside};
 pub use log::{Entry, Log};
-pub use output::{Output, Sink, Transcript, fault_text, message_text, stopped_text};
+pub use output::{
+    Output, Sink, Transcript, call_fault_text, fault_text, message_text, restarted_text,
+    stopped_text,
+};
 pub use script::write_whole;
 pub use session::{Failure, Session};
 pub use value::{Table, Value};
+pub use view::no_editor_text;

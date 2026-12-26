@@ -33,6 +33,7 @@ mod column;
 mod compact;
 mod convert;
 mod declared;
+mod distribution;
 mod error;
 mod extract;
 mod file;
@@ -42,6 +43,8 @@ mod join;
 mod memory_tests;
 mod names;
 mod page;
+#[cfg(test)]
+mod plot_tests;
 mod pools;
 mod records;
 mod rename;
@@ -81,5 +84,6 @@ pub use view::OwnedView;
 #[doc(hidden)]
 pub use worded::Worded;
 
+pub use crate::table::distribution::Distributions;
 pub use crate::table::reshape::Aggregate;
 pub use crate::table_type::{Redeclared, TableType};

@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 115 files of 1562 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 115 files of 1565 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -25,7 +25,7 @@ What each feature does, in 115 files of 1562 tests. The runtime has its own test
 | `test-115-resolve.R` | Fields that are filled when a value is resolved: computed from other fields, or given by the context of a call. | 3 |
 | `test-116-idioms.R` | R's own functions on values and type objects: as.list(), `[`, inherits(), lapply(), and others give the fields, several fields, and a value's type. | 3 |
 | `test-117-altrep.R` | Vectors that R has not written out in memory, such as 1:1e9, stay so. | 8 |
-| `test-118-messages.R` | The messages of a value that does not satisfy its type: the subject in R syntax, the requirement, the value found, the nearest name, hints for R objects, and the header. | 43 |
+| `test-118-messages.R` | The messages of a value that does not satisfy its type: the subject in R syntax, the requirement, the value found, the nearest name, hints for R objects, and the header. | 45 |
 | `test-119-representation.R` | A value as an R object: its identity and fields are in an ALTREP object, where R code does not reach, and its attributes are its names and its class. | 9 |
 | `test-120-update.R` | Values of another declaration of their type than the registered one: what reads them, what refuses them, and what r8update() does with them. The scenarios tell the same of users' work. | 26 |
 | `test-121-traits.R` | Traits: named sets of methods that types implement. | 27 |
@@ -113,7 +113,7 @@ What each feature does, in 115 files of 1562 tests. The runtime has its own test
 | `test-199-ordered-joins.R` | r8join_asof() and r8join_overlap(): the rows of two tables paired by their keys and an ordered match. The core decides the matches, the refusals, and the messages (`rtemis_r8::table::join`); the conformance corpus (`conformance/join/ordered.json`), which `test-181-join.R` runs, has the semantics of each match. These tests hold what R adds: dates, date-times, and `difftime` values as R gives them, the messages and their condition classes, the dry run, and the plan. | 12 |
 | `test-811-read.R` | r8read_table(): what is read, what is inferred, and what is refused. The tests of the crate rtemis-r8-io have the texts of each type. | 23 |
 | `test-812-check.R` | r8check_file(): the report of a file. | 8 |
-| `test-813-write.R` | r8write_table(): what is written reads back. | 7 |
+| `test-813-write.R` | r8write_table(): what is written reads back. | 8 |
 | `test-814-parquet.R` | Parquet files: those of other writers, typed values under a declared type, and clock readings of a time zone. | 8 |
 | `test-815-smart.R` | `"smart"`: types decided from samples, the texts that do not fit, limits, and categorical columns; the types of a table in memory and their conversion. | 24 |
 | `test-816-corpus.R` | The cases of the operation `read` of the conformance corpus at the root of the repository (`conformance/README.md`), which the crate's tests run too: a delimited text, written to a file and read, or a table in memory of character vectors, read as `r8infer()` reads one. The runner reports each case and checks its skips against `conformance/hosts.json` (`corpus_report()`). A source package has no corpus, so the test skips outside the repository. | 1 |

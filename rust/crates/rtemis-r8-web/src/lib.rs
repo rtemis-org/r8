@@ -12,9 +12,12 @@ use rtemis_r8::problem::R8Syntax;
 use rtemis_r8::table::owned::PageOptions;
 use rtemis_r8_lang::SourceSpan;
 use rtemis_r8_shell::document::{
-    End, OutputDocument, completions_json, help_json, message_json, offset, page_json,
+    End, OutputDocument, call_help_json, columns_json, completions_json, help_json, log_json,
+    message_json, offset, page_json, values_json,
 };
-use rtemis_r8_shell::{Session, Sink, Table, Value, fault_text, stopped_text};
+use rtemis_r8_shell::{
+    Command, HelpText, Session, Sink, Table, Value, call_fault_text, stopped_text,
+};
 
 use guard::{Ended, guarded};
 
@@ -24,8 +27,8 @@ const FIRST_PAGE: (usize, usize) = (50, 20);
 const WIDTH: usize = 80;
 
 /// The answer for an output whose table the page let go.
-const GONE: &str = "This table was cleared, so that r8 cannot show more of it.\n  \
-                    Suggestion: run its statement again";
+const GONE: &str = "This output was cleared, so that r8 cannot show more of its table. Each name \
+                    keeps its value.\n  Suggestion: run the statement again";
 
 /// The answer to a call of the page while another call goes on.
 const BUSY: &str = "r8 still runs a statement.\n  \
@@ -52,7 +55,7 @@ fn answered(call: impl FnOnce() -> String) -> String {
     match guarded(call) {
         Ended::Whole(document) => document,
         Ended::Stopped => error(&stopped_text()),
-        Ended::Fault(place) => error(&fault_text(&place, false)),
+        Ended::Fault(place) => error(&call_fault_text(&place)),
     }
 }
 
@@ -70,8 +73,12 @@ pub struct Host {
 impl Host {
     /// Runs the statements of `text`, and gives `send` a document for each output as it
     /// comes, and one at the end of each statement. A stop, a fault, and an error end the
-    /// text, and the session keeps the values of the statements before.
+    /// text, and the session keeps the values of the statements before. A command, such as
+    /// `:values`, gives one document of its answer, which names no statement.
     pub fn run(&mut self, text: &str, send: &mut dyn FnMut(String)) {
+        if let Some(command) = Command::of(text) {
+            return send(self.command(command));
+        }
         let mut page = Page {
             tables: &mut self.tables,
             shown: &mut self.shown,
@@ -91,6 +98,31 @@ impl Host {
         }
     }
 
+    /// `command -> document`: the answer to a command. A page saves and opens files by its
+    /// own controls, and ends with its tab.
+    fn command(&self, command: Command) -> String {
+        answered(|| match command {
+            Command::Values => values_json(&self.session, WIDTH),
+            Command::Log => log_json(&self.session),
+            Command::View(table) => {
+                let table = if table.is_empty() { "labs" } else { table };
+                let text = format!(
+                    "`:view` must be run in a terminal of VS Code, not on a web page.\n  \
+                     Suggestion: write `{table}` to show the table here"
+                );
+                message_json(&text, Severity::Error)
+            }
+            Command::Save(_) => at_terminal(":save"),
+            Command::Run(_) => at_terminal(":run"),
+            Command::Distributions(_) => at_terminal(":distributions"),
+            Command::Quit => at_terminal(":quit"),
+            _ => {
+                let help = command.help(&self.session);
+                help_or_message(help.unwrap_or_else(|| self.session.help("")))
+            }
+        })
+    }
+
     /// `(output, rows, columns) -> document`: another page of the table of an output, or a
     /// message for an output that holds none.
     pub fn page(&self, output: usize, rows: Range<usize>, columns: Range<usize>) -> String {
@@ -105,12 +137,15 @@ impl Host {
         self.tables.remove(&output);
     }
 
+    /// Removes a name whose latest value a page could not restore, and with it an earlier
+    /// value that a statement would read in its place.
+    pub fn remove(&mut self, name: &str) {
+        self.session.remove(name);
+    }
+
     /// `topic -> document`: the help of `topic`, or of r8 for an empty one.
     pub fn help(&self, topic: &str) -> String {
-        answered(|| match self.session.help(topic) {
-            Ok(help) => help_json(&help),
-            Err(message) => message_json(&message, Severity::Error),
-        })
+        answered(|| help_or_message(self.session.help(topic)))
     }
 
     /// `(text, line, character) -> document`: the completions of `text` at a place, a line
@@ -122,6 +157,52 @@ impl Host {
             _ => completions_json(text, &[]),
         }
     }
+
+    /// `(text, line, character) -> document`: the function in whose parentheses a place of
+    /// `text` stands, and its arguments. A fault of r8 gives none.
+    pub fn call_help(&self, text: &str, line: usize, character: usize) -> String {
+        let at = offset(text, line, character);
+        match guarded(|| self.session.call_help(text, at)) {
+            Ended::Whole(call) => call_help_json(call.as_ref()),
+            _ => call_help_json(None),
+        }
+    }
+
+    /// `host -> document`: the names of the session, each with its value in a line.
+    pub fn values(&self) -> String {
+        answered(|| values_json(&self.session, WIDTH))
+    }
+
+    /// `(name, from, count) -> document`: columns of the table that `name` holds, without a
+    /// cell of them.
+    pub fn columns(&self, name: &str, from: usize, count: usize) -> String {
+        answered(|| columns_json(&self.session, name, from, count))
+    }
+}
+
+/// `(lost, statement, is_stopped) -> document`: the end of the statement `statement` of a
+/// text, from 0, with which the worker before this one ended. `lost` holds the names, each
+/// on a line, whose values the page could not restore.
+pub fn restarted(lost: &str, statement: usize, is_stopped: bool) -> String {
+    let lost: Vec<&str> = lost.lines().collect();
+    let end = End::Restarted {
+        is_stopped,
+        lost: &lost,
+    };
+    OutputDocument::Ended(end).json(statement)
+}
+
+fn help_or_message(help: Result<HelpText, String>) -> String {
+    match help {
+        Ok(help) => help_json(&help),
+        Err(message) => message_json(&message, Severity::Error),
+    }
+}
+
+/// The message for the command `name`, which r8 at a terminal alone carries out.
+fn at_terminal(name: &str) -> String {
+    let text = format!("`{name}` must be run in r8 at a terminal, not on a page.");
+    message_json(&text, Severity::Error)
 }
 
 fn options() -> PageOptions {

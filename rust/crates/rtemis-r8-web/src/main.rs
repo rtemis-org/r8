@@ -11,7 +11,7 @@ fn main() {}
 mod exports {
     use std::cell::RefCell;
 
-    use rtemis_r8_web::{Host, with_host};
+    use rtemis_r8_web::{Host, restarted, with_host};
 
     unsafe extern "C" {
         /// Gives the page a document. The page keeps it and calls no function of the module
@@ -81,6 +81,37 @@ mod exports {
         with(|h, _| h.release(output));
     }
 
+    /// Removes a name of the session, whose latest value the page could not restore.
+    ///
+    /// # Safety
+    ///
+    /// `name` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_remove(name: *const u8, length: usize) {
+        // SAFETY: the caller states it.
+        let name = unsafe { read(name, length) };
+        with(|h, _| h.remove(&name));
+    }
+
+    /// Sends the end of the statement `statement` of a text, from 0, with which the worker
+    /// before this one ended: the user stopped it (`is_stopped` 1), or it ended r8 (0). The
+    /// text holds the names, each on a line, whose values the page could not restore.
+    ///
+    /// # Safety
+    ///
+    /// `lost` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_restarted(
+        lost: *const u8,
+        length: usize,
+        statement: usize,
+        is_stopped: i32,
+    ) {
+        // SAFETY: the caller states it.
+        let lost = unsafe { read(lost, length) };
+        send(&restarted(&lost, statement, is_stopped != 0));
+    }
+
     /// Sends the help of a topic, or of r8 for an empty text.
     ///
     /// # Safety
@@ -109,5 +140,41 @@ mod exports {
         // SAFETY: the caller states it.
         let text = unsafe { read(text, length) };
         with(|h, send| send(h.complete(&text, line, character)));
+    }
+
+    /// Sends the function in whose parentheses a place of the text stands, a line from 0
+    /// and the UTF-16 units before it there, and its arguments.
+    ///
+    /// # Safety
+    ///
+    /// `text` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_call_help(
+        text: *const u8,
+        length: usize,
+        line: usize,
+        character: usize,
+    ) {
+        // SAFETY: the caller states it.
+        let text = unsafe { read(text, length) };
+        with(|h, send| send(h.call_help(&text, line, character)));
+    }
+
+    /// Sends the names of the session, each with its value in a line.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn r8_values() {
+        with(|h, send| send(h.values()));
+    }
+
+    /// Sends `count` columns from `from` of the table that a name holds, without a cell.
+    ///
+    /// # Safety
+    ///
+    /// `name` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_columns(name: *const u8, length: usize, from: usize, count: usize) {
+        // SAFETY: the caller states it.
+        let name = unsafe { read(name, length) };
+        with(|h, send| send(h.columns(&name, from, count)));
     }
 }

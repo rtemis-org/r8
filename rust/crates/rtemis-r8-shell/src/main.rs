@@ -5,6 +5,10 @@
 mod banner;
 mod channel;
 mod interrupt;
+// The statements of a front end run over it, and its tests alone use it.
+#[cfg(feature = "kernel")]
+#[expect(dead_code)]
+mod kernel;
 mod menu;
 mod prompt;
 mod scripts;
@@ -48,6 +52,7 @@ warning.
 At the prompt:
   :help      explains the functions, and `:help filter` one of them
   :values    lists the names that hold a value
+  :view      shows a table in a tab of VS Code, such as `:view labs`
   :log       lists the statements that ran
   :save      writes them to a file, such as `:save clean.r8`
   :run       runs the statements of a file and takes the names that it binds
@@ -78,9 +83,12 @@ fn print_message(text: impl Display) {
 }
 
 /// Values on standard output, and messages on standard error.
+#[derive(Default)]
 struct Terminal {
     /// Whether the line of each binding is printed.
     bindings: bool,
+    /// Whether the header of a table holds a plot of each column.
+    plots: bool,
 }
 
 impl Terminal {
@@ -89,12 +97,12 @@ impl Terminal {
     fn styled(&self, value: &Value) -> String {
         if !matches!(
             value,
-            Value::Table(_) | Value::Type(_) | Value::Structure(..)
+            Value::Table(_) | Value::Type(_) | Value::Structure(..) | Value::Distributions(..)
         ) || !io::stdout().is_terminal()
         {
             return value.text();
         }
-        let table = value.layout(width());
+        let table = value.layout_with(width(), self.plots);
         match colors() {
             Some(depth) => encode_ansi(&table, &Theme::rtemis(), depth),
             None => encode_plain(&table),
@@ -208,7 +216,7 @@ fn main() -> ExitCode {
         true => Session::new(),
         false => Session::of_file(),
     };
-    match guarded(|| run(&mut session, text, &mut Terminal { bindings: false }).is_ok()) {
+    match guarded(|| run(&mut session, text, &mut Terminal::default()).is_ok()) {
         Ended::Whole(true) => ExitCode::SUCCESS,
         Ended::Whole(false) => ExitCode::FAILURE,
         Ended::Signal(signal) => ExitCode::from(128 + signal as u8),

@@ -1,0 +1,40 @@
+# r8 in the browser: the session in a worker, and its test page. `just` lists the recipes.
+
+out := justfile_directory() / "../target/web"
+target := justfile_directory() / "../target/web-module"
+jobs := "3"
+
+# List available recipes
+default:
+    @just --list --unsorted
+
+# Needs Node 23.6 or later, and no package's install script runs.
+# Install the packages and check the types
+check:
+    npm ci --ignore-scripts --no-audit --no-fund
+    npm run --silent check
+
+# Needs Emscripten 7.0.0 on the path. On an Apple M5 with three jobs, the first build takes
+# about 23 minutes, and one after a change of r8's own code about 2.
+# Build the module of WebAssembly into target/web
+module:
+    emcc --version | grep -qF ' 7.0.0 '
+    cd ../rust && CARGO_TARGET_DIR="{{target}}" CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 cargo build --locked --release -j {{jobs}} -p rtemis-r8-web --features zstd --target wasm32-unknown-emscripten
+    mkdir -p "{{out}}"
+    cp "{{target}}/wasm32-unknown-emscripten/release/r8-web.js" "{{out}}/r8-web.mjs"
+    cp "{{target}}/wasm32-unknown-emscripten/release/r8_web.wasm" "{{out}}/"
+
+# Build the page and its worker into target/web, beside the module
+build: check
+    mkdir -p "{{out}}"
+    npm run --silent bundle -- --minify --outdir="{{out}}" --log-level=warning
+    cp page/index.html page/page.css "{{out}}/"
+
+# The browsers are those of the installed version of Playwright.
+# Test the built page in browsers without a window
+test browsers="chromium": build
+    R8_BROWSERS={{browsers}} node --test test/*.test.ts
+
+# Serve the built page on this computer, with shared memory
+serve port="8088":
+    node serve.ts "{{out}}" {{port}} --shared

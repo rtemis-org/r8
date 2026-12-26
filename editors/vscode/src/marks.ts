@@ -66,6 +66,11 @@ export class Marks<T> {
     this.#sessionOf(terminal).sent.push({ uri, text, at });
   }
 
+  /** Forgets the texts that `terminal` has not begun, which do not run. */
+  drop(terminal: T): void {
+    this.#sessionOf(terminal).sent.length = 0;
+  }
+
   /** Takes an input of `terminal` that began, gave a result, or ended. `read` gives the
    * lines of an open text. */
   take(terminal: T, input: Input, read: (uri: string) => string[] | undefined): void {

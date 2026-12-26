@@ -77,7 +77,7 @@ Statements run in a terminal named "r8", where their names stay for the statemen
 
 After a statement or a cell runs, the cursor goes to the next one. After the last one it goes to an empty line at the end of the script, which is added where there is none.
 
-A cell begins at a comment `# %%`, or `# %% Read the data`, and a section at `# Read the data ----`. Both end at the next mark.
+A cell begins at a comment `# %%`, or `# %% Read the data`, and a section at `# Read the data ----`. Both end at the next mark. Over the line of a cell stand the buttons Run Cell, and Run Above, which runs everything before the cell; VS Code's setting `editor.codeLens` hides them.
 
 ## The layout of a script
 
