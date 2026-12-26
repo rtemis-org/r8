@@ -10,8 +10,14 @@ repository.workspace = true
 homepage.workspace = true
 publish = false
 
+[features]
+# Parquet files of the codec zstd, whose C code Emscripten compiles: the module that a page
+# loads has it, and the checks, which need no C compiler, leave it out.
+zstd = ["rtemis-r8-io/parquet-zstd"]
+
 [dependencies]
 rtemis-r8 = { path = "../rtemis-r8" }
+rtemis-r8-io = { path = "../rtemis-r8-io" }
 rtemis-r8-lang = { path = "../rtemis-r8-lang" }
 rtemis-r8-shell = { path = "../rtemis-r8-shell", default-features = false, features = ["documents"] }
 

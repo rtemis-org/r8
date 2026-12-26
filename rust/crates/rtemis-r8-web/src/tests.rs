@@ -227,9 +227,11 @@ fn every_call_survives_a_fault() {
     let mut host = Host::default();
     run(&mut host, &[&labs.read(), "\nlabs"].concat());
     type Call = fn(&Host) -> String;
-    let calls: [(&str, Call); 2] = [
+    let calls: [(&str, Call); 4] = [
         ("page", |h| h.page(1, 0..1, 0..1)),
         ("help", |h| h.help("filter")),
+        ("values", |h| h.values()),
+        ("columns", |h| h.columns("labs", 0, 1)),
     ];
     for (name, call) in calls {
         guard::FAULT.set(true);
@@ -238,7 +240,7 @@ fn every_call_survives_a_fault() {
         assert_eq!(failed["severity"], "error", "{name}");
         let told = text(&failed);
         assert!(
-            told.starts_with("r8 failed by a fault of its own"),
+            told.starts_with("r8 failed by a fault of its own.\n"),
             "{told}"
         );
         assert!(told.contains("`guard.rs:"), "{told}");
@@ -249,6 +251,9 @@ fn every_call_survives_a_fault() {
     }
     guard::FAULT.set(true);
     assert_eq!(read(&host.complete("lab", 0, 3))["completions"], json!([]));
+    guard::FAULT.set(true);
+    let call = read(&host.call_help("filter(", 0, 7));
+    assert_eq!(call["function"], Json::Null);
     guard::FAULT.set(true);
     let failed = run(&mut host, "x = 1");
     assert_eq!((failed.len(), &failed[0]["state"]), (1, &json!("fault")));
@@ -290,4 +295,103 @@ fn completions_and_help_are_documents() {
         (&none["kind"], &none["severity"]),
         (&json!("message"), &json!("error"))
     );
+}
+
+/// The names of the session and the columns of a table are documents without a cell.
+#[test]
+fn values_and_columns_are_documents() {
+    let labs = Labs::new("values", 5);
+    let mut host = Host::default();
+    let none = read(&host.values());
+    assert_eq!(none["values"], json!([]));
+    let message = none["message"].as_str().expect("a message");
+    assert!(
+        message.starts_with("No name holds a value yet."),
+        "{message}"
+    );
+
+    run(&mut host, &[&labs.read(), "\ncutoff = 10"].concat());
+    let values = read(&host.values());
+    let expected = json!([
+        {"name": "labs", "line": "table, 5 rows × 3 columns", "columns": 3},
+        {"name": "cutoff", "line": "integer, 10", "columns": null},
+    ]);
+    assert_eq!(
+        (&values["values"], &values["message"]),
+        (&expected, &Json::Null)
+    );
+
+    let columns = read(&host.columns("labs", 1, 1));
+    let crp = json!({"name": "crp", "type": "double", "unit": null, "description": null});
+    assert_eq!(
+        (&columns["count"], &columns["columns"]),
+        (&json!(3), &json!([crp]))
+    );
+    let none = json!({"kind": "columns", "count": 0, "columns": []});
+    for name in ["cutoff", "nosuch"] {
+        assert_eq!(read(&host.columns(name, 0, 9)), none, "{name}");
+    }
+}
+
+#[test]
+fn the_help_of_a_call_marks_its_argument() {
+    let host = Host::default();
+    let call = read(&host.call_help("a = 1\nsort(labs, by = ", 1, 16));
+    assert_eq!(call["function"], "sort", "{call}");
+    let active = call["active"].as_u64().expect("an argument") as usize;
+    assert_eq!(call["arguments"][active]["name"], "by");
+    assert_eq!(read(&host.call_help("a = 1", 0, 3))["function"], Json::Null);
+}
+
+/// A command gives one document of its answer, and the session's log holds no command.
+#[test]
+fn a_command_gives_its_answer() {
+    let mut host = Host::default();
+    let empty = &run(&mut host, ":log")[0];
+    assert!(
+        empty["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("No statement has run yet.")
+    );
+    run(&mut host, "a = 10\nb = @a + 1");
+    let answer = |host: &mut Host, text: &str| {
+        let mut sent = run(host, text);
+        assert_eq!(sent.len(), 1, "{text}");
+        let sent = sent.remove(0);
+        assert_eq!(sent.get("statement"), None, "{text}");
+        sent
+    };
+    assert_eq!(answer(&mut host, ":values"), read(&host.values()));
+    assert_eq!(answer(&mut host, "?filter"), read(&host.help("filter")));
+    let log = answer(&mut host, ":log");
+    let entries = json!([
+        {"text": "a = 10", "name": "a", "reads": []},
+        {"text": "b = @a + 1", "name": "b", "reads": [0]},
+    ]);
+    assert_eq!((&log["kind"], &log["entries"]), (&json!("log"), &entries));
+    for (command, message) in [
+        (
+            ":save a.r8",
+            "`:save` must be run in r8 at a terminal, not on a page.",
+        ),
+        (
+            ":run a.r8",
+            "`:run` must be run in r8 at a terminal, not on a page.",
+        ),
+        (
+            ":quit",
+            "`:quit` must be run in r8 at a terminal, not on a page.",
+        ),
+        (
+            "help(filter)",
+            "The help must be asked for with `?`.\n  Suggestion: ?filter",
+        ),
+        (
+            ":qit",
+            "`:qit` must be a command of the shell, such as `:help` or `:save`.",
+        ),
+    ] {
+        assert_eq!(text(&answer(&mut host, command)), message);
+    }
 }
