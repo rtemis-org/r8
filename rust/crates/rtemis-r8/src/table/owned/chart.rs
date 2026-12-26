@@ -1,0 +1,439 @@
+//! The charts of the columns of a table.
+
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use super::extract::columns_at;
+use super::{Error, Notes, OwnedColumn, Table, TableError, Worded};
+use crate::access::{is_sensitive, valid_date};
+use crate::canonical::date_days;
+use crate::civil;
+use crate::ir::{Double, FieldDef, Literal, LiteralRef};
+use crate::name_index::{NameIndex, find_at};
+use crate::table::chart::refusal::{ChartRefusal, Excluded, PointsMissing, Why};
+use crate::table::chart::{
+    Chart, ChartColumn, ChartKind, MOST_GROUPS, MOST_POINTS, Parts, Role, is_number, is_time,
+    milliseconds, text,
+};
+use crate::validate::{Options, RuleCache, check_argument_access};
+
+/// The most characters of a description that labels an axis. A longer one leaves the label
+/// to the column's name.
+const LONGEST_LABEL: usize = 60;
+
+impl Table {
+    /// `(table, kind, arguments) -> (chart, notes)`: the chart of the kind `kind` that
+    /// `arguments` states, each a name of [`ChartKind::parameters()`] but `data` with its
+    /// value. An argument whose value is [`Literal::Null`] counts as left out.
+    ///
+    /// A point is drawn where every column that places, sizes, or colors it has a finite
+    /// value. The notes state how many points are left out.
+    ///
+    /// The refusals: a name that is no parameter, or a value of another type; a name that no
+    /// column has; a sensitive column; a column of another kind than its parameter takes;
+    /// two arguments that exclude each other; more points than [`MOST_POINTS`] or more
+    /// groups than [`MOST_GROUPS`]; and a table that gives no point.
+    pub fn draw(
+        &self,
+        kind: ChartKind,
+        arguments: &[(&str, Literal)],
+    ) -> Result<(Chart, Notes), Error> {
+        self.drawn(kind, arguments)
+            .map_err(|why| why.of_call(kind.qualified(), self))
+    }
+
+    /// The result of [`Table::draw()`].
+    fn drawn(
+        &self,
+        kind: ChartKind,
+        arguments: &[(&str, Literal)],
+    ) -> Result<(Chart, Notes), TableError> {
+        self.check_options(kind, arguments)?;
+        let refused = |argument, why| {
+            TableError::Worded(Worded::refusal(ChartRefusal {
+                kind,
+                argument,
+                why,
+            }))
+        };
+        let given = |name: &str| {
+            let of = arguments.iter().find(|(n, _)| *n == name);
+            of.map(|(_, l)| l).filter(|l| **l != Literal::Null)
+        };
+        // The columns that `name` names, by their positions.
+        let bound = |name: &'static str| -> Result<Vec<usize>, TableError> {
+            let names: Vec<&str> = match given(name) {
+                Some(Literal::Character(one)) => vec![one],
+                Some(Literal::List(items)) => items.iter().filter_map(as_text).collect(),
+                _ => return Ok(Vec::new()),
+            };
+            let at = columns_at(self.names(), &names, name)?;
+            let hidden = at.iter().find(|&&i| self.hides(i));
+            match hidden {
+                Some(&i) => Err(refused(
+                    name,
+                    Why::Sensitive {
+                        column: self.names().get(i).to_string(),
+                    },
+                )),
+                None => Ok(at),
+            }
+        };
+        let name = |i: usize| self.names().get(i).to_string();
+        let cells = |i: usize| &self.columns()[i];
+        let numbers = |argument, at: &[usize], takes_times| {
+            let is_taken = |i: &&usize| is_number(cells(**i)) || takes_times && is_time(cells(**i));
+            match at.iter().find(|i| !is_taken(i)) {
+                Some(&i) => Err(refused(
+                    argument,
+                    Why::Kind {
+                        column: name(i),
+                        held: cells(i).kind(),
+                        takes_times,
+                    },
+                )),
+                None => Ok(()),
+            }
+        };
+
+        let (x, y) = (bound("x")?, bound("y")?);
+        let (size, group) = (bound("size")?, bound("group")?);
+        let (color, hover) = (bound("color")?, bound("hover")?);
+        let (&[x], [_, ..]) = (&x[..], &y[..]) else {
+            let why = format!(
+                "`{}()` needs a column for `x` and one for `y`",
+                kind.function()
+            );
+            return Err(TableError::Parts(why));
+        };
+        numbers("x", &[x], true)?;
+        numbers("y", &y, false)?;
+        numbers("size", &size, false)?;
+        numbers("color", &color, false)?;
+        let exclusions = [
+            ("color", !group.is_empty(), Excluded::Group),
+            ("color", y.len() > 1, Excluded::SeveralY),
+            ("equal_axes", is_time(cells(x)), Excluded::Times),
+        ];
+        for (argument, is_excluded, by) in exclusions {
+            let is_given = given(argument).is_some_and(|l| *l != Literal::Logical(false));
+            if is_excluded && is_given {
+                return Err(refused(argument, Why::Excluded { by }));
+            }
+        }
+        let limits = [("xlim", is_time(cells(x))), ("ylim", false)];
+        let mut limited = Vec::new();
+        for (argument, is_time) in limits {
+            let Some(l) = given(argument) else { continue };
+            match limits_of(l, is_time) {
+                Some(l) => limited.push((argument, l)),
+                None => {
+                    let given = written(l);
+                    return Err(refused(argument, Why::Limits { given, is_time }));
+                }
+            }
+        }
+        if let [i] = size[..]
+            && is_negative(cells(i))
+        {
+            return Err(refused("size", Why::Negative { column: name(i) }));
+        }
+
+        // The rows that have what every series reads, then the points of each series.
+        let shared: Vec<usize> = [&[x][..], &size, &group, &color].concat();
+        let mut is_complete = vec![true; self.rows()];
+        let mut lacking: Vec<usize> = Vec::new();
+        let mut is_infinite = false;
+        for &i in &shared {
+            let is_lacking = complete(cells(i), &mut is_complete, &mut is_infinite);
+            if is_lacking && !lacking.contains(&i) {
+                lacking.push(i);
+            }
+        }
+        let mut points = 0;
+        for &i in &y {
+            let mut of = is_complete.clone();
+            if complete(cells(i), &mut of, &mut is_infinite) && !lacking.contains(&i) {
+                lacking.push(i);
+            }
+            points += of.iter().filter(|c| **c).count() as u64;
+        }
+        if points > MOST_POINTS {
+            let of_rows = y.len() == 1 && points == self.rows() as u64;
+            return Err(refused("data", Why::Points { points, of_rows }));
+        }
+        if points == 0 {
+            let mut columns = Vec::new();
+            for &i in shared.iter().chain(&y) {
+                if !columns.contains(&name(i)) {
+                    columns.push(name(i));
+                }
+            }
+            let rows = self.rows() as u64;
+            return Err(refused("data", Why::NoPoints { rows, columns }));
+        }
+        if let [i] = group[..]
+            && has_many_groups(cells(i), &is_complete)
+        {
+            let (column, is_number) = (name(i), is_number(cells(i)));
+            return Err(refused("group", Why::Groups { column, is_number }));
+        }
+
+        let names = |at: &[usize]| at.iter().map(|&i| name(i)).collect::<Vec<_>>();
+        let mut columns: Vec<ChartColumn> = Vec::new();
+        for &i in [x].iter().chain(&size).chain(&color).chain(&y) {
+            if !columns.iter().any(|c| c.name == name(i)) {
+                columns.push(ChartColumn {
+                    name: name(i),
+                    cells: cells(i).clone(),
+                    role: Role::Values,
+                });
+            }
+        }
+        let text_of = |s: String| Literal::Character(s.into());
+        let mut config = vec![
+            ("x", text_of(name(x))),
+            (
+                "y",
+                Literal::List(names(&y).into_iter().map(text_of).collect()),
+            ),
+        ];
+        for (argument, at) in [("size", &size), ("color", &color)] {
+            config.extend(at.iter().map(|&i| (argument, text_of(name(i)))));
+        }
+        let texts = [
+            ("group", &group, Role::Group),
+            ("hover", &hover, Role::Label),
+        ];
+        for (argument, at, role) in texts {
+            let [i] = at[..] else { continue };
+            // The texts are a column of their own, beside one that places the points.
+            let mut label = name(i);
+            while columns.iter().any(|c| c.name == label) {
+                label.push_str(" (label)");
+            }
+            config.push((argument, text_of(label.clone())));
+            columns.push(ChartColumn {
+                name: label,
+                cells: cells(i).clone(),
+                role,
+            });
+        }
+        let labeled = [
+            ("xlab", Some(x)),
+            ("ylab", (y.len() == 1).then_some(y[0])),
+            ("size_title", size.first().copied()),
+            ("color_title", color.first().copied()),
+        ];
+        for (option, at) in labeled {
+            if let (None, Some(i)) = (given(option), at) {
+                config.push((option, text_of(self.label(i))));
+            }
+        }
+        config.extend(limited);
+        for p in kind.parameters() {
+            let is_set = |n: &str| config.iter().any(|(c, _)| *c == n);
+            if let Some(l) = given(p.name()).filter(|_| !is_set(p.name())) {
+                config.push((p.name(), l.clone()));
+            }
+        }
+        let chart = Chart(Arc::new(Parts {
+            kind,
+            x: name(x),
+            y: names(&y),
+            columns,
+            config,
+            points,
+        }));
+        let of = self.rows() as u64 * y.len() as u64;
+        let mut notes = Notes::default();
+        if points < of {
+            let missing = PointsMissing {
+                kind,
+                left_out: of - points,
+                of,
+                columns: names(&lacking),
+                is_infinite,
+            };
+            notes.worded.push(Worded::new(move |s| missing.record(s)));
+        }
+        Ok((chart, notes))
+    }
+
+    /// Checks each argument against the type of its parameter.
+    fn check_options(
+        &self,
+        kind: ChartKind,
+        arguments: &[(&str, Literal)],
+    ) -> Result<(), TableError> {
+        let mut cache = RuleCache::default();
+        for (name, value) in arguments {
+            let mut parameters = kind.parameters().iter().filter(|p| p.name() != "data");
+            let Some(p) = parameters.find(|p| p.name() == *name) else {
+                let function = kind.function();
+                let why = format!("`{function}()` has no option `{name}`");
+                return Err(TableError::Parts(why));
+            };
+            if let Some(ty) = p.ty().filter(|_| *value != Literal::Null) {
+                let value = LiteralRef::new(value);
+                let options = Options::default();
+                let lookup = self.table_type();
+                let checked = check_argument_access(value, name, ty, lookup, &mut cache, options);
+                if !checked.errors.is_empty() {
+                    return Err(TableError::Invalid(checked.errors));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The declaration of the column `i`, where the table's type declares it.
+    fn field_of(&self, i: usize) -> Option<&FieldDef> {
+        let columns = &self.def().columns;
+        let index = NameIndex::new(columns.len());
+        let at = find_at(&index, i, self.names().get(i), |j| columns[j].name.as_str());
+        at.map(|j| &columns[j].field)
+    }
+
+    /// Whether the column `i` is sensitive.
+    fn hides(&self, i: usize) -> bool {
+        is_sensitive(self.field_of(i), self.metadata(), i)
+    }
+
+    /// The label of an axis of the column `i`: its description, or its name where it has
+    /// none or a long one, with its unit, or the zone of its date-times, in parentheses.
+    fn label(&self, i: usize) -> String {
+        let facts = self.metadata().facts(i);
+        let (description, unit) = match self.field_of(i) {
+            Some(c) => (Some(&*c.description), c.unit.as_deref()),
+            None => (
+                facts.and_then(|f| f.description.as_deref()),
+                facts.and_then(|f| f.unit.as_deref()),
+            ),
+        };
+        let is_label = |d: &&str| !d.is_empty() && d.chars().count() <= LONGEST_LABEL;
+        let label = description
+            .map(|d| d.trim_end_matches('.'))
+            .filter(is_label);
+        let label = label.unwrap_or(self.names().get(i));
+        let zone = match &self.columns()[i] {
+            OwnedColumn::DateTime(c) => Some(c.zone().unwrap_or("UTC")),
+            _ => None,
+        };
+        match unit.or(zone) {
+            Some(of) => format!("{label} ({of})"),
+            None => label.to_string(),
+        }
+    }
+}
+
+fn as_text(l: &Literal) -> Option<&str> {
+    match l {
+        Literal::Character(s) => Some(s),
+        _ => None,
+    }
+}
+
+/// The two limits of an axis as its numbers; `None` for another value, or for limits of
+/// which the first is not the lower.
+fn limits_of(l: &Literal, is_time: bool) -> Option<Literal> {
+    let Literal::List(items) = l else { return None };
+    let number = |l: &Literal| match l {
+        Literal::Integer(i) if !is_time => Some(f64::from(*i)),
+        Literal::Double(x) if !is_time => Some(x.get()),
+        Literal::Character(t) if is_time => match valid_date(t) {
+            true => Some(milliseconds(date_days(t) * 86_400_000_000)),
+            false => civil::parse(t).map(milliseconds),
+        },
+        _ => None,
+    };
+    let [low, high] = &items[..] else { return None };
+    let limits = [number(low)?, number(high)?];
+    let is_ordered = limits.iter().all(|x| x.is_finite()) && limits[0] < limits[1];
+    is_ordered.then(|| Literal::List(limits.map(|x| Literal::Double(Double::value(x))).into()))
+}
+
+/// The value `l` as the refusal of limits writes it.
+fn written(l: &Literal) -> String {
+    match l {
+        Literal::List(items) => {
+            let items: Vec<String> = items.iter().map(written).collect();
+            format!("[{}]", items.join(", "))
+        }
+        Literal::Integer(i) => i.to_string(),
+        Literal::Double(x) => crate::emit::number_text(x.get()),
+        Literal::Character(s) => crate::emit::string_text(s),
+        Literal::Logical(b) => b.to_string(),
+        _ => "missing".to_string(),
+    }
+}
+
+/// Whether a cell of a column of numbers is below zero.
+fn is_negative(column: &OwnedColumn) -> bool {
+    match column {
+        OwnedColumn::Integer(x) => x.iter().any(|&c| c < 0 && c != i32::MIN),
+        OwnedColumn::Double(x) => x.iter().any(|&c| c < 0.0),
+        _ => false,
+    }
+}
+
+/// Clears `is_complete` at each row in which `column` has no finite value, and gives whether
+/// it cleared any. Sets `is_infinite` where an infinite value clears one.
+fn complete(column: &OwnedColumn, is_complete: &mut [bool], is_infinite: &mut bool) -> bool {
+    let mut is_lacking = false;
+    let mut keep = |i: usize, has: bool| {
+        if !has && is_complete[i] {
+            is_complete[i] = false;
+            is_lacking = true;
+            return true;
+        }
+        false
+    };
+    match column {
+        OwnedColumn::Integer(x) | OwnedColumn::Date(x) => {
+            for (i, &c) in x.iter().enumerate() {
+                keep(i, c != i32::MIN);
+            }
+        }
+        OwnedColumn::Double(x) => {
+            for (i, c) in x.iter().enumerate() {
+                *is_infinite |= keep(i, c.is_finite()) && c.is_infinite();
+            }
+        }
+        OwnedColumn::DateTime(x) => {
+            for (i, &c) in x.cells().iter().enumerate() {
+                keep(i, c != i64::MIN);
+            }
+        }
+        OwnedColumn::CivilDatetime(x) => {
+            for (i, &c) in x.iter().enumerate() {
+                keep(i, c != i64::MIN);
+            }
+        }
+        _ => {
+            for i in 0..column.len() {
+                keep(i, text(column, i).is_some());
+            }
+        }
+    }
+    is_lacking
+}
+
+/// Whether the rows of `is_complete` have more distinct values in `column` than
+/// [`MOST_GROUPS`]. The search ends at the first value above them.
+fn has_many_groups(column: &OwnedColumn, is_complete: &[bool]) -> bool {
+    let rows = || (0..is_complete.len()).filter(|&i| is_complete[i]);
+    fn many<T: std::hash::Hash + Eq>(mut values: impl Iterator<Item = T>) -> bool {
+        let mut seen = HashSet::new();
+        values.any(|v| seen.insert(v) && seen.len() > MOST_GROUPS)
+    }
+    match column {
+        OwnedColumn::Integer(x) | OwnedColumn::Date(x) => many(rows().map(|i| x[i])),
+        // Zero and negative zero are one group.
+        OwnedColumn::Double(x) => many(rows().map(|i| (x[i] + 0.0).to_bits())),
+        OwnedColumn::DateTime(x) => many(rows().map(|i| x.cells()[i])),
+        OwnedColumn::CivilDatetime(x) => many(rows().map(|i| x[i])),
+        OwnedColumn::Factor(x) => many(rows().map(|i| x.codes()[i])),
+        _ => many(rows().map(|i| text(column, i))),
+    }
+}

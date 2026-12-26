@@ -29,6 +29,9 @@ mod bind;
 mod builder;
 mod call;
 mod cells;
+mod chart;
+#[cfg(test)]
+mod chart_tests;
 mod column;
 mod compact;
 mod convert;

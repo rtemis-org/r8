@@ -1,0 +1,255 @@
+//! The parameters of the functions that draw charts, each declared once: its name, its type,
+//! and its description, which a host's help, completion, and checks read.
+//!
+//! The names are those of the config of `@rtemis/draw`. An option that a call leaves out is
+//! absent from the document, and the builder of the chart decides it; the description states
+//! what it decides.
+
+use std::sync::LazyLock;
+
+use crate::ir::build::{DoubleSpec, character, double, logical, vec};
+use crate::ir::{FieldType, Literal, Param, ParamDef};
+
+/// The options of a fitted line in `@rtemis/draw`, which no function draws. A host that is
+/// given one says so.
+pub const FIT_OPTIONS: [&str; 9] = [
+    "fit",
+    "fit_params",
+    "fit_per_group",
+    "fit_name",
+    "fit_alpha",
+    "n_fit",
+    "se",
+    "se_times",
+    "rsq",
+];
+
+/// The parameters of `draw_scatter()`.
+pub(super) static SCATTER: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
+    let mut of = vec![
+        parameter("data", None, "The table whose columns the chart draws."),
+        column(
+            "x",
+            "The column along the horizontal axis: numbers, dates, or date-times.",
+        ),
+        ParamDef::Full(Param {
+            columns_of: Some("data".into()),
+            ..param(
+                "y",
+                Some(list(text(), 1)),
+                "The column of numbers along the vertical axis, or a list of several, each a series.",
+            )
+        }),
+        optional(column(
+            "size",
+            "A column of numbers, none negative, that sets the area of each point.",
+        )),
+        optional(column(
+            "group",
+            "A column whose values give the points their colors and the legend its entries.",
+        )),
+        optional(column(
+            "color",
+            "A column of numbers that a continuous scale colors, in place of `group`.",
+        )),
+        optional(column(
+            "hover",
+            "A column whose value labels a point under the pointer.",
+        )),
+    ];
+    of.extend(axes());
+    of.extend(points());
+    of.extend(legend());
+    of
+});
+
+/// The options of two axes of numbers.
+fn axes() -> Vec<ParamDef> {
+    vec![
+        flag("square", "Whether the plot is as high as it is wide."),
+        flag(
+            "equal_axes",
+            "Whether one unit has the same length on both axes.",
+        ),
+        // Two numbers, or two dates in quotes where `x` holds times.
+        option(
+            "xlim",
+            None,
+            "The lowest and the highest value of the horizontal axis, such as `[0, 100]`.",
+        ),
+        option(
+            "ylim",
+            None,
+            "The lowest and the highest value of the vertical axis, such as `[0, 100]`.",
+        ),
+        option(
+            "pad",
+            Some(number(Some(0.0), None, None)),
+            "The part of the range of the data that each axis adds at both ends; 0.04 if left out.",
+        ),
+        option(
+            "xlab",
+            Some(text()),
+            "The label of the horizontal axis; the column's description or name, with its unit, if left out.",
+        ),
+        option(
+            "ylab",
+            Some(text()),
+            "The label of the vertical axis; the column's description or name, with its unit, if left out.",
+        ),
+        option("title", Some(text()), "The title of the chart."),
+    ]
+}
+
+/// The options of points.
+fn points() -> Vec<ParamDef> {
+    vec![
+        option(
+            "point_size",
+            Some(number(None, Some(0.0), None)),
+            "The width of a point in pixels; 6 if left out. With `size`, the largest point is five times as wide.",
+        ),
+        option(
+            "point_alpha",
+            Some(number(Some(0.0), None, Some(1.0))),
+            "The opacity of the points, from 0 to 1; lower for more points if left out.",
+        ),
+        option(
+            "palette",
+            Some(list(text(), 1)),
+            "The colors of the groups, such as `[\"#16A0AC\", \"orange\"]`.",
+        ),
+        option(
+            "color_scale",
+            Some(choice(&["sequential", "diverging"])),
+            "How `color` is scaled: `\"sequential\"` from its lowest to its highest value, the choice if left out, or `\"diverging\"` around zero.",
+        ),
+        option(
+            "colormap",
+            Some(list(text(), 2)),
+            "Two or more colors of the scale of `color`, from low to high.",
+        ),
+        option(
+            "color_title",
+            Some(text()),
+            "The title of the scale of `color`; made as `xlab` if left out.",
+        ),
+        option(
+            "size_title",
+            Some(text()),
+            "The title of the key of `size`; made as `xlab` if left out.",
+        ),
+        flag("rug", "Whether each point has a mark on both axes."),
+        flag(
+            "diagonal",
+            "Whether to draw the line on which `x` and `y` are equal.",
+        ),
+        option(
+            "diagonal_color",
+            Some(text()),
+            "The color of that line; gray if left out.",
+        ),
+        flag(
+            "zoom",
+            "Whether the pointer zooms and moves the chart: Shift and the wheel, or a drag.",
+        ),
+    ]
+}
+
+/// The options of a legend.
+fn legend() -> Vec<ParamDef> {
+    vec![
+        option(
+            "legend_position",
+            Some(choice(&[
+                "top",
+                "bottom",
+                "left",
+                "right",
+                "top-left",
+                "top-right",
+                "bottom-left",
+                "bottom-right",
+            ])),
+            "The edge or the corner of the plot at which the legend stands; `\"top\"` if left out.",
+        ),
+        option(
+            "legend_placement",
+            Some(choice(&["outside", "inside"])),
+            "Whether the legend stands `\"outside\"` the plot, the choice if left out, or `\"inside\"` it.",
+        ),
+        option("legend_title", Some(text()), "The title of the legend."),
+    ]
+}
+
+fn param(name: &str, ty: Option<FieldType>, description: &str) -> Param {
+    Param {
+        name: name.into(),
+        dispatch: false,
+        ty,
+        default: None,
+        host_default: None,
+        decided_default: false,
+        compute: None,
+        description: description.into(),
+        columns_of: None,
+    }
+}
+
+fn parameter(name: &str, ty: Option<FieldType>, description: &str) -> ParamDef {
+    ParamDef::Full(param(name, ty, description))
+}
+
+/// A parameter that takes the name of one column of `data`.
+fn column(name: &str, description: &str) -> ParamDef {
+    ParamDef::Full(Param {
+        columns_of: Some("data".into()),
+        ..param(name, Some(text()), description)
+    })
+}
+
+/// `p`, which a call may leave out.
+fn optional(p: ParamDef) -> ParamDef {
+    match p {
+        ParamDef::Full(p) => ParamDef::Full(Param {
+            default: Some(Box::new(Literal::Null)),
+            ..p
+        }),
+        name => name,
+    }
+}
+
+fn option(name: &str, ty: Option<FieldType>, description: &str) -> ParamDef {
+    optional(parameter(name, ty, description))
+}
+
+fn flag(name: &str, description: &str) -> ParamDef {
+    let description = format!("{description} `false` if left out.");
+    option(name, Some(logical()), &description)
+}
+
+fn text() -> FieldType {
+    character(None, None).expect("the type of a text")
+}
+
+fn choice(values: &[&str]) -> FieldType {
+    let values = values.iter().map(ToString::to_string).collect();
+    character(None, Some(values)).expect("the type of a choice")
+}
+
+/// Numbers from `min`, or above `above`, up to `max`.
+fn number(min: Option<f64>, above: Option<f64>, max: Option<f64>) -> FieldType {
+    let spec = DoubleSpec {
+        min,
+        max,
+        exclusive_min: above,
+        integers: true,
+        ..Default::default()
+    };
+    double(spec).expect("the type of a number")
+}
+
+/// Lists of `least` or more values of the type `of`.
+fn list(of: FieldType, least: u32) -> FieldType {
+    vec(of, Some(f64::from(least)), None, false).expect("the type of a list")
+}
