@@ -238,3 +238,82 @@ def test_a_column_of_a_sensitive_one_is_sensitive() -> None:
         with pytest.raises(TypeError) as e:
             made["twice"]
         assert getattr(e.value, "code", None) == "column_sensitive"
+
+
+class Results(r8.Table, namespace="verbs_test"):
+    patient: r8.Vec[str] = r8.column(r8.type_character())
+    test: r8.Vec[str] = r8.column(r8.type_character())
+    value: r8.Vec[float] = r8.column(r8.type_double(), sensitive=True)
+    n: r8.Vec[int] = r8.column(r8.type_integer())
+
+
+def results() -> Results:
+    make: Any = Results
+    return make(
+        patient=["a", "a", "b"],
+        test=["crp", "ldl", "crp"],
+        value=[1.5, 2.5, 8.5],
+        n=[1, 2, 3],
+    )
+
+
+def test_pivot_gives_a_column_for_each_name(messages: list[str]) -> None:
+    x = results()
+    wide = x.pivot("test", values_from="n", by="patient")
+    assert_type(wide, r8.Table)
+    assert wide.names == ["patient", "crp", "ldl"]
+    assert list(wide["crp"]) == [1, 3] and "missing" in repr(wide)
+    filled = x.pivot("test", values_from="n", by="patient", fill=0)
+    assert list(filled["ldl"]) == [2, 0]
+    messages.clear()
+    counts = x.pivot("test", aggregates={"rows": "n()"}, by="patient", verbosity=0)
+    assert list(counts["ldl"]) == [1, 0] and messages == []
+    sums = {"a": "n()", "b": "sum(n)"}
+    both = x.pivot("test", aggregates=sums, by="patient", separator=".")
+    assert both.names == ["patient", "a.crp", "a.ldl", "b.crp", "b.ldl"]
+
+
+def test_pivot_refuses() -> None:
+    x = results()
+    text = raised(
+        r8.ValidationError, x.pivot, "patient", values_from="n", max_columns=1
+    )
+    assert "max_columns" in text
+    raised(r8.ColumnNotFoundError, x.pivot, "tests", values_from="n", by="patient")
+    raised(TypeError, x.pivot, "test", values_from="n", by="patient", fill={"a": 1})
+    raised(TypeError, x.pivot, ["test"], values_from="n")
+    raised(TypeError, x.pivot, "test", aggregates="n()")
+
+
+def test_unpivot_stacks_columns() -> None:
+    x = results().select(["patient", "n"]).set({"m": "n * 2"})
+    long = x.unpivot(["n", "m"], names_to="what", values_to="number")
+    assert_type(long, r8.Table)
+    assert long.names == ["patient", "what", "number"]
+    assert list(long["number"]) == [1, 2, 2, 4, 3, 6]
+    by_column = x.unpivot(["n", "m"], row_order="column_major")
+    assert list(by_column["value"]) == [1, 2, 3, 2, 4, 6]
+    two = x.set({"o": "n", "p": "m"}).unpivot(
+        {"first": ["n", "m"], "second": ["o", "p"]}, labels=["one", "two"]
+    )
+    assert two.names == ["patient", "name", "first", "second"] and two.rows == 6
+
+
+def test_unpivot_refuses() -> None:
+    x = results()
+    raised(r8.ColumnNotFoundError, x.unpivot, ["n", "zz"])
+    raised(r8.ValidationError, x.unpivot, ["n", "patient"])
+    raised(ValueError, x.unpivot, "n", row_order="rows")
+    raised(TypeError, x.unpivot, "n", drop_missing="yes")
+    raised(TypeError, x.unpivot, 3)
+
+
+def test_a_reshape_keeps_the_marks_of_sensitive_columns() -> None:
+    x = results()
+    wide = x.pivot("test", values_from="value", by="patient")
+    long = x.select(["patient", "value"]).unpivot("value")
+    for made, name in ((wide, "crp"), (long, "value")):
+        assert "8.5" not in repr(made)
+        with pytest.raises(TypeError) as e:
+            made[name]
+        assert getattr(e.value, "code", None) == "column_sensitive"

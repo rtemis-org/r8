@@ -315,7 +315,8 @@ messages! {
     ),
     suggests [format!("write `x[\"{}\"]`", m.name)];
 
-    /// The columns of `set()` or the calculations of `summarize()` are no dictionary by name.
+    /// The columns of `set()` or the calculations of `summarize()` and `pivot()` are no
+    /// dictionary by name.
     ColumnsNotDict = "columns_not_dict" {
         /// The argument.
         argument: String,

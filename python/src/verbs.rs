@@ -23,14 +23,15 @@ use rtemis_r8::rules::ExprPlace;
 use rtemis_r8::table::owned::{
     Assignment, Notes, OwnedColumn, Settings, Table, TableError, Values,
 };
-use rtemis_r8::table::reshape::Aggregate;
+use rtemis_r8::table::reshape::pivot::MAX_COLUMNS;
+use rtemis_r8::table::reshape::{Aggregate, Columns, Group, Pivot, RowOrder, Unpivot};
 use rtemis_r8::validate::ValueError;
 use rtemis_r8::value::Cell;
 
 use crate::capture::{Refused, as_registered};
 use crate::declare::{expression_of, registry};
 use crate::files;
-use crate::operations::texts;
+use crate::operations::{cells, texts};
 use crate::tables::{TableValue, cells_of, not_found, table_instance};
 use crate::value::{self, invalid, raised};
 use crate::{argument_problem, exception};
@@ -43,7 +44,16 @@ type Done = Result<(Table, Notes), Error>;
 fn key(name: &str) -> &'static str {
     match name {
         "n_threads" => "threads",
-        "verbosity" => "count",
+        "how" => "how",
+        "relationship" => "relationship",
+        "must_match" => "must_match",
+        "search_direction" => "search_direction",
+        "bounds" => "bounds",
+        "row_order" => "row_order",
+        "drop_missing" | "allow_exact_matches" => "flag",
+        "names_from" | "names_to" | "values_to" | "separator" | "suffix_y" => "string",
+        "asof" | "asof_y" | "point" | "point_y" => "string",
+        "verbosity" | "max_columns" => "count",
         "memory_limit" => "bytes",
         "rule" => "string",
         _ => "strings",
@@ -60,15 +70,37 @@ fn checked<'a, 'py>(
         return Ok(x);
     };
     let is_kind = match key {
-        "string" => x.is_instance_of::<PyString>(),
+        "flag" => x.is_instance_of::<PyBool>(),
+        "threads" | "count" => x.is_instance_of::<PyInt>() && !x.is_instance_of::<PyBool>(),
+        "bytes" => {
+            (x.is_instance_of::<PyInt>() || x.is_instance_of::<PyFloat>())
+                && !x.is_instance_of::<PyBool>()
+        }
         "strings" => x.is_instance_of::<PyList>() || x.is_instance_of::<PyTuple>(),
-        "bytes" if x.is_instance_of::<PyFloat>() => true,
-        _ => x.is_instance_of::<PyInt>() && !x.is_instance_of::<PyBool>(),
+        _ => x.is_instance_of::<PyString>(),
     };
     Err(match is_kind {
         true => exception::<PyValueError>(x.py(), &code, text),
         false => exception::<PyTypeError>(x.py(), &code, text),
     })
+}
+
+/// The names `x`, given for the argument or the entry `name`: one string, or a list of
+/// strings.
+fn names_of(name: &str, x: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
+    if let Ok(one) = x.cast::<PyString>() {
+        return Ok(vec![one.extract()?]);
+    }
+    let names = checked(name, "strings", x)?.try_iter()?;
+    names.map(|x| x?.extract()).collect()
+}
+
+/// The calculations `read`, as the core takes them.
+fn entries_of(read: &[(String, Logic)]) -> Vec<Aggregate<'_>> {
+    let ty = None;
+    (read.iter())
+        .map(|(name, expr)| Aggregate { name, expr, ty })
+        .collect()
 }
 
 /// The arguments of a call by name; `None` is an argument left out.
@@ -88,23 +120,47 @@ impl<'py> Arguments<'_, 'py> {
         Ok(x)
     }
 
+    /// The text of the argument `name`; `None` where the call leaves it out.
+    fn text(&self, name: &str) -> PyResult<Option<String>> {
+        match self.given(name)?.is_none() {
+            true => Ok(None),
+            false => self.checked(name)?.extract().map(Some),
+        }
+    }
+
+    /// The option that the word of the argument `name` names, by `parse`.
+    fn word<T>(&self, name: &str, parse: fn(&str) -> Option<T>) -> PyResult<T> {
+        let word: String = self.checked(name)?.extract()?;
+        Ok(parse(&word).expect("declared"))
+    }
+
     /// The names of the argument `name`: one string, or a list of strings.
     fn names(&self, name: &str) -> PyResult<Vec<String>> {
-        if let Ok(one) = self.given(name)?.cast::<PyString>() {
-            return Ok(vec![one.extract()?]);
+        names_of(name, &self.given(name)?)
+    }
+
+    /// The names of the argument `name`; `None` where the call leaves it out.
+    fn names_given(&self, name: &str) -> PyResult<Option<Vec<String>>> {
+        match self.given(name)?.is_none() {
+            true => Ok(None),
+            false => self.names(name).map(Some),
         }
-        self.checked(name)?
-            .try_iter()?
-            .map(|x| x?.extract())
-            .collect()
     }
 
     /// The names of the argument `name`; none where the call leaves it out.
     fn names_or_none(&self, name: &str) -> PyResult<Vec<String>> {
-        match self.given(name)?.is_none() {
-            true => Ok(Vec::new()),
-            false => self.names(name),
-        }
+        Ok(self.names_given(name)?.unwrap_or_default())
+    }
+
+    /// The calculations of the argument `aggregates`, each by the name of its column.
+    fn aggregates(&self, example: &str) -> PyResult<Vec<(String, Logic)>> {
+        let entry = |(name, x): (String, Bound<'_, PyAny>)| {
+            let text: String = checked(&name, "string", &x)?.extract()?;
+            let expr = expression(x.py(), &name, &text, ExprPlace::Calculation)?;
+            Ok((name, expr))
+        };
+        let entries = self.entries("aggregates", example)?;
+        entries.into_iter().map(entry).collect()
     }
 
     /// The entries of the argument `name`, a dictionary by the names of columns; none
@@ -212,6 +268,102 @@ fn say(py: Python<'_>, x: &Table, mut notes: Notes) -> PyResult<()> {
     Ok(())
 }
 
+/// The call of `pivot()`.
+fn pivot(x: &Table, a: &Arguments<'_, '_>, settings: &Settings) -> PyResult<Done> {
+    let py = a.0.py();
+    let names_from: String = a.checked("names_from")?.extract()?;
+    let read = match a.given("aggregates")?.is_none() {
+        true => None,
+        false => Some(a.aggregates(r#"x.pivot("test", aggregates={"n": "n()"})"#)?),
+    };
+    let (values_from, by) = (a.names_given("values_from")?, a.names_given("by")?);
+    let separator: String = a.checked("separator")?.extract()?;
+    let max_columns = match a.given("max_columns")?.is_none() {
+        true => MAX_COLUMNS,
+        false => a.checked("max_columns")?.extract()?,
+    };
+    let fill = a.given("fill")?;
+    let fill = match fill.is_none() {
+        true => None,
+        // A list keeps its number of values, which the core refuses beyond one.
+        false if fill.is_instance_of::<PyList>() => Some(fill),
+        false => Some(PyList::new(py, [fill])?.into_any()),
+    };
+    let fill = fill.map(|f| {
+        cells(&f, "fill", None, |py, c, t| {
+            exception::<PyTypeError>(py, c, t)
+        })
+    });
+    let fill = fill.transpose()?;
+    Ok(py.detach(|| {
+        let entries = read.as_deref().map(entries_of);
+        let (values_from, by) = (values_from.as_deref().map(texts), by.as_deref().map(texts));
+        let call = Pivot {
+            names_from: &names_from,
+            values_from: values_from.as_deref(),
+            aggregates: entries.as_deref(),
+            by: by.as_deref(),
+            separator: &separator,
+            max_columns,
+            memory_limit: settings.memory_limit,
+            threads: settings.threads,
+        };
+        x.pivot(&call, fill.as_ref(), settings)
+    }))
+}
+
+/// The call of `unpivot()`, whose `columns` are names, or a dictionary of the value
+/// columns, each with the names of the columns that it stacks.
+fn unpivot(x: &Table, a: &Arguments<'_, '_>, settings: &Settings) -> PyResult<Done> {
+    let (names_to, values_to) = (
+        a.checked("names_to")?.extract::<String>()?,
+        a.text("values_to")?,
+    );
+    let labels = a.names_given("labels")?;
+    let drop_missing = a.checked("drop_missing")?.extract()?;
+    let row_order = a.word("row_order", RowOrder::from_name)?;
+    let (mut one, mut groups) = (Vec::new(), None);
+    if a.given("columns")?.is_instance_of::<PyDict>() {
+        let entry = |(name, x): (String, Bound<'_, PyAny>)| Ok((names_of(&name, &x)?, name));
+        let entries = a.entries("columns", r#"x.unpivot({"sbp": ["sbp_1", "sbp_2"]})"#)?;
+        groups = Some(
+            entries
+                .into_iter()
+                .map(entry)
+                .collect::<PyResult<Vec<_>>>()?,
+        );
+    } else {
+        one = a.names("columns")?;
+    }
+    Ok(a.0.py().detach(|| {
+        let (one, labels) = (texts(&one), labels.as_deref().map(texts));
+        let stacked: Option<Vec<_>> = (groups.as_ref()).map(|g| {
+            g.iter()
+                .map(|(columns, name)| (name, texts(columns)))
+                .collect()
+        });
+        let stacked: Option<Vec<_>> = (stacked.as_ref()).map(|g| {
+            g.iter()
+                .map(|(name, columns)| Group { name, columns })
+                .collect()
+        });
+        let call = Unpivot {
+            columns: match &stacked {
+                Some(groups) => Columns::Groups(groups),
+                None => Columns::One(&one),
+            },
+            names_to: &names_to,
+            values_to: values_to.as_deref(),
+            labels: labels.as_deref(),
+            drop_missing,
+            row_order,
+            memory_limit: settings.memory_limit,
+            threads: settings.threads,
+        };
+        x.unpivot(&call, settings)
+    }))
+}
+
 /// The table that the method `verb` of the table `x` makes with the arguments
 /// `arguments`, of the class that declares its type. The core works without the lock of
 /// the interpreter.
@@ -278,22 +430,12 @@ pub fn table_verb<'py>(
             })
         }
         "summarize" => {
-            let read = a.entries("aggregates", r#"x.summarize({"n": "n()"})"#)?;
-            let entry = |(name, x): &(String, Bound<'_, PyAny>)| {
-                let text: String = checked(name, "string", x)?.extract()?;
-                expression(py, name, &text, ExprPlace::Calculation)
-            };
-            let exprs: Vec<Logic> = read.iter().map(entry).collect::<PyResult<_>>()?;
+            let read = a.aggregates(r#"x.summarize({"n": "n()"})"#)?;
             let by = a.names_or_none("by")?;
-            let entries: Vec<_> = (read.iter().zip(&exprs))
-                .map(|((name, _), expr)| Aggregate {
-                    name,
-                    expr,
-                    ty: None,
-                })
-                .collect();
-            run(&|| x.summarize(&entries, &texts(&by), settings))
+            run(&|| x.summarize(&entries_of(&read), &texts(&by), settings))
         }
+        "pivot" => pivot(x, &a, settings)?,
+        "unpivot" => unpivot(x, &a, settings)?,
         "sort" => {
             let (by, descending) = (a.names("by")?, a.names_or_none("descending")?);
             run(&|| x.sort(&texts(&by), &texts(&descending), settings))

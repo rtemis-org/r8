@@ -7,7 +7,7 @@ header from the class's keywords, and each column from its annotation and the ca
 
 import inspect
 from collections.abc import Buffer, Mapping, Sequence
-from typing import Any, Self, dataclass_transform
+from typing import Any, Literal, Self, dataclass_transform
 
 from rtemis.r8 import _core, _struct, _types
 from rtemis.r8._core import Rule
@@ -202,6 +202,99 @@ class Table(_core.TableValue, metaclass=TableMeta):
             "summarize",
             aggregates=aggregates,
             by=by,
+            n_threads=n_threads,
+            memory_limit=memory_limit,
+            verbosity=verbosity,
+        )
+
+    def pivot(
+        self,
+        names_from: str,
+        *,
+        values_from: str | Sequence[str] | None = None,
+        aggregates: Mapping[str, str] | None = None,
+        by: str | Sequence[str] | None = None,
+        fill: object = None,
+        separator: str = "_",
+        max_columns: int | None = None,
+        n_threads: int | None = None,
+        memory_limit: float | None = None,
+        verbosity: int = 1,
+    ) -> "Table":
+        """The wide form: a column for each value of the column `names_from`, and a row
+        for each group by the columns `by`. The cells are those of `values_from`, or the
+        value of each calculation of `aggregates` over the rows of the cell::
+
+            labs.pivot("test", values_from="value", by="patient")
+            labs.pivot("test", aggregates={"n": "n()"}, by="patient")
+
+        Without `by`, the groups are those of every column that the call does not name, which
+        a message lists. `fill` is the value of a cell that no row gives, by default a
+        missing one, or the calculation over no rows. `separator` stands between the
+        parts of a new name where there are several value columns or calculations.
+
+        A call that makes more than `max_columns` columns is refused. `n_threads` is the
+        number of threads that the work may use, `memory_limit` the bytes that the call
+        may take, and `verbosity=0` silences the messages.
+        """
+        return _core.table_verb(
+            self,
+            "pivot",
+            names_from=names_from,
+            values_from=values_from,
+            aggregates=aggregates,
+            by=by,
+            fill=fill,
+            separator=separator,
+            max_columns=max_columns,
+            n_threads=n_threads,
+            memory_limit=memory_limit,
+            verbosity=verbosity,
+        )
+
+    def unpivot(
+        self,
+        columns: str | Sequence[str] | Mapping[str, str | Sequence[str]],
+        *,
+        names_to: str = "name",
+        values_to: str | None = None,
+        labels: str | Sequence[str] | None = None,
+        drop_missing: bool = False,
+        row_order: Literal["row_major", "column_major"] = "row_major",
+        n_threads: int | None = None,
+        memory_limit: float | None = None,
+        verbosity: int = 1,
+    ) -> "Table":
+        """The long form: the columns `columns` stacked into one column, `values_to` or
+        `value`, beside the column `names_to` of their names. The other columns are
+        repeated::
+
+            visits.unpivot(["sbp_1", "sbp_2"], names_to="visit", values_to="sbp")
+
+        A dictionary makes several value columns, each of the columns that it lists, and
+        `labels` names the places in the lists::
+
+            visits.unpivot(
+                {"sbp": ["sbp_1", "sbp_2"], "dbp": ["dbp_1", "dbp_2"]},
+                names_to="visit",
+                labels=["first", "second"],
+            )
+
+        `drop_missing` leaves out the rows whose values are all missing. The rows of one
+        row of the table stand together, or, with `row_order="column_major"`, those of
+        one stacked column. `n_threads` is the number of threads that the work may use,
+        `memory_limit` the bytes that the call may take, and `verbosity=0` silences the
+        messages.
+        """
+        return _core.table_verb(
+            self,
+            "unpivot",
+            columns=columns,
+            names_to=names_to,
+            values_to=values_to,
+            labels=labels,
+            drop_missing=drop_missing,
+            row_order=row_order,
             n_threads=n_threads,
             memory_limit=memory_limit,
             verbosity=verbosity,

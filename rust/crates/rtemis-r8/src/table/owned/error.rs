@@ -138,7 +138,13 @@ impl Error {
     pub fn is_unknown_column(&self) -> bool {
         let unknown =
             |errors: &[RuleError]| (errors.iter()).any(|e| e.fault.is_unknown_column().is_some());
-        let own = self.0.code == "unknown_column";
+        let own = matches!(
+            &*self.0.code,
+            "unknown_column"
+                | "join_key_unknown"
+                | "pivot_column_unknown"
+                | "unpivot_column_unknown"
+        );
         own || match &self.0.why {
             TableError::NotChosen(why) => matches!(&**why, NotChosen::Rule(e) if unknown(e)),
             TableError::NotComputed { why, .. } => {

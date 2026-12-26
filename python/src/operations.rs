@@ -7,7 +7,7 @@
 //! public interface.
 
 use pyo3::prelude::*;
-use pyo3::types::{PyDelta, PyDeltaAccess, PyDict, PyList};
+use pyo3::types::{PyBool, PyDelta, PyDeltaAccess, PyDict, PyList};
 use pythonize::Depythonizer;
 use rtemis_r8::Error;
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, value_refusal};
@@ -35,6 +35,7 @@ use rtemis_r8::validate::{Options, RuleCache, check_argument_access};
 
 use crate::capture::{Node, Zone};
 use crate::table::{Column, Items, Table};
+use crate::types::received_of;
 use crate::view::PyView;
 use crate::{argument, captured, recorded, refusal, refused, word};
 
@@ -142,8 +143,14 @@ pub(crate) fn own_type(x: &Node) -> Option<FieldType> {
 
 /// The cells of `value`, a sequence or an array, that a call gives the argument or
 /// the column `name`: of their own kind, or, where no cell has one, as in an empty
-/// list, of the type `ty`, else logicals. Cells of several kinds are refused.
-fn cells(value: &Bound<'_, PyAny>, name: &str, ty: Option<&FieldType>) -> PyResult<OwnedColumn> {
+/// list, of the type `ty`, else logicals. Cells of several kinds are refused by the
+/// exception that `refuse` makes.
+pub(crate) fn cells(
+    value: &Bound<'_, PyAny>,
+    name: &str,
+    ty: Option<&FieldType>,
+    refuse: fn(Python<'_>, &str, String) -> PyErr,
+) -> PyResult<OwnedColumn> {
     let context = Context::of(Site::Argument, name);
     let n = captured(value, &context)?;
     let element = own_type(&n)
@@ -160,7 +167,7 @@ fn cells(value: &Bound<'_, PyAny>, name: &str, ty: Option<&FieldType>) -> PyResu
     let errors = check_argument_access(v, name, &whole, &NoLookup, cache, options).errors;
     if !errors.is_empty() {
         let (code, text) = value_refusal(&errors, &context, &NoObjects, &NoLookup, &PythonSyntax);
-        return Err(refusal(value.py(), &code, text));
+        return Err(refuse(value.py(), &code, text));
     }
     let FieldType::Vec { element, .. } = &whole else {
         unreachable!()
@@ -447,7 +454,7 @@ impl Table {
                 Given::Expr(expression(value, Some(name))?)
             } else {
                 let stated = ty.as_ref().or(declared.map(|c| &c.ty));
-                Given::Cells(cells(value, name, stated)?)
+                Given::Cells(cells(value, name, stated, refusal)?)
             };
             given.push((name, value, ty));
         }
@@ -502,8 +509,8 @@ impl Table {
         let (values_from, by) = (values_from.as_deref().map(texts), by.as_deref().map(texts));
         // A sequence keeps its number of values, which the core refuses beyond one.
         let fill = fill.map(|f| match f.cast::<PyList>() {
-            Ok(list) => cells(list.as_any(), "fill", None),
-            Err(_) => cells(PyList::new(py, [f])?.as_any(), "fill", None),
+            Ok(list) => cells(list.as_any(), "fill", None, refusal),
+            Err(_) => cells(PyList::new(py, [f])?.as_any(), "fill", None, refusal),
         });
         let fill = fill.transpose()?;
         let settings = Settings::default().with_memory_limit(limit(&memory_limit)?);
@@ -619,7 +626,7 @@ impl Table {
         suffix_y: Option<String>,
         memory_limit: Option<Bound<'py, PyAny>>,
     ) -> PyResult<Made<'py>> {
-        let max_distance = max_distance.as_ref().map(distance).transpose()?;
+        let max_distance = max_distance.as_ref().map(distance);
         let ordered = Ordered::AsOf(AsOf {
             asof,
             asof_y,
@@ -711,14 +718,15 @@ fn aggregates_of<'a>(read: &'a [(&'a str, Logic, Option<FieldType>)]) -> Vec<Agg
 }
 
 /// The greatest distance `x` of an as-of match: a number, or a `timedelta`, in
-/// microseconds.
-fn distance(x: &Bound<'_, PyAny>) -> PyResult<MaxDistance> {
+/// microseconds. The core refuses another object.
+pub(crate) fn distance(x: &Bound<'_, PyAny>) -> MaxDistance {
     let Ok(d) = x.cast::<PyDelta>() else {
-        return Ok(MaxDistance::Number(x.extract()?));
+        let number = x.extract().ok().filter(|_| !x.is_instance_of::<PyBool>());
+        return number.map_or_else(|| MaxDistance::Other(received_of(x)), MaxDistance::Number);
     };
     let seconds = i64::from(d.get_days()) * 86_400 + i64::from(d.get_seconds());
-    Ok(MaxDistance::Duration {
+    MaxDistance::Duration {
         value: (seconds * 1_000_000 + i64::from(d.get_microseconds())) as f64,
         unit: DurationUnit::Microseconds,
-    })
+    }
 }
