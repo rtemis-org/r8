@@ -92,7 +92,7 @@ impl Terminal {
     fn styled(&self, value: &Value) -> String {
         if !matches!(
             value,
-            Value::Table(_) | Value::Type(_) | Value::Structure(..)
+            Value::Table(_) | Value::Type(_) | Value::Structure(..) | Value::Distributions(..)
         ) || !io::stdout().is_terminal()
         {
             return value.text();

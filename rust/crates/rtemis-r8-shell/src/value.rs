@@ -16,6 +16,7 @@ use crate::session::{SYNTAX, Session};
 /// The rows up to which a print shows a table whole.
 const ROWS: usize = 20;
 
+use rtemis_r8::table::owned::Distributions;
 /// A table, as the core holds it.
 pub use rtemis_r8::table::owned::Table;
 
@@ -34,6 +35,9 @@ pub enum Value {
     /// The structure of a value, as `inspect()` shows it: the value, and the number
     /// of the values of each part. A host lays it out in its width.
     Structure(Box<Value>, usize),
+    /// The distributions of columns, as `distribution()` gives them, and the name that
+    /// its call gives the table. A host lays them out in its width.
+    Distributions(Box<Distributions>, String),
     /// A value that only a run gives, such as the table of a file, in a session that
     /// follows a text ([`Session::follow()`]). No session that runs one holds it.
     Unknown,
@@ -46,7 +50,9 @@ impl Value {
         match self {
             Value::Constant(l) => text(l),
             Value::Rule(r) => format!("rule {{ {} }}", text(&r.invariant)),
-            Value::Table(_) | Value::Structure(..) => encode_plain(&self.layout(80)),
+            Value::Table(_) | Value::Structure(..) | Value::Distributions(..) => {
+                encode_plain(&self.layout(80))
+            }
             Value::Type(t) => t.clone(),
             Value::Unknown => String::new(),
         }
@@ -72,6 +78,9 @@ impl Value {
             ),
             Value::Type(t) => span_text(t, Role::TypeName),
             Value::Structure(of, head) => structure(of, *head, width),
+            Value::Distributions(d, table) => {
+                d.layout(table, &LayoutOptions::default().width(width).syntax(SYNTAX))
+            }
             Value::Unknown => Text::default(),
             _ => span_text(&self.text(), Role::Scalar),
         }
@@ -85,7 +94,7 @@ impl Value {
                 pluralize(items.len() as u64, "value", "values")
             }
             Value::Table(t) => extent(t),
-            Value::Structure(..) => "structure".to_string(),
+            Value::Structure(..) | Value::Distributions(..) => type_of(self),
             _ => self.text(),
         }
     }
@@ -93,11 +102,11 @@ impl Value {
     /// The type of the value as a line shows it before the statement runs: the words of
     /// `type_of()`, and a table's size, whose rows only a run tells: `table, ? rows × 5 columns`,
     /// `list of character`. Empty for a value that only a run gives, and for the answers
-    /// of `type_of()` and `inspect()`, whose kind tells nothing.
+    /// of `type_of()`, `inspect()`, and `distribution()`, whose kind tells nothing.
     pub fn type_line(&self) -> String {
         match self {
             Value::Table(t) => format!("{}, ? rows × {}", type_of(self), columns_count(t)),
-            Value::Type(_) | Value::Structure(..) => String::new(),
+            Value::Type(_) | Value::Structure(..) | Value::Distributions(..) => String::new(),
             _ => type_of(self),
         }
     }
@@ -127,18 +136,21 @@ impl Value {
         let more = match self {
             Value::Table(t) => extent(t).replace(", ", " × "),
             Value::Constant(Logic::Array(items)) if items.is_empty() => return of,
-            Value::Constant(Logic::Null) | Value::Structure(..) => return of,
+            Value::Constant(Logic::Null) | Value::Structure(..) | Value::Distributions(..) => {
+                return of;
+            }
             _ => self.summary(),
         };
         [of, more].join(", ")
     }
 
-    /// What a message calls the answer of `type_of()` or of `inspect()`, which no
+    /// What a message calls the answer of `type_of()`, `inspect()`, or `distribution()`, which no
     /// function of tables and no calculation takes; `None` for every other value.
     pub(crate) fn printed_kind(&self) -> Option<&'static str> {
         match self {
             Value::Type(_) => Some("a type"),
             Value::Structure(..) => Some("a structure"),
+            Value::Distributions(..) => Some("a distribution"),
             _ => None,
         }
     }
@@ -153,10 +165,12 @@ impl Value {
                 text: Some(format!("a table of {}", extent(t).replace(", ", " and "))),
                 ..Received::of(Object::Other)
             }),
-            Value::Type(_) | Value::Structure(..) => SessionValue::Other(Received {
-                text: self.printed_kind().map(str::to_string),
-                ..Received::of(Object::Other)
-            }),
+            Value::Type(_) | Value::Structure(..) | Value::Distributions(..) => {
+                SessionValue::Other(Received {
+                    text: self.printed_kind().map(str::to_string),
+                    ..Received::of(Object::Other)
+                })
+            }
         }
     }
 }
@@ -199,6 +213,7 @@ pub(crate) fn type_of(x: &Value) -> String {
         Value::Rule(_) => "rule".to_string(),
         Value::Type(_) => "type".to_string(),
         Value::Structure(..) => "structure".to_string(),
+        Value::Distributions(..) => crate::call::DISTRIBUTION.to_string(),
         Value::Unknown => String::new(),
         Value::Constant(Logic::Null) => "missing".to_string(),
         Value::Constant(l) => match l {

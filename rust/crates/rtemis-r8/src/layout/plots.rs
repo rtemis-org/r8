@@ -118,6 +118,18 @@ pub(crate) fn plot<'a, A: Access<'a>>(
     bars.lines(width, right, unicode)
 }
 
+/// `(counts, unicode) -> line`: a bar for each count, in a line of blocks, or of ASCII
+/// where `unicode` does not hold. A count above 0 shows at least the lowest mark.
+pub(crate) fn bar_line(counts: &[u64], unicode: bool) -> String {
+    let counts: Vec<usize> = counts.iter().map(|&n| n as usize).collect();
+    let bars = Bars {
+        counts,
+        is_cut: false,
+    };
+    let width = bars.counts.len();
+    bars.in_lines(1, width, false, unicode).concat()
+}
+
 /// The lines of a sensitive column, which is not read.
 pub(crate) fn withheld(unicode: bool) -> Vec<String> {
     let mut lines = vec![String::new(); usize::from(unicode)];
@@ -203,8 +215,12 @@ fn by_level(counts: &[usize], width: usize) -> Bars {
 
 impl Bars {
     fn lines(&self, width: usize, right: bool, unicode: bool) -> Vec<String> {
+        self.in_lines(if unicode { 2 } else { 1 }, width, right, unicode)
+    }
+
+    /// The bars in `height` lines.
+    fn in_lines(&self, height: usize, width: usize, right: bool, unicode: bool) -> Vec<String> {
         let most = self.counts.iter().copied().max().unwrap_or(0);
-        let height = if unicode { 2 } else { 1 };
         if most == 0 {
             return vec![String::new(); height];
         }

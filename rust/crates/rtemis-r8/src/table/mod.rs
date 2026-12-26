@@ -54,9 +54,7 @@ pub mod bind;
 pub mod changes;
 pub mod columns;
 pub mod convert;
-// The counts are complete, and their tests alone read them.
-#[cfg_attr(not(test), expect(dead_code))]
-pub(crate) mod distribution;
+pub mod distribution;
 pub mod extract;
 pub mod facts;
 pub mod facts_dropped;

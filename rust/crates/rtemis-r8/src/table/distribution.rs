@@ -9,11 +9,101 @@ use crate::access::{Access, MISSING_CODE, is_na_real};
 use crate::canonical::{civil_from_days, days_from_civil};
 use crate::civil::Zone;
 use crate::ir::FieldType;
-use crate::layout::zone_name;
+use crate::layout::{qualifier, zone_name};
 
-// The lines are complete, and their tests alone read them.
-#[cfg_attr(not(test), expect(dead_code))]
 pub(crate) mod text;
+
+/// The distributions of columns of a table, as [`Table::distributions()`] gives them: a
+/// value that prints itself, a chart of each column or a line for each.
+///
+/// [`Table::distributions()`]: crate::table::owned::Table::distributions
+#[derive(Debug, Clone, PartialEq)]
+pub struct Distributions {
+    /// The rows of the table.
+    pub(crate) rows: u64,
+    /// The columns asked for, of which those past the first [`MOST_LINES`] are not
+    /// counted, since no print shows them.
+    pub(crate) asked: usize,
+    /// Whether each column prints as one line, not as a chart.
+    pub(crate) is_list: bool,
+    pub(crate) columns: Vec<ColumnDistribution>,
+}
+
+/// The most columns that print as a chart each.
+pub(crate) const MOST_CHARTS: usize = 4;
+/// The most columns that print as a line each.
+pub(crate) const MOST_LINES: usize = 128;
+
+/// A column with the counts of its cells.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ColumnDistribution {
+    pub name: String,
+    /// The type of the cells, without its option.
+    pub ty: FieldType,
+    pub unit: Option<String>,
+    /// What the heading states after the type: the number of levels or the zone.
+    pub qualifier: Option<String>,
+    pub rows: u64,
+    /// The missing cells, the one count that a sensitive column has, as in the header of a
+    /// table's print.
+    pub missing: u64,
+    pub counts: Result<Distribution, NoDistribution>,
+}
+
+impl ColumnDistribution {
+    /// `(name, type, unit, cells, rows, is it sensitive) -> distribution`: the counts of
+    /// every row of a column, and of a sensitive one its missing cells alone.
+    pub fn of<'a, A: Access<'a>>(
+        name: &str,
+        ty: &FieldType,
+        unit: Option<&str>,
+        cells: A,
+        n: usize,
+        is_sensitive: bool,
+    ) -> ColumnDistribution {
+        let ty = match ty {
+            FieldType::Option { inner, .. } => inner.as_ref(),
+            ty => ty,
+        };
+        // The levels of a factor are values of its cells.
+        let withheld = match ty.factor_parts() {
+            Some((_, ordered)) if is_sensitive => Some(FieldType::FactorOpen {
+                ordered,
+                missing: true,
+            }),
+            _ => None,
+        };
+        let ty = withheld.as_ref().unwrap_or(ty);
+        let qualifier = match ty {
+            _ if is_sensitive => None,
+            FieldType::PosixctOpen { .. } => {
+                Some(zone_name(ty, cells).unwrap_or_else(|| "zone unset".to_string()))
+            }
+            ty => qualifier(None, ty),
+        };
+        let counts = Distribution::of(ty, cells, n, is_sensitive);
+        let missing = match (&counts, ty.factor_parts()) {
+            (Ok(d), _) => d.groups.iter().map(|g| g.missing).sum(),
+            (Err(_), Some((levels, ordered))) => {
+                let mut missing = 0;
+                if let Ok(f) = cells.factor(levels, ordered) {
+                    (f.codes).each_in(0, n, |_, c| missing += u64::from(c == MISSING_CODE));
+                }
+                missing
+            }
+            (Err(_), None) => (0..n).filter(|&i| cells.item(i).is_absent()).count() as u64,
+        };
+        ColumnDistribution {
+            name: name.to_string(),
+            ty: ty.clone(),
+            unit: unit.map(str::to_string),
+            qualifier,
+            rows: n as u64,
+            missing,
+            counts,
+        }
+    }
+}
 
 /// The most bins.
 const MOST_BINS: usize = 20;
@@ -180,10 +270,11 @@ impl Distribution {
 }
 
 impl Group {
-    /// The number of cells that a percentage is of: every row, the missing ones
-    /// included. Each percentage of a distribution takes it from here.
+    /// The number of cells that a percentage is of: every one that is not missing, `NaN`
+    /// and the infinite numbers included. Each percentage of a bin or a level takes it
+    /// from here.
     pub fn denominator(&self) -> u64 {
-        self.rows
+        self.rows - self.missing
     }
 }
 

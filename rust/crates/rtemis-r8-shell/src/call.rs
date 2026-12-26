@@ -78,6 +78,21 @@ fn near_column(error: &Diagnostic, a: &Arguments, at: SourceSpan, text: &str) ->
     }
 }
 
+/// The distributions of the columns of a call of `text`, whose arguments are `a`.
+fn distribution(a: &Arguments, text: &str) -> tables::Made {
+    // The print writes the table as the call does, where that is a name.
+    let written = a
+        .place("x")
+        .map(|at| &text[at.start as usize..at.end as usize]);
+    let is_name = |t: &&str| t.chars().all(|c| c.is_alphanumeric() || c == '_');
+    let table = written.filter(is_name).unwrap_or("x");
+    let columns = a.strings_given("columns");
+    let settings = tables::settings(a);
+    let made = (a.table("x")).distributions(columns.as_deref(), &settings)?;
+    let value = Value::Distributions(Box::new(made), table.to_string());
+    Ok((value, Default::default()))
+}
+
 /// Whether the call `c` of `text` selects columns by their types, as
 /// `each(base_type = "double")` does.
 fn selects_by_type(c: &Call, text: &str) -> bool {
@@ -85,8 +100,12 @@ fn selects_by_type(c: &Call, text: &str) -> bool {
     text[start as usize..end as usize].contains("base_type")
 }
 
+/// The name of the function that counts the cells of columns.
+pub(crate) const DISTRIBUTION: &str = "distribution";
+
 /// r8's functions that the shell has, in code-point order.
-pub(crate) const FUNCTIONS: [&str; 14] = [
+pub(crate) const FUNCTIONS: [&str; 15] = [
+    DISTRIBUTION,
     "drop",
     "filter",
     "inspect",
@@ -135,6 +154,19 @@ static OF_FILE: LazyLock<[Vec<ParamDef>; 2]> = LazyLock::new(|| {
     read.insert(1, ParamDef::Full(columns));
     let write = of("R8::write_table", &["x", "file", "overwrite", "verbosity"]);
     [read, write]
+});
+
+/// The parameters of `distribution()`: a table and the names of its columns.
+static OF_DISTRIBUTION: LazyLock<[ParamDef; 2]> = LazyLock::new(|| {
+    let x = Param {
+        dispatch: true,
+        ..parameter("x", "A table.")
+    };
+    let columns = Param {
+        default: Some(Box::new(Literal::Null)),
+        ..parameter("columns", "The columns to count; every column if left out.")
+    };
+    [ParamDef::Full(x), ParamDef::Full(columns)]
 });
 
 /// The parameter `name` of a function of the shell alone, which takes any value.
@@ -383,6 +415,7 @@ impl Session {
         match (q.namespace.as_str(), q.name.as_str()) {
             ("R8", "type_of") => return Some((&OF_ANY_VALUE[..1], None, None)),
             ("R8", "inspect") => return Some((&*OF_ANY_VALUE, Some(1), None)),
+            ("R8", DISTRIBUTION) => return Some((&*OF_DISTRIBUTION, Some(2), None)),
             ("R8", "read") => return Some((&OF_FILE[0], Some(1), None)),
             ("R8", "write") => return Some((&OF_FILE[1], Some(2), None)),
             _ => {}
@@ -457,7 +490,11 @@ impl Session {
             return Ok((Value::Table(found.table), Vec::new()));
         }
         let at = c.name().span();
-        let Some(made) = tables::run(c.name().name(), &arguments) else {
+        let made = match c.name().name() {
+            DISTRIBUTION => Some(distribution(&arguments, run.text)),
+            name => tables::run(name, &arguments),
+        };
+        let Some(made) = made else {
             return Err(refuse::not_run(c.name().name(), at));
         };
         let (value, notes) = made.map_err(|why| {

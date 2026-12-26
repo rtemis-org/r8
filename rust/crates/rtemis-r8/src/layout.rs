@@ -11,6 +11,8 @@ pub mod declaration_line;
 pub(crate) mod plots;
 mod structure;
 
+pub(crate) use plots::bar_line;
+
 use std::borrow::Cow;
 
 use crate::access::Access;

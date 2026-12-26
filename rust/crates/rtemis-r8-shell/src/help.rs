@@ -54,7 +54,7 @@ impl About {
 }
 
 /// The functions, in the order in which a session uses them.
-const HELP: [About; 14] = [
+const HELP: [About; 15] = [
     about(
         "read_table",
         "reads a CSV, TSV, or Parquet file",
@@ -187,6 +187,19 @@ const HELP: [About; 14] = [
         "shows the type and the first values of each part of a value",
         ["inspect(labs, head = 3)", "labs |> inspect(head = 3)"],
         "What it prints: one line for each part of the value.",
+    ),
+    about(
+        crate::call::DISTRIBUTION,
+        "counts the values of a column, and draws them as bars",
+        [
+            "distribution(labs, \"crp\")",
+            "labs |> distribution(\"crp\")",
+        ],
+        "The counts of each column that `columns` names, printed as one chart for each: a column of numbers has a bar for each range, and one of categories a bar for each value. Above four columns, or without `columns`, each column prints as one line.",
+    )
+    .more(
+        "A column of categories has a bar for each value:",
+        &["distribution(labs, \"site\")"],
     ),
     about(
         "type_of",
@@ -594,6 +607,7 @@ fn left_out(function: &str, name: &str) -> Option<&'static str> {
     Some(match (function, name) {
         ("join", "by") => "the names that both tables have",
         ("set" | "summarize", "by") => "all rows are one group",
+        (crate::call::DISTRIBUTION, "columns") => "the columns to count; every column if left out",
         ("read", "columns") => "every column",
         ("read_table", "categorical_text_max_levels" | "categorical_integer_max_levels") => {
             "no such column is read as a factor"
@@ -821,7 +835,7 @@ mod tests {
             let most = match *topic {
                 "read_table" => 56,
                 "join" => 40,
-                "" => 38,
+                "" => 39,
                 _ => 37,
             };
             assert!(
