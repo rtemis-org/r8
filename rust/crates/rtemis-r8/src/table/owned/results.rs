@@ -275,7 +275,7 @@ pub(super) fn converted_as(
 ) -> Result<(Table, Vec<Change>), TableError> {
     let to_def = to.def();
     let names: Vec<&str> = x.names().iter().collect();
-    let order = column_order(to_def, &names);
+    let order = column_order(&to_def.columns, &names);
     let mut columns: Vec<_> = order.iter().map(|&i| x.columns()[i].clone()).collect();
     let index = NameIndex::new(to_def.columns.len());
     let mut taken = Vec::new();

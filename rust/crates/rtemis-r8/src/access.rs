@@ -1640,6 +1640,12 @@ pub trait Access<'a>: Copy + 'a {
         None
     }
 
+    /// The value as a cell of the core, where the core holds it: a conversion
+    /// ([`crate::value::Cell::of()`]) shares one that is in the form of its type.
+    fn owned_cell(self) -> Option<crate::value::Cell> {
+        None
+    }
+
     /// Whether two handles name the same object, which is then equal to
     /// itself without a read.
     fn same(self, _other: Self) -> bool {

@@ -13,7 +13,7 @@ use crate::compiled::Snapshot;
 use crate::diagnostic::rules_dropped::RulesDropped;
 use crate::diagnostic::types::TypeChanged;
 use crate::identity::declaration_hash;
-use crate::ir::{FieldType, TypeDef};
+use crate::ir::{ColumnDef, FieldType, TypeDef};
 use crate::memory::try_vec;
 use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::QualifiedName;
@@ -252,6 +252,27 @@ fn checked(made: &Table, of: &TableType, reads: Option<&'static str>) -> Result<
         changes: found.changes,
         ..Notes::default()
     })
+}
+
+impl Table {
+    /// The table of the type `of`, `None` for that of a field that declares its columns,
+    /// from the columns that a file holds, each of its type in `declared`; no cell is read.
+    pub(crate) fn of_file(
+        of: Option<TableType>,
+        declared: &[ColumnDef],
+        rows: usize,
+        names: Arc<ColumnNames>,
+        columns: Vec<OwnedColumn>,
+        metadata: Arc<TableMetadata>,
+    ) -> Result<Table, Error> {
+        let made = Table::of_type(of, declared, rows, names, columns, metadata);
+        Ok(made.map_err(TableError::Parts)?)
+    }
+}
+
+/// [`column()`] for the value of another type than a table.
+pub(crate) fn file_column(cells: Cells<'_>, rows: usize) -> Result<OwnedColumn, Error> {
+    Ok(column(cells, rows)?)
 }
 
 /// The `rows` cells of a column of a file in the storage of its kind.

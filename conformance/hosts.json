@@ -93,6 +93,20 @@
             "r8d/write:dates-of-integers": "the table of the core holds a date as an i32 and a date-time as an i64, which states no storage, so the case's dates stored as integers have no form in it"
           }
         },
+        "rtemis-r8-value": {
+          "path": "rust/crates/rtemis-r8-tests/tests/conformance/values.rs",
+          "runs": [
+            "canonical",
+            "hash",
+            "r8d_write",
+            "r8d_read"
+          ],
+          "skips": {
+            "r8d/read:read-vectors-of-every-kind": "the value of the core holds a date as an i32, which states no storage, so the case's dates stored as integers have the hash of the case and other bytes",
+            "r8d/write:vectors-of-every-kind": "the value of the core holds a date as an i32, which states no storage, so the case's dates stored as integers have the hash of the case and other bytes",
+            "r8d/write:a-host-only-value": "a value of the core holds no value of a class of a host (`host_only`), so no file refuses it"
+          }
+        },
         "rtemis-r8-io": {
           "path": "rust/crates/rtemis-r8-io/tests/corpus.rs",
           "runs": [

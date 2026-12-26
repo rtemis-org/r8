@@ -568,7 +568,7 @@ fn assemble_columns(
     rows: u64,
     from: Option<FromHeld>,
 ) -> Result<Robj> {
-    let order = column_order(def, names);
+    let order = column_order(&def.columns, names);
     // The new columns, each held as it is made until the list of the value
     // holds it, after the loop.
     let mut made = NewColumns::with_capacity(order.iter().filter(|&&i| new(i)).count());

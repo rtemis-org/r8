@@ -2,6 +2,13 @@
 //! `table::keys` and `table::sets` alone, so that every other module of
 //! `table` imports the rest of the crate and the rest of the crate imports
 //! none of them. The names that the crate's root exports are no import.
+//!
+//! The module `value` lies above the crate beside `table`: the rule keeps the
+//! operations on tables apart, and a struct that holds a table needs the
+//! table's storage, not its operations. So `src/value/` imports
+//! `table::owned`, and the greatest number of rows, `table::join::MAX_ROWS`.
+//! `value` is imported by `table::owned`, whose view reads both, and below them
+//! by the files of [`READ_VALUE`] alone.
 
 use std::path::{Path, PathBuf};
 
@@ -9,6 +16,11 @@ use regex::Regex;
 
 /// The modules of `table` that the rest of the crate imports.
 const LEAVES: [&str; 2] = ["keys", "sets"];
+
+/// The files below `table` and `value` that import `value`: a snapshot keeps the
+/// type that the values of each struct hold, and a host's handle gives the cell of
+/// the core that it names.
+const READ_VALUE: [&str; 2] = ["compiled.rs", "access.rs"];
 
 /// The text of `src` with each comment and each literal of a string or a
 /// character replaced by a space, so that a path in a comment or a string is
@@ -170,6 +182,7 @@ fn the_crate_imports_the_leaves_of_table_alone() {
     assert!(paths.len() > 30, "the files of src/: {}", paths.len());
     let exports = Regex::new(r"\bpub use\s[^;]*;").unwrap();
     let mut refused = Vec::new();
+    let value = Regex::new(r"\bcrate\s*::\s*value\b").unwrap();
     for p in &paths {
         let text = std::fs::read_to_string(p).expect("a file");
         let text = code(&text);
@@ -177,15 +190,39 @@ fn the_crate_imports_the_leaves_of_table_alone() {
             true => exports.replace_all(&text, "").into_owned(),
             false => text,
         };
+        let within = p.strip_prefix(&src).expect("a file of src/");
+        let is_value = within.starts_with("value");
+        let text = match is_value {
+            true => text.replace("table::join::MAX_ROWS", ""),
+            false => text,
+        };
+        if value.is_match(&text) && !is_value && !READ_VALUE.iter().any(|f| within == Path::new(f))
+        {
+            refused.push(format!("{}: value", p.display()));
+        }
         for name in imports(&text) {
+            if is_value && name == "owned" {
+                continue;
+            }
             refused.push(format!("{}: table::{name}", p.display()));
         }
     }
     assert!(
         refused.is_empty(),
-        "outside src/table/, the crate imports `table::keys` and `table::sets` alone:\n{}",
+        "outside src/table/, the crate imports `table::keys` and `table::sets` alone, \
+         and `value` in {READ_VALUE:?} alone:\n{}",
         refused.join("\n")
     );
+    let mut operations = Vec::new();
+    files(
+        &src.join("table"),
+        &src.join("table/owned"),
+        &mut operations,
+    );
+    for p in &operations {
+        let text = code(&std::fs::read_to_string(p).expect("a file"));
+        assert!(!value.is_match(&text), "{}: value", p.display());
+    }
 }
 
 #[test]

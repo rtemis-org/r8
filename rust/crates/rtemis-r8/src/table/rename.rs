@@ -347,7 +347,7 @@ pub fn rename<'n>(
                 .map(|j| new_of(j).map_or_else(|| old(j), Cow::Borrowed))
                 .collect();
             let refs: Vec<&str> = names.iter().map(|n| &**n).collect();
-            column_order(def, &refs)
+            column_order(&def.columns, &refs)
         })
         .filter(|order| order.iter().enumerate().any(|(k, &i)| k != i));
     // A column of a declared name stores no type and no fact.
