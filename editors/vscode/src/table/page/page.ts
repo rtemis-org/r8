@@ -2,7 +2,7 @@
 // that it lacks, and moves by the scrollbar, the wheel, and the keys.
 
 import type { Arranged, Arrangement, FromPage, Page, Shown, ToPage } from "../messages.ts";
-import { cell, headerOf, markOf, ordered, TILE, Tiles, Way, widest, Widths, within } from "./grid.ts";
+import { cell, headerOf, markOf, ordered, sheetOf, TILE, Tiles, Way, widest, Widths, within } from "./grid.ts";
 
 declare function acquireVsCodeApi(): { postMessage(message: FromPage): void };
 
@@ -23,6 +23,7 @@ const COUNTED = 1_000_000_000;
 const HEADER_LINES = 3;
 
 let shown: Shown | undefined;
+let hasStyles = false;
 /** The rows shown, and those of the whole table. */
 let rows = 0;
 let total = 0;
@@ -75,12 +76,15 @@ function measure(): void {
 function show(next: Shown): void {
   const isOther = next.text !== shown?.text;
   shown = next;
+  if (!hasStyles) {
+    editor.postMessage({ styles: true });
+  }
   document.body.classList.remove("empty");
   if (document.body.classList.contains("refused")) {
     document.body.classList.remove("refused");
     grid.focus();
   }
-  note.textContent = next.note;
+  tellLines(note, next.note);
   if (next.reads !== undefined) {
     write.textContent = "New Script";
     write.title = "Opens a new script that reads this file, with this filter and this order. Nothing runs.";
@@ -169,9 +173,28 @@ function takeRows(of: Arranged): void {
 
 let statement: string | null = null;
 
+/** Shows in `at` what r8 says. A line that r8 indents, such as a suggestion, is muted, and it
+ * wraps two characters after its text, which follows a label such as `Suggestion:`. */
+function tellLines(at: HTMLElement, text: string): void {
+  const lines = text === "" ? [] : text.split("\n");
+  at.replaceChildren(
+    ...lines.map((line) => {
+      const made = document.createElement("div");
+      made.textContent = line;
+      const indent = /^\s+(\w+: )?/.exec(line)?.[0].length ?? 0;
+      if (indent > 0) {
+        made.className = "muted";
+        made.style.paddingLeft = `${indent + 2}ch`;
+        made.style.textIndent = `-${indent + 2}ch`;
+      }
+      return made;
+    }),
+  );
+}
+
 /** Shows what r8 said of the rows shown, their number, and whether a statement gives them. */
 function tell(text: string, gives: string | null): void {
-  message.textContent = text;
+  tellLines(message, text);
   statement = gives;
   write.disabled = gives === null && shown?.reads === undefined;
   markField();
@@ -225,7 +248,10 @@ function take(page: Page | null): void {
       first = page.first_number - page.first_row;
       total = rows;
     }
-    title.textContent = `${shown?.text ?? ""}   ${page.header.map(([text]) => text).join("")}`;
+    const name = document.createElement("span");
+    name.className = "name";
+    name.textContent = shown?.text ?? "";
+    title.replaceChildren(name, `  ${page.line}`);
     fit(page);
   }
   draw();
@@ -344,12 +370,18 @@ function headerLine(row: number, [from, to]: [number, number]): HTMLElement {
       if (order !== undefined) {
         at.setAttribute("aria-sort", order.descending ? "descending" : "ascending");
       }
-      at.title = [texts[0], texts[1], found.description].filter(Boolean).join("\n");
+      at.title = [texts[0], [texts[1], found.qualifier].filter(Boolean).join(" "), found.description].filter(Boolean).join("\n");
       at.append(
         ...texts.map((text, place) => {
           const part = document.createElement("div");
-          part.className = place === 0 ? "name" : "muted";
+          part.className = ["name", `r8-role-${found.role}`, "r8-role-missing"][place] ?? "";
           part.textContent = place === 0 ? markOf(by, found.name) + text : text;
+          if (place === 1 && found.qualifier !== null) {
+            const unit = document.createElement("span");
+            unit.className = "muted";
+            unit.textContent = ` ${found.qualifier}`;
+            part.append(unit);
+          }
           return part;
         }),
       );
@@ -372,9 +404,10 @@ function line(row: number, [from, to]: [number, number]): HTMLElement {
     const found = tiles.at(row, i);
     if (found !== undefined) {
       known ??= found.number;
-      const { text, isMuted } = cell(found.column, found.at);
+      const { text, kind } = cell(found.column, found.at);
       at.textContent = text;
-      at.classList.toggle("muted", isMuted);
+      at.classList.toggle("muted", kind === "sensitive");
+      at.classList.toggle("r8-role-missing", kind === "missing");
       at.classList.toggle("number", found.column.is_number);
     }
     if (row === chosen.row && i === chosen.column) {
@@ -509,12 +542,15 @@ window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
   if ("show" in data) {
     show(data.show);
   } else if ("note" in data) {
-    note.textContent = data.note;
+    tellLines(note, data.note);
   } else if ("arranged" in data) {
     takeRows(data.arranged);
+  } else if ("styles" in data) {
+    hasStyles = true;
+    element("roles").textContent = sheetOf(data.styles);
   } else if ("refused" in data) {
     document.body.classList.add("refused");
-    why.textContent = data.refused;
+    tellLines(why, data.refused);
     openText.hidden = !data.isText;
   } else if (data.id === waiting?.id) {
     take(data.page);

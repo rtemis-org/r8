@@ -483,6 +483,9 @@ const ORANGE: Color = Color {
     rgb: [0xF0, 0x89, 0x04],
     index: 208,
 };
+/// A darker orange, `#9C5400`, the color of a missing value on light pages, with a WCAG
+/// contrast of 5.7 on white, where [`ORANGE`] has 2.5.
+const ORANGE_LIGHT: &str = "#9C5400";
 /// Gray, `#808080`.
 const GRAY: Color = Color {
     rgb: [0x80, 0x80, 0x80],
@@ -638,8 +641,8 @@ impl Theme {
         }
     }
 
-    /// R8's theme for light pages: rtemis green in place of teal, and
-    /// rtemislive's colors of column types on light pages.
+    /// R8's theme for light pages: rtemis green in place of teal, a darker orange for a
+    /// missing value, and rtemislive's colors of column types on light pages.
     pub fn rtemis_light() -> Theme {
         let mut t = Theme::rtemis_base();
         for (_, style) in &mut t.styles {
@@ -647,8 +650,13 @@ impl Theme {
                 style.color = Some(GREEN);
             }
         }
+        let missing = StyleChange {
+            color: Some(Color::from_hex(ORANGE_LIGHT)),
+            ..StyleChange::default()
+        };
         t.with_type_colors(&TYPE_COLORS_LIGHT)
             .with_dispatch(DISPATCH_LIGHT)
+            .with_changes(Role::Missing, missing)
     }
 
     /// R8's theme for dark pages: rtemislive's colors of column types on
@@ -757,9 +765,26 @@ fn escape_html(s: &str) -> String {
 
 /// The CSS declarations of a role's style, through its variable.
 fn css_declarations(role: Role, style: Style) -> String {
+    declarations(style, |c| format!("var(--r8-{},{})", role.name(), c.hex()))
+}
+
+/// Each styled role with its CSS declarations on a light and on a dark page, such as
+/// `color:#006BB9`, those of [`Theme::rtemis_light`] and [`Theme::rtemis_dark`], for a page
+/// that chooses between them itself and has no use for the sheet of [`css`].
+pub fn role_styles() -> impl Iterator<Item = (Role, [String; 2])> {
+    let themes = [Theme::rtemis_light(), Theme::rtemis_dark()];
+    let of = move |role| {
+        let of = |t: &Theme| declarations(t.style(role), Color::hex);
+        (role, themes.each_ref().map(of))
+    };
+    let styles = ALL_ROLES.into_iter().map(of);
+    styles.filter(|(_, of)| of.iter().any(|d| !d.is_empty()))
+}
+
+fn declarations(style: Style, color: impl Fn(Color) -> String) -> String {
     let mut d = Vec::new();
     if let Some(c) = style.color {
-        d.push(format!("color:var(--r8-{},{})", role.name(), c.hex()));
+        d.push(format!("color:{}", color(c)));
     }
     if style.bold {
         d.push("font-weight:bold".to_string());
@@ -1316,6 +1341,23 @@ mod tests {
         assert!(sheet.contains("  .r8 .r8-type_number { color:var(--r8-type_number,#69AAEA) }"));
         assert!(sheet.contains("  .r8 .r8-type_number { color:var(--r8-type_number,#006BB9) }"));
         assert!(sheet.contains(".r8 .r8-type_number { color:var(--r8-type_number,#2E81CC) }"));
+    }
+
+    #[test]
+    fn a_page_gets_the_style_of_each_role_on_light_and_on_dark() {
+        let of = |role| {
+            let mut all = role_styles();
+            all.find(|(r, _)| *r == role).map(|(_, styles)| styles)
+        };
+        let pair = |light: &str, dark: &str| Some([light.to_string(), dark.to_string()]);
+        let number = pair("color:#006BB9", "color:#69AAEA");
+        assert_eq!(of(Role::TypeNumber), number);
+        assert_eq!(of(Role::Missing), pair("color:#9C5400", "color:#F08904"));
+        assert_eq!(
+            of(Role::Strong),
+            pair("font-weight:bold", "font-weight:bold")
+        );
+        assert_eq!(of(Role::Plain), None);
     }
 
     #[test]

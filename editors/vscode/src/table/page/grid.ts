@@ -1,7 +1,7 @@
 // The places of a table's cells on the page: what is in sight, and which parts of the table
 // to ask r8 for. Nothing here draws.
 
-import type { Column, Decimals, Order, Page, Range } from "../messages.ts";
+import type { Column, Decimals, Order, Page, Range, RoleStyles } from "../messages.ts";
 
 /** The longest side of an element, in pixels, which every browser of VS Code draws. */
 const LONGEST = 15_000_000;
@@ -224,22 +224,23 @@ function* tiles([from, to]: Range, size: number): Generator<number> {
   }
 }
 
+type Kind = "value" | "missing" | "sensitive";
+
 /** The text of a cell on the page, and the one that a copy takes. A sensitive column's
  * cells, which stay in r8, have none to copy. */
-export function cell(column: Column, at: number): { text: string; copy: string; isMuted: boolean } {
+export function cell(column: Column, at: number): { text: string; copy: string; kind: Kind } {
   const shown = column.cells?.[at];
   if (column.sensitive || column.cells === undefined) {
-    return { text: "<sensitive>", copy: "", isMuted: true };
+    return { text: "<sensitive>", copy: "", kind: "sensitive" };
   }
   return typeof shown === "string"
-    ? { text: shown, copy: column.exact?.[at] ?? shown, isMuted: false }
-    : { text: column.missing_text, copy: column.missing_text, isMuted: true };
+    ? { text: shown, copy: column.exact?.[at] ?? shown, kind: "value" }
+    : { text: column.missing_text, copy: column.missing_text, kind: "missing" };
 }
 
-/** The lines of a column's header: its name, its type with the unit, and its missing cells. */
+/** The lines of a column's header: its name, its type, and its missing cells. */
 export function headerOf(column: Column, missing: number | undefined): string[] {
-  const type = [column.type, column.qualifier].filter(Boolean).join(" ");
-  return [column.name, type, missing ? `${missing.toLocaleString("en-US")} missing` : ""];
+  return [column.name, column.type, missing ? `${missing.toLocaleString("en-US")} missing` : ""];
 }
 
 /** The columns to sort by after a click on the header of `name`: it goes from none to
@@ -264,6 +265,35 @@ export function markOf(by: readonly Order[], name: string): string {
 export function widest(column: Column): number {
   const lengths = (column.cells ?? []).map((_, i) => cell(column, i).text.length);
   // The count of the missing cells can come later.
-  const header = headerOf(column, undefined).map((l) => l.length);
+  const { name, type, qualifier } = column;
+  const header = [name.length, type.length + (qualifier === null ? 0 : qualifier.length + 1)];
   return lengths.concat(header, 13).reduce((a, b) => Math.max(a, b));
+}
+
+/** The rules of the page for the roles of r8's print, on the light and the dark themes of
+ * VS Code. A theme of high contrast keeps its own color where that of the role has less than
+ * 4.5 to 1 on its background, white or black. */
+export function sheetOf(styles: RoleStyles): string {
+  const rules = Object.entries(styles).flatMap(([role, { light, dark }]) => [
+    `.vscode-light .r8-role-${role} { ${light} }`,
+    `.vscode-dark .r8-role-${role} { ${dark} }`,
+    contrast(light, 1) < 4.5 ? "" : `.vscode-high-contrast-light .r8-role-${role} { ${light} }`,
+    contrast(dark, 0) < 4.5 ? "" : `.vscode-high-contrast:not(.vscode-high-contrast-light) .r8-role-${role} { ${dark} }`,
+  ]);
+  return rules.filter(Boolean).join("\n");
+}
+
+/** The contrast by WCAG of the color `#RRGGBB` in `style` with a background of the luminance
+ * `ground`; that of a style without a color is the theme's own. */
+function contrast(style: string, ground: number): number {
+  const parts = /#(..)(..)(..)/.exec(style)?.slice(1);
+  if (parts === undefined) {
+    return Number.POSITIVE_INFINITY;
+  }
+  const [red = 0, green = 0, blue = 0] = parts.map((part) => {
+    const of = Number.parseInt(part, 16) / 255;
+    return of <= 0.04045 ? of / 12.92 : ((of + 0.055) / 1.055) ** 2.4;
+  });
+  const own = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  return (Math.max(own, ground) + 0.05) / (Math.min(own, ground) + 0.05);
 }

@@ -4,7 +4,7 @@
 import * as vscode from "vscode";
 import type { Channel } from "../channel.ts";
 import { nameAt, nameOf } from "../text.ts";
-import type { FromPage, Page, Shown, ToPage } from "./messages.ts";
+import type { FromPage, Page, RoleStyles, Shown, ToPage } from "./messages.ts";
 
 const VIEW = "r8.table";
 
@@ -183,6 +183,11 @@ export async function answer(
       const arranged = { ...message.arrange, rows: null, total: 0, message: ended, statement: null };
       void page.postMessage({ arranged } satisfies ToPage);
     }
+  } else if ("styles" in message) {
+    const styles = await ask<RoleStyles>("r8/role_styles", {});
+    if (styles !== undefined) {
+      void page.postMessage({ styles } satisfies ToPage);
+    }
   } else if ("ask" in message) {
     const found = (await ask<Page>("r8/page", message.ask)) ?? null;
     void page.postMessage({ page: found, id: message.id } satisfies ToPage);
@@ -205,18 +210,23 @@ export function html(folder: vscode.Uri, webview: vscode.Webview): string {
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${source}; style-src 'unsafe-inline'">
 <title>Table</title>
+<style id="roles"></style>
 <style>
 html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
 body { display: flex; flex-direction: column; background: var(--vscode-editor-background); color: var(--vscode-editor-foreground); font: var(--vscode-editor-font-size) var(--vscode-editor-font-family); font-variant-ligatures: none; }
 #sample { position: absolute; visibility: hidden; }
-#title, #note, #message { padding: 4px 12px; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
-#note { flex: none; max-height: 30%; overflow: auto; padding-top: 0; white-space: pre-wrap; color: var(--vscode-descriptionForeground); }
+#band { flex: none; padding: 4px 0; background: var(--vscode-editorWidget-background); border-bottom: 1px solid var(--vscode-editorWidget-border, var(--vscode-panel-border)); }
+#title { padding: 4px 12px; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+/* The title, the field, and a text take a third of the tab at most, and a low tab keeps a line
+ * of the text. */
+#note, #message { max-height: max(1.4em, 33vh - 7em); padding: 2px 12px 4px; overflow: auto; white-space: pre-wrap; }
+#note { color: var(--vscode-descriptionForeground); }
 #note:empty, #message:empty { display: none; }
-body:not(.refused, .empty) > #bar { display: flex; align-items: center; gap: 1ch; padding: 2px 12px 4px; }
+#bar { display: flex; align-items: center; gap: 1ch; padding: 2px 12px 4px; }
 #filter { flex: 0 1 50ch; min-width: 10ch; padding: 2px 6px; font: inherit; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); }
 #filter::placeholder { color: var(--vscode-input-placeholderForeground); }
 #refusal { padding: 8px 12px; overflow: auto; white-space: pre-wrap; }
-body:not(.refused) > #refusal, .refused > :not(#refusal), .empty > #bar { display: none; }
+body:not(.refused) > #refusal, .refused > :not(#refusal), .empty > #band { display: none; }
 #why { margin-bottom: 12px; }
 #write, #open-text { padding: 2px 10px; font: inherit; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 1px solid var(--vscode-button-border, transparent); }
 #write:enabled, #open-text { cursor: pointer; }
@@ -225,14 +235,13 @@ body:not(.refused) > #refusal, .refused > :not(#refusal), .empty > #bar { displa
 #filter:focus-visible, #write:focus-visible, #open-text:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
 #filter[aria-invalid="true"] { border-color: var(--vscode-errorForeground); outline-color: var(--vscode-errorForeground); }
 #count { white-space: pre; }
-#message { flex: none; max-height: 30%; overflow: auto; white-space: pre-wrap; }
-#grid { flex: 1; min-height: 0; overflow: auto; outline: none; }
+#grid { flex: 1; margin-top: 10px; min-height: 0; overflow: auto; outline: none; }
 #sight { position: sticky; top: 0; left: 0; overflow: hidden; }
 .line, .cell, .corner, .row-number { position: absolute; top: 0; box-sizing: border-box; }
 .line { height: var(--row); line-height: var(--row); }
 .header, .corner { z-index: 1; background: var(--vscode-editor-background); }
 .header .cell { cursor: pointer; }
-.header { border-bottom: 1px solid var(--vscode-panel-border); }
+.header { border: solid var(--vscode-panel-border); border-width: 1px 0; }
 .cell { height: 100%; padding: 0 1ch; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 .cell > div { overflow: hidden; text-overflow: ellipsis; }
 .number { text-align: right; }
@@ -247,6 +256,7 @@ body:not(.refused) > #refusal, .refused > :not(#refusal), .empty > #bar { displa
 <body class="empty">
 <div id="sample" aria-hidden="true">${"0".repeat(100)}</div>
 <div id="refusal"><div id="why" role="status"></div><button id="open-text" type="button">Open as Text</button></div>
+<div id="band">
 <div id="title"></div>
 <div id="note" role="status"></div>
 <div id="bar">
@@ -256,6 +266,7 @@ body:not(.refused) > #refusal, .refused > :not(#refusal), .empty > #bar { displa
 <span id="count" role="status"></span>
 </div>
 <div id="message" role="status"></div>
+</div>
 <div id="grid" role="grid" tabindex="0" aria-activedescendant="chosen"><div id="space"><div id="sight"></div></div></div>
 <script src="${script}"></script>
 </body>

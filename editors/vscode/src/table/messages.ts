@@ -25,6 +25,8 @@ export type Column = {
   missing: number | null;
   missing_text: string;
   is_number: boolean;
+  /** What its type is, by which the type has its color: `type_number`. */
+  role: string;
   decimals?: Decimals;
   /** The column's cells stay in r8. */
   sensitive?: boolean;
@@ -34,10 +36,15 @@ export type Column = {
   exact?: (string | null)[];
 };
 
+/** The answer to `r8/role_styles`: the CSS declarations of each role on a light and on a dark
+ * page. */
+export type RoleStyles = Record<string, { light: string; dark: string }>;
+
 /** The answer to `r8/page`. */
 export type Page = {
   output: number;
-  header: [text: string, role: string][];
+  /** The type and the size of the whole table: `table, 344 rows × 8 columns`. */
+  line: string;
   rows: number;
   columns: number;
   first_row: number;
@@ -78,11 +85,13 @@ export type ToPage =
   | { note: string }
   | { page: Page | null; id: number }
   | { arranged: Arranged }
+  | { styles: RoleStyles }
   /** Why the tab has no table, and whether an editor of text shows the file. */
   | { refused: string; isText: boolean };
 
 export type FromPage =
   | { ready: true }
+  | { styles: true }
   | { ask: Question; id: number }
   /** A table that `is_new` takes what it can of the arrangement of the last one. */
   | { arrange: Arrangement & { request: number; is_new: boolean } }
