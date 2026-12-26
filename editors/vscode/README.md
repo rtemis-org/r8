@@ -25,6 +25,8 @@ In a workspace without trust, r8 does not start, and its scripts have no colors.
 
 `just install` builds `target/vscode/r8.vsix` and installs it. It needs Node 23.6 or later and VS Code's command `code`.
 
+`icons/` holds the hexagon of `r/man/figures/logo.svg` as the extension's icon, and the mark of `macos/Icons/r8.svg` in a square as the icon of `.r8` files, in the colors of a light and a dark theme.
+
 ## Trial by hand
 
 After a change, in a trusted folder with a file `labs.csv` and this script, `trial.r8`:
@@ -50,4 +52,5 @@ c = $
 8. Start REPL shows the open terminal with the cursor in it, and opens a new one after `:quit`.
 9. After `c = 1`, `lab` offers `labs`, the pointer on `filter` in `labs |> filter(a > 1)` shows its help, and `lab |> filter(a > 1)` is underlined with a fix.
 10. After `labs = read_table("labs.csv")`, `labs |> filter(` offers the file's columns with their types, and a column that the file does not have is underlined. A column added to the file is offered after the next edit. With `r8.readColumns` off, neither happens. `read_table("` offers the files of the folder.
-11. In a folder that is not trusted, no terminal opens and nothing is underlined.
+11. The explorer shows r8's mark beside `trial.r8`, in a light and in a dark theme, where the theme of file icons has none of its own for `.r8`.
+12. In a folder that is not trusted, no terminal opens and nothing is underlined.

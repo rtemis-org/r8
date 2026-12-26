@@ -5,6 +5,7 @@
   "version": "0.0.0",
   "publisher": "rtemis-org",
   "license": "BSD-3-Clause",
+  "icon": "icons/r8.png",
   "repository": {
     "type": "git",
     "url": "https://github.com/rtemis-org/r8.git",
@@ -22,6 +23,7 @@
   "main": "./extension.cjs",
   "files": [
     "extension.cjs",
+    "icons",
     "language-configuration.json",
     "LICENSE.md"
   ],
@@ -45,6 +47,10 @@
         "extensions": [
           ".r8"
         ],
+        "icon": {
+          "light": "./icons/r8-light.svg",
+          "dark": "./icons/r8-dark.svg"
+        },
         "configuration": "./language-configuration.json"
       }
     ],

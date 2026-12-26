@@ -24,6 +24,7 @@ build: check
     mkdir -p "{{out}}/extension"
     npm run --silent bundle -- --minify --outfile="{{out}}/extension/extension.cjs" --log-level=warning
     cp README.md package.json language-configuration.json "{{out}}/extension/"
+    cp -R icons "{{out}}/extension/icons"
     cp ../../LICENSE.md "{{out}}/extension/LICENSE.md"
     cd "{{out}}/extension" && npm exec --yes --ignore-scripts --package=@vscode/vsce@4.1.1 -- vsce package "{{version}}" --no-update-package-json --no-dependencies --out ../r8.vsix
 
