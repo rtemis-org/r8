@@ -504,10 +504,10 @@ impl Item {
         let whole = host_path(seg, s).unwrap_or_else(|| "the value".to_string());
         match problem {
             Problem::Required { .. } => {
-                let what = if e.code == "missing_argument" {
-                    "the argument"
-                } else {
-                    "the field"
+                let what = match e.code {
+                    "missing_argument" => "the argument",
+                    "missing_column" => "the column",
+                    _ => "the field",
                 };
                 item.expected = format!("{what} {whole}");
                 item.received = Some(format!("no {whole}"));

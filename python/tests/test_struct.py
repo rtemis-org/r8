@@ -49,7 +49,7 @@ def declaration(cls: Any) -> Any:
 def test_a_class_declares_a_struct(module: types.ModuleType) -> None:
     gbm = run(module, GBM)["GBM"]
     assert declaration(gbm).name == "demo::GBM"
-    assert issubclass(gbm, r8.Struct) and not hasattr(gbm, "n_trees")
+    assert issubclass(gbm, r8.Struct) and hasattr(gbm, "n_trees")
 
 
 @pytest.mark.parametrize(
@@ -215,7 +215,7 @@ def test_the_body_of_a_class_keeps_what_is_no_field(module: types.ModuleType) ->
 
 def test_a_second_run_of_a_class(module: types.ModuleType) -> None:
     first = run(module, GBM)["GBM"]
-    value = object.__new__(first)
+    value = first(learning_rate=0.1, weights=[])
     second = run(module, GBM)["GBM"]
     assert first is not second and declaration(first) == declaration(second)
     assert isinstance(value, second) and issubclass(first, second)
@@ -291,10 +291,9 @@ def test_a_namespace_belongs_to_the_package_that_declared_it_first(
 
 def test_what_is_not_built_says_so(module: types.ModuleType) -> None:
     run(module, GBM)
-    for code in ["GBM(learning_rate=0.1)", "class B(GBM, namespace='demo'): ..."]:
-        with pytest.raises(NotImplementedError) as e:
-            run(module, code)
-        assert getattr(e.value, "code", None) == "python_unbuilt"
+    with pytest.raises(NotImplementedError) as e:
+        run(module, "class B(GBM, namespace='demo'): ...")
+    assert getattr(e.value, "code", None) == "python_unbuilt"
 
 
 RULES = [

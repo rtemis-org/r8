@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use pyo3::create_exception;
 use pyo3::exceptions::{PyBufferError, PyIndexError, PyNotImplementedError, PyValueError};
 use pyo3::prelude::*;
+use pyo3::type_object::PyTypeInfo;
 use pyo3::types::{PyBytes, PyDict, PyList};
 use rtemis_r8::Error;
 use rtemis_r8::arguments;
@@ -35,10 +36,14 @@ use rtemis_r8::validate::{Change, Checked, Options, RuleCache, ValueError, check
 
 mod capture;
 mod declare;
+mod files;
+mod given;
 mod objects;
 mod operations;
 mod table;
+mod tables;
 mod types;
+mod value;
 mod view;
 
 use capture::{Node, Refused, capture};
@@ -64,6 +69,12 @@ fn coded(py: Python<'_>, e: PyErr, code: &str) -> PyErr {
         Ok(()) => e,
         Err(failed) => failed,
     }
+}
+
+/// `(code, message) -> exception`: an exception of the class `E` with the core's code and
+/// message.
+fn exception<E: PyTypeInfo>(py: Python<'_>, code: &str, message: String) -> PyErr {
+    coded(py, PyErr::from_type(py.get_type::<E>(), message), code)
 }
 
 /// `Error -> R8Error`: the refusal of an operation of the core, its code and its
@@ -134,24 +145,31 @@ fn unbuilt(py: Python<'_>, code: &str, message: String) -> PyErr {
     coded(py, PyNotImplementedError::new_err(message), code)
 }
 
-/// The refusal of a slice whose step is not 1.
-fn step_refusal() -> PyErr {
-    PyNotImplementedError::new_err("step")
-}
-
 /// Refuses `value`, the argument `name` of a call, unless it is a value of the
 /// argument type that the core declares under `key` ([`arguments::field_type()`]).
 fn argument(key: &str, name: &str, value: &Bound<'_, PyAny>) -> PyResult<()> {
-    let context = Context::of(Site::Argument, name);
-    let n = captured(value, &context)?;
-    let errors = arguments::check(key, name, PyView::new(&n), &NoLookup)
-        .map(|c| c.errors)
-        .unwrap_or_default();
-    if errors.is_empty() {
-        return Ok(());
+    match argument_problem(key, name, value)? {
+        None => Ok(()),
+        Some((code, text)) => Err(refusal(value.py(), &code, text)),
     }
-    let (code, text) = worded(&errors, &context);
-    Err(refusal(value.py(), &code, text))
+}
+
+/// `(key, name, value) -> (code, message)`: why [`argument()`] refuses `value`; `None`
+/// for a value of its type.
+fn argument_problem(
+    key: &str,
+    name: &str,
+    value: &Bound<'_, PyAny>,
+) -> PyResult<Option<(String, String)>> {
+    let context = Context::of(Site::Argument, name);
+    let errors = match capture(value) {
+        Err(Refused::Python(e)) => return Err(e),
+        Err(Refused::Form(f, path)) => vec![ValueError::of_form(f, path)],
+        Ok(n) => arguments::check(key, name, PyView::new(&n), &NoLookup)
+            .map(|c| c.errors)
+            .unwrap_or_default(),
+    };
+    Ok((!errors.is_empty()).then(|| worded(&errors, &context)))
 }
 
 /// The value of the option `name` that the text `value` names, by `parse`; the
@@ -558,9 +576,12 @@ fn read_r8d<'py>(
 mod _core {
     #[pymodule_export]
     use super::{
-        Column, Declarations, R8Error, Table, check_declarations, declare::Declaration,
-        declare::Field, declare::Rule, declare::declare_struct, declare::field,
-        declare::refuse_subclass, declare::rule, declare::struct_value, ir_same, math_library,
-        read_r8d, types::FieldType, types::field_type,
+        Column, Declarations, R8Error, Table, check_declarations, declare::ColumnCall,
+        declare::Declaration, declare::Field, declare::Rule, declare::annotated_class,
+        declare::column, declare::declare_struct, declare::declare_table, declare::field,
+        declare::refuse_subclass, declare::rule, files::content_hash, files::declaration_hash,
+        files::read, files::write, ir_same, math_library, read_r8d, tables::TableDeclaration,
+        tables::TableValue, types::FieldType, types::field_type, value::Member, value::Value,
+        value::hold_class, value::members,
     };
 }

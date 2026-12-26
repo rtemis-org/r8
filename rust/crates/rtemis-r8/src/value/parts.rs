@@ -58,6 +58,15 @@ impl OwnedList {
         &self.items
     }
 
+    /// `call -> sentence`: why a host's array of numbers does not hold the items, as
+    /// [`OwnedColumn::array()`] states it of a column. `call` is the host's call that
+    /// reads the items as a list, which the sentence names.
+    pub fn array_refusal(call: &str) -> String {
+        format!(
+            "The items must be numbers or true and false values to be read as an array, not vectors or values of a struct. `{call}` reads them as a list."
+        )
+    }
+
     pub(super) fn depth(&self) -> u32 {
         self.depth
     }

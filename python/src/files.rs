@@ -1,0 +1,215 @@
+//! `r8.read()` and `r8.write()`: the `.r8d` file of a value or a table, by the reader and the writer
+//! of the core.
+//!
+//! A path of no file, a file that a write would replace, and a refusal of the file system
+//! raise Python's own exceptions of files; a damaged file and one that this version does
+//! not read raise `DocumentError`.
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use pyo3::exceptions::{
+    PyFileExistsError, PyFileNotFoundError, PyIsADirectoryError, PyOSError, PyTypeError,
+    PyValueError,
+};
+use pyo3::prelude::*;
+use pyo3::sync::PyOnceLock;
+use pyo3::type_object::PyTypeInfo;
+use pyo3::types::{PyList, PyString, PyType};
+use rtemis_r8::diagnostic::facts::{EmptyPath, Takes, WrongKind};
+use rtemis_r8::diagnostic::problems::{Attempt, Context, NoObjects, Site, value_refusal};
+use rtemis_r8::diagnostic::python_text::FileException;
+use rtemis_r8::diagnostic::{Diagnostic, Object, Received};
+use rtemis_r8::file::write_message;
+use rtemis_r8::problem::PythonSyntax;
+use rtemis_r8::r8d::{FileRefused, R8dError, open_file, read_message};
+use rtemis_r8::table::owned::{Settings, TableError};
+use rtemis_r8::validate::ValueError;
+use rtemis_r8::value::{Cell, Refused};
+
+use crate::declare::{declaration_of, registry};
+use crate::tables::{TableValue, table_declaration_of, table_instance};
+use crate::types::received_of;
+use crate::value::{Value, invalid, object};
+use crate::{argument_problem, coded, exception};
+
+/// `record -> exception`: the refusal of the file `place`, of the class that the core
+/// states ([`FileException`]).
+fn refused(py: Python<'_>, d: &Diagnostic, place: &Path) -> PyErr {
+    static DOCUMENT: PyOnceLock<Py<PyType>> = PyOnceLock::new();
+    static OTHER: PyOnceLock<Py<PyType>> = PyOnceLock::new();
+    let (code, text) = (&*d.code, d.render(&PythonSyntax));
+    let own = |held: &'static PyOnceLock<Py<PyType>>, name| {
+        let class = held.import(py, "rtemis.r8._errors", name);
+        class.cloned()
+    };
+    let class = match FileException::of(d) {
+        FileException::NotFound if place.is_dir() => {
+            return exception::<PyIsADirectoryError>(py, code, text);
+        }
+        FileException::NotFound => return exception::<PyFileNotFoundError>(py, code, text),
+        FileException::Exists => return exception::<PyFileExistsError>(py, code, text),
+        FileException::System => return exception::<PyOSError>(py, code, text),
+        FileException::Document => own(&DOCUMENT, "DocumentError"),
+        FileException::Other => own(&OTHER, "Error"),
+    };
+    match class {
+        Ok(class) => coded(py, PyErr::from_type(class, text), code),
+        Err(failed) => failed,
+    }
+}
+
+/// `record -> exception`: the refusal of an argument, of the class `E`.
+fn declined<E: PyTypeInfo>(py: Python<'_>, d: &Diagnostic) -> PyErr {
+    exception::<E>(py, &d.code, d.render(&PythonSyntax))
+}
+
+/// `argument -> (path, label)`: the path that `x`, a `str` or an `os.PathLike`, names,
+/// with the user's home directory in place of `~`, and the path as the call gives it.
+fn path_of(x: &Bound<'_, PyAny>) -> PyResult<(PathBuf, String)> {
+    let py = x.py();
+    let os = py.import("os")?;
+    let text = os.call_method1("fspath", (x,)).ok();
+    let Some(text) = text.filter(|t| t.is_instance_of::<PyString>()) else {
+        let (code, text) = argument_problem("string", "file", x)?.unwrap_or_default();
+        return Err(exception::<PyTypeError>(py, &code, text));
+    };
+    let label: OsString = text.extract()?;
+    if label.is_empty() {
+        let d = Diagnostic::refusal(
+            &EmptyPath {
+                argument: "file".to_string(),
+                received: received_of(&text),
+            },
+            &PythonSyntax,
+        );
+        return Err(declined::<PyValueError>(py, &d));
+    }
+    let place = os.getattr("path")?.call_method1("expanduser", (text,))?;
+    Ok((place.extract()?, label.to_string_lossy().into_owned()))
+}
+
+/// Gives the message `d` of a read or a write to the logger `rtemis.r8`, or prints it
+/// where the application has set no handler.
+fn report(py: Python<'_>, d: &Diagnostic) -> PyResult<()> {
+    let messages = py.import("rtemis.r8._messages")?;
+    let run = messages.call_method0("run_that_prints")?;
+    let changes = PyList::empty(py);
+    messages.call_method1("report", (d.render(&PythonSyntax), changes, !run.is_none()))?;
+    Ok(())
+}
+
+/// Writes `x`, a value of a struct or a table, with its declaration as the `.r8d` file `file`.
+#[pyfunction]
+pub fn write(
+    x: &Bound<'_, PyAny>,
+    file: &Bound<'_, PyAny>,
+    overwrite: &Bound<'_, PyAny>,
+) -> PyResult<()> {
+    let py = x.py();
+    let (value, table) = (x.cast::<Value>().ok(), x.cast::<TableValue>().ok());
+    if value.is_none() && table.is_none() {
+        let refused = WrongKind {
+            argument: "x".to_string(),
+            takes: Takes::Value,
+            received: received_of(x),
+        };
+        return Err(declined::<PyTypeError>(py, &refused.record(&PythonSyntax)));
+    }
+    if let Some((code, text)) = argument_problem("flag", "overwrite", overwrite)? {
+        return Err(exception::<PyTypeError>(py, &code, text));
+    }
+    let overwrite = overwrite.is_truthy()?;
+    let (place, label) = path_of(file)?;
+    let value = value.map(|x| &x.get().0);
+    let table = table.map(|x| &x.get().0);
+    let written = py.detach(|| match (value, table) {
+        (Some(x), _) => x.write_file(&place, overwrite),
+        (_, Some(x)) => x.write_file(&place, overwrite),
+        _ => unreachable!(),
+    });
+    let bytes = written.map_err(|e| refused(py, &e.diagnostic(&PythonSyntax), &place))?;
+    let what = Received {
+        class: value.map(|x| x.value_type().name().to_string()),
+        rows: table.map(|x| x.rows() as u64),
+        columns: table.map(|x| x.columns().len() as u64),
+        ..Received::of(match table {
+            Some(_) => Object::Table,
+            None => Object::Value,
+        })
+    };
+    let message = write_message(&label, &what, "r8d", bytes, None, &PythonSyntax);
+    report(py, &message)
+}
+
+/// The value or the table that the `.r8d` file `file` holds.
+#[pyfunction]
+pub fn read<'py>(file: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    let (py, start) = (file.py(), Instant::now());
+    let (place, label) = path_of(file)?;
+    let damaged = |error: &R8dError| {
+        let d = FileRefused::at(error, &label).record(&PythonSyntax);
+        refused(py, &d, &place)
+    };
+    let docs = &*registry().snapshot();
+    let outside = |errors: &[ValueError]| {
+        let mut context = Context::of(Site::File, &label);
+        context.attempt = Attempt::Read;
+        let (code, text) = value_refusal(errors, &context, &NoObjects, docs, &PythonSyntax);
+        invalid(py, &code, text, errors)
+    };
+    let read = py.detach(|| {
+        let mut reader = open_file(&place).map_err(|e| Refused::Failed(e.into()))?;
+        Cell::from_file(&mut reader, docs)
+    });
+    let (cell, notes) = read.map_err(|r| match r {
+        Refused::Failed(e) => match e.why() {
+            TableError::File(why) => damaged(why),
+            TableError::Invalid(errors) => outside(errors),
+            _ => refused(py, &e.diagnostic(&PythonSyntax), &place),
+        },
+        Refused::Invalid(errors) => outside(&errors),
+    })?;
+    let (made, name, shape, lines) = match &cell {
+        Cell::Table(x) => {
+            let shape = (x.rows() as u64, x.columns().len() as u64);
+            let name = (!x.table_type().is_raven()).then(|| x.type_name().to_string());
+            let lines = x.declaration_lines(docs, &PythonSyntax);
+            (table_instance(py, (**x).clone())?, name, Some(shape), lines)
+        }
+        Cell::Value(x) => {
+            let name = Some(x.value_type().name().to_string());
+            let lines = x.declaration_lines(docs, &PythonSyntax);
+            (object(py, &cell)?, name, None, lines)
+        }
+        _ => unreachable!(),
+    };
+    let (name, seconds) = (name.as_deref(), start.elapsed().as_secs_f64());
+    let message = read_message(&label, name, None, shape, None, seconds, &lines);
+    report(py, &message)?;
+    for d in notes.diagnostics(&PythonSyntax) {
+        report(py, &d)?;
+    }
+    Ok(made)
+}
+
+/// The content hash of the value or the table `x`, `sha256:<hex>`, which every host gives
+/// an equal value; `None` for another object. The tests compare the hosts by it.
+#[pyfunction]
+pub fn content_hash(x: &Bound<'_, PyAny>) -> Option<String> {
+    let settings = Settings::default();
+    if let Ok(x) = x.cast::<TableValue>() {
+        return Some(x.get().0.content_hash(&settings));
+    }
+    let x = x.cast::<Value>().ok()?;
+    Some(x.get().0.content_hash(&settings))
+}
+
+/// The declaration hash of the class `x`, `sha256:<hex>`; `None` for another object.
+#[pyfunction]
+pub fn declaration_hash(x: &Bound<'_, PyAny>) -> Option<String> {
+    let own = declaration_of(x).map(|d| d.get().ty.hash());
+    let table = || table_declaration_of(x).map(|d| d.get().hash());
+    own.or_else(table).map(|h| h.to_string())
+}

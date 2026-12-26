@@ -1759,7 +1759,7 @@ fn not_asked_refusal<S: AsRef<str>>(
         NotAsked::Kind => WrongKind {
             argument: argument.to_string(),
             takes: match part {
-                IndexPart::Row => Takes::RowIndex,
+                IndexPart::Row | IndexPart::Item => Takes::RowIndex,
                 IndexPart::Column => Takes::ColumnIndex,
             },
             received: received_of(index),

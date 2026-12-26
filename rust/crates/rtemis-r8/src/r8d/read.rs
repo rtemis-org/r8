@@ -218,7 +218,7 @@ impl<S: Read + Seek> Reader<S> {
 /// Opens the `.r8d` file at `path` ([`Reader::open`]).
 pub fn open_file(path: &Path) -> Result<Reader<impl Read + Seek + use<>>, R8dError> {
     if !path.is_file() {
-        return Err(R8dError::NotFile);
+        return Err(R8dError::NotFile(path.is_dir()));
     }
     Reader::open(Ahead::new(File::open(path)?))
 }

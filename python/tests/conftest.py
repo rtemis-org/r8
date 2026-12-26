@@ -1,14 +1,12 @@
 """The check of the exceptions that R8's module raises during the tests.
 
 The Rust core words every refusal: an exception that a function or a method of
-`rtemis.r8._core` raises is an `R8Error`, an `r8.Error`, or a
-`NotImplementedError` whose `code` is the core's code of the refusal, and whose text
-the core words. Python's monitoring of execution
+`rtemis.r8._core` raises has the core's code of the refusal as its `code`, and a text
+that the core words. Python's monitoring of execution
 (`sys.monitoring`) watches each call of the module's functions, its type
 `Declarations`, and its methods, and the exception that such a call raises in
 the frame that made it; an exception that Python code raised inside the call,
-such as an export's `__buffer__()`, passes. An exception of another class, or
-without a code, is recorded once for each function, class, and message, the
+such as an export's `__buffer__()`, passes. An exception without a code is recorded once for each function, class, and message, the
 numbers and the quoted names of its first line written `N`, `"x"`, and
 `` `x` ``, with its test. The session fails at its end with each one that
 `conditions-without-code.tsv` does not list. The list only shrinks
@@ -30,9 +28,6 @@ from typing import Any
 
 import pytest
 
-from rtemis.r8 import Error, _core
-
-CODED = (_core.R8Error, Error, NotImplementedError)
 MODULE = "rtemis.r8._core"
 LISTED = Path(__file__).with_name("conditions-without-code.tsv")
 CODE = re.compile(r"[a-z][a-z0-9_]*")
@@ -101,9 +96,7 @@ def on_raise(code, offset, exception):
         if tb.tb_frame.f_code is not code:
             return
         tb = tb.tb_next
-    if isinstance(exception, CODED) and CODE.fullmatch(
-        str(getattr(exception, "code", ""))
-    ):
+    if CODE.fullmatch(str(getattr(exception, "code", ""))):
         return
     key = f"{name}\t{type(exception).__name__}\t{pattern(str(exception))}"
     found.setdefault(key, test["id"])

@@ -89,7 +89,7 @@ The descriptor `typed.csv.r8h` (the column types that an earlier write wrote) is
               remove `typed.csv.r8h`
 "typed.csv"
 r8> read_table("lab.csv")
-`lab.csv` is not a file. [file_missing]
+There is no file `lab.csv`. [file_missing]
     read_table("lab.csv")
                ^^^^^^^^^
   Suggestion: write `"labs.csv"`, the nearest name of a file there
@@ -353,11 +353,11 @@ r8> means |> drop(["site", "mean_crp", "n"]) |> write_table("means.csv", overwri
     Expected: a table of one column or more
     Received: a raven of 3 rows and 0 columns
 r8> read_table("labs.csv", descriptor = "sites.csv.r8h")
-`sites.csv.r8h` is not a file. [file_missing]
+There is no file `sites.csv.r8h`. [file_missing]
     read_table("labs.csv", descriptor = "sites.csv.r8h")
                                         ^^^^^^^^^^^^^^^
 r8> read_table("labs.csv", descriptor = "lab.csv")
-`lab.csv` is not a file. [file_missing]
+There is no file `lab.csv`. [file_missing]
     read_table("labs.csv", descriptor = "lab.csv")
                                         ^^^^^^^^^
 r8> read_table(@fil)

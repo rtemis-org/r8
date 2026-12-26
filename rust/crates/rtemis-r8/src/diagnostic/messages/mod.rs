@@ -23,7 +23,7 @@ use std::fmt;
 
 use super::tables::{Check, Internal};
 use super::{Diagnostic, Kind, Received, Severity, Suggestion, catalog, one_line};
-use crate::diagnostic::call::{CallExpr, variable};
+use crate::diagnostic::call::CallExpr;
 use crate::problem::Syntax;
 
 pub mod api;
@@ -272,10 +272,9 @@ pub(crate) fn string_literal(s: &dyn Syntax, text: &str) -> String {
     s.lit(&crate::problem::Lit::Str(text.to_string()))
 }
 
-/// The argument `name = value` of an example, outside its call: `name` as the
-/// host writes a name of its code, and `value` as it writes a call.
+/// The argument `name = value` of an example ([`Syntax::argument()`]).
 pub(crate) fn named_argument(s: &dyn Syntax, name: &str, value: &CallExpr) -> String {
-    format!("{} = {}", s.call(&variable(name)), s.call(value))
+    s.argument(name, value)
 }
 
 /// A fact that a host does not give as its message declares it.
@@ -1109,8 +1108,9 @@ mod tests {
     }
 
     /// No text of a fact begins a line of a message, but the text of a
-    /// package's own error. The messages of `refused` read a value of a list
-    /// or the IR of an expression, where any other text is refused.
+    /// package's own error. The messages of `refused` read a value of a list,
+    /// a kind of class, or the IR of an expression, where any other text is
+    /// refused.
     #[test]
     fn a_line_break_in_a_fact_begins_no_line() {
         let (mut forged, mut refused) = (Vec::new(), 0);
@@ -1122,7 +1122,7 @@ mod tests {
             }
         }
         forged.sort_unstable();
-        assert_eq!((forged, refused), (PACKAGE_TEXTS.to_vec(), 18));
+        assert_eq!((forged, refused), (PACKAGE_TEXTS.to_vec(), 23));
         assert_eq!(Neutral.name("a\nb"), r"`a\nb`");
         assert_eq!(crate::problem::r::r_name("a\u{1}\n`\\"), r"`a\001\n\`\\`");
     }
@@ -1139,7 +1139,7 @@ mod tests {
                 "`{key}` is not a record of the catalog"
             );
         }
-        assert_eq!(seen.len(), 302);
+        assert_eq!(seen.len(), 309);
     }
 
     /// A document's unregistered types are worded by namespace, each in one

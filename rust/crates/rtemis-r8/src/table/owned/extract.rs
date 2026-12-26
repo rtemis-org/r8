@@ -353,6 +353,21 @@ pub(super) fn check_unique(cells: &[OwnedColumn], unique: &[&ColumnDef]) -> Resu
     }
 }
 
+impl OwnedColumn {
+    /// `(column, rows) -> column`: the cells at `rows`, positions from 0, in that order,
+    /// or the refusal of their memory.
+    ///
+    /// # Panics
+    ///
+    /// Panics where a position lies outside the column.
+    pub fn take(&self, rows: &[u32]) -> Result<OwnedColumn, Error> {
+        let n = self.len();
+        assert!(rows.iter().all(|&i| (i as usize) < n), "a position");
+        let mut taken = taken(std::iter::once(self), rows, 1)?;
+        Ok(taken.pop().expect("one column"))
+    }
+}
+
 /// The cells of `columns` at `rows`, each a row of them, on `threads` threads. The
 /// setting `memory_limit` covers no extract, so the refusal is the allocator's.
 pub(super) fn taken<'a>(

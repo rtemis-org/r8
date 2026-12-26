@@ -28,6 +28,10 @@ use rtemis_r8::canonical::days_from_civil;
 use rtemis_r8::problem::{Held, Segment, ValueForm, ValueKind};
 use rtemis_r8::rules::Shown;
 use rtemis_r8::validate::MAX_NESTING;
+use rtemis_r8::value::Cell;
+
+use crate::table::Column;
+use crate::value::Value;
 
 /// The zone of an aware `datetime`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,6 +78,9 @@ pub enum Node {
     Array(Array),
     /// A `str` that holds a lone surrogate, which has no UTF-8 text.
     Surrogate,
+    /// A value of a struct or a vector that the core holds, shared
+    /// ([`capture_held()`]).
+    Held(Cell),
     /// Another object, by the name of its class.
     Other(String),
 }
@@ -217,7 +224,13 @@ const DAY: i64 = 86_400_000_000;
 
 /// The tree of the value `x`.
 pub fn capture(x: &Bound<'_, PyAny>) -> Result<Node, Refused> {
-    node(x, 0)
+    node(x, 0, false)
+}
+
+/// [`capture()`], where a value of a struct and a `Vec` are nodes of their own
+/// ([`Node::Held`]), which [`crate::given::Arg`] reads.
+pub fn capture_held(x: &Bound<'_, PyAny>) -> Result<Node, Refused> {
+    node(x, 0, true)
 }
 
 /// Why a value is not captured: an exception that Python raised, or the
@@ -247,7 +260,7 @@ impl Refused {
     }
 }
 
-fn node(x: &Bound<'_, PyAny>, depth: u32) -> Result<Node, Refused> {
+fn node(x: &Bound<'_, PyAny>, depth: u32, held: bool) -> Result<Node, Refused> {
     // The validator refuses a value that nests deeper than `MAX_NESTING`
     // (`too_deep`); a container in itself, which has no depth, ends here.
     if depth > 2 * MAX_NESTING {
@@ -288,7 +301,7 @@ fn node(x: &Bound<'_, PyAny>, depth: u32) -> Result<Node, Refused> {
         return Ok(Node::Bytes(b.clone().into()));
     }
     let item = |(i, x): (usize, Bound<'_, PyAny>)| {
-        node(&x, depth + 1).map_err(|r| r.under(|| Segment::Element(i as u64, Held::Boxed)))
+        node(&x, depth + 1, held).map_err(|r| r.under(|| Segment::Element(i as u64, Held::Boxed)))
     };
     if let Ok(l) = x.cast::<PyList>() {
         return l
@@ -319,17 +332,28 @@ fn node(x: &Bound<'_, PyAny>, depth: u32) -> Result<Node, Refused> {
                     return Err(Refused::Form(f, Vec::new()));
                 };
                 let k = PyBackedStr::try_from(k.clone())?;
-                let v = node(&v, depth + 1)
+                let v = node(&v, depth + 1, held)
                     .map_err(|r| r.under(|| Segment::Key(k.to_string(), Some(i as u64))))?;
                 Ok((k, v))
             })
             .collect::<Result<_, _>>()
             .map(Node::Dict);
     }
+    if held && let Some(cell) = held_cell(x) {
+        return Ok(Node::Held(cell));
+    }
     if let Some(n) = array(x, depth)? {
         return Ok(n);
     }
     Ok(Node::Other(x.get_type().name()?.to_string()))
+}
+
+/// The cell of an object that shares what the core holds.
+fn held_cell(x: &Bound<'_, PyAny>) -> Option<Cell> {
+    if let Ok(v) = x.cast::<Value>() {
+        return Some(Cell::Value(v.get().0.clone()));
+    }
+    x.cast::<Column>().ok()?.get().items.cell()
 }
 
 /// The number `x`, whose `NaN` is the one `NaN` that is no missing value.
@@ -392,6 +416,13 @@ fn array(x: &Bound<'_, PyAny>, depth: u32) -> Result<Option<Node>, Refused> {
         }
         Err(e) => return Err(e.into()),
     };
+    // A number of `numpy`, such as an item of an array, is one value.
+    if view.getattr("ndim")?.extract::<usize>()? == 0 {
+        return match x.getattr_opt("item")? {
+            Some(item) => node(&item.call0()?, depth + 1, false).map(Some),
+            None => Ok(None),
+        };
+    }
     let b = PyUntypedBuffer::get(&view)?;
     let shape = b.shape().to_vec();
     let len = b.item_count();
@@ -486,7 +517,7 @@ fn masked(x: &Bound<'_, PyAny>, depth: u32) -> Result<Option<Node>, Refused> {
     } else {
         x.getattr("data")?
     };
-    node(&cells, depth + 1).map(Some)
+    node(&cells, depth + 1, false).map(Some)
 }
 
 /// The order of bytes that a format states, as that of an array of `numpy` in

@@ -1,13 +1,57 @@
 //! The messages of the class statement by which Python declares a struct
-//! (`class GBM(r8.Struct, namespace="demo")`): the annotation of a field, its type,
-//! and the header of the class.
+//! (`class GBM(r8.Struct, namespace="demo")`) or a table type (`r8.Table`): the
+//! annotation of a field or a column, its type, and the header of the class; and those
+//! of the class's calls and of its values.
 
-use super::{ReceivedClause, Requirement, messages};
+use super::{Fact, FactError, FactProblem, FactSource, ReceivedClause, Requirement, messages};
 use crate::diagnostic::call::type_text;
 use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion, one_line};
 use crate::ir::FieldType;
 use crate::problem::Syntax;
 use crate::rules::ParseFault;
+
+/// What a class statement declares, the fact `of`: `"struct"` or `"table"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Declares {
+    /// A struct, a class of `r8.Struct`, whose annotations are its fields.
+    Struct,
+    /// A table type, a class of `r8.Table`, whose annotations are its columns.
+    Table,
+}
+
+impl Declares {
+    /// The class's base.
+    fn base(self) -> &'static str {
+        match self {
+            Declares::Struct => "r8.Struct",
+            Declares::Table => "r8.Table",
+        }
+    }
+    /// The word for what an annotation declares.
+    fn member(self) -> &'static str {
+        match self {
+            Declares::Struct => "field",
+            Declares::Table => "column",
+        }
+    }
+    /// The word for what the class declares.
+    fn kind(self) -> &'static str {
+        match self {
+            Declares::Struct => "struct",
+            Declares::Table => "table type",
+        }
+    }
+}
+
+impl Fact for Declares {
+    fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
+        match src.string(name)?.as_str() {
+            "struct" => Ok(Declares::Struct),
+            "table" => Ok(Declares::Table),
+            _ => Err(FactError::new(src.key(), name, FactProblem::Unknown)),
+        }
+    }
+}
 
 messages! {
     /// The annotation of a field differs from the Python type as which its R8 type
@@ -29,7 +73,7 @@ messages! {
         .with_clause(ReceivedClause::Words(format!("`{given}`")))
     };
 
-    /// A field has a type and no annotation.
+    /// A field or a column has a type and no annotation.
     FieldAnnotationMissing = "field_annotation_missing" {
         /// The field's name.
         name: String,
@@ -37,19 +81,22 @@ messages! {
         expected: String,
         /// The code of the type.
         code: String,
-        /// The field is given by `r8.field()`, which states more than the type.
-        of_field: bool,
+        /// The call is `r8.field()` or `r8.column()`, which states more than the type.
+        more: bool,
+        /// What the class declares.
+        of: Declares,
     }
-    |m, s| format!("The field {} must have an annotation.", s.name(&m.name)),
+    |m, s| format!("The {} {} must have an annotation.", m.of.member(), s.name(&m.name)),
     suggests [{
-        let value = match m.of_field {
-            true => format!("r8.field({}, ...)", m.code),
-            false => m.code.clone(),
+        let value = match (m.more, m.of) {
+            (false, Declares::Struct) => m.code.clone(),
+            (false, Declares::Table) => format!("r8.column({})", m.code),
+            (true, of) => format!("r8.{}({}, ...)", of.member(), m.code),
         };
         format!("write `{}: {} = {value}`", m.name, shown(&m.expected, "").0)
     }];
 
-    /// A field has an annotation, or a default, and no R8 type.
+    /// A field or a column has an annotation, or a value, and no R8 type.
     FieldTypeMissing = "field_type_missing" {
         /// The field's name.
         name: String,
@@ -57,9 +104,24 @@ messages! {
         given: String,
         /// The code of the value given in place of a type, where it is short.
         value: Option<String>,
+        /// What the class declares.
+        of: Declares,
     }
-    |m, s| format!("The field {} must state its R8 type after `=`.", s.name(&m.name)),
-    suggests [{
+    |m, s| format!(
+        "The {} {} must state its R8 type after `=`.",
+        m.of.member(), s.name(&m.name)
+    ),
+    suggests [if m.of == Declares::Table {
+        let cell = m.given.strip_prefix("r8.Vec[").and_then(|t| t.strip_suffix(']'));
+        let cell = cell.unwrap_or(&m.given);
+        match type_of_annotation(cell) {
+            Some(ty) => format!("write `{}: r8.Vec[{cell}] = r8.column({ty})`", m.name),
+            None => format!(
+                "write a call such as `{}: r8.Vec[int] = r8.column(r8.type_integer())`",
+                m.name
+            ),
+        }
+    } else {
         let ty = type_of_annotation(&m.given);
         match (&m.value, ty) {
             (Some(v), Some(ty)) => format!("write `{}: {} = r8.field({ty}, default={v})`", m.name, m.given),
@@ -85,12 +147,17 @@ messages! {
     ClassNamespaceMissing = "class_namespace_missing" {
         /// The class's name.
         name: String,
+        /// What the class declares.
+        of: Declares,
     }
     |m, s| format!(
-        "The class `{}` must state its namespace, because its module belongs to no package that gives one.",
+        "The class `{0}` must state its namespace, the first part of the type's name, as in `demo::{0}`. A class of a package takes the namespace that the package states.",
         m.name
     ),
-    suggests [format!("write `class {}(r8.Struct, namespace=\"demo\")`, with a name of your choice", m.name)];
+    suggests [format!(
+        "write `class {}({}, namespace=\"demo\")`, with a namespace of your choice",
+        m.name, m.of.base()
+    )];
 
     /// The rules of a class are of another kind.
     ClassRules = "class_rules" {
@@ -104,6 +171,106 @@ messages! {
             ..Requirement::must_be(s, "", "a rule of `r8.rule()`")
         },
     };
+
+    /// An annotation holds a class whose name a later class declares with other fields.
+    ClassOutdated = "class_outdated" {
+        /// The qualified name of both.
+        name: String,
+    }
+    |m, _s| format!(
+        "The annotation must use the latest class `{}`, not the class of an earlier class statement of that name.",
+        m.name
+    ),
+    suggests ["use the class that the last statement made, or give one of the two classes another name".to_string()];
+
+    /// `r8.Struct` or `r8.Table` is called, which declares nothing.
+    ClassUndeclared = "class_undeclared" {
+        /// What a class of it declares.
+        of: Declares,
+    }
+    |m, _s| format!("`{}` must be the base of a class, which is then called.", m.of.base()),
+    suggests [format!(
+        "write `class A({}, namespace=\"demo\")` with its {}s, and call `A(...)`",
+        m.of.base(), m.of.member()
+    )];
+
+    /// A column of a table is read as an attribute.
+    ColumnAttribute = "column_attribute" {
+        /// The column's name.
+        name: String,
+    }
+    |m, _s| format!(
+        "The column `{0}` must be read by its name in brackets, not as the attribute `.{0}`.",
+        m.name
+    ),
+    suggests [format!("write `x[\"{}\"]`", m.name)];
+
+    /// A class is called with values that no name gives to a field.
+    FieldsUnnamed = "fields_unnamed" {
+        /// The class's name.
+        name: String,
+        /// The names of the class's fields or columns, as the call writes them.
+        fields: Vec<String>,
+        /// What the class declares.
+        of: Declares,
+    }
+    |m, _s| format!("The {}s of `{}` must be given by name.", m.of.member(), m.name),
+    suggests [{
+        let mut shown: Vec<String> = m.fields.iter().take(3).map(|f| format!("{f}=...")).collect();
+        if m.fields.len() > shown.len() {
+            shown.push("...".to_string());
+        }
+        format!("write `{}({})`", m.name, shown.join(", "))
+    }];
+
+    /// A field of a value is assigned or deleted.
+    ValueImmutable = "value_immutable" {
+        /// The class's name.
+        name: String,
+        /// The field, as Python writes its attribute.
+        field: String,
+        /// The field is deleted, not assigned.
+        deleted: bool,
+    }
+    |m, _s| format!(
+        "The field `{}` of a value of `{}` cannot be {}.",
+        m.field, m.name, if m.deleted { "deleted" } else { "assigned" }
+    ),
+    suggests [format!("make a changed copy: `copy.replace(x, {}=...)`", m.field)];
+
+    /// A `Vec` is compared by `==` with a list, a tuple, an array, or a number.
+    VecEquality = "vec_equality" {
+        /// The class of the other object.
+        class: String,
+        /// The other object is an array or a number, not a list or a tuple.
+        array: bool,
+    }
+    |m, _s| format!("`==` must compare a `Vec` with a `Vec`, not with an object of the class `{}`.", m.class),
+    suggests [match m.array {
+        true => "compare an array item by item: `np.asarray(x) == ...`".to_string(),
+        false => format!("compare one class: `{}(x) == ...`", m.class),
+    }];
+
+    /// An operator is applied to a `Vec`.
+    VecOperator = "vec_operator" {
+        /// The operator.
+        operator: String,
+        /// The `Vec` stands on the right of the operator.
+        right: bool,
+        /// The items are numbers, which an array holds.
+        numbers: bool,
+    }
+    |m, _s| format!("The operator `{}` does not apply to a `Vec`.", m.operator),
+    suggests [{
+        let (make, noun) = match m.numbers {
+            true => ("np.asarray(x)", "an array"),
+            false => ("list(x)", "a list"),
+        };
+        match m.right {
+            true => format!("compute with {noun}: `... {} {make}`", m.operator),
+            false => format!("compute with {noun}: `{make} {} ...`", m.operator),
+        }
+    }];
 }
 
 /// Two annotations as a message shows them: each class of R8 by its name, and by its
@@ -162,24 +329,60 @@ pub fn rule_text(argument: &str, text: &str, fault: &ParseFault, s: &dyn Syntax)
 /// A part of the class statement that Python's binding does not build.
 #[derive(Debug, Clone, Copy)]
 pub enum Unbuilt<'a> {
-    /// The field `name` of the type `ty`, a valid type whose values have no Python
-    /// type yet.
+    /// The field or the column `name` of the type `ty`, a valid type whose values have no
+    /// Python type yet.
     Field {
-        /// The field's name.
+        /// Its name.
         name: &'a str,
         /// Its type.
         ty: &'a FieldType,
+        /// What the class declares.
+        of: Declares,
     },
-    /// The class `name`, a subclass of the declared struct `parent`.
+    /// The table type `name` as the type of a field.
+    TableField {
+        /// Its qualified name.
+        name: &'a str,
+    },
+    /// The class `name`, a subclass of the declared class `parent`.
     Subclass {
         /// The class's name.
         name: &'a str,
-        /// The struct's name.
+        /// The name of the declared class.
         parent: &'a str,
+        /// What the class declares.
+        of: Declares,
     },
-    /// A value of the class `name`.
-    Value {
-        /// The class's name.
+    /// The content of the field or the column `name`, which is `sensitive`.
+    Sensitive {
+        /// Its name.
+        name: &'a str,
+        /// What its class declares.
+        of: Declares,
+    },
+    /// The field or the column `name` of a value read from a file, of the type `ty`, whose
+    /// values have no Python type yet.
+    Read {
+        /// Its name.
+        name: &'a str,
+        /// Its type.
+        ty: &'a FieldType,
+        /// What its class declares.
+        of: Declares,
+    },
+    /// The missing value of the field `name`.
+    MissingField {
+        /// The field's name.
+        name: &'a str,
+    },
+    /// The missing item of a vector at `index`, from 0.
+    MissingItem {
+        /// The position.
+        index: usize,
+    },
+    /// A value of the enum `name`.
+    Enum {
+        /// The enum's qualified name.
         name: &'a str,
     },
     /// The value `@name` in the text of a rule.
@@ -192,26 +395,72 @@ pub enum Unbuilt<'a> {
 /// `(part, syntax) -> record`: the refusal `python_unbuilt` of a part of the class
 /// statement.
 pub fn unbuilt(part: Unbuilt<'_>, s: &dyn Syntax) -> Diagnostic {
+    let in_r = || Some("read the value in R until then".to_string());
     let (text, instead) = match part {
-        Unbuilt::Field { name, ty } => (
+        Unbuilt::Field { name, ty, of } => (
             format!(
-                "The field {} is of the type `{}`, whose values Python does not build yet.",
+                "The {} {} is of the type `{}`, whose values Python does not build yet.",
+                of.member(),
                 s.name(name),
                 type_text(ty, s)
             ),
-            Some("declare the struct in R, or leave the field out until then".to_string()),
-        ),
-        Unbuilt::Subclass { name, parent } => (
-            format!(
-                "The class `{name}` extends the struct `{parent}`, which Python does not build yet."
-            ),
             Some(format!(
-                "write `class {name}(r8.Struct)` with each of its fields"
+                "declare the {} in R, or leave the {} out until then",
+                of.kind(),
+                of.member()
             )),
         ),
-        Unbuilt::Value { name } => (
-            format!("Python does not build values of the class `{name}` yet."),
-            Some("build the value in R until then".to_string()),
+        Unbuilt::TableField { name } => (
+            format!("A field cannot hold a table of `{name}` yet in Python."),
+            Some("declare the struct in R, or leave the field out until then".to_string()),
+        ),
+        Unbuilt::Subclass { name, parent, of } => (
+            format!(
+                "The class `{name}` extends the {} `{parent}`, which Python does not build yet.",
+                of.kind()
+            ),
+            Some(format!(
+                "write `class {name}({})` with each of its {}s",
+                of.base(),
+                of.member()
+            )),
+        ),
+        Unbuilt::Sensitive { name, of } => (
+            format!(
+                "The {member} {} is declared with `sensitive=True`, which withholds its content, and Python does not read such a {member} yet.",
+                s.name(name),
+                member = of.member()
+            ),
+            Some(format!(
+                "read it in R, or declare the {} without `sensitive=True` where prints may show its content",
+                of.member()
+            )),
+        ),
+        Unbuilt::Read { name, ty, of } => (
+            format!(
+                "The {} {} is of the type `{}`, whose values Python does not build yet.",
+                of.member(),
+                s.name(name),
+                type_text(ty, s)
+            ),
+            in_r(),
+        ),
+        Unbuilt::MissingField { name } => (
+            format!(
+                "The field {} holds a missing value, which Python does not build yet.",
+                s.name(name)
+            ),
+            in_r(),
+        ),
+        Unbuilt::MissingItem { index } => (
+            format!(
+                "The item at index {index} is a missing value, which Python does not build yet."
+            ),
+            in_r(),
+        ),
+        Unbuilt::Enum { name } => (
+            format!("The value is of the enum `{name}`, which Python does not build yet."),
+            in_r(),
         ),
         Unbuilt::Outside { name } => (
             format!(

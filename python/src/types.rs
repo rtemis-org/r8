@@ -25,6 +25,7 @@ use rtemis_r8::validate::{ErrorList, ValueError};
 
 use crate::capture::{Node, Refused, capture};
 use crate::declare::declaration_of;
+use crate::tables::refuse_table_field;
 use crate::view::PyView;
 use crate::{coded, unbuilt, worded};
 
@@ -84,7 +85,7 @@ fn key(function: &str, argument: &str) -> Option<&'static str> {
         (_, "min_length" | "max_length" | "nrow" | "ncol") => "length",
         (_, "dim") => "lengths",
         (_, "levels") => "levels",
-        (_, "pattern" | "zone" | "invariant" | "when" | "id") => "string",
+        (_, "name" | "pattern" | "zone" | "invariant" | "when" | "id") => "string",
         (_, "description" | "unit" | "namespace") => "string",
         (_, "version") => "count",
         (_, "type" | "keys" | "default" | "rules") => return None,
@@ -370,6 +371,9 @@ pub fn field_type(
     arguments: &Bound<'_, PyDict>,
 ) -> PyResult<FieldType> {
     let x = arguments_of(py, function, arguments)?;
+    if let Some(t) = arguments.get_item("type")? {
+        refuse_table_field(&t)?;
+    }
     let ty = built(function, arguments, &x).map_err(|e| {
         let d = build_refusal(&e, function, &Given(arguments), &PythonSyntax);
         let text = d.render(&PythonSyntax);

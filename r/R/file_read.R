@@ -523,7 +523,11 @@ find_descriptor <- function(file, place, opened) {
   r8h <- path.expand(place[["path"]])
   if (!file.exists(r8h) || dir.exists(r8h)) {
     if (place[["named"]]) {
-      io_fail("file_missing", file = place[["path"]])
+      io_fail(
+        "file_missing",
+        file = place[["path"]],
+        directory = dir.exists(r8h)
+      )
     }
     return(NULL)
   }
@@ -1087,7 +1091,7 @@ read_file <- function(
   )
   path <- path.expand(file)
   if (!file.exists(path) || dir.exists(path)) {
-    io_fail("file_missing", file = file)
+    io_fail("file_missing", file = file, directory = dir.exists(path))
   }
   res <- if (identical(form[["format"]], "parquet")) {
     read_parquet(
