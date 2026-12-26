@@ -75,7 +75,12 @@ export class Table {
     return (await this.#asks.columns(this, { first, count })).columns;
   }
 
-  /** `count` rows and columns from the first ones, as `drawDocument()` draws them. */
+  /**
+   * `count` rows and columns from the first ones, as `drawDocument()` draws them. A page of the
+   * result of `filter()` states no count of missing cells (`missing` is `null`) and no plot,
+   * which read whole columns. `summarize()` with `na_count` counts the missing cells of the
+   * columns that it names.
+   */
   page(rows: Part, columns: Part): Promise<TableDocument> {
     return this.#asks.page(this, rows, columns);
   }
