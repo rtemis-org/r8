@@ -86,7 +86,7 @@ function table(t: TableDocument, options: ViewOptions): Child[] {
   const cells = t.page.find((c) => c.cells)?.cells;
   const count = cells?.length ?? Math.max(0, Math.min(rows, t.rows - t.first_row));
   const body = Array.from({ length: count }, (_, i) => {
-    const number = element("th", "r8-row", `${t.first_number + t.first_row + i}`);
+    const number = element("th", "r8-row", `${t.first_number + i}`);
     number.setAttribute("scope", "row");
     return element("tr", "", number, ...t.page.map((c) => cell(c, i)));
   });
