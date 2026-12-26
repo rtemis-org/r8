@@ -546,6 +546,18 @@ fn a_typed_line_has_its_type_at_its_right_end() {
     assert_eq!(type_in(&screen_after(&mut screen, ":values")), None);
 }
 
+/// A file that the line names gives its columns before the line runs.
+#[test]
+fn a_typed_file_has_its_columns() {
+    let files = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions/files");
+    let mut screen = edited_in(files.as_ref());
+    screen_after(&mut screen, "read_table(\"labs.csv\"");
+    // A read that takes longer than a key waits is drawn at the next one.
+    let found = [")", " ", " "].map(|key| type_in(&screen_after(&mut screen, key)));
+    let of = Some("table, ? rows × 5 columns".to_string());
+    assert!(found.contains(&of), "{found:?}");
+}
+
 /// What the terminal draws after `keys`.
 fn screen_after(screen: &mut Screen, keys: &str) -> String {
     screen.press(keys);

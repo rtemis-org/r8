@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use rtemis_r8::message::pluralize;
 use rtemis_r8::name::is_identifier;
 use rtemis_r8_lang::{StatementKind, StatementText, parse, statements};
 
@@ -11,7 +12,7 @@ use crate::help::{argument_help, purpose};
 use crate::known::KnownFiles;
 use crate::refusal::{self as refuse, Refusal};
 use crate::session::{Failure, Run, Session};
-use crate::value::Value;
+use crate::value::{Value, columns_count, type_of};
 
 /// A call that is being written: its function and the arguments that it takes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,6 +46,30 @@ pub struct Followed {
     /// The files, as the statements name them, whose first cells gave the types of the
     /// columns, which the whole file can change.
     pub guessed: Vec<Box<str>>,
+    /// The rows of the table, where the session knows them.
+    pub rows: Option<usize>,
+    /// Whether an unknown value is a table, one whose columns depend on types that only
+    /// a run tells.
+    is_table: bool,
+}
+
+impl Followed {
+    /// The type of the value as a line shows it before the statement runs: the words of
+    /// `type_of()`, and a table's size with `?` for what only a run tells:
+    /// `table, ? rows × 5 columns`, `list of character`. Empty for a value that only a
+    /// run gives, and for the answer of `inspect()`, which is a print.
+    pub fn type_line(&self) -> String {
+        let (of, columns) = match &self.value {
+            Value::Table(t) => (type_of(&self.value), columns_count(t)),
+            Value::Unknown if self.is_table => ("table".into(), "? columns".into()),
+            Value::Structure(..) => return String::new(),
+            value => return type_of(value),
+        };
+        let rows = self
+            .rows
+            .map_or("? rows".into(), |n| pluralize(n as u64, "row", "rows"));
+        format!("{of}, {rows} × {columns}")
+    }
 }
 
 impl Session {
@@ -88,6 +113,8 @@ impl Session {
             warnings: Vec::new(),
             name: None,
             guessed: Vec::new(),
+            rows: None,
+            is_table: false,
         });
         followed.name = bound(own).map(Into::into);
         self.hold(&followed);
@@ -106,6 +133,7 @@ impl Session {
         if let Some(name) = &followed.name {
             self.bind(name, followed.value.clone());
             self.guess(name, &followed.guessed);
+            self.count(name, followed.rows);
         }
     }
 
@@ -120,13 +148,14 @@ impl Session {
                 let is_wide = t.columns().len() > width;
                 let empty = (!is_wide).then(|| Value::Table(t.slice(0..0)));
                 session.bind(name, empty.unwrap_or(Value::Unknown));
+                session.count(name, Some(t.rows()));
             }
         }
         session
     }
 
     /// `text -> type`: the type of what the last statement of `text` gives, as
-    /// [`Value::type_line()`] words it, in a session of [`Session::without_rows()`];
+    /// [`Followed::type_line()`] words it, in a session of [`Session::without_rows()`];
     /// empty where the text does not tell it.
     pub fn type_of_text(&self, text: &str) -> String {
         let mut session = self.clone();
@@ -134,7 +163,7 @@ impl Session {
             .iter()
             .map(|s| session.follow(s, text))
             .last();
-        followed.map_or_else(String::new, |f| f.value.type_line())
+        followed.map_or_else(String::new, |f| f.type_line())
     }
 
     /// What the statement `text` gives.
@@ -150,6 +179,7 @@ impl Session {
             StatementKind::Binding { value, .. } => self.any_value(value, &mut run),
             _ => Err(refuse::namespace(s.span())),
         }?;
+        let (rows, is_table) = (run.rows, run.is_table);
         let mut guessed = run.guessed;
         guessed.sort_unstable();
         guessed.dedup();
@@ -159,6 +189,8 @@ impl Session {
             warnings: self.warnings(s, text),
             name: None,
             guessed,
+            rows,
+            is_table,
         })
     }
 
@@ -395,7 +427,7 @@ mod tests {
         let text = "labs = read_table(\"labs.csv\")\nsites = read_table(\"sites.csv\")\nlate = read_table(\"late.csv\")\n\
                     labs |> join(sites |> select(\"id\"), by = \"id\") |> set({m: crp * 2})\n\
                     labs |> select(\"id\")\nall = late |> sort(\"n\")\nall |> filter(m > 1)\ntype_of(all)";
-        let shown = |f: Followed| format!("{} {:?}", f.value.type_line(), f.guessed);
+        let shown = |f: Followed| format!("{} {:?}", f.type_line(), f.guessed);
         let statements = statements(text);
         let found: Vec<_> = (statements.iter())
             .map(|s| shown(session.follow(s, text)))
@@ -410,7 +442,7 @@ mod tests {
                 "table, ? rows × 1 column []",
                 "table, ? rows × 2 columns [\"late.csv\"]",
                 " []",
-                " [\"late.csv\"]",
+                "type [\"late.csv\"]",
             ]
         );
         let labs = session.get("labs").expect("a table");
@@ -420,20 +452,90 @@ mod tests {
         assert_eq!(labs.columns_text(3).as_deref(), Some(all));
     }
 
+    /// A selection of columns by their types.
+    const BY_TYPE: &str =
+        "labs |> summarize({N: n(), mean(each(base_type = \"double\"))}, by = \"site\")";
+
+    /// A selection by type of a file that the start holds whole has its columns, and one
+    /// of a larger file is a table of unknown columns.
+    #[test]
+    fn a_selection_by_type_is_known_where_the_types_are() {
+        let folder = Arc::new(Folder::new("by-type"));
+        let last = |text: &str| {
+            let mut session = Session::following().with_files(folder.clone());
+            let found = statements(text);
+            let lines = found.iter().map(|s| session.follow(s, text).type_line());
+            lines.last().unwrap_or_default()
+        };
+        let labs = "labs = read_table(\"labs.csv\")\n";
+        let late = "late = read_table(\"late.csv\")\n";
+        let doubles = "select(each(base_type = \"double\"))";
+        let numbers = "select(each(base_type = \"integer\"))";
+        for (text, expected) in [
+            (
+                [labs, "labs |> ", doubles].concat(),
+                "table, ? rows × 1 column",
+            ),
+            (
+                [late, "late |> ", numbers].concat(),
+                "table, ? rows × ? columns",
+            ),
+            (
+                [late, "late |> ", numbers, " |> sort(\"n\")"].concat(),
+                "table, ? rows × ? columns",
+            ),
+            (
+                [late, "late |> ", numbers, " |> write_table(\"b.csv\")"].concat(),
+                "",
+            ),
+            (
+                [late, "late |> ", numbers, " |> type_of()"].concat(),
+                "type",
+            ),
+            (
+                [late, "x = late |> ", numbers, "\nx |> sort(\"n\")"].concat(),
+                "",
+            ),
+        ] {
+            assert_eq!(last(&text), expected, "{text}");
+        }
+    }
+
     /// The type of a typed line comes from the tables without their rows, and a
     /// table above the given width has none.
     #[test]
     fn a_typed_line_has_a_type() {
         let place = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions/files");
         let mut session = Session::new();
-        let read = format!("labs = read_table(\"{place}/labs.csv\")\ncutoff = 10");
+        let read = format!("labs = read_table(\"{place}/labs.csv\")\ncutoff = 10\nby = \"id\"");
         assert!(session.run(&read, &mut Transcript::default()).is_ok());
         let typed = session.without_rows(100);
         for (text, expected) in [
             (
                 "labs |> select([\"id\", \"crp\"])",
-                "table, ? rows × 2 columns",
+                "table, 8 rows × 2 columns",
             ),
+            ("labs", "table, 8 rows × 5 columns"),
+            ("sort(labs, @by)", "table, 8 rows × 5 columns"),
+            (
+                "labs |> filter(crp > 1) |> sort(\"id\")",
+                "table, ? rows × 5 columns",
+            ),
+            (
+                "labs |> join(labs, by = \"id\", suffix_y = \"_y\")",
+                "table, ? rows × 9 columns",
+            ),
+            (
+                "a = labs |> set({m: crp * 2})\na",
+                "table, 8 rows × 6 columns",
+            ),
+            (
+                "labs = labs |> filter(crp > 1)\nlabs",
+                "table, ? rows × 5 columns",
+            ),
+            (BY_TYPE, "table, ? rows × 3 columns"),
+            ("type_of(labs)", "type"),
+            ("inspect(labs)", ""),
             (
                 "high = labs |> filter(crp > @cutoff)",
                 "table, ? rows × 5 columns",

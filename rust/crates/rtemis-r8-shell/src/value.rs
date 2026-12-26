@@ -83,18 +83,6 @@ impl Value {
         }
     }
 
-    /// The type of the value as a line shows it before the statement runs: the words of
-    /// `type_of()`, and a table's size, whose rows only a run tells: `table, ? rows × 5 columns`,
-    /// `list of character`. Empty for a value that only a run gives, and for the answers
-    /// of `type_of()` and `inspect()`, whose kind tells nothing.
-    pub fn type_line(&self) -> String {
-        match self {
-            Value::Table(t) => format!("{}, ? rows × {}", type_of(self), columns_count(t)),
-            Value::Type(_) | Value::Structure(..) => String::new(),
-            _ => type_of(self),
-        }
-    }
-
     /// `count -> text`: the first `count` columns of a table, a line for each with its
     /// type, `crp: double`, and the number of the others; `None` for another value.
     pub fn columns_text(&self, count: usize) -> Option<String> {
@@ -241,7 +229,7 @@ fn extent(t: &Table) -> String {
 }
 
 /// The number of the columns of `t`: `9 columns`.
-fn columns_count(t: &Table) -> String {
+pub(crate) fn columns_count(t: &Table) -> String {
     pluralize(t.columns().len() as u64, "column", "columns")
 }
 

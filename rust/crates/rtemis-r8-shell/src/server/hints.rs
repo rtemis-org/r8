@@ -20,7 +20,7 @@ pub fn hints(document: &Document, range: Range) -> Vec<InlayHint> {
 }
 
 fn hint(of: &Followed, position: Position) -> Option<InlayHint> {
-    let label = of.value.type_line();
+    let label = of.type_line();
     if label.is_empty() {
         return None;
     }

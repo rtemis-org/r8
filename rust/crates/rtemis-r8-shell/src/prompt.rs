@@ -4,6 +4,7 @@ use std::borrow::Cow;
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use crossterm::terminal::enable_raw_mode;
@@ -24,6 +25,7 @@ use crate::channel::{Channel, Told};
 use crate::interrupt::end_with_terminal;
 use crate::interrupt::{Ended, guarded, listen, or_else, within_terminal};
 use crate::menu::Completions;
+use crate::server::files::Reads as Files;
 use crate::system::System;
 use crate::{Terminal, fault_text, print_line, print_message, run};
 
@@ -63,6 +65,10 @@ enum Reads {
 /// line again.
 const WIDEST: usize = 10_000;
 
+/// The time that a key waits for the columns of a file that the line names. The next key
+/// shows those that come later.
+const PATIENCE: Duration = Duration::from_millis(20);
+
 /// What the parts of the editor share: what the line is, and what the key Tab
 /// completes.
 #[derive(Default)]
@@ -80,6 +86,8 @@ struct Mode {
     entered: AtomicBool,
     /// The session that follows the line that is typed.
     typed: Mutex<Session>,
+    /// The columns of the files that the lines name.
+    files: Files,
     /// The session, and the line and its cursor as they were last drawn.
     line: Mutex<(Session, String, usize)>,
 }
@@ -122,7 +130,19 @@ impl Mode {
         if is_command(text.trim()) {
             return String::new();
         }
-        or_else(String::new(), || self.typed().type_of_text(&text))
+        or_else(String::new(), || {
+            let typed = self.typed();
+            let line = typed.type_of_text(&text);
+            // The file that the line names is read in a thread beside this one.
+            let start = Instant::now();
+            while self.files.is_reading() && start.elapsed() < PATIENCE {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            match self.files.take_change() {
+                true => typed.type_of_text(&text),
+                false => line,
+            }
+        })
     }
 
     fn line(&self) -> std::sync::MutexGuard<'_, (Session, String, usize)> {
@@ -255,7 +275,9 @@ fn read_edited(channel: &mut Channel) -> io::Result<()> {
         editor = editor.with_highlighter(Box::new(Colors(session.clone(), mode.clone())));
         editor = editor.with_completer(Box::new(Names(session.clone(), mode.clone())));
         mode.line().0 = session.clone();
-        *mode.typed() = session.without_rows(WIDEST);
+        // `cd` can have changed the directory.
+        let folder = std::env::current_dir().unwrap_or_default();
+        *mode.typed() = (session.without_rows(WIDEST)).with_files(mode.files.in_folder(folder));
         match editor.read_line(&Marks(mode.clone()))? {
             Signal::Success(text) if mode.reads() == Reads::Shell => system.run(&text),
             Signal::Success(text) if mode.reads() == Reads::Help => {
