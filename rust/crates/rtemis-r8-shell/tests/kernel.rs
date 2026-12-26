@@ -1,0 +1,381 @@
+//! The kernel for Jupyter, `r8 kernel`, as a front end sees it over its sockets.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::process::{Child, Command, Output, Stdio};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value as Json, json};
+
+#[path = "../src/kernel/message.rs"]
+mod message;
+
+use message::{Key, PROTOCOL, Request, Writer};
+
+const KEY: &[u8] = b"the key of a test";
+/// How long an answer takes at most.
+const LIMIT: Duration = Duration::from_secs(60);
+
+/// A connection to a socket of the kernel, which speaks ZMTP 3.0 with short commands.
+struct Peer(BufReader<TcpStream>);
+
+impl Peer {
+    fn new(port: u16, kind: &str) -> Peer {
+        let from = Instant::now();
+        let mut stream = loop {
+            match TcpStream::connect(("127.0.0.1", port)) {
+                Ok(stream) => break stream,
+                Err(e) if from.elapsed() > LIMIT => panic!("no kernel: {e}"),
+                Err(_) => std::thread::sleep(Duration::from_millis(10)),
+            }
+        };
+        stream.set_read_timeout(Some(LIMIT)).expect("a limit");
+        let mut hello = vec![0; 64];
+        (hello[0], hello[9], hello[10]) = (0xff, 0x7f, 3);
+        hello[12..16].copy_from_slice(b"NULL");
+        let ready = format!(
+            "\x05READY\x0bSocket-Type\0\0\0{}{kind}",
+            kind.len() as u8 as char
+        );
+        hello.extend([4, ready.len() as u8]);
+        hello.extend(ready.bytes());
+        stream.write_all(&hello).expect("a greeting");
+        let mut peer = Peer(BufReader::new(stream));
+        peer.read(64);
+        peer.frame();
+        peer
+    }
+
+    fn read(&mut self, length: usize) -> Vec<u8> {
+        let mut bytes = vec![0; length];
+        self.0.read_exact(&mut bytes).expect("an answer in time");
+        bytes
+    }
+
+    fn frame(&mut self) -> (u8, Vec<u8>) {
+        let flags = self.read(1)[0];
+        let length = self.read(if flags & 2 == 0 { 1 } else { 8 });
+        let length = length.iter().fold(0, |n, b| n << 8 | usize::from(*b));
+        (flags, self.read(length))
+    }
+
+    fn send(&mut self, frames: &[Vec<u8>]) {
+        let mut bytes = Vec::new();
+        for (i, f) in frames.iter().enumerate() {
+            bytes.push(2 | u8::from(i + 1 < frames.len()));
+            bytes.extend((f.len() as u64).to_be_bytes());
+            bytes.extend(f);
+        }
+        self.0.get_mut().write_all(&bytes).expect("a write");
+    }
+
+    /// The next message, whose signature is right.
+    fn message(&mut self) -> (Request, Json) {
+        let mut frames = Vec::new();
+        loop {
+            let (flags, frame) = self.frame();
+            frames.push(frame);
+            if flags & 1 == 0 {
+                break;
+            }
+        }
+        let parent = serde_json::from_slice(&frames[frames.len() - 3]).expect("a parent");
+        let key = Key::new(KEY).expect("a key");
+        (Request::read(frames, &key).expect("a message"), parent)
+    }
+}
+
+/// A kernel that runs, with a front end, in a folder of its own.
+struct Kernel {
+    child: Child,
+    folder: PathBuf,
+    writer: Writer,
+    shell: Peer,
+    control: Peer,
+    iopub: Peer,
+}
+
+impl Drop for Kernel {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = std::fs::remove_dir_all(&self.folder);
+    }
+}
+
+impl Kernel {
+    fn new(name: &str) -> Kernel {
+        let folder = std::env::temp_dir().join(format!("r8-kernel-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a folder");
+        let free = || TcpListener::bind("127.0.0.1:0").expect("a port");
+        let free = [free(), free(), free(), free(), free()];
+        let ports = free.each_ref().map(|l| l.local_addr().unwrap().port());
+        drop(free);
+        let file = json!({
+            "shell_port": ports[0], "control_port": ports[1], "iopub_port": ports[2],
+            "stdin_port": ports[3], "hb_port": ports[4], "ip": "127.0.0.1",
+            "transport": "tcp", "signature_scheme": "hmac-sha256",
+            "key": String::from_utf8_lossy(KEY),
+        });
+        std::fs::write(folder.join("kernel.json"), file.to_string()).expect("a file");
+        let child = Command::new(env!("CARGO_BIN_EXE_r8"))
+            .args(["kernel", "kernel.json"])
+            .current_dir(&folder)
+            .spawn()
+            .expect("the binary");
+        let mut iopub = Peer::new(ports[2], "SUB");
+        iopub.send(&[vec![1]]);
+        let mut kernel = Kernel {
+            child,
+            folder,
+            writer: Writer::new(Key::new(KEY).expect("a key")),
+            shell: Peer::new(ports[0], "DEALER"),
+            control: Peer::new(ports[1], "DEALER"),
+            iopub,
+        };
+        // The subscription has arrived once an output of a request comes.
+        kernel
+            .iopub
+            .0
+            .get_ref()
+            .set_read_timeout(Some(Duration::from_millis(300)))
+            .unwrap();
+        while {
+            kernel.ask("kernel_info_request", json!({}));
+            let (reply, _) = kernel.shell.message();
+            assert_eq!(reply.content["protocol_version"], PROTOCOL);
+            assert_eq!(reply.content["language_info"]["name"], "r8");
+            kernel.iopub.0.fill_buf().is_err()
+        } {}
+        kernel
+            .iopub
+            .0
+            .get_ref()
+            .set_read_timeout(Some(LIMIT))
+            .unwrap();
+        kernel
+    }
+
+    /// Sends a request on the shell socket, and gives its ID.
+    fn ask(&mut self, kind: &str, content: Json) -> Json {
+        let frames = self.writer.frames(&[], kind, &content, None);
+        self.shell.send(&frames);
+        serde_json::from_slice::<Json>(&frames[2]).expect("a header")["msg_id"].clone()
+    }
+
+    fn cell(&mut self, code: &str) -> Json {
+        self.ask("execute_request", json!({"code": code}))
+    }
+
+    /// The outputs of the request `id`, from `busy` to `idle`, each with its kind.
+    fn outputs(&mut self, id: &Json) -> Vec<(String, Json)> {
+        let mut outputs = Vec::new();
+        loop {
+            let (message, parent) = self.iopub.message();
+            if parent["msg_id"] != *id {
+                continue;
+            }
+            if message.content["execution_state"] == "idle" {
+                assert_eq!(
+                    outputs.remove(0),
+                    ("status".into(), json!({"execution_state": "busy"}))
+                );
+                return outputs;
+            }
+            outputs.push((message.kind, message.content));
+        }
+    }
+
+    /// Runs a cell: its outputs without its text, and its reply.
+    fn run(&mut self, code: &str) -> (Vec<(String, Json)>, Json) {
+        let id = self.cell(code);
+        let mut outputs = self.outputs(&id);
+        assert_eq!(outputs.remove(0).1["code"], code);
+        let (reply, parent) = self.shell.message();
+        assert_eq!((&*reply.kind, &parent["msg_id"]), ("execute_reply", &id));
+        (outputs, reply.content)
+    }
+
+    /// The text of the one stream that `code` gives.
+    fn stream(&mut self, code: &str) -> (String, String) {
+        let (outputs, reply) = self.run(code);
+        assert_eq!(
+            (outputs.len(), &reply["status"]),
+            (1, &json!("ok")),
+            "{outputs:?}"
+        );
+        let text = |name: &str| outputs[0].1[name].as_str().expect("a stream").to_string();
+        (text("name"), text("text"))
+    }
+}
+
+#[test]
+fn a_table_is_shown_as_html_and_as_text() {
+    let mut kernel = Kernel::new("table");
+    let csv = "id,crp\n<b>,1.5\nb,\n";
+    std::fs::write(kernel.folder.join("labs.csv"), csv).expect("a file");
+    let (outputs, reply) = kernel.run("labs = read_table(\"labs.csv\")\nlabs\n1 + 1");
+    assert_eq!(
+        (&reply["status"], &reply["execution_count"]),
+        (&json!("ok"), &json!(1))
+    );
+    let results: Vec<&Json> = outputs
+        .iter()
+        .filter(|(kind, _)| kind == "execute_result")
+        .map(|(_, content)| content)
+        .collect();
+    assert_eq!(results.len(), 2, "{outputs:?}");
+    let html = results[0]["data"]["text/html"].as_str().expect("HTML");
+    assert!(
+        html.contains("&lt;b&gt;") && !html.contains("<b>"),
+        "{html}"
+    );
+    let plain = results[0]["data"]["text/plain"].as_str().expect("a text");
+    assert!(plain.contains("2 rows × 2 columns"), "{plain}");
+    assert_eq!(results[1]["data"], json!({"text/plain": "2"}));
+    assert_eq!(results[1]["execution_count"], 1);
+    // The next cell has the names of this one, and the next number.
+    let (outputs, reply) = kernel.run("labs |> filter(crp > 1)");
+    let kinds: Vec<&str> = outputs.iter().map(|(kind, _)| &**kind).collect();
+    assert_eq!(kinds, ["stream", "execute_result"]);
+    assert_eq!(outputs[0].1["name"], "stderr");
+    assert_eq!(reply["execution_count"], 2);
+}
+
+#[test]
+fn an_error_leaves_out_the_cells_sent_with_it() {
+    let mut kernel = Kernel::new("error");
+    let ids = ["a = 1", "gone", "a = 2"].map(|code| kernel.cell(code));
+    let replies = ids.each_ref().map(|_| kernel.shell.message().0.content);
+    let states = replies.each_ref().map(|r| r["status"].as_str().unwrap());
+    assert_eq!(states, ["ok", "error", "aborted"]);
+    let outputs = kernel.outputs(&ids[1]);
+    let (kind, error) = &outputs[1];
+    assert_eq!(kind, "error");
+    let told = error["traceback"][0].as_str().expect("a line");
+    assert!(told.starts_with("`gone` must name a value"), "{told}");
+    assert_eq!(kernel.outputs(&ids[2]), []);
+    // A cell after the reply runs, and the names keep their values.
+    assert_eq!(kernel.run("a").0[0].1["data"]["text/plain"], "1");
+    // A front end can ask for the cells after an error.
+    let go_on = json!({"code": "gone", "stop_on_error": false});
+    kernel.ask("execute_request", go_on);
+    kernel.cell("a = 3");
+    let states = [(); 2].map(|()| kernel.shell.message().0.content["status"].clone());
+    assert_eq!(states, ["error", "ok"]);
+}
+
+#[test]
+fn a_silent_cell_has_no_output_and_no_number() {
+    let mut kernel = Kernel::new("silent");
+    let id = kernel.ask(
+        "execute_request",
+        json!({"code": "a = 1\na", "silent": true}),
+    );
+    assert_eq!(kernel.outputs(&id), []);
+    assert_eq!(kernel.shell.message().0.content["execution_count"], 0);
+    assert_eq!(kernel.run("a").1["execution_count"], 1);
+}
+
+#[test]
+fn a_command_runs_as_a_cell() {
+    let mut kernel = Kernel::new("command");
+    kernel.run("a = 1");
+    let (stream, text) = kernel.stream(":values");
+    assert_eq!((&*stream, &*text), ("stdout", "a  integer, 1\n"));
+    assert_eq!(kernel.stream(":log").1, "1  a = 1\n");
+    assert!(kernel.stream("?filter").1.contains("filter("));
+    assert_eq!(kernel.stream(":save a.r8").0, "stderr");
+    let saved = std::fs::read_to_string(kernel.folder.join("a.r8")).expect("a file");
+    assert!(saved.contains("a = 1"));
+    for (code, told) in [
+        (
+            ":quit",
+            "`:quit` must be run in r8 at a terminal, not in a notebook.",
+        ),
+        (
+            ":distributions on",
+            "`:distributions` must be run in r8 at a terminal, not in a notebook.",
+        ),
+        (
+            ":view a",
+            "`:view` must be run in a terminal of VS Code, not in a notebook.",
+        ),
+        (":valus", "r8 has no command `:valus`."),
+    ] {
+        let (outputs, reply) = kernel.run(code);
+        assert_eq!((&*outputs[0].0, &reply["evalue"]), ("error", &json!(told)));
+    }
+}
+
+/// A request to stop ends the statement that runs, and one between two cells does nothing.
+#[test]
+fn a_stop_ends_the_cell_that_runs() {
+    let mut kernel = Kernel::new("stop");
+    let rows: String = (0..400_000).map(|i| format!("p{i},{}\n", i % 40)).collect();
+    std::fs::write(kernel.folder.join("long.csv"), format!("id,crp\n{rows}")).expect("a file");
+    let stop = |kernel: &mut Kernel| {
+        let frames = kernel
+            .writer
+            .frames(&[], "interrupt_request", &json!({}), None);
+        kernel.control.send(&frames);
+        let (reply, _) = kernel.control.message();
+        assert_eq!(
+            (&*reply.kind, &reply.content["status"]),
+            ("interrupt_reply", &json!("ok"))
+        );
+    };
+    stop(&mut kernel);
+    kernel.run("a = 1");
+    let reads = "read_table(\"long.csv\")\n".repeat(50);
+    let id = kernel.cell(&format!("long = 1\n{reads}"));
+    while kernel.iopub.message().0.kind != "execute_input" {}
+    let from = Instant::now();
+    stop(&mut kernel);
+    let (reply, parent) = kernel.shell.message();
+    assert_eq!(parent["msg_id"], id);
+    assert_eq!(
+        (&reply.content["status"], &reply.content["ename"]),
+        (&json!("error"), &json!("stopped"))
+    );
+    assert!(
+        from.elapsed() < Duration::from_secs(20),
+        "{:?}",
+        from.elapsed()
+    );
+    assert_eq!(kernel.run("a").0[0].1["data"]["text/plain"], "1");
+}
+
+#[test]
+fn a_request_ends_the_kernel_and_the_cell_that_runs() {
+    let mut kernel = Kernel::new("end");
+    let frames = kernel
+        .writer
+        .frames(&[], "shutdown_request", &json!({"restart": true}), None);
+    kernel.control.send(&frames);
+    let (reply, _) = kernel.control.message();
+    assert_eq!(
+        (&*reply.kind, &reply.content["restart"]),
+        ("shutdown_reply", &json!(true))
+    );
+    assert!(kernel.child.wait().expect("an end").success());
+}
+
+#[test]
+fn a_file_that_is_not_jupyters_is_refused() {
+    let r8 = |file: &str| -> Output {
+        let mut r8 = Command::new(env!("CARGO_BIN_EXE_r8"));
+        let r8 = r8.args(["kernel", file]).stdin(Stdio::null());
+        r8.output().expect("the binary")
+    };
+    for (file, told) in [
+        ("none.json", "r8 could not read none.json"),
+        ("Cargo.toml", "`r8 kernel` must be given"),
+    ] {
+        let out = r8(file);
+        let text = String::from_utf8_lossy(&out.stderr);
+        assert!(text.starts_with(told), "{text}");
+        assert_eq!((out.stdout.len(), out.status.code()), (0, Some(2)));
+    }
+}

@@ -109,6 +109,31 @@ impl<'a> Command<'a> {
     }
 }
 
+impl Command<'_> {
+    /// `(command, place) -> message`: the refusal of a command that r8 at a terminal alone
+    /// carries out, by a host at `place`, such as `on a web page`.
+    pub fn at_terminal_text(&self, place: &str) -> String {
+        let name = match *self {
+            Command::View(table) => {
+                let table = if table.is_empty() { "labs" } else { table };
+                return format!(
+                    "`:view` must be run in a terminal of VS Code, not {place}.\n  \
+                     Suggestion: write `{table}` to show the table here"
+                );
+            }
+            Command::Help { .. } | Command::HelpOfR(_) => ":help",
+            Command::Values => ":values",
+            Command::Log => ":log",
+            Command::Save(_) => ":save",
+            Command::Run(_) => ":run",
+            Command::Distributions(_) => ":distributions",
+            Command::Quit => ":quit",
+            Command::Unknown(text) => text,
+        };
+        format!("`{name}` must be run in r8 at a terminal, not {place}.")
+    }
+}
+
 /// The message that corrects `text`, which starts with `:` and is no command.
 fn unknown(text: &str) -> String {
     let (name, arguments) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
