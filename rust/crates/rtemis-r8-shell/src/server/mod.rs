@@ -1,12 +1,14 @@
 //! The language server of r8, `r8 lsp`: an editor starts it, and the two speak the
 //! Language Server Protocol over the standard input and output.
 //!
-//! The server knows the text of each open document. It runs no statement, reads and
-//! writes no file, and opens no connection. One thread answers in the order of the
-//! messages.
+//! The server knows the text of each open document. It runs no statement, writes no
+//! file, and opens no connection. One thread answers in the order of the messages. Where
+//! the editor's option `readColumns` is true, the start of each table file that a script
+//! names is read in a thread beside it ([`files`]).
 
 mod colors;
 mod document;
+mod files;
 mod fixes;
 mod outline;
 #[cfg(test)]
@@ -15,6 +17,8 @@ mod writing;
 
 use std::collections::HashMap;
 use std::io::{self, IsTerminal};
+use std::path::PathBuf;
+use std::time::Duration;
 
 use gen_lsp_types::{
     CodeActionKind, CodeActionOptions, CodeActionParams, CodeActionRequest, CompletionOptions,
@@ -27,12 +31,13 @@ use gen_lsp_types::{
     SelectionRangeRequest, SemanticTokens, SemanticTokensOptions, SemanticTokensParams,
     SemanticTokensRequest, ServerCapabilities, ServerInfo, SignatureHelpOptions,
     SignatureHelpParams, SignatureHelpRequest, TextDocumentContentChangeEvent as Change,
-    TextDocumentIdentifier, TextDocumentSyncKind, Uri,
+    TextDocumentIdentifier, TextDocumentSyncKind, Uri, WorkspaceFolders,
 };
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, RequestId, Response};
 use rtemis_r8_shell::{Failure, Session, message_text};
 
 use self::document::Document;
+use self::files::{Reads, path_of};
 use crate::fault_text;
 use crate::interrupt::{Ended, guarded};
 
@@ -61,6 +66,10 @@ struct Server {
     documents: HashMap<Uri, Document>,
     /// The session that follows each text, without values. No statement runs in it.
     session: Session,
+    /// The columns of the files that the scripts name; `None` where the editor reads none.
+    reads: Option<Reads>,
+    /// The folders that the editor has open.
+    folders: Vec<PathBuf>,
     /// Whether the editor takes a completion that states where the cursor goes.
     takes_snippets: bool,
 }
@@ -71,6 +80,8 @@ impl Server {
             connection,
             documents: HashMap::new(),
             session: Session::following(),
+            reads: None,
+            folders: Vec::new(),
             takes_snippets: false,
         }
     }
@@ -79,11 +90,11 @@ impl Server {
     /// connection before, `false`.
     fn run(mut self) -> bool {
         let mut is_ready = false;
-        while let Ok(message) = self.connection.receiver.recv() {
+        while let Some(message) = self.next() {
             match message {
                 Message::Request(r) if r.method == "initialize" => {
                     is_ready = true;
-                    self.takes_snippets = takes_snippets(&r);
+                    self.take_options(&r);
                     self.send(Response::new_ok(r.id, initialized()));
                 }
                 Message::Request(r) if !is_ready => {
@@ -111,6 +122,66 @@ impl Server {
             }
         }
         false
+    }
+
+    /// The next message of the editor, `None` once it has gone. The errors of each
+    /// document are sent again where the columns of a file have changed before it.
+    fn next(&self) -> Option<Message> {
+        loop {
+            let Some(reads) = self.reads.as_ref().filter(|r| r.is_busy()) else {
+                return self.connection.receiver.recv().ok();
+            };
+            match self.connection.receiver.recv_timeout(BUSY) {
+                Ok(message) => return Some(message),
+                Err(e) if !e.is_timeout() => return None,
+                Err(_) => {}
+            }
+            if reads.take_change() {
+                for (uri, d) in &self.documents {
+                    self.publish_errors(uri, d);
+                }
+            }
+        }
+    }
+
+    /// Takes what the editor states in the first request `r`: whether it takes snippets,
+    /// whether the columns of files are read, and its folders.
+    fn take_options(&mut self, r: &Request) {
+        let Ok((_, p)) = r.clone().extract::<InitializeParams>("initialize") else {
+            return;
+        };
+        let documents = p.capabilities.text_document;
+        let item = documents.and_then(|d| d.completion?.completion_item);
+        self.takes_snippets = item.and_then(|i| i.snippet_support).unwrap_or(false);
+        let options = p.initialization_options;
+        let reads = options.and_then(|o| o.get("readColumns")?.as_bool());
+        self.reads = reads.unwrap_or(false).then(Reads::default);
+        let folders = p.workspace_folders_initialize_params.workspace_folders;
+        let folders = match folders {
+            Some(WorkspaceFolders::WorkspaceFolderList(folders)) => folders,
+            _ => Vec::new(),
+        };
+        self.folders = folders.iter().filter_map(|f| path_of(&f.uri)).collect();
+    }
+
+    /// The session that follows the document `uri`: its paths begin where the extension
+    /// opens a terminal, in the folder of the editor that holds it, or else in the first
+    /// one, or else beside it.
+    fn session_of(&self, uri: &Uri) -> Session {
+        let session = self.session.clone();
+        let own = path_of(uri);
+        let holds = |f: &&PathBuf| own.as_ref().is_some_and(|p| p.starts_with(f));
+        let folder = self
+            .folders
+            .iter()
+            .filter(holds)
+            .max_by_key(|f| f.as_os_str().len());
+        let folder = folder.or(self.folders.first()).cloned();
+        let folder = folder.or_else(|| Some(own.as_ref()?.parent()?.to_path_buf()));
+        match (&self.reads, folder) {
+            (Some(reads), Some(folder)) => session.with_files(reads.in_folder(folder)),
+            _ => session,
+        }
     }
 
     /// The answer to a request, `null` where it is about a document that is not open.
@@ -148,8 +219,9 @@ impl Server {
                 .extract(COMPLETIONS)
                 .map(|(id, p): (_, CompletionParams)| {
                     let p = p.text_document_position_params;
+                    let session = self.session_of(&p.text_document.uri);
                     let found = open(p.text_document)
-                        .map(|d| writing::completions(d, p.position, self.takes_snippets));
+                        .map(|d| writing::completions(d, p.position, session, self.takes_snippets));
                     Response::new_ok(id, found)
                 }),
             HOVER => r.extract(HOVER).map(|(id, p): (_, HoverParams)| {
@@ -165,7 +237,7 @@ impl Server {
             FIXES => r.extract(FIXES).map(|(id, p): (_, CodeActionParams)| {
                 let uri = &p.text_document.uri;
                 let document = self.documents.get(uri);
-                let fixes = document.map(|d| fixes::fixes(d, self.failures(d), &p));
+                let fixes = document.map(|d| fixes::fixes(d, self.failures(uri, d), &p));
                 Response::new_ok(id, fixes)
             }),
             other => {
@@ -209,11 +281,15 @@ impl Server {
 
     /// Keeps `text` as that of the document `uri`, and sends its errors.
     fn read(&mut self, uri: Uri, version: i32, text: String) {
-        let document = Document::new(text);
-        let errors = self.failures(&document);
-        let errors = errors.map(|f| diagnostic(&document, f)).collect();
-        self.documents.insert(uri.clone(), document);
-        self.publish(uri, Some(version), errors);
+        let document = Document::new(text, version);
+        self.publish_errors(&uri, &document);
+        self.documents.insert(uri, document);
+    }
+
+    fn publish_errors(&self, uri: &Uri, document: &Document) {
+        let errors = self.failures(uri, document);
+        let errors = errors.map(|f| diagnostic(document, f)).collect();
+        self.publish(uri.clone(), Some(document.version()), errors);
     }
 
     fn publish(&self, uri: Uri, version: Option<i32>, diagnostics: Vec<Diagnostic>) {
@@ -228,10 +304,14 @@ impl Server {
 
     /// The error of each statement of `document`, as far as the document tells: it is
     /// that of a run of its file, which holds no name of the prompt.
-    fn failures<'a>(&'a self, document: &'a Document) -> impl Iterator<Item = Failure> + 'a {
-        let mut session = self.session.clone();
+    fn failures<'a>(
+        &self,
+        uri: &Uri,
+        document: &'a Document,
+    ) -> impl Iterator<Item = Failure> + use<'a> {
+        let mut session = self.session_of(uri);
         let statements = document.statements().iter();
-        statements.filter_map(move |s| session.follow(s, document.text()))
+        statements.filter_map(move |s| session.follow(s, document.text()).failure)
     }
 
     fn send(&self, message: impl Into<Message>) {
@@ -240,17 +320,12 @@ impl Server {
     }
 }
 
+/// The time between two looks at the reads that run.
+const BUSY: Duration = Duration::from_millis(25);
+
 /// The refusal of the request `id`.
 fn refused(id: RequestId, code: ErrorCode, told: String) -> Response {
     Response::new_err(id, code as i32, told)
-}
-
-/// Whether the editor that sends the first request `r` takes snippets.
-fn takes_snippets(r: &Request) -> bool {
-    let read = r.clone().extract::<InitializeParams>("initialize").ok();
-    let documents = read.and_then(|(_, p)| p.capabilities.text_document);
-    let item = documents.and_then(|d| d.completion?.completion_item);
-    item.and_then(|i| i.snippet_support).unwrap_or(false)
 }
 
 /// What the server does, as the editor asks at the start.

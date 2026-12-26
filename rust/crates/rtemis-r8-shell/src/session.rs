@@ -18,6 +18,7 @@ use rtemis_r8_parser::{Form, Operator, ParsedExprKind, r8_spelling};
 
 use crate::calculation::{calculate, marked_names};
 use crate::call::FUNCTIONS;
+use crate::known::KnownFiles;
 use crate::log::{FileUse, Log};
 use crate::output::{Bound, Sink};
 use crate::refusal::{self as refuse, Refusal};
@@ -79,6 +80,8 @@ pub struct Session {
     pub(crate) declarations: Arc<Snapshot>,
     /// Whether the session follows a text without running it ([`Session::follow()`]).
     pub(crate) follows: bool,
+    /// The files that a text that the session follows names, where it knows them.
+    pub(crate) known: Option<Arc<dyn KnownFiles>>,
     /// Whether every value comes from the lines of one file, as messages then say.
     pub(crate) is_of_file: bool,
 }
@@ -99,6 +102,7 @@ impl Session {
             commented: Vec::new(),
             declarations: Registry::new().snapshot(),
             follows: false,
+            known: None,
             is_of_file: false,
         }
     }

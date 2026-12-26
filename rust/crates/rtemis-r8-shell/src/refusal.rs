@@ -56,6 +56,17 @@ impl Refusal {
         }
     }
 
+    /// The record of a check of the core that the refusal holds.
+    pub fn record(&mut self) -> Option<&mut Diagnostic> {
+        match self {
+            Refusal::Record { error, .. } => Some(error),
+            Refusal::Renamed { refusal, .. } | Refusal::Corrected { refusal, .. } => {
+                refusal.record()
+            }
+            _ => None,
+        }
+    }
+
     /// The refusal as the error of `text`, whose lines after the headline begin
     /// with the marked place.
     pub fn failure(self, text: &str) -> Failure {

@@ -88,10 +88,18 @@ pub(crate) fn write(a: &Arguments) -> Made {
 /// whose column types are those of its cells.
 pub(crate) fn read_cells(a: &Arguments) -> Made {
     let options = ReadTableOptions::default();
-    let mut options = match a.string("descriptor") {
+    let options = match a.string("descriptor") {
         Some(path) => options.descriptor_file(&*expanded(path)),
         None => options.descriptor(!a.is_written("descriptor") || a.flag("descriptor")),
     };
+    let options = cell_options(options, a);
+    let file = path(a);
+    let (table, notes) = read_table(&*expanded(file), None, &options, &settings(a))?;
+    Ok((Value::Table(table), notes))
+}
+
+/// `options` with those of the call that state how the file reads, but its descriptor.
+pub(crate) fn cell_options(mut options: ReadTableOptions, a: &Arguments) -> ReadTableOptions {
     if let Some(f) = a.string("format").and_then(Format::from_name) {
         options = options.format(f);
     }
@@ -134,9 +142,7 @@ pub(crate) fn read_cells(a: &Arguments) -> Made {
     if let Some(z) = a.string("time_zone") {
         options = options.time_zone(z);
     }
-    let file = path(a);
-    let (table, notes) = read_table(&*expanded(file), None, &options, &settings(a))?;
-    Ok((Value::Table(table), notes))
+    options
 }
 
 /// The path of the file `file`, which takes the cells of the table `x`.
@@ -173,11 +179,12 @@ pub(crate) fn nearest_file(path: &str) -> Option<String> {
 
 /// The paths of the directories, each with `/` after it, and of the files that
 /// `function`, or the command `:run`, reads or writes in the directory of `path`, as `path` begins, in
-/// code-point order: `.r8d` files, scripts, or table files.
-pub(crate) fn beside(path: &str, function: &str) -> impl Iterator<Item = String> {
+/// code-point order: `.r8d` files, scripts, or table files. A relative path begins in
+/// `folder`.
+pub(crate) fn beside(folder: &Path, path: &str, function: &str) -> impl Iterator<Item = String> {
     let directory = path.rfind('/').map_or("", |i| &path[..=i]);
     let place = if directory.is_empty() { "." } else { directory };
-    let entries = std::fs::read_dir(&*expanded(place))
+    let entries = std::fs::read_dir(folder.join(&*expanded(place)))
         .into_iter()
         .flatten()
         .flatten();
@@ -238,8 +245,9 @@ mod tests {
         for path in ["~name/a.csv", "a/~/b.csv", "./~/a.csv", "a~", ""] {
             assert_eq!(expanded(path), path);
         }
+        let here = Path::new("");
         let of_home = |p: &String| p.starts_with("~/") && p.len() > 2;
-        assert!(beside("~/", "read").all(|p| of_home(&p)));
-        assert!(beside("~", "read").all(|p| !p.starts_with('~')));
+        assert!(beside(here, "~/", "read").all(|p| of_home(&p)));
+        assert!(beside(here, "~", "read").all(|p| !p.starts_with('~')));
     }
 }

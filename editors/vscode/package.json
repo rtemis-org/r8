@@ -118,6 +118,11 @@
           "default": "",
           "scope": "machine",
           "markdownDescription": "The full path of the program r8, such as `/usr/local/bin/r8`. If empty, r8 is looked up on the `PATH`."
+        },
+        "r8.readColumns": {
+          "type": "boolean",
+          "default": true,
+          "description": "Read the names and types of the columns of the data files that a script names."
         }
       }
     },

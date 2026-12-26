@@ -19,10 +19,9 @@ struct Written<'a> {
     session: Session,
 }
 
-fn written(document: &Document, position: Position) -> Written<'_> {
+fn written(document: &Document, position: Position, mut session: Session) -> Written<'_> {
     let offset = document.offset(position);
     let (at, before) = document.written_at(offset);
-    let mut session = Session::following();
     for s in before {
         session.follow(s, document.text());
     }
@@ -41,9 +40,10 @@ fn written(document: &Document, position: Position) -> Written<'_> {
 pub fn completions(
     document: &Document,
     position: Position,
+    session: Session,
     takes_snippets: bool,
 ) -> CompletionList {
-    let w = written(document, position);
+    let w = written(document, position, session);
     let found = w.session.completions(w.text, w.cursor);
     let items = found.into_iter().enumerate();
     let item = |(place, c): (usize, Completion)| {

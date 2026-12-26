@@ -1,6 +1,8 @@
 //! What a text can go on with at the cursor: functions, columns, names of the
 //! session, arguments, their values, and files.
 
+use std::path::Path;
+
 use rtemis_r8::ir::{FieldType, ParamDef};
 use rtemis_r8::layout::short_type;
 use rtemis_r8::metadata::ColumnKind;
@@ -381,9 +383,10 @@ impl Session {
                     _ => found,
                 }
             }
-            // A text that is followed reads no directory.
-            (Takes::Constant, None) if p.name() == "file" && self.follows => Vec::new(),
-            (Takes::Constant, None) if begins => constants(&call.function, p, typed),
+            (Takes::Constant, None) if begins && p.name() == "file" => {
+                self.files(&call.function, typed.trim_start_matches('"'))
+            }
+            (Takes::Constant, None) if begins => constants(p),
             _ => Vec::new(),
         }
     }
@@ -448,6 +451,24 @@ impl Session {
         Some(found)
     }
 
+    /// The files that a call of `function` can name after `typed`: those that the host
+    /// knows, in a text that is followed.
+    fn files(&self, function: &str, typed: &str) -> Found {
+        let files = match (&self.known, self.follows) {
+            (Some(known), _) => known.beside(typed, function),
+            (None, true) => Vec::new(),
+            (None, false) => files::beside(Path::new(""), typed, function).collect(),
+        };
+        let quoted = |path: String| match path.ends_with('/') {
+            // The path goes on, without its closing quote.
+            true => SYNTAX.string(&path).trim_end_matches('"').to_string(),
+            false => SYNTAX.string(&path),
+        };
+        (files.into_iter())
+            .map(|f| (quoted(f), String::new()))
+            .collect()
+    }
+
     /// The names of the session whose values are `wanted`.
     fn held(&self, wanted: impl Fn(&Value) -> bool) -> Found {
         let held = self.names().filter_map(|n| Some((n, self.get(n)?)));
@@ -456,10 +477,12 @@ impl Session {
     }
 
     /// The table that `text` gives, without its rows: a name, a call, or a
-    /// pipeline that reads and writes no file.
+    /// pipeline that reads and writes no file, but as a followed text knows one.
     fn table_of(&self, text: &str) -> Option<Table> {
         let mut words = text.split(|c: char| !c.is_alphanumeric() && c != '_');
-        if words.any(|w| matches!(w, "read" | "read_table" | "write" | "write_table")) {
+        if !self.follows
+            && words.any(|w| matches!(w, "read" | "read_table" | "write" | "write_table"))
+        {
             return None;
         }
         let script = parse(text).ok()?;
@@ -637,7 +660,7 @@ fn columns_of(t: &Table) -> Found {
 }
 
 /// The name of a column as a calculation writes it.
-fn bare(name: &str) -> String {
+pub(crate) fn bare(name: &str) -> String {
     match is_identifier(name) {
         true => name.to_string(),
         false => format!("`{}`", name.replace('\\', "\\\\").replace('`', "\\`")),
@@ -670,18 +693,9 @@ fn functions() -> Found {
 
 /// The values of the parameter `p` of `function` where it takes a few, and the files where it
 /// takes a path.
-fn constants(function: &str, p: &ParamDef, typed: &str) -> Found {
+fn constants(p: &ParamDef) -> Found {
     let quoted = |v: &str| (SYNTAX.string(v), String::new());
     match p.ty() {
-        _ if p.name() == "file" => {
-            let files = files::beside(typed.trim_start_matches('"'), function);
-            let quoted = |path: String| match path.ends_with('/') {
-                // The path goes on, without its closing quote.
-                true => SYNTAX.string(&path).trim_end_matches('"').to_string(),
-                false => SYNTAX.string(&path),
-            };
-            files.map(|f| (quoted(f), String::new())).collect()
-        }
         Some(FieldType::Character(t)) => t.values.iter().flatten().map(|v| quoted(v)).collect(),
         Some(FieldType::Logical) => ["true", "false"]
             .map(|v| (v.to_string(), String::new()))
