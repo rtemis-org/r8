@@ -645,8 +645,7 @@ fn left_out(function: &str, name: &str) -> Option<&'static str> {
     Some(match (function, name) {
         ("join", "by") => "the names that both tables have",
         ("set" | "summarize", "by") => "all rows are one group",
-        (crate::call::DISTRIBUTION, "columns") => "the columns to count; every column if left out",
-        ("read", "columns") => "every column",
+        ("read" | crate::call::DISTRIBUTION, "columns") => "every column",
         ("read_table", "categorical_text_max_levels" | "categorical_integer_max_levels") => {
             "no such column is read as a factor"
         }
@@ -679,6 +678,7 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
         ("select", "columns") => "the columns to keep",
         ("drop", "columns") => "the columns to leave out",
         ("read", "columns") => "the columns to read",
+        (crate::call::DISTRIBUTION, "columns") => "the columns to count",
         ("rename", "from") => "the columns to rename",
         ("rename", "to") => "their new names, in the same order",
         ("set", "values") => "the columns to add or to replace",
