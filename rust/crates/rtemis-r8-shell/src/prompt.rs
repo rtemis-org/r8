@@ -267,9 +267,6 @@ fn read_edited(channel: &mut Channel) -> io::Result<()> {
         .with_quick_completions(true)
         .with_partial_completions(true)
         .use_bracketed_paste(true);
-    // The editor sets this mode at each line, and ends it after each.
-    enable_raw_mode()?;
-    channel.stands();
     loop {
         // A copy of a session shares its tables.
         editor = editor.with_highlighter(Box::new(Colors(session.clone(), mode.clone())));
@@ -278,6 +275,9 @@ fn read_edited(channel: &mut Channel) -> io::Result<()> {
         // `cd` can have changed the directory.
         let folder = std::env::current_dir().unwrap_or_default();
         *mode.typed() = (session.without_rows(WIDEST)).with_files(mode.files.in_folder(folder));
+        // The editor sets this mode at each line, and ends it after each.
+        enable_raw_mode()?;
+        channel.stands();
         match editor.read_line(&Marks(mode.clone()))? {
             Signal::Success(text) if mode.reads() == Reads::Shell => system.run(&text),
             Signal::Success(text) if mode.reads() == Reads::Help => {
@@ -300,11 +300,13 @@ fn read_plain(lines: &mut dyn BufRead, channel: &mut Channel) {
     let mut session = Session::new();
     let mut system = System::default();
     let mut text = String::new();
-    channel.stands();
     loop {
         let mark = if text.is_empty() { FIRST } else { FURTHER };
         let _ = write!(io::stdout(), "{mark}");
         let _ = io::stdout().flush();
+        if text.is_empty() {
+            channel.stands();
+        }
         let ended = !matches!(lines.read_line(&mut text), Ok(1..));
         if (is_whole(&text) || ended)
             && !enter(

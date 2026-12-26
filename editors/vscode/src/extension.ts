@@ -12,7 +12,7 @@ import { Cells } from "./cells.ts";
 import { type Channel, registerChannel } from "./channel.ts";
 import { registerCharts } from "./chart/pane.ts";
 import { type Help, registerHelp } from "./help/view.ts";
-import { Queue } from "./queue.ts";
+import { LONGEST, Queue } from "./queue.ts";
 import { faultOfVersion, runnable, sent } from "./text.ts";
 import { registerValues } from "./values/view.ts";
 
@@ -73,6 +73,12 @@ export function activate(context: vscode.ExtensionContext): void {
   channel = registerChannel(context, registerCharts(context));
   context.subscriptions.push(
     channel.onDidStand((terminal) => queue.release(terminal)),
+    channel.onDidChange(({ terminal, input }) => {
+      if (!input.hasEnded && input.statements.at(-1)?.state === "stopped") {
+        dropWaiting(terminal);
+      }
+      queue.hold(terminal, input.hasEnded ? LONGEST.sign : LONGEST.run);
+    }),
     vscode.window.onDidCloseTerminal((terminal) => queue.drop(terminal)),
   );
   besides = new Besides(channel, () => running?.client);
@@ -311,6 +317,16 @@ function send(document: vscode.TextDocument, range?: vscode.Range): boolean {
   return true;
 }
 
+/** Leaves out what waits for the statement that Ctrl-C stopped, and says so. */
+function dropWaiting(terminal: vscode.Terminal): void {
+  const count = queue.drop(terminal).length;
+  if (count > 0) {
+    const waited = count === 1 ? "The text that waited" : `The ${count} texts that waited`;
+    const were = count === 1 ? "was" : "were";
+    vscode.window.setStatusBarMessage(`r8: ${waited} for the stopped statement ${were} not run.`, 10_000);
+  }
+}
+
 /** The program of each terminal that this window opened. */
 const opened = new WeakMap<vscode.Terminal, string>();
 
@@ -335,7 +351,7 @@ function terminalOf(program: string, document?: vscode.TextDocument): vscode.Ter
   opened.set(terminal, program);
   // Without an address, no r8 tells that its prompt stands.
   if (Object.keys(env).length > 0) {
-    queue.hold(terminal);
+    queue.hold(terminal, LONGEST.start);
   }
   return terminal;
 }

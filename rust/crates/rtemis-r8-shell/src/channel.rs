@@ -109,8 +109,8 @@ impl Channel {
         }
     }
 
-    /// Tells that the first prompt reads what the terminal gets, which until then writes it
-    /// on the screen as it comes.
+    /// Tells that the prompt reads what the terminal gets, which until then writes it on the
+    /// screen as it comes.
     pub fn stands(&mut self) {
         let input = self.input;
         self.send("r8/prompt", || json!({"input": input}));

@@ -828,14 +828,20 @@ fn an_editor_is_told_and_its_secret_stays_in_r8() {
     screen.press("; env | grep -c R8_EDITOR\n");
     screen.wait_for("\n0");
     screen.wait_for("r8> ");
-    assert_eq!(next().0, "r8/ready");
+    assert_eq!([next().0, next().0], ["r8/ready", "r8/prompt"]);
     screen.press("x = read_table(\"x.csv\")\n");
     screen.wait_for("r8> ");
     screen.press("x |> join(x, by = [\"k\"], relationship = \"many_to_many\", suffix_y = \"_y\") |> sort([\"x\"])\n");
-    let methods: Vec<_> = (0..4).map(|_| next().0).collect();
+    let methods: Vec<_> = (0..5).map(|_| next().0).collect();
     assert_eq!(
         methods,
-        ["r8/input", "r8/statement", "r8/ready", "r8/input"]
+        [
+            "r8/input",
+            "r8/statement",
+            "r8/ready",
+            "r8/prompt",
+            "r8/input"
+        ]
     );
     std::thread::sleep(Duration::from_millis(300));
     screen.press("\u{3}");
