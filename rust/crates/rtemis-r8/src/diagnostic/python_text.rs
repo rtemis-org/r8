@@ -52,12 +52,6 @@ pub fn unbuilt_text(ty: &FieldType) -> String {
     format!("<{}>", type_text(ty, &PythonSyntax))
 }
 
-/// The text of a value of the enum `name`, which Python does not build:
-/// `<demo::Kernel>`.
-pub fn enum_text(name: &str) -> String {
-    format!("<{name}>")
-}
-
 /// `name -> attribute`: the attribute of the field `name`, which ends in an underscore
 /// where `is_keyword`, the name being a keyword of Python: `lambda_`.
 pub fn attribute(name: &str, is_keyword: bool) -> String {

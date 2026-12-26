@@ -974,7 +974,13 @@ impl<'a> Access<'a> for OwnedView<'a> {
         }
     }
 
-    fn variant(self, name: &QualifiedName, _def: &EnumDef) -> Read<Cow<'a, str>> {
+    /// A value of the struct that a newtype variant holds is a value of that variant.
+    fn variant(self, name: &QualifiedName, def: &EnumDef) -> Read<Cow<'a, str>> {
+        if let At::Value(x) = self.0
+            && let Some(v) = def.newtype_of(x.value_type().name())
+        {
+            return Ok(Cow::Owned(v.name.to_string()));
+        }
         let x = self.value_at(name)?;
         let variant = x.variant().ok_or_else(|| self.not_value_of(name))?;
         Ok(Cow::Borrowed(variant))

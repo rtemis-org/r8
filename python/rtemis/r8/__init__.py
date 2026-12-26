@@ -1,6 +1,7 @@
 """Python binding of the R8 type system.
 
-A class of `Struct` declares a type of values, and a class of `Table` a type of tables.
+A class of `Struct` declares a type of values, a class of `Enum` a type whose values are
+of several variants, and a class of `Table` a type of tables.
 Their fields and columns take their types from `type_double()` and the other functions of
 types, and a call of the class makes a value or a table. The Rust core checks each
 declaration, each value, and each table. The module `rtemis.r8._core` holds the
@@ -8,6 +9,7 @@ operations of the core over Python's objects.
 """
 
 from rtemis.r8._core import FieldType, Rule, Vec
+from rtemis.r8._enum import Enum, Variant
 from rtemis.r8._errors import (
     ColumnNotFoundError,
     DeclarationError,
@@ -47,12 +49,14 @@ __all__ = [
     "ColumnNotFoundError",
     "DeclarationError",
     "DocumentError",
+    "Enum",
     "Error",
     "FieldType",
     "Rule",
     "Struct",
     "Table",
     "ValidationError",
+    "Variant",
     "Vec",
     "column",
     "field",

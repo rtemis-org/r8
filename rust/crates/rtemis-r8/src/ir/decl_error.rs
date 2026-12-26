@@ -5,7 +5,7 @@
 //! host words it through its own syntax.
 
 use super::build::{ArgumentRefusal, BuildError};
-use super::check::{POSITION_COLUMN, RESERVED_VARIANT};
+use super::check::{POSITION_COLUMN, RESERVED_VARIANT, VALUE_VARIANT};
 use super::decl::TypeRef;
 use super::dispatch::tuple_text;
 use super::types::FieldType;
@@ -361,8 +361,9 @@ pub(crate) enum DeclErrorKind {
     },
     /// An enum without variants.
     EnumEmpty { name: String },
-    /// The variant name that converts to the enum through its `From` impls.
-    NameReserved { r#enum: String },
+    /// A variant of a name that no variant takes: [`RESERVED_VARIANT`], which converts to
+    /// the enum through its `From` impls, or [`VALUE_VARIANT`].
+    NameReserved { r#enum: String, variant: String },
     /// A field type nested deeper than [`MAX_NESTING`].
     TooDeep,
     /// An expression nested deeper than [`crate::rules::MAX_EXPRESSION_DEPTH`].
@@ -1076,7 +1077,10 @@ impl DeclErrorKind {
                     .unwrap_or_default()
             ),
             K::EnumEmpty { name } => format!("enum `{name}` has no variants"),
-            K::NameReserved { r#enum } => format!(
+            K::NameReserved { r#enum, variant } if variant == VALUE_VARIANT => format!(
+                "the variant name `{VALUE_VARIANT}` must be another name, because `{enum}.{VALUE_VARIANT}` is the type of the enum's values in Python"
+            ),
+            K::NameReserved { r#enum, .. } => format!(
                 "the variant name `{RESERVED_VARIANT}` must be another name, because `{enum}@{RESERVED_VARIANT}()` is the enum's own function, which makes a value of the enum from another value"
             ),
             K::TooDeep => format!(
@@ -2430,6 +2434,14 @@ mod tests {
                 },
                 "name_reserved",
                 "the name `if` must not be a reserved word of R or Rust",
+            ),
+            (
+                K::NameReserved {
+                    r#enum: s("Kernel"),
+                    variant: s("Value"),
+                },
+                "name_reserved",
+                "the variant name `Value` must be another name, because `Kernel.Value` is the type of the enum's values in Python",
             ),
             (
                 K::Name {

@@ -3,7 +3,7 @@ value of the field that it declares, so that `n: int = r8.type_integer()` and
 `r8.type_vec(r8.type_double())` at `r8.Vec[float]` are accepted, and a declared class
 stands for its values. mypy and pyright report an annotation that differs from its type;
 ty leaves it to the class statement, which refuses it. A type whose values have no Python
-type yet is `Any`.
+type yet is `Any`, and so is an enum, whose values `Kernel.Value` annotates.
 """
 
 from collections.abc import Buffer, Sequence
@@ -11,6 +11,7 @@ from datetime import date, datetime
 from typing import Any, overload
 
 from rtemis.r8._core import Vec
+from rtemis.r8._enum import EnumMeta
 
 type Strings = str | Sequence[str]
 type Integers = int | Sequence[int] | Buffer
@@ -50,6 +51,14 @@ def type_factor(levels: Strings, *, ordered: bool = False) -> Any: ...
 def type_factor_open(*, ordered: bool = False) -> Any: ...
 def type_semi_structured() -> Any: ...
 @overload
+def type_vec(
+    type: EnumMeta,
+    *,
+    min_length: int | None = None,
+    max_length: int | None = None,
+    unique: bool = False,
+) -> Vec[Any]: ...
+@overload
 def type_vec[T](
     type: type[T],
     *,
@@ -78,9 +87,20 @@ def type_sparse_matrix(
     ncol: int | None = None,
 ) -> Any: ...
 @overload
+def optional(type: EnumMeta) -> Any: ...
+@overload
 def optional[T](type: type[T]) -> T | None: ...
 @overload
 def optional[T](type: T) -> T | None: ...
+@overload
+def field(
+    type: EnumMeta,
+    *,
+    default: Any = ...,
+    description: str = "",
+    unit: str | None = None,
+    sensitive: bool = False,
+) -> Any: ...
 @overload
 def field[T](
     type: type[T],
@@ -108,6 +128,17 @@ def field(
     unit: str | None = None,
     sensitive: bool = False,
 ) -> Any: ...
+@overload
+def column(
+    type: EnumMeta,
+    *,
+    name: str | None = None,
+    description: str = "",
+    unit: str | None = None,
+    sensitive: bool = False,
+    unique: bool = False,
+    required: bool = True,
+) -> Vec[Any]: ...
 @overload
 def column[T](
     type: type[T],

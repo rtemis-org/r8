@@ -370,7 +370,7 @@ test_that("a From impl names its source by type object and follows the orphan ru
   )
 })
 
-test_that("Enum@from converts, and from is a reserved variant name", {
+test_that("Enum@from converts, and from and Value are reserved variant names", {
   declare_in("cv6", {
     Kind <- new_enum("Kind", variants = list(A = variant(), B = variant()))
     as_kind <- r8converter(Kind)
@@ -379,10 +379,12 @@ test_that("Enum@from converts, and from is a reserved variant name", {
     }
     expect_identical(R8:::value_variant(Kind@from("a")), "A")
     expect_identical(R8:::value_variant(as_kind("b")), "B")
-    expect_error(
-      new_enum("K2", variants = list(from = variant())),
-      class = "r8_error_declaration_failed"
-    )
+    for (name in c("from", "Value")) {
+      expect_error(
+        new_enum("K2", variants = stats::setNames(list(variant()), name)),
+        class = "r8_error_declaration_failed"
+      )
+    }
   })
 })
 

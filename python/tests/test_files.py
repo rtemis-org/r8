@@ -285,7 +285,7 @@ def test_what_is_no_value_is_not_written(tmp_path: Path) -> None:
     assert "a table type or a struct" in text and "raven" not in text
 
 
-def test_an_enum_is_refused_and_a_table_is_read(tmp_path: Path) -> None:
+def test_an_enum_and_a_table_that_no_class_declares_are_read(tmp_path: Path) -> None:
     table = {
         "kind": "table",
         "name": "Doses",
@@ -300,11 +300,13 @@ def test_an_enum_is_refused_and_a_table_is_read(tmp_path: Path) -> None:
     ]
     kernel = {"kind": "Rbf", "gamma": 1.0}
     file = far_file(tmp_path / "kernel.r8d", "far::Kernel", kernel, declared)
-    raised(NotImplementedError, "python_unbuilt", r8.read, file)
+    k = r8.read(file)
+    assert repr(k) == "Kernel.Rbf(gamma=1.0)"
+    assert isinstance(k, r8.Variant) and type(k).__module__ == "far"
     file = far_file(tmp_path / "holds.r8d", "far::Holds", {"k": kernel}, declared)
     x = r8.read(file)
-    assert repr(x) == "Holds(k=<far::Kernel>)"
-    raised(NotImplementedError, "python_unbuilt", lambda: x.k)
+    assert repr(x) == "Holds(k=Kernel.Rbf(gamma=1.0))"
+    assert type(x.k) is type(k) and x.k == k
     file = far_file(
         tmp_path / "doses.r8d", "far::Doses", {"$length": 1, "dose": [1.0]}, declared
     )

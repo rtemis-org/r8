@@ -4,6 +4,7 @@ import os
 from typing import Any
 
 from rtemis.r8 import _core
+from rtemis.r8._enum import Variant
 from rtemis.r8._struct import Struct
 from rtemis.r8._table import Table
 
@@ -25,7 +26,10 @@ def read(file: str | os.PathLike[str]) -> Any:
 
 
 def write(
-    x: Struct | Table, file: str | os.PathLike[str], *, overwrite: bool = False
+    x: Struct | Variant | Table,
+    file: str | os.PathLike[str],
+    *,
+    overwrite: bool = False,
 ) -> None:
     """Writes the value or the table `x` with its declaration as the `.r8d` file `file`.
 

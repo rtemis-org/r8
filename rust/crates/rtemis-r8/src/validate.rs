@@ -4401,8 +4401,8 @@ impl<'l> Validator<'l, '_> {
                 };
                 if unit_only {
                     // The object form inside `dyn()` holds the type member
-                    // and the tag only.
-                    if !envelope.is_empty() {
+                    // and the tag only, and a call of a variant gives no field.
+                    if !envelope.is_empty() || self.mask.is_some() {
                         self.object(&owner, &[], &[], compiled, v, path, &allowed);
                     }
                     return;

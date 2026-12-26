@@ -29,7 +29,7 @@ use rtemis_r8::validate::{Options, RuleCache, ValueError, check_argument_access}
 use rtemis_r8::value::Cell;
 
 use crate::capture::{Node, Refused, capture_held};
-use crate::declare::{attributes_of, equality, first_bytes, unbuilt_error};
+use crate::declare::{attributes_of, equality, first_bytes, registry, unbuilt_error};
 use crate::given::{Arg, Columns};
 use crate::operations::{own_type, unknown_column};
 use crate::table::{Column, Items};
@@ -232,7 +232,7 @@ fn made(
         let def = own.map(|i| &defs[i]);
         let name = def.map_or(key, |c| c.name.to_string());
         if let Some(c) = def
-            && annotation(&c.ty).is_none()
+            && annotation(&c.ty, &*registry().snapshot()).is_none()
         {
             let (name, ty, of) = (&*name, &c.ty, Declares::Table);
             return Err(unbuilt_error(py, Unbuilt::Read { name, ty, of }));
@@ -261,7 +261,7 @@ fn made(
 pub fn table_instance<'py>(py: Python<'py>, x: Table) -> PyResult<Bound<'py, PyAny>> {
     static MAKES: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
     let of = x.table_type();
-    let class = match held_class(py, &(of.name().clone(), of.hash())) {
+    let class = match held_class(py, &(of.name().clone(), of.hash(), 0)) {
         Some(class) => class.into_bound(py).into_any(),
         None => {
             let names = of.def().columns.iter().map(|c| c.name.as_str());

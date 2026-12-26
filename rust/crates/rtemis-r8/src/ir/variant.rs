@@ -44,6 +44,12 @@ impl EnumDef {
     pub(crate) fn variant(&self, name: &str) -> Option<&VariantDef> {
         self.variants.iter().find(|v| v.name.as_str() == name)
     }
+
+    /// The newtype variant that holds the struct `name`, at most one.
+    pub(crate) fn newtype_of(&self, name: &QualifiedName) -> Option<&VariantDef> {
+        let holds = |v: &&VariantDef| matches!(&v.kind, VariantKind::Newtype { of } if of == name);
+        self.variants.iter().find(holds)
+    }
 }
 
 impl TypeDef {

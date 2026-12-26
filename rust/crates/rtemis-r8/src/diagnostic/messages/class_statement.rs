@@ -1,5 +1,6 @@
 //! The messages of the class statement by which Python declares a struct
-//! (`class GBM(r8.Struct, namespace="demo")`) or a table type (`r8.Table`): the
+//! (`class GBM(r8.Struct, namespace="demo")`), an enum (`r8.Enum`) with its variants
+//! (`r8.Variant`), or a table type (`r8.Table`): the
 //! annotation of a field or a column, its type, and the header of the class; and those
 //! of the class's calls and of its values.
 
@@ -10,13 +11,18 @@ use crate::ir::FieldType;
 use crate::problem::Syntax;
 use crate::rules::ParseFault;
 
-/// What a class statement declares, the fact `of`: `"struct"` or `"table"`.
+/// What a class statement declares, the fact `of`: `"struct"`, `"table"`, `"enum"`, or
+/// `"variant"`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Declares {
     /// A struct, a class of `r8.Struct`, whose annotations are its fields.
     Struct,
     /// A table type, a class of `r8.Table`, whose annotations are its columns.
     Table,
+    /// An enum, a class of `r8.Enum`, whose nested classes are its variants.
+    Enum,
+    /// A variant, a class of `r8.Variant`, whose annotations are its fields.
+    Variant,
 }
 
 impl Declares {
@@ -25,13 +31,16 @@ impl Declares {
         match self {
             Declares::Struct => "r8.Struct",
             Declares::Table => "r8.Table",
+            Declares::Enum => "r8.Enum",
+            Declares::Variant => "r8.Variant",
         }
     }
     /// The word for what an annotation declares.
     fn member(self) -> &'static str {
         match self {
-            Declares::Struct => "field",
+            Declares::Struct | Declares::Variant => "field",
             Declares::Table => "column",
+            Declares::Enum => "variant",
         }
     }
     /// The word for what the class declares.
@@ -39,6 +48,8 @@ impl Declares {
         match self {
             Declares::Struct => "struct",
             Declares::Table => "table type",
+            Declares::Enum => "enum",
+            Declares::Variant => "variant",
         }
     }
 }
@@ -48,6 +59,8 @@ impl Fact for Declares {
         match src.string(name)?.as_str() {
             "struct" => Ok(Declares::Struct),
             "table" => Ok(Declares::Table),
+            "enum" => Ok(Declares::Enum),
+            "variant" => Ok(Declares::Variant),
             _ => Err(FactError::new(src.key(), name, FactProblem::Unknown)),
         }
     }
@@ -89,8 +102,8 @@ messages! {
     |m, s| format!("The {} {} must have an annotation.", m.of.member(), s.name(&m.name)),
     suggests [{
         let value = match (m.more, m.of) {
-            (false, Declares::Struct) => m.code.clone(),
             (false, Declares::Table) => format!("r8.column({})", m.code),
+            (false, _) => m.code.clone(),
             (true, of) => format!("r8.{}({}, ...)", of.member(), m.code),
         };
         format!("write `{}: {} = {value}`", m.name, shown(&m.expected, "").0)
@@ -188,11 +201,66 @@ messages! {
         /// What a class of it declares.
         of: Declares,
     }
-    |m, _s| format!("`{}` must be the base of a class, which is then called.", m.of.base()),
+    |m, _s| match m.of {
+        Declares::Enum => "`r8.Enum` must be the base of a class, whose variants are then called.".to_string(),
+        of => format!("`{}` must be the base of a class, which is then called.", of.base()),
+    },
+    suggests [match m.of {
+        Declares::Enum => "write `class A(r8.Enum, namespace=\"demo\")` with its variants, and call a variant, such as `A.X(...)`".to_string(),
+        Declares::Variant => "write `class X(r8.Variant)` with its fields within the class of an enum, `class A(r8.Enum)`, and call `A.X(...)`".to_string(),
+        of => format!(
+            "write `class A({}, namespace=\"demo\")` with its {}s, and call `A(...)`",
+            of.base(), of.member()
+        ),
+    }];
+
+    /// An enum is called, whose values its variants make.
+    EnumCalled = "enum_called" {
+        /// The enum's name.
+        name: String,
+        /// The name of its first variant.
+        variant: String,
+    }
+    |m, _s| format!("A value of the enum `{0}` must be made by one of its variants, not by `{0}` itself.", m.name),
+    suggests [format!("call a variant, such as `{}.{}(...)`", m.name, m.variant)];
+
+    /// The alias `Value` of an enum is missing, or is not the union of its variants.
+    EnumUnion = "enum_union" {
+        /// The enum's name.
+        name: String,
+        /// The names of its variants, in order.
+        variants: Vec<String>,
+        /// The class states a `Value`, which differs.
+        given: bool,
+    }
+    |m, _s| match m.given {
+        true => format!("`Value` of the enum `{}` must be the union of all of its variants.", m.name),
+        false => format!("The enum `{}` must state `Value`, the union of its variants.", m.name),
+    },
+    suggests [format!("write `type Value = {}` after the variants", m.variants.join(" | "))];
+
+    /// A class of `r8.Variant` stands outside a class of `r8.Enum`.
+    VariantOutside = "variant_outside" {
+        /// The class's name.
+        name: String,
+    }
+    |m, _s| format!("The variant `{}` must be declared within the class of its enum.", m.name),
     suggests [format!(
-        "write `class A({}, namespace=\"demo\")` with its {}s, and call `A(...)`",
-        m.of.base(), m.of.member()
+        "write `class A(r8.Enum, namespace=\"demo\")`, and move the class `{}` into its body",
+        m.name
     )];
+
+    /// A class extends an enum or a variant.
+    EnumExtended = "enum_extended" {
+        /// The class's name.
+        name: String,
+        /// The name of the class that it extends.
+        parent: String,
+        /// What that class declares.
+        of: Declares,
+    }
+    |m, _s| format!("The class `{}` must not extend the {} `{}`, which has no subclasses.", m.name, m.of.kind(), m.parent),
+    suggests [format!("write `class {}({})` with {}s of its own", m.name, m.of.base(), m.of.member())];
 
     /// A column of a table is read as an attribute.
     ColumnAttribute = "column_attribute" {
@@ -380,11 +448,6 @@ pub enum Unbuilt<'a> {
         /// The position.
         index: usize,
     },
-    /// A value of the enum `name`.
-    Enum {
-        /// The enum's qualified name.
-        name: &'a str,
-    },
     /// The value `@name` in the text of a rule.
     Outside {
         /// The name.
@@ -456,10 +519,6 @@ pub fn unbuilt(part: Unbuilt<'_>, s: &dyn Syntax) -> Diagnostic {
             format!(
                 "The item at index {index} is a missing value, which Python does not build yet."
             ),
-            in_r(),
-        ),
-        Unbuilt::Enum { name } => (
-            format!("The value is of the enum `{name}`, which Python does not build yet."),
             in_r(),
         ),
         Unbuilt::Outside { name } => (

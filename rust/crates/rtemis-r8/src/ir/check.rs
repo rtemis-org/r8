@@ -2081,9 +2081,13 @@ impl Checker<'_> {
     }
 }
 
-/// The one variant name R8 reserves: `Enum@from` names the enum's
-/// conversion, as `Type@from` does for a struct.
+/// The variant name that names the enum's conversion, `Enum@from`, as `Type@from`
+/// does for a struct. No variant takes it.
 pub const RESERVED_VARIANT: &str = "from";
+
+/// The name by which Python writes the type of an enum's values, `Kernel.Value`. No
+/// variant takes it.
+pub const VALUE_VARIANT: &str = "Value";
 
 /// `true` for a type that names the types of its values, which a
 /// dispatched parameter declares: an R8 type, `subtype()`, `dyn()`, or
@@ -2312,11 +2316,12 @@ impl Checker<'_> {
                 let mut wrapped = HashSet::new();
                 for (j, v) in e.variants.iter().enumerate() {
                     let vpath = format!("{path}/variants/{j}");
-                    if v.name.as_str() == RESERVED_VARIANT {
+                    if [RESERVED_VARIANT, VALUE_VARIANT].contains(&v.name.as_str()) {
                         c.report(
                             &format!("{vpath}/name"),
                             K::NameReserved {
                                 r#enum: e.name.to_string(),
+                                variant: v.name.to_string(),
                             },
                         );
                     } else {

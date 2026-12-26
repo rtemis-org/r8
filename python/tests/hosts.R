@@ -33,6 +33,17 @@ Visits <- new_table_type(
   rules = list(rule(end >= start, id = "ORDER"))
 )
 
+Kernel <- new_enum(
+  "Kernel",
+  variants = list(
+    Linear = variant(),
+    Rbf = variant(fields = list(gamma = type_double(exclusive_min = 0))),
+    Held = variant(of = GBM)
+  )
+)
+
+Fit <- new_struct("Fit", fields = list(kernels = type_vec(Kernel)))
+
 gbm <- GBM(n_trees = 500L, learning_rate = 0.1, weights = c(0.5, 1))
 visits <- Visits(
   patient = c("a", "b"),
@@ -40,6 +51,8 @@ visits <- Visits(
   end = c(2, 4),
   `mean sbp` = c(120L, 130L)
 )
+
+fit <- Fit(kernels = list(Kernel@Linear, Kernel@Rbf(gamma = 0.5), Kernel@Held(gbm)))
 
 messages <- character()
 read <- function(file) {
@@ -53,14 +66,16 @@ read <- function(file) {
 }
 equal <- c(
   identical(r8hash(read("python_gbm.r8d")), r8hash(gbm)),
-  identical(r8hash(read("python_visits.r8d")), r8hash(visits))
+  identical(r8hash(read("python_visits.r8d")), r8hash(visits)),
+  identical(r8hash(read("python_fit.r8d")), r8hash(fit))
 )
 put("equal.txt", as.character(equal))
 put("messages.txt", messages)
 
 r8write(gbm, path("r_gbm.r8d"), verbosity = 0L)
 r8write(visits, path("r_visits.r8d"), verbosity = 0L)
-put("hashes.txt", c(r8hash(gbm), r8hash(visits)))
+r8write(fit, path("r_fit.r8d"), verbosity = 0L)
+put("hashes.txt", c(r8hash(gbm), r8hash(visits), r8hash(fit)))
 
 refused <- tryCatch(
   GBM(n_trees = 0L, learning_rate = 0.1, weights = 1),
