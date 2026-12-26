@@ -345,8 +345,12 @@ impl Session {
                 }
                 found
             }
+            // The mark that `sensitive` states of a column.
+            (Takes::Marks, Some(Within::Record { in_entry: true })) => ["true", "false"]
+                .map(|m| (m.to_string(), String::new()))
+                .to_vec(),
             // The columns whose facts `set()` states, and the column that `of` names.
-            (Takes::Facts, Some(Within::Record { in_entry })) => {
+            (Takes::Facts | Takes::Marks, Some(Within::Record { in_entry })) => {
                 let mut found = match in_entry {
                     true if p.name() != "of" => Vec::new(),
                     _ => columns("x"),
@@ -802,6 +806,8 @@ mod tests {
         assert_eq!(at("labs |> set(unit = {cr‸"), ["crp: "]);
         assert_eq!(at("labs |> set(of = {site: \"cr‸\"})"), ["\"crp\""]);
         assert_eq!(at("labs |> set(unit = {crp: mis‸"), ["missing"]);
+        assert_eq!(at("labs |> set(sensitive = {cr‸"), ["crp: "]);
+        assert_eq!(at("labs |> set(sensitive = {crp: fa‸"), ["false"]);
         let of = "labs |> set({l_x: crp, lx_y: crp}) |>";
         assert_eq!(at(&format!("{of} filter(lx‸")), ["lx_y", "l_x"]);
         assert_eq!(at(&format!("{of} drop([\"lxy‸\"])")), ["\"lx_y\""]);

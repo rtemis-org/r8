@@ -21,6 +21,8 @@ use crate::rules::NoLookup;
 use crate::rules::fault::ExprPlace;
 use crate::rules::parse::parse;
 use crate::rules::session::NoSession;
+use crate::table::columns::schema;
+use crate::table::facts::{Fact, MARKED, Statement};
 use crate::table::join::{Join, Relationship};
 use crate::table::reshape::pivot::{MAX_COLUMNS, Pivot};
 use crate::table::reshape::unpivot::Unpivot;
@@ -85,11 +87,19 @@ fn shown(x: &Table) -> String {
     x.layout(&LayoutOptions::default()).to_string()
 }
 
+/// The names of the sensitive columns of `x`.
+fn sensitive(x: &Table) -> Vec<String> {
+    x.sensitive_columns()
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect()
+}
+
 /// Checks that the sensitive columns of `x` are `columns`, and that its print shows no
 /// cell of `crp`.
 #[track_caller]
 fn assert_sensitive(x: &Table, columns: &[&str]) {
-    assert_eq!(x.sensitive_columns(), columns);
+    assert_eq!(sensitive(x), columns);
     assert_eq!(x.has_sensitive(), !columns.is_empty());
     let text = shown(x);
     assert!(!text.contains("700"), "{text}");
@@ -210,18 +220,14 @@ fn summary(x: &Table, by: &[&str], e: &str) -> Vec<String> {
         ty: None,
     };
     let made = of(x.summarize(&[entry], by, &Settings::default()));
-    if made
-        .sensitive_columns()
-        .iter()
-        .any(|c| c.starts_with("made"))
-    {
+    if sensitive(&made).iter().any(|c| c.starts_with("made")) {
         let text = shown(&made);
         assert!(
             text.contains("<sensitive>") && !text.contains("700"),
             "{text}"
         );
     }
-    made.sensitive_columns()
+    sensitive(&made)
 }
 
 fn computed<'a>(column: &'a str, e: &'a Logic) -> Assignment<'a> {
@@ -241,7 +247,7 @@ fn a_column_computed_from_a_sensitive_one_is_sensitive() {
     let docs = labs(true);
     let each = r#"mean(each("dose", "crp"))"#;
     for x in [table(&docs), raven(&docs)] {
-        for (e, sensitive) in [
+        for (e, marked) in [
             ("mean(crp)", true),
             ("n_unique(crp)", true),
             ("sum(if is_missing(crp) { 1 } else { 0 })", true),
@@ -249,7 +255,7 @@ fn a_column_computed_from_a_sensitive_one_is_sensitive() {
             ("mean(dose)", false),
             ("n()", false),
         ] {
-            let want: &[&str] = if sensitive { &["made"] } else { &[] };
+            let want: &[&str] = if marked { &["made"] } else { &[] };
             assert_eq!(summary(&x, &[], e), want, "{e}");
             assert_eq!(summary(&x, &["id"], e), want, "{e}");
         }
@@ -269,19 +275,16 @@ fn a_column_computed_from_a_sensitive_one_is_sensitive() {
         ],
         &["id"],
     );
-    assert_eq!(made.sensitive_columns(), ["crp", "a", "b"]);
+    assert_eq!(sensitive(&made), ["crp", "a", "b"]);
     // A later call reads the computed column as it reads `crp`.
     let again = expr("b + 1");
     let made = of(made.assign(&[computed("d", &again)], &[], &s));
-    assert_eq!(made.sensitive_columns(), ["crp", "a", "b", "d"]);
+    assert_eq!(sensitive(&made), ["crp", "a", "b", "d"]);
     // A column that is replaced stays sensitive, whatever replaces its cells, as a
     // declared column does.
+    assert_eq!(sensitive(&set(&[computed("crp", &double)], &[])), ["crp"]);
     assert_eq!(
-        set(&[computed("crp", &double)], &[]).sensitive_columns(),
-        ["crp"]
-    );
-    assert_eq!(
-        set(&[computed("dose", &mean)], &[]).sensitive_columns(),
+        sensitive(&set(&[computed("dose", &mean)], &[])),
         ["crp", "dose"]
     );
     // The columns that a pivot computes.
@@ -309,12 +312,108 @@ fn a_column_computed_from_a_sensitive_one_is_sensitive() {
     }
 }
 
+/// `x` with the mark `sensitive` stated of each column of `marks`, `false` to remove it.
+fn marked(x: &Table, marks: &[(&str, bool)]) -> Result<Table, Error> {
+    let states = |&(column, on): &(&str, bool)| Statement {
+        column: column.to_string(),
+        fact: Fact::Sensitive,
+        text: on.then(|| MARKED.to_string()),
+    };
+    let marks: Vec<Statement> = marks.iter().map(states).collect();
+    x.assign_with_facts(&[], &marks, &[], &Settings::default())
+        .map(|(x, _)| x)
+}
+
+/// A statement gives a column the mark and is the one call that removes it: other cells,
+/// and a statement of another fact, keep it. The schema states the mark.
+#[test]
+fn a_statement_marks_a_column_and_removes_the_mark() {
+    let s = Settings::default();
+    let docs = labs(true);
+    let x = raven(&docs);
+    let plain = marked(&x, &[("crp", false)]).unwrap();
+    assert!(sensitive(&plain).is_empty() && !plain.has_sensitive());
+    assert!(shown(&plain).contains("700"));
+    let again = marked(&plain, &[("crp", true)]).unwrap();
+    assert_sensitive(&again, &["crp"]);
+    // Other cells, with a statement of another fact.
+    let half = expr("dose * 0.5");
+    let unit = Statement {
+        column: "crp".to_string(),
+        fact: Fact::Unit,
+        text: Some("mg/L".to_string()),
+    };
+    let cells = [computed("crp", &half)];
+    let kept = of(x.assign_with_facts(&cells, std::slice::from_ref(&unit), &[], &s));
+    assert_eq!(sensitive(&kept), ["crp"]);
+    assert_eq!(
+        kept.metadata().facts(1).unwrap().unit.as_deref(),
+        Some("mg/L")
+    );
+    // The mark of a computed column, removed by the call that computes it.
+    let off = Statement {
+        column: "made".to_string(),
+        fact: Fact::Sensitive,
+        text: None,
+    };
+    let double = expr("crp * 2");
+    let made = of(x.assign_with_facts(&[computed("made", &double)], &[off], &[], &s));
+    assert_eq!(sensitive(&made), ["crp"]);
+    // The type states the mark of a column that it declares.
+    let e = marked(&table(&docs), &[("crp", false)]).unwrap_err();
+    assert_eq!(e.code(), "facts_of_declared");
+    let e = marked(&x, &[("cpr", true)]).unwrap_err();
+    assert_eq!(e.code(), "unknown_column");
+    for (x, want) in [(&x, true), (&plain, false)] {
+        let names = x.names().iter();
+        let cells = |i: usize| OwnedView::of_column(&x.columns()[i]);
+        let schema = schema(x.def(), names, x.metadata(), OwnedView::new(x), cells);
+        let Ok(FieldType::Table { columns, .. }) = schema else {
+            panic!("a schema")
+        };
+        let crp = columns.iter().find(|c| c.name.as_str() == "crp").unwrap();
+        assert_eq!(crp.sensitive, want);
+    }
+}
+
+/// A bind of a marked and an unmarked column is refused, in either order, and the call
+/// that the message states marks the other.
+#[test]
+fn a_bind_takes_columns_that_agree_in_the_mark() {
+    let s = Settings::default();
+    let x = raven(&labs(true));
+    let plain = marked(&x, &[("crp", false)]).unwrap();
+    for (tables, first, place) in [
+        (
+            [&x, &plain],
+            "Column `crp` is not sensitive in value 2, and sensitive in the first value.",
+            "value 2",
+        ),
+        (
+            [&plain, &x],
+            "Column `crp` is sensitive in value 2, and not sensitive in the first value.",
+            "the first value",
+        ),
+    ] {
+        let e = Table::bind(&tables, &s).unwrap_err();
+        assert_eq!(e.code(), "bind_column");
+        let text = e.diagnostic(&R8Syntax).render(&R8Syntax);
+        assert!(text.starts_with(first), "{text}");
+        let way =
+            format!("set(x, sensitive = {{crp: true}}) marks the column, where `x` is {place}");
+        assert!(text.contains(&way), "{text}");
+    }
+    let again = marked(&plain, &[("crp", true)]).unwrap();
+    assert_sensitive(&of(Table::bind(&[&x, &again], &s)), &["crp"]);
+}
+
 /// A column that the table's type declares without `sensitive` takes no sensitive cells:
 /// the declaration decides the print, which would show them.
 #[test]
 fn a_column_declared_without_the_mark_takes_no_sensitive_cells() {
     let s = Settings::default();
-    let x = table(&labs(true));
+    let docs = labs(true);
+    let x = table(&docs);
     let log = expr("log(crp)");
     let e = x.assign(&[computed("dose", &log)], &[], &s).unwrap_err();
     assert_eq!(e.code(), "sensitive_undeclared");
@@ -323,8 +422,20 @@ fn a_column_declared_without_the_mark_takes_no_sensitive_cells() {
         "The expression of `dose` reads a sensitive column, and `t::Labs` does not declare `dose` as sensitive. [sensitive_undeclared]\n    \
          Expected: an expression that reads no sensitive column\n    \
          Received: an expression that reads a sensitive column\n  \
-         Suggestion: declare `dose` in `t::Labs` as `field(double(), sensitive = true)`"
+         Suggestion: declare `dose` in `t::Labs` as `field(double(), sensitive = true)`;\n              \
+         convert(set(y, sensitive = {dose: false}), type = Labs) gives a `t::Labs` that shows the values of `dose`, where `y` is what this call gives for `to_raven(x)` in place of `x`"
     );
+    let text = e.diagnostic(&RSyntax).render(&RSyntax);
+    let way = r#"r8convert(r8set(y, sensitive = c("dose" = FALSE)), type = Labs)"#;
+    assert!(text.contains(way), "{text}");
+    // The way that the message states.
+    let y = of(raven(&docs).assign(&[computed("dose", &log)], &[], &s));
+    let to = docs
+        .table_type(&QualifiedName::parse("t::Labs").unwrap())
+        .unwrap();
+    let z = marked(&y, &[("dose", false)]).unwrap();
+    let z = of(z.convert(&to, &ConvertOptions::default(), &s));
+    assert_eq!(sensitive(&z), ["crp"]);
     let half = expr("dose * 0.5");
     assert!(x.assign(&[computed("dose", &half)], &[], &s).is_ok());
     assert!(x.assign(&[computed("crp", &half)], &[], &s).is_ok());

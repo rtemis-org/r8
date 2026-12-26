@@ -484,6 +484,58 @@
       "expect": {
         "fault": "name_repeated"
       }
+    },
+    {
+      "id": "the-marks-of-columns",
+      "description": "`true` marks a column as sensitive, and `false` removes the mark.",
+      "op": "set_call",
+      "input": {
+        "sensitive": [
+          {
+            "column": "a",
+            "sensitive": true
+          },
+          {
+            "column": "b",
+            "sensitive": false
+          }
+        ]
+      },
+      "options": {},
+      "expect": {
+        "columns": [],
+        "names": [],
+        "converted": [],
+        "statements": [
+          {
+            "column": "a",
+            "fact": "sensitive",
+            "text": "true"
+          },
+          {
+            "column": "b",
+            "fact": "sensitive",
+            "text": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-mark-that-is-missing",
+      "description": "A mark is stated or removed, and a missing one is refused.",
+      "op": "set_call",
+      "input": {
+        "sensitive": [
+          {
+            "column": "a",
+            "sensitive": null
+          }
+        ]
+      },
+      "options": {},
+      "expect": {
+        "fault": "not_column_marks"
+      }
     }
   ]
 }

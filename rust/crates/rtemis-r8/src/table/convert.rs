@@ -139,6 +139,10 @@ impl Replaced {
                 parts.push(format!("{} by {}", text(held), text(declared)));
             }
             for (fact, held, declared) in &c.facts {
+                if *fact == Fact::Sensitive {
+                    parts.push(format!("{}, which {of} does not state", fact.noun()));
+                    continue;
+                }
                 parts.push(format!(
                     "{}, {}, by {}",
                     fact.noun(),

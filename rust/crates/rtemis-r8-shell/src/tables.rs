@@ -5,7 +5,7 @@ use std::borrow::Cow;
 
 use rtemis_r8::Error;
 use rtemis_r8::ir::Logic;
-use rtemis_r8::table::facts::{Fact, Statement};
+use rtemis_r8::table::facts::{Fact, MARKED, Statement};
 use rtemis_r8::table::join::{How, Join, MustMatch, Relationship};
 use rtemis_r8::table::owned::{Assignment, Notes, Settings, Values};
 use rtemis_r8::table::reshape::pivot::Aggregate;
@@ -105,7 +105,7 @@ fn set(x: &Table, a: &Arguments) -> MadeTable {
             ty: None,
         })
         .collect();
-    let facts = [Fact::Unit, Fact::Description, Fact::Of];
+    let facts = [Fact::Unit, Fact::Description, Fact::Of, Fact::Sensitive];
     let statements = facts.into_iter().flat_map(|fact| {
         let entries = a.entries(fact.name()).iter();
         entries.filter_map(move |(column, text)| {
@@ -114,6 +114,7 @@ fn set(x: &Table, a: &Arguments) -> MadeTable {
                 fact,
                 text: match text {
                     Logic::String(text) => Some(text.to_string()),
+                    Logic::Bool(true) => Some(MARKED.to_string()),
                     _ => None,
                 },
             })

@@ -315,5 +315,12 @@ test_that("a sensitive column enters no file that other programs read", {
     r8write_table(r8drop(computed, c("crp", "half")), f, verbosity = 0L)
     expect_named(r8read_table(f, verbosity = 0L), "id")
     unlink(f)
+    # The other call that it suggests, of a table whose type declares the column.
+    text <- conditionMessage(expect_error(r8write_table(x, f)))
+    way <- 'r8set(r8to_raven(x), sensitive = c("crp" = FALSE))'
+    expect_match(text, way, fixed = TRUE)
+    r8write_table(eval(str2lang(way)), f, verbosity = 0L)
+    expect_identical(r8read_table(f, verbosity = 0L)$crp, x$crp)
+    unlink(f)
   }
 })

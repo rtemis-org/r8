@@ -486,11 +486,7 @@ pub fn assign<'m, 'n>(
             meta.compose(columns.iter().enumerate().map(part).collect())
         };
         let composed = match stated {
-            // The statements are texts, and the mark is that of the cells.
-            Some(facts) => composed.map_facts(|k, held| ColumnFacts {
-                sensitive: held.is_some_and(|f| f.sensitive),
-                ..facts.get(k).cloned().unwrap_or_default()
-            }),
+            Some(facts) => composed.map_facts(|k, _| facts.get(k).cloned().unwrap_or_default()),
             None if cells => composed,
             None => retarget_facts(composed, &|t| (!changed.contains(t)).then(|| t.to_string())),
         };

@@ -32,19 +32,33 @@ pub enum Fact {
     Of,
     /// The name that the column had before a cleaning of names.
     SourceName,
+    /// The mark of a sensitive column, whose text is [`MARKED`]: a column without it
+    /// is not sensitive.
+    Sensitive,
 }
+
+/// The text of a mark that a column has, such as [`Fact::Sensitive`].
+pub const MARKED: &str = "true";
 
 impl Fact {
     /// Every fact, in the order in which a table holds them.
-    pub const ALL: [Fact; 4] = [Fact::Unit, Fact::Description, Fact::Of, Fact::SourceName];
+    pub const ALL: [Fact; 5] = [
+        Fact::Unit,
+        Fact::Description,
+        Fact::Of,
+        Fact::SourceName,
+        Fact::Sensitive,
+    ];
 
-    /// The fact's name: `"unit"`, `"description"`, `"of"`, or `"source_name"`.
+    /// The fact's name: `"unit"`, `"description"`, `"of"`, `"source_name"`, or
+    /// `"sensitive"`.
     pub fn name(self) -> &'static str {
         match self {
             Fact::Unit => "unit",
             Fact::Description => "description",
             Fact::Of => "of",
             Fact::SourceName => "source_name",
+            Fact::Sensitive => "sensitive",
         }
     }
 
@@ -55,6 +69,7 @@ impl Fact {
             Fact::Description => "the description",
             Fact::Of => "`of`",
             Fact::SourceName => "the source name",
+            Fact::Sensitive => "the mark `sensitive`",
         }
     }
 
@@ -65,18 +80,24 @@ impl Fact {
             Fact::Description => &facts.description,
             Fact::Of => &facts.of,
             Fact::SourceName => &facts.source_name,
+            Fact::Sensitive => return facts.sensitive.then_some(MARKED),
         }
         .as_deref()
     }
 
     /// Gives `facts` the fact `text`, or removes it where `text` is `None`.
     pub fn set(self, facts: &mut ColumnFacts, text: Option<String>) {
-        *match self {
+        let held = match self {
             Fact::Unit => &mut facts.unit,
             Fact::Description => &mut facts.description,
             Fact::Of => &mut facts.of,
             Fact::SourceName => &mut facts.source_name,
-        } = text;
+            Fact::Sensitive => {
+                facts.sensitive = text.is_some();
+                return;
+            }
+        };
+        *held = text;
     }
 }
 
@@ -93,9 +114,10 @@ pub struct Statement {
 
 /// The statements of the fact `fact` that the argument `arg` of a call
 /// states: each text of `StatementArg::Texts` under the name of its column, a
-/// missing text removing the fact; none for `StatementArg::Null`. `None`
-/// for another object, and for texts whose names are missing, empty, or
-/// repeated, which the caller refuses as `not_column_facts`.
+/// missing text removing the fact, and each mark of `StatementArg::Marks`, `false`
+/// removing it; none for `StatementArg::Null`. `None` for another object, for a
+/// missing mark, and for names that are missing, empty, or repeated, which the caller
+/// refuses as `not_column_facts` or `not_column_marks`.
 pub(crate) fn statements(
     fact: Fact,
     arg: &crate::table::assign::StatementArg<'_>,
@@ -105,6 +127,11 @@ pub(crate) fn statements(
         StatementArg::Null => return Some(Vec::new()),
         StatementArg::Other => return None,
         StatementArg::Texts(t) => t,
+        StatementArg::Marks(m) => {
+            let text = |on: bool| on.then_some(MARKED);
+            let marks = m.iter().map(|&(k, on)| Some((k, text(on?))));
+            return statements(fact, &StatementArg::Texts(marks.collect::<Option<_>>()?));
+        }
     };
     let mut seen = HashSet::with_capacity(texts.len());
     texts
@@ -190,20 +217,22 @@ impl<'n> Facts<'n> {
         &self.names
     }
 
-    /// Gives the columns `columns`, each its name and the unit of its
-    /// expression, new cells: each replaces the column of its name, or follows
-    /// the others. Its unit is its one fact, and a column that `declared` holds
-    /// has none. A column `of` one of them loses `of`.
+    /// Gives the columns `columns`, each its name, the unit of its expression, and
+    /// whether the expression reads a sensitive column, new cells: each replaces the
+    /// column of its name, or follows the others. Its unit is its one text, it is
+    /// sensitive where its expression or the column that it replaces is, and a column
+    /// that `declared` holds has no fact. A column `of` one of them loses `of`.
     pub fn set_cells<'u>(
         &mut self,
-        columns: impl IntoIterator<Item = (&'n str, Option<&'u str>)>,
+        columns: impl IntoIterator<Item = (&'n str, Option<&'u str>, bool)>,
         declared: &[ColumnDef],
     ) {
         let types = NameIndex::new(declared.len());
         let held = self.names.len();
         let index = NameIndex::new(held);
         let mut changed = HashSet::new();
-        for (name, unit) in columns {
+        for (name, unit, sensitive) in columns {
+            let at = index.find(name, |i| self.names[i]).first();
             let mut facts = ColumnFacts::default();
             if types
                 .find(name, |j| declared[j].name.as_str())
@@ -211,8 +240,9 @@ impl<'n> Facts<'n> {
                 .is_none()
             {
                 facts.unit = unit.map(str::to_string);
+                facts.sensitive = sensitive || at.is_some_and(|i| self.facts[i].sensitive);
             }
-            match index.find(name, |i| self.names[i]).first() {
+            match at {
                 Some(i) => self.facts[i] = facts,
                 None => {
                     self.names.push(name);
@@ -445,7 +475,11 @@ mod tests {
         let (names, before) = lab();
         let mut f = Facts::new(names, before.clone());
         f.set_cells(
-            [("weight", None), ("crp", Some("mg/L")), ("bmi", None)],
+            [
+                ("weight", None, false),
+                ("crp", Some("mg/L"), false),
+                ("bmi", None, false),
+            ],
             &[],
         );
         assert_eq!(f.names(), ["weight", "crp", "note", "bmi"]);
@@ -503,7 +537,7 @@ mod tests {
     fn a_statement_applies_to_the_result() {
         let (names, before) = lab();
         let mut f = Facts::new(names, before.clone());
-        f.set_cells([("weight", None), ("bmi", None)], &[]);
+        f.set_cells([("weight", None, false), ("bmi", None, false)], &[]);
         f.state(&[
             states("weight", Fact::Unit, Some("mg")),
             states("bmi", Fact::Description, Some("Body mass index")),
@@ -520,7 +554,10 @@ mod tests {
     fn a_column_that_the_type_declares_holds_no_facts() {
         let types = [declared("dose")];
         let mut f = Facts::new(vec!["dose"], vec![ColumnFacts::default()]);
-        f.set_cells([("dose", Some("mg")), ("n", Some("1"))], &types);
+        f.set_cells(
+            [("dose", Some("mg"), false), ("n", Some("1"), false)],
+            &types,
+        );
         let code = |columns: &[&str]| {
             f.columns_refusal(columns.iter().copied(), &types, "ns::Doses", &RSyntax)
                 .map(|d| d.code)

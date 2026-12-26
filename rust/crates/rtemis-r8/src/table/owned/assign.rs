@@ -164,8 +164,9 @@ impl Table {
 
     /// `(table, columns, facts) -> (table, notes)`: the table with the columns of
     /// `assignments`, as [`Table::assign()`] gives it, and with the facts that
-    /// `statements` states: the unit, the description, or the column whose original
-    /// texts the column holds. A statement without a text removes the fact. The
+    /// `statements` states: the unit, the description, the column whose original
+    /// texts the column holds, or that the column is sensitive. A statement without a
+    /// text removes the fact. The
     /// statements apply after the columns, so that one of them can name a column that
     /// the call adds, and in their order.
     ///
@@ -219,10 +220,11 @@ impl Table {
         let refused = |r| TableError::Refused(Box::new(r));
         let (x, declared) = (self, &self.def().columns);
         let units = || given.iter().map(|g| (g.name, g.unit));
+        let cells = given.iter().map(|g| (g.name, g.unit, g.sensitive));
         let held = |i| x.metadata().facts(i).cloned().unwrap_or_default();
         let names: Vec<&str> = x.names().iter().collect();
         let mut facts = Facts::new(names, (0..x.columns().len()).map(held).collect());
-        facts.set_cells(units(), declared);
+        facts.set_cells(cells, declared);
         let stated = statements.iter().map(|s| s.column.as_str());
         if let Some(fault) = facts.columns_fault(stated, declared, x.type_name()) {
             return Err(fault.into());

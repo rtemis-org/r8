@@ -271,6 +271,9 @@ pub(crate) enum Takes {
     /// A string for each column that a record names, or `missing`: a fact of the
     /// column, or its removal.
     Facts,
+    /// `true` or `false` for each column that a record names: whether the column has a
+    /// mark.
+    Marks,
     /// A list of strings, the names of columns where `columns`.
     Strings {
         columns: bool,
@@ -297,6 +300,7 @@ impl Takes {
             (None, "descriptor") => Takes::Constant,
             (None, "na_strings_in") => Takes::Texts,
             (None, "unit" | "description" | "of") => Takes::Facts,
+            (None, "sensitive") => Takes::Marks,
             (None, _) => Takes::Unread,
         }
     }
@@ -325,6 +329,10 @@ impl Takes {
                     "description" => "description = {crp: \"C-reactive protein\"}",
                     _ => "of = {crp_text: \"crp\"}",
                 },
+            ),
+            (Takes::Marks, _) => (
+                "names of columns, each with true or false, in braces",
+                "sensitive = {crp: true}",
             ),
             (Takes::Constant, "file") => (
                 "the path of a file, in double quotes",
@@ -945,7 +953,10 @@ impl Session {
                 let text = (!text.contains('\n')).then(|| text.into());
                 return Ok(Given::Condition(read.ok_or_else(form)??, text));
             }
-            (Takes::Condition | Takes::Entries | Takes::Texts | Takes::Facts, Source::Piped(_)) => {
+            (
+                Takes::Condition | Takes::Entries | Takes::Texts | Takes::Facts | Takes::Marks,
+                Source::Piped(_),
+            ) => {
                 return Err(form());
             }
             (Takes::Entries, Source::Written(v)) => {
@@ -1015,6 +1026,23 @@ impl Session {
                         },
                     };
                     read.push((Some(column.into()), text));
+                }
+                return Ok(Given::Entries(read));
+            }
+            (Takes::Marks, Source::Written(v)) => {
+                let ValueKind::Record(items) = v.kind() else {
+                    return Err(form());
+                };
+                let mut read = Vec::with_capacity(items.len());
+                for e in items {
+                    let column = e.name().ok_or_else(form)?.name();
+                    match self.value(e.value(), run) {
+                        Ok(Value::Constant(on @ Logic::Bool(_))) => {
+                            read.push((Some(column.into()), on));
+                        }
+                        Err(Refusal::NotKnown) => return Err(Refusal::NotKnown),
+                        _ => return Err(form()),
+                    }
                 }
                 return Ok(Given::Entries(read));
             }

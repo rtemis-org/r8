@@ -636,6 +636,9 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
         ("set", "of") => {
             "the column whose original strings a column holds, as in `{crp_text: \"crp\"}`"
         }
+        ("set", "sensitive") => {
+            "whether columns are sensitive, as in `{crp: true}`: a print shows `<sensitive>` in place of each cell, and `false` removes the mark"
+        }
         ("sort", "by") => "the columns to order by, the most important first",
         ("sort", "descending") => "the columns of `by` to order from high to low",
         ("summarize", "aggregates") => "the columns to compute",
@@ -812,11 +815,12 @@ mod tests {
         let session = Session::new();
         for topic in FUNCTIONS.iter().chain(&[""]) {
             let text = session.help(topic).expect("a help").to_string();
-            // `join()` takes ten arguments, and `read_table()` fourteen; the overview
+            // `set()` takes nine arguments, `join()` ten, and `read_table()` fourteen; the overview
             // lists every function and command.
             let most = match *topic {
                 "read_table" => 56,
                 "join" => 40,
+                "set" => 41,
                 "" => 35,
                 _ => 37,
             };

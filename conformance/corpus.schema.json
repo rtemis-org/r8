@@ -4957,6 +4957,41 @@
                       }
                     }
                   ]
+                },
+                "sensitive": {
+                  "description": "The argument `sensitive`: `null` states nothing, an array of marks each by its column, a missing `column` or `sensitive` the host's missing value, and any other value another object.",
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "sensitive"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "column": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "sensitive": {
+                            "type": [
+                              "boolean",
+                              "null"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  ]
                 }
               }
             },
@@ -5014,6 +5049,7 @@
                         "name_repeated",
                         "by_without_aggregate",
                         "not_column_facts",
+                        "not_column_marks",
                         "not_column_types",
                         "types_without_vector"
                       ]
@@ -5108,7 +5144,8 @@
                             "enum": [
                               "unit",
                               "description",
-                              "of"
+                              "of",
+                              "sensitive"
                             ]
                           },
                           "text": {
@@ -5288,7 +5325,7 @@
               "additionalProperties": false,
               "properties": {
                 "columns": {
-                  "description": "The rows of `R8::Columns`, one for each column in order: `name`, `base_type`, `type` in R8's notation, `unit`, `description`, `of`, and `source_name`, each a string or null, and `declared`.",
+                  "description": "The rows of `R8::Columns`, one for each column in order: `name`, `base_type`, `type` in R8's notation, `unit`, `description`, `of`, and `source_name`, each a string or null, `sensitive`, and `declared`.",
                   "type": "array",
                   "items": {
                     "type": "object",
@@ -5300,6 +5337,7 @@
                       "description",
                       "of",
                       "source_name",
+                      "sensitive",
                       "declared"
                     ],
                     "additionalProperties": false,
@@ -5336,6 +5374,9 @@
                           "string",
                           "null"
                         ]
+                      },
+                      "sensitive": {
+                        "type": "boolean"
                       },
                       "declared": {
                         "type": "boolean"

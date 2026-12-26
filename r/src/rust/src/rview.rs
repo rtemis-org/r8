@@ -792,6 +792,15 @@ fn r_kind(x: SEXP) -> String {
     .to_string()
 }
 
+/// What `x` is ([`r_kind()`]), with the kind of column that its values are, where it
+/// is a column.
+fn r_found(x: SEXP) -> Shown {
+    match column_kind(x) {
+        Some(kind) => Shown::values(kind, r_kind(x)),
+        None => Shown::Kind(r_kind(x)),
+    }
+}
+
 /// The kind of the items of the atomic vector `x` without a class.
 fn items_of(x: SEXP) -> VectorItems {
     match sexptype(x) {
@@ -1138,10 +1147,7 @@ fn atomic_kind(x: SEXP, ft: &FieldType) -> Read<()> {
         },
         _ => ValueKind::Atomic,
     };
-    Err(Form::type_mismatch(
-        r_kind_of(want),
-        Some(Shown::Kind(r_kind(x))),
-    ))
+    Err(Form::type_mismatch(r_kind_of(want), Some(r_found(x))))
 }
 
 /// The problem of `NaN` in a date, a date-time, or a civil date-time, one of

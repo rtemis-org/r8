@@ -733,8 +733,53 @@ test_that("a column computed from a sensitive column is refused where the type s
   expect_match(m, "sensitive_undeclared", fixed = TRUE)
   expect_match(m, "`field(type_double(), sensitive = TRUE)`", fixed = TRUE)
   expect_no_match(m, "700[78]")
+  # The other way that the message states: the same call for a raven, the mark
+  # removed, and the conversion to the type.
+  way <- 'r8convert(r8set(y, sensitive = c("dose" = FALSE)), type = Labs)'
+  expect_match(m, way, fixed = TRUE)
+  expect_match(m, "`y` is what this call gives for `r8to_raven(x)` in place of `x`", fixed = TRUE)
+  y <- r8set(r8to_raven(x), list(dose = calc(crp * 2)))
+  z <- r8convert(r8set(y, sensitive = c(dose = FALSE)), Labs)
+  expect_identical(z$dose, 2 * x$crp)
+  expect_true(inherits(z, "marklost::Labs"))
   # Cells that the call gives are the user's own.
   expect_identical(r8set(x, list(dose = c(3, 4)))$dose, c(3, 4))
+})
+
+test_that("r8set() marks a column as sensitive and removes the mark", {
+  x <- Raven(id = 1:2, crp = c(7007.25, 7008.25))
+  marks <- function(x) {
+    k <- r8columns(x)
+    k$name[k$sensitive]
+  }
+  marked <- r8set(x, sensitive = c(crp = TRUE))
+  expect_identical(marks(marked), "crp")
+  expect_no_match(paste(format(marked), collapse = "\n"), "700[78]")
+  expect_true(r8equal(marked, x))
+  expect_identical(r8hash(marked), r8hash(x))
+  expect_identical(r8set(marked, sensitive = c(crp = FALSE)), x)
+  # A call that gives the column other values keeps the mark, whether it states other
+  # facts or not, and one that states the mark too decides it.
+  given <- list(crp = c(1, 2))
+  expect_identical(marks(r8set(marked, given)), "crp")
+  expect_identical(marks(r8set(marked, given, unit = c(crp = "mg/L"))), "crp")
+  expect_identical(marks(r8set(marked, given, sensitive = c(crp = FALSE))), character())
+  half <- r8set(marked, list(half = calc(crp / 2)), unit = c(id = "1"))
+  expect_identical(marks(half), c("crp", "half"))
+  expect_identical(
+    marks(r8set(marked, list(half = calc(crp / 2)), sensitive = c(half = FALSE))),
+    "crp"
+  )
+  facts <- r8dry_run(r8set(marked, sensitive = c(crp = FALSE, id = TRUE)))$facts
+  expect_identical(facts$column, c("id", "crp"))
+  expect_true(all(facts$fact == "sensitive"))
+  expect_identical(facts$to, c("true", NA))
+  for (wrong in list(NA, TRUE, c(crp = NA), c(crp = "yes"), c(crp = 1))) {
+    refuses(r8set(x, sensitive = wrong), "not_column_marks")
+  }
+  refuses(r8set(x, sensitive = c(cpr = TRUE)), "unknown_column")
+  refuses(rbind(x, marked), "bind_column")
+  expect_identical(marks(rbind(marked, marked)), "crp")
 })
 
 test_that("a long string is cut in a message", {

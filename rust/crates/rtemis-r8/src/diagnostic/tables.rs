@@ -1011,7 +1011,7 @@ pub enum TableRefusal {
         k: u64,
         /// The column.
         column: String,
-        /// The fact: `unit`, `description`, `of`, or `source_name`.
+        /// The fact: `unit`, `description`, `of`, `source_name`, or `sensitive`.
         fact: String,
         /// The fact in the first value.
         first: Option<String>,
@@ -1179,10 +1179,19 @@ fn fact_noun(fact: &str) -> &str {
     }
 }
 
+/// A column that has the mark `sensitive`, or has none, in words.
+fn marked_words(mark: &Option<String>) -> &'static str {
+    match mark {
+        Some(_) => "a sensitive column",
+        None => "a column that is not sensitive",
+    }
+}
+
 /// The way forward of a value `k` to bind whose column `column` has the fact
 /// `found` where the first value's has `first`: for two units, the conversion of
 /// the numbers; otherwise, the fact stated in the value that lacks it, or that
 /// of the first value stated in value `k`. No call states a source name.
+/// A mark `sensitive` is stated in the value that lacks it, so that no cell is shown.
 fn bind_fact_repair(
     k: u64,
     column: &str,
@@ -1193,6 +1202,17 @@ fn bind_fact_repair(
 ) -> Option<Suggestion> {
     if fact == "source_name" {
         return None;
+    }
+    if fact == "sensitive" {
+        let value = match first {
+            Some(_) => format!("value {k}"),
+            None => "the first value".to_string(),
+        };
+        let marks = CallExpr::record([(column, CallExpr::from(true))]);
+        return Some(Suggestion::call(
+            call("R8::set", &[("x", reference("x")), (fact, marks)]),
+            format!("marks the column, where `x` is {value}"),
+        ));
     }
     let (text, value) = match (first, found) {
         (Some(wanted), Some(unit)) if fact == "unit" => {
@@ -1332,6 +1352,39 @@ fn unit_repairs(
     out
 }
 
+/// `(column, taking, type) -> suggestion`: the call that removes the mark `sensitive`
+/// of the column that `taking` gives the declared name `column` of the table type
+/// `type_name`. A column that a type declares loses its mark in a raven of its table.
+/// The cells of a computed column are those that the refused call gives in a raven of
+/// `x`, which then converts to the type.
+fn unmarked(column: &str, taking: &Taking, type_name: &str, s: &dyn Syntax) -> Suggestion {
+    let raven = || call("R8::to_raven", &[("x", reference("x"))]);
+    let (from, table) = match taking {
+        Taking::Renamed { from, declared } => (from.as_str(), declared.then(raven)),
+        Taking::Converted { declared } => (column, declared.then(raven)),
+        Taking::Computed => (column, Some(reference("y"))),
+    };
+    let marks = CallExpr::record([(from, CallExpr::from(false))]);
+    let table = table.unwrap_or_else(|| reference("x"));
+    let set = call("R8::set", &[("x", table), ("sensitive", marks)]);
+    if !matches!(taking, Taking::Computed) {
+        let from = s.name(from);
+        return Suggestion::call(
+            set,
+            format!("removes the mark, and a print then shows the values of {from}"),
+        );
+    }
+    let of = CallExpr::Type(type_name.to_string());
+    Suggestion::call(
+        call("R8::convert", &[("x", set), ("type", of)]),
+        format!(
+            "gives a `{type_name}` that shows the values of {}, where `y` is what this call gives for `{}` in place of `x`",
+            s.name(column),
+            s.call(&raven())
+        ),
+    )
+}
+
 impl Refusal for TableRefusal {
     fn code(&self) -> String {
         match self {
@@ -1385,6 +1438,22 @@ impl Refusal for TableRefusal {
                 };
                 format!(
                     "The {differs} of column {} of value {k} {verb} from the first value's.",
+                    s.name(column)
+                )
+            }
+            TableRefusal::BindFact {
+                k,
+                column,
+                fact,
+                found,
+                ..
+            } if fact == "sensitive" => {
+                let (own, first) = match found {
+                    Some(_) => ("", "not "),
+                    None => ("not ", ""),
+                };
+                format!(
+                    "Column {} is {own}sensitive in value {k}, and {first}sensitive in the first value.",
                     s.name(column)
                 )
             }
@@ -1493,6 +1562,9 @@ impl Refusal for TableRefusal {
                 differs.noun(),
                 differs.texts(*sensitive, s).0
             ),
+            TableRefusal::BindFact { fact, first, .. } if fact == "sensitive" => {
+                format!("{}, as in the first value", marked_words(first))
+            }
             TableRefusal::BindFact { fact, first, .. } => match first {
                 Some(f) => format!(
                     "the first value's {}, {}",
@@ -1570,6 +1642,10 @@ impl Refusal for TableRefusal {
             },
             TableRefusal::BindType { received, .. }
             | TableRefusal::BindColumns { received, .. } => received.clone(),
+            TableRefusal::BindFact { fact, found, .. } if fact == "sensitive" => Received {
+                text: Some(marked_words(found).to_string()),
+                ..Received::of(Object::Other)
+            },
             TableRefusal::BindFact { fact, found, .. } => Received {
                 text: Some(match found {
                     Some(f) => format!("the {} {}", fact_noun(fact), string_lit(f, s)),
@@ -1632,18 +1708,19 @@ impl Refusal for TableRefusal {
                 column,
                 ty,
                 type_name,
-                ..
+                taking,
             } => {
                 let ty = field_type(ty).unwrap_or_else(|| hole("the type"));
                 let field = call(
                     "R8::field",
                     &[("", ty), ("sensitive", CallExpr::from(true))],
                 );
-                vec![Suggestion::words(format!(
+                let declare = Suggestion::words(format!(
                     "declare {} in `{type_name}` as `{}`",
                     s.name(column),
                     s.call(&field)
-                ))]
+                ));
+                vec![declare, unmarked(column, taking, type_name, s)]
             }
             TableRefusal::UnitStated { unit, stated, .. } => {
                 vec![expression_repair(unit, stated, s)]

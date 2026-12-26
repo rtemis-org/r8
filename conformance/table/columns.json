@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "The rows of `R8::Columns` that `r8columns()` gives of a table, one for each column in order: its name, base type, type, unit, description, `of`, source name, and whether the table's type declares it.",
+  "description": "The rows of `R8::Columns` that `r8columns()` gives of a table, one for each column in order: its name, base type, type, unit, description, `of`, source name, whether it is sensitive, and whether the table's type declares it.",
   "ir": [
     {
       "$ir": 1,
@@ -116,6 +116,7 @@
             "description": "The dose.",
             "of": null,
             "source_name": null,
+            "sensitive": false,
             "declared": false
           },
           {
@@ -126,6 +127,7 @@
             "description": null,
             "of": "dose",
             "source_name": null,
+            "sensitive": false,
             "declared": false
           },
           {
@@ -136,6 +138,7 @@
             "description": null,
             "of": null,
             "source_name": "Age, years",
+            "sensitive": false,
             "declared": false
           }
         ]
@@ -185,6 +188,7 @@
             "description": null,
             "of": null,
             "source_name": null,
+            "sensitive": false,
             "declared": true
           },
           {
@@ -195,6 +199,7 @@
             "description": "Weight.",
             "of": null,
             "source_name": null,
+            "sensitive": false,
             "declared": true
           },
           {
@@ -205,6 +210,7 @@
             "description": null,
             "of": null,
             "source_name": null,
+            "sensitive": false,
             "declared": true
           },
           {
@@ -215,6 +221,7 @@
             "description": "Whether the visit was late.",
             "of": null,
             "source_name": null,
+            "sensitive": false,
             "declared": false
           }
         ]
@@ -286,6 +293,7 @@
             "description": null,
             "of": null,
             "source_name": null,
+            "sensitive": false,
             "declared": false
           },
           {
@@ -296,6 +304,7 @@
             "description": null,
             "of": null,
             "source_name": null,
+            "sensitive": false,
             "declared": false
           },
           {
@@ -306,6 +315,7 @@
             "description": null,
             "of": null,
             "source_name": null,
+            "sensitive": false,
             "declared": false
           },
           {
@@ -316,6 +326,7 @@
             "description": null,
             "of": null,
             "source_name": null,
+            "sensitive": false,
             "declared": false
           },
           {
@@ -326,6 +337,7 @@
             "description": null,
             "of": null,
             "source_name": null,
+            "sensitive": false,
             "declared": false
           }
         ]

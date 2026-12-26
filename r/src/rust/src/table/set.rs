@@ -7,7 +7,7 @@
 //! vectors of the call, in the order of the entries (`super::set_columns()`),
 //! under the permissions of the call (`reorder_levels`, `round_to_microsecond`,
 //! and `convert_zones`) and the mode of its messages (`crate::conversion`). The
-//! facts that the call states, `unit`, `description`, and `of`, apply to the
+//! facts that the call states, `unit`, `description`, `of`, and `sensitive`, apply to the
 //! columns of the result (`rtemis_r8::table::facts`). While `r8bench()`
 //! collects plans, a call that computes columns runs its computation traced and
 //! records its plan with the times of its stages (`crate::bench`).
@@ -56,6 +56,7 @@ pub(crate) const SET: crate::exports::Own = crate::exports::Own {
         "unit",
         "description",
         "of",
+        "sensitive",
         "types",
         "n_threads",
         "reorder_levels",
@@ -157,8 +158,8 @@ unsafe extern "C" fn set_explain(
 /// and its table `h`; the entries of `values`, each its object and its kind,
 /// and their names, `""` for an unnamed `calc()`, followed by the columns of
 /// `x` that `types` converts; the call as the core reads it (`set`); the key
-/// columns; the facts that it states, those of `unit`, of `description`, and
-/// of `of`; the threads of the call; the permissions `reorder_levels`,
+/// columns; the facts that it states, those of `unit`, of `description`, of
+/// `of`, and of `sensitive`; the threads of the call; the permissions `reorder_levels`,
 /// `round_to_microsecond`, and `convert_zones`; the call's `verbosity`; and the
 /// typed functions that the `calc()` entries call, a list by qualified name,
 /// `NULL` for none.
@@ -187,6 +188,8 @@ struct SetCells<'a, 'u> {
     name: &'a str,
     /// The unit of its expression.
     unit: Option<&'u str>,
+    /// Whether its expression reads a sensitive column.
+    sensitive: bool,
     /// Whether its cells are texts.
     text: bool,
     /// Whether it is a column of `x` that `types` converts
@@ -321,7 +324,8 @@ impl Call {
             return Err(refusal(&Diagnostic::refusal(&r, &s)));
         }
         let mut facts = held_facts(&self.h);
-        facts.set_cells(units(), &self.h.def().columns);
+        let cells = written().map(|c| (c.name, c.unit, c.sensitive));
+        facts.set_cells(cells, &self.h.def().columns);
         let converted = columns.iter().filter(|c| c.converts);
         facts.convert(converted.map(|c| (c.name, c.text)));
         facts.state(&self.stated);
@@ -349,7 +353,7 @@ impl Call {
         let declared = &self.h.def().columns;
         let mut facts = held_facts(&self.h);
         let names = columns.map_or(0, |c| c.columns.len());
-        let names = (0..names).map(|i| (columns.map_or("", |c| c.name(i)), None));
+        let names = (0..names).map(|i| (columns.map_or("", |c| c.name(i)), None, false));
         facts.set_cells(names, declared);
         let named = self.stated.iter().map(|s| s.column.as_str());
         facts
@@ -457,6 +461,7 @@ impl Call {
                 .map(|(i, &name)| SetCells {
                     name,
                     unit: units[i].as_deref(),
+                    sensitive: sensitive[i],
                     text: is_text(vectors[i], types[i].as_ref()),
                     converts: converts[i],
                 })
@@ -615,6 +620,7 @@ impl Call {
             .map(|(&(name, column), &c)| SetCells {
                 name,
                 unit: column.err().and_then(|k| kinds[k].unit.as_deref()),
+                sensitive: column.is_err_and(|k| kinds[k].sensitive),
                 text: match column {
                     Err(k) => ColumnKind::of(&kinds[k].ty) == Some(ColumnKind::Character),
                     Ok(v) => is_text(v, self.types.get(name)),
@@ -843,6 +849,33 @@ fn statement_arg<'a>(
     )
 }
 
+/// The argument `v` that marks columns, as the core reads it
+/// (`rtemis_r8::table::assign::StatementArg::Marks`), over `names`, which holds the
+/// names of its elements: `NULL` states nothing; a logical vector states each element,
+/// `NA` a missing mark; another object is none of them.
+fn marks_arg<'a>(v: SEXP, names: &'a mut Vec<Option<Cow<'static, str>>>) -> StatementArg<'a> {
+    if is_null(v) {
+        return StatementArg::Null;
+    }
+    if unsafe { extendr_ffi::Rf_isObject(v) } != extendr_ffi::Rboolean::FALSE
+        || sexptype(v) != SEXPTYPE::LGLSXP
+    {
+        return StatementArg::Other;
+    }
+    let held = unsafe { Rf_getAttrib(v, R_NamesSymbol) };
+    *names = if is_null(held) {
+        vec![None; xlen(v)]
+    } else {
+        strings(held)
+    };
+    let mark = |i: usize| {
+        let cell = unsafe { extendr_ffi::LOGICAL_ELT(v, i as R_xlen_t) };
+        (cell != unsafe { extendr_ffi::R_NaInt }).then_some(cell != 0)
+    };
+    let marks = names.iter().enumerate();
+    StatementArg::Marks(marks.map(|(i, k)| (k.as_deref(), mark(i))).collect())
+}
+
 /// The call of `r8set()` of the checked arguments `argv`, `n` of them in the
 /// order of `SET.params`, or its refusal, in this order: of `values` that is
 /// not a list without a class whose names are present (`not_values`); of the
@@ -850,7 +883,8 @@ fn statement_arg<'a>(
 /// `NULL` (`column_null`), a vector without a name (`values_unnamed`), a name
 /// that two vectors take (`name_repeated`), `by` without a `calc()` entry
 /// (`by_without_aggregate`), `unit`, `description`, or `of` that is not a
-/// character vector named by columns (`not_column_facts`), and `types` whose
+/// character vector named by columns (`not_column_facts`), or `sensitive` that is not a logical
+/// vector of `TRUE` and `FALSE` named so (`not_column_marks`), and `types` whose
 /// elements are no column types by distinct names (`not_column_types`); of
 /// `types` that is no list (`not_column_types`); of the options of the
 /// threads (`super::call_threads()`); of `x` (`not_r8_table`); and of a name
@@ -925,10 +959,12 @@ fn read_call(
     let units = statement_arg(arg(3), &mut units.0, &mut units.1);
     let descriptions = statement_arg(arg(4), &mut descriptions.0, &mut descriptions.1);
     let of = statement_arg(arg(5), &mut of.0, &mut of.1);
+    let mut marked = Vec::new();
+    let sensitive = marks_arg(arg(6), &mut marked);
     // `types` as the core reads it: each element a column type or another
     // object, by its name; a `types` that is no list is refused after the
     // reader's refusals, in the call's order.
-    let types_arg = arg(6);
+    let types_arg = arg(7);
     let types_listed = is_null(types_arg)
         || (sexptype(types_arg) == SEXPTYPE::VECSXP
             && unsafe { extendr_ffi::Rf_isObject(types_arg) } == extendr_ffi::Rboolean::FALSE);

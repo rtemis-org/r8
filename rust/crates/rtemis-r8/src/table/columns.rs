@@ -12,7 +12,7 @@ use crate::name_index::NameIndex;
 use crate::rules::TableNotRead;
 
 /// The names of the columns of `R8::Columns`, in their order.
-pub const COLUMN_NAMES: [&str; 8] = [
+pub const COLUMN_NAMES: [&str; 9] = [
     "name",
     "base_type",
     "type",
@@ -20,6 +20,7 @@ pub const COLUMN_NAMES: [&str; 8] = [
     "description",
     "of",
     "source_name",
+    "sensitive",
     "declared",
 ];
 
@@ -44,6 +45,15 @@ impl ColumnRow<'_> {
     /// declaration, or else the facts of the table's metadata.
     pub fn facts(&self) -> [Option<&str>; 4] {
         facts_of(self.declared, self.facts)
+    }
+
+    /// Whether the column is sensitive, by its declaration, or else by the table's
+    /// metadata.
+    pub fn is_sensitive(&self) -> bool {
+        match self.declared {
+            Some(c) => c.sensitive,
+            None => self.facts.is_some_and(|f| f.sensitive),
+        }
     }
 }
 
@@ -149,7 +159,7 @@ pub fn column_types<'m, 'n, 'a, A: Access<'a> + Copy>(
 /// columns `names` in their order, as `r8schema()` gives it: a closed table
 /// type with the rules of `def`, of each column's declaration where `def`
 /// declares it, and else of its effective type ([`column_types()`]) with the
-/// unit and the description of the metadata's facts. An error is a column
+/// unit, the description, and the mark `sensitive` of the metadata. An error is a column
 /// whose type does not read, or whose name is no name of a column, which a
 /// table that R8 has checked never holds.
 pub fn schema<'n, 'a, A: Access<'a> + Copy>(
@@ -173,6 +183,7 @@ pub fn schema<'n, 'a, A: Access<'a> + Copy>(
             Ok(ColumnDef::new(FieldDef {
                 description: text(|f| &f.description).unwrap_or_default().into(),
                 unit: text(|f| &f.unit).map(String::into_boxed_str),
+                sensitive: meta.is_sensitive(i),
                 ..FieldDef::new(column, ty.into_owned())
             }))
         })

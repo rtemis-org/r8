@@ -985,6 +985,7 @@ test_that("the columns of a table have units and descriptions", {
       "description",
       "of",
       "source_name",
+      "sensitive",
       "declared"
     )
   )

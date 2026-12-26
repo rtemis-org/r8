@@ -532,6 +532,14 @@ fn required_type(ty: &crate::ir::FieldType, s: &dyn Syntax) -> Option<String> {
 
 /// The noun of one logical value, which [`noun_in`] writes in a host's words.
 pub(crate) const LOGICAL_NOUN: &str = "TRUE or FALSE";
+/// The noun of one integer.
+pub(crate) const INTEGER_NOUN: &str = "an integer";
+/// The noun of one double.
+pub(crate) const NUMBER_NOUN: &str = "a number";
+/// The noun of one text.
+pub(crate) const STRING_NOUN: &str = "a string";
+/// The noun of one date.
+pub(crate) const DATE_NOUN: &str = "a date";
 
 /// `(noun, syntax) -> noun`: the noun of a scalar ([`scalar_noun`]) in the syntax
 /// `s`: that of a logical value by the host's literals ([`Syntax::logical_noun`]),
@@ -550,11 +558,11 @@ pub fn scalar_noun(ty: &crate::ir::FieldType) -> &'static str {
     use crate::ir::FieldType as T;
     match ty {
         T::Logical => LOGICAL_NOUN,
-        T::Integer(_) => "an integer",
+        T::Integer(_) => INTEGER_NOUN,
         T::Position => "a position",
-        T::Double(_) => "a number",
-        T::Character(_) => "a string",
-        T::Date => "a date",
+        T::Double(_) => NUMBER_NOUN,
+        T::Character(_) => STRING_NOUN,
+        T::Date => DATE_NOUN,
         T::Posixct { .. } | T::PosixctOpen { .. } => "a date-time",
         T::CivilDatetime => "a civil date-time",
         T::Factor { .. } | T::FactorOpen { .. } => "a level",
@@ -1715,6 +1723,7 @@ impl Syntax for Neutral {
             Shown::Absent => "null".to_string(),
             Shown::Missing => "a missing value".to_string(),
             Shown::Kind(k) => k.clone(),
+            Shown::Values(x) => x.1.clone(),
             Shown::Content(x) => x[0].clone(),
             Shown::ColumnType(t) => crate::ir::notation::column_notation(&t.0, t.1, self),
             Shown::MissingName(p) => format!("a list whose name {p} is missing"),

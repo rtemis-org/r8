@@ -2972,8 +2972,9 @@ fn about_columns(h: &Held) -> Result<Vec<Robj>> {
         notations(rows.len(), types)?,
     ];
     out.extend((0..4).map(|k| text(&|i| rows[i].facts()[k].map_or(na, mkchar))));
-    let declared: Vec<bool> = rows.iter().map(|r| r.declared.is_some()).collect();
-    out.push(declared.into());
+    let flags = |f: fn(&ColumnRow) -> bool| rows.iter().map(f).collect::<Vec<bool>>();
+    out.push(flags(ColumnRow::is_sensitive).into());
+    out.push(flags(|r| r.declared.is_some()).into());
     Ok(out)
 }
 
@@ -3423,11 +3424,13 @@ fn sensitive_at(h: &Held) -> impl Iterator<Item = usize> + '_ {
     (0..h.names.len()).filter(|&i| h.is_sensitive(i, &h.names[i]))
 }
 
-/// The names of the sensitive columns of the table value `x`, which no file that other
-/// programs read holds.
-pub(crate) fn sensitive_columns(x: &Robj) -> Result<Vec<String>> {
+/// The sensitive columns of the table value `x`, which no file that other programs read
+/// holds, each its name and whether the type of `x` declares it.
+pub(crate) fn sensitive_columns(x: &Robj) -> Result<Vec<(String, bool)>> {
     let h = Held::of(unsafe { x.get() }).map_err(fail)?;
-    Ok(sensitive_at(&h).map(|i| h.names[i].to_string()).collect())
+    // The table's own mark is that of a column that the type does not declare.
+    let of = |i: usize| (h.names[i].to_string(), !h.meta.is_sensitive(i));
+    Ok(sensitive_at(&h).map(of).collect())
 }
 
 /// The table value `x` in which each column that `facts` names has those facts

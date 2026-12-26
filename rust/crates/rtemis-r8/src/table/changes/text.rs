@@ -67,7 +67,7 @@ pub struct Selection {
 pub struct FactChange {
     /// The column.
     pub column: String,
-    /// The fact: `"unit"`, `"description"`, `"of"`, or `"source_name"`.
+    /// The fact, by its name ([`crate::table::facts::Fact::name()`]).
     pub fact: String,
     /// The fact before, `None` for none.
     pub from: Option<String>,

@@ -461,6 +461,7 @@ fn columns(own: &mut Own) {
             given("unit", "The units of columns, by the names of the columns; a missing one removes a unit."),
             given("description", "The descriptions of columns, by the names of the columns; a missing one removes a description."),
             given("of", "The column whose original texts each column holds, by the names of the columns that hold them; a missing one removes it."),
+            given("sensitive", "Whether columns are sensitive, by the names of the columns: a sensitive column shows no cell, and a column computed from it is sensitive too."),
             given("types", "The new types of columns, a list of field types named by the columns, such as `list(age = type_double())`: of a column that a vector of `values` adds or replaces, or of a column of `x` that no entry of `values` sets, whose values are converted to the type; a replaced column keeps its type otherwise."),
             n_threads(),
             flag("reorder_levels", false)

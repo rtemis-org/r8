@@ -1977,7 +1977,9 @@ impl<'l> Validator<'l, '_> {
             FieldType::Integer(c) => match v.integer() {
                 Ok(x) if c.admits(x) => self.storage(ft, v, 1, path),
                 Ok(x) => self.integer(c, x, path),
-                Err(f) => self.as_noun("an integer", |s| s.scalar_form(f, ft, path)),
+                Err(f) => {
+                    self.as_noun(crate::problem::INTEGER_NOUN, |s| s.scalar_form(f, ft, path))
+                }
             },
             FieldType::Position => match v.position() {
                 Ok(p) if is_position(p) => self.storage(ft, v, 1, path),
@@ -1987,11 +1989,11 @@ impl<'l> Validator<'l, '_> {
             FieldType::Double(c) => match v.double() {
                 Ok(x) if c.admits(x) => self.storage(ft, v, 1, path),
                 Ok(x) => self.double(c, x, path),
-                Err(f) => self.as_noun("a number", |s| s.scalar_form(f, ft, path)),
+                Err(f) => self.as_noun(crate::problem::NUMBER_NOUN, |s| s.scalar_form(f, ft, path)),
             },
             FieldType::Character(c) => match v.character() {
                 Ok(s) => self.character(c, &s, path),
-                Err(f) => self.as_noun("a string", |s| s.scalar_form(f, ft, path)),
+                Err(f) => self.as_noun(crate::problem::STRING_NOUN, |s| s.scalar_form(f, ft, path)),
             },
             FieldType::Raw => {
                 if let Err(f) = v.raw() {
@@ -2585,7 +2587,9 @@ impl<'l> Validator<'l, '_> {
     }
 
     fn integer(&mut self, c: &IntegerType, x: i64, path: &P) {
-        self.as_noun("an integer", |v| v.integer_checks(c, x, path));
+        self.as_noun(crate::problem::INTEGER_NOUN, |v| {
+            v.integer_checks(c, x, path)
+        });
     }
 
     /// Refuses `p`, a position from 0 outside `0..=MAX_POSITION`: below 0 as
@@ -2638,7 +2642,7 @@ impl<'l> Validator<'l, '_> {
     }
 
     fn double(&mut self, c: &DoubleType, x: f64, path: &P) {
-        self.as_noun("a number", |v| v.double_checks(c, x, path));
+        self.as_noun(crate::problem::NUMBER_NOUN, |v| v.double_checks(c, x, path));
     }
 
     fn double_checks(&mut self, c: &DoubleType, x: f64, path: &P) {
@@ -2743,7 +2747,9 @@ impl<'l> Validator<'l, '_> {
     }
 
     fn character(&mut self, c: &CharacterType, s: &str, path: &P) {
-        self.as_noun("a string", |v| v.character_checks(c, s, path));
+        self.as_noun(crate::problem::STRING_NOUN, |v| {
+            v.character_checks(c, s, path)
+        });
     }
 
     fn character_checks(&mut self, c: &CharacterType, s: &str, path: &P) {
@@ -2754,7 +2760,7 @@ impl<'l> Validator<'l, '_> {
     }
 
     fn date(&mut self, d: i64, path: &P) {
-        self.as_noun("a date", |v| v.date_checks(d, path));
+        self.as_noun(crate::problem::DATE_NOUN, |v| v.date_checks(d, path));
     }
 
     fn date_checks(&mut self, d: i64, path: &P) {
