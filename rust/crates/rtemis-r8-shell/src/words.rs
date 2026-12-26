@@ -520,10 +520,10 @@ const EACH: Word = word(
 
 #[cfg(test)]
 mod tests {
-    use rtemis_r8::rules::sought_name;
     use super::*;
     use crate::{Session, Transcript, message_text};
     use rtemis_r8::rules::each::ARGUMENTS;
+    use rtemis_r8::rules::sought_name;
 
     /// The words that no calculation over a table reads, since they read a list, a table,
     /// or a field of a value, as a rule of a type does; then the operators as functions.
