@@ -103,11 +103,21 @@ pub fn fault_text(place: &str, keeps: bool) -> String {
         true => format!(" The statement {KEPT}"),
         false => String::new(),
     };
-    format!(
-        "r8 failed by a fault of its own, not of the statement.{kept}\n  \
-         Suggestion: report the statement with the place of the fault, `{place}`, at {}/issues",
-        env!("CARGO_PKG_REPOSITORY")
-    )
+    let more = format!(", not of the statement.{kept}");
+    faulted(&more, "the statement and ", place)
+}
+
+/// The message of a fault of r8 itself at `place` where no statement ran, such as one of a
+/// help that a page asks for.
+pub fn call_fault_text(place: &str) -> String {
+    faulted(".", "", place)
+}
+
+/// The message of a fault, whose suggestion reports `what` and the place.
+fn faulted(more: &str, what: &str, place: &str) -> String {
+    let issues = concat!(env!("CARGO_PKG_REPOSITORY"), "/issues");
+    let report = format!("report {what}`{place}`, where r8's code failed, at {issues}");
+    format!("r8 failed by a fault of its own{more}\n  Suggestion: {report}")
 }
 
 /// The line of a binding: the name, its value in brief, and whether the name
