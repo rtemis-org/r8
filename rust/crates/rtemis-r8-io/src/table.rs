@@ -38,8 +38,10 @@ use crate::{
     ReadOptions, Replacement, Scalar, Zone, decode,
 };
 
+mod start;
 mod write;
 
+pub use start::{TableStart, read_table_start};
 pub use write::{WriteTableOptions, write_table};
 
 /// The text other than the empty one that is missing by default, which can be a value
@@ -53,7 +55,7 @@ const FUNCTION: &str = "R8::read_table";
 /// format by the file's name, UTF-8, a type for each undeclared column that every
 /// cell has, and `""` and `"NA"` as the texts of a missing cell. A host builds it
 /// from `default()` and its setters.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct ReadTableOptions {
     format: Option<Format>,
@@ -72,7 +74,7 @@ pub struct ReadTableOptions {
 }
 
 /// Which descriptor of the file a read takes.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 enum Given {
     Own,
     Ignored,
@@ -335,9 +337,9 @@ impl By {
 }
 
 impl Call<'_> {
-    /// The cells of the file, or the message of what was not read.
-    fn cells(&self, memory: &mut ReadMemory) -> Result<Cells, Worded> {
-        let (o, file) = (self.options, || self.label.to_string());
+    /// The form of the file, by its name and the options.
+    fn form(&self) -> Result<FileForm, Worded> {
+        let o = self.options;
         let given = FormArguments {
             format: o.format,
             delimiter: o.delimiter.as_deref(),
@@ -353,17 +355,35 @@ impl Call<'_> {
         let form = file_form(self.label, Access::Read, given, &received)
             .map_err(|r| Worded::refusal(*r))?;
         if !self.path.is_file() {
-            return Err(Worded::condition(FileState::Missing { file: file() }));
+            let file = self.label.to_string();
+            return Err(Worded::condition(FileState::Missing { file }));
         }
-        let read_options = ReadOptions::default()
+        Ok(form)
+    }
+
+    /// How the options read the cells.
+    fn read_options(&self) -> Result<ReadOptions, Worded> {
+        let o = self.options;
+        Ok(ReadOptions::default()
             .zone(self.zone()?)
             .na_quoted(o.na_quoted.unwrap_or(true))
-            .categoricals(o.categoricals);
-        let choice = match &o.descriptor {
+            .categoricals(o.categoricals))
+    }
+
+    /// The descriptor that the options take.
+    fn choice(&self) -> DescriptorChoice<'_> {
+        match &self.options.descriptor {
             Given::Own => DescriptorChoice::Own,
             Given::Ignored => DescriptorChoice::Ignored,
             Given::File(path) => DescriptorChoice::File(path),
-        };
+        }
+    }
+
+    /// The cells of the file, or the message of what was not read.
+    fn cells(&self, memory: &mut ReadMemory) -> Result<Cells, Worded> {
+        let form = self.form()?;
+        let read_options = self.read_options()?;
+        let choice = self.choice();
         match form {
             FileForm::Delimited {
                 format,

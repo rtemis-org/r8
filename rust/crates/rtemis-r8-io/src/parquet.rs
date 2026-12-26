@@ -389,6 +389,24 @@ impl Parquet {
         })
     }
 
+    /// The columns of `specs`, one for each name of the header, without a cell, as the
+    /// schema types them. None of the file's cells is read, so a column of timestamps
+    /// whose cells hold a fraction of a microsecond, which a read gives as text, has the
+    /// kind of its type.
+    ///
+    /// # Panics
+    ///
+    /// Where `specs` has another length than the header.
+    pub fn read_no_rows(
+        &self,
+        specs: &[ColumnSpec],
+        options: &ReadOptions,
+    ) -> Result<ColumnsRead, ReadError> {
+        assert_eq!(specs.len(), self.header.len(), "one column for each name");
+        let kind = |k: usize| self.of[k].kind(false);
+        read_stored(specs, 0, |_| std::iter::empty(), kind, options)
+    }
+
     /// The cells of column `k` of every row group, its values and its
     /// definition levels reserved by `try_reserve_exact()` from the counts of
     /// its column chunks.
@@ -551,6 +569,24 @@ impl Values {
     }
 }
 
+impl Of {
+    /// The kind of the cells, whose timestamps hold a fraction of a microsecond where
+    /// `sub_micros`.
+    fn kind(self, sub_micros: bool) -> Kind {
+        match self {
+            Of::Logical => Kind::Logical,
+            Of::Int32 { .. } | Of::Int64 { .. } => Kind::Integer,
+            Of::Decimal { scale: 0 } => Kind::Integer,
+            Of::Float | Of::Double | Of::Decimal { .. } => Kind::Double,
+            Of::Text | Of::Uuid => Kind::Text,
+            Of::Date => Kind::Date,
+            Of::Timestamp { .. } if sub_micros => Kind::Text,
+            Of::Timestamp { utc: true, .. } => Kind::DateTime,
+            Of::Timestamp { utc: false, .. } => Kind::Civil,
+        }
+    }
+}
+
 /// How a column of a file is read, or its form where R8 does not read it: `TIME`,
 /// `a raw BYTE_ARRAY` for a byte array without a logical type, or the physical
 /// type, such as `INT96`, with its logical type.
@@ -708,17 +744,7 @@ impl Stock {
     /// date-time, which a read with a zone ([`ReadOptions::zone`]) reads as a
     /// date-time.
     fn kind(&self) -> Kind {
-        match self.of {
-            Of::Logical => Kind::Logical,
-            Of::Int32 { .. } | Of::Int64 { .. } => Kind::Integer,
-            Of::Decimal { scale: 0 } => Kind::Integer,
-            Of::Float | Of::Double | Of::Decimal { .. } => Kind::Double,
-            Of::Text | Of::Uuid => Kind::Text,
-            Of::Date => Kind::Date,
-            Of::Timestamp { .. } if self.sub_micros => Kind::Text,
-            Of::Timestamp { utc: true, .. } => Kind::DateTime,
-            Of::Timestamp { utc: false, .. } => Kind::Civil,
-        }
+        self.of.kind(self.sub_micros)
     }
 
     fn cell(&self, at: Option<u32>) -> Stored<'_> {

@@ -808,3 +808,111 @@ fn a_build_without_gzip_refuses_a_gzip_stream() {
     assert_eq!(e.code(), "file_unreadable");
     assert!(e.to_string().contains("is compressed"), "{e}");
 }
+
+/// The names and the kinds of the columns of a start, and whether they are guessed.
+fn start(path: &Path, o: ReadTableOptions, size: usize) -> Result<(String, bool), String> {
+    let found = read_table_start(path, &o, size).map_err(|e| e.code().to_string())?;
+    assert_eq!(found.table.rows(), 0);
+    let kinds = found.table.columns().iter().map(OwnedColumn::kind);
+    let named = found.table.names().iter().zip(kinds);
+    let named: Vec<_> = named.map(|(n, k)| format!("{n} {k:?}")).collect();
+    Ok((named.join(", "), found.is_guessed))
+}
+
+#[test]
+fn a_start_holds_the_columns_and_the_kinds_of_its_whole_lines() {
+    let dir = Dir::new("start");
+    let text = "id,crp,note\n1,2.5,\"a\nb\"\n2,NA,日\nx,<3,z\n";
+    let path = dir.file("a.csv", text);
+    let known = |of: &str, is_guessed| Ok((of.to_string(), is_guessed));
+    // The whole file gives what a read gives.
+    let whole = known("id Character, crp Character, note Character", false);
+    assert_eq!(start(&path, options(), text.len()), whole);
+    // Every size at which the header is whole gives the names, whatever the cut splits.
+    let header = text.find('\n').expect("a line") + 1;
+    for size in header..text.len() {
+        let found = start(&path, options(), size);
+        let (names, is_guessed) = found.unwrap_or_else(|e| panic!("{size}: {e}"));
+        assert!(
+            names.starts_with("id ") && names.contains(", crp "),
+            "{names}"
+        );
+        assert!(is_guessed, "{size}");
+    }
+    let before_x = text.find("x,").expect("a line");
+    let first = known("id Integer, crp Double, note Character", true);
+    assert_eq!(start(&path, options(), before_x), first);
+    // A header that the start cuts names no column.
+    for size in 0..header {
+        let refused = Err("file_unreadable".to_string());
+        assert_eq!(start(&path, options(), size), refused, "{size}");
+    }
+    // The other encodings, whose characters the cut splits too.
+    for big in [false, true] {
+        let unit = |u: u16| {
+            if big {
+                u.to_be_bytes()
+            } else {
+                u.to_le_bytes()
+            }
+        };
+        let wide = "\u{feff}id,b\n1,😀\n2,😀\n";
+        let bytes: Vec<u8> = wide.encode_utf16().flat_map(unit).collect();
+        let path = dir.file("wide.csv", &bytes);
+        for size in 12..bytes.len() {
+            let (names, _) =
+                start(&path, options(), size).unwrap_or_else(|e| panic!("{size}: {e}"));
+            assert!(
+                names.starts_with("id ") && names.contains(", b "),
+                "{names}"
+            );
+        }
+    }
+    #[cfg(feature = "gzip")]
+    {
+        use std::io::Write;
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), Default::default());
+        gz.write_all(text.as_bytes()).unwrap();
+        let path = dir.file("a.csv.gz", gz.finish().unwrap());
+        assert_eq!(start(&path, options(), before_x), first);
+        assert_eq!(start(&path, options(), text.len()), whole);
+    }
+    let latin = dir.file("latin.tsv", b"id\tn\xe4me\n1\t\xe4\n2\t\xe4\n");
+    let o = options().encoding(Encoding::Latin1);
+    assert_eq!(
+        start(&latin, o, 14),
+        known("id Integer, näme Character", true)
+    );
+}
+
+/// A descriptor states the types, and the start holds them with the facts.
+#[test]
+fn a_start_takes_the_types_of_a_descriptor_and_of_a_schema() {
+    let dir = Dir::new("start-described");
+    let source = dir.file("source.csv", "id,crp,site\na,0.3,b\nb,NA,a\n");
+    let (made, _) = read(&source, Some(&labs(false)), options()).unwrap();
+    for name in ["labs.csv", "labs.parquet"] {
+        if name.ends_with(".parquet") && cfg!(not(feature = "parquet")) {
+            continue;
+        }
+        let path = dir.0.join(name);
+        write_table(&made, &path, &WriteTableOptions::default().descriptor(true)).unwrap();
+        let found = read_table_start(&path, &options(), 20).unwrap();
+        assert!(!found.is_guessed, "{name}");
+        assert_eq!(found.table.type_name(), made.type_name(), "{name}");
+        assert_eq!(found.table.rows(), 0);
+        let kinds = |t: &Table| -> Vec<_> { t.columns().iter().map(|c| c.kind()).collect() };
+        assert_eq!(kinds(&found.table), kinds(&made), "{name}");
+        // Without the descriptor, the kinds are those of the first cells or the schema.
+        let own = start(&path, options().descriptor(false), 1024).unwrap().0;
+        assert_eq!(own, "id Character, crp Double, site Character", "{name}");
+    }
+    assert_eq!(
+        start(&dir.0.join("no.csv"), options(), 9),
+        Err("file_missing".into())
+    );
+    assert_eq!(
+        start(&dir.0, options().format(Format::Csv), 9),
+        Err("file_missing".into())
+    );
+}

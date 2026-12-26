@@ -58,6 +58,31 @@ pub fn load_bytes(
     Ok(bytes)
 }
 
+/// `(path, size) -> (bytes, is_whole)`: the first `size` bytes of the text of the
+/// delimited file `path`, decompressed as by [`load_bytes()`], and whether they are the
+/// whole text. No more of the file is read than they take.
+pub(crate) fn load_start(path: &Path, size: usize) -> std::io::Result<(Vec<u8>, bool)> {
+    let mut file = File::open(path)?;
+    let mut head = Vec::new();
+    (&mut file).take(2).read_to_end(&mut head)?;
+    file.seek(SeekFrom::Start(0))?;
+    let mut bytes = Vec::new();
+    // One byte more tells whether the text goes on.
+    let most = size as u64 + 1;
+    match head == GZIP {
+        #[cfg(feature = "gzip")]
+        true => flate2::read::MultiGzDecoder::new(file)
+            .take(most)
+            .read_to_end(&mut bytes)?,
+        #[cfg(not(feature = "gzip"))]
+        true => return Err(std::io::ErrorKind::Unsupported.into()),
+        false => file.take(most).read_to_end(&mut bytes)?,
+    };
+    let is_whole = bytes.len() <= size;
+    bytes.truncate(size);
+    Ok((bytes, is_whole))
+}
+
 /// An empty vector with room for the `size` bytes of a text that begins with `head`,
 /// whose need `memory` admits.
 fn admitted(
