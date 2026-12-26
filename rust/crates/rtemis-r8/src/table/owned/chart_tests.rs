@@ -117,7 +117,7 @@ fn a_document_holds_the_bound_columns_and_the_options_given() {
     );
     assert_eq!(
         made.document(),
-        r#"{"type":"scatter","data":{"columns":{"age":[40,52,61,33],"crp":[1.25,null,0.1,null]},"levels":{},"types":{}},"config":{"x":"age","y":["crp"],"xlab":"age","ylab":"C-reactive protein (mg/L)","zoom":true}}"#
+        r#"{"type":"scatter","data":{"columns":{"age":[40,61],"crp":[1.25,0.1]},"levels":{},"types":{}},"config":{"x":"age","y":["crp"],"xlab":"age","ylab":"C-reactive protein (mg/L)","zoom":true}}"#
     );
     assert_eq!(made.to_string(), "scatter of crp by age, 2 points");
     assert_eq!(
@@ -134,8 +134,8 @@ fn a_group_has_its_levels_and_a_label_is_text() {
     let (made, notes) = chart(&labs(), "age", &["crp"], &options);
     let document = made.document();
     for part in [
-        r#""site":["a","b","b",null]"#,
-        r#""id":["p\"1","missing","<b>","p4"]"#,
+        r#""site":["a","b"]"#,
+        r#""id":["p\"1","<b>"]"#,
         r#""levels":{"site":["b","a"]}"#,
         r#""group":"site","hover":"id""#,
     ] {
@@ -160,7 +160,7 @@ fn a_group_has_its_levels_and_a_label_is_text() {
     );
     for (group, expected) in [
         ("n", r#""n (label)":["0","2","10"]"#),
-        ("n", r#""n (label)":["10","2","0",null,"0"]"#),
+        ("n", r#""n (label)":["10","2","0","0"]"#),
         ("n", r#""group":"n (label)""#),
         ("day", r#""levels":{"day":["1970-01-01","1970-01-02"]}"#),
         ("name", r#""levels":{"name":["B","a","b","é"]}"#),
@@ -172,7 +172,7 @@ fn a_group_has_its_levels_and_a_label_is_text() {
     let (made, _) = chart(&labs(), "age", &["crp"], &[("hover", text("age"))]);
     let document = made.document();
     assert!(
-        document.contains(r#""age (label)":["40","52","61","33"]"#),
+        document.contains(r#""age (label)":["40","61"]"#),
         "{document}"
     );
 }
@@ -200,18 +200,18 @@ fn times_are_milliseconds_of_their_reading() {
     let (made, _) = chart(&x, "taken", &["n"], &[("group", text("ok"))]);
     let document = made.document();
     for part in [
-        r#""taken":[1767312000500,null]"#,
+        r#""taken":[1767312000500]"#,
         r#""types":{"taken":"time"}"#,
         r#""xlab":"taken (America/New_York)""#,
-        r#""ok":["true","false"]"#,
-        r#""levels":{"ok":["false","true"]}"#,
+        r#""ok":["true"]"#,
+        r#""levels":{"ok":["true"]}"#,
     ] {
         assert!(document.contains(part), "{part}: {document}");
     }
     let limits = ("xlim", list(&["1970-01-01", "1970-01-03 12:00"]));
     let (made, _) = chart(&x, "day", &["n"], &[limits]);
     let document = made.document();
-    assert!(document.contains(r#""day":[86400000,null]"#), "{document}");
+    assert!(document.contains(r#""day":[86400000]"#), "{document}");
     assert!(document.contains(r#""xlim":[0,216000000]"#), "{document}");
     let (code, why) = refused(&x, "day", &["n"], &[("equal_axes", Literal::Logical(true))]);
     assert_eq!(code, "chart_arguments");
@@ -221,23 +221,28 @@ fn times_are_milliseconds_of_their_reading() {
     );
 }
 
-/// A point of one series that is missing leaves the others, and each is counted.
+/// A point of one series that is missing leaves the others, and each is counted. A row
+/// without a point in any series is no row of the document.
 #[test]
 fn several_columns_of_y_are_several_series() {
     let x = table(
         vec![
-            ("age", integers(&[1, 2, 3])),
-            ("a", integers(&[1, NONE, 3])),
-            ("b b", integers(&[1, 2, NONE])),
+            ("age", integers(&[1, 2, 3, 4])),
+            ("a", integers(&[1, NONE, 3, NONE])),
+            ("b b", integers(&[1, 2, NONE, NONE])),
+            ("id", texts(&[None, Some("p2"), Some("p3"), Some("p4")])),
         ],
         Vec::new(),
     );
-    let (made, notes) = chart(&x, "age", &["a", "b b"], &[]);
+    let (made, notes) = chart(&x, "age", &["a", "b b"], &[("hover", text("id"))]);
     assert_eq!(made.to_string(), "scatter of a and `b b` by age, 4 points");
-    assert!(!made.document().contains("ylab"));
+    let document = made.document();
+    assert!(!document.contains("ylab"));
+    let columns = r#"{"age":[1,2,3],"a":[1,null,3],"b b":[1,2,null],"id":["missing","p2","p3"]}"#;
+    assert!(document.contains(columns), "{document}");
     assert_eq!(
         said(&notes),
-        ["The chart leaves out 2 of 6 points, whose value of `a` or `b b` is missing."]
+        ["The chart leaves out 4 of 8 points, whose value of `a` or `b b` is missing."]
     );
 }
 
@@ -355,7 +360,7 @@ fn what_no_chart_draws_is_refused() {
             &["gone"],
             vec![],
             "chart_no_points",
-            "`data` must be a table with a row in which `age` and `gone` each hold a value, and none of its 2 rows does.",
+            "`data` must be a table with a row in which `age` and `gone` are neither missing nor infinite, and it has no such row.",
         ),
         ("agee", &["n"], vec![], "unknown_column", ""),
     ];

@@ -125,7 +125,7 @@ pub(crate) enum Role {
     Values,
     /// The texts of the labels of points, `missing` for a missing cell.
     Label,
-    /// The texts of the groups, with their order in `levels`.
+    /// The texts of the groups, none missing, with their order in `levels`.
     Group,
 }
 
@@ -159,19 +159,10 @@ impl Chart {
             w.begin_array();
             match c.role {
                 Role::Values => cells(&c.cells, &mut w),
-                Role::Label => {
+                Role::Label | Role::Group => {
                     let label = label(&c.cells);
                     for i in 0..c.cells.len() {
                         w.string(label(i).as_deref().unwrap_or("missing"));
-                    }
-                }
-                Role::Group => {
-                    let label = label(&c.cells);
-                    for i in 0..c.cells.len() {
-                        match label(i).filter(|_| is_group(&c.cells, i)) {
-                            Some(text) => w.string(&text),
-                            None => w.null(),
-                        }
                     }
                 }
             }
@@ -343,16 +334,8 @@ fn label<'a>(column: &'a OwnedColumn) -> impl Fn(usize) -> Option<Cow<'a, str>> 
     }
 }
 
-/// Whether the cell `i` of `column` puts its row in a group: it is neither missing nor
-/// infinite.
-fn is_group(column: &OwnedColumn, i: usize) -> bool {
-    match column {
-        OwnedColumn::Double(x) => x[i].is_finite(),
-        _ => true,
-    }
-}
-
-/// The first row of each group of `column`, in the order of the groups.
+/// The first row of each group of `column`, in the order of the groups. A chart holds no
+/// row whose group is missing or infinite.
 fn groups(column: &OwnedColumn) -> Vec<usize> {
     /// The first row of each value, in the ascending order of the values.
     fn first<T: Ord>(values: impl Iterator<Item = Option<T>>) -> Vec<usize> {
@@ -371,8 +354,7 @@ fn groups(column: &OwnedColumn) -> Vec<usize> {
         OwnedColumn::Double(x) => first(x.iter().map(|&c| {
             // The bits of finite doubles in the order of `f64::total_cmp()`.
             let bits = (c + 0.0).to_bits() as i64;
-            c.is_finite()
-                .then_some(bits ^ (((bits >> 63) as u64) >> 1) as i64)
+            Some(bits ^ (((bits >> 63) as u64) >> 1) as i64)
         })),
         OwnedColumn::DateTime(x) => first(x.cells().iter().map(instant)),
         OwnedColumn::CivilDatetime(x) => first(x.iter().map(instant)),

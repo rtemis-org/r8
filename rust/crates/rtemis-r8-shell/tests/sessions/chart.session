@@ -34,7 +34,7 @@ r8> labs |> draw_scatter(age, crpp)
     labs |> draw_scatter(age, crpp)
                               ^^^^
     Expected: one of the columns `id`, `site`, `visit`, `crp`, or `age`
-    Received: the text "crpp", at element 1
+    Received: the text "crpp"
   Suggestion: use the column `crp`, whose name is nearest
 r8> labs |> draw_scatter(age)
 `y` is not given, and `draw_scatter()` takes no default for it. [call_argument_missing]

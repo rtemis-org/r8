@@ -361,7 +361,7 @@ impl Undrawn {
     fn text(&self) -> &'static str {
         match self {
             Undrawn::NoEditor => {
-                "The chart is not drawn, since r8 draws charts in VS Code alone.\n  \
+                "The chart is not drawn, since r8 draws charts only in VS Code.\n  \
                  Suggestion: start r8 in VS Code with the command \"r8: Start REPL\""
             }
             Undrawn::TooLong => {

@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use super::extract::columns_at;
+use super::extract::{columns_at, taken};
 use super::{Error, Notes, OwnedColumn, Table, TableError, Worded};
 use crate::access::{is_sensitive, valid_date};
 use crate::canonical::date_days;
@@ -67,7 +67,13 @@ impl Table {
                 Some(Literal::List(items)) => items.iter().filter_map(as_text).collect(),
                 _ => return Ok(Vec::new()),
             };
-            let at = columns_at(self.names(), &names, name)?;
+            let at = columns_at(self.names(), &names, name).map_err(|mut why| {
+                // One name has no position among others.
+                if let (TableError::Index(why), [_]) = (&mut why, &names[..]) {
+                    why.one = true;
+                }
+                why
+            })?;
             let hidden = at.iter().find(|&&i| self.hides(i));
             match hidden {
                 Some(&i) => Err(refused(
@@ -151,12 +157,17 @@ impl Table {
             }
         }
         let mut points = 0;
+        // The rows that give a point of some series, which alone the chart holds.
+        let mut is_drawn = vec![false; self.rows()];
         for &i in &y {
             let mut of = is_complete.clone();
             if complete(cells(i), &mut of, &mut is_infinite) && !lacking.contains(&i) {
                 lacking.push(i);
             }
-            points += of.iter().filter(|c| **c).count() as u64;
+            for (drawn, is_point) in is_drawn.iter_mut().zip(of) {
+                *drawn |= is_point;
+                points += u64::from(is_point);
+            }
         }
         if points > MOST_POINTS {
             let of_rows = y.len() == 1 && points == self.rows() as u64;
@@ -235,6 +246,14 @@ impl Table {
             let is_set = |n: &str| config.iter().any(|(c, _)| *c == n);
             if let Some(l) = given(p.name()).filter(|_| !is_set(p.name())) {
                 config.push((p.name(), l.clone()));
+            }
+        }
+        if is_drawn.contains(&false) {
+            let rows = (0..).zip(&is_drawn).filter(|(_, d)| **d);
+            let rows: Vec<u32> = rows.map(|(i, _)| i).collect();
+            let kept = taken(columns.iter().map(|c| &c.cells), &rows, 1)?;
+            for (column, cells) in columns.iter_mut().zip(kept) {
+                column.cells = cells;
             }
         }
         let chart = Chart(Arc::new(Parts {

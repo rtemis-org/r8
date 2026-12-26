@@ -116,9 +116,11 @@ impl Why {
             }
             Why::NoPoints { rows, columns } => (
                 match &listed_names(columns, s)[..] {
-                    [one] => format!("a table with a row in which {one} holds a value"),
+                    [one] => {
+                        format!("a table with a row in which {one} is neither missing nor infinite")
+                    }
                     some => format!(
-                        "a table with a row in which {} each hold a value",
+                        "a table with a row in which {} are neither missing nor infinite",
                         and_list(some)
                     ),
                 },
@@ -163,9 +165,8 @@ impl Refusal for ChartRefusal {
             Why::NoPoints { rows, .. } => format!(
                 "{name} must be {expected}, and {}.",
                 match rows {
-                    0 => "it has no rows".to_string(),
-                    1 => "its one row does not".to_string(),
-                    n => format!("none of its {} rows does", group_digits(n)),
+                    0 => "it has no rows",
+                    _ => "it has no such row",
                 }
             ),
             _ => format!("{name} must be {expected}, not {given}."),
@@ -206,7 +207,8 @@ impl Refusal for ChartRefusal {
             }
             Why::Limits { .. } => "write the limits as in `[0, 100]`",
             Why::Points { .. } => "keep fewer rows with `filter()` before the chart",
-            Why::NoPoints { .. } => return Vec::new(),
+            Why::NoPoints { rows: 0, .. } => return Vec::new(),
+            Why::NoPoints { .. } => "name columns that have their values in the same rows",
         };
         vec![Suggestion::words(words)]
     }
