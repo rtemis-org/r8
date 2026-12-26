@@ -104,18 +104,27 @@ fn sentence(why: &str) -> String {
 
 impl TableError {
     /// The record of the refusal of the call of `function` over a table of the type
-    /// `name`, whose definition is `of`, worded in the syntax `s`. `group` holds the
+    /// `name`, whose definition is `of`, and of `rows` rows, worded in the syntax
+    /// `s`. `group` holds the
     /// keys of the first group in which an expression has no value.
     pub(super) fn record(
         &self,
         function: Option<&str>,
         name: &QualifiedName,
         of: Option<&TableType>,
+        rows: Option<u64>,
         group: Option<&[(String, Shown)]>,
         s: &dyn Syntax,
     ) -> Diagnostic {
         match self {
-            TableError::Memory(memory) => Diagnostic::refusal(&CallMemory { function, memory }, s),
+            TableError::Memory(memory) => {
+                let refused = CallMemory {
+                    function,
+                    memory,
+                    rows,
+                };
+                Diagnostic::refusal(&refused, s)
+            }
             TableError::Parts(why) => Diagnostic::new(
                 "value_problems_argument",
                 Kind::Argument,

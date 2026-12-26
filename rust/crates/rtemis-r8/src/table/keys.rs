@@ -10,6 +10,8 @@
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 
+use crate::memory::{MemoryRefusal, try_collect, try_zeros};
+
 /// A hash of keys by one multiplication and shift, for maps whose keys are
 /// keys of cells, places, or the host's keys of texts ([`KeyMap`]).
 #[derive(Debug, Clone, Copy, Default)]
@@ -98,8 +100,13 @@ pub fn level_key(code: i32, levels: usize) -> u64 {
 /// ordered by the radix passes of [`super::sort`], and only the texts of one
 /// number are compared, so that no comparison reads the texts of distinct
 /// numbers. The working memory for each text is its number, its place and
-/// the place of a pass, and its rank (`rules::calc`'s `TEXT_RANKS`).
-pub fn text_ranks<T: AsRef<str>>(texts: &[T]) -> (Vec<u32>, usize) {
+/// the place of a pass, and its rank (`rules::calc`'s `TEXT_RANKS`); a vector
+/// that the allocator refuses is the refusal [`MemoryRefusal::Failed`] of
+/// `part`.
+pub fn text_ranks<T: AsRef<str>>(
+    texts: &[T],
+    part: &'static str,
+) -> Result<(Vec<u32>, usize), MemoryRefusal> {
     let bytes = |k: u32| texts[k as usize].as_ref().as_bytes();
     // What every text begins with says nothing of their order.
     let first = texts.first().map_or(&[][..], |t| t.as_ref().as_bytes());
@@ -111,17 +118,16 @@ pub fn text_ranks<T: AsRef<str>>(texts: &[T]) -> (Vec<u32>, usize) {
     });
     let rest = |k: u32| &bytes(k)[common..];
     // The eight bytes that follow, as a number, decide most comparisons.
-    let heads: Vec<u64> = (0..texts.len() as u32)
-        .map(|k| {
-            let t = rest(k);
-            let mut head = [0u8; 8];
-            let m = t.len().min(8);
-            head[..m].copy_from_slice(&t[..m]);
-            u64::from_be_bytes(head)
-        })
-        .collect();
-    let mut order: Vec<u32> = (0..texts.len() as u32).collect();
-    super::sort::sort_by_passes(&mut order, &heads);
+    let head = |k: u32| {
+        let t = rest(k);
+        let mut head = [0u8; 8];
+        let m = t.len().min(8);
+        head[..m].copy_from_slice(&t[..m]);
+        u64::from_be_bytes(head)
+    };
+    let heads: Vec<u64> = try_collect((0..texts.len() as u32).map(head), part)?;
+    let mut order: Vec<u32> = try_collect(0..texts.len() as u32, part)?;
+    super::sort::sort_by_passes(&mut order, &heads, part)?;
     // The texts of one number, by the bytes after it, then by length.
     let after = |k: u32| rest(k).get(8..).unwrap_or(&[]);
     for run in order.chunk_by_mut(|&a, &b| heads[a as usize] == heads[b as usize]) {
@@ -134,7 +140,7 @@ pub fn text_ranks<T: AsRef<str>>(texts: &[T]) -> (Vec<u32>, usize) {
             });
         }
     }
-    let mut rank = vec![0u32; texts.len()];
+    let mut rank: Vec<u32> = try_zeros(texts.len(), part)?;
     let mut at = 0u32;
     for (i, &k) in order.iter().enumerate() {
         // One text in two encodings has one rank.
@@ -147,12 +153,17 @@ pub fn text_ranks<T: AsRef<str>>(texts: &[T]) -> (Vec<u32>, usize) {
         rank[k as usize] = at;
     }
     let distinct = if texts.is_empty() { 0 } else { at as usize + 1 };
-    (rank, distinct)
+    Ok((rank, distinct))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// [`text_ranks()`] of a call that its memory admits.
+    fn ranked<T: AsRef<str>>(texts: &[T]) -> (Vec<u32>, usize) {
+        text_ranks(texts, "the ranks").unwrap()
+    }
 
     #[test]
     fn keys_order_the_values_then_nan_then_missing() {
@@ -180,15 +191,15 @@ mod tests {
     #[test]
     fn text_ranks_follow_code_points_with_one_rank_for_equal_texts() {
         // By bytes: "a" < "a\0" < "ab" < "a\u{e9}" (0x61 0xC3 0xA9) < "b".
-        let (r, n) = text_ranks(&["b", "a", "b", "ab", "a\u{e9}", "a\u{0}"]);
+        let (r, n) = ranked(&["b", "a", "b", "ab", "a\u{e9}", "a\u{0}"]);
         assert_eq!((r, n), (vec![4, 0, 4, 2, 3, 1], 5));
         // A prefix that every text shares.
         let shared = ["xxxxxxxxxx1", "xxxxxxxxxx0", "xxxxxxxxxx", "xxxxxxxxxx0"];
-        assert_eq!(text_ranks(&shared), (vec![2, 1, 0, 1], 3));
+        assert_eq!(ranked(&shared), (vec![2, 1, 0, 1], 3));
         // Texts that differ after their first eight bytes.
         let after = ["a123456789z", "b", "a123456789a", "a123456789z"];
-        assert_eq!(text_ranks(&after), (vec![1, 2, 0, 1], 3));
-        assert_eq!(text_ranks::<&str>(&[]), (vec![], 0));
+        assert_eq!(ranked(&after), (vec![1, 2, 0, 1], 3));
+        assert_eq!(ranked::<&str>(&[]), (vec![], 0));
     }
 
     /// The ranks of `texts` by a sort of the standard library, which compares
@@ -226,7 +237,7 @@ mod tests {
                     format!("{prefix}{tail}")
                 })
                 .collect();
-            assert_eq!(text_ranks(&texts), reference_ranks(&texts), "{n} texts");
+            assert_eq!(ranked(&texts), reference_ranks(&texts), "{n} texts");
         }
     }
 }

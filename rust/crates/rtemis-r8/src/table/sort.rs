@@ -12,13 +12,16 @@
 use std::borrow::Cow;
 
 use hashbrown::HashMap;
+use hashbrown::hash_map::Entry;
 
 use super::keys::{
     MISSING_KEY, NAN_KEY, double_key, integer_key, level_key, logical_key, text_ranks,
 };
 use crate::access::Access;
 use crate::diagnostic::tables::TableRefusal;
-use crate::memory::{MemoryRefusal, try_vec};
+use crate::memory::{
+    MemoryRefusal, hash_bytes, try_collect, try_push, try_with_capacity, try_zeros,
+};
 use crate::metadata::ColumnKind;
 use crate::name_index::NameIndex;
 use crate::progress::{self, tick_block};
@@ -30,21 +33,28 @@ use crate::rules::parallel::{over_parts, over_rows, threads_for};
 /// are in. `keys(j)` gives the keys of column `j`, which the order takes from
 /// the last column to the first, each over the order by the columns after it.
 /// The order uses up to `threads` threads, and is the same for any number.
+/// Every allocation that grows with the rows is reserved, here and in the
+/// functions of the keys, and one that the allocator refuses is
+/// [`MemoryRefusal::Failed`] of [`ORDER`].
 pub fn order(
     rows: usize,
     by: usize,
     threads: usize,
-    mut keys: impl FnMut(usize) -> Vec<u64>,
-) -> Vec<u32> {
-    let mut at: Vec<u32> = (0..rows as u32).collect();
+    mut keys: impl FnMut(usize) -> Result<Vec<u64>, MemoryRefusal>,
+) -> Result<Vec<u32>, MemoryRefusal> {
+    let mut at: Vec<u32> = try_collect(0..rows as u32, ORDER)?;
     for j in (0..by).rev() {
-        let keys = keys(j);
+        let keys = keys(j)?;
         progress::call();
-        sort_by_keys(&mut at, &keys, threads);
+        try_sort_by_keys(&mut at, &keys, threads, ORDER)?;
         progress::call();
     }
-    at
+    Ok(at)
 }
+
+/// The part of a sort's memory that orders its rows: the positions of the
+/// rows, the keys of a key column, and the vectors that order them.
+pub const ORDER: &str = "the order of the rows";
 
 /// The keys of a column of doubles, dates, date-times, or civil date-times
 /// that descends: every key of a value reversed, and the keys of `NaN` and of
@@ -60,12 +70,14 @@ fn descended(k: u64) -> u64 {
 }
 
 /// The keys of a column of doubles ([`double_key()`]).
-pub fn double_keys(x: impl IntoIterator<Item = f64>, descending: bool) -> Vec<u64> {
-    let x = x.into_iter();
+pub fn double_keys(
+    x: impl ExactSizeIterator<Item = f64>,
+    descending: bool,
+) -> Result<Vec<u64>, MemoryRefusal> {
     if descending {
-        x.map(|v| descended(double_key(v))).collect()
+        try_collect(x.map(|v| descended(double_key(v))), ORDER)
     } else {
-        x.map(double_key).collect()
+        try_collect(x.map(double_key), ORDER)
     }
 }
 
@@ -91,28 +103,31 @@ fn compact_key(key: u64, least: u64, top: u64, descending: bool) -> u64 {
 /// that is not missing, reversed in a column that descends, and 2^32 - 1 for a
 /// missing cell in both directions, so that the keys lie below 2^32 and a
 /// radix pass reads two digits of 16 bits where integers of both signs meet.
-pub fn integer_keys(x: impl IntoIterator<Item = i32>, descending: bool) -> Vec<u64> {
+pub fn integer_keys(
+    x: impl ExactSizeIterator<Item = i32>,
+    descending: bool,
+) -> Result<Vec<u64>, MemoryRefusal> {
     let least = integer_key(i64::from(i32::MIN) + 1);
     let top = integer_key(i64::from(i32::MAX)) - least;
-    x.into_iter()
-        .map(|v| {
-            let key = if v == i32::MIN {
-                MISSING_KEY
-            } else {
-                integer_key(i64::from(v))
-            };
-            compact_key(key, least, top, descending)
-        })
-        .collect()
+    let keys = x.map(|v| {
+        let key = if v == i32::MIN {
+            MISSING_KEY
+        } else {
+            integer_key(i64::from(v))
+        };
+        compact_key(key, least, top, descending)
+    });
+    try_collect(keys, ORDER)
 }
 
 /// The keys of a column of logicals, `None` missing: [`logical_key()`],
 /// `FALSE` 0 and `TRUE` 1, reversed in a column that descends, and 2 for a
 /// missing cell in both directions.
-pub fn logical_keys(x: impl IntoIterator<Item = Option<bool>>, descending: bool) -> Vec<u64> {
-    x.into_iter()
-        .map(|v| compact_key(logical_key(v), 0, 1, descending))
-        .collect()
+pub fn logical_keys(
+    x: impl Iterator<Item = Option<bool>>,
+    descending: bool,
+) -> impl Iterator<Item = u64> {
+    x.map(move |v| compact_key(logical_key(v), 0, 1, descending))
 }
 
 /// The keys of a column of the codes of a factor of `levels` levels, from 1
@@ -120,15 +135,12 @@ pub fn logical_keys(x: impl IntoIterator<Item = Option<bool>>, descending: bool)
 /// descends, and `levels` for a missing cell and for a code outside
 /// `1..=levels`, in both directions.
 pub fn level_keys(
-    codes: impl IntoIterator<Item = i32>,
+    codes: impl Iterator<Item = i32>,
     levels: usize,
     descending: bool,
-) -> Vec<u64> {
+) -> impl Iterator<Item = u64> {
     let top = (levels as u64).saturating_sub(1);
-    codes
-        .into_iter()
-        .map(|c| compact_key(level_key(c, levels), 1, top, descending))
-        .collect()
+    codes.map(move |c| compact_key(level_key(c, levels), 1, top, descending))
 }
 
 /// The keys of a column of `rows` texts, the ranks of their code points in
@@ -147,11 +159,11 @@ pub fn text_keys<'t>(
     mut host_keys: impl FnMut(usize, &mut [usize]) -> bool,
     mut texts: impl FnMut(usize, usize) -> Vec<Option<Cow<'t, str>>>,
     descending: bool,
-) -> Vec<u64> {
+) -> Result<Vec<u64>, MemoryRefusal> {
     // Each cell's place among the texts, from 1; 0 for a missing cell. A text
     // found both by a key and by its bytes is in `distinct` twice, and takes
     // one rank.
-    let mut of: Vec<u32> = Vec::with_capacity(rows);
+    let mut of: Vec<u32> = try_with_capacity(rows, ORDER)?;
     let mut distinct: Vec<Cow<'t, str>> = Vec::new();
     let mut places = Places::new();
     let mut found: HashMap<Cow<'t, str>, u32> = HashMap::new();
@@ -170,35 +182,53 @@ pub fn text_keys<'t>(
                 of.push(
                     places.place(key, || match texts(lo + i, lo + i + 1).pop().flatten() {
                         Some(t) => {
-                            distinct.push(t);
-                            distinct.len() as u32
+                            try_push(&mut distinct, t, ORDER)?;
+                            Ok(distinct.len() as u32)
                         }
-                        None => 0,
-                    }),
+                        None => Ok(0),
+                    })?,
                 );
             }
         } else {
             for t in texts(lo, hi) {
                 of.push(match t {
-                    Some(t) => *found.entry(t).or_insert_with_key(|t| {
-                        distinct.push(t.clone());
-                        distinct.len() as u32
-                    }),
+                    Some(t) => {
+                        // Room for one more text, so that its entry never
+                        // grows the map.
+                        if found.len() == found.capacity() {
+                            let more = found.len().max(BLOCK);
+                            found.try_reserve(more).map_err(|_| MemoryRefusal::Failed {
+                                part: ORDER,
+                                bytes: hash_bytes(
+                                    found.len() + more,
+                                    std::mem::size_of::<(Cow<'t, str>, u32)>() as u64,
+                                ),
+                            })?;
+                        }
+                        match found.entry(t) {
+                            Entry::Occupied(e) => *e.get(),
+                            Entry::Vacant(e) => {
+                                try_push(&mut distinct, e.key().clone(), ORDER)?;
+                                *e.insert(distinct.len() as u32)
+                            }
+                        }
+                    }
                     None => 0,
                 });
             }
         }
     }
-    let (ranks, count) = text_ranks(&distinct);
+    drop(found);
+    let (ranks, count) = text_ranks(&distinct, ORDER)?;
     let last = (count as u64).saturating_sub(1);
-    let mut rank = Vec::with_capacity(distinct.len() + 1);
+    let mut rank = try_with_capacity(distinct.len() + 1, ORDER)?;
     rank.push(compact_key(MISSING_KEY, 0, last, descending));
     rank.extend(
         ranks
             .into_iter()
             .map(|r| compact_key(u64::from(r), 0, last, descending)),
     );
-    of.into_iter().map(|k| rank[k as usize]).collect()
+    try_collect(of.into_iter().map(|k| rank[k as usize]), ORDER)
 }
 
 /// The cells of a block of a column of texts, whose host keys are read at once.
@@ -257,7 +287,7 @@ pub fn order_rows<'a, A: Access<'a>>(
     columns: &KeyColumns<'a, A>,
     descending: &[bool],
     threads: usize,
-) -> Vec<u32> {
+) -> Result<Vec<u32>, MemoryRefusal> {
     order(columns.rows, columns.keys.len(), threads, |k| {
         column_keys(columns, k, descending[k])
     })
@@ -276,7 +306,7 @@ pub fn column_keys<'a, A: Access<'a>>(
     columns: &KeyColumns<'a, A>,
     k: usize,
     descending: bool,
-) -> Vec<u64> {
+) -> Result<Vec<u64>, MemoryRefusal> {
     let rows = columns.rows;
     let kind = ColumnKind::of(&columns.keys[k].ty).expect("a key column has a column type");
     match kind {
@@ -284,7 +314,7 @@ pub fn column_keys<'a, A: Access<'a>>(
             if let Some(x) = columns.integers(k) {
                 return integer_keys(x.iter().copied(), descending);
             }
-            let mut ints: Vec<i32> = Vec::with_capacity(rows);
+            let mut ints: Vec<i32> = try_with_capacity(rows, ORDER)?;
             each_block(columns, k, |cells, n| match cells {
                 KeyCells::Integers(x) => ints.extend_from_slice(x),
                 // A double of an integer column is whole; a missing one is NaN.
@@ -294,13 +324,13 @@ pub fn column_keys<'a, A: Access<'a>>(
                 ),
                 _ => ints.resize(ints.len() + n, i32::MIN),
             });
-            integer_keys(ints, descending)
+            integer_keys(ints.into_iter(), descending)
         }
         ColumnKind::Double => {
             if let Some(x) = columns.doubles(k) {
                 return double_keys(x.iter().copied(), descending);
             }
-            let mut out: Vec<u64> = Vec::with_capacity(rows);
+            let mut out: Vec<u64> = try_with_capacity(rows, ORDER)?;
             each_block(columns, k, |cells, n| match cells {
                 KeyCells::Numbers(x) => out.extend(x.iter().map(|&v| double_key(v))),
                 _ => out.resize(out.len() + n, MISSING_KEY),
@@ -308,10 +338,10 @@ pub fn column_keys<'a, A: Access<'a>>(
             if descending {
                 descend(&mut out);
             }
-            out
+            Ok(out)
         }
         ColumnKind::Logical => {
-            let mut out: Vec<u64> = Vec::with_capacity(rows);
+            let mut out: Vec<u64> = try_with_capacity(rows, ORDER)?;
             each_block(columns, k, |cells, n| match cells {
                 KeyCells::Logicals(x) => out.extend(logical_keys(
                     x.iter().map(|&v| (v < 2).then_some(v == 1)),
@@ -319,7 +349,7 @@ pub fn column_keys<'a, A: Access<'a>>(
                 )),
                 _ => out.resize(out.len() + n, compact_key(MISSING_KEY, 0, 1, descending)),
             });
-            out
+            Ok(out)
         }
         ColumnKind::Factor { .. } => {
             let held = columns.levels(k).unwrap_or_default();
@@ -346,7 +376,7 @@ pub fn column_keys<'a, A: Access<'a>>(
                 Some(_) => i32::MIN,
                 None => c,
             };
-            let mut out: Vec<u64> = Vec::with_capacity(rows);
+            let mut out: Vec<u64> = try_with_capacity(rows, ORDER)?;
             each_block(columns, k, |cells, n| match cells {
                 KeyCells::Codes(x) => {
                     out.extend(level_keys(x.iter().map(|&c| code(c)), levels, descending))
@@ -357,7 +387,7 @@ pub fn column_keys<'a, A: Access<'a>>(
                     descending,
                 )),
             });
-            out
+            Ok(out)
         }
         ColumnKind::Character => text_keys(
             rows,
@@ -375,7 +405,7 @@ pub fn column_keys<'a, A: Access<'a>>(
             if let Some(x) = columns.instant_doubles(k) {
                 return double_keys(x.iter().copied(), descending);
             }
-            let mut out: Vec<u64> = Vec::with_capacity(rows);
+            let mut out: Vec<u64> = try_with_capacity(rows, ORDER)?;
             each_block(columns, k, |cells, n| match cells {
                 KeyCells::Instants(x) => out.extend(x.iter().map(|&t| {
                     if t == i64::MIN {
@@ -389,7 +419,7 @@ pub fn column_keys<'a, A: Access<'a>>(
             if descending {
                 descend(&mut out);
             }
-            out
+            Ok(out)
         }
     }
 }
@@ -423,31 +453,35 @@ impl Places {
     }
 
     /// The place of `key`, which `new` gives where there is none.
-    fn place(&mut self, key: usize, new: impl FnOnce() -> u32) -> u32 {
+    fn place(
+        &mut self,
+        key: usize,
+        new: impl FnOnce() -> Result<u32, MemoryRefusal>,
+    ) -> Result<u32, MemoryRefusal> {
         let at = self.slot(key);
         if self.held[at].0 == key {
-            return self.held[at].1;
+            return Ok(self.held[at].1);
         }
-        let place = new();
+        let place = new()?;
         self.held[at] = (key, place);
         self.used += 1;
         if self.used * 2 > self.held.len() {
-            let old = std::mem::take(&mut self.held);
-            self.held = vec![(0, 0); old.len() * 4];
+            let grown = try_zeros(self.held.len() * 4, ORDER)?;
+            let old = std::mem::replace(&mut self.held, grown);
             self.shift -= 2;
             for (k, v) in old.into_iter().filter(|(k, _)| *k != 0) {
                 let at = self.slot(k);
                 self.held[at] = (k, v);
             }
         }
-        place
+        Ok(place)
     }
 }
 
 /// The rows above which more than one thread takes part in an order.
 const ROWS_FOR_THREADS: usize = 1 << 19;
 
-/// The bytes that [`sort_by_keys()`] allocates at most to order `rows`
+/// The bytes that [`try_sort_by_keys()`] allocates at most to order `rows`
 /// positions on `threads` threads: two vectors of a key and a position, 16
 /// bytes each with their padding, and the counts of the digits, 256 KiB for a
 /// pass and 192 KiB for each range of a move to the buckets on several threads.
@@ -457,7 +491,7 @@ pub(crate) fn sort_bytes(rows: u64, threads: usize) -> u64 {
         .saturating_add((1 << 18) + (threads as u64).saturating_mul(3 << 16))
 }
 
-/// Whether [`sort_by_keys()`] orders `rows` positions, whose keys differ from
+/// Whether [`try_sort_by_keys()`] orders `rows` positions, whose keys differ from
 /// the first in the bits `differ`, by its passes over the positions
 /// ([`sort_part()`]): below 2^16 positions, or keys that differ in at most two
 /// digits of 16 bits.
@@ -469,7 +503,7 @@ pub(crate) fn by_passes(rows: usize, differ: u64) -> bool {
     rows < 1 << 16 || digits <= 2
 }
 
-/// The bytes that [`sort_by_keys()`] allocates at most to order `rows`
+/// The bytes that [`try_sort_by_keys()`] allocates at most to order `rows`
 /// positions by its passes over them ([`by_passes()`]): a vector of
 /// positions, 4 bytes each, and the counts of a pass, 256 KiB.
 pub(crate) fn passes_bytes(rows: u64) -> u64 {
@@ -480,24 +514,11 @@ pub(crate) fn passes_bytes(rows: u64) -> u64 {
 /// are in; above [`ROWS_FOR_THREADS`] positions, on the ranges of rows of `threads`
 /// threads ([`over_rows()`]), which move the pairs of a key and a position to the
 /// buckets of their first digit and then order the buckets that start in each range.
-/// The order is the same for any number of threads.
-pub(crate) fn sort_by_keys(at: &mut Vec<u32>, keys: &[u64], threads: usize) {
-    let no_refusal = sort_with(
-        at,
-        keys,
-        threads,
-        |n| Ok(vec![(0, 0); n]),
-        |n| Ok(vec![0; n]),
-    );
-    debug_assert!(no_refusal.is_ok());
-}
-
-/// [`sort_by_keys()`], whose vectors reserve their memory by
-/// `try_reserve_exact()`: the refusal [`MemoryRefusal::Failed`] of `part`
-/// where the allocator refuses. A refusal of the pairs or of the positions of
-/// [`sort_part()`] leaves `at` unchanged; a refusal of the counts of a later
-/// pass of [`sort_part()`] leaves it the same positions in the order of the
-/// passes before.
+/// The order is the same for any number of threads. A vector that the
+/// allocator refuses is the refusal [`MemoryRefusal::Failed`] of `part`: of
+/// the pairs or of the positions of [`sort_part()`], it leaves `at` unchanged,
+/// and of the counts of a later pass of [`sort_part()`], it leaves `at` the
+/// same positions in the order of the passes before.
 pub(crate) fn try_sort_by_keys(
     at: &mut Vec<u32>,
     keys: &[u64],
@@ -508,12 +529,12 @@ pub(crate) fn try_sort_by_keys(
         at,
         keys,
         threads,
-        |n| try_vec(n, (0, 0), part),
-        |n| try_vec(n, 0, part),
+        |n| try_zeros(n, part),
+        |n| try_zeros(n, part),
     )
 }
 
-/// [`sort_by_keys()`], whose vectors of pairs `pairs_of` allocates and whose
+/// [`try_sort_by_keys()`], whose vectors of pairs `pairs_of` allocates and whose
 /// vectors of positions and of counts of [`sort_part()`] `u32s_of` allocates.
 fn sort_with(
     at: &mut Vec<u32>,
@@ -727,13 +748,17 @@ fn sort_bucket(pairs: &mut [(u64, u32)], spare: &mut [(u64, u32)]) {
 /// Orders the positions `at` by `keys` in one thread by [`sort_part()`]'s
 /// passes, and leaves those of one key in the order they are in: the order of
 /// the numbers of [`text_ranks()`], whose working memory is 4 bytes a position
-/// beside `at` and the counts of a pass.
-pub(crate) fn sort_by_passes(at: &mut Vec<u32>, keys: &[u64]) {
-    let no_refusal = sort_part(at, keys, |n| Ok(vec![0; n]));
-    debug_assert!(no_refusal.is_ok());
+/// beside `at` and the counts of a pass. A vector that the allocator refuses
+/// is the refusal [`MemoryRefusal::Failed`] of `part`.
+pub(crate) fn sort_by_passes(
+    at: &mut Vec<u32>,
+    keys: &[u64],
+    part: &'static str,
+) -> Result<(), MemoryRefusal> {
+    sort_part(at, keys, |n| try_zeros(n, part))
 }
 
-/// Orders positions by their keys, as [`sort_by_keys`], in one thread: by one pass
+/// Orders positions by their keys, as [`try_sort_by_keys()`], in one thread: by one pass
 /// per 16 bits in which the keys differ, over the vector of positions and the
 /// counts of each pass that `u32s_of` allocates.
 fn sort_part(
@@ -776,6 +801,11 @@ fn sort_part(
 mod tests {
     use super::*;
 
+    /// The order of `rows` rows by one column of the keys `keys`.
+    fn by_one(rows: usize, threads: usize, keys: Vec<u64>) -> Vec<u32> {
+        order(rows, 1, threads, |_| Ok(keys.clone())).unwrap()
+    }
+
     /// The order of `keys` by a stable sort of the standard library.
     fn reference(keys: &[u64]) -> Vec<u32> {
         let mut at: Vec<u32> = (0..keys.len() as u32).collect();
@@ -808,7 +838,7 @@ mod tests {
                 .map(|i| *ranked.iter().chain(&last).nth(i * 5 % 13).unwrap())
                 .collect();
             for descending in [false, true] {
-                let keys = double_keys(cells.iter().map(|c| c.0), descending);
+                let keys = double_keys(cells.iter().map(|c| c.0), descending).unwrap();
                 // The missing cells and `NaN` are last in both directions.
                 let rank = |r: i32| if descending && r < 100 { -r } else { r };
                 for (a, x) in keys.iter().zip(&cells) {
@@ -931,25 +961,37 @@ mod tests {
     fn numbers_order_by_value_then_nan_then_missing_in_both_directions() {
         let na = f64::from_bits(crate::abi::NA_DOUBLE_BITS);
         let x = [2.0, na, f64::NAN, -0.0, -1.0, 0.0, f64::INFINITY];
-        let up = order(x.len(), 1, 1, |_| double_keys(x, false));
+        let up = by_one(x.len(), 1, double_keys(x.into_iter(), false).unwrap());
         assert_eq!(up, [4, 3, 5, 0, 6, 2, 1]);
-        let down = order(x.len(), 1, 1, |_| double_keys(x, true));
+        let down = by_one(x.len(), 1, double_keys(x.into_iter(), true).unwrap());
         assert_eq!(down, [6, 0, 3, 5, 4, 2, 1]);
         let i = [3, i32::MIN, -2, 0, i32::MAX, i32::MIN + 1];
         assert_eq!(
-            order(i.len(), 1, 1, |_| integer_keys(i, false)),
+            by_one(i.len(), 1, integer_keys(i.into_iter(), false).unwrap()),
             [5, 2, 3, 0, 4, 1]
         );
         assert_eq!(
-            order(i.len(), 1, 1, |_| integer_keys(i, true)),
+            by_one(i.len(), 1, integer_keys(i.into_iter(), true).unwrap()),
             [4, 0, 3, 2, 5, 1]
         );
         let l = [Some(true), None, Some(false)];
-        assert_eq!(order(3, 1, 1, |_| logical_keys(l, false)), [2, 0, 1]);
-        assert_eq!(order(3, 1, 1, |_| logical_keys(l, true)), [0, 2, 1]);
+        assert_eq!(
+            by_one(3, 1, logical_keys(l.into_iter(), false).collect()),
+            [2, 0, 1]
+        );
+        assert_eq!(
+            by_one(3, 1, logical_keys(l.into_iter(), true).collect()),
+            [0, 2, 1]
+        );
         let f = [2, i32::MIN, 1, 3];
-        assert_eq!(order(4, 1, 1, |_| level_keys(f, 3, false)), [2, 0, 3, 1]);
-        assert_eq!(order(4, 1, 1, |_| level_keys(f, 3, true)), [3, 0, 2, 1]);
+        assert_eq!(
+            by_one(4, 1, level_keys(f.into_iter(), 3, false).collect()),
+            [2, 0, 3, 1]
+        );
+        assert_eq!(
+            by_one(4, 1, level_keys(f.into_iter(), 3, true).collect()),
+            [3, 0, 2, 1]
+        );
     }
 
     #[test]
@@ -971,12 +1013,12 @@ mod tests {
             true
         };
         let text = |lo: usize, hi: usize| x[lo..hi].iter().map(|t| t.map(Cow::Borrowed)).collect();
-        let up = text_keys(x.len(), by_host, text, false);
-        assert_eq!(order(x.len(), 1, 1, |_| up.clone()), [5, 2, 0, 3, 4, 1]);
-        let bytes = text_keys(x.len(), |_, _| false, text, false);
+        let up = text_keys(x.len(), by_host, text, false).unwrap();
+        assert_eq!(by_one(x.len(), 1, up.clone()), [5, 2, 0, 3, 4, 1]);
+        let bytes = text_keys(x.len(), |_, _| false, text, false).unwrap();
         assert_eq!(bytes, up);
-        let down = text_keys(x.len(), by_host, text, true);
-        assert_eq!(order(x.len(), 1, 1, |_| down.clone()), [4, 0, 3, 2, 5, 1]);
+        let down = text_keys(x.len(), by_host, text, true).unwrap();
+        assert_eq!(by_one(x.len(), 1, down.clone()), [4, 0, 3, 2, 5, 1]);
     }
 
     /// The table `name` of the columns `columns`, each `(name, type)`, each
@@ -1010,7 +1052,7 @@ mod tests {
     ) -> Vec<u32> {
         let columns =
             crate::rules::key_cells::key_columns(crate::access::Json::new(value), def, by).unwrap();
-        order_rows(&columns, &directions(by, down).unwrap(), 1)
+        order_rows(&columns, &directions(by, down).unwrap(), 1).unwrap()
     }
 
     #[test]
@@ -1102,16 +1144,24 @@ mod tests {
                 Some(v) => (false, if descending { -v } else { v }),
                 None => (true, 0),
             });
-            assert_eq!(order(n, 1, 1, |_| keys.clone()), want, "{what}");
+            assert_eq!(by_one(n, 1, keys.clone()), want, "{what}");
         };
         for descending in [false, true] {
             let ints = draws.iter().map(|v| v.map_or(i32::MIN, |v| v as i32));
-            check(integer_keys(ints, descending), descending, "integers");
+            check(
+                integer_keys(ints, descending).unwrap(),
+                descending,
+                "integers",
+            );
             // The draws as the codes of 2001 levels, from 1.
             let codes = draws
                 .iter()
                 .map(|v| v.map_or(i32::MIN, |v| v as i32 + 1001));
-            check(level_keys(codes, 2001, descending), descending, "levels");
+            check(
+                level_keys(codes, 2001, descending).collect(),
+                descending,
+                "levels",
+            );
             // Texts of 4 digits, which order as the draws.
             let texts: Vec<Option<String>> = draws
                 .iter()
@@ -1124,7 +1174,7 @@ mod tests {
                     .collect()
             };
             check(
-                text_keys(n, |_, _| false, text, descending),
+                text_keys(n, |_, _| false, text, descending).unwrap(),
                 descending,
                 "texts",
             );
@@ -1132,7 +1182,7 @@ mod tests {
         // Logicals: the draws' signs.
         let l: Vec<Option<bool>> = draws.iter().map(|v| v.map(|v| v > 0)).collect();
         for descending in [false, true] {
-            let keys = logical_keys(l.iter().copied(), descending);
+            let keys: Vec<u64> = logical_keys(l.iter().copied(), descending).collect();
             let differ = keys.iter().fold(0u64, |d, &k| d | (k ^ keys[0]));
             assert!(by_passes(n, differ), "logicals");
             let mut want: Vec<u32> = (0..n as u32).collect();
@@ -1140,7 +1190,7 @@ mod tests {
                 Some(b) => (false, b != descending),
                 None => (true, false),
             });
-            assert_eq!(order(n, 1, 1, |_| keys.clone()), want, "logicals");
+            assert_eq!(by_one(n, 1, keys.clone()), want, "logicals");
         }
     }
 
@@ -1155,18 +1205,18 @@ mod tests {
         let rows: Vec<u32> = (0..n as u32).step_by(2).collect();
         for threads in [1, 4] {
             let mut at = rows.clone();
-            sort_by_keys(&mut at, &up, threads);
+            try_sort_by_keys(&mut at, &up, threads, ORDER).unwrap();
             assert_eq!(at, rows);
             assert_eq!(in_order(&rows, &up), Some(true));
             let mut at = rows.clone();
-            sort_by_keys(&mut at, &down, threads);
+            try_sort_by_keys(&mut at, &down, threads, ORDER).unwrap();
             assert_eq!(at, rows.iter().rev().copied().collect::<Vec<_>>());
             assert_eq!(in_order(&rows, &down), Some(false));
             // A tie among keys that otherwise decrease keeps its order.
             let all: Vec<u32> = (0..n as u32).collect();
             assert_eq!(in_order(&all, &ties), None);
             let mut at = all.clone();
-            sort_by_keys(&mut at, &ties, threads);
+            try_sort_by_keys(&mut at, &ties, threads, ORDER).unwrap();
             assert_eq!(at, reference(&ties));
             assert_eq!(at[n / 2 - 2..n / 2], [n as u32 / 2, n as u32 / 2 + 1]);
         }
@@ -1181,12 +1231,12 @@ mod tests {
         let b = [5.0, 7.0, 4.0, 7.0, 5.0];
         let at = order(5, 2, 1, |j| {
             if j == 0 {
-                integer_keys(a, false)
+                integer_keys(a.into_iter(), false)
             } else {
-                double_keys(b, true)
+                double_keys(b.into_iter(), true)
             }
         });
-        assert_eq!(at, [1, 3, 0, 4, 2]);
+        assert_eq!(at.unwrap(), [1, 3, 0, 4, 2]);
     }
 
     #[test]
@@ -1203,21 +1253,21 @@ mod tests {
                 (s % 1000) as f64 / 7.0 - 50.0
             })
             .collect();
-        let keys = double_keys(x.iter().copied(), false);
+        let keys = double_keys(x.iter().copied(), false).unwrap();
         let want = reference(&keys);
         for threads in [1, 2, 3, 4, 7] {
-            assert_eq!(order(n, 1, threads, |_| keys.clone()), want, "{threads}");
+            assert_eq!(by_one(n, threads, keys.clone()), want, "{threads}");
         }
         // Integers of narrow range take the passes over the positions.
         let i: Vec<i32> = x.iter().map(|&v| v as i32).collect();
-        let keys = integer_keys(i.iter().copied(), false);
-        assert_eq!(order(n, 1, 2, |_| keys.clone()), reference(&keys));
+        let keys = integer_keys(i.iter().copied(), false).unwrap();
+        assert_eq!(by_one(n, 2, keys.clone()), reference(&keys));
         // Positions of a part of the rows, with ties, keep their order.
-        let keys = double_keys(x.iter().copied(), false);
+        let keys = double_keys(x.iter().copied(), false).unwrap();
         let mut at: Vec<u32> = (0..n as u32).filter(|r| r % 3 != 0).collect();
         let mut want = at.clone();
         want.sort_by_key(|&r| keys[r as usize]);
-        sort_by_keys(&mut at, &keys, 4);
+        try_sort_by_keys(&mut at, &keys, 4, ORDER).unwrap();
         assert_eq!(at, want);
     }
 }

@@ -333,8 +333,20 @@ impl Refusal for MemoryRefused {
     }
 
     fn headline(&self, s: &dyn Syntax) -> String {
-        self.memory
-            .headline(&format!("The read of `{}`", self.label), s)
+        self.memory.headline(
+            &format!("The read of `{}`", self.label),
+            Some(&self.function),
+            s,
+        )
+    }
+
+    /// The file or the table read, without the bound of a file's rows, which
+    /// is no count of them.
+    fn detail(&self, _s: &dyn Syntax) -> Option<String> {
+        self.memory.detail(|| match self.source {
+            Source::File => format!("  It was reading the file `{}`.", self.label),
+            Source::Table => format!("  It was reading {}.", self.subject()),
+        })
     }
 
     fn expected(&self, s: &dyn Syntax) -> String {
