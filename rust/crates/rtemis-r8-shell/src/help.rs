@@ -914,7 +914,7 @@ fn overview() -> HelpText {
     }
     out.blank();
     for text in [
-        "In a calculation, `crp` is a column, and `@limit` is your value named `limit`.",
+        "On a table, `filter(crp > @limit)` reads the column `crp` and the value `limit`.",
         "A cell without a value is `missing`, and `is_missing(crp)` tests for it.",
         "`:help mean` explains a function of a calculation, such as `mean(crp)`.",
     ] {

@@ -348,8 +348,6 @@ fn a_semicolon_goes_to_the_shell_of_the_system() {
     screen.press("[\";\", \"a\"]\r");
     screen.wait_for("r8> ");
     screen.press("a + 1000\r");
-    screen.wait_for("@a");
-    screen.press("@a + 1000\r");
     screen.wait_for("1041");
     drop(screen);
     std::fs::remove_dir_all(&directory).expect("the directory");
@@ -382,14 +380,14 @@ fn a_saved_file_reads_from_the_directory_at_the_time() {
     assert!(text.starts_with(read), "{text}");
     for line in [
         "; cd ..",
-        "again = read_table(@file)",
+        "again = read_table(file)",
         "; cd inner",
         ":save again.r8",
     ] {
         screen.wait_for("r8> ");
         screen.press(&format!("{line}\r"));
     }
-    screen.wait_for("since statement 4, `again = read_table(@file)`, ran, and");
+    screen.wait_for("since statement 4, `again = read_table(file)`, ran, and");
     screen.wait_for("r8> ");
     screen.press(":log\r");
     screen.wait_for("3  high = labs |> filter(crp > 1)  (reads 2)");
@@ -637,7 +635,7 @@ fn a_paste_keeps_its_text() {
 /// Several statements as an editor sends them: the key F20, one paste, in which a line
 /// ends as Enter does, and Enter.
 const SENT: &str = "\u{1b}[57383u\u{1b}[200~# %% one\ra = [\r  1,\r  2\r]\r\r\
-                    b = 3 # three\r@b * 21\u{1b}[201~\r";
+                    b = 3 # three\rb * 21\u{1b}[201~\r";
 
 impl Screen {
     /// Sends [`SENT`], and waits for what r8 prints of it.

@@ -207,6 +207,10 @@ impl Session {
     fn found(&self, text: &str, start: usize, in_string: bool) -> Option<Found> {
         let (open, last) = opened(&text[..start])?;
         let typed = &text[start..];
+        // The mark has a meaning in a call that reads columns.
+        if last.is("@") && !open.iter().any(|o| matches!(o.of, Within::Call(_))) {
+            return None;
+        }
         if last.is("@") {
             return Some(self.held(|_| true));
         }
@@ -232,8 +236,9 @@ impl Session {
                 ..
             }) = open.last()
             {
-                let begins = !in_string && text[*from..start].trim().is_empty();
-                return begins.then(|| f.go_on(Vec::new()));
+                let begins = text[*from..start].trim().is_empty();
+                let held = self.held(|v| matches!(v, Value::Constant(_)));
+                return (!in_string).then(|| if begins { f.go_on(held) } else { held });
             }
             let mut found = self.held(|_| true);
             found.extend(FUNCTIONS.iter().map(|f| function(f)));

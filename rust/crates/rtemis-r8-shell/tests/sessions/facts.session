@@ -51,7 +51,7 @@ r8> labs |> set(unit = {crp: missing}) |> filter(crp > 20)
 └───┴───────────┴────────┘
 r8> scale = "mg/dL"
 scale: "mg/dL"
-r8> labs |> set(unit = {crp: @scale}) |> filter(crp > 20)
+r8> labs |> set(unit = {crp: scale}) |> filter(crp > 20)
 1 of 8 rows was left out because `crp` is missing in it.
   Suggestion: keep it with the condition `crp > 20 || is_missing(crp)`;
               leave it out without this message with the condition `crp > 20 && !is_missing(crp)`

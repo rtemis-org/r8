@@ -315,7 +315,7 @@ mod tests {
             // A refused statement binds its name.
             ("labs = $\nlabs |> filter(crp > 1)", "rule_syntax: $"),
             ("labs <- read(\"a.r8d\")\nlabs", "binding_arrow: <- -> ="),
-            ("rule adult { age >= 18 }\n@adult", "rule_bound: rule adult"),
+            ("rule adult { age >= 18 }\nadult", "rule_bound: rule adult"),
             ("a = 1\nb == a", "session_value_unknown: b"),
         ] {
             assert_eq!(failures(text).join("; "), expected, "{text}");
@@ -328,11 +328,11 @@ mod tests {
         let read = "labs = read_table(\"no such file.csv\")\nn = $\n";
         for line in [
             "labs |> filter(crp > @n)",
-            "labs |> select(@n)",
+            "labs |> select(n)",
             "labs |> set({a: crp * @n}, unit = {a: n})",
             "labs |> join(labs, by = \"id\") |> type_of()",
-            "m = @n * 2\n[1, @m]",
-            "write_table(labs, @n)",
+            "m = n * 2\n[1, m]",
+            "write_table(labs, n)",
             "labs |> filter(no_column > 1)",
             "n |> filter(crp > 1)",
         ] {
@@ -556,7 +556,7 @@ mod tests {
                 "table, 8 rows × 2 columns",
             ),
             ("labs", "table, 8 rows × 5 columns"),
-            ("sort(labs, @by)", "table, 8 rows × 5 columns"),
+            ("sort(labs, by)", "table, 8 rows × 5 columns"),
             (
                 "labs |> filter(crp > 1) |> sort(\"id\")",
                 "table, ? rows × 5 columns",
@@ -580,8 +580,8 @@ mod tests {
                 "high = labs |> filter(crp > @cutoff)",
                 "table, ? rows × 5 columns",
             ),
-            ("@cutoff / 4", "double"),
-            ("a = 1\n[@a, 2]", "list of integer"),
+            ("cutoff / 4", "double"),
+            ("a = 1\n[a, 2]", "list of integer"),
             ("labs |> filter(", ""),
             ("labs |> filter(no > 1)", ""),
             ("read_table(\"labs.csv\")", ""),

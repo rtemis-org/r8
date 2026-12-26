@@ -84,7 +84,7 @@ for (const name of names) {
         const buffer = Buffer.from(["id,crp", ...rows, ""].join("\n"));
         await page.setInputFiles("#open", { name: "labs.csv", mimeType: "text/csv", buffer });
         await page.getByRole("button", { name: "Save labs.csv" }).waitFor();
-        await page.fill("#text", 'labs = read_table("labs.csv")\nlabs\n@nosuch');
+        await page.fill("#text", 'labs = read_table("labs.csv")\nlabs\nnosuch');
         await page.click("#run");
         await page.locator(".r8-error").first().waitFor();
         assert.equal(await page.locator("tbody tr").count(), 50);

@@ -78,7 +78,7 @@ impl Drop for Labs {
 #[test]
 fn each_output_is_a_document() {
     let mut host = Host::default();
-    let sent = run(&mut host, "a = 10\n@a");
+    let sent = run(&mut host, "a = 10\na");
     let expected = [("binding", 0), ("ended", 0), ("value", 1), ("ended", 1)];
     assert_eq!(kinds(&sent), expected);
     assert_eq!(text(&sent[0]), "a: 10");
@@ -86,7 +86,7 @@ fn each_output_is_a_document() {
     let place = |line: u32, character: u32| json!({"line": line, "character": character});
     let end = json!({
         "kind": "ended", "state": "value", "name": null, "position": 1, "reads": [0],
-        "at": {"start": place(1, 0), "end": place(1, 2)}, "statement": 1,
+        "at": {"start": place(1, 0), "end": place(1, 1)}, "statement": 1,
     });
     assert_eq!(sent[3], end);
     assert_eq!(sent[1]["name"], "a");
@@ -211,7 +211,7 @@ fn a_stop_and_a_fault_keep_the_session() {
                    that it had.";
     assert_eq!(text(last), stopped);
     assert_eq!(run(&mut host, "labs")[0]["kind"], "error");
-    assert_eq!(text(&run(&mut host, "@kept")[0]), "1");
+    assert_eq!(text(&run(&mut host, "kept")[0]), "1");
 
     let line = line!() + 1;
     let ran = guarded(|| panic!("a fault"));
@@ -378,7 +378,7 @@ fn a_command_gives_its_answer() {
             .unwrap()
             .starts_with("No statement has run yet.")
     );
-    run(&mut host, "a = 10\nb = @a + 1");
+    run(&mut host, "a = 10\nb = a + 1");
     let answer = |host: &mut Host, text: &str| {
         let mut sent = run(host, text);
         assert_eq!(sent.len(), 1, "{text}");
@@ -391,7 +391,7 @@ fn a_command_gives_its_answer() {
     let log = answer(&mut host, ":log");
     let entries = json!([
         {"text": "a = 10", "name": "a", "reads": []},
-        {"text": "b = @a + 1", "name": "b", "reads": [0]},
+        {"text": "b = a + 1", "name": "b", "reads": [0]},
     ]);
     assert_eq!((&log["kind"], &log["entries"]), (&json!("log"), &entries));
     for (command, message) in [

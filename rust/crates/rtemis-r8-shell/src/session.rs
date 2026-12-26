@@ -16,7 +16,7 @@ use rtemis_r8_lang::{
 };
 use rtemis_r8_parser::{Form, Operator, ParsedExprKind, r8_spelling};
 
-use crate::calculation::{calculate, marked_names};
+use crate::calculation::{calculate, marked_names, needless_mark};
 use crate::call::FUNCTIONS;
 use crate::known::KnownFiles;
 use crate::log::{FileUse, Log};
@@ -177,12 +177,17 @@ impl Session {
 
     /// `title -> message`: the command `:title`, which an empty title asks. A control
     /// character, a line break among them, is a space of the title, since a terminal would
-    /// act on it. A `%` before the first word is left out: `# %%` begins a cell of a script.
+    /// act on it. A `%` before the first word is left out, since `# %%` begins a cell of a
+    /// script, and so are four or more `-` at the end, which make the line a section mark.
     pub fn set_title(&mut self, title: &str) -> String {
         let words = title.split(|c: char| c.is_whitespace() || c.is_control());
         let words: Vec<_> = words.filter(|w| !w.is_empty()).collect();
         let title = words.join(" ");
         let title = title.trim_start_matches(['%', ' ']);
+        let title = match title.ends_with("----") {
+            true => title.trim_end_matches(['-', ' ']),
+            false => title,
+        };
         if !title.is_empty() {
             self.title = Some(title.into());
         }
@@ -430,11 +435,14 @@ impl Session {
         }
     }
 
-    /// The value of the expression `e`: that of the name `labs` or `@labs`, or
-    /// that of a calculation; `kept` states that a name, a list, or an argument takes the
-    /// value.
+    /// The value of the expression `e`, where no call reads columns: that of the name
+    /// `labs`, or that of a calculation; `kept` states that a name, a list, or an argument
+    /// takes the value. A name with the mark `@` is refused.
     fn expression(&self, e: &ParsedExpr, run: &mut Run<'_>, kept: bool) -> Result<Value, Refusal> {
-        if let ParsedExprKind::Path(names) | ParsedExprKind::SessionValue(names) = e.kind()
+        if let Some(refused) = needless_mark(e, self, run.text) {
+            return Err(refused);
+        }
+        if let ParsedExprKind::Path(names) = e.kind()
             && let [(name, _)] = &**names
         {
             let held = self.get(name).cloned();
@@ -442,11 +450,8 @@ impl Session {
             if let Some(Value::Table(_)) = held {
                 run.rows = (self.rows.iter()).find_map(|(n, r)| (*n == *name).then_some(*r));
             }
-            let marked = matches!(e.kind(), ParsedExprKind::SessionValue(_));
-            if !marked {
-                run.reads.push(name.clone());
-            }
-            return held.ok_or_else(|| refuse::unknown_name(name, e.span(), marked, self));
+            run.reads.push(name.clone());
+            return held.ok_or_else(|| refuse::unknown_name(name, e.span(), false, self));
         }
         // No value that a session holds has members.
         if let ParsedExprKind::Path(names) = e.kind() {
@@ -458,7 +463,7 @@ impl Session {
                 self,
             ));
         }
-        calculate(e, self, run.text, kept).map(Value::Constant)
+        calculate(e, self, run, kept).map(Value::Constant)
     }
 }
 

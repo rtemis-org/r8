@@ -330,6 +330,11 @@ fn a_command_runs_as_a_cell() {
     let (stream, text) = kernel.stream(":values");
     assert_eq!((&*stream, &*text), ("stdout", "a  integer, 1\n"));
     assert_eq!(kernel.stream(":log").1, "1  a = 1\n");
+    kernel.run("other = 2");
+    kernel.run("b = a + 12");
+    kernel.run(":save b.r8 b");
+    let saved = std::fs::read_to_string(kernel.folder.join("b.r8")).expect("a file");
+    assert_eq!(saved, "# %% a\na = 1\n\n# %% b\nb = a + 12\n");
     assert!(kernel.stream("?filter").1.contains("filter("));
     kernel.run(":title The labs");
     assert_eq!(kernel.stream(":save a.r8").0, "stdout");

@@ -68,7 +68,7 @@ impl Session {
         for (at, v) in items.iter().enumerate() {
             read.push(match each_of(v) {
                 Some(e) => Item::Each(from_parsed(e, ExprPlace::Calculation, self)?),
-                None => match bare_name(v) {
+                None => match bare_name(v).filter(|n| self.get(n).is_none()) {
                     Some(name) => {
                         return Err(self.not_an_item(items, at, received(SYNTAX.name(name))));
                     }
@@ -79,7 +79,7 @@ impl Session {
                                 SessionValue::Other(found) => found,
                                 _ => {
                                     let text = match self.held_list(v) {
-                                        Some((name, _)) => ["@", name].concat(),
+                                        Some((name, _)) => name.to_string(),
                                         None => other.text(),
                                     };
                                     received(format!("`{text}`"))
@@ -133,10 +133,14 @@ impl Session {
             out.push(Item::Each(
                 from_parsed(e, ExprPlace::Calculation, self).ok()?,
             ));
-        } else if let Some(name) = bare_name(v) {
-            out.push(Item::Name(name.into()));
         } else if let Some((_, names)) = self.held_list(v) {
             out.extend(names.into_iter().map(|n| Item::Name(n.into())));
+        } else if let Some(name) = bare_name(v) {
+            let held = match self.get(name) {
+                Some(Value::Constant(Logic::String(s))) => s,
+                _ => name,
+            };
+            out.push(Item::Name(held.into()));
         } else if let ValueKind::List(items) = v.kind() {
             items.iter().try_for_each(|v| self.add_meant(v, out))?;
         } else {
@@ -152,15 +156,9 @@ impl Session {
     }
 
     /// The name and the strings of the list that `v` writes as a value of the session,
-    /// such as `@keys`.
+    /// such as `keys`.
     fn held_list<'a>(&'a self, v: &'a Written) -> Option<(&'a str, Vec<&'a str>)> {
-        let ValueKind::Expression(e) = v.kind() else {
-            return None;
-        };
-        let ParsedExprKind::SessionValue(path) = e.kind() else {
-            return None;
-        };
-        let [(name, _)] = &**path else { return None };
+        let name = bare_name(v)?;
         let Some(Value::Constant(Logic::Array(items))) = self.get(name) else {
             return None;
         };

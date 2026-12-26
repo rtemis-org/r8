@@ -11,7 +11,7 @@
 //!
 //! let mut session = Session::new();
 //! let mut out = Transcript::default();
-//! session.run("cutoff = 10\n@cutoff", &mut out).unwrap();
+//! session.run("cutoff = 10\ncutoff", &mut out).unwrap();
 //! assert_eq!(out.text(), "cutoff: 10\n10\n");
 //! ```
 

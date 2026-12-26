@@ -194,12 +194,12 @@ mod tests {
     #[test]
     fn a_statement_that_fails_has_no_entry() {
         let mut session = session(&["a = 1"]);
-        for text in ["b = @c", "a = [1,", "@a + 1\nc = 2 # two\nd = @x\ne = 3"] {
+        for text in ["b = c", "a = [1,", "a + 1\nc = 2 # two\nd = x\ne = 3"] {
             let ran = session.run(text, &mut Transcript::default());
             assert!(ran.is_err(), "{text}");
         }
         let texts: Vec<_> = session.log().entries().iter().map(|e| e.text()).collect();
-        assert_eq!(texts, ["a = 1", "@a + 1", "c = 2"]);
+        assert_eq!(texts, ["a = 1", "a + 1", "c = 2"]);
         let names: Vec<_> = session.log().entries().iter().map(|e| e.name()).collect();
         assert_eq!(names, [Some("a"), None, Some("c")]);
     }
@@ -209,10 +209,10 @@ mod tests {
     fn a_name_that_is_bound_again_keeps_both_statements() {
         let session = session(&[
             "cutoff = 10",
-            "high = @cutoff * 2",
+            "high = cutoff * 2",
             "cutoff = 20",
-            "low = @cutoff + @high",
-            "high = @high + 1",
+            "low = cutoff + high",
+            "high = high + 1",
         ]);
         assert_eq!(reads(&session), [&[][..], &[0], &[], &[1, 2], &[1]]);
         assert_eq!(session.log().needed_by("high"), Some(vec![0, 1, 4]));
@@ -230,7 +230,7 @@ mod tests {
             "keys = [\"id\"]",
             &labs(),
             "high = labs |> filter(crp > 10) |> select(\"id\")",
-            "join(labs, high, by = @keys) |> filter(crp > @crp)",
+            "join(labs, high, by = keys) |> filter(crp > @crp)",
             "labs",
         ]);
         let expected = [&[][..], &[], &[], &[2], &[0, 1, 2, 3], &[2]];
@@ -248,7 +248,7 @@ mod tests {
             &format!("labs |> write_table({})", file("a.csv")),
             &format!("labs |> write({})", file("a.r8d")),
             &format!("path = {}", file("a.csv")),
-            "again = read_table(@path)",
+            "again = read_table(path)",
         ]);
         std::fs::remove_dir_all(&place).expect("the directory");
         assert_eq!(reads(&session), [&[][..], &[0], &[0], &[], &[1, 3]]);
