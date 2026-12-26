@@ -1,0 +1,132 @@
+The facts of columns: a unit, a description, and the column that a text was read into.
+
+r8> labs = read_table("labs.csv", verbosity = 0) |> select(["id", "crp"])
+labs: 8 rows, 2 columns
+r8> labs = set(labs, unit = {crp: "mg/L"}, description = {crp: "C-reactive protein"})
+labs: 8 rows, 2 columns, in place of its earlier value
+r8> labs |> filter(crp > 20)
+1 of 8 rows was left out because `crp` is missing in it.
+  Suggestion: keep it with the condition `crp > 20 || is_missing(crp)`;
+              leave it out without this message with the condition `crp > 20 && !is_missing(crp)`
+<raven table> 2 rows × 2 columns
+┌───┬───────────┬────────┐
+│   │ id        │    crp │
+│   │ character │ double │
+│   │           │ [mg/L] │
+├───┼───────────┼────────┤
+│ 1 │ p04       │   27.1 │
+│ 2 │ p06       │   33.4 │
+└───┴───────────┴────────┘
+r8> labs |> set({double: crp + crp}) |> filter(crp > 20)
+1 of 8 rows was left out because `crp` is missing in it.
+  Suggestion: keep it with the condition `crp > 20 || is_missing(crp)`;
+              leave it out without this message with the condition `crp > 20 && !is_missing(crp)`
+<raven table> 2 rows × 3 columns
+┌───┬───────────┬────────┬────────┐
+│   │ id        │    crp │ double │
+│   │ character │ double │ double │
+│   │           │ [mg/L] │ [mg/L] │
+├───┼───────────┼────────┼────────┤
+│ 1 │ p04       │   27.1 │   54.2 │
+│ 2 │ p06       │   33.4 │   66.8 │
+└───┴───────────┴────────┴────────┘
+r8> labs |> set({double: crp + crp}, unit = {double: "g/L"})
+The expression of `double` is in "mg/L", and `unit` states "g/L". [unit_differs]
+    labs |> set({double: crp + crp}, unit = {double: "g/L"})
+            ^^^
+    Expected: the unit of the expression, "mg/L"
+    Received: the unit "g/L"
+  Suggestion: multiply the expression by the number of "g/L" in one "mg/L"
+r8> labs |> set(unit = {crp: missing}) |> filter(crp > 20)
+1 of 8 rows was left out because `crp` is missing in it.
+  Suggestion: keep it with the condition `crp > 20 || is_missing(crp)`;
+              leave it out without this message with the condition `crp > 20 && !is_missing(crp)`
+<raven table> 2 rows × 2 columns
+┌───┬───────────┬────────┐
+│   │ id        │    crp │
+│   │ character │ double │
+├───┼───────────┼────────┤
+│ 1 │ p04       │   27.1 │
+│ 2 │ p06       │   33.4 │
+└───┴───────────┴────────┘
+r8> scale = "mg/dL"
+scale: "mg/dL"
+r8> labs |> set(unit = {crp: @scale}) |> filter(crp > 20)
+1 of 8 rows was left out because `crp` is missing in it.
+  Suggestion: keep it with the condition `crp > 20 || is_missing(crp)`;
+              leave it out without this message with the condition `crp > 20 && !is_missing(crp)`
+<raven table> 2 rows × 2 columns
+┌───┬───────────┬─────────┐
+│   │ id        │     crp │
+│   │ character │  double │
+│   │           │ [mg/dL] │
+├───┼───────────┼─────────┤
+│ 1 │ p04       │    27.1 │
+│ 2 │ p06       │    33.4 │
+└───┴───────────┴─────────┘
+r8> labs = labs |> set({crp: crp * 2})
+Replacing the column `crp` removed its metadata: the unit, "mg/L"; the description, "C-reactive protein".
+  Suggestion: set(labs, unit = {crp: "mg/L"}, description = {crp: "C-reactive protein"}) states the metadata again
+labs: 8 rows, 2 columns, in place of its earlier value
+r8> labs |> set(unit = {cpr: "mg/L"})
+`cpr` is not a column of the table. [unknown_column]
+    labs |> set(unit = {cpr: "mg/L"})
+            ^^^
+    Expected: one of the columns `id` or `crp`
+    Received: the text "cpr"
+  Suggestion: use the column `crp`, whose name is nearest
+r8> labs |> set(of = {crp: "id"})
+`of` must be given for a column of text, not for `crp`. [column_of]
+    labs |> set(of = {crp: "id"})
+            ^^^
+    Expected: a column of text
+    Received: the column `crp`, which holds no text
+r8> labs |> set(of = {id: "cpr"})
+`of` must name another column of the table, not `cpr`. [column_of]
+    labs |> set(of = {id: "cpr"})
+            ^^^
+    Expected: another column of the table
+    Received: `cpr`, which is not a column
+r8> labs |> set(unit = {crp: mg})
+`unit` must be names of columns, each with a string in double quotes, in braces. [argument_form]
+    labs |> set(unit = {crp: mg})
+                       ^^^^^^^^^
+  Suggestion: write `unit = {crp: "mg"}`
+r8> labs |> set(unit = {crp: mg/L})
+`unit` must be names of columns, each with a string in double quotes, in braces. [argument_form]
+    labs |> set(unit = {crp: mg/L})
+                       ^^^^^^^^^^^
+  Suggestion: write `unit = {crp: "mg/L"}`
+r8> labs |> set(unit = {crp: scale}) |> select("crp") |> filter(crp > 60)
+1 of 8 rows was left out because `crp` is missing in it.
+  Suggestion: keep it with the condition `crp > 60 || is_missing(crp)`;
+              leave it out without this message with the condition `crp > 60 && !is_missing(crp)`
+<raven table> 1 row × 1 column
+┌───┬─────────┐
+│   │     crp │
+│   │  double │
+│   │ [mg/dL] │
+├───┼─────────┤
+│ 1 │    66.8 │
+└───┴─────────┘
+r8> labs |> set(unit = {crp: ["mg/L"]})
+`unit` must be names of columns, each with a string in double quotes, in braces. [argument_form]
+    labs |> set(unit = {crp: ["mg/L"]})
+                       ^^^^^^^^^^^^^^^
+  Suggestion: write it as in `unit = {crp: "mg/L"}`
+r8> labs |> set(unit = "mg/L")
+`unit` must be names of columns, each with a string in double quotes, in braces. [argument_form]
+    labs |> set(unit = "mg/L")
+                       ^^^^^^
+  Suggestion: write it as in `unit = {crp: "mg/L"}`
+r8> labs |> set({id: crp}, of = {id: "crp"})
+`of` must be given for a column of text, not for `id`. [column_of]
+    labs |> set({id: crp}, of = {id: "crp"})
+            ^^^
+    Expected: a column of text
+    Received: the column `id`, which holds no text
+r8> read_table("labs.csv", na_strings_in = {site: north})
+`na_strings_in` must be names of columns, each with a string in double quotes, in braces. [argument_form]
+    read_table("labs.csv", na_strings_in = {site: north})
+                                           ^^^^^^^^^^^^^
+  Suggestion: write `na_strings_in = {site: "north"}`

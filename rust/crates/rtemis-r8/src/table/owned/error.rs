@@ -19,6 +19,7 @@ use crate::rules::calc::NotComputed;
 use crate::rules::key_cells::group_cells;
 use crate::rules::{NotChosen, Shown, TypeLookup};
 use crate::table::assign::WriteRefusal;
+use crate::table::facts::StatementFault;
 use crate::table::join::JoinRefusal;
 use crate::table::rename::RenameRefusal;
 use crate::table::reshape::{PivotRefusal, UnpivotRefusal};
@@ -213,7 +214,7 @@ pub enum TableError {
     /// An index of rows or of columns that asks for what the table does not have.
     Index(Box<IndexRefusal>),
     /// A write of cells into a column that the table lacks, or of another number
-    /// of cells than of rows.
+    /// of cells than of rows, or a fact stated of a name that is no column.
     Write(Box<WriteRefusal>),
     /// A rename of the columns that the call names, or to its new names.
     Rename(Box<RenameRefusal>),
@@ -406,6 +407,15 @@ impl TableError {
 impl From<MemoryRefusal> for TableError {
     fn from(refused: MemoryRefusal) -> Self {
         TableError::Memory(refused)
+    }
+}
+
+impl From<StatementFault> for TableError {
+    fn from(fault: StatementFault) -> Self {
+        match fault {
+            StatementFault::Unknown(r) => TableError::Write(Box::new(WriteRefusal::Unknown(r))),
+            StatementFault::Refused(r) => TableError::Refused(Box::new(r)),
+        }
     }
 }
 

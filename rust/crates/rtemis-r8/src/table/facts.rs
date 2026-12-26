@@ -152,6 +152,25 @@ pub fn changed_facts<'f>(
     })
 }
 
+/// Why a call states no facts of a column.
+#[derive(Debug)]
+pub(crate) enum StatementFault {
+    /// The table has no column of the name.
+    Unknown(UnknownColumn),
+    /// The table's type declares the column.
+    Refused(TableRefusal),
+}
+
+impl StatementFault {
+    /// The refusal in the words of `s`.
+    fn diagnostic(&self, s: &dyn Syntax) -> Diagnostic {
+        match self {
+            StatementFault::Unknown(r) => Diagnostic::refusal(r, s),
+            StatementFault::Refused(r) => Diagnostic::refusal(r, s),
+        }
+    }
+}
+
 /// The columns of a table, in order, each with its facts, which a call changes.
 #[derive(Debug)]
 pub struct Facts<'n> {
@@ -231,23 +250,33 @@ impl<'n> Facts<'n> {
         type_name: impl Display,
         s: &dyn Syntax,
     ) -> Option<Diagnostic> {
+        self.columns_fault(columns, declared, type_name)
+            .map(|f| f.diagnostic(s))
+    }
+
+    /// Why a call states no facts of the first of `columns` that it cannot, as
+    /// [`Facts::columns_refusal()`] words it.
+    pub(crate) fn columns_fault<'c>(
+        &self,
+        columns: impl IntoIterator<Item = &'c str>,
+        declared: &[ColumnDef],
+        type_name: impl Display,
+    ) -> Option<StatementFault> {
         let index = NameIndex::new(self.names.len());
         let types = NameIndex::new(declared.len());
         columns.into_iter().find_map(|column| {
             if index.find(column, |i| self.names[i]).first().is_none() {
-                return Some(unknown_column(column, &self.names, s));
+                let unknown = unknown_column(column, &self.names);
+                return Some(StatementFault::Unknown(unknown));
             }
             types
                 .find(column, |j| declared[j].name.as_str())
                 .first()
                 .map(|_| {
-                    Diagnostic::refusal(
-                        &TableRefusal::FactsOfDeclared {
-                            column: column.to_string(),
-                            type_name: type_name.to_string(),
-                        },
-                        s,
-                    )
+                    StatementFault::Refused(TableRefusal::FactsOfDeclared {
+                        column: column.to_string(),
+                        type_name: type_name.to_string(),
+                    })
                 })
         })
     }
@@ -280,6 +309,11 @@ impl<'n> Facts<'n> {
     /// does not hold ([`ColumnFacts::fault`]), where `text` gives whether the
     /// cells of the column at a position are texts.
     pub fn refusal(&self, text: impl Fn(usize) -> bool, s: &dyn Syntax) -> Option<Diagnostic> {
+        self.fault(text).map(|r| Diagnostic::refusal(&r, s))
+    }
+
+    /// The refusal of [`Facts::refusal()`] before a host's syntax words it.
+    pub(crate) fn fault(&self, text: impl Fn(usize) -> bool) -> Option<TableRefusal> {
         let index = NameIndex::new(self.names.len());
         let column = |name: &str| {
             let i = index.find(name, |i| self.names[i]).first()?;
@@ -289,14 +323,10 @@ impl<'n> Facts<'n> {
             })
         };
         self.names.iter().zip(&self.facts).find_map(|(name, f)| {
-            let fault = f.fault(name, column)?;
-            Some(Diagnostic::refusal(
-                &TableRefusal::Fact {
-                    column: name.to_string(),
-                    fault,
-                },
-                s,
-            ))
+            Some(TableRefusal::Fact {
+                column: name.to_string(),
+                fault: f.fault(name, column)?,
+            })
         })
     }
 
@@ -352,22 +382,19 @@ pub fn unknown_column_refusal<'c, S: AsRef<str>>(
     asked
         .into_iter()
         .find(|name| index.find(name, |i| columns[i].as_ref()).first().is_none())
-        .map(|name| unknown_column(name, columns, s))
+        .map(|name| Diagnostic::refusal(&unknown_column(name, columns), s))
 }
 
 /// The refusal of `name`, which is none of `columns`.
-fn unknown_column<S: AsRef<str>>(name: &str, columns: &[S], s: &dyn Syntax) -> Diagnostic {
-    Diagnostic::refusal(
-        &UnknownColumn {
-            name: name.to_string(),
-            columns: columns.iter().map(|n| n.as_ref().to_string()).collect(),
-            received: Received {
-                text: Some(name.to_string()),
-                ..Received::of(Object::Text)
-            },
+fn unknown_column<S: AsRef<str>>(name: &str, columns: &[S]) -> UnknownColumn {
+    UnknownColumn {
+        name: name.to_string(),
+        columns: columns.iter().map(|n| n.as_ref().to_string()).collect(),
+        received: Received {
+            text: Some(name.to_string()),
+            ..Received::of(Object::Text)
         },
-        s,
-    )
+    }
 }
 
 #[cfg(test)]

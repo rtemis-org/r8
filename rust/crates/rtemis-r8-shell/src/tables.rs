@@ -5,6 +5,7 @@ use std::borrow::Cow;
 
 use rtemis_r8::Error;
 use rtemis_r8::ir::Logic;
+use rtemis_r8::table::facts::{Fact, Statement};
 use rtemis_r8::table::join::{How, Join, MustMatch, Relationship};
 use rtemis_r8::table::owned::{Assignment, Notes, Settings, Values};
 use rtemis_r8::table::reshape::pivot::Aggregate;
@@ -86,7 +87,7 @@ pub(crate) fn settings(a: &Arguments) -> Settings {
     }
 }
 
-/// `x` with the columns of the call's record.
+/// `x` with the columns of the call's record, and the facts that the call states.
 fn set(x: &Table, a: &Arguments) -> MadeTable {
     let columns = named(x, a, "values", "R8::set")?;
     let columns: Vec<_> = columns
@@ -97,7 +98,22 @@ fn set(x: &Table, a: &Arguments) -> MadeTable {
             ty: None,
         })
         .collect();
-    x.assign(&columns, &a.strings("by"), &settings(a))
+    let facts = [Fact::Unit, Fact::Description, Fact::Of];
+    let statements = facts.into_iter().flat_map(|fact| {
+        let entries = a.entries(fact.name()).iter();
+        entries.filter_map(move |(column, text)| {
+            Some(Statement {
+                column: column.as_ref()?.to_string(),
+                fact,
+                text: match text {
+                    Logic::String(text) => Some(text.to_string()),
+                    _ => None,
+                },
+            })
+        })
+    });
+    let statements: Vec<_> = statements.collect();
+    x.assign_with_facts(&columns, &statements, &a.strings("by"), &settings(a))
 }
 
 /// The calculations of the parameter `parameter`, each with the name that the call

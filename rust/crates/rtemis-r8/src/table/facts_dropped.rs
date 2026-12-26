@@ -6,7 +6,7 @@
 use crate::diagnostic::call::{CallExpr, call, reference, suggested};
 use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
 use crate::message::pluralize;
-use crate::problem::{Lit, Syntax};
+use crate::problem::{Lit, Notation, Syntax};
 use crate::table::facts::Fact;
 
 /// Why a column of a write lost facts.
@@ -121,7 +121,10 @@ impl FactsDropped {
             let what = if links { "link" } else { "metadata" };
             out.push(Suggestion::call(c, format!("states the {what} again")));
         }
-        if let Some(c) = self.columns.iter().find(|c| c.loss == Loss::Replaced) {
+        // The text of r8 writes no cells.
+        if !matches!(s.notation(), Notation::R8)
+            && let Some(c) = self.columns.iter().find(|c| c.loss == Loss::Replaced)
+        {
             out.push(Suggestion::words(format!(
                 "x[i, {}] <- value changes rows and keeps the metadata",
                 s.lit(&Lit::Str(c.column.clone()))

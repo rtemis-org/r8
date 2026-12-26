@@ -881,16 +881,6 @@ impl FactFault {
         }
     }
 
-    /// The fact that the fault is of.
-    fn fact(&self) -> &'static str {
-        match self {
-            FactFault::UnitBlank => "unit",
-            FactFault::DescriptionBlank => "description",
-            FactFault::SourceNameBlank => "source_name",
-            _ => "of",
-        }
-    }
-
     /// The fault of the column `name` in words.
     pub fn message(&self, name: &str) -> String {
         match self {
@@ -912,6 +902,53 @@ impl FactFault {
                 format!(
                     "`of` must name a column without an `of` of its own, and `{of}` is `of` `{its}`"
                 )
+            }
+        }
+    }
+
+    /// The headline of the refusal of the fact that a call states of the column `name`.
+    fn headline(&self, name: &str, s: &dyn Syntax) -> String {
+        let name = s.name(name);
+        match self {
+            FactFault::UnitBlank => {
+                format!("The unit of {name} must not be empty or have surrounding spaces.")
+            }
+            FactFault::DescriptionBlank => {
+                format!("The description of {name} must not be empty.")
+            }
+            FactFault::SourceNameBlank => {
+                format!("The source name of {name} must not be empty.")
+            }
+            FactFault::OfUnknown(of) => {
+                let of = s.name(of);
+                format!("`of` must name another column of the table, not {of}.")
+            }
+            FactFault::OfItself => {
+                format!("`of` must name another column of the table, not {name} itself.")
+            }
+            FactFault::OfNotText => {
+                format!("`of` must be given for a column of text, not for {name}.")
+            }
+            FactFault::OfChained { of, .. } => {
+                let of = s.name(of);
+                format!("`of` must name a column without an `of` of its own, not {of}.")
+            }
+        }
+    }
+
+    /// What the call gave the column `name`.
+    fn received(&self, name: &str, s: &dyn Syntax) -> String {
+        let name = s.name(name);
+        match self {
+            FactFault::UnitBlank => "an empty unit, or one with surrounding spaces".to_string(),
+            FactFault::DescriptionBlank => "an empty description".to_string(),
+            FactFault::SourceNameBlank => "an empty source name".to_string(),
+            FactFault::OfUnknown(of) => format!("{}, which is not a column", s.name(of)),
+            FactFault::OfItself => format!("the column {name} itself"),
+            FactFault::OfNotText => format!("the column {name}, which holds no text"),
+            FactFault::OfChained { of, its } => {
+                let (of, its) = (s.name(of), s.name(its));
+                format!("the column {of}, whose own `of` is {its}")
             }
         }
     }
@@ -1364,11 +1401,7 @@ impl Refusal for TableRefusal {
                 "Column {} is declared by `{type_name}`, with its facts.",
                 s.name(column)
             ),
-            TableRefusal::Fact { column, fault } => format!(
-                "The {} of column {} does not hold.",
-                s.name(fault.fact()),
-                s.name(column)
-            ),
+            TableRefusal::Fact { column, fault } => fault.headline(column, s),
             TableRefusal::KeyUnread { name, .. } => format!(
                 "{} names {}, a column whose cells do not group rows.",
                 s.name("by"),
@@ -1517,7 +1550,7 @@ impl Refusal for TableRefusal {
                 ..Received::of(Object::Text)
             },
             TableRefusal::Fact { column, fault } => Received {
-                text: Some(fault.message(column)),
+                text: Some(fault.received(column, s)),
                 ..Received::of(Object::Other)
             },
             TableRefusal::KeyUnread { why, .. } => Received {

@@ -125,8 +125,11 @@ const HELP: [About; 14] = [
         ],
     )
     .more(
-        "Without its name, `log(crp)` gives the column `crp_log`:",
-        &["labs |> set({log(crp)})"],
+        "A calculation without a name gives `crp_log`, and `missing` removes a unit:",
+        &[
+            "labs |> set({log(crp)})",
+            "labs |> set(unit = {crp: \"mg/L\", age: missing})",
+        ],
     ),
     about(
         "sort",
@@ -346,6 +349,11 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
         ("join", "suffix_y") => "the end of the new name of a column of `y` whose name `x` has too",
         ("sort", "descending") => "those of `by` that go from high to low",
         ("set" | "summarize", "by") => "the groups; all rows are one group if left out",
+        ("set", "unit") => "the units of columns; `unit = {crp: missing}` removes one",
+        ("set", "description") => "what columns hold; `description = {crp: missing}` removes it",
+        ("set", "of") => {
+            "for a column of texts as they were in the file, the column that holds their values"
+        }
         ("write_table", "descriptor") => {
             "whether the column types are written too, which `read_table()` then uses"
         }

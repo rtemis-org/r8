@@ -41,6 +41,7 @@
 - `r8select(x, "a", "b")`, `r8drop()`, and `r8sort()` with columns apart are refused with "must take its columns as one vector". The refusal of a file that exists says to repeat the call with `overwrite = TRUE`.
 - The error of an integer result outside the range of integers states its limits with groups of digits: "an integer outside the range from -2,147,483,647 to 2,147,483,647".
 - An error that lists the values an argument or a column takes shows six values whole: "one of "left", "inner", "right", "full", "semi", or "anti"". A longer list states its first five and the number of the others.
+- The error of a unit, a description, or an `of` that a column cannot take says what is wrong: "`of` must be given for a column of text, not for `crp`." R8 0.7.2 said "The `of` of column `crp` does not hold."
 - The error of `r8join()` for a key in `by` that `y` lacks suggests `by_y`, which names the keys of `y`.
 - A write of cells `x[i, j] <- value`, `r8set()`, and `r8summarize(by = )` find the columns that a call names through one index past the first few names, so their time grows with the number of columns and not with its square.
 - The error of a value whose type was declared again says so: "The value was made with another declaration of `demo::Visit`", with what differs, and whether `r8update()` converts it. The error of `r8update()` (`update_refused`) suggests making the value again from its data.

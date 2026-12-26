@@ -178,10 +178,10 @@ const REFUSED: &[(&str, &str, &str, &str)] = &[
         "",
     ),
     (
-        "cutoff |> set({a: 1}, unit = 1)",
+        "cutoff |> set({a: 1}, types = 1)",
         "statement_unsupported",
         "1",
-        "`unit` must be left out, since this version of r8 does not read it.",
+        "`types` must be left out, since this version of r8 does not read it.",
     ),
     (
         "cutoff |> filter(crp > 1, x = cutoff)",

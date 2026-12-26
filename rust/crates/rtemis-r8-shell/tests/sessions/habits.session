@@ -104,7 +104,7 @@ r8> labs |> set(double = crp * 2)
 `double` is not a parameter of `set()`. [call_arguments_unmatched]
     labs |> set(double = crp * 2)
                 ^^^^^^^^^^^^^^^^
-    Expected: arguments of `x` and `values` by position or by name, and of `by`, `n_threads`, and `verbosity` by their full names
+    Expected: arguments of `x` and `values` by position or by name, and of `by`, `unit`, `description`, `of`, `n_threads`, and `verbosity` by their full names
     Received: the argument `double = crp * 2`
   Suggestion: write `set({double: crp * 2})`
 r8> labs |> arrange(crp)
