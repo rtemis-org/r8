@@ -6,7 +6,9 @@
 //! a host names, as every other message of the catalog.
 
 use super::{Fact, FactError, FactSource};
-use crate::diagnostic::Diagnostic;
+use crate::diagnostic::facts::{Takes, WrongKind};
+use crate::diagnostic::relations::Relation;
+use crate::diagnostic::{Cause, Diagnostic, Received};
 use crate::ir::Number;
 use crate::ir::build::{BuildError, NaRmMistake};
 use crate::problem::Syntax;
@@ -225,9 +227,112 @@ pub fn from_facts(
         .then(|| read(key, src).map(|e| Diagnostic::message_given(&e, src.received(), s)))
 }
 
+/// How a host describes the arguments of a call that a builder refuses, each by
+/// its name.
+pub trait Described {
+    /// The argument `name`: its kind, its class, and its sizes.
+    fn received(&self, name: &str) -> Received;
+    /// [`Described::received`], with the text of an argument of one element.
+    fn given(&self, name: &str) -> Received {
+        self.received(name)
+    }
+}
+
+/// `(error, function, arguments, syntax) -> record`: the refusal of an argument
+/// of the type constructor `function`, a qualified name such as
+/// `R8::type_posixct`, or of a declaring function, which its builder refused with
+/// `e`. The record names the argument and what it received: a field type of the
+/// wrong kind (`not_field_type`), keys that are not a character type
+/// (`not_character_type`), a zone that the database does not name
+/// (`zone_unknown`), `type_factor()` without levels (`factor_levels_missing`), a
+/// pattern that does not compile (`pattern_invalid`), and otherwise the message of
+/// `e`.
+pub fn refusal(
+    e: &BuildError,
+    function: &str,
+    arguments: &dyn Described,
+    s: &dyn Syntax,
+) -> Diagnostic {
+    let wrong = |argument: &str, takes| {
+        WrongKind {
+            argument: argument.into(),
+            takes,
+            received: arguments.received(argument),
+        }
+        .record(s)
+    };
+    match e {
+        BuildError::NotFieldType => wrong("type", Takes::FieldType),
+        BuildError::Keys => wrong("keys", Takes::CharacterType),
+        BuildError::Zone { zone, nearest } => Diagnostic::refusal(
+            &Relation::ZoneUnknown {
+                function: function.to_string(),
+                argument: "zone".into(),
+                of_values: false,
+                zone: zone.clone(),
+                nearest: nearest.clone(),
+                received: arguments.received("zone"),
+            },
+            s,
+        ),
+        BuildError::LevelsMissing => Diagnostic::refusal(
+            &Relation::FactorLevelsMissing {
+                received: arguments.received("levels"),
+            },
+            s,
+        ),
+        BuildError::Pattern { pattern, error } => {
+            let mut d = Diagnostic::refusal(
+                &Relation::PatternInvalid {
+                    argument: "pattern".into(),
+                    pattern: pattern.clone(),
+                    received: arguments.received("pattern"),
+                },
+                s,
+            );
+            d.cause = Some(Cause {
+                code: None,
+                headline: error.clone(),
+            });
+            d
+        }
+        e => Diagnostic::message_given(e, e.argument().map(|a| arguments.given(a)), s),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The refusal of an argument of a constructor names what the host describes, a
+    /// relation's record as well as a requirement's.
+    #[test]
+    fn a_refusal_states_the_argument_that_the_host_describes() {
+        use crate::diagnostic::Object;
+        use crate::problem::PythonSyntax;
+        struct Number;
+        impl Described for Number {
+            fn received(&self, _name: &str) -> Received {
+                Received::of(Object::Number)
+            }
+        }
+        let arg = || "nrow".to_string();
+        for (e, code, argument) in [
+            (BuildError::NotFieldType, "not_field_type", "`type`"),
+            (BuildError::Keys, "not_character_type", "`keys`"),
+            (
+                BuildError::NotCount { arg: arg() },
+                "count_invalid",
+                "`nrow`",
+            ),
+        ] {
+            let d = refusal(&e, "R8::type_matrix", &Number, &PythonSyntax);
+            assert_eq!(d.code, code);
+            let text = d.render(&PythonSyntax);
+            assert!(text.starts_with(argument), "{text}");
+            assert!(text.contains("a number"), "{text}");
+        }
+    }
 
     /// The keys are the codes of [`BuildError`] but the five that a host
     /// words as another record, the one whose fact is a tree, and the one whose

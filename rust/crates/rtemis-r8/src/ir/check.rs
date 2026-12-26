@@ -2350,6 +2350,16 @@ pub(crate) fn too_deep_error(path: &str) -> DeclError {
     DeclError::of_kind(path, K::TooDeep)
 }
 
+/// `(type, path) -> refusal`: [`too_deep_error`] at `path` for a type that nests
+/// deeper than [`MAX_NESTING`] levels, whose copy, comparison, and drop recurse. A
+/// host that builds types in steps checks each one.
+pub fn check_nesting(ty: &FieldType, path: &str) -> Result<(), DeclError> {
+    match type_fits(ty, MAX_NESTING) {
+        true => Ok(()),
+        false => Err(too_deep_error(path)),
+    }
+}
+
 /// `param_default` at `path`: the default of the parameter `name`, which
 /// has no type; a default is a value of its parameter's type.
 pub(crate) fn param_default_error(path: &str, name: &str) -> DeclError {

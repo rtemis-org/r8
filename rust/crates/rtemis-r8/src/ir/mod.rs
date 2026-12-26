@@ -33,7 +33,6 @@ pub(crate) mod types;
 mod variant;
 mod workflow;
 
-pub use check::ambiguity_error;
 pub(crate) use check::extension_value_invalid_error;
 pub use check::{
     DeclError, RSourceRefusal, check_column_type, check_document, check_document_records,
@@ -41,6 +40,7 @@ pub use check::{
     problem_line, problem_lines, rule_set, trait_defaults,
 };
 pub(crate) use check::{Holder, names_in, problem_line_in};
+pub use check::{ambiguity_error, check_nesting};
 pub(crate) use decl::params_scope;
 pub use decl::{
     BaseElement, BaseShape, ClassSystem, Column, ColumnDef, CopySource, EnumDef, FieldDef,

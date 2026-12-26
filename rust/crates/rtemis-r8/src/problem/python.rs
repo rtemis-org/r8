@@ -132,11 +132,17 @@ impl Syntax for PythonSyntax {
     }
     /// The text of r8 writes an expression where R calls `calc()`; the module
     /// converts no table by `to_raven()`, reads no text file, and has no function
-    /// of the settings, each of which is an argument of a call.
+    /// of the settings, each of which is an argument of a call. A `type_*()` function
+    /// has no argument that admits a missing value.
     fn has(&self, qualified: &str) -> bool {
         !matches!(
             qualified,
-            "R8::calc" | "R8::calcs" | "R8::to_raven" | "R8::read_table(recode_in)" | "R8::setting"
+            "R8::calc"
+                | "R8::calcs"
+                | "R8::double(na)"
+                | "R8::to_raven"
+                | "R8::read_table(recode_in)"
+                | "R8::setting"
         )
     }
     fn vector_of(&self, items: &str) -> String {

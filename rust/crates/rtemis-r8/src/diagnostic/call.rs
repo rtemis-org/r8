@@ -39,7 +39,7 @@
 //! `r8call_to_json()`, `{"$function": "ns::f", "arguments": {...}}`.
 
 use crate::duration::DurationUnit;
-use crate::ir::{FieldType, Logic};
+use crate::ir::{CharacterType, FieldType, Logic};
 
 /// A call of a suggestion, or a value of one, which each host writes in its
 /// own syntax ([`Writer`]).
@@ -386,6 +386,30 @@ pub fn typed_function(
 /// is neither a column's type nor a vector or an option of one, such as a
 /// matrix, a map, or a struct, and for a bound or a value that is not finite.
 pub fn field_type(ty: &FieldType) -> Option<CallExpr> {
+    type_call(ty, false)
+}
+
+/// `type -> call`: [`field_type()`], and the call of raw bytes, of a
+/// semi-structured value, of a map, and of a matrix or an array, at any depth:
+/// the whole declaration of a type, by which Python prints a type. `None` for a
+/// type that names a struct, an enum, a table, or a trait. The element of a matrix
+/// is the argument `type` without its name ([`Writer::written`]), a form that
+/// Python takes, while R's `type_matrix()` takes `type` by its name.
+pub fn whole_type(ty: &FieldType) -> Option<CallExpr> {
+    type_call(ty, true)
+}
+
+/// `type -> text`: the code of a type in the syntax `s` ([`whole_type()`]), or, for a
+/// type without one, its notation in angle brackets, which is no code.
+pub fn type_text(ty: &FieldType, s: &dyn crate::problem::Syntax) -> String {
+    whole_type(ty).map_or_else(
+        || format!("<{}>", crate::ir::notation::notation(ty, s)),
+        |c| s.call(&c),
+    )
+}
+
+/// The call of `ty`; with `whole`, that of a type outside the columns as well.
+fn type_call(ty: &FieldType, whole: bool) -> Option<CallExpr> {
     let number = |x: f64| x.is_finite().then_some(CallExpr::Double(x));
     let numbers = |xs: &[f64]| -> Option<CallExpr> {
         xs.iter()
@@ -490,7 +514,7 @@ pub fn field_type(ty: &FieldType) -> Option<CallExpr> {
             max_length,
             unique,
         } => {
-            a.push(("type", field_type(element)?));
+            a.push(("type", type_call(element, whole)?));
             if let Some(n) = min_length {
                 a.push(("min_length", CallExpr::from(u64::from(*n))));
             }
@@ -501,15 +525,60 @@ pub fn field_type(ty: &FieldType) -> Option<CallExpr> {
             "R8::vec"
         }
         FieldType::Option { inner } if inner.is_scalar() => {
-            let mut atomic = field_type(inner)?;
+            let mut atomic = type_call(inner, whole)?;
             if let CallExpr::Call { arguments, .. } = &mut atomic {
                 arguments.push(("na".to_string(), logical(true)));
             }
             return Some(atomic);
         }
         FieldType::Option { inner } => {
-            a.push(("type", field_type(inner)?));
+            a.push(("type", type_call(inner, whole)?));
             "R8::option"
+        }
+        _ if !whole => return None,
+        FieldType::Raw => "R8::raw",
+        FieldType::SemiStructured => "R8::semi_structured",
+        FieldType::BtreeMap { value, keys } | FieldType::IndexMap { value, keys } => {
+            a.push(("type", type_call(value, whole)?));
+            if *keys != CharacterType::default() {
+                a.push((
+                    "keys",
+                    type_call(&FieldType::Character(keys.clone()), whole)?,
+                ));
+            }
+            match ty {
+                FieldType::BtreeMap { .. } => "R8::btree_map",
+                _ => "R8::index_map",
+            }
+        }
+        FieldType::Matrix {
+            element,
+            nrow,
+            ncol,
+        }
+        | FieldType::SparseMatrix {
+            element,
+            nrow,
+            ncol,
+        } => {
+            a.push(("type", type_call(element, whole)?));
+            for (name, n) in [("nrow", nrow), ("ncol", ncol)] {
+                if let Some(n) = n {
+                    a.push((name, CallExpr::from(u64::from(*n))));
+                }
+            }
+            match ty {
+                FieldType::Matrix { .. } => "R8::matrix",
+                _ => "R8::sparse_matrix",
+            }
+        }
+        FieldType::Array { element, dim } => {
+            a.push(("type", type_call(element, whole)?));
+            if let Some(d) = dim {
+                let d = d.iter().map(|n| CallExpr::from(u64::from(*n)));
+                a.push(("dim", CallExpr::Vector(d.collect())));
+            }
+            "R8::array"
         }
         _ => return None,
     };
@@ -980,6 +1049,28 @@ impl Writer for crate::problem::Neutral {
 mod tests {
     use super::*;
     use crate::problem::{Neutral, Syntax};
+
+    /// The whole declaration of a map or of a matrix is a call at any depth, which
+    /// `field_type()` does not give; a named type has none.
+    #[test]
+    fn a_type_outside_the_columns_has_a_whole_call() {
+        use crate::ir::build;
+        use crate::problem::PythonSyntax;
+        let keys = build::character(Some("^a"), None).unwrap();
+        let matrix = build::matrix(build::logical(), Some(2.0), None).unwrap();
+        let map = build::index_map(matrix, Some(keys)).unwrap();
+        let ty = build::vec(map, None, Some(3.0), false).unwrap();
+        assert_eq!(field_type(&ty), None);
+        assert_eq!(
+            PythonSyntax.call(&whole_type(&ty).unwrap()),
+            "r8.type_vec(r8.type_index_map(r8.type_matrix(r8.type_logical(), nrow=2), \
+             keys=r8.type_character(pattern=\"^a\")), max_length=3)"
+        );
+        let named = build::named_type(crate::name::QualifiedName::parse("p::S").unwrap());
+        let option = build::option(named).unwrap();
+        assert_eq!(whole_type(&option), None);
+        assert_eq!(type_text(&option, &PythonSyntax), "<optional `p::S`>");
+    }
 
     /// The caller's code is a suggestion's argument up to 50 values.
     #[test]
