@@ -17,7 +17,7 @@ const LAID_OUT: &[(&str, &str)] = &[
     ("namespace   trial", "namespace trial\n"),
     (
         "f ( {a : 1 , `b c`:[1,2 ,]} , )",
-        "f({a: 1, `b c`: [1, 2]})\n",
+        "f(\n  {\n    a: 1,\n    `b c`: [1, 2],\n  },\n)\n",
     ),
     (
         "rule{!is_missing(crp)&&crp>-1.0}",
@@ -30,7 +30,7 @@ const LAID_OUT: &[(&str, &str)] = &[
     // A comma here decides whether the call is an expression.
     ("stats::scaled(x=crp,)", "stats::scaled(x = crp,)\n"),
     ("f([ ],{ })\r\n# é\r\nb", "f([], {})\r\n# é\r\nb\r\n"),
-    ("labs|>head(5)", "labs |> head(5)\n"),
+    ("labs|>head(5)", "labs |>\n  head(5)\n"),
     ("labs|>f()|>g()", "labs |>\n  f() |>\n  g()\n"),
     // An empty line keeps the parts in a bracket apart, but for the first.
     ("f(\n\n  a, # b\n\n  c\n\n)", "f(\n  a,  # b\n\n  c,\n)\n"),
@@ -85,7 +85,9 @@ high = labs |>
         crp_at_the_second_visit_of_the_patient
       ),
     },
-    unit = {crp: \"mg/L\"},
+    unit = {
+      crp: \"mg/L\",
+    },
   ) |>  # one row a visit
   # the city of each site
   join(read_table(\"sites.csv\"), by = \"site\")
@@ -108,6 +110,51 @@ labs |>
         typed += if line.contains('#') { "\n" } else { "" };
     }
     assert_eq!(format(&typed).as_deref(), Ok(laid_out), "{typed}");
+}
+
+/// A pipe ends its line and an entry of braces has its own, also where the statement
+/// fits on one line. A call, a list, and braces around one value stay on theirs.
+#[test]
+fn pipes_and_entries_take_their_own_lines() {
+    let laid_out = "\
+adults = labs |>
+  filter(age >= 18)
+dat |>
+  summarize(
+    {
+      N: n(),
+      mean(each(base_type = \"double\"), skip_missing = true),
+    },
+    by = \"species\",
+  )
+labs = read_table(\"labs.csv\", na_strings = [\"\", \"NA\"], keep_text_in = \"crp\")
+set(
+  labs,
+  {
+    group: if age >= 65 { \"older\" } else { \"younger\" },
+  },
+  unit = {
+    crp: \"mg/L\",
+  },
+)
+join(
+  labs |>
+    filter(rule { crp > 10 }),
+  sites,
+)
+set(labs, {})
+";
+    let on_one_line = "\
+adults=labs|>filter(age>=18)
+dat|>summarize({N:n(),mean(each(base_type=\"double\"),skip_missing=true)},by=\"species\")
+labs=read_table(\"labs.csv\",na_strings=[\"\",\"NA\"],keep_text_in=\"crp\")
+set(labs,{group:if age>=65{\"older\"}else{\"younger\"}},unit={crp:\"mg/L\"})
+join(labs|>filter(rule{crp>10}),sites)
+set(labs,{})
+";
+    for text in [laid_out, on_one_line] {
+        assert_eq!(format(text).as_deref(), Ok(laid_out));
+    }
 }
 
 /// The width counts characters, and leaves a comment out.

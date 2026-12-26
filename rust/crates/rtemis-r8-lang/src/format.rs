@@ -22,11 +22,11 @@ const STEP: usize = 2;
 /// `text -> text`: the statements of `text` in r8's one style, or the first refusal of
 /// a text that [`parse()`] does not read.
 ///
-/// - A call, a list, or braces that fit in 80 characters stand on one line. Otherwise
-///   each part has its own line, with a comma after the last one where the grammar
-///   takes it.
-/// - A pipeline of two or more steps takes a line for each step. One of a single step
-///   stands on one line where it fits.
+/// - A call or a list that fits in 80 characters stands on one line. Otherwise each part
+///   has its own line, with a comma after the last one where the grammar takes it.
+/// - `|>` ends its line, and each step of a pipeline has its own.
+/// - Each entry of braces, `{n: n()}`, has its own line. The braces of an `if` and of a
+///   rule hold one value, which stays on their line where it fits.
 /// - A long calculation goes on after its operators of the lowest precedence.
 /// - Numbers, strings, names, parentheses, and comments stay as written. A comment on a
 ///   line of its own keeps its line, and one after code stays after the same token. One
@@ -367,25 +367,17 @@ impl Layout<'_> {
     }
 
     /// The parts from `start` to `end` on one line, where no comment stands between them
-    /// and no pipeline among them has two steps.
+    /// and no pipeline and no braces with entries are among them.
     fn flat(&self, start: usize, end: usize) -> Option<String> {
         let mut line = String::new();
-        let mut steps = vec![0];
         for i in start..end {
             let part = &self.parts[i];
             if i > start && !part.before.is_empty() || i + 1 < end && part.after.is_some() {
                 return None;
             }
-            if part.is_open() {
-                steps.push(0);
-            } else if part.is_close() {
-                steps.pop();
-            } else if part.token.is("|>") {
-                let count = steps.last_mut()?;
-                *count += 1;
-                if *count == 2 {
-                    return None;
-                }
+            let has_entries = part.token.is("{") && !part.is_block && part.close > i + 1;
+            if has_entries || part.token.is("|>") {
+                return None;
             }
             if i > start && self.is_spaced(i) {
                 line.push(' ');

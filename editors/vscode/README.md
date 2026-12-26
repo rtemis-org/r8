@@ -25,7 +25,13 @@ cutoff = 10
 # %% Summarize
 labs |>
   filter(crp > @cutoff) |>
-  summarize({patients: n(), mean_age: mean(age)}, by = "site")
+  summarize(
+    {
+      patients: n(),
+      mean_age: mean(age),
+    },
+    by = "site",
+  )
 ```
 
 `# %%` begins a cell, a part of the script that Shift+Enter runs. `@cutoff` is the saved value `cutoff`, and `crp` a column of the table. The second cell prints a raven table, which is r8's table:
@@ -71,7 +77,7 @@ A cell begins at a comment `# %%`, or `# %% Read the data`, and a section at `# 
 
 ## The layout of a script
 
-VS Code's commands Format Document and Format Selection lay a script out in r8's one style, which has no settings: what fits in 80 characters stands on one line, and what does not takes one line for each part. Values, names, and the text of comments stay as they are. A selection formats the statements that it touches. A script with an error keeps its layout until the error is corrected. In a terminal, `r8 format clean.r8` does the same to a file, and `r8 format --check clean.r8` says whether it would change.
+VS Code's commands Format Document and Format Selection lay a script out in r8's one style, which has no settings: each step after `|>` and each entry of braces, `{n: n()}`, has its own line. A call or a list that fits in 80 characters stands on one line, and a longer one takes a line for each part. Values, names, and the text of comments stay as they are. A selection formats the statements that it touches. A script with an error keeps its layout until the error is corrected. In a terminal, `r8 format clean.r8` does the same to a file, and `r8 format --check clean.r8` says whether it would change.
 
 ## Errors and warnings
 
