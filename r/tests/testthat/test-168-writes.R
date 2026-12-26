@@ -66,7 +66,7 @@ test_that("a write keeps the column's type: the same kind is accepted, another r
   expect_identical(codes(e), "type_mismatch")
   expect_match(
     conditionMessage(e),
-    "r8set(x, list(i = value), types = list(i = T))",
+    "r8set(x, list(i = value), types = list(i = type_character()))",
     fixed = TRUE
   )
   expect_identical(
@@ -116,7 +116,7 @@ test_that("a write keeps a stored type, which r8set() replaces with `types`", {
   expect_identical(codes(e), "below_min")
   expect_match(
     conditionMessage(e),
-    "r8set(x, list(k = value), types = list(k = T))",
+    "r8set(x, list(k = value), types = list(k = type_integer()))",
     fixed = TRUE
   )
   expect_identical(
@@ -318,7 +318,7 @@ test_that("a write adds no column and removes none; r8set() and r8drop() do", {
   e <- refuses_write(v, v$extra <- c("x", "y"), "value_problems")
   expect_match(
     conditionMessage(e),
-    "r8set(x, list(extra = value), types = list(extra = T))",
+    "r8set(x, list(extra = value), types = list(extra = type_character()))",
     fixed = TRUE
   )
   e <- refuses_write(v, v$id <- c(1.5, 2), "value_problems")
@@ -636,7 +636,7 @@ scenario(
   "r8set() keeps the type of a column it replaces unless the call states a new one",
   situation = "A user replaces an integer column age with an expression, age + 1, and with a vector of texts, as with a data frame.",
   risk = "The column becomes doubles or texts without a word, so that a later step that reads whole years, or a join on the column, reads another type.",
-  result = "The expression of another kind is refused, naming the column's type and the two fixes: age + 1L keeps the integers, and calc(age + 1, type = type_double()) states the new type. The texts are refused with types = list(age = T), which states it; whole doubles are stored as integers with a message, as x$age <- value stores them.",
+  result = "The expression of another kind is refused, naming the column's type and the two fixes: age + 1L keeps the integers, and calc(age + 1, type = type_double()) states the new type. The texts are refused with types = list(age = type_character()), which states it; whole doubles are stored as integers with a message, as x$age <- value stores them.",
   code = {
     r <- r8to_raven(data.frame(age = c(40L, 52L)))
     e <- expect_error(
@@ -662,7 +662,11 @@ scenario(
       r8set(r, list(age = c("a", "b"))),
       class = "r8_error_value_problems"
     )
-    expect_match(conditionMessage(e), "types = list(age = T)", fixed = TRUE)
+    expect_match(
+      conditionMessage(e),
+      "types = list(age = type_character())",
+      fixed = TRUE
+    )
     expect_identical(
       r8set(
         r,

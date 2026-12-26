@@ -255,7 +255,7 @@ scenario(
     e <- expect_error(p$weight <- z, class = "r8_error_value_problems")
     expect_match(
       conditionMessage(e),
-      "r8set(r8to_raven(x), list(weight = value), types = list(weight = T))",
+      "r8set(r8to_raven(x), list(weight = value), types = list(weight = type_double()))",
       fixed = TRUE
     )
     r <- types_changed(r8set(

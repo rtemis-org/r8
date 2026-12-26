@@ -11,22 +11,22 @@ use super::{
     Item, arguments_headline, detail, group, headline, of_result, options_headline,
     replace_rules_suggestion, result_headline, suggestions,
 };
-use crate::diagnostic::call::{CallExpr, call, logical, reference, variable};
+use crate::diagnostic::call::{CallExpr, call, logical, reference, variable, whole_type};
 use crate::diagnostic::facts::{Takes, WrongKind, implementor_expected};
 use crate::diagnostic::given::{
     CONVERTERS, GivenContext, GivenFacts, flags_closing, is_time_nan, suggestions_of_given,
 };
 use crate::diagnostic::messages::{FactError, FactProblem, FactSource, named_argument};
 use crate::diagnostic::{Diagnostic, ProblemRow, Received, Suggestion, catalog};
-use crate::ir::{TableDef, TypeDef, VariantKind};
-use crate::metadata::TableMetadata;
+use crate::ir::{DoubleType, FieldType, TableDef, TypeDef, VariantKind};
+use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::QualifiedName;
 use crate::name_index::NameIndex;
 use crate::problem::action::HostAction;
 use crate::problem::{
     Lit, Neutral, Problem, Segment, Syntax, ValuesHidden, and_list, listed_names,
 };
-use crate::rules::TypeLookup;
+use crate::rules::{Shown, TypeLookup};
 use crate::validate::ValueError;
 
 /// The site of a value's problems, which decides the record's code, its kind,
@@ -534,7 +534,7 @@ pub fn record(
             Some(Source::Assignment { op, .. }) => Some(op.as_str()),
             _ => None,
         };
-        column_closing(c, errors, op, lookup)
+        column_closing(c, errors, op, lookup, s)
     });
     let words = |t: Vec<String>| t.into_iter().map(Suggestion::words);
     let mut suggested: Vec<Suggestion> = words(suggestions(&groups)).collect();
@@ -818,6 +818,7 @@ fn column_closing(
     errors: &[ValueError],
     op: Option<&str>,
     lookup: &dyn TypeLookup,
+    s: &dyn Syntax,
 ) -> Vec<Suggestion> {
     const OTHER: [&str; 4] = [
         "column_length",
@@ -841,10 +842,25 @@ fn column_closing(
             _ => None,
         })
         .unwrap_or(false);
-    // The call that gives the column of the table `x` as one of another type.
-    let replace = |x: CallExpr| {
-        let of = |what: &str| CallExpr::record([(c.name.as_str(), variable(what))]);
-        call("R8::set", &[("", x), ("", of("value")), ("types", of("T"))])
+    // The call that gives the column of the table `x` the type of the values, `effect`
+    // what it does; without a type that states them, the argument that takes one.
+    let replace = |x: CallExpr, effect: &str| {
+        let ty = type_of_values(errors).and_then(|ty| whole_type(&ty));
+        let Some(ty) = ty else {
+            let set = s.function("R8::set");
+            let raven = match declared {
+                true => format!("make `x` a raven by `{}`, and ", s.function("R8::to_raven")),
+                false => String::new(),
+            };
+            return Suggestion::words(format!(
+                "{raven}give `{}` a type that admits the values, by the argument `types` of `{set}`",
+                c.name
+            ));
+        };
+        let of = |what: CallExpr| CallExpr::record([(c.name.as_str(), what)]);
+        let values = of(variable("value"));
+        let call = call("R8::set", &[("", x), ("", values), ("types", of(ty))]);
+        Suggestion::call(call, effect)
     };
     if !declared {
         const ANY_TYPE: [&str; 3] = ["column_length", "not_microsecond", "unknown_attributes"];
@@ -860,10 +876,7 @@ fn column_closing(
         {
             return Vec::new();
         }
-        return vec![Suggestion::call(
-            replace(reference("x")),
-            "replaces the column with one of the type T",
-        )];
+        return vec![replace(reference("x"), "replaces the column and its type")];
     }
     if op == Some("[,") {
         return Vec::new();
@@ -873,11 +886,63 @@ fn column_closing(
             "give a transformed column a name other than `{}`, which `{}` declares",
             c.name, c.of
         )),
-        Suggestion::call(
-            replace(call("R8::to_raven", &[("", reference("x"))])),
-            "replaces the column, in a raven, with one of the type T",
+        replace(
+            call("R8::to_raven", &[("", reference("x"))]),
+            "replaces the column and its type, in a raven",
         ),
     ]
+}
+
+/// The type without a constraint of the values that `errors` refuse, all of one kind:
+/// by the value found, or, where a constraint refuses it, by the kind that the
+/// constraint reads. `None` for the kinds whose type states more, such as the levels of
+/// a factor or a zone, and where the problems do not tell the kind.
+fn type_of_values(errors: &[ValueError]) -> Option<FieldType> {
+    let kind = |e: &ValueError| match (&e.found, e.code) {
+        (Some(Shown::Bool(_)), _) => Some(ColumnKind::Logical),
+        (Some(Shown::String { .. }), _) => Some(ColumnKind::Character),
+        (Some(Shown::Number(_)), "not_integer") => Some(ColumnKind::Double),
+        // A vector by its kind, as a host names it.
+        (Some(Shown::Kind(k)), _) => match k.trim_end_matches(" vector") {
+            "a logical" => Some(ColumnKind::Logical),
+            "an integer" => Some(ColumnKind::Integer),
+            "a double" | "a numeric" => Some(ColumnKind::Double),
+            "a character" => Some(ColumnKind::Character),
+            "a date" => Some(ColumnKind::Date),
+            _ => None,
+        },
+        (_, "type_mismatch" | "not_integer") => None,
+        _ => match e.noun? {
+            "an integer" => Some(ColumnKind::Integer),
+            "a number" => Some(ColumnKind::Double),
+            "a string" => Some(ColumnKind::Character),
+            "a date" => Some(ColumnKind::Date),
+            _ => None,
+        },
+    };
+    let first = kind(errors.first()?)?;
+    if errors.iter().any(|e| kind(e) != Some(first)) {
+        return None;
+    }
+    let has = |code: &str| errors.iter().any(|e| e.code == code);
+    let ty = match first {
+        ColumnKind::Logical => FieldType::Logical,
+        ColumnKind::Integer => FieldType::Integer(Default::default()),
+        ColumnKind::Double => FieldType::Double(DoubleType {
+            nan: has("nan_value"),
+            infinite: has("not_finite"),
+            ..Default::default()
+        }),
+        ColumnKind::Character => FieldType::Character(Default::default()),
+        ColumnKind::Date => FieldType::Date,
+        _ => return None,
+    };
+    Some(match has("missing_value") {
+        true => FieldType::Option {
+            inner: Box::new(ty),
+        },
+        false => ty,
+    })
 }
 
 /// The calls that write and read a document of another declaration, where a
@@ -1256,7 +1321,7 @@ mod tests {
             suggestions,
             [
                 "give a transformed column a name other than `a`, which `demo::T` declares",
-                "r8set(r8to_raven(x), list(a = value), types = list(a = T)) replaces the column, in a raven, with one of the type T",
+                "make `x` a raven by `r8to_raven()`, and give `a` a type that admits the values, by the argument `types` of `r8set()`",
                 "r8to_raven(x, rownames_to = \"id\") keeps the row names in the column `id`",
             ]
         );
@@ -1271,10 +1336,50 @@ mod tests {
         assert_eq!(
             suggestions,
             [
-                "r8set(x, list(z = value), types = list(z = T)) replaces the column with one of the type T",
+                "give `z` a type that admits the values, by the argument `types` of `r8set()`",
                 "r8to_raven(x, rownames_to = \"id\") keeps the row names in the column `id`",
             ]
         );
+        // The type is that of the values, where the problems tell their kind.
+        let e = |code, noun, found| ValueError {
+            noun,
+            found: Some(found),
+            ..problem("z", code, "m")
+        };
+        let number = || Shown::Number("2.5".into());
+        let kind = |k: &str| Shown::Kind(k.into());
+        let (whole, real) = (Some("an integer"), Some("a number"));
+        let below = || e("below_min", whole, Shown::Sensitive);
+        for (errors, ty) in [
+            (vec![below()], Some("type_integer()")),
+            (
+                vec![e("not_integer", whole, number())],
+                Some("type_double()"),
+            ),
+            (
+                vec![e("type_mismatch", None, kind("a character vector"))],
+                Some("type_character()"),
+            ),
+            (
+                vec![below(), e("missing_value", whole, Shown::Missing)],
+                Some("type_integer(na = TRUE)"),
+            ),
+            (
+                vec![e("not_finite", real, number())],
+                Some("type_double(infinite = TRUE)"),
+            ),
+            (vec![e("type_mismatch", None, kind("a factor"))], None),
+            (vec![below(), e("above_max", real, number())], None),
+        ] {
+            let (_, _, suggestions) = lines(&record(&errors, &c, &NONE, &types(), &RSyntax));
+            let call = ty.map(|ty| {
+                format!("r8set(x, list(z = value), types = list(z = {ty})) replaces the column and its type")
+            });
+            let words =
+                "give `z` a type that admits the values, by the argument `types` of `r8set()`";
+            let want = call.unwrap_or_else(|| words.to_string());
+            assert!(suggestions.contains(&want), "{want}: {suggestions:?}");
+        }
         let e = [ValueError::unknown_column("z", &[])];
         let (_, detail, suggestions) = lines(&record(&e, &c, &NONE, &types(), &RSyntax));
         assert!(detail.contains("Expected: a column that the table's type declares"));
@@ -1287,7 +1392,10 @@ mod tests {
             suggestions[0],
             "r8to_raven(x) gives a table that takes any column"
         );
-        let e = [problem("a", "type_mismatch", "a number")];
+        let e = [ValueError {
+            noun: Some("a number"),
+            ..problem("a", "above_max", "a number")
+        }];
         // The call is written in the host's syntax.
         let text = record(&e, &c, &NONE, &types(), &Neutral).render(&Neutral);
         assert!(text.contains("replaces the column"), "{text}");
