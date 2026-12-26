@@ -16,6 +16,18 @@ type Relationship = Literal["many_to_one", "one_to_one", "one_to_many", "many_to
 type Made = tuple[Table, list[dict[str, str]]]
 
 @final
+class FieldType:
+    """The type of a field, a column, or an argument, which a `type_*()` function
+    gives.
+
+    Two types are equal where they declare the same values. A type is immutable and
+    hashable, and `repr()` gives the call that makes it."""
+
+    def __hash__(self) -> int: ...
+
+def field_type(function: str, arguments: dict[str, Any], /) -> FieldType: ...
+
+@final
 class Vec:
     """The cells of a column of a table: an immutable sequence, whose missing
     items read `None`."""

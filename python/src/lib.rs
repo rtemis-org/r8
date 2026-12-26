@@ -37,6 +37,7 @@ mod capture;
 mod objects;
 mod operations;
 mod table;
+mod types;
 mod view;
 
 use capture::{Node, Refused, capture};
@@ -53,7 +54,11 @@ create_exception!(
 /// `(code, message) -> R8Error`: the refusal `code` with the message
 /// `message`, which the core words.
 fn refusal(py: Python<'_>, code: &str, message: String) -> PyErr {
-    let e = R8Error::new_err(message);
+    coded(py, R8Error::new_err(message), code)
+}
+
+/// `(exception, code) -> exception`: `e` with its attribute `code`.
+fn coded(py: Python<'_>, e: PyErr, code: &str) -> PyErr {
     match e.value(py).setattr("code", code) {
         Ok(()) => e,
         Err(failed) => failed,
@@ -88,14 +93,18 @@ fn captured_fields(x: &Bound<'_, PyAny>, context: &Context) -> PyResult<Node> {
     })
 }
 
+/// `problems -> (code, message)`: the refusal of the problems `errors` at the site
+/// `context`, in Python's syntax ([`value_refusal`]).
+fn worded(errors: &[ValueError], context: &Context) -> (String, String) {
+    value_refusal(errors, context, &NoObjects, &NoLookup, &PythonSyntax)
+}
+
 /// The exception of the refusal `r` of a capture at the site `context`.
 fn capture_refusal(py: Python<'_>, r: Refused, context: &Context) -> PyErr {
     match r {
         Refused::Python(e) => e,
         Refused::Form(f, path) => {
-            let errors = [ValueError::of_form(f, path)];
-            let (code, text) =
-                value_refusal(&errors, context, &NoObjects, &NoLookup, &PythonSyntax);
+            let (code, text) = worded(&[ValueError::of_form(f, path)], context);
             refusal(py, &code, text)
         }
     }
@@ -118,6 +127,12 @@ fn buffer_refusal(why: String) -> PyErr {
     PyBufferError::new_err(why)
 }
 
+/// `(code, message) -> NotImplementedError`: the refusal of a form that the module
+/// does not build, in the core's words.
+fn unbuilt(py: Python<'_>, code: &str, message: String) -> PyErr {
+    coded(py, PyNotImplementedError::new_err(message), code)
+}
+
 /// The refusal of a slice whose step is not 1.
 fn step_refusal() -> PyErr {
     PyNotImplementedError::new_err("step")
@@ -134,7 +149,7 @@ fn argument(key: &str, name: &str, value: &Bound<'_, PyAny>) -> PyResult<()> {
     if errors.is_empty() {
         return Ok(());
     }
-    let (code, text) = value_refusal(&errors, &context, &NoObjects, &NoLookup, &PythonSyntax);
+    let (code, text) = worded(&errors, &context);
     Err(refusal(value.py(), &code, text))
 }
 
@@ -543,5 +558,6 @@ mod _core {
     #[pymodule_export]
     use super::{
         Column, Declarations, R8Error, Table, check_declarations, ir_same, math_library, read_r8d,
+        types::FieldType, types::field_type,
     };
 }

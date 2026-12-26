@@ -1,5 +1,57 @@
 """Python binding of the R8 type system.
 
-The module `rtemis.r8._core` holds the operations of the Rust core over Python's
-objects. The package exports no interface of its own.
+`type_double()` and the other functions of types declare the type of a value; the
+Rust core checks each declaration. The module `rtemis.r8._core` holds the operations
+of the core over Python's objects.
 """
+
+from rtemis.r8._core import FieldType
+from rtemis.r8._errors import DeclarationError, Error
+from rtemis.r8._types import (
+    optional,
+    type_array,
+    type_btree_map,
+    type_character,
+    type_civil_datetime,
+    type_date,
+    type_double,
+    type_factor,
+    type_factor_open,
+    type_index_map,
+    type_integer,
+    type_logical,
+    type_matrix,
+    type_position,
+    type_posixct,
+    type_posixct_open,
+    type_raw,
+    type_semi_structured,
+    type_sparse_matrix,
+    type_vec,
+)
+
+__all__ = [
+    "DeclarationError",
+    "Error",
+    "FieldType",
+    "optional",
+    "type_array",
+    "type_btree_map",
+    "type_character",
+    "type_civil_datetime",
+    "type_date",
+    "type_double",
+    "type_factor",
+    "type_factor_open",
+    "type_index_map",
+    "type_integer",
+    "type_logical",
+    "type_matrix",
+    "type_position",
+    "type_posixct",
+    "type_posixct_open",
+    "type_raw",
+    "type_semi_structured",
+    "type_sparse_matrix",
+    "type_vec",
+]

@@ -1,0 +1,199 @@
+"""The functions that declare the type of a field, a column, or an argument.
+
+Each function gives its arguments by name, `locals()`, to the core, which checks them
+and builds the type.
+"""
+
+from collections.abc import Buffer, Sequence
+
+from rtemis.r8._core import FieldType, field_type
+
+# An argument that takes a list takes one value as well, and an array of numbers.
+type Strings = str | Sequence[str]
+type Integers = int | Sequence[int] | Buffer
+type Numbers = float | Sequence[float] | Buffer
+
+
+def type_logical() -> FieldType:
+    """One value, `True` or `False`."""
+    return field_type("R8::type_logical", {})
+
+
+def type_integer(
+    *,
+    min: int | None = None,
+    max: int | None = None,
+    values: Integers | None = None,
+    whole_doubles: bool = False,
+) -> FieldType:
+    """One integer from -2147483647 to 2147483647.
+
+    `min` and `max` are the smallest and the largest admitted value, and `values`
+    the admitted values. With `whole_doubles`, a `float` of a whole number is stored
+    as an integer without a message.
+    """
+    return field_type("R8::type_integer", locals())
+
+
+def type_position() -> FieldType:
+    """The position of an element in a sequence, counted from 0 in Python and from 1
+    in R.
+
+    The type takes no bounds; a rule bounds a position by a count.
+    """
+    return field_type("R8::type_position", {})
+
+
+def type_double(
+    *,
+    min: float | None = None,
+    max: float | None = None,
+    exclusive_min: float | None = None,
+    exclusive_max: float | None = None,
+    infinite: bool = False,
+    nan: bool = False,
+    values: Numbers | None = None,
+    integers: bool = False,
+) -> FieldType:
+    """One finite number within the bounds.
+
+    `min` and `max` are admitted values, and a value lies above `exclusive_min` and
+    below `exclusive_max`. Each side takes one bound. `infinite` admits the infinities
+    within the bounds, and `nan` admits `nan`. `values` lists the admitted values. With
+    `integers`, an array of integers is stored as doubles without a message.
+    """
+    return field_type("R8::type_double", locals())
+
+
+def type_character(
+    *, pattern: str | None = None, values: Strings | None = None
+) -> FieldType:
+    """One string without U+0000.
+
+    `pattern` is a regular expression in the syntax of Rust's `regex`, which matches
+    a part of the string unless it states `^` and `$`. `values` lists the admitted
+    strings.
+    """
+    return field_type("R8::type_character", locals())
+
+
+def type_raw() -> FieldType:
+    """Bytes."""
+    return field_type("R8::type_raw", {})
+
+
+def type_date() -> FieldType:
+    """One calendar date from 0000-01-01 to 9999-12-31."""
+    return field_type("R8::type_date", {})
+
+
+def type_posixct(
+    *, zone: str | None = None, round_to_microsecond: bool = False
+) -> FieldType:
+    """One instant, in whole microseconds, of the time zone `zone`.
+
+    `zone` is a name of the IANA time zone database, such as "America/New_York", and
+    is part of the type; without it, the zone is unset. With `round_to_microsecond`,
+    an instant between two microseconds is read as the nearest one without a message.
+    """
+    return field_type("R8::type_posixct", locals())
+
+
+def type_posixct_open(*, round_to_microsecond: bool = False) -> FieldType:
+    """One instant of any time zone, which keeps its zone.
+
+    Equality and the hash compare the instants without their zones.
+    `round_to_microsecond` is that of `type_posixct()`.
+    """
+    return field_type("R8::type_posixct_open", locals())
+
+
+def type_civil_datetime() -> FieldType:
+    """One calendar date and time of day without a time zone, in whole microseconds."""
+    return field_type("R8::type_civil_datetime", {})
+
+
+def type_factor(levels: Strings, *, ordered: bool = False) -> FieldType:
+    """A list of categorical values of the levels `levels`.
+
+    The levels, in their order, and `ordered` are part of the type.
+    """
+    return field_type("R8::type_factor", locals())
+
+
+def type_factor_open(*, ordered: bool = False) -> FieldType:
+    """A list of categorical values whose levels each value carries."""
+    return field_type("R8::type_factor_open", locals())
+
+
+def type_semi_structured() -> FieldType:
+    """A value without a declared type: `None`, `True` or `False`, an integer, a
+    double, a string, a list, or a dictionary of such values."""
+    return field_type("R8::type_semi_structured", {})
+
+
+def type_vec(
+    type: FieldType,
+    *,
+    min_length: int | None = None,
+    max_length: int | None = None,
+    unique: bool = False,
+) -> FieldType:
+    """A list of values of the type `type`.
+
+    `min_length` and `max_length` are the fewest and the most elements. With `unique`,
+    the elements are distinct.
+    """
+    return field_type("R8::type_vec", locals())
+
+
+def type_btree_map(type: FieldType, *, keys: FieldType | None = None) -> FieldType:
+    """A map from strings to values of the type `type`, sorted by key.
+
+    `keys` is a `type_character()` that each key satisfies.
+    """
+    return field_type("R8::type_btree_map", locals())
+
+
+def type_index_map(type: FieldType, *, keys: FieldType | None = None) -> FieldType:
+    """A map from strings to values of the type `type`, whose order is part of the
+    value.
+
+    `keys` is a `type_character()` that each key satisfies.
+    """
+    return field_type("R8::type_index_map", locals())
+
+
+def type_matrix(
+    type: FieldType, *, nrow: int | None = None, ncol: int | None = None
+) -> FieldType:
+    """A dense matrix of the scalar type `type`, of `nrow` rows and `ncol` columns
+    where they are given."""
+    return field_type("R8::type_matrix", locals())
+
+
+def type_array(type: FieldType, *, dim: Integers | None = None) -> FieldType:
+    """A dense array of the scalar type `type`, of the dimensions `dim` where they are
+    given."""
+    return field_type("R8::type_array", locals())
+
+
+def type_sparse_matrix(
+    type: FieldType | None = None,
+    *,
+    nrow: int | None = None,
+    ncol: int | None = None,
+) -> FieldType:
+    """A sparse matrix in compressed column form, of `type_double()` unless `type` is
+    given."""
+    if type is None:
+        type = type_double()
+    return field_type("R8::type_sparse_matrix", locals())
+
+
+def optional(type: FieldType) -> FieldType:
+    """A value of the type `type`, or `None`.
+
+    `type` is that of a whole object, such as a list or a map.
+    """
+    return field_type("R8::optional", locals())
