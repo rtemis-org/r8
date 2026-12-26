@@ -25,9 +25,9 @@
 0	host:r/src:descriptions
 0	host:r/src:raises
 18	host:r/src:wording
-18	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-25: the command r8 lint and its warnings
+17	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-25: the command r8 lint and its warnings
 1	host:rust/crates/rtemis-r8-shell/src:raises  # raised 2026-12-25: the language server
-926	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-26: the help of draw_histogram()
+928	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-26: a column whose name has a dot
 0	host:rust/crates/rtemis-r8-web/src:codes
 0	host:rust/crates/rtemis-r8-web/src:descriptions
 0	host:rust/crates/rtemis-r8-web/src:raises
@@ -129,7 +129,7 @@
 13	rust/crates/rtemis-r8-shell/src/banner.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 17	rust/crates/rtemis-r8-shell/src/browser.rs  # raised 2026-12-26: the chart in the browser and in a page
 6	rust/crates/rtemis-r8-shell/src/calculation.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
-77	rust/crates/rtemis-r8-shell/src/call.rs  # raised 2026-12-26: the arguments of draw_scatter()
+76	rust/crates/rtemis-r8-shell/src/call.rs  # raised 2026-12-26: the arguments of draw_scatter()
 2	rust/crates/rtemis-r8-shell/src/channel.rs  # raised 2026-12-26: why no editor draws a chart
 13	rust/crates/rtemis-r8-shell/src/command.rs  # raised 2026-12-26: the refusal of each command that a terminal carries out
 9	rust/crates/rtemis-r8-shell/src/complete.rs  # raised 2026-12-25: the facts of set()
@@ -153,7 +153,7 @@
 23	rust/crates/rtemis-r8-shell/src/output.rs  # raised 2026-12-25: what is lost when r8 restarts on a page, and what to do
 12	rust/crates/rtemis-r8-shell/src/page.rs  # raised 2026-12-26: the chart in the browser and in a page
 15	rust/crates/rtemis-r8-shell/src/prompt.rs  # raised 2026-12-26: the command :view
-148	rust/crates/rtemis-r8-shell/src/refusal.rs  # raised 2026-12-26: the chart in the browser and in a page
+151	rust/crates/rtemis-r8-shell/src/refusal.rs  # raised 2026-12-26: a column whose name has a dot
 53	rust/crates/rtemis-r8-shell/src/script.rs  # raised 2026-12-25: a name that a script cannot read
 14	rust/crates/rtemis-r8-shell/src/scripts.rs  # raised 2026-12-25: the command r8 lint and its warnings
 2	rust/crates/rtemis-r8-shell/src/select.rs  # raised 2026-12-25: each() in select() and drop(), its help and its completion

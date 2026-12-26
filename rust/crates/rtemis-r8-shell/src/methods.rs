@@ -6,7 +6,7 @@ use rtemis_r8::name::{QualifiedName, is_identifier};
 use rtemis_r8_lang::{Call, SourceSpan, StatementKind, ValueKind, corrected, parse, statements};
 
 use crate::call::FUNCTIONS;
-use crate::complete::enclosing;
+use crate::complete::{bare, enclosing};
 use crate::refusal::{self as refuse, Refusal};
 use crate::session::{SYNTAX, Session};
 use crate::value::Value;
@@ -112,8 +112,8 @@ impl Session {
     }
 
     /// The refusal of a name of R with a dot in it, at the byte `at` or before it,
-    /// that names an argument, takes a value, or is called: `na.strings = "NA"`,
-    /// `my.table = 5`, and `na.omit(labs)`. `None` for another text, and for a
+    /// that names an argument or a column of a record, takes a value, or is called:
+    /// `na.strings = "NA"`, `{Sepal.Length: "cm"}`, `my.table = 5`, and `na.omit(labs)`. `None` for another text, and for a
     /// name that the parser has r8's own for, such as `read.csv`.
     pub(crate) fn dotted(&self, text: &str, at: usize) -> Option<Refusal> {
         let is_name = |c: char| c.is_alphanumeric() || c == '_' || c == '.';
@@ -141,6 +141,14 @@ impl Session {
             let is_r =
                 matches!(first, "as" | "is" | "na") || text[..start].trim_end().ends_with("|>");
             return is_r.then(|| refuse::no_function(name, place(end), None));
+        }
+        // `{Sepal.Length: "cm"}`, the name of a column in a record.
+        if after.starts_with(':') && text[..start].trim_end().ends_with(['{', ',']) {
+            let correction = corrected(text, start..end, &bare(name));
+            return Some(
+                refuse::name_without_backticks(name, place(end), correction.as_ref())
+                    .corrected_by(correction),
+            );
         }
         let value = after.strip_prefix('=').filter(|v| !v.starts_with('='))?;
         let written = |of: &str| corrected(text, start..end, of);

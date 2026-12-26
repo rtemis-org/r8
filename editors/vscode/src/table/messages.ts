@@ -40,6 +40,23 @@ export type Column = {
  * page. */
 export type RoleStyles = Record<string, { light: string; dark: string }>;
 
+/** A text that a condition can go on with: it replaces the characters `at`, and the `closing`
+ * half follows the cursor. */
+export type Completion = { text: string; at: Range; closing: string; about: string };
+
+/** The answer to `r8/condition`: what the field shows of a text with the cursor at a place, and
+ * what a key does there. */
+export type Condition = {
+  parts: [text: string, part: string][];
+  completions: Completion[];
+  /** The opening halves that take their closing half along. */
+  opens: Record<string, string>;
+  /** The closing half that moves the cursor over the same character. */
+  over: string | null;
+  /** Whether Backspace removes a pair of halves. */
+  is_pair: boolean;
+};
+
 /** The answer to `r8/page`. */
 export type Page = {
   output: number;
@@ -86,12 +103,14 @@ export type ToPage =
   | { page: Page | null; id: number }
   | { arranged: Arranged }
   | { styles: RoleStyles }
+  | { condition: Condition | null; number: number }
   /** Why the tab has no table, and whether an editor of text shows the file. */
   | { refused: string; isText: boolean };
 
 export type FromPage =
   | { ready: true }
   | { styles: true }
+  | { condition: { text: string; cursor: number }; number: number }
   | { ask: Question; id: number }
   /** A table that `is_new` takes what it can of the arrangement of the last one. */
   | { arrange: Arrangement & { request: number; is_new: boolean } }

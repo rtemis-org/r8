@@ -477,3 +477,90 @@ fn each_code_of_the_shell_is_reached() {
         assert!(of_code(e.code).is_some());
     }
 }
+
+/// A name with a dot that is a column of the table is refused with the column as its
+/// place takes it, and with the edit that writes it so.
+#[test]
+fn a_column_with_a_dot_is_refused_with_its_right_form() {
+    let files = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions/files");
+    let mut session = Session::new();
+    let read = format!(
+        "iris = read_table({:?}) |> rename([\"crp\", \"age\"], [\"Sepal.Length\", \"crp.max\"])",
+        format!("{files}/labs.csv")
+    );
+    run(&mut session, &read).1.expect("a table");
+    let backticks = "must be in backticks, since it has a dot.";
+    let list = "must be a name of a column or a list of names.";
+    for (text, headline, right) in [
+        (
+            "iris |> filter(Sepal.Length > 7.5)",
+            backticks,
+            "iris |> filter(`Sepal.Length` > 7.5)",
+        ),
+        (
+            "filter(iris, mean(Sepal.Length) > 1 && crp.max < 3)",
+            backticks,
+            "filter(iris, mean(`Sepal.Length`) > 1 && `crp.max` < 3)",
+        ),
+        (
+            "filter(filter(iris, site == \"a\"), Sepal.Length > 1)",
+            backticks,
+            "filter(filter(iris, site == \"a\"), `Sepal.Length` > 1)",
+        ),
+        (
+            "iris |> summarize({m: mean(Sepal.Length)}, by = site)",
+            backticks,
+            "iris |> summarize({m: mean(`Sepal.Length`)}, by = \"site\")",
+        ),
+        (
+            "iris |> draw_scatter(Sepal.Length, crp.max)",
+            backticks,
+            "iris |> draw_scatter(`Sepal.Length`, `crp.max`)",
+        ),
+        (
+            "iris |> set(unit = {Sepal.Length: \"cm\"})",
+            backticks,
+            "iris |> set(unit = {`Sepal.Length`: \"cm\"})",
+        ),
+        (
+            "iris |> select(Sepal.Length)",
+            list,
+            "iris |> select(\"Sepal.Length\")",
+        ),
+        (
+            "iris |> select([Sepal.Length, site])",
+            list,
+            "iris |> select([\"Sepal.Length\", \"site\"])",
+        ),
+        (
+            "iris |> sort(by = Sepal.Length)",
+            list,
+            "iris |> sort(by = \"Sepal.Length\")",
+        ),
+    ] {
+        let failure = run(&mut session, text).1.expect_err(text);
+        assert!(
+            failure.error.headline.ends_with(headline),
+            "{}",
+            failure.error.headline
+        );
+        let c = failure.correction.as_ref().expect(text);
+        let (from, to) = (c.at.start as usize, c.at.end as usize);
+        assert_eq!([&text[..from], &c.new, &text[to..]].concat(), right);
+        let shown = message_text(&failure.error);
+        match headline == list {
+            true => assert!(shown.contains("\"Sepal.Length\""), "{shown}"),
+            false => assert!(shown.contains(right), "{shown}"),
+        }
+        run(&mut session, right).1.expect(right);
+    }
+    // A name with a dot that is no column.
+    let failure = run(&mut session, "iris |> filter(Sepal.Width > 1)").1;
+    let failure = failure.expect_err("no such column");
+    assert_eq!(failure.error.headline, "The table has no column `Sepal`.");
+    // The place of a wrong name beside that of the table's own.
+    let failure = run(&mut session, "filter(iris, crpp > 1)")
+        .1
+        .expect_err("no column");
+    assert_eq!((failure.at.start, failure.at.end), (13, 17));
+}

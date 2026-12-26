@@ -4,7 +4,7 @@
 import * as vscode from "vscode";
 import type { Channel } from "../channel.ts";
 import { nameAt, nameOf } from "../text.ts";
-import type { FromPage, Page, RoleStyles, Shown, ToPage } from "./messages.ts";
+import type { Condition, FromPage, Page, RoleStyles, Shown, ToPage } from "./messages.ts";
 
 const VIEW = "r8.table";
 
@@ -188,6 +188,9 @@ export async function answer(
     if (styles !== undefined) {
       void page.postMessage({ styles } satisfies ToPage);
     }
+  } else if ("condition" in message) {
+    const condition = (await ask<Condition>("r8/condition", { output, ...message.condition })) ?? null;
+    void page.postMessage({ condition, number: message.number } satisfies ToPage);
   } else if ("ask" in message) {
     const found = (await ask<Page>("r8/page", message.ask)) ?? null;
     void page.postMessage({ page: found, id: message.id } satisfies ToPage);
@@ -223,7 +226,25 @@ body { display: flex; flex-direction: column; background: var(--vscode-editor-ba
 #note { color: var(--vscode-descriptionForeground); }
 #note:empty, #message:empty { display: none; }
 #bar { display: flex; align-items: center; gap: 1ch; padding: 2px 12px 4px; }
-#filter { flex: 0 1 50ch; min-width: 10ch; padding: 2px 6px; font: inherit; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); }
+#field { position: relative; flex: 0 1 60ch; min-width: 10ch; color: var(--vscode-input-foreground); }
+/* The text of the field is drawn by the layer over it, in its colors. */
+#filter { box-sizing: border-box; width: 100%; padding: 2px 6px; font: inherit; color: transparent; caret-color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); }
+#filter::selection { color: transparent; background: var(--vscode-editor-selectionBackground); }
+#layer { position: absolute; inset: 3px 7px; overflow: hidden; pointer-events: none; white-space: pre; }
+#colors { width: max-content; }
+/* The colors of the terminal, where r8's prompt has the same ones. */
+.code-function { color: var(--vscode-terminal-ansiBlue); }
+.code-string { color: var(--vscode-terminal-ansiGreen); }
+.code-number, .code-constant { color: var(--vscode-terminal-ansiCyan); }
+.code-word { color: var(--vscode-terminal-ansiMagenta); }
+.code-session_value { color: var(--vscode-terminal-ansiYellow); }
+.code-unknown, .code-error { color: var(--vscode-terminal-ansiRed); }
+.code-error { text-decoration: underline; }
+.code-comment { color: var(--vscode-descriptionForeground); }
+#completions { position: absolute; z-index: 3; top: 100%; min-width: 24ch; max-width: 90vw; max-height: min(20em, 50vh); overflow: auto; color: var(--vscode-editorSuggestWidget-foreground); background: var(--vscode-editorSuggestWidget-background); border: 1px solid var(--vscode-editorSuggestWidget-border, var(--vscode-panel-border)); }
+#completions [role="option"] { display: flex; justify-content: space-between; gap: 3ch; padding: 1px 6px; white-space: pre; cursor: pointer; }
+#completions [role="option"]:hover { background: var(--vscode-list-hoverBackground); }
+#completions [aria-selected="true"], #completions [aria-selected="true"] .muted { color: var(--vscode-editorSuggestWidget-selectedForeground); background: var(--vscode-editorSuggestWidget-selectedBackground); }
 #filter::placeholder { color: var(--vscode-input-placeholderForeground); }
 #refusal { padding: 8px 12px; overflow: auto; white-space: pre-wrap; }
 body:not(.refused) > #refusal, .refused > :not(#refusal), .empty > #band { display: none; }
@@ -261,7 +282,11 @@ body:not(.refused) > #refusal, .refused > :not(#refusal), .empty > #band { displ
 <div id="note" role="status"></div>
 <div id="bar">
 <label for="filter">Filter</label>
-<input id="filter" type="text" placeholder="age >= 18" spellcheck="false" autocomplete="off" aria-describedby="message">
+<div id="field">
+<input id="filter" type="text" placeholder="age >= 18" spellcheck="false" autocomplete="off" aria-describedby="message" role="combobox" aria-autocomplete="list" aria-controls="completions" aria-expanded="false">
+<div id="layer" aria-hidden="true"><div id="colors"></div></div>
+<div id="completions" role="listbox" aria-label="Completions" hidden></div>
+</div>
 <button id="write" type="button" disabled title="Adds this filter and this order to the script as a statement, below the statement at the cursor. Nothing runs.">Write into Script</button>
 <span id="count" role="status"></span>
 </div>

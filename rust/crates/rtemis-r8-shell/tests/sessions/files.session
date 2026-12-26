@@ -278,10 +278,10 @@ r8> codes |> filter(`site.text` == "north") |> select("country")
 │ 1 │ NO        │
 └───┴───────────┘
 r8> codes |> filter(site.text == "north")
-`site` is a string and has no field `text`. [expression_problems]
+The name of the column `site.text` must be in backticks, since it has a dot. [argument_form]
     codes |> filter(site.text == "north")
-                    ^^^^^^^^^^^^^^^^^^^^
-  Suggestion: write the name of the column with its backticks: `site.text`
+                    ^^^^^^^^^
+  Suggestion: codes |> filter(`site.text` == "north")
 r8> read_table("codes.csv", keep_text_in = "countri")
 `countri` is not a column of the table. [unknown_column]
     read_table("codes.csv", keep_text_in = "countri")

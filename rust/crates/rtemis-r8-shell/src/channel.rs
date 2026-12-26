@@ -558,6 +558,22 @@ pub fn answer(asked: &Request, held: &Held) -> Option<Json> {
             page["line"] = json!(Value::Table(table).line());
             Some(page)
         }
+        // What the field of a tab's condition shows at the place `cursor`, in UTF-16 units.
+        "r8/condition" => {
+            let (session, table, name) = {
+                let mut held = self::held(held);
+                let session = held.session.clone();
+                let view = held.view(number("output"))?;
+                (session, view.table.clone(), view.name.clone())
+            };
+            let text = of["text"].as_str()?;
+            let cursor = document::offset(text, 0, number("cursor"));
+            let find = || {
+                let (session, call) = session.at_condition(table, &name);
+                document::condition(&session, &call, text, cursor)
+            };
+            catch_unwind(AssertUnwindSafe(find)).ok()
+        }
         "r8/arrange" => {
             arrange(held, number("output"), of)?;
             Some(json!({"output": number("output"), "request": of["request"]}))
@@ -1219,6 +1235,11 @@ mod tests {
         let page = ask(&mut stream, "r8/page", asked);
         assert_eq!(page["page"][0]["sensitive"], true);
         assert!(!page.to_string().contains("7007"), "{page}");
+        // A field completes a sensitive column by its name, and shows no value of it.
+        let asked = json!({"output": open["output"], "text": "do", "cursor": 2});
+        let field = ask(&mut stream, "r8/condition", asked);
+        assert_eq!(field["completions"][0]["text"], "dose", "{field}");
+        assert!(!field.to_string().contains("7007"), "{field}");
 
         // A tab that closes lets its table go, and another name opens none.
         ask(&mut stream, "r8/close", json!({"output": 1}));

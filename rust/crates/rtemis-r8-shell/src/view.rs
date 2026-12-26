@@ -183,6 +183,14 @@ impl Session {
         Ok((rows?, told.concat()))
     }
 
+    /// `(table, name) -> (session, call)`: the session in which a user writes a condition on
+    /// `table`, which `name` holds there, and the text before the condition, `labs |> filter(`.
+    pub fn at_condition(&self, table: Table, name: &str) -> (Session, String) {
+        let mut session = self.clone();
+        session.bind(name, Value::Table(table));
+        (session, piped(name, "filter("))
+    }
+
     /// The positions of the rows that `call`, a `filter()` or a `sort()` without its table,
     /// gives of `table`, which has the name `name` in the messages.
     fn positions(
