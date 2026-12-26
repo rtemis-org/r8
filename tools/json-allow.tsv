@@ -21,6 +21,7 @@ document	rust/crates/rtemis-r8-shell/src/kernel/help.rs  # the replies about the
 document	rust/crates/rtemis-r8-shell/src/kernel/install.rs  # the file that names the kernel to Jupyter  # raised 2026-12-26: Jupyter reads and writes JSON alone
 document	rust/crates/rtemis-r8-shell/src/kernel/message.rs  # the messages of Jupyter's protocol  # raised 2026-12-25: Jupyter reads and writes JSON alone
 document	rust/crates/rtemis-r8-shell/src/server/mod.rs  # the messages of the Language Server Protocol  # raised 2026-12-25: the protocol of r8's language server is JSON
+document	rust/crates/rtemis-r8-shell/src/table_server.rs  # the table of a file for a tab of an editor  # raised 2026-12-26: an editor reads JSON-RPC, as from the language server
 2	python/src/lib.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
 4	r/R/extendr-wrappers.R  # raised 2026-12-13: A rule's JSON in the generated source, and the corpus's IR in R
 1	r/R/values.R

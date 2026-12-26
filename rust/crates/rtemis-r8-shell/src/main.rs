@@ -1,6 +1,6 @@
 //! The binary `r8`: a prompt, a file, or the standard input, each run by one
-//! [`Session`]; the language server, `r8 lsp`; or `r8 format` and
-//! `r8 lint`, which run no script.
+//! [`Session`]; the language server, `r8 lsp`, and the table of one file for an editor's
+//! tab, `r8 table-server`; or `r8 format` and `r8 lint`, which run no script.
 
 mod banner;
 mod channel;
@@ -12,6 +12,7 @@ mod prompt;
 mod scripts;
 mod server;
 mod system;
+mod table_server;
 
 use std::fmt::Display;
 use std::io::{self, IsTerminal, Write};
@@ -209,6 +210,16 @@ fn main() -> ExitCode {
             return match server::serve() {
                 Ok(true) => ExitCode::SUCCESS,
                 Ok(false) => ExitCode::FAILURE,
+                Err(e) => {
+                    print_message(e);
+                    ExitCode::from(2)
+                }
+            };
+        }
+        // An editor alone starts it, so that the help leaves it out.
+        [a, path] if a == "table-server" => {
+            return match table_server::serve(&path.to_string_lossy()) {
+                Ok(()) => ExitCode::SUCCESS,
                 Err(e) => {
                     print_message(e);
                     ExitCode::from(2)

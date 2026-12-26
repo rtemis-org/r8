@@ -153,21 +153,11 @@ class Tables implements vscode.Disposable {
         await this.#write(message.write);
         return;
       }
-      if ("arrange" in message) {
-        const { request } = message.arrange;
-        const asked = { output: tab.shown.output, ...message.arrange };
-        // The rows come later, by `onDidArrange`.
-        if ((await this.#channel.ask(terminal, "r8/arrange", asked)) === undefined) {
-          const arranged = { request, rows: null, total: 0, message: ENDED, statement: null };
-          void panel.webview.postMessage({ arranged } satisfies ToPage);
-        }
-        return;
-      }
-      const page = (await this.#channel.ask<Page>(terminal, "r8/page", message.ask)) ?? null;
-      void panel.webview.postMessage({ page, id: message.id } satisfies ToPage);
+      await answer(panel.webview, message, tab.shown.output, ENDED, (method, params) =>
+        this.#channel.ask(terminal, method, params),
+      );
     });
-    const script = panel.webview.asWebviewUri(vscode.Uri.joinPath(this.#folder, "table.js"));
-    panel.webview.html = html(script.toString(), panel.webview.cspSource);
+    panel.webview.html = html(this.#folder, panel.webview);
   }
 
   #fill(tab: Tab, shown: Shown): void {
@@ -178,13 +168,37 @@ class Tables implements vscode.Disposable {
   }
 }
 
+/** Asks r8, by `ask`, for what the page of the table `output` asks for by `message`, and gives
+ * it to the page, or `ended` where r8 cannot arrange the rows since it has ended. */
+export async function answer(
+  page: vscode.Webview,
+  message: FromPage,
+  output: number,
+  ended: string,
+  ask: <T>(method: string, params: object) => Promise<T | undefined>,
+): Promise<void> {
+  if ("arrange" in message) {
+    // The rows come later, by a notification.
+    if ((await ask("r8/arrange", { output, ...message.arrange })) === undefined) {
+      const arranged = { ...message.arrange, rows: null, total: 0, message: ended, statement: null };
+      void page.postMessage({ arranged } satisfies ToPage);
+    }
+  } else if ("ask" in message) {
+    const found = (await ask<Page>("r8/page", message.ask)) ?? null;
+    void page.postMessage({ page: found, id: message.id } satisfies ToPage);
+  }
+}
+
 /** Whether two tabs would show one table: two texts of one name, or one text. */
 function isOne(a: string, b: string): boolean {
   return (nameOf(a) ?? a) === (nameOf(b) ?? b);
 }
 
-/** The page, whose policy allows the extension's own script alone. */
-function html(script: string, source: string): string {
+/** The page of a table in `webview`, whose policy allows the script of the extension's
+ * `folder` alone. */
+export function html(folder: vscode.Uri, webview: vscode.Webview): string {
+  const script = webview.asWebviewUri(vscode.Uri.joinPath(folder, "table.js"));
+  const source = webview.cspSource;
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -196,16 +210,19 @@ html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
 body { display: flex; flex-direction: column; background: var(--vscode-editor-background); color: var(--vscode-editor-foreground); font: var(--vscode-editor-font-size) var(--vscode-editor-font-family); font-variant-ligatures: none; }
 #sample { position: absolute; visibility: hidden; }
 #title, #note, #message { padding: 4px 12px; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
-#note { padding-top: 0; color: var(--vscode-descriptionForeground); }
+#note { flex: none; max-height: 30%; overflow: auto; padding-top: 0; white-space: pre-wrap; color: var(--vscode-descriptionForeground); }
 #note:empty, #message:empty { display: none; }
-#bar { display: flex; align-items: center; gap: 1ch; padding: 2px 12px 4px; }
+body:not(.refused, .empty) > #bar { display: flex; align-items: center; gap: 1ch; padding: 2px 12px 4px; }
 #filter { flex: 0 1 50ch; min-width: 10ch; padding: 2px 6px; font: inherit; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); }
 #filter::placeholder { color: var(--vscode-input-placeholderForeground); }
-#write { padding: 2px 10px; font: inherit; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 1px solid var(--vscode-button-border, transparent); }
-#write:enabled { cursor: pointer; }
-#write:enabled:hover { background: var(--vscode-button-secondaryHoverBackground); }
+#refusal { padding: 8px 12px; overflow: auto; white-space: pre-wrap; }
+body:not(.refused) > #refusal, .refused > :not(#refusal), .empty > #bar { display: none; }
+#why { margin-bottom: 12px; }
+#write, #open-text { padding: 2px 10px; font: inherit; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 1px solid var(--vscode-button-border, transparent); }
+#write:enabled, #open-text { cursor: pointer; }
+#write:enabled:hover, #open-text:hover { background: var(--vscode-button-secondaryHoverBackground); }
 #write:disabled { opacity: 0.5; }
-#filter:focus-visible, #write:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+#filter:focus-visible, #write:focus-visible, #open-text:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
 #filter[aria-invalid="true"] { border-color: var(--vscode-errorForeground); outline-color: var(--vscode-errorForeground); }
 #count { white-space: pre; }
 #message { flex: none; max-height: 30%; overflow: auto; white-space: pre-wrap; }
@@ -227,8 +244,9 @@ body { display: flex; flex-direction: column; background: var(--vscode-editor-ba
 #chosen { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
 </style>
 </head>
-<body>
+<body class="empty">
 <div id="sample" aria-hidden="true">${"0".repeat(100)}</div>
+<div id="refusal"><div id="why" role="status"></div><button id="open-text" type="button">Open as Text</button></div>
 <div id="title"></div>
 <div id="note" role="status"></div>
 <div id="bar">

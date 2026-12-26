@@ -14,6 +14,7 @@ import { registerCharts } from "./chart/pane.ts";
 import { type Help, registerHelp } from "./help/view.ts";
 import { LONGEST, Queue } from "./queue.ts";
 import { faultOfVersion, runnable, sent } from "./text.ts";
+import { registerFiles } from "./table/file.ts";
 import { registerTables } from "./table/tabs.ts";
 import { registerValues } from "./values/view.ts";
 
@@ -91,6 +92,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(besides);
   registerValues(context, channel);
   registerTables(context, channel, writeStatement);
+  registerFiles(context, findRunnable);
   const follow = (editor?: vscode.TextEditor) => {
     script = editor?.document.languageId === LANGUAGE ? editor.document : script;
   };
@@ -119,11 +121,10 @@ function start(): Promise<void> {
 }
 
 async function startServer(): Promise<void> {
-  const program = findProgram();
-  const fault = program === undefined ? MISSING : await faultOf(program);
-  if (program === undefined || fault !== undefined) {
+  const { program, fault } = await findRunnable();
+  if (program === undefined) {
     const settings = "Open Settings";
-    void vscode.window.showErrorMessage(fault ?? MISSING, settings).then((chosen) => {
+    void vscode.window.showErrorMessage(fault, settings).then((chosen) => {
       if (chosen === settings) {
         void vscode.commands.executeCommand("workbench.action.openSettings", "r8.path");
       }
@@ -156,6 +157,15 @@ async function startServer(): Promise<void> {
   } catch {
     // The client has stated why.
   }
+}
+
+/** The program r8 that the extension runs, or why it runs none. */
+export type Runnable = { program: string; fault?: undefined } | { program?: undefined; fault: string };
+
+async function findRunnable(): Promise<Runnable> {
+  const program = findProgram();
+  const fault = program === undefined ? MISSING : await faultOf(program);
+  return program === undefined || fault !== undefined ? { fault: fault ?? MISSING } : { program };
 }
 
 const MISSING =

@@ -16,6 +16,7 @@ The type of each statement stands in light letters beside it before anything run
 - **One layout** for every script, by the command Format Document.
 - **Statements, cells, and files** that run in r8's terminal.
 - **The values of the session**, and the columns of its tables, in a tab of their own.
+- **CSV, TSV, Parquet, and `.r8d` files as tables**, with a filter and a sort, and a new script that reads them.
 
 ## An example
 
@@ -114,7 +115,15 @@ The pointer on the name of a function shows what it does, examples, and its argu
 
 `:view labs` in r8's terminal shows the table `labs` in a tab of the editor, and `:view labs |> filter(age >= 18)` shows what the statement gives without a name for it. A click on a table under Values does the same, and so does the command View Table with the cursor on a name in a script. The tab scrolls through every row and column, and each column's header states its type, its unit, and its missing cells. The arrow keys, Page Up, Page Down, Home, and End move the chosen cell, with Cmd on macOS or Ctrl elsewhere to the end of the table, and Copy copies the cell's whole value. When the name gets another table, the tab shows it. The cells of a sensitive column stay in r8.
 
-The field Filter takes a condition as `filter()` does, such as `age >= 18 && site == "Boston"`, and Enter applies it. A click on a column's header sorts the rows by it, first ascending, then descending, then in the table's own order, and Shift with the click sorts by several columns. On a chosen cell, Enter and Shift+Enter do the same for its column. Each row keeps its number in the table. The table of the session stays as it is: Write into Script writes the statement that gives the rows shown, `labs |> filter(…) |> sort(…)`, after the statement at the cursor of the script, and runs nothing.
+The field Filter takes a condition as `filter()` does, such as `age >= 18 && site == "Boston"`, and Enter applies it. A click on a column's header sorts the rows by it, first ascending, then descending, then in the table's own order, and Shift with the click sorts by several columns. Enter and Shift+Enter on a chosen cell do the same for its column. Each row keeps its number in the table. The table of the session stays as it is: Write into Script writes the statement that gives the rows shown, `labs |> filter(…) |> sort(…)`, after the statement at the cursor of the script, and runs nothing.
+
+## Data files
+
+The editor "r8 Table" shows a data file as such a table, without a script or a terminal. A Parquet or `.r8d` file opens in it. A CSV or TSV file opens as text, and Reopen Editor With… in the menu of its tab, or Open With… in the menu of the explorer, offers r8 Table. This line of `settings.json` lets every CSV file open as a table: `"workbench.editorAssociations": { "*.csv": "r8.table" }`.
+
+The tab shows the types that `read_table()` gives the columns, and it filters and sorts as the tab of a session's table does. New Script opens a script that reads the file, such as `labs = read_table("data/labs.csv")`, followed by the filter and the order of the tab. The script is not saved, and nothing runs. The tab changes no file.
+
+When the file changes on the disk, the tab reads it again and keeps the filter and the order. A sort by a column that the changed file lacks is turned off, and so is a filter that does not fit the file, and the tab says so. A file that r8 cannot read, such as one that another program still writes, leaves the last rows with a note until its next change. The tab shows the saved file, without the changes that another tab holds. r8 reads the whole file into memory, and lets it go when the tab closes.
 
 ## Charts
 

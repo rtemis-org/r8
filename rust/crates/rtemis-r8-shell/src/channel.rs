@@ -34,7 +34,7 @@ use crate::Terminal;
 /// The variables of the editor's address, and of the secret that it gave this terminal.
 const VARIABLES: [&str; 2] = ["R8_EDITOR_ADDRESS", "R8_EDITOR_SECRET"];
 /// The messages that wait for the editor at most. Above them the channel closes.
-const MOST_WAITING: usize = 64;
+pub const MOST_WAITING: usize = 64;
 /// The bytes of a message at most. A longer one is left out.
 const MOST_BYTES: usize = 64 << 20;
 /// The columns of the line of a value at most.
@@ -66,20 +66,20 @@ pub struct Channel {
 }
 
 /// What the thread that answers reads.
-type Held = Arc<Mutex<Holding>>;
+pub type Held = Arc<Mutex<Holding>>;
 
 /// The session after the last input that ended, with the number of that input, and the
 /// tables that the editor shows. Each shares its columns with the prompt's session.
 #[derive(Default)]
-struct Holding {
+pub struct Holding {
     input: usize,
-    session: Session,
+    pub session: Session,
     /// The tables of the editor's tabs, each with its number `output`.
     views: Vec<(usize, View)>,
     /// The number of the last one, from 1.
     last: usize,
     /// Takes what the thread of an arrangement tells, until the channel closes.
-    queue: Option<SyncSender<Notification>>,
+    pub queue: Option<SyncSender<Notification>>,
 }
 
 /// A table of a tab, with the rows that the tab shows of it.
@@ -108,7 +108,7 @@ impl Drop for View {
 
 impl Holding {
     /// Keeps `table`, which `text` gave, for a tab of the editor, and gives its number.
-    fn keep(&mut self, text: &str, table: Table) -> usize {
+    pub fn keep(&mut self, text: &str, table: Table) -> usize {
         self.last += 1;
         let is_name = self.session.get(text).is_some();
         let view = View {
@@ -432,7 +432,7 @@ fn answer_to(editor: &Editor, held: &Held) {
 
 /// The answer to a question, or `null` to one that this r8 does not know, and to one at
 /// which r8 has a fault.
-fn answer(asked: &Request, held: &Held) -> Option<Json> {
+pub fn answer(asked: &Request, held: &Held) -> Option<Json> {
     let of = &asked.params;
     let number = |name: &str| of[name].as_u64().unwrap_or_default() as usize;
     match &*asked.method {
@@ -500,17 +500,19 @@ fn end_if_late() {
 
 /// Finds, on a thread of its own, the rows that the tab `output` asks for by `of`: `request`,
 /// a number above that of its last question; `condition`, a text of r8, or `null`; and `by`,
-/// the columns that order the rows, `{"name": "crp", "descending": true}` each. The
+/// the columns that order the rows, `{"name": "crp", "descending": true}` each. A table that
+/// `is_new` takes what it can of them, those of the table before it in the tab. The
 /// notification `r8/arranged` then gives the number of the rows, or `null` where the
-/// condition is refused and the pages keep the rows that they had; the `total` of the
-/// table's rows; what r8 says; and the `statement` that gives the rows in a script. A question
-/// that a later one follows gets none. Without a condition and a column, the pages are those
-/// of the table as it is.
+/// condition is refused and the pages keep the rows that they had; the `condition` and the
+/// order `by` that gave them; the `total` of the table's rows; what r8 says; and the
+/// `statement` that gives the rows in a script. A question that a later one follows gets
+/// none. Without a condition and a column, the pages are those of the table as it is.
 fn arrange(held: &Held, output: usize, of: &Json) -> Option<()> {
     let request = of["request"].as_u64().filter(|n| *n != GONE)?;
     let columns = of["by"].as_array().into_iter().flatten();
     let column = |c: &Json| Some((c["name"].as_str()?.to_string(), c["descending"] == true));
-    let arrangement = Arrangement {
+    let is_new = of["is_new"] == true;
+    let mut arrangement = Arrangement {
         condition: of["condition"].as_str().unwrap_or_default().to_string(),
         by: columns.map(column).collect::<Option<_>>()?,
     };
@@ -528,7 +530,11 @@ fn arrange(held: &Held, output: usize, of: &Json) -> Option<()> {
         FINDS.set(Some((asked, request)));
         progress::set_hook(Some(end_if_late));
         let mut said = Transcript::default();
-        let find = || session.arranged_rows(&table, &name, &arrangement, &mut said);
+        let find = || match is_new {
+            true => session.arranged_rows_again(&table, &name, &mut arrangement, &mut said),
+            false => (session.arranged_rows(&table, &name, &arrangement, &mut said))
+                .map(|rows| (rows, String::new())),
+        };
         let found = catch_unwind(AssertUnwindSafe(find));
         let mut held = self::held(&held);
         let Some(view) = held.view(output) else {
@@ -539,16 +545,21 @@ fn arrange(held: &Held, output: usize, of: &Json) -> Option<()> {
         }
         let is_as_it_is = arrangement == Arrangement::default();
         let (rows, message) = match found {
-            Ok(Ok(rows)) => (Some(rows.len()), {
+            Ok(Ok((rows, told))) => (Some(rows.len()), {
                 view.rows = (!is_as_it_is).then(|| (request, Arc::new(rows)));
-                said.text()
+                told + &said.text()
             }),
             Ok(Err(message)) => (None, message),
             Err(_) => (None, call_fault_text("channel.rs:arrange")),
         };
+        let Arrangement { condition, by } = &arrangement;
+        let by = by
+            .iter()
+            .map(|(name, down)| json!({"name": name, "descending": down}));
         let told = json!({
             "output": output, "request": request, "rows": rows, "total": table.rows(),
-            "message": message.trim_end(),
+            "condition": Some(condition).filter(|c| !c.is_empty()), "by": by.collect::<Json>(),
+            "message": message.trim(),
             "statement": rows.and_then(|_| arrangement.statement(&text)),
         });
         if let Some(queue) = &held.queue {
@@ -617,7 +628,7 @@ fn last(held: &Held) -> (usize, Session) {
     (held.input, held.session.clone())
 }
 
-fn held(held: &Held) -> MutexGuard<'_, Holding> {
+pub fn held(held: &Held) -> MutexGuard<'_, Holding> {
     held.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
