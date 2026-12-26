@@ -48,6 +48,7 @@ warning.
 At the prompt:
   :help      explains the functions, and `:help filter` one of them
   :values    lists the names that hold a value
+  :view      shows a table in a tab of VS Code, such as `:view labs`
   :log       lists the statements that ran
   :save      writes them to a file, such as `:save clean.r8`
   :run       runs the statements of a file and takes the names that it binds

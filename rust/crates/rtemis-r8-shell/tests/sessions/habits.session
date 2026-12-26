@@ -149,6 +149,24 @@ The shell has no function `ls`. [function_unknown]
     ls()
     ^^
   Suggestion: list the names at the prompt with `:values`
+r8> view(labs)
+The shell has no function `view`. [function_unknown]
+    view(labs)
+    ^^^^
+  Suggestion: show the table in VS Code at the prompt with `:view labs`
+r8> labs |> filter(crp > 10) |> View()
+1 of 8 rows was left out because `crp` is missing in it.
+  Suggestion: keep it with the condition `crp > 10 || is_missing(crp)`;
+              leave it out without this message with the condition `crp > 10 && !is_missing(crp)`
+The shell has no function `View`. [function_unknown]
+    labs |> filter(crp > 10) |> View()
+                                ^^^^
+  Suggestion: show the table in VS Code at the prompt with `:view labs |> filter(crp > 10)`
+r8> a = labs |> view()
+The shell has no function `view`. [function_unknown]
+    a = labs |> view()
+                ^^^^
+  Suggestion: show the table in VS Code at the prompt, as in `:view labs`
 r8> library(dplyr)
 The shell has no function `library`. [function_unknown]
     library(dplyr)

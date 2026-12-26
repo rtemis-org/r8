@@ -104,6 +104,14 @@ impl Host {
         answered(|| match command {
             Command::Values => values_json(&self.session, WIDTH),
             Command::Log => log_json(&self.session),
+            Command::View(table) => {
+                let table = if table.is_empty() { "labs" } else { table };
+                let text = format!(
+                    "`:view` must be run in a terminal of VS Code, not on a web page.\n  \
+                     Suggestion: write `{table}` to show the table here"
+                );
+                message_json(&text, Severity::Error)
+            }
             Command::Save(_) => at_terminal(":save"),
             Command::Run(_) => at_terminal(":run"),
             Command::Quit => at_terminal(":quit"),

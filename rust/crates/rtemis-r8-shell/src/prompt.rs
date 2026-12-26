@@ -17,7 +17,9 @@ use reedline::{
     default_emacs_keybindings,
 };
 use rtemis_r8::text::escape_controls;
-use rtemis_r8_shell::{Command, HelpPart, HelpText, Highlight, Session, editing, stopped_text};
+use rtemis_r8_shell::{
+    Command, HelpPart, HelpText, Highlight, Session, editing, no_editor_text, stopped_text,
+};
 use signal_hook::consts::SIGINT;
 
 use crate::channel::{Channel, Told};
@@ -38,9 +40,10 @@ const SHELL: &str = "shell> ";
 /// What stands before a question for help.
 const HELP: &str = "help> ";
 /// The commands of the prompt, each with what it does.
-const COMMANDS: [(&str, &str); 6] = [
+const COMMANDS: [(&str, &str); 7] = [
     (":help", "explains the functions"),
     (":values", "lists the names and their values"),
+    (":view", "shows a table in a tab of VS Code"),
     (":log", "lists the statements that ran"),
     (":save", "writes the statements to a file"),
     (":run", "runs the statements of a file"),
@@ -415,6 +418,7 @@ fn answer(session: &mut Session, system: &mut System, channel: &mut Channel, tex
     }
     match command {
         Some(Command::Values) => print_line(session.values(crate::width()).trim_end()),
+        Some(Command::View(text)) => view(session, channel, text),
         Some(Command::Log) => print_line(session.log().text().trim_end()),
         Some(Command::Save(arguments)) => match session.save(arguments, system.commands) {
             Ok(message) | Err(message) => print_message(message),
@@ -439,6 +443,27 @@ fn answer(session: &mut Session, system: &mut System, channel: &mut Channel, tex
             }
         }
     }
+}
+
+/// Shows the table that `text` gives in a tab of the editor.
+fn view(session: &Session, channel: &mut Channel, text: &str) {
+    // Without a table there is a mistake to correct first, also at a terminal of no editor.
+    let table = within_terminal(|| session.view(text, &mut Terminal { bindings: false }));
+    match table {
+        Ok(_) if !channel.is_open() => print_message(no_editor_text(text)),
+        Ok(table) => channel.view(text, table),
+        Err(message) => print_message(message),
+    }
+}
+
+/// `":view labs" -> 6`: where the table stands in a command that shows one.
+fn start_of_view(text: &str) -> Option<usize> {
+    let Some(Command::View(_)) = Command::of(text) else {
+        return None;
+    };
+    let after = text.find(":view")? + ":view".len();
+    let space = text[after..].chars().next()?.len_utf8();
+    Some(after + space)
 }
 
 /// `"filter" -> "?filter"`: the line of r8 that asks for the help of `topic`.
@@ -537,9 +562,11 @@ fn suggestions(session: &Session, text: &str, cursor: usize) -> Vec<Suggestion> 
             let of = COMMANDS.into_iter().filter(|(c, _)| c.starts_with(typed));
             return of.map(command).collect();
         }
+        let from = start_of_view(text).filter(|from| *from <= cursor);
+        let from = from.unwrap_or_default();
         let suggestion = |c: rtemis_r8_shell::Completion| Suggestion {
             // The menu removes the closing quote after the cursor.
-            span: Span::new(c.at.start as usize, cursor),
+            span: Span::new(from + c.at.start as usize, cursor),
             display_override: match escape_controls(&c.text) {
                 Cow::Owned(shown) => Some(shown),
                 Cow::Borrowed(_) => None,
@@ -548,7 +575,7 @@ fn suggestions(session: &Session, text: &str, cursor: usize) -> Vec<Suggestion> 
             description: Some(c.about).filter(|a| !a.is_empty()),
             ..Suggestion::default()
         };
-        let found = session.completions(text, cursor);
+        let found = session.completions(&text[from..], cursor - from);
         found.into_iter().map(suggestion).collect()
     })
 }
@@ -784,6 +811,14 @@ impl Highlighter for Colors {
             _ if self.1.reads() == Reads::Shell => vec![(Highlight::Plain, text)],
             _ if self.1.reads() == Reads::Help => vec![(Highlight::Word, text)],
             command if command.starts_with(';') => vec![(Highlight::Plain, text)],
+            _ if let Some(from) = start_of_view(text) => {
+                let (command, table) = text.split_at(from);
+                let mut parts = vec![(Highlight::Word, command)];
+                parts.extend(or_else(vec![(Highlight::Plain, table)], || {
+                    self.0.highlight(table, cursor.checked_sub(from))
+                }));
+                parts
+            }
             command
                 if let Some(command) = Command::of(command)
                     && !matches!(command, Command::HelpOfR(_)) =>
@@ -984,9 +1019,12 @@ mod tests {
         assert!(lines(":help").contains(&":help filter".to_string()));
         assert_eq!(
             lines(":"),
-            [":help", ":values", ":log", ":save", ":run", ":quit"]
+            [
+                ":help", ":values", ":view", ":log", ":save", ":run", ":quit"
+            ]
         );
         assert_eq!(lines(" :q"), [" :quit"]);
+        assert_eq!(lines(":view fil"), [":view filter("]);
         for text in ["?filter", "?plot", ":helpf", ":quit now"] {
             assert!(lines(text).is_empty(), "{text}");
         }
