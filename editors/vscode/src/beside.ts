@@ -5,6 +5,7 @@ import * as vscode from "vscode";
 import { InlayHintRefreshRequest, type LanguageClient, type Middleware } from "vscode-languageclient/node";
 import type { Channel } from "./channel.ts";
 import { besideOf, labelOf, Marks, type Shown } from "./marks.ts";
+import type { Drawn } from "./results.ts";
 
 /** The type of what a statement gives, beside its last line. */
 type Typed = { line: number; label: string; columns?: string };
@@ -80,6 +81,12 @@ export class Besides implements vscode.Disposable {
     const lines = linesOf(document).slice(line, line + text.split("\n").length);
     const isWhole = lines.join("\n").trim() === text;
     this.#marks.send(terminal, text, document.uri.toString(), isWhole ? line : undefined);
+  }
+
+  /** What tells the statement that draws a chart in `terminal`, at the lines `lines` of its
+   * input, from other statements of scripts. */
+  drawer(terminal: vscode.Terminal, lines: Drawn["lines"]): string | undefined {
+    return this.#marks.drawer(terminal, lines);
   }
 
   /** Forgets the texts that wait for `terminal`, which do not run. */

@@ -229,3 +229,26 @@ test("a type stands beside a line until its result does, and beside one that is 
   const told = beside.map((b) => `${b.line} ${b.type?.label ?? "-"} ${b.result?.text ?? "-"}`).sort();
   assert.deepEqual(told, ["0 integer -", "1 - integer, 1", "2 integer integer, 1", "4 - integer, 1"]);
 });
+
+test("a statement that draws is the same one through runs, edits, a reset, and another terminal", () => {
+  const t = new Trial("a = 1\na |> draw_bar(x)\nb |> draw_bar(\n  x)");
+  /** What tells the statement from `first` to `last`, whose chart comes before its result. */
+  const drawer = (first: number, last: number, terminal = "t") => {
+    const text = t.lines.slice(first, last + 1).join("\n");
+    t.marks.send(terminal, text, URI, first);
+    t.marks.take(terminal, { number: ++t.input, text, statements: [], hasEnded: false }, () => t.lines);
+    return t.marks.drawer(terminal, [0, last - first]);
+  };
+  assert.deepEqual([drawer(1, 1), drawer(2, 3), drawer(1, 1)], ["1", "2", "1"]);
+  t.edit([0, 0], [0, 0], "# one\n\n");
+  t.edit([3, 13], [3, 14], "y, z");
+  assert.deepEqual([drawer(4, 5), drawer(3, 3)], ["2", "1"]);
+  t.marks.reset("t");
+  assert.deepEqual([drawer(3, 3), drawer(4, 5, "other")], ["1", "2"]);
+  t.edit([4, 0], [5, 4], "");
+  t.edit([4, 0], [4, 0], "c |> draw_bar(x)");
+  assert.equal(drawer(4, 4), "3");
+  t.type("a |> draw_bar(x)", null);
+  assert.equal(t.marks.drawer("t", [0, 0]), undefined);
+  assert.equal(t.marks.drawer("t", null), undefined);
+});

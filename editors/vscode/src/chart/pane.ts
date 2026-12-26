@@ -14,9 +14,8 @@ const VIEW = "r8.charts";
 const FULL =
   "The chart is not drawn, since every pane is locked and none has room for another one. Unlock or close a pane, and run the statement again.";
 
-/** Shows a chart by its document, the JSON text that `@rtemis/draw` takes, and leaves the
- * cursor where it is. */
-export type ShowChart = (document: string, from?: Omit<Chart, "document">) => Promise<void>;
+/** Shows a chart, and leaves the cursor where it is. */
+export type ShowChart = (chart: Chart) => Promise<void>;
 
 export function registerCharts(context: vscode.ExtensionContext): ShowChart {
   const page = new ChartsPage(context.extensionUri);
@@ -35,7 +34,7 @@ export function registerCharts(context: vscode.ExtensionContext): ShowChart {
     command("r8.unlockChart", () => page.change((panes) => panes.lock(false))),
     command("r8.closeChartPane", () => page.change((panes) => panes.close())),
   );
-  return (document, from) => page.add({ ...from, document });
+  return (chart) => page.add(chart);
 }
 
 class ChartsPage extends SidePage {

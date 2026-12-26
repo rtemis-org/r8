@@ -1,11 +1,10 @@
 // The charts of a pane, oldest first, and the one that is shown.
 
-/** A chart's document as JSON text, and the statement that drew it. */
+/** A chart's document, the JSON text that `@rtemis/draw` takes, and what drew it. */
 export type Chart = {
   document: string;
   title?: string;
-  line?: number;
-  /** The statement of a script, known by this text through its runs and the script's edits. */
+  /** What tells the statement of a script from others, the same for each of its runs. */
   statement?: string;
 };
 
