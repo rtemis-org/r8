@@ -10,7 +10,7 @@
 use rtemis_r8::diagnostic::{Diagnostic, Severity, styled};
 use rtemis_r8::layout::Decimals;
 use rtemis_r8::message::cut_text;
-use rtemis_r8::table::owned::{Cells, PageColumn, TablePage};
+use rtemis_r8::table::owned::{Cells, OwnedColumn, PageColumn, TablePage};
 use rtemis_r8::text::{Line, Role, Span, Text};
 use rtemis_r8_lang::SourceSpan;
 use serde_json::{Value as Json, json};
@@ -177,6 +177,25 @@ pub fn values_json(session: &Session, width: usize) -> String {
 /// [`columns()`] gives them.
 pub fn columns_json(session: &Session, name: &str, from: usize, count: usize) -> String {
     of_kind("columns", columns(session, name, from, count))
+}
+
+/// `(session, name) -> document`: each factor of the table that `name` holds, with its
+/// levels in order, which are values of the data, so that a sensitive column is left out. A
+/// name that holds no table has none.
+pub fn levels_json(session: &Session, name: &str) -> String {
+    let mut columns = Vec::new();
+    if let Some(Value::Table(t)) = session.get(name) {
+        let sensitive = t.sensitive_columns();
+        for (name, column) in t.names().iter().zip(t.columns()) {
+            if let OwnedColumn::Factor(x) = column
+                && !sensitive.iter().any(|(s, _)| s == name)
+            {
+                let (levels, ordered) = (&x.levels()[..], x.is_ordered());
+                columns.push(json!({"name": name, "levels": levels, "is_ordered": ordered}));
+            }
+        }
+    }
+    of_kind("levels", json!({"columns": columns}))
 }
 
 /// `session -> document`: the statements that ran, each with the name that it bound and

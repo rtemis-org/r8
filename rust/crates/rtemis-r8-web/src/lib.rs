@@ -2,6 +2,7 @@
 //! page. `src/main.rs` exports its functions from a module of WebAssembly.
 
 mod guard;
+mod levels;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -13,7 +14,7 @@ use rtemis_r8::table::owned::PageOptions;
 use rtemis_r8_lang::SourceSpan;
 use rtemis_r8_shell::document::{
     End, OutputDocument, call_help_json, columns_json, completions_json, help_json,
-    is_complete_json, log_json, message_json, offset, page_json, values_json,
+    is_complete_json, levels_json, log_json, message_json, offset, page_json, values_json,
 };
 use rtemis_r8_shell::{
     Command, HelpText, Session, Sink, Table, Value, call_fault_text, stopped_text,
@@ -181,6 +182,27 @@ impl Host {
     pub fn columns(&self, name: &str, from: usize, count: usize) -> String {
         answered(|| columns_json(&self.session, name, from, count))
     }
+
+    /// `name -> document`: the levels of each factor of the table that `name` holds.
+    pub fn levels(&self, name: &str) -> String {
+        answered(|| levels_json(&self.session, name))
+    }
+}
+
+/// `(path, name, fields) -> message`: writes the descriptor of the Parquet file at `path`,
+/// which the message names `name`, with the levels that `fields` states: for each column its
+/// name, `1` for an ordered factor and `0` for another, the number of its levels, and the
+/// levels, each with U+0000 after it. `None` once the descriptor is written.
+pub fn describe(path: &str, name: &str, fields: &str) -> Option<String> {
+    let mut is_written = false;
+    let told = answered(|| match levels::write_levels(path, name, fields) {
+        Ok(()) => {
+            is_written = true;
+            String::new()
+        }
+        Err(message) => message_json(&message, Severity::Error),
+    });
+    (!is_written).then_some(told)
 }
 
 /// `(lost, statement, is_stopped) -> document`: the end of the statement `statement` of a

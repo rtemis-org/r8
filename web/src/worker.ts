@@ -12,6 +12,7 @@ type Module = {
     isFile(mode: number): boolean;
     readFile(path: string): Uint8Array<ArrayBuffer>;
     unlink(path: string): void;
+    rename(from: string, to: string): void;
     writeFile(path: string, content: Uint8Array, options: { canOwn: boolean }): void;
   };
   lengthBytesUTF8(text: string): number;
@@ -67,6 +68,9 @@ async function answer(question: Question): Promise<Blob | StoredFile[] | null> {
       return new Blob([module.FS.readFile(`${FOLDER}/${question.name}`)]);
     case "remove":
       module.FS.unlink(`${FOLDER}/${question.name}`);
+      return null;
+    case "rename":
+      module.FS.rename(`${FOLDER}/${question.from}`, `${FOLDER}/${question.to}`);
       return null;
     case "files":
       return files();

@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use rtemis_r8::access::ColumnFacts;
 use rtemis_r8::metadata::TableMetadata;
-use rtemis_r8::table::owned::OwnedColumn;
+use rtemis_r8::table::owned::{FactorColumn, OwnedColumn};
 use serde_json::{Value as Json, json};
 
 use super::*;
@@ -483,4 +483,95 @@ fn a_text_is_complete_where_no_line_continues_it() {
     ] {
         assert!(!of(text), "{text}");
     }
+}
+
+/// The descriptor that the module writes gives a file of texts its factors, with their
+/// order and an unused level, and `levels()` gives them back.
+#[test]
+fn the_levels_of_a_page_make_a_file_of_texts_factors() {
+    let labs = Labs::new("levels", 3);
+    let place = |name: &str| labs.0.join(name).display().to_string();
+    let mut host = Host::default();
+    let csv = "site,arm,n\nmid,b,1\nlow,\"a \"\"x\"\"\",2\n,b,3\nmid,b,4\n";
+    std::fs::write(place("t.csv"), csv).expect("a file");
+    let file = place("t.parquet");
+    let write = format!("read_table({:?}) |> write_table({file:?})", place("t.csv"));
+    assert_eq!(run(&mut host, &write).last().unwrap()["state"], "value");
+    let of = |fields: &[&str]| fields.iter().map(|f| format!("{f}\0")).collect::<String>();
+    let told = |fields: &[&str]| {
+        let told = describe(&file, "t.parquet", &of(fields)).expect("a message");
+        text(&read(&told))
+    };
+    let site = ["site", "1", "3", "low", "mid", "high"];
+    for (fields, message) in [
+        (
+            &["site", "0", "1", "mid"][..],
+            "The column `site` of `t.parquet` holds \"low\", which is none of the levels that were given.\n  \
+             Suggestion: add \"low\" to the levels of `site`",
+        ),
+        (
+            &["n", "0", "1", "1"],
+            "The column `n` of `t.parquet` must hold text to have levels, not integer.",
+        ),
+        (
+            &["sit", "0", "0"],
+            "`t.parquet` has no column `sit`, for which levels were given.",
+        ),
+        (
+            &["site", "0", "2", "low", "low"],
+            "The levels of `site` must differ from one another, and \"low\" was given twice.",
+        ),
+        (
+            &["site", "0", "9", "low"],
+            "A column's name or a level holds an invisible character (U+0000), which r8 cannot store in a text.\n  \
+             Suggestion: remove it from the names and the levels that were given",
+        ),
+    ] {
+        assert_eq!(told(fields), message);
+    }
+    assert!(!labs.0.join("t.parquet.r8h").exists());
+    let fields = of(&[&site[..], &["arm", "0", "2", "b", "a \"x\""]].concat());
+    assert_eq!(describe(&file, "t.parquet", &fields), None);
+    let statement = format!(
+        "t = read_table({file:?}, descriptor = {:?})",
+        place("t.parquet.r8h")
+    );
+    assert_eq!(run(&mut host, &statement).last().unwrap()["state"], "value");
+    let shown = &run(&mut host, "t")[0]["page"][0];
+    assert_eq!(shown["qualifier"], "3 levels");
+    assert_eq!(shown["cells"], json!(["mid", "low", null, "mid"]));
+    let expected = json!([
+        {"name": "site", "levels": ["low", "mid", "high"], "is_ordered": true},
+        {"name": "arm", "levels": ["b", "a \"x\""], "is_ordered": false},
+    ]);
+    assert_eq!(read(&host.levels("t"))["columns"], expected);
+    assert_eq!(read(&host.levels("nosuch"))["columns"], json!([]));
+}
+
+/// `levels()` gives no level of a sensitive factor.
+#[test]
+fn the_levels_of_a_sensitive_column_are_left_out() {
+    let factor = |level: &str| {
+        let levels = vec![level.into()].into();
+        OwnedColumn::Factor(FactorColumn::new(vec![1].into(), levels, false).expect("a factor"))
+    };
+    let columns = vec![factor("shown"), factor("zq7")];
+    let mut meta = TableMetadata::builder(2);
+    for (c, sensitive) in columns.iter().zip([false, true]) {
+        let mut facts = ColumnFacts::default();
+        facts.sensitive = sensitive;
+        meta.push(c.stored_type(), facts);
+    }
+    let names = Arc::new(["a", "b"].into_iter().collect());
+    let table = Table::new(1, names, columns, Arc::new(meta.finish())).expect("a table");
+    let labs = Labs::new("sensitive-levels", 0);
+    let path = labs.0.join("t.r8d");
+    table.write_file(&path, false).expect("a file");
+    let mut host = Host::default();
+    run(
+        &mut host,
+        &format!("t = read({:?})", path.display().to_string()),
+    );
+    let given = host.levels("t");
+    assert!(given.contains("shown") && !given.contains("zq7"), "{given}");
 }

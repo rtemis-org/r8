@@ -276,6 +276,38 @@ for (const name of names) {
         assert.deepEqual(got.dropped, [[]]);
       });
 
+      test("a file of texts gets the levels of its factors, which a restart keeps", async () => {
+        await open(page, served.address, "/lost.js");
+        const got = await page.evaluate(async () => {
+          const { session } = r8;
+          await session.addFile("t.csv", new Blob(["site,n\nmid,1\nlow,2\n,3\n"]));
+          await r8.run('read_table("t.csv") |> write_table("made.parquet")');
+          const file = await session.readFile("made.parquet");
+          await session.removeFile("made.parquet");
+          const names = async () => (await session.files()).map((f) => f.name).sort();
+          const why = (error: Error) => error.message;
+          const few = { levels: { site: { levels: ["mid"] } } };
+          const refused = await session.addFile("t.parquet", file, few).then(() => "", why);
+          const left = await names();
+          const levels = { site: { levels: ["low", "mid", "high"], is_ordered: true } };
+          await session.addFile("t.parquet", file, { levels });
+          const added = await names();
+          await r8.run('t = read_table("t.parquet", descriptor = "t.parquet.r8h")');
+          const before = await session.levels("t");
+          await r8.run("x = 1 # lost");
+          const after = await session.levels("t");
+          const again = await names();
+          await session.removeFile("t.parquet");
+          return { refused, left, levels, added, before, after, again, last: await names() };
+        });
+        assert.match(got.refused, /^The column `site` of `t\.parquet` holds "low", which is none/);
+        assert.deepEqual(got.left, ["t.csv"]);
+        assert.deepEqual(got.added, ["t.csv", "t.parquet", "t.parquet.r8h"]);
+        assert.deepEqual([got.before, got.after], [got.levels, got.levels]);
+        assert.deepEqual([got.again, got.last], [got.added, ["t.csv"]]);
+        assert.deepEqual(await page.evaluate(() => r8.dropped), [[]]);
+      });
+
       test("a stop ends the statement, and the session goes on", async () => {
         await open(page, served.address, "/worker.js");
         const got = await page.evaluate(async () => {

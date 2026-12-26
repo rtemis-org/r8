@@ -107,6 +107,12 @@ export type ColumnsDocument = {
   columns: { name: string; type: string; unit: string | null; description: string | null }[];
 };
 
+/** The factors of a table with their levels, without a sensitive column. */
+export type LevelsDocument = {
+  kind: "levels";
+  columns: { name: string; levels: string[]; is_ordered: boolean }[];
+};
+
 export type LogDocument = {
   kind: "log";
   entries: { text: string; name: string | null; reads: number[] }[];
@@ -122,4 +128,5 @@ export type OutputDocument =
   | IsCompleteDocument
   | ValuesDocument
   | ColumnsDocument
+  | LevelsDocument
   | LogDocument;

@@ -7,6 +7,7 @@ export type Question =
   | { ask: "write"; name: string; content: Blob }
   | { ask: "read"; name: string }
   | { ask: "remove"; name: string }
+  | { ask: "rename"; from: string; to: string }
   | { ask: "files" };
 
 export type StoredFile = { name: string; size: number };

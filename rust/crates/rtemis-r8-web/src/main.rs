@@ -11,7 +11,7 @@ fn main() {}
 mod exports {
     use std::cell::RefCell;
 
-    use rtemis_r8_web::{Host, restarted, with_host};
+    use rtemis_r8_web::{Host, describe, restarted, with_host};
 
     unsafe extern "C" {
         /// Gives the page a document. The page keeps it and calls no function of the module
@@ -176,6 +176,37 @@ mod exports {
     #[unsafe(no_mangle)]
     pub extern "C" fn r8_values() {
         with(|h, send| send(h.values()));
+    }
+
+    /// Sends the levels of each factor of the table that a name holds.
+    ///
+    /// # Safety
+    ///
+    /// `name` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_levels(name: *const u8, length: usize) {
+        // SAFETY: the caller states it.
+        let name = unsafe { read(name, length) };
+        with(|h, send| send(h.levels(&name)));
+    }
+
+    /// Writes the descriptor of a Parquet file, and sends a message where it refuses. The
+    /// text holds the path of the file, its name in messages, and the fields of its levels,
+    /// each with U+0000 after it.
+    ///
+    /// # Safety
+    ///
+    /// `given` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_describe(given: *const u8, length: usize) {
+        // SAFETY: the caller states it.
+        let given = unsafe { read(given, length) };
+        let mut parts = given.splitn(3, '\0');
+        let mut part = || parts.next().unwrap_or_default();
+        let (path, name, fields) = (part(), part(), part());
+        if let Some(told) = describe(path, name, fields) {
+            send(&told);
+        }
     }
 
     /// Sends `count` columns from `from` of the table that a name holds, without a cell.
