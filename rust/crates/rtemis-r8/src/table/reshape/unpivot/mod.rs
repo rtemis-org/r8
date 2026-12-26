@@ -528,7 +528,7 @@ fn arguments<'c>(call: &Unpivot<'c>) -> Result<(Vec<CallGroup<'c>>, usize), Unpi
 fn unread_refusal(e: KeysNotRead) -> UnpivotRefusal {
     match e {
         KeysNotRead::Key(KeyError::Unknown { name, columns }) => UnpivotRefusal::ColumnUnknown {
-            nearest: crate::name::nearest(&name, columns.iter().map(String::as_str))
+            nearest: crate::name::nearest_column(&name, columns.iter().map(String::as_str))
                 .map(str::to_string),
             name,
         },

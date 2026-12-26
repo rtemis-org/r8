@@ -1340,7 +1340,7 @@ impl Refusal for UnknownColumn {
         self.received.clone()
     }
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
-        crate::name::nearest(&self.name, self.columns.iter().map(String::as_str))
+        crate::name::nearest_column(&self.name, self.columns.iter().map(String::as_str))
             .map(|near| {
                 vec![Suggestion::words(format!(
                     "use the column {}, {}",

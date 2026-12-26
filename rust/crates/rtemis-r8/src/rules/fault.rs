@@ -625,7 +625,11 @@ impl Fault {
             total += 1;
         });
         let nearest = if near {
-            crate::name::nearest(name, names).map(str::to_string)
+            let near = match among {
+                Among::Columns => crate::name::nearest_column(name, names),
+                _ => crate::name::nearest(name, names),
+            };
+            near.map(str::to_string)
         } else {
             names.for_each(drop);
             None

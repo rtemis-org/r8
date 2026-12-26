@@ -589,7 +589,7 @@ fn unread_refusal(e: NotGrouped, argument: impl Fn(&str) -> &'static str) -> Piv
     match e {
         NotGrouped::Key(KeyError::Unknown { name, columns }) => PivotRefusal::ColumnUnknown {
             argument: argument(&name).to_string(),
-            nearest: crate::name::nearest(&name, columns.iter().map(String::as_str))
+            nearest: crate::name::nearest_column(&name, columns.iter().map(String::as_str))
                 .map(str::to_string),
             name,
         },

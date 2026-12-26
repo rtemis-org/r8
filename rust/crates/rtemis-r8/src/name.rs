@@ -587,6 +587,41 @@ pub fn nearest<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str>) ->
     nearest_keyed(name, &keyed)
 }
 
+/// The column of `columns` nearest to `name`: that of [`nearest()`], and otherwise the one
+/// that shares the longest beginning with `name`, where it is alone and one name begins the
+/// other (`bill_len` and `bill_length`, `glu` and `glucose`), or both begin with the same two
+/// words (`body_mass_g` and `body_mass_kg`), by their keys ([`folded()`]). The beginning has
+/// three characters or more, and four where `name` goes on with letters after the column.
+pub fn nearest_column<'a>(
+    name: &str,
+    columns: impl IntoIterator<Item = &'a str>,
+) -> Option<&'a str> {
+    let columns = columns.into_iter().filter(|&c| c != name);
+    let keyed: Vec<(&'a str, String)> = columns.map(|c| (c, folded(c))).collect();
+    if let Some(near) = nearest_keyed(name, &keyed) {
+        return Some(near);
+    }
+    let key = folded(name);
+    let is_apart = |c: char| !c.is_alphanumeric();
+    let mut best = (0, None);
+    for (column, k) in &keyed {
+        let both = key.char_indices().zip(k.chars());
+        let same = both.take_while(|((_, a), b)| a == b).last();
+        let shared = same.map_or(0, |((i, c), _)| i + c.len_utf8());
+        if shared < best.0.max(3) {
+            continue;
+        }
+        let begins = shared == key.len()
+            || shared == k.len() && (shared > 3 || key[shared..].starts_with(is_apart));
+        let words = key[..shared].split(is_apart).filter(|w| !w.is_empty());
+        let is_word_end = key[..shared].ends_with(is_apart);
+        if begins || words.count() > if is_word_end { 1 } else { 2 } {
+            best = (shared, (shared > best.0).then_some(*column));
+        }
+    }
+    best.1
+}
+
 /// The edits from the characters `a` to the text `b`: one added, left out, or
 /// replaced, or two neighbors swapped.
 fn distance(a: &[char], b: &str) -> usize {
@@ -667,7 +702,33 @@ pub fn nearest_clause(given: &str, near: &str) -> &'static str {
 
 #[cfg(test)]
 mod nearest_tests {
-    use super::{is_one_edit, nearest, sharing_word};
+    use super::{is_one_edit, nearest, nearest_column, sharing_word};
+
+    #[test]
+    fn a_column_is_near_by_its_beginning() {
+        let of = |name: &str, columns: &[&'static str]| nearest_column(name, columns.to_vec());
+        let bill = ["bill_len", "bill_dep", "year"];
+        assert_eq!(of("bill_length", &bill), Some("bill_len"));
+        assert_eq!(of("Bill_Length_mm", &bill), Some("bill_len"));
+        assert_eq!(of("glu", &["id", "glucose"]), Some("glucose"));
+        assert_eq!(of("age_at_visit", &["id", "age"]), Some("age"));
+        assert_eq!(
+            of("body_mass_pounds", &["body_mass_g"]),
+            Some("body_mass_g")
+        );
+        // Two columns are equally near, one word is shared, or the beginning is short.
+        for (name, columns) in [
+            ("bill", &bill[..]),
+            ("bill_width", &bill),
+            ("patient_name", &["patient_id"]),
+            ("body_mask", &["body_mass_index"]),
+            ("agent", &["age"]),
+            ("id_number", &["id"]),
+        ] {
+            assert_eq!(of(name, columns), None, "{name}");
+        }
+        assert_eq!(of("crpp", &["crp", "crpp_max"]), Some("crp"));
+    }
 
     /// Two neighbors that are swapped are one edit, which a short name may have.
     #[test]
