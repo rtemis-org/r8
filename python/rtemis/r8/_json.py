@@ -74,7 +74,7 @@ def from_json(
 def to_json_schema(type: type[Struct | Enum | Table]) -> str:
     """The JSON Schema (draft 2020-12) of the documents of the class `type`, as text.
 
-    A program that reads or writes the documents without R8 checks them by it::
+    A program that reads or writes the documents without r8 checks them by it::
 
         schema = json.loads(r8.to_json_schema(GBM))
 

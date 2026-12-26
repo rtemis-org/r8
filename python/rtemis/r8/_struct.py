@@ -79,7 +79,7 @@ ENUMS: dict[TypeAliasType, Any] = {}
 
 def _tree(annotation: Any, module: str) -> tuple[str, Any]:
     """An annotation in the form that the core reads: its kind, with a name or with its
-    parts. A class of R8 has its qualified name."""
+    parts. A class of r8 has its qualified name."""
     a = _resolved(annotation, module)
     if isinstance(a, _Undefined):
         return "undefined", a.name
@@ -193,7 +193,7 @@ def package_of(module: str) -> tuple[str | None, str]:
 
 
 class DeclaredMeta(type):
-    """A class with an R8 declaration, whose print a notebook and IPython show in place
+    """A class with an r8 declaration, whose print a notebook and IPython show in place
     of the class's name. `repr()` stays Python's own."""
 
     def _repr_pretty_(cls, printer: Any, cycle: bool) -> None:
@@ -307,7 +307,7 @@ class StructMeta(DeclaredMeta):
 class Struct(_core.Value, metaclass=StructMeta):
     """The base of a declared struct.
 
-    A class of it declares a type, each field an annotation and the call of its R8
+    A class of it declares a type, each field an annotation and the call of its r8
     type::
 
         class GBM(r8.Struct, namespace="demo", rules=r8.rule("learning_rate <= 0.5")):
