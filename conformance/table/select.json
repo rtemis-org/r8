@@ -1536,6 +1536,58 @@
       }
     },
     {
+      "id": "select-each-by-an-empty-text",
+      "description": "An empty text, which every name holds, is refused at its place.",
+      "op": "select",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "columns": {
+          "list": [
+            "w",
+            {
+              "each": {
+                "ends_with": [
+                  "w",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        "syntax": "R",
+        "function": "R8::select",
+        "arguments": {
+          "columns": "columns"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "selection_problems",
+          "headline": "`each(ends_with = c(\"w\", \"\"))` does not fit the table's columns.",
+          "detail": "  `each(ends_with = c(\"w\", \"\"))` [each_pattern]\n    to select columns whatever their names, leave out `ends_with`\n    Expected: at least one character\n    Received: \"\"",
+          "suggestions": []
+        }
+      }
+    },
+    {
       "id": "drop-no-columns",
       "description": "No columns dropped: the value itself.",
       "op": "drop",

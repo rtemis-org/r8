@@ -83,6 +83,8 @@ fn one_of(op: Operator, texts: &[Box<str>]) -> Regex {
 
 /// `(a function that searches, text, sought) -> whether the text holds the other
 /// one` at the place that the function states: of two cells of one row.
+/// Every text holds the empty text, at its start and at its end, so a cell of
+/// `sought` that is empty gives true, where an empty constant is refused.
 pub fn holds(op: Operator, text: &str, sought: &str) -> bool {
     match op {
         Operator::StartsWith => text.starts_with(sought),

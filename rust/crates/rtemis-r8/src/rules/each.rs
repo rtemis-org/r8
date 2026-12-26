@@ -1050,6 +1050,27 @@ fn selector(call: &Logic, path: &str) -> Result<Selector, Vec<RuleError>> {
         let Some(values) = values else {
             return Err(form(phrase![name(key), " of ", expr(&pair[1])]));
         };
+        // Each name holds the empty text, so it would select every column.
+        if matches!(key, "starts_with" | "ends_with" | "matches")
+            && let Some(j) = values.iter().position(String::is_empty)
+        {
+            errors.push(RuleError::new(
+                "each_pattern",
+                format!("{at}/{j}"),
+                Fault::wrong(
+                    Shape::Operand,
+                    name(key),
+                    "must hold",
+                    "at least one character",
+                )
+                .found(Part::Str(String::new()))
+                .hint(phrase![
+                    "to select columns whatever their names, leave out ",
+                    name(key)
+                ]),
+            ));
+            continue;
+        }
         match key {
             "names" => {
                 let mut once: HashSet<&str> = HashSet::new();
@@ -1471,6 +1492,25 @@ mod tests {
         let x = of(&[Each(&doubles), Name("beta"), Name("g")]).unwrap();
         assert_eq!(x.columns, ["alpha", "beta", "g"]);
         assert_eq!(of(&[]).unwrap(), SelectedColumns::default());
+    }
+
+    #[test]
+    fn an_empty_text_selects_no_column() {
+        for key in ["starts_with", "ends_with", "matches"] {
+            let e = logic(json!({"each": [key, ["a", ""]]}));
+            let errors = resolve(&e, "", &table(), &[]).unwrap_err();
+            assert_eq!(errors.len(), 1, "{key}");
+            assert_eq!(
+                (errors[0].code, errors[0].path.as_str()),
+                ("each_pattern", "/1/1")
+            );
+            assert_eq!(
+                errors[0].message(&crate::problem::Neutral),
+                format!(
+                    "`{key}` must hold at least one character, not \"\"; to select columns whatever their names, leave out `{key}`"
+                )
+            );
+        }
     }
 
     #[test]
