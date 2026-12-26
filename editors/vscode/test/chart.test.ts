@@ -9,7 +9,7 @@ const LIGHT: Look = { scheme: "light", background: "#ffffff" };
 const SIZE = { width: 400, height: 400 };
 
 function svgOf(document: object, look = LIGHT): string {
-  const { chart } = draw(null, requestOf(JSON.stringify(document)), look, SIZE);
+  const { chart } = draw(null, requestOf(JSON.stringify(document), String), look, SIZE);
   const svg = chart.renderToSVGString();
   chart.dispose();
   return svg;
@@ -32,7 +32,7 @@ test("a dark editor gives light texts on its own background", () => {
 
 test("a text of the data never becomes a part of the page", () => {
   assert.ok(!svgOf(HOSTILE).includes("<img"));
-  const { chart, option } = draw(null, requestOf(JSON.stringify(HOSTILE)), LIGHT, SIZE);
+  const { chart, option } = draw(null, requestOf(JSON.stringify(HOSTILE), String), LIGHT, SIZE);
   const { formatter } = option["tooltip"] as { formatter: (point: object) => string };
   const [series] = option["series"] as { name: string; data: { name: string; value: number[] }[] }[];
   const point = series?.data[0];
@@ -44,6 +44,6 @@ test("a text of the data never becomes a part of the page", () => {
 
 test("a type that the page cannot draw is named", () => {
   for (const type of ["scatter3d", "sketch", "toString"]) {
-    assert.throws(() => requestOf(JSON.stringify({ type })), new RegExp(`"${type}"`));
+    assert.throws(() => requestOf(JSON.stringify({ type }), (of) => `"${of}"`), new RegExp(`"${type}"`));
   }
 });

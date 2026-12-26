@@ -319,7 +319,7 @@
     }
   },
   "scripts": {
-    "check": "tsc --noEmit && tsc --noEmit -p src/chart/page && tsc --noEmit -p src/table/page",
+    "check": "tsc --noEmit && tsc --noEmit -p src/chart/page && tsc --noEmit -p src/chart/notebook && tsc --noEmit -p src/table/page",
     "bundle": "esbuild src/extension.ts --bundle --platform=node --target=node20 --format=cjs --external:vscode",
     "bundle-page": "esbuild --bundle --platform=browser --target=chrome140 --format=iife --legal-comments=none"
   },

@@ -12,6 +12,10 @@ on:
     paths:
       - .github/workflows/web.yml
       - web/**
+      - editors/vscode/src/chart/**
+      - editors/vscode/notebook.ts
+      - editors/vscode/notices.ts
+      - editors/vscode/package-lock.json
       - rust/crates/**
       - rust/Cargo.toml
       - rust/Cargo.lock
@@ -47,6 +51,11 @@ jobs:
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm run --silent check
+      - name: Check that the kernel holds the script of a notebook's charts
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node notebook.ts --check
+        working-directory: editors/vscode
       - name: Install the toolchain of rust-toolchain.toml
         run: rustup toolchain install
         working-directory: rust

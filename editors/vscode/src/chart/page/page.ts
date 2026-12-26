@@ -1,7 +1,9 @@
 // The page of the pane: it shows one chart in the editor's colors, and gives it as an image.
 
 import type { Format, FromPage, ToPage } from "../messages.ts";
+import { faultText } from "../notebook/cells.ts";
 import { draw, type Look, type Request, requestOf } from "./draw.ts";
+import { editorLook, unknownText } from "./look.ts";
 
 declare function acquireVsCodeApi(): { postMessage(message: FromPage): void };
 
@@ -14,19 +16,7 @@ const [title, text, surface] = [element("title"), element("text"), element("char
 let request: Request | undefined;
 let drawn: ReturnType<typeof draw> | undefined;
 
-/** The editor's scheme and the color behind the page. */
-function look(): Look {
-  const { classList, dataset } = document.body;
-  const isDark =
-    classList.contains("vscode-dark") ||
-    (classList.contains("vscode-high-contrast") && !classList.contains("vscode-high-contrast-light"));
-  const name = `--vscode-${dataset["place"]}-background`;
-  const background = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  return isDark
-    ? { scheme: "dark", background: background || "#181818" }
-    : { scheme: "light", background: background || "#ffffff" };
-}
-
+const look = () => editorLook(`--vscode-${document.body.dataset["place"]}-background`);
 const size = () => ({ width: surface.clientWidth, height: surface.clientHeight });
 
 /** Shows `message` in the chart's place, or the chart where there is none. */
@@ -52,11 +42,7 @@ function redraw(): void {
   try {
     drawn = draw(surface, request, look(), size());
   } catch (error) {
-    say(
-      `This ${request.type} chart could not be drawn. The error is in r8's extension for the ` +
-        "editor, not in your statement. Report it at https://github.com/rtemis-org/r8/issues, " +
-        `and include this text: "${reason(error)}"`,
-    );
+    say(faultText("r8's extension for the editor", request.type, reason(error)));
   }
 }
 
@@ -66,7 +52,7 @@ function show(chart: Extract<ToPage, { show: unknown }>["show"]): void {
   request = undefined;
   let fault = chart === null ? EMPTY : "";
   try {
-    request = chart === null ? undefined : requestOf(chart.document);
+    request = chart === null ? undefined : requestOf(chart.document, unknownText);
   } catch (error) {
     fault = reason(error);
   }

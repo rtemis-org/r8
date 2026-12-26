@@ -21,6 +21,12 @@ check:
     npm run --silent check
     node --test test/*.test.ts
 
+# Needs the packages that `just check` installs. With `--check`, the recipe writes nothing, and
+# fails where the kernel holds another script than the sources give.
+# Build the script of a notebook's charts for the kernel
+notebook *args:
+    node notebook.ts {{args}}
+
 # `vsce` is fetched for the packaging alone, at one version.
 # Build target/vscode/r8.vsix
 build: check
