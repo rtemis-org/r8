@@ -11087,6 +11087,612 @@
           }
         ]
       }
+    },
+    {
+      "id": "ones-of-missing-aggregates",
+      "description": "1 to any power and any number to the power 0 are 1, a missing one too, as in R: an aggregate that is missing in one group and not in the other, as the base and as the exponent.",
+      "op": "summarize",
+      "type": "ns::Rates",
+      "input": {
+        "$length": 5,
+        "g": [
+          "a",
+          "a",
+          "b",
+          "b",
+          "b"
+        ],
+        "x": [
+          null,
+          1.0,
+          2.0,
+          1.0,
+          1.0
+        ],
+        "y": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "options": {
+        "by": [
+          "g"
+        ],
+        "entries": [
+          {
+            "name": "one_to_sum",
+            "expr": {
+              "^": [
+                1,
+                {
+                  "sum": [
+                    {
+                      "val": [
+                        "x"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "mean_to_zero",
+            "expr": {
+              "^": [
+                {
+                  "mean": [
+                    {
+                      "val": [
+                        "x"
+                      ]
+                    }
+                  ]
+                },
+                0
+              ]
+            }
+          },
+          {
+            "name": "min_to_sum",
+            "expr": {
+              "^": [
+                {
+                  "min": [
+                    {
+                      "val": [
+                        "y"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "sum": [
+                    {
+                      "val": [
+                        "x"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "sum_to_n",
+            "expr": {
+              "^": [
+                {
+                  "sum": [
+                    {
+                      "val": [
+                        "x"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "-": [
+                    {
+                      "n": []
+                    },
+                    2
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "sum_to_sum",
+            "expr": {
+              "^": [
+                {
+                  "sum": [
+                    {
+                      "val": [
+                        "x"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "sum": [
+                    {
+                      "val": [
+                        "x"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "sum_to_five",
+            "expr": {
+              "^": [
+                {
+                  "sum": [
+                    {
+                      "val": [
+                        "x"
+                      ]
+                    }
+                  ]
+                },
+                5
+              ]
+            }
+          },
+          {
+            "name": "sum_to_two",
+            "expr": {
+              "^": [
+                {
+                  "sum": [
+                    {
+                      "val": [
+                        "x"
+                      ]
+                    }
+                  ]
+                },
+                2
+              ]
+            }
+          },
+          {
+            "name": "inside",
+            "expr": {
+              "+": [
+                {
+                  "^": [
+                    1,
+                    {
+                      "sum": [
+                        {
+                          "val": [
+                            "x"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                1
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "keys": {
+          "g": {
+            "cells": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "types": {
+          "g": "character",
+          "one_to_sum": "double [-Inf, Inf], NaN, or missing",
+          "mean_to_zero": "double [-Inf, Inf], NaN, or missing",
+          "min_to_sum": "double [-Inf, Inf], NaN, or missing",
+          "sum_to_n": "double [-Inf, Inf], NaN, or missing",
+          "sum_to_sum": "double [-Inf, Inf], NaN, or missing",
+          "sum_to_five": "double [-Inf, Inf], NaN, or missing",
+          "sum_to_two": "double [-Inf, Inf], NaN, or missing",
+          "inside": "double [-Inf, Inf], NaN, or missing"
+        },
+        "first": [
+          0,
+          2
+        ],
+        "columns": {
+          "one_to_sum": {
+            "kind": "double",
+            "cells": [
+              1.0,
+              1.0
+            ]
+          },
+          "mean_to_zero": {
+            "kind": "double",
+            "cells": [
+              1.0,
+              1.0
+            ]
+          },
+          "min_to_sum": {
+            "kind": "double",
+            "cells": [
+              1.0,
+              1.0
+            ]
+          },
+          "sum_to_n": {
+            "kind": "double",
+            "cells": [
+              1.0,
+              4.0
+            ]
+          },
+          "sum_to_sum": {
+            "kind": "double",
+            "cells": [
+              null,
+              256.0
+            ]
+          },
+          "sum_to_five": {
+            "kind": "double",
+            "cells": [
+              null,
+              1024.0
+            ]
+          },
+          "sum_to_two": {
+            "kind": "double",
+            "cells": [
+              null,
+              16.0
+            ]
+          },
+          "inside": {
+            "kind": "double",
+            "cells": [
+              2.0,
+              2.0
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "ones-of-missing-values-in-rows",
+      "description": "1 to any power and any number to the power 0 are 1, a missing one too, as in R: a cell, an aggregate of the row's group, and an `if` whose condition is missing.",
+      "op": "calc",
+      "type": "ns::Rates",
+      "input": {
+        "$length": 5,
+        "g": [
+          "a",
+          "a",
+          "b",
+          "b",
+          "b"
+        ],
+        "x": [
+          null,
+          1.0,
+          2.0,
+          1.0,
+          1.0
+        ],
+        "y": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "options": {
+        "by": [
+          "g"
+        ],
+        "entries": [
+          {
+            "name": "one_to_x",
+            "expr": {
+              "^": [
+                1,
+                {
+                  "val": [
+                    "x"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "x_to_zero",
+            "expr": {
+              "^": [
+                {
+                  "val": [
+                    "x"
+                  ]
+                },
+                0
+              ]
+            }
+          },
+          {
+            "name": "one_to_sum",
+            "expr": {
+              "^": [
+                1,
+                {
+                  "sum": [
+                    {
+                      "val": [
+                        "x"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "y_to_sum",
+            "expr": {
+              "^": [
+                {
+                  "val": [
+                    "y"
+                  ]
+                },
+                {
+                  "sum": [
+                    {
+                      "val": [
+                        "x"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "sum_to_column_of_zeros",
+            "expr": {
+              "^": [
+                {
+                  "sum": [
+                    {
+                      "val": [
+                        "x"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "-": [
+                    {
+                      "val": [
+                        "y"
+                      ]
+                    },
+                    1
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "sum_to_y",
+            "expr": {
+              "^": [
+                {
+                  "sum": [
+                    {
+                      "val": [
+                        "x"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "val": [
+                    "y"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "one_to_choice",
+            "expr": {
+              "^": [
+                1,
+                {
+                  "if": [
+                    {
+                      ">": [
+                        {
+                          "val": [
+                            "x"
+                          ]
+                        },
+                        1.5
+                      ]
+                    },
+                    2,
+                    3
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "choice_to_zero",
+            "expr": {
+              "^": [
+                {
+                  "if": [
+                    {
+                      ">": [
+                        {
+                          "val": [
+                            "x"
+                          ]
+                        },
+                        1.5
+                      ]
+                    },
+                    2,
+                    3
+                  ]
+                },
+                0
+              ]
+            }
+          },
+          {
+            "name": "choice_to_y",
+            "expr": {
+              "^": [
+                {
+                  "if": [
+                    {
+                      ">": [
+                        {
+                          "val": [
+                            "x"
+                          ]
+                        },
+                        1.5
+                      ]
+                    },
+                    2,
+                    3
+                  ]
+                },
+                {
+                  "val": [
+                    "y"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "first": [
+          0,
+          2
+        ],
+        "columns": {
+          "one_to_x": {
+            "kind": "double",
+            "cells": [
+              1.0,
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "x_to_zero": {
+            "kind": "double",
+            "cells": [
+              1.0,
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "one_to_sum": {
+            "kind": "double",
+            "cells": [
+              1.0,
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "y_to_sum": {
+            "kind": "double",
+            "cells": [
+              1.0,
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "sum_to_column_of_zeros": {
+            "kind": "double",
+            "cells": [
+              1.0,
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "sum_to_y": {
+            "kind": "double",
+            "cells": [
+              null,
+              null,
+              4.0,
+              4.0,
+              4.0
+            ]
+          },
+          "one_to_choice": {
+            "kind": "double",
+            "cells": [
+              1.0,
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "choice_to_zero": {
+            "kind": "double",
+            "cells": [
+              1.0,
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "choice_to_y": {
+            "kind": "double",
+            "cells": [
+              null,
+              3.0,
+              2.0,
+              3.0,
+              3.0
+            ]
+          }
+        }
+      }
     }
   ]
 }
