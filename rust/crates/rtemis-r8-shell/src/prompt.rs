@@ -16,7 +16,7 @@ use reedline::{
     default_emacs_keybindings,
 };
 use rtemis_r8::text::escape_controls;
-use rtemis_r8_shell::{HelpPart, HelpText, Highlight, Session, editing};
+use rtemis_r8_shell::{Command, HelpPart, HelpText, Highlight, Session, editing, stopped_text};
 use signal_hook::consts::SIGINT;
 
 use crate::channel::{Channel, Told};
@@ -310,16 +310,16 @@ pub fn enter(
     channel: &mut Channel,
     text: &str,
 ) -> bool {
-    if text.trim() == ":quit" {
+    if Command::of(text) == Some(Command::Quit) {
         return false;
     }
     channel.begin(text);
     match guarded(|| answer(session, system, channel, text)) {
         Ended::Whole(()) => {}
         Ended::Signal(_) => {
-            let told = "The statement was stopped by Ctrl-C and bound no name.";
-            print_message(told);
-            channel.broke(text, "stopped", told, told, None);
+            let told = stopped_text();
+            print_message(&told);
+            channel.broke(text, "stopped", &told, &told, None);
         }
         Ended::Fault(place) => {
             let told = fault_text(&place, true);
@@ -378,25 +378,24 @@ fn painted(help: &HelpText) -> String {
 
 /// Runs `text` as [`enter()`] does, and prints what it gives.
 fn answer(session: &mut Session, system: &mut System, channel: &mut Channel, text: &str) {
-    match text.trim() {
-        command if let Some(topic) = help_topic(command) => match session.help(topic) {
+    // A line that is pasted, or read without the editor.
+    if let Some(command) = text.trim().strip_prefix(';') {
+        return system.run(command);
+    }
+    let command = Command::of(text);
+    if let Some(help) = command.and_then(|c| c.help(session)) {
+        return match help {
             Ok(text) => print_line(painted(&text)),
-            Err(text) => print_message(as_asked(command, text)),
+            Err(text) => print_message(text),
+        };
+    }
+    match command {
+        Some(Command::Values) => print_line(session.values(crate::width()).trim_end()),
+        Some(Command::Log) => print_line(session.log().text().trim_end()),
+        Some(Command::Save(arguments)) => match session.save(arguments, system.commands) {
+            Ok(message) | Err(message) => print_message(message),
         },
-        command if let Some(topic) = help_of_r(command) => {
-            let topic = session.help(topic).map_or("", |_| topic);
-            print_message(format_args!(
-                "The help must be asked for with `?`.\n  Suggestion: ?{topic}"
-            ));
-        }
-        ":values" => print_line(session.values(crate::width()).trim_end()),
-        ":log" => print_line(session.log().text().trim_end()),
-        command if let Some(arguments) = arguments_of(":save", command) => {
-            match session.save(arguments, system.commands) {
-                Ok(message) | Err(message) => print_message(message),
-            }
-        }
-        command if let Some(file) = arguments_of(":run", command) => {
+        Some(Command::Run(file)) => {
             let mut sink = Terminal { bindings: false };
             let ran = session.log().entries().len();
             match within_terminal(|| session.run_file(file, &mut sink)) {
@@ -404,11 +403,6 @@ fn answer(session: &mut Session, system: &mut System, channel: &mut Channel, tex
             }
             channel.gained(session, ran);
         }
-        // A line that is pasted, or read without the editor.
-        command if command.starts_with(';') => system.run(&command[1..]),
-        command if command.starts_with(':') => print_message(format_args!(
-            "`{command}` must be a command of the shell, such as `:help` or `:save`."
-        )),
         _ => {
             let terminal = Terminal { bindings: true };
             let mut sink = Told {
@@ -426,39 +420,6 @@ fn answer(session: &mut Session, system: &mut System, channel: &mut Channel, tex
 /// `"filter" -> "?filter"`: the line of r8 that asks for the help of `topic`.
 fn question(topic: &str) -> String {
     format!("?{topic}")
-}
-
-/// The topic of the command `:help filter`, or `?filter` for short, empty for
-/// `:help` and `?`.
-fn help_topic(command: &str) -> Option<&str> {
-    if let Some(topic) = command.strip_prefix('?') {
-        return Some(topic.trim_start_matches('?').trim());
-    }
-    arguments_of(":help", command)
-}
-
-/// What follows the name `name` in `command`, a command of the prompt; `None` for
-/// another one.
-fn arguments_of<'a>(name: &str, command: &'a str) -> Option<&'a str> {
-    let rest = command.strip_prefix(name)?;
-    (rest.is_empty() || rest.starts_with(char::is_whitespace)).then(|| rest.trim())
-}
-
-/// The refusal `text` of the question `command`, whose suggestion asks by `?` where
-/// the question does.
-fn as_asked(command: &str, text: String) -> String {
-    match command.starts_with('?') {
-        true => text.replace(":help ", "?").replace(":help", "?"),
-        false => text,
-    }
-}
-
-/// The topic of `help(filter)` or `help("filter")`, as R writes them.
-fn help_of_r(text: &str) -> Option<&str> {
-    let topic = text.strip_prefix("help(")?.strip_suffix(')')?;
-    let topic = topic.trim().trim_matches(['"', '`']);
-    let is_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '.' | ':');
-    topic.chars().all(is_name).then_some(topic)
 }
 
 /// Whether `text` is a command of the prompt, or statements that no further line
@@ -569,13 +530,17 @@ fn suggestions(session: &Session, text: &str, cursor: usize) -> Vec<Suggestion> 
 }
 
 /// The functions that the question for help `text` can go on with at the byte
-/// `cursor`, in each form that [`help_topic()`] and [`help_of_r()`] read; `None`
-/// for a text that is no such question.
+/// `cursor`, in each form that [`Command::of()`] reads; `None` for a text that is no
+/// such question.
 fn help_topics(text: &str, cursor: usize) -> Option<Vec<Suggestion>> {
     let (before, after) = text.split_at_checked(cursor)?;
     let question = before.trim_start();
     let of_r = question.strip_prefix("help(");
-    let topic = of_r.or_else(|| help_topic(question))?;
+    let asked = || match Command::of(question) {
+        Some(Command::Help { topic, .. }) => Some(topic),
+        _ => None,
+    };
+    let topic = of_r.or_else(asked)?;
     let topic = topic.trim_start();
     let quote = topic.chars().next().filter(|c| of_r.is_some() && *c == '"');
     let typed = topic.strip_prefix('"').unwrap_or(topic);
@@ -794,16 +759,17 @@ impl Highlighter for Colors {
         let parts = match text.trim() {
             _ if self.1.reads() == Reads::Shell => vec![(Highlight::Plain, text)],
             _ if self.1.reads() == Reads::Help => vec![(Highlight::Word, text)],
-            ":quit" | ":log" | ":values" => vec![(Highlight::Word, text)],
+            command if command.starts_with(';') => vec![(Highlight::Plain, text)],
             command
-                if help_topic(command)
-                    .or(arguments_of(":save", command))
-                    .or(arguments_of(":run", command))
-                    .is_some() =>
+                if let Some(command) = Command::of(command)
+                    && !matches!(command, Command::HelpOfR(_)) =>
             {
-                vec![(Highlight::Word, text)]
+                let part = match command {
+                    Command::Unknown(_) => Highlight::Plain,
+                    _ => Highlight::Word,
+                };
+                vec![(part, text)]
             }
-            command if command.starts_with([':', ';']) => vec![(Highlight::Plain, text)],
             _ => or_else(vec![(Highlight::Plain, text)], || {
                 self.0.highlight(text, Some(cursor))
             }),
@@ -955,45 +921,6 @@ mod tests {
             );
         }
         assert!(session.get("a").is_some());
-    }
-
-    #[test]
-    fn a_question_for_help_is_read_in_the_forms_of_r() {
-        for (text, topic) in [
-            ("help(filter)", Some("filter")),
-            ("help(\"filter\")", Some("filter")),
-            ("help()", Some("")),
-            ("help(a, b)", None),
-            ("help = 1", None),
-        ] {
-            assert_eq!(help_of_r(text), topic, "{text}");
-        }
-        for (text, topic) in [
-            (":help", Some("")),
-            (":help  filter ", Some("filter")),
-            (":helpful", None),
-            ("?", Some("")),
-            ("?filter", Some("filter")),
-            ("? filter", Some("filter")),
-            ("??filter", Some("filter")),
-            ("filter?", None),
-        ] {
-            assert_eq!(help_topic(text), topic, "{text}");
-        }
-    }
-
-    #[test]
-    fn a_question_without_help_is_corrected_in_its_own_form() {
-        for (command, expected) in [
-            ("?fitler", "write `?filter`"),
-            ("?plot", "write `?` for the functions that have one"),
-            (":help fitler", "write `:help filter`"),
-        ] {
-            let topic = help_topic(command).expect(command);
-            let text = Session::new().help(topic).expect_err(command);
-            let text = as_asked(command, text);
-            assert!(text.ends_with(expected), "{text}");
-        }
     }
 
     #[test]

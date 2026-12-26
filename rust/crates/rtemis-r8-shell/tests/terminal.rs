@@ -173,7 +173,7 @@ fn ctrl_c_ends_a_statement_and_no_session() {
     screen.wait_for("sort([\"x\"])");
     std::thread::sleep(Duration::from_millis(300));
     screen.press("\u{3}");
-    screen.wait_for("The statement was stopped by Ctrl-C and bound no name.");
+    screen.wait_for("The statement was stopped. It gave no value, and each name keeps");
     screen.wait_for("r8> ");
     screen.press("pairs\n");
     screen.wait_for("`pairs` must name a value that the session holds.");
