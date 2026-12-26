@@ -5,7 +5,7 @@
 import * as vscode from "vscode";
 import { type Place, SidePage } from "../side.ts";
 import type { Chart } from "./history.ts";
-import type { Act, Format, FromPage, Shown, ToPage } from "./messages.ts";
+import type { Format, FromPage, Shown, ToPage } from "./messages.ts";
 import { Panes } from "./panes.ts";
 
 /** The view's name, and the tab's. */
@@ -26,9 +26,14 @@ export function registerCharts(context: vscode.ExtensionContext): ShowChart {
     page,
     vscode.window.registerWebviewViewProvider(VIEW, page),
     command("r8.showCharts", () => page.open(false)),
-    command("r8.previousChart", () => page.move(-1)),
-    command("r8.nextChart", () => page.move(1)),
+    command("r8.previousChart", () => page.change((panes) => panes.history.move(-1))),
+    command("r8.nextChart", () => page.change((panes) => panes.history.move(1))),
     command("r8.saveChart", () => page.save()),
+    command("r8.splitChartsBelow", () => page.change((panes) => panes.split("below"))),
+    command("r8.splitChartsRight", () => page.change((panes) => panes.split("right"))),
+    command("r8.lockChart", () => page.change((panes) => panes.lock(true))),
+    command("r8.unlockChart", () => page.change((panes) => panes.lock(false))),
+    command("r8.closeChartPane", () => page.change((panes) => panes.close())),
   );
   return (document, from) => page.add({ ...from, document });
 }
@@ -38,6 +43,10 @@ class ChartsPage extends SidePage {
   readonly #panes = new Panes();
   /** The chart that the page draws in each pane. */
   #drawn = new Map<number, Chart | undefined>();
+  /** What the page says over the panes, until the next chart or act of the user. */
+  #note: string | undefined;
+  /** The states of the buttons that the editor holds. */
+  readonly #states = new Map<string, boolean>();
   /** Takes the page's answer to a request to save. */
   #saved: ((answer: FromPage | undefined) => void) | undefined;
 
@@ -47,13 +56,15 @@ class ChartsPage extends SidePage {
   }
 
   async add(chart: Chart): Promise<void> {
-    const isTaken = this.#panes.add(chart) !== undefined;
-    await this.#update(isTaken ? undefined : FULL);
+    this.#note = this.#panes.add(chart) === undefined ? FULL : undefined;
+    await this.#update();
     await this.open(true);
   }
 
-  async move(step: -1 | 1): Promise<void> {
-    this.#panes.history.move(step);
+  /** Changes the panes as the user asked, and shows them. */
+  async change(act: (panes: Panes) => void): Promise<void> {
+    this.#note = undefined;
+    act(this.#panes);
     await this.#update();
   }
 
@@ -108,34 +119,34 @@ class ChartsPage extends SidePage {
     this.#saved?.(undefined);
   }
 
+  /** Takes what the page tells of itself, or what the user did in it. */
   #take(message: Exclude<FromPage, { saved: string } | { fault: string }>): void {
-    if ("ready" in message) {
-      this.#drawn.clear();
-    } else if ("size" in message) {
-      this.#panes.size = message.size;
-    } else {
-      this.#act(message);
+    if ("ready" in message || "size" in message) {
+      if ("size" in message) {
+        this.#panes.size = message.size;
+      } else {
+        this.#drawn.clear();
+      }
+      void this.#update();
+      return;
     }
-    void this.#update();
+    void this.change((panes) => {
+      if ("move" in message) {
+        panes.move(message.move, message.share);
+      } else if ("activate" in message) {
+        panes.activate(message.activate);
+      } else if ("lock" in message) {
+        panes.activate(message.lock);
+        panes.lock(message.isLocked);
+      } else {
+        panes.activate(message.close);
+        panes.close();
+      }
+    });
   }
 
-  #act(act: Act): void {
-    const panes = this.#panes;
-    if ("move" in act) {
-      panes.move(act.move, act.share);
-    } else if ("activate" in act) {
-      panes.activate(act.activate);
-    } else if ("lock" in act) {
-      panes.activate(act.lock);
-      panes.lock(act.isLocked);
-    } else {
-      panes.activate(act.close);
-      panes.close();
-    }
-  }
-
-  /** Gives the page the panes to show with `note` over them, and the buttons their state. */
-  async #update(note?: string): Promise<void> {
+  /** Gives the page the panes to show, and the buttons their state. */
+  async #update(): Promise<void> {
     const { layout, active, all, history } = this.#panes;
     if (this.webview !== undefined) {
       const panes = all.map(({ pane, history: { current, place }, isLocked }): Shown => {
@@ -144,12 +155,23 @@ class ChartsPage extends SidePage {
         return isDrawn ? shown : { ...shown, document: current?.document ?? null };
       });
       this.#drawn = new Map(all.map(({ pane, history: { current } }) => [pane, current]));
-      void this.webview.postMessage({ layout, active, panes, note } satisfies ToPage);
+      void this.webview.postMessage({ layout, active, panes, note: this.#note } satisfies ToPage);
     }
     const { current, hasPrevious, hasNext } = history;
-    const states = { hasChart: current !== undefined, hasPrevious, hasNext };
+    const states = {
+      hasChart: current !== undefined,
+      hasPrevious,
+      hasNext,
+      hasChartPanes: all.length > 1,
+      isChartLocked: this.#panes.isLocked,
+      canSplitChartsBelow: this.#panes.canSplit("below"),
+      canSplitChartsRight: this.#panes.canSplit("right"),
+    };
     for (const [name, state] of Object.entries(states)) {
-      await vscode.commands.executeCommand("setContext", `r8.${name}`, state);
+      if (this.#states.get(name) !== state) {
+        this.#states.set(name, state);
+        await vscode.commands.executeCommand("setContext", `r8.${name}`, state);
+      }
     }
   }
 }

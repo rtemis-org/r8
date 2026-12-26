@@ -158,6 +158,38 @@
         "category": "r8",
         "icon": "$(save)",
         "enablement": "r8.hasChart"
+      },
+      {
+        "command": "r8.splitChartsBelow",
+        "title": "Split Charts Below",
+        "category": "r8",
+        "icon": "$(split-vertical)",
+        "enablement": "r8.canSplitChartsBelow"
+      },
+      {
+        "command": "r8.splitChartsRight",
+        "title": "Split Charts Right",
+        "category": "r8",
+        "icon": "$(split-horizontal)",
+        "enablement": "r8.canSplitChartsRight"
+      },
+      {
+        "command": "r8.lockChart",
+        "title": "Lock Chart",
+        "category": "r8",
+        "enablement": "r8.hasChart && !r8.isChartLocked"
+      },
+      {
+        "command": "r8.unlockChart",
+        "title": "Unlock Chart",
+        "category": "r8",
+        "enablement": "r8.isChartLocked"
+      },
+      {
+        "command": "r8.closeChartPane",
+        "title": "Close Chart Pane",
+        "category": "r8",
+        "enablement": "r8.hasChartPanes"
       }
     ],
     "keybindings": [
@@ -232,9 +264,19 @@
           "group": "navigation@2"
         },
         {
-          "command": "r8.saveChart",
+          "command": "r8.splitChartsBelow",
           "when": "view == r8.charts",
           "group": "navigation@3"
+        },
+        {
+          "command": "r8.splitChartsRight",
+          "when": "view == r8.charts",
+          "group": "navigation@4"
+        },
+        {
+          "command": "r8.saveChart",
+          "when": "view == r8.charts",
+          "group": "navigation@5"
         }
       ],
       "editor/title": [
@@ -249,9 +291,19 @@
           "group": "navigation@2"
         },
         {
-          "command": "r8.saveChart",
+          "command": "r8.splitChartsBelow",
           "when": "activeWebviewPanelId == r8.charts",
           "group": "navigation@3"
+        },
+        {
+          "command": "r8.splitChartsRight",
+          "when": "activeWebviewPanelId == r8.charts",
+          "group": "navigation@4"
+        },
+        {
+          "command": "r8.saveChart",
+          "when": "activeWebviewPanelId == r8.charts",
+          "group": "navigation@5"
         }
       ]
     },
