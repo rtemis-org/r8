@@ -1628,7 +1628,7 @@ mod tests {
         assert_eq!(r.code(), "unpivot_memory");
         assert_eq!(
             r.headline(&RSyntax),
-            "The unpivot could not allocate 4.00 GiB for the rows kept."
+            "`r8unpivot()` ran out of memory: it needed at least 4.00 GiB more."
         );
         assert!(matches!(
             r,

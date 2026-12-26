@@ -46,10 +46,11 @@
 
 use std::borrow::Cow;
 
-use crate::diagnostic::call::call;
+use crate::diagnostic::call::{call, named};
 use crate::diagnostic::{
     Diagnostic, Kind, Object, PairKind, Received, Refusal, Severity, Suggestion,
 };
+use crate::message::pluralize;
 use crate::metadata::ColumnKind;
 use crate::problem::{Lit, Syntax};
 use crate::text::format_size;
@@ -350,8 +351,8 @@ impl MemoryShare {
                 Kind::Cost,
                 Severity::Info,
                 format!(
-                    "`{}` allocates about {}, {}% of the {}.",
-                    s.call(&call(&self.function, &[])),
+                    "{} allocates about {}, {}% of the {}.",
+                    named(&self.function, s),
                     format_size(self.need.total()),
                     self.percent(),
                     self.limit.text(s)
@@ -419,12 +420,15 @@ pub(crate) fn refusal_of(function: &str) -> (&'static str, &'static str) {
 }
 
 /// The memory of the table that a call of `function` makes, which is refused.
+#[doc(hidden)]
 #[derive(Debug)]
-pub(crate) struct CallMemory<'a> {
+pub struct CallMemory<'a> {
     /// The qualified name of the function, `None` for a column made by itself.
     pub function: Option<&'a str>,
     /// The refusal, with the need by part.
     pub memory: &'a MemoryRefusal,
+    /// The rows of the table `x` of the call, `None` where it has none.
+    pub rows: Option<u64>,
 }
 
 impl Refusal for CallMemory<'_> {
@@ -437,8 +441,8 @@ impl Refusal for CallMemory<'_> {
     }
 
     fn headline(&self, s: &dyn Syntax) -> String {
-        self.memory
-            .headline(refusal_of(self.function.unwrap_or_default()).1, s)
+        let subject = refusal_of(self.function.unwrap_or_default()).1;
+        self.memory.headline(subject, self.function, s)
     }
 
     fn expected(&self, s: &dyn Syntax) -> String {
@@ -452,6 +456,12 @@ impl Refusal for CallMemory<'_> {
         }
     }
 
+    fn detail(&self, s: &dyn Syntax) -> Option<String> {
+        let rows = |n| rows_text(n, s);
+        self.memory
+            .detail(|| self.rows.map(rows).unwrap_or_default())
+    }
+
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
         self.memory.suggestion(s).into_iter().collect()
     }
@@ -461,12 +471,32 @@ impl Refusal for CallMemory<'_> {
     }
 }
 
+/// `(rows, syntax) -> line`: the line of a table's rows under the headline of
+/// an allocation that failed ([`MemoryRefusal::detail()`]).
+pub(crate) fn rows_text(rows: u64, s: &dyn Syntax) -> String {
+    format!("  {} has {}.", s.name("x"), pluralize(rows, "row", "rows"))
+}
+
+/// `(rows, x_rows, syntax) -> line`: [`rows_text()`] of a call that counts
+/// the rows of its result.
+pub(crate) fn result_rows_text(rows: u64, x_rows: u64, s: &dyn Syntax) -> String {
+    format!(
+        "  The result has {}, from the {} of {}.",
+        pluralize(rows, "row", "rows"),
+        pluralize(x_rows, "row", "rows"),
+        s.name("x")
+    )
+}
+
 impl MemoryRefusal {
     /// The headline of the refusal of `subject`, such as "The pivot": "The
     /// pivot needs about 60.0 GiB of memory, more than the 13.9 GiB available
     /// at the call."; where the need is above the machine's total, or the
-    /// cgroup's limit, the headline states that total.
-    pub fn headline(&self, subject: &str, s: &dyn Syntax) -> String {
+    /// cgroup's limit, the headline states that total. An allocation that failed
+    /// names the call of `function`, a qualified name: "`r8pivot()` ran out of
+    /// memory: it needed at least 60.0 GiB more.", the bytes beyond those that
+    /// the call held.
+    pub fn headline(&self, subject: &str, function: Option<&str>, s: &dyn Syntax) -> String {
         match self {
             MemoryRefusal::Over { need, limit } => {
                 let n = format_size(need.total());
@@ -499,15 +529,25 @@ impl MemoryRefusal {
                 format_size(need.total()),
                 format_size(ADDRESS_SPACE)
             ),
-            MemoryRefusal::Failed { part, bytes } => format!(
-                "{subject} could not allocate {} for {part}.",
+            MemoryRefusal::Failed { bytes, .. } => format!(
+                "{} ran out of memory: it needed at least {} more.",
+                function.map_or("The call".to_string(), |f| named(f, s)),
                 format_size(*bytes)
             ),
         }
     }
 
+    /// The lines under the headline of an allocation that failed, which
+    /// `counts` gives, such as the rows of the call's table; `None` for a need
+    /// that is refused, whose record states what the call admits and what it
+    /// needs ([`Refusal::detail`]).
+    pub fn detail(&self, counts: impl FnOnce() -> String) -> Option<String> {
+        matches!(self, MemoryRefusal::Failed { .. }).then(counts)
+    }
+
     /// The line Expected: "at most 13.9 GiB, the memory available at the
-    /// call, a reading of the machine's current use".
+    /// call, a reading of the machine's current use"; empty for an allocation
+    /// that failed, whose record has no such line ([`MemoryRefusal::detail()`]).
     pub fn expected(&self, s: &dyn Syntax) -> String {
         match self {
             MemoryRefusal::Over {
@@ -541,9 +581,7 @@ impl MemoryRefusal {
                 "at most {}, the address space of this platform",
                 format_size(ADDRESS_SPACE)
             ),
-            MemoryRefusal::Failed { bytes, .. } => {
-                format!("{} of free memory", format_size(*bytes))
-            }
+            MemoryRefusal::Failed { .. } => String::new(),
         }
     }
 
@@ -567,13 +605,18 @@ impl MemoryRefusal {
 
     /// The suggestion for the refusal: for a need above the limit, the setting that
     /// admits the call; for an allocation that failed, which no setting grants, a
-    /// smaller call or more free memory; none for a need above the address space.
+    /// smaller call, or, outside WebAssembly, whose memory no other program
+    /// holds, more free memory; none for a need above the address space.
     pub fn suggestion(&self, s: &dyn Syntax) -> Option<Suggestion> {
         match self {
             MemoryRefusal::AddressSpace { .. } => None,
-            MemoryRefusal::Failed { .. } => Some(Suggestion::words(
-                "use fewer rows or columns, or close other programs that hold much memory",
-            )),
+            MemoryRefusal::Failed { .. } => {
+                Some(Suggestion::words(if cfg!(target_family = "wasm") {
+                    "use fewer rows or columns"
+                } else {
+                    "use fewer rows or columns, or close other programs that hold much memory"
+                }))
+            }
             MemoryRefusal::Over { .. } if !s.has("R8::setting") => {
                 Some(Suggestion::words(format!(
                     "raise {}, the bytes that the call may take",
@@ -908,6 +951,8 @@ impl Zero for usize {}
 impl Zero for i32 {}
 impl Zero for i64 {}
 impl Zero for f64 {}
+impl Zero for (u64, u32) {}
+impl Zero for (usize, u32) {}
 
 /// A vector of `len` zeros, allocated zeroed (`std::alloc::alloc_zeroed()`),
 /// as `vec![0; len]` allocates it, so that the pages that no one has written
@@ -946,7 +991,7 @@ pub fn try_zeros_with_room<T: Zero>(
     }
     // SAFETY: the global allocator allocated `at` with the layout of
     // `capacity` elements of `T`; each element's bytes are zero, which is a
-    // value of `T` (`Zero`: a type of numbers); and `len` is at most
+    // value of `T` (`Zero`: a number, or a pair of numbers); and `len` is at most
     // `capacity`.
     Ok(unsafe { Vec::from_raw_parts(at, len, capacity) })
 }
@@ -1502,7 +1547,7 @@ mod tests {
             limit: Limit::Read(reading.clone()),
         };
         assert_eq!(
-            r.headline("The pivot", &RSyntax),
+            r.headline("The pivot", None, &RSyntax),
             "The pivot needs about 40.0 GiB of memory, more than the 32.0 GiB of the machine."
         );
         let within = MemoryRefusal::Over {
@@ -1510,7 +1555,7 @@ mod tests {
             limit: Limit::Read(reading),
         };
         assert_eq!(
-            within.headline("The pivot", &RSyntax),
+            within.headline("The pivot", None, &RSyntax),
             "The pivot needs about 20.0 GiB of memory, more than the 14.0 GiB of memory available at the call, a reading of the machine's current use."
         );
         assert_eq!(
@@ -1529,7 +1574,7 @@ mod tests {
             }),
         };
         assert_eq!(
-            cgroup.headline("The join", &RSyntax),
+            cgroup.headline("The join", None, &RSyntax),
             "The join needs about 20.0 GiB of memory, more than the 16.0 GiB to which the cgroup `/slurm/job_1` limits the process."
         );
         let stated = MemoryRefusal::Over {
@@ -1537,7 +1582,7 @@ mod tests {
             limit: Limit::Setting(1000),
         };
         assert_eq!(
-            stated.headline("The pivot", &RSyntax),
+            stated.headline("The pivot", None, &RSyntax),
             "The pivot needs about 1.17 KiB of memory, more than the 1000 B that the setting \"memory_limit\" admits."
         );
         assert_eq!(
@@ -1559,8 +1604,8 @@ mod tests {
             bytes: 4 * GIB,
         };
         assert_eq!(
-            failed.headline("The pivot", &RSyntax),
-            "The pivot could not allocate 4.00 GiB for the placement of the rows."
+            failed.headline("The pivot", Some("R8::pivot"), &RSyntax),
+            "`r8pivot()` ran out of memory: it needed at least 4.00 GiB more."
         );
     }
 

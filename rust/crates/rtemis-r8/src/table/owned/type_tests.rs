@@ -6,9 +6,10 @@ use super::{ColumnNames, ConvertOptions, LogicalColumn, OwnedColumn, Settings, T
 use crate::ir::{ColumnDef, FieldDef, StructDef, TableDef, TypeDef, build};
 use crate::layout::LayoutOptions;
 use crate::memory::MemoryRefusal;
+use crate::message::pluralize;
 use crate::metadata::TableMetadata;
 use crate::name::{Name, QualifiedName};
-use crate::problem::{Neutral, RSyntax};
+use crate::problem::{Neutral, PythonSyntax, RSyntax, Syntax};
 use crate::registry::Registry;
 use crate::rules::fault::ExprPlace;
 use crate::rules::parse::parse;
@@ -302,17 +303,29 @@ fn a_refusal_of_memory_has_the_code_of_its_function() {
         })
         .of_call(function, &x)
     };
-    for (function, code, subject) in [
-        ("R8::join", "join_memory", "The join"),
-        ("R8::set", "set_memory", "The computation"),
-        ("R8::sort", "table_memory", "The result"),
+    for (function, code, call) in [
+        ("R8::join", "join_memory", "join()"),
+        ("R8::set", "set_memory", "set()"),
+        ("R8::sort", "table_memory", "sort()"),
     ] {
         let refused = failed(function);
         assert!(refused.is_out_of_memory());
         assert_eq!(refused.code(), code);
         assert_eq!(refused.diagnostic(&Neutral).code, code);
-        let text = format!("{subject} could not allocate 1.00 TiB for columns.");
-        assert!(refused.to_string().starts_with(&text), "{refused}");
+        let text = format!("`{call}` ran out of memory: it needed at least 1.00 TiB more.");
+        let d = refused.diagnostic(&Neutral);
+        assert_eq!(d.headline, text);
+        let rows = format!("  `x` has {}.", pluralize(x.rows() as u64, "row", "rows"));
+        assert_eq!((d.detail, d.expected, d.received), (Some(rows), None, None));
+    }
+    // A call of the brackets names them in every syntax.
+    let syntaxes: [&dyn Syntax; 3] = [&Neutral, &RSyntax, &PythonSyntax];
+    for s in syntaxes {
+        let headline = failed("base::[").diagnostic(s).headline;
+        assert_eq!(
+            headline,
+            "`[` ran out of memory: it needed at least 1.00 TiB more."
+        );
     }
 }
 

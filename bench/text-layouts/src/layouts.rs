@@ -65,7 +65,7 @@ pub trait Layout: Sized + Sync {
     /// missing cell.
     fn ranks(&self) -> Vec<i32> {
         let present: Vec<&str> = (0..self.len()).filter_map(|i| self.get(i)).collect();
-        let mut ranks = text_ranks(&present).0.into_iter();
+        let mut ranks = text_ranks(&present, "the ranks").expect("memory").0.into_iter();
         (0..self.len())
             .map(|i| match self.get(i) {
                 Some(_) => ranks.next().expect("a rank for each text") as i32,
@@ -161,7 +161,7 @@ fn join_by_texts<'c, L: Layout>(x: &'c L, y: &'c L) -> (Cow<'c, [i32]>, Cow<'c, 
 fn ranks_by_texts<L: Layout>(x: &L) -> Vec<i32> {
     let mut t = Temporary::default();
     let mut codes = x.temporary(&mut t, true);
-    let ranks = text_ranks(&t.texts).0;
+    let ranks = text_ranks(&t.texts, "the ranks").expect("memory").0;
     for c in codes.iter_mut().filter(|c| **c > 0) {
         *c = ranks[*c as usize - 1] as i32;
     }
@@ -886,7 +886,7 @@ impl<const POOL: u8> Layout for Codes<POOL> {
     fn ranks(&self) -> Vec<i32> {
         let texts = &self.pool.texts;
         let texts: Vec<&str> = (0..texts.len()).map(|k| text(texts.at(k))).collect();
-        let (ranks, _) = text_ranks(&texts);
+        let (ranks, _) = text_ranks(&texts, "the ranks").expect("memory");
         self.map(|k| ranks[k] as i32)
     }
 

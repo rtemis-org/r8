@@ -13,7 +13,7 @@ use crate::diagnostic::call::{CallExpr, call, hole, reference};
 use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
 use crate::ir::FieldType;
 use crate::ir::notation::column_notation;
-use crate::memory::{MemoryRefusal, refusal_of};
+use crate::memory::{MemoryRefusal, refusal_of, result_rows_text, rows_text};
 use crate::message::{group_digits, pluralize};
 use crate::metadata::ColumnKind;
 use crate::problem::{Lit, Position, Syntax, ValuesHidden, hides_content};
@@ -375,7 +375,7 @@ impl Refusal for PivotRefusal {
                 format!("{} has {} rows.", s.name("x"), group_digits(*rows))
             }
             PivotRefusal::Memory { memory, .. } | PivotRefusal::GroupingMemory { memory, .. } => {
-                memory.headline("The pivot", s)
+                memory.headline("The pivot", Some("R8::pivot"), s)
             }
         }
     }
@@ -540,6 +540,21 @@ impl Refusal for PivotRefusal {
                 pluralize(*x_rows, "row", "rows"),
                 s.name("x")
             )),
+        }
+    }
+
+    fn detail(&self, s: &dyn Syntax) -> Option<String> {
+        match self {
+            PivotRefusal::Memory {
+                memory,
+                rows,
+                x_rows,
+                ..
+            } => memory.detail(|| result_rows_text(*rows, *x_rows, s)),
+            PivotRefusal::GroupingMemory { memory, x_rows } => {
+                memory.detail(|| rows_text(*x_rows, s))
+            }
+            _ => None,
         }
     }
 
