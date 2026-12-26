@@ -27,7 +27,7 @@
 18	host:r/src:wording
 18	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-25: the command r8 lint and its warnings
 1	host:rust/crates/rtemis-r8-shell/src:raises  # raised 2026-12-25: the language server
-911	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-26: the chart in the browser and in a page
+913	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-26: the text in the place of a chart that no script draws, and an element's ID
 0	host:rust/crates/rtemis-r8-web/src:codes
 0	host:rust/crates/rtemis-r8-web/src:descriptions
 0	host:rust/crates/rtemis-r8-web/src:raises
@@ -139,6 +139,7 @@
 141	rust/crates/rtemis-r8-shell/src/help.rs  # raised 2026-12-26: the chart in the browser and in a page
 1	rust/crates/rtemis-r8-shell/src/interrupt.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 1	rust/crates/rtemis-r8-shell/src/kernel/cells.rs  # raised 2026-12-26: the kernel for Jupyter that `r8 kernel` starts
+2	rust/crates/rtemis-r8-shell/src/kernel/charts.rs  # raised 2026-12-26: the text in the place of a chart that no script draws, and an element's ID
 13	rust/crates/rtemis-r8-shell/src/kernel/connection.rs  # raised 2026-12-25: the refusals of a Jupyter kernel's connection and messages
 1	rust/crates/rtemis-r8-shell/src/kernel/front.rs  # raised 2026-12-26: the kernel for Jupyter that `r8 kernel` starts
 2	rust/crates/rtemis-r8-shell/src/kernel/help.rs  # raised 2026-12-26: `r8 kernel install`, and completions and help in a notebook

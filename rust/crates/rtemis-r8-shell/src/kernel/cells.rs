@@ -7,6 +7,7 @@ use rtemis_r8_lang::SourceSpan;
 use rtemis_r8_shell::{Command, Session, Sink, Value, fault_text, message_text, stopped_text};
 use serde_json::{Value as Json, json};
 
+use super::charts::Charts;
 use super::front::{Asked, Front};
 use super::help;
 use crate::interrupt::{self, Ended, guarded, or_else};
@@ -14,11 +15,12 @@ use crate::interrupt::{self, Ended, guarded, or_else};
 /// The characters of a line of `:values`.
 const WIDTH: usize = 80;
 
-/// The session of the kernel, and the number of its last cell.
+/// The session of the kernel, the number of its last cell, and its charts.
 #[derive(Default)]
 pub struct Cells {
     session: Session,
     count: u64,
+    charts: Charts,
 }
 
 /// Why a cell failed: a name, as of a class of errors, and the message.
@@ -35,6 +37,7 @@ impl Cells {
     /// `(front, asked) -> (reply, is_last)`: runs a cell, whose outputs `front` gets, and
     /// gives its reply, and whether the cells after it are left out.
     pub fn run(&mut self, front: &Front, asked: &Asked) -> (Json, bool) {
+        self.charts.begin(&asked.request.metadata);
         if asked.is_left_out {
             // With a number, a front end would show the cell as one that ran.
             return (json!({"status": "aborted"}), false);
@@ -50,6 +53,7 @@ impl Cells {
             count: self.count,
             is_silent,
             plots: self.session.plots(),
+            charts: &mut self.charts,
         };
         outputs.publish(
             "execute_input",
@@ -136,6 +140,7 @@ struct Outputs<'a> {
     is_silent: bool,
     /// Whether the head of a table holds a plot of each column.
     plots: bool,
+    charts: &'a mut Charts,
 }
 
 impl Outputs<'_> {
@@ -155,10 +160,18 @@ impl Outputs<'_> {
 /// The line of a binding is the prompt's alone.
 impl Sink for Outputs<'_> {
     fn value(&mut self, value: &Value, _: SourceSpan) {
-        let mut data = json!({"text/plain": value.text()});
-        if let Value::Table(t) = value {
-            data["text/html"] = json!(t.notebook_html(&R8Syntax, self.plots));
+        // A chart that no front end shows would keep the script of the next one.
+        if self.is_silent {
+            return;
         }
+        let data = match value {
+            Value::Table(t) => json!({
+                "text/plain": value.text(),
+                "text/html": t.notebook_html(&R8Syntax, self.plots),
+            }),
+            Value::Chart(chart) => self.charts.data(chart, &self.asked.request.metadata),
+            _ => json!({"text/plain": value.text()}),
+        };
         self.publish(
             "execute_result",
             json!({"data": data, "metadata": {}, "execution_count": self.count}),

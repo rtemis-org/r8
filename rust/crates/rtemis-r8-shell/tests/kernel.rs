@@ -193,7 +193,17 @@ impl Kernel {
     }
 
     fn cell(&mut self, code: &str) -> Json {
-        self.ask("execute_request", json!({"code": code}))
+        self.cell_with(code, &json!({}))
+    }
+
+    /// Sends a cell with the metadata of its front end, and gives its ID.
+    fn cell_with(&mut self, code: &str, metadata: &Json) -> Json {
+        let content = json!({"code": code});
+        let mut frames = self.writer.frames(&[], "execute_request", &content, None);
+        frames[4] = metadata.to_string().into_bytes();
+        frames[1] = Key::new(KEY).expect("a key").sign(&frames[2..]);
+        self.shell.send(&frames);
+        serde_json::from_slice::<Json>(&frames[2]).expect("a header")["msg_id"].clone()
     }
 
     /// The outputs of the request `id`, from `busy` to `idle`, each with its kind.
@@ -363,6 +373,55 @@ fn a_table_has_plots_after_the_command() {
     assert!(html(&mut kernel).contains('█'));
     kernel.run(":distributions off");
     assert!(!html(&mut kernel).contains('█'));
+}
+
+/// JupyterLab names a cell that runs, and those that the user deleted: the script of the
+/// charts is in one output that the notebook still has.
+#[test]
+fn a_chart_is_drawn_by_one_script_of_the_notebook() {
+    let mut kernel = Kernel::new("chart");
+    let csv = "age,crp,site\n41,1.5,</script>\n52,8,b\n";
+    std::fs::write(kernel.folder.join("labs.csv"), csv).expect("a file");
+    kernel.run("labs = read_table(\"labs.csv\")");
+    let chart = "labs |> draw_scatter(age, crp, group = site)";
+    let mut ids = Vec::new();
+    let mut has_script = |code: &str, metadata: Json| -> Vec<bool> {
+        let id = kernel.cell_with(code, &metadata);
+        let outputs = kernel.outputs(&id);
+        kernel.shell.message();
+        let charts = outputs.iter().filter(|(kind, _)| kind == "execute_result");
+        let charts = charts.map(|(_, content)| {
+            let data = &content["data"];
+            assert_eq!(data["text/plain"], "scatter of crp by age, 2 points");
+            let document = &data["application/vnd.r8.chart+json"];
+            assert_eq!(document["type"], "scatter");
+            assert_eq!(
+                document["data"]["levels"]["site"],
+                json!(["</script>", "b"])
+            );
+            let html = data["text/html"].as_str().expect("HTML");
+            assert!(!html.contains("</script>\""), "{html}");
+            let (_, id) = html.split_once("id=\"").expect("an ID");
+            ids.push(id.split('"').next().map(str::to_string));
+            html.contains("DecompressionStream")
+        });
+        charts.collect()
+    };
+    let twice = format!("{chart}\n{chart}");
+    assert_eq!(has_script(&twice, json!({"cellId": "a"})), [true, false]);
+    assert_eq!(has_script(chart, json!({"cellId": "b"})), [false]);
+    assert_eq!(has_script(chart, json!({"cellId": "a"})), [true]);
+    let deleted = json!({"cellId": "b", "deletedCells": ["c", "a"]});
+    assert_eq!(has_script(chart, deleted), [true]);
+    // The cell gives another output, so that its script goes.
+    assert!(has_script("cutoff = 9", json!({"cellId": "b"})).is_empty());
+    assert_eq!(has_script(chart, json!({})), [true]);
+    // Quarto names no cell, and keeps every output.
+    assert_eq!(has_script(chart, json!({})), [false]);
+    let count = ids.len();
+    ids.sort();
+    ids.dedup();
+    assert_eq!((count, ids.len()), (7, 7));
 }
 
 #[test]

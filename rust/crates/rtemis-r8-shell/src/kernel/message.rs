@@ -38,7 +38,7 @@ impl Key {
     }
 
     /// The signature of `parts` in hexadecimal digits.
-    fn sign(&self, parts: &[Vec<u8>]) -> Vec<u8> {
+    pub fn sign(&self, parts: &[Vec<u8>]) -> Vec<u8> {
         let signature = self.over(parts).finalize().into_bytes();
         let digits = signature.iter().flat_map(|b| [b >> 4, b & 15]);
         digits.map(|d| b"0123456789abcdef"[d as usize]).collect()
@@ -64,6 +64,8 @@ pub struct Request {
     pub route: Vec<Vec<u8>>,
     pub kind: String,
     pub content: Json,
+    /// What a front end adds to a request, such as the cell of a notebook.
+    pub metadata: Json,
     /// The header, which each message that this one causes repeats.
     pub header: Json,
 }
@@ -106,6 +108,7 @@ impl Request {
                 .ok_or(Refusal::Content)?
                 .to_string(),
             content: object(3)?,
+            metadata: serde_json::from_slice(&signed[2]).unwrap_or_default(),
             header,
         })
     }
@@ -121,12 +124,9 @@ pub struct Writer {
 
 impl Writer {
     pub fn new(key: Key) -> Writer {
-        // The standard library seeds each state at random. The ID tells kernels apart and
-        // keeps no secret.
-        let part = || RandomState::new().build_hasher().finish();
         Writer {
             key,
-            session: format!("{:016x}{:016x}", part(), part()),
+            session: random_id(),
             written: AtomicU64::new(0),
         }
     }
@@ -158,6 +158,13 @@ impl Writer {
         frames.extend(parts);
         frames
     }
+}
+
+/// An ID that tells kernels apart, and keeps no secret.
+pub fn random_id() -> String {
+    // The standard library seeds each state at random.
+    let part = || RandomState::new().build_hasher().finish();
+    format!("{:016x}{:016x}", part(), part())
 }
 
 /// The time `since` 1970 in UTC, as ISO 8601 writes it: `2026-12-25T23:31:07.250000Z`.
@@ -207,7 +214,7 @@ mod tests {
             (&read.route[..], &*read.kind),
             (&route[..], "execute_request")
         );
-        assert_eq!(read.content, content);
+        assert_eq!((&read.content, &read.metadata), (&content, &json!({})));
         assert_eq!(serde_json::from_slice::<Json>(&frames[4]).unwrap(), parent);
         let next = Request::read(writer.frames(&[], "status", &content, None), &key());
         let next = next.expect("a request");
