@@ -14,6 +14,8 @@ export type Question = {
   columns: Range;
   decimals: (Decimals | null)[];
   count_missing: boolean;
+  /** Whether r8 plots the distribution of each whole column. */
+  distributions: boolean;
 };
 
 export type Column = {
@@ -28,6 +30,8 @@ export type Column = {
   /** What its type is, by which the type has its color: `type_number`. */
   role: string;
   decimals?: Decimals;
+  /** The plot of the distribution of the whole column: two lines of block characters. */
+  plot?: [string, string];
   /** The column's cells stay in r8. */
   sensitive?: boolean;
   /** The cells as r8 prints them, and `null` for a missing one. */
@@ -100,6 +104,8 @@ export type Arranged = Arrangement & {
 
 export type ToPage =
   | { show: Shown }
+  /** Whether the headers show the distribution of each column. */
+  | { distributions: boolean }
   | { note: string }
   | { page: Page | null; id: number }
   | { arranged: Arranged }

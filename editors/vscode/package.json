@@ -329,6 +329,11 @@
           "type": "boolean",
           "default": true,
           "description": "Show the result of each statement beside it once it has run."
+        },
+        "r8.showDistributions": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show a small plot of each column's distribution in the header of a table's tab."
         }
       }
     },

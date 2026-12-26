@@ -140,12 +140,15 @@ class Tables implements vscode.Disposable {
     });
     const tab: Tab = { panel, terminal, shown };
     this.#tabs.add(tab);
+    let setting: vscode.Disposable | undefined;
     panel.onDidDispose(() => {
+      setting?.dispose();
       this.#tabs.delete(tab);
       this.#release(terminal, tab.shown.output);
     });
     panel.webview.onDidReceiveMessage(async (message: FromPage) => {
       if ("ready" in message) {
+        setting ??= followSetting(panel.webview);
         void panel.webview.postMessage({ show: tab.shown } satisfies ToPage);
         return;
       }
@@ -166,6 +169,22 @@ class Tables implements vscode.Disposable {
     void tab.panel.webview.postMessage({ show: shown } satisfies ToPage);
     this.#release(tab.terminal, output);
   }
+}
+
+/** Tells `page` whether the headers show the distribution of each column, by the setting, and
+ * again after each change of the setting. */
+export function followSetting(page: vscode.Webview): vscode.Disposable {
+  const setting = "showDistributions";
+  const tell = () => {
+    const distributions = vscode.workspace.getConfiguration("r8").get(setting, false);
+    void page.postMessage({ distributions } satisfies ToPage);
+  };
+  tell();
+  return vscode.workspace.onDidChangeConfiguration((e) => {
+    if (e.affectsConfiguration(`r8.${setting}`)) {
+      tell();
+    }
+  });
 }
 
 /** Asks r8, by `ask`, for what the page of the table `output` asks for by `message`, and gives
@@ -267,6 +286,8 @@ body:not(.refused) > #refusal, .refused > :not(#refusal), .empty > #band { displ
 .cell > div { overflow: hidden; text-overflow: ellipsis; }
 .number { text-align: right; }
 .name { font-weight: bold; }
+/* The blocks of the two lines overlap, so the element is translucent and its color is not. */
+.plot { position: absolute; bottom: 4px; left: 1ch; right: 1ch; line-height: 1; white-space: pre; opacity: 0.7; }
 .muted, .row-number { color: color-mix(in srgb, var(--vscode-editor-foreground) 70%, transparent); }
 .row-number { padding-right: 1ch; height: 100%; text-align: right; background: var(--vscode-editor-background); }
 .corner { height: 100%; }

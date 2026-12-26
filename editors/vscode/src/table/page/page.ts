@@ -20,11 +20,14 @@ const [space, sight, sample] = [element("space"), element("sight"), element("sam
 const [WIDEST, FIRST, BESIDE] = [60, 14, 2];
 /** The cells of the columns of a page at most of which r8 counts the missing ones. */
 const COUNTED = 1_000_000_000;
-/** The lines of a column's header. */
-const HEADER_LINES = 3;
+/** The lines of a column's header, the height of its plot in lines, whose own two are lower, and
+ * the characters of a plot. */
+const [HEADER_LINES, PLOT_LINES, PLOT_WIDTH] = [3, 1.75, 16];
 
 let shown: Shown | undefined;
 let hasStyles = false;
+/** Whether the headers show the distributions. */
+let hasPlots = false;
 /** The rows shown, and those of the whole table. */
 let rows = 0;
 let total = 0;
@@ -33,15 +36,17 @@ let columns = 0;
 let first = 1;
 let tiles = new Tiles();
 let widths = new Widths(0, 0);
-/** The columns whose cells gave their widths, and those whose missing cells were asked for. */
+/** The columns whose cells gave their widths, and those whose missing cells and whose plots were
+ * asked for. */
 let measured = new Set<number>();
 let counted = new Set<number>();
+let plotted = new Set<number>();
 /** The cell with the focus. */
 let chosen = { row: 0, column: 0 };
 const [down, across] = [new Way(), new Way()];
 
 /** The question that r8 has not answered. A new table takes no answer to an earlier one. */
-let waiting: { id: number; counts: boolean } | undefined;
+let waiting: { id: number; ofHeader: boolean } | undefined;
 let id = 0;
 /** Whether r8 answered the last question. */
 let isAnswered = true;
@@ -63,7 +68,7 @@ let unit = { width: 8, height: 22 };
 let isAsked = false;
 
 const numbers = () => (String(first + total).length + 2) * unit.width;
-const header = () => HEADER_LINES * unit.height;
+const header = () => Math.round((HEADER_LINES + (hasPlots ? PLOT_LINES : 0)) * unit.height);
 const start = (column: number) => widths.start(column) * unit.width;
 const width = (column: number) => widths.width(column) * unit.width;
 
@@ -93,6 +98,7 @@ function show(next: Shown): void {
   tiles = new Tiles();
   measured = new Set();
   counted = new Set();
+  plotted = new Set();
   waiting = undefined;
   isAnswered = true;
   const last = (wanted ?? arranged).of;
@@ -115,15 +121,21 @@ function show(next: Shown): void {
 }
 
 function askFirst(): void {
-  ask({ rows: [0, TILE.rows], columns: [0, TILE.columns] }, false);
+  ask({ rows: [0, TILE.rows], columns: [0, TILE.columns] });
 }
 
-function ask(part: { rows: [number, number]; columns: [number, number] }, counts: boolean): void {
+/** Asks r8 for a part of the table, or `ofHeader`, for the missing cells of its columns and for
+ * their plots. */
+function ask(
+  part: { rows: [number, number]; columns: [number, number] },
+  ofHeader: { missing: boolean; plots: boolean } | undefined = undefined,
+): void {
   if (shown !== undefined) {
     id += 1;
-    waiting = { id, counts };
+    waiting = { id, ofHeader: ofHeader !== undefined };
     const decimals = tiles.decimals(part.columns);
-    const question = { ...part, output: shown.output, decimals, count_missing: counts };
+    const [count_missing, distributions] = [ofHeader?.missing ?? false, ofHeader?.plots ?? false];
+    const question = { ...part, output: shown.output, decimals, count_missing, distributions };
     editor.postMessage({ ask: question, id });
   }
 }
@@ -224,15 +236,16 @@ function sort(column: number, adds: boolean): void {
 }
 
 function take(page: Page | null): void {
-  const counts = waiting?.counts === true;
+  const isOfHeader = waiting?.ofHeader === true;
   waiting = undefined;
   isAnswered = page !== null;
   if (page === null) {
     note.textContent = "r8 gives no more of this table: its session has ended, or it let the table go.";
     return;
   }
-  if (counts) {
+  if (isOfHeader) {
     tiles.count(page);
+    fit(page);
   } else if (page.request !== arranged.request) {
     // The rows changed meanwhile. Those of a later arrangement come once r8 told of it.
     isAnswered = (page.request ?? 0) <= (arranged.request ?? 0) || wanted === undefined;
@@ -263,7 +276,8 @@ function take(page: Page | null): void {
 function fit(page: Page): void {
   const given = page.page.map((column, i) => {
     const at = page.first_column + i;
-    const width = Math.min(widest(column), WIDEST) + BESIDE;
+    const plot = tiles.plot(at)?.join("") ? PLOT_WIDTH : 0;
+    const width = Math.max(Math.min(widest(column), WIDEST), plot) + BESIDE;
     const last = measured.has(at) ? widths.width(at) : 0;
     measured.add(at);
     return Math.max(width, last);
@@ -322,25 +336,31 @@ function paint(): void {
     const some: [number, number] = [inRows[0], Math.max(inRows[1], 1)];
     const next = columns === 0 ? undefined : tiles.next(some, inColumns);
     if (next !== undefined) {
-      ask(next, false);
+      ask(next);
     } else {
-      askCounts(inColumns);
+      askHeaders(inColumns);
     }
   }
 }
 
-/** Asks for the missing cells of the columns in sight, once for each column. */
-function askCounts(inSight: [number, number]): void {
-  if (total * TILE.columns > COUNTED && total * columns > COUNTED) {
-    return;
-  }
-  for (let i = inSight[0]; i < inSight[1]; i++) {
-    if (!counted.has(i) && tiles.missing(i) === undefined) {
-      const from = i - (i % TILE.columns);
-      for (let c = from; c < from + TILE.columns; c++) {
-        counted.add(c);
+/** Asks for the missing cells and the plots of the columns in sight, once for each column. A plot
+ * reads some of the rows alone, so that no table is too large for it. */
+function askHeaders([from, to]: [number, number]): void {
+  const counts = total * TILE.columns <= COUNTED || total * columns <= COUNTED;
+  for (let i = from; i < to; i++) {
+    const missing = counts && !counted.has(i) && tiles.missing(i) === undefined;
+    const plots = hasPlots && !plotted.has(i);
+    if (missing || plots) {
+      const start = i - (i % TILE.columns);
+      for (let c = start; c < start + TILE.columns; c++) {
+        if (missing) {
+          counted.add(c);
+        }
+        if (plots) {
+          plotted.add(c);
+        }
       }
-      ask({ rows: [0, 0], columns: [from, from + TILE.columns] }, true);
+      ask({ rows: [0, 0], columns: [start, start + TILE.columns] }, { missing, plots });
       return;
     }
   }
@@ -386,6 +406,14 @@ function headerLine(row: number, [from, to]: [number, number]): HTMLElement {
           return part;
         }),
       );
+      const plot = hasPlots ? tiles.plot(i) : undefined;
+      if (plot !== undefined) {
+        const part = document.createElement("div");
+        [part.className, part.textContent] = ["plot", plot.join("\n")];
+        part.title = "The distribution of the whole column, also while a filter is on.";
+        part.setAttribute("aria-hidden", "true");
+        at.append(part);
+      }
     }
     made.append(at);
   }
@@ -542,6 +570,10 @@ window.addEventListener("focus", () => {
 window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
   if ("show" in data) {
     show(data.show);
+  } else if ("distributions" in data) {
+    // The plots that r8 gave stay, so that none is asked for again.
+    hasPlots = data.distributions;
+    draw();
   } else if ("note" in data) {
     tellLines(note, data.note);
   } else if ("arranged" in data) {
