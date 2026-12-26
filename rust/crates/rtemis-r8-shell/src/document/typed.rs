@@ -215,7 +215,8 @@ fn array_asked(of: &Json) -> ArrayAsked {
             "factor" => ColumnKind::Factor {
                 ordered: is("is_ordered"),
             },
-            _ => unreachable!("a kind that the script checked"),
+            // The script refuses any other kind.
+            _ => unreachable!(),
         },
         rows: number(&of["rows"]),
         values: range(&of["values"]),
