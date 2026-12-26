@@ -86,7 +86,7 @@ impl Arrangement {
         if calls.is_empty() || !is_whole || !matches!(statement.kind(), StatementKind::Value(_)) {
             return None;
         }
-        let made = format(&format!("{text} |> {}", calls.join(" |> "))).ok()?;
+        let made = format(&[&[text.to_string()], &calls[..]].concat().join(" |> ")).ok()?;
         Some(made.trim_end().to_string())
     }
 
