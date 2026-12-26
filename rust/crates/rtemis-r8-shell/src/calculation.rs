@@ -59,7 +59,7 @@ pub(crate) fn calculate(
     let mut names = Vec::new();
     bare_names(e, &mut names);
     if let Some((name, at)) = names.iter().find(|(n, _)| session.get(n).is_none()) {
-        return Err(refuse::unknown_name(name, *at, true, session.names()));
+        return Err(refuse::unknown_name(name, *at, true, session));
     }
     let is_unknown = |(n, _): &(String, SourceSpan)| matches!(session.get(n), Some(Value::Unknown));
     if names.iter().any(is_unknown) {

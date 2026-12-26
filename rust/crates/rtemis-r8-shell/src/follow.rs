@@ -30,7 +30,7 @@ impl Session {
     /// A session without values that follows a text ([`Session::follow()`]) and reads
     /// no file and no directory.
     pub fn following() -> Session {
-        let mut session = Session::new();
+        let mut session = Session::of_file();
         session.follows = true;
         session
     }

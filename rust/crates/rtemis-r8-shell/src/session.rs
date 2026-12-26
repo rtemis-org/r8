@@ -6,7 +6,7 @@ use std::sync::Arc;
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
 use rtemis_r8::ir::{Logic, RuleDef};
-use rtemis_r8::name::{is_identifier, is_one_edit, nearest};
+use rtemis_r8::name::{is_identifier, is_one_edit};
 use rtemis_r8::problem::{R8Syntax, Syntax};
 use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::{ExprPlace, SessionValue, SessionValues, from_parsed};
@@ -79,6 +79,8 @@ pub struct Session {
     pub(crate) declarations: Arc<Snapshot>,
     /// Whether the session follows a text without running it ([`Session::follow()`]).
     pub(crate) follows: bool,
+    /// Whether every value comes from the lines of one file, as messages then say.
+    pub(crate) is_of_file: bool,
 }
 
 impl Default for Session {
@@ -97,6 +99,16 @@ impl Session {
             commented: Vec::new(),
             declarations: Registry::new().snapshot(),
             follows: false,
+            is_of_file: false,
+        }
+    }
+
+    /// A session that holds no value and runs the text of one file. Its messages name
+    /// the file where those of [`Session::new()`] name the session.
+    pub fn of_file() -> Session {
+        Session {
+            is_of_file: true,
+            ..Session::new()
         }
     }
 
@@ -188,8 +200,10 @@ impl Session {
         match read {
             Err(f) if f.code == "session_value_unknown" => {
                 let other = names.into_iter().find(|n| self.get(n).is_none());
-                let near = other.and_then(|n| nearest(n, self.names()));
-                Err(Refusal::from(f).renamed(near.map(|n| ["@", n].concat())))
+                match other {
+                    Some(n) => Err(refuse::unknown_value(&["@", n].concat(), f.at, true, self)),
+                    None => Err(f.into()),
+                }
             }
             _ if (names.iter()).any(|n| matches!(self.get(n), Some(Value::Unknown))) => {
                 Err(Refusal::NotKnown)
@@ -274,7 +288,7 @@ impl Session {
             if !marked {
                 run.reads.push(name.clone());
             }
-            return held.ok_or_else(|| refuse::unknown_name(name, e.span(), marked, self.names()));
+            return held.ok_or_else(|| refuse::unknown_name(name, e.span(), marked, self));
         }
         // No value that a session holds has members.
         if let ParsedExprKind::Path(names) = e.kind() {
@@ -283,7 +297,7 @@ impl Session {
                 &names.join("."),
                 e.span(),
                 false,
-                self.names(),
+                self,
             ));
         }
         calculate(e, self, run.text, kept).map(Value::Constant)

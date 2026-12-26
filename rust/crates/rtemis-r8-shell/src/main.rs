@@ -192,7 +192,11 @@ fn main() -> ExitCode {
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
     // A signal ends the statement that runs, which removes its unfinished file.
     listen(&[SIGINT, SIGTERM]);
-    match guarded(|| run(&mut Session::new(), text, false)) {
+    let mut session = match arguments.is_empty() {
+        true => Session::new(),
+        false => Session::of_file(),
+    };
+    match guarded(|| run(&mut session, text, false)) {
         Ended::Whole(true) => ExitCode::SUCCESS,
         Ended::Whole(false) => ExitCode::FAILURE,
         Ended::Signal(signal) => ExitCode::from(128 + signal as u8),

@@ -23,6 +23,7 @@ use crate::{Output, Session, Transcript, message_text};
 /// `followed` counts them.
 fn replayed(text: &str, session: &mut Session, followed: &mut usize) -> String {
     let mut follow = Session::following();
+    follow.is_of_file = false;
     let mut refused = String::new();
     let start = text.find("r8> ").expect("a line of the prompt");
     let mut out = text[..start].to_string();

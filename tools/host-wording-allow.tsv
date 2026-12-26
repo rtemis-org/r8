@@ -27,7 +27,7 @@
 18	host:r/src:wording
 11	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 1	host:rust/crates/rtemis-r8-shell/src:raises  # raised 2026-12-25: the language server
-462	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-25: completion, hover, and the help of a call
+463	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-25: an unknown name in a file
 0	list:python/tests/conditions-without-code.tsv
 0	list:r/tests/testthat/conditions-without-code.tsv  # raised 2026-12-22: The write of one row and one column, the singular of a sentence listed; its code comes with the other messages of files
 1	python/src/lib.rs
@@ -134,7 +134,7 @@
 2	rust/crates/rtemis-r8-shell/src/methods.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 4	rust/crates/rtemis-r8-shell/src/output.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 17	rust/crates/rtemis-r8-shell/src/prompt.rs  # raised 2026-12-25: the command :run
-125	rust/crates/rtemis-r8-shell/src/refusal.rs  # raised 2026-12-25: the facts of set()
+126	rust/crates/rtemis-r8-shell/src/refusal.rs  # raised 2026-12-25: an unknown name in a file
 53	rust/crates/rtemis-r8-shell/src/script.rs  # raised 2026-12-25: a name that a script cannot read
 2	rust/crates/rtemis-r8-shell/src/select.rs  # raised 2026-12-25: each() in select() and drop(), its help and its completion
 1	rust/crates/rtemis-r8-shell/src/server/fixes.rs  # raised 2026-12-25: the title of a quick fix

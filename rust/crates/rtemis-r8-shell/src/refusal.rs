@@ -9,7 +9,7 @@ use rtemis_r8::rules::fault::{self, code, phrase_of as phrase};
 use rtemis_r8::rules::{Fault, ParseFault, Part, Phrase, Shape, Undefined};
 use rtemis_r8_lang::{Correction, SourceSpan, corrected, marked, refusal};
 
-use crate::session::{Failure, SYNTAX};
+use crate::session::{Failure, SYNTAX, Session};
 
 /// The refusal of a part of a statement.
 #[derive(Debug)]
@@ -124,18 +124,9 @@ fn hinted(mut refusal: Refusal, hint: impl Into<Phrase>) -> Refusal {
     refusal
 }
 
-/// A name that the session, which holds `names`, lacks. The suggestion of a
+/// A name that `session` holds no value of. The suggestion of a
 /// near name takes the mark `@` where `marked`.
-pub(crate) fn unknown_name<'a>(
-    name: &str,
-    at: SourceSpan,
-    marked: bool,
-    names: impl IntoIterator<Item = &'a str>,
-) -> Refusal {
-    let near = nearest(name, names).map(|n| match marked {
-        true => ["@", n].concat(),
-        false => n.to_string(),
-    });
+pub(crate) fn unknown_name(name: &str, at: SourceSpan, marked: bool, session: &Session) -> Refusal {
     // Python's constants, which are names in r8.
     if let Some(ours) = match name {
         "True" | "T" => Some("true"),
@@ -152,12 +143,34 @@ pub(crate) fn unknown_name<'a>(
         );
         return refusal.renamed(Some(ours.to_string()));
     }
+    unknown_value(name, at, marked, session)
+}
+
+/// A name that `session` holds no value of, as `written` in the text, with its mark
+/// `@` or without. The suggestion of a near name takes the mark where `marked`.
+pub(crate) fn unknown_value(
+    written: &str,
+    at: SourceSpan,
+    marked: bool,
+    session: &Session,
+) -> Refusal {
+    let name = written.trim_start_matches('@');
+    let near = nearest(name, session.names()).map(|n| match marked {
+        true => ["@", n].concat(),
+        false => n.to_string(),
+    });
     let refusal = must(
         "session_value_unknown",
         at,
-        Part::Name(name.to_string()),
+        match written == name {
+            true => Part::Name(name.to_string()),
+            false => code(written),
+        },
         "must name",
-        "a value that the session holds",
+        match session.is_of_file {
+            true => "a value that the file defines above this line",
+            false => "a value that the session holds",
+        },
     );
     match near {
         Some(near) => hinted(refusal, write(&near)).renamed(Some(near)),

@@ -198,12 +198,7 @@ impl Session {
         };
         if self.get(chain.value).is_none() {
             let place = at(chain.start, chain.value.len());
-            return Some(refuse::unknown_name(
-                chain.value,
-                place,
-                false,
-                self.names(),
-            ));
+            return Some(refuse::unknown_name(chain.value, place, false, self));
         }
         let calls: Option<Vec<_>> = chain.calls.iter().map(|c| self.piped(c)).collect();
         let correction = calls.and_then(|calls| {
