@@ -190,6 +190,14 @@ r8> labs |> filter(missing > 10)
     labs |> filter(missing > 10)
                    ^^^^^^^^^^^^
   Suggestion: `is_missing()` tests a missing cell
+r8> labs |> select(each(starts_with = ""))
+`each(starts_with = "")` does not fit the table's columns. [selection_problems]
+    labs |> select(each(starts_with = ""))
+                   ^^^^^^^^^^^^^^^^^^^^^^
+  `each(starts_with = "")` [each_pattern]
+    to select columns whatever their names, leave out `starts_with`
+    Expected: at least one character
+    Received: ""
 r8> labs |> select(each(base_type = "double"))
 <raven table> 8 rows × 1 column
 ┌───┬───────────┐
