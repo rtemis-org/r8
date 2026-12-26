@@ -459,3 +459,28 @@ fn a_table_has_plots_after_the_command() {
     run(&mut host, ":distributions off");
     assert_eq!(plot(&run(&mut host, "labs")[0], 1), Json::Null);
 }
+
+/// Enter runs a complete text, and starts a line in any other.
+#[test]
+fn a_text_is_complete_where_no_line_continues_it() {
+    let host = Host::default();
+    let of = |text: &str| read(&host.is_complete(text))["is_complete"] == json!(true);
+    for text in [
+        "",
+        "a = 1",
+        "labs |> filter(crp > 1)",
+        ":values",
+        "?filter",
+        "a = )",
+    ] {
+        assert!(of(text), "{text}");
+    }
+    for text in [
+        "labs |> filter(",
+        "a =",
+        "labs |>",
+        "filter(labs,\n  crp > 1",
+    ] {
+        assert!(!of(text), "{text}");
+    }
+}

@@ -5,6 +5,7 @@ import type {
   ColumnsDocument,
   CompletionsDocument,
   EndedDocument,
+  IsCompleteDocument,
   OutputDocument,
   Place,
   Range,
@@ -31,8 +32,11 @@ type Statement = {
 /** The removal of a name whose latest value is lost. */
 type Removal = { removed: string };
 
+/** The removal of a file, which a statement before it can have read. */
+type FileRemoval = { removedFile: string };
+
 /** What made the session, in its order. */
-type Step = File | Statement | Removal;
+type Step = File | Statement | Removal | FileRemoval;
 
 type Reply = Exclude<Answer, { document: string }>;
 type Take = (document: OutputDocument) => void;
@@ -152,6 +156,17 @@ export class Session {
     });
   }
 
+  /**
+   * Removes a file, which frees its memory in r8. The tables that were read from it stay. The
+   * page keeps the content of a file that it added, which a restart reads again.
+   */
+  removeFile(name: string): Promise<void> {
+    return this.#queued(async () => {
+      await this.#asked({ ask: "remove", name });
+      this.#journal.push({ removedFile: name });
+    });
+  }
+
   /** The files of the session, those that statements wrote among them. */
   files(): Promise<StoredFile[]> {
     return this.#queued(async () => (await this.#asked({ ask: "files" })) as StoredFile[]);
@@ -203,6 +218,17 @@ export class Session {
   /** The function in whose parentheses a place stands, and its arguments. */
   callHelp(text: string, at: Place): Promise<CallHelpDocument> {
     return this.#queued(() => this.#document("call_help", text, at.line, at.character));
+  }
+
+  /**
+   * Whether `text` runs as it stands: `false` where a further line continues it, as within an
+   * open bracket. A command and a text with a mistake are complete. The answer waits for the
+   * statements that run.
+   */
+  isComplete(text: string): Promise<boolean> {
+    return this.#queued(async () => {
+      return (await this.#document<IsCompleteDocument>("is_complete", text)).is_complete;
+    });
   }
 
   values(): Promise<ValuesDocument> {
@@ -352,6 +378,10 @@ export class Session {
     }
     if ("removed" in step) {
       const reply = await this.#ask({ ask: "call", name: "remove", text: step.removed });
+      return "lost" in reply ? "lost" : "done";
+    }
+    if ("removedFile" in step) {
+      const reply = await this.#ask({ ask: "remove", name: step.removedFile });
       return "lost" in reply ? "lost" : "done";
     }
     let state = "failed";

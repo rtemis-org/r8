@@ -1,9 +1,10 @@
 /* The style of the elements of view.ts. A page states its colors by `--r8-muted`, `--r8-line`,
-   `--r8-error`, `--r8-accent`, and `--r8-background`. */
+   `--r8-error`, `--r8-accent`, and `--r8-background`, and its font by `--r8-font`, whose characters
+   have one width, and `--r8-font-size`. */
 .r8-lines,
 .r8-header,
 .r8-table {
-  font: 13px/1.5 ui-monospace, monospace;
+  font: var(--r8-font-size, 13px) / 1.5 var(--r8-font, ui-monospace, monospace);
 }
 .r8-lines {
   margin: 0.3rem 0;

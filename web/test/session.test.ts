@@ -121,6 +121,8 @@ for (const name of names) {
             complete: await r8.session.complete("labs |> filt", at),
             call: await r8.session.callHelp("labs |> filter(", { line: 0, character: 15 }),
             columns: await r8.session.columns("labs", 1, 5),
+            whole: await r8.session.isComplete("labs"),
+            open: await r8.session.isComplete("labs |> filter("),
           };
         });
         assert.equal(got.log?.kind, "log");
@@ -128,6 +130,7 @@ for (const name of names) {
         assert.ok(got.complete.completions.some((c) => c.text.startsWith("filter")));
         assert.equal(got.call.function, "filter");
         assert.deepEqual([got.columns.count, got.columns.columns[0]?.name], [2, "crp"]);
+        assert.deepEqual([got.whole, got.open], [true, false]);
       });
 
       test("a statement that ends r8 leaves every name, output, and file as it was", async () => {
@@ -205,7 +208,7 @@ for (const name of names) {
           const given = await r8.run('read_table("n.csv")');
           const table = given.find((d) => d.kind === "table");
           const drawn = table && drawDocument(table, { turn: (...of) => session.page(...of) });
-          if (!drawn) return [];
+          if (!drawn) return null;
           document.body.append(drawn);
           const first = () => {
             const row = [...(drawn.querySelector("tbody tr")?.children ?? [])];
@@ -220,9 +223,13 @@ for (const name of names) {
             firsts.push(first());
           }
           drawn.remove();
-          return firsts;
+          await r8.run('read_table("n.csv") |> filter(n < 3)');
+          const small = r8.given.find((d) => d.kind === "table");
+          const whole = small && drawDocument(small, { turn: (...of) => session.page(...of) });
+          return { firsts, buttons: whole?.querySelectorAll("button").length };
         });
-        assert.deepEqual(got, [["1", "1"], ["51", "51"], ["101", "101"], ["51", "51"]]);
+        assert.deepEqual(got?.firsts, [["1", "1"], ["51", "51"], ["101", "101"], ["51", "51"]]);
+        assert.equal(got?.buttons, 0);
       });
 
       test("a table has plots after the command, which a restart keeps", async () => {
@@ -245,6 +252,28 @@ for (const name of names) {
         assert.equal(got.before, undefined);
         assert.match(got.on?.[1] ?? "", /█/);
         assert.deepEqual(got.after, got.on);
+      });
+
+      test("a removed file leaves its table, which a restart reads again", async () => {
+        await open(page, served.address, "/lost.js");
+        const got = await page.evaluate(async () => {
+          const { session } = r8;
+          await session.addFile("labs.csv", new Blob(["crp\n1\n2\n"]));
+          await r8.run('labs = read_table("labs.csv")');
+          await session.removeFile("labs.csv");
+          const state = async () => {
+            const files = (await session.files()).map((f) => f.name);
+            return [files, (await session.values()).values.map((v) => v.name)];
+          };
+          const before = await state();
+          await r8.run("x = 1 # lost");
+          const again = await session.removeFile("labs.csv").then(() => "removed", () => "refused");
+          return { before, after: await state(), again, dropped: r8.dropped };
+        });
+        assert.deepEqual(got.before, [[], ["labs"]]);
+        assert.deepEqual(got.after, got.before);
+        assert.equal(got.again, "refused");
+        assert.deepEqual(got.dropped, [[]]);
       });
 
       test("a stop ends the statement, and the session goes on", async () => {
