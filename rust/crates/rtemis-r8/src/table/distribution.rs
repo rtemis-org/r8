@@ -105,8 +105,15 @@ impl ColumnDistribution {
     }
 }
 
-/// The most bins.
+/// The most bins of a column of many values.
 const MOST_BINS: usize = 20;
+
+/// The most bins of `n` values: twice the square root of `n`, between 5 and
+/// [`MOST_BINS`], so that a column of few values has bins that hold several of them.
+/// From 100 values on, it is [`MOST_BINS`].
+fn most_bins(n: usize) -> usize {
+    (n.saturating_mul(4)).isqrt().clamp(5, MOST_BINS)
+}
 
 const SECOND: i64 = 1_000_000;
 const MINUTE: i64 = 60 * SECOND;
@@ -374,22 +381,22 @@ impl Width {
     }
 
     /// The edges of the bins that hold `lo` to `hi`, `None` where they are more
-    /// than [`MOST_BINS`] bins, or where two edges are one double.
-    fn edges(self, lo: f64, hi: f64) -> Option<Vec<Edge>> {
+    /// than `most` bins, or where two edges are one double.
+    fn edges(self, lo: f64, hi: f64, most: usize) -> Option<Vec<Edge>> {
         let width = self.edge(1).value;
         // The halves keep the difference of two numbers near the largest double finite.
-        if width == 0.0 || (hi / 2.0 - lo / 2.0) / width > MOST_BINS as f64 {
+        if width == 0.0 || (hi / 2.0 - lo / 2.0) / width > most as f64 {
             return None;
         }
         let (first, last) = (self.below(lo), self.below(hi));
         let edges: Vec<Edge> = (first..=last + 1).map(|k| self.edge(k)).collect();
         let is_distinct = edges.is_sorted_by(|a, b| a.value < b.value);
-        (edges.len() <= MOST_BINS + 1 && is_distinct).then_some(edges)
+        (edges.len() <= most + 1 && is_distinct).then_some(edges)
     }
 }
 
 /// The bins of numbers: the smallest width of 1, 2, or 5 times a power of ten that
-/// gives at most [`MOST_BINS`] bins, with edges at its multiples. Bins of whole
+/// gives at most [`most_bins()`] bins, with edges at its multiples. Bins of whole
 /// numbers are at least 1 wide.
 fn number_bins(values: &[f64], is_whole: bool) -> Counted {
     let Some((lo, hi)) = range(values) else {
@@ -403,15 +410,13 @@ fn number_bins(values: &[f64], is_whole: bool) -> Counted {
         return counted(vec![edge.clone(), edge], vec![label], values);
     }
     let least = if is_whole { 0 } else { -324 };
+    let most = most_bins(values.len());
     // A power of ten below the width that divides the range into the most bins.
-    let start = (hi / MOST_BINS as f64 - lo / MOST_BINS as f64)
-        .log10()
-        .floor()
-        - 1.0;
+    let start = (hi / most as f64 - lo / most as f64).log10().floor() - 1.0;
     let start = (start as i32).max(least);
     let edges = (start..)
         .flat_map(|exponent| [1, 2, 5].map(|digit| Width { digit, exponent }))
-        .find_map(|width| width.edges(lo, hi))
+        .find_map(|width| width.edges(lo, hi, most))
         .expect("a width as large as the range gives two bins at most");
     let labels = (edges.iter().zip(&edges[1..]))
         .map(|(a, b)| match is_whole {
@@ -536,18 +541,19 @@ fn instant(micros: i64) -> String {
 }
 
 /// The bins of dates, in days, or of date-times, in microseconds, by the smallest
-/// width of the calendar that gives at most [`MOST_BINS`] bins.
+/// width of the calendar that gives at most [`most_bins()`] bins.
 fn calendar_bins(values: &[f64], is_days: bool) -> Counted {
     let Some((lo, hi)) = range(values) else {
         return (Classes::Bins(Vec::new()), Vec::new());
     };
     let unit = if is_days { DAY } else { 1 };
     let (lo, hi) = (lo as i64 * unit, hi as i64 * unit);
+    let most = most_bins(values.len()) as i64;
     let (step, first, last) = steps()
         .filter(|step| !is_days || !matches!(step, Step::Micros(width) if *width < DAY))
         .map(|step| (step, step.below(lo), step.below(hi)))
-        .find(|(_, first, last)| last - first < MOST_BINS as i64)
-        .expect("the widest step holds every year in 20 bins");
+        .find(|(_, first, last)| last - first < most)
+        .expect("the widest step holds every year in 2 bins");
     let at: Vec<i64> = (first..=last + 1).map(|k| step.edge(k)).collect();
     let labels = (at.iter().zip(&at[1..]))
         .map(|(a, b)| step.label(*a, *b))

@@ -6,9 +6,7 @@ use rtemis_r8::problem::R8Syntax;
 use rtemis_r8::table::owned::PageOptions;
 use rtemis_r8::text::{HtmlStyle, Theme};
 use rtemis_r8_lang::SourceSpan;
-use rtemis_r8_shell::{
-    Command, Session, Sink, Value, at_terminal_text, fault_text, message_text, stopped_text,
-};
+use rtemis_r8_shell::{Command, Session, Sink, Value, fault_text, message_text, stopped_text};
 use serde_json::{Value as Json, json};
 
 use super::front::{Asked, Front};
@@ -99,7 +97,6 @@ fn cell(session: &mut Session, code: &str, outputs: &mut Outputs) -> Result<(), 
         outputs.stream("stdout", &help.to_string());
         return Ok(());
     }
-    let alone = |name| Err(at_terminal_text(name, "in a notebook"));
     let done = match command {
         Command::Values => {
             outputs.stream("stdout", &session.values(WIDTH));
@@ -111,8 +108,7 @@ fn cell(session: &mut Session, code: &str, outputs: &mut Outputs) -> Result<(), 
         }
         Command::Save(arguments) => session.save(arguments, 0),
         Command::Run(file) => session.run_file(file, outputs),
-        Command::Distributions(_) => alone(":distributions"),
-        _ => alone(":quit"),
+        other => Err(other.at_terminal_text("in a notebook")),
     };
     outputs.stream("stderr", &done.map_err(refused)?);
     Ok(())

@@ -179,7 +179,7 @@ fn refused_again(typed: &str, at: SourceSpan, hint: &str, session: &Session) -> 
             session.help(topic).expect(piece);
             continue;
         }
-        if [":values", ":quit"].contains(&piece) {
+        if [":values", ":quit"].contains(&piece) || piece.starts_with(":view ") {
             continue;
         }
         // The mark of an argument that a name gives is under its value.

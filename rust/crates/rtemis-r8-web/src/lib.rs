@@ -16,7 +16,7 @@ use rtemis_r8_shell::document::{
     message_json, offset, page_json, values_json,
 };
 use rtemis_r8_shell::{
-    Command, HelpText, Session, Sink, Table, Value, at_terminal_text, call_fault_text, stopped_text,
+    Command, HelpText, Session, Sink, Table, Value, call_fault_text, stopped_text,
 };
 
 use guard::{Ended, guarded};
@@ -101,16 +101,12 @@ impl Host {
     /// `command -> document`: the answer to a command. A page saves and opens files by its
     /// own controls, and ends with its tab.
     fn command(&self, command: Command) -> String {
-        answered(|| match command {
-            Command::Values => values_json(&self.session, WIDTH),
-            Command::Log => log_json(&self.session),
-            Command::Save(_) => at_terminal(":save"),
-            Command::Run(_) => at_terminal(":run"),
-            Command::Distributions(_) => at_terminal(":distributions"),
-            Command::Quit => at_terminal(":quit"),
-            _ => {
-                let help = command.help(&self.session);
-                help_or_message(help.unwrap_or_else(|| self.session.help("")))
+        answered(|| match (command.help(&self.session), command) {
+            (Some(help), _) => help_or_message(help),
+            (None, Command::Values) => values_json(&self.session, WIDTH),
+            (None, Command::Log) => log_json(&self.session),
+            (None, other) => {
+                message_json(&other.at_terminal_text("on a web page"), Severity::Error)
             }
         })
     }
@@ -189,11 +185,6 @@ fn help_or_message(help: Result<HelpText, String>) -> String {
         Ok(help) => help_json(&help),
         Err(message) => message_json(&message, Severity::Error),
     }
-}
-
-/// The message for the command `name`, which r8 at a terminal alone carries out.
-fn at_terminal(name: &str) -> String {
-    message_json(&at_terminal_text(name, "on a web page"), Severity::Error)
 }
 
 fn options() -> PageOptions {

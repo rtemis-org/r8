@@ -294,6 +294,14 @@ fn a_command_runs_as_a_cell() {
             ":quit",
             "`:quit` must be run in r8 at a terminal, not in a notebook.",
         ),
+        (
+            ":distributions on",
+            "`:distributions` must be run in r8 at a terminal, not in a notebook.",
+        ),
+        (
+            ":view a",
+            "`:view` must be run in a terminal of VS Code, not in a notebook.",
+        ),
         (":valus", "r8 has no command `:valus`."),
     ] {
         let (outputs, reply) = kernel.run(code);

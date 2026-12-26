@@ -7,6 +7,7 @@
 //! two variables there is no thread and no message.
 
 use std::io::{self, BufReader, Read, Write};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::{Receiver, SyncSender, channel, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
@@ -14,9 +15,12 @@ use std::time::Duration;
 
 use lsp_server::{Message, Notification, Request, Response};
 use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::layout::Decimals;
 use rtemis_r8::message::cut_text;
+use rtemis_r8::problem::R8Syntax;
+use rtemis_r8::table::owned::PageOptions;
 use rtemis_r8_lang::{SourceSpan, parse};
-use rtemis_r8_shell::{Entry, Failure, Session, Sink, Value, document, message_text};
+use rtemis_r8_shell::{Entry, Failure, Session, Sink, Table, Value, document, message_text};
 use serde_json::{Value as Json, json};
 
 use crate::Terminal;
@@ -33,6 +37,8 @@ const WIDEST: usize = 80;
 const LAST_WAIT: Duration = Duration::from_secs(1);
 /// The columns of a table that one answer holds at most.
 const MOST_COLUMNS: usize = 500;
+/// The rows and the columns of a page of a table at most.
+const LARGEST_PAGE: (usize, usize) = (200, 50);
 /// How often, and how many times, an r8 whose editor has closed the connection asks for it
 /// again while no statement runs. A window that is loaded again takes a few seconds.
 const AGAIN: (Duration, usize) = (Duration::from_secs(1), 30);
@@ -53,9 +59,29 @@ pub struct Channel {
     held: Held,
 }
 
-/// The session after the last input that ended, with the number of that input. Its tables
-/// are shared with the prompt's session.
-type Held = Arc<Mutex<(usize, Session)>>;
+/// What the thread that answers reads.
+type Held = Arc<Mutex<Holding>>;
+
+/// The session after the last input that ended, with the number of that input, and the
+/// tables that the editor shows. Each shares its columns with the prompt's session.
+#[derive(Default)]
+struct Holding {
+    input: usize,
+    session: Session,
+    /// The tables of the editor's tabs, each with its number `output`.
+    views: Vec<(usize, Table)>,
+    /// The number of the last one, from 1.
+    last: usize,
+}
+
+impl Holding {
+    /// Keeps `table` for a tab of the editor, and gives its number.
+    fn keep(&mut self, table: Table) -> usize {
+        self.last += 1;
+        self.views.push((self.last, table));
+        self.last
+    }
+}
 
 impl Channel {
     /// The channel to the editor that the environment names. Both variables leave the
@@ -131,9 +157,26 @@ impl Channel {
     pub fn end(&mut self, session: &Session) {
         let input = self.input;
         if self.queue.is_some() {
-            *held(&self.held) = (input, session.clone());
+            let mut held = held(&self.held);
+            (held.input, held.session) = (input, session.clone());
         }
         self.send("r8/ready", || json!({"input": input}));
+    }
+
+    /// Whether an editor takes the messages.
+    pub fn is_open(&self) -> bool {
+        self.queue.is_some()
+    }
+
+    /// Asks the editor to show `table`, which `text` gave, in a tab. The message holds the
+    /// number by which the tab asks for its cells, and none of them.
+    pub fn view(&mut self, text: &str, table: Table) {
+        let output = held(&self.held).keep(table);
+        let input = self.input;
+        self.send(
+            "r8/view",
+            || json!({"input": input, "output": output, "text": text}),
+        );
     }
 
     /// Waits for the last messages, for [`LAST_WAIT`] at most.
@@ -334,31 +377,94 @@ fn answer_to(editor: &Editor, held: &Held) {
                 break;
             }
         }
+        // The tabs of a window that is gone went with it.
+        self::held(held).views.clear();
         std::thread::sleep(AGAIN.0);
     }
 }
 
-/// The answer to a question, or `null` to one that this r8 does not know.
+/// The answer to a question, or `null` to one that this r8 does not know, and to one at
+/// which r8 has a fault.
 fn answer(asked: &Request, held: &Held) -> Option<Json> {
-    let (input, session) = self::held(held).clone();
+    let of = &asked.params;
+    let number = |name: &str| of[name].as_u64().unwrap_or_default() as usize;
     match &*asked.method {
         "r8/values" => {
+            let (input, session) = last(held);
             let mut of = document::values(&session, WIDEST);
             of["input"] = json!(input);
             Some(of)
         }
         "r8/columns" => {
-            let from = asked.params["from"].as_u64().unwrap_or_default() as usize;
-            let name = asked.params["name"].as_str()?;
-            let mut of = document::columns(&session, name, from, MOST_COLUMNS);
+            let (input, session) = last(held);
+            let name = of["name"].as_str()?;
+            let mut of = document::columns(&session, name, number("from"), MOST_COLUMNS);
             of["input"] = json!(input);
             Some(of)
+        }
+        // The table that a name holds, for a tab of its own; no number for another value.
+        "r8/open" => {
+            let mut held = self::held(held);
+            let table = match held.session.get(of["name"].as_str()?) {
+                Some(Value::Table(table)) => Some(table.clone()),
+                _ => None,
+            };
+            let output = table.map(|t| held.keep(t));
+            Some(json!({"input": held.input, "output": output}))
+        }
+        "r8/close" => {
+            let output = number("output");
+            self::held(held).views.retain(|(n, _)| *n != output);
+            Some(json!({"output": output}))
+        }
+        "r8/page" => {
+            let output = number("output");
+            // No statement waits for the page.
+            let table = {
+                let held = self::held(held);
+                let view = held.views.iter().find(|(n, _)| *n == output);
+                view.map(|(_, table)| table.clone())
+            };
+            page(&table?, output, of)
         }
         _ => None,
     }
 }
 
-fn held(held: &Held) -> MutexGuard<'_, (usize, Session)> {
+/// The page of `table` that the editor asks for by `of`: `rows` and `columns`, each a first
+/// position and one after the last, at most [`LARGEST_PAGE`]; `decimals`, those that an
+/// earlier page gave each of these columns, or `null`; and whether to `count_missing`.
+/// A cell of a table leaves r8 here alone, and none of a sensitive column does.
+fn page(table: &Table, output: usize, of: &Json) -> Option<Json> {
+    let range = |name: &str, most: usize| {
+        let [from, to] = [0, 1].map(|i| of[name][i].as_u64().unwrap_or_default() as usize);
+        from..to.clamp(from, from.saturating_add(most))
+    };
+    let decimals = |d: &Json| match d.as_str() {
+        Some("each") => Some(Decimals::Each),
+        _ => Some(Decimals::Same(d.as_u64()?.try_into().ok()?)),
+    };
+    let given = of["decimals"].as_array();
+    let given = given.map(|d| d.iter().map(decimals).collect());
+    let options = PageOptions::default()
+        .syntax(&R8Syntax)
+        .base(1)
+        .exact(true)
+        .decimals(given.unwrap_or_default())
+        .count_missing(of["count_missing"] == true);
+    let (rows, columns) = LARGEST_PAGE;
+    let (rows, columns) = (range("rows", rows), range("columns", columns));
+    let page = catch_unwind(AssertUnwindSafe(|| table.page(rows, columns, &options)));
+    Some(document::page(output, &page.ok()?))
+}
+
+/// The session after the last input that ended, and the number of that input.
+fn last(held: &Held) -> (usize, Session) {
+    let held = self::held(held);
+    (held.input, held.session.clone())
+}
+
+fn held(held: &Held) -> MutexGuard<'_, Holding> {
     held.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -413,7 +519,7 @@ mod tests {
     use rtemis_r8::metadata::TableMetadata;
     use rtemis_r8::name::{Name, QualifiedName};
     use rtemis_r8::registry::Registry;
-    use rtemis_r8::table::owned::{ConvertOptions, FactorColumn, OwnedColumn, Settings, Table};
+    use rtemis_r8::table::owned::{ConvertOptions, FactorColumn, OwnedColumn, Settings};
 
     use super::*;
     use crate::prompt::enter;
@@ -753,6 +859,71 @@ mod tests {
         assert_eq!(doses["columns"][0]["unit"], "mg");
         let all = json!([values, doses, arms]).to_string();
         assert!(!all.contains("7007") && !all.contains("placebo"), "{all}");
+    }
+
+    /// A page holds the cells that the editor asks for, of a table that a tab shows.
+    #[test]
+    fn a_page_alone_holds_cells_and_none_of_a_sensitive_column() {
+        let mut editor = Editor::new("channel-view");
+        let mut told = editor.connection();
+        let mut stream = editor.connected(true);
+        let doses = editor.folder.join("doses.r8d");
+        sensitive().write_file(&doses, false).expect("a file");
+        let file = editor.folder.join("labs.csv");
+        let row = |i: u32| format!("p{i},{}", f64::from(i) + 0.25);
+        let rows: Vec<String> = (0..300).map(row).collect();
+        std::fs::write(&file, format!("id,crp\n{}\n", rows.join("\n"))).expect("a file");
+        editor.enter(&format!("labs = read_table(\"{}\")", file.display()));
+        editor.enter(&format!("doses = read(\"{}\")", doses.display()));
+        for input in [":view labs |> filter(crp > 200)", ":view lab", ":view 1"] {
+            editor.enter(input);
+        }
+        let mut views = Vec::new();
+        while let (method, of) = next(&mut told)
+            && of["input"] != 5
+        {
+            assert!(!of.to_string().contains("p250"), "{of}");
+            views.extend((method == "r8/view").then_some(of));
+        }
+        let text = "labs |> filter(crp > 200)";
+        let view = json!({"input": 3, "output": 1, "text": text});
+        assert_eq!(views, [view]);
+
+        let asked = json!({"output": 1, "rows": [0, 1000], "columns": [0, 90]});
+        let page = ask(&mut stream, "r8/page", asked);
+        assert_eq!((&page["rows"], &page["output"]), (&json!(100), &json!(1)));
+        assert_eq!(page["page"][0]["cells"][0], "p200");
+        assert_eq!(page["page"][1]["decimals"], 1);
+        // The name's own table, whose page has 200 rows and keeps the decimals it is given.
+        let open = ask(&mut stream, "r8/open", json!({"name": "labs"}));
+        assert_eq!(open, json!({"input": 5, "output": 2}));
+        let decimals = json!([null, 3]);
+        let asked = json!({
+            "output": 2, "rows": [50, 1000], "columns": [0, 2], "decimals": decimals,
+            "count_missing": true,
+        });
+        let page = ask(&mut stream, "r8/page", asked);
+        assert_eq!(page["page"][1]["cells"][0], "50.250");
+        assert_eq!(page["page"][1]["cells"].as_array().map(Vec::len), Some(200));
+        assert_eq!(page["page"][1]["missing"], 0);
+
+        let open = ask(&mut stream, "r8/open", json!({"name": "doses"}));
+        let asked = json!({"output": open["output"], "rows": [0, 1], "columns": [0, 1]});
+        let page = ask(&mut stream, "r8/page", asked);
+        assert_eq!(page["page"][0]["sensitive"], true);
+        assert!(!page.to_string().contains("7007"), "{page}");
+
+        // A tab that closes lets its table go, and another name opens none.
+        ask(&mut stream, "r8/close", json!({"output": 1}));
+        let gone = ask(&mut stream, "r8/page", json!({"output": 1, "rows": [0, 1]}));
+        assert_eq!(gone, Json::Null);
+        let none = ask(&mut stream, "r8/open", json!({"name": "lab"}));
+        assert_eq!(none["output"], Json::Null);
+        assert_eq!(held(&editor.channel.held).views.len(), 2);
+        // The tabs of a window that is loaded again are gone.
+        close(stream);
+        editor.connected(true);
+        assert!(held(&editor.channel.held).views.is_empty());
     }
 
     /// A window that is loaded again closes the connection and listens at the address again.

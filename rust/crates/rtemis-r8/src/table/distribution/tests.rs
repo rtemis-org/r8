@@ -24,6 +24,11 @@ fn of_kind(column: &OwnedColumn) -> Distribution {
     of(ty, column)
 }
 
+/// A hundred of each of `x`, which take the most bins that a column has.
+fn hundreds<T: Copy>(x: Vec<T>) -> Vec<T> {
+    x.repeat(100)
+}
+
 fn doubles(x: Vec<f64>) -> Distribution {
     of_kind(&OwnedColumn::Double(ArcSlice::from(x)))
 }
@@ -98,9 +103,9 @@ fn a_cell_that_equals_an_edge_is_in_the_bin_that_begins_there() {
     let x: Vec<f64> = (0..=19)
         .map(|k| format!("{k}e-1").parse().unwrap())
         .collect();
-    let d = doubles(x);
+    let d = doubles(hundreds(x));
     assert_eq!(bins(&d).len(), 20);
-    assert!(bins(&d).iter().all(|b| b.1 == 1), "{d:?}");
+    assert!(bins(&d).iter().all(|b| b.1 == 100), "{d:?}");
     assert_eq!(bins(&d)[3].0, "0.3 to <0.4");
     for b in edges(&d) {
         assert_eq!(b.lower.text.parse::<f64>().unwrap(), b.lower.value);
@@ -111,11 +116,32 @@ fn a_cell_that_equals_an_edge_is_in_the_bin_that_begins_there() {
 #[test]
 fn the_width_is_the_smallest_that_gives_at_most_20_bins() {
     // 0 to 100 takes 21 bins of 5, and 11 of 10.
-    assert_eq!(labels(&doubles(vec![0.0, 100.0])).len(), 11);
-    assert_eq!(labels(&doubles(vec![0.0, 99.0])).len(), 20);
-    let d = doubles(vec![-3.0, 4.0]);
+    let of = |x| labels(&doubles(hundreds(x))).len();
+    assert_eq!(of(vec![0.0, 100.0]), 11);
+    assert_eq!(of(vec![0.0, 99.0]), 20);
+    let d = doubles(hundreds(vec![-3.0, 4.0]));
     assert_eq!(labels(&d)[0], "-3 to <-2.5");
     assert_eq!(labels(&d).len(), 15);
+}
+
+#[test]
+fn few_values_have_few_bins() {
+    let most = [0, 1, 6, 9, 16, 99, 100, usize::MAX].map(most_bins);
+    assert_eq!(most, [5, 5, 5, 6, 8, 19, 20, 20]);
+    // Missing, NaN, and infinite cells are no values of a bin.
+    let mut x = vec![1.0, 2.0, 3.0, 9.0];
+    x.extend([na(), f64::NAN, f64::INFINITY].repeat(100));
+    let five = ["0 to <2", "2 to <4", "4 to <6", "6 to <8", "8 to <10"];
+    assert_eq!(labels(&doubles(x)), five);
+    // Whole numbers keep whole widths.
+    let d = integers(vec![1, 2, 3, 9]);
+    assert_eq!(
+        labels(&d),
+        ["0 to 1", "2 to 3", "4 to 5", "6 to 7", "8 to 9"]
+    );
+    let days = ["2026-01-01", "2026-01-31"].map(date_of);
+    let d = of_kind(&OwnedColumn::Date(ArcSlice::from(days.to_vec())));
+    assert_eq!(labels(&d).len(), 5);
 }
 
 #[test]
@@ -162,12 +188,12 @@ fn one_value_has_one_bin() {
 fn a_bin_of_integers_names_the_values_that_it_holds() {
     let d = integers(vec![1, 3, 3, 4]);
     assert_eq!(bins(&d), [("1", 1), ("2", 0), ("3", 2), ("4", 1)]);
-    let d = integers(vec![20, 24, 25, 79]);
+    let d = integers(hundreds(vec![20, 24, 25, 79]));
     assert_eq!(labels(&d).len(), 12);
-    assert_eq!(bins(&d)[..2], [("20 to 24", 2), ("25 to 29", 1)]);
+    assert_eq!(bins(&d)[..2], [("20 to 24", 200), ("25 to 29", 100)]);
     let d = integers(vec![-i32::MAX, i32::MAX]);
     assert_eq!(bins(&d).iter().map(|b| b.1).sum::<u64>(), 2);
-    assert_eq!(labels(&integers(vec![-7, 40]))[0], "-10 to -6");
+    assert_eq!(labels(&integers(hundreds(vec![-7, 40])))[0], "-10 to -6");
 }
 
 #[test]
@@ -191,15 +217,15 @@ fn an_edge_s_text_is_its_exact_decimal() {
 fn dates_have_bins_of_the_calendar() {
     let dates = |x: &[&str]| {
         let x: Vec<i32> = x.iter().map(|x| date_of(x)).collect();
-        of_kind(&OwnedColumn::Date(ArcSlice::from(x)))
+        of_kind(&OwnedColumn::Date(ArcSlice::from(hundreds(x))))
     };
     let d = dates(&["2024-02-28", "2024-03-01"]);
     assert_eq!(labels(&d), ["2024-02-28", "2024-02-29", "2024-03-01"]);
     // 2026-01-12 is a Monday.
     let d = dates(&["2026-01-12", "2026-01-18", "2026-01-19", "2026-03-20"]);
-    assert_eq!(bins(&d)[0], ("2026-01-12 to 2026-01-18", 2));
+    assert_eq!(bins(&d)[0], ("2026-01-12 to 2026-01-18", 200));
     let d = dates(&["2025-12-31", "2026-01-01", "2026-08-15"]);
-    assert_eq!(bins(&d)[..2], [("2025-12", 1), ("2026-01", 1)]);
+    assert_eq!(bins(&d)[..2], [("2025-12", 100), ("2026-01", 100)]);
     let d = dates(&["2023-05-01", "2026-01-01"]);
     assert_eq!(labels(&d)[..2], ["2023-Q2", "2023-Q3"]);
     let d = dates(&["1931-05-01", "2026-01-01"]);
@@ -217,12 +243,12 @@ fn dates_have_bins_of_the_calendar() {
 fn date_times_are_read_on_the_clock_of_their_zone() {
     let x = vec![at("2026-01-12T00:30"), at("2026-01-12T22:30"), i64::MIN];
     let column = |zone: Option<&str>| {
-        let x = ArcSlice::from(x.clone());
+        let x = ArcSlice::from(hundreds(x.clone()));
         OwnedColumn::DateTime(DateTimeColumn::new(x, zone.map(Into::into)).unwrap())
     };
     let d = of_kind(&column(Some("Asia/Tokyo")));
     assert_eq!(labels(&d)[0], "2026-01-12 08:00 to <10:00");
-    assert_eq!(all(&d).missing, 1);
+    assert_eq!(all(&d).missing, 100);
     let ty = FieldType::Posixct {
         zone: None,
         round_to_microsecond: false,
@@ -238,7 +264,7 @@ fn date_times_are_read_on_the_clock_of_their_zone() {
 
 #[test]
 fn civil_date_times_have_bins_down_to_a_microsecond() {
-    let civil = |x: Vec<i64>| of_kind(&OwnedColumn::CivilDatetime(ArcSlice::from(x)));
+    let civil = |x: Vec<i64>| of_kind(&OwnedColumn::CivilDatetime(ArcSlice::from(hundreds(x))));
     let start = at("2026-01-12T06:00");
     let d = civil(vec![start, start + 2]);
     assert_eq!(
@@ -249,6 +275,8 @@ fn civil_date_times_have_bins_down_to_a_microsecond() {
     assert_eq!(labels(&d)[0], "2026-01-12 06:00 to <06:00:05");
     let far = crate::access::POSIXCT_MICROS;
     let d = civil(vec![-far, far]);
+    assert_eq!(bins(&d).iter().map(|b| b.1).sum::<u64>(), 200);
+    let d = of_kind(&OwnedColumn::CivilDatetime(ArcSlice::from(vec![-far, far])));
     assert_eq!(bins(&d).iter().map(|b| b.1).sum::<u64>(), 2);
 }
 

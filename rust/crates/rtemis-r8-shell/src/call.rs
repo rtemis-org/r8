@@ -746,6 +746,19 @@ impl Session {
                 None => refuse::write_as_in("write a list in brackets, as in ", "[1, 2]"),
             },
             Habit::Values => refuse::write_as_in("list the names at the prompt with ", ":values"),
+            Habit::View => {
+                let before = &text[run.at.start as usize..c.span().start as usize];
+                match crate::view::command_of(before, c, text) {
+                    Some(command) => refuse::write_as_in(
+                        "show the table in VS Code at the prompt with ",
+                        &command,
+                    ),
+                    None => refuse::write_as_in(
+                        "show the table in VS Code at the prompt, as in ",
+                        ":view labs",
+                    ),
+                }
+            }
             Habit::Quit => leaving(self.is_of_file),
             Habit::Loading => "leave this line out, since r8's functions need no loading".into(),
         };

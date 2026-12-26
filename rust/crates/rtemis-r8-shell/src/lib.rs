@@ -43,6 +43,7 @@ mod tables;
 #[cfg(test)]
 mod tests;
 mod value;
+mod view;
 // The texts are complete, and their tests alone read them.
 #[expect(dead_code)]
 mod words;
@@ -56,9 +57,10 @@ pub use highlight::{Highlight, highlight_tokens};
 pub use known::{FileColumns, FileRead, KnownFiles, files_beside};
 pub use log::{Entry, Log};
 pub use output::{
-    Output, Sink, Transcript, at_terminal_text, call_fault_text, fault_text, message_text,
-    restarted_text, stopped_text,
+    Output, Sink, Transcript, call_fault_text, fault_text, message_text, restarted_text,
+    stopped_text,
 };
 pub use script::write_whole;
 pub use session::{Failure, Session};
 pub use value::{Table, Value};
+pub use view::no_editor_text;

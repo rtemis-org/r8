@@ -9,9 +9,10 @@ use crate::session::SYNTAX;
 use crate::{HelpText, Session};
 
 /// The commands that begin with `:`.
-const COMMANDS: [&str; 7] = [
+const COMMANDS: [&str; 8] = [
     ":help",
     ":values",
+    ":view",
     ":log",
     ":save",
     ":run",
@@ -21,8 +22,9 @@ const COMMANDS: [&str; 7] = [
 
 /// A command, which is no statement.
 ///
-/// The arguments of [`Command::Save`] and [`Command::Run`] are as the user wrote them,
-/// empty where there are none: [`Session::save()`] and [`Session::run_file()`] read them.
+/// The arguments of [`Command::View`], [`Command::Save`], and [`Command::Run`] are as the
+/// user wrote them, empty where there are none: [`Session::view()`], [`Session::save()`],
+/// and [`Session::run_file()`] read them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Command<'a> {
@@ -37,6 +39,8 @@ pub enum Command<'a> {
     HelpOfR(&'a str),
     /// `:values`: the names and their values.
     Values,
+    /// `:view labs`: shows a table in a view of its own, such as a tab of an editor.
+    View(&'a str),
     /// `:log`: the statements that ran.
     Log,
     /// `:save clean.r8`: writes the statements to a file.
@@ -73,6 +77,7 @@ impl<'a> Command<'a> {
                 topic: arguments,
                 by_mark: false,
             },
+            ":view" => Command::View(arguments),
             ":save" => Command::Save(arguments),
             ":run" => Command::Run(arguments),
             ":distributions" => Command::Distributions(arguments),
@@ -104,6 +109,31 @@ impl<'a> Command<'a> {
     }
 }
 
+impl Command<'_> {
+    /// `(command, place) -> message`: the refusal of a command that r8 at a terminal alone
+    /// carries out, by a host at `place`, such as `on a web page`.
+    pub fn at_terminal_text(&self, place: &str) -> String {
+        let name = match *self {
+            Command::View(table) => {
+                let table = if table.is_empty() { "labs" } else { table };
+                return format!(
+                    "`:view` must be run in a terminal of VS Code, not {place}.\n  \
+                     Suggestion: write `{table}` to show the table here"
+                );
+            }
+            Command::Help { .. } | Command::HelpOfR(_) => ":help",
+            Command::Values => ":values",
+            Command::Log => ":log",
+            Command::Save(_) => ":save",
+            Command::Run(_) => ":run",
+            Command::Distributions(_) => ":distributions",
+            Command::Quit => ":quit",
+            Command::Unknown(text) => text,
+        };
+        format!("`{name}` must be run in r8 at a terminal, not {place}.")
+    }
+}
+
 /// The message that corrects `text`, which starts with `:` and is no command.
 fn unknown(text: &str) -> String {
     let (name, arguments) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
@@ -116,8 +146,8 @@ fn unknown(text: &str) -> String {
     let near = command(name).or_else(|| nearest(name, COMMANDS));
     let suggestion = match near {
         Some(":quit") => leaving(false).text(SYNTAX),
-        // The topic, the name of the file, or the state stands after these.
-        Some(near @ (":help" | ":run" | ":save" | ":distributions")) => {
+        // The topic, the table, the name of the file, or the state stands after these.
+        Some(near @ (":help" | ":run" | ":save" | ":view" | ":distributions")) => {
             format!("write `{}`", text.replacen(name, near, 1))
         }
         Some(near) => format!("write `{near}`"),
@@ -166,6 +196,8 @@ mod tests {
             ("help = 1", None),
             (":values", Some(Command::Values)),
             (":values a", Some(Command::Unknown(":values a"))),
+            (":view", Some(Command::View(""))),
+            (":view labs |> f()", Some(Command::View("labs |> f()"))),
             (":log", Some(Command::Log)),
             (":log 2", Some(Command::Unknown(":log 2"))),
             (":save", Some(Command::Save(""))),
@@ -202,13 +234,14 @@ mod tests {
             (":hlep filter", "write `:help filter`"),
             (":distribution on", "write `:distributions on`"),
             (":source clean.r8", "write `:run clean.r8`"),
+            (":veiw labs", "write `:view labs`"),
             (
                 ":values a",
                 "`:values` must stand alone, not before `a`.\n  Suggestion: write `:values`",
             ),
             (
                 ":plot",
-                "write `:help`, `:values`, `:log`, `:save`, `:run`, `:distributions`, or `:quit`",
+                "write `:help`, `:values`, `:view`, `:log`, `:save`, `:run`, `:distributions`, or `:quit`",
             ),
         ] {
             let command = Command::of(text).expect(text);
