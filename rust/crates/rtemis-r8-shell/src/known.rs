@@ -19,13 +19,21 @@ pub trait KnownFiles: Debug + Send + Sync {
     /// The folder from which a relative path is read.
     fn folder(&self) -> &Path;
 
-    /// `read -> table`: the table that `read` gives, without its rows
-    /// ([`FileRead::columns()`]).
-    fn columns(&self, read: &FileRead) -> Option<Table>;
+    /// `read -> columns`: those of the table that `read` gives ([`FileRead::columns()`]).
+    fn columns(&self, read: &FileRead) -> Option<FileColumns>;
 
     /// `(typed, function) -> paths`: the paths that go on from `typed` in a call of
     /// `function` ([`files_beside()`]).
     fn beside(&self, typed: &str, function: &str) -> Vec<String>;
+}
+
+/// The columns of a file.
+#[derive(Debug, Clone)]
+pub struct FileColumns {
+    /// The table of the file, without its rows.
+    pub table: Table,
+    /// Whether the types are those of the first cells, which the whole file can change.
+    pub is_guessed: bool,
 }
 
 /// The read of a table that a statement states: `read("labs.r8d")`, or
@@ -87,7 +95,7 @@ impl FileRead {
             .filter(|path| !is_remote(path))
     }
 
-    /// `(read, size) -> table`: the table that the read gives, without its rows: from the
+    /// `(read, size) -> columns`: those of the table that the read gives: from the
     /// first `size` bytes of the text of a CSV or TSV file, and from the names and the
     /// types that another file states. A type that the first cells give can differ from
     /// that of the whole file.
@@ -95,7 +103,7 @@ impl FileRead {
     /// `None` where the file does not read, and for a file that is not here: a path of
     /// another computer, what is no regular file, such as a pipe, and on macOS a file
     /// whose content is online alone, which a read would download.
-    pub fn columns(&self, size: usize) -> Option<Table> {
+    pub fn columns(&self, size: usize) -> Option<FileColumns> {
         if !is_here(&self.file) {
             return None;
         }
@@ -111,9 +119,19 @@ impl FileRead {
                     .as_ref()
                     .map(|c| c.iter().map(String::as_str).collect());
                 let docs = Registry::new().snapshot();
-                Table::without_rows(reader.contents(), columns.as_deref(), &docs).ok()
+                let table = Table::without_rows(reader.contents(), columns.as_deref(), &docs);
+                Some(FileColumns {
+                    table: table.ok()?,
+                    is_guessed: false,
+                })
             }
-            Of::Cells(options) => Some(read_table_start(&self.file, options, size).ok()?.table),
+            Of::Cells(options) => {
+                let start = read_table_start(&self.file, options, size).ok()?;
+                Some(FileColumns {
+                    table: start.table,
+                    is_guessed: start.is_guessed,
+                })
+            }
         }
     }
 }

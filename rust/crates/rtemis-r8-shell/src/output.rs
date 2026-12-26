@@ -5,7 +5,7 @@ use rtemis_r8::diagnostic::{Diagnostic, Severity};
 use rtemis_r8::problem::Syntax;
 use rtemis_r8_lang::{SourceSpan, shown};
 
-use crate::session::SYNTAX;
+use crate::session::{SYNTAX, Session};
 use crate::value::Value;
 
 /// The host's side of a session, which takes what the statements give, in
@@ -23,6 +23,12 @@ pub trait Sink {
     /// Another message of a statement that runs. The error that ends a text is
     /// the [`crate::Failure`] of [`crate::Session::run`].
     fn message(&mut self, message: &Diagnostic, at: SourceSpan);
+
+    /// The statement ran whole, after its outputs. Its entry is the last one in the log of
+    /// `session`, which holds the value of its name.
+    fn ended(&mut self, session: &Session, at: SourceSpan) {
+        let _ = (session, at);
+    }
 }
 
 /// One output of a session.

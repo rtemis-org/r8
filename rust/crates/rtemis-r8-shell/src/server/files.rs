@@ -10,10 +10,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 use gen_lsp_types::Uri;
-use rtemis_r8_shell::{FileRead, KnownFiles, Table, files_beside};
+use rtemis_r8_shell::{FileColumns, FileRead, KnownFiles, Table, files_beside};
 
 /// The bytes of a CSV or TSV file that are read.
-const START: usize = 64 * 1024;
+pub const START: usize = 64 * 1024;
 
 /// The reads that run at once.
 const READS: usize = 4;
@@ -48,11 +48,11 @@ struct State {
     is_changed: bool,
 }
 
-/// What is known of the table of one read.
+/// What is known of the columns of one read.
 #[derive(Debug)]
 struct Known {
     read: FileRead,
-    table: Option<Table>,
+    columns: Option<FileColumns>,
     /// The time and the size of each of its files, `None` before the first read.
     stamp: Option<Stamp>,
     looked: Instant,
@@ -95,7 +95,7 @@ impl Reads {
         std::mem::take(&mut state.is_changed)
     }
 
-    fn columns(&self, read: &FileRead) -> Option<Table> {
+    fn columns(&self, read: &FileRead) -> Option<FileColumns> {
         let mut state = self.state();
         state.drop_stuck();
         let is_full = state.running.len() >= READS;
@@ -104,7 +104,7 @@ impl Reads {
             Some(place) => {
                 let k = &state.known[place];
                 if k.is_read || k.looked.elapsed() < FRESH || is_full {
-                    return k.table.clone();
+                    return k.columns.clone();
                 }
                 place
             }
@@ -122,7 +122,7 @@ impl Reads {
                 }
                 state.known.push(Known {
                     read: read.clone(),
-                    table: None,
+                    columns: None,
                     stamp: None,
                     looked: Instant::now(),
                     is_read: false,
@@ -135,7 +135,7 @@ impl Reads {
         state.running.push((number, Instant::now()));
         let known = &mut state.known[place];
         known.is_read = true;
-        let (before, table) = (known.stamp.clone(), known.table.clone());
+        let (before, columns) = (known.stamp.clone(), known.columns.clone());
         drop(state);
         let (reads, of) = (self.clone(), read.clone());
         let started = std::thread::Builder::new().spawn(move || {
@@ -151,7 +151,7 @@ impl Reads {
         if started.is_err() {
             self.state().end(number, read, None, None);
         }
-        table
+        columns
     }
 }
 
@@ -170,13 +170,13 @@ impl State {
         }
     }
 
-    /// Takes the end of the read `number`: the table where the file was read again, and
+    /// Takes the end of the read `number`: the columns where the file was read again, and
     /// the times of its files.
     fn end(
         &mut self,
         number: u64,
         read: &FileRead,
-        found: Option<Option<Table>>,
+        found: Option<Option<FileColumns>>,
         now: Option<Stamp>,
     ) {
         let before = self.running.len();
@@ -186,13 +186,15 @@ impl State {
             return;
         };
         (k.is_read, k.looked, k.stamp) = (false, Instant::now(), now);
-        if let Some(table) = found {
-            let is_same = match (&k.table, &table) {
-                (Some(a), Some(b)) => has_columns_of(a, b),
+        if let Some(columns) = found {
+            let is_same = match (&k.columns, &columns) {
+                (Some(a), Some(b)) => {
+                    a.is_guessed == b.is_guessed && has_columns_of(&a.table, &b.table)
+                }
                 (None, None) => true,
                 _ => false,
             };
-            k.table = table;
+            k.columns = columns;
             self.is_changed |= !is_same;
         }
     }
@@ -218,7 +220,7 @@ impl KnownFiles for Files {
         &self.folder
     }
 
-    fn columns(&self, read: &FileRead) -> Option<Table> {
+    fn columns(&self, read: &FileRead) -> Option<FileColumns> {
         self.reads.columns(read)
     }
 

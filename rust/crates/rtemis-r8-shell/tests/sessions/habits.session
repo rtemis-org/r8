@@ -526,3 +526,31 @@ r8> labs |> filter(crp > 10 or age > 60)
     labs |> filter(crp > 10 or age > 60)
                             ^^
   Suggestion: labs |> filter(crp > 10 || age > 60)
+r8> # A position in a list, and a table given by its name after another argument.
+r8> x = [10, 20, 30]
+x: 3 values
+r8> x[1]
+`x[1]` was not read, since r8 does not take one value out of a list by its position yet. [token_unexpected]
+    x[1]
+     ^
+  Suggestion: write `10`, the first value of `x`
+r8> select("age", x = labs)
+The argument `x` must be given once. [argument_repeated]
+    select("age", x = labs)
+                  ^^^^^^^^
+  Suggestion: write `select(labs, "age")`
+r8> labs |> filter(crp > 10, x = labs)
+The argument `x` must be given once. [argument_repeated]
+    labs |> filter(crp > 10, x = labs)
+                             ^^^^^^^^
+  Suggestion: write `filter(crp > 10)`
+r8> filter(crp > 10, x = labs)
+The argument `x` must be given once. [argument_repeated]
+    filter(crp > 10, x = labs)
+                     ^^^^^^^^
+  Suggestion: write `filter(labs, crp > 10)`
+r8> filter(labs, crp > 10, x = labs)
+The argument `x` must be given once. [argument_repeated]
+    filter(labs, crp > 10, x = labs)
+                           ^^^^^^^^
+  Suggestion: write `filter(labs, crp > 10)`

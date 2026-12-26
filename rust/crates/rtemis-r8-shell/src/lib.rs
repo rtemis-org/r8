@@ -17,6 +17,7 @@
 
 mod calculation;
 mod call;
+mod columns;
 mod complete;
 pub mod editing;
 mod files;
@@ -38,11 +39,12 @@ mod tables;
 mod tests;
 mod value;
 
+pub use columns::{ColumnSummary, column_summaries};
 pub use complete::Completion;
 pub use follow::{CallHelp, Followed};
 pub use help::FunctionHelp;
 pub use highlight::{Highlight, highlight_tokens};
-pub use known::{FileRead, KnownFiles, files_beside};
+pub use known::{FileColumns, FileRead, KnownFiles, files_beside};
 pub use log::{Entry, Log};
 pub use output::{Output, Sink, Transcript, message_text};
 pub use session::{Failure, Session};

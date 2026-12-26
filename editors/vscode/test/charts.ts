@@ -1,0 +1,86 @@
+// Stored documents of charts, as r8 sends them, and the texts that each must show.
+
+const DAY = 86_400_000;
+
+export const CHARTS = {
+  scatter: {
+    document: {
+      type: "scatter",
+      data: {
+        columns: {
+          age: [31, 45, 52, 60, 67, 74],
+          crp: [1.2, 3.4, null, 8.1, 5.6, 12],
+          site: ["north", "south", "north", "south", "north", "south"],
+        },
+        levels: { site: ["south", "north"] },
+        types: {},
+      },
+      config: { x: "age", y: ["crp"], group: "site", xlab: "Age", ylab: "CRP (mg/L)" },
+    },
+    texts: ["south", "north", "Age", "CRP (mg/L)"],
+  },
+  line: {
+    document: {
+      type: "line",
+      data: {
+        columns: { day: [0, DAY, 2 * DAY, 3 * DAY], crp: [40, 22, 9, 4] },
+        types: { day: "time" },
+      },
+      config: { x: "day", y: ["crp"], ylab: "CRP (mg/L)" },
+    },
+    texts: ["CRP (mg/L)"],
+  },
+  histogram: {
+    document: {
+      type: "histogram",
+      data: {
+        edges: [0, 5, 10, 15],
+        samples: [
+          { name: "north", n: 10, counts: [6, 3, 1] },
+          { name: "south", n: 8, counts: [2, 4, 2] },
+        ],
+      },
+      config: { xlab: "CRP (mg/L)", ylab: "Count" },
+    },
+    texts: ["north", "south", "Count"],
+  },
+  bar: {
+    document: {
+      type: "bar",
+      data: {
+        columns: {
+          site: ["north", "north", "south", "south"],
+          crp: [4.1, 5.2, 7.7, 6.3],
+          sex: ["F", "M", "F", "M"],
+        },
+      },
+      config: { x: "site", y: ["crp"], group: "sex", ylab: "Mean CRP" },
+    },
+    texts: ["north", "south", "F", "M", "Mean CRP"],
+  },
+  survival: {
+    document: {
+      type: "survival",
+      data: {
+        curves: [
+          { name: "control", time: [0, 2, 5], survival: [1, 0.7, 0.4], lower: [1, 0.5, 0.2], upper: [1, 0.9, 0.7] },
+          { name: "treated", time: [0, 3, 6], survival: [1, 0.9, 0.8] },
+        ],
+      },
+      config: { xlab: "Months", ylab: "Survival" },
+    },
+    texts: ["control", "treated", "Months", "Survival"],
+  },
+};
+
+/** A cell that would change the page if it were read as HTML. */
+const CELL = "<img src=x onerror=alert(1)>";
+
+/** The cell as a group, a hover label, and the names of both axes. */
+export const HOSTILE = {
+  type: "scatter",
+  data: {
+    columns: { x: [1, 2, 3], y: [2, 3, 1], g: [CELL, CELL, "b"], label: [CELL, "p", "q"] },
+  },
+  config: { x: "x", y: ["y"], group: "g", hover: "label", xlab: CELL, ylab: CELL, legend_title: CELL, title: CELL },
+};

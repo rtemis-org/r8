@@ -3,6 +3,7 @@
 
 use gen_lsp_types::{Position, Range};
 use rtemis_r8_lang::{Section, SourceSpan, StatementText, sections, statements};
+use rtemis_r8_shell::{Failure, Followed, Session};
 
 /// An open document.
 pub struct Document {
@@ -13,19 +14,43 @@ pub struct Document {
     lines: Vec<usize>,
     statements: Vec<StatementText>,
     sections: Vec<Section>,
+    /// What each statement gives, as far as the text and the files tell.
+    followed: Vec<Followed>,
 }
 
 impl Document {
-    pub fn new(text: String, version: i32) -> Document {
+    /// The document of `text`, whose statements `session` follows.
+    pub fn new(text: String, version: i32, session: Session) -> Document {
         let ends = text.match_indices('\n').map(|(i, _)| i + 1);
         let statements = statements(&text);
-        Document {
+        let mut document = Document {
             lines: std::iter::once(0).chain(ends).collect(),
             sections: sections(&text, &statements),
             statements,
             text,
             version,
-        }
+            followed: Vec::new(),
+        };
+        document.follow(session);
+        document
+    }
+
+    /// Follows the statements again in `session`, one without values, as after the
+    /// columns of a file have changed.
+    pub fn follow(&mut self, mut session: Session) {
+        let statements = self.statements.iter();
+        self.followed = statements.map(|s| session.follow(s, &self.text)).collect();
+    }
+
+    /// What each of the statements gives, in their order.
+    pub fn followed(&self) -> &[Followed] {
+        &self.followed
+    }
+
+    /// The error of each statement that has one: that of a run of the document's file,
+    /// which holds no name of the prompt.
+    pub fn failures(&self) -> impl Iterator<Item = Failure> {
+        self.followed.iter().filter_map(|f| f.failure.clone())
     }
 
     pub fn version(&self) -> i32 {
@@ -47,9 +72,9 @@ impl Document {
     }
 
     /// The statement that is written at the byte `offset`, up to the end of its line or
-    /// of the statement, and the statements before it. A line that ends in `|>` goes on.
+    /// of the statement, and what the statements before it give. A line that ends in `|>` goes on.
     /// Between two statements it is the text of the line.
-    pub fn written_at(&self, offset: u32) -> (SourceSpan, &[StatementText]) {
+    pub fn written_at(&self, offset: u32) -> (SourceSpan, &[Followed]) {
         let line = |at: u32| self.text[at as usize..].find('\n');
         let line_end = line(offset).map_or(self.whole().end, |n| offset + n as u32);
         let count = self
@@ -69,7 +94,7 @@ impl Document {
             }
         };
         let end = line_end;
-        (SourceSpan { start, end }, &self.statements[..before])
+        (SourceSpan { start, end }, &self.followed[..before])
     }
 
     /// The place of the whole text.
@@ -147,7 +172,7 @@ mod tests {
 
     #[test]
     fn a_place_counts_utf_16_units_from_its_line() {
-        let d = Document::new("a\r\né日😀b\n".into(), 1);
+        let d = Document::new("a\r\né日😀b\n".into(), 1, Session::following());
         let of = |c: char| {
             let start = d.text.find(c).expect("the character") as u32;
             let end = start + c.len_utf8() as u32;
