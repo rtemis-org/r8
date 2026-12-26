@@ -33,6 +33,8 @@ export type Row = {
   label: string;
   description?: string;
   tooltip?: string;
+  /** Whether the row is a name of the session, which "Remove from Session" removes. */
+  isValue?: boolean;
   /** The name of the table that the row opens. */
   opens?: string;
   /** The name of the table of which the row shows more columns. */
@@ -43,7 +45,7 @@ export type Row = {
 export const STEP = 500;
 
 export function rowOf({ name, line, columns }: Value): Row {
-  const row = { id: name, label: name, description: line, tooltip: `${name}: ${line}` };
+  const row = { id: name, label: name, description: line, tooltip: `${name}: ${line}`, isValue: true };
   return columns === null ? row : { ...row, opens: name };
 }
 

@@ -36,7 +36,7 @@ use super::eval_error::Undefined;
 use super::exact::{ExactSum, PairSum};
 use super::extremes::ExtremeBatch;
 use super::fault::ExprPlace;
-use super::parallel::{self, Cells, Part};
+use super::parallel::{self, Cells, Part, STATES};
 use super::rows_missing::MissingRows;
 use super::sums::SumBatch;
 use super::{Shown, TypeLookup};
@@ -45,7 +45,10 @@ use crate::canonical::{civil_datetime_text, date_text, datetime_text};
 use crate::emit::number_text;
 use crate::ir::{FieldType, Logic, RuleDef, TableDef};
 use crate::math::{cube, fourth_power, is_beyond_exact_products};
-use crate::memory::{self, MemoryRefusal};
+use crate::memory::{
+    self, MemoryRefusal, hash_bytes, try_collect, try_grow, try_push, try_reserve_text, try_vec,
+    try_with_capacity, try_zeros,
+};
 use crate::name::Name;
 use crate::name::QualifiedName;
 use crate::name_index::{self, NameIndex};
@@ -54,6 +57,9 @@ use crate::table::keys::NAN_KEY;
 
 /// The part of the memory that an expression keeps for each level of a factor.
 const LEVELS: &str = "the levels of the factor";
+
+/// The part of a call's memory that holds the rows it keeps.
+pub(crate) const KEPT: &str = "the rows kept";
 
 /// The rows of a block.
 const BLOCK: usize = 1024;
@@ -76,7 +82,7 @@ const EXACT_STATES: usize = 1 << 16;
 pub(super) const MISSING: u8 = 1;
 /// The cause of each state of a cell without a value: none for a cell with a
 /// value and for a missing one, and the cause of each error.
-pub(super) const STATES: [Option<Undefined>; 8] = [
+pub(super) const CAUSES: [Option<Undefined>; 8] = [
     None,
     None,
     Some(Undefined::DivisionByZero),
@@ -120,9 +126,9 @@ pub(super) fn nan_of(v: f64, a: f64, b: f64) -> f64 {
     }
 }
 
-/// The cause of the state `s` of a cell, one of [`STATES`]' errors.
+/// The cause of the state `s` of a cell, one of [`CAUSES`]' errors.
 pub(super) fn cause_of_state(s: u8) -> Undefined {
-    STATES[s as usize].unwrap_or(Undefined::NegativePower)
+    CAUSES[s as usize].unwrap_or(Undefined::NegativePower)
 }
 
 /// A row whose rule is an error.
@@ -232,7 +238,7 @@ impl RowRule {
             for (i, &v) in holds.iter().enumerate() {
                 if v != 1 && v != NA {
                     out.rows
-                        .push((lo + i, if v == 0 { None } else { STATES[v as usize - 1] }));
+                        .push((lo + i, if v == 0 { None } else { CAUSES[v as usize - 1] }));
                     if out.rows.len() == limit {
                         break;
                     }
@@ -267,6 +273,7 @@ impl RowRule {
             let found = eval.holds(&self.rows, lo, hi)?;
             let from = out.len();
             // Each row is written, and kept where the rule is true.
+            try_grow(&mut out, found.len(), KEPT)?;
             out.resize(from + found.len(), 0);
             let mut at = from;
             let mut highest = 0;
@@ -372,7 +379,7 @@ impl RowRule {
                     }
                     e => {
                         out.errors += 1;
-                        STATES[e as usize - 1]
+                        CAUSES[e as usize - 1]
                     }
                 };
                 if out.found.len() < limit {
@@ -488,6 +495,8 @@ pub enum NotChosen {
     Row(RowError),
     /// The table does not read.
     Table(TableNotRead),
+    /// The memory of the rows kept, or of the condition's aggregates, is refused.
+    Memory(Box<MemoryRefusal>),
 }
 
 /// The columns that a table has: those that a type declares with its types, and
@@ -767,7 +776,10 @@ pub fn choose_rows<'a, A: Access<'a>>(
     RowRule::filter(condition, &held, lookup)
         .map_err(NotChosen::Rule)?
         .choose(table, rows, counts)
-        .map_err(|e| NotChosen::Table(TableNotRead::Rows(e)))?
+        .map_err(|e| match e {
+            RowsNotEvaluated::Memory(refused) => NotChosen::Memory(refused),
+            e => NotChosen::Table(TableNotRead::Rows(e)),
+        })?
         .map_err(NotChosen::Row)
 }
 
@@ -1419,9 +1431,23 @@ pub struct Groups {
     sizes: Vec<u32>,
     /// The rows of the largest group.
     largest: usize,
-    /// The rows of each group in order, made when a median asks for them:
-    /// those of group `k` are `rows[starts[k]..starts[k + 1]]`.
-    order: std::sync::OnceLock<(Vec<u32>, Vec<u32>)>,
+    /// The rows of each group in order, made when a median asks for them.
+    order: std::sync::OnceLock<GroupRows>,
+}
+
+/// The rows of each of [`Groups`], in order: those of group `k` are
+/// `rows[starts[k]..starts[k + 1]]`.
+#[derive(Debug, Clone)]
+pub(super) struct GroupRows {
+    starts: Vec<u32>,
+    rows: Vec<u32>,
+}
+
+impl GroupRows {
+    /// The rows of group `k`, in order.
+    pub(super) fn of(&self, k: usize) -> &[u32] {
+        &self.rows[self.starts[k] as usize..self.starts[k + 1] as usize]
+    }
 }
 
 /// The groups up to which [`Groups::new()`] counts the rows of each group in
@@ -1473,10 +1499,10 @@ impl Groups {
     /// then add to different counts, where one count of a group would make
     /// each row wait for the row before it of the same group.
     pub fn new(ids: Vec<u32>, count: usize, part: &'static str) -> Result<Groups, MemoryRefusal> {
-        let mut sizes: Vec<u32> = memory::try_zeros(count, part)?;
-        let mut first = memory::try_vec(count, u32::MAX, part)?;
+        let mut sizes: Vec<u32> = try_zeros(count, part)?;
+        let mut first = try_vec(count, u32::MAX, part)?;
         if count <= FEW_GROUPS {
-            let mut counts: Vec<u32> = memory::try_zeros(4 * count, part)?;
+            let mut counts: Vec<u32> = try_zeros(4 * count, part)?;
             count_few(&ids, &mut sizes, &mut first, &mut counts);
         } else {
             for (r, &k) in ids.iter().enumerate() {
@@ -1499,7 +1525,7 @@ impl Groups {
         first: Vec<u32>,
         part: &'static str,
     ) -> Result<Groups, MemoryRefusal> {
-        let mut shown = memory::try_with_capacity(first.len(), part)?;
+        let mut shown = try_with_capacity(first.len(), part)?;
         shown.extend_from_slice(&first);
         Ok(Groups {
             ids,
@@ -1521,7 +1547,7 @@ impl Groups {
         odd: &[bool],
         part: &'static str,
     ) -> Result<Groups, MemoryRefusal> {
-        let mut found = memory::try_vec(self.count, false, part)?;
+        let mut found = try_vec(self.count, false, part)?;
         for (g, &r) in self.first.iter().enumerate() {
             found[g] = !odd[r as usize];
         }
@@ -1535,22 +1561,23 @@ impl Groups {
         Ok(self)
     }
 
-    /// The rows of group `k`, in order.
-    pub fn rows_of(&self, k: usize) -> &[u32] {
-        let (starts, rows) = self.order.get_or_init(|| {
-            let mut starts = vec![0u32; self.count + 1];
-            for k in 0..self.count {
-                starts[k + 1] = starts[k] + self.sizes[k];
-            }
-            let mut next = starts[..self.count].to_vec();
-            let mut rows = vec![0u32; self.ids.len()];
-            for (r, &k) in self.ids.iter().enumerate() {
-                rows[next[k as usize] as usize] = r as u32;
-                next[k as usize] += 1;
-            }
-            (starts, rows)
-        });
-        &rows[starts[k] as usize..starts[k + 1] as usize]
+    /// The rows of each group, in order, made at the first call and kept, or
+    /// the refusal of their memory.
+    pub(super) fn rows(&self) -> Result<&GroupRows, MemoryRefusal> {
+        if let Some(held) = self.order.get() {
+            return Ok(held);
+        }
+        let mut starts: Vec<u32> = try_zeros(self.count + 1, STATES)?;
+        for k in 0..self.count {
+            starts[k + 1] = starts[k] + self.sizes[k];
+        }
+        let mut next = try_collect(starts[..self.count].iter().copied(), STATES)?;
+        let mut rows: Vec<u32> = try_zeros(self.ids.len(), STATES)?;
+        for (r, &k) in self.ids.iter().enumerate() {
+            rows[next[k as usize] as usize] = r as u32;
+            next[k as usize] += 1;
+        }
+        Ok(self.order.get_or_init(|| GroupRows { starts, rows }))
     }
 
     /// The rows of the largest group, 0 without a group.
@@ -1559,7 +1586,7 @@ impl Groups {
     }
 
     /// The number of rows of each group.
-    pub fn sizes(&self) -> impl Iterator<Item = usize> + '_ {
+    pub fn sizes(&self) -> impl ExactSizeIterator<Item = usize> + '_ {
         self.sizes.iter().map(|&n| n as usize)
     }
 }
@@ -1690,6 +1717,12 @@ impl RowsNotEvaluated {
             RowsNotEvaluated::Memory(refused) => refused.need_text(),
             RowsNotEvaluated::Internal(fault) => fault.text(s),
         }
+    }
+}
+
+impl From<Box<MemoryRefusal>> for RowsNotEvaluated {
+    fn from(refused: Box<MemoryRefusal>) -> Self {
+        RowsNotEvaluated::Memory(refused)
     }
 }
 
@@ -1955,16 +1988,18 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             let v = match f {
                 Found::Aggregate(op, operands, skip) => {
                     let batched = match (op, operands) {
-                        (Op::Sum | Op::Mean, [Expr::Cell(k)]) => {
-                            batch.and_then(|b| b.take(&of.cells[*k].name, skip))
-                        }
-                        (Op::Min | Op::Max, [Expr::Cell(k)]) => {
-                            extremes.and_then(|b| b.take(&of.cells[*k].name, skip, op))
-                        }
+                        (Op::Sum | Op::Mean, [Expr::Cell(k)]) => match batch {
+                            Some(b) => b.take(&of.cells[*k].name, skip)?,
+                            None => None,
+                        },
+                        (Op::Min | Op::Max, [Expr::Cell(k)]) => match extremes {
+                            Some(b) => b.take(&of.cells[*k].name, skip, op)?,
+                            None => None,
+                        },
                         _ => None,
                     };
                     match batched {
-                        Some((part, x)) => Ok(eval.finish_column(op, &part, x)),
+                        Some((part, x)) => eval.finish_column(op, &part, x),
                         None => eval.aggregate(op, operands, skip),
                     }
                 }
@@ -2047,24 +2082,15 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 _ => None,
             });
         }
-        let all: Vec<u32> = if self.groups.is_none() {
-            (0..self.rows as u32).collect()
-        } else {
-            Vec::new()
-        };
+        let by_group = self.groups.as_deref().map(Groups::rows).transpose()?;
+        let all = self.every_row(by_group.is_none())?;
         let g = self.group_count();
-        let rows_of = |k: usize| -> &[u32] {
-            match &self.groups {
-                Some(x) => x.rows_of(k),
-                None => &all,
-            }
-        };
-        let mut calls: Vec<calc::Call<'_>> = Vec::with_capacity(g);
+        let mut calls: Vec<calc::Call<'_>> = try_with_capacity(g, STATES)?;
         for k in 0..g {
             if k % 256 == 255 {
                 crate::progress::tick_block();
             }
-            let rows = rows_of(k);
+            let rows = by_group.map_or(&all[..], |x| x.of(k));
             let given: calc::Call<'_> = args
                 .iter()
                 .zip(&data)
@@ -2112,7 +2138,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 },
             });
         }
-        let mut values = CallValues::new(kind, g);
+        let mut values = CallValues::new(kind, g)?;
         for (k, v) in got.into_iter().enumerate() {
             values.set(k, v).map_err(|cause| RowsNotEvaluated::Call {
                 function: function.to_string(),
@@ -2121,6 +2147,11 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             })?;
         }
         Ok(values.into_aggregated())
+    }
+
+    /// Every row of the table, in order, where `asked`; none otherwise.
+    fn every_row(&self, asked: bool) -> Result<Vec<u32>, MemoryRefusal> {
+        try_collect(0..if asked { self.rows as u32 } else { 0 }, STATES)
     }
 
     /// The number of groups: 1 for rows without groups.
@@ -2413,12 +2444,12 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         let group = |r: usize| groups.as_ref().map_or(0, |x| x.ids[r] as usize);
         if op == Op::N {
             let counts = match &groups {
-                Some(x) => x.sizes().map(|n| n as f64).collect(),
+                Some(x) => try_collect(x.sizes().map(|n| n as f64), STATES)?,
                 None => vec![self.rows as f64],
             };
             return Ok(Aggregated {
                 values: Values::Numbers(counts),
-                states: vec![0; g],
+                states: try_zeros(g, STATES)?,
             });
         }
         if matches!(op, Op::First | Op::Last | Op::NUnique | Op::NaCount) {
@@ -2433,12 +2464,12 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             let part = if matches!(op, Op::Sum | Op::Mean) {
                 let largest = groups.as_ref().map_or(self.rows, |g| g.largest());
                 let mut parts =
-                    parallel::sum_states(&[x], ids, g, largest, self.rows, skip, self.threads);
+                    parallel::sum_states(&[x], ids, g, largest, self.rows, skip, self.threads)?;
                 parts.remove(0)
             } else {
-                parallel::column_states(op, x, ids, g, self.rows, skip, self.threads)
+                parallel::column_states(op, x, ids, g, self.rows, skip, self.threads)?
             };
-            return Ok(self.finish_column(op, &part, x));
+            return self.finish_column(op, &part, x);
         }
         // The same column, for an aggregate of the gathered cells of each
         // group: the cells read from the array on the group's thread.
@@ -2450,7 +2481,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         if let Some((k, p)) = column
             && let Some(x) = self.array(k)
         {
-            return Ok(self.gathered_column(op, x, p, skip));
+            return self.gathered_column(op, x, p, skip);
         }
         let gather = matches!(op, Op::Median | Op::Sd | Op::Variance | Op::Quantile);
         // The probability of `quantile()`, a literal that the compiler checks.
@@ -2464,27 +2495,20 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             op,
             skip,
             least,
-            count: vec![0; g],
-            sums: if summed {
-                vec![PairSum::default(); g]
-            } else {
-                Vec::new()
-            },
-            extremes: vec![
+            count: try_zeros(g, STATES)?,
+            sums: try_vec(if summed { g } else { 0 }, PairSum::default(), STATES)?,
+            extremes: try_vec(
+                g,
                 if least {
                     f64::INFINITY
                 } else {
                     f64::NEG_INFINITY
-                };
-                g
-            ],
-            states: vec![0; g],
-            nan: vec![false; g],
-            by_row: if gather {
-                vec![f64::NAN; self.rows]
-            } else {
-                Vec::new()
-            },
+                },
+                STATES,
+            )?,
+            states: try_zeros(g, STATES)?,
+            nan: try_zeros(g, STATES)?,
+            by_row: try_vec(if gather { self.rows } else { 0 }, f64::NAN, STATES)?,
         };
         let mut times: Option<(Vec<i64>, Instant)> = None;
         for e in read {
@@ -2517,9 +2541,13 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     continue;
                 }
                 if let Some(of) = b.instant() {
-                    let (ts, _) = times.get_or_insert_with(|| {
-                        (vec![if least { i64::MAX } else { i64::MIN }; g], of)
-                    });
+                    let (ts, _) = match &mut times {
+                        Some(t) => t,
+                        None => {
+                            let none = if least { i64::MAX } else { i64::MIN };
+                            times.insert((try_vec(g, none, STATES)?, of))
+                        }
+                    };
                     for i in 0..n {
                         match b.time(i) {
                             Ok(t) => {
@@ -2583,24 +2611,24 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             });
         }
         let mut values: Vec<f64> = match op {
-            Op::Count => count.iter().map(|&c| c as f64).collect(),
+            Op::Count => try_collect(count.iter().map(|&c| c as f64), STATES)?,
             Op::Min | Op::Max => {
                 let mut v = extremes;
                 missing_where_none(&mut v, &mut states);
                 v
             }
             Op::Sum | Op::Mean => {
-                let mut v = vec![0.0; g];
+                let mut v: Vec<f64> = try_zeros(g, STATES)?;
                 // The groups whose bound does not decide the rounding, each
                 // with its exact sum.
-                let mut exact: Vec<u32> = vec![u32::MAX; g];
+                let mut exact: Vec<u32> = try_vec(g, u32::MAX, STATES)?;
                 let mut again: Vec<ExactSum> = Vec::new();
                 for k in 0..g {
                     match sums[k].value() {
                         Some(x) => v[k] = x,
                         None if states[k] == 0 => {
                             exact[k] = again.len() as u32;
-                            again.push(ExactSum::default());
+                            try_push(&mut again, ExactSum::default(), STATES)?;
                         }
                         None => {}
                     }
@@ -2628,18 +2656,9 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             _ => {
                 // The median, the standard deviation, the variance, and the
                 // quantile: the rows of each group, gathered in order.
-                let rows_of = |k: usize| -> &[u32] {
-                    match &groups {
-                        Some(x) => x.rows_of(k),
-                        None => &[],
-                    }
-                };
-                let whole = groups.is_none();
-                let all: Vec<u32> = if whole {
-                    (0..self.rows as u32).collect()
-                } else {
-                    Vec::new()
-                };
+                let by_group = groups.as_deref().map(Groups::rows).transpose()?;
+                let whole = by_group.is_none();
+                let all = self.every_row(whole)?;
                 // Each range of groups on a thread of its own, with a buffer
                 // of its own; each group's value is that of one thread.
                 let threads = if whole {
@@ -2650,23 +2669,25 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 let (states_in, nan_in) = (&states, &nan);
                 let parts = parallel::over_ranges(g, threads, |lo, hi, _| {
                     let mut cells: Vec<f64> = Vec::new();
-                    (lo..hi)
-                        .map(|k| {
-                            if states_in[k] != 0 || nan_in[k] {
-                                return 0.0;
-                            }
-                            let rows = if whole { &all[..] } else { rows_of(k) };
-                            cells.clear();
-                            cells.extend(
-                                rows.iter()
-                                    .map(|&r| by_row[r as usize])
-                                    .filter(|x| !x.is_nan()),
-                            );
-                            gathered_of(op, p, &mut cells)
-                        })
-                        .collect::<Vec<f64>>()
+                    let mut out = try_with_capacity(hi - lo, STATES)?;
+                    for k in lo..hi {
+                        if states_in[k] != 0 || nan_in[k] {
+                            out.push(0.0);
+                            continue;
+                        }
+                        let rows = by_group.map_or(&all[..], |x| x.of(k));
+                        cells.clear();
+                        try_grow(&mut cells, rows.len(), STATES)?;
+                        cells.extend(
+                            rows.iter()
+                                .map(|&r| by_row[r as usize])
+                                .filter(|x| !x.is_nan()),
+                        );
+                        out.push(gathered_of(op, p, &mut cells));
+                    }
+                    Ok(out)
                 });
-                let mut v: Vec<f64> = parts.into_iter().flatten().collect();
+                let mut v: Vec<f64> = parallel::joined(parts, g)?;
                 for k in 0..g {
                     if states[k] == 0 && !nan[k] && is_na_real(v[k]) {
                         states[k] = MISSING;
@@ -2702,13 +2723,13 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         let g = self.group_count();
         let groups = self.groups.clone();
         let group = |r: usize| groups.as_ref().map_or(0, |x| x.ids[r] as usize);
-        let mut states = vec![0u8; g];
+        let mut states: Vec<u8> = try_zeros(g, STATES)?;
         // Of each group: whether a cell decided `first()` or `last()`; whether
         // that cell, or for `n_unique()` any cell, is missing; and the count
         // of `na_count()` or `n_unique()`.
-        let mut decided = vec![false; g];
-        let mut missing = vec![false; g];
-        let mut counts = vec![0u64; g];
+        let mut decided: Vec<bool> = try_zeros(g, STATES)?;
+        let mut missing: Vec<bool> = try_zeros(g, STATES)?;
+        let mut counts: Vec<u64> = try_zeros(g, STATES)?;
         // The values of `first()` or `last()`, of the kind of the first block
         // with a value.
         let mut values: Option<Values> = None;
@@ -2721,6 +2742,17 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             crate::progress::tick_block();
             let hi = (lo + BLOCK).min(self.rows);
             let b = self.block(e, lo, hi)?;
+            if op == Op::NUnique {
+                // Room for each cell of the block, so that no entry grows a map.
+                let (set, map) = (seen.len(), texts.len());
+                seen.try_reserve(hi - lo)
+                    .map_err(|_| no_room::<(u32, u64)>(set, hi - lo))?;
+                if b.is_text() {
+                    texts
+                        .try_reserve(hi - lo)
+                        .map_err(|_| no_room::<(String, u64)>(map, hi - lo))?;
+                }
+            }
             for i in 0..hi - lo {
                 let k = group(lo + i);
                 let s = calc::cell_state(&b, i);
@@ -2739,7 +2771,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     }
                     Op::NUnique if s == MISSING => missing[k] = true,
                     Op::NUnique => {
-                        if seen.insert((k as u32, distinct_key(&b, i, &mut texts))) {
+                        if seen.insert((k as u32, distinct_key(&b, i, &mut texts)?)) {
                             counts[k] += 1;
                         }
                     }
@@ -2760,7 +2792,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         if s == 0 {
                             let v = match &mut values {
                                 Some(v) => v,
-                                None => values.insert(values_like(&b, g).ok_or(
+                                None => values.insert(values_like(&b, g)?.ok_or(
                                     RowsNotEvaluated::Internal(OperandFault::ExtremeKind),
                                 )?),
                             };
@@ -2771,19 +2803,21 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             }
         }
         let values = match op {
-            Op::NaCount => Values::Numbers(counts.iter().map(|&c| c as f64).collect()),
-            Op::NUnique => Values::Numbers(
-                (0..g)
-                    .map(|k| (counts[k] + u64::from(missing[k] && !skip)) as f64)
-                    .collect(),
-            ),
+            Op::NaCount => Values::Numbers(try_collect(counts.iter().map(|&c| c as f64), STATES)?),
+            Op::NUnique => Values::Numbers(try_collect(
+                (0..g).map(|k| (counts[k] + u64::from(missing[k] && !skip)) as f64),
+                STATES,
+            )?),
             _ => {
                 for k in 0..g {
                     if states[k] == 0 && (!decided[k] || missing[k]) {
                         states[k] = MISSING;
                     }
                 }
-                values.unwrap_or_else(|| Values::Numbers(vec![NA_NUMBER; g]))
+                match values {
+                    Some(values) => values,
+                    None => Values::Numbers(try_vec(g, NA_NUMBER, STATES)?),
+                }
             }
         };
         Ok(Aggregated { values, states })
@@ -3004,26 +3038,29 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     /// of each of its groups into a buffer of its own. A group with a missing
     /// cell is missing, and one without, with a `NaN`, is `NaN`, unless `skip`
     /// leaves them out.
-    fn gathered_column(&self, op: Op, x: Cells<'a>, p: f64, skip: bool) -> Aggregated {
+    fn gathered_column(
+        &self,
+        op: Op,
+        x: Cells<'a>,
+        p: f64,
+        skip: bool,
+    ) -> Result<Aggregated, RowsNotEvaluated> {
         let parts: Vec<(f64, u8)> = match self.groups.as_deref() {
             None => {
                 let mut cells = Vec::new();
-                vec![gathered_value(op, p, skip, x, 0..self.rows, &mut cells)]
+                vec![gathered_value(op, p, skip, x, 0..self.rows, &mut cells)?]
             }
             Some(groups) => {
                 let g = groups.count;
-                if g > 0 {
-                    // The rows of each group, ordered before the threads read
-                    // them.
-                    groups.rows_of(0);
-                }
+                // The rows of each group, ordered before the threads read them.
+                let by_group = groups.rows()?;
                 let threads = parallel::threads_for(self.rows, self.threads).min(g);
                 let ranges = parallel::over_ranges(g, threads, |lo, hi, cancel| {
                     let mut cells: Vec<f64> = Vec::new();
-                    let mut out = Vec::with_capacity(hi - lo);
+                    let mut out = try_with_capacity(hi - lo, STATES)?;
                     let mut read = 0usize;
                     for k in lo..hi {
-                        let rows = groups.rows_of(k);
+                        let rows = by_group.of(k);
                         read += rows.len();
                         if read >= BLOCK {
                             if cancel.load(std::sync::atomic::Ordering::Relaxed) {
@@ -3033,39 +3070,41 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                             read = 0;
                         }
                         let rows = rows.iter().map(|&r| r as usize);
-                        out.push(gathered_value(op, p, skip, x, rows, &mut cells));
+                        out.push(gathered_value(op, p, skip, x, rows, &mut cells)?);
                     }
-                    out
+                    Ok(out)
                 });
-                ranges.into_iter().flatten().collect()
+                parallel::joined(ranges, g)?
             }
         };
-        let (values, states) = parts.into_iter().unzip();
-        Aggregated {
-            values: Values::Numbers(values),
-            states,
-        }
+        Ok(Aggregated {
+            values: Values::Numbers(try_collect(parts.iter().map(|p| p.0), STATES)?),
+            states: try_collect(parts.iter().map(|p| p.1), STATES)?,
+        })
     }
 
     /// The values of an aggregate of a column from its states: a sum that the
     /// bound of its pair does not decide is summed exactly, in a pass of its
     /// own ([`Eval::exact_sums`]).
-    pub(super) fn finish_column(&self, op: Op, part: &Part, x: Cells<'a>) -> Aggregated {
+    pub(super) fn finish_column(
+        &self,
+        op: Op,
+        part: &Part,
+        x: Cells<'a>,
+    ) -> Result<Aggregated, RowsNotEvaluated> {
         let g = part.groups();
         // Without a mark in the column, no group is missing or `NaN`, and
         // each counts its rows.
         let marked = part.marked();
         let mut states: Vec<u8> = if marked {
-            (0..g)
-                .map(|k| u8::from(part.missing(k)) * MISSING)
-                .collect()
+            try_collect((0..g).map(|k| u8::from(part.missing(k)) * MISSING), STATES)?
         } else {
-            vec![0; g]
+            try_zeros(g, STATES)?
         };
         let mut values = match op {
             Op::Sum | Op::Mean => {
                 let sizes = self.groups.as_ref().map(|g| &g.sizes[..]);
-                let (mut values, mut undecided) = part.values(sizes, &states);
+                let (mut values, mut undecided) = part.values(sizes, &states)?;
                 // A biased column whose bound leaves more than a sixteenth of
                 // the groups, such as one whose few large numbers set its
                 // bias far above the sums of most groups, is added again in a
@@ -3074,15 +3113,15 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 if part.biased() && undecided.len() > g / 16 {
                     let ids = self.groups.as_ref().map(|g| &g.ids[..]);
                     let skip = part.skips();
-                    let paired = parallel::paired_states(x, ids, g, self.rows, skip, self.threads);
-                    (values, undecided) = paired.values(sizes, &states);
+                    let paired = parallel::paired_states(x, ids, g, self.rows, skip, self.threads)?;
+                    (values, undecided) = paired.values(sizes, &states)?;
                 }
                 if !undecided.is_empty() {
-                    let mut exact: Vec<u32> = vec![u32::MAX; g];
+                    let mut exact: Vec<u32> = try_vec(g, u32::MAX, STATES)?;
                     for (i, &k) in undecided.iter().enumerate() {
                         exact[k] = i as u32;
                     }
-                    let again = self.exact_sums(&exact, undecided.len(), x);
+                    let again = self.exact_sums(&exact, undecided.len(), x)?;
                     for (s, &k) in again.iter().zip(&undecided) {
                         values[k] = s.value();
                     }
@@ -3116,15 +3155,16 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 }
                 values
             }
-            _ => (0..g)
-                .map(|k| {
+            _ => {
+                let extremes = (0..g).map(|k| {
                     let v = part.extreme(k);
                     if v.is_none() && states[k] == 0 && !part.nan(k) {
                         states[k] = MISSING;
                     }
                     v.unwrap_or(NA_NUMBER)
-                })
-                .collect(),
+                });
+                try_collect(extremes, STATES)?
+            }
         };
         // A group with a missing cell is missing, and one without, with a
         // `NaN` or a sum without a real value, such as `Inf` and `-Inf`, is
@@ -3148,21 +3188,26 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 };
             }
         }
-        Aggregated {
+        Ok(Aggregated {
             values: Values::Numbers(values),
             states,
-        }
+        })
     }
 
     /// The exact sums of the cells of `x` with a value in the `n` groups that
     /// `exact` numbers from 0 (the others `u32::MAX`), over ranges of the rows
     /// on up to `threads_for()` threads, as many as hold [`EXACT_STATES`]
     /// sums, whose sums merge.
-    fn exact_sums(&self, exact: &[u32], n: usize, x: Cells<'a>) -> Vec<ExactSum> {
+    fn exact_sums(
+        &self,
+        exact: &[u32],
+        n: usize,
+        x: Cells<'a>,
+    ) -> Result<Vec<ExactSum>, MemoryRefusal> {
         let ids = self.groups.as_ref().map(|g| &g.ids[..]);
         let threads = parallel::threads_for(self.rows, self.threads).min((EXACT_STATES / n).max(1));
         let ranges = parallel::over_ranges(self.rows, threads, |lo, hi, cancel| {
-            let mut sums = vec![ExactSum::default(); n];
+            let mut sums = try_vec(n, ExactSum::default(), STATES)?;
             let mut add = |r: usize, v: f64| {
                 let k = ids.map_or(0, |ids| ids[r] as usize);
                 if exact[k] != u32::MAX && !v.is_nan() {
@@ -3180,16 +3225,16 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     Cells::Integers(_) => (at..end).for_each(|r| add(r, x.at(r))),
                 }
             }
-            sums
+            Ok(sums)
         });
-        let mut ranges = ranges.into_iter();
+        let mut ranges = parallel::all_of(ranges)?.into_iter();
         let mut out = ranges.next().expect("one range at least");
         for r in ranges {
             for (a, b) in out.iter_mut().zip(&r) {
                 a.merge(b);
             }
         }
-        out
+        Ok(out)
     }
 
     /// Calls `f` with the group and the number of each row of `e` that has
@@ -3942,18 +3987,18 @@ fn is_nan_value(b: &Block<'_, '_>, i: usize) -> bool {
 
 /// Values of `g` places of the kind of the cells of `b`, each missing;
 /// `None` for a block without a value.
-fn values_like(b: &Block<'_, '_>, g: usize) -> Option<Values> {
-    if let Some(of) = b.instant() {
-        Some(Values::Times(vec![i64::MIN; g], of))
+fn values_like(b: &Block<'_, '_>, g: usize) -> Result<Option<Values>, MemoryRefusal> {
+    Ok(Some(if let Some(of) = b.instant() {
+        Values::Times(try_vec(g, i64::MIN, STATES)?, of)
     } else if b.is_text() {
-        Some(Values::Texts(vec![String::new(); g]))
+        Values::Texts(try_vec(g, String::new(), STATES)?)
     } else if b.is_number() {
-        Some(Values::Numbers(vec![NA_NUMBER; g]))
+        Values::Numbers(try_vec(g, NA_NUMBER, STATES)?)
     } else if matches!(b, Block::Bool(_) | Block::One(Scalar::Bool(_))) {
-        Some(Values::Logicals(vec![false; g]))
+        Values::Logicals(try_zeros(g, STATES)?)
     } else {
-        None
-    }
+        return Ok(None);
+    }))
 }
 
 /// Sets place `k` of `v` to cell `i` of `b`, a cell with a value.
@@ -3967,6 +4012,7 @@ fn put_cell(v: &mut Values, k: usize, b: &Block<'_, '_>, i: usize) -> Result<(),
             // The buffer of the place, kept, so that `last()` allocates once
             // for each group.
             x[k].clear();
+            try_reserve_text(&mut x[k], t.len(), STATES)?;
             x[k].push_str(t);
         }
         Values::Logicals(x) => {
@@ -3983,15 +4029,23 @@ fn put_cell(v: &mut Values, k: usize, b: &Block<'_, '_>, i: usize) -> Result<(),
 
 /// The key of cell `i` of `b`, a cell with a value, among the distinct values
 /// of its kind: the bits of a number, with `-0` as `0`; an instant; a
-/// logical; or the place of a text in `texts`, which gains each new text.
-fn distinct_key(b: &Block<'_, '_>, i: usize, texts: &mut hashbrown::HashMap<String, u64>) -> u64 {
-    if b.is_text() {
+/// logical; or the place of a text in `texts`, which gains each new text, or
+/// the refusal of its memory.
+fn distinct_key(
+    b: &Block<'_, '_>,
+    i: usize,
+    texts: &mut hashbrown::HashMap<String, u64>,
+) -> Result<u64, Box<MemoryRefusal>> {
+    Ok(if b.is_text() {
         let t = b.text(i).unwrap_or_default();
         if let Some(&key) = texts.get(t) {
-            return key;
+            return Ok(key);
         }
         let key = texts.len() as u64;
-        texts.insert(t.to_owned(), key);
+        let mut own = String::new();
+        try_reserve_text(&mut own, t.len(), STATES)?;
+        own.push_str(t);
+        texts.insert(own, key);
         key
     } else if b.is_time() {
         b.time(i).unwrap_or(i64::MIN) as u64
@@ -4004,6 +4058,16 @@ fn distinct_key(b: &Block<'_, '_>, i: usize, texts: &mut hashbrown::HashMap<Stri
             Block::One(Scalar::Bool(t)) => u64::from(*t),
             _ => u64::MAX,
         }
+    })
+}
+
+/// The refusal of a hash of entries `T`, `held` of them, that has no room for
+/// `more`.
+#[cold]
+fn no_room<T>(held: usize, more: usize) -> MemoryRefusal {
+    MemoryRefusal::Failed {
+        part: STATES,
+        bytes: hash_bytes(held + more, std::mem::size_of::<T>() as u64),
     }
 }
 
@@ -4015,20 +4079,21 @@ struct CallValues {
 }
 
 impl CallValues {
-    fn new(kind: Kind, n: usize) -> CallValues {
+    fn new(kind: Kind, n: usize) -> Result<CallValues, MemoryRefusal> {
+        let times = || try_vec(n, i64::MIN, STATES);
         let values = match kind {
-            Kind::Logical => Values::Logicals(vec![false; n]),
-            Kind::Integer | Kind::Double => Values::Numbers(vec![NA_NUMBER; n]),
-            Kind::Character => Values::Texts(vec![String::new(); n]),
-            Kind::Date => Values::Times(vec![i64::MIN; n], Instant::Date),
-            Kind::DateTime => Values::Times(vec![i64::MIN; n], Instant::DateTime),
-            Kind::Civil => Values::Times(vec![i64::MIN; n], Instant::Civil),
+            Kind::Logical => Values::Logicals(try_zeros(n, STATES)?),
+            Kind::Integer | Kind::Double => Values::Numbers(try_vec(n, NA_NUMBER, STATES)?),
+            Kind::Character => Values::Texts(try_vec(n, String::new(), STATES)?),
+            Kind::Date => Values::Times(times()?, Instant::Date),
+            Kind::DateTime => Values::Times(times()?, Instant::DateTime),
+            Kind::Civil => Values::Times(times()?, Instant::Civil),
         };
-        CallValues {
+        Ok(CallValues {
             kind,
             values,
-            states: vec![MISSING; n],
-        }
+            states: try_vec(n, MISSING, STATES)?,
+        })
     }
 
     /// The value of group `k`; the error of a value of another kind.
@@ -4070,16 +4135,17 @@ fn gathered_value(
     p: f64,
     skip: bool,
     x: Cells<'_>,
-    rows: impl Iterator<Item = usize>,
+    rows: impl ExactSizeIterator<Item = usize>,
     cells: &mut Vec<f64>,
-) -> (f64, u8) {
+) -> Result<(f64, u8), MemoryRefusal> {
     cells.clear();
+    try_grow(cells, rows.len(), STATES)?;
     let mut nan = false;
     for r in rows {
         let v = x.at(r);
         if is_na_real(v) {
             if !skip {
-                return (NA_NUMBER, MISSING);
+                return Ok((NA_NUMBER, MISSING));
             }
         } else if v.is_nan() {
             nan |= !skip;
@@ -4088,10 +4154,10 @@ fn gathered_value(
         }
     }
     if nan {
-        return (f64::NAN, 0);
+        return Ok((f64::NAN, 0));
     }
     let v = gathered_of(op, p, cells);
-    (v, if is_na_real(v) { MISSING } else { 0 })
+    Ok((v, if is_na_real(v) { MISSING } else { 0 }))
 }
 
 /// The median, the quantile at `p`, the standard deviation, or the variance

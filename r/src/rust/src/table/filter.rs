@@ -144,7 +144,13 @@ impl Call {
     /// The dry run: every column of `x` kept, the count of the rows where the
     /// rule is true, and the rows where it is missing.
     fn dry_run(&self) -> Result<std::result::Result<Robj, Robj>> {
-        let chosen = match chosen_by(&self.h, self.x, unsafe { self.rule.get() }, true) {
+        let chosen = match chosen_by(
+            &self.h,
+            self.x,
+            unsafe { self.rule.get() },
+            ExtractCall::Filter.function(),
+            true,
+        ) {
             Ok((_, chosen)) => chosen,
             Err(why) => return Ok(Err(self.refused(why))),
         };

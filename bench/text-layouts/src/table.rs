@@ -326,7 +326,10 @@ impl Core {
             .columns
             .into_iter()
             .map(|c| c.data.expect("the core holds it"));
-        (out.groups.expect("the groups").first, columns.collect())
+        (
+            out.groups.expect("the groups").first.clone(),
+            columns.collect(),
+        )
     }
 
     /// The content hash of the table.

@@ -53,13 +53,14 @@ impl TextCells<'_> {
         }
     }
 
-    /// The bytes of the texts, with `buf` for the positions of a pivot's name.
+    /// The bytes of the texts, with `buf` for the positions of a pivot's name,
+    /// or the refusal of its memory.
     ///
     /// # Panics
     ///
     /// Panics where a position lies outside its column, or is [`NONE`] without
     /// a fill.
-    pub(super) fn bytes(&self, buf: &mut Vec<u32>) -> u64 {
+    pub(super) fn bytes(&self, buf: &mut Vec<u32>) -> Result<u64, MemoryRefusal> {
         // An unpivot that keeps every row holds each cell of its sources once,
         // or `k` times.
         if let TextCells::Unpivot {
@@ -69,21 +70,21 @@ impl TextCells<'_> {
         } = self
         {
             let sum: u64 = sources.iter().map(|x| x.text_bytes()).sum();
-            return if *repeated { sum * *k as u64 } else { sum };
+            return Ok(if *repeated { sum * *k as u64 } else { sum });
         }
         if let TextCells::Gather {
             from,
             positions,
             fill: TextFill::None,
         } = self
-            && let Some(sum) = positions.with(buf, |rows| from.bytes_at(rows))
+            && let Some(sum) = positions.with(buf, |rows| from.bytes_at(rows))?
         {
-            return sum;
+            return Ok(sum);
         }
         // Panics at the first position outside the column, where there is one.
         let mut sum = 0;
-        self.walk(buf, |x, i| sum += x.byte_len(i));
-        sum
+        self.walk(buf, |x, i| sum += x.byte_len(i))?;
+        Ok(sum)
     }
 
     /// The column of the cells, whose texts take `bytes` bytes
@@ -100,16 +101,20 @@ impl TextCells<'_> {
             fill: TextFill::None,
         } = self
         {
-            return positions.with(buf, |rows| from.taken(rows, bytes, part));
+            return positions.with(buf, |rows| from.taken(rows, bytes, part))?;
         }
         let mut texts = TextBuilder::with_capacity(self.len(), part)?;
         texts.reserve_bytes(bytes, part)?;
-        self.walk(buf, |x, i| texts.push_cell(x.get(i)));
+        self.walk(buf, |x, i| texts.push_cell(x.get(i)))?;
         texts.finish()
     }
 
     /// Calls `to` with the column and the position of each cell, in order.
-    fn walk(&self, buf: &mut Vec<u32>, to: impl FnMut(&TextColumn, usize)) {
+    fn walk(
+        &self,
+        buf: &mut Vec<u32>,
+        to: impl FnMut(&TextColumn, usize),
+    ) -> Result<(), MemoryRefusal> {
         match self {
             TextCells::Gather {
                 from,
@@ -120,7 +125,10 @@ impl TextCells<'_> {
                 sources,
                 repeated,
                 layout,
-            } => unpivot(sources, *repeated, *layout, to),
+            } => {
+                unpivot(sources, *repeated, *layout, to);
+                Ok(())
+            }
         }
     }
 }
@@ -211,7 +219,7 @@ mod tests {
     /// The cells that `cells` writes, after a check that it counts their bytes.
     fn written(cells: &TextCells<'_>) -> Vec<Option<String>> {
         let mut buf = Vec::new();
-        let bytes = cells.bytes(&mut buf);
+        let bytes = cells.bytes(&mut buf).unwrap();
         let x = cells.write(&mut buf, bytes, "the texts").unwrap();
         let sum: u64 = x.byte_lens().flatten().sum();
         assert_eq!((x.len(), bytes), (cells.len(), sum));
@@ -284,11 +292,11 @@ mod tests {
             fill: TextFill::None,
         };
         let said = panic_of(|| {
-            cells(&[1, 4]).bytes(&mut Vec::new());
+            cells(&[1, 4]).bytes(&mut Vec::new()).unwrap();
         });
         assert_eq!(said, "cell 4 of a column of 4 cells");
         let said = panic_of(|| {
-            cells(&[NONE]).bytes(&mut Vec::new());
+            cells(&[NONE]).bytes(&mut Vec::new()).unwrap();
         });
         assert_eq!(said, "a gather of texts takes `NONE` without a fill");
         let refused = cells(&[1]).write(&mut Vec::new(), 1 << 62, "the texts");

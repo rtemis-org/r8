@@ -506,7 +506,10 @@ fn each_code_of_the_shell_is_reached() {
         let is_of_chart = e.code.starts_with("chart_");
         let is_warning = e.severity == Severity::Warning;
         assert!(
-            reached || is_warning || is_of_chart || e.code == "value_bound",
+            reached
+                || is_warning
+                || is_of_chart
+                || matches!(e.code, "value_bound" | "value_removed"),
             "{}",
             e.code
         );

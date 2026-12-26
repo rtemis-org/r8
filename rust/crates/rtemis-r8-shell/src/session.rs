@@ -22,6 +22,7 @@ use crate::known::KnownFiles;
 use crate::log::{FileUse, Log};
 use crate::output::{Bound, Sink};
 use crate::refusal::{self as refuse, Refusal};
+use crate::remove::Removed;
 use crate::script::Saved;
 use crate::value::{Value, is_scalar};
 
@@ -100,6 +101,8 @@ pub struct Session {
     /// The names whose value has a type that the first cells of files gave, with those
     /// files.
     guessed: Vec<(Box<str>, Vec<Box<str>>)>,
+    /// The names that `remove()` took out and no statement has bound since.
+    pub(crate) removed: Vec<Removed>,
     /// The rows of the tables that a followed text names, where they are known.
     rows: Vec<(Box<str>, usize)>,
     /// Whether every value comes from the lines of one file, as messages then say.
@@ -107,6 +110,10 @@ pub struct Session {
     /// Whether the header of a table that the prompt prints holds a plot of each column
     /// ([`Session::plots()`]).
     plots: bool,
+    /// The title of the session, which `:save` writes into a file.
+    title: Option<Box<str>>,
+    /// Whether the last input was a `:reset` that the session refused.
+    pub(crate) is_reset_refused: bool,
 }
 
 impl Default for Session {
@@ -128,8 +135,11 @@ impl Session {
             known: None,
             guessed: Vec::new(),
             rows: Vec::new(),
+            removed: Vec::new(),
             is_of_file: false,
             plots: false,
+            title: None,
+            is_reset_refused: false,
         }
     }
 
@@ -160,6 +170,30 @@ impl Session {
         Ok(message.to_string())
     }
 
+    /// The title that the command `:title` gave the session.
+    pub fn title(&self) -> Option<&str> {
+        self.title.as_deref()
+    }
+
+    /// `title -> message`: the command `:title`, which an empty title asks. A control
+    /// character, a line break among them, is a space of the title, since a terminal would
+    /// act on it. A `%` before the first word is left out: `# %%` begins a cell of a script.
+    pub fn set_title(&mut self, title: &str) -> String {
+        let words = title.split(|c: char| c.is_whitespace() || c.is_control());
+        let words: Vec<_> = words.filter(|w| !w.is_empty()).collect();
+        let title = words.join(" ");
+        let title = title.trim_start_matches(['%', ' ']);
+        if !title.is_empty() {
+            self.title = Some(title.into());
+        }
+        match self.title() {
+            Some(title) => format!("The title of the session is `{title}`."),
+            None => "The session has no title.\n  Suggestion: give it one, such as \
+                     `:title Cleaning of the labs`"
+                .to_string(),
+        }
+    }
+
     /// A session that holds no value and runs the text of one file. Its messages name
     /// the file where those of [`Session::new()`] name the session.
     pub fn of_file() -> Session {
@@ -187,9 +221,12 @@ impl Session {
     }
 
     /// `name -> nothing`: removes `name` and its value, which statements then cannot read.
-    /// The log keeps the statement that bound it.
+    /// The log keeps the statement that bound it, and holds none that removes it, as a
+    /// statement `remove(labs)` is.
     pub fn remove(&mut self, name: &str) {
         self.bindings.retain(|(n, _)| **n != *name);
+        self.guess(name, &[]);
+        self.count(name, None);
     }
 
     /// `(name, value) -> line`: gives `name` a value that the host holds, in place of the one
@@ -244,6 +281,15 @@ impl Session {
     fn statement(&mut self, s: &Statement, run: &mut Run<'_>) -> Result<(), Refusal> {
         match s.kind() {
             StatementKind::Value(v) => {
+                if let Some(removal) = self.removal(v, run)? {
+                    let line = || 1 + run.text[..run.at.start as usize].matches('\n').count();
+                    self.take_out(&removal.names, self.is_of_file.then(line));
+                    if removal.is_told {
+                        run.sink
+                            .message(&Diagnostic::message(&removal, SYNTAX), run.at);
+                    }
+                    return Ok(());
+                }
                 // A calculation at the prompt prints `missing`, which no name keeps.
                 let value = self.printed(v, run)?;
                 run.sink.value(&value, run.at);
@@ -306,6 +352,7 @@ impl Session {
 
     /// Gives `name` the value `value`, in place of the one that it holds.
     pub(crate) fn bind(&mut self, name: &str, value: Value) {
+        self.removed.retain(|(n, _)| **n != *name);
         match self.bindings.iter_mut().find(|(n, _)| **n == *name) {
             Some((_, held)) => *held = value,
             None => self.bindings.push((name.into(), value)),
@@ -427,6 +474,9 @@ impl Session {
                 Some(b'?' | b':') => return refuse::prompt_command_outside(at).failure(text),
                 _ => {}
             }
+        }
+        if let Some(refused) = self.deleted(text, at.start as usize) {
+            return refused.failure(text);
         }
         if let Some(refused) = self.dotted(text, at.start as usize) {
             return refused.failure(text);

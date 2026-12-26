@@ -966,6 +966,7 @@ pub static SHELL_ENTRIES: &[Entry] = &[
     record("operands_equal", Syntax, Severity::Warning),
     record("statement_unsupported", Syntax, Severity::Error),
     record("value_bound", Progress, Severity::Info),
+    record("value_removed", Progress, Severity::Info),
 ];
 
 /// Every entry of the catalog: [`ENTRIES`], [`IO_ENTRIES`], [`LANG_ENTRIES`],

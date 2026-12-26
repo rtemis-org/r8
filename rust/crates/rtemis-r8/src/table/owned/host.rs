@@ -278,17 +278,23 @@ impl<'a> OwnedColumns<'a> {
                 || {},
             );
         };
-        share(jobs, &|j, buf| j.bytes = j.cells.bytes(buf));
+        let refused =
+            |jobs: &mut [TextJob<'_>]| match jobs.iter_mut().find_map(|j| j.refused.take()) {
+                Some(refused) => Err(refused),
+                None => Ok(()),
+            };
+        share(jobs, &|j, buf| match j.cells.bytes(buf) {
+            Ok(bytes) => j.bytes = bytes,
+            Err(refused) => j.refused = Some(refused),
+        });
+        refused(jobs)?;
         let bytes = jobs.iter().map(|j| j.bytes).sum();
         self.budget.admit(TEXTS, bytes)?;
         share(jobs, &|j, buf| match j.cells.write(buf, j.bytes, TEXTS) {
             Ok(x) => *j.new = NewColumn::Texts(x),
             Err(refused) => j.refused = Some(refused),
         });
-        match jobs.iter_mut().find_map(|j| j.refused.take()) {
-            Some(refused) => Err(refused),
-            None => Ok(()),
-        }
+        refused(jobs)
     }
 }
 

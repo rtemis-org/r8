@@ -16,6 +16,7 @@ import { LONGEST, Queue } from "./queue.ts";
 import { faultOfVersion, runnable, sent } from "./text.ts";
 import { registerFiles } from "./table/file.ts";
 import { registerTables } from "./table/tabs.ts";
+import { registerTitles } from "./titles.ts";
 import { registerValues } from "./values/view.ts";
 
 const LANGUAGE = "r8";
@@ -88,8 +89,9 @@ export function activate(context: vscode.ExtensionContext): void {
   );
   besides = new Besides(channel, () => running?.client);
   context.subscriptions.push(besides);
-  registerValues(context, channel);
+  registerValues(context, channel, (terminal, statement) => queue.send(terminal, sent(statement)));
   registerTables(context, channel, writeStatement);
+  registerTitles(context, channel);
   registerFiles(context, findRunnable);
   const follow = (editor?: vscode.TextEditor) => {
     script = editor?.document.languageId === LANGUAGE ? editor.document : script;

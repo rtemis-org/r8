@@ -877,7 +877,12 @@ fn check_placements(names_of: &[u32], groups_of: &[u32], rows: usize, n: usize) 
             let cells = p.cells.as_ref().map(|c| c.ids.as_slice());
             let mut buf = Vec::new();
             let placed: Vec<u32> = (0..n)
-                .flat_map(|j| p.placement.positions(j, rows, cells, &mut buf).to_vec())
+                .flat_map(|j| {
+                    p.placement
+                        .positions(j, rows, cells, &mut buf)
+                        .unwrap()
+                        .to_vec()
+                })
                 .collect();
             assert_eq!(p.absent, absent);
             assert_eq!(

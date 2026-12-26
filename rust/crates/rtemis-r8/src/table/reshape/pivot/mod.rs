@@ -52,7 +52,8 @@ use crate::diagnostic::rules_dropped::{Lacking, RulesDropped};
 use crate::diagnostic::tables::Check;
 use crate::ir::{FieldType, Logic, TableDef};
 use crate::memory::{
-    Budget, GROUPING, MemoryLimit, MemoryShare, Need, bytes, cell_bytes, try_vec, try_with_capacity,
+    Budget, GROUPING, MemoryLimit, MemoryRefusal, MemoryShare, Need, bytes, cell_bytes,
+    try_reserve, try_vec, try_with_capacity,
 };
 use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name_index::earlier;
@@ -63,7 +64,7 @@ use crate::rules::calc::{
     self, ComputedType, Functions, Grouping, KeyError, NotComputed, NotGrouped, Outcome, Output,
 };
 use crate::rules::key_cells::{KeyCells, KeyColumns, key_columns, key_columns_named};
-use crate::rules::{Groups, Shown, TypeLookup};
+use crate::rules::{Groups, STATES, Shown, TypeLookup};
 use crate::table::NONE;
 use crate::table::input::Input;
 use crate::table::join::{MAX_ROWS, optional};
@@ -245,17 +246,27 @@ impl Pivoted {
     /// cell's group among [`Pivoted::cells`] with `aggregates`; [`NONE`] for a
     /// cell that no row gives. An index of every cell holds them in place;
     /// the rows by name write them into `buf`, which a host reuses from name
-    /// to name, one buffer on each thread that gathers a column.
-    pub fn positions<'s>(&'s self, j: usize, buf: &'s mut Vec<u32>) -> &'s [u32] {
+    /// to name, one buffer on each thread that gathers a column. The refusal
+    /// is that of the buffer's memory.
+    pub fn positions<'s>(
+        &'s self,
+        j: usize,
+        buf: &'s mut Vec<u32>,
+    ) -> Result<&'s [u32], MemoryRefusal> {
         let cells = self.cells.as_ref().map(|c| c.ids.as_slice());
         self.placement.positions(j, self.rows, cells, buf)
     }
 
     /// The positions of the cells of the name `j` ([`Pivoted::positions()`]),
     /// in a new vector.
+    ///
+    /// # Panics
+    ///
+    /// Panics where the allocator refuses the vector.
     pub fn at_name(&self, j: usize) -> Vec<u32> {
         let mut buf = Vec::new();
-        self.positions(j, &mut buf).to_vec()
+        let at = self.positions(j, &mut buf);
+        at.expect("the memory of the positions").to_vec()
     }
 
     /// Whether the placement is an index of every cell, for the tests.
@@ -283,8 +294,8 @@ impl Placement {
         rows: usize,
         cells: Option<&[u32]>,
         buf: &'s mut Vec<u32>,
-    ) -> &'s [u32] {
-        match self {
+    ) -> Result<&'s [u32], MemoryRefusal> {
+        Ok(match self {
             Placement::Index(at) => &at[j * rows..(j + 1) * rows],
             Placement::ByName {
                 groups,
@@ -292,13 +303,14 @@ impl Placement {
                 starts,
             } => {
                 buf.clear();
+                try_reserve(buf, rows, PLACEMENT)?;
                 buf.resize(rows, NONE);
                 for &r in &by_name[starts[j] as usize..starts[j + 1] as usize] {
                     buf[group_of(groups, r as usize)] = cells.map_or(r, |ids| ids[r as usize]);
                 }
                 buf
             }
-        }
+        })
     }
 }
 
@@ -833,9 +845,6 @@ fn need_of(f: &NeedFacts) -> Need {
     need.part(PLACEMENT, index.min(by_name))
 }
 
-/// The part of the need of a pivot with aggregates that holds their states.
-const STATES: &str = "the states of the aggregates";
-
 /// The bytes of the states of the aggregates of the expressions `exprs` over
 /// `cells` cells of `x_rows` rows of `x` on `threads` threads:
 /// `(for each cell, for each row of x)`. A sum, a mean, a standard deviation,
@@ -881,11 +890,8 @@ fn state_bytes(exprs: &[&Logic], x_rows: u64, cells: u64, threads: usize) -> (u6
 /// The rows of `x` sorted by name, each name's in the order of `x`, and the
 /// start of each name's rows with the end of the last, from the name of each
 /// row `of_row` among `n` names: a counting sort, whose allocations refuse
-/// as [`crate::memory::MemoryRefusal::Failed`].
-fn rows_by_name(
-    of_row: &[u32],
-    n: usize,
-) -> Result<(Vec<u32>, Vec<u32>), crate::memory::MemoryRefusal> {
+/// as [`MemoryRefusal::Failed`].
+fn rows_by_name(of_row: &[u32], n: usize) -> Result<(Vec<u32>, Vec<u32>), MemoryRefusal> {
     let mut starts = try_vec(n + 1, 0u32, PLACEMENT)?;
     for &j in of_row {
         starts[j as usize + 1] += 1;
@@ -944,7 +950,7 @@ fn place_by_index(
     rows: usize,
     n: usize,
     aggregates: bool,
-) -> Result<Placed, crate::memory::MemoryRefusal> {
+) -> Result<Placed, MemoryRefusal> {
     let mut at = try_vec(rows * n, NONE, PLACEMENT)?;
     let mut repeated: u64 = 0;
     let mut first_repeated: Option<(u64, u32, u32)> = None;
@@ -1029,7 +1035,7 @@ fn place_by_name(
     rows: usize,
     n: usize,
     aggregates: bool,
-) -> Result<Placed, crate::memory::MemoryRefusal> {
+) -> Result<Placed, MemoryRefusal> {
     let (by_name, starts) = rows_by_name(of_row, n)?;
     let rows_of = |j: usize| &by_name[starts[j] as usize..starts[j + 1] as usize];
     let g_of = |r: u32| group_of(&groups, r as usize);

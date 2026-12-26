@@ -136,13 +136,13 @@ impl Table {
         let computed = computed
             .map(|((c, name), ty)| OwnedColumn::from_computed(c, name, ty.as_ref(), sensitive))
             .collect::<Result<Vec<_>, _>>()?;
-        let shown = out.groups.map_or(Vec::new(), |g| g.shown);
+        let shown = out.groups.as_ref().map_or(&[][..], |g| &g.shown);
         let budget = whole
             .holding(GROUPS, shown.len() as u64 * 4)
             .holding(COMPUTED, computed.iter().map(OwnedColumn::held_bytes).sum());
         let key = |k: &SummaryColumn<'_>| GatherColumn {
             from: &x.columns()[k.at.expect("a key names a column of the table")],
-            positions: GatherPositions::Rows(&shown),
+            positions: GatherPositions::Rows(shown),
             fill: None,
         };
         let keys: Vec<_> = summary.key_columns().iter().map(key).collect();

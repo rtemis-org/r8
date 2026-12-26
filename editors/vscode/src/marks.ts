@@ -131,6 +131,12 @@ export class Marks<T> {
     }
   }
 
+  /** Takes the results of `terminal` away, whose session started over: the positions of its
+   * statements start at 0 again. The texts that it has not begun stay. */
+  reset(terminal: T): void {
+    this.#sessionOf(terminal).runs.length = 0;
+  }
+
   /** Forgets a terminal that has closed. */
   close(terminal: T): void {
     this.#sessions.delete(terminal);

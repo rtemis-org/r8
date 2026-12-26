@@ -129,6 +129,11 @@
         "category": "r8"
       },
       {
+        "command": "r8.removeValue",
+        "title": "Remove from Session",
+        "category": "r8"
+      },
+      {
         "command": "r8.showCharts",
         "title": "Show Charts",
         "category": "r8"
@@ -190,6 +195,16 @@
         {
           "command": "r8.viewTable",
           "when": "editorLangId == r8"
+        },
+        {
+          "command": "r8.removeValue",
+          "when": "false"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "r8.removeValue",
+          "when": "view == r8.values && viewItem == value"
         }
       ],
       "editor/context": [

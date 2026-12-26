@@ -613,8 +613,8 @@ pub fn aggregates_fault(aggregates: Aggregates<'_>) -> Option<AggregatesFault> {
 /// columns.
 #[derive(Debug, Clone)]
 pub struct Outcome {
-    /// The groups, when keys are given.
-    pub groups: Option<Groups>,
+    /// The groups, when keys are given: those of [`Grouping::Given`], shared.
+    pub groups: Option<Arc<Groups>>,
     /// The rows of the table.
     pub rows: usize,
     /// The computed columns, in the order of the expressions.
@@ -2515,6 +2515,11 @@ pub fn compute_grouped_into<'a, 't, A: Access<'a>>(
             keys: Vec::new(),
         }))
     };
+    // A block that gives no cells, or whose memory is refused.
+    let unread = |e: RowsNotEvaluated, rows: usize| match e {
+        RowsNotEvaluated::Memory(memory) => no_memory(*memory, rows),
+        e => NotComputed::unread(e),
+    };
     let result = with_row_scope(
         table,
         def,
@@ -2648,8 +2653,7 @@ pub fn compute_grouped_into<'a, 't, A: Access<'a>>(
                             message,
                         }
                     }
-                    RowsNotEvaluated::Memory(memory) => no_memory(*memory, rows),
-                    e => NotComputed::unread(e),
+                    e => unread(e, rows),
                 })?;
                 let n = if summary { eval.group_count() } else { rows };
                 // A summary of a table of no rows, without keys, is one row.
@@ -2685,7 +2689,7 @@ pub fn compute_grouped_into<'a, 't, A: Access<'a>>(
                             Some(shared) => doubles_on_threads(&shared, e, kernel, n, threads, buf),
                             None => doubles_in(&eval, e, kernel, 0, buf, None),
                         }
-                        .map_err(NotComputed::unread)?;
+                        .map_err(|e| unread(e, rows))?;
                         error = found;
                         non_finite = Some(seen);
                         None
@@ -2697,7 +2701,7 @@ pub fn compute_grouped_into<'a, 't, A: Access<'a>>(
                             let hi = (lo + BLOCK).min(n);
                             let b = eval
                                 .block(&calc.rows.invariant, lo, hi)
-                                .map_err(NotComputed::unread)?;
+                                .map_err(|e| unread(e, rows))?;
                             append(&mut data, &b, lo, hi - lo, &mut error);
                         }
                         Some(data)
@@ -2737,12 +2741,8 @@ pub fn compute_grouped_into<'a, 't, A: Access<'a>>(
                     sensitive: reads_sensitive(calc),
                 });
             }
-            // The batches' shares of the groups go first, so that the outcome
-            // takes them without a copy.
-            drop(batch);
-            drop(extremes);
             Ok(Outcome {
-                groups: groups.map(|g| Arc::try_unwrap(g).unwrap_or_else(|g| (*g).clone())),
+                groups,
                 rows,
                 columns,
             })

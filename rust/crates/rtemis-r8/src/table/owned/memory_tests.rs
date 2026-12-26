@@ -9,13 +9,17 @@
 use std::sync::Arc;
 
 use super::test_support::every_kind;
-use super::{ColumnNames, Error, OwnedColumn, Settings, Table};
+use super::{Assignment, ColumnNames, Error, OwnedColumn, Settings, Table, Values};
 use crate::access::ColumnFacts;
+use crate::hash::SensitiveMode;
+use crate::ir::Logic;
 use crate::memory::MemoryLimit;
 use crate::metadata::TableMetadata;
 use crate::peak::refusing;
+use crate::rules::{ExprPlace, NoSession, parse};
 use crate::table::join::{AsOf, How, Join, Ordered, Relationship, SearchDirection};
-use crate::table::reshape::{Columns, RowOrder, Unpivot};
+use crate::table::reshape::pivot::MAX_COLUMNS;
+use crate::table::reshape::{Aggregate, Columns, Pivot, RowOrder, Unpivot};
 
 /// The rows of the tables: the least bytes of a refused block, one byte a row,
 /// so that no block of a fixed size counts as one of the rows.
@@ -23,7 +27,7 @@ const N: usize = 1 << 17;
 
 /// The columns of [`every_kind()`] in no order of their cells, with `r`,
 /// doubles that differ in every digit, `s`, a text of its own for each row,
-/// and `g`, 100 groups.
+/// `g`, 100 groups, and `arm`, 2 groups.
 fn table() -> Table {
     let mut state = 0x2545_f491_4f6c_dd1du64;
     let draws: Vec<u64> = (0..N)
@@ -47,15 +51,17 @@ fn table() -> Table {
     columns.push(OwnedColumn::Character(
         texts.iter().map(|t| Some(t.as_str())).collect(),
     ));
-    let groups = |k: &u64| (k % 100) as i32;
-    columns.push(OwnedColumn::Integer(
-        draws.iter().map(groups).collect::<Vec<_>>().into(),
-    ));
+    for groups in [100, 2] {
+        let group = |k: &u64| (k % groups) as i32;
+        columns.push(OwnedColumn::Integer(
+            draws.iter().map(group).collect::<Vec<_>>().into(),
+        ));
+    }
     let mut metadata = TableMetadata::builder(columns.len());
     for c in &columns {
         metadata.push(c.stored_type(), ColumnFacts::default());
     }
-    let names = x.names().iter().chain(["r", "s", "g"]);
+    let names = x.names().iter().chain(["r", "s", "g", "arm"]);
     let names = Arc::new(ColumnNames::from_iter(names));
     Table::new(N, names, columns, Arc::new(metadata.finish())).unwrap()
 }
@@ -114,6 +120,128 @@ fn an_extraction_that_the_allocator_refuses_is_refused() {
     let rows: Vec<u32> = (0..N as u32).rev().collect();
     refused("index", "[", || x.index(&rows, &["r", "s"], &settings()));
     refused("take", "take()", || x.take(&rows, &settings()));
+}
+
+/// Holds that no refused call of `f` changes a cell of `x`.
+fn unchanged(x: &Table, f: impl FnOnce(&Table)) {
+    let before = x.content_hash(SensitiveMode::Include, &settings());
+    f(x);
+    assert_eq!(x.content_hash(SensitiveMode::Include, &settings()), before);
+}
+
+fn expr(text: &str, place: ExprPlace) -> Logic {
+    parse(text, place, &NoSession).expect(text)
+}
+
+/// The aggregates of each way that the states of the groups are held: a kernel
+/// over an array, an expression, gathered cells, distinct values, and one cell.
+fn aggregates() -> Vec<Logic> {
+    [
+        "max(r)",
+        "mean(r)",
+        "sum(i)",
+        "max(r + 1)",
+        "mean(r + 1)",
+        "max(at)",
+        "median(r)",
+        "sd(r + 1)",
+        "n_unique(s)",
+        "n_unique(r)",
+        "last(s)",
+        "n_missing(t1)",
+    ]
+    .map(|text| expr(text, ExprPlace::Calculation))
+    .into()
+}
+
+#[test]
+fn a_filter_that_the_allocator_refuses_is_refused() {
+    unchanged(&table(), |x| {
+        for text in ["r > 0", "s != \"é\"", "f == \"low\"", "r > median(r)"] {
+            let rule = expr(text, ExprPlace::Filter);
+            refused(text, "filter()", || x.filter(&rule, &settings()));
+        }
+    });
+}
+
+#[test]
+fn a_computation_that_the_allocator_refuses_is_refused() {
+    unchanged(&table(), |x| {
+        let mut exprs = aggregates();
+        exprs.extend(["r + 1", "r > 1"].map(|text| expr(text, ExprPlace::Calculation)));
+        for (i, e) in exprs.iter().enumerate() {
+            let column = [Assignment {
+                column: "new",
+                values: Values::Expr(e),
+                ty: None,
+            }];
+            let aggregate = [Aggregate {
+                name: "new",
+                expr: e,
+                ty: None,
+            }];
+            // Each row is a group of `s`, so that the states of the groups are large blocks.
+            for by in [&[][..], &["s"]] {
+                let what = format!("{e:?} {by:?}");
+                // Both calls read the states alike, and `set()` spreads them over the rows.
+                if by.is_empty() || i % 4 == 0 {
+                    refused(&what, "set()", || x.assign(&column, by, &settings()));
+                }
+                if aggregates().contains(e) {
+                    refused(&what, "summarize()", || {
+                        x.summarize(&aggregate, by, &settings())
+                    });
+                }
+            }
+        }
+    });
+}
+
+#[test]
+fn a_pivot_that_the_allocator_refuses_is_refused() {
+    unchanged(&table(), |x| {
+        let call = Pivot {
+            names_from: "arm",
+            values_from: Some(&["r"]),
+            aggregates: None,
+            by: Some(&["s"]),
+            separator: "_",
+            max_columns: MAX_COLUMNS,
+            memory_limit: MemoryLimit::Unlimited,
+            threads: 1,
+        };
+        refused("values", "pivot()", || x.pivot(&call, None, &settings()));
+        for e in aggregates().iter().step_by(3) {
+            let aggregate = [Aggregate {
+                name: "new",
+                expr: e,
+                ty: None,
+            }];
+            let call = Pivot {
+                values_from: None,
+                aggregates: Some(&aggregate),
+                by: Some(&["i"]),
+                ..call
+            };
+            refused(&format!("{e:?}"), "pivot()", || {
+                x.pivot(&call, None, &settings())
+            });
+        }
+    });
+}
+
+#[test]
+fn a_write_of_cells_that_the_allocator_refuses_is_refused() {
+    unchanged(&table(), |x| {
+        let rows: Vec<u32> = (0..N as u32).collect();
+        for name in ["r", "i", "s", "l", "f", "at"] {
+            let k = x.names().find(name).first().unwrap();
+            let cells = x.columns()[k].clone();
+            refused(name, "write_cells()", || {
+                x.write_cells(&rows, &[(name, &cells)], &settings())
+            });
+        }
+    });
 }
 
 #[test]

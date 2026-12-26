@@ -36,6 +36,10 @@ export class Besides implements vscode.Disposable {
         this.#marks.take(terminal, input, (uri) => linesOf(open.get(uri)));
         this.#draw();
       }),
+      channel.onDidReset((terminal) => {
+        this.#marks.reset(terminal);
+        this.#draw();
+      }),
       vscode.window.onDidCloseTerminal((terminal) => {
         this.#marks.close(terminal);
         this.#draw();

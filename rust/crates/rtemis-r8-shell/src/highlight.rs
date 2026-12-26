@@ -12,6 +12,7 @@ use rtemis_r8_lang::{
 use rtemis_r8_parser::{Mode, ParseErrorKind, ParsedExprKind, Token, Tokens};
 
 use crate::call::FUNCTIONS;
+use crate::remove::REMOVE;
 use crate::session::Session;
 
 /// What a part of a text is.
@@ -320,9 +321,10 @@ impl<'a> Names<'a> {
         if c.namespace().is_none() && !FUNCTIONS.contains(&c.name().name()) {
             self.painted.unknown(c.name().span());
         }
-        c.arguments()
-            .iter()
-            .for_each(|a| self.value(a.value(), false));
+        let removes = c.name().name() == REMOVE;
+        for a in c.arguments() {
+            self.value(a.value(), removes && a.name().is_none());
+        }
     }
 
     fn expression(&mut self, e: &ParsedExpr, of_session: bool) {

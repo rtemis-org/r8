@@ -143,7 +143,7 @@ r8> head(labs)
 The shell has no function `head`. [function_unknown]
     head(labs)
     ^^^^
-  Suggestion: write one of `distribution`, `draw_bar`, `draw_histogram`, `draw_scatter`, `drop`, `filter`, `inspect`, `join`, `read`, `read_table`, `rename`, `select`, `set`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
+  Suggestion: write one of `distribution`, `draw_bar`, `draw_histogram`, `draw_scatter`, `drop`, `filter`, `inspect`, `join`, `read`, `read_table`, `remove`, `rename`, `select`, `set`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
 r8> ls()
 The shell has no function `ls`. [function_unknown]
     ls()
@@ -629,3 +629,55 @@ r8> y = if true { 1 } elif false { 2 } else { 3 }
     y = if true { 1 } elif false { 2 } else { 3 }
                       ^^^^
   Suggestion: y = if true { 1 } else if false { 2 } else { 3 }
+r8> rm(labs)
+The shell has no function `rm`. [function_unknown]
+    rm(labs)
+    ^^
+  Suggestion: write `remove(labs)`
+r8> del labs
+A value must be removed with `remove()`, not `del`. [statement_unsupported]
+    del labs
+    ^^^
+  Suggestion: write `remove(labs)`
+r8> del labs["crp"]
+A column must be removed with `drop()`, not `del`. [statement_unsupported]
+    del labs["crp"]
+    ^^^
+  Suggestion: write `labs |> drop("crp")`
+r8> delete(labs)
+The shell has no function `delete`. [function_unknown]
+    delete(labs)
+    ^^^^^^
+  Suggestion: write `remove(labs)`
+r8> del(labs)
+The shell has no function `del`. [function_unknown]
+    del(labs)
+    ^^^
+  Suggestion: write `remove(labs)`
+r8> labs |> remove("crp")
+A column must be removed with `drop()`, not `remove`. [statement_unsupported]
+    labs |> remove("crp")
+            ^^^^^^
+  Suggestion: write `labs |> drop("crp")`
+r8> x = remove(labs)
+`remove()` must stand alone on its line, not inside another statement. [argument_form]
+    x = remove(labs)
+        ^^^^^^
+  Suggestion: write `remove(labs)`
+r8> remove("labs")
+The names in `remove()` must be written without quotes. [argument_form]
+    remove("labs")
+           ^^^^^^
+  Suggestion: write `remove(labs)`
+r8> remove(labs, sties)
+`sties` must name a value that the session holds. [session_value_unknown]
+    remove(labs, sties)
+                 ^^^^^
+  Suggestion: write `sites`
+r8> remove(labs, sites)
+Removed `labs` and `sites`.
+r8> labs
+`labs` was removed. [session_value_unknown]
+    labs
+    ^^^^
+  Suggestion: give the name a value again

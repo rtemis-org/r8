@@ -1,4 +1,4 @@
-//! The commands `:log`, `:save`, and `:run`: the statements of a session's log as a text,
+//! The commands `:log`, `:save`, `:run`, and `:reset`: the statements of a session's log as a text,
 //! and as a file that r8 runs again.
 
 use std::io::Write;
@@ -19,22 +19,28 @@ use crate::refusal::unknown_name;
 use crate::session::SYNTAX;
 use crate::{Completion, Session, Sink, message_text};
 
-/// The files that a session saved, each with the text that it wrote. A copy shares them.
+/// The files that a session saved, each with the text that it wrote and the positions in the
+/// log of the statements in it. A copy shares them.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Saved(Arc<Vec<(PathBuf, String)>>);
+pub(crate) struct Saved(Arc<Vec<(PathBuf, String, Vec<usize>)>>);
 
 impl Saved {
     /// Whether the session saved the file at `place`, and the file holds what it wrote;
     /// `None` for a file that the session did not save.
     fn is_as_written(&self, place: &Path) -> Option<bool> {
-        let (_, text) = self.0.iter().find(|(p, _)| p == place)?;
+        let (_, text, _) = self.0.iter().find(|(p, ..)| p == place)?;
         Some(std::fs::read(place).is_ok_and(|held| held == text.as_bytes()))
     }
 
-    fn keep(&mut self, place: PathBuf, text: String) {
+    fn keep(&mut self, place: PathBuf, text: String, positions: Vec<usize>) {
         let saved = Arc::make_mut(&mut self.0);
-        saved.retain(|(p, _)| *p != place);
-        saved.push((place, text));
+        saved.retain(|(p, ..)| *p != place);
+        saved.push((place, text, positions));
+    }
+
+    /// Whether a file has the statement at `position` of the log.
+    fn holds(&self, position: usize) -> bool {
+        self.0.iter().any(|(.., of)| of.contains(&position))
     }
 }
 
@@ -43,6 +49,12 @@ struct Script {
     text: String,
     /// The number of paths written as seen from the directory of the save.
     moved: usize,
+}
+
+/// `title -> text`: what stands above the first cell of a script with this title, a comment
+/// on its first line.
+fn head(title: &str) -> String {
+    format!("# {title}\n\n")
 }
 
 impl Log {
@@ -241,7 +253,10 @@ impl Session {
             })?,
         };
         let now = std::env::current_dir().unwrap_or_default();
-        let script = log.script(&positions, &now)?;
+        let mut script = log.script(&positions, &now)?;
+        script
+            .text
+            .insert_str(0, &self.title().map_or_else(String::new, head));
         let place = place_of(&*expanded(&file));
         let is_ours = match self.saved.is_as_written(&place) {
             _ if place.symlink_metadata().is_err() => false,
@@ -311,7 +326,7 @@ impl Session {
             );
         }
         // The links of its directory are followed once the file exists.
-        self.saved.keep(place_of(place), script.text);
+        self.saved.keep(place_of(place), script.text, positions);
         Ok(message)
     }
 }
@@ -438,8 +453,50 @@ impl Session {
     }
 }
 
+impl Session {
+    /// `saves -> message`: starts the session over, as the command `:reset` does: with no
+    /// value, an empty log, and the settings of a new session. A file that it saved counts
+    /// as one that another session wrote, which `:save` leaves as it is.
+    ///
+    /// Statements that no `:save` wrote are lost with the log, so the first call where there
+    /// are any is refused, and the next one resets unless [`Session::forget_reset()`] stands
+    /// between them. `saves` states whether the host has the command `:save`, which the
+    /// refusal suggests.
+    pub fn reset(&mut self, saves: bool) -> Result<String, String> {
+        let ran = self.log.entries().len();
+        let unsaved = (0..ran).filter(|i| !self.saved.holds(*i)).count();
+        if unsaved > 0 && !std::mem::replace(&mut self.is_reset_refused, true) {
+            let first = match saves {
+                true => "save them, such as by `:save clean.r8`, or ",
+                false => "",
+            };
+            return Err(format!(
+                "`:reset` removes every value and every statement, and {} not saved.\n  \
+                 Suggestion: {first}write `:reset` again to remove them",
+                pluralize(unsaved as u64, "statement is", "statements are")
+            ));
+        }
+        if ran == 0 {
+            *self = Session::new();
+            return Ok("The session started over.".to_string());
+        }
+        let values = pluralize(self.names().count() as u64, "value", "values");
+        let statements = pluralize(ran as u64, "statement", "statements");
+        *self = Session::new();
+        Ok(format!(
+            "The session started over. {values} and {statements} were removed."
+        ))
+    }
+
+    /// Takes an input that is no `:reset`, after which the next one is refused again.
+    pub fn forget_reset(&mut self) {
+        self.is_reset_refused = false;
+    }
+}
+
 /// Whether `text`, a script that ran, has a comment outside its statements that is no
-/// cell mark, which `:save` writes itself.
+/// cell mark, which `:save` writes itself. A comment on the first line is the title of the
+/// file, and none of them.
 fn has_comments(text: &str) -> bool {
     let Ok(script) = parse(text) else {
         return false;
@@ -451,7 +508,8 @@ fn has_comments(text: &str) -> bool {
         start = s.span().end as usize;
     }
     between.push(&text[start..]);
-    let mut lines = between.iter().flat_map(|t| t.lines()).map(str::trim);
+    let lines = between.iter().flat_map(|t| t.lines()).map(str::trim);
+    let mut lines = lines.skip(usize::from(text.starts_with('#')));
     lines.any(|l| l.starts_with('#') && !l.starts_with("# %%"))
 }
 
@@ -526,6 +584,79 @@ mod tests {
             "1  cutoff = 10\n2  high = [\n     1,\n     2\n   ]\n3  @cutoff + 1  (reads 1)\n\
              4  low = @cutoff * @cutoff  (reads 1)\n5  [@low, @cutoff]  (reads 1, 4)\n"
         );
+    }
+
+    /// Only a file that still has a statement keeps it, and the second `:reset` in a row
+    /// resets.
+    #[test]
+    fn a_reset_is_refused_once_where_statements_are_not_saved() {
+        let place = Directory::new("reset");
+        let file = place.file("clean.r8");
+        let mut session = Session::new();
+        let started = Ok("The session started over.".to_string());
+        assert_eq!(session.reset(true), started);
+        run(&mut session, "a = 1\nb = 2\na");
+        session.set_plots("on").expect("a state");
+        session.save(&format!("{file} b"), 0).expect("a file");
+        let refused = session.reset(true).expect_err("a refusal");
+        assert_eq!(
+            refused,
+            "`:reset` removes every value and every statement, and 2 statements are not \
+             saved.\n  Suggestion: save them, such as by `:save clean.r8`, or write `:reset` \
+             again to remove them"
+        );
+        session.forget_reset();
+        let on_a_page = session.reset(false).expect_err("a refusal");
+        assert!(on_a_page.ends_with("Suggestion: write `:reset` again to remove them"));
+        assert!(session.get("a").is_some() && session.plots());
+        let told = "The session started over. 2 values and 3 statements were removed.";
+        assert_eq!(session.reset(true), Ok(told.to_string()));
+        assert_eq!((session.names().count(), session.plots()), (0, false));
+        assert!(session.log().entries().is_empty());
+
+        // The file has statements that the log lost, so the new session leaves it.
+        run(&mut session, "a = 1");
+        let refused = session.save(&file, 0).expect_err("a refusal");
+        assert!(
+            refused.contains("exists, and `:save` replaces only"),
+            "{refused}"
+        );
+        let other = place.file("other.r8");
+        session.save(&other, 0).expect("a file");
+        run(&mut session, "b = 2");
+        session.save(&other, 0).expect("a file");
+        assert!(session.reset(true).is_ok());
+    }
+
+    /// A run of the file reads the title as no comment that is left out, and gives the
+    /// session none.
+    #[test]
+    fn a_title_is_the_first_line_of_a_saved_file() {
+        let place = Directory::new("title");
+        let mut session = Session::new();
+        assert!(
+            session
+                .set_title("")
+                .starts_with("The session has no title.")
+        );
+        let told = "The title of the session is `Labs, \"clean\"`.";
+        assert_eq!(session.set_title("%% Labs,\u{1b}\n \"clean\" "), told);
+        assert_eq!(session.set_title(""), told);
+        run(&mut session, "a = 1\nb = 2");
+        for (name, of) in [("all.r8", ""), ("b.r8", "b")] {
+            let file = place.file(name);
+            session.save(&format!("{file} {of}"), 0).expect("a file");
+            let text = std::fs::read_to_string(&file).expect("the file");
+            assert!(text.starts_with("# Labs, \"clean\"\n\n# %% "), "{text}");
+            assert_eq!(rtemis_r8_lang::format(&text).as_deref(), Ok(&*text));
+            let mut other = Session::new();
+            other
+                .run_file(&file, &mut Transcript::default())
+                .expect("a run");
+            assert_eq!(other.title(), None);
+            let told = other.save(&place.file(&format!("again-{name}")), 0);
+            assert!(!told.expect("a file").contains("comments"));
+        }
     }
 
     /// The file of a name holds what makes its value, and gives the same value.

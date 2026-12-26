@@ -66,6 +66,8 @@ pub struct Channel {
     /// The messages of the statement, as the prompt words them.
     messages: Vec<String>,
     held: Held,
+    /// The title that the terminal's tab has.
+    title: Option<String>,
     /// The charts of a prompt without an editor.
     pages: Pages,
 }
@@ -172,6 +174,7 @@ impl Channel {
             line: String::new(),
             messages: Vec::new(),
             held,
+            title: None,
             pages: Pages::default(),
         }
     }
@@ -213,6 +216,25 @@ impl Channel {
             (held.input, held.session) = (input, session.clone());
         }
         self.send("r8/ready", || json!({"input": input}));
+    }
+
+    /// Tells that the session started over: the positions in its log start at 0 again. The
+    /// tables of the open tabs stay.
+    pub fn reset(&mut self) {
+        let input = self.input;
+        self.send("r8/reset", || json!({"input": input}));
+    }
+
+    /// Asks the editor to give the terminal's tab the title of the session, or its own name
+    /// again for `None`, and tells whether that changes the tab.
+    pub fn title(&mut self, title: Option<&str>) -> bool {
+        if self.title.as_deref() == title {
+            return false;
+        }
+        self.title = title.map(str::to_string);
+        let input = self.input;
+        self.send("r8/title", || json!({"input": input, "title": title}));
+        true
     }
 
     /// Whether an editor takes the messages.
@@ -1349,6 +1371,80 @@ mod tests {
 
     /// The last of several questions alone is answered, and a tab that closes ends its own,
     /// also where the name gets another table meanwhile.
+    /// Nothing but an open tab holds a table that `remove()` took out.
+    #[test]
+    fn a_removed_table_is_freed_and_a_tab_keeps_its_copy() {
+        let mut editor = Editor::new("channel-remove");
+        let mut stream = editor.connected(true);
+        let names = Arc::new(["a"].into_iter().collect());
+        let is_held = Arc::downgrade(&names);
+        let column = OwnedColumn::Double(ArcSlice::from(vec![1.5; 3]));
+        let meta = Arc::new(TableMetadata::empty(1));
+        let table = Table::new(3, names, vec![column], meta).expect("a table");
+        let given = Value::Table(table);
+        editor.session.give("labs", given.clone());
+        editor.enter("labs");
+        editor.enter("remove(labs)");
+        assert_eq!(
+            ask(&mut stream, "r8/values", json!({}))["values"],
+            json!([])
+        );
+        editor.session.give("labs", given);
+        editor.enter("high = labs |> filter(a > 1)");
+        ask(&mut stream, "r8/open", json!({"name": "labs"}));
+        editor.enter("remove(high, labs)");
+        assert!(is_held.upgrade().is_some());
+        let page = ask(&mut stream, "r8/page", json!({"output": 1, "rows": [0, 1]}));
+        assert_ne!(page, Json::Null);
+        ask(&mut stream, "r8/close", json!({"output": 1}));
+        assert!(is_held.upgrade().is_none());
+    }
+
+    /// The statements after a reset have the positions of a new log, and the values are freed.
+    #[test]
+    fn a_reset_is_told_and_frees_the_values() {
+        let mut editor = Editor::new("channel-reset");
+        let (mut told, mut stream) = (editor.connection(), editor.connected(true));
+        let names = Arc::new(["a"].into_iter().collect());
+        let is_held = Arc::downgrade(&names);
+        let column = OwnedColumn::Double(ArcSlice::from(vec![1.5; 3]));
+        let meta = Arc::new(TableMetadata::empty(1));
+        let table = Table::new(3, names, vec![column], meta).expect("a table");
+        editor.session.give("labs", Value::Table(table));
+        editor.enter(":reset");
+        assert!(is_held.upgrade().is_some());
+        // Another input stands between the two.
+        for text in [":values", ":reset", ":reset"] {
+            editor.enter(text);
+        }
+        assert!(is_held.upgrade().is_none());
+        assert_eq!(
+            ask(&mut stream, "r8/values", json!({}))["values"],
+            json!([])
+        );
+        editor.enter("b = 1");
+        let mut seen = Vec::new();
+        while seen
+            .last()
+            .is_none_or(|(method, _)| method != "r8/statement")
+        {
+            seen.push(next(&mut told));
+        }
+        for text in [":title The labs", ":title", ":reset", ":reset"] {
+            editor.enter(text);
+        }
+        let mut titles = Vec::new();
+        while titles.last() != Some(&Json::Null) {
+            let (method, message) = next(&mut told);
+            titles.extend((method == "r8/title").then(|| message["title"].clone()));
+        }
+        assert_eq!(titles, [json!("The labs"), Json::Null]);
+        let resets: Vec<_> = seen.iter().filter(|(m, _)| m == "r8/reset").collect();
+        assert_eq!(resets.len(), 1);
+        assert_eq!(resets[0].1["input"], 4);
+        assert_eq!(seen.last().expect("a statement").1["position"], 0);
+    }
+
     #[test]
     fn a_later_arrangement_ends_the_one_before() {
         let mut editor = Editor::new("channel-late");

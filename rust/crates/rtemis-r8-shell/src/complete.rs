@@ -17,6 +17,7 @@ use rtemis_r8_parser::{Form, Mode, Operator, Token, Tokens, is_na_rm_allowed, r8
 use crate::Transcript;
 use crate::call::{DATA, FUNCTIONS, Takes, first_position};
 use crate::help::FunctionHelp;
+use crate::remove::REMOVE;
 use crate::session::{Run, SYNTAX, Session};
 use crate::value::{Table, Value};
 use crate::{editing, files, help, words};
@@ -210,7 +211,8 @@ impl Session {
             return Some(self.held(|_| true));
         }
         if last.is("|>") && !in_string {
-            let steps = FUNCTIONS.iter().filter(|f| !f.starts_with("read"));
+            let is_step = |f: &&&str| !f.starts_with("read") && **f != REMOVE;
+            let steps = FUNCTIONS.iter().filter(is_step);
             return Some(steps.map(|f| function(f)).collect());
         }
         // An operator, and no value, follows a value.
@@ -247,7 +249,14 @@ impl Session {
         // Whether the cursor is where an argument begins.
         let begins = inside.is_none() && text[open[place].start..start].trim().is_empty();
         let (params, positional) = self.parameters_of(&call.function)?;
+        let removes = call.function == REMOVE;
         let mut found = match call.parameter(params, positional) {
+            // Each argument without a name is one of the names.
+            _ if removes && begins && !in_string && call.name.is_none() => {
+                let mut held = self.held(|_| true);
+                held.retain(|(n, _)| !call.before.iter().any(|(_, given)| given.trim() == n));
+                held
+            }
             Some(p) => self.of_parameter(call, params, p, inside, begins, typed),
             None => Vec::new(),
         };
@@ -266,6 +275,7 @@ impl Session {
                 files::is_carried(&call.function, p)
                     && !matches!(Takes::of(p), Takes::Unread)
                     && call.given(params, p.name()).is_none()
+                    && !(removes && *i == 0)
                     && (*i > 0 || call.piped.is_none())
             };
             let names = params.iter().enumerate().filter(is_open);
@@ -796,7 +806,7 @@ mod tests {
     #[test]
     fn a_statement_and_a_step_take_a_function() {
         assert_eq!(at("la‸"), ["labs"]);
-        assert_eq!(at("x = r‸"), ["read(", "read_table(", "rename("]);
+        assert_eq!(at("x = r‸"), ["read(", "read_table(", "remove(", "rename("]);
         assert_eq!(at("labs |> s‸"), ["select(", "set(", "sort(", "summarize("]);
         assert_eq!(
             at("labs |>\n  dr‸"),
@@ -1069,7 +1079,8 @@ mod tests {
     fn each_function_offers_each_of_its_parameters() {
         let session = Session::new();
         let mut wrong = Vec::new();
-        for function in FUNCTIONS {
+        // `remove()` takes no name of a parameter before its names.
+        for function in FUNCTIONS.into_iter().filter(|f| *f != REMOVE) {
             let (params, _) = session.parameters_of(function).expect("a declaration");
             let is_left_out = |p: &str| LEFT_OUT.iter().any(|(f, q, _)| *f == function && *q == p);
             let names: Vec<&str> = params.iter().map(|p| p.name()).collect();

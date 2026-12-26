@@ -194,6 +194,16 @@ test("a text typed by hand and a part of a line have no result beside them", () 
   assert.deepEqual(t.shown, ["0 v2"]);
 });
 
+test("a session that starts over has no result, and runs the texts that wait", () => {
+  const t = new Trial("a = 1\nb = 2");
+  t.run(0, 0, "a");
+  t.marks.send("t", "b = 2", URI, 1);
+  t.marks.reset("t");
+  assert.deepEqual(t.shown, []);
+  t.type("b = 2", "b", [], { position: 0 });
+  assert.deepEqual(t.marks.shown(URI).map((s) => [s.line, s.cause]), [[1, undefined]]);
+});
+
 test("a text that was left out has no result, also where the same text runs later", () => {
   const t = new Trial("a = 1\nb = 2");
   t.marks.send("t", "b = 2", URI, 1);

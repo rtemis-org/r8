@@ -2196,6 +2196,7 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         def, &index, &ty, &meta, &position, &name_at, &held_type, &given, current, true, call,
     ) {
         Err(NotAssigned::Problems(e)) => errors(e),
+        Err(NotAssigned::Memory(m)) => Some(format!("{m:?}")),
         Err(NotAssigned::Refused(r)) => {
             let name = match &*r {
                 WriteRefusal::Unknown(u) => Some(&u.name),
@@ -2789,6 +2790,7 @@ fn filter_of<'a, A: rtemis_r8::access::Access<'a>>(
             return (got != want).then(|| format!("errors {got:?}, expected {want:?}"));
         }
         Err(NotChosen::Table(m)) => return Some(m.text(&rtemis_r8::problem::Neutral)),
+        Err(NotChosen::Memory(m)) => return Some(format!("{m:?}")),
     };
     (got != case["expect"]).then(|| format!("{got}, expected {}", case["expect"]))
 }

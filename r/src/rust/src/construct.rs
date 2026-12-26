@@ -1901,6 +1901,10 @@ fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
                     }
                 }
                 Err(NotAssigned::Problems(errors)) => Replaced::Problems(errors),
+                Err(NotAssigned::Memory(m)) => {
+                    let refused = crate::table::memory_refused("base::[<-", &m, None);
+                    Replaced::Refused(Box::new(refused))
+                }
             });
         }
         _ => (def.fields(variant.as_deref(), lookup)).unwrap_or_default(),
