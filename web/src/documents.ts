@@ -135,6 +135,9 @@ export type TableMadeDocument = {
   messages: Diagnosis[];
 };
 
+/** The hash of the content of a table, `sha256:` and 64 digits. */
+export type HashDocument = { kind: "hash"; hash: string };
+
 /** The end of a write of a file, and what it states beside it. */
 export type WrittenDocument = { kind: "written"; messages: Diagnosis[] };
 
@@ -172,5 +175,6 @@ export type OutputDocument =
   | TableMadeDocument
   | ArraysDocument
   | WrittenDocument
+  | HashDocument
   | RoleStylesDocument
   | LogDocument;

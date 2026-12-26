@@ -420,6 +420,30 @@ mod exports {
         with(|h, send| send(h.read(&asked)));
     }
 
+    /// Keeps the long form of the table `table`, and sends its number.
+    ///
+    /// # Safety
+    ///
+    /// `asked` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_unpivot(asked: *const u8, length: usize, table: usize) {
+        // SAFETY: the caller states it.
+        let asked = unsafe { read(asked, length) };
+        with(|h, send| send(h.unpivot(&asked, table)));
+    }
+
+    /// Keeps `count` rows from `first` of the table `table`, and sends their number.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn r8_slice(table: usize, first: usize, count: usize) {
+        with(|h, send| send(h.slice(table, first..first.saturating_add(count))));
+    }
+
+    /// Sends the hash of the content of the table `table`.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn r8_hash(table: usize) {
+        with(|h, send| send(h.hash(table)));
+    }
+
     /// Keeps the summary of the table `table`, and sends its number.
     ///
     /// # Safety

@@ -20,13 +20,15 @@ use rtemis_r8::table::owned::{
     Aggregate, ArrowValues, Assignment, ColumnNames, Error, Notes, OwnedColumn, OwnedView,
     PageOptions, Settings, TablePage, Values,
 };
+use rtemis_r8::table::reshape::{Columns, RowOrder, Unpivot};
 use rtemis_r8::text::format_size;
 use rtemis_r8_io::{ReadTableOptions, WriteTableOptions, read_table, write_table};
 use rtemis_r8_shell::document::typed::{
     ArrayPlace, CellsAsked, ColumnAsked, ColumnsAsked, FileAsked, NamesAsked, OrderAsked, SetAsked,
-    WriteAsked, arrays_json, binding_json, cells_asked, columns_asked, condition_asked, file_asked,
-    names_asked, new_names_asked, order_asked, refusal_json, set_asked, table_columns_json,
-    table_json, write_asked, written_json,
+    UnpivotAsked, WriteAsked, arrays_json, binding_json, cells_asked, columns_asked,
+    condition_asked, file_asked, hash_json, names_asked, new_names_asked, order_asked,
+    refusal_json, set_asked, table_columns_json, table_json, unpivot_asked, write_asked,
+    written_json,
 };
 use rtemis_r8_shell::document::{End, OutputDocument, message_json};
 use rtemis_r8_shell::{Table, Value, call_fault_text, column_summaries, read_file};
@@ -189,7 +191,8 @@ impl Held {
                 ColumnAsked::Expression(expr) => Values::Expr(expr),
                 ColumnAsked::Array(_) => Values::Cells(cells.next()?),
             };
-            let ty = None;
+            let ty = asked.types.iter().find(|(name, _)| name == column);
+            let ty = ty.map(|(_, ty)| *ty);
             Some(Assignment { column, values, ty })
         });
         let columns: Vec<Assignment> = columns.collect();
@@ -221,12 +224,44 @@ impl Held {
         Ok((Held { table, rows }, notes))
     }
 
+    /// The rows `range` of those of the table, as far as it has them, which share the columns.
+    fn slice(&self, range: Range<usize>) -> Held {
+        let end = range.end.min(self.row_count());
+        let range = range.start.min(end)..end;
+        match &self.rows {
+            None => Held::whole(self.table.slice(range)),
+            Some(at) => Held {
+                table: self.table.clone(),
+                rows: Some(Rc::new(at[range].to_vec())),
+            },
+        }
+    }
+
     /// The table of the rows alone, which copies the columns where the rows are at positions.
     fn whole_table(&self) -> Result<Table, Error> {
         Ok(match &self.rows {
             None => self.table.clone(),
             Some(at) => self.table.take(at, &silent())?.0,
         })
+    }
+
+    /// The long form of the table that `asked` states: a row for each stacked column of each
+    /// row.
+    fn unpivot(&self, asked: &UnpivotAsked) -> Result<(Held, Notes), Refusal> {
+        let labels = asked.labels.as_ref().map(|labels| strs(labels));
+        let settings = Settings::default();
+        let call = Unpivot {
+            columns: Columns::One(&strs(&asked.columns)),
+            names_to: &asked.names_to,
+            values_to: asked.values_to.as_deref(),
+            labels: labels.as_deref(),
+            drop_missing: asked.drop_missing,
+            row_order: RowOrder::default(),
+            memory_limit: settings.memory_limit,
+            threads: settings.threads,
+        };
+        let (made, notes) = self.whole_table()?.unpivot(&call, &settings)?;
+        Ok((Held::whole(made), notes))
     }
 
     /// The table with the cells of `asked`, whose bytes `give` gives, in its rows.
@@ -538,6 +573,26 @@ impl Host {
         self.keep_of(number, |x| {
             x.with_columns(|t| t.rename(&strs(&from), &strs(&to), &Settings::default()))
         })
+    }
+
+    /// `(number, rows) -> document`: the table of the rows at the positions `rows`.
+    pub fn slice(&mut self, number: usize, rows: Range<usize>) -> String {
+        self.keep_of(number, |x| Ok((x.slice(rows), Notes::default())))
+    }
+
+    /// `number -> document`: the hash of the table's type, cells, facts, and rules, which each
+    /// host of r8 gives an equal table.
+    pub fn hash(&self, number: usize) -> String {
+        self.over(number, |x| {
+            Ok(hash_json(
+                &x.whole_table()?.content_hash(&Settings::default()),
+            ))
+        })
+    }
+
+    /// `(unpivot, number) -> document`: the table of a row for each stacked column.
+    pub fn unpivot(&mut self, asked: &str, number: usize) -> String {
+        self.keep_of(number, |x| x.unpivot(&unpivot_asked(asked)))
     }
 
     /// `(cells, number, give) -> document`: the table with the cells whose bytes `give`

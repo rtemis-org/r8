@@ -6,6 +6,7 @@ import type {
   ColumnsDocument,
   CompletionsDocument,
   EndedDocument,
+  HashDocument,
   IsCompleteDocument,
   LevelsDocument,
   OutputDocument,
@@ -54,7 +55,10 @@ type Statement = {
 /** A call that made a table of the page. */
 type Call = {
   call: FunctionName;
-  asked: string;
+  /** The text of the call, for one that takes a text. */
+  asked?: string;
+  /** Its numbers after that of the table that it reads. */
+  numbers?: number[];
   /** The arrays that the page gave, which a restart gives again. */
   bytes?: Blob;
   table: Table;
@@ -420,6 +424,16 @@ export class Session {
         const step = { call: name, asked: JSON.stringify(asked), bytes, of: of as Call };
         return this.#made(step, table);
       }),
+    slice: ({ first, count }, table) =>
+      this.#queued(() => {
+        const of = this.#journal.find((s) => "call" in s && s.table === table);
+        return this.#made({ call: "slice", numbers: [first, count], of: of as Call }, table);
+      }),
+    hash: (table) =>
+      this.#queued(async () => {
+        const numbers = [this.#tables.get(table) ?? 0];
+        return (await this.#answer<HashDocument>({ name: "hash", numbers })).document.hash;
+      }),
     arrays: (names, table) =>
       this.#queued(async () => {
         const at = this.#tables.get(table) ?? 0;
@@ -470,7 +484,7 @@ export class Session {
 
   /** The table that a call makes, of `from` where it reads one. */
   async #made(step: Omit<Call, "table">, from?: Table): Promise<Table> {
-    const numbers = from ? [this.#tables.get(from) ?? 0] : [];
+    const numbers = [...(from ? [this.#tables.get(from) ?? 0] : []), ...(step.numbers ?? [])];
     const { call: name, asked: text, bytes } = step;
     const { document } = await this.#answer<TableMadeDocument>({ name, text, numbers, bytes });
     const table = new Table(this.#asks, document);
@@ -670,7 +684,7 @@ export class Session {
   async #callAgain(step: Call, made: Map<Call, number>): Promise<"done" | "failed" | "lost"> {
     const { call: name, asked: text, bytes, of } = step;
     let number: number | undefined;
-    const numbers = of ? [made.get(of) ?? 0] : [];
+    const numbers = [...(of ? [made.get(of) ?? 0] : []), ...(step.numbers ?? [])];
     const reply = await this.#stoppable({ ask: "call", name, text, numbers, bytes }, (document) => {
       if (document.kind === "table_made") number = document.table;
     });

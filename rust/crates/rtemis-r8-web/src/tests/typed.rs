@@ -446,6 +446,71 @@ fn columns_are_chosen_dropped_and_renamed_over_the_rows_of_a_filter() {
 }
 
 #[test]
+fn a_slice_and_a_hash_read_the_rows_in_their_order() {
+    let (_labs, mut host, labs) = opened("slice", 120);
+    let down = json!({"by": ["crp", "id"], "descending": ["crp"]}).to_string();
+    let sorted = number(&read(&host.sort(&down, labs)));
+    let first = number(&read(&host.slice(sorted, 0..3)));
+    assert_eq!(
+        arrays(&host, first, &["id"]),
+        [json!(["p119", "p39", "p79"])]
+    );
+    for (rows, count) in [(118..usize::MAX, 2), (500..501, 0)] {
+        for on in [labs, sorted] {
+            assert_eq!(read(&host.slice(on, rows.clone()))["rows"], count);
+        }
+    }
+    // The rows at positions have the hash of a table that holds them alone.
+    let hash = |host: &Host, on: usize| read(&host.hash(on))["hash"].clone();
+    let (columns, bytes) = given(&host, first, &["id", "crp", "arm"]);
+    let same = with_arrays(&columns, &bytes, |a, give| host.table_from_arrays(a, give));
+    let whole = number(&same);
+    assert_eq!(hash(&host, first), hash(&host, whole));
+    assert_ne!(hash(&host, first), hash(&host, labs));
+    assert!(hash(&host, first).as_str().unwrap().starts_with("sha256:"));
+}
+
+#[test]
+fn an_unpivot_reads_the_rows_of_the_filter() {
+    let (_labs, mut host, labs) = opened("unpivot", 120);
+    let high = number(&read(&host.filter(&above("crp", 38.0).to_string(), labs)));
+    let twice = json!({"columns": [["twice", {"*": [{"val": ["crp"]}, 2]}]], "by": []});
+    let wide = number(&read(&set(&mut host, high, &twice)));
+    let asked = json!({"columns": ["crp", "twice"], "names_to": "of", "labels": ["a", "b"]});
+    let made = read(&host.unpivot(&asked.to_string(), wide));
+    let rows = arrays(&host, wide, &["id"])[0].as_array().unwrap().len();
+    assert_eq!(
+        (&made["rows"], &made["columns"]),
+        (&json!(2 * rows), &json!(4))
+    );
+    let long = arrays(&host, number(&made), &["of", "value"]);
+    let cells = arrays(&host, wide, &["crp", "twice"]);
+    assert_eq!([&long[0][0], &long[0][1]], ["a", "b"]);
+    assert_eq!([&long[1][0], &long[1][1]], [&cells[0][0], &cells[1][0]]);
+    let unknown = json!({"columns": ["cpr"], "names_to": "of"}).to_string();
+    assert!(!refusal(&host.unpivot(&unknown, wide)).is_empty());
+}
+
+#[test]
+fn a_column_takes_the_type_that_the_page_states() {
+    let (_labs, mut host, labs) = opened("types", 9);
+    let typed = |host: &mut Host, column: &str, kind: &str| {
+        let own = json!({"val": [column]});
+        let asked = json!({"columns": [[column, own]], "by": [], "types": {column: kind}});
+        read(&set(host, labs, &asked))
+    };
+    let made = number(&typed(&mut host, "arm", "double"));
+    let of = read(&host.table_columns(made, 2, 1))["columns"][0].clone();
+    assert!(of["type"].as_str().unwrap().starts_with("double"), "{of}");
+    assert_eq!(arrays(&host, made, &["arm"])[0][1], 1.0);
+    // The cells of `crp` are no whole numbers, and those of `id` no numbers.
+    for column in ["crp", "id"] {
+        let refused = typed(&mut host, column, "integer");
+        assert!(!refusal(&refused.to_string()).is_empty());
+    }
+}
+
+#[test]
 fn cells_are_written_into_the_rows_of_the_table_that_the_page_sees() {
     let (_labs, mut host, labs) = opened("cells", 120);
     let high = number(&read(&host.filter(&above("crp", 37.0).to_string(), labs)));
