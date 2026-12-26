@@ -404,8 +404,22 @@ mod tests {
             let usage = plain(&laid_out_usage(&help));
             // `optional` and `...` stand for what a call gives.
             let call = usage.replace("...", "rest");
+            // An argument after one by its name takes its own.
+            let mut is_named = false;
+            let arguments = call.split(',').map(|a| {
+                is_named |= a.contains(" = ");
+                let name = a.trim_end().trim_end_matches(')').trim();
+                // A part of a list that is a choice left out is no name.
+                let is_name = name.chars().all(|c| c.is_ascii_lowercase() || c == '_');
+                match is_named && is_name {
+                    true => a.replacen(name, &format!("{name} = {name}"), 1),
+                    false => a.to_string(),
+                }
+            });
+            let call = arguments.collect::<Vec<_>>().join(",");
             let call = call.replace("skip_missing = optional", "skip_missing = true");
-            let formatted = rtemis_r8_lang::format(&call).expect("a call");
+            let formatted =
+                rtemis_r8_lang::format(&call).unwrap_or_else(|e| panic!("{call}: {e:?}"));
             // The formatter's lines are longer than those of the page, and a call of the shell
             // takes a comma after its last argument too.
             let joined = |text: &str| text.split_whitespace().collect::<String>();

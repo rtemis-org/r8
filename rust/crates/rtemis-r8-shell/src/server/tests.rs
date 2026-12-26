@@ -399,7 +399,7 @@ fn marked(text: &str) -> (Document, Position) {
 fn completed(text: &str) -> Vec<String> {
     let (d, at) = marked(text);
     let list = writing::completions(&d, at, true);
-    let given = list.items.into_iter().take(3).map(|item| {
+    let given = list.items.into_iter().take(4).map(|item| {
         let Some(gen_lsp_types::CompletionItemTextEdit::TextEdit(edit)) = item.text_edit else {
             panic!("{}", item.label);
         };
@@ -422,7 +422,12 @@ fn a_completion_takes_the_names_that_the_file_binds_before() {
         ("labs |> fil‸(crp > 1)", &["labs |> filter(crp > 1)"]),
         (
             "labs |>\n  dr‸",
-            &["  draw_histogram($0)", "  draw_scatter($0)", "  drop($0)"],
+            &[
+                "  draw_bar($0)",
+                "  draw_histogram($0)",
+                "  draw_scatter($0)",
+                "  drop($0)",
+            ],
         ),
         (
             "labs |> join(low, how = \"in‸\")",

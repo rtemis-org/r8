@@ -198,3 +198,79 @@ The shell has no function `geom_histogram`. [function_unknown]
     labs |> geom_histogram(crp)
             ^^^^^^^^^^^^^^
   Suggestion: labs |> draw_histogram(crp)
+r8> labs |> draw_bar(site)
+bar chart of rows by site, 3 bars
+r8> by_site = labs |> summarize({mean_crp: mean(crp, skip_missing = true)}, by = "site")
+by_site: 3 rows, 2 columns
+r8> by_site |> draw_bar(site, mean_crp, horizontal = true, order = "decreasing", value_limits = [0, 100])
+bar chart of mean_crp by site, 3 bars
+r8> crp_bars = labs |> draw_bar(site, group = visit, stack = true)
+crp_bars: bar chart of rows by site and visit, 8 bars
+r8> crp_bars
+bar chart of rows by site and visit, 8 bars
+r8> labs |> draw_bar(site, crp)
+`data` must be a table with one row for each bar, not 3 rows where `site` is "north". [chart_rows]
+    labs |> draw_bar(site, crp)
+    ^^^^
+    Expected: a table with one row for each bar
+    Received: 3 rows where `site` is "north"
+  Suggestion: calculate one value for each bar first, such as `summarize({crp: mean(crp)}, by = "site")`
+r8> labs |> draw_bar(site, visit)
+`value` must be a column of numbers, not `visit`, a date column. [chart_column_type]
+    labs |> draw_bar(site, visit)
+                           ^^^^^
+    Expected: a column of numbers
+    Received: `visit`, a date column
+r8> labs |> draw_bar()
+`category` is not given, and `draw_bar()` takes no default for it. [call_argument_missing]
+    labs |> draw_bar()
+            ^^^^^^^^
+    Expected: a name of a column
+    Received: none
+  Suggestion: write it as in `labs |> draw_bar(site)`
+r8> draw_bar(labs, site)
+The table of `draw_bar()` must be given before `|>`, or by its name `data`. [argument_form]
+    draw_bar(labs, site)
+    ^^^^^^^^
+  Suggestion: write `labs |> draw_bar(site)`
+r8> labs |> draw_bar(site, value_limits = [9, 1])
+`value_limits` must be a list of two numbers, the lower first, not [9, 1]. [chart_option]
+    labs |> draw_bar(site, value_limits = [9, 1])
+                                          ^^^^^^
+    Expected: a list of two numbers, the lower first
+    Received: [9, 1]
+  Suggestion: write the limits as in `[0, 100]`
+r8> labs |> draw_bar(site, xlab = "Site")
+`xlab` is not a parameter of `draw_bar()`. [call_arguments_unmatched]
+    labs |> draw_bar(site, xlab = "Site")
+                           ^^^^^^^^^^^^^
+    Expected: arguments of `data`, `category`, and `value` by position or by name, and of `group`, `horizontal`, `stack`, `order`, `bar_width`, `palette`, `value_limits`, `category_label`, `value_label`, `title`, `zoom`, `legend_position`, `legend_placement`, and `legend_title` by their full names
+    Received: the argument `xlab = "Site"`
+  Suggestion: write it as in `labs |> draw_bar(site)`; `:help draw_bar` at the prompt explains each argument
+r8> hidden |> draw_bar(crp)
+`category` must be a column that is not sensitive, not `crp`, which the table marks as sensitive. [chart_column_sensitive]
+    hidden |> draw_bar(crp)
+                       ^^^
+    Expected: a column that is not sensitive
+    Received: `crp`, which the table marks as sensitive
+  Suggestion: name another column, since a chart shows each value
+r8> labs |> barplot(site)
+The shell has no function `barplot`. [function_unknown]
+    labs |> barplot(site)
+            ^^^^^^^
+  Suggestion: labs |> draw_bar(site)
+r8> labs |> countplot(site)
+The shell has no function `countplot`. [function_unknown]
+    labs |> countplot(site)
+            ^^^^^^^^^
+  Suggestion: labs |> draw_bar(site)
+r8> labs |> geom_bar(site)
+The shell has no function `geom_bar`. [function_unknown]
+    labs |> geom_bar(site)
+            ^^^^^^^^
+  Suggestion: labs |> draw_bar(site)
+r8> labs |> geom_col(site)
+The shell has no function `geom_col`. [function_unknown]
+    labs |> geom_col(site)
+            ^^^^^^^^
+  Suggestion: labs |> draw_bar(site)

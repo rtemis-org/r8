@@ -12,11 +12,12 @@ use crate::ir::{Double, FieldDef, Literal, LiteralRef};
 use crate::name_index::{NameIndex, find_at};
 use crate::table::chart::refusal::{ChartRefusal, Excluded, PointsMissing, Why};
 use crate::table::chart::{
-    Chart, ChartColumn, ChartKind, Data, MOST_GROUPS, MOST_POINTS, Parts, Role, is_number, is_time,
-    milliseconds, text,
+    Chart, ChartColumn, ChartKind, Data, MOST_CATEGORIES, MOST_GROUPS, MOST_POINTS, Parts, Role,
+    is_number, is_time, milliseconds, text,
 };
 use crate::validate::{Options, RuleCache, check_argument_access};
 
+mod bars;
 mod histogram;
 
 /// The most characters of a description that labels an axis. A longer one leaves the label
@@ -34,7 +35,8 @@ impl Table {
     /// The refusals: a name that is no parameter, or a value of another type; a name that no
     /// column has; a sensitive column; a column of another kind than its parameter takes;
     /// two arguments that exclude each other; more points than [`MOST_POINTS`] or more
-    /// groups than [`MOST_GROUPS`]; and a table that gives no point.
+    /// groups than [`MOST_GROUPS`]; more categories than [`MOST_CATEGORIES`]; several rows
+    /// for one bar; and a table that gives no point.
     pub fn draw(
         &self,
         kind: ChartKind,
@@ -50,6 +52,7 @@ impl Table {
             .and_then(|()| match kind {
                 ChartKind::Scatter => self.scatter(&call),
                 ChartKind::Histogram => self.histogram(&call),
+                ChartKind::Bars => self.bars(&call),
             });
         drawn.map_err(|why| why.of_call(kind.qualified(), self))
     }
@@ -136,7 +139,7 @@ impl Table {
         if points == 0 {
             return Err(call.without_points(shared.iter().chain(&y)));
         }
-        call.check_groups(&group, &is_complete)?;
+        call.check_groups("group", &group, &is_complete)?;
 
         let names = |at: &[usize]| at.iter().map(|&i| name(i)).collect::<Vec<_>>();
         let mut columns: Vec<ChartColumn> = Vec::new();
@@ -189,7 +192,7 @@ impl Table {
             }
         }
         config.extend(limited);
-        call.add_options(&mut config);
+        call.add_options(&mut config, &[]);
         if is_drawn.contains(&false) {
             let rows = (0..).zip(&is_drawn).filter(|(_, d)| **d);
             let rows: Vec<u32> = rows.map(|(i, _)| i).collect();
@@ -201,7 +204,7 @@ impl Table {
         let chart = Chart(Arc::new(Parts {
             kind,
             of: names(&y),
-            by: Some(name(x)),
+            by: vec![name(x)],
             data: Data::Columns(columns),
             config,
             points,
@@ -361,23 +364,38 @@ impl Call<'_> {
         self.refused("data", Why::NoPoints { rows, columns })
     }
 
-    /// Refuses more groups in the rows of `is_complete` than a chart has.
-    fn check_groups(&self, group: &[usize], is_complete: &[bool]) -> Result<(), TableError> {
-        let Some(&i) = group.first() else {
+    /// Refuses more groups, or more categories, in the rows of `is_complete` than a chart
+    /// has.
+    fn check_groups(
+        &self,
+        argument: &'static str,
+        at: &[usize],
+        is_complete: &[bool],
+    ) -> Result<(), TableError> {
+        let Some(&i) = at.first() else {
             return Ok(());
         };
+        let most = match argument {
+            "group" => MOST_GROUPS,
+            _ => MOST_CATEGORIES,
+        };
         let cells = &self.table.columns()[i];
-        if !has_many_groups(cells, is_complete) {
+        if !has_many_groups(cells, is_complete, most) {
             return Ok(());
         }
-        let (column, is_number) = (self.name(i), is_number(cells));
-        Err(self.refused("group", Why::Groups { column, is_number }))
+        let why = Why::Groups {
+            column: self.name(i),
+            is_number: is_number(cells),
+            most,
+        };
+        Err(self.refused(argument, why))
     }
 
-    /// Adds each option that the call gives and `config` does not hold.
-    fn add_options(&self, config: &mut Vec<(&'static str, Literal)>) {
+    /// Adds each option that the call gives and `config` does not hold, but those of
+    /// `others`, which stand there under another name.
+    fn add_options(&self, config: &mut Vec<(&'static str, Literal)>, others: &[&str]) {
         for p in self.kind.parameters() {
-            let is_set = config.iter().any(|(c, _)| *c == p.name());
+            let is_set = others.contains(&p.name()) || config.iter().any(|(c, _)| *c == p.name());
             if let Some(l) = self.given(p.name()).filter(|_| !is_set) {
                 config.push((p.name(), l.clone()));
             }
@@ -498,21 +516,21 @@ fn complete(column: &OwnedColumn, is_complete: &mut [bool], is_infinite: &mut bo
     is_lacking
 }
 
-/// Whether the rows of `is_complete` have more distinct values in `column` than
-/// [`MOST_GROUPS`]. The search ends at the first value above them.
-fn has_many_groups(column: &OwnedColumn, is_complete: &[bool]) -> bool {
+/// Whether the rows of `is_complete` have more than `most` distinct values in `column`.
+/// The search ends at the first value above them.
+fn has_many_groups(column: &OwnedColumn, is_complete: &[bool], most: usize) -> bool {
     let rows = || (0..is_complete.len()).filter(|&i| is_complete[i]);
-    fn many<T: std::hash::Hash + Eq>(mut values: impl Iterator<Item = T>) -> bool {
+    fn over<T: std::hash::Hash + Eq>(mut values: impl Iterator<Item = T>, most: usize) -> bool {
         let mut seen = HashSet::new();
-        values.any(|v| seen.insert(v) && seen.len() > MOST_GROUPS)
+        values.any(|v| seen.insert(v) && seen.len() > most)
     }
     match column {
-        OwnedColumn::Integer(x) | OwnedColumn::Date(x) => many(rows().map(|i| x[i])),
+        OwnedColumn::Integer(x) | OwnedColumn::Date(x) => over(rows().map(|i| x[i]), most),
         // Zero and negative zero are one group.
-        OwnedColumn::Double(x) => many(rows().map(|i| (x[i] + 0.0).to_bits())),
-        OwnedColumn::DateTime(x) => many(rows().map(|i| x.cells()[i])),
-        OwnedColumn::CivilDatetime(x) => many(rows().map(|i| x[i])),
-        OwnedColumn::Factor(x) => many(rows().map(|i| x.codes()[i])),
-        _ => many(rows().map(|i| text(column, i))),
+        OwnedColumn::Double(x) => over(rows().map(|i| (x[i] + 0.0).to_bits()), most),
+        OwnedColumn::DateTime(x) => over(rows().map(|i| x.cells()[i]), most),
+        OwnedColumn::CivilDatetime(x) => over(rows().map(|i| x[i]), most),
+        OwnedColumn::Factor(x) => over(rows().map(|i| x.codes()[i]), most),
+        _ => over(rows().map(|i| text(column, i)), most),
     }
 }

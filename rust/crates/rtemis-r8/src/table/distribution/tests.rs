@@ -332,11 +332,11 @@ fn a_column_without_a_distribution_says_why() {
 /// the same.
 #[test]
 fn a_drawn_histogram_has_the_bins_of_exact_fractions() {
-    let cases = include_str!("bins.tsv").lines().skip(2);
+    let cases = include_str!("bins.tsv").lines().skip(3);
     let mut count = 0;
     for case in cases {
         let parts: Vec<&str> = case.split('\t').collect();
-        let [name, is_whole, times, values, edges, of_bins] = parts[..] else {
+        let [name, is_whole, most, times, values, edges, of_bins] = parts[..] else {
             panic!("{case}")
         };
         let numbers = |of: &str| -> Vec<f64> {
@@ -344,11 +344,11 @@ fn a_drawn_histogram_has_the_bins_of_exact_fractions() {
             of.collect()
         };
         let values = numbers(values).repeat(times.parse().expect("a count"));
-        let drawn = drawn_edges(&values, is_whole == "true", None);
+        let drawn = drawn_edges(&values, is_whole == "true", most.parse().ok());
         assert_eq!(drawn, numbers(edges), "{name}");
         let of_bins: Vec<u64> = numbers(of_bins).iter().map(|c| *c as u64).collect();
         assert_eq!(counts(&drawn, &values), of_bins, "{name}");
         count += 1;
     }
-    assert_eq!(count, 30);
+    assert_eq!(count, 48);
 }

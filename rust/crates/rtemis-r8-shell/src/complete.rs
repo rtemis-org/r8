@@ -800,9 +800,9 @@ mod tests {
         assert_eq!(at("labs |> s‸"), ["select(", "set(", "sort(", "summarize("]);
         assert_eq!(
             at("labs |>\n  dr‸"),
-            ["draw_histogram(", "draw_scatter(", "drop("]
+            ["draw_bar(", "draw_histogram(", "draw_scatter(", "drop("]
         );
-        assert_eq!(at("labs |> ‸").len(), 15);
+        assert_eq!(at("labs |> ‸").len(), 16);
         assert_eq!(at("labs ‸"), [""; 0]);
         assert_eq!(at("labs |> filter(crp > 1‸"), [""; 0]);
         assert_eq!(at("labs # l‸"), [""; 0]);

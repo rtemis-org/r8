@@ -35,7 +35,7 @@ impl Table {
         if rows.is_empty() {
             return Err(call.without_points([x].iter().chain(&group)));
         }
-        call.check_groups(&group, &is_complete)?;
+        call.check_groups("group", &group, &is_complete)?;
 
         let cells = |i: &u32| *i as usize;
         let (values, is_whole): (Vec<f64>, bool) = match &self.columns()[x] {
@@ -68,7 +68,7 @@ impl Table {
             }],
         };
 
-        let by = group.first().map(|&i| call.name(i));
+        let by: Vec<String> = group.iter().map(|&i| call.name(i)).collect();
         let mut config = vec![("x", text_of(call.name(x)))];
         config.extend(by.iter().map(|name| ("group", text_of(name.as_str()))));
         if call.given("xlab").is_none() {
@@ -77,7 +77,7 @@ impl Table {
         if call.given("ylab").is_none() {
             config.push(("ylab", text_of(height(call.given("normalization")))));
         }
-        call.add_options(&mut config);
+        call.add_options(&mut config, &[]);
         let points = rows.len() as u64;
         let of = self.rows() as u64;
         let chart = Chart(Arc::new(Parts {
