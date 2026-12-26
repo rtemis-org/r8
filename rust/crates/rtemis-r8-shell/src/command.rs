@@ -5,8 +5,9 @@ use rtemis_r8::name::nearest;
 use rtemis_r8::problem::series;
 
 use crate::habits::{command, leaving};
+use crate::help::name_of;
 use crate::session::SYNTAX;
-use crate::{HelpText, Session};
+use crate::{FunctionHelp, HelpText, Session};
 
 /// The commands that begin with `:`.
 const COMMANDS: [&str; 8] = [
@@ -86,6 +87,15 @@ impl<'a> Command<'a> {
             ":quit" if arguments.is_empty() => Command::Quit,
             _ => Command::Unknown(text),
         })
+    }
+
+    /// `(command, session) -> help`: the help of the one function that the command asks for, in
+    /// its parts, for a host that shows it as a page; `None` where the answer is a text.
+    pub fn function_help(&self, session: &Session) -> Option<FunctionHelp> {
+        match self {
+            Command::Help { topic, .. } => session.function_help(name_of(topic)),
+            _ => None,
+        }
     }
 
     /// `(command, session) -> help`: the help that the command asks for, or the message
@@ -251,5 +261,17 @@ mod tests {
             assert!(message.ends_with(expected), "{message}");
         }
         assert!(Command::Values.help(&Session::new()).is_none());
+        // A page shows the help of a function alone, and no correction.
+        for (text, function) in [
+            ("?filter", Some("filter")),
+            ("??mean()", Some("mean")),
+            (":help \"sort\"", Some("sort")),
+            ("?", None),
+            ("?fitler", None),
+            ("help(filter)", None),
+        ] {
+            let help = Command::of(text).and_then(|c| c.function_help(&Session::new()));
+            assert_eq!(help.map(|h| h.function), function, "{text}");
+        }
     }
 }

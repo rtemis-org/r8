@@ -97,6 +97,7 @@ export function activate(context: vscode.ExtensionContext): void {
   follow(vscode.window.activeTextEditor);
   context.subscriptions.push(vscode.window.onDidChangeActiveTextEditor(follow));
   help = registerHelp(context, () => running?.client, start);
+  context.subscriptions.push(channel.onDidAskHelp((html) => void help?.show(html)));
   // VS Code fills the extension's views once this function has returned.
   void start();
 }
