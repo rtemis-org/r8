@@ -316,6 +316,7 @@ fn a_summary_describes_its_keys_and_its_computed_columns() {
             ty: ColumnKind::Integer.default_type().unwrap(),
             stated: false,
             unit: None,
+            sensitive: false,
         },
         Computed {
             name: "sbp_mean",
@@ -323,6 +324,7 @@ fn a_summary_describes_its_keys_and_its_computed_columns() {
             ty: ColumnKind::Double.default_type().unwrap(),
             stated: true,
             unit: Some("mm[Hg]".into()),
+            sensitive: false,
         },
     ];
     let keys = ["age", "site", "arm_text", "absent"];

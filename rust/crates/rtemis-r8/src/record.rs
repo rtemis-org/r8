@@ -1424,8 +1424,8 @@ pub fn literal_of_bytes(bytes: &[u8]) -> Result<crate::ir::Literal, RecordError>
 /// index, one entry for each column, little-endian, in the width that
 /// [`crate::metadata::width`] gives for the number of types; the facts, as a
 /// count and, for each column that has any, its position, a flag byte (bit 0
-/// `unit`, 1 `description`, 2 `of`, 3 `source_name`), and the texts present,
-/// in that order; and the table's own rules, as a count and each rule as a
+/// `unit`, 1 `description`, 2 `of`, 3 `source_name`, 4 whether the column is
+/// sensitive), and the texts present, in that order; and the table's own rules, as a count and each rule as a
 /// declaration's rule is written.
 pub(crate) fn w_table_metadata(w: &mut W, m: &crate::metadata::TableMetadata) {
     w.len(m.len());
@@ -1447,7 +1447,7 @@ pub(crate) fn w_table_metadata(w: &mut W, m: &crate::metadata::TableMetadata) {
         for (bit, t) in texts.iter().enumerate() {
             flags |= u8::from(t.is_some()) << bit;
         }
-        w.u8(flags);
+        w.u8(flags | u8::from(f.sensitive) << 4);
         for t in texts.into_iter().flatten() {
             w.str(t);
         }
@@ -2508,7 +2508,7 @@ pub(crate) fn r_table_metadata(r: &mut R, columns: usize) -> Res<crate::metadata
     }
     let facts = r.seq(2, |r| {
         let at = usize::try_from(r.uv()?).map_err(|_| RecordError::Truncated)?;
-        let flags = r.flags(0x0f, "column facts")?;
+        let flags = r.flags(0x1f, "column facts")?;
         let mut text = |bit: u8| -> Res<Option<String>> {
             Ok(if flags & (1 << bit) != 0 {
                 Some(r.str()?.to_owned())
@@ -2521,6 +2521,7 @@ pub(crate) fn r_table_metadata(r: &mut R, columns: usize) -> Res<crate::metadata
             description: text(1)?,
             of: text(2)?,
             source_name: text(3)?,
+            sensitive: flags & 1 << 4 != 0,
         };
         Ok((at, facts))
     })?;
@@ -2747,6 +2748,40 @@ mod tests {
         let mut deep = [12, 1].repeat(200);
         deep.push(0);
         assert_eq!(literal_of_bytes(&deep), Err(RecordError::Depth));
+    }
+
+    /// The mark of a column is a flag of its facts, beside texts and alone, and an entry
+    /// without a fact or with a flag that names none is refused.
+    #[test]
+    fn a_record_of_table_metadata_keeps_the_marks() {
+        use super::{decode_table_metadata, encode_table_metadata};
+        use crate::access::ColumnFacts;
+        use crate::metadata::TableMetadata;
+        let mut b = TableMetadata::builder(3);
+        b.push(None, ColumnFacts::SENSITIVE);
+        b.push(None, ColumnFacts::default());
+        b.push(
+            None,
+            ColumnFacts {
+                unit: Some("mg".into()),
+                sensitive: true,
+                ..Default::default()
+            },
+        );
+        let m = b.finish();
+        let bytes = encode_table_metadata(&m);
+        let read = decode_table_metadata(&bytes, 3).unwrap();
+        assert_eq!(read, m);
+        assert!(read.is_sensitive(0) && !read.is_sensitive(1) && read.is_sensitive(2));
+        let mut b = TableMetadata::builder(1);
+        b.push(None, ColumnFacts::SENSITIVE);
+        let one = encode_table_metadata(&b.finish());
+        let at = one.iter().rposition(|&b| b == 1 << 4).unwrap();
+        for flags in [0, 1 << 5] {
+            let mut damaged = one.clone();
+            damaged[at] = flags;
+            assert!(decode_table_metadata(&damaged, 1).is_err(), "{flags}");
+        }
     }
 
     #[test]

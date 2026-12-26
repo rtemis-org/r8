@@ -807,6 +807,7 @@ fn check<'a, A: Access<'a>>(
             description: shared(&|c| &c.description),
             of: shared(&|c| &c.of).filter(|o| is_repeated(o)),
             source_name: None,
+            sensitive: inputs.iter().any(|(_, f)| f.sensitive),
         };
         b.push(ty, facts);
         columns.push(UnpivotedColumn {

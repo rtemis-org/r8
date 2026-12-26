@@ -26,7 +26,7 @@ pub use set_call::{SetArgs, SetCall, SetColumn, SetFault, StatementArg, TypeArg,
 use std::borrow::Cow;
 use std::collections::HashSet;
 
-use crate::access::ColumnFacts;
+use crate::access::{ColumnFacts, is_sensitive};
 use crate::diagnostic::facts::UnknownColumn;
 use crate::diagnostic::relations::{Operation, OperationRefused};
 use crate::diagnostic::{Diagnostic, Object, Received};
@@ -94,6 +94,8 @@ pub struct GivenColumn<'a> {
     pub numbers: Numbers,
     /// The unit that the call gives it.
     pub unit: Option<&'a str>,
+    /// Whether the call computes it from a sensitive column, which makes it sensitive.
+    pub sensitive: bool,
     /// Whether its vector is the column of `x` of its name, which the call
     /// converts to `stated_type`: the column keeps its facts, as a conversion of
     /// the table does.
@@ -396,7 +398,13 @@ pub fn assign<'m, 'n>(
             }
             return facts;
         }
-        let mut facts = ColumnFacts::default();
+        // New cells of a sensitive column are sensitive, and so are those that an
+        // expression computes from one.
+        let mut facts = ColumnFacts {
+            sensitive: !declared(given[j].name)
+                && (given[j].sensitive || k < width && meta.is_sensitive(k)),
+            ..ColumnFacts::default()
+        };
         if matches!(mode, Mode::Set(_)) && !declared(given[j].name) {
             facts.unit = given[j].unit.map(str::to_string);
         }
@@ -428,9 +436,13 @@ pub fn assign<'m, 'n>(
         && in_place
         && stated.is_none()
         && current
-        && (cells || !meta.has_facts())
+        && (cells || !meta.has_texts())
         && d.placed.at.iter().enumerate().all(|(j, &k)| {
-            (cells || facts_of(k, j).is_empty())
+            let kept = || {
+                let facts = facts_of(k, j);
+                !facts.has_texts() && facts.sensitive == meta.is_sensitive(k)
+            };
+            (cells || kept())
                 && type_of(k, j).filter(|t| !is_default(t)).as_ref() == meta.stored_type(k)
         });
     let mut columns = d.placed.columns;
@@ -474,14 +486,18 @@ pub fn assign<'m, 'n>(
             meta.compose(columns.iter().enumerate().map(part).collect())
         };
         let composed = match stated {
-            Some(facts) => composed.map_facts(|k, _| facts.get(k).cloned().unwrap_or_default()),
+            // The statements are texts, and the mark is that of the cells.
+            Some(facts) => composed.map_facts(|k, held| ColumnFacts {
+                sensitive: held.is_some_and(|f| f.sensitive),
+                ..facts.get(k).cloned().unwrap_or_default()
+            }),
             None if cells => composed,
             None => retarget_facts(composed, &|t| (!changed.contains(t)).then(|| t.to_string())),
         };
         // The write drops the facts of a column that it writes, `of` of a
         // column that names one, and `of` of a column that it converts to
         // another kind than texts; the call itself states any other removal.
-        if states_dropped && meta.has_facts() && !cells {
+        if states_dropped && meta.has_texts() && !cells {
             let statements = match call {
                 AssignCall::Set { statements, .. } => statements,
                 _ => &[],
@@ -689,7 +705,11 @@ fn described(
                             held,
                             computed,
                             g.numbers,
-                            declared(g.name).is_some_and(|c| c.sensitive),
+                            is_sensitive(
+                                declared(g.name).map(|c| &c.field),
+                                meta,
+                                held_at.unwrap_or(usize::MAX),
+                            ),
                         )
                     {
                         kind_problems.push(p);
@@ -774,9 +794,11 @@ fn part_of(
         .cloned()
         .collect();
     // A given column of a type is checked as a declared column of its type is.
-    for (g, ty) in given.iter().zip(stored_types) {
+    for ((g, ty), &k) in given.iter().zip(stored_types).zip(at) {
         if let Some(ty) = ty {
-            declared.push(column_def(g.name, ty)?);
+            let mut column = column_def(g.name, ty)?;
+            column.field.sensitive = g.sensitive || k < meta.len() && meta.is_sensitive(k);
+            declared.push(column);
         }
     }
     // The part's columns, each with its name: the given columns, and the

@@ -44,7 +44,8 @@ pub struct SummaryColumn<'a> {
     /// Where the type comes from.
     pub origin: TypeOrigin,
     /// The column's facts: a key's unit, description, source name, and `of`
-    /// where it names another key; a computed column's unit.
+    /// where it names another key; a computed column's unit; and whether each is
+    /// sensitive.
     pub facts: ColumnFacts,
 }
 
@@ -62,6 +63,8 @@ pub struct Computed<'a> {
     pub stated: bool,
     /// The unit of the cells.
     pub unit: Option<String>,
+    /// Whether its expression reads a sensitive column.
+    pub sensitive: bool,
 }
 
 /// The columns of the result of a summary, the keys first.
@@ -114,6 +117,7 @@ impl<'a> Summary<'a> {
             },
             facts: ColumnFacts {
                 unit: c.unit,
+                sensitive: c.sensitive,
                 ..ColumnFacts::default()
             },
         }));
@@ -176,6 +180,7 @@ fn key_column<'t, 'a, A: Access<'t>>(
             facts: ColumnFacts {
                 unit: non_empty(c.unit.as_deref().map(str::to_string)),
                 description: non_empty(Some(c.description.to_string())),
+                sensitive: c.sensitive,
                 ..ColumnFacts::default()
             },
         };
@@ -203,6 +208,7 @@ fn key_column<'t, 'a, A: Access<'t>>(
             description: non_empty(f.description),
             of: non_empty(f.of).filter(|o| is_key(o)),
             source_name: non_empty(f.source_name),
+            sensitive: f.sensitive,
         },
     }
 }

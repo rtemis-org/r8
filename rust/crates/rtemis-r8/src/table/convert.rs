@@ -20,7 +20,7 @@ use std::collections::HashSet;
 
 use super::facts::Fact;
 use super::part::Part;
-use crate::access::ColumnFacts;
+use crate::access::{ColumnFacts, is_sensitive};
 use crate::diagnostic::rules_dropped::{Lacking, RulesDropped};
 use crate::diagnostic::{Diagnostic, Kind, Severity};
 use crate::ir::notation::column_notation;
@@ -270,7 +270,7 @@ pub fn convert<'t>(
             columns.push(ReplacedColumn {
                 column: names[i].to_string(),
                 types,
-                sensitive: c.field.sensitive || was.is_some_and(|w| w.field.sensitive),
+                sensitive: c.field.sensitive || is_sensitive(was.map(|w| &w.field), held, i),
                 facts,
             });
         }

@@ -1,7 +1,8 @@
 //! What a call checks of the columns that it changes, and of a column that
 //! takes a column that a table's type declares, beside their cells: the unit
 //! of the column ([`units_refusal`]; a check that reports gives
-//! [`crate::metadata::unit_problem`]), the rules and the columns that a check of
+//! [`crate::metadata::unit_problem`]) and whether it is sensitive
+//! ([`sensitive_refusal`]), the rules and the columns that a check of
 //! changed columns reads ([`scope`]), and the place of a violated rule among
 //! the table's rules where the call checks the rules that read its columns alone
 //! ([`number_rules`]). [`Part`] is the part of a result that a call changes, and
@@ -101,6 +102,31 @@ pub fn units_refusal<'n>(
                 type_name: type_name.to_string(),
             })
         })
+}
+
+/// The refusal of the first of `columns`, each its name in the result and whether it is
+/// sensitive, that is sensitive and takes a column that the table type `type_name`, with
+/// the columns `declared`, declares without `sensitive`: the declaration decides what a
+/// print of the table shows, so the table would show the cells. `taking` gives how the
+/// column at a position of `columns` takes its declaration.
+pub fn sensitive_refusal<'n>(
+    columns: impl IntoIterator<Item = (&'n str, bool)>,
+    declared: &[ColumnDef],
+    type_name: impl Display,
+    taking: impl Fn(usize) -> Taking,
+) -> Option<TableRefusal> {
+    let index = NameIndex::new(declared.len());
+    let mut columns = columns.into_iter().enumerate().filter(|(_, (_, s))| *s);
+    let (i, name, column) = columns.find_map(|(i, (name, _))| {
+        let at = index.find(name, |j| declared[j].name.as_str()).first()?;
+        (!declared[at].sensitive).then_some((i, name, &declared[at]))
+    })?;
+    Some(TableRefusal::SensitiveUndeclared {
+        column: name.to_string(),
+        ty: Box::new(column.ty.clone()),
+        taking: taking(i),
+        type_name: type_name.to_string(),
+    })
 }
 
 /// The rules and the columns that a check of the changed columns of a table

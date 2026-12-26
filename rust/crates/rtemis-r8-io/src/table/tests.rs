@@ -593,6 +593,11 @@ fn a_write_refuses_no_column_and_a_sensitive_one() {
         text.contains("The sensitive column `crp` must be left out"),
         "{text}"
     );
+    // A raven keeps the mark that the type of `x` states.
+    let (raven, _) = x.select(&["crp", "id"], &settings).unwrap();
+    assert!(raven.table_type().is_raven());
+    let e = write_table(&raven, &path, &o()).unwrap_err();
+    assert_eq!(e.code(), "columns_sensitive");
     let (rest, _) = x.drop(&["crp"], &settings).unwrap();
     let (none, _) = x.drop(&["id", "crp", "site"], &settings).unwrap();
     let e = write_table(&none, &path, &o()).unwrap_err();

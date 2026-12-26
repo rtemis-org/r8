@@ -7,10 +7,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::access::{Access, Form};
+use crate::access::{Access, Form, Table};
 use crate::ir::notation::notation;
 use crate::ir::{Column, ColumnDef, RuleDef};
 use crate::message::{group_digits, pluralize};
+use crate::metadata::TableMetadata;
 use crate::problem::{Segment, Syntax};
 use crate::rules::Shown;
 use crate::rules::fault::{Part, name, phrase};
@@ -304,21 +305,43 @@ fn value_message(e: &ValueError, s: &dyn Syntax) -> String {
     }
 }
 
-/// `(own, column) -> bool`: whether a report withholds the cells of the column of
-/// the name: `own` holds the declared columns of the type that the table is a
-/// value of, none for a table of no type, and is `None` where that type's
-/// declaration is not found, so that every column is withheld.
-fn withheld(own: Option<&[ColumnDef]>, column: &str) -> bool {
-    own.is_none_or(|own| {
-        own.iter()
-            .any(|c| c.field.sensitive && c.field.name.as_str() == column)
-    })
+/// The columns whose cells a report withholds.
+struct Withheld<'a> {
+    /// The declared columns of the type that the table is a value of, none for a table of
+    /// no type; `None` where that type's declaration is not found, so that every column is
+    /// withheld.
+    own: Option<&'a [ColumnDef]>,
+    /// The columns that the table's metadata marks sensitive.
+    marked: HashSet<&'a str>,
+}
+
+impl<'a> Withheld<'a> {
+    fn of<A>(
+        own: Option<&'a [ColumnDef]>,
+        table: &'a Table<'_, A>,
+        meta: &TableMetadata,
+    ) -> Withheld<'a> {
+        let names = table.columns.iter().enumerate();
+        let marked = names.filter(|(i, _)| meta.is_sensitive(*i));
+        Withheld {
+            own,
+            marked: marked.map(|(_, (name, _))| name.as_ref()).collect(),
+        }
+    }
+
+    fn has(&self, column: &str) -> bool {
+        self.marked.contains(column)
+            || self.own.is_none_or(|own| {
+                own.iter()
+                    .any(|c| c.field.sensitive && c.field.name.as_str() == column)
+            })
+    }
 }
 
 /// The rows of `table` held against `rules`, with at most `limit` problems for
 /// each: the number of rows, and a line for each rule. The cells of the columns
-/// that the table's own type marks `sensitive`, `own`, are withheld
-/// (`withheld()`).
+/// that the table's own type, `own`, or its metadata marks sensitive are
+/// withheld.
 pub fn check_rules<'a, A: Access<'a>>(
     table: A,
     own: Option<&[ColumnDef]>,
@@ -329,12 +352,13 @@ pub fn check_rules<'a, A: Access<'a>>(
     let t = table.table::<ColumnDef>(&[], true)?;
     let meta = table.table_metadata::<ColumnDef>(&[], &t)?;
     let held = Held::<A, ColumnDef>::new(&[], table, &t, &meta);
+    let withheld = Withheld::of(own, &t, &meta);
     let lines = rules
         .iter()
         .enumerate()
         .map(|(i, r)| {
             let rule = RowRule::report(r, &held, lookup);
-            rule_line(i, rule, table, own, t.rows, limit)
+            rule_line(i, rule, table, &withheld, t.rows, limit)
         })
         .collect();
     Ok((t.rows, lines))
@@ -346,7 +370,7 @@ pub fn check_rules<'a, A: Access<'a>>(
 /// and for each rule. `unit_of` gives the unit of a column of `table` by its
 /// name, which is held against the declared one
 /// ([`crate::metadata::unit_problem`]). The cells of the columns that `columns` or
-/// the table's own type, `own`, marks `sensitive` are withheld (`withheld()`).
+/// the table's own type, `own`, or its metadata marks sensitive are withheld.
 #[allow(
     clippy::too_many_arguments,
     reason = "the parts of a table type and of its value, which a host holds apart"
@@ -362,6 +386,8 @@ pub fn check_table<'a, A: Access<'a>, C: Column>(
     limit: usize,
 ) -> Result<(u64, Vec<Line>), Form> {
     let t = table.table(columns, open)?;
+    let meta = table.table_metadata(columns, &t)?;
+    let withheld = Withheld::of(own, &t, &meta);
     let mut cache = RuleCache::new();
     let mut lines = Vec::new();
     // Whether each column reads.
@@ -409,7 +435,7 @@ pub fn check_table<'a, A: Access<'a>, C: Column>(
                     &mut cache,
                     limit,
                     Options {
-                        sensitive: f.sensitive || withheld(own, name),
+                        sensitive: f.sensitive || withheld.has(name),
                         ..Options::default()
                     },
                 );
@@ -435,7 +461,6 @@ pub fn check_table<'a, A: Access<'a>, C: Column>(
         }
         lines.push(line);
     }
-    let meta = table.table_metadata(columns, &t)?;
     for (i, (k, cells)) in t.columns.iter().enumerate() {
         if columns.iter().any(|c| c.field().name.as_str() == &**k) {
             continue;
@@ -492,7 +517,7 @@ pub fn check_table<'a, A: Access<'a>, C: Column>(
                 None => Ok(rule),
             }
         });
-        lines.push(rule_line(i, rule, table, own, t.rows, limit));
+        lines.push(rule_line(i, rule, table, &withheld, t.rows, limit));
     }
     Ok((t.rows, lines))
 }
@@ -501,7 +526,7 @@ fn rule_line<'a, A: Access<'a>>(
     index: usize,
     rule: Result<RowRule, Vec<RuleError>>,
     table: A,
-    own: Option<&[ColumnDef]>,
+    withheld: &Withheld<'_>,
     rows: u64,
     limit: usize,
 ) -> Line {
@@ -513,7 +538,7 @@ fn rule_line<'a, A: Access<'a>>(
     };
     let rule = match rule {
         Ok(mut rule) => {
-            rule.withhold(|column| withheld(own, column));
+            rule.withhold(|column| withheld.has(column));
             rule
         }
         Err(errors) => {

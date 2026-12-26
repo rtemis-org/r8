@@ -151,6 +151,9 @@ pub struct Computed {
     /// each block; a cell that its state then makes missing may count, so the
     /// finding errs toward a check. `None` for another column.
     pub non_finite: Option<NonFinite>,
+    /// Whether the expression reads a sensitive column, whatever it computes of it: a mean
+    /// of the column is sensitive, and `n()`, which reads no column, is not.
+    pub sensitive: bool,
 }
 
 impl Computed {
@@ -160,6 +163,22 @@ impl Computed {
     pub fn column_type(&self, stated: Option<&FieldType>) -> FieldType {
         kind_type(self.kind, &self.zone, stated)
     }
+}
+
+/// What [`kinds()`] gives of the column that an expression computes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ComputedType {
+    /// The column's type.
+    pub ty: FieldType,
+    /// The unit that the compiler infers.
+    pub unit: Option<String>,
+    /// Whether the expression reads a sensitive column ([`Computed::sensitive`]).
+    pub sensitive: bool,
+}
+
+/// Whether `calc` reads a sensitive column.
+fn reads_sensitive(calc: &Calc) -> bool {
+    calc.rows.cells.iter().any(|c| c.sensitive)
 }
 
 /// The column type of a computed column of the kind `kind`, whose date-times
@@ -2709,6 +2728,7 @@ pub fn compute_grouped_into<'a, 't, A: Access<'a>>(
                     data,
                     zone: calc.zone.clone(),
                     non_finite,
+                    sensitive: reads_sensitive(calc),
                 });
             }
             // The batches' shares of the groups go first, so that the outcome
@@ -2849,7 +2869,7 @@ pub fn plan<'a, 't, A: Access<'a>>(
 }
 
 /// The column type and the unit of the column that each expression of
-/// `exprs` computes over a value of the table `def`, or, where `summary`, for
+/// `exprs` computes, and whether it is sensitive, over a value of the table `def`, or, where `summary`, for
 /// each group of its rows: the expressions are compiled against the types of
 /// the table's columns, and no cell is read. The type is the one that `types`
 /// states for the expression, or else the default type of its kind
@@ -2861,7 +2881,7 @@ pub fn kinds<'a, 't, A: Access<'a>>(
     types: impl Into<StatedTypes<'t>>,
     lookup: &dyn TypeLookup,
     summary: bool,
-) -> Result<Vec<(FieldType, Option<String>)>, NotComputed> {
+) -> Result<Vec<ComputedType>, NotComputed> {
     let types = types.into();
     with_row_scope(
         table,
@@ -2881,7 +2901,11 @@ pub fn kinds<'a, 't, A: Access<'a>>(
                         _ => None,
                     };
                     let stated = types.of(at);
-                    (kind_type(kind_of(&calc.ty), &calc.zone, stated), unit)
+                    ComputedType {
+                        ty: kind_type(kind_of(&calc.ty), &calc.zone, stated),
+                        unit,
+                        sensitive: reads_sensitive(calc),
+                    }
                 })
                 .collect())
         },

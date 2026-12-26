@@ -772,7 +772,7 @@ fn table_grid<'a, A: Access<'a>>(
                     .ok()?
                     .into_owned(),
                 meta.facts(i).and_then(|f| f.unit.clone()),
-                false,
+                meta.is_sensitive(i),
             ),
         };
         let inner = match &ft {
@@ -1509,7 +1509,7 @@ fn table_column<'a, A: Access<'a>>(
     Some(TableColumn {
         ty: ty.into_owned(),
         unit: meta.facts(i).and_then(|f| f.unit.clone()),
-        sensitive: false,
+        sensitive: meta.is_sensitive(i),
         description: None,
     })
 }

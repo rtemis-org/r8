@@ -596,6 +596,7 @@ pub static ENTRIES: &[Entry] = &[
     record("column_of", Argument, Severity::Error),
     record("key_unread", Argument, Severity::Error),
     record("unit_differs", Value, Severity::Error),
+    record("sensitive_undeclared", Value, Severity::Error),
     record("join_by_empty", Argument, Severity::Error),
     record("join_by_count", Argument, Severity::Error),
     record("join_key_repeated", Argument, Severity::Error),

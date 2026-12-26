@@ -699,15 +699,32 @@ pub struct ColumnFacts {
     /// The name that the column had before a cleaning of names
     /// (`name::clean`), where the cleaning keeps it.
     pub source_name: Option<String>,
+    /// Whether the column is sensitive: a print, a message, and a report withhold its
+    /// cells, and a column computed from it is sensitive too.
+    pub sensitive: bool,
 }
 
 impl ColumnFacts {
+    /// The facts of a column that is sensitive and has no other fact.
+    pub const SENSITIVE: ColumnFacts = ColumnFacts {
+        unit: None,
+        description: None,
+        of: None,
+        source_name: None,
+        sensitive: true,
+    };
+
     /// Whether the column has no fact.
     pub fn is_empty(&self) -> bool {
-        self.unit.is_none()
+        !self.sensitive && !self.has_texts()
+    }
+
+    /// Whether the column has a fact that is a text.
+    pub(crate) fn has_texts(&self) -> bool {
+        !(self.unit.is_none()
             && self.description.is_none()
             && self.of.is_none()
-            && self.source_name.is_none()
+            && self.source_name.is_none())
     }
 }
 
@@ -1752,12 +1769,22 @@ pub struct TypedColumn<'a, A> {
     pub cells: A,
     /// Whether the table's type declares the column.
     pub declared: bool,
-    /// Whether the table's type marks the column `sensitive`.
+    /// Whether the column is sensitive ([`is_sensitive()`]).
     pub sensitive: bool,
     /// The effective type ([`column_type`]).
     pub ty: FieldType,
     /// The facts.
     pub facts: ColumnFacts,
+}
+
+/// Whether column `i` of a table is sensitive: as `declared`, its declaration in the
+/// table's type, states it, or as `meta`, the table's metadata, does for a column that
+/// the type does not declare. Every reader of the mark asks here.
+pub fn is_sensitive(declared: Option<&FieldDef>, meta: &TableMetadata, i: usize) -> bool {
+    match declared {
+        Some(c) => c.sensitive,
+        None => meta.is_sensitive(i),
+    }
 }
 
 /// The columns of a table in the order of the value, each with its effective
@@ -1789,7 +1816,7 @@ pub fn typed_columns<'a, A: Access<'a>, C: crate::ir::Column>(
             name: name.clone(),
             cells: *cells,
             declared: declared.is_some(),
-            sensitive: declared.is_some_and(|f| f.sensitive),
+            sensitive: is_sensitive(declared, &meta, i),
             ty: ty.into_owned(),
             facts: meta.facts(i).cloned().unwrap_or_default(),
         });

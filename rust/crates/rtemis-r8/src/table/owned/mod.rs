@@ -44,6 +44,8 @@ mod records;
 mod rename;
 mod reshape;
 mod results;
+#[cfg(test)]
+mod sensitive_tests;
 mod summarize;
 mod table;
 #[cfg(test)]

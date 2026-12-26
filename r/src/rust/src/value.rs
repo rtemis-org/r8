@@ -846,7 +846,11 @@ fn saved_difference(x: SEXP) -> Option<ColumnDifference> {
             _ => rtemis_r8::access::HostZone::Unset,
         };
         // A column whose declaration is not found counts as sensitive.
-        let withheld = hidden || own.map_or(declares && declared.is_empty(), |c| c.sensitive);
+        let withheld = hidden
+            || (own.is_none() && declares && declared.is_empty())
+            || meta.map_or(own.is_some_and(|c| c.sensitive), |m| {
+                rtemis_r8::access::is_sensitive(own.map(|c| &c.field), m, i)
+            });
         let (zone, base) = (zone.name(), rtemis_r8::problem::Syntax::base(&RSyntax));
         let why = column_difference(&name, ty, kind, &levels, zone, withheld, base);
         if why.is_some() {

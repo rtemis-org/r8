@@ -37,7 +37,7 @@
 
 use super::types::{JoinTypes, TypeChange};
 use super::{Given, How, Join, JoinedColumn, Side, Source};
-use crate::access::ColumnFacts;
+use crate::access::{ColumnFacts, is_sensitive};
 use crate::diagnostic::join_rules::{EqualRule, JoinRule, JoinRules};
 use crate::ir::{Bound, CharacterType, DoubleType, FieldType, IntegerType, RuleDef, TableDef};
 use crate::metadata::{ColumnKind, Merged, TableMetadata};
@@ -137,8 +137,9 @@ pub(super) fn joined_table(
     }
     let mut b = TableMetadata::builder(columns.len());
     let mut changes: Vec<TypeChange> = Vec::new();
-    let marked =
-        |t: &Input<'_>, i: usize| t.declared(&t.names[i]).is_some_and(|c| c.field.sensitive);
+    let marked = |t: &Input<'_>, i: usize| {
+        is_sensitive(t.declared(&t.names[i]).map(|c| &c.field), t.meta, i)
+    };
     // Lists the column `c` of `table` where the type `to` that it stores
     // differs from its type `from`; `None` is the default of the kind, the
     // optional form of `from`'s kind.
