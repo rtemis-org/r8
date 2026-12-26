@@ -5,6 +5,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::ops::Range;
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -20,14 +21,15 @@ use rtemis_r8::table::owned::{
     PageOptions, Settings, TablePage, Values,
 };
 use rtemis_r8::text::format_size;
-use rtemis_r8_io::{ReadTableOptions, read_table};
+use rtemis_r8_io::{ReadTableOptions, WriteTableOptions, read_table, write_table};
 use rtemis_r8_shell::document::typed::{
-    ArrayPlace, ColumnAsked, ColumnsAsked, FileAsked, OrderAsked, SetAsked, arrays_json,
-    columns_asked, condition_asked, file_asked, names_asked, order_asked, refusal_json, set_asked,
-    table_columns_json, table_json,
+    ArrayPlace, CellsAsked, ColumnAsked, ColumnsAsked, FileAsked, NamesAsked, OrderAsked, SetAsked,
+    WriteAsked, arrays_json, binding_json, cells_asked, columns_asked, condition_asked, file_asked,
+    names_asked, new_names_asked, order_asked, refusal_json, set_asked, table_columns_json,
+    table_json, write_asked, written_json,
 };
 use rtemis_r8_shell::document::{End, OutputDocument, message_json};
-use rtemis_r8_shell::{Table, Value, call_fault_text, column_summaries};
+use rtemis_r8_shell::{Table, Value, call_fault_text, column_summaries, read_file};
 
 use crate::Host;
 use crate::given::{GiveBytes, column_of, statements};
@@ -199,6 +201,43 @@ impl Held {
                 read.assign_with_facts(&columns, &facts, &by, &settings)?
             }
         };
+        Ok((Held::whole(made), notes))
+    }
+
+    /// The table with the columns that `call` chooses or names, which shares them. Rows at
+    /// positions stay so, but where the type declares columns, against which `call` can check
+    /// cells: those of the rows alone.
+    fn with_columns(
+        &self,
+        call: impl FnOnce(&Table) -> Result<(Table, Notes), Error>,
+    ) -> Result<(Held, Notes), Refusal> {
+        let is_checked = !self.table.table_type().def().columns.is_empty();
+        if is_checked && self.rows.is_some() {
+            let (made, notes) = call(&self.whole_table()?)?;
+            return Ok((Held::whole(made), notes));
+        }
+        let (table, notes) = call(&self.table)?;
+        let rows = self.rows.clone();
+        Ok((Held { table, rows }, notes))
+    }
+
+    /// The table of the rows alone, which copies the columns where the rows are at positions.
+    fn whole_table(&self) -> Result<Table, Error> {
+        Ok(match &self.rows {
+            None => self.table.clone(),
+            Some(at) => self.table.take(at, &silent())?.0,
+        })
+    }
+
+    /// The table with the cells of `asked`, whose bytes `give` gives, in its rows.
+    fn write_cells(&self, asked: &CellsAsked, give: GiveBytes) -> Result<(Held, Notes), Refusal> {
+        let mut cells = Vec::with_capacity(asked.columns.len());
+        for (name, array) in &asked.columns {
+            cells.push((name.as_str(), column_of(name, array, give)?));
+        }
+        let cells: Vec<_> = cells.iter().map(|(name, c)| (*name, c)).collect();
+        let settings = Settings::default();
+        let (made, notes) = (self.whole_table()?).write_cells(&asked.rows, &cells, &settings)?;
         Ok((Held::whole(made), notes))
     }
 
@@ -475,6 +514,90 @@ impl Host {
             // A table without a column takes the length of the first one that it gets.
             Held::whole(table_without_rows([])?).set(&asked, give)
         })
+    }
+
+    /// `(names, number) -> document`: the table of the columns named.
+    pub fn select(&mut self, asked: &str, number: usize) -> String {
+        let names = names_asked(asked);
+        self.keep_of(number, |x| {
+            x.with_columns(|t| t.select(&strs(&names), &Settings::default()))
+        })
+    }
+
+    /// `(names, number) -> document`: the table without the columns named.
+    pub fn drop(&mut self, asked: &str, number: usize) -> String {
+        let names = names_asked(asked);
+        self.keep_of(number, |x| {
+            x.with_columns(|t| t.drop(&strs(&names), &Settings::default()))
+        })
+    }
+
+    /// `(names, number) -> document`: the table with columns under new names.
+    pub fn rename(&mut self, asked: &str, number: usize) -> String {
+        let NamesAsked { from, to } = new_names_asked(asked);
+        self.keep_of(number, |x| {
+            x.with_columns(|t| t.rename(&strs(&from), &strs(&to), &Settings::default()))
+        })
+    }
+
+    /// `(cells, number, give) -> document`: the table with the cells whose bytes `give`
+    /// gives in some of its rows.
+    pub fn write_cells(&mut self, asked: &str, number: usize, give: GiveBytes) -> String {
+        self.keep_of(number, |x| x.write_cells(&cells_asked(asked), give))
+    }
+
+    /// `(file, number) -> document`: writes the table with its type to an `.r8d` file.
+    pub fn write(&self, asked: &str, number: usize) -> String {
+        let WriteAsked {
+            file, overwrite, ..
+        } = write_asked(asked);
+        self.over(number, |x| {
+            (x.whole_table()?).write_file(Path::new(&file), overwrite)?;
+            Ok(written_json(&[]))
+        })
+    }
+
+    /// `(file, number) -> document`: writes the cells of the table to a CSV, TSV, or Parquet
+    /// file.
+    pub fn write_table(&self, asked: &str, number: usize) -> String {
+        let asked = write_asked(asked);
+        let options = WriteTableOptions::default()
+            .overwrite(asked.overwrite)
+            .descriptor(asked.descriptor);
+        self.over(number, |x| {
+            let notes = write_table(&x.whole_table()?, &asked.file, &options)?;
+            Ok(written_json(&notes.diagnostics(&R8Syntax)))
+        })
+    }
+
+    /// `file -> document`: the table of an `.r8d` file, with its type.
+    pub fn read(&mut self, file: &str) -> String {
+        self.keep(|_| {
+            let (table, notes) = read_file(file, None)?;
+            Ok((Held::whole(table), notes))
+        })
+    }
+
+    /// `(name, number) -> document`: gives a name of the session the table, which statements
+    /// then read.
+    pub fn bind(&mut self, name: &str, number: usize) -> String {
+        let mut made = None;
+        let refused = self.over(number, |x| {
+            // The parser words the refusal of a name that no statement can bind.
+            let statement = [&R8Syntax.name(name), " = 1"].concat();
+            if !R8Syntax.is_identifier(name)
+                && let Err(e) = rtemis_r8_lang::parse(&statement)
+            {
+                let failure = self.session.syntax_failure(&e, &statement);
+                return Err(Refusal::Core(Box::new(failure.error)));
+            }
+            made = Some(x.whole_table()?);
+            Ok(String::new())
+        });
+        match made {
+            Some(table) => binding_json(&self.session.give(name, Value::Table(table))),
+            None => refused,
+        }
     }
 
     /// `(summary, number) -> document`: the table of a row for each group.

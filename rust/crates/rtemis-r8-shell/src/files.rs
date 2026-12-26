@@ -50,7 +50,13 @@ fn path(a: &Arguments) -> &str {
 /// The table that the `.r8d` file `file` holds, or its columns `columns`, with its type,
 /// its facts, and its rules.
 pub(crate) fn read(a: &Arguments) -> Made {
-    let file = path(a);
+    let (table, notes) = read_file(path(a), a.strings_given("columns").as_deref())?;
+    Ok((Value::Table(table), notes))
+}
+
+/// `(file, columns) -> (table, notes)`: the table that the `.r8d` file `file` holds, or its
+/// columns `columns`, as the shell's `read()` gives it.
+pub fn read_file(file: &str, columns: Option<&[&str]>) -> Result<(Table, Notes), Error> {
     let refused = |error: &R8dError| {
         let (error, file) = (error.clone(), format!("`{file}`"));
         let word = Worded::new(move |s| {
@@ -66,14 +72,12 @@ pub(crate) fn read(a: &Arguments) -> Made {
         word.error("R8::read")
     };
     let mut reader = open_file(Path::new(&*expanded(file))).map_err(|e| refused(&e))?;
-    let columns = a.strings_given("columns");
-    let made = Table::from_file(&mut reader, columns.as_deref(), &Registry::new().snapshot());
+    let made = Table::from_file(&mut reader, columns, &Registry::new().snapshot());
     // The core names a file that it reads from its bytes "the file".
-    let (table, notes) = made.map_err(|e: Error| match e.why() {
+    made.map_err(|e: Error| match e.why() {
         TableError::File(why) => refused(why),
         _ => e,
-    })?;
-    Ok((Value::Table(table), notes))
+    })
 }
 
 /// The path of the `.r8d` file `file`, which takes the table `x` with its type.

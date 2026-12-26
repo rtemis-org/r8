@@ -51,17 +51,21 @@ export type ColumnArray = {
 
 type Part = { first: number; count: number };
 
+/** A file that takes a table. */
+type Target = { file: string; overwrite: boolean; descriptor?: boolean };
+
 /** What a table asks of its session. */
 export type Asks = {
   columns(table: Table, part: Part): Promise<{ count: number; columns: SummaryColumn[] }>;
   page(table: Table, rows: Part, columns: Part): Promise<TableDocument>;
   make(
-    name: "filter" | "sort" | "set" | "summarize",
+    name: "filter" | "sort" | "set" | "select" | "drop" | "rename" | "write_cells" | "summarize",
     asked: unknown,
     table: Table,
     bytes?: Blob,
   ): Promise<Table>;
   arrays(names: string[], table: Table): Promise<ColumnArray[]>;
+  write(name: "write" | "write_table", asked: Target, table: Table): Promise<Diagnosis[]>;
   release(table: Table): Promise<void>;
 };
 
@@ -146,6 +150,77 @@ export class Table {
     let at = 0;
     const entries = Object.entries(columns).map((entry) => (isArray(entry[1]) ? places[at++] : entry));
     return this.#asks.make("set", { columns: entries, by }, this, arrays.length ? bytes : undefined);
+  }
+
+  /**
+   * The table of the columns `names`: those that its type declares in their declared order, then
+   * the others in the order of `names`. The result shares the columns, and that of `drop()` and
+   * `rename()` does too; where the table is filtered or sorted and its type declares columns,
+   * they are copied.
+   */
+  select(names: string[]): Promise<Table> {
+    return this.#asks.make("select", names, this);
+  }
+
+  /** The table without the columns `names`. */
+  drop(names: string[]): Promise<Table> {
+    return this.#asks.make("drop", names, this);
+  }
+
+  /** The table with each column of `from` under the name at its place in `to`. */
+  rename(from: string[], to: string[]): Promise<Table> {
+    return this.#asks.make("rename", { from, to }, this);
+  }
+
+  /**
+   * The table with the cells of `columns` in its rows `rows`, which count from 0 as those of
+   * `page()` do. Each array holds one cell for each row, or one cell for all of them, and its
+   * key names a column of the table, which keeps its type, its unit, and its mark.
+   *
+   * The call copies each column that it writes, so that many cells of one call cost what one
+   * does. That of a filtered or a sorted table copies every column.
+   */
+  async writeCells(
+    rows: ArrayLike<number>,
+    columns: Record<string, ColumnArray>,
+  ): Promise<Table> {
+    const at = Array.from(rows);
+    const wrong = at.find((row) => !Number.isSafeInteger(row) || row < 0);
+    if (wrong !== undefined) {
+      throw new RangeError(`Each row of \`writeCells()\` must be a whole number from 0, not ${wrong}.`);
+    }
+    const arrays = Object.entries(columns).map(([name, array]) => ({ ...array, name }));
+    for (const { name, unit, description, sensitive } of arrays) {
+      const stated = Object.entries({ unit, description, sensitive }).find(([, fact]) => fact);
+      if (!stated) continue;
+      throw new TypeError(
+        `The cells of the column \`${name}\` must have no \`${stated[0]}\` in \`writeCells()\`, which keeps that of the column.\n  Suggestion: leave \`${stated[0]}\` out, or state it with \`set()\``,
+      );
+    }
+    const { places, bytes } = placed(arrays);
+    return this.#asks.make("write_cells", { rows: at, columns: places }, this, bytes);
+  }
+
+  /**
+   * Writes the table with its type, its units, and its rules to the `.r8d` file `file` of the
+   * session, which `Session.read()` reads and `Session.readFile()` gives the page. A file of
+   * that name is replaced with `overwrite` alone.
+   */
+  async write(file: string, { overwrite = false }: { overwrite?: boolean } = {}): Promise<void> {
+    await this.#asks.write("write", { file, overwrite }, this);
+  }
+
+  /**
+   * Writes the cells to the file `file` of the session, whose name ends in `.csv`, `.tsv`, or
+   * `.parquet`, and gives what the write states. With `descriptor` it writes the types too: into
+   * a Parquet file, and beside another one as `<file>.r8h`, by which `Session.open()` reads them.
+   * A table with a sensitive column is refused.
+   */
+  writeTable(
+    file: string,
+    { overwrite = false, descriptor = false }: { overwrite?: boolean; descriptor?: boolean } = {},
+  ): Promise<Diagnosis[]> {
+    return this.#asks.write("write_table", { file, overwrite, descriptor }, this);
   }
 
   /**

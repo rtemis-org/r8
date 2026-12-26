@@ -135,6 +135,9 @@ export type TableMadeDocument = {
   messages: Diagnosis[];
 };
 
+/** The end of a write of a file, and what it states beside it. */
+export type WrittenDocument = { kind: "written"; messages: Diagnosis[] };
+
 /** Where the cells of columns stand in the bytes beside the document. */
 export type ArraysDocument = { kind: "arrays"; rows: number; columns: ArrayPlace[] };
 
@@ -168,5 +171,6 @@ export type OutputDocument =
   | LevelsDocument
   | TableMadeDocument
   | ArraysDocument
+  | WrittenDocument
   | RoleStylesDocument
   | LogDocument;
