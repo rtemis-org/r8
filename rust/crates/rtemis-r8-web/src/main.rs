@@ -324,6 +324,102 @@ mod exports {
         with(|h, send| send(h.table_from_arrays(&asked, &mut give)));
     }
 
+    /// Keeps the table `table` with the columns named alone, and sends its number.
+    ///
+    /// # Safety
+    ///
+    /// `asked` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_select(asked: *const u8, length: usize, table: usize) {
+        // SAFETY: the caller states it.
+        let asked = unsafe { read(asked, length) };
+        with(|h, send| send(h.select(&asked, table)));
+    }
+
+    /// Keeps the table `table` without the columns named, and sends its number.
+    ///
+    /// # Safety
+    ///
+    /// `asked` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_drop(asked: *const u8, length: usize, table: usize) {
+        // SAFETY: the caller states it.
+        let asked = unsafe { read(asked, length) };
+        with(|h, send| send(h.drop(&asked, table)));
+    }
+
+    /// Keeps the table `table` with columns under new names, and sends its number.
+    ///
+    /// # Safety
+    ///
+    /// `asked` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_rename(asked: *const u8, length: usize, table: usize) {
+        // SAFETY: the caller states it.
+        let asked = unsafe { read(asked, length) };
+        with(|h, send| send(h.rename(&asked, table)));
+    }
+
+    /// Keeps the table `table` with cells of the arrays that the page gives, and sends its number.
+    ///
+    /// # Safety
+    ///
+    /// `asked` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_write_cells(asked: *const u8, length: usize, table: usize) {
+        // SAFETY: the caller states it.
+        let asked = unsafe { read(asked, length) };
+        with(|h, send| send(h.write_cells(&asked, table, &mut give)));
+    }
+
+    /// Writes the table `table` with its type to an `.r8d` file, and sends the end of the write.
+    ///
+    /// # Safety
+    ///
+    /// `asked` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_write(asked: *const u8, length: usize, table: usize) {
+        // SAFETY: the caller states it.
+        let asked = unsafe { read(asked, length) };
+        with(|h, send| send(h.write(&asked, table)));
+    }
+
+    /// Writes the cells of the table `table` to a table file, and sends the end of the write.
+    ///
+    /// # Safety
+    ///
+    /// `asked` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_write_table(asked: *const u8, length: usize, table: usize) {
+        // SAFETY: the caller states it.
+        let asked = unsafe { read(asked, length) };
+        with(|h, send| send(h.write_table(&asked, table)));
+    }
+
+    /// Gives a name of the session the table `table`, and sends the line that states it.
+    ///
+    /// # Safety
+    ///
+    /// `asked` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_bind(asked: *const u8, length: usize, table: usize) {
+        // SAFETY: the caller states it.
+        let asked = unsafe { read(asked, length) };
+        with(|h, send| send(h.bind(&asked, table)));
+    }
+
+    /// Keeps the table of an `.r8d` file, and sends its number.
+    ///
+    /// # Safety
+    ///
+    /// `asked` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_read(asked: *const u8, length: usize) {
+        // SAFETY: the caller states it.
+        let asked = unsafe { read(asked, length) };
+        with(|h, send| send(h.read(&asked)));
+    }
+
     /// Keeps the summary of the table `table`, and sends its number.
     ///
     /// # Safety

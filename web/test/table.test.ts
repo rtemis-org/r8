@@ -115,3 +115,14 @@ test("`set()` asks for arrays by their keys, in the place of each", async () => 
   await table.set({ n: { n: [] } });
   assert.equal(size, undefined);
 });
+
+test("`writeCells()` refuses a row that is no number and a fact of a column", async () => {
+  const table = new Table({} as Asks, { rows: 3, columns: 1, messages: [] });
+  const { unit: _, ...cells } = crp;
+  await assert.rejects(table.writeCells([0, -1], { crp: cells as ColumnArray }), {
+    message: "Each row of `writeCells()` must be a whole number from 0, not -1.",
+  });
+  await assert.rejects(table.writeCells([0, 1, 2], { crp }), {
+    message: /^The cells of the column `crp` must have no `unit` in `writeCells\(\)`/,
+  });
+});

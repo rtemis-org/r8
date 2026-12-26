@@ -284,6 +284,53 @@ for (const name of names) {
         assert.match(got.twiceNamed, /Two columns are named `crp`/);
       });
 
+      test("a table is changed, written, read, and named, also after a restart", async () => {
+        await open(page, served.address, "/lost.js");
+        const got = await page.evaluate(async () => {
+          const { session } = r8;
+          await session.addFile("labs.csv", new Blob(["id,crp\na,1.5\nb,2\nc,3.25\n"]));
+          const labs = await session.open("labs.csv");
+          const high = await labs.filter({ ">": [{ val: ["crp"] }, 1.75] });
+          const nine = {
+            name: "crp",
+            kind: "double" as const,
+            length: 1,
+            values: new Float64Array([9]),
+            valid: null,
+          };
+          const written = await high.writeCells([1], { crp: nine });
+          const renamed = await written.rename(["crp"], ["dose"]);
+          const doses = await (await renamed.select(["dose", "id"])).drop(["id"]);
+          await renamed.write("high.r8d");
+          await renamed.write("high.r8d", { overwrite: true });
+          const told = await renamed.writeTable("high.csv", { descriptor: true });
+          const line = r8.told(await session.bind("high", renamed));
+          await r8.run("n = high |> summarize({n: n()})");
+          const all = { first: 0, count: 9 };
+          const state = async () => ({
+            files: (await session.files()).map((f) => f.name).sort(),
+            names: (await session.values()).values.map((v) => v.name).sort(),
+            doses: (await doses.page(all, all)).page.map((c) => c.cells),
+            again: (await (await session.read("high.r8d")).page(all, all)).page.map((c) => c.cells),
+            table: (await (await session.open("high.csv")).page(all, all)).page.map((c) => c.cells),
+            bound: (await (await session.table("high")).page(all, all)).page.map((c) => c.cells),
+          });
+          const before = await state();
+          await renamed.release();
+          await r8.run("x = 1 # lost");
+          return { before, after: await state(), told: told.length, line, dropped: r8.dropped };
+        });
+        const { before } = got;
+        assert.deepEqual(before.files, ["high.csv", "high.csv.r8h", "high.r8d", "labs.csv"]);
+        assert.deepEqual(before.names, ["high", "n"]);
+        assert.equal(before.doses.length, 1);
+        assert.deepEqual([before.again, before.table], [before.bound, before.bound]);
+        assert.match(got.line, /^high: /);
+        assert(got.told > 0);
+        assert.deepEqual(got.after, before);
+        assert.deepEqual(got.dropped, [[]]);
+      });
+
       test("a statement that ends r8 leaves every name, output, and file as it was", async () => {
         await open(page, served.address, "/lost.js");
         const got = await page.evaluate(async () => {

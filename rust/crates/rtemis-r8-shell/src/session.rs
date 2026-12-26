@@ -192,6 +192,23 @@ impl Session {
         self.bindings.retain(|(n, _)| **n != *name);
     }
 
+    /// `(name, value) -> line`: gives `name` a value that the host holds, in place of the one
+    /// that it has, and the line that states it, as a binding does. The log gets an entry
+    /// for it, whose text is a comment, so that a later statement reads the value from there.
+    pub fn give(&mut self, name: &str, value: Value) -> Diagnostic {
+        let bound = Bound {
+            name,
+            value: &value,
+            replaces: self.get(name).is_some(),
+        };
+        let line = Diagnostic::message(&bound, SYNTAX);
+        self.bind(name, value);
+        self.guess(name, &[]);
+        self.log
+            .add(&["# ", name].concat(), Some(name), &[], Vec::new());
+        line
+    }
+
     /// The statements that ran, each with those whose values it read.
     pub fn log(&self) -> &Log {
         &self.log

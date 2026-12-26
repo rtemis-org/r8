@@ -419,6 +419,102 @@ fn a_table_takes_columns_of_arrays_beside_expressions() {
     assert_eq!((&none["rows"], &none["columns"]), (&json!(0), &json!(0)));
 }
 
+#[test]
+fn columns_are_chosen_dropped_and_renamed_over_the_rows_of_a_filter() {
+    let (_labs, mut host, labs) = opened("columns", 120);
+    let high = number(&read(&host.filter(&above("crp", 37.0).to_string(), labs)));
+    let some = read(&host.select(r#"["arm", "id"]"#, high));
+    assert_eq!((&some["rows"], &some["columns"]), (&json!(9), &json!(2)));
+    let some = number(&some);
+    let left = number(&read(&host.drop(r#"["crp"]"#, high)));
+    assert_eq!(
+        arrays(&host, some, &["id", "arm"]),
+        arrays(&host, left, &["id", "arm"])
+    );
+    let names = json!({"from": ["crp", "id"], "to": ["dose", "person"]}).to_string();
+    let renamed = number(&read(&host.rename(&names, high)));
+    let cells = arrays(&host, renamed, &["person", "dose"]);
+    assert_eq!(cells, arrays(&host, high, &["id", "crp"]));
+    let twice = json!({"from": ["crp"], "to": ["id"]}).to_string();
+    for refused in [
+        host.select(r#"["cpr"]"#, high),
+        host.drop(r#"["cpr"]"#, high),
+        host.rename(&twice, high),
+    ] {
+        assert!(!refusal(&refused).is_empty());
+    }
+}
+
+#[test]
+fn cells_are_written_into_the_rows_of_the_table_that_the_page_sees() {
+    let (_labs, mut host, labs) = opened("cells", 120);
+    let high = number(&read(&host.filter(&above("crp", 37.0).to_string(), labs)));
+    let (columns, bytes) = given(&host, high, &["crp"]);
+    let mut one = columns[0].clone();
+    one["rows"] = json!(1);
+    let write = |host: &mut Host, rows: Json, column: &Json| {
+        let asked = json!({"rows": rows, "columns": [column]}).to_string();
+        let mut give = |at: usize, to: &mut [u8]| to.copy_from_slice(&bytes[at..at + to.len()]);
+        read(&host.write_cells(&asked, high, &mut give))
+    };
+    let made = number(&write(&mut host, json!([8, 2]), &one));
+    let (before, after) = (arrays(&host, high, &["crp"]), arrays(&host, made, &["crp"]));
+    for i in 0..9 {
+        let from = if i == 8 || i == 2 { 0 } else { i };
+        assert_eq!(after[0][i], before[0][from]);
+    }
+    for (rows, column) in [(json!([9]), &one), (json!([0, 1]), &columns[0])] {
+        assert!(!refusal(&write(&mut host, rows, column).to_string()).is_empty());
+    }
+}
+
+#[test]
+fn a_table_is_written_to_files_and_read_again() {
+    let (labs, mut host, table) = opened("files", 120);
+    let high = number(&read(&host.filter(&above("crp", 37.0).to_string(), table)));
+    let place = |name: &str| labs.0.join(name).display().to_string();
+    let file = place("high.r8d");
+    let asked = json!({"file": file}).to_string();
+    assert_eq!(read(&host.write(&asked, high))["kind"], "written");
+    let again = number(&read(&host.read(&file)));
+    let names = ["id", "crp", "arm"];
+    assert_eq!(arrays(&host, again, &names), arrays(&host, high, &names));
+    assert_eq!(refusal(&host.write(&asked, high)), "file_exists");
+    let asked = json!({"file": file, "overwrite": true}).to_string();
+    assert_eq!(read(&host.write(&asked, high))["kind"], "written");
+
+    let file = place("high.csv");
+    let asked = json!({"file": file, "descriptor": true}).to_string();
+    let written = read(&host.write_table(&asked, high));
+    assert!(!written["messages"].as_array().unwrap().is_empty());
+    let again = number(&read(&host.open(&json!({"file": file}).to_string())));
+    assert_eq!(arrays(&host, again, &names), arrays(&host, high, &names));
+    host.tables.insert(80, Held::whole(kinds_table()));
+    let asked = json!({"file": place("k.csv")}).to_string();
+    assert_eq!(refusal(&host.write_table(&asked, 80)), "columns_sensitive");
+}
+
+#[test]
+fn a_name_of_the_session_takes_a_table_of_the_page() {
+    let (_labs, mut host, labs) = opened("bind", 120);
+    let high = number(&read(&host.filter(&above("crp", 37.0).to_string(), labs)));
+    let line = read(&host.bind("high", high));
+    assert_eq!(line["kind"], "binding");
+    assert!(text(&line).starts_with("high: "), "{line}");
+    run(&mut host, "n = high |> summarize({n: n()})");
+    let n = number(&read(&host.table("n")));
+    assert_eq!(arrays(&host, n, &["n"]), [json!([9])]);
+    // The statement read the entry of the name, so that a page restores the name first.
+    let entries = host.session.log().entries();
+    assert_eq!(
+        (entries[0].name(), entries[1].reads()),
+        (Some("high"), &[0][..])
+    );
+    for (name, on) in [("two words", high), ("", high), ("high", 99)] {
+        assert!(!refusal(&host.bind(name, on)).is_empty());
+    }
+}
+
 /// A refusal is a document, which leaves the tables as they are.
 #[test]
 fn a_call_that_is_refused_gives_a_document() {

@@ -197,6 +197,74 @@ pub fn set_asked(asked: &str) -> Result<SetAsked, Box<Diagnostic>> {
     })
 }
 
+/// The new names of columns, `from[i]` as `to[i]`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamesAsked {
+    /// The names that the columns have.
+    pub from: Vec<String>,
+    /// Their new names.
+    pub to: Vec<String>,
+}
+
+/// `{"from": [name, ...], "to": [name, ...]} -> names`.
+pub fn new_names_asked(asked: &str) -> NamesAsked {
+    let of = members(asked);
+    NamesAsked {
+        from: texts(&of["from"]),
+        to: texts(&of["to"]),
+    }
+}
+
+/// The cells that a page writes into rows of a table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CellsAsked {
+    /// The rows, positions from 0.
+    pub rows: Vec<u32>,
+    /// The columns, each its name and its cells: one, or one for each row.
+    pub columns: Vec<(String, ArrayAsked)>,
+}
+
+/// `{"rows": [row, ...], "columns": [array, ...]} -> cells`.
+pub fn cells_asked(asked: &str) -> CellsAsked {
+    let of = members(asked);
+    let rows = of["rows"].as_array().into_iter().flatten();
+    let columns = of["columns"].as_array().into_iter().flatten();
+    let column = |a: &Json| {
+        (
+            a["name"].as_str().unwrap_or_default().into(),
+            array_asked(a),
+        )
+    };
+    CellsAsked {
+        // No table has a row at the largest number, which stands for one beyond it.
+        rows: (rows.map(|r| r.as_u64().and_then(|r| r.try_into().ok())))
+            .map(|r| r.unwrap_or(u32::MAX))
+            .collect(),
+        columns: columns.map(column).collect(),
+    }
+}
+
+/// A file that takes a table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WriteAsked {
+    /// The path of the file.
+    pub file: String,
+    /// Whether the write replaces a file.
+    pub overwrite: bool,
+    /// Whether the write of a table file writes its descriptor.
+    pub descriptor: bool,
+}
+
+/// `{"file", "overwrite", "descriptor"} -> file`.
+pub fn write_asked(asked: &str) -> WriteAsked {
+    let of = members(asked);
+    WriteAsked {
+        file: of["file"].as_str().unwrap_or_default().to_string(),
+        overwrite: of["overwrite"] == true,
+        descriptor: of["descriptor"] == true,
+    }
+}
+
 /// The array `of`, whose kind the script of the page has checked.
 fn array_asked(of: &Json) -> ArrayAsked {
     let number = |x: &Json| x.as_u64().map_or(0, |n| n as usize);
@@ -251,6 +319,17 @@ pub fn table_json(number: usize, rows: usize, columns: usize, messages: &[Diagno
         "messages": messages,
     });
     of_kind("table_made", members)
+}
+
+/// `messages -> document`: the end of a write of a file, and what it states.
+pub fn written_json(messages: &[Diagnostic]) -> String {
+    let messages: Json = messages.iter().map(|m| message("message", m)).collect();
+    of_kind("written", json!({"messages": messages}))
+}
+
+/// `line -> document`: the line of a name that takes a value.
+pub fn binding_json(line: &Diagnostic) -> String {
+    message("binding", line).to_string()
 }
 
 /// `(table, from, count) -> document`: at most `count` columns of the table from the position

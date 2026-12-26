@@ -17,6 +17,7 @@ import type {
   TableMadeDocument,
   TextDocument,
   ValuesDocument,
+  WrittenDocument,
 } from "./documents.ts";
 import type { Answer, FunctionName, Question, StoredFile } from "./protocol.ts";
 import { type Asks, type ColumnArray, R8Error, Stopped, Table, arraysOf, placed } from "./table.ts";
@@ -36,9 +37,12 @@ export type FactorLevels = { levels: string[]; is_ordered?: boolean };
 /** A file that the page wrote, and the levels of its factors by the names of their columns. */
 type File = { file: string; content: Blob; levels?: Record<string, FactorLevels> };
 
-/** A statement that ended with a value. */
+/** A statement that ended with a value, or a name that the page gave a table. */
 type Statement = {
+  /** The statement, or the name. */
   text: string;
+  /** The call that made the table of the name. */
+  of?: Call;
   /** The name that it bound. */
   name: string | null;
   /** The statements that made what it read: values, and files that they wrote. */
@@ -350,6 +354,26 @@ export class Session {
     return this.#queued(() => this.#made({ call: "open", asked }));
   }
 
+  /** The table of a `.r8d` file that the page added or a table wrote, with its type. */
+  read(file: string): Promise<Table> {
+    return this.#queued(() => this.#made({ call: "read", asked: file }));
+  }
+
+  /**
+   * Gives `name` the table, which statements then read, in place of the value that it has. The
+   * answer is the line that `name = value` prints. The rows of a filtered or a sorted table are
+   * copied.
+   */
+  bind(name: string, table: Table): Promise<TextDocument> {
+    return this.#queued(async () => {
+      const of = this.#journal.find((s) => "call" in s && s.table === table) as Call | undefined;
+      const numbers = [this.#tables.get(table) ?? 0];
+      const { document } = await this.#answer<TextDocument>({ name: "bind", text: name, numbers });
+      this.#journal.push({ text: name, name, of, reads: [], outputs: [] });
+      return document;
+    });
+  }
+
   /** The table that `name` holds, which stays with the page when the name takes another value. */
   table(name: string): Promise<Table> {
     return this.#queued(() => {
@@ -407,6 +431,16 @@ export class Session {
         });
         return arraysOf(document.rows, document.columns, bytes ?? new ArrayBuffer(0));
       }),
+    write: (name, asked, table) =>
+      this.#queued(async () => {
+        const numbers = [this.#tables.get(table) ?? 0];
+        const text = JSON.stringify(asked);
+        const { document } = await this.#answer<WrittenDocument>({ name, text, numbers });
+        await this.#keep(asked.file);
+        const beside = `${asked.file}.r8h`;
+        if (asked.descriptor && (await this.#names()).includes(beside)) await this.#keep(beside);
+        return document.messages;
+      }),
     release: (table) =>
       this.#queued(async () => {
         const number = this.#tables.get(table);
@@ -416,6 +450,23 @@ export class Session {
         await this.#asked({ ask: "call", name: "release", numbers: [number] });
       }),
   };
+
+  async #names(): Promise<string[]> {
+    return ((await this.#asked({ ask: "files" })) as StoredFile[]).map((f) => f.name);
+  }
+
+  /**
+   * Keeps the content of a file that a call wrote, which a restart writes again. It takes the
+   * place of the one kept before, unless a statement or a call since then can have read that.
+   */
+  async #keep(file: string): Promise<void> {
+    const content = (await this.#asked({ ask: "read", name: file })) as Blob;
+    const last = this.#journal.findLastIndex((s) => "file" in s && s.file === file);
+    const isRead = (s: Step) =>
+      "text" in s ? !s.of : "call" in s && (s.call === "open" || s.call === "read");
+    if (last >= 0 && !this.#journal.slice(last).some(isRead)) this.#journal.splice(last, 1);
+    this.#journal.push({ file, content });
+  }
 
   /** The table that a call makes, of `from` where it reads one. */
   async #made(step: Omit<Call, "table">, from?: Table): Promise<Table> {
@@ -434,7 +485,7 @@ export class Session {
     for (const step of this.#journal.toReversed()) {
       if ("call" in step && !this.#tables.has(step.table) && !kept.has(step)) continue;
       kept.add(step);
-      if ("call" in step && step.of) kept.add(step.of);
+      if ("of" in step && step.of) kept.add(step.of);
     }
     this.#journal = this.#journal.filter((s) => kept.has(s));
   }
@@ -572,14 +623,17 @@ export class Session {
       await this.#open();
       for (const step of this.#journal) {
         if (dropped.has(step)) continue;
-        const reads = "text" in step ? step.reads : "call" in step ? [step.of, step.reads] : [];
+        const reads =
+          "text" in step ? [step.of, ...step.reads] : "call" in step ? [step.of, step.reads] : [];
         if (reads.some((s) => s && dropped.has(s))) {
           dropped.add(step);
           continue;
         }
         const state = await ("call" in step
           ? this.#callAgain(step, made)
-          : this.#again(step, shown));
+          : "of" in step && step.of
+            ? this.#bindAgain(step, made.get(step.of))
+            : this.#again(step, shown));
         if (state === "done") continue;
         dropped.add(step);
         if (("text" in step || "call" in step) && this.#isStopped) {
@@ -624,6 +678,15 @@ export class Session {
     if (number === undefined) return "failed";
     made.set(step, number);
     return "done";
+  }
+
+  /** Gives the name of a step its table again, which the worker keeps under `number`. */
+  async #bindAgain({ text }: Statement, number = 0): Promise<"done" | "failed" | "lost"> {
+    let isBound = false;
+    const question: Question = { ask: "call", name: "bind", text, numbers: [number] };
+    const reply = await this.#stoppable(question, ({ kind }) => (isBound = kind === "binding"));
+    if ("lost" in reply) return "lost";
+    return isBound ? "done" : "failed";
   }
 
   /** Takes a step again. The outputs of a statement keep their numbers. */

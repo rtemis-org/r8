@@ -1,28 +1,36 @@
 /** The functions of the module, whose names there begin with `r8_`. */
 export type FunctionName =
   | "arrays"
+  | "bind"
   | "call_help"
   | "columns"
   | "complete"
   | "describe"
+  | "drop"
   | "filter"
   | "help"
   | "is_complete"
   | "levels"
   | "open"
   | "page"
+  | "read"
   | "release"
   | "remove"
+  | "rename"
   | "restarted"
   | "role_styles"
   | "run"
+  | "select"
   | "set"
   | "sort"
   | "summarize"
   | "table"
   | "table_columns"
   | "table_from_arrays"
-  | "values";
+  | "values"
+  | "write"
+  | "write_cells"
+  | "write_table";
 
 /** What a session asks of its worker, one question at a time. */
 export type Question =
