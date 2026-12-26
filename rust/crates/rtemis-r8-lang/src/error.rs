@@ -50,6 +50,14 @@ impl SyntaxError {
         }
     }
 
+    /// The refusal with its place counted from the byte `start`, which stands at or
+    /// before it.
+    pub(crate) fn counted_from(mut self, start: u32) -> SyntaxError {
+        self.span.start -= start;
+        self.span.end -= start;
+        self
+    }
+
     /// Whether the token refused is the end of the text.
     pub(crate) fn is_at_end(&self) -> bool {
         let found = match &*self.kind {

@@ -1,0 +1,202 @@
+//! The statements, the sections, and the cells of texts that are still being
+//! written.
+
+use rtemis_r8_lang::{SectionKind, SourceSpan, SyntaxErrorKind as K, parse, sections, statements};
+
+fn at(text: &str, span: SourceSpan) -> &str {
+    &text[span.start as usize..span.end as usize]
+}
+
+/// Each statement of `text`, with the part that its refusal marks.
+fn read(text: &str) -> Vec<(&str, Option<&str>)> {
+    let mut end = 0;
+    let of = |s: &rtemis_r8_lang::StatementText| {
+        assert!(
+            end <= s.span().start && s.span().start < s.span().end,
+            "{text:?}"
+        );
+        end = s.span().end;
+        let own = at(text, s.span());
+        (own, s.error().map(|e| at(own, e.span())))
+    };
+    statements(text).iter().map(of).collect()
+}
+
+#[test]
+fn a_text_that_parses_has_the_statements_of_its_tree() {
+    let text = "namespace trial\n# a comment\ncutoff = 10.0 # mg/L\nhigh = labs |>\n  \
+                filter(crp > @cutoff) |>\n  sort(by = [\n    \"crp\",\n  ])\n\n-1 +\n  2\n";
+    let text = &text.replace("-1", "1");
+    let script = parse(text).expect("a script");
+    let places: Vec<_> = script.statements().iter().map(|s| s.span()).collect();
+    let found = statements(text);
+    assert_eq!(found.iter().map(|s| s.span()).collect::<Vec<_>>(), places);
+    assert!(places.len() == 4 && found.iter().all(|s| s.error().is_none()));
+    for text in ["", "\n \n", "# a comment"] {
+        assert!(statements(text).is_empty(), "{text:?}");
+    }
+}
+
+#[test]
+fn an_error_leaves_the_other_statements_whole() {
+    let text = "a <- 1\nb = 2\nf(b, by = \"x\", b)\nd = $b\ne = 01 + 2\ng = 3";
+    let want = [
+        ("a <- 1", Some("<-")),
+        ("b = 2", None),
+        ("f(b, by = \"x\", b)", Some("b")),
+        ("d = $b", Some("$")),
+        ("e = 01 + 2", Some("01")),
+        ("g = 3", None),
+    ];
+    assert_eq!(read(text), want);
+    // Windows' end of a line.
+    let lines = read(&text.replace('\n', "\r\n")).len();
+    assert_eq!(lines, want.len());
+}
+
+/// Every text that a user has written up to a character, and every one that misses
+/// a character, has places at whole characters, in order.
+#[test]
+fn a_text_that_is_cut_anywhere_is_read() {
+    let text =
+        "a = f(\"é\\u{e9}\", [1.5e-3, `日 b`]) |>\n  g({x: 1})\n# %% b\nc = 01 // \"(\n|> h\n";
+    for (i, c) in text.char_indices() {
+        for part in [
+            text[..i].to_string(),
+            text[..i].to_string() + &text[i + c.len_utf8()..],
+        ] {
+            read(&part);
+            parts(&part);
+        }
+    }
+}
+
+#[test]
+fn a_statement_that_is_being_written_leaves_the_next_one() {
+    let text = "high = labs |>\ncutoff = 10";
+    assert_eq!(
+        read(text),
+        [("high = labs |>", Some("")), ("cutoff = 10", None)]
+    );
+    assert!(
+        statements(text)[0]
+            .error()
+            .expect("an error")
+            .is_incomplete()
+    );
+    assert_eq!(
+        read("x =\n\ny = 1 +\n\nz"),
+        [("x =", Some("")), ("y = 1 +", Some("")), ("z", None)]
+    );
+    // A refused statement goes on over its lines.
+    let text = "labs |>\n  filter(crp >> 1) |>\n  sort(by = [\"crp\"])\nz";
+    let (refused, z) = (&text[..text.len() - 2], "z");
+    assert_eq!(read(text), [(refused, Some(">")), (z, None)]);
+}
+
+#[test]
+fn a_bracket_that_nothing_closes_takes_the_lines_after_it() {
+    let text = "a = 1\nb = [1,\n2\nc = 3\n";
+    assert_eq!(
+        read(text),
+        [("a = 1", None), ("b = [1,\n2\nc = 3", Some("c"))]
+    );
+}
+
+#[test]
+fn a_line_that_begins_with_an_operator_belongs_to_the_statement_before() {
+    let text = "labs\n  |> head()\n  |> count()\nz";
+    let found = statements(text);
+    assert_eq!(read(text)[0].0, "labs\n  |> head()\n  |> count()");
+    let kind = found[0].error().expect("an error").kind();
+    assert!(matches!(kind, K::OperatorAtStart { .. }), "{kind:?}");
+    assert_eq!(read(text)[1], ("z", None));
+    assert_eq!(read("|> head()\nz").len(), 2);
+}
+
+#[test]
+fn a_namespace_after_a_statement_is_refused_at_its_word() {
+    let text = "a = 1\nnamespace trial\nb = 2";
+    let found = statements(text);
+    let e = found[1].error().expect("an error");
+    assert_eq!(
+        (e.kind(), read(text)[1].1),
+        (&K::NamespaceNotFirst, Some("namespace"))
+    );
+    assert_eq!(read(text)[2], ("b = 2", None));
+}
+
+#[test]
+fn a_malformed_token_leaves_the_next_statement() {
+    for (line, marked) in [
+        ("x = \"abc", "\"abc"),
+        ("x = f(\"abc)", "\"abc)"),
+        ("x = f([\"é日)])", "\"é日)])"),
+        ("x = `abc", "`abc"),
+        ("x = \"a\\", "\"a\\"),
+        ("x = \"\\x41\\y\"", "\\x"),
+        ("x = \"\\u{zz}\"", "\\u"),
+        ("x = 1 // don't (yet", "//"),
+        ("é", "é"),
+        ("x = 1é + 2$", "é"),
+        ("x = 1_000", "1_"),
+        ("x = .5 & y", "."),
+        ("x = 0x10", "0x10"),
+    ] {
+        let text = format!("a = 1\n{line}\nz = \"q\"");
+        let want = [("a = 1", None), (line, Some(marked)), ("z = \"q\"", None)];
+        assert_eq!(read(&text), want, "{line}");
+        assert_eq!(read(line), [(line, Some(marked))]);
+    }
+}
+
+#[test]
+fn a_refusal_is_worded_from_the_text_of_its_statement() {
+    let text = "a = $1\nb = f(1, b == 2 & 3)\n";
+    let found = &statements(text)[1];
+    let own = at(text, found.span());
+    let record = found
+        .error()
+        .expect("an error")
+        .record(own, &rtemis_r8::problem::R8Syntax);
+    let told = format!("{record:?}");
+    assert!(told.contains("b = f(1, b == 2 && 3)"), "{told}");
+}
+
+/// Each section of `text`: its kind, its title, and its text.
+fn parts(text: &str) -> Vec<(SectionKind, String, &str)> {
+    let found = sections(text, &statements(text));
+    let of = |s: &rtemis_r8_lang::Section| (s.kind(), s.title().to_string(), at(text, s.span()));
+    found.iter().map(of).collect()
+}
+
+#[test]
+fn marks_divide_a_text_into_sections_and_cells() {
+    use SectionKind::{Cell, Heading};
+    let text = "a = 1\n# Read the data ----\nb = 2 # %% none\n\n# %%\nc = f(\n# %% none\n1)\n\
+                ## Fit -----\r\n# %% high, low\r\nd = 1";
+    let title = String::from;
+    assert_eq!(
+        parts(text),
+        [
+            (Cell, title(""), "a = 1\n"),
+            (
+                Heading,
+                title("Read the data"),
+                "# Read the data ----\nb = 2 # %% none\n\n"
+            ),
+            (Cell, title(""), "# %%\nc = f(\n# %% none\n1)\n"),
+            (Heading, title("Fit"), "## Fit -----\r\n"),
+            (Cell, title("high, low"), "# %% high, low\r\nd = 1"),
+        ]
+    );
+}
+
+#[test]
+fn a_text_without_marks_is_one_cell() {
+    let text = "# A comment\na = 1\n# %%x\n# ----\n# --\nb = 2\n";
+    assert_eq!(parts(text), [(SectionKind::Cell, String::new(), text)]);
+    assert_eq!(parts("# A comment\n\n"), []);
+    // A comment before the first mark is no cell.
+    assert_eq!(parts("# A comment\n# %% one\n").len(), 1);
+}

@@ -15,17 +15,25 @@
 //!
 //! A statement ends at the end of its line, unless a bracket is open or the
 //! line ends in an operator or in `|>`.
+//!
+//! An editor reads a text that is still being written: [`statements()`] takes it
+//! apart into statements, each with its own refusal, and [`sections()`] gives the
+//! sections and the cells that its comments begin.
 
 mod error;
 mod habits;
 mod message;
 mod parse;
+mod sections;
+mod split;
 mod tree;
 
 pub use error::{ExpectedPart, SyntaxError, SyntaxErrorKind};
 pub use message::{corrected, marked, refusal, shown};
 pub use parse::parse;
 pub use rtemis_r8_parser::{ParseError, ParsedExpr, SourceSpan, TokenFound};
+pub use sections::{Section, SectionKind, sections};
+pub use split::{StatementText, statements};
 pub use tree::{
     Argument, Call, Entry, Identifier, Script, Statement, StatementKind, Value, ValueKind,
 };
