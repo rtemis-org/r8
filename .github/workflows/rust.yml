@@ -74,9 +74,6 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: windows-latest
     timeout-minutes: 45
-    # A failure here leaves the workflow green. The line goes once the job has
-    # passed on GitHub.
-    continue-on-error: true
     steps:
       # The tests compare file contents with literal line ends.
       - name: Keep the line ends of the repository
