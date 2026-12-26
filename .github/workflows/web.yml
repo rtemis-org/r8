@@ -29,7 +29,9 @@ env:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A run ends though another push follows, so that its page is kept. Of the runs that
+  # wait for it, GitHub keeps the last one.
+  cancel-in-progress: false
 
 jobs:
   page:
