@@ -368,7 +368,7 @@ mod tests {
         // No text leaves the parentheses of the call.
         run(&mut session, "other = labs");
         let file = std::env::temp_dir().join(format!("r8-left-{}.r8d", std::process::id()));
-        let write = format!("write(\"{}\")", file.display());
+        let write = format!("write(\"{}\")", crate::tests::path_text(&file));
         for condition in [
             "crp > 1\ncrp > 2",
             "crp > 1 &&\n  crp > 2",
@@ -377,7 +377,7 @@ mod tests {
             "x = 1",
             "[1, 2]",
             &format!("labs |> {write}"),
-            &format!("write(labs, \"{}\")", file.display()),
+            &format!("write(labs, \"{}\")", crate::tests::path_text(&file)),
         ] {
             let refused = rows(&session, condition, &[]).expect_err(condition);
             let expected = "The filter must be one condition on the columns, such as `crp > 10`.";

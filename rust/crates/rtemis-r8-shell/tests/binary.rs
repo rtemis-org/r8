@@ -105,6 +105,7 @@ fn a_call_of_subset_without_its_arguments_is_refused() {
 #[test]
 fn a_closed_output_ends_no_script() {
     let path = std::env::temp_dir().join(format!("r8-closed-{}.csv", std::process::id()));
+    // A string of r8 reads the `\` of a path of Windows as an escape.
     let file = path.to_str().expect("a path").replace('\\', "/");
     std::fs::write(&path, "a\n1\n").expect("a file");
     let script = format!(
