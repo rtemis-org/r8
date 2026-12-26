@@ -216,8 +216,8 @@ def field(
     A value that leaves the field out holds `default`, which the type checks where
     the class is declared; without it, the field is required. `description` says what
     the field holds, and `unit` its unit, such as "mg/L". The value of a `sensitive`
-    field is withheld from messages and prints. A field of a declared class takes
-    its type from its annotation, and `type` is left out.
+    field is withheld from messages and prints, and `expose()` alone reads it. A field
+    of a declared class takes its type from its annotation, and `type` is left out.
     """
     return _core.field(locals())
 
@@ -236,7 +236,7 @@ def column(
 
     `name` is the column's name where the attribute is another, such as `"mean sbp"`.
     `description` says what the column holds, and `unit` its unit, such as "mg/L". The
-    cells of a `sensitive` column are withheld from messages and prints. No two cells of
-    a `unique` column are equal. A table can lack a column with `required=False`.
+    cells of a `sensitive` column are withheld from messages, prints, and reads of the
+    column; the `.r8d` file holds them. No two cells of a `unique` column are equal. A table can lack a column with `required=False`.
     """
     return _core.column(locals())

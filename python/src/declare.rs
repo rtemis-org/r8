@@ -466,14 +466,14 @@ struct Call<'a> {
     default: Option<&'a Py<PyAny>>,
 }
 
-/// The type of the field or the column `f` of a class that declares `of`, whose
+/// The type of the field or the column `f` of the class `class`, which declares `of`, whose
 /// annotation is the one as which it reads: for a column, a `Vec` of the reading of its
 /// type.
 fn type_of(
     py: Python<'_>,
     f: &Stated<'_>,
     given: Call<'_>,
-    of: Declares,
+    (of, class): (Declares, &str),
 ) -> PyResult<ir::FieldType> {
     // The name that the class writes, where a column has another.
     let name = match of {
@@ -485,6 +485,7 @@ fn type_of(
         return Err(declined_message(
             py,
             &AnnotationUndefined {
+                class: class.to_string(),
                 name: name.clone(),
                 undefined: undefined.to_string(),
             },
@@ -511,6 +512,7 @@ fn type_of(
         return Err(declined_message(
             py,
             &FieldTypeMissing {
+                class: class.to_string(),
                 name: name.clone(),
                 given: given_annotation
                     .map(ToString::to_string)
@@ -521,7 +523,15 @@ fn type_of(
         ));
     };
     let Some(expected) = annotation(&ty, &*registry().snapshot()) else {
-        return Err(unbuilt_error(py, Unbuilt::Field { name, ty: &ty, of }));
+        return Err(unbuilt_error(
+            py,
+            Unbuilt::Field {
+                class,
+                name,
+                ty: &ty,
+                of,
+            },
+        ));
     };
     let expected = match of {
         Declares::Table => Annotation::Vec(vec![expected]),
@@ -532,6 +542,7 @@ fn type_of(
         Some(a) => Err(declined_message(
             py,
             &FieldAnnotation {
+                class: class.to_string(),
                 name: name.clone(),
                 expected: expected.to_string(),
                 given: a.to_string(),
@@ -540,6 +551,7 @@ fn type_of(
         None => Err(declined_message(
             py,
             &FieldAnnotationMissing {
+                class: class.to_string(),
                 name: name.clone(),
                 expected: expected.to_string(),
                 code: type_text(&ty, &PythonSyntax),
@@ -626,11 +638,11 @@ struct ReadField<'a> {
     default: Option<Result<Option<Node>, ValueError>>,
 }
 
-/// The fields `fields` of a class that declares `of`.
+/// The fields `fields` of the class `class`, which declares `of`.
 fn read_fields<'a>(
     py: Python<'_>,
     fields: &'a [Stated<'_>],
-    of: Declares,
+    (of, class): (Declares, &str),
 ) -> PyResult<Vec<ReadField<'a>>> {
     let read = |f: &'a Stated<'_>| {
         let given = f.value.as_ref().and_then(|v| v.cast::<Field>().ok());
@@ -644,7 +656,7 @@ fn read_fields<'a>(
         Ok(ReadField {
             name: &f.name,
             given,
-            ty: type_of(py, f, call, of)?,
+            ty: type_of(py, f, call, (of, class))?,
             default: default.map(|d| default_of(d.bind(py))).transpose()?,
         })
     };
@@ -684,7 +696,7 @@ pub fn declare_struct(
     let x = arguments_of(py, "R8::new_struct", header)?;
     let rules = rules_of(py, header)?;
     let namespace = namespace_of(py, &x, namespace, name, Declares::Struct)?;
-    let read = read_fields(py, &fields, Declares::Struct)?;
+    let read = read_fields(py, &fields, (Declares::Struct, name))?;
     let spec = StructSpec {
         namespace,
         name,
@@ -740,10 +752,11 @@ pub fn declare_enum(
         let description = arguments_of(py, "R8::variant", &v.header)?;
         let description = description.text("description").unwrap_or_default();
         let of = v.of.as_ref().and_then(declared_name);
+        let class = class_name(&name, Some(&v.name));
         read.push((
             description.to_string(),
             rules_of(py, &v.header)?,
-            read_fields(py, &v.fields, Declares::Variant)?,
+            read_fields(py, &v.fields, (Declares::Variant, &class))?,
             of,
         ));
     }
@@ -855,10 +868,10 @@ pub fn declare_table(
             ty: given.and_then(|g| g.ty.clone()),
             default: None,
         };
-        let name = given.and_then(|g| g.name.as_deref());
+        let own = given.and_then(|g| g.name.as_deref());
         specs.push(ColumnSpec {
-            name: name.unwrap_or(&c.name).to_string(),
-            ty: type_of(py, c, call, Declares::Table)?,
+            name: own.unwrap_or(&c.name).to_string(),
+            ty: type_of(py, c, call, (Declares::Table, name))?,
             description: given.map(|g| g.description.clone()).unwrap_or_default(),
             unit: given.and_then(|g| g.unit.clone()),
             sensitive: given.is_some_and(|g| g.sensitive),

@@ -177,7 +177,7 @@ class A(r8.Struct, namespace="enum_test"):
     k: {annotation}
 """
     text = refused(module, "field_annotation", code)
-    assert "The annotation of `k` must be `Kernel.Value`, not `" in text
+    assert "The annotation of `A.k` must be `Kernel.Value`, not `" in text
 
 
 ENUM = """

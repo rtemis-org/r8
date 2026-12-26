@@ -13,7 +13,8 @@
 //! `rtemis-r8-api`, [`class_statement`] the class statement of Python, [`declaration`] the
 //! declarations of types, traits, generics, and impls, [`params`] the
 //! parameters of `params()` and `arg()`, [`rules`] the expressions of rules
-//! and of `calc()`, [`r_package`] the packaging of R, [`services`] the
+//! and of `calc()`, [`r_package`] the packaging of R, [`sensitive`] the reads of sensitive
+//! fields and columns, [`services`] the
 //! refusals of R8's services to compiled code, [`dispatch`],
 //! [`file`](mod@file), and [`text`]; [`build`] reads the errors of the core's
 //! builders of field types and rules ([`crate::ir::build::BuildError`]) from
@@ -36,6 +37,7 @@ pub mod file;
 pub mod params;
 pub mod r_package;
 pub mod rules;
+pub mod sensitive;
 pub mod services;
 pub mod text;
 
@@ -625,7 +627,7 @@ pub trait Message {
         None
     }
     /// What the reader can do, where the message suggests it.
-    fn suggestions(&self) -> Vec<Suggestion> {
+    fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
         Vec::new()
     }
     /// The message as a host prints it in the syntax `s`: its record's
@@ -803,7 +805,7 @@ impl Diagnostic {
             detail,
             received: received.filter(|_| required.is_some()),
             expected: required.map(|r| r.expected),
-            suggestions: m.suggestions(),
+            suggestions: m.suggestions(s),
             ..Diagnostic::new(code.to_string(), kind, severity, headline)
         }
     }
@@ -912,7 +914,10 @@ macro_rules! messages {
                     $crate::diagnostic::messages::Wording::requirement($text)
                 }
                 $(#[allow(unused_variables)]
-                fn suggestions(&self) -> Vec<$crate::diagnostic::Suggestion> {
+                fn suggestions(
+                    &self,
+                    $s: &dyn $crate::problem::Syntax,
+                ) -> Vec<$crate::diagnostic::Suggestion> {
                     let $m = self;
                     $suggestions.into_iter().map($crate::diagnostic::Suggestion::from).collect()
                 })?
@@ -947,7 +952,7 @@ pub(crate) use {fact_name, messages};
 type FromFacts = fn(&str, &dyn FactSource, &dyn Syntax) -> Option<Result<Diagnostic, FactError>>;
 
 /// Each module of messages: its keys and its arm of [`from_facts()`].
-const MODULES: [(&[&str], FromFacts); 12] = [
+const MODULES: [(&[&str], FromFacts); 13] = [
     (api::KEYS, api::from_facts),
     (build::KEYS, build::from_facts),
     (class_statement::KEYS, class_statement::from_facts),
@@ -958,6 +963,7 @@ const MODULES: [(&[&str], FromFacts); 12] = [
     (params::KEYS, params::from_facts),
     (r_package::KEYS, r_package::from_facts),
     (rules::KEYS, rules::from_facts),
+    (sensitive::KEYS, sensitive::from_facts),
     (services::KEYS, services::from_facts),
     (text::KEYS, text::from_facts),
 ];
@@ -1139,7 +1145,7 @@ mod tests {
                 "`{key}` is not a record of the catalog"
             );
         }
-        assert_eq!(seen.len(), 313);
+        assert_eq!(seen.len(), 316);
     }
 
     /// A document's unregistered types are worded by namespace, each in one
@@ -1674,7 +1680,7 @@ mod tests {
                 package: package.map(str::to_string),
                 loaded,
             };
-            let texts = m.suggestions().into_iter().map(|x| x.gloss);
+            let texts = m.suggestions(&RSyntax).into_iter().map(|x| x.gloss);
             texts.collect::<Vec<String>>()
         };
         let define = "define `rev` in the impl, and install its package again";

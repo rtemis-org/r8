@@ -70,6 +70,8 @@ messages! {
     /// The annotation of a field differs from the Python type as which its R8 type
     /// reads.
     FieldAnnotation = "field_annotation" {
+        /// The name of the class.
+        class: String,
         /// The field's name.
         name: String,
         /// The annotation as which the type reads.
@@ -80,7 +82,7 @@ messages! {
     |m, s| {
         let (expected, given) = shown(&m.expected, &m.given);
         Requirement {
-            subject: format!("The annotation of {}", s.name(&m.name)),
+            subject: format!("The annotation of `{}.{}`", m.class, m.name),
             ..Requirement::must_be(s, "", format!("`{expected}`"))
         }
         .with_clause(ReceivedClause::Words(format!("`{given}`")))
@@ -88,6 +90,8 @@ messages! {
 
     /// A field or a column has a type and no annotation.
     FieldAnnotationMissing = "field_annotation_missing" {
+        /// The name of the class.
+        class: String,
         /// The field's name.
         name: String,
         /// The annotation as which the type reads.
@@ -99,7 +103,7 @@ messages! {
         /// What the class declares.
         of: Declares,
     }
-    |m, s| format!("The {} {} must have an annotation.", m.of.member(), s.name(&m.name)),
+    |m, _s| format!("The {} `{}.{}` must have an annotation.", m.of.member(), m.class, m.name),
     suggests [{
         let value = match (m.more, m.of) {
             (false, Declares::Table) => format!("r8.column({})", m.code),
@@ -111,6 +115,8 @@ messages! {
 
     /// A field or a column has an annotation, or a value, and no R8 type.
     FieldTypeMissing = "field_type_missing" {
+        /// The name of the class.
+        class: String,
         /// The field's name.
         name: String,
         /// The annotation given.
@@ -120,9 +126,9 @@ messages! {
         /// What the class declares.
         of: Declares,
     }
-    |m, s| format!(
-        "The {} {} must state its R8 type after `=`.",
-        m.of.member(), s.name(&m.name)
+    |m, _s| format!(
+        "The {} `{}.{}` must state its R8 type after `=`.",
+        m.of.member(), m.class, m.name
     ),
     suggests [if m.of == Declares::Table {
         let cell = m.given.strip_prefix("r8.Vec[").and_then(|t| t.strip_suffix(']'));
@@ -145,14 +151,16 @@ messages! {
 
     /// An annotation names something that is not defined.
     AnnotationUndefined = "annotation_undefined" {
+        /// The name of the class.
+        class: String,
         /// The field's name.
         name: String,
         /// The name that is not defined.
         undefined: String,
     }
-    |m, s| format!(
-        "The annotation of {} must name classes that are defined before the class statement, and `{}` is not defined.",
-        s.name(&m.name), m.undefined
+    |m, _s| format!(
+        "The annotation of `{}.{}` must name classes that are defined before the class statement, and `{}` is not defined.",
+        m.class, m.name, m.undefined
     ),
     suggests [format!("define or import `{}` before the class", m.undefined)];
 
@@ -400,6 +408,8 @@ pub enum Unbuilt<'a> {
     /// The field or the column `name` of the type `ty`, a valid type whose values have no
     /// Python type yet.
     Field {
+        /// The name of the class.
+        class: &'a str,
         /// Its name.
         name: &'a str,
         /// Its type.
@@ -419,13 +429,6 @@ pub enum Unbuilt<'a> {
         /// The name of the declared class.
         parent: &'a str,
         /// What the class declares.
-        of: Declares,
-    },
-    /// The content of the field or the column `name`, which is `sensitive`.
-    Sensitive {
-        /// Its name.
-        name: &'a str,
-        /// What its class declares.
         of: Declares,
     },
     /// The field or the column `name` of a value read from a file, of the type `ty`, whose
@@ -460,11 +463,15 @@ pub enum Unbuilt<'a> {
 pub fn unbuilt(part: Unbuilt<'_>, s: &dyn Syntax) -> Diagnostic {
     let in_r = || Some("read the value in R until then".to_string());
     let (text, instead) = match part {
-        Unbuilt::Field { name, ty, of } => (
+        Unbuilt::Field {
+            class,
+            name,
+            ty,
+            of,
+        } => (
             format!(
-                "The {} {} is of the type `{}`, whose values Python does not build yet.",
+                "The {} `{class}.{name}` is of the type `{}`, whose values Python does not build yet.",
                 of.member(),
-                s.name(name),
                 type_text(ty, s)
             ),
             Some(format!(
@@ -485,17 +492,6 @@ pub fn unbuilt(part: Unbuilt<'_>, s: &dyn Syntax) -> Diagnostic {
             Some(format!(
                 "write `class {name}({})` with each of its {}s",
                 of.base(),
-                of.member()
-            )),
-        ),
-        Unbuilt::Sensitive { name, of } => (
-            format!(
-                "The {member} {} is declared with `sensitive=True`, which withholds its content, and Python does not read such a {member} yet.",
-                s.name(name),
-                member = of.member()
-            ),
-            Some(format!(
-                "read it in R, or declare the {} without `sensitive=True` where prints may show its content",
                 of.member()
             )),
         ),
@@ -548,6 +544,7 @@ mod tests {
     fn an_annotation_shows_the_namespace_where_the_names_are_equal() {
         let text = |expected: &str, given: &str| {
             let m = FieldAnnotation {
+                class: "S".into(),
                 name: "a".into(),
                 expected: expected.into(),
                 given: given.into(),
@@ -556,11 +553,11 @@ mod tests {
         };
         assert_eq!(
             text("r8.Vec[demo::A] | None", "r8.Vec[demo::B]"),
-            "The annotation of `a` must be `r8.Vec[A] | None`, not `r8.Vec[B]`."
+            "The annotation of `S.a` must be `r8.Vec[A] | None`, not `r8.Vec[B]`."
         );
         assert_eq!(
             text("demo::A", "other::A"),
-            "The annotation of `a` must be `demo::A`, not `other::A`."
+            "The annotation of `S.a` must be `demo::A`, not `other::A`."
         );
     }
 }
