@@ -91,6 +91,12 @@ pub fn message_text(m: &Diagnostic) -> String {
 /// What a statement that ends early leaves.
 const KEPT: &str = "gave no value, and each name keeps the one that it had.";
 
+/// `(name, place) -> message`: the message for the command `name`, such as `:quit`, which
+/// r8 at a terminal alone carries out, and a host at `place` refuses: `on a web page`.
+pub fn at_terminal_text(name: &str, place: &str) -> String {
+    format!("`{name}` must be run in r8 at a terminal, not {place}.")
+}
+
 /// The message of a statement that the user stopped.
 pub fn stopped_text() -> String {
     format!("The statement was stopped. It {KEPT}")

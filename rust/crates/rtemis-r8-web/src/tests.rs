@@ -390,19 +390,19 @@ fn a_command_gives_its_answer() {
     for (command, message) in [
         (
             ":save a.r8",
-            "`:save` must be run in r8 at a terminal, not on a page.",
+            "`:save` must be run in r8 at a terminal, not on a web page.",
         ),
         (
             ":run a.r8",
-            "`:run` must be run in r8 at a terminal, not on a page.",
+            "`:run` must be run in r8 at a terminal, not on a web page.",
         ),
         (
             ":distributions on",
-            "`:distributions` must be run in r8 at a terminal, not on a page.",
+            "`:distributions` must be run in r8 at a terminal, not on a web page.",
         ),
         (
             ":quit",
-            "`:quit` must be run in r8 at a terminal, not on a page.",
+            "`:quit` must be run in r8 at a terminal, not on a web page.",
         ),
         (
             "help(filter)",

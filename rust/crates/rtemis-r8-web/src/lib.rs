@@ -16,7 +16,7 @@ use rtemis_r8_shell::document::{
     message_json, offset, page_json, values_json,
 };
 use rtemis_r8_shell::{
-    Command, HelpText, Session, Sink, Table, Value, call_fault_text, stopped_text,
+    Command, HelpText, Session, Sink, Table, Value, at_terminal_text, call_fault_text, stopped_text,
 };
 
 use guard::{Ended, guarded};
@@ -193,8 +193,7 @@ fn help_or_message(help: Result<HelpText, String>) -> String {
 
 /// The message for the command `name`, which r8 at a terminal alone carries out.
 fn at_terminal(name: &str) -> String {
-    let text = format!("`{name}` must be run in r8 at a terminal, not on a page.");
-    message_json(&text, Severity::Error)
+    message_json(&at_terminal_text(name, "on a web page"), Severity::Error)
 }
 
 fn options() -> PageOptions {
