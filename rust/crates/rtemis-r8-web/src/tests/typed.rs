@@ -471,6 +471,38 @@ fn a_slice_and_a_hash_read_the_rows_in_their_order() {
 }
 
 #[test]
+fn rows_are_bound_below_those_of_a_filter() {
+    let (_labs, mut host, labs) = opened("bound", 120);
+    let high = number(&read(&host.filter(&above("crp", 38.0).to_string(), labs)));
+    let first = number(&read(&host.slice(labs, 0..2)));
+    let names = ["id", "crp", "arm"];
+    let cells = |host: &Host, on: usize| arrays(host, on, &names);
+    let bound = read(&host.bind_rows(high, first));
+    let (above, below) = (cells(&host, high), cells(&host, first));
+    let both: Vec<Json> = (above.iter().zip(&below))
+        .map(|(a, b)| {
+            json!([a.as_array().unwrap().clone(), b.as_array().unwrap().clone()].concat())
+        })
+        .collect();
+    assert_eq!(cells(&host, number(&bound)).to_vec(), both);
+
+    // The rows start in a table without one.
+    let none = number(&read(&host.slice(labs, 0..0)));
+    let started = number(&read(&host.bind_rows(none, first)));
+    assert_eq!(cells(&host, started), below);
+
+    // Other columns are refused, and so is a table that was released, on either side.
+    let narrow = number(&read(&host.drop(r#"["crp"]"#, first)));
+    assert!(!refusal(&host.bind_rows(labs, narrow)).is_empty());
+    for (on, below) in [(labs, 999), (999, labs)] {
+        assert!(
+            host.bind_rows(on, below)
+                .contains("no longer holds this table")
+        );
+    }
+}
+
+#[test]
 fn an_unpivot_reads_the_rows_of_the_filter() {
     let (_labs, mut host, labs) = opened("unpivot", 120);
     let high = number(&read(&host.filter(&above("crp", 38.0).to_string(), labs)));

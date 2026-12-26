@@ -74,6 +74,7 @@ export type Asks = {
     bytes?: Blob,
   ): Promise<Table>;
   slice(rows: Part, table: Table): Promise<Table>;
+  bindRows(below: Table, table: Table): Promise<Table>;
   hash(table: Table): Promise<string>;
   arrays(names: string[], table: Table): Promise<ColumnArray[]>;
   write(name: "write" | "write_table", asked: Target, table: Table): Promise<Diagnosis[]>;
@@ -188,6 +189,15 @@ export class Table {
   /** `count` rows from the row `first`, as far as the table has them, which share the columns. */
   slice(rows: Part): Promise<Table> {
     return this.#asks.slice(rows, this);
+  }
+
+  /**
+   * The rows of the table, then those of `below`, a table of the session with the same columns:
+   * their names, their order, their types, and their units. A factor takes the levels of both
+   * where its type is open. A value of a unique column that both tables hold is refused.
+   */
+  bindRows(below: Table): Promise<Table> {
+    return this.#asks.bindRows(below, this);
   }
 
   /**

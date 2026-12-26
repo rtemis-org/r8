@@ -601,6 +601,19 @@ impl Host {
         self.keep_of(number, |x| x.write_cells(&cells_asked(asked), give))
     }
 
+    /// `(number, below) -> document`: the table of the rows of `number`, then those of `below`.
+    pub fn bind_rows(&mut self, number: usize, below: usize) -> String {
+        self.keep(|host| {
+            let whole = |number| match host.tables.get(&number) {
+                Some(held) => Ok(held.whole_table()?),
+                None => Err(Refusal::Text(RELEASED.to_string())),
+            };
+            let (first, below) = (whole(number)?, whole(below)?);
+            let (made, notes) = Table::bind(&[&first, &below], &Settings::default())?;
+            Ok((Held::whole(made), notes))
+        })
+    }
+
     /// `(file, number) -> document`: writes the table with its type to an `.r8d` file.
     pub fn write(&self, asked: &str, number: usize) -> String {
         let WriteAsked {
