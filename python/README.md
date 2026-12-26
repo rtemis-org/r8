@@ -16,7 +16,7 @@ class GBM(
     weights: r8.Vec[float] = r8.type_vec(r8.type_double(min=0))
 ```
 
-The core checks the declaration. The package does not build values of the class yet: `GBM(...)` raises `NotImplementedError`. The module `rtemis.r8._core` runs the Rust core on Python's own objects.
+The core checks the declaration, and `GBM(learning_rate=0.1, weights=[0.5, 1.0])` makes a value, checked against it. A class of `r8.Table` declares a table, and `r8.write()` and `r8.read()` write and read the `.r8d` file of a value or a table, which R reads as well. The notebook [visits.ipynb](examples/visits.ipynb) shows each step. The module `rtemis.r8._core` runs the Rust core on Python's own objects.
 
 The binding checks declarations, validates values, and gives their canonical form, their content hash, and their `.r8d` file. The [conformance corpus](../conformance) runs over it.
 
@@ -35,5 +35,6 @@ just bench short
 |---|---|
 | `src/` | The binding crate: the capture of a value, its reading by the core, and the objects of a value read |
 | `rtemis/r8/` | The Python package and the types of its compiled module |
+| `examples/` | Notebooks, whose output the tests compare with a run |
 | `tests/` | The conformance corpus and the tests of Python's own objects |
 | `bench/` | The time of a value against dataclasses, attrs, pydantic, and msgspec, on a prototype whose values live in Rust (`bench/proto/`) |
