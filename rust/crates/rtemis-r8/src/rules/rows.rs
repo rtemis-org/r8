@@ -1088,19 +1088,38 @@ impl Operand<'_> {
     }
 }
 
+/// The numbers of the operand `x` with the states `s`, each missing by its
+/// state made R's missing double, as a missing cell of a column is, and its
+/// state cleared; `None` where no state is missing. An aggregate, a count of
+/// characters, and an `if` give their missing cells by a state.
+fn missing_as_cells(x: Operand<'_>, s: &mut States) -> Option<Vec<f64>> {
+    let states = s.as_mut().filter(|s| s.contains(&MISSING))?;
+    let mut out = x.each(states.len(), |x| x);
+    for (o, s) in out.iter_mut().zip(states) {
+        if *s == MISSING {
+            (*o, *s) = (NA_NUMBER, 0);
+        }
+    }
+    Some(out)
+}
+
 /// `x^y` of each pair of cells, written into `out` as [`Operand::write_with`]
-/// writes it, and `states`, those of the operands, with the errors of the power
-/// ([`power_undefined`]).
+/// writes it, and the states of the cells: those of the operands, `s` and `t`,
+/// with the errors of the power ([`power_undefined`]). A missing operand is a
+/// missing cell to the power, which decides whether the result is missing.
 ///
 /// The loop that calls the platform's power does nothing else where no operand
 /// has a `NaN`, a missing cell included: a value that it keeps for each cell
 /// across the call costs a tenth of its time.
 fn power_into(
-    x: Operand<'_>,
-    y: Operand<'_>,
-    mut states: States,
+    (x, mut s): (Operand<'_>, States),
+    (y, mut t): (Operand<'_>, States),
     out: &mut [f64],
 ) -> (States, calc::NonFinite) {
+    let cells = (missing_as_cells(x, &mut s), missing_as_cells(y, &mut t));
+    let x = cells.0.as_deref().map_or(x, Operand::Many);
+    let y = cells.1.as_deref().map_or(y, Operand::Many);
+    let mut states = merge(s, t);
     match y {
         // A square is one product, without an error.
         Operand::One(2.0) => return (states, x.write_with(y, out, |x, _| x * x)),
@@ -2826,11 +2845,11 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         };
         let (a, b) = (self.block(x, lo, hi)?, self.block(y, lo, hi)?);
         let ((x, s), (y, t)) = (a.numbers(n)?, b.numbers(n)?);
-        let mut states = merge(s, t);
         if op == Op::Pow {
-            let (states, found) = power_into(x, y, states, out);
+            let (states, found) = power_into((x, s), (y, t), out);
             return Ok(Placed::Written(states, found));
         }
+        let mut states = merge(s, t);
         if op == Op::Div {
             // A zero divisor is rare: its cells are marked once one is found.
             let any = match y {
@@ -3332,18 +3351,17 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             Op::Pow => {
                 let (a, b) = (one(0)?, one(1)?);
                 let ((x, s), (y, t)) = (a.numbers(n)?, b.numbers(n)?);
-                let states = merge(s, t);
                 // A square is one product, without an error, collected in one
                 // pass: filling the block with zeros first, and looking for
                 // infinities, would take longer than the products.
                 if let Operand::One(2.0) = y {
                     return Ok(Block::Number(
                         Numbers::Own(x.numbers_each(n, |v| v * v)),
-                        states,
+                        merge(s, t),
                     ));
                 }
                 let mut out = vec![0.0; n];
-                let (states, _) = power_into(x, y, states, &mut out);
+                let (states, _) = power_into((x, s), (y, t), &mut out);
                 Ok(Block::Number(Numbers::Own(out), states))
             }
             Op::Add
