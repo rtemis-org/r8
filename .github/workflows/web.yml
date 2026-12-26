@@ -68,3 +68,12 @@ jobs:
       - name: Install the browsers of Playwright
         run: npx --no-install playwright-core install --with-deps chromium firefox webkit
       - run: just test chromium,firefox,webkit
+      # The page without its tests' script, and the licenses of what the module holds. A
+      # step after a failed one does not run, so a kept page has passed every test.
+      - name: Keep the page and the module
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: r8-web-${{ github.sha }}
+          path: target/web
+          if-no-files-found: error
+          retention-days: 14

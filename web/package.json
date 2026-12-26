@@ -8,6 +8,7 @@
   "engines": { "node": ">=23.6" },
   "scripts": {
     "check": "tsc --noEmit",
+    "declare": "tsc --project tsconfig.declare.json",
     "bundle": "esbuild src/worker.ts src/session.ts src/view.ts page/page.ts --bundle --platform=browser --target=es2023 --format=esm --entry-names=[name] --legal-comments=none"
   },
   "devDependencies": {

@@ -17,6 +17,8 @@ export type PageColumn = {
   missing: number | null;
   missing_text: string;
   is_number: boolean;
+  /** The decimals of the cells of a column of doubles, or `each` where each has its own. */
+  decimals?: number | "each";
   /** The cells as r8 prints them, `null` for a missing one; none in a sensitive column. */
   cells?: (string | null)[];
   /** The whole value of a cell whose print rounds or escapes it. */
@@ -46,6 +48,10 @@ export type TextDocument = {
   kind: "value" | "binding" | "message" | "error" | "help";
   statement?: number;
   severity?: "error" | "warning" | "info";
+  /** The code of a message, such as `unknown_column`. */
+  code?: string;
+  /** The sentence that names what a message is about. */
+  headline?: string;
   lines: Span[][];
   /** The place of an error in the text that ran. */
   at?: Range;

@@ -3,6 +3,7 @@
 out := justfile_directory() / "../target/web"
 target := justfile_directory() / "../target/web-module"
 jobs := "3"
+version := `sed -n 's/^version = "\(.*\)"$/\1/p' ../rust/Cargo.toml | head -n 1`
 
 # List available recipes
 default:
@@ -23,11 +24,16 @@ module:
     mkdir -p "{{out}}"
     cp "{{target}}/wasm32-unknown-emscripten/release/r8-web.js" "{{out}}/r8-web.mjs"
     cp "{{target}}/wasm32-unknown-emscripten/release/r8_web.wasm" "{{out}}/"
+    printf '{"version": "%s", "commit": "%s"}\n' "{{version}}" "$(git describe --always --dirty --abbrev=40 --exclude='*')" > "{{out}}/build.json"
+    cp ../LICENSE.md "{{out}}/"
+    node notices.ts "$(em-config EMSCRIPTEN_ROOT)" > "{{out}}/NOTICES.txt"
+    cp "$(cd ../rust && rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "{{out}}/NOTICES-rust.html"
 
 # Build the page and its worker into target/web, beside the module
 build: check
     mkdir -p "{{out}}"
     npm run --silent bundle -- --minify --outdir="{{out}}" --log-level=warning
+    npm run --silent declare -- --outDir "{{out}}"
     cp page/index.html page/page.css src/view.css "{{out}}/"
 
 # The browsers are those of the installed version of Playwright.
