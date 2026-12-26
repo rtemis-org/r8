@@ -1,0 +1,66 @@
+name: r8 in the browser
+
+# Builds the module of WebAssembly and the test page with the recipes of
+# web/justfile, and runs the page's tests in Chromium, Firefox, and WebKit. A
+# manual run, or a push to devel or landing that changes this file, the page, or the crate
+# of the browser's session, starts it.
+on:
+  workflow_dispatch:
+  push:
+    branches: [devel, landing]
+    paths:
+      - .github/workflows/web.yml
+      - web/**
+      - rust/crates/rtemis-r8-web/**
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  page:
+    name: The module, the page, and its tests in three browsers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      # The job runs code of npm, so the checkout keeps no token.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38  # v6.5.0
+        with:
+          node-version: 24
+      - name: Check the types of the page
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run --silent check
+      - name: Install the toolchain of rust-toolchain.toml
+        run: rustup toolchain install
+        working-directory: rust
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+        with:
+          workspaces: rust -> ../target/web-module
+      - name: Install just
+        run: pipx install rust-just
+      # The version that `just module` asks for.
+      - name: Install Emscripten 7.0.0
+        working-directory: .
+        run: |
+          git clone --depth 1 --branch 7.0.0 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install 7.0.0
+          "$RUNNER_TEMP/emsdk/emsdk" activate 7.0.0
+          echo "$RUNNER_TEMP/emsdk/upstream/emscripten" >> "$GITHUB_PATH"
+          echo "EM_CONFIG=$RUNNER_TEMP/emsdk/.emscripten" >> "$GITHUB_ENV"
+      - run: just jobs=4 module
+      - name: Install the browsers of Playwright
+        run: npx --no-install playwright-core install --with-deps chromium firefox webkit
+      - run: just test chromium,firefox,webkit
