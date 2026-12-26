@@ -251,7 +251,10 @@ test_that("a file, equality, and the hash hold the content", {
 })
 
 test_that("a mark that a later declaration adds holds, whatever else it changes", {
-  Later <- new_struct("Later", fields = list(a = type_double(), b = type_double()))
+  Later <- new_struct(
+    "Later",
+    fields = list(a = type_double(), b = type_double())
+  )
   Holder <- new_struct("Holder", fields = list(x = Later))
   Cells <- new_table_type("LaterCells", columns = list(a = type_double()))
   x <- Later(a = 7319.5, b = 2)
@@ -284,7 +287,10 @@ test_that("a mark that a later declaration adds holds, whatever else it changes"
   expect_error(as.data.frame(cells), class = "r8_error_columns_sensitive")
   expect_error(as.list(cells), class = "r8_error_columns_sensitive")
   file <- tempfile(fileext = ".csv")
-  text <- conditionMessage(tryCatch(r8write_table(cells, file), error = identity))
+  text <- conditionMessage(tryCatch(
+    r8write_table(cells, file),
+    error = identity
+  ))
   expect_match(text, "declaration_changed", fixed = TRUE)
   expect_no_match(text, "73(19|20)")
   expect_false(file.exists(file))
@@ -292,4 +298,27 @@ test_that("a mark that a later declaration adds holds, whatever else it changes"
   text <- conditionMessage(tryCatch(Holder(x = x), error = identity))
   expect_match(text, "declaration_changed", fixed = TRUE)
   expect_no_match(text, "7319")
+})
+
+test_that("a comparison of values says that a sensitive field differs, and no more", {
+  types <- logins("sens10")
+  visit <- function(user, pin) {
+    login <- types$Login(user = user, token = SECRET, pins = pin)
+    types$Visit(id = 1L, login = login)
+  }
+  x <- visit("ana", 90210L)
+  expect_identical(all.equal(x, x), TRUE)
+  line <- "The sensitive values differ"
+  for (y in list(visit("ana", 90211L), visit("eva", 90211L))) {
+    m <- all.equal(x, y)
+    expect_match(m, dQuote("pins"), all = FALSE)
+    expect_match(m, line, fixed = TRUE, all = FALSE)
+    expect_no_match(m, "relative|token")
+  }
+  expect_match(m, "user", all = FALSE)
+  skip_if_not_installed("waldo")
+  shown <- paste(waldo::compare(x, y), collapse = "\n")
+  expect_match(shown, "eva", fixed = TRUE)
+  expect_no_match(shown, "9021|s3cret")
+  expect_equal(x, visit("ana", 90210L))
 })

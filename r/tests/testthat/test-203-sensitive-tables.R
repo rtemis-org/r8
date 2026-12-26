@@ -189,3 +189,57 @@ test_that("a struct that gains a sensitive field is found at the next value", {
     fixed = TRUE
   )
 })
+
+test_that("a comparison of tables says that a sensitive column differs, and no more", {
+  line <- paste0("Component ", dQuote("crp"), ": The sensitive values differ")
+  for (x in marked("senstab7")) {
+    y <- x
+    y$crp <- CRP + 1
+    expect_identical(all.equal(x, x), TRUE)
+    expect_identical(all.equal(x, y), line)
+    # The tolerance is that of the call.
+    expect_identical(all.equal(x, y, tolerance = 1), TRUE)
+    # The mark of either table counts.
+    plain <- r8set(r8to_raven(y), sensitive = c(crp = FALSE))
+    expect_true(line %in% all.equal(x, plain))
+    expect_true(line %in% all.equal(plain, x))
+    # A list without names, and a value of another kind.
+    for (other in list(unname(as.list(plain)), as.list(plain), 7319.5, NULL)) {
+      expect_no_match(as.character(all.equal(x, other)), "[0-9][.][0-9]")
+    }
+    # The other columns are compared as R compares them.
+    z <- x
+    z$id <- 3:4
+    expect_match(all.equal(x, z), "id.*difference", all = FALSE)
+    expect_identical(identical(x, y), FALSE)
+    expect_identical(r8equal(x, y), FALSE)
+  }
+})
+
+test_that("a comparison by waldo and testthat shows no sensitive cell", {
+  skip_if_not_installed("waldo")
+  for (x in marked("senstab8")) {
+    y <- x
+    y$crp <- CRP + 1
+    expect_equal(x, x)
+    expect_identical(x, x)
+    expect_length(waldo::compare(x, x), 0L)
+    shown <- paste(waldo::compare(x, y), collapse = "\n")
+    expect_match(shown, "<sensitive>", fixed = TRUE)
+    expect_no_match(shown, "7319|8426|7320|8427")
+    for (fails in list(
+      quote(expect_equal(x, y)),
+      quote(expect_identical(x, y))
+    )) {
+      e <- tryCatch(eval(fails), expectation = identity, error = identity)
+      expect_s3_class(e, "expectation_failure")
+      expect_no_match(conditionMessage(e), "7319|8426|7320|8427")
+    }
+    # The random numbers of the session stay as they are.
+    set.seed(1)
+    drawn <- runif(1)
+    set.seed(1)
+    waldo::compare(x, y)
+    expect_identical(runif(1), drawn)
+  }
+})

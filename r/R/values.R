@@ -23,11 +23,13 @@
 
 # The native symbols of the C routines `get` and `fields`, which read fields and
 # refuse a sensitive one, `expose`, which reads that, `set`, which replaces one, `set_cells`, which writes cells of a table, and
-# `get_cells`, which reads a table's rows and columns.
+# `get_cells`, which reads a table's rows and columns; `exit`, which refuses a table with a
+# sensitive column, and `sensitive`, which gives the positions of such fields and columns.
 .r8_c_get <- NULL
 .r8_c_fields <- NULL
 .r8_c_expose <- NULL
 .r8_c_exit <- NULL
+.r8_c_sensitive <- NULL
 .r8_c_set <- NULL
 .r8_c_set_cells <- NULL
 .r8_c_get_cells <- NULL

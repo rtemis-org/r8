@@ -18,7 +18,9 @@ use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::exits::{Exit, SensitiveExit};
 use rtemis_r8::diagnostic::messages::declaration::refused_at_dispatch;
-use rtemis_r8::diagnostic::messages::sensitive::{exposed_field, read_refusal};
+use rtemis_r8::diagnostic::messages::sensitive::{
+    compared_mark, differs_line, exposed_field, read_refusal,
+};
 use rtemis_r8::diagnostic::problems::FactsLeft;
 use rtemis_r8::diagnostic::tables::SerializedFault::{Declarations, Metadata, Part};
 use rtemis_r8::diagnostic::tables::{self, SerializedFault, SerializedPart};
@@ -1752,6 +1754,30 @@ fn r8_sha256(x: Raw, n: f64) -> Result<Raw> {
     )))
 }
 
+/// The lines of `all.equal()` for the sensitive fields or columns `names`, in quotes,
+/// whose content differs (`rtemis_r8::diagnostic::messages::sensitive::differs_line()`).
+///
+/// @param names Character.
+/// @return Character: One line for each name.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_sensitive_differs(names: Vec<String>) -> Vec<String> {
+    names.iter().map(|n| differs_line(n)).collect()
+}
+
+/// The text that stands for sensitive content in a comparison
+/// (`rtemis_r8::diagnostic::messages::sensitive::compared_mark()`).
+///
+/// @param x Raw: The content.
+/// @return Character: One string.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_sensitive_mark(x: Raw) -> String {
+    compared_mark(x.as_slice())
+}
+
 /// The variants of the enum of the value `x` under the declaration that `x`
 /// carries, for a type that is not registered.
 ///
@@ -1870,6 +1896,8 @@ extendr_module! {
     fn r8_value_copy;
     fn r8_value_variants;
     fn r8_sha256;
+    fn r8_sensitive_differs;
+    fn r8_sensitive_mark;
     fn r8_value_other;
     fn r8_update_value;
 }

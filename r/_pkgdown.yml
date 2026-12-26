@@ -118,6 +118,7 @@ reference:
   - r8validate
   - r8hash
   - r8equal
+  - r8_differences
   - r8size
   - r8inspect
   - r8is_variant

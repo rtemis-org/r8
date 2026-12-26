@@ -134,6 +134,28 @@ pub fn json_refusal(x: &Sensitive, of_call: Option<(&str, &str)>, s: &dyn Syntax
     }
 }
 
+/// `quoted name -> line`: that the sensitive content under a name of two values differs, in
+/// the form of a line of R's `all.equal()`, and nothing about how much. The name has the
+/// quotes that R writes under its settings.
+pub fn differs_line(quoted: &str) -> String {
+    format!("Component {quoted}: The sensitive values differ")
+}
+
+/// `bytes -> mark`: the text that stands for sensitive content in a comparison of two
+/// values: `<sensitive>` and an identifier of the content, 8 hexadecimal digits. The
+/// identifier depends on a number that each process draws, so that it does not give away
+/// content of few possible values.
+pub fn compared_mark(bytes: &[u8]) -> String {
+    use std::hash::{BuildHasher, RandomState};
+    static KEYS: std::sync::OnceLock<[u64; 4]> = std::sync::OnceLock::new();
+    let keys = KEYS.get_or_init(|| [(); 4].map(|()| RandomState::new().hash_one(0)));
+    let mut keyed: Vec<u8> = keys.iter().flat_map(|k| k.to_le_bytes()).collect();
+    keyed.extend_from_slice(bytes);
+    let id = crate::canonical::sha256(&keyed);
+    let digits: String = id[..4].iter().map(|b| format!("{b:02x}")).collect();
+    format!("<sensitive> {digits}")
+}
+
 /// `(type, field, syntax) -> refusal`: why a read of the field `field` of a value of
 /// `type_name` other than by `R8::expose()` is refused; `None` for a field that is not
 /// sensitive.
@@ -212,6 +234,22 @@ mod tests {
             "The field `token` of `demo::Login` is sensitive, and must be read by `r8expose()`. \
              [field_sensitive]\n  Suggestion: write `r8expose(x, \"token\")`"
         );
+    }
+
+    #[test]
+    fn a_comparison_says_that_sensitive_content_differs_and_no_more() {
+        assert_eq!(
+            differs_line("\u{201c}crp\u{201d}"),
+            "Component \u{201c}crp\u{201d}: The sensitive values differ"
+        );
+        let mark = compared_mark(b"4.5");
+        assert_eq!(mark, compared_mark(b"4.5"));
+        assert_ne!(mark, compared_mark(b"4.6"));
+        assert_eq!(mark.len(), "<sensitive> 01234567".len());
+        // The identifier is no digest that another program can compute.
+        let plain = crate::canonical::sha256(b"4.5");
+        let digits: String = plain[..4].iter().map(|b| format!("{b:02x}")).collect();
+        assert_ne!(mark, format!("<sensitive> {digits}"));
     }
 
     #[test]

@@ -76,6 +76,115 @@ r8equal <- function(x, y) {
 } # /R8::r8equal
 
 
+# %% without_sensitive ----
+#' A value whose sensitive content is replaced
+#'
+#' The value keeps its attributes, so that a comparison of R reads its other fields or
+#' columns as it reads those of `x`.
+#'
+#' @param x An R8 value, or a list.
+#' @param at Integer: The positions of the fields or the columns replaced.
+#' @param by List: What stands in their place, of the length of `at`.
+#'
+#' @return `x`, with `by` at `at`.
+#'
+#' @keywords internal
+#' @noRd
+without_sensitive <- function(x, at, by) {
+  if (length(at) == 0L) {
+    return(x)
+  }
+  held <- attributes(x)
+  x <- unclass(x)
+  x[at] <- by
+  attributes(x) <- held
+  x
+} # /R8::without_sensitive
+
+
+# %% all.equal.r8_value ----
+#' Differences between two R8 values
+#'
+#' [base::all.equal()] states the differences between the fields of two values, or between the
+#' columns of two tables, as it does for lists. Of a sensitive field or column it states
+#' that the values differ, and nothing about how much. The function `expect_equal()` of
+#' the package testthat and `compare()` of the package waldo show a sensitive field or
+#' column as `<sensitive>` with an identifier, which is the same for identical content in
+#' one session. They compare its numbers exactly, without a tolerance.
+#'
+#' Both read the marks of `x`, and those of an R8 value given as the other argument.
+#' `all.equal(y, x)` of a plain list or data frame `y` is a function of R, which reads the
+#' content of `x`.
+#'
+#' @param target An R8 value.
+#' @param current Object: What `target` is compared with.
+#' @param ... For `all.equal()`: Its other arguments, such as `tolerance`.
+#' @param x An R8 value.
+#' @param path Character: The expression that waldo shows for `x`.
+#'
+#' @return `all.equal()`: `TRUE`, or a character vector of the differences.
+#'   `compare_proxy()`: A list of the value that waldo compares and `path`.
+#'
+#' @examples
+#' op <- options(r8.namespace = "demo")
+#' Patient <- new_struct(
+#'   "Patient",
+#'   fields = list(
+#'     age = type_double(),
+#'     mrn = field(type_character(), sensitive = TRUE)
+#'   )
+#' )
+#' all.equal(Patient(age = 61, mrn = "4417"), Patient(age = 62, mrn = "4418"))
+#' options(op)
+#'
+#' @name r8_differences
+#' @export
+all.equal.r8_value <- function(target, current, ...) {
+  names <- attr(target, "names", exact = TRUE)
+  others <- attr(current, "names", exact = TRUE)
+  at <- .Call(.r8_c_sensitive, target)
+  of <- .Call(.r8_c_sensitive, current)
+  if (length(at) == 0L && length(of) == 0L) {
+    return(all.equal.list(target, current, ...))
+  }
+  # The content is out of both, by name and by position, since R compares two lists by
+  # position where one has no names.
+  hidden <- union(names[at], others[of])
+  at <- which(names %in% hidden)
+  if (is.list(current)) {
+    of <- union(of, which(others %in% hidden))
+  }
+  both <- intersect(names[at], others[of])
+  x <- unclass(target)
+  y <- unclass(current)
+  same <- function(name) isTRUE(all.equal(x[[name]], y[[name]], ...))
+  differs <- both[!vapply(both, same, NA)]
+  rest <- all.equal.list(
+    without_sensitive(target, at, rep(list(NULL), length(at))),
+    without_sensitive(current, of, rep(list(NULL), length(of))),
+    ...
+  )
+  if (length(differs) == 0L) {
+    return(rest)
+  }
+  c(if (!isTRUE(rest)) rest, r8_sensitive_differs(dQuote(differs)))
+} # /R8::all.equal.r8_value
+
+
+# %% compare_proxy.r8_value ----
+#' @rdname r8_differences
+#' @exportS3Method waldo::compare_proxy
+compare_proxy.r8_value <- function(x, path = "x") {
+  at <- .Call(.r8_c_sensitive, x)
+  mark <- function(x) r8_sensitive_mark(serialize(x, NULL))
+  shown <- lapply(unclass(x)[at], mark)
+  list(
+    object = without_sensitive(x, at, shown),
+    path = path
+  )
+} # /R8::compare_proxy.r8_value
+
+
 # %% ordering ----
 #' The result of a `PartialOrd` impl, checked
 #'
