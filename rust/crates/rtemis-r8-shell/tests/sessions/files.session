@@ -380,3 +380,8 @@ r8> read_table(10)
     read_table(10)
                ^^
   Suggestion: write it as in `"labs.csv"`
+r8> read_table(".\sites.csv")
+A Windows path in a string must be written with `/` or `\\` in place of each `\`. [rule_syntax]
+    read_table(".\sites.csv")
+               ^^^^^^^^^^^^^
+  Suggestion: read_table("./sites.csv")

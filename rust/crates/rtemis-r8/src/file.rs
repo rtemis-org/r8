@@ -54,6 +54,41 @@ pub fn no_file_text(file: &str, directory: bool) -> String {
     }
 }
 
+/// The characters that a string writes as an escape by one letter: each with its letter and
+/// its name.
+const ESCAPED: [(char, char, &str); 8] = [
+    ('\n', 'n', "a line break"),
+    ('\t', 't', "a tab"),
+    ('\r', 'r', "a carriage return"),
+    ('\0', '0', "a null character"),
+    ('\u{7}', 'a', "a bell"),
+    ('\u{8}', 'b', "a backspace"),
+    ('\u{b}', 'v', "a vertical tab"),
+    ('\u{c}', 'f', "a form feed"),
+];
+
+/// `"C:<line break>ew<tab>able.csv" -> suggestion`: the string `"C:/new/table.csv"` for a
+/// path of Windows, `"C:\new\table.csv"`, whose backslashes the host read as escapes, with
+/// what each of them means. `None` for a path without such a character.
+pub fn escaped_path_suggestion(path: &str, s: &dyn Syntax) -> Option<Suggestion> {
+    let found = ESCAPED.iter().filter(|(c, ..)| path.contains(*c));
+    let meanings: Vec<String> = found
+        .map(|(_, letter, name)| format!("`\\{letter}` is {name}"))
+        .collect();
+    if meanings.is_empty() {
+        return None;
+    }
+    let mut meant = path.replace('\\', "/");
+    for (c, letter, _) in ESCAPED {
+        meant = meant.replace(c, &format!("/{letter}"));
+    }
+    Some(Suggestion::words(format!(
+        "write the path with `/`, {}, since in a string {}",
+        s.string(&meant),
+        and_list(&meanings)
+    )))
+}
+
 /// `path -> (format, path)`: the format of table files that the name `file` ends in,
 /// in either case and before `.gz`, as a sentence names it, and `file` without that
 /// end; `None` for another name.
@@ -549,6 +584,31 @@ mod tests {
             .collect();
         out.sort();
         out
+    }
+
+    /// A path whose backslashes were read as escapes is given with `/`, and another path has
+    /// no suggestion.
+    #[test]
+    fn a_path_read_with_escapes_is_given_with_slashes() {
+        let text = |path: &str| {
+            let suggestion = escaped_path_suggestion(path, &RSyntax);
+            suggestion.map(|x| x.text(&RSyntax))
+        };
+        assert_eq!(
+            text("C:\new\table.csv").as_deref(),
+            Some(
+                "write the path with `/`, \"C:/new/table.csv\", since in a string `\\n` is a line \
+                 break and `\\t` is a tab"
+            )
+        );
+        assert_eq!(
+            text("data\\runs\u{8}.csv").as_deref(),
+            Some(
+                "write the path with `/`, \"data/runs/b.csv\", since in a string `\\b` is a backspace"
+            )
+        );
+        assert_eq!(text("C:\\labs.csv"), None);
+        assert_eq!(text("labs.csv"), None);
     }
 
     #[test]

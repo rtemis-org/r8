@@ -117,6 +117,46 @@ pub(crate) fn after_if(text: &str, end: usize) -> Option<Habit> {
     })
 }
 
+/// A path as Windows writes it, `"C:\Users\ana\labs.csv"`, in the string that holds the byte
+/// `at` of `text`, a backslash that begins no escape.
+pub(crate) fn windows_path(text: &str, at: usize) -> Option<Habit> {
+    let start = text[..at].rfind('"')?;
+    let rest = &text[start + 1..];
+    let path = &rest[..rest.find(['"', '\n'])?];
+    let is_absolute = path.starts_with("\\\\")
+        || matches!(path.as_bytes(), [drive, b':', b'\\', ..] if drive.is_ascii_alphabetic());
+    // A pattern, such as `\d+\.csv`, has backslashes too.
+    let is_file = path.rsplit_once('.').is_some_and(|(before, end)| {
+        !before.ends_with('\\') && !end.is_empty() && end.chars().all(char::is_alphanumeric)
+    }) && !path.contains(['+', '[', ']', '(', ')', '{', '}', '^', '$']);
+    if path.contains(['*', '?', '<', '>', '|']) || !(is_absolute || is_file) {
+        return None;
+    }
+    let (root, folders) = match path.strip_prefix("\\\\") {
+        Some(folders) => ("//", folders),
+        None => ("", path),
+    };
+    let folders = folders.replace("\\\\", "/").replace('\\', "/");
+    let places = [
+        Part::Words("with "),
+        code("/"),
+        Part::Words(" or "),
+        code("\\\\"),
+        Part::Words(" in place of each "),
+        code("\\"),
+    ];
+    Some(Habit {
+        at: start..start + path.len() + 2,
+        fault: must(
+            "a Windows path in a string",
+            "must be written",
+            phrase(places),
+        ),
+        new: Some(format!("\"{root}{folders}\"")),
+        mark: None,
+    })
+}
+
 /// `if a then b else c`, where the parser stops at `then`, the byte `at` of `text`.
 fn with_then(text: &str, at: usize) -> Option<Habit> {
     let mark = at..at + "then".len();
@@ -427,6 +467,39 @@ mod tests {
         // These words are names as well.
         for text in ["let = 1", "fn = 2\nfn + 1"] {
             assert!(parse(text).is_ok(), "{text}");
+        }
+    }
+
+    /// A path of Windows is refused with its own text corrected, and a pattern is not taken
+    /// for one.
+    #[test]
+    fn a_path_of_windows_is_corrected() {
+        let refusal = |text: &str| {
+            let error = parse(text).expect_err(text);
+            error.record(text, &rtemis_r8::problem::Neutral)
+        };
+        for (theirs, ours) in [
+            (r"C:\Study\ana\labs.csv", "C:/Study/ana/labs.csv"),
+            (r"C:\users\new\labs.csv", "C:/users/new/labs.csv"),
+            (r"C:\Program Files (x86)\é", "C:/Program Files (x86)/é"),
+            (r"C:\\Study\ana", "C:/Study/ana"),
+            (r"\\server\labs", "//server/labs"),
+            (r"data\labs.csv", "data/labs.csv"),
+        ] {
+            let text = format!("x = \"a\"\nread_table(\"{theirs}\")");
+            let error = refusal(&text);
+            let headline = r"A Windows path in a string must be written with `/` or `\\` in place of each `\`.";
+            assert_eq!(error.headline, headline, "{theirs}");
+            let lines: Vec<&str> = error.suggestions.iter().map(|s| &*s.gloss).collect();
+            assert_eq!(lines, [format!("read_table(\"{ours}\")")], "{theirs}");
+        }
+        for text in [
+            r#"x = "\d+\.csv""#,
+            r#"x = "a\qb""#,
+            r#"x = "\.csv""#,
+            r#"x = "C:\d*""#,
+        ] {
+            assert!(refusal(text).headline.starts_with("A backslash"), "{text}");
         }
     }
 

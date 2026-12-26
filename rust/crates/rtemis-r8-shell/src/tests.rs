@@ -64,6 +64,29 @@ fn a_file_is_read_by_a_path_with_backslashes() {
     assert!(matches!(session.get("labs"), Some(Value::Table(t)) if t.rows() == 2));
 }
 
+/// A path of Windows whose backslashes begin escapes names no file, and its message gives the
+/// path to write.
+#[test]
+fn a_path_read_with_escapes_has_its_correction() {
+    for (typed, suggestion) in [
+        (
+            r#"read_table("new\table.csv")"#,
+            "write the path with `/`, \"new/table.csv\", since in a string `\\t` is a tab",
+        ),
+        (
+            r#"read("C:\new\table.r8d")"#,
+            "write the path with `/`, \"C:/new/table.r8d\", since in a string `\\n` is a line break \
+             and `\\t` is a tab",
+        ),
+    ] {
+        let ran = Session::new().run(typed, &mut Transcript::default());
+        let failure = ran.expect_err(typed);
+        let given = &failure.error.suggestions;
+        let given: Vec<_> = given.iter().map(|s| s.text(SYNTAX)).collect();
+        assert_eq!(given, [suggestion], "{typed}");
+    }
+}
+
 /// The files of the current directory, which a followed text knows at once.
 #[derive(Debug)]
 struct Files;

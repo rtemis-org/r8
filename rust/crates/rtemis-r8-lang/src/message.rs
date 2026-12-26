@@ -17,7 +17,7 @@ use rtemis_r8_parser::{
 };
 
 use crate::error::{ExpectedPart, SyntaxError, SyntaxErrorKind as K};
-use crate::habits::{after_if, habit};
+use crate::habits::{after_if, habit, windows_path};
 use crate::line_column;
 use crate::parse::parse;
 use crate::tree::{Call, StatementKind, ValueKind};
@@ -61,7 +61,15 @@ impl SyntaxError {
         ) || matches!(self.kind(), K::Expression(e) if matches!(e.kind(), P::InfixRequired { .. }));
         let lacks_else =
             matches!(self.kind(), K::Expression(e) if matches!(e.kind(), P::IfWithoutElse { .. }));
-        let word = lacks_else.then(|| after_if(text, span.end as usize));
+        let is_escape = matches!(self.kind(), K::Expression(e) if matches!(
+            e.kind(),
+            P::EscapeInvalid { in_name: false } | P::UnicodeEscapeInvalid
+        ));
+        let word = match (lacks_else, is_escape) {
+            (true, _) => Some(after_if(text, span.end as usize)),
+            (_, true) => Some(windows_path(text, start)),
+            _ => None,
+        };
         if let Some(h) = word
             .unwrap_or_else(|| habit(text, start))
             .filter(|_| !is_read)

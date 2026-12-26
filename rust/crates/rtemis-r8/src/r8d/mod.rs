@@ -555,6 +555,10 @@ impl crate::diagnostic::Condition for FileRefused<'_> {
         if self.descriptor {
             return vec![descriptor::read_without_descriptor()];
         }
+        if let R8dError::NotFile(_) = self.error {
+            let path = self.file.trim_matches('`');
+            return Vec::from_iter(crate::file::escaped_path_suggestion(path, s));
+        }
         self.of_table_file()
             .unwrap_or_else(|| self.error.suggestions(s))
     }
