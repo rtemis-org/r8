@@ -45,6 +45,8 @@
 //! Linux under `RLIMIT_AS`).
 
 use std::borrow::Cow;
+use std::collections::HashMap;
+use std::hash::{BuildHasher, Hash};
 
 use crate::diagnostic::call::{call, named};
 use crate::diagnostic::{
@@ -1025,6 +1027,25 @@ pub fn try_push<T>(v: &mut Vec<T>, x: T, part: &'static str) -> Result<(), Memor
     }
     v.push(x);
     Ok(())
+}
+
+/// Room for one more entry in `map`, which grows as `HashMap::insert()` grows it: the
+/// refusal [`MemoryRefusal::Failed`] of `part`, with the bytes of twice the map, where
+/// the allocator refuses.
+pub fn try_room<K: Eq + Hash, V, S: BuildHasher>(
+    map: &mut HashMap<K, V, S>,
+    part: &'static str,
+) -> Result<(), MemoryRefusal> {
+    if map.len() < map.capacity() {
+        return Ok(());
+    }
+    map.try_reserve(1).map_err(|_| MemoryRefusal::Failed {
+        part,
+        bytes: hash_bytes(
+            map.len().saturating_add(1).saturating_mul(2),
+            std::mem::size_of::<(K, V)>() as u64,
+        ),
+    })
 }
 
 /// The machine's memory at the call, from the readings of its platform; on a
