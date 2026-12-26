@@ -73,6 +73,8 @@ export type Asks = {
     table: Table,
     bytes?: Blob,
   ): Promise<Table>;
+  slice(rows: Part, table: Table): Promise<Table>;
+  hash(table: Table): Promise<string>;
   arrays(names: string[], table: Table): Promise<ColumnArray[]>;
   write(name: "write" | "write_table", asked: Target, table: Table): Promise<Diagnosis[]>;
   release(table: Table): Promise<void>;
@@ -157,7 +159,7 @@ export class Table {
     for (const [name, kind] of Object.entries(types)) {
       if (!Object.hasOwn(columns, name)) {
         throw new TypeError(
-          `Each column of \`types\` must be one that \`set()\` gives, not \`${name}\`.\n  Suggestion: to change its type alone, give the column itself, { ${JSON.stringify(name)}: { val: [${JSON.stringify(name)}] } }`,
+          `\`types\` must name columns of this call of \`set()\`, not \`${name}\`.\n  Suggestion: to change the type of \`${name}\` alone, give the column itself as well: { ${JSON.stringify(name)}: { val: [${JSON.stringify(name)}] } }`,
         );
       }
       checkKind(kind, STATED, `The type of the column \`${name}\` in \`types\``);
@@ -181,6 +183,20 @@ export class Table {
    */
   select(names: string[]): Promise<Table> {
     return this.#asks.make("select", names, this);
+  }
+
+  /** `count` rows from the row `first`, as far as the table has them, which share the columns. */
+  slice(rows: Part): Promise<Table> {
+    return this.#asks.slice(rows, this);
+  }
+
+  /**
+   * The hash of the table's type, cells, units, descriptions, and rules, `sha256:` and 64 digits,
+   * which r8 in R and in Python give an equal table. A filtered or a sorted table has the hash
+   * of a table of its rows in their order.
+   */
+  hash(): Promise<string> {
+    return this.#asks.hash(this);
   }
 
   /** The table without the columns `names`. */
@@ -225,12 +241,23 @@ export class Table {
     columns: Record<string, ColumnArray>,
   ): Promise<Table> {
     const at = Array.from(rows);
-    const wrong = at.find((row) => !Number.isSafeInteger(row) || row < 0);
+    const wrong = at.find((row) => !Number.isSafeInteger(row) || row < 0 || row >= this.rows);
     if (wrong !== undefined) {
-      throw new RangeError(`Each row of \`writeCells()\` must be a whole number from 0, not ${wrong}.`);
+      const [last, count] = [this.rows - 1, this.rows].map((n) => n.toLocaleString("en-US"));
+      throw new RangeError(
+        this.rows === 0
+          ? `The table has no rows, so \`writeCells()\` cannot write into its row ${wrong}.`
+          : `Each row of \`writeCells()\` must be a whole number from 0 to ${last}, since the table has ${count} rows, not ${wrong}.`,
+      );
     }
     const arrays = Object.entries(columns).map(([name, array]) => ({ ...array, name }));
-    for (const { name, unit, description, sensitive } of arrays) {
+    for (const { name, length, unit, description, sensitive } of arrays) {
+      if (length !== 1 && length !== at.length) {
+        const count = at.length.toLocaleString("en-US");
+        throw new RangeError(
+          `The cells of the column \`${name}\` must be one, or one for each row of the call, which has ${count}, not ${length}.`,
+        );
+      }
       const stated = Object.entries({ unit, description, sensitive }).find(([, fact]) => fact);
       if (!stated) continue;
       throw new TypeError(

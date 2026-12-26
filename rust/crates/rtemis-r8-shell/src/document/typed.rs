@@ -365,6 +365,11 @@ pub fn written_json(messages: &[Diagnostic]) -> String {
     of_kind("written", json!({"messages": messages}))
 }
 
+/// `hash -> document`: the hash of the content of a table.
+pub fn hash_json(hash: &str) -> String {
+    of_kind("hash", json!({"hash": hash}))
+}
+
 /// `line -> document`: the line of a name that takes a value.
 pub fn binding_json(line: &Diagnostic) -> String {
     message("binding", line).to_string()

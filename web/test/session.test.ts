@@ -301,6 +301,15 @@ for (const name of names) {
           const written = await high.writeCells([1], { crp: nine });
           const renamed = await written.rename(["crp"], ["dose"]);
           const doses = await (await renamed.select(["dose", "id"])).drop(["id"]);
+          const why = (error: Error) => error.message;
+          const refused = [
+            await written.rename(["crp"], ["a", "b"]).then(() => "", why),
+            await written.rename(["crp", "id"], ["a", "a"]).then(() => "", why),
+          ];
+          const two = { crp: { val: ["crp"] }, twice: { "*": [{ val: ["crp"] }, 2] } };
+          const wide = await written.set(two, { types: { crp: "double" } });
+          const long = await (await wide.unpivot(["crp", "twice"], { namesTo: "of" })).sort(["id"]);
+          const head = await long.slice({ first: 1, count: 2 });
           await renamed.write("high.r8d");
           await renamed.write("high.r8d", { overwrite: true });
           const told = await renamed.writeTable("high.csv", { descriptor: true });
@@ -314,11 +323,13 @@ for (const name of names) {
             again: (await (await session.read("high.r8d")).page(all, all)).page.map((c) => c.cells),
             table: (await (await session.open("high.csv")).page(all, all)).page.map((c) => c.cells),
             bound: (await (await session.table("high")).page(all, all)).page.map((c) => c.cells),
+            head: (await head.page(all, all)).page.map((c) => c.cells),
+            hash: await head.hash(),
           });
           const before = await state();
           await renamed.release();
           await r8.run("x = 1 # lost");
-          return { before, after: await state(), told: told.length, line, dropped: r8.dropped };
+          return { before, after: await state(), refused, told: told.length, line, dropped: r8.dropped };
         });
         const { before } = got;
         assert.deepEqual(before.files, ["high.csv", "high.csv.r8h", "high.r8d", "labs.csv"]);
@@ -326,6 +337,11 @@ for (const name of names) {
         assert.equal(before.doses.length, 1);
         assert.deepEqual([before.again, before.table], [before.bound, before.bound]);
         assert.match(got.line, /^high: /);
+        assert.deepEqual(before.head[0], ["b", "c"]);
+        assert.equal(before.head.length, 3);
+        assert.match(before.hash, /^sha256:[0-9a-f]{64}$/);
+        assert.match(got.refused[0] ?? "", /^`to` holds another number of names than the 1 column/);
+        assert.match(got.refused[1] ?? "", /^`to` names `a` twice\./);
         assert(got.told > 0);
         assert.deepEqual(got.after, before);
         assert.deepEqual(got.dropped, [[]]);

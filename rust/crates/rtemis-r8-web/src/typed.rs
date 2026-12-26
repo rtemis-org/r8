@@ -26,8 +26,9 @@ use rtemis_r8_io::{ReadTableOptions, WriteTableOptions, read_table, write_table}
 use rtemis_r8_shell::document::typed::{
     ArrayPlace, CellsAsked, ColumnAsked, ColumnsAsked, FileAsked, NamesAsked, OrderAsked, SetAsked,
     UnpivotAsked, WriteAsked, arrays_json, binding_json, cells_asked, columns_asked,
-    condition_asked, file_asked, names_asked, new_names_asked, order_asked, refusal_json,
-    set_asked, table_columns_json, table_json, unpivot_asked, write_asked, written_json,
+    condition_asked, file_asked, hash_json, names_asked, new_names_asked, order_asked,
+    refusal_json, set_asked, table_columns_json, table_json, unpivot_asked, write_asked,
+    written_json,
 };
 use rtemis_r8_shell::document::{End, OutputDocument, message_json};
 use rtemis_r8_shell::{Table, Value, call_fault_text, column_summaries, read_file};
@@ -221,6 +222,19 @@ impl Held {
         let (table, notes) = call(&self.table)?;
         let rows = self.rows.clone();
         Ok((Held { table, rows }, notes))
+    }
+
+    /// The rows `range` of those of the table, as far as it has them, which share the columns.
+    fn slice(&self, range: Range<usize>) -> Held {
+        let end = range.end.min(self.row_count());
+        let range = range.start.min(end)..end;
+        match &self.rows {
+            None => Held::whole(self.table.slice(range)),
+            Some(at) => Held {
+                table: self.table.clone(),
+                rows: Some(Rc::new(at[range].to_vec())),
+            },
+        }
     }
 
     /// The table of the rows alone, which copies the columns where the rows are at positions.
@@ -558,6 +572,21 @@ impl Host {
         let NamesAsked { from, to } = new_names_asked(asked);
         self.keep_of(number, |x| {
             x.with_columns(|t| t.rename(&strs(&from), &strs(&to), &Settings::default()))
+        })
+    }
+
+    /// `(number, rows) -> document`: the table of the rows at the positions `rows`.
+    pub fn slice(&mut self, number: usize, rows: Range<usize>) -> String {
+        self.keep_of(number, |x| Ok((x.slice(rows), Notes::default())))
+    }
+
+    /// `number -> document`: the hash of the table's type, cells, facts, and rules, which each
+    /// host of r8 gives an equal table.
+    pub fn hash(&self, number: usize) -> String {
+        self.over(number, |x| {
+            Ok(hash_json(
+                &x.whole_table()?.content_hash(&Settings::default()),
+            ))
         })
     }
 

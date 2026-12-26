@@ -119,8 +119,18 @@ test("`set()` asks for arrays by their keys, in the place of each", async () => 
 test("`writeCells()` refuses a row that is no number and a fact of a column", async () => {
   const table = new Table({} as Asks, { rows: 3, columns: 1, messages: [] });
   const { unit: _, ...cells } = crp;
-  await assert.rejects(table.writeCells([0, -1], { crp: cells as ColumnArray }), {
-    message: "Each row of `writeCells()` must be a whole number from 0, not -1.",
+  for (const row of [-1, 3]) {
+    await assert.rejects(table.writeCells([0, row], { crp: cells as ColumnArray }), {
+      message: `Each row of \`writeCells()\` must be a whole number from 0 to 2, since the table has 3 rows, not ${row}.`,
+    });
+  }
+  const empty = new Table({} as Asks, { rows: 0, columns: 1, messages: [] });
+  await assert.rejects(empty.writeCells([0], { crp: cells as ColumnArray }), {
+    message: "The table has no rows, so `writeCells()` cannot write into its row 0.",
+  });
+  await assert.rejects(table.writeCells([0, 1], { crp: cells as ColumnArray }), {
+    message:
+      "The cells of the column `crp` must be one, or one for each row of the call, which has 2, not 3.",
   });
   await assert.rejects(table.writeCells([0, 1, 2], { crp }), {
     message: /^The cells of the column `crp` must have no `unit` in `writeCells\(\)`/,
@@ -131,7 +141,7 @@ test("`types` names columns of the call and kinds without levels", async () => {
   const table = new Table({} as Asks, { rows: 3, columns: 1, messages: [] });
   const n = { val: ["n"] };
   await assert.rejects(table.set({ n }, { types: { m: "double" } }), {
-    message: /^Each column of `types` must be one that `set\(\)` gives, not `m`\./,
+    message: /^`types` must name columns of this call of `set\(\)`, not `m`\./,
   });
   await assert.rejects(table.set({ n }, { types: { n: "factor" as "double" } }), {
     message: /^The type of the column `n` in `types` must be "logical", .*, not "factor"\.$/,
