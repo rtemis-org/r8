@@ -271,21 +271,28 @@ function send(document: vscode.TextDocument, range?: vscode.Range): boolean {
   return true;
 }
 
+/** The program of each terminal that this window opened. */
+const opened = new WeakMap<vscode.Terminal, string>();
+
 /** The open terminal of `program`, or a new one in the folder of `document`. */
 function terminalOf(program: string, document?: vscode.TextDocument): vscode.Terminal {
+  // A terminal that outlived a reload of the window states another program, and is known
+  // by its r8, which answers over the channel.
   const isOpen = (t: vscode.Terminal) =>
     t.exitStatus === undefined &&
-    "shellPath" in t.creationOptions &&
-    t.creationOptions.shellPath === program;
-  return (
-    vscode.window.terminals.find(isOpen) ??
-    vscode.window.createTerminal({
-      name: "r8",
-      shellPath: program,
-      cwd: folderOf(document),
-      env: channel?.environment() ?? {},
-    })
-  );
+    (opened.has(t) ? opened.get(t) === program : channel?.sessions.includes(t) === true);
+  const found = vscode.window.terminals.find(isOpen);
+  if (found !== undefined) {
+    return found;
+  }
+  const terminal = vscode.window.createTerminal({
+    name: "r8",
+    shellPath: program,
+    cwd: folderOf(document),
+    env: channel?.environment() ?? {},
+  });
+  opened.set(terminal, program);
+  return terminal;
 }
 
 /** The folder of the workspace that holds `document`, from which its paths are read. */

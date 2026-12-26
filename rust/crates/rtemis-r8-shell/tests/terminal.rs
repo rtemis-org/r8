@@ -530,11 +530,20 @@ fn a_typed_line_has_its_type_at_its_right_end() {
         let found = type_in(&screen_after(&mut screen, keys)).unwrap_or_default();
         assert_eq!(found, expected, "{keys}");
     }
-    screen.press("\r");
-    let ran = screen.wait_for("a: 4.5");
-    let last = ran.rsplit("r8> ").next().expect("the line");
-    assert!(!last.contains("double"), "{ran:?}");
-    screen.wait_for("\u{1b}[?25h");
+    // The second Enter is that of a line typed while r8 starts.
+    for (enter, next) in [("\r", "a = 7 / 2 + 1"), ("\n", "")] {
+        screen.press(enter);
+        let ran = screen.wait_for("a: 4.5");
+        let last = ran.rsplit("r8> ").next().expect("the line");
+        assert!(!last.contains("double"), "{ran:?}");
+        screen.wait_for("\u{1b}[?25h");
+        if !next.is_empty() {
+            assert_eq!(
+                type_in(&screen_after(&mut screen, next)).as_deref(),
+                Some("double")
+            );
+        }
+    }
     assert_eq!(type_in(&screen_after(&mut screen, ":values")), None);
 }
 

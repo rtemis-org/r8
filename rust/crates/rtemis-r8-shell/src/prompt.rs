@@ -581,7 +581,9 @@ impl EditMode for Keys {
             let clear = ReedlineEvent::Edit(vec![EditCommand::Clear]);
             return ReedlineEvent::Multiple(vec![ReedlineEvent::Esc, clear]);
         }
-        let is_enter = matches!(&event, Event::Key(k) if k.code == KeyCode::Enter);
+        // Enter that is pressed while r8 starts arrives as Ctrl-J.
+        let is_enter = matches!(&event, Event::Key(k) if k.code == KeyCode::Enter
+            || k.code == KeyCode::Char('j') && k.modifiers == KeyModifiers::CONTROL);
         self.mode.entered.store(is_enter, Relaxed);
         let is_first = self.mode.keys.fetch_add(1, Relaxed) == 0;
         let was_empty = self.mode.empty.swap(false, Relaxed);
