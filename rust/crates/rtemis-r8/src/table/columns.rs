@@ -159,9 +159,9 @@ pub fn column_types<'m, 'n, 'a, A: Access<'a> + Copy>(
 /// columns `names` in their order, as `r8schema()` gives it: a closed table
 /// type with the rules of `def`, of each column's declaration where `def`
 /// declares it, and else of its effective type ([`column_types()`]) with the
-/// unit, the description, and the mark `sensitive` of the metadata. An error is a column
-/// whose type does not read, or whose name is no name of a column, which a
-/// table that R8 has checked never holds.
+/// unit, the description, and the mark `sensitive` of the metadata. An error is
+/// a column whose type does not read, or whose name is no name of a column,
+/// which a table that R8 has checked never holds.
 pub fn schema<'n, 'a, A: Access<'a> + Copy>(
     def: &TableDef,
     names: impl IntoIterator<Item = &'n str>,
@@ -265,6 +265,19 @@ mod tests {
             ..FieldDef::new(Name::column("w").expect("a name"), FieldType::Logical)
         });
         assert_eq!(got[1], w);
+        // A column that the metadata marks as sensitive is sensitive in the schema.
+        let marked = ColumnFacts {
+            sensitive: true,
+            ..ColumnFacts::default()
+        };
+        let mut b = TableMetadata::builder(2);
+        b.push(None, ColumnFacts::default());
+        b.push(Some(FieldType::Logical), marked);
+        let of_marked = schema(&def, ["id", "w"], &b.finish(), v, cells).expect("a schema");
+        let FieldType::Table { columns: got, .. } = of_marked else {
+            panic!("a table type");
+        };
+        assert_eq!([got[0].sensitive, got[1].sensitive], [false, true]);
         let unread = schema(&def, ["id", "w", "x"], &meta, v, cells);
         assert!(matches!(unread, Err(TableNotRead::Form(_))));
         let mut b = TableMetadata::builder(1);

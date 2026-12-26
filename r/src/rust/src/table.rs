@@ -3386,8 +3386,8 @@ pub(crate) fn duplicate(x: SEXP) -> SEXP {
 
 /// The type object of the columns of the table value `x`, as `r8schema()` gives
 /// it (`rtemis_r8::table::columns::schema()`): `type_table()` of each column with
-/// its exact type, unit, and description, closed, with the rules of the value's
-/// type. An extra column has the type that its vector holds as a column of a
+/// its exact type, unit, description, and mark `sensitive`, closed, with the rules
+/// of the value's type. An extra column has the type that its vector holds as a column of a
 /// raven.
 ///
 /// @param x An R8 table.

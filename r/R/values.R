@@ -1777,9 +1777,10 @@ unregistered_package <- function(qname) {
 #' The R8 type object that states what `x` is. A type and a typed function are
 #' their own schemas. A value of a struct or an enum has the schema of its type.
 #' A table has a table type object of the columns it holds, [type_table()], with
-#' each column's exact type, unit, and description, and the rules of its type:
-#' the columns of a raven, extra columns, and units set by [r8set()] are in
-#' it, which its type does not state. [new_table_type()] takes it as `like`,
+#' each column's exact type, unit, and description, whether it is sensitive, and
+#' the rules of its type: the columns of a raven, extra columns, and the units
+#' and the marks `sensitive` set by [r8set()] are in it, which its type does not
+#' state. [new_table_type()] takes it as `like`,
 #' which declares a table type of a table's columns; [r8to_json()] writes it in
 #' R8's IR. [r8columns()] gives the same columns as a table, with the facts of
 #' the value.

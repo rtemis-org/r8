@@ -2048,6 +2048,29 @@ test_that("a table of no columns keeps its rows", {
   expect_identical(r8drop(x, character()), x)
 })
 
+test_that("a table type made from the schema of a raven keeps its sensitive columns", {
+  d <- data.frame(id = c(1, 2), crp = c(700.5, 800.5))
+  x <- r8set(r8to_raven(d), sensitive = c(crp = TRUE))
+  s <- r8schema(x)
+  declare_in("schemasensitive", {
+    Labs <- new_table_type("Labs", like = s)
+    y <- r8convert(x, Labs)
+    expect_identical(r8columns(y)$sensitive, c(FALSE, TRUE))
+    expect_identical(y$crp, d$crp)
+    shown <- format(y)
+    expect_true(any(grepl("<sensitive>", shown, fixed = TRUE)))
+    expect_false(any(grepl("700|800", shown)))
+    # The type states the mark for a table that has none.
+    expect_identical(r8columns(r8convert(d, Labs))$sensitive, c(FALSE, TRUE))
+    # Its raven has the mark, and so has the schema of either.
+    expect_identical(r8columns(r8to_raven(y))$sensitive, c(FALSE, TRUE))
+    expect_identical(r8schema(y), s)
+  })
+  # A schema of the table without the mark declares a column without it.
+  plain <- r8schema(r8set(x, sensitive = c(crp = FALSE)))
+  expect_identical(plain, r8schema(r8to_raven(d)))
+})
+
 test_that("r8schema() of a table gives its columns, which declare a table type", {
   d <- iris[c(1L, 51L), ]
   rownames(d) <- NULL
