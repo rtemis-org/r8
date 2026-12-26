@@ -32,6 +32,20 @@ dose_type <- function() {
   )
 }
 
+test_that("a type prints how each field is filled", {
+  shown <- format(dose_type())
+  filled <- shown[grepl("^    ", shown)]
+  expect_identical(
+    filled,
+    c(
+      "    filled from the context",
+      "    computed: mg / 1000",
+      "    computed: g / 1000",
+      "    filled from the context"
+    )
+  )
+})
+
 test_that("r8resolve() fills context fields from context and computed fields in order", {
   Dose <- dose_type()
   x <- Dose()

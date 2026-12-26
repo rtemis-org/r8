@@ -8,7 +8,7 @@
 
 use crate::diagnostic::call::variable;
 use crate::ir::{
-    BaseShape, ColumnDef, FieldDef, FieldType, Literal, Logic, RuleDef, TypeDef, TypeRef,
+    BaseShape, ColumnDef, FieldDef, FieldType, Literal, Logic, Resolve, RuleDef, TypeDef, TypeRef,
     VariantKind,
 };
 use crate::name::QualifiedName;
@@ -171,8 +171,9 @@ fn kind_and_size(d: &Literal, s: &dyn Syntax) -> String {
 }
 
 /// `(indent, field, default, syntax) -> line`: the line of a field, `name:
-/// type [unit] = default`, then `sensitive` where it is, and its description on the
-/// next line, indented by two more spaces.
+/// type [unit] = default`, then `sensitive` where it is; its description and how it is
+/// filled, `computed: expression` or `filled from the context`, are on the next lines,
+/// indented by two more spaces.
 pub fn field_line(indent: &str, f: &FieldDef, default: Option<String>, s: &dyn Syntax) -> String {
     member_line(indent, f, default, &[], s)
 }
@@ -203,7 +204,22 @@ fn member_line(
     if !f.description.is_empty() {
         line.push_str(&format!("\n{indent}  {}", f.description));
     }
+    let fill = match &f.resolve {
+        Some(Resolve::Computed { expr }) => fill_text(Some(expr), s),
+        Some(Resolve::Context) => fill_text(None, s),
+        None => return line,
+    };
+    line.push_str(&format!("\n{indent}  {fill}"));
     line
+}
+
+/// How a field is filled where the caller gives no value: by the expression `computed`,
+/// or, for `None`, from the context of the call.
+fn fill_text(computed: Option<&Logic>, s: &dyn Syntax) -> String {
+    match computed {
+        Some(e) => format!("computed: {}", text_in(e, s)),
+        None => "filled from the context".to_string(),
+    }
 }
 
 /// The lines of fields.
@@ -606,13 +622,11 @@ pub fn object_lines(o: &DeclarationObject, s: &dyn Syntax) -> Vec<String> {
             if *sensitive {
                 lines.push("  sensitive".to_string());
             }
-            match fill {
-                Some(FieldFill::Computed(e)) => {
-                    lines.push(format!("  computed: {}", text_in(e, s)));
-                }
-                Some(FieldFill::Context) => lines.push("  filled from the context".to_string()),
-                None => {}
-            }
+            let fill = fill.as_ref().map(|fill| match fill {
+                FieldFill::Computed(e) => fill_text(Some(e), s),
+                FieldFill::Context => fill_text(None, s),
+            });
+            lines.extend(fill.map(|fill| format!("  {fill}")));
         }
         DeclarationObject::Rule(r) => {
             lines.push(format!(
@@ -822,6 +836,16 @@ mod tests {
         f.sensitive = true;
         let line = field_line("  ", &f, Some("TRUE".into()), &RSyntax);
         assert_eq!(line, "  token: logical = TRUE, sensitive");
+        f.description = "A token.".into();
+        let expr = Logic::Bool(true);
+        f.resolve = Some(Resolve::Computed { expr });
+        assert_eq!(
+            field_line("  ", &f, None, &RSyntax),
+            "  token: logical, sensitive\n    A token.\n    computed: TRUE"
+        );
+        f.resolve = Some(Resolve::Context);
+        let line = field_line("  ", &f, None, &RSyntax);
+        assert!(line.ends_with("\n    filled from the context"));
     }
 
     /// Each object that a declaration is written with prints its kind and
