@@ -29,7 +29,7 @@ impl Screen {
     }
 
     /// `r8` as [`Screen::of()`] starts it, in the shell that ran `first`, whose process
-    /// r8 takes.
+    /// r8 takes. The program that `first` names in `UNDER` starts r8 in its place.
     fn after(
         first: &str,
         term: &str,
@@ -38,7 +38,7 @@ impl Screen {
         width: usize,
     ) -> Screen {
         let r8 = env!("CARGO_BIN_EXE_r8");
-        let line = format!("{first}stty rows 40 cols {width} && exec '{r8}' {options}");
+        let line = format!("{first}stty rows 40 cols {width} && exec $UNDER '{r8}' {options}");
         let mut script = Command::new("script");
         match cfg!(target_os = "macos") {
             true => script.args(["-q", "/dev/null", "sh", "-c", &line]),
@@ -193,8 +193,8 @@ fn the_language_server_starts_at_no_terminal() {
     screen.wait_for("start r8's prompt with `r8`");
 }
 
-/// r8 ends with its terminal, also where the program that started it ignores SIGHUP: while
-/// it asks the terminal for the place of the cursor, at the prompt, in an open statement, and while a statement runs.
+/// r8 ends with its terminal, also where the program that started it ignores SIGHUP or
+/// blocks it, which no handler sees: while it asks the terminal for the place of the cursor, at the prompt, in an open statement, and while a statement runs.
 #[test]
 fn r8_ends_when_its_terminal_closes() {
     let directory = std::env::temp_dir().join(format!("r8-closed-{}", std::process::id()));
@@ -204,7 +204,9 @@ fn r8_ends_when_its_terminal_closes() {
     std::fs::write(directory.join("x.csv"), text.collect::<String>()).expect("a file");
     let long = "read_table(\"x.csv\") |> join(read_table(\"x.csv\"), by = [\"k\"], \
                 relationship = \"many_to_many\", suffix_y = \"_y\") |> sort([\"x\"])";
-    for first in ["", "trap '' HUP; "] {
+    let block = "use POSIX; sigprocmask(SIG_BLOCK, POSIX::SigSet->new(SIGHUP)); exec @ARGV;";
+    std::fs::write(directory.join("block.pl"), block).expect("a file");
+    for first in ["", "trap '' HUP; ", "UNDER='perl block.pl'; "] {
         for term in ["xterm", "dumb"] {
             for (keys, shown) in [
                 ("", "asks"),
@@ -234,7 +236,7 @@ fn r8_ends_when_its_terminal_closes() {
                 drop(screen);
                 let closed = Instant::now();
                 while signal("-0") {
-                    if closed.elapsed() > Duration::from_secs(5) {
+                    if closed.elapsed() > Duration::from_secs(2) {
                         signal("-9");
                         panic!("r8 outlives its terminal: {first:?}, {term}, {keys:?}");
                     }
