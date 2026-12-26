@@ -393,6 +393,78 @@ for (const name of names) {
         if (isShared) assert.ok(got.took < 1000, `${got.took} ms`);
       });
 
+      test("the tables of a page stay where r8 starts again", async () => {
+        await open(page, served.address, "/lost.js");
+        const got = await page.evaluate(async () => {
+          const { session } = r8;
+          await session.addFile("labs.csv", new Blob(["id,crp\na,1\nb,2\nc,9\nd,\n"]));
+          const labs = await session.open("labs.csv");
+          const high = await labs.filter({ ">": [{ val: ["crp"] }, 1] });
+          const mean = await high.summarize({ mean: { mean: [{ val: ["crp"] }] } });
+          await r8.run('x = read_table("labs.csv")\ny = x |> filter(crp > 5)');
+          const [first, lost] = [await session.table("x"), await session.table("y")];
+          const ofLost = await lost.filter({ ">": [{ val: ["crp"] }, 1] });
+          await r8.run("x = 3");
+          await labs.release();
+          const told = (call: Promise<unknown>) => call.then(() => "", (e: Error) => e.message);
+          const cells = async () => {
+            const given = [];
+            for (const table of [high, mean, first]) {
+              const [one] = await table.arrays([table === mean ? "mean" : "crp"]);
+              const { values, valid } = one ?? {};
+              given.push([table.rows, [...(values ?? [])].map(String), valid && [...valid]]);
+            }
+            return given;
+          };
+          const before = await cells();
+          // The statement of `y` fails when it runs again.
+          const post = Worker.prototype.postMessage;
+          Worker.prototype.postMessage = function (question) {
+            const isLost = question.text?.startsWith("y =");
+            post.call(this, isLost ? { ...question, text: "y = none" } : question);
+          };
+          const ended = await told(session.open("# lost"));
+          Worker.prototype.postMessage = post;
+          const after = await cells();
+          await r8.run("b = 2 # lost");
+          return {
+            before,
+            after,
+            again: await cells(),
+            ended,
+            gone: [await told(labs.columns()), await told(lost.columns()), await told(ofLost.columns())],
+            values: (await session.values()).values.map((v) => v.name),
+          };
+        });
+        assert.deepEqual(got.before.map(([rows]) => rows), [2, 1, 4]);
+        assert.deepEqual(got.after, got.before);
+        assert.deepEqual(got.again, got.before);
+        assert.match(got.ended, /^r8 stopped during this call/);
+        for (const told of got.gone) assert.match(told, /^r8 no longer holds this table/);
+        assert.deepEqual(got.values, ["x"]);
+      });
+
+      test("a stop ends a call over a table, whose tables stay", async () => {
+        await open(page, served.address, "/worker.js");
+        const got = await page.evaluate(async () => {
+          const { session } = r8;
+          const rows = Array.from({ length: 1_500_000 }, (_, i) => `p${i},${i % 40}`);
+          await session.addFile("long.csv", new Blob([`id,crp\n${rows.join("\n")}\n`]));
+          await session.addFile("labs.csv", new Blob(["id,crp\na,1\nb,2\n"]));
+          const labs = await session.open("labs.csv");
+          const call = session.open("long.csv").catch((e: Error) => [e.name, e.message]);
+          await new Promise((done) => setTimeout(done, 60));
+          session.stop();
+          const told = await call;
+          const [ids] = await labs.arrays(["id"]);
+          return { told, cells: [...(ids?.values ?? [])].map(String), restarts: r8.dropped.length };
+        });
+        const expected = ["Stopped", "The call was stopped before it ended, and gave no answer."];
+        assert.deepEqual(got.told, expected);
+        assert.deepEqual(got.cells, ["97", "98"]);
+        assert.equal(got.restarts, isShared ? 0 : 1);
+      });
+
       test("a stop while the session is restored names what is left out", async () => {
         await open(page, served.address, "/lost.js");
         const got = await page.evaluate(async () => {
