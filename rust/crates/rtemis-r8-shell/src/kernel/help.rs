@@ -24,7 +24,13 @@ pub fn answer(session: &Session, kind: &str, content: &Json) -> Option<Json> {
         "complete_request" => {
             let found = session.completions(code, at);
             let part = |at: SourceSpan| at.start as usize..at.end as usize;
-            let texts: Vec<_> = found.iter().map(|c| (part(c.at), &*c.text)).collect();
+            // The front end puts the cursor after a completion, and closes the bracket that
+            // the user types there.
+            let texts = found.iter().map(|c| {
+                let text = c.text.strip_suffix('(').unwrap_or(&c.text);
+                (part(c.at), text)
+            });
+            let texts: Vec<_> = texts.collect();
             completed(code, at, &texts)
         }
         "inspect_request" => {
@@ -118,7 +124,7 @@ mod tests {
         let code = "note = \"é日😀\"\nlabs |> filt";
         let place = code.chars().count();
         let reply = asked("complete_request", code, place);
-        assert_eq!(reply["matches"][0], "filter(");
+        assert_eq!(reply["matches"][0], "filter");
         let ends = (&reply["cursor_start"], &reply["cursor_end"]);
         assert_eq!(ends, (&json!(place - 4), &json!(place)));
         let reply = asked("complete_request", "cut", 3);

@@ -6,6 +6,7 @@
 //! socket, are answered on the threads of their connections, while a cell runs.
 
 mod cells;
+mod charts;
 mod connection;
 mod front;
 mod help;

@@ -119,6 +119,7 @@ for (const name of names) {
             log: (await r8.run(":log"))[0],
             help: await r8.session.help("filter"),
             complete: await r8.session.complete("labs |> filt", at),
+            called: await r8.session.complete("labs |> filt(crp > 1)", at),
             call: await r8.session.callHelp("labs |> filter(", { line: 0, character: 15 }),
             columns: await r8.session.columns("labs", 1, 5),
             whole: await r8.session.isComplete("labs"),
@@ -127,7 +128,16 @@ for (const name of names) {
         });
         assert.equal(got.log?.kind, "log");
         assert.equal(got.help.kind, "help");
-        assert.ok(got.complete.completions.some((c) => c.text.startsWith("filter")));
+        // A function closes its bracket, and uses one that follows.
+        const start = { line: 0, character: 8 };
+        const of = (d: typeof got.complete) => {
+          const { about, ...rest } = d.completions[0] ?? { about: "" };
+          return rest;
+        };
+        const filter = { text: "filter(", at: { start, end: { line: 0, character: 12 } } };
+        assert.deepEqual(of(got.complete), { ...filter, closing: ")" });
+        const over = { start, end: { line: 0, character: 13 } };
+        assert.deepEqual(of(got.called), { ...filter, at: over, closing: "" });
         assert.equal(got.call.function, "filter");
         assert.deepEqual([got.columns.count, got.columns.columns[0]?.name], [2, "crp"]);
         assert.deepEqual([got.whole, got.open], [true, false]);

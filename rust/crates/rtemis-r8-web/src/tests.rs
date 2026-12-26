@@ -305,6 +305,9 @@ fn completions_and_help_are_documents() {
     assert_eq!(found["text"], "labels", "{found}");
     let place = |character: u32| json!({"line": 1, "character": character});
     assert_eq!(found["at"], json!({"start": place(0), "end": place(3)}));
+    assert_eq!(found["closing"], "");
+    let found = read(&host.complete("labels |> filt", 0, 14));
+    assert_eq!(found["completions"][0]["closing"], ")", "{found}");
 
     let help = read(&host.help("filter"));
     assert_eq!(help["kind"], "help");

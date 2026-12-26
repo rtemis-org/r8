@@ -2,7 +2,10 @@
 //! quote, the indentation of a new line, and the step back of a closing bracket. Each
 //! function reads the text and the byte offset of its cursor, and changes nothing.
 
+use rtemis_r8_lang::SourceSpan;
 use rtemis_r8_parser::{Mode, ParseErrorKind, Token, Tokens, is_infix};
+
+use crate::Completion;
 
 /// The brackets and the quotes that an editor closes, each with its closing half.
 pub const PAIRS: [(char, char); 5] = [('(', ')'), ('[', ']'), ('{', '}'), ('"', '"'), ('`', '`')];
@@ -121,6 +124,26 @@ pub fn takes_closing_half(text: &str, cursor: usize) -> bool {
     let next = text[cursor..].chars().next();
     let begins = |c: char| c.is_alphanumeric() || matches!(c, '_' | '@' | '"' | '`');
     !next.is_some_and(begins) && Open::of(&text[..cursor]).inside.is_none()
+}
+
+/// `(text, completion) -> (place, closing)`: the part of `text` that a completion replaces,
+/// with a bracket after it that serves as the one of its function, and the closing half
+/// that follows the cursor: `)` for a function, and `"` for a directory that opens a string.
+pub fn completion_place(text: &str, completion: &Completion) -> (SourceSpan, Option<char>) {
+    let (mut at, new) = (completion.at, &completion.text);
+    let end = at.end as usize;
+    let is_function = new.ends_with('(');
+    if is_function && text[end..].starts_with('(') {
+        at.end += 1;
+        return (at, None);
+    }
+    let half = if is_function { ')' } else { '"' };
+    let opens = || {
+        let before = [&text[..at.start as usize], new].concat();
+        is_function || Open::of(&before).inside.is_some()
+    };
+    let closing = (takes_closing_half(text, end) && opens()).then_some(half);
+    (at, closing)
 }
 
 /// Whether `closing`, typed directly before the same character, moves the cursor over it:
@@ -260,6 +283,73 @@ fn leading(before: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Session;
+
+    /// The cursor stands where `‸` is, and the first completion that begins with the second
+    /// text is taken.
+    #[test]
+    fn a_completion_closes_what_it_opens() {
+        for (marked, new, expected) in [
+            ("filt‸", "filter", "filter(‸)"),
+            ("filt‸(crp > 1)", "filter", "filter(‸crp > 1)"),
+            ("filt‸ labs", "filter", "filter(‸) labs"),
+            (
+                "x |> filter(is_mis‸)",
+                "is_missing",
+                "x |> filter(is_missing(‸))",
+            ),
+            ("filt‸labs", "filter", "filter(‸labs"),
+            ("cutoff = 1\ncut‸", "cutoff", "cutoff = 1\ncutoff‸"),
+        ] {
+            let (text, cursor) = at(marked);
+            let mut session = Session::new();
+            session
+                .run("cutoff = 1", &mut crate::Transcript::default())
+                .unwrap();
+            let found = session.completions(&text, cursor);
+            let one = found
+                .iter()
+                .find(|c| c.text.starts_with(new))
+                .expect(marked);
+            assert_eq!(taken(&text, one), expected);
+        }
+        let of = |text: &str, new: &str, start: u32, end: u32| {
+            let at = SourceSpan { start, end };
+            let (text_, about) = (new.to_string(), String::new());
+            taken(
+                text,
+                &Completion {
+                    text: text_,
+                    at,
+                    about,
+                },
+            )
+        };
+        assert_eq!(
+            of("read_table()", "\"data/", 11, 11),
+            "read_table(\"data/‸\")"
+        );
+        assert_eq!(
+            of("read_table(\"da\")", "\"data/", 11, 14),
+            "read_table(\"data/‸\")"
+        );
+        assert_eq!(
+            of("read_table()", "\"a.csv\"", 11, 11),
+            "read_table(\"a.csv\"‸)"
+        );
+        assert_eq!(
+            of("read_table(\"a\")", "\"a.csv\"", 11, 14),
+            "read_table(\"a.csv\"‸)"
+        );
+    }
+
+    /// `text` with `completion` in its place, and the cursor as `‸`.
+    fn taken(text: &str, completion: &Completion) -> String {
+        let (at, closing) = completion_place(text, completion);
+        let closing = closing.map(String::from).unwrap_or_default();
+        let (before, after) = (&text[..at.start as usize], &text[at.end as usize..]);
+        [before, &completion.text, "‸", &closing, after].concat()
+    }
 
     /// The text and the cursor that `‸` marks in `marked`.
     fn at(marked: &str) -> (String, usize) {
