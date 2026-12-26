@@ -73,7 +73,11 @@ pub fn fields(ty: &QualifiedName) -> &'static [FieldDef] {
 }
 
 fn data_source() -> TypeDef {
-    let mut source_name = optional("name", text(), "The name of the source.");
+    let mut source_name = optional(
+        "name",
+        text(),
+        "The name of the source, a text. Each source has one.",
+    );
     source_name.ty = text();
     source_name.default = None;
     let fields = vec![
@@ -88,7 +92,7 @@ fn data_source() -> TypeDef {
             text(),
             "The identifier of the source, such as a DOI or an address.",
         ),
-        optional("citation", text(), "The citation of the source."),
+        optional("citation", text(), "The citation of the source, a text."),
     ];
     structure(DATA_SOURCE, "A source of the data of a script.", fields, [])
 }
@@ -96,28 +100,36 @@ fn data_source() -> TypeDef {
 fn script_metadata() -> TypeDef {
     let sources = build::vec(build::named_type(qualified(DATA_SOURCE)), None, None, false);
     let fields = vec![
-        optional("title", text(), "The title of the script."),
-        optional("question", text(), "The question that the script answers."),
-        optional("goal", text(), "The goal of the script."),
+        optional("title", text(), "The title of the script, a text."),
+        optional(
+            "question",
+            text(),
+            "The question that the script answers, a text. A block states a question or a goal.",
+        ),
+        optional(
+            "goal",
+            text(),
+            "The goal of the script, a text. A block states a question or a goal.",
+        ),
         optional(
             "date_started",
             FieldType::Date,
-            "The date on which the work began.",
+            "The date on which the work began, such as \"2026-12-26\".",
         ),
         optional(
             "date_updated",
             FieldType::Date,
-            "The date of the last change.",
+            "The date of the last change, such as \"2026-12-26\".",
         ),
         optional(
             "data_sources",
             sources.expect("a list without limits"),
-            "The sources of the data.",
+            "The sources of the data, such as [{name: \"Trial laboratory export\"}].",
         ),
         optional(
             "custom",
             FieldType::SemiStructured,
-            "Entries under names of the script's own.",
+            "Entries under names of the script's own, such as {protocol: \"B-114\"}.",
         ),
     ];
     let rules = [

@@ -20,7 +20,7 @@ use crate::help::FunctionHelp;
 use crate::remove::REMOVE;
 use crate::session::{Run, SYNTAX, Session};
 use crate::value::{Table, Value};
-use crate::{editing, files, help, words};
+use crate::{block, editing, files, help, words};
 
 /// A text that the statement at the cursor can go on with.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,8 +32,8 @@ pub struct Completion {
     /// the closing quote that stands there, which a directory, whose path goes on,
     /// leaves where it is.
     pub at: SourceSpan,
-    /// What the text names: the type of a column, the purpose of a function, or
-    /// the values that an argument takes; empty where the text says so itself.
+    /// What the text names: the type of a column, the purpose of a function or of a
+    /// field, or the values that an argument takes; empty where the text says so itself.
     pub about: String,
 }
 
@@ -149,8 +149,8 @@ impl Session {
     /// `(text, cursor) -> completions`: what `text` can go on with at the byte
     /// `cursor`, in the order in which a menu shows it: functions, the columns of
     /// the table that the call at the cursor takes, the names of the session, the
-    /// arguments of the call, the values of an argument that takes a few, and the
-    /// files of a directory. A name also completes a word that has other underscores,
+    /// arguments of the call, the values of an argument that takes a few, the files of a
+    /// directory, and the fields of the block `metadata`. A name also completes a word that has other underscores,
     /// after the names that begin with the word: `typeo` gives `type_of(`. The steps of a pipeline before the cursor run over
     /// tables without rows, and read and write no file.
     ///
@@ -175,7 +175,10 @@ impl Session {
         start = with_dot.unwrap_or(start);
         let is_closed = editing::is_closed(text, cursor);
         let typed = before[start..].trim_start_matches(['"', '`']);
-        let mut found = self.found(before, start, in_string).unwrap_or_default();
+        let mut found = match block::fields_at(text, start, cursor) {
+            Some(fields) => fields,
+            None => self.found(before, start, in_string).unwrap_or_default(),
+        };
         found.retain(|(t, _)| *t != before[start..]);
         if with_dot.is_some() {
             found.retain(|(t, _)| t.contains('.'));

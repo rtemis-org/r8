@@ -85,7 +85,7 @@ pub fn completions(
 }
 
 /// The help of the function of the shell whose name stands at `position`, or of the
-/// argument of a call whose name stands there; in HTML inside the Markdown where the
+/// argument of a call or the field of the block `metadata` whose name stands there; in HTML inside the Markdown where the
 /// editor `takes_html`.
 pub fn hover(document: &Document, position: Position, takes_html: bool) -> Option<Hover> {
     let offset = document.offset(position);
@@ -102,6 +102,7 @@ pub fn hover(document: &Document, position: Position, takes_html: bool) -> Optio
     })?;
     let session = Session::following();
     let (name, value) = match kind {
+        Highlight::Word if part == "metadata" => (start..start + part.len(), help::metadata()),
         Highlight::Function => {
             let help = session.function_help(part)?;
             let value = match takes_html {
@@ -111,6 +112,10 @@ pub fn hover(document: &Document, position: Position, takes_html: bool) -> Optio
             (start..start + part.len(), value)
         }
         Highlight::Plain => {
+            if let Some((name, about)) = field_at(text, of) {
+                let value = help::field(&text[name.clone()], &about);
+                return Some(shown(document, at, name, value));
+            }
             let name = named_at(text, of)?;
             let call = session.call_help(text, name.end + text[name.end..].find('=')? + 1)?;
             let help = session.function_help(&call.function)?;
@@ -126,6 +131,11 @@ pub fn hover(document: &Document, position: Position, takes_html: bool) -> Optio
         }
         _ => return None,
     };
+    Some(shown(document, at, name, value))
+}
+
+/// The Markdown `value` for the part `name` of the statement at `at`.
+fn shown(document: &Document, at: SourceSpan, name: Range<usize>, value: String) -> Hover {
     let range = document.range(SourceSpan {
         start: at.start + name.start as u32,
         end: at.start + name.end as u32,
@@ -134,10 +144,10 @@ pub fn hover(document: &Document, position: Position, takes_html: bool) -> Optio
         kind: MarkupKind::Markdown,
         value,
     };
-    Some(Hover {
+    Hover {
         contents: contents.into(),
         range: Some(range),
-    })
+    }
 }
 
 /// The function whose name stands at `position`, or else that of the call around it.
@@ -158,11 +168,30 @@ pub fn function_at(document: &Document, position: Position) -> Option<FunctionHe
 
 /// The place in `text` of the name at the byte `at` that an `=` follows.
 fn named_at(text: &str, at: usize) -> Option<Range<usize>> {
+    let name = word_at(text, at);
+    let rest = text[name.end..].trim_start().strip_prefix('=')?;
+    (!name.is_empty() && !rest.starts_with('=')).then_some(name)
+}
+
+/// The place in `text` of the word around the byte `at`.
+fn word_at(text: &str, at: usize) -> Range<usize> {
     let is_part = |c: char| c.is_alphanumeric() || c == '_';
     let start = text[..at].trim_end_matches(is_part).len();
     let end = text.len() - text[at..].trim_start_matches(is_part).len();
-    let rest = text[end..].trim_start().strip_prefix('=')?;
-    (start < end && !rest.starts_with('=')).then_some(start..end)
+    start..end
+}
+
+/// The place in `text` of the field of the block `metadata` at the byte `at`, and what it
+/// means: what completes the block where the name stands.
+fn field_at(text: &str, at: usize) -> Option<(Range<usize>, String)> {
+    let name = word_at(text, at);
+    if name.is_empty() || !text.trim_start().starts_with("metadata") {
+        return None;
+    }
+    let without = [&text[..name.start], &text[name.end..]].concat();
+    let found = Session::following().completions(&without, name.start);
+    let field = found.into_iter().find(|c| c.text == text[name.clone()])?;
+    Some((name, field.about))
 }
 
 /// The function of the call around `position` and its arguments, with the one there

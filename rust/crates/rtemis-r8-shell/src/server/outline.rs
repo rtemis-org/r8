@@ -1,13 +1,15 @@
 //! The outline of a text, and the part of it around a place.
 
 use gen_lsp_types::{DocumentSymbol, Position, SelectionRange, SymbolKind};
-use rtemis_r8_lang::{SourceSpan, StatementKind, parse};
+use rtemis_r8_lang::{Entry, Section, SourceSpan, StatementKind, Value, ValueKind, parse};
+use rtemis_r8_parser::ParsedExprKind;
 
 use super::document::Document;
 
 /// The sections and cells of `document`, each a module that holds the names bound in
 /// it, or the names alone in a text without a mark. A cell without a title takes its
-/// number among them.
+/// number among them. The block `metadata` before the first mark stands alone, with the
+/// script's title beside it, and is no cell.
 pub fn outline(document: &Document) -> Vec<DocumentSymbol> {
     let sections = document.sections();
     if let [one] = sections
@@ -17,7 +19,17 @@ pub fn outline(document: &Document) -> Vec<DocumentSymbol> {
     {
         return names(document, one.span());
     }
-    let numbered = sections.iter().zip(1..);
+    let is_alone = |s: &&Section| {
+        let of_section = document.statements().iter();
+        let of_section = of_section.take_while(|of| of.span().start < s.span().end);
+        s.title().is_empty() && of_section.count() == 1
+    };
+    let first = sections.first().filter(is_alone);
+    let block = first
+        .and_then(|s| names(document, s.span()).pop())
+        .filter(|held| held.kind == SymbolKind::Object && sections.len() > 1);
+    let cells = &sections[usize::from(block.is_some())..];
+    let numbered = cells.iter().zip(1..);
     let symbol = numbered.map(|(s, number)| {
         let at = s.span();
         let line = document.part(at).lines().next().unwrap_or_default();
@@ -36,18 +48,30 @@ pub fn outline(document: &Document) -> Vec<DocumentSymbol> {
             children,
         )
     });
-    symbol.collect()
+    block.into_iter().chain(symbol).collect()
 }
 
-/// The names that the statements at `section` bind, each over its statement.
+/// The names that the statements at `section` bind, each over its statement, and the block
+/// `metadata`.
 fn names(document: &Document, section: SourceSpan) -> Vec<DocumentSymbol> {
     let statements = document.statements().iter();
     let held = statements.filter(|s| (section.start..section.end).contains(&s.span().start));
     let named = held.filter_map(|s| {
         let at = s.span();
         let script = parse(document.part(at)).ok()?;
-        let StatementKind::Binding { name, .. } = script.statements().first()?.kind() else {
-            return None;
+        let name = match script.statements().first()?.kind() {
+            StatementKind::Binding { name, .. } => name,
+            StatementKind::Metadata(record) => {
+                const WORD: &str = "metadata";
+                let end = at.start + WORD.len() as u32;
+                let place = SourceSpan { end, ..at };
+                let block = symbol(document, WORD.into(), SymbolKind::Object, at, place, None);
+                return Some(DocumentSymbol {
+                    detail: title(record),
+                    ..block
+                });
+            }
+            _ => return None,
         };
         let place = SourceSpan {
             start: at.start + name.span().start,
@@ -64,6 +88,21 @@ fn names(document: &Document, section: SourceSpan) -> Vec<DocumentSymbol> {
         ))
     });
     named.collect()
+}
+
+/// The title that the block `record` states.
+fn title(record: &Value) -> Option<String> {
+    let ValueKind::Record(entries) = record.kind() else {
+        return None;
+    };
+    let is_title = |e: &&Entry| e.name().is_some_and(|n| n.name() == "title");
+    match entries.iter().find(is_title)?.value().kind() {
+        ValueKind::Expression(e) => match e.kind() {
+            ParsedExprKind::String(title) => Some(title.to_string()),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 #[expect(deprecated, reason = "the type has no other constructor")]
