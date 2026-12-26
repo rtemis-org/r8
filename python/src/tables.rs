@@ -395,7 +395,7 @@ impl TableValue {
     /// The first rows and columns of the table, which Jupyter shows. The cells of a
     /// sensitive column are withheld.
     fn _repr_html_(&self) -> String {
-        self.0.notebook_html(&PythonSyntax)
+        self.0.notebook_html(&PythonSyntax, false)
     }
 
     /// Another object is not equal to a table, by Python's own `==`.

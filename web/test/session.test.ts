@@ -194,6 +194,28 @@ for (const name of names) {
         assert.deepEqual(got.files, []);
       });
 
+      test("a table has plots after the command, which a restart keeps", async () => {
+        await open(page, served.address, "/lost.js");
+        const got = await page.evaluate(async () => {
+          const { session } = r8;
+          await session.addFile("labs.csv", new Blob(["crp\n1\n2\n2\n"]));
+          await r8.run('labs = read_table("labs.csv")');
+          const plot = async () => {
+            const table = (await r8.run("labs")).find((d) => d.kind === "table");
+            return table?.kind === "table" ? table.page[0]?.plot : null;
+          };
+          const before = await plot();
+          await r8.run(":distributions on");
+          await r8.run(":distributions");
+          const on = await plot();
+          await r8.run("x = 1 # lost");
+          return { before, on, after: await plot() };
+        });
+        assert.equal(got.before, undefined);
+        assert.match(got.on?.[1] ?? "", /█/);
+        assert.deepEqual(got.after, got.on);
+      });
+
       test("a stop ends the statement, and the session goes on", async () => {
         await open(page, served.address, "/worker.js");
         const got = await page.evaluate(async () => {

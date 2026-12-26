@@ -315,8 +315,8 @@ fn a_command_runs_as_a_cell() {
             "`:quit` must be run in r8 at a terminal, not in a notebook.",
         ),
         (
-            ":distributions on",
-            "`:distributions` must be run in r8 at a terminal, not in a notebook.",
+            ":distributions yes",
+            "`:distributions` must be followed by `on` or `off`, not `yes`.",
         ),
         (
             ":view a",
@@ -327,6 +327,27 @@ fn a_command_runs_as_a_cell() {
         let (outputs, reply) = kernel.run(code);
         assert_eq!((&*outputs[0].0, &reply["evalue"]), ("error", &json!(told)));
     }
+}
+
+#[test]
+fn a_table_has_plots_after_the_command() {
+    let mut kernel = Kernel::new("plots");
+    std::fs::write(kernel.folder.join("labs.csv"), "crp\n1\n2\n2\n").expect("a file");
+    let html = |kernel: &mut Kernel| {
+        let (outputs, _) = kernel.run("labs = read_table(\"labs.csv\")\nlabs");
+        let mut shown = outputs.iter().filter(|(kind, _)| kind == "execute_result");
+        let data = &shown.next().expect("a table").1["data"];
+        data["text/html"].as_str().expect("HTML").to_string()
+    };
+    assert!(!html(&mut kernel).contains('█'));
+    let on = "Tables print with a plot of each column.\n";
+    assert_eq!(
+        kernel.stream(":distributions on"),
+        ("stderr".into(), on.into())
+    );
+    assert!(html(&mut kernel).contains('█'));
+    kernel.run(":distributions off");
+    assert!(!html(&mut kernel).contains('█'));
 }
 
 #[test]

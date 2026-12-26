@@ -378,3 +378,39 @@ fn a_page_as_html() {
     );
     assert_eq!(html, expected);
 }
+
+/// A plot is that of the whole column whatever the rows of the page, a sensitive column is
+/// not drawn, and a table without rows has none.
+#[test]
+fn an_option_gives_the_plot_of_each_column() {
+    let n = 40;
+    let half = |x: usize| if x < 30 { 1 } else { 8 };
+    let numbers = || OwnedColumn::Integer((0..n).map(half).collect::<Vec<_>>().into());
+    let distinct: Vec<String> = (0..n).map(|i| format!("p{i}")).collect();
+    let distinct: Vec<_> = distinct.iter().map(|x| Some(x.as_str())).collect();
+    let columns = vec![("n", numbers()), ("s", numbers()), ("id", texts(&distinct))];
+    let t = raven(columns, &["s"]);
+    let on = options().distributions(true);
+    let page = t.page(0..5, 0..3, &on);
+    let plot = |i: usize| page.page[i].plot.clone().expect("a plot");
+    assert_eq!(plot(0), ["██              ", "██            ▆▆"]);
+    assert_eq!(plot(1), ["", "<sensitive>"]);
+    assert_eq!(plot(2), ["", ""]);
+    assert_eq!(t.page(35..40, 0..1, &on).page[0].plot, page.page[0].plot);
+    assert!(
+        t.page(0..5, 0..3, &options())
+            .page
+            .iter()
+            .all(|c| c.plot.is_none())
+    );
+    let html = t.notebook_html(&R8Syntax, true);
+    assert!(html.contains("white-space:pre"), "{html}");
+    assert!(
+        html.contains(">██            ▆▆</span></div></th>"),
+        "{html}"
+    );
+    let html = t.notebook_html(&R8Syntax, false);
+    assert!(!html.contains("white-space:pre"), "{html}");
+    let empty = raven(vec![("n", OwnedColumn::Integer(Vec::new().into()))], &[]);
+    assert_eq!(empty.page(0..5, 0..1, &on).page[0].plot, None);
+}

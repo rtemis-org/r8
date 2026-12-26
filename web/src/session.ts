@@ -70,6 +70,8 @@ export class Session {
   /** The worker's number of each output that the page shows. */
   #outputs = new Map<number, number>();
   #shown = 0;
+  /** The last command that set whether tables have plots, which a restart gives again. */
+  #plots: string | undefined;
   /** Whether statements run, which a stop then ends. */
   #isRunning = false;
   #isStopped = false;
@@ -114,6 +116,9 @@ export class Session {
           }
           outputs = [];
           ended += 1;
+        }
+        if (document.kind === "message" && document.severity !== "error") {
+          if (/^\s*:distributions\s+\S/.test(text)) this.#plots = text;
         }
         take(document);
       });
@@ -329,6 +334,7 @@ export class Session {
       await this.#ask({ ask: "call", name: "remove", text: removed });
       this.#journal.push({ removed });
     }
+    if (this.#plots) await this.#ask({ ask: "call", name: "run", text: this.#plots });
     this.#options.restarted?.(
       [...dropped].flatMap((s) => ("text" in s ? [s.text] : "file" in s ? [s.file] : [])),
     );

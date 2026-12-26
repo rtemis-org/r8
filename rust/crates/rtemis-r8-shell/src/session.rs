@@ -140,24 +140,24 @@ impl Session {
     }
 
     /// `argument -> message`: the command `:distributions`, which `on` and `off` set and
-    /// no argument asks.
-    pub fn set_plots(&mut self, argument: &str) -> String {
+    /// no argument asks. Any other argument is refused and sets nothing.
+    pub fn set_plots(&mut self, argument: &str) -> Result<String, String> {
         match argument {
             "on" => self.plots = true,
             "off" => self.plots = false,
             "" => {}
             other => {
-                return format!(
+                return Err(format!(
                     "`:distributions` must be followed by `on` or `off`, not `{other}`.\n  \
                      Suggestion: :distributions on"
-                );
+                ));
             }
         }
-        match self.plots {
+        let message = match self.plots {
             true => "Tables print with a plot of each column.",
             false => "Tables print without plots.",
-        }
-        .to_string()
+        };
+        Ok(message.to_string())
     }
 
     /// A session that holds no value and runs the text of one file. Its messages name

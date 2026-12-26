@@ -7,7 +7,7 @@ use super::{OwnedColumn, OwnedView, Table};
 use crate::access::{column_type, is_sensitive};
 use crate::ir::FieldType;
 use crate::layout::{
-    COUNTED_CELLS, Decimals, GridColumn, LayoutOptions, SHOWN_RULES, Words, grid_column,
+    COUNTED_CELLS, Decimals, GridColumn, LayoutOptions, SHOWN_RULES, Words, grid_column, plots,
     rule_lines, table_header,
 };
 use crate::message::{group_digits, pluralize};
@@ -17,6 +17,13 @@ use crate::text::{HtmlStyle, Line, Role, Span, Theme, span_html};
 
 /// The rows and the columns of a table that a notebook shows, from the first ones.
 const SHOWN: (usize, usize) = (20, 20);
+/// The characters of a line of a column's plot, whatever the width that a host gives the
+/// column.
+const PLOT_WIDTH: usize = 16;
+
+/// The style of a plot in either form of the HTML: its characters have one width, and its
+/// two lines touch.
+const PLOT_STYLE: &str = "style=\"font-family:monospace;line-height:1;white-space:pre\"";
 
 /// The settings of a page. A host builds it from `default()` and its setters.
 #[derive(Debug, Clone)]
@@ -38,6 +45,9 @@ pub struct PageOptions {
     /// The missing cells of the page's columns are counted in a table of any size, which
     /// reads each of these columns whole.
     pub count_missing: bool,
+    /// Each column states a plot of its distribution ([`PageColumn::plot`]), which reads at
+    /// most 10,000 cells of the column.
+    pub distributions: bool,
 }
 
 impl Default for PageOptions {
@@ -49,6 +59,7 @@ impl Default for PageOptions {
             exact: false,
             decimals: Vec::new(),
             count_missing: false,
+            distributions: false,
         }
     }
 }
@@ -81,6 +92,12 @@ impl PageOptions {
     /// The settings with `count_missing`.
     pub fn count_missing(mut self, count_missing: bool) -> Self {
         self.count_missing = count_missing;
+        self
+    }
+
+    /// The settings with `distributions`.
+    pub fn distributions(mut self, distributions: bool) -> Self {
+        self.distributions = distributions;
         self
     }
 }
@@ -135,6 +152,12 @@ pub struct PageColumn {
     /// The text of a missing cell, as the print writes it: `missing`, or `<NA>` for a
     /// text in R.
     pub missing_text: &'static str,
+    /// The plot of the distribution of the whole column, as the header of the print draws
+    /// it: two lines of block characters, which a host writes in a font of one width without
+    /// a gap between them. Both are empty for a column without a distribution, such as one
+    /// of distinct texts, and a sensitive column has `<sensitive>` in place of its plot.
+    /// `None` for a table without rows and where [`PageOptions::distributions`] is not set.
+    pub plot: Option<[String; 2]>,
     /// The cells.
     pub cells: Cells,
 }
@@ -182,6 +205,8 @@ impl Table {
             .width(usize::MAX);
         let shown: Vec<usize> = rows.clone().collect();
         let counted = options.count_missing || (n as u64).saturating_mul(k as u64) <= COUNTED_CELLS;
+        let plotted = (options.distributions && n > 0).then(|| plots::sampled(n));
+        let plotted = plotted.as_deref();
         let mut rules = Vec::new();
         rule_lines(&mut rules, self.metadata().rules(), &layout, SHOWN_RULES);
         TablePage {
@@ -193,7 +218,7 @@ impl Table {
             first_column: columns.start,
             page: columns
                 .enumerate()
-                .map(|(nth, i)| self.page_column(nth, i, &shown, counted, options))
+                .map(|(nth, i)| self.page_column(nth, i, &shown, counted, plotted, options))
                 .collect(),
             missing_word: Words::of(options.syntax).missing,
             rules,
@@ -201,13 +226,14 @@ impl Table {
     }
 
     /// The column `i` of the table, the one at `nth` of a page of the rows `shown`, whose
-    /// missing cells are counted where `counted`.
+    /// missing cells are counted where `counted`, with the plot of the rows `plotted`.
     fn page_column(
         &self,
         nth: usize,
         i: usize,
         shown: &[usize],
         counted: bool,
+        plotted: Option<&[usize]>,
         options: &PageOptions,
     ) -> PageColumn {
         let (name, column) = (self.names().get(i), &self.columns()[i]);
@@ -236,6 +262,7 @@ impl Table {
             FieldType::Option { inner, .. } => inner.as_ref(),
             other => other,
         };
+        let field = ty;
         let words = Words::of(options.syntax);
         let GridColumn {
             name,
@@ -243,7 +270,7 @@ impl Table {
             role,
             qualifier,
             missing,
-            cells,
+            cells: texts,
             decimals,
             missing_text,
             right,
@@ -270,14 +297,21 @@ impl Table {
             decimals,
             is_number: right,
             missing_text,
+            plot: plotted.map(|rows| {
+                let lines = match sensitive {
+                    true => plots::withheld(true),
+                    false => plots::plot(field, cells, rows, PLOT_WIDTH, right, true),
+                };
+                lines.try_into().expect("the two lines of a plot of blocks")
+            }),
             cells: match sensitive {
                 true => Cells::Withheld,
                 false => Cells::Texts {
                     exact: match options.exact {
-                        true => exact_texts(column, shown, &cells),
+                        true => exact_texts(column, shown, &texts),
                         false => Vec::new(),
                     },
-                    shown: cells,
+                    shown: texts,
                 },
             },
         }
@@ -321,11 +355,13 @@ fn exact_texts(
 }
 
 impl Table {
-    /// `(table, syntax) -> html`: the first 20 rows and columns of the table as a
+    /// `(table, syntax, distributions) -> html`: the first 20 rows and columns of the table as a
     /// notebook shows them ([`TablePage::html()`]), with the count of those left out. The
-    /// rows count from the base of `s`. Every host with notebooks sends it as `text/html`.
-    pub fn notebook_html(&self, s: &'static dyn Syntax) -> String {
+    /// rows count from the base of `s`, and the head holds the plots of the columns where
+    /// `distributions` holds. Every host with notebooks sends it as `text/html`.
+    pub fn notebook_html(&self, s: &'static dyn Syntax, distributions: bool) -> String {
         let options = PageOptions::default().syntax(s).base(s.base());
+        let options = options.distributions(distributions);
         let page = self.page(0..SHOWN.0, 0..SHOWN.1, &options);
         page.html(&Theme::rtemis(), HtmlStyle::Inline)
     }
@@ -334,8 +370,8 @@ impl Table {
 impl TablePage {
     /// `(page, theme, style) -> html`: the page as a `div` element of class
     /// `r8`: the header of the print, a `table` element of class `dataframe`, whose head
-    /// holds the names, the types, the qualifiers, and the missing cells, and whose rows
-    /// start with their numbers, then the rows and the columns that the page leaves out,
+    /// holds the names, the types, the qualifiers, the missing cells, and the plots, and whose
+    /// rows start with their numbers, then the rows and the columns that the page leaves out,
     /// and the table's rules. Every text is escaped, and a missing or a withheld cell
     /// has the role that the print gives it.
     pub fn html(&self, theme: &Theme, style: HtmlStyle) -> String {
@@ -372,6 +408,18 @@ impl TablePage {
                     Role::Missing,
                 ))
             }));
+            if self.page.iter().any(|c| c.plot.is_some()) {
+                let cells = self.page.iter().map(|c| {
+                    let lines = c.plot.iter().flatten();
+                    let lines: Vec<_> = lines.map(|l| span(l.clone(), c.role)).collect();
+                    cell(
+                        c,
+                        "th",
+                        &format!("<div {PLOT_STYLE}>{}</div>", lines.join("\n")),
+                    )
+                });
+                out.push_str(&format!("<tr><th></th>{}</tr>", cells.collect::<String>()));
+            }
             out.push_str("</thead><tbody>");
             for r in 0..self.row_range.len() {
                 let number = group_digits(self.first_number + r as u64);

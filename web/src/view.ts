@@ -27,7 +27,7 @@ export type ViewOptions = {
  * The element has the class `r8-document`. Within it, `r8-scroll` holds the `r8-table`,
  * whose cells and heads have `r8-number` in a column of numbers, `r8-missing` for a missing
  * cell, and `r8-row` for the number of a row; `r8-about` is the type of a column under its
- * name, and `r8-turns` holds the buttons, `r8-turn`. `r8-lines` holds lines of text, with
+ * name, `r8-plot` the plot of its distribution, and `r8-turns` holds the buttons, `r8-turn`. `r8-lines` holds lines of text, with
  * `r8-error` for an error. A part of a line has the class of its role, such as
  * `r8-role-column_name`.
  */
@@ -109,6 +109,7 @@ function head(c: PageColumn, missingWord: string): HTMLElement {
   const made = element("th", c.is_number ? "r8-number" : "", c.name);
   made.setAttribute("scope", "col");
   made.append(element("small", "r8-about", about.filter(Boolean).join(", ")));
+  if (c.plot) made.append(element("span", "r8-plot", c.plot.join("\n")));
   if (c.description) made.title = c.description;
   return made;
 }

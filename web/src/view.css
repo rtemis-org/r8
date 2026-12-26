@@ -27,12 +27,20 @@
   background: var(--r8-background, Canvas);
   box-shadow: 0 1px var(--r8-line, light-dark(#ddd, #444));
 }
+.r8-table thead th {
+  vertical-align: top;
+}
 .r8-table .r8-row,
 .r8-about {
   font-weight: normal;
 }
 .r8-about {
   display: block;
+}
+.r8-plot {
+  display: block;
+  font-weight: normal;
+  line-height: 1;
 }
 .r8-turns {
   display: flex;
@@ -45,6 +53,7 @@
 .r8-missing,
 .r8-row,
 .r8-about,
+.r8-plot,
 [class^="r8-role-type"],
 .r8-role-muted {
   color: var(--r8-muted, light-dark(#666, #999));
