@@ -70,8 +70,11 @@ r8 starts in a trusted workspace alone. In any other one, its scripts have no co
 | Open Help | Shift+F1 | opens the help of the function at the cursor |
 | View Table | | shows the table whose name is at the cursor in a tab |
 | Show Charts | | opens the view of charts |
-| Previous Chart, Next Chart | the arrows of the pane | shows the chart before or after the shown one |
-| Save Chart | the save button of the pane | writes the shown chart as an SVG or a PNG image |
+| Previous Chart, Next Chart | the arrows of the view | shows the chart before or after the shown one in the active pane |
+| Split Charts Below, Split Charts Right | the split buttons of the view | adds an empty pane and makes it active |
+| Lock Chart, Unlock Chart | the lock of a pane | keeps the pane's chart when another statement draws |
+| Close Chart Pane | the cross of a pane | closes the pane with its charts |
+| Save Chart | the save button of the view | writes the chart of the active pane as an SVG or a PNG image |
 
 ## Run a script
 
@@ -131,7 +134,11 @@ When the file changes on the disk, the tab reads it again and keeps the filter a
 
 ## Charts
 
-Charts appear in the view Charts at the right of the window, below Help, in the colors of the editor. The two views share the height at first. Each collapses at its title and takes the height that its edge is dragged to, and one opens without closing the other. An editor that keeps that place for itself, such as Cursor, shows them in a tab beside the script. The view keeps the last 30 charts of the window, or fewer where their data exceed 200 MB. A saved chart has a white background.
+Charts appear in the view Charts at the right of the window, below Help, in the colors of the editor. The two views share the height at first. Each collapses at its title and takes the height that its edge is dragged to, and one opens without closing the other. An editor that keeps that place for itself, such as Cursor, shows them in a tab beside the script. A saved chart has a white background.
+
+The view holds several charts at once: the split buttons divide the active pane, down to 200 × 150 pixels for each part, and the border between two panes moves by the pointer or by the arrow keys. A click makes a pane active, and its border shows it. A new chart goes to the active pane, or, where that pane is locked, to the unlocked one that was active last. Where every pane is locked, the active one is split. A statement of a script that runs again draws in the pane that shows its chart, also in a locked one. The charts of a file that `:run` reads, and those of a statement typed in the terminal, go to the active pane each time.
+
+Each pane keeps its last 30 charts, and all panes together fewer where the data exceed 200 MB. After a reload of the window, the view has one empty pane.
 
 ## Notebooks
 

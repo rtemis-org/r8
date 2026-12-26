@@ -122,7 +122,11 @@ window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
     return;
   }
   try {
-    editor.postMessage({ saved: views.get(data.pane)?.image(data.save) ?? "" });
+    const view = views.get(data.pane);
+    if (view === undefined) {
+      throw new Error("Its pane was closed.");
+    }
+    editor.postMessage({ saved: view.image(data.save) });
   } catch (error) {
     editor.postMessage({ fault: reason(error) });
   }
