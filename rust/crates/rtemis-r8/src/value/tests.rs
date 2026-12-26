@@ -49,6 +49,12 @@ fn docs(limit: i32) -> Snapshot {
             {"name": "x", "type": {"kind": "subtype", "of": "t::Box"}},
             {"name": "secret", "type": named("t::Box"), "sensitive": true},
         ]},
+        {"kind": "table", "name": "Visits", "version": 1, "columns": [
+            {"name": "mean sbp", "type": {"kind": "integer"}},
+        ]},
+        {"kind": "struct", "name": "Study", "version": 1, "fields": [
+            {"name": "visits", "type": named("t::Visits")},
+        ]},
     ]);
     let text = serde_json::json!({"$ir": 1, "namespace": "t", "types": types});
     let set = DocumentSet::from_json(&[text.to_string()], &NoLookup).unwrap();
@@ -100,6 +106,18 @@ fn file(x: &OwnedValue, docs: &Snapshot) -> (Vec<u8>, OwnedValue) {
         Cell::Value(x) => (bytes, x),
         other => panic!("{other:?}"),
     }
+}
+
+/// The name of a column can hold a space, also in a table within a value.
+#[test]
+fn a_file_holds_a_table_whose_column_has_any_name() {
+    let docs = docs(10);
+    let name = QualifiedName::parse("t::Study").unwrap();
+    let text = r#"{"$type": "t::Study", "$types": {"t::Study": 1, "t::Visits": 1},
+        "visits": {"$length": 2, "mean sbp": [120, 118]}}"#;
+    let x = Cell::from_document(text, &name, true, &Within::session(&docs)).unwrap();
+    let Cell::Value(x) = x else { panic!("{x:?}") };
+    assert_eq!(file(&x, &docs).1, x);
 }
 
 #[test]
