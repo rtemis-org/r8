@@ -29,7 +29,9 @@ env:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A run ends though another push follows, so that its page is kept. Of the runs that
+  # wait for it, GitHub keeps the last one.
+  cancel-in-progress: false
 
 jobs:
   page:
@@ -51,7 +53,7 @@ jobs:
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm run --silent check
-      - name: Check that the kernel holds the script of a notebook's charts
+      - name: Check that the shell holds the script of a notebook's charts
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           node notebook.ts --check

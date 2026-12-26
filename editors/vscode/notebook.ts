@@ -1,5 +1,5 @@
 // Builds the script that draws the charts of a notebook, with the licenses of the packages in
-// it, into the crate of the shell, whose kernel sends it: `node notebook.ts`. With `--check`,
+// it, into the crate of the shell, whose program sends it: `node notebook.ts`. With `--check`,
 // it fails where the crate holds another script than these sources and this lock file give.
 
 import { readFileSync, writeFileSync } from "node:fs";
@@ -7,7 +7,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { build } from "esbuild";
 import { noticesOf } from "./notices.ts";
 
-const PLACE = "../../rust/crates/rtemis-r8-shell/src/kernel/charts.js.gz";
+const PLACE = "../../rust/crates/rtemis-r8-shell/src/charts.js.gz";
 
 const { outputFiles, metafile } = await build({
   entryPoints: ["src/chart/notebook/page.ts"],
