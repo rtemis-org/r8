@@ -113,7 +113,7 @@ impl Value {
 
     /// The type of the value, then the size of a table or a list, or the value itself:
     /// `table, 8 rows × 5 columns`, `list of character, 2 values`, `double, 10`.
-    fn line(&self) -> String {
+    pub fn line(&self) -> String {
         let of = type_of(self);
         let more = match self {
             Value::Table(t) => extent(t).replace(", ", " × "),
@@ -164,12 +164,11 @@ impl Session {
                     `labs = read_table(\"labs.csv\")`\n"
                 .to_string();
         };
-        let line = |name: &str| {
+        let line = |(name, value): (&str, &Value)| {
             let pad = " ".repeat(widest - display_width(name));
-            let value = self.get(name).map(Value::line).unwrap_or_default();
-            cut_text(&[name, &pad, "  ", &value].concat(), width) + "\n"
+            cut_text(&[name, &pad, "  ", &value.line()].concat(), width) + "\n"
         };
-        self.names().map(line).collect()
+        self.bindings().map(line).collect()
     }
 }
 

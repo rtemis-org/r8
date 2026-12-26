@@ -17,6 +17,7 @@
 
 mod calculation;
 mod call;
+mod columns;
 mod complete;
 pub mod editing;
 mod files;
@@ -38,6 +39,7 @@ mod tables;
 mod tests;
 mod value;
 
+pub use columns::{ColumnSummary, column_summaries};
 pub use complete::Completion;
 pub use follow::{CallHelp, Followed};
 pub use help::FunctionHelp;

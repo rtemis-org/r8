@@ -140,6 +140,11 @@ impl Session {
         self.bindings.iter().map(|(n, _)| &**n)
     }
 
+    /// The names and their values, in the same order.
+    pub fn bindings(&self) -> impl Iterator<Item = (&str, &Value)> {
+        self.bindings.iter().map(|(n, v)| (&**n, v))
+    }
+
     /// The statements that ran, each with those whose values it read.
     pub fn log(&self) -> &Log {
         &self.log

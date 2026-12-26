@@ -3,17 +3,22 @@
 //! The editor listens at a local address, a Unix socket or a named pipe of Windows, which it
 //! gives in r8's environment beside a secret. The messages are notifications of JSON-RPC, as
 //! the language server's. A thread writes them, so that no statement waits for the editor,
-//! and without the two variables there is no thread and no message.
+//! and a second one answers what the session holds, over a connection of its own. Without the
+//! two variables there is no thread and no message.
 
-use std::io::{self, Read, Write};
+use std::io::{self, BufReader, Read, Write};
 use std::sync::mpsc::{Receiver, SyncSender, channel, sync_channel};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::JoinHandle;
 use std::time::Duration;
 
-use lsp_server::{Message, Notification};
+use lsp_server::{Message, Notification, Request, Response};
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::message::cut_text;
 use rtemis_r8_lang::{SourceSpan, parse};
-use rtemis_r8_shell::{Entry, Failure, Session, Sink, Value, message_text};
+use rtemis_r8_shell::{
+    ColumnSummary, Entry, Failure, Session, Sink, Value, column_summaries, message_text,
+};
 use serde_json::{Value as Json, json};
 
 use crate::Terminal;
@@ -28,6 +33,11 @@ const MOST_BYTES: usize = 64 << 20;
 const WIDEST: usize = 80;
 /// How long the end of r8 waits for the messages that are not written yet.
 const LAST_WAIT: Duration = Duration::from_secs(1);
+/// The columns of a table that one answer holds at most.
+const MOST_COLUMNS: usize = 500;
+/// How often, and how many times, an r8 whose editor has closed the connection asks for it
+/// again while no statement runs. A window that is loaded again takes a few seconds.
+const AGAIN: (Duration, usize) = (Duration::from_secs(1), 30);
 
 /// The prompt's end of the channel, which does nothing where no editor listens.
 pub struct Channel {
@@ -42,7 +52,12 @@ pub struct Channel {
     line: String,
     /// The messages of the statement, as the prompt words them.
     messages: Vec<String>,
+    held: Held,
 }
+
+/// The session after the last input that ended, with the number of that input. Its tables
+/// are shared with the prompt's session.
+type Held = Arc<Mutex<(usize, Session)>>;
 
 impl Channel {
     /// The channel to the editor that the environment names. Both variables leave the
@@ -64,10 +79,12 @@ impl Channel {
     /// The channel to the editor at an address, which gave this secret.
     pub fn to(editor: Option<(String, String)>) -> Channel {
         let (done, written) = channel();
+        let held = Held::default();
         let queue = editor.map(|(address, secret)| {
             let (queue, messages) = sync_channel(MOST_WAITING);
+            let held = Arc::clone(&held);
             std::thread::spawn(move || {
-                write_to(&address, &secret, &messages);
+                write_to(Editor { address, secret }, &messages, &held);
                 drop(done);
             });
             queue
@@ -79,6 +96,7 @@ impl Channel {
             ended: 0,
             line: String::new(),
             messages: Vec::new(),
+            held,
         }
     }
 
@@ -103,9 +121,13 @@ impl Channel {
         }
     }
 
-    /// Tells that no statement of the input follows.
-    pub fn end(&mut self) {
+    /// Tells that no statement of the input follows, after which the editor asks for the
+    /// values of `session`.
+    pub fn end(&mut self, session: &Session) {
         let input = self.input;
+        if self.queue.is_some() {
+            *held(&self.held) = (input, session.clone());
+        }
         self.send("r8/ready", || json!({"input": input}));
     }
 
@@ -236,28 +258,51 @@ impl Sink for Told<'_> {
     }
 }
 
-/// Writes each of `messages` to the editor at `address`. An editor that has closed the
-/// connection, as at a reload of its window, is asked again at each message.
-fn write_to(address: &str, secret: &str, messages: &Receiver<Notification>) {
-    let hello = json!({
-        "secret": secret,
-        "version": env!("CARGO_PKG_VERSION"),
-        "process": std::process::id(),
-    });
-    let hello = Notification::new("r8/hello".to_string(), hello);
-    let connected = || {
-        let mut stream = connect(address)?;
-        write(&mut stream, hello.clone())?;
-        Ok::<_, io::Error>(stream)
+/// The address of the editor, and the secret that it gave.
+#[derive(Clone)]
+struct Editor {
+    address: String,
+    secret: String,
+}
+
+impl Editor {
+    /// A connection, whose first message states whether r8 `answers` over it, or tells.
+    fn connected(&self, answers: bool) -> io::Result<impl Read + Write + use<>> {
+        let mut stream = connect(&self.address)?;
+        let hello = json!({
+            "secret": self.secret,
+            "version": env!("CARGO_PKG_VERSION"),
+            "process": std::process::id(),
+            "answers": answers,
+        });
+        let hello = Notification::new("r8/hello".to_string(), hello);
+        write(&mut stream, Message::Notification(hello))?;
+        Ok(stream)
+    }
+}
+
+/// Writes each of `messages` to `editor`. An editor that has closed the connection, as at a
+/// reload of its window, is asked again at each message. Another thread answers beside it,
+/// so that no answer waits for a message.
+fn write_to(editor: Editor, messages: &Receiver<Notification>, held: &Held) {
+    let mut answers: Option<JoinHandle<()>> = None;
+    let mut connected = || {
+        let stream = editor.connected(false).ok()?;
+        if answers.as_ref().is_none_or(JoinHandle::is_finished) {
+            let (editor, held) = (editor.clone(), Arc::clone(held));
+            answers = Some(std::thread::spawn(move || answer_to(&editor, &held)));
+        }
+        Some(stream)
     };
-    let mut stream = connected().ok();
+    let mut stream = connected();
     for message in messages {
         let is_written = |stream: &mut Option<_>| {
+            let message = Message::Notification(message.clone());
             let stream = stream.as_mut();
-            stream.is_some_and(|s| write(s, message.clone()).is_ok())
+            stream.is_some_and(|s| write(s, message).is_ok())
         };
         if !is_written(&mut stream) {
-            stream = connected().ok();
+            stream = connected();
             if !is_written(&mut stream) {
                 stream = None;
             }
@@ -265,9 +310,76 @@ fn write_to(address: &str, secret: &str, messages: &Receiver<Notification>) {
     }
 }
 
-fn write(stream: &mut impl Write, message: Notification) -> io::Result<()> {
+/// Answers the questions of `editor` from the session `held`, also while a statement runs.
+fn answer_to(editor: &Editor, held: &Held) {
+    let mut left = AGAIN.1;
+    while left > 0 {
+        left -= 1;
+        // One that closes the connection without a question counts as one that is not there.
+        let mut stream = editor.connected(true).map(BufReader::new);
+        while let Ok(stream) = &mut stream
+            && let Ok(Some(message)) = Message::read(stream)
+        {
+            let Message::Request(asked) = message else {
+                continue;
+            };
+            left = AGAIN.1;
+            let answer = answer(&asked, held);
+            let response = Response::new_ok(asked.id, answer);
+            if write(stream.get_mut(), Message::Response(response)).is_err() {
+                break;
+            }
+        }
+        std::thread::sleep(AGAIN.0);
+    }
+}
+
+/// The answer to a question, or `null` to one that this r8 does not know.
+fn answer(asked: &Request, held: &Held) -> Option<Json> {
+    let (input, session) = self::held(held).clone();
+    match &*asked.method {
+        "r8/values" => {
+            let value = |(name, value): (&str, &Value)| {
+                let columns = match value {
+                    Value::Table(t) => Some(t.columns().len()),
+                    _ => None,
+                };
+                json!({"name": name, "line": cut_text(&value.line(), WIDEST), "columns": columns})
+            };
+            let values: Vec<Json> = session.bindings().map(value).collect();
+            let none = values.is_empty().then(|| session.values(WIDEST));
+            Some(json!({"input": input, "values": values, "message": none}))
+        }
+        "r8/columns" => {
+            let from = asked.params["from"].as_u64().unwrap_or_default() as usize;
+            let (count, columns) = match session.get(asked.params["name"].as_str()?) {
+                Some(Value::Table(t)) => {
+                    (t.columns().len(), column_summaries(t, from, MOST_COLUMNS))
+                }
+                _ => (0, Vec::new()),
+            };
+            let column = |c: ColumnSummary| {
+                json!({
+                    "name": c.name,
+                    "type": c.ty,
+                    "unit": c.unit,
+                    "description": c.description,
+                })
+            };
+            let columns: Vec<Json> = columns.into_iter().map(column).collect();
+            Some(json!({"input": input, "count": count, "columns": columns}))
+        }
+        _ => None,
+    }
+}
+
+fn held(held: &Held) -> MutexGuard<'_, (usize, Session)> {
+    held.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn write(stream: &mut impl Write, message: Message) -> io::Result<()> {
     let mut bytes = Vec::new();
-    Message::Notification(message).write(&mut bytes)?;
+    message.write(&mut bytes)?;
     match bytes.len() <= MOST_BYTES {
         true => stream.write_all(&bytes),
         false => Ok(()),
@@ -316,7 +428,7 @@ mod tests {
     use rtemis_r8::metadata::TableMetadata;
     use rtemis_r8::name::{Name, QualifiedName};
     use rtemis_r8::registry::Registry;
-    use rtemis_r8::table::owned::{ConvertOptions, OwnedColumn, Settings, Table};
+    use rtemis_r8::table::owned::{ConvertOptions, FactorColumn, OwnedColumn, Settings, Table};
 
     use super::*;
     use crate::prompt::enter;
@@ -324,6 +436,8 @@ mod tests {
 
     /// The folder and the socket of an editor, and a channel to it.
     struct Editor {
+        /// The connections that came before the one of the other kind.
+        early: Vec<(bool, BufReader<UnixStream>)>,
         folder: PathBuf,
         listener: UnixListener,
         channel: Channel,
@@ -341,6 +455,7 @@ mod tests {
             let listener = UnixListener::bind(&address).expect("a socket");
             let address = address.display().to_string();
             Editor {
+                early: Vec::new(),
                 channel: Channel::to(Some((address, "s".to_string()))),
                 folder,
                 listener,
@@ -348,14 +463,23 @@ mod tests {
             }
         }
 
-        /// The connection of r8, after its first message.
-        fn connection(&self) -> BufReader<UnixStream> {
-            let (stream, _) = self.listener.accept().expect("a connection");
-            let mut stream = BufReader::new(stream);
-            let (method, hello) = next(&mut stream);
-            assert_eq!((&*method, &hello["secret"]), ("r8/hello", &json!("s")));
-            assert_eq!(hello["process"], std::process::id());
-            stream
+        /// The connection over which r8 tells, after its first message.
+        fn connection(&mut self) -> BufReader<UnixStream> {
+            self.connected(false)
+        }
+
+        fn connected(&mut self, answers: bool) -> BufReader<UnixStream> {
+            loop {
+                if let Some(i) = self.early.iter().position(|(a, _)| *a == answers) {
+                    return self.early.remove(i).1;
+                }
+                let (stream, _) = self.listener.accept().expect("a connection");
+                let mut stream = BufReader::new(stream);
+                let (method, hello) = next(&mut stream);
+                assert_eq!((&*method, &hello["secret"]), ("r8/hello", &json!("s")));
+                assert_eq!(hello["process"], std::process::id());
+                self.early.push((hello["answers"] == true, stream));
+            }
         }
 
         fn enter(&mut self, text: &str) {
@@ -379,6 +503,16 @@ mod tests {
         match Message::read(stream) {
             Ok(Some(Message::Notification(n))) => (n.method, n.params),
             other => panic!("a notification, not {other:?}"),
+        }
+    }
+
+    /// What r8 answers to a question.
+    fn ask(stream: &mut BufReader<UnixStream>, method: &str, params: Json) -> Json {
+        let asked = Request::new(1.into(), method.to_string(), params);
+        write(stream.get_mut(), Message::Request(asked)).expect("a question");
+        match Message::read(stream) {
+            Ok(Some(Message::Response(r))) => r.response_result.expect("a result"),
+            other => panic!("an answer, not {other:?}"),
         }
     }
 
@@ -485,6 +619,7 @@ mod tests {
             FieldType::Double(Default::default()),
         );
         field.sensitive = true;
+        field.unit = Some("mg".into());
         let def = TypeDef::Table(Arc::new(TableDef {
             name: Name::new("Doses").unwrap(),
             description: String::new(),
@@ -513,6 +648,118 @@ mod tests {
         made.unwrap().0
     }
 
+    /// The values are the lines of `:values`, and the columns of a table come in parts.
+    #[test]
+    fn an_editor_asks_for_the_values_and_the_columns() {
+        let mut editor = Editor::new("channel-values");
+        let mut stream = editor.connected(true);
+        let empty = ask(&mut stream, "r8/values", json!({}));
+        assert_eq!(empty["values"], json!([]));
+        assert_eq!(empty["message"], editor.session.values(WIDEST));
+
+        let file = editor.folder.join("wide.csv");
+        let names: Vec<String> = (0..1201).map(|i| format!("c{i}")).collect();
+        let cells = vec!["1.5"; 1201].join(",");
+        std::fs::write(&file, format!("{}\n{cells}\n", names.join(","))).expect("a file");
+        editor.enter(&format!("wide = read_table(\"{}\")", file.display()));
+        editor.enter(&format!("text = \"{}\"", "x".repeat(200)));
+        let given = ask(&mut stream, "r8/values", json!({}));
+        assert_eq!(
+            (&given["input"], &given["message"]),
+            (&json!(2), &Json::Null)
+        );
+        let shown: Vec<String> = given["values"]
+            .as_array()
+            .expect("the values")
+            .iter()
+            .map(|v| {
+                format!(
+                    "{}  {}",
+                    v["name"].as_str().unwrap(),
+                    v["line"].as_str().unwrap()
+                )
+            })
+            .collect();
+        // `text` and `wide` have one width, so that `:values` pads neither.
+        assert_eq!(
+            cut_text(&shown[0], 40),
+            editor.session.values(40).lines().next().unwrap()
+        );
+        assert_eq!(
+            cut_text(&shown[1], 40),
+            editor.session.values(40).lines().nth(1).unwrap()
+        );
+        assert_eq!(given["values"][0]["columns"], 1201);
+        assert_eq!(given["values"][1]["columns"], Json::Null);
+
+        for (from, first, count) in [(0, "c0", 500), (500, "c500", 500), (1000, "c1000", 201)] {
+            let part = ask(
+                &mut stream,
+                "r8/columns",
+                json!({"name": "wide", "from": from}),
+            );
+            assert_eq!((&part["count"], &part["input"]), (&json!(1201), &json!(2)));
+            assert_eq!(part["columns"][0]["name"], first);
+            assert_eq!(part["columns"][0]["type"], "double");
+            assert_eq!(part["columns"].as_array().map(Vec::len), Some(count));
+        }
+        for (name, from, count) in [("wide", 1201, 1201), ("wide", 9000, 1201), ("text", 0, 0)] {
+            let part = ask(
+                &mut stream,
+                "r8/columns",
+                json!({"name": name, "from": from}),
+            );
+            assert_eq!(
+                (&part["count"], &part["columns"]),
+                (&json!(count), &json!([]))
+            );
+        }
+        let unknown = ask(&mut stream, "r8/other", json!({}));
+        assert_eq!(unknown, Json::Null);
+        // An answer waits for no statement: none has ended here since the last one.
+        let mut told = editor.connection();
+        editor.channel.begin("b = 1");
+        assert_eq!(ask(&mut stream, "r8/values", json!({}))["input"], 2);
+        assert_eq!(next(&mut told).0, "r8/input");
+    }
+
+    #[test]
+    fn no_answer_holds_a_cell_or_a_level() {
+        let mut editor = Editor::new("channel-answers");
+        let mut stream = editor.connected(true);
+        let doses = editor.folder.join("doses.r8d");
+        sensitive().write_file(&doses, false).expect("a file");
+        let levels = Arc::new(["placebo".into()]);
+        let arms = FactorColumn::new(vec![1].into(), levels, false);
+        let arms = OwnedColumn::Factor(arms.unwrap());
+        let names = Arc::new(["arm"].into_iter().collect());
+        let mut metadata = TableMetadata::builder(1);
+        let mut facts = rtemis_r8::access::ColumnFacts::default();
+        facts.description = Some("As given".to_string());
+        metadata.push(arms.stored_type(), facts);
+        let arms = Table::new(1, names, vec![arms], Arc::new(metadata.finish()));
+        let file = editor.folder.join("arms.r8d");
+        arms.unwrap().write_file(&file, false).expect("a file");
+        editor.enter(&format!("doses = read(\"{}\")", doses.display()));
+        editor.enter(&format!("arms = read(\"{}\")", file.display()));
+        let values = ask(&mut stream, "r8/values", json!({}));
+        let doses = ask(
+            &mut stream,
+            "r8/columns",
+            json!({"name": "doses", "from": 0}),
+        );
+        let arms = ask(
+            &mut stream,
+            "r8/columns",
+            json!({"name": "arms", "from": 0}),
+        );
+        assert_eq!(arms["columns"][0]["type"], "factor (1 level)");
+        assert_eq!(arms["columns"][0]["description"], "As given");
+        assert_eq!(doses["columns"][0]["unit"], "mg");
+        let all = json!([values, doses, arms]).to_string();
+        assert!(!all.contains("7007") && !all.contains("placebo"), "{all}");
+    }
+
     /// A window that is loaded again closes the connection and listens at the address again.
     #[test]
     fn an_editor_that_comes_back_learns_the_next_statement() {
@@ -523,6 +770,11 @@ mod tests {
         assert_eq!(statements(&mut stream, 1, "a = 1").len(), 1);
         editor.enter("@a");
         assert_eq!(statements(&mut stream, 2, "@a").len(), 1);
+        // The questions come again too, without a statement.
+        drop(editor.connected(true));
+        let mut stream = editor.connected(true);
+        let values = ask(&mut stream, "r8/values", json!({}));
+        assert_eq!(values["values"][0]["name"], "a");
     }
 
     /// A folder that another user can enter, or a link to one, holds no editor of the user.

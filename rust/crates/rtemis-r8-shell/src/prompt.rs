@@ -323,7 +323,7 @@ pub fn enter(
             channel.broke(text, "failed", first, &told, None);
         }
     }
-    channel.end();
+    channel.end(session);
     true
 }
 
