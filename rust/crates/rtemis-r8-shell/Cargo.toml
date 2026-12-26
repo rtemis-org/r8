@@ -20,13 +20,15 @@ rtemis-r8-io = { path = "../rtemis-r8-io", features = ["parquet"] }
 reedline = { version = "0.54", default-features = false, optional = true }
 crossterm = { version = "0.29", default-features = false, optional = true }
 signal-hook = { version = "0.3", default-features = false, optional = true }
+lsp-server = { version = "0.10", optional = true }
+gen-lsp-types = { version = "0.11", optional = true }
 
 [features]
 default = ["program"]
-# The binary `r8`: the editor of its prompt, the width of its terminal, and
-# Ctrl-C while a statement runs.
+# The binary `r8`: the editor of its prompt, the width of its terminal,
+# Ctrl-C while a statement runs, and the messages of its language server.
 # The library builds without them, also for WebAssembly.
-program = ["rtemis-r8/resources", "dep:reedline", "dep:crossterm", "dep:signal-hook"]
+program = ["rtemis-r8/resources", "dep:reedline", "dep:crossterm", "dep:signal-hook", "dep:lsp-server", "dep:gen-lsp-types"]
 
 [[bin]]
 name = "r8"

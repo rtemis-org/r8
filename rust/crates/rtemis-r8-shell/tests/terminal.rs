@@ -166,6 +166,13 @@ fn ctrl_c_ends_a_statement_and_no_session() {
     std::fs::remove_dir_all(&directory).expect("the directory");
 }
 
+#[test]
+fn the_language_server_starts_at_no_terminal() {
+    let mut screen = Screen::of("dumb", "lsp", &std::env::temp_dir(), 80);
+    screen.wait_for("`r8 lsp` must be started by an editor, not at a terminal.");
+    screen.wait_for("start r8's prompt with `r8`");
+}
+
 /// r8 ends with its terminal, also where the program that started it ignores SIGHUP: while
 /// it asks the terminal for the place of the cursor, at the prompt, in an open statement, and while a statement runs.
 #[test]

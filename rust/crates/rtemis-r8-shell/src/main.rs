@@ -1,10 +1,11 @@
 //! The binary `r8`: a prompt, a file, or the standard input, each run by one
-//! [`Session`].
+//! [`Session`]; or the language server, `r8 lsp`.
 
 mod banner;
 mod interrupt;
 mod menu;
 mod prompt;
+mod server;
 mod system;
 
 use std::fmt::Display;
@@ -23,10 +24,12 @@ use crate::interrupt::{Ended, guarded, listen};
 
 const USAGE: &str = "\
 Usage: r8 [OPTION] [FILE]
+       r8 lsp
 
 Runs the statements of FILE. Without FILE, r8 starts a prompt, or runs the
 statements that another program pipes to it. Only the prompt prints a line when
-a name takes a value, such as `a: 1`.
+a name takes a value, such as `a: 1`. With `lsp`, r8 is the language server
+that an editor starts; a file of that name is written `./lsp`.
 
 At the prompt:
   :help      explains the functions, and `:help filter` one of them
@@ -159,6 +162,16 @@ fn main() -> ExitCode {
         [a] if a == "--version" => {
             print_line(concat!("r8 ", env!("CARGO_PKG_VERSION")));
             return ExitCode::SUCCESS;
+        }
+        [a] if a == "lsp" => {
+            return match server::serve() {
+                Ok(true) => ExitCode::SUCCESS,
+                Ok(false) => ExitCode::FAILURE,
+                Err(e) => {
+                    print_message(e);
+                    ExitCode::from(2)
+                }
+            };
         }
         [file] if !file.to_string_lossy().starts_with('-') => {
             std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.to_string_lossy()))

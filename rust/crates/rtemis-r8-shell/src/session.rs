@@ -116,7 +116,7 @@ impl Session {
     /// so a text with a syntax error runs none. A statement that fails binds no
     /// name and ends the run; the statements before it stay as they ran.
     pub fn run(&mut self, text: &str, sink: &mut dyn Sink) -> Result<(), Box<Failure>> {
-        let script = parse(text).map_err(|e| Box::new(self.unread(&e, text)))?;
+        let script = parse(text).map_err(|e| Box::new(self.syntax_failure(&e, text)))?;
         for s in script.statements() {
             let at = s.span();
             let mut run = Run::new(text, at, sink);
@@ -242,8 +242,9 @@ impl Session {
 }
 
 impl Session {
-    /// The failure of `text`, which the parser refuses for `e`.
-    fn unread(&self, e: &SyntaxError, text: &str) -> Failure {
+    /// `error, text -> failure`: the failure of `text`, which the parser refuses for
+    /// `e`, as [`Session::run()`] gives it.
+    pub fn syntax_failure(&self, e: &SyntaxError, text: &str) -> Failure {
         let at = e.span();
         let line = text[..at.start as usize].rsplit('\n').next();
         if line.is_some_and(|l| l.trim().is_empty()) {

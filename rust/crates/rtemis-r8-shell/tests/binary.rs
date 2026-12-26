@@ -158,3 +158,26 @@ fn a_signal_ends_a_script_and_leaves_no_unfinished_file() {
     }
     std::fs::remove_dir_all(&dir).expect("the directory");
 }
+
+/// The language server frames each message by its length, and writes nothing else.
+#[test]
+fn the_language_server_speaks_over_its_streams() {
+    let frame = |m: &str| format!("Content-Length: {}\r\n\r\n{m}", m.len());
+    let input = [
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}"#,
+        r#"{"jsonrpc":"2.0","method":"initialized","params":{}}"#,
+        r#"{"jsonrpc":"2.0","id":2,"method":"shutdown"}"#,
+        r#"{"jsonrpc":"2.0","method":"exit"}"#,
+    ];
+    let whole = r8(&["lsp"], &input.map(frame).concat());
+    let told = text(&whole.stdout);
+    assert!(told.starts_with("Content-Length: "), "{told}");
+    assert!(
+        told.ends_with(r#"{"jsonrpc":"2.0","id":2,"result":null}"#),
+        "{told}"
+    );
+    assert_eq!((text(&whole.stderr), whole.status.code()), ("", Some(0)));
+    // An editor that ends without a word.
+    let cut = r8(&["lsp"], &frame(input[0]));
+    assert_eq!((text(&cut.stderr), cut.status.code()), ("", Some(1)));
+}

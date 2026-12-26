@@ -43,16 +43,19 @@ RUST_ROOTS = [
     "rust/crates/rtemis-r8-io/src",
     "rust/crates/rtemis-r8-macros/src",
     "rust/crates/rtemis-r8-api/src",
+    "rust/crates/rtemis-r8-lang/src",
+    "rust/crates/rtemis-r8-shell/src",
     "r/src/rust/src",
     "python/src",
 ]
 R_ROOTS = ["r/R"]
 
 # A call or a declaration of `from_json()`, `from_json_text()`, or
-# `to_json()`, and a map of JSON values, `Map<String, Value>`, count as well:
-# each reads or writes JSON through a method or an imported type.
+# `to_json()`, a map of JSON values, `Map<String, Value>`, and the messages of
+# `lsp_server` count as well: each reads or writes JSON through a method or an
+# imported type.
 RUST_JSON = re.compile(
-    r"serde_json|json!\s*\(|\bcanonical_text\b|\btext_hash\b"
+    r"serde_json|\blsp_server::|json!\s*\(|\bcanonical_text\b|\btext_hash\b"
     r"|\bValue::(?:Null|Bool|Number|String|Array|Object)\b"
     r"|\bfrom_json(?:_text)?\s*\(|\bto_json\s*\("
     r"|\bMap<\s*String\s*,\s*(?:serde_json::)?Value\s*>"
