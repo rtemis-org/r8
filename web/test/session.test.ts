@@ -313,10 +313,18 @@ for (const name of names) {
           await r8.run('read_table("n.csv") |> filter(n < 3)');
           const small = r8.given.find((d) => d.kind === "table");
           const whole = small && drawDocument(small, { turn: (...of) => session.page(...of) });
-          return { firsts, buttons: whole?.querySelectorAll("button").length };
+          const [column] = small?.page ?? [];
+          const many = small && column && { ...small, page: [{ ...column, missing: 14500 }] };
+          const missing = many && drawDocument(many)?.querySelector("thead .r8-role-missing");
+          return {
+            firsts,
+            buttons: whole?.querySelectorAll("button").length,
+            missing: missing?.textContent,
+          };
         });
         assert.deepEqual(got?.firsts, [["1", "1"], ["51", "51"], ["101", "101"], ["51", "51"]]);
         assert.equal(got?.buttons, 0);
+        assert.equal(got?.missing, "14,500 missing");
       });
 
       test("a table has plots after the command, which a restart keeps", async () => {

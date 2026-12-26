@@ -143,7 +143,7 @@ function head(c: PageColumn, missingWord: string): HTMLElement {
   const parts = [
     [c.type, c.role],
     [c.qualifier, "muted"],
-    [c.missing ? `${c.missing} ${missingWord}` : null, "missing"],
+    [c.missing ? `${c.missing.toLocaleString("en-US")} ${missingWord}` : null, "missing"],
   ];
   const about = parts.flatMap(([text, role]) => {
     return text ? [", ", element("span", `r8-role-${role}`, text)] : [];
