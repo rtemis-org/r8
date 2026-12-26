@@ -93,17 +93,17 @@ FIELDS = [
     (
         "a: int = r8.type_double()",
         "field_annotation",
-        "The annotation of `a` must be `float`, not `int`.",
+        "The annotation of `A.a` must be `float`, not `int`.",
     ),
     (
         "a: list[float] = r8.type_vec(r8.type_double())",
         "field_annotation",
-        "The annotation of `a` must be `r8.Vec[float]`, not `list[float]`.",
+        "The annotation of `A.a` must be `r8.Vec[float]`, not `list[float]`.",
     ),
     (
         "date: date = r8.type_date()",
         "field_annotation",
-        "The annotation of `date` must be `datetime.date`, not `r8.type_date()`.",
+        "The annotation of `A.date` must be `datetime.date`, not `r8.type_date()`.",
     ),
     (
         "a = r8.type_integer(min=1)",

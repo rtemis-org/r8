@@ -10,17 +10,19 @@ use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 
 use pyo3::IntoPyObjectExt;
-use pyo3::exceptions::{PyAttributeError, PyTypeError};
+use pyo3::exceptions::{PyAttributeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::type_object::PyTypeInfo;
 use pyo3::types::{PyBytes, PyDict, PyList, PyString, PyTuple, PyType, PyTzInfo};
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::conversions::{Conversions, Named, Subject, Throttle};
+use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
 use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::diagnostic::messages::class_statement::{
     ClassUndeclared, Declares, FieldsUnnamed, Unbuilt, ValueImmutable,
 };
+use rtemis_r8::diagnostic::messages::sensitive::{exposed_field, read_refusal};
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, value_refusal};
 use rtemis_r8::diagnostic::python_text::{MISSING, member_text, unbuilt_text, value_text};
 use rtemis_r8::identity::Digest;
@@ -40,8 +42,9 @@ use crate::declare::{Declaration, declaration_of, registry, unbuilt_error};
 use crate::given::{Arg, Call, Slot};
 use crate::objects::{date, datetime, instant};
 use crate::table::{Column, Items};
-use crate::tables::table_declaration_of;
-use crate::{changes_list, coded, exception, problem};
+use crate::tables::{TableValue, table_declaration_of};
+use crate::types::received_of;
+use crate::{argument_problem, changes_list, coded, exception, problem};
 
 /// A value of a struct or of a variant of an enum, the base of `r8.Struct` and of
 /// `r8.Variant`.
@@ -526,11 +529,59 @@ impl Value {
     }
 }
 
+/// The object of the cell `x` of the field `f`, whose values Python builds where `builds`.
+fn field_object<'py>(
+    py: Python<'py>,
+    f: &FieldDef,
+    x: &Cell,
+    builds: bool,
+) -> PyResult<Bound<'py, PyAny>> {
+    let (name, ty, of) = (f.name.as_str(), &f.ty, Declares::Struct);
+    match x {
+        Cell::Missing => Err(unbuilt_error(py, Unbuilt::MissingField { name })),
+        Cell::Absent => object(py, x),
+        _ if !builds => Err(unbuilt_error(py, Unbuilt::Read { name, ty, of })),
+        _ => object(py, x),
+    }
+}
+
+/// The content of the sensitive field `name` of the value `x`.
+#[pyfunction]
+pub fn expose<'py>(x: &Bound<'py, PyAny>, name: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    let py = x.py();
+    // A table refuses a sensitive column, and a name that no column has, as its own read does.
+    if let Ok(table) = x.cast::<TableValue>() {
+        table.get_item(name)?;
+    }
+    let Ok(value) = x.cast::<Value>() else {
+        let refused = WrongKind {
+            argument: "x".to_string(),
+            takes: Takes::StructValue,
+            received: received_of(x),
+        };
+        let d = refused.record(&PythonSyntax);
+        return Err(exception::<PyTypeError>(
+            py,
+            &d.code,
+            d.render(&PythonSyntax),
+        ));
+    };
+    if let Some((code, text)) = argument_problem("string", "name", name)? {
+        return Err(exception::<PyTypeError>(py, &code, text));
+    }
+    let (d, x) = (Value::declaration(value)?, &value.get().0);
+    let (d, name) = (d.get(), name.extract::<String>()?);
+    let at = exposed_field(&d.label(), x.field_defs(), &name, &PythonSyntax)
+        .map_err(|d| exception::<PyValueError>(py, &d.code, d.render(&PythonSyntax)))?;
+    field_object(py, &x.field_defs()[at], &x.cells()[at], d.builds[at])
+}
+
 /// The attribute of a class that reads a field of its values.
 #[pyclass(frozen, module = "rtemis.r8._core")]
 pub struct Member {
-    /// The class's name.
+    /// The class's name in code, and in a message on its type.
     class: Box<str>,
+    label: Box<str>,
     /// The name of the attribute.
     attribute: Py<PyString>,
     /// The place of the field.
@@ -553,6 +604,7 @@ pub fn members<'py>(
     for (at, attribute) in d.attributes.iter().enumerate() {
         let member = Member {
             class: d.class().into(),
+            label: d.label().into(),
             attribute: attribute.clone_ref(py),
             at,
             ty: d.ty.clone(),
@@ -593,22 +645,15 @@ impl Member {
         if x.variant_index() != this.variant || !x.value_type().is_same(&this.ty) {
             return Err(instance.cast::<Member>().map(drop).unwrap_err().into());
         }
-        let (f, x) = (&x.field_defs()[this.at], &x.cells()[this.at]);
-        let (name, of) = (f.name.as_str(), Declares::Struct);
-        match x {
-            _ if f.sensitive => Err(unbuilt_error(py, Unbuilt::Sensitive { name, of })),
-            Cell::Missing => Err(unbuilt_error(py, Unbuilt::MissingField { name })),
-            Cell::Absent => object(py, x),
-            _ if !this.builds => Err(unbuilt_error(
+        let f = &x.field_defs()[this.at];
+        if let Some(d) = read_refusal(&this.label, f, &PythonSyntax) {
+            return Err(exception::<PyTypeError>(
                 py,
-                Unbuilt::Read {
-                    name,
-                    ty: &f.ty,
-                    of,
-                },
-            )),
-            _ => object(py, x),
+                &d.code,
+                d.render(&PythonSyntax),
+            ));
         }
+        field_object(py, f, &x.cells()[this.at], this.builds)
     }
 
     fn __set__(&self, instance: &Bound<'_, PyAny>, value: &Bound<'_, PyAny>) -> PyResult<()> {

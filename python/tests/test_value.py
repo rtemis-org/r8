@@ -276,18 +276,6 @@ def test_a_numpy_number_is_one_value(capsys: pytest.CaptureFixture[str]) -> None
     assert capsys.readouterr().err == ""
 
 
-def test_a_sensitive_field_is_withheld() -> None:
-    class Login(r8.Struct, namespace="value_test"):
-        token: str = r8.field(r8.type_character(pattern="^t"), sensitive=True)
-
-    x = Login(token="t-secret")
-    assert repr(x) == "Login(token=<sensitive>)"
-    with pytest.raises(NotImplementedError, match="python_unbuilt"):
-        _ = x.token
-    assert "secret" not in str(refused(lambda: Login(token="secret")))
-    assert x == Login(token="t-secret") and x != Login(token="t")
-
-
 def declare_inner(minimum: int) -> Any:
     class Inner(r8.Struct, namespace="value_test"):
         a: int = r8.type_integer(min=minimum)

@@ -18,6 +18,7 @@ from rtemis.r8._errors import (
     ValidationError,
 )
 from rtemis.r8._files import read, write
+from rtemis.r8._sensitive import expose
 from rtemis.r8._struct import Struct, rule
 from rtemis.r8._table import Table
 from rtemis.r8._types import (
@@ -59,6 +60,7 @@ __all__ = [
     "Variant",
     "Vec",
     "column",
+    "expose",
     "field",
     "optional",
     "read",

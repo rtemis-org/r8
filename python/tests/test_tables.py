@@ -291,7 +291,7 @@ STATEMENTS = [
     (
         "a: int = r8.column(r8.type_integer())",
         "field_annotation",
-        "The annotation of `a` must be `r8.Vec[int]`, not `int`.",
+        "The annotation of `A.a` must be `r8.Vec[int]`, not `int`.",
     ),
     (
         "a = r8.column(r8.type_integer())",
@@ -308,7 +308,7 @@ STATEMENTS = [
         "field_type_missing",
         "write `a: r8.Vec[float] = r8.column(r8.type_double())`",
     ),
-    ("a: r8.Vec[int] = [1]", "field_type_missing", "The column `a` must state"),
+    ("a: r8.Vec[int] = [1]", "field_type_missing", "The column `A.a` must state"),
     ("a: r8.Vec[int] = r8.column(int)", "not_field_type", "the class `int`"),
     (
         "a: r8.Vec[int] = r8.column(r8.type_integer(), name='$a')",
@@ -350,7 +350,7 @@ def test_the_bare_type_declares_a_column(script: dict[str, Any]) -> None:
 def test_what_is_not_built_says_so(script: dict[str, Any]) -> None:
     for code, text in [
         (('class A(r8.Table, namespace="demo"):\n    a: r8.Vec[str] = r8.column('
-         'r8.type_factor(["b"]))'), "The column `a`"),
+         'r8.type_factor(["b"]))'), "The column `A.a`"),
         ("class B(Visits): ...", "write `class B(r8.Table)`"),
     ]:  # fmt: skip
         with pytest.raises(NotImplementedError) as e:
@@ -398,8 +398,14 @@ def test_a_sensitive_column_is_withheld() -> None:
     exec(code, scope)  # noqa: S102
     x = scope["Secret"](token=["hunter2"])
     assert "hunter2" not in repr(x)
-    with pytest.raises(NotImplementedError, match="The column `token`"):
+    with pytest.raises(TypeError, match="column_sensitive") as e:
         x["token"]
+    assert "hunter2" not in str(e.value) and "`token`" in str(e.value)
+    with pytest.raises(TypeError, match="column_sensitive"):
+        r8.expose(x, "token")
+    with pytest.raises(TypeError, match="not_struct_value"):
+        visits: Any = Visits(patient=[], start=[], end=[], mean_sbp=[])
+        r8.expose(visits, "patient")
 
 
 def built_for_the_type_checker() -> None:

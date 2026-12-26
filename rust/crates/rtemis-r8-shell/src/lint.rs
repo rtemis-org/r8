@@ -217,7 +217,7 @@ impl Message for Warning<'_> {
         }
     }
 
-    fn suggestions(&self) -> Vec<Suggestion> {
+    fn suggestions(&self, _: &dyn Syntax) -> Vec<Suggestion> {
         let words = match self {
             Warning::OperandsEqual {
                 corrected: Some(line),
