@@ -221,10 +221,10 @@ fn lines(text: &str, at: SourceSpan) -> Json {
     json!([line(at.start), line(at.end)])
 }
 
-/// The value as the line of a binding prints it, or the first line of that, cut at
-/// [`WIDEST`].
+/// The value as the command `:values` prints it, with its type, or the first line of
+/// that, cut at [`WIDEST`].
 fn line_of(value: &Value) -> String {
-    let line = value.summary();
+    let line = value.line();
     cut_text(line.lines().next().unwrap_or_default(), WIDEST)
 }
 
@@ -557,11 +557,14 @@ mod tests {
         };
         assert_eq!(
             told(&mut stream, 1, "a = 1"),
-            ["value | 1 | [0,0] | a | 0 | []"]
+            ["value | integer, 1 | [0,0] | a | 0 | []"]
         );
         let given = told(&mut stream, 2, long);
-        assert_eq!(given[0], "value | 2 values | [0,2] | labs | 1 | []");
-        assert_eq!(given[1], "value | 2 | [3,3] | null | 2 | [0]");
+        assert_eq!(
+            given[0],
+            "value | list of integer, 2 values | [0,2] | labs | 1 | []"
+        );
+        assert_eq!(given[1], "value | integer, 2 | [3,3] | null | 2 | [0]");
         assert!(given[2].starts_with("failed | `d` must name"), "{given:?}");
         assert!(
             given[2].ends_with(" | [4,4] | null | null | []"),
@@ -579,7 +582,7 @@ mod tests {
         );
         assert_eq!(
             told(&mut stream, 5, "@a + @b"),
-            ["value | 3 | [0,0] | null | 5 | [0,3]"]
+            ["value | integer, 3 | [0,0] | null | 5 | [0,3]"]
         );
         // The command of the system's shell is not told.
         let ready = ("r8/ready".to_string(), json!({"input": 6}));
@@ -602,8 +605,8 @@ mod tests {
         let first = statements(&mut stream, 1, &read);
         let second = statements(&mut stream, 2, "doses");
         let third = statements(&mut stream, 3, "doses |> set({dose: dose - 7000.5})");
-        assert_eq!(first[0]["text"], "1 row, 1 column");
-        assert_eq!(second[0]["text"], "1 row, 1 column");
+        assert_eq!(first[0]["text"], "t::Doses, 1 row × 1 column");
+        assert_eq!(second[0]["text"], "t::Doses, 1 row × 1 column");
         assert_eq!(third[0]["state"], "failed");
         let all = json!([first, second, third]).to_string();
         assert!(all.contains("<sensitive>"), "{all}");
