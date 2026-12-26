@@ -601,7 +601,7 @@ fn missing_where<T: Copy>(out: &mut [f64], cells: &[T], missing: impl Fn(T) -> b
 
 /// The infinities and the `NaN` other than R's missing double of a settled
 /// block, by counts of each, which the compiler vectorizes.
-fn found(out: &[f64]) -> NonFinite {
+pub(super) fn found(out: &[f64]) -> NonFinite {
     let nan_bits = f64::NAN.to_bits();
     let mut infinite = 0u64;
     let mut nan = 0u64;
