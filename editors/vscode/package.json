@@ -358,7 +358,7 @@
     "bundle-page": "esbuild --bundle --platform=browser --target=chrome140 --format=iife --legal-comments=none"
   },
   "dependencies": {
-    "@rtemis/draw": "0.12.0",
+    "@rtemis/draw": "0.13.1",
     "echarts": "6.1.0",
     "vscode-jsonrpc": "10.0.2",
     "vscode-languageclient": "12.0.0"
