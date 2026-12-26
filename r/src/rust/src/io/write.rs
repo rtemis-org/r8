@@ -66,7 +66,8 @@ fn not_written_record(
 }
 
 /// Checks a write of a table before any work: the table has a column
-/// (`IoRefusal::of_columns()`), and the targets take a file
+/// (`IoRefusal::of_columns()`) and no sensitive one
+/// (`IoRefusal::of_sensitive()`), and the targets take a file
 /// (`rtemis_r8::file::check()`): `path`, and with a descriptor beside a CSV or
 /// TSV file, `<path>.r8h`. A target that exists without `overwrite` is
 /// refused (`file_exists`), with every such file, and so is a directory
@@ -91,18 +92,22 @@ fn write_table_check(
     label: &str,
     beside: bool,
     overwrite: bool,
-) -> Robj {
+) -> Result<Robj> {
     let received = || crate::diagnostic::received_of(unsafe { x.get() });
-    if let Some(r) = IoRefusal::of_columns(columns as usize, received) {
+    let sensitive = crate::table::sensitive_columns(&x)?;
+    let n = columns as usize;
+    let refusal = IoRefusal::of_columns(n, received)
+        .or_else(|| IoRefusal::of_sensitive(sensitive, n, received));
+    if let Some(r) = refusal {
         let refused = Diagnostic::refusal(&r, &rtemis_r8::problem::RSyntax);
-        return record_r(&refused).into();
+        return Ok(record_r(&refused).into());
     }
     let targets = write_targets(path, beside);
     let targets: Vec<&std::path::Path> = targets.iter().map(|p| p.as_path()).collect();
-    match rtemis_r8::file::check(&targets, overwrite) {
+    Ok(match rtemis_r8::file::check(&targets, overwrite) {
         Ok(()) => ().into(),
         Err(e) => not_written_record(&e, path, label, false).into(),
-    }
+    })
 }
 
 /// Writes the columns of a table as the file `path` in its format, with the

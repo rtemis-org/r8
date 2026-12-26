@@ -3415,10 +3415,19 @@ fn r8_table_schema(x: Robj) -> Result<Robj> {
 #[extendr]
 fn r8_table_sensitive(x: Robj) -> Result<Vec<i32>> {
     let h = Held::of(unsafe { x.get() }).map_err(fail)?;
-    Ok((0..h.names.len())
-        .filter(|&i| h.is_sensitive(i, &h.names[i]))
-        .map(|i| i as i32 + 1)
-        .collect())
+    Ok(sensitive_at(&h).map(|i| i as i32 + 1).collect())
+}
+
+/// The positions, from 0, of the sensitive columns of the table value `h`.
+fn sensitive_at(h: &Held) -> impl Iterator<Item = usize> + '_ {
+    (0..h.names.len()).filter(|&i| h.is_sensitive(i, &h.names[i]))
+}
+
+/// The names of the sensitive columns of the table value `x`, which no file that other
+/// programs read holds.
+pub(crate) fn sensitive_columns(x: &Robj) -> Result<Vec<String>> {
+    let h = Held::of(unsafe { x.get() }).map_err(fail)?;
+    Ok(sensitive_at(&h).map(|i| h.names[i].to_string()).collect())
 }
 
 /// The table value `x` in which each column that `facts` names has those facts

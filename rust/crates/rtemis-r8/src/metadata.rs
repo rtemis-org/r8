@@ -1252,12 +1252,21 @@ impl TableMetadata {
                 .collect();
             (Arc::from(kept), entries)
         };
-        let marks = marks(parts.iter().map(|p| self.mark_of(p)));
+        // The marks are gathered in the one pass over the parts, and take no
+        // byte until a column is sensitive.
+        let mut marks = Vec::new();
         let gathered: Vec<Option<Box<ColumnFacts>>> = parts
             .into_iter()
-            .map(|p| match p {
-                Part::At(i) => self.facts.get(i).cloned().flatten(),
-                Part::New(c) => boxed(c.facts),
+            .enumerate()
+            .map(|(i, p)| {
+                if self.mark_of(&p) {
+                    marks.resize(entries.len(), 0);
+                    marks[i] = SENSITIVE;
+                }
+                match p {
+                    Part::At(i) => self.facts.get(i).cloned().flatten(),
+                    Part::New(c) => boxed(c.facts),
+                }
             })
             .collect();
         let facts: Box<[Option<Box<ColumnFacts>>]> = if gathered.iter().all(Option::is_none) {
@@ -1270,7 +1279,7 @@ impl TableMetadata {
             index: Index::new(&entries, types.len()),
             types,
             facts,
-            marks,
+            marks: marks.into(),
             rules: self.rules.clone(),
         }
     }
@@ -1668,7 +1677,9 @@ impl Builder {
             facts.resize(len, None);
         }
         let mut marked = self.marks;
-        marked.resize(len, false);
+        if !marked.is_empty() {
+            marked.resize(len, false);
+        }
         TableMetadata {
             len,
             index: Index::new(&entries, types.len()),

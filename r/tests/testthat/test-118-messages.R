@@ -1595,16 +1595,16 @@ test_that("a suggestion of a value's problems is a call with the user's argument
   # The replacement of a column, of the table's own type and of a declared one.
   expect_identical(
     called(r8set(kept$tbl, list(k = c("a", "b"))), "value_problems"),
-    "r8set(kept$tbl, list(k = value), types = list(k = T))"
+    "r8set(kept$tbl, list(k = value), types = list(k = type_character()))"
   )
   expect_identical(
     called(r8set(kept$dose, list(w = c("a", "b"))), "value_problems"),
-    "r8set(r8to_raven(kept$dose), list(w = value), types = list(w = T))"
+    "r8set(r8to_raven(kept$dose), list(w = value), types = list(w = type_character()))"
   )
   # An assignment writes its object as `x`, for which R holds `*tmp*`.
   expect_identical(
     called(kept$tbl$k <- c("a", "b"), "value_problems"),
-    "r8set(x, list(k = value), types = list(k = T))"
+    "r8set(x, list(k = value), types = list(k = type_character()))"
   )
   expect_identical(
     called(r8summarize(kept$tbl, calcs(n()), by = calc(n())), arg),

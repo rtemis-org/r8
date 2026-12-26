@@ -236,6 +236,20 @@ impl IoRefusal {
     pub fn of_columns(columns: usize, table: impl FnOnce() -> Received) -> Option<IoRefusal> {
         (columns == 0).then(|| IoRefusal::NoColumns { received: table() })
     }
+
+    /// `(sensitive, columns, table) -> refusal`: that of a write of a table of `columns`
+    /// columns, those of `sensitive` among them, `None` where none is sensitive.
+    pub fn of_sensitive(
+        sensitive: Vec<String>,
+        columns: usize,
+        table: impl FnOnce() -> Received,
+    ) -> Option<IoRefusal> {
+        (!sensitive.is_empty()).then(|| IoRefusal::ColumnsSensitive {
+            others: sensitive.len() < columns,
+            columns: sensitive,
+            received: table(),
+        })
+    }
 }
 
 impl Refusal for IoRefusal {
