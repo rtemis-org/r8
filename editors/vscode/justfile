@@ -22,8 +22,8 @@ check:
     node --test test/*.test.ts
 
 # Needs the packages that `just check` installs. With `--check`, the recipe writes nothing, and
-# fails where the kernel holds another script than the sources give.
-# Build the script of a notebook's charts for the kernel
+# fails where the shell holds another script than the sources give.
+# Build the script of a notebook's charts for the shell
 notebook *args:
     node notebook.ts {{args}}
 

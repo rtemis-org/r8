@@ -13,7 +13,7 @@ import { build } from "esbuild";
 import { type Browser, type Page, chromium, firefox, webkit } from "playwright-core";
 
 const ROOT = resolve(import.meta.dirname, "../..");
-const PACKED = readFileSync(`${ROOT}/rust/crates/rtemis-r8-shell/src/kernel/charts.js.gz`);
+const PACKED = readFileSync(`${ROOT}/rust/crates/rtemis-r8-shell/src/charts.js.gz`);
 const BROWSERS = { chromium, firefox, webkit };
 const names = (process.env.R8_BROWSERS ?? "chromium").split(",") as (keyof typeof BROWSERS)[];
 
