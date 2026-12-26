@@ -22,8 +22,8 @@ r8> cutoff = 10
 cutoff: 10
 r8> high = labs |> filter(crp > @cutoff)
 1 of 8 rows was left out because `crp` is missing in it.
-  Suggestion: keep it with the condition `crp > 10 || is_missing(crp)`;
-              leave it out without this message with the condition `crp > 10 && !is_missing(crp)`
+  Suggestion: keep it with the condition `crp > @cutoff || is_missing(crp)`;
+              leave it out without this message with the condition `crp > @cutoff && !is_missing(crp)`
 high: 4 rows, 5 columns
 r8> means = high |> summarize({mean_crp: mean(crp), n: n()}, by = "site")
 means: 3 rows, 3 columns

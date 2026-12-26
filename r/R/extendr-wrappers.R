@@ -1552,7 +1552,7 @@ r8_rule_operators <- function() .Call(wrap__r8_rule_operators)
 #' written by the core's R literals: the type and the
 #' variant of an R8 value; a factor; a date, a date-time with its `tzone`,
 #' and a civil date-time; and a logical, integer, double, or character
-#' vector with its names (`problem::r::vector_source()`). Another value is
+#' vector with its names (`problem::r::vector_shown()`). Another value is
 #' the text `deparsed`, which R's `deparse()` writes, cut; `NULL` where
 #' `deparsed` is `NULL`.
 #'

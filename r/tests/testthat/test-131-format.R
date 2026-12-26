@@ -406,7 +406,7 @@ test_that("a rule prints in the notation of rules of every host", {
   expect_identical(unclass(again)[["invariant"]], unclass(r)[["invariant"]])
 })
 
-test_that("a default prints in one exact R form in a field and in its type", {
+test_that("a default prints in one R form in a field and in its type", {
   S <- declare_in("fmt_exact", {
     new_struct(
       "S",
@@ -426,14 +426,14 @@ test_that("a default prints in one exact R form in a field and in its type", {
     '  p: date-time in UTC = as.POSIXct("2026-01-01 10:00:00", tz = "UTC")' %in%
       out
   )
-  expect_true("  v: vector of double = c(1, 0x1.3333333333334p-2)" %in% out)
+  expect_true("  v: vector of double = c(1, 0.3)" %in% out)
   expect_identical(
     format(field(type_date(), default = as.Date("2026-01-01")))[[1L]],
     '<r8 field> date = as.Date("2026-01-01")'
   )
   expect_identical(
     format(field(type_vec(type_double()), default = c(1, 0.1 + 0.2)))[[1L]],
-    "<r8 field> vector of double = c(1, 0x1.3333333333334p-2)"
+    "<r8 field> vector of double = c(1, 0.3)"
   )
   # A string in R's print form: a control in octal, a combining mark as it
   # is, and a bidirectional control as `\u`, beside which a control is `\u`
@@ -529,7 +529,7 @@ test_that("each default with an R form prints as R source that reads back", {
   # The R default of a field object and of a parameter reads back the same
   # way.
   for (x in list(
-    c(a = 1 / 3, `b c` = NA),
+    c(a = 0.1, `b c` = NA),
     NA_real_,
     c(1L, NA),
     c("a", NA),
@@ -542,6 +542,11 @@ test_that("each default with an R form prints as R source that reads back", {
     text <- default_text(x)
     expect_identical(eval(str2lang(text)), x, label = text)
   }
+  # A double that 15 digits do not give back is rounded to them.
+  expect_identical(
+    default_text(c(a = 1 / 3, `b c` = NA)),
+    "c(a = 0.333333333333333, `b c` = NA)"
+  )
 })
 
 test_that("a matrix and an array of any element print as their shape", {

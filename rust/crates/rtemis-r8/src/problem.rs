@@ -999,12 +999,18 @@ pub trait Syntax: std::fmt::Debug {
     /// dialect ([`crate::rules::text::text_in`]): `1L` in R, which R reads
     /// back as an integer, and `1` in the host-neutral syntax.
     fn integer(&self, i: i32) -> String;
-    /// The literal of the double `x` of an expression of the rule dialect,
-    /// which the host's reader of rule text reads back as the double: in the
-    /// host-neutral syntax always with a fraction or an exponent, `100.0`,
-    /// `3e9`, `1e21` ([`crate::rules::text`]); in R the text of
-    /// [`r::r_double`], `100`, which R reads back as the same double.
+    /// The double `x` of an expression of the rule dialect in a message or a
+    /// print: in the host-neutral syntax its exact digits, always with a
+    /// fraction or an exponent, `100.0`, `3e9`, `1e21`
+    /// ([`crate::rules::text`]); in R at most 15 significant digits, `100`,
+    /// `0.333333333333333` ([`r::r_double_shown`]).
     fn double(&self, x: f64) -> String;
+    /// The literal of the double `x` in the source of a declaration, which the
+    /// host's reader reads back as the double: in R the text of
+    /// [`r::r_double`].
+    fn source_double(&self, x: f64) -> String {
+        self.double(x)
+    }
     /// The literal of the string `s` of an expression of the rule dialect, in
     /// double quotes with the host's escapes: in the host-neutral syntax `\n`,
     /// `\r`, `\t`, `\\`, `\"`, `\0`, and `\u{...}`, the escapes of r8's text;
@@ -1068,19 +1074,22 @@ pub trait Syntax: std::fmt::Debug {
     /// syntax, whose message words the action alone. Each host's match over
     /// the actions is exhaustive, so that each host decides each new action.
     fn action(&self, a: &action::HostAction) -> Option<String>;
-    /// `(literal, type, named) -> text`: the literal `l` of the field type
-    /// `ty` as the host writes it in code, such as a declaration's default;
+    /// `(literal, type, named, is_source) -> text`: the literal `l` of the field
+    /// type `ty` as the host writes it in code, such as a declaration's default;
     /// `None` where the host has no literal of it, which the caller writes
     /// another way. `named` writes a value of a named type, `l` itself or one
-    /// that `l` holds. The host-neutral syntax has none until the literals of r8-lang
-    /// are decided.
+    /// that `l` holds. Where `is_source`, a double reads back as itself
+    /// ([`Syntax::source_double`]), and otherwise it is as a message writes it
+    /// ([`Syntax::double`]). The host-neutral syntax has none until the
+    /// literals of r8-lang are decided.
     fn literal(
         &self,
         l: &crate::ir::Literal,
         ty: &crate::ir::FieldType,
         named: NamedText<'_>,
+        is_source: bool,
     ) -> Option<String> {
-        let _ = (l, ty, named);
+        let _ = (l, ty, named, is_source);
         None
     }
 }
@@ -1136,6 +1145,7 @@ impl Syntax for ValuesHidden<'_> {
         function(qualified: &str) -> String;
         integer(i: i32) -> String;
         double(x: f64) -> String;
+        source_double(x: f64) -> String;
         string(s: &str) -> String;
         is_identifier(name: &str) -> bool;
         spelling(
@@ -1149,7 +1159,8 @@ impl Syntax for ValuesHidden<'_> {
         literal(
             l: &crate::ir::Literal,
             ty: &crate::ir::FieldType,
-            named: NamedText<'_>
+            named: NamedText<'_>,
+            is_source: bool
         ) -> Option<String>;
     }
 }
@@ -1921,8 +1932,8 @@ mod tests {
             );
             let none: NamedText<'_> = &|_, _| None;
             assert_eq!(
-                h.literal(&one.0, &one.1, none),
-                syntax.literal(&one.0, &one.1, none)
+                h.literal(&one.0, &one.1, none, false),
+                syntax.literal(&one.0, &one.1, none, false)
             );
         }
     }

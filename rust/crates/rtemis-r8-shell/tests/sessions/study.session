@@ -24,8 +24,8 @@ r8> cutoff = 5
 cutoff: 5
 r8> high = labs |> filter(crp > @cutoff) |> set({log_crp: log(crp)})
 1 of 8 rows was left out because `crp` is missing in it.
-  Suggestion: keep it with the condition `crp > 5 || is_missing(crp)`;
-              leave it out without this message with the condition `crp > 5 && !is_missing(crp)`
+  Suggestion: keep it with the condition `crp > @cutoff || is_missing(crp)`;
+              leave it out without this message with the condition `crp > @cutoff && !is_missing(crp)`
 high: 6 rows, 6 columns
 r8> high |> summarize({mean_crp: mean(crp), n: n()}, by = "site") |> sort(by = "mean_crp", descending = "mean_crp")
 <raven table> 3 rows × 3 columns

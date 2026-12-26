@@ -103,7 +103,7 @@ pub(crate) fn literal_text(
     };
     let ty = element.as_ref().unwrap_or(ty);
     named_text(d, ty)
-        .or_else(|| s.literal(d, ty, &named_text))
+        .or_else(|| s.literal(d, ty, &named_text, false))
         .unwrap_or_else(|| kind_and_size(d, s))
 }
 
