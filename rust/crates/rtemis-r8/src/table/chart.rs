@@ -30,6 +30,9 @@ pub use options::FIT_OPTIONS;
 pub const MOST_POINTS: u64 = 1_000_000;
 /// The most groups of a chart, each a series with its color and its entry in the legend.
 pub const MOST_GROUPS: usize = 100;
+/// The most categories of a chart of bars. The page zooms into as many, and draws no
+/// readable label for more.
+pub const MOST_CATEGORIES: usize = 1000;
 /// The milliseconds of a day.
 const DAY: f64 = 86_400_000.0;
 
@@ -41,11 +44,13 @@ pub enum ChartKind {
     Scatter,
     /// Bars of the counts of a column of numbers, by ranges of its values.
     Histogram,
+    /// Bars of a number for each category, or of the count of its rows.
+    Bars,
 }
 
 impl ChartKind {
     /// Every kind.
-    pub const ALL: [ChartKind; 2] = [ChartKind::Scatter, ChartKind::Histogram];
+    pub const ALL: [ChartKind; 3] = [ChartKind::Scatter, ChartKind::Histogram, ChartKind::Bars];
 
     /// The kind that the function `name` draws.
     pub fn of_function(name: &str) -> Option<ChartKind> {
@@ -57,6 +62,7 @@ impl ChartKind {
         match self {
             ChartKind::Scatter => "draw_scatter",
             ChartKind::Histogram => "draw_histogram",
+            ChartKind::Bars => "draw_bar",
         }
     }
 
@@ -65,14 +71,16 @@ impl ChartKind {
         match self {
             ChartKind::Scatter => "R8::draw_scatter",
             ChartKind::Histogram => "R8::draw_histogram",
+            ChartKind::Bars => "R8::draw_bar",
         }
     }
 
-    /// The name of the kind in a document and in the line of a chart.
+    /// The name of the kind in a document.
     fn name(self) -> &'static str {
         match self {
             ChartKind::Scatter => "scatter",
             ChartKind::Histogram => "histogram",
+            ChartKind::Bars => "bar",
         }
     }
 
@@ -81,6 +89,7 @@ impl ChartKind {
         match self {
             ChartKind::Scatter => ("point", "points"),
             ChartKind::Histogram => ("value", "values"),
+            ChartKind::Bars => ("bar", "bars"),
         }
     }
 
@@ -90,6 +99,7 @@ impl ChartKind {
         match self {
             ChartKind::Scatter => &options::SCATTER,
             ChartKind::Histogram => &options::HISTOGRAM,
+            ChartKind::Bars => &options::BARS,
         }
     }
 
@@ -98,6 +108,7 @@ impl ChartKind {
         match self {
             ChartKind::Scatter => 3,
             ChartKind::Histogram => 2,
+            ChartKind::Bars => 3,
         }
     }
 }
@@ -105,8 +116,8 @@ impl ChartKind {
 /// A chart of columns of a table, which [`Table::draw()`] gives. A clone shares the
 /// columns.
 ///
-/// `{}` writes one line, such as `scatter of crp by age, 1,204 points` or
-/// `histogram of crp by site, 1,204 values`.
+/// `{}` writes one line, such as `scatter of crp by age, 1,204 points`,
+/// `histogram of crp by site, 1,204 values`, or `bar chart of rows by site and sex, 6 bars`.
 ///
 /// [`Table::draw()`]: crate::table::owned::Table::draw
 #[derive(Debug, Clone)]
@@ -116,15 +127,15 @@ pub struct Chart(pub(crate) Arc<Parts>);
 #[derive(Debug)]
 pub(crate) struct Parts {
     pub kind: ChartKind,
-    /// The columns whose values the chart draws.
+    /// The columns whose values the chart draws; none where bars count rows.
     pub of: Vec<String>,
-    /// The column that they are drawn by: that of the horizontal axis of a scatter, and
-    /// that of the groups of a histogram.
-    pub by: Option<String>,
+    /// The columns that they are drawn by: that of the horizontal axis of a scatter, that
+    /// of the groups of a histogram, and those of the categories and the groups of bars.
+    pub by: Vec<String>,
     pub data: Data,
     /// The options with a value, by their names in a document.
     pub config: Vec<(&'static str, Literal)>,
-    /// How many points it draws, or how many values its bars count.
+    /// How many points or bars it draws, or how many values the bars of a histogram count.
     pub points: u64,
 }
 
@@ -168,7 +179,8 @@ pub(crate) enum Role {
 }
 
 impl Chart {
-    /// `chart -> number`: the points that it draws, or the values that its bars count.
+    /// `chart -> number`: the points or the bars that it draws, or the values that the bars
+    /// of a histogram count.
     pub fn points(&self) -> u64 {
         self.0.points
     }
@@ -296,10 +308,17 @@ impl fmt::Display for Chart {
             true => n.clone(),
             false => Neutral.name(n),
         };
-        let of: Vec<String> = chart.of.iter().map(name).collect();
-        write!(f, "{} of {}", chart.kind.name(), and_list(&of))?;
-        if let Some(by) = &chart.by {
-            write!(f, " by {}", name(by))?;
+        let names = |of: &[String]| and_list(&of.iter().map(name).collect::<Vec<_>>());
+        let kind = match chart.kind {
+            ChartKind::Bars => "bar chart",
+            kind => kind.name(),
+        };
+        match &chart.of[..] {
+            [] => write!(f, "{kind} of rows")?,
+            of => write!(f, "{kind} of {}", names(of))?,
+        }
+        if !chart.by.is_empty() {
+            write!(f, " by {}", names(&chart.by))?;
         }
         let (one, several) = chart.kind.drawn();
         write!(f, ", {}", pluralize(chart.points, one, several))

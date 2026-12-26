@@ -106,6 +106,61 @@ pub(super) static HISTOGRAM: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
     of
 });
 
+/// The parameters of `draw_bar()`, which name the data by role, so that `horizontal` turns
+/// the picture and no argument changes its meaning.
+pub(super) static BARS: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
+    let mut of = vec![
+        parameter("data", None, "The table whose columns the chart draws."),
+        column("category", "The column whose values name the bars."),
+        optional(column(
+            "value",
+            "The column of numbers that gives each bar its length, one row for each bar; if left out, a bar counts the rows of its category.",
+        )),
+        optional(column(
+            "group",
+            "A column whose values give each category several bars, each group with its color.",
+        )),
+        flag(
+            "horizontal",
+            "Whether the bars lie, with the categories from top to bottom.",
+        ),
+        flag(
+            "stack",
+            "Whether the bars of the groups stand on top of each other, and not side by side.",
+        ),
+        option(
+            "order",
+            Some(choice(&["input", "increasing", "decreasing"])),
+            "The order of the categories: `\"input\"`, the choice if left out, that of the rows, and of the counts that of `summarize()`; or `\"increasing\"` or `\"decreasing\"`, by the sum of the bars of a category.",
+        ),
+        option(
+            "bar_width",
+            Some(number(None, Some(0.0), None)),
+            "The width of a bar in pixels; by the space of the chart if left out.",
+        ),
+        palette(),
+        option(
+            "value_limits",
+            None,
+            "The lowest and the highest value of the axis of the values, such as `[0, 100]`.",
+        ),
+        option(
+            "category_label",
+            Some(text()),
+            "The label of the axis of the categories; the column's description or name if left out.",
+        ),
+        option(
+            "value_label",
+            Some(text()),
+            "The label of the axis of the values; the column's description or name, with its unit, or `Count` if left out.",
+        ),
+        option("title", Some(text()), "The title of the chart."),
+        zoom(),
+    ];
+    of.extend(legend());
+    of
+});
+
 /// The labels of the axes, that of the vertical one `y` if left out, and the title.
 fn labels(y: &str) -> [ParamDef; 3] {
     let ylab = format!("The label of the vertical axis; {y} if left out.");

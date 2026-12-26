@@ -956,6 +956,7 @@ pub static SHELL_ENTRIES: &[Entry] = &[
     record("chart_option", Argument, Severity::Error),
     record("chart_points", Argument, Severity::Error),
     record("chart_points_missing", MISSING_VALUES, Severity::Info),
+    record("chart_rows", Argument, Severity::Error),
     record("condition_impossible", Syntax, Severity::Warning),
     record("function_unknown", Syntax, Severity::Error),
     record("item_repeated", Syntax, Severity::Warning),

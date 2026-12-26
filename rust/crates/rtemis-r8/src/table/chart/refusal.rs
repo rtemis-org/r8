@@ -1,6 +1,6 @@
 //! What a chart refuses, and what it says of the points that it leaves out.
 
-use super::{ChartKind, MOST_GROUPS, MOST_POINTS};
+use super::{ChartKind, MOST_POINTS};
 use crate::diagnostic::{
     Diagnostic, MISSING_VALUES, Object, PairKind, Received, Refusal, Severity, Suggestion,
 };
@@ -32,7 +32,20 @@ pub(crate) enum Why {
     /// The column named holds a number below zero.
     Negative { column: String },
     /// The column named has more distinct values than a chart has groups.
-    Groups { column: String, is_number: bool },
+    Groups {
+        column: String,
+        is_number: bool,
+        most: usize,
+    },
+    /// Several rows have the same category and group, so that one bar has several values.
+    Rows {
+        /// The rows of the first such bar.
+        rows: u64,
+        /// The columns of the categories and the groups, each with its text in those rows.
+        by: Vec<(String, String)>,
+        /// The column of the values.
+        value: String,
+    },
     /// Another argument that the call gives excludes this one.
     Excluded { by: Excluded },
     /// The limits of an axis are not two values of the axis, the lower first.
@@ -86,10 +99,27 @@ impl Why {
                 "a column of numbers from 0 up".to_string(),
                 format!("{}, which holds a negative number", s.name(column)),
             ),
-            Why::Groups { column, .. } => (
-                format!("a column of at most {MOST_GROUPS} distinct values"),
+            Why::Groups { column, most, .. } => (
+                format!(
+                    "a column of at most {} distinct values",
+                    group_digits(*most as u64)
+                ),
                 format!("{}, which has more", s.name(column)),
             ),
+            Why::Rows { rows, by, .. } => {
+                let of = |(column, text): &(String, String)| {
+                    format!("{} is {}", s.name(column), s.string(text))
+                };
+                let of: Vec<String> = by.iter().map(of).collect();
+                (
+                    "a table with one row for each bar".to_string(),
+                    format!(
+                        "{} where {}",
+                        pluralize(*rows, "row", "rows"),
+                        and_list(&of)
+                    ),
+                )
+            }
             Why::Excluded { by } => (
                 match by {
                     Excluded::Group => "left out where `group` is given",
@@ -140,6 +170,7 @@ impl Refusal for ChartRefusal {
             Why::Kind { .. } => "chart_column_type",
             Why::Negative { .. } | Why::Limits { .. } => "chart_option",
             Why::Groups { .. } => "chart_groups",
+            Why::Rows { .. } => "chart_rows",
             Why::Excluded { .. } => "chart_arguments",
             Why::Points { .. } => "chart_points",
             Why::NoPoints { .. } => "chart_no_points",
@@ -201,7 +232,29 @@ impl Refusal for ChartRefusal {
             Why::Kind { .. } | Why::Negative { .. } => return Vec::new(),
             Why::Groups {
                 is_number: true, ..
-            } => "write `color` in place of `group` for a column of many numbers",
+            } if self.argument == "category" => {
+                "write `draw_histogram()` for the counts of a column of many numbers"
+            }
+            Why::Groups { .. } if self.argument == "category" => {
+                "keep the rows of fewer categories with `filter()` before the chart"
+            }
+            // The mean of the values of each bar, as the most frequent chart draws it.
+            Why::Rows { by, value, .. } => {
+                let names: Vec<String> = by.iter().map(|(column, _)| s.string(column)).collect();
+                let by = match &names[..] {
+                    [one] => one.clone(),
+                    some => format!("[{}]", some.join(", ")),
+                };
+                let value = s.name(value).replace('`', "");
+                return vec![Suggestion::words(format!(
+                    "calculate one value for each bar first, such as `summarize({{{value}: mean({value})}}, by = {by})`"
+                ))];
+            }
+            Why::Groups {
+                is_number: true, ..
+            } if self.kind == ChartKind::Scatter => {
+                "write `color` in place of `group` for a column of many numbers"
+            }
             Why::Groups { .. } => "keep the rows of fewer groups with `filter()` before the chart",
             Why::Excluded { by } => match by {
                 Excluded::Group => "leave out `color` or `group`, since both color the points",
@@ -249,7 +302,7 @@ impl PointsMissing {
         let (one, several) = match self.kind {
             ChartKind::Scatter => ("point", "points"),
             // "Of 8 values, whose value" would give one word two meanings.
-            ChartKind::Histogram => ("row", "rows"),
+            ChartKind::Histogram | ChartKind::Bars => ("row", "rows"),
         };
         let headline = format!(
             "The chart leaves out {} of {}, whose value of {} is {}.",
