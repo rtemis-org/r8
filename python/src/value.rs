@@ -302,9 +302,12 @@ pub fn report(py: Python<'_>, name: &QualifiedName, changes: Vec<Change>) -> PyR
     Ok(())
 }
 
+/// The classes by the name and the hash of the declaration of each.
+type Classes = HashMap<(QualifiedName, Digest), Py<PyType>>;
+
 /// The class of each declaration, by which a value read becomes an object. A class
 /// lives as long as the process, since a value of it can be held by the core alone.
-static CLASSES: Mutex<Option<HashMap<(QualifiedName, Digest), Py<PyType>>>> = Mutex::new(None);
+static CLASSES: Mutex<Option<Classes>> = Mutex::new(None);
 
 /// Makes `class` the class of the values of its declaration.
 #[pyfunction]
