@@ -1,18 +1,28 @@
 //! The arguments of Emscripten's linker for the module, which `src/main.rs` exports.
 
+/// The names of the C functions that `source` defines, as the linker writes them, so that the
+/// module exports each of them.
+fn exported(source: &str) -> Vec<String> {
+    let defined = source.split("extern \"C\" fn ").skip(1);
+    let names = defined.filter_map(|after| after.split('(').next());
+    names.map(|name| format!("_{name}")).collect()
+}
+
 fn main() {
     println!("cargo::rerun-if-changed=src/imports.js");
+    println!("cargo::rerun-if-changed=src/main.rs");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("emscripten") {
         return;
     }
     let imports = format!("--js-library={}/src/imports.js", env!("CARGO_MANIFEST_DIR"));
-    let exported = "-sEXPORTED_FUNCTIONS=_main,_malloc,_free,_r8_run,_r8_page,_r8_release,\
-                    _r8_help,_r8_complete,_r8_call_help,_r8_is_complete,_r8_values,_r8_columns,_r8_remove,_r8_levels,\
-                    _r8_describe,_r8_restarted,_r8_open,_r8_table,_r8_table_columns,_r8_filter,\
-                    _r8_summarize,_r8_arrays";
+    let source = include_str!("src/main.rs");
+    let exported = format!(
+        "-sEXPORTED_FUNCTIONS=_main,_malloc,_free,{}",
+        exported(source).join(",")
+    );
     for argument in [
         &imports,
-        exported,
+        &exported,
         "-sEXPORTED_RUNTIME_METHODS=FS,lengthBytesUTF8,stringToNewUTF8",
         "-sMODULARIZE",
         "-sEXPORT_ES6",

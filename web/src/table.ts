@@ -44,7 +44,7 @@ type Part = { first: number; count: number };
 export type Asks = {
   columns(table: Table, part: Part): Promise<{ count: number; columns: SummaryColumn[] }>;
   page(table: Table, rows: Part, columns: Part): Promise<TableDocument>;
-  make(name: "filter" | "summarize", asked: unknown, table: Table): Promise<Table>;
+  make(name: "filter" | "sort" | "set" | "summarize", asked: unknown, table: Table): Promise<Table>;
   arrays(names: string[], table: Table): Promise<ColumnArray[]>;
   release(table: Table): Promise<void>;
 };
@@ -93,6 +93,35 @@ export class Table {
   }
 
   /**
+   * The rows in the order of the columns `by`, the first foremost, ascending, and descending in
+   * those that `descending` names. Rows of equal keys keep their order, and missing cells are
+   * last in both directions.
+   *
+   * The result holds the positions of the rows, 4 bytes for each, and shares every column. Its
+   * `page()` reads the cells of the page alone, and its `arrays()` copies each column asked for
+   * twice, into the new order and to the page, where that of an unsorted table copies it once.
+   */
+  sort(by: string[], { descending = [] }: { descending?: string[] } = {}): Promise<Table> {
+    return this.#asks.make("sort", { by, descending }, this);
+  }
+
+  /**
+   * The table with each column of `columns` replaced or added, by its name:
+   * `{ ratio: { "/": [{ val: ["crp"] }, { val: ["albumin"] }] } }`. An aggregate in an
+   * expression is over the row's group by the columns `by`, or over the table without them.
+   *
+   * The result shares the other columns. That of a filtered or a sorted table copies them.
+   */
+  async set(
+    columns: Record<string, Expression>,
+    { by = [] }: { by?: string[] } = {},
+  ): Promise<Table> {
+    const entries = Object.entries(columns);
+    for (const [name, expression] of entries) checkFinite(expression, `column \`${name}\` of \`set()\``);
+    return this.#asks.make("set", { columns: entries, by }, this);
+  }
+
+  /**
    * A row for each group of the rows by the columns `by`, or one row without them, and a column
    * for each of `aggregates`, by its name: `{ crp_mean: { mean: [{ val: ["crp"] }] } }`. An
    * expression over an `each()` gives a column for each that it selects.
@@ -103,7 +132,7 @@ export class Table {
   ): Promise<Table> {
     const entries = Object.entries(aggregates);
     for (const [name, expression] of entries) checkFinite(expression, `column \`${name}\` of \`summarize()\``);
-    return this.#asks.make("summarize", { aggregates: entries, by }, this);
+    return this.#asks.make("summarize", { columns: entries, by }, this);
   }
 
   /** The cells of the columns `names`, in their order. A sensitive column is refused. */

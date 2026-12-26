@@ -277,6 +277,30 @@ mod exports {
         with(|h, send| send(h.filter(&asked, table)));
     }
 
+    /// Keeps the rows of the table `table` in the order of columns, and sends their number.
+    ///
+    /// # Safety
+    ///
+    /// `asked` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_sort(asked: *const u8, length: usize, table: usize) {
+        // SAFETY: the caller states it.
+        let asked = unsafe { read(asked, length) };
+        with(|h, send| send(h.sort(&asked, table)));
+    }
+
+    /// Keeps the table `table` with columns computed from expressions, and sends its number.
+    ///
+    /// # Safety
+    ///
+    /// `asked` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_set(asked: *const u8, length: usize, table: usize) {
+        // SAFETY: the caller states it.
+        let asked = unsafe { read(asked, length) };
+        with(|h, send| send(h.set(&asked, table)));
+    }
+
     /// Keeps the summary of the table `table`, and sends its number.
     ///
     /// # Safety

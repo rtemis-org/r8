@@ -177,6 +177,10 @@ for (const name of names) {
           const high = await labs.filter({ ">": [crp, 2] });
           const one = await high.filter({ in: [{ val: ["site"] }, ["O'Neil"]] });
           const bySite = await high.summarize({ mean: { mean: [crp] } }, { by: ["site"] });
+          const sorted = await labs.sort(["mean crp"], { descending: ["mean crp"] });
+          const [order] = await sorted.arrays(["id"]);
+          const doubled = await sorted.set({ twice: { "*": [crp, 2] } });
+          const [twice] = await doubled.arrays(["twice"]);
           const refused = await labs.filter({ ">": [{ val: ["crp"] }, 2] }).then(
             () => null,
             (e) => ({ name: e.name, text: e.message, code: e.document.code }),
@@ -190,6 +194,8 @@ for (const name of names) {
           return {
             sizes: [labs, high, one, bySite, named].map((t) => [t.rows, t.columnCount]),
             told: high.messages.length,
+            order: order?.kind === "character" && new TextDecoder().decode(order.values),
+            twice: twice?.kind === "double" && [...twice.values].slice(0, 3),
             page: (await one.page({ first: 0, count: 9 }, { first: 0, count: 1 })).page[0]?.cells,
             columns: (await high.columns(1, 1))[0],
             refused,
@@ -208,6 +214,8 @@ for (const name of names) {
           [4, 3],
         ]);
         assert.equal(got.told, 1);
+        assert.equal(got.order, "dcab");
+        assert.deepEqual(got.twice, [18, 6.5, 3]);
         assert.deepEqual(got.page, ["c"]);
         assert.deepEqual([got.columns?.name, got.columns?.is_sensitive], ["mean crp", false]);
         assert.equal(got.refused?.name, "R8Error");
