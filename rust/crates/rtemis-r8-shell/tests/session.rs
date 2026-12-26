@@ -466,7 +466,13 @@ fn a_text_is_read_whole_before_it_runs() {
 fn each_code_of_the_shell_is_reached() {
     for e in SHELL_ENTRIES {
         let reached = REFUSED.iter().any(|(_, code, ..)| *code == e.code);
-        assert!(reached || e.code == "value_bound", "{}", e.code);
+        // The tests of the warnings are beside them.
+        let is_warning = e.severity == Severity::Warning;
+        assert!(
+            reached || is_warning || e.code == "value_bound",
+            "{}",
+            e.code
+        );
         assert!(of_code(e.code).is_some());
     }
 }

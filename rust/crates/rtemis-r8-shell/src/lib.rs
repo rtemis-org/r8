@@ -26,6 +26,7 @@ mod habits;
 mod help;
 mod highlight;
 mod known;
+mod lint;
 mod log;
 mod methods;
 mod output;

@@ -780,3 +780,17 @@ fn a_document_is_formatted_whole_or_at_a_selection() {
     assert_eq!(at("one", "ne").as_deref(), Some(text));
     assert_eq!(at("x", "a="), None);
 }
+
+/// A warning stands beside its place in its own color, with its correction.
+#[test]
+fn a_mistake_that_runs_is_a_warning() {
+    let text = "crp = 5\nlabs = read(\"a.r8d\")\nlabs |> filter(crp > crp)\n";
+    let d = Document::new(text.into(), 1, Session::following());
+    let shown: Vec<_> = d.failures().map(|f| diagnostic(&d, f)).collect();
+    let [shown] = &shown[..] else {
+        panic!("{shown:?}");
+    };
+    assert_eq!(shown.severity, Some(DiagnosticSeverity::Warning));
+    let new = fixed(text, "crp > crp").expect("a fix");
+    assert!(new.ends_with("labs |> filter(crp > @crp)\n"), "{new}");
+}

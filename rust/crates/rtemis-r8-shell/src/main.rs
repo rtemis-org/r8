@@ -1,12 +1,13 @@
 //! The binary `r8`: a prompt, a file, or the standard input, each run by one
-//! [`Session`]; the language server, `r8 lsp`; or the formatter, `r8 format`.
+//! [`Session`]; the language server, `r8 lsp`; or `r8 format` and
+//! `r8 lint`, which run no script.
 
 mod banner;
 mod channel;
-mod format;
 mod interrupt;
 mod menu;
 mod prompt;
+mod scripts;
 mod server;
 mod system;
 
@@ -27,6 +28,7 @@ use crate::interrupt::{Ended, guarded, listen};
 const USAGE: &str = "\
 Usage: r8 [OPTION] [FILE]
        r8 format [--check] FILE...
+       r8 lint FILE...
        r8 lsp
 
 Runs the statements of FILE. Without FILE, r8 starts a prompt, or runs the
@@ -37,6 +39,10 @@ that an editor starts; a file of that name is written `./lsp`.
 `r8 format` lays out each FILE in r8's one style, in place, and changes no
 value, name, or comment. With `--check` it writes nothing and says which files
 would change; a program that runs it reads the exit code 1 where one would.
+
+`r8 lint` looks for mistakes in each FILE and runs none of it. It prints errors,
+such as a name that has no value, and warnings for code that runs and is a
+mistake, such as `age > age`. It ends with exit code 1 where it finds one.
 
 At the prompt:
   :help      explains the functions, and `:help filter` one of them
@@ -170,10 +176,15 @@ fn main() -> ExitCode {
                 }
             };
         }
-        [a, files @ ..] if a == "format" && format::is_use(files) => {
-            return ExitCode::from(format::run(files));
+        [a, files @ ..] if a == "format" && scripts::is_format(files) => {
+            return ExitCode::from(scripts::format(files));
         }
-        [file] if file != "format" && !file.to_string_lossy().starts_with('-') => {
+        [a, files @ ..] if a == "lint" && scripts::are_files(files) => {
+            return ExitCode::from(scripts::lint(files));
+        }
+        [file]
+            if file != "format" && file != "lint" && !file.to_string_lossy().starts_with('-') =>
+        {
             std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.to_string_lossy()))
         }
         _ => {

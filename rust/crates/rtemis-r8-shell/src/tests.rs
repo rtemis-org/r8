@@ -67,10 +67,11 @@ fn replayed(text: &str, session: &mut Session, followed: &mut (usize, usize)) ->
         let mut printed = Transcript::default();
         let ran = session.run(&typed, &mut printed);
         let statements = rtemis_r8_lang::statements(&typed);
-        if let Some(f) = statements
-            .iter()
-            .find_map(|s| follow.follow(s, &typed).failure)
-        {
+        let of = statements.iter().map(|s| follow.follow(s, &typed));
+        let of: Vec<_> = of.collect();
+        // No session holds a mistake that runs.
+        assert!(of.iter().all(|f| f.warnings.is_empty()), "{typed}");
+        if let Some(f) = of.into_iter().find_map(|f| f.failure) {
             let Err(run) = &ran else {
                 panic!("{typed}\n{}", f.error.headline);
             };
@@ -318,11 +319,14 @@ fn a_replay_replaces_the_output_alone() {
 }
 
 /// The examples of the help, and the script of the extension's page, are laid out in
-/// r8's one style.
+/// r8's one style, and the examples have no warning.
 #[test]
 fn the_examples_are_formatted() {
     for example in examples() {
         assert_eq!(format(example), Ok(format!("{example}\n")));
+        let s = &rtemis_r8_lang::statements(example)[0];
+        let warnings = Session::following().follow(s, example).warnings;
+        assert!(warnings.is_empty(), "{example}");
     }
     let page = include_str!("../../../../editors/vscode/README.md");
     let mut scripts = page.split("```\n").filter(|t| t.starts_with("# %%"));
