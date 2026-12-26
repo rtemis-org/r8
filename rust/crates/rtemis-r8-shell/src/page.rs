@@ -68,9 +68,18 @@ fn escaped(text: &str) -> String {
 /// `text` as a string of a script. Without `<` it neither ends the script's element nor
 /// starts a comment.
 fn script_string(text: &str) -> String {
-    serde_json::Value::from(text)
-        .to_string()
-        .replace('<', "\\u003c")
+    let mut out = String::with_capacity(text.len() + text.len() / 8 + 2);
+    out.push('"');
+    for c in text.chars() {
+        match c {
+            '"' | '\\' => out.extend(['\\', c]),
+            '<' | '\0'..' ' => {
+                let _ = write!(out, "\\u{:04x}", u32::from(c));
+            }
+            c => out.push(c),
+        }
+    }
+    out + "\""
 }
 
 fn base64(bytes: &[u8]) -> String {
@@ -113,7 +122,7 @@ mod tests {
 
     #[test]
     fn no_text_of_a_chart_ends_its_element() {
-        let document = r#"{"a":"</script><!--<b> \" \\ é"}"#;
+        let document = "{\"a\":\"</script><!--<b> \\\" \\\\ é\u{2028}\"}\n\t";
         let element = chart_element("a\"b", document, "a < b & c", false);
         assert_eq!(element.matches("</script").count(), 1);
         assert!(
