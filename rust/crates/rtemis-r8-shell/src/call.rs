@@ -358,8 +358,11 @@ impl Session {
         run: &mut Run<'_>,
     ) -> Result<(Value, Vec<Diagnostic>), Refusal> {
         let arguments = self.arguments(c, piped, run)?;
+        let mut given = arguments.given.iter();
+        let is_unknown = given.any(|(_, g, _)| matches!(g, Given::Value(Value::Unknown)));
         if let Some(Given::Value(x)) = arguments.get("x") {
             let value = match c.name().name() {
+                "type_of" | "inspect" if is_unknown => Some(Value::Unknown),
                 "type_of" => Some(Value::Type(type_of(x))),
                 "inspect" => {
                     let head = arguments.integer("head").unwrap_or_default();
@@ -373,7 +376,7 @@ impl Session {
         }
         for (name, given, at) in &arguments.given {
             if let Given::Value(v) = given
-                && !matches!(v, Value::Table(_))
+                && !matches!(v, Value::Table(_) | Value::Unknown)
             {
                 return Err(refuse::not_a_table(
                     name,
@@ -384,6 +387,11 @@ impl Session {
                         .find(|n| matches!(self.get(n), Some(Value::Table(_)))),
                 ));
             }
+        }
+        // A text that is followed reads and writes no file.
+        let is_of_file = || arguments.string("file").is_some();
+        if is_unknown || self.follows && is_of_file() {
+            return Ok((Value::Unknown, Vec::new()));
         }
         let at = c.name().span();
         let Some(made) = tables::run(c.name().name(), &arguments) else {
@@ -695,11 +703,13 @@ impl Session {
                 None => name.to_string(),
             };
             let at = c.namespace().map_or(c.name().span(), |n| n.span());
-            return Err(refuse::unknown_function(
+            let refused = refuse::unknown_function(
                 &written,
                 join(at, c.name().span()),
                 self.instead(c, piped.is_some(), run),
-            ));
+            );
+            let near = nearest(&written, FUNCTIONS).filter(|f| is_one_edit(&written, f));
+            return Err(refused.renamed(near.map(str::to_string)));
         };
         let declarations = &*self.declarations;
         let qualified = QualifiedName::parse(&format!("R8::{function}")).expect("a name");
@@ -807,16 +817,16 @@ impl Session {
             refuse::argument(name, at, expected, example)
         };
         let expression = |v: &Written, place| match v.kind() {
-            ValueKind::Expression(e) => Some(from_parsed(e, place, self)),
+            ValueKind::Expression(e) => Some(self.logic(e, place)),
             ValueKind::Call(c) => Some(match c.expression() {
                 // The call of a typed function on columns.
-                Some(e) => from_parsed(e, place, self),
+                Some(e) => self.logic(e, place),
                 // The reader of expressions words the refusal of any other
                 // function, at its place in the text.
                 None => {
                     let (start, end) = (v.span().start as usize, v.span().end as usize);
                     let alone = format!("{}{}", " ".repeat(start), &run.text[start..end]);
-                    parse(&alone, place, self)
+                    parse(&alone, place, self).map_err(Refusal::from)
                 }
             }),
             _ => None,
@@ -852,7 +862,7 @@ impl Session {
                     return Err(refuse::piped_column(name, at, &v.call_form(run.text)));
                 }
                 let read = match v.kind() {
-                    ValueKind::Rule(e) => Some(from_parsed(e, ExprPlace::Filter, self)),
+                    ValueKind::Rule(e) => Some(self.logic(e, ExprPlace::Filter)),
                     _ => expression(v, ExprPlace::Filter),
                 };
                 return Ok(Given::Condition(read.ok_or_else(form)??));
@@ -917,6 +927,7 @@ impl Session {
                         }
                         _ => match self.value(e.value(), run) {
                             Ok(Value::Constant(text @ Logic::String(_))) => text,
+                            Err(Refusal::NotKnown) => return Err(Refusal::NotKnown),
                             // `unit = {crp: mg/L}`, a text without its quotes.
                             Err(_) if is_bare(e.value()) => {
                                 return Err(self.bare_text(name, at, e.value(), run.text));
@@ -933,7 +944,9 @@ impl Session {
                 // `read_table(labs.csv)`, and a name whose value is no string.
                 match self.value(v, run) {
                     Ok(value @ Value::Constant(Logic::String(_))) => value,
-                    Err(why) if !is_bare(v) => return Err(why),
+                    Err(why) if !is_bare(v) || matches!(why, Refusal::NotKnown) => {
+                        return Err(why);
+                    }
                     _ => {
                         let text = &run.text[at.start as usize..at.end as usize];
                         let example = match function {
@@ -954,6 +967,7 @@ impl Session {
                     (None, _) => self.strings(name, v, at, *columns, before, run)?,
                 }
             }
+            (Takes::Table | Takes::Value, Source::Written(v)) => self.any_value(v, run)?,
             (_, Source::Written(v)) => self.value(v, run)?,
             (_, Source::Piped(v)) => v,
         };

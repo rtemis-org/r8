@@ -20,6 +20,7 @@ mod call;
 mod complete;
 pub mod editing;
 mod files;
+mod follow;
 mod habits;
 mod help;
 mod highlight;
@@ -37,6 +38,8 @@ mod tests;
 mod value;
 
 pub use complete::Completion;
+pub use follow::CallHelp;
+pub use help::FunctionHelp;
 pub use highlight::{Highlight, highlight_tokens};
 pub use log::{Entry, Log};
 pub use output::{Output, Sink, Transcript, message_text};

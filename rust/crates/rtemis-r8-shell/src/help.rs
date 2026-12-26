@@ -209,8 +209,8 @@ impl Session {
         if topic.is_empty() {
             return Ok(overview());
         }
-        if let Some(about) = HELP.iter().find(|a| a.name == topic) {
-            return Ok(self.of_function(about));
+        if let Some(help) = self.function_help(topic) {
+            return Ok(help.text());
         }
         let near = match habit(topic) {
             Some(Habit::Function { name, .. }) => vec![name],
@@ -229,53 +229,105 @@ impl Session {
         ))
     }
 
-    fn of_function(&self, about: &About) -> Text {
-        let q = QualifiedName::parse(&format!("R8::{}", about.name)).expect("a name");
-        let (params, positional, _) = self.declared(&q).expect("a declaration");
-        let read: Vec<_> = params
-            .iter()
-            .enumerate()
-            .filter(|(_, p)| {
-                files::is_carried(about.name, p) && !matches!(Takes::of(p), Takes::Unread)
-            })
-            .collect();
-        let widths = read.iter().map(|(_, p)| p.name().len());
+    /// The parameters of `function` that the shell reads; `None` for no function of it.
+    pub(crate) fn arguments_read<'a>(
+        &'a self,
+        function: &'a str,
+    ) -> Option<impl Iterator<Item = &'a ParamDef>> {
+        let q = QualifiedName::parse(&format!("R8::{function}")).ok()?;
+        let (params, ..) = self.declared(&q)?;
+        Some(params.iter().filter(move |p| is_read(function, p)))
+    }
+
+    /// `function -> help`: what the function of the shell does, its examples, and its
+    /// arguments, for a program that lays them out; `None` for no function of it.
+    pub fn function_help(&self, function: &str) -> Option<FunctionHelp> {
+        let about = HELP.iter().find(|a| a.name == function)?;
+        let q = QualifiedName::parse(&format!("R8::{function}")).ok()?;
+        let (params, positional, _) = self.declared(&q)?;
+        let (first, rest) = params.split_at(positional.unwrap_or(params.len()));
+        let read = |params: &[ParamDef]| {
+            let read = params.iter().filter(|p| is_read(function, p));
+            read.map(|p| (p.name().to_string(), takes(function, p)))
+                .collect()
+        };
+        Some(FunctionHelp {
+            function: about.name,
+            about: about.does,
+            examples: &about.examples,
+            more: about.more,
+            by_position: read(first),
+            by_name: read(rest),
+        })
+    }
+}
+
+/// The help of a function of the shell, in its parts. A text holds code between
+/// backticks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct FunctionHelp {
+    /// The name of the function.
+    pub function: &'static str,
+    /// What the function does, after its name: "keeps the rows where a condition is
+    /// true".
+    pub about: &'static str,
+    /// Calls of the function, each a statement.
+    pub examples: &'static [&'static str],
+    /// Another form of the call: a sentence on it, and its calls.
+    pub more: Option<(&'static str, &'static [&'static str])>,
+    /// The arguments that a call gives by position or by name: the name of each, and
+    /// what it takes.
+    pub by_position: Vec<(String, String)>,
+    /// The arguments that a call gives by name alone.
+    pub by_name: Vec<(String, String)>,
+}
+
+impl FunctionHelp {
+    /// The heading of each group of arguments that has one, and the group.
+    pub fn arguments(&self) -> impl Iterator<Item = (&'static str, &[(String, String)])> {
+        let groups = [
+            ("Arguments, by position or by name:", &self.by_position[..]),
+            ("Arguments, by name alone:", &self.by_name),
+        ];
+        groups.into_iter().filter(|(_, of)| !of.is_empty())
+    }
+
+    /// The help as the prompt prints it.
+    fn text(&self) -> Text {
+        let arguments = self.by_position.iter().chain(&self.by_name);
+        let widths = arguments.map(|(name, _)| name.len());
         let widest = widths.filter(|w| *w <= NAME_WIDTH).max().unwrap_or(0);
         let mut out = Page::default();
         out.line(vec![
-            Span::new(about.name, Role::Strong),
-            Span::new(format!(" {}.", about.does), Role::Plain),
+            Span::new(self.function, Role::Strong),
+            Span::new(format!(" {}.", self.about), Role::Plain),
         ]);
         out.plain("");
-        for e in about.examples {
+        for e in self.examples {
             out.plain(&format!("  {e}"));
         }
-        if let Some((does, calls)) = about.more {
+        if let Some((does, calls)) = self.more {
             out.plain("");
             out.plain(does);
             for e in calls {
                 out.plain(&format!("  {e}"));
             }
         }
-        let by_position = |i: &usize| *i < positional.unwrap_or(params.len());
-        for (heading, wanted) in [
-            ("Arguments, by position or by name:", true),
-            ("Arguments, by name alone:", false),
-        ] {
-            let mut of = read
-                .iter()
-                .filter(|(i, _)| by_position(i) == wanted)
-                .peekable();
-            if of.peek().is_some() {
-                out.plain("");
-                out.heading(heading);
-            }
-            for (_, p) in of {
-                out.entry(p.name(), widest, &takes(about.name, p));
+        for (heading, of) in self.arguments() {
+            out.plain("");
+            out.heading(heading);
+            for (name, takes) in of {
+                out.entry(name, widest, takes);
             }
         }
         out.0
     }
+}
+
+/// Whether the shell reads the parameter `p` of `function`.
+fn is_read(function: &str, p: &ParamDef) -> bool {
+    files::is_carried(function, p) && !matches!(Takes::of(p), Takes::Unread)
 }
 
 /// What the parameter `p` takes, and what stands for it where a call leaves it

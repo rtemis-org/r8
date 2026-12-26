@@ -11,22 +11,25 @@ mod fixes;
 mod outline;
 #[cfg(test)]
 mod tests;
+mod writing;
 
 use std::collections::HashMap;
 use std::io::{self, IsTerminal};
 
 use gen_lsp_types::{
-    CodeActionKind, CodeActionOptions, CodeActionParams, CodeActionRequest, Diagnostic,
-    DiagnosticSeverity, DidChangeTextDocumentNotification, DidChangeTextDocumentParams,
+    CodeActionKind, CodeActionOptions, CodeActionParams, CodeActionRequest, CompletionOptions,
+    CompletionParams, CompletionRequest, Diagnostic, DiagnosticSeverity,
+    DidChangeTextDocumentNotification, DidChangeTextDocumentParams,
     DidCloseTextDocumentNotification, DidCloseTextDocumentParams, DidOpenTextDocumentNotification,
-    DidOpenTextDocumentParams, DocumentSymbolParams, DocumentSymbolRequest, InitializeResult,
-    Notification as _, PublishDiagnosticsNotification, PublishDiagnosticsParams, Request as _,
-    SelectionRangeParams, SelectionRangeRequest, SemanticTokens, SemanticTokensOptions,
-    SemanticTokensParams, SemanticTokensRequest, ServerCapabilities, ServerInfo,
-    TextDocumentContentChangeEvent as Change, TextDocumentIdentifier, TextDocumentSyncKind, Uri,
+    DidOpenTextDocumentParams, DocumentSymbolParams, DocumentSymbolRequest, HoverParams,
+    HoverRequest, InitializeParams, InitializeResult, Notification as _,
+    PublishDiagnosticsNotification, PublishDiagnosticsParams, Request as _, SelectionRangeParams,
+    SelectionRangeRequest, SemanticTokens, SemanticTokensOptions, SemanticTokensParams,
+    SemanticTokensRequest, ServerCapabilities, ServerInfo, SignatureHelpOptions,
+    SignatureHelpParams, SignatureHelpRequest, TextDocumentContentChangeEvent as Change,
+    TextDocumentIdentifier, TextDocumentSyncKind, Uri,
 };
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, RequestId, Response};
-use rtemis_r8::name::is_identifier;
 use rtemis_r8_shell::{Failure, Session, message_text};
 
 use self::document::Document;
@@ -56,8 +59,10 @@ pub fn serve() -> Result<bool, String> {
 struct Server {
     connection: Connection,
     documents: HashMap<Uri, Document>,
-    /// The session in which a text is read. No statement runs in it.
+    /// The session that follows each text, without values. No statement runs in it.
     session: Session,
+    /// Whether the editor takes a completion that states where the cursor goes.
+    takes_snippets: bool,
 }
 
 impl Server {
@@ -65,7 +70,8 @@ impl Server {
         Server {
             connection,
             documents: HashMap::new(),
-            session: Session::new(),
+            session: Session::following(),
+            takes_snippets: false,
         }
     }
 
@@ -77,6 +83,7 @@ impl Server {
             match message {
                 Message::Request(r) if r.method == "initialize" => {
                     is_ready = true;
+                    self.takes_snippets = takes_snippets(&r);
                     self.send(Response::new_ok(r.id, initialized()));
                 }
                 Message::Request(r) if !is_ready => {
@@ -111,6 +118,9 @@ impl Server {
         const COLORS: &str = SemanticTokensRequest::METHOD.as_str();
         const OUTLINE: &str = DocumentSymbolRequest::METHOD.as_str();
         const AROUND: &str = SelectionRangeRequest::METHOD.as_str();
+        const COMPLETIONS: &str = CompletionRequest::METHOD.as_str();
+        const HOVER: &str = HoverRequest::METHOD.as_str();
+        const CALL: &str = SignatureHelpRequest::METHOD.as_str();
         const FIXES: &str = CodeActionRequest::METHOD.as_str();
         let id = r.id.clone();
         let open = |d: TextDocumentIdentifier| self.documents.get(&d.uri);
@@ -133,6 +143,24 @@ impl Server {
                     places.map(|at| outline::around(d, *at)).collect()
                 };
                 Response::new_ok(id, open(p.text_document).map(around))
+            }),
+            COMPLETIONS => r
+                .extract(COMPLETIONS)
+                .map(|(id, p): (_, CompletionParams)| {
+                    let p = p.text_document_position_params;
+                    let found = open(p.text_document)
+                        .map(|d| writing::completions(d, p.position, self.takes_snippets));
+                    Response::new_ok(id, found)
+                }),
+            HOVER => r.extract(HOVER).map(|(id, p): (_, HoverParams)| {
+                let p = p.text_document_position_params;
+                let help = open(p.text_document).and_then(|d| writing::hover(d, p.position));
+                Response::new_ok(id, help)
+            }),
+            CALL => r.extract(CALL).map(|(id, p): (_, SignatureHelpParams)| {
+                let p = p.text_document_position_params;
+                let help = open(p.text_document).and_then(|d| writing::call_help(d, p.position));
+                Response::new_ok(id, help)
             }),
             FIXES => r.extract(FIXES).map(|(id, p): (_, CodeActionParams)| {
                 let uri = &p.text_document.uri;
@@ -198,33 +226,12 @@ impl Server {
         self.send(Notification::new(method, params));
     }
 
-    /// The error of each statement that r8 does not read, with its places in the
-    /// document. A statement can use the names that those before it bind, refused ones
-    /// among them.
+    /// The error of each statement of `document`, as far as the document tells: it is
+    /// that of a run of its file, which holds no name of the prompt.
     fn failures<'a>(&'a self, document: &'a Document) -> impl Iterator<Item = Failure> + 'a {
         let mut session = self.session.clone();
-        // A session looks through its names at each, so it takes them at an error alone.
-        let mut bound = Vec::new();
-        document.statements().iter().filter_map(move |s| {
-            let start = s.span().start;
-            let own = document.part(s.span());
-            let failure = s.error().map(|e| {
-                bound.drain(..).for_each(|n| session.bind_unknown(n));
-                session.syntax_failure(e, own)
-            });
-            if let Some((name, value)) = own.split_once('=')
-                && is_identifier(name.trim())
-                && !value.starts_with('=')
-            {
-                bound.push(name.trim());
-            }
-            let mut failure = failure?;
-            let corrects = failure.correction.as_mut().map(|c| &mut c.at);
-            for at in [Some(&mut failure.at), corrects].into_iter().flatten() {
-                (at.start, at.end) = (start + at.start, start + at.end);
-            }
-            Some(failure)
-        })
+        let statements = document.statements().iter();
+        statements.filter_map(move |s| session.follow(s, document.text()))
     }
 
     fn send(&self, message: impl Into<Message>) {
@@ -236,6 +243,14 @@ impl Server {
 /// The refusal of the request `id`.
 fn refused(id: RequestId, code: ErrorCode, told: String) -> Response {
     Response::new_err(id, code as i32, told)
+}
+
+/// Whether the editor that sends the first request `r` takes snippets.
+fn takes_snippets(r: &Request) -> bool {
+    let read = r.clone().extract::<InitializeParams>("initialize").ok();
+    let documents = read.and_then(|(_, p)| p.capabilities.text_document);
+    let item = documents.and_then(|d| d.completion?.completion_item);
+    item.and_then(|i| i.snippet_support).unwrap_or(false)
 }
 
 /// What the server does, as the editor asks at the start.
@@ -258,6 +273,15 @@ fn initialized() -> InitializeResult {
                 }
                 .into(),
             ),
+            completion_provider: Some(CompletionOptions {
+                trigger_characters: Some(["\"", "`", "@"].map(String::from).into()),
+                ..CompletionOptions::default()
+            }),
+            hover_provider: Some(true.into()),
+            signature_help_provider: Some(SignatureHelpOptions {
+                trigger_characters: Some(["(", ","].map(String::from).into()),
+                ..SignatureHelpOptions::default()
+            }),
             document_symbol_provider: Some(true.into()),
             selection_range_provider: Some(true.into()),
             ..ServerCapabilities::default()

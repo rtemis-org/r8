@@ -6,7 +6,7 @@ use std::sync::Arc;
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
 use rtemis_r8::ir::{Logic, RuleDef};
-use rtemis_r8::name::{is_identifier, is_one_edit};
+use rtemis_r8::name::{is_identifier, is_one_edit, nearest};
 use rtemis_r8::problem::{R8Syntax, Syntax};
 use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::{ExprPlace, SessionValue, SessionValues, from_parsed};
@@ -16,7 +16,7 @@ use rtemis_r8_lang::{
 };
 use rtemis_r8_parser::{Form, Operator, ParsedExprKind, r8_spelling};
 
-use crate::calculation::calculate;
+use crate::calculation::{calculate, marked_names};
 use crate::call::FUNCTIONS;
 use crate::log::{FileUse, Log};
 use crate::output::{Bound, Sink};
@@ -77,6 +77,8 @@ pub struct Session {
     pub(crate) commented: Vec<(Range<usize>, Box<str>)>,
     /// The declarations, of r8's functions among them.
     pub(crate) declarations: Arc<Snapshot>,
+    /// Whether the session follows a text without running it ([`Session::follow()`]).
+    pub(crate) follows: bool,
 }
 
 impl Default for Session {
@@ -94,6 +96,7 @@ impl Session {
             saved: Saved::default(),
             commented: Vec::new(),
             declarations: Registry::new().snapshot(),
+            follows: false,
         }
     }
 
@@ -143,14 +146,11 @@ impl Session {
         match s.kind() {
             StatementKind::Value(v) => {
                 // A calculation at the prompt prints `missing`, which no name keeps.
-                let value = match v.kind() {
-                    ValueKind::Expression(e) => self.expression(e, run, false)?,
-                    _ => self.value(v, run)?,
-                };
+                let value = self.printed(v, run)?;
                 run.sink.value(&value, run.at);
             }
             StatementKind::Binding { name, value } => {
-                let value = self.value(value, run)?;
+                let value = self.any_value(value, run)?;
                 let bound = Bound {
                     name: name.name(),
                     value: &value,
@@ -165,15 +165,42 @@ impl Session {
         Ok(())
     }
 
+    /// The value of `v`, which a statement prints.
+    pub(crate) fn printed(
+        &self,
+        v: &rtemis_r8_lang::Value,
+        run: &mut Run<'_>,
+    ) -> Result<Value, Refusal> {
+        match v.kind() {
+            ValueKind::Expression(e) => self.expression(e, run, false),
+            _ => self.any_value(v, run),
+        }
+    }
+
+    /// The constant that `e`, an expression of the text, gives at `place`, with the
+    /// values of the session in it.
+    pub(crate) fn logic(&self, e: &ParsedExpr, place: ExprPlace) -> Result<Logic, Refusal> {
+        let read = from_parsed(e, place, self);
+        let mut names = Vec::new();
+        if read.is_err() || self.follows {
+            marked_names(e, &mut names);
+        }
+        match read {
+            Err(f) if f.code == "session_value_unknown" => {
+                let other = names.into_iter().find(|n| self.get(n).is_none());
+                let near = other.and_then(|n| nearest(n, self.names()));
+                Err(Refusal::from(f).renamed(near.map(|n| ["@", n].concat())))
+            }
+            _ if (names.iter()).any(|n| matches!(self.get(n), Some(Value::Unknown))) => {
+                Err(Refusal::NotKnown)
+            }
+            read => Ok(read?),
+        }
+    }
+
     /// The names and their values.
     pub(crate) fn into_bindings(self) -> Vec<(Box<str>, Value)> {
         self.bindings
-    }
-
-    /// Holds `name` as one with a value that is not known: that of a statement which
-    /// has not run, for an error of a statement after it.
-    pub fn bind_unknown(&mut self, name: &str) {
-        self.bind(name, Value::Constant(Logic::Null));
     }
 
     /// Gives `name` the value `value`, in place of the one that it holds.
@@ -184,9 +211,22 @@ impl Session {
         }
     }
 
-    /// The value of `v`, a part of the text that stands alone, after `=`, or as
-    /// an argument that takes a value.
+    /// The value of `v`, a part of the text that stands in a list or as an argument
+    /// that takes a constant.
     pub(crate) fn value(
+        &self,
+        v: &rtemis_r8_lang::Value,
+        run: &mut Run<'_>,
+    ) -> Result<Value, Refusal> {
+        match self.any_value(v, run)? {
+            Value::Unknown => Err(Refusal::NotKnown),
+            value => Ok(value),
+        }
+    }
+
+    /// The value of `v`, a part of the text that stands alone, after `=`, or as
+    /// an argument that takes a table, which can be [`Value::Unknown`].
+    pub(crate) fn any_value(
         &self,
         v: &rtemis_r8_lang::Value,
         run: &mut Run<'_>,
@@ -195,7 +235,7 @@ impl Session {
             ValueKind::Expression(e) => self.expression(e, run, true),
             ValueKind::Rule(e) => Ok(Value::Rule(Box::new(RuleDef {
                 id: None,
-                invariant: from_parsed(e, ExprPlace::Rule, self)?,
+                invariant: self.logic(e, ExprPlace::Rule)?,
                 when: None,
                 description: None,
                 inherited_from: None,
@@ -210,7 +250,7 @@ impl Session {
             }
             ValueKind::Call(c) => self.call(c, None, run),
             ValueKind::Pipeline { input, calls } => {
-                let mut value = (self.value(input, run)?, input.span());
+                let mut value = (self.any_value(input, run)?, input.span());
                 for c in calls {
                     value = (self.call(c, Some(value), run)?, c.span());
                 }

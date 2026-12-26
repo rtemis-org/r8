@@ -384,6 +384,156 @@ fn a_place_gives_its_statement_its_cell_and_the_text() {
     assert!(told.starts_with(r#"[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":1}},"parent":"#), "{told}");
 }
 
+/// The document of `text` without its `‸`, and the place of that mark.
+fn marked(text: &str) -> (Document, Position) {
+    let at = text.find('‸').expect("a mark");
+    let d = Document::new(text.replace('‸', ""));
+    let at = d.position(at);
+    (d, at)
+}
+
+/// The first completions at the mark of `text`, each as the statement that it gives.
+fn completed(text: &str) -> Vec<String> {
+    let (d, at) = marked(text);
+    let list = writing::completions(&d, at, true);
+    let given = list.items.into_iter().take(3).map(|item| {
+        let Some(gen_lsp_types::CompletionItemTextEdit::TextEdit(edit)) = item.text_edit else {
+            panic!("{}", item.label);
+        };
+        let mut text = d.text().to_string();
+        let at = d.offset(edit.range.start) as usize..d.offset(edit.range.end) as usize;
+        text.replace_range(at, &edit.new_text);
+        text.lines().last().unwrap_or_default().to_string()
+    });
+    given.collect()
+}
+
+#[test]
+fn a_completion_takes_the_names_that_the_file_binds_before() {
+    let read = "labs = read_table(\"labs.csv\")\nlow = $\n";
+    for (line, expected) in [
+        ("la‸", &["labs"][..]),
+        ("x = l‸", &["x = labs", "x = low"]),
+        ("filter(l‸)", &["filter(labs)", "filter(low)"]),
+        ("labs |> fil‸", &["labs |> filter($0)"]),
+        ("labs |> fil‸(crp > 1)", &["labs |> filter(crp > 1)"]),
+        ("labs |>\n  dr‸", &["  drop($0)"]),
+        (
+            "labs |> join(low, how = \"in‸\")",
+            &["labs |> join(low, how = \"inner\")"],
+        ),
+        (
+            "labs |> filter(crp > @lo‸)",
+            &["labs |> filter(crp > @low)"],
+        ),
+        // The name of this statement, and one of a line after it.
+        ("lat = lat‸", &[]),
+        ("lat‸\nlater = 1", &[]),
+        ("# la‸", &[]),
+        // No directory is read.
+        ("read_table(\"‸\")", &[]),
+        (":run ‸", &[]),
+    ] {
+        assert_eq!(completed(&[read, line].concat()), expected, "{line}");
+    }
+    assert_eq!(completed("é = 1\n日😀 # \"\nlow = 1\nlo‸"), ["low"]);
+}
+
+#[test]
+fn the_help_stands_beside_a_function_and_in_its_call() {
+    let hover = |text: &str| {
+        let (d, at) = marked(text);
+        let hover = writing::hover(&d, at)?;
+        let gen_lsp_types::Contents::MarkupContent(help) = hover.contents else {
+            panic!("{text}");
+        };
+        let range = hover.range.expect("a range");
+        Some((help.value, range.start.character, range.end.character))
+    };
+    let (help, start, end) = hover("a = 1\nlabs |> fil‸ter(crp > 1)").expect("a help");
+    for part in [
+        "**filter** keeps the rows where a condition is true.\n\n```r8\nfilter(labs, crp > 10)\n",
+        "```\n\n**Arguments, by position or by name:**\n\n- `x`: a table, which `|>` can give\n",
+    ] {
+        assert!(help.contains(part), "{help}");
+    }
+    assert_eq!((start, end), (8, 14));
+    for text in [
+        "la‸bs |> filter(a)",
+        "labs |> filter(me‸an(a) > 1)",
+        "# fil‸ter()",
+        "‸",
+    ] {
+        assert_eq!(hover(text), None, "{text}");
+    }
+    let (d, at) = marked("labs |> sort(\"crp\", descending = ‸");
+    let help = writing::call_help(&d, at).expect("a call");
+    let of = &help.signatures[0];
+    assert!(of.label.starts_with("sort(by, descending"), "{}", of.label);
+    let active = &of.parameters.as_ref().expect("the arguments")[1];
+    assert_eq!(active.label, (9, 19).into());
+    assert_eq!(help.active_parameter, Some(1.into()));
+}
+
+/// The errors of names stand beside those of the syntax.
+#[test]
+fn a_name_that_the_file_does_not_bind_is_an_error() {
+    let text = "labs = read_table(\"no file.csv\")\ncutoff = 10\nlabs |> filter(crp > @cutof)\n";
+    let editor = Editor::new();
+    let told = editor.open(text);
+    assert_eq!(told.matches(r#""severity""#).count(), 1, "{told}");
+    let place = r#""range":{"start":{"line":2,"character":21},"end":{"line":2,"character":27}}"#;
+    assert!(told.contains(place), "{told}");
+    let title = "Write `labs |> filter(crp > @cutoff)`\n";
+    let text = text.replace("@cutof)", "@cutoff)");
+    let before = text.replace("@cutoff)", "@cutof)");
+    assert_eq!(fixed(&before, "@cutof"), Some([title, &text].concat()));
+}
+
+/// Each request has its answer in the protocol's form.
+#[test]
+fn a_statement_that_is_written_has_its_answers() {
+    let position = |character| gen_lsp_types::TextDocumentPositionParams {
+        text_document: document(),
+        position: Position { line: 0, character },
+    };
+    let text = "a |> filter(";
+    let told = asked::<CompletionRequest>(
+        "fil",
+        CompletionParams {
+            context: None,
+            work_done_progress_params: Default::default(),
+            partial_result_params: Default::default(),
+            text_document_position_params: position(3),
+        },
+    );
+    // An editor without snippets takes the text of the prompt.
+    for part in [
+        r#""isIncomplete":true"#,
+        r#""newText":"filter(""#,
+        r#""sortText":"0000""#,
+    ] {
+        assert!(told.contains(part), "{part}\n{told}");
+    }
+    let told = asked::<HoverRequest>(
+        text,
+        HoverParams {
+            work_done_progress_params: Default::default(),
+            text_document_position_params: position(6),
+        },
+    );
+    assert!(told.contains(r#""kind":"markdown""#), "{told}");
+    let told = asked::<SignatureHelpRequest>(
+        text,
+        SignatureHelpParams {
+            context: None,
+            work_done_progress_params: Default::default(),
+            text_document_position_params: position(12),
+        },
+    );
+    assert!(told.contains(r#""activeParameter":0"#), "{told}");
+}
+
 #[test]
 fn a_document_that_is_not_open_has_no_answer() {
     let editor = Editor::new();
