@@ -27,6 +27,7 @@ export type FunctionName =
   | "table"
   | "table_columns"
   | "table_from_arrays"
+  | "unpivot"
   | "values"
   | "write"
   | "write_cells"

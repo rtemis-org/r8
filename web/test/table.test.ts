@@ -126,3 +126,14 @@ test("`writeCells()` refuses a row that is no number and a fact of a column", as
     message: /^The cells of the column `crp` must have no `unit` in `writeCells\(\)`/,
   });
 });
+
+test("`types` names columns of the call and kinds without levels", async () => {
+  const table = new Table({} as Asks, { rows: 3, columns: 1, messages: [] });
+  const n = { val: ["n"] };
+  await assert.rejects(table.set({ n }, { types: { m: "double" } }), {
+    message: /^Each column of `types` must be one that `set\(\)` gives, not `m`\./,
+  });
+  await assert.rejects(table.set({ n }, { types: { n: "factor" as "double" } }), {
+    message: /^The type of the column `n` in `types` must be "logical", .*, not "factor"\.$/,
+  });
+});

@@ -420,6 +420,18 @@ mod exports {
         with(|h, send| send(h.read(&asked)));
     }
 
+    /// Keeps the long form of the table `table`, and sends its number.
+    ///
+    /// # Safety
+    ///
+    /// `asked` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_unpivot(asked: *const u8, length: usize, table: usize) {
+        // SAFETY: the caller states it.
+        let asked = unsafe { read(asked, length) };
+        with(|h, send| send(h.unpivot(&asked, table)));
+    }
+
     /// Keeps the summary of the table `table`, and sends its number.
     ///
     /// # Safety

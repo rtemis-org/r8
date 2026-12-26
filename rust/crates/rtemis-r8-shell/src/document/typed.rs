@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::tables::expression_problems;
-use rtemis_r8::ir::Logic;
+use rtemis_r8::ir::{FieldType, Logic};
 use rtemis_r8::metadata::ColumnKind;
 use rtemis_r8::problem::R8Syntax;
 use rtemis_r8::rules::read;
@@ -43,6 +43,8 @@ pub struct SetAsked {
     pub columns: Vec<(String, ColumnAsked)>,
     /// The columns that group the rows.
     pub by: Vec<String>,
+    /// The types that the page states for columns of `columns`: the default type of a kind.
+    pub types: Vec<(String, &'static FieldType)>,
 }
 
 /// What a page gives a column.
@@ -175,7 +177,7 @@ pub fn columns_asked(asked: &str) -> Result<ColumnsAsked, Box<Diagnostic>> {
     })
 }
 
-/// `{"columns": [column, ...], "by": [name, ...]} -> columns`, each column
+/// `{"columns": [column, ...], "by": [name, ...], "types": {name: kind}} -> columns`, each column
 /// `[name, expression]`, or an object as [`arrays_json()`] writes it with its number of
 /// `rows`; or the refusal of what is no expression.
 pub fn set_asked(asked: &str) -> Result<SetAsked, Box<Diagnostic>> {
@@ -191,9 +193,13 @@ pub fn set_asked(asked: &str) -> Result<SetAsked, Box<Diagnostic>> {
         Ok((name.to_string(), given))
     };
     let columns = of["columns"].as_array().into_iter().flatten();
+    let types = of["types"].as_object().into_iter().flatten();
     Ok(SetAsked {
         columns: columns.map(column).collect::<Result<_, _>>()?,
         by: texts(&of["by"]),
+        types: types
+            .filter_map(|(name, k)| Some((name.clone(), kind(k, false).default_of()?)))
+            .collect(),
     })
 }
 
@@ -265,6 +271,51 @@ pub fn write_asked(asked: &str) -> WriteAsked {
     }
 }
 
+/// The kind that `of` names, which the script of the page has checked; `ordered` is that of a
+/// factor.
+fn kind(of: &Json, ordered: bool) -> ColumnKind {
+    match of.as_str().unwrap_or_default() {
+        "logical" => ColumnKind::Logical,
+        "integer" => ColumnKind::Integer,
+        "double" => ColumnKind::Double,
+        "character" => ColumnKind::Character,
+        "date" => ColumnKind::Date,
+        "datetime" => ColumnKind::DateTime,
+        "civil_datetime" => ColumnKind::CivilDatetime,
+        "factor" => ColumnKind::Factor { ordered },
+        // The script of the page checked the kind.
+        _ => unreachable!(),
+    }
+}
+
+/// The columns that an unpivot stacks, and the names of what it makes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnpivotAsked {
+    /// The stacked columns.
+    pub columns: Vec<String>,
+    /// The name of the column of their names.
+    pub names_to: String,
+    /// The name of the column of their cells, `None` for the core's own.
+    pub values_to: Option<String>,
+    /// The levels of the column of names, `None` for the names of the columns.
+    pub labels: Option<Vec<String>>,
+    /// Whether the rows with a missing value are dropped.
+    pub drop_missing: bool,
+}
+
+/// `{"columns", "names_to", "values_to", "labels", "drop_missing"} -> unpivot`.
+pub fn unpivot_asked(asked: &str) -> UnpivotAsked {
+    let of = members(asked);
+    let text = |name: &str| of[name].as_str().map(str::to_string);
+    UnpivotAsked {
+        columns: texts(&of["columns"]),
+        names_to: text("names_to").unwrap_or_default(),
+        values_to: text("values_to"),
+        labels: of["labels"].is_array().then(|| texts(&of["labels"])),
+        drop_missing: of["drop_missing"] == true,
+    }
+}
+
 /// The array `of`, whose kind the script of the page has checked.
 fn array_asked(of: &Json) -> ArrayAsked {
     let number = |x: &Json| x.as_u64().map_or(0, |n| n as usize);
@@ -272,20 +323,7 @@ fn array_asked(of: &Json) -> ArrayAsked {
     let text = |name: &str| of[name].as_str().map(str::to_string);
     let is = |name: &str| of[name] == true;
     ArrayAsked {
-        kind: match of["kind"].as_str().unwrap_or_default() {
-            "logical" => ColumnKind::Logical,
-            "integer" => ColumnKind::Integer,
-            "double" => ColumnKind::Double,
-            "character" => ColumnKind::Character,
-            "date" => ColumnKind::Date,
-            "datetime" => ColumnKind::DateTime,
-            "civil_datetime" => ColumnKind::CivilDatetime,
-            "factor" => ColumnKind::Factor {
-                ordered: is("is_ordered"),
-            },
-            // The script refuses any other kind.
-            _ => unreachable!(),
-        },
+        kind: kind(&of["kind"], is("is_ordered")),
         rows: number(&of["rows"]),
         values: range(&of["values"]),
         offsets: range(&of["offsets"]),

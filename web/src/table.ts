@@ -59,7 +59,16 @@ export type Asks = {
   columns(table: Table, part: Part): Promise<{ count: number; columns: SummaryColumn[] }>;
   page(table: Table, rows: Part, columns: Part): Promise<TableDocument>;
   make(
-    name: "filter" | "sort" | "set" | "select" | "drop" | "rename" | "write_cells" | "summarize",
+    name:
+      | "filter"
+      | "sort"
+      | "set"
+      | "select"
+      | "drop"
+      | "rename"
+      | "unpivot"
+      | "write_cells"
+      | "summarize",
     asked: unknown,
     table: Table,
     bytes?: Blob,
@@ -135,12 +144,24 @@ export class Table {
    * column keeps its type, and one that is sensitive stays so. The cells are checked against
    * that type and the rules that read them.
    *
+   * `types` states the type of columns of the call, which a replaced one takes in place of its
+   * own: `set({ visit: { val: ["visit"] } }, { types: { visit: "double" } })` changes the type of
+   * a column. A cell that the type cannot hold is refused.
+   *
    * The result shares the other columns. That of a filtered or a sorted table copies them.
    */
   async set(
     columns: Record<string, Expression | ColumnArray>,
-    { by = [] }: { by?: string[] } = {},
+    { by = [], types = {} }: { by?: string[]; types?: Record<string, StatedKind> } = {},
   ): Promise<Table> {
+    for (const [name, kind] of Object.entries(types)) {
+      if (!Object.hasOwn(columns, name)) {
+        throw new TypeError(
+          `Each column of \`types\` must be one that \`set()\` gives, not \`${name}\`.\n  Suggestion: to change its type alone, give the column itself, { ${JSON.stringify(name)}: { val: [${JSON.stringify(name)}] } }`,
+        );
+      }
+      checkKind(kind, STATED, `The type of the column \`${name}\` in \`types\``);
+    }
     const arrays: ColumnArray[] = [];
     for (const [name, given] of Object.entries(columns)) {
       if (isArray(given)) arrays.push({ ...given, name });
@@ -149,7 +170,7 @@ export class Table {
     const { places, bytes } = placed(arrays);
     let at = 0;
     const entries = Object.entries(columns).map((entry) => (isArray(entry[1]) ? places[at++] : entry));
-    return this.#asks.make("set", { columns: entries, by }, this, arrays.length ? bytes : undefined);
+    return this.#asks.make("set", { columns: entries, by, types }, this, arrays.length ? bytes : undefined);
   }
 
   /**
@@ -170,6 +191,25 @@ export class Table {
   /** The table with each column of `from` under the name at its place in `to`. */
   rename(from: string[], to: string[]): Promise<Table> {
     return this.#asks.make("rename", { from, to }, this);
+  }
+
+  /**
+   * The long form of the table: a row for each of the columns `columns` of each row, with the
+   * column's name in the factor `namesTo` and its cell in the column `valuesTo`, `value` by
+   * default. The other columns repeat. `labels` takes the place of the names, one for each
+   * column, and `dropMissing` leaves out the rows whose value is missing.
+   */
+  unpivot(
+    columns: string[],
+    {
+      namesTo = "name",
+      valuesTo,
+      labels,
+      dropMissing = false,
+    }: { namesTo?: string; valuesTo?: string; labels?: string[]; dropMissing?: boolean } = {},
+  ): Promise<Table> {
+    const names = { names_to: namesTo, values_to: valuesTo, labels };
+    return this.#asks.make("unpivot", { columns, ...names, drop_missing: dropMissing }, this);
   }
 
   /**
@@ -335,12 +375,7 @@ export function placed(arrays: ColumnArray[]): { places: unknown[]; bytes: Blob 
   const places = arrays.map((array) => {
     const { name, kind, length, values, valid, ...rest } = array;
     const of = `of the column \`${name}\``;
-    if (!Object.hasOwn(NUMBERS, kind)) {
-      const kinds = Object.keys(NUMBERS).map((k) => `"${k}"`);
-      throw new TypeError(
-        `\`kind\` ${of} must be ${kinds.slice(0, -1).join(", ")}, or ${kinds.at(-1)}, not ${described(kind)}.`,
-      );
-    }
+    checkKind(kind, Object.keys(NUMBERS), `\`kind\` ${of}`);
     if (!Number.isSafeInteger(length) || length < 0) {
       throw new TypeError(`\`length\` ${of} must be a whole number of cells, not ${described(length)}.`);
     }
@@ -364,6 +399,19 @@ export function placed(arrays: ColumnArray[]): { places: unknown[]; bytes: Blob 
     };
   });
   return { places, bytes: new Blob(parts) };
+}
+
+/** The kinds whose type states nothing more, as a factor's states its levels. */
+type StatedKind = Exclude<ColumnArray["kind"], "factor">;
+
+const STATED = Object.keys(NUMBERS).filter((kind) => kind !== "factor");
+
+function checkKind(kind: unknown, of: string[], name: string): void {
+  if (of.some((one) => one === kind)) return;
+  const kinds = of.map((one) => `"${one}"`);
+  throw new TypeError(
+    `${name} must be ${kinds.slice(0, -1).join(", ")}, or ${kinds.at(-1)}, not ${described(kind)}.`,
+  );
 }
 
 function checkClass(of: unknown, expected: { new (): object; name: string }, name: string): void {
