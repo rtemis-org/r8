@@ -13,14 +13,16 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Display;
 
 use crate::access::{ColumnFacts, FactColumn};
+use crate::diagnostic::call::{CallExpr, call, reference};
 use crate::diagnostic::facts::UnknownColumn;
 use crate::diagnostic::tables::TableRefusal;
-use crate::diagnostic::{Diagnostic, Object, Received};
+use crate::diagnostic::{Diagnostic, Object, Received, Suggestion};
 use crate::ir::ColumnDef;
-use crate::metadata::differing_units;
+use crate::metadata::{TableMetadata, differing_units};
 use crate::name_index::{NameIndex, places};
-use crate::problem::Syntax;
+use crate::problem::{Segment, Syntax};
 use crate::table::text_marks::TextMarks;
+use crate::validate::ValueError;
 
 /// A fact of a column ([`ColumnFacts`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +38,10 @@ pub enum Fact {
     /// The mark of a sensitive column, whose text is [`MARKED`]: a column without it
     /// is not sensitive.
     Sensitive,
+    /// The mark of a unique column, whose text is [`MARKED`]: no two of its present
+    /// cells are equal. The metadata of a table holds it apart from the
+    /// [`ColumnFacts`] ([`Fact::held()`]), since it holds of the rows of one table.
+    Unique,
 }
 
 /// The text of a mark that a column has, such as [`Fact::Sensitive`].
@@ -43,16 +49,17 @@ pub const MARKED: &str = "true";
 
 impl Fact {
     /// Every fact, in the order in which a table holds them.
-    pub const ALL: [Fact; 5] = [
+    pub const ALL: [Fact; 6] = [
         Fact::Unit,
         Fact::Description,
         Fact::Of,
         Fact::SourceName,
         Fact::Sensitive,
+        Fact::Unique,
     ];
 
-    /// The fact's name: `"unit"`, `"description"`, `"of"`, `"source_name"`, or
-    /// `"sensitive"`.
+    /// The fact's name: `"unit"`, `"description"`, `"of"`, `"source_name"`,
+    /// `"sensitive"`, or `"unique"`.
     pub fn name(self) -> &'static str {
         match self {
             Fact::Unit => "unit",
@@ -60,6 +67,7 @@ impl Fact {
             Fact::Of => "of",
             Fact::SourceName => "source_name",
             Fact::Sensitive => "sensitive",
+            Fact::Unique => "unique",
         }
     }
 
@@ -71,10 +79,24 @@ impl Fact {
             Fact::Of => "`of`",
             Fact::SourceName => "the source name",
             Fact::Sensitive => "the mark `sensitive`",
+            Fact::Unique => "the mark `unique`",
         }
     }
 
-    /// The fact in `facts`.
+    /// Whether the fact is a mark, which a column has or lacks.
+    pub fn is_mark(self) -> bool {
+        matches!(self, Fact::Sensitive | Fact::Unique)
+    }
+
+    /// The fact that `meta` holds of the column at `i`.
+    pub fn held(self, meta: &TableMetadata, i: usize) -> Option<&str> {
+        match self {
+            Fact::Unique => meta.is_unique(i).then_some(MARKED),
+            _ => self.of(meta.facts(i)?),
+        }
+    }
+
+    /// The fact in `facts`, which hold no [`Fact::Unique`].
     pub fn of(self, facts: &ColumnFacts) -> Option<&str> {
         match self {
             Fact::Unit => &facts.unit,
@@ -82,11 +104,13 @@ impl Fact {
             Fact::Of => &facts.of,
             Fact::SourceName => &facts.source_name,
             Fact::Sensitive => return facts.sensitive.then_some(MARKED),
+            Fact::Unique => return None,
         }
         .as_deref()
     }
 
-    /// Gives `facts` the fact `text`, or removes it where `text` is `None`.
+    /// Gives `facts` the fact `text`, or removes it where `text` is `None`;
+    /// [`Fact::Unique`] changes nothing in them.
     pub fn set(self, facts: &mut ColumnFacts, text: Option<String>) {
         let held = match self {
             Fact::Unit => &mut facts.unit,
@@ -97,6 +121,7 @@ impl Fact {
                 facts.sensitive = text.is_some();
                 return;
             }
+            Fact::Unique => return,
         };
         *held = text;
     }
@@ -161,16 +186,17 @@ pub struct ChangedFact<'f> {
     pub after: Option<&'f str>,
 }
 
-/// The facts of the column `column` that differ between `before` and `after`,
-/// in the order of [`Fact::ALL`].
-pub fn changed_facts<'f>(
+/// The facts of the column at `i` that differ between `before` and `after`, the
+/// metadata of a table and of a result that has the column at that position, in the
+/// order of [`Fact::ALL`].
+pub(crate) fn changed_facts<'f>(
     column: &'f str,
-    before: Option<&'f ColumnFacts>,
-    after: Option<&'f ColumnFacts>,
+    i: usize,
+    before: &'f TableMetadata,
+    after: &'f TableMetadata,
 ) -> impl Iterator<Item = ChangedFact<'f>> {
     Fact::ALL.into_iter().filter_map(move |fact| {
-        let text = |f: Option<&'f ColumnFacts>| f.and_then(|f| fact.of(f));
-        let (before, after) = (text(before), text(after));
+        let (before, after) = (fact.held(before, i), fact.held(after, i));
         (before != after).then_some(ChangedFact {
             column,
             fact,
@@ -178,6 +204,23 @@ pub fn changed_facts<'f>(
             after,
         })
     })
+}
+
+/// Gives each problem of `errors` of a repeated value of a column whose name `marked`
+/// admits, a column that the table marks `unique`, the call that removes the mark.
+pub fn suggest_unmarking(errors: &mut [ValueError], marked: impl Fn(&str) -> bool) {
+    for e in errors.iter_mut().filter(|e| e.code == "not_unique") {
+        if let Some(Segment::Column(name)) = e.segments.first()
+            && marked(name)
+        {
+            let marks = CallExpr::record([(name.as_str(), CallExpr::from(false))]);
+            let of = [("x", reference("x")), (Fact::Unique.name(), marks)];
+            e.suggestion = Some(Suggestion::call(
+                call("R8::set", &of),
+                "removes the mark, and its values may then repeat",
+            ));
+        }
+    }
 }
 
 /// Why a call states no facts of a column.
@@ -204,6 +247,8 @@ impl StatementFault {
 pub struct Facts<'n> {
     names: Vec<&'n str>,
     facts: Vec<ColumnFacts>,
+    /// Whether each column is marked `unique`; the columns after its end are not.
+    unique: Vec<bool>,
     text_marks: TextMarks,
 }
 
@@ -214,7 +259,33 @@ impl<'n> Facts<'n> {
         Facts {
             names,
             facts,
+            unique: Vec::new(),
             text_marks: TextMarks::default(),
+        }
+    }
+
+    /// The columns `names` with the facts and the marks that `meta` holds of them, by
+    /// position.
+    pub fn held(names: Vec<&'n str>, meta: &TableMetadata) -> Facts<'n> {
+        let facts = (0..names.len()).map(|i| meta.facts(i).cloned().unwrap_or_default());
+        let facts = facts.collect();
+        let unique = match meta.has_unique() {
+            true => (0..names.len()).map(|i| meta.is_unique(i)).collect(),
+            false => Vec::new(),
+        };
+        Facts {
+            unique,
+            ..Facts::new(names, facts)
+        }
+    }
+
+    /// Marks the column at `i` as `unique`, or removes the mark.
+    fn mark_unique(&mut self, i: usize, unique: bool) {
+        if unique && self.unique.len() <= i {
+            self.unique.resize(i + 1, false);
+        }
+        if let Some(mark) = self.unique.get_mut(i) {
+            *mark = unique;
         }
     }
 
@@ -227,7 +298,8 @@ impl<'n> Facts<'n> {
     /// whether the expression reads a sensitive column, new cells: each replaces the
     /// column of its name, or follows the others. Its unit is its one text, it is
     /// sensitive where its expression or the column that it replaces is, and a column
-    /// that `declared` holds has no fact. A column `of` one of them loses `of`.
+    /// that `declared` holds has no fact. A column `of` one of them loses `of`, and a
+    /// column that is replaced its mark `unique`.
     pub fn set_cells<'u>(
         &mut self,
         columns: impl IntoIterator<Item = (&'n str, Option<&'u str>, bool)>,
@@ -249,7 +321,10 @@ impl<'n> Facts<'n> {
                 facts.sensitive = sensitive || at.is_some_and(|i| self.facts[i].sensitive);
             }
             match at {
-                Some(i) => self.facts[i] = facts,
+                Some(i) => {
+                    self.facts[i] = facts;
+                    self.mark_unique(i, false);
+                }
                 None => {
                     self.names.push(name);
                     self.facts.push(facts);
@@ -266,12 +341,19 @@ impl<'n> Facts<'n> {
 
     /// Gives each of `columns`, a name and whether its cells become texts, the
     /// storage of another type: it keeps its facts, and `of`, which a column of
-    /// texts alone has, only where its cells are texts.
+    /// texts alone has, only where its cells are texts. It loses the mark `unique`.
     pub fn convert<'c>(&mut self, columns: impl IntoIterator<Item = (&'c str, bool)>) {
-        let columns = columns.into_iter().filter(|(_, text)| !text);
-        let at = places(self.names.len(), |i| self.names[i], columns.map(|c| c.0));
-        for i in at.into_iter().flatten() {
-            self.facts[i].of = None;
+        let columns: Vec<_> = columns.into_iter().collect();
+        let asked = columns.iter().map(|c| c.0);
+        let at = places(self.names.len(), |i| self.names[i], asked);
+        for (i, (_, text)) in at.into_iter().zip(columns) {
+            let Some(i) = i else {
+                continue;
+            };
+            if !text {
+                self.facts[i].of = None;
+            }
+            self.mark_unique(i, false);
         }
     }
 
@@ -355,6 +437,7 @@ impl<'n> Facts<'n> {
                 match s.fact {
                     Fact::Of => texts.push(i),
                     Fact::Sensitive => _ = marks.insert(self.names[i], s.text.is_some()),
+                    Fact::Unique => self.mark_unique(i, s.text.is_some()),
                     _ => {}
                 }
             }
@@ -429,12 +512,27 @@ impl<'n> Facts<'n> {
         })
     }
 
-    /// The facts that differ from those of the table, `before`, whose columns
-    /// are the first of the result: by column, in order.
-    pub fn changes<'f>(&'f self, before: &'f [ColumnFacts]) -> Vec<ChangedFact<'f>> {
+    /// The facts that differ from those of the table of the metadata `before`, whose
+    /// columns are the first of the result: by column, in order.
+    pub fn changes<'f>(&'f self, before: &'f TableMetadata) -> Vec<ChangedFact<'f>> {
         let columns = self.names.iter().zip(&self.facts).enumerate();
         columns
-            .flat_map(|(i, (column, f))| changed_facts(column, before.get(i), Some(f)))
+            .flat_map(|(i, (column, f))| {
+                let mark = self.unique.get(i).is_some_and(|&u| u).then_some(MARKED);
+                Fact::ALL.into_iter().filter_map(move |fact| {
+                    let after = match fact {
+                        Fact::Unique => mark,
+                        _ => fact.of(f),
+                    };
+                    let before = fact.held(before, i);
+                    (before != after).then_some(ChangedFact {
+                        column,
+                        fact,
+                        before,
+                        after,
+                    })
+                })
+            })
             .collect()
     }
 
@@ -537,6 +635,15 @@ mod tests {
         )
     }
 
+    /// The refusals of a bind word the marks by their names.
+    #[test]
+    fn the_names_of_the_marks_are_those_that_a_bind_words() {
+        for fact in Fact::ALL {
+            let named = crate::diagnostic::tables::is_mark(fact.name());
+            assert_eq!(named, fact.is_mark(), "{}", fact.name());
+        }
+    }
+
     #[test]
     fn new_cells_have_the_unit_of_their_expression_alone() {
         let (names, before) = lab();
@@ -551,8 +658,11 @@ mod tests {
         );
         assert_eq!(f.names(), ["weight", "crp", "note", "bmi"]);
         // The cells that `note` is of are other cells.
+        let mut held = TableMetadata::builder(before.len());
+        before.iter().for_each(|f| held.push(None, f.clone()));
+        let held = held.finish();
         let changes: Vec<_> = f
-            .changes(&before)
+            .changes(&held)
             .iter()
             .map(|c| (c.column, c.fact.name(), c.before, c.after))
             .collect();

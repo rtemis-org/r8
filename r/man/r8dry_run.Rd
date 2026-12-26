@@ -35,7 +35,7 @@ one \code{each()}; \code{each}, the
 missing for a column selected; \code{NULL} for a call without \code{each()};
 \code{facts}, a table of one row for each fact of a column that a call of
 \code{r8set()} changes: \code{column}; \code{fact}, \code{"unit"}, \code{"description"}, \code{"of"},
-\code{"source_name"}, or \code{"sensitive"} (\code{\link[=r8columns]{r8columns()}}); and \code{from} and \code{to}, the fact before and
+\code{"source_name"}, \code{"sensitive"}, or \code{"unique"} (\code{\link[=r8columns]{r8columns()}}); and \code{from} and \code{to}, the fact before and
 after, missing for none; \code{NULL} where no fact changes, and for another
 function; \code{filter}, a value of \code{R8::FilterChanges} for a call of \code{r8filter()}
 whose rule is missing in some rows, \code{NULL} otherwise: \code{rows_missing}, the

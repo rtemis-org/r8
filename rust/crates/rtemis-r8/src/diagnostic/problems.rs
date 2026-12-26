@@ -581,6 +581,7 @@ impl Item {
                     "a value that no other element holds"
                 }
                 .to_string();
+                item.fix = e.suggestion.as_ref().map(|a| a.text(s));
             }
             Problem::Text(t) => item.state(t, e, s),
             Problem::Quoted { text, withheld } => {

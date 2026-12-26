@@ -12,12 +12,12 @@ use crate::hash::SensitiveMode;
 use crate::ir::{FieldType, Logic};
 use crate::memory::MemoryLimit;
 use crate::metadata::TableMetadata;
-use crate::problem::R8Syntax;
+use crate::problem::{R8Syntax, RSyntax, Syntax};
 use crate::r8d::{Reader, write};
 use crate::rules::fault::ExprPlace;
 use crate::rules::parse::parse;
 use crate::rules::session::NoSession;
-use crate::table::facts::{Fact, Statement};
+use crate::table::facts::{Fact, MARKED, Statement};
 use crate::table::join::{How, Join, Relationship};
 use crate::table::reshape::pivot::{MAX_COLUMNS, Pivot};
 use crate::table::reshape::unpivot::Unpivot;
@@ -308,4 +308,159 @@ fn equality_and_the_hash_leave_the_mark_out() {
     assert!(x == plain && x.metadata() != plain.metadata());
     let hash = |x: &Table| x.content_hash(SensitiveMode::Refuse, &s).unwrap();
     assert_eq!(hash(&x), hash(&plain));
+}
+
+fn states(marks: &[(&str, bool)]) -> Vec<Statement> {
+    let state = |&(column, on): &(&str, bool)| Statement {
+        column: column.to_string(),
+        fact: Fact::Unique,
+        text: on.then(|| MARKED.to_string()),
+    };
+    marks.iter().map(state).collect()
+}
+
+/// `x` with the columns `given` and the marks `marks`.
+fn set(
+    x: &Table,
+    given: &[Assignment<'_>],
+    marks: &[(&str, bool)],
+) -> Result<(Table, Notes), Error> {
+    x.assign_with_facts(given, &states(marks), &[], &Settings::default())
+}
+
+/// The text of the refusal in R8's syntax and in R's.
+#[track_caller]
+fn refused(made: Result<(Table, Notes), Error>) -> [String; 2] {
+    let e = made.map(|made| unique(&made.0).join(", ")).unwrap_err();
+    [&R8Syntax as &dyn Syntax, &RSyntax].map(|s| e.diagnostic(s).render(s))
+}
+
+/// A statement checks the cells of the column that it marks, those that the call gives
+/// it included, and `false` removes the mark.
+#[test]
+fn a_statement_checks_and_marks_a_column_and_removes_the_mark() {
+    let x = raven(&[1, 2, 2], &[Some("x"), None, None], &[]);
+    let marked = of(set(&x, &[], &[("code", true)]));
+    assert_unique(&marked, &["code"]);
+    assert_unique(&of(set(&marked, &[], &[("code", true)])), &["code"]);
+    assert_unique(&of(set(&marked, &[], &[("code", false)])), &[]);
+    // Each repeated value is refused at its row, and the text names no mark to remove.
+    for text in refused(set(&x, &[], &[("code", true), ("id", true)])) {
+        assert!(text.contains("not_unique") && text.contains('2'), "{text}");
+        assert!(!text.contains("removes the mark"), "{text}");
+    }
+    assert_repeats(set(&x, &[], &[("dose", true)]), "dose");
+    assert_repeats(set(&x, &[], &[("arm", true)]), "arm");
+    // The cells that the call gives and computes, in place and after the others.
+    let id = OwnedColumn::Integer(vec![1, 2, 3].into());
+    let same = OwnedColumn::Integer(vec![7; 3].into());
+    for name in ["id", "new"] {
+        let made = of(set(&x, &[cells(name, &id)], &[(name, true)]));
+        assert_unique(&made, &[name]);
+        assert_repeats(set(&x, &[cells(name, &same)], &[(name, true)]), name);
+        let twice = expr("id * 2");
+        let twice = Assignment {
+            column: name,
+            values: Values::Expr(&twice),
+            ty: None,
+        };
+        assert_repeats(set(&x, &[twice], &[(name, true)]), name);
+        // `id * 2` of the distinct integers.
+        if name == "id" {
+            assert_unique(&of(set(&made, &[twice], &[(name, true)])), &[name]);
+        }
+    }
+    for text in refused(set(&x, &[], &[("cod", true)])) {
+        assert!(text.contains("unknown_column"), "{text}");
+    }
+}
+
+/// A repeated value of a column that one call marks `unique` and sensitive is withheld.
+#[test]
+fn a_repeated_value_of_a_column_marked_sensitive_is_withheld() {
+    let x = raven(&[7001, 7001], &[Some("zq1"), Some("zq1")], &[]);
+    let code = texts(&[Some("zq9"), Some("zq9")]);
+    let call = |given: &[Assignment<'_>], column: &str, sensitive: bool| {
+        let mut stated = states(&[(column, true)]);
+        if sensitive {
+            stated.push(Statement {
+                fact: Fact::Sensitive,
+                ..stated[0].clone()
+            });
+        }
+        refused(x.assign_with_facts(given, &stated, &[], &Settings::default()))
+    };
+    for sensitive in [false, true] {
+        let mut found = Vec::new();
+        found.extend(call(&[], "id", sensitive));
+        found.extend(call(&[], "code", sensitive));
+        found.extend(call(&[cells("code", &code)], "code", sensitive));
+        found.extend(call(&[cells("new", &code)], "new", sensitive));
+        for text in found {
+            assert!(text.contains("not_unique"), "{text}");
+            let shown = text.contains("7001") || text.contains("zq");
+            assert_eq!(shown, !sensitive, "{text}");
+        }
+    }
+}
+
+/// A call refused for the mark of a column of its table names the call that removes it.
+#[test]
+fn a_refusal_names_the_call_that_removes_the_mark() {
+    let (s, x) = (Settings::default(), labs());
+    let three = OwnedColumn::Integer(vec![3].into());
+    let found = [
+        refused(x.take(&[0, 0], &s)),
+        refused(Table::bind(&[&x, &x], &s)),
+        refused(x.write_cells(&[0], &[("id", &three)], &s)),
+    ];
+    for [r8, r] in found {
+        assert!(
+            r8.contains("set(x, unique = {id: false}) removes the mark"),
+            "{r8}"
+        );
+        assert!(
+            r.contains(r#"r8set(x, unique = c("id" = FALSE)) removes the mark"#),
+            "{r}"
+        );
+    }
+}
+
+/// `set()` states the mark that it drops with the cells of a column, and the call that
+/// states it again; a call that states the mark drops none.
+#[test]
+fn a_replacement_states_the_mark_that_it_drops() {
+    let x = labs();
+    let id = OwnedColumn::Integer(vec![4, 5, 6].into());
+    let stated = |marks: &[(&str, bool)]| {
+        let (_, notes) = set(&x, &[cells("id", &id)], marks).unwrap();
+        let texts = notes.diagnostics(&R8Syntax);
+        let texts: Vec<_> = texts.iter().map(|d| d.render(&R8Syntax)).collect();
+        texts.join("\n")
+    };
+    let text = stated(&[]);
+    let lost = "Replacing the column `id` removed its mark `unique`, so its values may repeat.";
+    assert!(text.contains(lost), "{text}");
+    assert!(
+        text.contains("set(x, unique = {id: true}) checks the new values"),
+        "{text}"
+    );
+    for on in [false, true] {
+        assert_eq!(stated(&[("id", on)]), "");
+    }
+}
+
+/// Tables that differ in the mark of a column do not bind.
+#[test]
+fn a_bind_refuses_columns_that_differ_in_the_mark() {
+    let x = labs();
+    let plain = raven(&[4], &[Some("y")], &["code"]);
+    for (tables, value) in [([&x, &plain], "value 2"), ([&plain, &x], "the first value")] {
+        for text in refused(Table::bind(&tables, &Settings::default())) {
+            assert!(text.contains("Column `id` is"), "{text}");
+            assert!(text.contains("unique in value 2"), "{text}");
+            let way = format!("marks the column, where `x` is {value}");
+            assert!(text.contains(&way), "{text}");
+        }
+    }
 }

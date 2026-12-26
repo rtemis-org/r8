@@ -2331,6 +2331,16 @@ subset.r8_table <- function(x, ...) {
 #' mark of a column that the type of `x` declares is that of its declaration, and
 #' [r8to_raven()] gives a table whose mark `r8set()` can remove.
 #'
+#' @section Unique columns:
+#' `r8set(x, unique = c(id = TRUE))` marks a column of which no two rows hold one value;
+#' missing values may repeat. The call checks the column and refuses a value that repeats
+#' (`not_unique`). While the column has the mark, a call that would repeat a value is
+#' refused: rows taken twice, such as `x[c(1, 1), ]`, a value written to a cell, and
+#' `rbind()` of tables that share a value. `unique = c(id = FALSE)` removes the mark. A
+#' call of `r8set()` that gives the column new values, or converts it, removes the mark
+#' too and says so, unless it states `unique` again. The mark of a column that the type
+#' of `x` declares is that of its declaration, `column(unique = )`.
+#'
 #' @section Values of a group:
 #' An aggregate, such as `mean(weight)` or `n()`, is computed over all rows, and
 #' each row receives the result. With `by`, it is computed over the rows that
@@ -2412,6 +2422,9 @@ subset.r8_table <- function(x, ...) {
 #'   column keeps the mark, and a column that an expression computes from a sensitive one is
 #'   marked, so `FALSE` is the one way to remove it. `TRUE` marks the column of the
 #'   original texts too, which `FALSE` leaves marked.
+#' @param unique Optional named Logical: Whether the values of columns are unique, by the
+#'   names of the columns: `TRUE` checks that no two rows hold one value and marks the
+#'   column, and `FALSE` removes the mark. Missing values may repeat.
 #' @param types Optional List: The new types of columns, field types named by
 #'   the columns, such as `list(age = type_double())`: of a column that a
 #'   vector of `values` adds or replaces, or of a column of `x` that no entry
@@ -2479,6 +2492,9 @@ subset.r8_table <- function(x, ...) {
 #' # A sensitive column, whose values are not shown.
 #' r8set(visits, sensitive = c(weight = TRUE))
 #'
+#' # A column of which no two rows may hold one value.
+#' r8columns(r8set(visits, unique = c(weight = TRUE)))
+#'
 #' # The difference of each weight from the mean of its patient.
 #' r8set(visits, calcs(change = weight - mean(weight)), by = "patient")
 #'
@@ -2495,6 +2511,7 @@ r8set <- function(
   description = NULL,
   of = NULL,
   sensitive = NULL,
+  unique = NULL,
   types = NULL,
   n_threads = NULL,
   reorder_levels = FALSE,
@@ -3765,7 +3782,7 @@ r8sort <- function(
 #' `r8columns()` gives a table that describes the columns of `x`, one row for each:
 #' its name, its type, and what `x` states of it.
 #'
-#' A table states up to five facts of a column:
+#' A table states up to six facts of a column:
 #'
 #' - `unit`, the unit of its values, and `description`, a text. [r8set()] sets both.
 #' - `of`, for a column of texts, the column whose original texts it holds.
@@ -3776,10 +3793,12 @@ r8sort <- function(
 #' - `source_name`, the name that the column had before [r8clean_names()] with
 #'   `keep_names = TRUE` renamed it.
 #' - `sensitive`, that no print shows the column's values. [r8set()] sets and removes it.
+#' - `unique`, that no two rows hold one value of the column. [r8set()] checks and sets it,
+#'   and removes it.
 #'
-#' A column that the type of `x` declares has the unit, the description, and the mark
-#' `sensitive` of its declaration. Two tables that differ only in `description`, `of`,
-#' `source_name`, or `sensitive` are equal ([r8equal()]) and have one hash ([r8hash()]); a
+#' A column that the type of `x` declares has the unit, the description, and the marks
+#' `sensitive` and `unique` of its declaration. Two tables that differ only in `description`, `of`,
+#' `source_name`, `sensitive`, or `unique` are equal ([r8equal()]) and have one hash ([r8hash()]); a
 #' different unit makes them differ.
 #'
 #' @param x An R8 table.
@@ -3796,10 +3815,11 @@ r8sort <- function(
 #'
 #' @return A value of the table type `R8::Columns`, one row for each column of `x`,
 #'   with the columns `name`, `base_type`, `type`, the type's text, `unit`,
-#'   `description`, `of`, `source_name`, `sensitive`, whether the column is sensitive, and
-#'   `declared`, whether the type of `x` declares the column.
+#'   `description`, `of`, `source_name`, `sensitive`, whether the column is sensitive,
+#'   `unique`, whether its values are unique, and `declared`, whether the type of `x` declares the column.
 #'
-#' @seealso [r8set()], which sets `unit`, `description`, `of`, and `sensitive`, and [r8schema()].
+#' @seealso [r8set()], which sets `unit`, `description`, `of`, `sensitive`, and `unique`, and
+#'   [r8schema()].
 #'
 #' @examples
 #' r <- Raven(age = c(40, 52), sex = c("f", "m"))

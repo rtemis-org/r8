@@ -131,7 +131,13 @@ fn set(x: &Table, a: &Arguments) -> MadeTable {
             ty: None,
         })
         .collect();
-    let facts = [Fact::Unit, Fact::Description, Fact::Of, Fact::Sensitive];
+    let facts = [
+        Fact::Unit,
+        Fact::Description,
+        Fact::Of,
+        Fact::Sensitive,
+        Fact::Unique,
+    ];
     let statements = facts.into_iter().flat_map(|fact| {
         let entries = a.entries(fact.name()).iter();
         entries.filter_map(move |(column, text)| {

@@ -1294,11 +1294,17 @@ fn fact_noun(fact: &str) -> &str {
     }
 }
 
-/// A column that has the mark `sensitive`, or has none, in words.
-fn marked_words(mark: &Option<String>) -> &'static str {
+/// Whether the fact `fact` is a mark, which a column has or lacks and which holds no
+/// text.
+pub(crate) fn is_mark(fact: &str) -> bool {
+    matches!(fact, "sensitive" | "unique")
+}
+
+/// A column that has the mark `fact`, or lacks it, in words.
+fn marked_words(fact: &str, mark: &Option<String>) -> String {
     match mark {
-        Some(_) => "a sensitive column",
-        None => "a column that is not sensitive",
+        Some(_) => format!("a {fact} column"),
+        None => format!("a column that is not {fact}"),
     }
 }
 
@@ -1306,7 +1312,8 @@ fn marked_words(mark: &Option<String>) -> &'static str {
 /// `found` where the first value's has `first`: for two units, the conversion of
 /// the numbers; otherwise, the fact stated in the value that lacks it, or that
 /// of the first value stated in value `k`. No call states a source name.
-/// A mark `sensitive` is stated in the value that lacks it, so that no cell is shown.
+/// A mark is stated in the value that lacks it, so that no call shows a cell or drops
+/// a check.
 fn bind_fact_repair(
     k: u64,
     column: &str,
@@ -1318,7 +1325,7 @@ fn bind_fact_repair(
     if fact == "source_name" {
         return None;
     }
-    if fact == "sensitive" {
+    if is_mark(fact) {
         let value = match first {
             Some(_) => format!("value {k}"),
             None => "the first value".to_string(),
@@ -1571,13 +1578,13 @@ impl Refusal for TableRefusal {
                 fact,
                 found,
                 ..
-            } if fact == "sensitive" => {
+            } if is_mark(fact) => {
                 let (own, first) = match found {
                     Some(_) => ("", "not "),
                     None => ("not ", ""),
                 };
                 format!(
-                    "Column {} is {own}sensitive in value {k}, and {first}sensitive in the first value.",
+                    "Column {} is {own}{fact} in value {k}, and {first}{fact} in the first value.",
                     s.name(column)
                 )
             }
@@ -1686,8 +1693,8 @@ impl Refusal for TableRefusal {
                 differs.noun(),
                 differs.texts(*sensitive, s).0
             ),
-            TableRefusal::BindFact { fact, first, .. } if fact == "sensitive" => {
-                format!("{}, as in the first value", marked_words(first))
+            TableRefusal::BindFact { fact, first, .. } if is_mark(fact) => {
+                format!("{}, as in the first value", marked_words(fact, first))
             }
             TableRefusal::BindFact { fact, first, .. } => match first {
                 Some(f) => format!(
@@ -1766,8 +1773,8 @@ impl Refusal for TableRefusal {
             },
             TableRefusal::BindType { received, .. }
             | TableRefusal::BindColumns { received, .. } => received.clone(),
-            TableRefusal::BindFact { fact, found, .. } if fact == "sensitive" => Received {
-                text: Some(marked_words(found).to_string()),
+            TableRefusal::BindFact { fact, found, .. } if is_mark(fact) => Received {
+                text: Some(marked_words(fact, found)),
                 ..Received::of(Object::Other)
             },
             TableRefusal::BindFact { fact, found, .. } => Received {

@@ -389,7 +389,7 @@ impl Takes {
             (None, "descriptor" | "xlim" | "ylim" | "value_limits") => Takes::Constant,
             (None, "na_strings_in") => Takes::Texts,
             (None, "unit" | "description" | "of") => Takes::Facts,
-            (None, "sensitive") => Takes::Marks,
+            (None, "sensitive" | "unique") => Takes::Marks,
             (None, _) => Takes::Unread,
         }
     }
@@ -438,9 +438,12 @@ impl Takes {
                     _ => "of = {crp_text: \"crp\"}",
                 },
             ),
-            (Takes::Marks, _) => (
+            (Takes::Marks, name) => (
                 "names of columns, each with true or false, in braces",
-                "sensitive = {crp: true}",
+                match name {
+                    "unique" => "unique = {id: true}",
+                    _ => "sensitive = {crp: true}",
+                },
             ),
             (Takes::Constant, "file") => (
                 "the path of a file, in double quotes",

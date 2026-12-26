@@ -332,6 +332,11 @@ fn columns(own: &mut Own) {
                 "Whether the column is sensitive, so that no print and no message shows its cells.",
             ),
             described(
+                "unique",
+                logical(),
+                "Whether the column is unique, so that no two of its present cells are equal.",
+            ),
+            described(
                 "declared",
                 logical(),
                 "Whether the table's type declares the column.",
@@ -447,7 +452,14 @@ fn changes(own: &mut Own) {
             result("column", text()),
             result(
                 "fact",
-                one_of(["unit", "description", "of", "source_name", "sensitive"]),
+                one_of([
+                    "unit",
+                    "description",
+                    "of",
+                    "source_name",
+                    "sensitive",
+                    "unique",
+                ]),
             ),
             result("from", na(text())),
             result("to", na(text())),

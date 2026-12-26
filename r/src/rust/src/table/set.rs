@@ -7,8 +7,8 @@
 //! vectors of the call, in the order of the entries (`super::set_columns()`),
 //! under the permissions of the call (`reorder_levels`, `round_to_microsecond`,
 //! and `convert_zones`) and the mode of its messages (`crate::conversion`). The
-//! facts that the call states, `unit`, `description`, `of`, and `sensitive`, apply to the
-//! columns of the result (`rtemis_r8::table::facts`). While `r8bench()`
+//! facts that the call states, `unit`, `description`, `of`, `sensitive`, and `unique`,
+//! apply to the columns of the result (`rtemis_r8::table::facts`). While `r8bench()`
 //! collects plans, a call that computes columns runs its computation traced and
 //! records its plan with the times of its stages (`crate::bench`).
 
@@ -31,7 +31,7 @@ use rtemis_r8::table::assign::{
     GivenColumn, NotAssigned, SetArgs, SetCall, SetColumn, SetFault, StatementArg, TypeArg,
     ValueEntry,
 };
-use rtemis_r8::table::facts::{ChangedFact, Facts, Statement, stated_unit_refusal};
+use rtemis_r8::table::facts::{ChangedFact, Fact, Facts, Statement, stated_unit_refusal};
 use rtemis_r8::table::part::Numbers;
 
 use super::{
@@ -57,6 +57,7 @@ pub(crate) const SET: crate::exports::Own = crate::exports::Own {
         "description",
         "of",
         "sensitive",
+        "unique",
         "types",
         "n_threads",
         "reorder_levels",
@@ -69,6 +70,24 @@ pub(crate) const SET: crate::exports::Own = crate::exports::Own {
     explain: Some(set_explain),
     generic: None,
 };
+
+/// The positions of the arguments of `r8set()`, in the order of `SET.params`.
+mod at {
+    pub const X: usize = 0;
+    pub const VALUES: usize = 1;
+    pub const BY: usize = 2;
+    pub const UNIT: usize = 3;
+    pub const DESCRIPTION: usize = 4;
+    pub const OF: usize = 5;
+    pub const SENSITIVE: usize = 6;
+    pub const UNIQUE: usize = 7;
+    pub const TYPES: usize = 8;
+    pub const N_THREADS: usize = 9;
+    pub const REORDER_LEVELS: usize = 10;
+    pub const ROUND_TO_MICROSECOND: usize = 11;
+    pub const CONVERT_ZONES: usize = 12;
+    pub const VERBOSITY: usize = 13;
+}
 
 /// The body of `r8set()`: the table value `x` with the columns of `values`
 /// added or replaced, each vector as it is given and each `calc()` entry
@@ -361,6 +380,11 @@ impl Call {
             .map(|d| refusal(&d))
     }
 
+    /// Whether the call states the mark `unique` of a column, whose cells are checked.
+    fn states_unique(&self) -> bool {
+        self.stated.iter().any(|s| s.fact == Fact::Unique)
+    }
+
     /// The call: the computed columns, then the table value with every column
     /// set and every fact stated, or the refusal.
     fn set(&self) -> Result<std::result::Result<Robj, Robj>> {
@@ -371,13 +395,31 @@ impl Call {
             if let Some(refused) = self.stated_refusal(None) {
                 return Ok(Err(refused));
             }
-            return match self.facts_after(&[]) {
+            let facts = match self.facts_after(&[]) {
                 Ok(f) => {
                     crate::conversion::note_text_marks(f.text_marks());
-                    Ok(Ok(with_facts(&self.h, &f.into_facts())?))
+                    f.into_facts()
                 }
-                Err(refused) => Ok(Err(refused)),
+                Err(refused) => return Ok(Err(refused)),
             };
+            if !self.states_unique() {
+                return Ok(Ok(with_facts(&self.h, &facts)?));
+            }
+            let (h, facts) = (&self.h, Some(&facts[..]));
+            let made = set_columns(
+                h,
+                &[],
+                &[],
+                &[],
+                &[],
+                &[],
+                &[],
+                &[],
+                facts,
+                &self.stated,
+                &[],
+            )?;
+            return self.outcome(made, &[], &[]);
         }
         let keys = self.keys();
         let computed = if self.computes() {
@@ -490,7 +532,7 @@ impl Call {
                 }
             }
         };
-        match set_columns(
+        let made = set_columns(
             again.as_ref().unwrap_or(&self.h),
             &names,
             &vectors,
@@ -502,7 +544,18 @@ impl Call {
             facts.as_deref(),
             &self.stated,
             &converts,
-        )? {
+        )?;
+        self.outcome(made, &names, &vectors)
+    }
+
+    /// The table `made` of the columns `vectors`, named `names`, or its refusal.
+    fn outcome(
+        &self,
+        made: std::result::Result<Robj, NotAssigned>,
+        names: &[&str],
+        vectors: &[SEXP],
+    ) -> Result<std::result::Result<Robj, Robj>> {
+        match made {
             Ok(v) => Ok(Ok(v)),
             Err(NotAssigned::Refused(r)) => Ok(Err(refusal(&r.diagnostic(&RSyntax)))),
             Err(NotAssigned::Memory(m)) => Ok(Err(refusal(&memory_refused(
@@ -511,7 +564,7 @@ impl Call {
                 Some(self.h.rows),
             )))),
             Err(NotAssigned::Problems(errors)) => {
-                Ok(Err(self.problems(&errors, &names, &vectors)?))
+                Ok(Err(self.problems(&errors, names, vectors)?))
             }
         }
     }
@@ -580,9 +633,15 @@ impl Call {
                 return Ok(Err(refused));
             }
             let facts = match self.facts_after(&[]) {
-                Ok(f) => facts_list(&f.changes(&self.facts_before())),
+                Ok(f) => facts_list(&f.changes(&self.h.meta)),
                 Err(refused) => return Ok(Err(refused)),
             };
+            if self.states_unique()
+                && let Err(errors) =
+                    check_set_columns(&self.h, &[], &[], &[], &[], &self.stated)?
+            {
+                return Ok(Err(self.problems(&errors, &[], &[])?));
+            }
             return Ok(Ok(with_members(
                 dry_run_list(
                     held_result_columns(&self.h, unsafe { held_types.get() }, &[]),
@@ -640,7 +699,7 @@ impl Call {
             })
             .collect();
         let facts = match self.facts_after(&set) {
-            Ok(f) => facts_list(&f.changes(&self.facts_before())),
+            Ok(f) => facts_list(&f.changes(&self.h.meta)),
             Err(refused) => return Ok(Err(refused)),
         };
         // The vectors, checked as the call checks them; the rules that read a
@@ -674,6 +733,7 @@ impl Call {
             &given_vectors,
             &given_types,
             &pending,
+            &self.stated,
         )? {
             return Ok(Err(self.problems(&errors, &given_names, &given_vectors)?));
         }
@@ -711,11 +771,6 @@ impl Call {
             ),
             &[("facts", facts)],
         )))
-    }
-
-    /// The facts that `x` holds of its columns, in order.
-    fn facts_before(&self) -> Vec<ColumnFacts> {
-        held_facts(&self.h).into_facts()
     }
 
     /// The columns that the `each()` values of the entries consider, as
@@ -894,7 +949,7 @@ fn marks_arg<'a>(v: SEXP, names: &'a mut Vec<Option<Cow<'static, str>>>) -> Stat
 /// `NULL` (`column_null`), a vector without a name (`values_unnamed`), a name
 /// that two vectors take (`name_repeated`), `by` without a `calc()` entry
 /// (`by_without_aggregate`), `unit`, `description`, or `of` that is not a
-/// character vector named by columns (`not_column_facts`), or `sensitive` that is not a logical
+/// character vector named by columns (`not_column_facts`), or `sensitive` or `unique` that is not a logical
 /// vector of `TRUE` and `FALSE` named so (`not_column_marks`), and `types` whose
 /// elements are no column types by distinct names (`not_column_types`); of
 /// `types` that is no list (`not_column_types`); of the options of the
@@ -915,8 +970,9 @@ fn read_call(
         )));
     }
     let arg = |k: usize| unsafe { *argv.add(k) as SEXP };
-    let x = arg(0);
-    let values = arg(1);
+    let x = arg(at::X);
+    let values_arg = arg(at::VALUES);
+    let values = values_arg;
     let names = unsafe { Rf_getAttrib(values, R_NamesSymbol) };
     let tags: Option<Vec<String>> = if is_null(values) {
         Some(Vec::new())
@@ -959,7 +1015,7 @@ fn read_call(
             }
         })
         .collect();
-    let by_arg = arg(2);
+    let by_arg = arg(at::BY);
     let by = if is_null(by_arg) {
         Vec::new()
     } else {
@@ -967,15 +1023,21 @@ fn read_call(
     };
     let mut held = [(); 3].map(|_| (Vec::new(), Vec::new()));
     let [units, descriptions, of] = &mut held;
-    let units = statement_arg(arg(3), &mut units.0, &mut units.1);
-    let descriptions = statement_arg(arg(4), &mut descriptions.0, &mut descriptions.1);
-    let of = statement_arg(arg(5), &mut of.0, &mut of.1);
-    let mut marked = Vec::new();
-    let sensitive = marks_arg(arg(6), &mut marked);
+    let units = statement_arg(arg(at::UNIT), &mut units.0, &mut units.1);
+    let descriptions = statement_arg(
+        arg(at::DESCRIPTION),
+        &mut descriptions.0,
+        &mut descriptions.1,
+    );
+    let of = statement_arg(arg(at::OF), &mut of.0, &mut of.1);
+    let mut marked = [(); 2].map(|_| Vec::new());
+    let [sensitive, unique] = &mut marked;
+    let sensitive = marks_arg(arg(at::SENSITIVE), sensitive);
+    let unique = marks_arg(arg(at::UNIQUE), unique);
     // `types` as the core reads it: each element a column type or another
     // object, by its name; a `types` that is no list is refused after the
     // reader's refusals, in the call's order.
-    let types_arg = arg(7);
+    let types_arg = arg(at::TYPES);
     let types_listed = is_null(types_arg)
         || (sexptype(types_arg) == SEXPTYPE::VECSXP
             && unsafe { extendr_ffi::Rf_isObject(types_arg) } == extendr_ffi::Rboolean::FALSE);
@@ -1010,6 +1072,7 @@ fn read_call(
         descriptions,
         of,
         sensitive,
+        unique,
     };
     let mut set = match SetCall::of(&args) {
         Ok(s) => s,
@@ -1024,17 +1087,17 @@ fn read_call(
                 SetFault::NameRepeated { name } => name.as_str().into(),
                 SetFault::ByWithoutAggregate => by.clone().into(),
                 SetFault::NotColumnFacts { fact } => {
-                    use rtemis_r8::table::facts::Fact;
                     let k = match fact {
-                        Fact::Unit | Fact::SourceName => 3,
-                        Fact::Description => 4,
-                        Fact::Of => 5,
-                        Fact::Sensitive => 6,
+                        Fact::Unit | Fact::SourceName => at::UNIT,
+                        Fact::Description => at::DESCRIPTION,
+                        Fact::Of => at::OF,
+                        Fact::Sensitive => at::SENSITIVE,
+                        Fact::Unique => at::UNIQUE,
                     };
                     unsafe { Robj::from_sexp(arg(k)) }
                 }
                 SetFault::NotColumnTypes => unsafe { Robj::from_sexp(types_arg) },
-                _ => unsafe { Robj::from_sexp(arg(1)) },
+                _ => unsafe { Robj::from_sexp(values_arg) },
             };
             let mut d = match wrong_type {
                 // One element of `types`, by its name.
@@ -1075,12 +1138,12 @@ fn read_call(
         })
         .collect();
     let stated = set.statements.clone();
-    let threads = match call_threads(arg(8))? {
+    let threads = match call_threads(arg(at::N_THREADS))? {
         Ok(t) => t,
         Err(refused) => return Ok(Err(refused)),
     };
     let flag = |k: usize| unsafe { extendr_ffi::LOGICAL_ELT(arg(k), 0) } == 1;
-    let verbosity = unsafe { extendr_ffi::INTEGER_ELT(arg(12), 0) };
+    let verbosity = unsafe { extendr_ffi::INTEGER_ELT(arg(at::VERBOSITY), 0) };
     let functions = typed_functions(
         values
             .iter()
@@ -1118,9 +1181,9 @@ fn read_call(
         stated,
         threads,
         types,
-        reorder_levels: flag(9),
-        round_to_microsecond: flag(10),
-        convert_zones: flag(11),
+        reorder_levels: flag(at::REORDER_LEVELS),
+        round_to_microsecond: flag(at::ROUND_TO_MICROSECOND),
+        convert_zones: flag(at::CONVERT_ZONES),
         verbosity,
         functions,
     }))

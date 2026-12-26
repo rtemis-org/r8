@@ -19,6 +19,7 @@ use crate::name_index::NameIndex;
 use crate::rules::key_cells::key_columns;
 use crate::rules::{ChosenFor, NotChosen, choose_rows};
 use crate::table::extract::{ExtractCall, Extracted, Rows, extract, kept_columns, unique_columns};
+use crate::table::facts::suggest_unmarking;
 use crate::table::gather::{GatherColumn, GatherPositions};
 use crate::table::join::MAX_ROWS;
 use crate::table::sort::{directions, order_rows};
@@ -405,7 +406,10 @@ impl Table {
             let sensitive = is_sensitive(own.map(|c| &c.field), meta, i);
             match checked(x, name, &ty, true, sensitive) {
                 Ok(_) => {}
-                Err(TableError::Invalid(e)) => errors.extend(e),
+                Err(TableError::Invalid(mut e)) => {
+                    suggest_unmarking(&mut e, |_| own.is_none());
+                    errors.extend(e);
+                }
                 Err(other) => return Err(other),
             }
         }

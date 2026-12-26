@@ -194,12 +194,11 @@ fn differing_fact<N: AsRef<str>>(
     names: &[N],
 ) -> Option<TableRefusal> {
     names.iter().enumerate().find_map(|(i, n)| {
-        let (a, b) = (first.facts(i), meta.facts(i));
-        if a == b {
+        if first.facts(i) == meta.facts(i) && first.is_unique(i) == meta.is_unique(i) {
             return None;
         }
         Fact::ALL.into_iter().find_map(|fact| {
-            let (a, b) = (a.and_then(|f| fact.of(f)), b.and_then(|f| fact.of(f)));
+            let (a, b) = (fact.held(first, i), fact.held(meta, i));
             (a != b).then(|| TableRefusal::BindFact {
                 k: k as u64 + 1,
                 column: n.as_ref().to_string(),

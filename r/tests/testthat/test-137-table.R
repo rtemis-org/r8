@@ -986,6 +986,7 @@ test_that("the columns of a table have units and descriptions", {
       "of",
       "source_name",
       "sensitive",
+      "unique",
       "declared"
     )
   )
@@ -2402,4 +2403,82 @@ test_that("r8from_json() puts the declared columns first, in the order of their 
   # and its declared columns out of the order of their declarations.
   moved <- sub(members, '"y":["u"],"z":[3],"b":[2],"a":[1]', doc, fixed = TRUE)
   expect_identical(r8from_json(D, moved), x)
+})
+
+test_that("r8set() marks a column of a raven as unique, checks it, and removes the mark", {
+  marks <- function(x) {
+    about <- r8columns(x)
+    about$name[about$unique]
+  }
+  x <- Raven(id = 1:3, code = c("a", NA, NA), arm = factor(c("p", "q", "p")))
+  expect_identical(marks(x), character())
+  y <- r8set(x, unique = c(id = TRUE, code = TRUE))
+  expect_identical(marks(y), c("id", "code"))
+  expect_identical(marks(r8set(y, unique = c(id = FALSE))), "code")
+  expect_identical(marks(r8set(y, unit = c(id = "1"))), c("id", "code"))
+  refuses(r8set(x, unique = c(arm = TRUE)), "value_problems")
+  refuses(r8set(x, unique = c(nid = TRUE)), "unknown_column")
+  for (wrong in list(NA, TRUE, c(id = NA), c(id = "yes"))) {
+    refuses(r8set(x, unique = wrong), "not_column_marks")
+  }
+  # The schema of the raven declares the mark, which no call states for a declared column.
+  S <- r8schema(y)
+  Codes <- declare_in("tbunique", {
+    new_table_type(
+      "Codes",
+      columns = list(id = column(type_integer(), unique = TRUE))
+    )
+  })
+  v <- Codes(id = 1:2)
+  expect_identical(marks(v), "id")
+  refuses(r8set(v, unique = c(id = FALSE)), "facts_of_declared")
+  expect_match(paste(format(S), collapse = " "), "unique", fixed = TRUE)
+
+  # A row, a cell, and a bind that repeat a value are refused with the way out.
+  way <- ", unique = c(\"id\" = FALSE)) removes the mark"
+  written <- y
+  refused <- list(
+    refuses(y[c(1, 1), ], "value_problems"),
+    refuses(rbind(y, y), "value_problems"),
+    refuses(written[1, "id"] <- 3L, "value_problems"),
+    refuses(written$id <- c(1L, 1L, 2L), "value_problems")
+  )
+  for (e in refused) {
+    expect_match(conditionMessage(e), way, fixed = TRUE)
+  }
+  expect_identical(written, y)
+  expect_identical(marks(y[3:1, ]), c("id", "code"))
+  expect_identical(marks(r8filter(y, rule(id > 1L))), c("id", "code"))
+  expect_identical(nrow(y[c(2, 2), "code"]), 2L)
+  z <- r8set(
+    Raven(id = 4L, code = "b", arm = factor("p", c("p", "q"))),
+    unique = c(id = TRUE, code = TRUE)
+  )
+  expect_identical(marks(rbind(y, z)), c("id", "code"))
+  refuses(rbind(y, r8set(z, unique = c(id = FALSE))), "bind_column")
+
+  # New cells lose the mark with a message, unless the call states it.
+  m <- expect_message(
+    lost <- r8set(y, list(id = 4:6)),
+    class = "r8_info_facts_dropped"
+  )
+  expect_match(conditionMessage(m), "its mark `unique`", fixed = TRUE)
+  expect_identical(marks(lost), "code")
+  expect_no_message(kept <- r8set(y, list(id = 4:6), unique = c(id = TRUE)))
+  expect_identical(marks(kept), c("id", "code"))
+  refuses(
+    r8set(y, calcs(id = id * 0L), unique = c(id = TRUE)),
+    "value_problems"
+  )
+
+  # A dry run checks the column and lists the marks.
+  facts <- r8dry_run(r8set(y, unique = c(id = FALSE)))$facts
+  expect_identical(facts$fact, "unique")
+  expect_identical(c(facts$from, facts$to), c("true", NA))
+  refuses(r8dry_run(r8set(x, unique = c(arm = TRUE))), "value_problems")
+
+  # A sensitive column shows no value that repeats.
+  hidden <- r8set(Raven(mrn = c("k-1", "k-1")), sensitive = c(mrn = TRUE))
+  e <- refuses(r8set(hidden, unique = c(mrn = TRUE)), "value_problems")
+  expect_no_match(conditionMessage(e), "k-1", fixed = TRUE)
 })

@@ -223,3 +223,63 @@ r8> labs |> join(secret, by = "id", how = "inner") |> filter(crp > 30, verbosity
 │ 3 │ <sensitive> │   66.8 │
 └───┴─────────────┴────────┘
 set(x, sensitive = {id: false}) shows the values of `id`
+r8> marked = set(labs, unique = {id: true})
+marked: 8 rows × 2 columns
+r8> marked |> set({id: "p01"})
+Replacing the column `id` removed its mark `unique`, so its values may repeat.
+  Suggestion: set(marked, unique = {id: true}) checks the new values and marks the column again
+<raven table> 8 rows × 2 columns
+┌───┬───────────┬───────────┐
+│   │ id        │       crp │
+│   │ character │    double │
+│   │           │ 1 missing │
+├───┼───────────┼───────────┤
+│ 1 │ p01       │       8.4 │
+│ 2 │ p01       │      37.0 │
+│ 3 │ p01       │   missing │
+│ 4 │ p01       │      54.2 │
+│ 5 │ p01       │      19.6 │
+│ 6 │ p01       │      66.8 │
+│ 7 │ p01       │      12.0 │
+│ 8 │ p01       │      25.4 │
+└───┴───────────┴───────────┘
+r8> marked |> set({id: to_uppercase(id)}, unique = {id: true})
+<raven table> 8 rows × 2 columns
+┌───┬───────────┬───────────┐
+│   │ id        │       crp │
+│   │ character │    double │
+│   │           │ 1 missing │
+├───┼───────────┼───────────┤
+│ 1 │ P01       │       8.4 │
+│ 2 │ P02       │      37.0 │
+│ 3 │ P03       │   missing │
+│ 4 │ P04       │      54.2 │
+│ 5 │ P05       │      19.6 │
+│ 6 │ P06       │      66.8 │
+│ 7 │ P07       │      12.0 │
+│ 8 │ P08       │      25.4 │
+└───┴───────────┴───────────┘
+r8> set(labs, unique = {crp: true, id: true}, sensitive = {crp: true})
+<raven table> 8 rows × 2 columns
+┌───┬───────────┬─────────────┐
+│   │ id        │         crp │
+│   │ character │      double │
+│   │           │   1 missing │
+├───┼───────────┼─────────────┤
+│ 1 │ p01       │ <sensitive> │
+│ 2 │ p02       │ <sensitive> │
+│ 3 │ p03       │ <sensitive> │
+│ 4 │ p04       │ <sensitive> │
+│ 5 │ p05       │ <sensitive> │
+│ 6 │ p06       │ <sensitive> │
+│ 7 │ p07       │ <sensitive> │
+│ 8 │ p08       │ <sensitive> │
+└───┴───────────┴─────────────┘
+set(x, sensitive = {crp: false}) shows the values of `crp`
+r8> set(labs, {arm: "a"}, unique = {arm: true})
+The table has 7 invalid values in 1 column. [value_problems]
+    set(labs, {arm: "a"}, unique = {arm: true})
+    ^^^
+  `arm`: 7 values at rows 2, 3, 4, 5, 6, … (7 in total) [not_unique]
+    Expected: a value that no other row holds
+    Received: "a" (7)

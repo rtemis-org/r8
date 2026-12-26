@@ -34,8 +34,8 @@ pub enum ValueEntry {
     Other,
 }
 
-/// An argument that states a fact of columns: `unit`, `description`, `of`, or
-/// `sensitive`.
+/// An argument that states a fact of columns: `unit`, `description`, `of`,
+/// `sensitive`, or `unique`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum StatementArg<'a> {
     /// The host's null, which states nothing.
@@ -47,7 +47,7 @@ pub enum StatementArg<'a> {
     /// Marks, each with the name of its column, `None` for a missing name: `true` gives
     /// the column the mark, and `false` removes it; a missing mark, `None`, is refused.
     Marks(Vec<(Option<&'a str>, Option<bool>)>),
-    /// Another object (`not_column_facts`, or `not_column_marks` for `sensitive`).
+    /// Another object (`not_column_facts`, or `not_column_marks` for a mark).
     Other,
 }
 
@@ -77,6 +77,8 @@ pub struct SetArgs<'a> {
     pub of: StatementArg<'a>,
     /// `sensitive`.
     pub sensitive: StatementArg<'a>,
+    /// `unique`.
+    pub unique: StatementArg<'a>,
 }
 
 impl SetArgs<'_> {
@@ -141,7 +143,7 @@ pub enum SetFault {
     /// `by` in a call whose entries compute nothing (`by_without_aggregate`).
     ByWithoutAggregate,
     /// A fact argument that is no texts named by distinct columns
-    /// (`not_column_facts`), or `sensitive` that is no marks named so
+    /// (`not_column_facts`), or `sensitive` or `unique` that is no marks named so
     /// (`not_column_marks`).
     NotColumnFacts {
         /// The fact of the argument.
@@ -179,9 +181,9 @@ impl SetFault {
             SetFault::NotValues => wrong_kind("values", Takes::Values),
             SetFault::NotColumnFacts { fact } => wrong_kind(
                 fact.name(),
-                match fact {
-                    Fact::Sensitive => Takes::ColumnMarks,
-                    _ => Takes::ColumnFacts,
+                match fact.is_mark() {
+                    true => Takes::ColumnMarks,
+                    false => Takes::ColumnFacts,
                 },
             ),
             SetFault::NotColumnTypes => wrong_kind("types", Takes::ColumnTypes),
@@ -225,7 +227,8 @@ pub struct SetCall {
     /// The columns of the call: the entries' vectors and computed columns in
     /// the order of the entries, then the columns that `types` converts.
     pub columns: Vec<SetColumn>,
-    /// The facts that `unit`, `description`, `of`, and `sensitive` state, in that order.
+    /// The facts that `unit`, `description`, `of`, `sensitive`, and `unique` state, in
+    /// that order.
     pub statements: Vec<Statement>,
     /// Each entry of `values`: its name, empty for none, and whether it is a
     /// vector, else a `calc()`.
@@ -246,8 +249,8 @@ impl SetCall {
     /// (`values_unnamed`), each at its first entry; a name that two vectors
     /// take (`name_repeated`); `by` in a call with entries none of which
     /// computes (`by_without_aggregate`); `unit`, `description`, then `of`
-    /// that is no texts named by distinct columns (`not_column_facts`); `sensitive` that
-    /// is no marks named so (`not_column_marks`); and
+    /// that is no texts named by distinct columns (`not_column_facts`); `sensitive`, then
+    /// `unique` that is no marks named so (`not_column_marks`); and
     /// `types` with an element that is no column type or a name missing or
     /// repeated (`not_column_types`). A call without entries reads no `by`.
     /// The columns are the vectors; the computed columns join them in
@@ -287,6 +290,7 @@ impl SetCall {
             (Fact::Description, &args.descriptions),
             (Fact::Of, &args.of),
             (Fact::Sensitive, &args.sensitive),
+            (Fact::Unique, &args.unique),
         ] {
             stated.extend(statements(fact, arg).ok_or(SetFault::NotColumnFacts { fact })?);
         }

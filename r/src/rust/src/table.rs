@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use crate::checks::{check_access, check_table_access, validate_field_access};
+use crate::checks::{check_access, check_table_access};
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
@@ -41,7 +41,7 @@ use rtemis_r8::settings::StringWrites;
 use rtemis_r8::table::assign::{AssignCall, GivenColumn, NotAssigned, Source, assign, dry_run};
 use rtemis_r8::table::bind::CombinedLevels;
 use rtemis_r8::table::columns::{COLUMN_NAMES, ColumnRow, columns};
-use rtemis_r8::table::extract::{ExtractCall, KeptColumn, Rows, extract, kept_columns};
+use rtemis_r8::table::extract::{ExtractCall, KeptColumn, Rows, extract, kept_columns, unique_columns};
 use rtemis_r8::table::facts::{Fact, Facts};
 use rtemis_r8::table::part::{
     Numbers, Part as CheckedPart, number_rules, sensitive_refusal, units_refusal,
@@ -1416,8 +1416,9 @@ fn extracted_value(h: &Held, columns: &[usize], rows: Rows<'_>, call: ExtractCal
             .collect(),
     };
     if !e.unique.is_empty() {
-        let names: Vec<&str> = e.columns.iter().map(|&k| &*h.names[k]).collect();
-        if let Some(refused) = unique_problems(h.def(), &list, &names, n, &h.docs) {
+        let at = e.columns.iter().zip(&list);
+        let kept: HashMap<usize, SEXP> = at.map(|(&k, &v)| (k, v)).collect();
+        if let Some(refused) = unique_problems(h, &e.unique, |i| kept[&i], n) {
             return refused;
         }
     }
@@ -2694,6 +2695,7 @@ fn check_set_columns(
     columns: &[SEXP],
     types: &[Option<FieldType>],
     pending: &[GivenColumn<'_>],
+    statements: &[rtemis_r8::table::facts::Statement],
 ) -> Result<std::result::Result<(), Vec<ValueError>>> {
     let given = set_given(keys, columns, types, &[], &[], &[], &[]);
     let (sources, part) = match dry_run(
@@ -2705,6 +2707,7 @@ fn check_set_columns(
         &|i| held_type_at(h, i),
         &given,
         pending,
+        statements,
     ) {
         Ok(d) => d,
         Err(problems) => return Ok(Err(problems)),
@@ -3004,6 +3007,7 @@ fn about_columns(h: &Held) -> Result<Vec<Robj>> {
     out.extend((0..4).map(|k| text(&|i| rows[i].facts()[k].map_or(na, mkchar))));
     let flags = |f: &dyn Fn(&ColumnRow) -> bool| rows.iter().map(f).collect::<Vec<bool>>();
     out.push(flags(&|r| r.is_sensitive()).into());
+    out.push(flags(&|r| r.unique).into());
     out.push(flags(&|r| r.declared.is_some()).into());
     Ok(out)
 }
@@ -3489,12 +3493,7 @@ fn r8_table_set_facts(x: Robj, facts: Robj) -> Result<Robj> {
 /// The columns of the table `h` with the facts that it holds of them, none for
 /// a column that its type declares.
 fn held_facts(h: &Held) -> Facts<'_> {
-    Facts::new(
-        h.names.iter().map(|n| &**n).collect(),
-        (0..h.names.len())
-            .map(|i| h.meta.facts(i).cloned().unwrap_or_default())
-            .collect(),
-    )
+    Facts::held(h.names.iter().map(|n| &**n).collect(), &h.meta)
 }
 
 /// The table `h` whose columns have the facts `facts`, one entry for each.
@@ -3517,59 +3516,45 @@ fn r8_table_bind(xs: List) -> Result<Robj> {
     crate::interrupt::interruptible_if(true, || bind_rows(&xs))
 }
 
-/// The refusal of the cells of the unique columns of `def` that repeat another
-/// cell, in a result whose columns are `columns`, named `names`, of `rows`
-/// rows; `None` where each unique column holds distinct values. The check reads
-/// a draft of the unique columns alone, so a bind and a row index word one
-/// problem `not_unique` alike, with the value and its row in the result. It
-/// returns at once where `def` declares no unique column, and finds each
-/// unique column through an index of `names`, so that its time grows with the
-/// columns.
+/// The refusal of the cells of the unique columns of the table `h`, at the positions
+/// `unique` of its columns, that repeat another cell in a result of `rows` rows, whose
+/// column made from the column `i` of `h` is `column(i)`; `None` where each holds
+/// distinct values. The check reads a draft of the unique columns alone, so a bind and a
+/// row index word one problem `not_unique` alike, with the value and its row in the
+/// result, and, for a column that `h` marks, the call that removes the mark.
 fn unique_problems(
-    def: &TableDef,
-    columns: &[SEXP],
-    names: &[&str],
+    h: &Held,
+    unique: &[usize],
+    column: impl Fn(usize) -> SEXP,
     rows: u64,
-    docs: &rtemis_r8::compiled::Snapshot,
 ) -> Option<Result<Robj>> {
-    if !def.columns.iter().any(|c| c.unique) {
-        return None;
-    }
-    // The unique columns that the result holds, with their positions, in the
-    // order of the declaration, which is their order in the result: the
-    // declared columns of a table value lead it in that order.
-    let at = NameIndex::new(names.len());
-    let unique: Vec<(usize, &ColumnDef)> = def
-        .columns
-        .iter()
-        .filter(|c| c.unique)
-        .filter_map(|c| {
-            at.find(c.name.as_str(), |i| names[i])
-                .first()
-                .map(|i| (i, c))
-        })
-        .collect();
     if unique.is_empty() {
         return None;
     }
-    let draft = named_list(
-        &unique.iter().map(|&(i, _)| columns[i]).collect::<Vec<_>>(),
-        &unique.iter().map(|&(i, _)| names[i]).collect::<Vec<_>>(),
-    );
+    let names: Vec<Cow<'_, str>> = unique.iter().map(|&i| h.name(i)).collect();
+    let names: Vec<&str> = names.iter().map(|n| &**n).collect();
+    let columns: Vec<SEXP> = unique.iter().map(|&i| column(i)).collect();
+    let of = |(&i, name): (&usize, &&str)| h.declared(Some(i), name).cloned();
+    let declared: Vec<ColumnDef> = unique.iter().zip(&names).filter_map(of).collect();
+    let meta = h.meta.gather(unique);
+    let meta = meta.keep_unique(&h.meta, |k| Some(unique[k]), Distinct::Checked);
+    let meta = meta.with_rules(Vec::new());
+    let draft = named_list(&columns, &names);
     set_rows(unsafe { draft.get() }, rows);
-    let ty = FieldType::Table {
-        columns: unique.iter().map(|&(_, c)| c.clone()).collect(),
-        open: false,
-        rules: Box::default(),
-    };
-    let errors = with_cache(|cache| {
-        validate_field_access(
-            RView::Draft(unsafe { draft.get() }, "", None),
-            &ty,
-            docs,
+    let mut errors = with_cache(|cache| {
+        check_table_access(
+            RView::Draft(unsafe { draft.get() }, "", Some(&meta)),
+            &declared,
+            true,
+            &[],
+            &*h.docs,
             cache,
+            Default::default(),
         )
-    });
+    })
+    .errors;
+    let marked = |name: &str| !declared.iter().any(|c| c.name.as_str() == name);
+    rtemis_r8::table::facts::suggest_unmarking(&mut errors, marked);
     (!errors.is_empty()).then(|| problems(&errors))
 }
 
@@ -3665,14 +3650,14 @@ fn bind_rows(xs: &List) -> Result<Robj> {
     let columns: Vec<SEXP> = (0..parts.len())
         .map(|i| unsafe { VECTOR_ELT(out.get(), i as R_xlen_t) })
         .collect();
-    let names: Vec<&str> = first.names.iter().map(|s| &**s).collect();
     // The values of each table are valid for the type, and binding keeps each
     // value and each row as it is, so the type's rules over rows hold: a row
     // rule reads a factor's cell as its label, which combined levels keep, and
     // no row rule reads levels. Only a unique column can fail, by a value that
     // two tables both hold; its column alone is checked, in a draft of the
     // unique columns with the rows of the result.
-    if let Some(refused) = unique_problems(def, &columns, &names, rows as u64, &first.docs) {
+    let unique = unique_columns(def, &first.meta, |_, name| first.position(name));
+    if let Some(refused) = unique_problems(first, &unique, |i| columns[i], rows as u64) {
         return refused;
     }
     // The value takes the list of the new columns, and the names of the first

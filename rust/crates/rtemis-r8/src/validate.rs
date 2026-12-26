@@ -68,7 +68,8 @@ pub struct ValueError {
     /// An action that the validator or the reader of a call decides, which
     /// the problem's sentence writes after it: for `missing_value` at a
     /// member of a document, or at an argument of a document of a call, to
-    /// omit it (`call::read_call()`). A remedy that the problem decides is the
+    /// omit it (`call::read_call()`); for `not_unique` of a column that a table marks
+    /// `unique`, the call that removes the mark. A remedy that the problem decides is the
     /// problem's ([`Problem::PresentCode`], [`Problem::ReservedName`]).
     pub suggestion: Option<crate::diagnostic::Suggestion>,
     /// The kind of the value that a constraint of a scalar type holds, as the
