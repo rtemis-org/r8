@@ -78,9 +78,12 @@ fn print_message(text: impl Display) {
 }
 
 /// Values on standard output, and messages on standard error.
+#[derive(Default)]
 struct Terminal {
     /// Whether the line of each binding is printed.
     bindings: bool,
+    /// Whether the header of a table holds a plot of each column.
+    plots: bool,
 }
 
 impl Terminal {
@@ -94,7 +97,7 @@ impl Terminal {
         {
             return value.text();
         }
-        let table = value.layout(width());
+        let table = value.layout_with(width(), self.plots);
         match colors() {
             Some(depth) => encode_ansi(&table, &Theme::rtemis(), depth),
             None => encode_plain(&table),
@@ -208,7 +211,7 @@ fn main() -> ExitCode {
         true => Session::new(),
         false => Session::of_file(),
     };
-    match guarded(|| run(&mut session, text, &mut Terminal { bindings: false }).is_ok()) {
+    match guarded(|| run(&mut session, text, &mut Terminal::default()).is_ok()) {
         Ended::Whole(true) => ExitCode::SUCCESS,
         Ended::Whole(false) => ExitCode::FAILURE,
         Ended::Signal(signal) => ExitCode::from(128 + signal as u8),

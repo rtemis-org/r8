@@ -697,13 +697,17 @@ fn written(l: &Literal) -> String {
 }
 
 /// The commands and the keys of the prompt, each with what it does.
-const COMMANDS: [(&str, &str); 11] = [
+const COMMANDS: [(&str, &str); 12] = [
     (":values", "lists the names that hold a value"),
     (":log", "lists the statements that ran"),
     (":save", "writes them to a file, as in `:save clean.r8`"),
     (
         ":run",
         "runs the statements of a file, as in `:run clean.r8`",
+    ),
+    (
+        ":distributions",
+        "`on` plots each column in a table's header, and `off` ends it; a plot reads at most 10,000 rows",
     ),
     (":quit", "ends r8, as Ctrl-D does"),
     (
@@ -745,7 +749,7 @@ fn overview() -> HelpText {
     out.blank();
     out.heading("Commands:");
     for (name, does) in COMMANDS {
-        out.entry((HelpPart::Strong, name), 12, does);
+        out.entry((HelpPart::Strong, name), 14, does);
     }
     out
 }
@@ -817,7 +821,7 @@ mod tests {
             let most = match *topic {
                 "read_table" => 56,
                 "join" => 40,
-                "" => 35,
+                "" => 38,
                 _ => 37,
             };
             assert!(

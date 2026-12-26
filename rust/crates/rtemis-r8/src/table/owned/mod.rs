@@ -40,6 +40,8 @@ mod host;
 mod join;
 mod names;
 mod page;
+#[cfg(test)]
+mod plot_tests;
 mod pools;
 mod records;
 mod rename;

@@ -55,11 +55,18 @@ impl Value {
     /// The value as a host prints it, whose spans take the host's styles, with the
     /// lines of a table in `width` characters: every other value as its text.
     pub fn layout(&self, width: usize) -> Text {
+        self.layout_with(width, false)
+    }
+
+    /// [`Value::layout()`], the header of a table with a plot of each column where `plots`
+    /// holds.
+    pub fn layout_with(&self, width: usize, plots: bool) -> Text {
         match self {
             Value::Table(t) => t.layout(
                 &LayoutOptions::default()
                     .width(width)
                     .rows(ROWS)
+                    .distributions(plots)
                     .base(1)
                     .syntax(SYNTAX),
             ),
