@@ -1,11 +1,11 @@
 //! The text of an open document, its statements, and its places in the editor's
 //! count.
 
-use gen_lsp_types::{Position, Range};
+use gen_lsp_types::{Position, Range, TextDocumentContentChangeEvent as Change};
 use rtemis_r8_lang::{Section, SourceSpan, StatementText, sections, statements};
-use rtemis_r8_shell::{Failure, Followed, Session};
+use rtemis_r8_shell::{Command, Failure, Followed, Session};
 
-/// An open document.
+/// An open document, a script or a cell of a notebook.
 pub struct Document {
     text: String,
     /// The editor's number of the text.
@@ -16,30 +16,81 @@ pub struct Document {
     sections: Vec<Section>,
     /// What each statement gives, as far as the text and the files tell.
     followed: Vec<Followed>,
+    /// The session before the first statement: in a cell, with the names of the cells before.
+    start: Session,
+    /// Whether a cell before this one runs a file, whose names no text here binds.
+    is_after_file: bool,
 }
 
 impl Document {
     /// The document of `text`, whose statements `session` follows.
     pub fn new(text: String, version: i32, session: Session) -> Document {
-        let ends = text.match_indices('\n').map(|(i, _)| i + 1);
         let statements = statements(&text);
-        let mut document = Document {
+        let mut document = Document::of(text, version, statements);
+        document.follow(session);
+        document
+    }
+
+    /// The cell of `text`, whose statements no session has followed yet. A command, such as
+    /// `:values`, is a whole cell and has no statement.
+    pub fn cell(text: String, version: i32) -> Document {
+        let statements = match Command::of(&text) {
+            Some(_) => Vec::new(),
+            None => statements(&text),
+        };
+        Document::of(text, version, statements)
+    }
+
+    fn of(text: String, version: i32, statements: Vec<StatementText>) -> Document {
+        let ends = text.match_indices('\n').map(|(i, _)| i + 1);
+        Document {
             lines: std::iter::once(0).chain(ends).collect(),
             sections: sections(&text, &statements),
             statements,
             text,
             version,
             followed: Vec::new(),
-        };
-        document.follow(session);
-        document
+            start: Session::following(),
+            is_after_file: false,
+        }
+    }
+
+    /// The cell after `changes`, each a change of the text that the one before it left.
+    pub fn changed(&self, version: i32, changes: Vec<Change>) -> Document {
+        let mut cell = Document::cell(self.text.clone(), version);
+        for change in changes {
+            let text = match change {
+                Change::TextDocumentContentChangeWholeDocument(c) => c.text,
+                Change::TextDocumentContentChangePartial(c) => {
+                    let [from, to] = [c.range.start, c.range.end].map(|p| cell.offset(p) as usize);
+                    [&cell.text[..from], &c.text, &cell.text[to..]].concat()
+                }
+            };
+            cell = Document::cell(text, version);
+        }
+        cell
     }
 
     /// Follows the statements again in `session`, one without values, as after the
-    /// columns of a file have changed.
-    pub fn follow(&mut self, mut session: Session) {
+    /// columns of a file have changed, and gives the session after the last one.
+    pub fn follow(&mut self, mut session: Session) -> Session {
+        self.start = session.clone();
         let statements = self.statements.iter();
         self.followed = statements.map(|s| session.follow(s, &self.text)).collect();
+        session
+    }
+
+    /// Follows the cell as [`Document::follow()`] does, after cells of which one runs a file
+    /// where `is_after_file`, and gives the same for the cell after it.
+    pub fn follow_cell(&mut self, session: Session, is_after_file: bool) -> (Session, bool) {
+        self.is_after_file = is_after_file;
+        let runs_file = matches!(Command::of(&self.text), Some(Command::Run(_)));
+        (self.follow(session), is_after_file || runs_file)
+    }
+
+    /// The session before the first statement.
+    pub fn start(&self) -> &Session {
+        &self.start
     }
 
     /// What each of the statements gives, in their order.
@@ -48,7 +99,8 @@ impl Document {
     }
 
     /// The error of each statement that has one, that of a run of the document's file,
-    /// which holds no name of the prompt; and the warnings of the others.
+    /// which holds no name of the prompt; and the warnings of the others. A name that a file
+    /// run before can hold is no error.
     pub fn failures(&self) -> impl Iterator<Item = Failure> {
         let of = |f: &Followed| {
             f.failure
@@ -57,7 +109,10 @@ impl Document {
                 .cloned()
                 .collect::<Vec<_>>()
         };
-        self.followed.iter().flat_map(of)
+        let can_be_held =
+            |f: &Failure| self.is_after_file && f.error.code == "session_value_unknown";
+        let all = self.followed.iter().flat_map(of);
+        all.filter(move |f| !can_be_held(f))
     }
 
     pub fn version(&self) -> i32 {

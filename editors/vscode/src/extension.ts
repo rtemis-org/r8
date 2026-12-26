@@ -19,8 +19,6 @@ import { registerTables } from "./table/tabs.ts";
 import { registerValues } from "./values/view.ts";
 
 const LANGUAGE = "r8";
-/** The scheme of the documents that are the cells of a notebook. */
-const NOTEBOOK_CELL = "vscode-notebook-cell";
 
 /** The settings that the server starts with. */
 const SETTINGS = ["r8.path", "r8.readColumns"];
@@ -142,9 +140,6 @@ async function startServer(): Promise<void> {
       markdown: { supportHtml: true, isTrusted: { enabledCommands: ["r8.openHelp"] } },
       middleware: {
         ...besides?.middleware,
-        // The server reads each cell of a notebook as a script of its own, in which the
-        // names of the cells before it have no value.
-        handleDiagnostics: (uri, found, next) => next(uri, uri.scheme === NOTEBOOK_CELL ? [] : found),
       },
     },
   );
