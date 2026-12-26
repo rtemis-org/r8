@@ -166,7 +166,7 @@ fn a_refused_allocation_ends_the_read() {
     assert_eq!(d.code, "read_memory");
     assert!(
         d.headline
-            .starts_with("The read of `x.csv` could not allocate")
+            .starts_with("`r8read_table()` ran out of memory: it needed at least ")
     );
 }
 

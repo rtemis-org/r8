@@ -3602,13 +3602,11 @@ mod tests {
         assert_eq!(r.code(), "join_memory");
         assert_eq!(
             r.headline(&RSyntax),
-            "The join could not allocate 16.0 GiB for the rows of `x` and `y` of each row."
+            "`r8join()` ran out of memory: it needed at least 16.0 GiB more."
         );
-        assert_eq!(r.expected(&RSyntax), "16.0 GiB of free memory");
-        let received = format!("{:?}", r.received(&RSyntax));
-        assert!(
-            received.contains("16.0 GiB for the rows of `x` and `y` of each row; 2,000,000,000 rows of the result from the 1,000,000 rows of `x`"),
-            "{received}"
+        assert_eq!(
+            r.detail(&RSyntax).as_deref(),
+            Some("  The result has 2,000,000,000 rows, from the 1,000,000 rows of `x`.")
         );
         assert!(
             r.suggestions(&RSyntax)

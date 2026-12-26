@@ -69,8 +69,8 @@ fn settings() -> Settings {
 
 /// Calls `f` where the allocator gives it no large block, then one, and so on
 /// until it gives a result: each call before is refused for its memory, in the
-/// words of `subject`. Returns the refusals.
-fn refused(what: &str, subject: &str, f: impl Fn() -> Result<(Table, Notes), Error>) -> usize {
+/// words of the call of `function`. Returns the refusals.
+fn refused(what: &str, function: &str, f: impl Fn() -> Result<(Table, Notes), Error>) -> usize {
     for given in 0..500 {
         match refusing(N, given, &f) {
             Ok(_) => return given,
@@ -78,7 +78,7 @@ fn refused(what: &str, subject: &str, f: impl Fn() -> Result<(Table, Notes), Err
                 assert!(e.is_out_of_memory(), "{what}, {given}: {e}");
                 let text = e.to_string();
                 assert!(
-                    text.starts_with(&format!("{subject} could not allocate ")),
+                    text.starts_with(&format!("`{function}` ran out of memory: ")),
                     "{text}"
                 );
             }
@@ -92,11 +92,11 @@ fn a_sort_that_the_allocator_refuses_is_refused() {
     let x = table();
     for name in x.names().iter() {
         for down in [&[][..], &[name]] {
-            let n = refused(name, "The result", || x.sort(&[name], down, &settings()));
+            let n = refused(name, "sort()", || x.sort(&[name], down, &settings()));
             assert!(n > x.columns().len(), "{name}: {n} refusals");
         }
     }
-    refused("three", "The result", || {
+    refused("three", "sort()", || {
         x.sort(&["f", "s", "r"], &["s"], &settings())
     });
 }
@@ -105,10 +105,8 @@ fn a_sort_that_the_allocator_refuses_is_refused() {
 fn an_extraction_that_the_allocator_refuses_is_refused() {
     let x = table();
     let rows: Vec<u32> = (0..N as u32).rev().collect();
-    refused("index", "The result", || {
-        x.index(&rows, &["r", "s"], &settings())
-    });
-    refused("take", "The result", || x.take(&rows, &settings()));
+    refused("index", "[", || x.index(&rows, &["r", "s"], &settings()));
+    refused("take", "take()", || x.take(&rows, &settings()));
 }
 
 #[test]
@@ -128,7 +126,7 @@ fn an_unpivot_that_the_allocator_refuses_is_refused() {
             };
             refused(
                 &format!("unpivot {columns:?} {drop_missing}"),
-                "The unpivot",
+                "unpivot()",
                 || x.unpivot(&call, &settings()),
             );
         }
@@ -138,5 +136,5 @@ fn an_unpivot_that_the_allocator_refuses_is_refused() {
 #[test]
 fn a_bind_that_the_allocator_refuses_is_refused() {
     let x = table();
-    refused("bind", "The result", || Table::bind(&[&x, &x], &settings()));
+    refused("bind", "bind()", || Table::bind(&[&x, &x], &settings()));
 }

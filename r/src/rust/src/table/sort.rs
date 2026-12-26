@@ -97,6 +97,7 @@ fn sorted(x: SEXP, by: SEXP, descending: SEXP) -> Result<std::result::Result<Rob
             let refused = CallMemory {
                 function: Some(SORT.name),
                 memory: &memory,
+                rows: Some(keys.rows as u64),
             };
             return Ok(Err(refusal(&Diagnostic::refusal(&refused, &RSyntax))));
         }

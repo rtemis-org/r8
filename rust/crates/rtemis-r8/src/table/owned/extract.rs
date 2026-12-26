@@ -76,7 +76,10 @@ impl Table {
         columns: &[&str],
         settings: &Settings,
     ) -> Result<(Table, Notes), Error> {
-        self.done("R8::index", self.cells_at(rows, columns, settings))
+        self.done(
+            ExtractCall::Index.function(),
+            self.cells_at(rows, columns, settings),
+        )
     }
 
     /// The result of [`Table::index()`].
