@@ -86,8 +86,10 @@ impl Arrangement {
         if calls.is_empty() || !is_whole || !matches!(statement.kind(), StatementKind::Value(_)) {
             return None;
         }
-        let made = format(&[&[text.to_string()], &calls[..]].concat().join(" |> ")).ok()?;
-        Some(made.trim_end().to_string())
+        let made = calls
+            .iter()
+            .fold(text.to_string(), |x, call| piped(&x, call));
+        Some(format(&made).ok()?.trim_end().to_string())
     }
 
     fn filter_call(&self) -> Option<String> {
@@ -155,7 +157,7 @@ impl Session {
     ) -> Result<Vec<u32>, String> {
         let mut session = self.clone();
         session.bind(name, Value::Table(table));
-        let text = [name, call].join(" |> ");
+        let text = piped(name, call);
         let failed = |f: Failure| message_text(&f.error);
         let script = parse(&text).map_err(|e| failed(self.syntax_failure(&e, &text)))?;
         let mut run = Run::new(&text, script.statements()[0].span(), sink);
@@ -195,6 +197,11 @@ fn is_one_condition(session: &Session, table: &Table, condition: &str) -> Result
     Err(format!(
         "The filter must be one condition on the columns{example}."
     ))
+}
+
+/// `("labs", "filter(crp > 10)") -> "labs |> filter(crp > 10)"`.
+fn piped(x: &str, call: &str) -> String {
+    [x, call].join(" |> ")
 }
 
 /// `["site", "crp"]`, or `"site"` for one name.
