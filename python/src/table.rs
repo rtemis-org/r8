@@ -17,7 +17,7 @@ use rtemis_r8::access::is_na_real;
 use rtemis_r8::diagnostic::tables::{IndexRefusal, Part};
 use rtemis_r8::diagnostic::{Object, Received};
 use rtemis_r8::index::IndexFault;
-use rtemis_r8::problem::Neutral;
+use rtemis_r8::problem::PythonSyntax;
 use rtemis_r8::table::owned::{self, ArrayCells, OwnedColumn};
 
 use crate::objects::{date, datetime, instant};
@@ -96,7 +96,7 @@ impl Column {
                     names: Vec::new(),
                     one: false,
                 };
-                Err(index_refusal(&refused.record(&Neutral)))
+                Err(index_refusal(&refused.record(&PythonSyntax)))
             }
         }
     }

@@ -491,7 +491,7 @@ pub fn record(
         if let ([i], [e]) = (stated.as_mut_slice(), errors)
             && let Some(Problem::Present(ty)) = &e.problem
         {
-            i.expected = crate::problem::present_value(ty, e.noun, None);
+            i.expected = crate::problem::present_value(ty, e.noun, None, s);
         }
         stated
     };

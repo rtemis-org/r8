@@ -1963,7 +1963,7 @@ impl<'l> Validator<'l, '_> {
             FieldType::Option { .. } => {}
             FieldType::Logical => {
                 if let Err(f) = v.logical() {
-                    self.as_noun("TRUE or FALSE", |s| s.scalar_form(f, ft, path));
+                    self.as_noun(crate::problem::LOGICAL_NOUN, |s| s.scalar_form(f, ft, path));
                 }
             }
             FieldType::Integer(c) => match v.integer() {

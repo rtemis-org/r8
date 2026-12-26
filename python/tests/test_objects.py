@@ -144,7 +144,7 @@ def test_a_refused_object_raises_its_code_at_its_path() -> None:
     with pytest.raises(R8Error) as e:
         d.check("p::S", {"x": [{"a": 1}, {1: 2}]})
     assert e.value.code == "type_mismatch"
-    assert "`/x/1`" in str(e.value)
+    assert "`x[1]`" in str(e.value)
     assert "an `int`" in str(e.value)
     endless: list[Any] = []
     endless.append(endless)
@@ -302,8 +302,8 @@ def test_the_math_library_is_the_platforms_until_set() -> None:
         math_library("fast")  # ty: ignore[invalid-argument-type]
     assert e.value.code == "not_in_values"
     assert str(e.value).splitlines() == [
-        '`/name` must be one of "platform" or "portable", not "fast". [value_problems_argument]',
-        "  `/name` [not_in_values]",
+        '`name` must be one of "platform" or "portable", not "fast". [value_problems_argument]',
+        "  `name` [not_in_values]",
         '    Expected: one of "platform" or "portable"',
         '    Received: "fast"',
     ]
@@ -372,20 +372,38 @@ def test_an_invalid_value_is_refused_with_each_of_its_problems() -> None:
     assert e.value.code == "type_mismatch"
     assert str(e.value).splitlines() == [
         "`p::S` has 2 invalid fields. [value_problems]",
-        "  `/x` [type_mismatch]",
+        "  `x` [type_mismatch]",
         "    Expected: an integer",
         "    Received: a `str`",
-        "  `/y` [type_mismatch]",
+        "  `y` [type_mismatch]",
         "    Expected: a string",
         "    Received: an `int`",
     ]
+
+
+def test_a_message_names_a_place_and_a_value_as_python_writes_it() -> None:
+    d = struct(w=vec(kind="double"), b={"kind": "logical"})
+    for value, lines in (
+        ({"w": [1.0, "a"], "b": True}, ["  `w`: 1 value at `w[1]` [type_mismatch]"]),
+        ({"w": [1.0, float("inf")], "b": True}, ["    Received: inf"]),
+        (
+            {"w": [1.0], "b": "x"},
+            ["  `b` [type_mismatch]", "    Expected: True or False"],
+        ),
+    ):
+        with pytest.raises(R8Error) as e:
+            d.hash("p::S", value)
+        assert set(lines) <= set(str(e.value).splitlines())
+    [found] = d.check("p::S", {"w": [1.0, "a"], "b": True})[0]
+    assert found["path"] == "/w/1"
+    assert "`w[1]`" in found["message"]
 
 
 def test_a_problem_carries_the_cores_suggestion_where_it_has_one() -> None:
     d = struct(x={"kind": "semi_structured"}, i={"kind": "integer"})
     errors = d.check("p::S", {"x": 2**40, "i": 2**40})[0]
     assert [e["code"] for e in errors] == ["out_of_range", "out_of_range"]
-    assert errors[0]["suggestion"] == "give `/x` as a double"
+    assert errors[0]["suggestion"] == "give `x` as a double, with `float()`"
     assert "suggestion" not in errors[1]
 
 

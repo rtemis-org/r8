@@ -542,6 +542,10 @@ pub trait Writer {
     fn function(&self, qualified: &str) -> String;
     /// A name of the call: an argument's name or the name of a value.
     fn symbol(&self, name: &str) -> String;
+    /// The argument `value`, already written, of the parameter `name`.
+    fn named(&self, name: &str, value: &str) -> String {
+        format!("{} = {value}", self.symbol(name))
+    }
     /// A string literal.
     fn string(&self, s: &str) -> String;
     /// A number literal.
@@ -651,7 +655,7 @@ pub trait Writer {
                     if k.is_empty() {
                         written.push(self.written(v, line));
                     } else if Some(k.as_str()) != subject {
-                        written.push(format!("{} = {}", self.symbol(k), self.written(v, line)));
+                        written.push(self.named(k, &self.written(v, line)));
                     }
                 }
                 format!("{}({})", self.function(function), written.join(", "))

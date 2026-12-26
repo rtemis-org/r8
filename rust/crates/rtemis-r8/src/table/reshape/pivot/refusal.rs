@@ -594,14 +594,20 @@ impl Refusal for PivotRefusal {
                     "check {}: each of its values names a new column, and an id column gives one column for each id",
                     s.name(names_from)
                 )),
-                Suggestion::words(format!(
-                    "raise the setting {}, whose sources {} lists",
-                    s.lit(&Lit::Str("pivot_max_columns".to_string())),
-                    s.call(&call(
-                        "R8::setting",
-                        &[("key", CallExpr::from("pivot_max_columns"))]
-                    ))
-                )),
+                Suggestion::words(match s.has("R8::setting") {
+                    true => format!(
+                        "raise the setting {}, whose sources {} lists",
+                        s.lit(&Lit::Str("pivot_max_columns".to_string())),
+                        s.call(&call(
+                            "R8::setting",
+                            &[("key", CallExpr::from("pivot_max_columns"))]
+                        ))
+                    ),
+                    false => format!(
+                        "raise {}, the number of columns that the call may make",
+                        s.name("max_columns")
+                    ),
+                }),
             ],
             PivotRefusal::Name { why, .. } => vec![Suggestion::words(match why {
                 NameProblem::Invalid | NameProblem::Repeated => format!(
