@@ -138,7 +138,11 @@ pub(super) static BARS: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
             Some(number(None, Some(0.0), None)),
             "The width of a bar in pixels; by the space of the chart if left out.",
         ),
-        palette(),
+        option(
+            "palette",
+            Some(list(text(), 1)),
+            "The colors of the groups, or of the bars where `group` is left out, such as `[\"#16A0AC\", \"orange\"]`.",
+        ),
         option(
             "value_limits",
             None,
@@ -225,7 +229,7 @@ fn points() -> Vec<ParamDef> {
         option(
             "point_size",
             Some(number(None, Some(0.0), None)),
-            "The width of a point in pixels; 6 if left out. With `size`, the largest point is five times as wide.",
+            "The width of a point in pixels; 6 if left out. With `size`, the largest point is five times as wide, or follows the plot's width if `point_size` is left out.",
         ),
         option(
             "point_alpha",

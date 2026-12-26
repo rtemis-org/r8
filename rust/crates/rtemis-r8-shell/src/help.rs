@@ -66,7 +66,7 @@ impl About {
 }
 
 /// The functions, in the order in which a session uses them.
-const HELP: [About; 17] = [
+const HELP: [About; 18] = [
     about(
         "read_table",
         "reads a CSV, TSV, or Parquet file",
@@ -216,6 +216,22 @@ const HELP: [About; 17] = [
     .more(
         "A column of categories has a bar for each value:",
         &["distribution(labs, \"site\")"],
+    ),
+    about(
+        ChartKind::Bars.function(),
+        "draws a bar for each category, its value or its number of rows",
+        ["draw_bar(site, data = labs)", "labs |> draw_bar(site)"],
+        "A chart, which the prompt shows in VS Code beside the script, and elsewhere in your browser. Without `value`, a bar counts the rows of its category. A row without a category is left out, with a message.",
+    )
+    .more(
+        "The value of each category, which `summarize()` gives first:",
+        &[
+            "labs |> summarize({mean_crp: mean(crp)}, by = \"site\") |> draw_bar(site, mean_crp)",
+        ],
+    )
+    .more(
+        "Horizontal bars, the longest first:",
+        &["labs |> draw_bar(site, horizontal = true, order = \"decreasing\")"],
     ),
     about(
         ChartKind::Histogram.function(),
@@ -986,15 +1002,16 @@ mod tests {
         for topic in FUNCTIONS.into_iter().chain([""]).chain(words) {
             let text = session.help(topic).expect("a help").to_string();
             // `set()` takes nine arguments, `join()` ten, `read_table()` fourteen,
-            // `draw_histogram()` sixteen, and `draw_scatter()` twenty-eight; the overview
-            // lists every function and command.
+            // `draw_histogram()` sixteen, `draw_bar()` seventeen, and `draw_scatter()`
+            // twenty-eight; the overview lists every function and command.
             let most = match topic {
                 "read_table" => 65,
                 "join" => 46,
                 "set" => 47,
                 "draw_scatter" => 115,
+                "draw_bar" => 85,
                 "draw_histogram" => 80,
-                _ => 43,
+                _ => 44,
             };
             assert!(
                 text.lines().count() <= most,

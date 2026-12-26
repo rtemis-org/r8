@@ -87,7 +87,7 @@ r8> barplot(labs, "site")
 The shell has no function `barplot`. [function_unknown]
     barplot(labs, "site")
     ^^^^^^^
-  Suggestion: distribution(labs, "site")
+  Suggestion: write it as in `labs |> draw_bar(site)`
 r8> table(labs, "site")
 The shell has no function `table`. [function_unknown]
     table(labs, "site")

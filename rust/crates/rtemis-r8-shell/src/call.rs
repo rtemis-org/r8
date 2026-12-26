@@ -132,8 +132,9 @@ fn selects_by_type(c: &Call, text: &str) -> bool {
 pub(crate) const DISTRIBUTION: &str = "distribution";
 
 /// r8's functions that the shell has, in code-point order.
-pub(crate) const FUNCTIONS: [&str; 17] = [
+pub(crate) const FUNCTIONS: [&str; 18] = [
     DISTRIBUTION,
+    ChartKind::Bars.function(),
     ChartKind::Histogram.function(),
     ChartKind::Scatter.function(),
     "drop",
@@ -370,7 +371,7 @@ impl Takes {
             (None, "rule") => Takes::Condition,
             (None, "values" | "aggregates") => Takes::Entries,
             (None, "columns") => Takes::Strings { columns: true },
-            (None, "descriptor" | "xlim" | "ylim") => Takes::Constant,
+            (None, "descriptor" | "xlim" | "ylim" | "value_limits") => Takes::Constant,
             (None, "na_strings_in") => Takes::Texts,
             (None, "unit" | "description" | "of") => Takes::Facts,
             (None, "sensitive") => Takes::Marks,
@@ -397,6 +398,10 @@ impl Takes {
             (Takes::Constant, "xlim" | "ylim") => (
                 "a list of two numbers, or of two dates in double quotes",
                 "xlim = [0, 100]",
+            ),
+            (Takes::Constant, "value_limits") => (
+                "a list of two numbers, the lower first",
+                "value_limits = [0, 100]",
             ),
             (Takes::Table, _) => ("a table, which `|>` can give", "labs |> filter(crp > 10)"),
             (Takes::Value, _) => ("a value, such as a table or a list", "type_of(labs)"),

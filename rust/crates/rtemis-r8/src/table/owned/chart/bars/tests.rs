@@ -46,7 +46,7 @@ fn visits() -> Table {
 #[test]
 fn a_bar_has_the_value_of_its_row() {
     let value = ("value", text("crp"));
-    let (made, notes) = chart(&visits(), "site", &[value.clone()]);
+    let (made, notes) = chart(&visits(), "site", std::slice::from_ref(&value));
     assert_eq!(
         made.document(),
         r#"{"type":"bar","data":{"columns":{"site":["south","north","west"],"crp":[4.5,2,-1]},"levels":{},"types":{}},"config":{"x":"site","y":["crp"],"xlab":"site","ylab":"crp (mg/L)"}}"#
@@ -134,7 +134,9 @@ fn what_no_bars_draw_is_refused() {
     let sensitive =
         "must be a column that is not sensitive, not `crp`, which the table marks as sensitive.";
     let number = |x: f64| Literal::Double(Double::value(x));
-    let cases: [(&str, &[(&str, Literal)], &str, String); 8] = [
+    // The category, the other options, the code, and the first sentence.
+    type Case<'a> = (&'a str, &'a [(&'a str, Literal)], &'a str, String);
+    let cases: [Case; 8] = [
         (
             "crp",
             &[],
