@@ -21,7 +21,8 @@ export function registerTables(context: vscode.ExtensionContext, channel: Channe
   );
 }
 
-const ENDED = "The rows stay as they are, since the r8 of this table has ended.";
+const ENDED =
+  "The rows cannot be filtered or sorted, since r8 has ended in the terminal of this table. Start r8 again, run the script, and open the table with `:view`.";
 
 type Tab = { panel: vscode.WebviewPanel; terminal: vscode.Terminal; shown: Shown };
 
@@ -233,7 +234,7 @@ body { display: flex; flex-direction: column; background: var(--vscode-editor-ba
 <div id="bar">
 <label for="filter">Filter</label>
 <input id="filter" type="text" placeholder="age >= 18" spellcheck="false" autocomplete="off" aria-describedby="message">
-<button id="write" type="button" disabled title="Writes the statement that gives these rows after the statement at the cursor of the script, and does not run it.">Write into Script</button>
+<button id="write" type="button" disabled title="Adds the statement that gives the rows shown here to the script, below the statement at the cursor. Nothing runs.">Write into Script</button>
 <span id="count" role="status"></span>
 </div>
 <div id="message" role="status"></div>

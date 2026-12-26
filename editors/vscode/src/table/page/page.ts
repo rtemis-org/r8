@@ -119,7 +119,7 @@ function arrange(of: Arrangement): void {
   const asked = request;
   setTimeout(() => {
     if (wanted?.request === asked) {
-      count.textContent = "Arranging the rows…";
+      count.textContent = "Filtering and sorting…";
     }
   }, 300);
 }
