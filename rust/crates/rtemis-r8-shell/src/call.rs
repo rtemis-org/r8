@@ -24,13 +24,13 @@ use rtemis_r8::table::join::How;
 use rtemis_r8::table::owned::{Assignment, OwnedColumn, Settings, TableError, Values};
 use rtemis_r8::table::reshape::pivot::Aggregate;
 use rtemis_r8::validate::{Options, RuleCache, check_argument_access};
-use rtemis_r8_lang::{Call, SourceSpan, Value as Written, ValueKind};
+use rtemis_r8_lang::{Call, SourceSpan, Statement, Value as Written, ValueKind};
 use rtemis_r8_parser::{ParsedExpr, ParsedExprKind, is_expression_function};
 
 use crate::calculation::{bare_names, over_rows, with_names};
 use crate::complete::bare;
 use crate::files;
-use crate::habits::{Habit, all_left_out, habit, is_descending};
+use crate::habits::{Habit, all_left_out, habit, is_descending, leaving};
 use crate::help::first_example;
 use crate::known::{FileRead, KnownFiles};
 use crate::log::{FileUse, place_of};
@@ -78,6 +78,21 @@ fn near_column(error: &Diagnostic, a: &Arguments, at: SourceSpan, text: &str) ->
     }
 }
 
+/// The distributions of the columns of a call of `text`, whose arguments are `a`.
+fn distribution(a: &Arguments, text: &str) -> tables::Made {
+    // The print writes the table as the call does, where that is a name.
+    let written = a
+        .place("x")
+        .map(|at| &text[at.start as usize..at.end as usize]);
+    let is_name = |t: &&str| t.chars().all(|c| c.is_alphanumeric() || c == '_');
+    let table = written.filter(is_name).unwrap_or("x");
+    let columns = a.strings_given("columns");
+    let settings = tables::settings(a);
+    let made = (a.table("x")).distributions(columns.as_deref(), &settings)?;
+    let value = Value::Distributions(Box::new(made), table.to_string());
+    Ok((value, Default::default()))
+}
+
 /// Whether the call `c` of `text` selects columns by their types, as
 /// `each(base_type = "double")` does.
 fn selects_by_type(c: &Call, text: &str) -> bool {
@@ -85,8 +100,12 @@ fn selects_by_type(c: &Call, text: &str) -> bool {
     text[start as usize..end as usize].contains("base_type")
 }
 
+/// The name of the function that counts the cells of columns.
+pub(crate) const DISTRIBUTION: &str = "distribution";
+
 /// r8's functions that the shell has, in code-point order.
-pub(crate) const FUNCTIONS: [&str; 14] = [
+pub(crate) const FUNCTIONS: [&str; 15] = [
+    DISTRIBUTION,
     "drop",
     "filter",
     "inspect",
@@ -102,6 +121,9 @@ pub(crate) const FUNCTIONS: [&str; 14] = [
     "write",
     "write_table",
 ];
+
+/// The functions whose table has the rows of `x`.
+const KEEP_ROWS: [&str; 5] = ["drop", "rename", "select", "set", "sort"];
 
 /// The parameters of `inspect()`, of which `type_of()` takes the first, functions of
 /// the shell alone: any value, and the number of its values that a line shows.
@@ -135,6 +157,19 @@ static OF_FILE: LazyLock<[Vec<ParamDef>; 2]> = LazyLock::new(|| {
     read.insert(1, ParamDef::Full(columns));
     let write = of("R8::write_table", &["x", "file", "overwrite", "verbosity"]);
     [read, write]
+});
+
+/// The parameters of `distribution()`: a table and the names of its columns.
+static OF_DISTRIBUTION: LazyLock<[ParamDef; 2]> = LazyLock::new(|| {
+    let x = Param {
+        dispatch: true,
+        ..parameter("x", "A table.")
+    };
+    let columns = Param {
+        default: Some(Box::new(Literal::Null)),
+        ..parameter("columns", "The columns to count; every column if left out.")
+    };
+    [ParamDef::Full(x), ParamDef::Full(columns)]
 });
 
 /// The parameter `name` of a function of the shell alone, which takes any value.
@@ -391,6 +426,7 @@ impl Session {
         match (q.namespace.as_str(), q.name.as_str()) {
             ("R8", "type_of") => return Some((&OF_ANY_VALUE[..1], None, None)),
             ("R8", "inspect") => return Some((&*OF_ANY_VALUE, Some(1), None)),
+            ("R8", DISTRIBUTION) => return Some((&*OF_DISTRIBUTION, Some(2), None)),
             ("R8", "read") => return Some((&OF_FILE[0], Some(1), None)),
             ("R8", "write") => return Some((&OF_FILE[1], Some(2), None)),
             _ => {}
@@ -414,15 +450,19 @@ impl Session {
         piped: Option<(Value, SourceSpan)>,
         run: &mut Run<'_>,
     ) -> Result<(Value, Vec<Diagnostic>), Refusal> {
-        let by_type = self.follows && selects_by_type(c, run.text);
-        let arguments = self
-            .arguments(c, piped, run)
-            .map_err(|refused| if by_type { Refusal::NotKnown } else { refused })?;
+        let arguments = self.arguments(c, piped, run);
+        if !KEEP_ROWS.contains(&c.name().name()) {
+            run.rows = None;
+        }
+        // Types that the first cells of a file gave select other columns than a run.
+        let by_guess = self.follows && !run.guessed.is_empty() && selects_by_type(c, run.text);
+        let arguments =
+            arguments.map_err(|refused| if by_guess { Refusal::NotKnown } else { refused })?;
         let mut given = arguments.given.iter();
         let is_unknown = given.any(|(_, g, _)| matches!(g, Given::Value(Value::Unknown)));
         if let Some(Given::Value(x)) = arguments.get("x") {
             let value = match c.name().name() {
-                "type_of" | "inspect" if is_unknown => Some(Value::Unknown),
+                "inspect" if is_unknown => Some(Value::Unknown),
                 "type_of" => Some(Value::Type(type_of(x))),
                 "inspect" => {
                     let head = arguments.integer("head").unwrap_or_default();
@@ -448,7 +488,8 @@ impl Session {
                 ));
             }
         }
-        if is_unknown || by_type {
+        if is_unknown || by_guess {
+            run.is_table = (run.is_table || by_guess) && !c.name().name().starts_with("write");
             return Ok((Value::Unknown, Vec::new()));
         }
         // A text that is followed reads and writes no file.
@@ -465,7 +506,11 @@ impl Session {
             return Ok((Value::Table(found.table), Vec::new()));
         }
         let at = c.name().span();
-        let Some(made) = tables::run(c.name().name(), &arguments) else {
+        let made = match c.name().name() {
+            DISTRIBUTION => Some(distribution(&arguments, run.text)),
+            name => tables::run(name, &arguments),
+        };
+        let Some(made) = made else {
             return Err(refuse::not_run(c.name().name(), at));
         };
         let (value, notes) = made.map_err(|why| {
@@ -533,13 +578,17 @@ impl Session {
             }
             if let Refusal::Record { error, .. } = &mut refused
                 && let Some(Given::Value(Value::Table(x))) = arguments.get("x")
-                && let Some(write) = self.marked(c, x, run.text)
+                && let Some((call, name)) = self.marked(c, x, run.text)
             {
                 // The core suggests the mark for its name alone as well.
                 error
                     .suggestions
                     .retain(|s| !s.text(SYNTAX).starts_with('@'));
-                error.suggestions.insert(0, write);
+                // `@cutoff > @cutoff` runs and is a mistake as well.
+                if !self.is_warned(&call) {
+                    let write = format!("write `{call}` for the value that you named `{name}`");
+                    error.suggestions.insert(0, Suggestion::words(write));
+                }
             }
             match refused {
                 Refusal::Record { error, .. } if self.follows && !is_of_names(&error) => {
@@ -571,10 +620,16 @@ impl Session {
         Ok((value, notes))
     }
 
-    /// The suggestion of the call `c` with `@` before each name that the table
-    /// `x` has no column of and that the session holds a constant under, or under
-    /// a near name: `filter(crp > @cutoff)`.
-    fn marked(&self, c: &Call, x: &Table, text: &str) -> Option<Suggestion> {
+    /// Whether a statement of `text` has a warning.
+    fn is_warned(&self, text: &str) -> bool {
+        let is_warned = |s: &Statement| !self.warnings(s, text).is_empty();
+        rtemis_r8_lang::parse(text).is_ok_and(|script| script.statements().iter().any(is_warned))
+    }
+
+    /// The text of the call `c` with `@` before each name that the table `x` has no
+    /// column of and that the session holds a constant under, or under a near name,
+    /// `filter(crp > @cutoff)`; and the first of these names.
+    fn marked(&self, c: &Call, x: &Table, text: &str) -> Option<(String, String)> {
         let held = |n: &&str| matches!(self.get(n), Some(Value::Constant(_)));
         let mut first = None;
         let mut sought = 0;
@@ -602,9 +657,7 @@ impl Session {
             first.get_or_insert_with(|| value.to_string());
             names.push((format!("@{value}"), at));
         }
-        let call = with_names(c.span(), &names, text);
-        let write = format!("write `{call}` for the value that you named `{}`", first?);
-        Some(Suggestion::words(write))
+        Some((with_names(c.span(), &names, text), first?))
     }
 
     /// What to write in place of `c`, a call of a function that r8 lacks: what r8
@@ -701,6 +754,20 @@ impl Session {
                 None => refuse::write_as_in("write a list in brackets, as in ", "[1, 2]"),
             },
             Habit::Values => refuse::write_as_in("list the names at the prompt with ", ":values"),
+            Habit::View => {
+                let before = &text[run.at.start as usize..c.span().start as usize];
+                match crate::view::command_of(before, c, text) {
+                    Some(command) => refuse::write_as_in(
+                        "show the table in VS Code at the prompt with ",
+                        &command,
+                    ),
+                    None => refuse::write_as_in(
+                        "show the table in VS Code at the prompt, as in ",
+                        ":view labs",
+                    ),
+                }
+            }
+            Habit::Quit => leaving(self.is_of_file),
             Habit::Loading => "leave this line out, since r8's functions need no loading".into(),
         };
         phrase.text(SYNTAX)

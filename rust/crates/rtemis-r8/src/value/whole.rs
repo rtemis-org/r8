@@ -15,9 +15,11 @@ use crate::hash::{HashOptions, content_hash};
 use crate::identity::Digest;
 use crate::ir::{FieldDef, FieldType, TypeDef};
 use crate::name::QualifiedName;
+use crate::problem::Syntax;
 use crate::r8d;
 use crate::rules::TypeLookup;
 use crate::table::owned::{Error, OwnedView, Settings};
+use crate::update::OtherDeclaration;
 use crate::validate::{
     Change, Checked, Options, RuleCache, ValueError, check_access, check_change, check_construction,
 };
@@ -296,6 +298,35 @@ impl OwnedValue {
             false => HashMap::new(),
         };
         Definitions { own, unnamed }
+    }
+
+    /// `(value, declarations, syntax) -> lines`: a line on each type of the value that
+    /// `docs` declares otherwise, or not at all, as the message of a read states it: the
+    /// value's own type, and each type of a value within it that its definition does not
+    /// name.
+    pub fn declaration_lines(&self, docs: &Snapshot, s: &dyn Syntax) -> Vec<String> {
+        let own = self.value_type();
+        let mut within: Vec<ValueType> = match own.holds_unnamed() {
+            true => self.unnamed().into_values().collect(),
+            false => Vec::new(),
+        };
+        within.retain(|t| own.find(t.name()).is_none());
+        within.sort_by(|a, b| a.name().cmp(b.name()));
+        let line = |ty: &ValueType| {
+            let name = ty.name();
+            let Some(registered) = docs.value_type(name) else {
+                return Some(r8d::unregistered_line(name));
+            };
+            let ancestors: Vec<_> = ty.ancestors(name).iter().map(|q| q.to_string()).collect();
+            let made = || Some(ty);
+            let hash = registered.hash();
+            let other = OtherDeclaration::of(name, &ancestors, ty.hash(), made, docs, hash, s)?;
+            Some(format!("The value was {}.", other.what()))
+        };
+        std::iter::once(own)
+            .chain(&within)
+            .filter_map(line)
+            .collect()
     }
 
     /// `(value, settings) -> hash`: the content hash, `sha256:<hex>`, by the type and the

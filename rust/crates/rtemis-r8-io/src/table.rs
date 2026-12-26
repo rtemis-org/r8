@@ -357,7 +357,8 @@ impl Call<'_> {
             .map_err(|r| Worded::refusal(*r))?;
         if !self.path.is_file() {
             let file = self.label.to_string();
-            return Err(Worded::condition(FileState::Missing { file }));
+            let directory = self.path.is_dir();
+            return Err(Worded::condition(FileState::Missing { file, directory }));
         }
         Ok(form)
     }
@@ -522,7 +523,11 @@ impl Call<'_> {
         if !Path::new(&path).is_file() {
             return match named {
                 true => Err(Worded::new(move |s| {
-                    let missing = FileState::Missing { file: path.clone() };
+                    let directory = Path::new(&path).is_dir();
+                    let missing = FileState::Missing {
+                        file: path.clone(),
+                        directory,
+                    };
                     let mut error = Diagnostic::condition(&missing, s);
                     error.argument = Some("descriptor".into());
                     error

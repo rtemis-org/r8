@@ -154,6 +154,7 @@ pub static ENTRIES: &[Entry] = &[
     record("codec_missing", CodecMissing, Severity::Error),
     record("codec_stale", CodecMissing, Severity::Error),
     record("class_namespace_missing", Declaration, Severity::Error),
+    record("class_outdated", Declaration, Severity::Error),
     record("class_rules", Declaration, Severity::Error),
     record("column_declared_twice", Declaration, Severity::Error),
     record("column_outside_table", Declaration, Severity::Error),
@@ -544,6 +545,12 @@ pub static ENTRIES: &[Entry] = &[
     record("holder_member_type_unsupported", Value, Severity::Error),
     record("values_count", Value, Severity::Error),
     record("values_names", Value, Severity::Error),
+    record("class_undeclared", Value, Severity::Error),
+    record("column_attribute", Value, Severity::Error),
+    record("fields_unnamed", Value, Severity::Error),
+    record("value_immutable", Value, Severity::Error),
+    record("vec_equality", Argument, Severity::Error),
+    record("vec_operator", Argument, Severity::Error),
     record("from_impl_result", Result, Severity::Error),
     record("index_reads_column", Value, Severity::Error),
     record("unknown_variant", Value, Severity::Error),
@@ -974,8 +981,9 @@ pub fn record_by_key(key: &str) -> Option<&'static Entry> {
 /// entry's, or, for an error of the family of refusals of an argument of the
 /// wrong kind of object, its [`Takes`]'s; `None` where the catalog holds no
 /// message of that code and severity. Read by the check of each record in a
-/// build with debug assertions (`Diagnostic::checked()`).
-#[cfg(debug_assertions)]
+/// build with debug assertions (`Diagnostic::checked()`), and by the crate's
+/// tests in every profile.
+#[cfg(any(debug_assertions, test))]
 pub(crate) fn kind_of(code: &str, severity: Severity) -> Option<Kind> {
     let entry = entries().find(|e| e.code == code && e.severity == severity);
     match entry {

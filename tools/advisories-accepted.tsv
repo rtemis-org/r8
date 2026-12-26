@@ -1,0 +1,2 @@
+# The security advisories that `just audit` accepts: the ID, the date YYYY-MM-DD,
+# and the reason, separated by tabs. An entry that no lock meets fails the check.

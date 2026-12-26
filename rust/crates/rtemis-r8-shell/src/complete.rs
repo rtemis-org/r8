@@ -742,7 +742,7 @@ mod tests {
         assert_eq!(at("x = r‸"), ["read(", "read_table(", "rename("]);
         assert_eq!(at("labs |> s‸"), ["select(", "set(", "sort(", "summarize("]);
         assert_eq!(at("labs |>\n  dr‸"), ["drop("]);
-        assert_eq!(at("labs |> ‸").len(), 12);
+        assert_eq!(at("labs |> ‸").len(), 13);
         assert_eq!(at("labs ‸"), [""; 0]);
         assert_eq!(at("labs |> filter(crp > 1‸"), [""; 0]);
         assert_eq!(at("labs # l‸"), [""; 0]);

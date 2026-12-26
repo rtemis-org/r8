@@ -8,7 +8,7 @@
 
 mod colors;
 mod document;
-mod files;
+pub mod files;
 mod fixes;
 mod format;
 mod help;

@@ -54,6 +54,11 @@ pub(crate) struct Run<'a> {
     /// The files whose first cells alone gave a type that it reads, in a session that
     /// follows a text.
     pub guessed: Vec<Box<str>>,
+    /// The rows of the table that it has made so far, where a text that is followed
+    /// tells them.
+    pub rows: Option<usize>,
+    /// Whether an unknown value that it has made so far is a table.
+    pub is_table: bool,
 }
 
 impl<'a> Run<'a> {
@@ -66,6 +71,8 @@ impl<'a> Run<'a> {
             reads: Vec::new(),
             files: Vec::new(),
             guessed: Vec::new(),
+            rows: None,
+            is_table: false,
         }
     }
 }
@@ -89,8 +96,13 @@ pub struct Session {
     /// The names whose value has a type that the first cells of files gave, with those
     /// files.
     guessed: Vec<(Box<str>, Vec<Box<str>>)>,
+    /// The rows of the tables that a followed text names, where they are known.
+    rows: Vec<(Box<str>, usize)>,
     /// Whether every value comes from the lines of one file, as messages then say.
     pub(crate) is_of_file: bool,
+    /// Whether the header of a table that the prompt prints holds a plot of each column
+    /// ([`Session::plots()`]).
+    plots: bool,
 }
 
 impl Default for Session {
@@ -111,8 +123,37 @@ impl Session {
             follows: false,
             known: None,
             guessed: Vec::new(),
+            rows: Vec::new(),
             is_of_file: false,
+            plots: false,
         }
+    }
+
+    /// Whether a table prints with a plot of the distribution of each column in its
+    /// header, which the command `:distributions` states.
+    pub fn plots(&self) -> bool {
+        self.plots
+    }
+
+    /// `argument -> message`: the command `:distributions`, which `on` and `off` set and
+    /// no argument asks.
+    pub fn set_plots(&mut self, argument: &str) -> String {
+        match argument {
+            "on" => self.plots = true,
+            "off" => self.plots = false,
+            "" => {}
+            other => {
+                return format!(
+                    "`:distributions` must be followed by `on` or `off`, not `{other}`.\n  \
+                     Suggestion: :distributions on"
+                );
+            }
+        }
+        match self.plots {
+            true => "Tables print with a plot of each column.",
+            false => "Tables print without plots.",
+        }
+        .to_string()
     }
 
     /// A session that holds no value and runs the text of one file. Its messages name
@@ -139,6 +180,12 @@ impl Session {
     /// The names and their values, in the same order.
     pub fn bindings(&self) -> impl Iterator<Item = (&str, &Value)> {
         self.bindings.iter().map(|(n, v)| (&**n, v))
+    }
+
+    /// `name -> nothing`: removes `name` and its value, which statements then cannot read.
+    /// The log keeps the statement that bound it.
+    pub fn remove(&mut self, name: &str) {
+        self.bindings.retain(|(n, _)| **n != *name);
     }
 
     /// The statements that ran, each with those whose values it read.
@@ -258,6 +305,12 @@ impl Session {
         }
     }
 
+    /// Gives `name`, whose table a followed text holds without its rows, their number.
+    pub(crate) fn count(&mut self, name: &str, rows: Option<usize>) {
+        self.rows.retain(|(n, _)| **n != *name);
+        self.rows.extend(rows.map(|r| (name.into(), r)));
+    }
+
     /// The value of `v`, a part of the text that stands in a list or as an argument
     /// that takes a constant.
     pub(crate) fn value(
@@ -318,6 +371,9 @@ impl Session {
         {
             let held = self.get(name).cloned();
             run.guessed.extend_from_slice(self.guessed_of(name));
+            if let Some(Value::Table(_)) = held {
+                run.rows = (self.rows.iter()).find_map(|(n, r)| (*n == *name).then_some(*r));
+            }
             let marked = matches!(e.kind(), ParsedExprKind::SessionValue(_));
             if !marked {
                 run.reads.push(name.clone());

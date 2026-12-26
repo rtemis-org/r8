@@ -91,6 +91,14 @@ describes. It prints at the first such write of a top-level command, and the
 others are counted into \code{descriptor_kept_repeated}.
 }
 
+\section{Sensitive columns}{
+
+A table with a sensitive column (\code{\link[=column]{column()}}) is refused with
+\code{columns_sensitive}, before any file is touched: another program that reads the
+file would show the cells. The error names the columns, and \code{\link[=r8drop]{r8drop()}} gives the
+table without them. \code{\link[=r8write]{r8write()}} writes them, since its file keeps the mark.
+}
+
 \section{Files that exist}{
 
 A write without \code{overwrite} refuses a file that exists with \code{file_exists},

@@ -15,6 +15,9 @@ const MOST_SECRETS = 20;
 /** An input that began, gave the result of a statement, or ended. */
 export type Change = { terminal: vscode.Terminal; input: Input };
 
+/** A table that `:view` shows, by the number under which r8 keeps it. */
+export type View = { terminal: vscode.Terminal; output: number; text: string };
+
 /** Opens the channel, whose charts `show` takes. */
 export function registerChannel(context: vscode.ExtensionContext, show: ShowChart): Channel {
   const channel = new Channel(context, show);
@@ -37,10 +40,16 @@ export class Channel implements vscode.Disposable {
   /** The connection over which the r8 of each terminal answers, while it runs. */
   readonly #answering = new Map<vscode.Terminal, MessageConnection>();
   readonly #sessionsChanged = new vscode.EventEmitter<void>();
+  readonly #standing = new vscode.EventEmitter<vscode.Terminal>();
+  readonly #viewed = new vscode.EventEmitter<View>();
   readonly #closed: vscode.Disposable;
   #address: string | undefined;
 
   readonly onDidChange = this.#changed.event;
+  /** The prompt of a terminal stands, and reads what the terminal gets. */
+  readonly onDidStand = this.#standing.event;
+  /** `:view` gave a table. */
+  readonly onDidView = this.#viewed.event;
   /** An r8 started or ended. */
   readonly onDidChangeSessions = this.#sessionsChanged.event;
 
@@ -63,6 +72,8 @@ export class Channel implements vscode.Disposable {
     this.#listener.close();
     this.#closed.dispose();
     this.#changed.dispose();
+    this.#standing.dispose();
+    this.#viewed.dispose();
     this.#sessionsChanged.dispose();
   }
 
@@ -163,9 +174,18 @@ export class Channel implements vscode.Disposable {
     if (terminal === undefined) {
       return;
     }
+    if (method === "r8/prompt") {
+      this.#standing.fire(terminal);
+      return;
+    }
     if (method === "r8/chart") {
       const { document, title, lines } = message as Drawn;
       await this.#show(document, { title, line: lines?.[0] });
+      return;
+    }
+    if (method === "r8/view") {
+      const { output, text } = message as unknown as View;
+      this.#viewed.fire({ terminal, output, text });
       return;
     }
     const inputs = this.#inputs.get(terminal) ?? new Inputs();

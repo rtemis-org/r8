@@ -9,8 +9,10 @@ messages! {
     PathNotFile = "path_not_file" {
         /// The path, as the call gives it.
         file: String,
+        /// Whether the path names a directory.
+        directory: bool,
     }
-    |m, s| format!("`{}` is not a file.", m.file);
+    |m, s| crate::file::no_file_text(&format!("`{}`", m.file), m.directory);
 
     /// A file's content differs from its checksum.
     ChecksumDiffers = "checksum_differs" {

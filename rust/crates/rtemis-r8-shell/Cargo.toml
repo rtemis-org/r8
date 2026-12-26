@@ -23,6 +23,8 @@ signal-hook = { version = "0.3", default-features = false, optional = true }
 lsp-server = { version = "0.10", optional = true }
 gen-lsp-types = { version = "0.11", optional = true }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"], optional = true }
+hmac = { version = "0.13", optional = true }
+sha2 = { version = "0.11", optional = true }
 
 [features]
 default = ["program"]
@@ -30,10 +32,18 @@ default = ["program"]
 # Ctrl-C while a statement runs, and the messages of its language server and
 # of its prompt to an editor.
 # The library builds without them, also for WebAssembly.
-program = ["rtemis-r8/resources", "dep:reedline", "dep:crossterm", "dep:signal-hook", "dep:lsp-server", "dep:gen-lsp-types", "dep:serde_json"]
+program = ["rtemis-r8/resources", "dep:reedline", "dep:crossterm", "dep:signal-hook", "dep:lsp-server", "dep:gen-lsp-types", "documents"]
+# The kernel for Jupyter, which the program `r8` starts.
+kernel = ["program", "dep:hmac", "dep:sha2"]
+# What a statement gives as JSON documents, for the script of a page.
+documents = ["dep:serde_json"]
 
 [[bin]]
 name = "r8"
 path = "src/main.rs"
 required-features = ["program"]
 doc = false
+
+[[test]]
+name = "kernel"
+required-features = ["kernel"]

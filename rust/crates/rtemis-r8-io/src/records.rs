@@ -857,6 +857,8 @@ pub enum FileState {
     Missing {
         /// The path.
         file: String,
+        /// Whether the path names a directory.
+        directory: bool,
     },
     /// A file that does not read, with the reader's reason.
     Unreadable {
@@ -954,7 +956,9 @@ impl Condition for FileState {
     }
     fn headline(&self, s: &dyn Syntax) -> String {
         match self {
-            FileState::Missing { file } => format!("`{file}` is not a file."),
+            FileState::Missing { file, directory } => {
+                rtemis_r8::file::no_file_text(&format!("`{file}`"), *directory)
+            }
             FileState::Unreadable { file, why, .. } => format!("`{file}` does not read: {why}."),
             FileState::ParquetLeftOut { file } => {
                 format!("`{file}` was not read: {PARQUET_LEFT_OUT}.")
@@ -1079,6 +1083,7 @@ pub fn from_facts(
             let state = match key {
                 "file_missing" => FileState::Missing {
                     file: text("file")?,
+                    directory: src.flag("directory")?,
                 },
                 _ => return Err(MessageRefusal::Key(key.to_string())),
             };
@@ -1132,6 +1137,7 @@ mod tests {
         let d = Diagnostic::condition(
             &FileState::Missing {
                 file: "f.csv".into(),
+                directory: false,
             },
             &Neutral,
         );
@@ -1258,7 +1264,10 @@ mod tests {
             received: r(),
         });
         let states = vec![
-            FileState::Missing { file: "f".into() },
+            FileState::Missing {
+                file: "f".into(),
+                directory: false,
+            },
             FileState::Unreadable {
                 file: "f".into(),
                 why: "w".into(),

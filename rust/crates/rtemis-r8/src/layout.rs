@@ -8,7 +8,10 @@
 
 pub mod declaration;
 pub mod declaration_line;
+pub(crate) mod plots;
 mod structure;
+
+pub(crate) use plots::bar_line;
 
 use std::borrow::Cow;
 
@@ -68,6 +71,11 @@ pub struct LayoutOptions {
     /// brackets the whole line, as pillar's `obj_sum()` does in R. The header
     /// of a nested value keeps its brackets.
     pub header_brackets: bool,
+    /// The header of a table ends with a plot of the distribution of each column, as wide
+    /// as the column: two lines of block characters, and one of ASCII where `unicode`
+    /// does not hold. A plot of more than 10,000 rows is drawn from 10,000 of them,
+    /// spread over the table. A sensitive column shows `<sensitive>`, and is not read.
+    pub distributions: bool,
 }
 
 /// The style of the print of a table.
@@ -143,6 +151,12 @@ impl LayoutOptions {
     /// With whether a table shows its structure in place of its grid.
     pub fn inspect(mut self, inspect: bool) -> Self {
         self.inspect = inspect;
+        self
+    }
+
+    /// With whether the header of a table ends with a plot of each column.
+    pub fn distributions(mut self, distributions: bool) -> Self {
+        self.distributions = distributions;
         self
     }
 
@@ -233,6 +247,7 @@ impl Default for LayoutOptions {
             syntax: &crate::problem::Neutral,
             inspect: false,
             header_brackets: true,
+            distributions: false,
         }
     }
 }
@@ -682,11 +697,11 @@ fn nested_name<'a, A: Access<'a>>(
 pub(crate) const END_ROWS: usize = 5;
 pub(crate) const ALL_ROWS: usize = 12;
 /// The cells up to which a grid counts the missing ones.
-const COUNTED_CELLS: u64 = 250_000;
+pub(crate) const COUNTED_CELLS: u64 = 250_000;
 /// The display width below which a narrowed column of text is not cut.
 pub(crate) const CUT_FLOOR: usize = 8;
 /// The rules of a table that its print shows.
-const SHOWN_RULES: usize = 3;
+pub(crate) const SHOWN_RULES: usize = 3;
 
 /// A column of a table's grid: its header, its cells, and their widths.
 pub(crate) struct GridColumn {
@@ -698,6 +713,8 @@ pub(crate) struct GridColumn {
     pub(crate) missing: u64,
     /// The text of each cell shown, `None` for a missing one.
     pub(crate) cells: Vec<Option<String>>,
+    /// The decimals of the cells of a column of doubles that is not sensitive.
+    pub(crate) decimals: Option<Decimals>,
     /// The text of a missing cell: in R `<NA>` of a column of text or of a
     /// factor, which a text `"NA"` differs from, and `NA` otherwise; in r8
     /// `missing`, which a text `"missing"` differs from by its quotes.
@@ -756,6 +773,8 @@ fn table_grid<'a, A: Access<'a>>(
     let words = Words::of(options.syntax);
     let mut room = options.width.saturating_sub(lead);
     let mut columns: Vec<GridColumn> = Vec::new();
+    // The type of each column shown, without its option, and whether it is sensitive.
+    let mut types: Vec<(FieldType, bool)> = Vec::new();
     for (i, (name, cells)) in t.columns.iter().enumerate() {
         let declared = def
             .columns
@@ -780,7 +799,7 @@ fn table_grid<'a, A: Access<'a>>(
             other => other,
         };
         let c = grid_column(
-            name, inner, unit, sensitive, *cells, &shown, n, counted, words,
+            name, inner, unit, sensitive, *cells, &shown, n, counted, None, words,
         );
         // The first column is always shown; a column whose floor does not fit
         // ends the columns shown.
@@ -789,6 +808,7 @@ fn table_grid<'a, A: Access<'a>>(
         }
         room = room.saturating_sub(c.floor + gap);
         columns.push(c);
+        types.push((inner.clone(), sensitive));
     }
     let widths = narrow_widths(&columns, options.width.saturating_sub(lead), gap);
     for (c, w) in columns.iter_mut().zip(widths) {
@@ -806,6 +826,7 @@ fn table_grid<'a, A: Access<'a>>(
             None => (c.missing_text.to_string(), Role::Missing),
         }
     };
+    let mut plot_lines = 0;
     let header_rows: Vec<Vec<(String, Role)>> = {
         let mut rows = vec![
             columns
@@ -837,8 +858,25 @@ fn table_grid<'a, A: Access<'a>>(
                     .collect(),
             );
         }
+        if options.distributions && n > 0 {
+            let read = plots::sampled(n);
+            let mut plots: Vec<Vec<String>> = (columns.iter().zip(&types).zip(&t.columns))
+                .map(|((c, (ty, sensitive)), (_, cells))| match sensitive {
+                    true => plots::withheld(options.unicode),
+                    false => plots::plot(ty, *cells, &read, c.width, c.right, options.unicode),
+                })
+                .collect();
+            plot_lines = plots[0].len();
+            for line in 0..plot_lines {
+                let of = |(p, c): (&mut Vec<String>, &GridColumn)| {
+                    (std::mem::take(&mut p[line]), c.role)
+                };
+                rows.push(plots.iter_mut().zip(&columns).map(of).collect());
+            }
+        }
         rows
     };
+    let header_end = lines.len() + usize::from(boxed) + header_rows.len();
     if boxed {
         box_lines(
             &mut lines,
@@ -866,6 +904,9 @@ fn table_grid<'a, A: Access<'a>>(
             options.base,
             &cell_of,
         );
+    }
+    for span in (lines[header_end - plot_lines..header_end].iter_mut()).flat_map(|l| &mut l.spans) {
+        span.is_faint = span.role != Role::Plain && span.role != Role::Muted;
     }
     let hidden = k - columns.len();
     if hidden > 0 {
@@ -919,7 +960,12 @@ pub fn shape_text(rows: u64, columns: u64, unicode: bool) -> String {
 /// The header of a table's print: `<raven table>` for `R8::Raven` and
 /// `<ns::Type table>` for another table type, then its `n` rows and `k`
 /// columns ([`shape_text`]).
-fn table_header(ty: &QualifiedName, n: usize, k: usize, options: &LayoutOptions) -> Line {
+pub(crate) fn table_header(
+    ty: &QualifiedName,
+    n: usize,
+    k: usize,
+    options: &LayoutOptions,
+) -> Line {
     let mut header = type_label(ty);
     header.push(Span::new(
         format!(" {}", shape_text(n as u64, k as u64, options.unicode)),
@@ -968,7 +1014,7 @@ fn table_structure<'a, A: Access<'a>>(
 /// count of the others. The grid shows a table's own rules, the first
 /// [`SHOWN_RULES`]; the rules of a named table type belong to the type, whose
 /// print shows them.
-fn rule_lines(
+pub(crate) fn rule_lines(
     lines: &mut Vec<Line>,
     rules: &[crate::ir::RuleDef],
     options: &LayoutOptions,
@@ -1122,6 +1168,11 @@ pub(crate) fn plain_lines(
                 break;
             }
             let (pad, s) = aligned(s, c, Some(i) == end);
+            let s = match Some(i) == end {
+                // A plot ends with the blanks of its last bins.
+                true => s.trim_end().to_string(),
+                false => s,
+            };
             line.push(Span::new(pad, Role::Plain));
             line.push(Span::new(s, *role));
         }
@@ -1168,9 +1219,9 @@ pub(crate) fn zone_name<'a, A: Access<'a>>(ty: &FieldType, cells: A) -> Option<S
 /// count of a factor's levels (`3 levels`, or `open` for `type_factor_open()`);
 /// and each cell in one line, a date-time as [`instant_text`] writes it in the
 /// zone that the column states, or, for an open column, in the zone that its
-/// host form holds.
+/// host form holds. The doubles take the decimals `held`, or those of the rows `shown`.
 #[allow(clippy::too_many_arguments)]
-fn grid_column<'a, A: Access<'a>>(
+pub(crate) fn grid_column<'a, A: Access<'a>>(
     name: &str,
     ty: &FieldType,
     unit: Option<String>,
@@ -1179,6 +1230,7 @@ fn grid_column<'a, A: Access<'a>>(
     shown: &[usize],
     n: usize,
     counted: bool,
+    held: Option<Decimals>,
     words: Words,
 ) -> GridColumn {
     let numeric = matches!(ty, FieldType::Double(_) | FieldType::Integer(_));
@@ -1199,6 +1251,7 @@ fn grid_column<'a, A: Access<'a>>(
     }
     // The zone that the cells of a date-time are written in.
     let zone = zone_name(ty, cells);
+    let mut decimals = None;
     let text: Vec<Option<String>> = if sensitive {
         shown
             .iter()
@@ -1225,7 +1278,9 @@ fn grid_column<'a, A: Access<'a>>(
                 }
             })
             .collect();
-        doubles_text(&x)
+        let (text, used) = doubles_text(&x, held);
+        decimals = Some(used);
+        text
     } else {
         shown
             .iter()
@@ -1281,6 +1336,7 @@ fn grid_column<'a, A: Access<'a>>(
         qualifier,
         missing,
         cells: text,
+        decimals,
         missing_text,
         right: numeric,
         width,
@@ -1390,42 +1446,48 @@ pub(crate) fn escaped_line(s: &str) -> String {
     crate::text::escape_controls(s).into_owned()
 }
 
-/// The doubles of a column with one number of decimals: four significant digits
-/// of the smallest, and no more than a value has.
-fn doubles_text(x: &[Option<f64>]) -> Vec<Option<String>> {
-    let finite = || x.iter().flatten().copied().filter(|v| v.is_finite());
-    let top = finite().fold(0.0f64, |m, v| m.max(v.abs()));
-    let low = finite()
-        .filter(|v| *v != 0.0)
-        .fold(f64::INFINITY, |m, v| m.min(v.abs()));
-    if top >= 1e9 || (low.is_finite() && low < 1e-4) {
-        return x.iter().map(|v| v.map(number)).collect();
+/// How the cells of a column of doubles write their digits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decimals {
+    /// Each cell takes its own digits, as where the cells hold a value of 1e9 or more, or
+    /// one below 0.0001.
+    Each,
+    /// The cells take this number of decimals. One whose four significant digits need more,
+    /// or that is as large or as small as above, takes its own digits.
+    Same(usize),
+}
+
+/// The decimals of four significant digits of `v`, and no more than it has.
+fn own_decimals(v: f64) -> usize {
+    if v == 0.0 {
+        return 0;
     }
-    let decimals = finite()
-        .map(|v| {
-            if v == 0.0 {
-                return 0;
-            }
-            let wanted = (3 - v.abs().log10().floor() as i32).max(0) as usize;
-            let text = format!("{v:.wanted$}");
-            match text.split_once('.') {
-                Some((_, d)) => d.trim_end_matches('0').len(),
-                None => 0,
-            }
-        })
-        .max()
-        .unwrap_or(0);
-    x.iter()
-        .map(|v| {
-            v.map(|v| {
-                if v.is_finite() {
-                    format!("{v:.decimals$}")
-                } else {
-                    number(v)
-                }
-            })
-        })
-        .collect()
+    let wanted = (3 - v.abs().log10().floor() as i32).max(0) as usize;
+    match format!("{v:.wanted$}").split_once('.') {
+        Some((_, d)) => d.trim_end_matches('0').len(),
+        None => 0,
+    }
+}
+
+/// The doubles of a column by the decimals `held`, and those decimals; without them, by
+/// one number of decimals: four significant digits of the smallest, and no more than a
+/// value has.
+fn doubles_text(x: &[Option<f64>], held: Option<Decimals>) -> (Vec<Option<String>>, Decimals) {
+    let finite = || x.iter().flatten().copied().filter(|v| v.is_finite());
+    let is_plain = |v: f64| v == 0.0 || (1e-4..1e9).contains(&v.abs());
+    let decimals = held.unwrap_or_else(|| match finite().all(is_plain) {
+        true => Decimals::Same(finite().map(own_decimals).max().unwrap_or(0)),
+        false => Decimals::Each,
+    });
+    let text = |v: f64| match decimals {
+        Decimals::Same(d)
+            if v.is_finite() && (held.is_none() || is_plain(v) && own_decimals(v) <= d) =>
+        {
+            format!("{v:.d$}")
+        }
+        _ => number(v),
+    };
+    (x.iter().map(|v| v.map(text)).collect(), decimals)
 }
 
 /// The columns of a table, one line each: its name, the type of its cells, its
@@ -2494,6 +2556,7 @@ mod tests {
             qualifier: None,
             missing: 0,
             cells: Vec::new(),
+            decimals: None,
             missing_text: "NA",
             right: false,
             width,

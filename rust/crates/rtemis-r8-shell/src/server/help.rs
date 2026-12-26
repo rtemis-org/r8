@@ -2,7 +2,9 @@
 //! editor's own colors where it takes HTML inside Markdown, and in Markdown alone
 //! elsewhere.
 
-use rtemis_r8_shell::{ArgumentHelp, FunctionHelp, Highlight, code_parts, highlight_tokens};
+use rtemis_r8_shell::{
+    ArgumentHelp, FunctionHelp, HelpPart, Highlight, code_parts, highlight_tokens,
+};
 
 /// The variables of VS Code's themes that color the parts of a help: the colors of the
 /// terminal, where the help of r8's prompt has the same ones. The colors of the script
@@ -34,7 +36,7 @@ const MOST_USED: [(&str, &[&str]); 3] = [
 
 /// `help` in HTML inside Markdown, short, since an editor gives the text at the pointer a
 /// fraction of its height: the function, what it does, and a link that opens what is left
-/// out here; its examples; and its arguments in three columns.
+/// out here; its usage; its examples; and its arguments in three columns.
 pub fn function_in_html(help: &FunctionHelp) -> String {
     let name = help.function;
     let shown = MOST_USED.iter().find(|(f, _)| *f == name).map(|(_, a)| *a);
@@ -48,15 +50,16 @@ pub fn function_in_html(help: &FunctionHelp) -> String {
         "{}&nbsp;&nbsp; [{link}](command:r8.openHelp?%5B%22{name}%22%5D)\n\n",
         head(help)
     );
-    out += &examples(help);
+    out += &format!("{}\n\n{}", usage(help, shown), examples(help));
     out + "\n\n" + &table(help.arguments.iter().filter(is_shown), "&nbsp;")
 }
 
 /// The whole `help` in HTML, for a page of its own.
 pub fn page(help: &FunctionHelp) -> String {
     format!(
-        "<p>{}</p>\n{}\n<p><strong>Returns</strong>&nbsp; {}</p>\n{}",
+        "<p>{}</p>\n{}\n{}\n<p><strong>Returns</strong>&nbsp; {}</p>\n{}",
         head(help),
+        usage(help, None),
         examples(help),
         text(help.returns),
         table(help.arguments.iter(), ""),
@@ -69,9 +72,27 @@ fn head(help: &FunctionHelp) -> String {
     format!("<strong>{name}</strong>&nbsp; {}", text(help.about))
 }
 
+/// The call with its arguments and their defaults, those of `shown` alone where it is
+/// given ([`FunctionHelp::usage()`]).
+fn usage(help: &FunctionHelp, shown: Option<&[&str]>) -> String {
+    let parts = help.usage(shown).into_iter().flatten();
+    let parts = parts.map(|(part, text)| match part {
+        HelpPart::Function => colored(FUNCTION, &html(&text)),
+        HelpPart::Argument => colored(ARGUMENT, &html(&text)),
+        HelpPart::Muted => colored(MUTED, &html(&text)),
+        HelpPart::Code(h) => highlighted(h, &text),
+        _ => html(&text),
+    });
+    let call = code(&parts.collect::<String>());
+    format!("<p><strong>Usage</strong>&nbsp; {call}</p>")
+}
+
 /// The examples, and those of another form of the call after a sentence on it.
 fn examples(help: &FunctionHelp) -> String {
-    let mut out = block(help.examples);
+    let mut out = format!(
+        "<p><strong>Examples</strong></p>\n\n{}",
+        block(help.examples)
+    );
     if let Some((does, calls)) = help.more {
         out += &format!("\n\n<p>{}</p>\n\n{}", text(does), block(calls));
     }
@@ -84,7 +105,7 @@ pub fn argument_in_html(help: &ArgumentHelp) -> String {
 }
 
 /// `arguments` in three columns: the name; what it means and, under that, what it takes;
-/// and `required` or the default. Those by name alone follow a heading after `indent`,
+/// and `required`, the default, or `optional`. Those by name alone follow a heading after `indent`,
 /// the space that the editor puts before a name in the font of code.
 fn table<'a>(arguments: impl Iterator<Item = &'a ArgumentHelp>, indent: &str) -> String {
     let mut out = String::from("<table><tbody>");
@@ -99,9 +120,9 @@ fn table<'a>(arguments: impl Iterator<Item = &'a ArgumentHelp>, indent: &str) ->
             out += &format!("<tr><td colspan=\"3\">{indent}{heading}</td></tr>");
         }
         let right = match &a.default {
-            Some(value) => code(&r8(value)),
+            Some(value) => format!("{} {}", colored(MUTED, "default"), code(&r8(value))),
             None if a.is_required => colored(MUTED, "required"),
-            None => String::new(),
+            None => colored(MUTED, "optional"),
         };
         out += &format!(
             "<tr><td><strong>{}</strong>&nbsp;&nbsp;<br>&nbsp;</td><td>{}<br>{}</td><td align=\"right\">&nbsp;&nbsp;{right}<br>&nbsp;</td></tr>",
@@ -130,17 +151,18 @@ fn block(statements: &[&str]) -> String {
 /// `text`, a piece of r8, in its colors.
 fn r8(text: &str) -> String {
     let parts = highlight_tokens(text).into_iter();
-    let parts = parts.map(|(part, text)| {
-        let html = html(text);
-        match part {
-            Highlight::Function => colored(FUNCTION, &html),
-            Highlight::String => colored(STRING, &html),
-            Highlight::Number | Highlight::Constant => colored(NUMBER, &html),
-            Highlight::SessionValue => colored(ARGUMENT, &html),
-            _ => html,
-        }
-    });
-    parts.collect()
+    parts.map(|(part, text)| highlighted(part, text)).collect()
+}
+
+fn highlighted(part: Highlight, text: &str) -> String {
+    let html = html(text);
+    match part {
+        Highlight::Function => colored(FUNCTION, &html),
+        Highlight::String => colored(STRING, &html),
+        Highlight::Number | Highlight::Constant => colored(NUMBER, &html),
+        Highlight::SessionValue => colored(ARGUMENT, &html),
+        _ => html,
+    }
 }
 
 /// A text of the help, its code between backticks in the font of code.
@@ -160,11 +182,14 @@ fn html(text: &str) -> String {
         .replace('"', "&quot;")
 }
 
-/// `help` in Markdown: its examples in blocks of code, and its arguments in lists.
+/// `help` in Markdown: its usage and its examples in blocks of code, and its arguments in lists.
 pub fn function_in_markdown(help: &FunctionHelp) -> String {
     let block = |calls: &[&str]| format!("```r8\n{}\n```\n", calls.join("\n"));
     let mut out = format!("**{}** {}\n\n", escaped(help.function), escaped(help.about));
-    out += &block(help.examples);
+    let usage = help.usage(None).into_iter().flatten();
+    let usage: String = usage.map(|(_, text)| text).collect();
+    out += &format!("**Usage**\n\n{}\n", block(&[&usage]));
+    out += &format!("**Examples**\n\n{}", block(help.examples));
     if let Some((does, calls)) = help.more {
         out += &format!("\n{}\n\n{}", escaped(does), block(calls));
     }

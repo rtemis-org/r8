@@ -63,6 +63,9 @@ class ValuesView implements vscode.TreeDataProvider<Row>, vscode.Disposable {
     item.id = row.id;
     item.description = row.description;
     item.tooltip = row.tooltip;
+    if (row.opens !== undefined) {
+      item.command = { command: "r8.viewTable", title: "View Table", arguments: [row.opens, this.#terminal] };
+    }
     if (row.more !== undefined) {
       item.command = { command: MORE, title: row.label, arguments: [row.more] };
     }

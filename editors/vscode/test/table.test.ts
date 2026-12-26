@@ -1,0 +1,113 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { Column, Page } from "../src/table/messages.ts";
+import { cell, headerOf, Tiles, Way, widest, Widths } from "../src/table/page/grid.ts";
+import { nameAt, nameOf } from "../src/text.ts";
+
+const COLUMN: Column = {
+  name: "crp",
+  type: "double",
+  qualifier: "[mg/L]",
+  description: null,
+  missing: null,
+  missing_text: "missing",
+  is_number: true,
+  decimals: 2,
+  cells: ["1.50", null, "2.00"],
+  exact: ["1.504", null, null],
+};
+
+function page(first_row: number, first_column: number, column: Partial<Column> = {}): Page {
+  return {
+    output: 1,
+    header: [],
+    rows: 1000,
+    columns: 200,
+    first_row,
+    first_column,
+    first_number: first_row + 1,
+    page: Array.from({ length: 50 }, () => ({ ...COLUMN, ...column })),
+  };
+}
+
+test("each row of a table longer than an element can be is reached by a scrollbar and by keys", () => {
+  const [rows, height, view] = [500_000_000, 22, 700];
+  const way = new Way();
+  way.resize(rows * height, view);
+  assert.ok(way.isScaled && way.length === 15_000_000);
+  way.follow(way.length - view);
+  assert.equal(way.offset, rows * height - view);
+  // One row up moves the table by a row, and its scrollbar by less than a pixel.
+  way.move(-height);
+  assert.equal(way.offset, rows * height - view - height);
+  way.follow(Math.round(way.bar));
+  assert.equal(way.offset, rows * height - view - height);
+  way.reveal(0, height);
+  assert.deepEqual([way.offset, way.bar], [0, 0]);
+  way.reveal(50 * height, 51 * height);
+  assert.equal(way.offset, 51 * height - view);
+});
+
+test("a table that fits moves nowhere, and a short one with its scrollbar", () => {
+  const way = new Way();
+  way.resize(300, 700);
+  way.follow(40);
+  way.move(40);
+  assert.deepEqual([way.offset, way.bar], [0, 0]);
+  way.resize(2200, 700);
+  way.follow(101);
+  assert.deepEqual([way.offset, way.bar, way.isScaled], [101, 101, false]);
+});
+
+test("the column at a place is the one that holds it", () => {
+  const widths = new Widths(4, 10);
+  widths.set(1, [30, 20]);
+  assert.deepEqual([0, 1, 2, 3].map((i) => widths.start(i)), [0, 10, 40, 60]);
+  assert.equal(widths.total, 70);
+  assert.deepEqual([0, 9, 10, 39, 40, 69, 900].map((x) => widths.at(x)), [0, 0, 1, 1, 2, 3, 3]);
+  assert.equal(new Widths(0, 10).at(5), 0);
+});
+
+test("the parts in sight are asked for once, with the decimals of the first one", () => {
+  const tiles = new Tiles();
+  assert.deepEqual(tiles.next([0, 30], [0, 8]), { rows: [0, 200], columns: [0, 50] });
+  tiles.add(page(0, 0));
+  assert.equal(tiles.next([0, 30], [0, 8]), undefined);
+  // Three more tiles touch the part in sight, each asked for in its turn.
+  assert.deepEqual(tiles.next([190, 220], [45, 60]), { rows: [0, 200], columns: [50, 100] });
+  tiles.add(page(0, 50, { decimals: "each" }));
+  assert.deepEqual(tiles.next([190, 220], [45, 60]), { rows: [200, 400], columns: [0, 50] });
+  assert.deepEqual(tiles.decimals([49, 52]), [2, "each", "each"]);
+  tiles.add(page(200, 0));
+  assert.equal(tiles.at(201, 3)?.at, 1);
+  assert.equal(tiles.at(201, 53), undefined);
+  // Far from the others, a column takes the decimals of its cells there.
+  assert.deepEqual(tiles.next([800, 830], [0, 8]), { rows: [800, 1000], columns: [0, 50] });
+  assert.deepEqual(tiles.decimals([0, 1]), [null]);
+  assert.equal(tiles.next([5, 5], [0, 0]), undefined);
+});
+
+test("the tiles in sight last stay, and the oldest leave", () => {
+  const tiles = new Tiles();
+  for (let i = 0; i < 30; i++) {
+    tiles.add(page(i * 200, 0));
+  }
+  assert.equal(tiles.at(0, 0), undefined);
+  assert.notEqual(tiles.at(29 * 200, 0), undefined);
+});
+
+test("a cell is drawn as r8 prints it and copied whole, and a sensitive one is not shown", () => {
+  const cells = [0, 1, 2].map((i) => cell(COLUMN, i));
+  assert.deepEqual(cells.map((c) => [c.text, c.copy]), [["1.50", "1.504"], ["missing", "missing"], ["2.00", "2.00"]]);
+  const { cells: _, exact: __, ...rest } = COLUMN;
+  assert.deepEqual(cell({ ...rest, sensitive: true }, 0), { text: "<sensitive>", copy: "", isMuted: true });
+  assert.deepEqual(headerOf(COLUMN, 1200), ["crp", "double [mg/L]", "1,200 missing"]);
+  assert.equal(headerOf(COLUMN, 0)[2], "");
+  assert.equal(widest({ ...COLUMN, cells: ["x".repeat(20)] }), 20);
+});
+
+test("the name at the cursor is that of a table, also in backticks", () => {
+  const line = "high = `my labs` |> filter(crp > 1)";
+  assert.deepEqual([0, 4, 5, 9, 15, 17].map((at) => nameAt(line, at)), ["high", "high", undefined, "my labs", "my labs", undefined]);
+  assert.deepEqual(["labs", "`my labs`", "labs |> sort(\"id\")", ""].map(nameOf), ["labs", "my labs", undefined, undefined]);
+});

@@ -1,0 +1,115 @@
+The distributions of columns, by the names of r8 and of other languages.
+
+r8> labs = read_table("labs.csv")
+labs: 8 rows, 5 columns
+r8> distribution(labs, "crp")
+crp  double, 8 rows, 1 missing (13% of all rows)
+                                                        rows  % of 7 not missing
+ 0 to <10  ███████████████████████████████████████████     3     43
+10 to <20  ████████████████████████████▋                   2     29
+20 to <30  ██████████████▍                                 1     14
+30 to <40  ██████████████▍                                 1     14
+  missing                                                  1
+r8> labs |> distribution(["site", "age"])
+site  character, 8 rows
+                                                             rows  % of all rows
+north  ████████████████████████████████████████████████████     3     38
+south  ████████████████████████████████████████████████████     3     38
+ east  ██████████████████████████████████▋                      2     25
+
+age  integer, 8 rows, 1 missing (13% of all rows)
+                                                        rows  % of 7 not missing
+30 to 39  ██████████████████████                           1     14
+40 to 49  ██████████████████████                           1     14
+50 to 59  ████████████████████████████████████████████     2     29
+60 to 69  ████████████████████████████████████████████     2     29
+70 to 79  ██████████████████████                           1     14
+ missing                                                   1
+r8> distribution(labs)
+5 columns, 8 rows; percent of the rows not missing in each column
+column  type       missing  distribution
+id      character        0  8 distinct values
+site    character        0  north 38%, south 38%, east 25%
+visit   date             0  2026-01-12 █▃▃▃▆ 2026-01-21
+crp     double           1  0 █▆▃▃ 40
+age     integer          1  30 ▄▄██▄ 79
+distribution(labs, "site") draws one column.
+r8> labs |> filter(crp > 5) |> distribution(each(base_type = "integer"))
+1 of 8 rows was left out because `crp` is missing in it.
+  Suggestion: keep it with the condition `crp > 5 || is_missing(crp)`;
+              leave it out without this message with the condition `crp > 5 && !is_missing(crp)`
+age  integer, 6 rows, 1 missing (17% of all rows)
+                                                        rows  % of 5 not missing
+30 to 39  ██████████████████████                           1     20
+40 to 49                                                   0      0
+50 to 59  ██████████████████████                           1     20
+60 to 69  ████████████████████████████████████████████     2     40
+70 to 79  ██████████████████████                           1     20
+ missing                                                   1
+r8> labs |> distribution(crp)
+`columns` must be a name of a column or a list of names. [argument_form]
+    labs |> distribution(crp)
+                         ^^^
+  Suggestion: write `columns = "crp"`
+r8> distribution(labs, "crpp")
+`crpp` is not a column of the table. [unknown_column]
+    distribution(labs, "crpp")
+                       ^^^^^^
+    Expected: one of the columns `id`, `site`, `visit`, `crp`, or `age`
+    Received: the text "crpp", at element 1
+  Suggestion: use the column `crp`, whose name is nearest
+r8> d = distribution(labs, "site")
+d: distribution
+r8> d
+site  character, 8 rows
+                                                             rows  % of all rows
+north  ████████████████████████████████████████████████████     3     38
+south  ████████████████████████████████████████████████████     3     38
+ east  ██████████████████████████████████▋                      2     25
+r8> type_of(d)
+distribution
+r8> d |> filter(n > 100)
+The value before `|>` must be a table, not a distribution. [argument_form]
+    d |> filter(n > 100)
+    ^
+  Suggestion: give a table, such as `labs`
+r8> hist(labs, "crp")
+The shell has no function `hist`. [function_unknown]
+    hist(labs, "crp")
+    ^^^^
+  Suggestion: distribution(labs, "crp")
+r8> labs |> histogram("crp")
+The shell has no function `histogram`. [function_unknown]
+    labs |> histogram("crp")
+            ^^^^^^^^^
+  Suggestion: labs |> distribution("crp")
+r8> barplot(labs, "site")
+The shell has no function `barplot`. [function_unknown]
+    barplot(labs, "site")
+    ^^^^^^^
+  Suggestion: distribution(labs, "site")
+r8> table(labs, "site")
+The shell has no function `table`. [function_unknown]
+    table(labs, "site")
+    ^^^^^
+  Suggestion: distribution(labs, "site")
+r8> labs |> value_counts("site")
+The shell has no function `value_counts`. [function_unknown]
+    labs |> value_counts("site")
+            ^^^^^^^^^^^^
+  Suggestion: labs |> distribution("site")
+r8> tabulate(labs, "site")
+The shell has no function `tabulate`. [function_unknown]
+    tabulate(labs, "site")
+    ^^^^^^^^
+  Suggestion: distribution(labs, "site")
+r8> stem(labs, "crp")
+The shell has no function `stem`. [function_unknown]
+    stem(labs, "crp")
+    ^^^^
+  Suggestion: distribution(labs, "crp")
+r8> describe(labs)
+The shell has no function `describe`. [function_unknown]
+    describe(labs)
+    ^^^^^^^^
+  Suggestion: distribution(labs)

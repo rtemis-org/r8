@@ -2307,12 +2307,12 @@ kind: argument
 ## path_not_file (error)
 class: r8_error_path_not_file r8_file_error r8_error error condition
 kind: file
-`/var/folders/cr/lgjpmnv97lg6qtnjt9kph7qw0000gn/T//RtmpUZ42ov/file54b43629ad44` is not a file. [path_not_file]
+There is no file `/var/folders/cr/lgjpmnv97lg6qtnjt9kph7qw0000gn/T//RtmpUZ42ov/file54b43629ad44`. [path_not_file]
 
 ## path_not_file (error)
 class: r8_error_path_not_file r8_file_error r8_error error condition
 kind: file
-`/var/folders/cr/lgjpmnv97lg6qtnjt9kph7qw0000gn/T//RtmpUZ42ov` is not a file. [path_not_file]
+`/var/folders/cr/lgjpmnv97lg6qtnjt9kph7qw0000gn/T//RtmpUZ42ov` is a directory, not a file. [path_not_file]
 
 ## pending_fields (error)
 class: r8_error_pending_fields r8_value_error r8_error error condition

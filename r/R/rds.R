@@ -128,7 +128,7 @@ write_parts <- function(open, file, parts) {
 r8read_rds <- function(file) {
   check_path(file)
   if (!file.exists(file) || dir.exists(file)) {
-    r8_fail("path_not_file", file = file)
+    r8_fail("path_not_file", file = file, directory = dir.exists(file))
   }
   bytes <- read_bytes(file)
   n <- length(bytes)

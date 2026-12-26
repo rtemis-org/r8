@@ -4,6 +4,10 @@
 
 The r8 language reads, checks, changes, and summarizes tables, at a prompt or in scripts, `.r8` files. This extension brings the language to VS Code:
 
+![A script of r8 as it is typed: the type of each statement appears beside its line, and its result takes the place of the type once the statement runs.](images/types.gif)
+
+The type of each statement stands in light letters beside it before anything runs, and the result takes its place after the run.
+
 - **Errors while a script is written**, with their fixes, for the language and for the columns of the files that a script reads.
 - **Warnings** for code that runs and is a mistake, such as `age > age`.
 - **The type of each statement**, beside its line, before it runs.
@@ -25,7 +29,13 @@ cutoff = 10
 # %% Summarize
 labs |>
   filter(crp > @cutoff) |>
-  summarize({patients: n(), mean_age: mean(age)}, by = "site")
+  summarize(
+    {
+      patients: n(),
+      mean_age: mean(age),
+    },
+    by = "site",
+  )
 ```
 
 `# %%` begins a cell, a part of the script that Shift+Enter runs. `@cutoff` is the saved value `cutoff`, and `crp` a column of the table. The second cell prints a raven table, which is r8's table:
@@ -57,6 +67,7 @@ r8 starts in a trusted workspace alone. In any other one, its scripts have no co
 | Start REPL | | opens r8's terminal, or shows the one that is open |
 | Clear Results | | removes the results beside the lines |
 | Open Help | | opens the help of the function at the cursor |
+| View Table | | shows the table whose name is at the cursor in a tab |
 | Show Charts | | opens the pane of charts |
 | Previous Chart, Next Chart | the arrows of the pane | shows the chart before or after the shown one |
 | Save Chart | the save button of the pane | writes the shown chart as an SVG or a PNG image |
@@ -67,11 +78,11 @@ Statements run in a terminal named "r8", where their names stay for the statemen
 
 After a statement or a cell runs, the cursor goes to the next one. After the last one it goes to an empty line at the end of the script, which is added where there is none.
 
-A cell begins at a comment `# %%`, or `# %% Read the data`, and a section at `# Read the data ----`. Both end at the next mark.
+A cell begins at a comment `# %%`, or `# %% Read the data`, and a section at `# Read the data ----`. Both end at the next mark. Over the line of a cell stand the buttons Run Cell, and Run Above, which runs everything before the cell; VS Code's setting `editor.codeLens` hides them.
 
 ## The layout of a script
 
-VS Code's commands Format Document and Format Selection lay a script out in r8's one style, which has no settings: what fits in 80 characters stands on one line, and what does not takes one line for each part. Values, names, and the text of comments stay as they are. A selection formats the statements that it touches. A script with an error keeps its layout until the error is corrected. In a terminal, `r8 format clean.r8` does the same to a file, and `r8 format --check clean.r8` says whether it would change.
+VS Code's commands Format Document and Format Selection lay a script out in r8's one style, which has no settings: each step after `|>` and each entry of braces, `{n: n()}`, has its own line. A call or a list that fits in 80 characters stands on one line, and a longer one takes a line for each part. Values, names, and the text of comments stay as they are. A selection formats the statements that it touches. A script with an error keeps its layout until the error is corrected. In a terminal, `r8 format clean.r8` does the same to a file, and `r8 format --check clean.r8` says whether it would change.
 
 ## Errors and warnings
 
@@ -98,6 +109,10 @@ The tab r8 in the bar at the left lists the names of the session that runs in r8
 ## The help of the functions
 
 The pointer on the name of a function shows what it does, examples, and its arguments: what each one means, what it takes, and its default. The pointer on the name of an argument in a call shows that argument alone. The tab r8 lists the functions under "Functions". A click there, the link in the pointer's text, or the command Open Help at the cursor opens the whole help in a pane at the right of the window, which also states what the function returns and stays open beside the script.
+
+## Tables
+
+`:view labs` in r8's terminal shows the table `labs` in a tab of the editor, and `:view labs |> filter(age >= 18)` shows what the statement gives without a name for it. A click on a table under Values does the same, and so does the command View Table with the cursor on a name in a script. The tab scrolls through every row and column, and each column's header states its type, its unit, and its missing cells. The arrow keys, Page Up, Page Down, Home, and End move the chosen cell, with Cmd on macOS or Ctrl elsewhere to the end of the table, and Copy copies the cell's whole value. When the name gets another table, the tab shows it. The cells of a sensitive column stay in r8.
 
 ## Charts
 

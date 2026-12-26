@@ -64,10 +64,31 @@ jobs:
         with:
           workspaces: rust
       # RUSTUP_TOOLCHAIN takes precedence over rust-toolchain.toml. The shell's
-      # crate states a later minimum version of its own.
-      - run: cargo test --workspace --exclude rtemis-r8-shell --all-features --locked
+      # and the browser's crates state a later minimum version of their own.
+      - run: cargo test --workspace --exclude rtemis-r8-shell --exclude rtemis-r8-web --all-features --locked
         env:
           RUSTUP_TOOLCHAIN: ${{ steps.msrv.outputs.version }}
+
+  windows:
+    name: The shell and its Jupyter kernel on Windows
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: windows-latest
+    timeout-minutes: 45
+    # A failure here leaves the workflow green. The line goes once the job has
+    # passed on GitHub.
+    continue-on-error: true
+    steps:
+      # The tests compare file contents with literal line ends.
+      - name: Keep the line ends of the repository
+        run: git config --global core.autocrlf false
+        working-directory: .
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
+      - name: Install the toolchain of rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+        with:
+          workspaces: rust
+      - run: cargo test -p rtemis-r8-shell --all-features --locked
 
   wasm32:
     name: rtemis-r8 and rtemis-r8-io for wasm32-unknown-emscripten
@@ -88,6 +109,7 @@ jobs:
           workspaces: rust
       - run: cargo clippy -p rtemis-r8 -p rtemis-r8-tests --all-features --all-targets --target wasm32-unknown-emscripten --locked -- -D warnings
       - run: cargo clippy -p rtemis-r8-io --features parquet --all-targets --target wasm32-unknown-emscripten --locked -- -D warnings
+      - run: cargo clippy -p rtemis-r8-web --target wasm32-unknown-emscripten --locked -- -D warnings
       # The lint `arithmetic_overflow` runs with code generation, which
       # clippy skips; the build runs it.
       - run: cargo build -p rtemis-r8 --lib --all-features --target wasm32-unknown-emscripten --locked

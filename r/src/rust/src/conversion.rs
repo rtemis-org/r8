@@ -64,12 +64,12 @@ use rtemis_r8::problem::{RSyntax, positioned};
 use rtemis_r8::rules::{RowsMissing, RowsNote};
 use rtemis_r8::table::convert::Replaced;
 use rtemis_r8::table::facts_dropped::FactsDropped;
-use rtemis_r8::table::text_marks::TextMarks;
 use rtemis_r8::table::join::types::JoinTypes;
 use rtemis_r8::table::join::{DefaultKeys, JoinMessages, MissingEndpoints, SortMemory};
 use rtemis_r8::table::reshape::UnpivotTypes;
 use rtemis_r8::table::reshape::pivot::{PivotByDefault, PivotTypes};
 use rtemis_r8::table::summaries;
+use rtemis_r8::table::text_marks::TextMarks;
 use rtemis_r8::validate::Change;
 
 /// The number of conditions kept for reuse.

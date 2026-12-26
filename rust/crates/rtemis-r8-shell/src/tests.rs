@@ -179,7 +179,7 @@ fn refused_again(typed: &str, at: SourceSpan, hint: &str, session: &Session) -> 
             session.help(topic).expect(piece);
             continue;
         }
-        if piece == ":values" {
+        if [":values", ":quit"].contains(&piece) || piece.starts_with(":view ") {
             continue;
         }
         // The mark of an argument that a name gives is under its value.
@@ -318,12 +318,24 @@ fn a_replay_replaces_the_output_alone() {
     assert_eq!(found, expected);
 }
 
-/// The examples of the help, and the script of the extension's page, are laid out in
-/// r8's one style, and the examples have no warning.
+/// `text` with its lines joined, as it is typed at the prompt.
+fn on_one_line(text: &str) -> String {
+    let join = |mut out: String, line: &str| {
+        let is_last = line.starts_with([')', ']', '}']);
+        out.truncate(out.trim_end_matches(|c| is_last && c == ',').len());
+        let is_apart = !is_last && !out.is_empty() && !out.ends_with(['(', '[', '{']);
+        out + if is_apart { " " } else { "" } + line
+    };
+    text.lines().map(str::trim).fold(String::new(), join)
+}
+
+/// The script of the extension's page is laid out in r8's one style. The examples of
+/// the help are lines to type at the prompt, with the spaces of that style, and have no
+/// warning.
 #[test]
 fn the_examples_are_formatted() {
     for example in examples() {
-        assert_eq!(format(example), Ok(format!("{example}\n")));
+        assert_eq!(on_one_line(&format(example).expect(example)), example);
         let s = &rtemis_r8_lang::statements(example)[0];
         let warnings = Session::following().follow(s, example).warnings;
         assert!(warnings.is_empty(), "{example}");
@@ -355,7 +367,9 @@ high = labs |>
         crp_at_the_second_visit_of_the_patient
       ),
     },
-    unit = {crp: \"mg/L\"},
+    unit = {
+      crp: \"mg/L\",
+    },
   )
 is_high = crp_at_the_first_visit_of_the_patient > 10 &&
   crp_at_the_second_visit_of_the_patient > 10
@@ -372,4 +386,21 @@ is_high = crp_at_the_first_visit_of_the_patient > 10 &&
         typed += &editing::new_line(&typed, typed.len()).0;
     }
     assert_eq!(typed, laid_out);
+}
+
+#[test]
+fn a_table_prints_with_plots_where_the_command_says_so() {
+    let mut session = Session::new();
+    let off = "Tables print without plots.";
+    assert_eq!(
+        (session.set_plots("").as_str(), session.plots()),
+        (off, false)
+    );
+    let on = session.set_plots("on");
+    assert_eq!((session.set_plots(""), session.plots()), (on, true));
+    assert!(session.set_plots("yes").contains("not `yes`") && session.plots());
+    assert_eq!(
+        (session.set_plots("off").as_str(), session.plots()),
+        (off, false)
+    );
 }

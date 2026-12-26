@@ -185,7 +185,7 @@ impl ValueType {
     /// construction copies; `None` for a field without one and for one whose default is
     /// invalid, which the check reports. The cell of a default that holds a value of a
     /// named type is made each time, since that value shares this type.
-    pub(super) fn default_of(&self, variant: usize, field: usize, docs: &Snapshot) -> Option<Cell> {
+    pub fn default_of(&self, variant: usize, field: usize, docs: &Snapshot) -> Option<Cell> {
         let made = |f: &FieldDef| {
             let literal = LiteralRef::new(f.default.as_ref()?);
             Cell::of(literal, &f.ty, &Within::new(self, docs)).ok()

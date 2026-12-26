@@ -1,0 +1,441 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use rtemis_r8::access::ColumnFacts;
+use rtemis_r8::metadata::TableMetadata;
+use rtemis_r8::table::owned::OwnedColumn;
+use serde_json::{Value as Json, json};
+
+use super::*;
+
+/// The documents that `text` gives.
+fn run(host: &mut Host, text: &str) -> Vec<Json> {
+    let mut sent = Vec::new();
+    host.run(text, &mut |d| sent.push(read(&d)));
+    sent
+}
+
+fn read(document: &str) -> Json {
+    serde_json::from_str(document).expect("a document of JSON")
+}
+
+/// The text of a document's lines.
+fn text(document: &Json) -> String {
+    let line = |l: &Json| -> String {
+        let spans = l.as_array().expect("a line").iter();
+        spans.map(|s| s[0].as_str().expect("a text")).collect()
+    };
+    let lines = document["lines"].as_array().expect("the lines").iter();
+    lines.map(line).collect::<Vec<_>>().join("\n")
+}
+
+fn kinds(sent: &[Json]) -> Vec<(&str, u64)> {
+    sent.iter()
+        .map(|d| {
+            (
+                d["kind"].as_str().unwrap(),
+                d["statement"].as_u64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+/// A CSV file of `rows` rows in a folder of its own, which its drop removes.
+struct Labs(PathBuf);
+
+impl Labs {
+    fn new(name: &str, rows: usize) -> Labs {
+        let folder = std::env::temp_dir().join(format!("r8-web-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a folder");
+        let row = |i: usize| match i {
+            2 => "c,,2\n".to_string(),
+            _ => format!("p{i},{}.123456,{}\n", i % 40, i % 3),
+        };
+        let csv: String = ["id,crp,arm\n".to_string()]
+            .into_iter()
+            .chain((0..rows).map(row))
+            .collect();
+        std::fs::write(folder.join("labs.csv"), csv).expect("a file");
+        Labs(folder)
+    }
+
+    fn read(&self) -> String {
+        let path = self.0.join("labs.csv").display().to_string();
+        format!("labs = read_table({})", json!(path))
+    }
+}
+
+impl Drop for Labs {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Each output is a document of its statement as it comes, and one ends each statement
+/// with its name, its position in the log, and what it read.
+#[test]
+fn each_output_is_a_document() {
+    let mut host = Host::default();
+    let sent = run(&mut host, "a = 10\n@a");
+    let expected = [("binding", 0), ("ended", 0), ("value", 1), ("ended", 1)];
+    assert_eq!(kinds(&sent), expected);
+    assert_eq!(text(&sent[0]), "a: 10");
+    assert_eq!(text(&sent[2]), "10");
+    let place = |line: u32, character: u32| json!({"line": line, "character": character});
+    let end = json!({
+        "kind": "ended", "state": "value", "name": null, "position": 1, "reads": [0],
+        "at": {"start": place(1, 0), "end": place(1, 2)}, "statement": 1,
+    });
+    assert_eq!(sent[3], end);
+    assert_eq!(sent[1]["name"], "a");
+}
+
+/// A table is a page of its first rows, and the host gives the others until the page lets
+/// the output go.
+#[test]
+fn a_table_is_shown_by_pages() {
+    let labs = Labs::new("pages", 120);
+    let mut host = Host::default();
+    run(&mut host, &labs.read());
+    let sent = run(&mut host, "labs\nlabs |> filter(arm == 1)");
+    let table = &sent[0];
+    assert_eq!(
+        (&table["kind"], &table["output"]),
+        (&json!("table"), &json!(1))
+    );
+    assert_eq!(
+        (&table["rows"], &table["columns"]),
+        (&json!(120), &json!(3))
+    );
+    let crp = &table["page"][1];
+    assert_eq!(crp["cells"].as_array().map(Vec::len), Some(50));
+    assert_eq!(
+        (&crp["cells"][1], &crp["cells"][2]),
+        (&json!("1.1235"), &Json::Null)
+    );
+    assert_eq!(
+        (&crp["exact"][1], &crp["missing"]),
+        (&json!("1.123456"), &json!(1))
+    );
+    assert_eq!(sent[2]["output"], 2);
+
+    let next = read(&host.page(1, 118..200, 0..1));
+    assert_eq!(
+        (&next["first_row"], &next["first_number"]),
+        (&json!(118), &json!(119))
+    );
+    assert_eq!(next["page"][0]["cells"], json!(["p118", "p119"]));
+    assert_eq!(next["page"].as_array().map(Vec::len), Some(1));
+    host.release(1);
+    let gone = read(&host.page(1, 0..1, 0..1));
+    assert_eq!(gone["kind"], "message");
+    assert_eq!(text(&gone), GONE);
+    assert_eq!(read(&host.page(2, 0..1, 0..1))["rows"], 40);
+}
+
+/// No document holds a cell of a sensitive column: neither the output of a table, nor
+/// another page of it.
+#[test]
+fn a_document_withholds_a_sensitive_column() {
+    let columns = vec![
+        OwnedColumn::Integer(vec![1, 2].into()),
+        OwnedColumn::Double(vec![7007.25, 7008.25].into()),
+    ];
+    let mut meta = TableMetadata::builder(2);
+    for (c, sensitive) in columns.iter().zip([false, true]) {
+        let mut facts = ColumnFacts::default();
+        facts.sensitive = sensitive;
+        meta.push(c.stored_type(), facts);
+    }
+    let names = Arc::new(["id", "crp"].into_iter().collect());
+    let table = Table::new(2, names, columns, Arc::new(meta.finish())).expect("a table");
+    let mut host = Host::default();
+    let mut sent = Vec::new();
+    let mut page = Page {
+        tables: &mut host.tables,
+        shown: &mut host.shown,
+        text: "",
+        statement: 0,
+        send: &mut |d| sent.push(d),
+    };
+    page.value(&Value::Table(table), SourceSpan { start: 0, end: 0 });
+    sent.push(host.page(1, 0..2, 0..2));
+    assert_eq!(sent.len(), 2);
+    for document in sent {
+        assert!(!document.contains("700"), "{document}");
+        let crp = &read(&document)["page"][1];
+        assert_eq!((&crp["sensitive"], crp.get("cells")), (&json!(true), None));
+        assert_eq!(crp.get("exact"), None);
+    }
+}
+
+/// An error has its place in UTF-16 units and the edit that corrects it, and ends the text.
+#[test]
+fn an_error_ends_the_text_and_states_its_place() {
+    let mut host = Host::default();
+    let sent = run(&mut host, "a = 1\n\"😀\" == nosuch\nb = 2");
+    let expected = [("binding", 0), ("ended", 0), ("error", 1), ("ended", 1)];
+    assert_eq!(kinds(&sent), expected);
+    let start = json!({"line": 1, "character": 8});
+    assert_eq!(sent[2]["at"]["start"], start, "{}", sent[2]);
+    assert_eq!(
+        (&sent[2]["severity"], &sent[3]["state"]),
+        (&json!("error"), &json!("failed"))
+    );
+    assert!(text(&sent[2]).contains("nosuch"), "{}", sent[2]);
+    let sent = run(&mut host, "b");
+    assert_eq!(sent[0]["kind"], "error", "`b` was not run");
+
+    let sent = run(&mut host, "x = = 3");
+    assert_eq!(kinds(&sent), [("error", 0), ("ended", 0)]);
+}
+
+/// A stop and a fault end the statement, and the session keeps the names before it.
+#[test]
+fn a_stop_and_a_fault_keep_the_session() {
+    let labs = Labs::new("stop", 200_000);
+    let mut host = Host::default();
+    run(&mut host, "kept = 1");
+    guard::STOP.set(true);
+    let sent = run(&mut host, &labs.read());
+    let last = sent.last().expect("a document");
+    assert_eq!(
+        (&last["kind"], &last["state"]),
+        (&json!("ended"), &json!("stopped"))
+    );
+    let stopped = "The statement was stopped. It gave no value, and each name keeps the one \
+                   that it had.";
+    assert_eq!(text(last), stopped);
+    assert_eq!(run(&mut host, "labs")[0]["kind"], "error");
+    assert_eq!(text(&run(&mut host, "@kept")[0]), "1");
+
+    let line = line!() + 1;
+    let ran = guarded(|| panic!("a fault"));
+    assert_eq!(ran, Ended::<()>::Fault(format!("tests.rs:{line}")));
+    assert_eq!(guarded(|| 1), Ended::Whole(1));
+    let fault = OutputDocument::Ended(End::Fault("sort.rs:7")).json(0);
+    let fault = read(&fault);
+    assert_eq!(fault["state"], "fault");
+    assert!(text(&fault).contains("`sort.rs:7`"), "{fault}");
+}
+
+/// The module that a page starts again words the end of the statement that the one before
+/// it ran.
+#[test]
+fn a_statement_ends_in_another_worker() {
+    let lost = read(&restarted("", 2, false));
+    assert_eq!(
+        (&lost["kind"], &lost["state"], &lost["statement"]),
+        (&json!("ended"), &json!("lost"), &json!(2))
+    );
+    assert!(text(&lost).contains("no value, and each name keeps its value.\n"));
+    let stopped = read(&restarted("a\nb\nc", 0, true));
+    assert_eq!(stopped["state"], "stopped");
+    let expected = "The statement was stopped. It gave no value. The values of `a`, `b`, and `c` \
+                    were lost.\n  Suggestion: run the statements that make them again";
+    assert_eq!(text(&stopped), expected);
+}
+
+/// Each function of the page answers a fault of r8 with its message, and a completion with
+/// none, and the session goes on.
+#[test]
+fn every_call_survives_a_fault() {
+    let labs = Labs::new("faults", 120);
+    let mut host = Host::default();
+    run(&mut host, &[&labs.read(), "\nlabs"].concat());
+    type Call = fn(&Host) -> String;
+    let calls: [(&str, Call); 4] = [
+        ("page", |h| h.page(1, 0..1, 0..1)),
+        ("help", |h| h.help("filter")),
+        ("values", |h| h.values()),
+        ("columns", |h| h.columns("labs", 0, 1)),
+    ];
+    for (name, call) in calls {
+        guard::FAULT.set(true);
+        let failed = read(&call(&host));
+        assert_eq!(failed["kind"], "message", "{name}");
+        assert_eq!(failed["severity"], "error", "{name}");
+        let told = text(&failed);
+        assert!(
+            told.starts_with("r8 failed by a fault of its own and gave no answer."),
+            "{told}"
+        );
+        assert!(told.contains("`guard.rs:"), "{told}");
+        assert_eq!(
+            read(&call(&host))["kind"],
+            if name == "page" { "table" } else { name }
+        );
+    }
+    guard::FAULT.set(true);
+    assert_eq!(read(&host.complete("lab", 0, 3))["completions"], json!([]));
+    guard::FAULT.set(true);
+    let call = read(&host.call_help("filter(", 0, 7));
+    assert_eq!(call["function"], Json::Null);
+    guard::FAULT.set(true);
+    let failed = run(&mut host, "x = 1");
+    assert_eq!((failed.len(), &failed[0]["state"]), (1, &json!("fault")));
+    assert_eq!(run(&mut host, "labs")[0]["kind"], "table");
+}
+
+/// A call that the page makes from its `send()` gets an error message, and the statement
+/// that runs goes on.
+#[test]
+fn a_call_from_send_gets_a_message() {
+    let host = RefCell::new(Host::default());
+    let (mut sent, mut answers) = (Vec::new(), Vec::new());
+    let mut send = |d: String| {
+        sent.push(read(&d));
+        let mut answer = |d: String| answers.push(read(&d));
+        with_host(&host, &mut answer, |h, send| send(h.page(1, 0..1, 0..1)));
+    };
+    with_host(&host, &mut send, |h, send| h.run("a = 1", send));
+    assert_eq!(kinds(&sent), [("binding", 0), ("ended", 0)]);
+    assert_eq!(answers.len(), 2);
+    assert!(answers.iter().all(|a| text(a) == BUSY), "{answers:?}");
+}
+
+#[test]
+fn completions_and_help_are_documents() {
+    let mut host = Host::default();
+    run(&mut host, "labels = 1");
+    let found = read(&host.complete("a = 1\nlab", 1, 3));
+    let found = &found["completions"][0];
+    assert_eq!(found["text"], "labels", "{found}");
+    let place = |character: u32| json!({"line": 1, "character": character});
+    assert_eq!(found["at"], json!({"start": place(0), "end": place(3)}));
+
+    let help = read(&host.help("filter"));
+    assert_eq!(help["kind"], "help");
+    assert_eq!(help["lines"][0][0], json!(["filter", "function"]));
+    let none = read(&host.help("nosuchtopic"));
+    assert_eq!(
+        (&none["kind"], &none["severity"]),
+        (&json!("message"), &json!("error"))
+    );
+}
+
+/// The names of the session and the columns of a table are documents without a cell.
+#[test]
+fn values_and_columns_are_documents() {
+    let labs = Labs::new("values", 5);
+    let mut host = Host::default();
+    let none = read(&host.values());
+    assert_eq!(none["values"], json!([]));
+    let message = none["message"].as_str().expect("a message");
+    assert!(
+        message.starts_with("No name holds a value yet."),
+        "{message}"
+    );
+
+    run(&mut host, &[&labs.read(), "\ncutoff = 10"].concat());
+    let values = read(&host.values());
+    let expected = json!([
+        {"name": "labs", "line": "table, 5 rows × 3 columns", "columns": 3},
+        {"name": "cutoff", "line": "integer, 10", "columns": null},
+    ]);
+    assert_eq!(
+        (&values["values"], &values["message"]),
+        (&expected, &Json::Null)
+    );
+
+    let columns = read(&host.columns("labs", 1, 1));
+    let crp = json!({"name": "crp", "type": "double", "unit": null, "description": null});
+    assert_eq!(
+        (&columns["count"], &columns["columns"]),
+        (&json!(3), &json!([crp]))
+    );
+    let none = json!({"kind": "columns", "count": 0, "columns": []});
+    for name in ["cutoff", "nosuch"] {
+        assert_eq!(read(&host.columns(name, 0, 9)), none, "{name}");
+    }
+}
+
+#[test]
+fn the_help_of_a_call_marks_its_argument() {
+    let host = Host::default();
+    let call = read(&host.call_help("a = 1\nsort(labs, by = ", 1, 16));
+    assert_eq!(call["function"], "sort", "{call}");
+    let active = call["active"].as_u64().expect("an argument") as usize;
+    assert_eq!(call["arguments"][active]["name"], "by");
+    assert_eq!(read(&host.call_help("a = 1", 0, 3))["function"], Json::Null);
+}
+
+/// A command gives one document of its answer, and the session's log holds no command.
+#[test]
+fn a_command_gives_its_answer() {
+    let mut host = Host::default();
+    let empty = &run(&mut host, ":log")[0];
+    assert!(
+        empty["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("No statement has run yet.")
+    );
+    run(&mut host, "a = 10\nb = @a + 1");
+    let answer = |host: &mut Host, text: &str| {
+        let mut sent = run(host, text);
+        assert_eq!(sent.len(), 1, "{text}");
+        let sent = sent.remove(0);
+        assert_eq!(sent.get("statement"), None, "{text}");
+        sent
+    };
+    assert_eq!(answer(&mut host, ":values"), read(&host.values()));
+    assert_eq!(answer(&mut host, "?filter"), read(&host.help("filter")));
+    let log = answer(&mut host, ":log");
+    let entries = json!([
+        {"text": "a = 10", "name": "a", "reads": []},
+        {"text": "b = @a + 1", "name": "b", "reads": [0]},
+    ]);
+    assert_eq!((&log["kind"], &log["entries"]), (&json!("log"), &entries));
+    for (command, message) in [
+        (
+            ":view labs",
+            "`:view` must be run in a terminal of VS Code, not on a web page.\n  Suggestion: write `labs` to show the table here",
+        ),
+        (
+            ":save a.r8",
+            "`:save` must be run in r8 at a terminal, not on a web page.",
+        ),
+        (
+            ":run a.r8",
+            "`:run` must be run in r8 at a terminal, not on a web page.",
+        ),
+        (
+            ":distributions on",
+            "`:distributions` must be run in r8 at a terminal, not on a web page.",
+        ),
+        (
+            ":quit",
+            "`:quit` must be run in r8 at a terminal, not on a web page.",
+        ),
+        (
+            "help(filter)",
+            "The help must be asked for with `?`.\n  Suggestion: ?filter",
+        ),
+        (
+            ":qit",
+            "r8 has no command `:qit`.\n  Suggestion: leave r8 with `:quit`, or Ctrl-D",
+        ),
+    ] {
+        assert_eq!(text(&answer(&mut host, command)), message);
+    }
+}
+
+/// A removed name has no value, and its statements stay in the log.
+#[test]
+fn a_removed_name_is_unknown_to_statements() {
+    let mut host = Host::default();
+    run(&mut host, "a = 1\nb = a\na = 2");
+    host.remove("a");
+    host.remove("none");
+    let values = read(&host.values());
+    let names: Vec<&Json> = values["values"].as_array().unwrap().iter().collect();
+    assert_eq!(names.len(), 1, "{values}");
+    assert_eq!(names[0]["name"], "b");
+    let sent = run(&mut host, "c = a");
+    assert_eq!(sent[0]["kind"], "error");
+    assert!(text(&sent[0]).contains("`a`"), "{}", sent[0]);
+    let sent = run(&mut host, "a = 3\nc = a");
+    assert_eq!(sent.last().unwrap()["state"], "value");
+    assert_eq!(sent.last().unwrap()["reads"], json!([3]));
+}

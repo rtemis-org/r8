@@ -661,8 +661,9 @@ impl Refusal for WrongKind {
     fn received(&self, _s: &dyn Syntax) -> Received {
         self.received.clone()
     }
-    fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
+    fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
         use Takes as T;
+        let has_raven = s.has("R8::to_raven");
         let x = || reference(&self.argument);
         let object = self.received.object;
         let class = self.received.class.as_deref().unwrap_or_default();
@@ -691,6 +692,10 @@ impl Refusal for WrongKind {
                     "construct a value with its type object, such as `{short}(...)`"
                 ))]
             }
+            // A host that converts no other object makes a value by its class.
+            T::Value if !has_raven => vec![Suggestion::words(
+                "declare a table type or a struct for the data, call it with the data, and give the result",
+            )],
             T::Value | T::Table | T::RulesHolder if table => one(
                 call("R8::to_raven", &[("x", x())]),
                 "makes a raven, an R8 table, of a data frame",

@@ -1924,7 +1924,8 @@ unread_merged <- function(rules, problems, read, declared, limit) .Call(wrap__un
 inference_report_lines <- function(rows, columns, replaced, unread) .Call(wrap__inference_report_lines, rows, columns, replaced, unread)
 
 #' Checks a write of a table before any work: the table has a column
-#' (`IoRefusal::of_columns()`), and the targets take a file
+#' (`IoRefusal::of_columns()`) and no sensitive one
+#' (`IoRefusal::of_sensitive()`), and the targets take a file
 #' (`rtemis_r8::file::check()`): `path`, and with a descriptor beside a CSV or
 #' TSV file, `<path>.r8h`. A target that exists without `overwrite` is
 #' refused (`file_exists`), with every such file, and so is a directory

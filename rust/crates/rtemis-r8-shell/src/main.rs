@@ -5,6 +5,8 @@
 mod banner;
 mod channel;
 mod interrupt;
+#[cfg(feature = "kernel")]
+mod kernel;
 mod menu;
 mod prompt;
 mod scripts;
@@ -20,7 +22,7 @@ use rtemis_r8::text::{
     ColorDepth, Facts, HostKind, OutputType, Theme, determine, encode_ansi, encode_plain,
 };
 use rtemis_r8_lang::SourceSpan;
-use rtemis_r8_shell::{Failure, Session, Sink, Value, message_text};
+use rtemis_r8_shell::{Failure, Session, Sink, Value, fault_text, message_text};
 use signal_hook::consts::{SIGINT, SIGTERM};
 
 use crate::interrupt::{Ended, guarded, listen};
@@ -38,15 +40,17 @@ that an editor starts; a file of that name is written `./lsp`.
 
 `r8 format` lays out each FILE in r8's one style, in place, and changes no
 value, name, or comment. With `--check` it writes nothing and says which files
-would change; a program that runs it reads the exit code 1 where one would.
+would change. The exit code is then 1 where a file would change.
 
 `r8 lint` looks for mistakes in each FILE and runs none of it. It prints errors,
 such as a name that has no value, and warnings for code that runs and is a
-mistake, such as `age > age`. It ends with exit code 1 where it finds one.
+mistake, such as `age > age`. The exit code is 1 where it prints an error or a
+warning.
 
 At the prompt:
   :help      explains the functions, and `:help filter` one of them
   :values    lists the names that hold a value
+  :view      shows a table in a tab of VS Code, such as `:view labs`
   :log       lists the statements that ran
   :save      writes them to a file, such as `:save clean.r8`
   :run       runs the statements of a file and takes the names that it binds
@@ -64,6 +68,22 @@ Options:
 The variable NO_COLOR, set to any value, turns off the colors of the prompt.
 ";
 
+/// The text of `r8 --help`.
+fn usage() -> String {
+    let usage = USAGE.trim_end();
+    if !cfg!(feature = "kernel") {
+        return usage.to_string();
+    }
+    usage
+        .replacen("       r8 lsp\n", "       r8 lsp\n       r8 kernel install\n", 1)
+        .replacen(
+            "\nAt the prompt:",
+            "\n`r8 kernel install` lets Jupyter start r8 for a notebook. It writes a file into your\n\
+             folder of Jupyter's kernels, and says where.\n\nAt the prompt:",
+            1,
+        )
+}
+
 /// Prints `text` and a line break on standard output. A reader that closes the
 /// pipe, such as `head`, ends no session.
 fn print_line(text: impl Display) {
@@ -77,9 +97,12 @@ fn print_message(text: impl Display) {
 }
 
 /// Values on standard output, and messages on standard error.
+#[derive(Default)]
 struct Terminal {
     /// Whether the line of each binding is printed.
     bindings: bool,
+    /// Whether the header of a table holds a plot of each column.
+    plots: bool,
 }
 
 impl Terminal {
@@ -88,12 +111,12 @@ impl Terminal {
     fn styled(&self, value: &Value) -> String {
         if !matches!(
             value,
-            Value::Table(_) | Value::Type(_) | Value::Structure(..)
+            Value::Table(_) | Value::Type(_) | Value::Structure(..) | Value::Distributions(..)
         ) || !io::stdout().is_terminal()
         {
             return value.text();
         }
-        let table = value.layout(width());
+        let table = value.layout_with(width(), self.plots);
         match colors() {
             Some(depth) => encode_ansi(&table, &Theme::rtemis(), depth),
             None => encode_plain(&table),
@@ -159,7 +182,7 @@ fn main() -> ExitCode {
         }
         [] => io::read_to_string(io::stdin()).map_err(|e| format!("the standard input: {e}")),
         [a] if a == "--help" => {
-            print_line(USAGE.trim_end());
+            print_line(usage());
             return ExitCode::SUCCESS;
         }
         [a] if a == "--version" => {
@@ -176,6 +199,29 @@ fn main() -> ExitCode {
                 }
             };
         }
+        #[cfg(feature = "kernel")]
+        [a, b] if a == "kernel" && b == "install" => {
+            return match kernel::install() {
+                Ok(told) => {
+                    print_line(told);
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    print_message(e);
+                    ExitCode::FAILURE
+                }
+            };
+        }
+        #[cfg(feature = "kernel")]
+        [a, file] if a == "kernel" => {
+            return match kernel::serve(file.as_ref()) {
+                Ok(never) => match never {},
+                Err(e) => {
+                    print_message(e);
+                    ExitCode::from(2)
+                }
+            };
+        }
         [a, files @ ..] if a == "format" && scripts::is_format(files) => {
             return ExitCode::from(scripts::format(files));
         }
@@ -183,12 +229,15 @@ fn main() -> ExitCode {
             return ExitCode::from(scripts::lint(files));
         }
         [file]
-            if file != "format" && file != "lint" && !file.to_string_lossy().starts_with('-') =>
+            if !(cfg!(feature = "kernel") && file == "kernel")
+                && file != "format"
+                && file != "lint"
+                && !file.to_string_lossy().starts_with('-') =>
         {
             std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.to_string_lossy()))
         }
         _ => {
-            print_message(USAGE.trim_end());
+            print_message(usage());
             return ExitCode::from(2);
         }
     };
@@ -207,7 +256,7 @@ fn main() -> ExitCode {
         true => Session::new(),
         false => Session::of_file(),
     };
-    match guarded(|| run(&mut session, text, &mut Terminal { bindings: false }).is_ok()) {
+    match guarded(|| run(&mut session, text, &mut Terminal::default()).is_ok()) {
         Ended::Whole(true) => ExitCode::SUCCESS,
         Ended::Whole(false) => ExitCode::FAILURE,
         Ended::Signal(signal) => ExitCode::from(128 + signal as u8),
@@ -225,18 +274,4 @@ fn run(session: &mut Session, text: &str, sink: &mut dyn Sink) -> Result<(), Box
         print_message(message_text(&failure.error));
     }
     ran
-}
-
-/// The message of a fault of r8 itself at `place`, which the user can report;
-/// `keeps` where the prompt goes on with the values of the session.
-fn fault_text(place: &str, keeps: bool) -> String {
-    let kept = match keeps {
-        true => " The statement gave no value, and each name keeps the one that it had.",
-        false => "",
-    };
-    format!(
-        "r8 failed by a fault of its own, not of the statement.{kept}\n  \
-         Suggestion: report the statement with the place of the fault, `{place}`, at {}/issues",
-        env!("CARGO_PKG_REPOSITORY")
-    )
 }

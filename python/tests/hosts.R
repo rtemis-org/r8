@@ -1,0 +1,69 @@
+# The R half of test_hosts.py: declares the types that the Python half declares, reads
+# the files that Python wrote, and writes its own.
+#
+# Rscript hosts.R <directory>
+
+suppressPackageStartupMessages(library(R8))
+options(r8.namespace = "hosts_test")
+directory <- commandArgs(trailingOnly = TRUE)[[1L]]
+path <- function(name) file.path(directory, name)
+put <- function(name, text) {
+  writeLines(enc2utf8(text), path(name), useBytes = TRUE)
+}
+
+GBM <- new_struct(
+  "GBM",
+  description = "A boosted model",
+  fields = list(
+    n_trees = field(type_integer(min = 1L), default = 100L),
+    learning_rate = type_double(exclusive_min = 0),
+    weights = type_vec(type_double(min = 0))
+  ),
+  rules = list(rule(learning_rate <= 0.5, id = "RATE"))
+)
+
+Visits <- new_table_type(
+  "Visits",
+  columns = list(
+    patient = column(type_character(), unique = TRUE),
+    start = column(type_double(min = 0), unit = "days"),
+    end = type_double(),
+    `mean sbp` = column(type_integer(), required = FALSE)
+  ),
+  rules = list(rule(end >= start, id = "ORDER"))
+)
+
+gbm <- GBM(n_trees = 500L, learning_rate = 0.1, weights = c(0.5, 1))
+visits <- Visits(
+  patient = c("a", "b"),
+  start = c(0, 1.5),
+  end = c(2, 4),
+  `mean sbp` = c(120L, 130L)
+)
+
+messages <- character()
+read <- function(file) {
+  withCallingHandlers(
+    r8read(path(file)),
+    message = function(m) {
+      messages <<- c(messages, conditionMessage(m))
+      invokeRestart("muffleMessage")
+    }
+  )
+}
+equal <- c(
+  identical(r8hash(read("python_gbm.r8d")), r8hash(gbm)),
+  identical(r8hash(read("python_visits.r8d")), r8hash(visits))
+)
+put("equal.txt", as.character(equal))
+put("messages.txt", messages)
+
+r8write(gbm, path("r_gbm.r8d"), verbosity = 0L)
+r8write(visits, path("r_visits.r8d"), verbosity = 0L)
+put("hashes.txt", c(r8hash(gbm), r8hash(visits)))
+
+refused <- tryCatch(
+  GBM(n_trees = 0L, learning_rate = 0.1, weights = 1),
+  error = conditionMessage
+)
+put("refused.txt", refused)

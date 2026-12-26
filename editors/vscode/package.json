@@ -25,6 +25,7 @@
     "extension.cjs",
     "icons",
     "chart.js",
+    "table.js",
     "NOTICES.txt",
     "language-configuration.json",
     "LICENSE.md"
@@ -94,6 +95,11 @@
         "enablement": "isWorkspaceTrusted"
       },
       {
+        "command": "r8.viewTable",
+        "title": "View Table",
+        "category": "r8"
+      },
+      {
         "command": "r8.showCharts",
         "title": "Show Charts",
         "category": "r8"
@@ -146,6 +152,17 @@
         {
           "command": "r8.runFile",
           "when": "editorLangId == r8"
+        },
+        {
+          "command": "r8.viewTable",
+          "when": "editorLangId == r8"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "r8.viewTable",
+          "when": "editorLangId == r8 && r8.hasSession",
+          "group": "navigation"
         }
       ],
       "editor/title/run": [
@@ -295,14 +312,16 @@
     ],
     "configurationDefaults": {
       "[r8]": {
-        "editor.semanticHighlighting.enabled": true
+        "editor.semanticHighlighting.enabled": true,
+        "editor.insertSpaces": true,
+        "editor.tabSize": 2
       }
     }
   },
   "scripts": {
-    "check": "tsc --noEmit && tsc --noEmit -p src/chart/page",
+    "check": "tsc --noEmit && tsc --noEmit -p src/chart/page && tsc --noEmit -p src/table/page",
     "bundle": "esbuild src/extension.ts --bundle --platform=node --target=node20 --format=cjs --external:vscode",
-    "bundle-page": "esbuild src/chart/page/page.ts --bundle --platform=browser --target=chrome140 --format=iife --legal-comments=none"
+    "bundle-page": "esbuild --bundle --platform=browser --target=chrome140 --format=iife --legal-comments=none"
   },
   "dependencies": {
     "@rtemis/draw": "0.12.0",

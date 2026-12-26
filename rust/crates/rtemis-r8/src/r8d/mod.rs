@@ -154,8 +154,8 @@ const NA_REAL: u64 = crate::abi::NA_DOUBLE_BITS;
 pub enum R8dError {
     /// The file system refused a read.
     Io(String),
-    /// The path of a read names no file: nothing, or a directory.
-    NotFile,
+    /// The path of a read names no file: whether it names a directory.
+    NotFile(bool),
     /// A write without `overwrite` meets a file at its path (`file_exists`),
     /// which it leaves as it is ([`crate::file::NotWritten::Exists`]).
     Exists,
@@ -315,7 +315,7 @@ impl R8dError {
     pub fn code(&self) -> &'static str {
         match self {
             R8dError::Io(_) => "r8d_io",
-            R8dError::NotFile => "r8d_not_file",
+            R8dError::NotFile(_) => "r8d_not_file",
             R8dError::Exists => "file_exists",
             R8dError::NotWritten(_) => "file_not_written",
             R8dError::Magic => "r8d_magic",
@@ -346,7 +346,7 @@ impl R8dError {
     pub fn text(&self, file: &str, s: &dyn crate::problem::Syntax) -> String {
         match self {
             R8dError::Io(e) => format!("{file} cannot be read or written: {e}."),
-            R8dError::NotFile => format!("{file} is not a file."),
+            R8dError::NotFile(directory) => crate::file::no_file_text(file, *directory),
             R8dError::Exists => crate::file::exists_headline(&[file.to_string()]),
             R8dError::NotWritten(why) => format!("{file} is not written: {why}."),
             R8dError::TableFile(_) => {
@@ -365,7 +365,7 @@ impl R8dError {
                 env!("CARGO_PKG_VERSION")
             ),
             R8dError::Truncated => format!(
-                "{file} is truncated: it ends before its trailer, or before the footer that its trailer states."
+                "{file} is incomplete: it ends too early, as after a copy or a download that stopped. Copy or download it again, or write it again."
             ),
             R8dError::Checksum(None) => {
                 format!("{file} is damaged: its footer does not match its checksum.")
@@ -466,6 +466,16 @@ impl<'a> FileRefused<'a> {
         FileRefused {
             error,
             file: "the file".to_string(),
+            descriptor: false,
+        }
+    }
+
+    /// `(error, path) -> FileRefused`: the refusal by `error` of the file that the call
+    /// names `path`.
+    pub fn at(error: &'a R8dError, path: &str) -> FileRefused<'a> {
+        FileRefused {
+            error,
+            file: format!("`{path}`"),
             descriptor: false,
         }
     }
@@ -1600,7 +1610,7 @@ mod tests {
             assert_eq!(calls(&R8dError::Magic, file).len(), 1, "{file}");
             assert_eq!(calls(&R8dError::TableFile(true), file).len(), 2, "{file}");
             assert_eq!(calls(&R8dError::TableFile(false), file).len(), 1, "{file}");
-            assert_eq!(calls(&R8dError::NotFile, file).len(), 0, "{file}");
+            assert_eq!(calls(&R8dError::NotFile(false), file).len(), 0, "{file}");
         }
         for file in ["`v.r8d`", "`csv`", "`v.csv.r8d`", "the file"] {
             assert_eq!(calls(&R8dError::Magic, file).len(), 0, "{file}");

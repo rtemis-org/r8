@@ -1,0 +1,251 @@
+/**
+ * The built page in browsers without a window: `node --test test/*.test.ts` after
+ * `just build`. `R8_BROWSERS=chromium,firefox` names the browsers, and Chromium alone is
+ * the default.
+ */
+
+import assert from "node:assert/strict";
+import { copyFileSync, rmSync } from "node:fs";
+import { resolve } from "node:path";
+import { after, before, describe, test } from "node:test";
+import { type Browser, type Page, chromium, firefox, webkit } from "playwright-core";
+import type { EndedDocument, OutputDocument } from "../src/documents.ts";
+import type { Session } from "../src/session.ts";
+import { serve } from "../serve.ts";
+
+const BUILT = resolve(import.meta.dirname, "../../target/web");
+const LOST = `${BUILT}/lost.js`;
+const BROWSERS = { chromium, firefox, webkit };
+
+/** What the tests of a page call there. */
+type Tools = {
+  session: Session;
+  given: OutputDocument[];
+  dropped: string[][];
+  run(text: string): Promise<OutputDocument[]>;
+  told(document: OutputDocument | undefined): string;
+};
+declare const r8: Tools;
+
+/** Opens a session on `page`, whose worker is the script `worker`. */
+async function open(page: Page, address: string, worker: string): Promise<void> {
+  await page.goto(address);
+  await page.evaluate(async (worker) => {
+    const script = "/session.js";
+    const { Session: Opened } = (await import(script)) as { Session: typeof Session };
+    const tools = { given: [], dropped: [] } as unknown as Tools;
+    tools.session = await Opened.start({
+      worker: new URL(worker, location.href),
+      restarted: (dropped) => tools.dropped.push(dropped),
+    });
+    tools.run = async (text) => {
+      tools.given = [];
+      await tools.session.run(text, (d) => tools.given.push(d));
+      return tools.given;
+    };
+    tools.told = (d) =>
+      (d && "lines" in d ? (d.lines ?? []) : [])
+        .map((line) => line.map(([text]) => text).join(""))
+        .join("\n");
+    Object.assign(globalThis, { r8: tools });
+  }, worker);
+}
+
+const names = (process.env.R8_BROWSERS ?? "chromium").split(",") as (keyof typeof BROWSERS)[];
+before(() => copyFileSync(resolve(import.meta.dirname, "lost.js"), LOST));
+after(() => rmSync(LOST));
+
+for (const name of names) {
+  for (const isShared of [true, false]) {
+    describe(`${name}, ${isShared ? "with" : "without"} shared memory`, () => {
+      let browser: Browser;
+      let page: Page;
+      let served: Awaited<ReturnType<typeof serve>>;
+      const asked: string[] = [];
+      const errors: string[] = [];
+
+      before(async () => {
+        served = await serve(BUILT, isShared);
+        browser = await BROWSERS[name].launch();
+        page = await browser.newPage();
+        page.on("request", (r) => asked.push(r.url()));
+        page.on("pageerror", (e) => errors.push(String(e)));
+        page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+      });
+      after(async () => {
+        await browser?.close();
+        served?.server.close();
+      });
+
+      test("a file is read, and its table is turned page by page", async () => {
+        await page.goto(served.address);
+        await page.waitForFunction(() => document.getElementById("state")?.textContent === "Ready");
+        const rows = Array.from({ length: 120 }, (_, i) => `p${i},${i === 3 ? "" : i / 8}`);
+        const buffer = Buffer.from(["id,crp", ...rows, ""].join("\n"));
+        await page.setInputFiles("#open", { name: "labs.csv", mimeType: "text/csv", buffer });
+        await page.getByRole("button", { name: "Save labs.csv" }).waitFor();
+        await page.fill("#text", 'labs = read_table("labs.csv")\nlabs\n@nosuch');
+        await page.click("#run");
+        await page.locator(".error").first().waitFor();
+        assert.equal(await page.locator("tbody tr").count(), 50);
+        assert.equal(await page.locator("td.missing").count(), 1);
+        await page.getByRole("button", { name: "Rows after" }).click();
+        await page.getByRole("cell", { name: "p99", exact: true }).waitFor();
+        assert.match((await page.textContent("#values")) ?? "", /labs: table, 120 rows/);
+        const [saved] = await Promise.all([
+          page.waitForEvent("download"),
+          page.getByRole("button", { name: "Save labs.csv" }).click(),
+        ]);
+        assert.equal(saved.suggestedFilename(), "labs.csv");
+      });
+
+      test("a written Parquet file reads back with the same values", async () => {
+        await open(page, served.address, "/worker.js");
+        const pages = await page.evaluate(async () => {
+          await r8.session.addFile("labs.csv", new Blob(["id,crp\na,1.5\nb,\nc,3.25\n"]));
+          await r8.run('labs = read_table("labs.csv")\nlabs |> write_table("out.parquet")');
+          await r8.run('labs\nread_table("out.parquet")');
+          return r8.given.filter((d) => d.kind === "table").map((t) => t.page);
+        });
+        assert.equal(pages.length, 2);
+        assert.deepEqual(pages[1], pages[0]);
+        assert.deepEqual(pages[0]?.[1]?.cells, ["1.50", null, "3.25"]);
+      });
+
+      test("commands, completions, and help answer", async () => {
+        const got = await page.evaluate(async () => {
+          const at = { line: 0, character: 12 };
+          return {
+            log: (await r8.run(":log"))[0],
+            help: await r8.session.help("filter"),
+            complete: await r8.session.complete("labs |> filt", at),
+            call: await r8.session.callHelp("labs |> filter(", { line: 0, character: 15 }),
+            columns: await r8.session.columns("labs", 1, 5),
+          };
+        });
+        assert.equal(got.log?.kind, "log");
+        assert.equal(got.help.kind, "help");
+        assert.ok(got.complete.completions.some((c) => c.text.startsWith("filter")));
+        assert.equal(got.call.function, "filter");
+        assert.deepEqual([got.columns.count, got.columns.columns[0]?.name], [2, "crp"]);
+      });
+
+      test("a statement that ends r8 leaves every name, output, and file as it was", async () => {
+        await open(page, served.address, "/lost.js");
+        const got = await page.evaluate(async () => {
+          const { session } = r8;
+          const text = async (name: string) => (await session.readFile(name)).text();
+          await session.addFile("labs.csv", new Blob(["id,crp\na,1\nb,2\n"]));
+          await r8.run('old = read_table("labs.csv")\nold');
+          await session.addFile("labs.csv", new Blob(["id,crp\nc,7\n"]));
+          await r8.run('new = read_table("labs.csv")');
+          await r8.run('old |> write_table("labs.csv", overwrite = true)');
+          await r8.run('again = read_table("labs.csv")\nnew\nold');
+          const before = [await session.values(), await text("labs.csv")];
+          const given = await r8.run("a = 1\nb = 2 # lost");
+          const after = [await session.values(), await text("labs.csv")];
+          const pages = [];
+          for (const output of [1, 2, 3, 4]) {
+            const one = await session.page(output, { first: 0, count: 5 }, { first: 0, count: 1 });
+            pages.push(one.kind === "table" ? one.page[0]?.cells : r8.told(one));
+          }
+          return { before, after, pages, end: given.at(-1), told: r8.told(given.at(-1)), dropped: r8.dropped };
+        });
+        assert.deepEqual(got.after, got.before);
+        assert.deepEqual(got.pages.slice(0, 3), [["a", "b"], ["c"], ["a", "b"]]);
+        assert.match(String(got.pages[3]), /^This output was cleared/);
+        const end = got.end as EndedDocument;
+        assert.deepEqual([end.state, end.statement], ["lost", 0]);
+        assert.match(got.told, /gave no value, and each name keeps its value\.\n/);
+        assert.deepEqual(got.dropped, [[]]);
+      });
+
+      test("a name that is not restored is named, and nothing reads an earlier value", async () => {
+        await open(page, served.address, "/lost.js");
+        const got = await page.evaluate(async () => {
+          const { session } = r8;
+          // A file that the page can read once, as one that the user deletes afterwards.
+          const gone = new Blob(["id,crp\nz,9.25\n"]);
+          await session.addFile("a.csv", new Blob(["id,crp\na,1\n"]));
+          await r8.run('labs = read_table("a.csv")\nkept = labs\nn = 1');
+          await session.addFile("a.csv", gone);
+          await r8.run('labs = read_table("a.csv")\nlabs |> write_table("b.csv")');
+          await r8.run('copy = read_table("b.csv")\nn = 2');
+          const whole = Worker.prototype.postMessage;
+          Worker.prototype.postMessage = function (question) {
+            const isGone = question.content?.size === gone.size;
+            whole.call(this, isGone ? { ...question, content: null } : question);
+          };
+          const given = await r8.run("x = 1 # lost");
+          Worker.prototype.postMessage = whole;
+          const { values } = await session.values();
+          const files = (await session.files()).map((f) => f.name);
+          // The next restart restores no earlier value of the name either.
+          await r8.run("x = 1 # lost");
+          const again = (await session.values()).values.map((v) => v.name);
+          const read = r8.told((await r8.run("labs")).find((d) => d.kind === "error"));
+          const told = r8.told(given.at(-1));
+          return { told, values: values.map((v) => v.name), files, again, read };
+        });
+        assert.match(got.told, /The values of `labs` and `copy` were lost\.\n/);
+        assert.deepEqual(got.values.sort(), ["kept", "n"]);
+        assert.deepEqual(got.again.sort(), ["kept", "n"]);
+        assert.match(got.read, /`labs`/);
+        assert.deepEqual(got.files, []);
+      });
+
+      test("a stop ends the statement, and the session goes on", async () => {
+        await open(page, served.address, "/worker.js");
+        const got = await page.evaluate(async () => {
+          const rows = Array.from({ length: 1_500_000 }, (_, i) => `p${i},${i % 40}`);
+          await r8.session.addFile("long.csv", new Blob([`id,crp\n${rows.join("\n")}\n`]));
+          await r8.run("a = 1");
+          const run = r8.run('long = read_table("long.csv")');
+          await new Promise((done) => setTimeout(done, 60));
+          const from = performance.now();
+          r8.session.stop();
+          const end = (await run).at(-1);
+          const took = performance.now() - from;
+          return { end, took, told: r8.told(end), values: await r8.session.values(), restarts: r8.dropped.length };
+        });
+        assert.equal((got.end as EndedDocument).state, "stopped");
+        assert.match(got.told, /^The statement was stopped\. It gave no value, and each name keeps/);
+        assert.deepEqual(got.values.values.map((v) => v.line), ["integer, 1"]);
+        assert.equal(got.restarts, isShared ? 0 : 1);
+        if (isShared) assert.ok(got.took < 1000, `${got.took} ms`);
+      });
+
+      test("a stop while the session is restored names what is left out", async () => {
+        await open(page, served.address, "/lost.js");
+        const got = await page.evaluate(async () => {
+          const rows = Array.from({ length: 1_500_000 }, (_, i) => `p${i},${i % 40}`);
+          await r8.session.addFile("long.csv", new Blob([`id,crp\n${rows.join("\n")}\n`]));
+          await r8.run('a = 1\nlong = read_table("long.csv")\nb = 2');
+          // Within the read, which starts once the module is loaded and the file is written.
+          let starts = 0;
+          const told = Worker.prototype.postMessage;
+          Worker.prototype.postMessage = function (question) {
+            told.call(this, question);
+            if (question.text?.startsWith("long =") && ++starts === 1) {
+              setTimeout(() => r8.session.stop(), 60);
+            }
+          };
+          const end = (await r8.run("x = 1 # lost")).at(-1);
+          Worker.prototype.postMessage = told;
+          return { end, told: r8.told(end), values: await r8.session.values(), dropped: r8.dropped };
+        });
+        assert.equal((got.end as EndedDocument).state, "lost");
+        assert.match(got.told, /The values of `long` and `b` were lost\./);
+        assert.deepEqual(got.values.values.map((v) => v.name), ["a"]);
+        assert.deepEqual(got.dropped, [['long = read_table("long.csv")', "b = 2"]]);
+      });
+
+      test("the page asks no other server, and reports no error", () => {
+        const other = asked.filter((u) => !u.startsWith(served.address) && !u.startsWith("blob:"));
+        assert.deepEqual(other, []);
+        assert.deepEqual(errors, []);
+      });
+    });
+  }
+}
+

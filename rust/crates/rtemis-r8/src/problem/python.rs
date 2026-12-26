@@ -105,6 +105,9 @@ impl Syntax for PythonSyntax {
     fn call(&self, e: &CallExpr) -> String {
         Writer::write(self, &translated(e))
     }
+    fn argument(&self, name: &str, value: &CallExpr) -> String {
+        Writer::named(self, name, &Syntax::call(self, value))
+    }
     fn call_line(&self, e: &CallExpr) -> String {
         Writer::write_line(self, &translated(e))
     }

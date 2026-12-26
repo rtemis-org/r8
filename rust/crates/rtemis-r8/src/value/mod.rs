@@ -9,6 +9,8 @@
 //! - [`OwnedList`], [`OwnedMap`], [`OwnedDense`], [`OwnedSparse`], and [`OwnedTree`]: the
 //!   cells that hold others, each made by a constructor that checks its parts and the
 //!   levels that they nest;
+//! - [`equal_cells()`] and [`hash_cells()`]: the equality and the hash of the items of a
+//!   vector that a host holds apart from its value;
 //! - [`ValueType`]: the type of a value with its whole definition.
 //!
 //! A vector is a column of the core's tables ([`OwnedColumn`]), so a field becomes a
@@ -18,6 +20,7 @@
 //! [`OwnedColumn`]: crate::table::owned::OwnedColumn
 //! [`OwnedView`]: crate::table::owned::OwnedView
 
+mod alike;
 mod cell;
 mod file;
 mod of;
@@ -26,6 +29,7 @@ mod stored;
 mod value_type;
 mod whole;
 
+pub use alike::{equal_cells, hash_cells, hash_column};
 pub use cell::{Cell, Instant};
 pub use parts::{OwnedDense, OwnedList, OwnedMap, OwnedSparse, OwnedTree, check_length};
 pub use value_type::{ValueType, Within};

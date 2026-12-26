@@ -1,4 +1,5 @@
-//! The columns of the files that a script names, read beside the answers to the editor.
+//! The columns of the files that a script or a typed line names, read beside the answers
+//! to the editor and beside the prompt.
 //!
 //! Each read runs in a thread of its own, and no answer waits for one: a file that is
 //! not read yet has no columns, and the errors are sent again when it has. The names
@@ -86,6 +87,11 @@ impl Reads {
     pub fn is_busy(&self) -> bool {
         let state = self.state();
         !state.running.is_empty() || state.is_changed
+    }
+
+    /// Whether a file is being read.
+    pub fn is_reading(&self) -> bool {
+        !self.state().running.is_empty()
     }
 
     /// Whether the columns of a file have changed since the last call.

@@ -27,14 +27,14 @@ use rtemis_r8::table::join::{
     SearchDirection,
 };
 use rtemis_r8::table::owned::{
-    self, Assignment, ConvertOptions, Notes, OwnedColumn, Settings, Values,
+    self, Assignment, ColumnNames, ConvertOptions, Notes, OwnedColumn, Settings, Values,
 };
 use rtemis_r8::table::reshape::pivot::MAX_COLUMNS;
 use rtemis_r8::table::reshape::{Aggregate, Columns, Group, Pivot, RowOrder, Unpivot};
 use rtemis_r8::validate::{Options, RuleCache, check_argument_access};
 
 use crate::capture::{Node, Zone};
-use crate::table::{Column, Table};
+use crate::table::{Column, Items, Table};
 use crate::view::PyView;
 use crate::{argument, captured, recorded, refusal, refused, word};
 
@@ -104,7 +104,7 @@ fn column_type(x: &Option<Bound<'_, PyAny>>) -> PyResult<Option<FieldType>> {
 /// `None`: the default of its kind, a date-time in the zone of that cell, and doubles
 /// where an `int` and a `float` are among them; `None` where no cell has a class of a
 /// column's.
-fn own_type(x: &Node) -> Option<FieldType> {
+pub(crate) fn own_type(x: &Node) -> Option<FieldType> {
     let first = match x {
         Node::List(items) => items.iter().find(|n| !matches!(n, Node::None)),
         _ => None,
@@ -166,6 +166,22 @@ fn cells(value: &Bound<'_, PyAny>, name: &str, ty: Option<&FieldType>) -> PyResu
         unreachable!()
     };
     OwnedColumn::from_access(v, element, value.len()?).map_err(|e| refused(value.py(), &e))
+}
+
+/// The refusal of `name`, which none of the columns `names` has.
+pub(crate) fn unknown_column(names: &ColumnNames, name: &str) -> IndexRefusal {
+    IndexRefusal {
+        argument: "name".to_string(),
+        part: Part::Column,
+        count: names.len() as u64,
+        fault: IndexFault::Unknown {
+            name: name.to_string(),
+            at: 0,
+        },
+        index: Received::element(Object::Text, name, 0),
+        names: names.iter().map(str::to_string).collect(),
+        one: true,
+    }
 }
 
 /// The messages `records`, each a dictionary of its code and its text.
@@ -290,22 +306,13 @@ impl Table {
     fn column(&self, py: Python<'_>, name: &str) -> PyResult<Column> {
         let names = self.cells.names();
         if let Some(i) = names.find(name).first() {
-            return Ok(Column(self.cells.columns()[i].clone()));
+            let items = Items::Column(self.cells.columns()[i].clone());
+            return Ok(Column { items, none: true });
         }
-        let fault = IndexFault::Unknown {
-            name: name.to_string(),
-            at: 0,
-        };
-        let refused = IndexRefusal {
-            argument: "name".to_string(),
-            part: Part::Column,
-            count: names.len() as u64,
-            fault,
-            index: Received::element(Object::Text, name, 0),
-            names: names.iter().map(str::to_string).collect(),
-            one: true,
-        };
-        Err(recorded(py, &refused.record(&PythonSyntax)))
+        Err(recorded(
+            py,
+            &unknown_column(names, name).record(&PythonSyntax),
+        ))
     }
 
     /// The rows at the positions `rows` from 0, a negative one from the end, in that
@@ -429,8 +436,9 @@ impl Table {
                 .columns
                 .iter()
                 .find(|c| c.name.as_str() == name);
-            let value = if let Ok(c) = value.cast::<Column>() {
-                Given::Cells(c.get().0.clone())
+            let shared = value.cast::<Column>().ok().map(|c| &c.get().items);
+            let value = if let Some(Items::Column(x)) = shared {
+                Given::Cells(x.clone())
             } else if value.is_instance_of::<PyDict>() {
                 Given::Expr(expression(value, Some(name))?)
             } else {

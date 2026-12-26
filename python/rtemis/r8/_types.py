@@ -1,5 +1,5 @@
 """The functions that declare the type of a field, a column, or an argument, and
-`field()`.
+`field()` and `column()`.
 
 Each function gives its arguments by name, `locals()`, to the core, which checks them
 and builds the type. `_types.pyi` states each function to type checkers, for which the
@@ -10,7 +10,7 @@ from collections.abc import Buffer, Sequence
 from typing import Any
 
 from rtemis.r8 import _core
-from rtemis.r8._core import Field, FieldType, field_type
+from rtemis.r8._core import Column, Field, FieldType, field_type
 
 # An argument that takes a list takes one value as well, and an array of numbers.
 type Strings = str | Sequence[str]
@@ -220,3 +220,23 @@ def field(
     its type from its annotation, and `type` is left out.
     """
     return _core.field(locals())
+
+
+def column(
+    type: FieldType,
+    *,
+    name: str | None = None,
+    description: str = "",
+    unit: str | None = None,
+    sensitive: bool = False,
+    unique: bool = False,
+    required: bool = True,
+) -> Column:
+    """A column of a class of `r8.Table`, whose cells are of the type `type`.
+
+    `name` is the column's name where the attribute is another, such as `"mean sbp"`.
+    `description` says what the column holds, and `unit` its unit, such as "mg/L". The
+    cells of a `sensitive` column are withheld from messages and prints. No two cells of
+    a `unique` column are equal. A table can lack a column with `required=False`.
+    """
+    return _core.column(locals())

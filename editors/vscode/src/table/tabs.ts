@@ -1,0 +1,200 @@
+// The tables of r8 in tabs of the editor: `:view labs` opens one, and so do a table under
+// Values and the command on a name of a script. A tab asks r8 for the cells in sight.
+
+import * as vscode from "vscode";
+import type { Channel } from "../channel.ts";
+import { nameAt, nameOf } from "../text.ts";
+import type { FromPage, Page, Shown, ToPage } from "./messages.ts";
+
+const VIEW = "r8.table";
+
+export function registerTables(context: vscode.ExtensionContext, channel: Channel): void {
+  const tables = new Tables(context.extensionUri, channel);
+  context.subscriptions.push(
+    tables,
+    vscode.commands.registerCommand("r8.viewTable", (name?: unknown, terminal?: vscode.Terminal) =>
+      typeof name === "string" ? tables.open(name, terminal) : tables.openAtCursor(),
+    ),
+  );
+}
+
+type Tab = { panel: vscode.WebviewPanel; terminal: vscode.Terminal; shown: Shown };
+
+class Tables implements vscode.Disposable {
+  readonly #folder: vscode.Uri;
+  readonly #channel: Channel;
+  readonly #tabs = new Set<Tab>();
+  readonly #held: vscode.Disposable[];
+
+  constructor(folder: vscode.Uri, channel: Channel) {
+    this.#folder = folder;
+    this.#channel = channel;
+    this.#held = [
+      channel.onDidView(({ terminal, output, text }) => this.#show(terminal, { output, text, note: "" })),
+      channel.onDidChange(({ terminal, input }) => {
+        if (input.hasEnded) {
+          const names = new Set(input.statements.map((s) => s.name));
+          for (const tab of this.#tabs) {
+            const name = nameOf(tab.shown.text);
+            if (tab.terminal === terminal && name !== undefined && names.has(name)) {
+              void this.#renew(tab, name);
+            }
+          }
+        }
+      }),
+    ];
+  }
+
+  dispose(): void {
+    for (const each of [...this.#held, ...[...this.#tabs].map((t) => t.panel)]) {
+      each.dispose();
+    }
+  }
+
+  /** Shows the table that `name` holds in the r8 of `terminal`, or of the one in front. */
+  async open(name: string, terminal = this.#front()): Promise<void> {
+    if (terminal === undefined) {
+      void vscode.window.showErrorMessage(
+        `\`${name}\` has no value yet, since no r8 runs in this window. Run the statement that makes the table first.`,
+      );
+      return;
+    }
+    const output = await this.#take(terminal, name);
+    if (output === undefined) {
+      void vscode.window.showErrorMessage(
+        `\`${name}\` must hold a table in r8's terminal. Run the statement that makes the table first.`,
+      );
+      return;
+    }
+    this.#show(terminal, { output, text: name, note: "" });
+  }
+
+  async openAtCursor(): Promise<void> {
+    const editor = vscode.window.activeTextEditor;
+    if (editor?.document.languageId !== "r8") {
+      return;
+    }
+    const { line, character } = editor.selection.active;
+    const name = nameAt(editor.document.lineAt(line).text, character);
+    if (name === undefined) {
+      void vscode.window.showErrorMessage("The cursor must stand on the name of a table, such as `labs`.");
+      return;
+    }
+    await this.open(name);
+  }
+
+  #front(): vscode.Terminal | undefined {
+    const { sessions } = this.#channel;
+    return sessions.find((t) => t === vscode.window.activeTerminal) ?? sessions[0];
+  }
+
+  /** The number under which the r8 of `terminal` keeps the table of `name` for a tab. */
+  async #take(terminal: vscode.Terminal, name: string): Promise<number | undefined> {
+    const answer = await this.#channel.ask<{ output: number | null }>(terminal, "r8/open", { name });
+    return answer?.output ?? undefined;
+  }
+
+  #release(terminal: vscode.Terminal, output: number): void {
+    void this.#channel.ask(terminal, "r8/close", { output });
+  }
+
+  /** Gives `tab` the latest table of `name`, the one it shows. */
+  async #renew(tab: Tab, name: string): Promise<void> {
+    const output = await this.#take(tab.terminal, name);
+    if (output === undefined) {
+      const note = `\`${name}\` holds no table any more. This is its last one.`;
+      void tab.panel.webview.postMessage({ note } satisfies ToPage);
+    } else if (this.#tabs.has(tab)) {
+      this.#fill(tab, { output, text: tab.shown.text, note: `\`${name}\` has a new table since the tab was opened.` });
+    } else {
+      this.#release(tab.terminal, output);
+    }
+  }
+
+  /** Shows a table in the tab of its text, or in a new one. */
+  #show(terminal: vscode.Terminal, shown: Shown): void {
+    const open = [...this.#tabs].find((t) => t.terminal === terminal && isOne(t.shown.text, shown.text));
+    if (open !== undefined) {
+      open.panel.reveal(undefined, true);
+      this.#fill(open, shown);
+      return;
+    }
+    const place = { viewColumn: vscode.ViewColumn.Active, preserveFocus: true };
+    const panel = vscode.window.createWebviewPanel(VIEW, shown.text, place, {
+      enableScripts: true,
+      localResourceRoots: [this.#folder],
+      // A tab in the background keeps its place in the table.
+      retainContextWhenHidden: true,
+    });
+    const tab: Tab = { panel, terminal, shown };
+    this.#tabs.add(tab);
+    panel.onDidDispose(() => {
+      this.#tabs.delete(tab);
+      this.#release(terminal, tab.shown.output);
+    });
+    panel.webview.onDidReceiveMessage(async (message: FromPage) => {
+      if ("ready" in message) {
+        void panel.webview.postMessage({ show: tab.shown } satisfies ToPage);
+        return;
+      }
+      const page = (await this.#channel.ask<Page>(terminal, "r8/page", message.ask)) ?? null;
+      void panel.webview.postMessage({ page, id: message.id } satisfies ToPage);
+    });
+    const script = panel.webview.asWebviewUri(vscode.Uri.joinPath(this.#folder, "table.js"));
+    panel.webview.html = html(script.toString(), panel.webview.cspSource);
+  }
+
+  #fill(tab: Tab, shown: Shown): void {
+    const { output } = tab.shown;
+    tab.shown = shown;
+    void tab.panel.webview.postMessage({ show: shown } satisfies ToPage);
+    this.#release(tab.terminal, output);
+  }
+}
+
+/** Whether two tabs would show one table: two texts of one name, or one text. */
+function isOne(a: string, b: string): boolean {
+  return (nameOf(a) ?? a) === (nameOf(b) ?? b);
+}
+
+/** The page, whose policy allows the extension's own script alone. */
+function html(script: string, source: string): string {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${source}; style-src 'unsafe-inline'">
+<title>Table</title>
+<style>
+html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
+body { display: flex; flex-direction: column; background: var(--vscode-editor-background); color: var(--vscode-editor-foreground); font: var(--vscode-editor-font-size) var(--vscode-editor-font-family); font-variant-ligatures: none; }
+#sample { position: absolute; visibility: hidden; }
+#title, #note { padding: 4px 12px; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+#note { padding-top: 0; color: var(--vscode-descriptionForeground); }
+#note:empty { display: none; }
+#grid { flex: 1; min-height: 0; overflow: auto; outline: none; }
+#sight { position: sticky; top: 0; left: 0; overflow: hidden; }
+.line, .cell, .corner, .row-number { position: absolute; top: 0; box-sizing: border-box; }
+.line { height: var(--row); line-height: var(--row); }
+.header, .corner { z-index: 1; background: var(--vscode-editor-background); }
+.header { border-bottom: 1px solid var(--vscode-panel-border); }
+.cell { height: 100%; padding: 0 1ch; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.cell > div { overflow: hidden; text-overflow: ellipsis; }
+.number { text-align: right; }
+.name { font-weight: bold; }
+.muted, .row-number { color: color-mix(in srgb, var(--vscode-editor-foreground) 70%, transparent); }
+.row-number { padding-right: 1ch; height: 100%; text-align: right; background: var(--vscode-editor-background); }
+.corner { height: 100%; }
+.line:not(.header):hover { background: var(--vscode-list-hoverBackground); }
+#chosen { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+</style>
+</head>
+<body>
+<div id="sample" aria-hidden="true">${"0".repeat(100)}</div>
+<div id="title"></div>
+<div id="note" role="status"></div>
+<div id="grid" role="grid" tabindex="0" aria-activedescendant="chosen"><div id="space"><div id="sight"></div></div></div>
+<script src="${script}"></script>
+</body>
+</html>`;
+}

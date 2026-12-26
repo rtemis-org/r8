@@ -37,7 +37,7 @@ rust-check: prune check-json check-host-wording check-private-names && ci-wasm32
 # test packages
 [private]
 build-dirs:
-    @find . -name .rustc_info.json -not -path '*/node_modules/*' -not -path './.git/*' -exec dirname {} \; 2>/dev/null | sort
+    @find "$PWD" -name .rustc_info.json -not -path '*/node_modules/*' -not -path "$PWD/.git/*" -exec dirname {} \; 2>/dev/null | sort
 
 # List the size of each build directory
 target-size:
@@ -81,11 +81,11 @@ crates := justfile_directory() / "rust" / "crates"
 # Test the crates and build the binding with the minimum Rust version
 msrv: msrv-workspace msrv-bindings
 
-# The shell's crate states a later minimum version of its own.
+# The shell's and the browser's crates state a later minimum version of their own.
 [private]
 [working-directory: "rust"]
 msrv-workspace:
-    cargo +{{ msrv_version }} test --workspace --exclude rtemis-r8-shell --all-features --locked
+    cargo +{{ msrv_version }} test --workspace --exclude rtemis-r8-shell --exclude rtemis-r8-web --all-features --locked
 
 # The library build of the R package build, written to target/msrv, twice. The
 # build for x86_64 Linux, with the oracle as in CI, leaves out Parquet: a static
@@ -118,6 +118,7 @@ ci: check-versions check-json check-host-wording rust-check
 ci-wasm32:
     cargo clippy -p rtemis-r8 -p rtemis-r8-tests --all-features --all-targets --target wasm32-unknown-emscripten --locked -- -D warnings
     cargo clippy -p rtemis-r8-io --features parquet --all-targets --target wasm32-unknown-emscripten --locked -- -D warnings
+    cargo clippy -p rtemis-r8-web --target wasm32-unknown-emscripten --locked -- -D warnings
     cargo build -p rtemis-r8 --lib --all-features --target wasm32-unknown-emscripten --locked
     cargo build -p rtemis-r8-io --lib --features parquet --target wasm32-unknown-emscripten --locked
 
@@ -186,11 +187,18 @@ check-versions:
 open-version version:
     bash tools/open-version.sh {{ version }}
 
-# The versions, `rust-check`, `msrv`, a dry run of the publication, R CMD check
-# --as-cran against this checkout's crates, the load time of R8, and the tests
-# of protection under gctorture(TRUE).
+# Needs the network, and cargo-audit, npm, and uv. An accepted advisory stands in
+# tools/advisories-accepted.tsv with its date and reason.
+# Check every locked dependency against the security advisories
+audit:
+    python3 tools/test-audit.py
+    python3 tools/audit.py
+
+# The security advisories, the versions, `rust-check`, `msrv`, a dry run of the
+# publication, R CMD check --as-cran against this checkout's crates, the load
+# time of R8, and the tests of protection under gctorture(TRUE).
 # Run every check that a release passes before the crates are published
-release-check: check-versions _r-format rust-check msrv
+release-check: audit check-versions _r-format rust-check msrv
     just _publish --dry-run --allow-dirty
     cd r && R8_ORACLE= just check --as-cran
     cd r && just load-time

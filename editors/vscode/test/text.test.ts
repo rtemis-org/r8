@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { faultOfVersion, runnable, sent } from "../src/text.ts";
+import { cellsAmong, faultOfVersion, runnable, sent } from "../src/text.ts";
 
 test("statements are sent as one paste after the key that clears the line", () => {
   assert.equal(runnable("\n# one\r\na = [\n\t1]\n\n"), "# one\na = [\n\t1]");
@@ -26,4 +26,10 @@ test("only an r8 that knows the key takes statements", () => {
   for (const told of ["R8 8.2.33 (build 1)", ""]) {
     assert.match(faultOfVersion("/bin/r8", told) ?? "", /another program than r8/);
   }
+});
+
+test("a cell begins at its mark, and a section and the first statements are none", () => {
+  const lines = ["a = 1", "# %%", "  # %% Read", "# Filter ----", "# %%x", "#%% Read", "# %% Filter ----"];
+  assert.deepEqual(cellsAmong(lines), [1, 2, 6]);
+  assert.deepEqual(cellsAmong([]), []);
 });
