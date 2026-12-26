@@ -19,9 +19,12 @@ use rtemis_r8::identity::Digest;
 use rtemis_r8::ir::build::with_na;
 use rtemis_r8::ir::{ColumnDef, FieldType};
 use rtemis_r8::layout::LayoutOptions;
+use rtemis_r8::layout::declaration::type_text;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::{PythonSyntax, Segment, annotation};
+use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::table::owned::{OwnedColumn, Table, TableError, TableType};
+use rtemis_r8::text::{Text, notebook_html};
 use rtemis_r8::validate::{Options, RuleCache, ValueError, check_argument_access};
 use rtemis_r8::value::Cell;
 
@@ -65,6 +68,11 @@ impl TableDeclaration {
         self.of.hash()
     }
 
+    fn print(&self) -> Text {
+        let def = self.docs.find(self.of.name()).expect("declared");
+        type_text(&self.name(), def, &self.docs, &PythonSyntax)
+    }
+
     fn columns(&self) -> &[ColumnDef] {
         &self.of.def().columns
     }
@@ -84,6 +92,16 @@ impl TableDeclaration {
         let columns = self.attributes.iter().zip(self.columns());
         let pair = |(a, c): (&Py<PyString>, &ColumnDef)| (a.bind(py).clone(), c.required);
         columns.map(pair).collect()
+    }
+
+    /// The print of the type: its header, its columns, and its rules.
+    fn text(&self) -> String {
+        self.print().to_string()
+    }
+
+    /// The print of the type in HTML.
+    fn html(&self) -> String {
+        notebook_html(&self.print())
     }
 
     fn __eq__(&self, other: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
@@ -372,6 +390,12 @@ impl TableValue {
             .width(size.getattr("columns")?.extract()?)
             .syntax(&PythonSyntax);
         Ok(self.0.layout(&options).to_string())
+    }
+
+    /// The first rows and columns of the table, which Jupyter shows. The cells of a
+    /// sensitive column are withheld.
+    fn _repr_html_(&self) -> String {
+        self.0.notebook_html(&PythonSyntax)
     }
 
     /// Another object is not equal to a table, by Python's own `==`.

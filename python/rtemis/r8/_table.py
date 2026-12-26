@@ -19,12 +19,13 @@ from rtemis.r8._core import Rule
     eq_default=False,
     field_specifiers=(_types.column,),
 )
-class TableMeta(type):
+class TableMeta(_struct.DeclaredMeta):
     """The class of each table type, which declares it."""
 
     __r8_declaration__: _core.TableDeclaration
 
-    def __new__(
+    # Type checkers refuse `Self` in a metaclass.
+    def __new__(  # noqa: PYI034
         meta,
         name: str,
         bases: tuple[type, ...],

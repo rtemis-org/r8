@@ -4,10 +4,14 @@ use std::sync::Arc;
 use super::*;
 use crate::access::{Access, Json};
 use crate::compiled::Snapshot;
+use crate::layout::LayoutOptions;
+use crate::layout::declaration::type_text;
 use crate::name::QualifiedName;
+use crate::problem::PythonSyntax;
 use crate::r8d::{Reader, write};
 use crate::rules::{DocumentSet, NoLookup};
 use crate::table::owned::{LogicalColumn, OwnedColumn, OwnedView, Settings};
+use crate::text::notebook_html;
 use crate::validate::{MAX_NESTING, Options};
 
 /// The types of the tests, where `limit` is the greatest `size` of a `t::Box`.
@@ -380,4 +384,38 @@ fn a_host_s_value_becomes_cells() {
 
 fn _is_shared_between_threads(x: OwnedValue) -> impl Send + Sync {
     x
+}
+
+/// A text in the form of an element of a page.
+const FORGED: &str = "<script>alert(1)</script>";
+
+#[test]
+fn a_notebook_shows_each_text_escaped_and_no_sensitive_content() {
+    let text = serde_json::json!({"kind": "character"});
+    let types = serde_json::json!([
+        {"kind": "struct", "name": "Key", "version": 1, "description": FORGED, "fields": [
+            {"name": "label", "type": text},
+            {"name": "token", "type": text, "sensitive": true},
+        ]},
+    ]);
+    let set = serde_json::json!({"$ir": 1, "namespace": "t", "types": types});
+    let set = DocumentSet::from_json(&[set.to_string()], &NoLookup).unwrap();
+    let docs = Snapshot::new(Arc::new(set));
+    let ty = ty("t::Key", &docs);
+    let given = vec![Cell::Text(FORGED.into()), Cell::Text("hunter2".into())];
+    let x = make("t::Key", given, &docs).unwrap().0;
+    let options = LayoutOptions::default().syntax(&PythonSyntax);
+    let of_value = notebook_html(&x.layout(&options));
+    let of_type = notebook_html(&type_text("t::Key", ty.def(), &ty, &PythonSyntax));
+    assert!(of_value.contains("&lt;sensitive&gt;"), "{of_value}");
+    // The content of `label`, and the description of the type.
+    for html in [of_value, of_type] {
+        assert!(html.starts_with("<pre class=\"r8\""), "{html}");
+        assert!(
+            html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"),
+            "{html}"
+        );
+        assert!(!html.contains("<script"), "{html}");
+        assert!(!html.contains("hunter2"), "{html}");
+    }
 }

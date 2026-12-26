@@ -3,8 +3,6 @@
 
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::problem::R8Syntax;
-use rtemis_r8::table::owned::PageOptions;
-use rtemis_r8::text::{HtmlStyle, Theme};
 use rtemis_r8_lang::SourceSpan;
 use rtemis_r8_shell::{Command, Session, Sink, Value, fault_text, message_text, stopped_text};
 use serde_json::{Value as Json, json};
@@ -13,8 +11,6 @@ use super::front::{Asked, Front};
 use super::help;
 use crate::interrupt::{self, Ended, guarded, or_else};
 
-/// The rows and the columns of a table that a cell shows, from the first ones.
-const SHOWN: (usize, usize) = (20, 20);
 /// The characters of a line of `:values`.
 const WIDTH: usize = 80;
 
@@ -156,9 +152,7 @@ impl Sink for Outputs<'_> {
     fn value(&mut self, value: &Value, _: SourceSpan) {
         let mut data = json!({"text/plain": value.text()});
         if let Value::Table(t) = value {
-            let options = PageOptions::default().syntax(&R8Syntax).base(1);
-            let page = t.page(0..SHOWN.0, 0..SHOWN.1, &options);
-            data["text/html"] = json!(page.html(&Theme::rtemis(), HtmlStyle::Inline));
+            data["text/html"] = json!(t.notebook_html(&R8Syntax));
         }
         self.publish(
             "execute_result",

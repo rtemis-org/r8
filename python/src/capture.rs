@@ -20,7 +20,7 @@ use pyo3::prelude::*;
 use pyo3::pybacked::{PyBackedBytes, PyBackedStr};
 use pyo3::types::{
     PyBool, PyByteArray, PyBytes, PyDate, PyDateAccess, PyDateTime, PyDelta, PyDeltaAccess, PyDict,
-    PyFloat, PyInt, PyList, PyMemoryView, PyString, PyTimeAccess, PyTuple, PyTzInfo,
+    PyFloat, PyInt, PyList, PyMemoryView, PyRange, PyString, PyTimeAccess, PyTuple, PyTzInfo,
     PyTzInfoAccess,
 };
 use rtemis_r8::access::{Form, is_na_real, too_deep};
@@ -316,6 +316,18 @@ fn node(x: &Bound<'_, PyAny>, depth: u32, held: bool) -> Result<Node, Refused> {
             .iter()
             .enumerate()
             .map(item)
+            .collect::<Result<_, _>>()
+            .map(Node::List);
+    }
+    // A longer range has more items than a vector holds, and is refused by its class
+    // before its items take memory.
+    if x.is_instance_of::<PyRange>()
+        && let Ok(n) = x.len()
+        && i32::try_from(n).is_ok()
+    {
+        let items = x.try_iter()?.enumerate();
+        return items
+            .map(|(i, x)| item((i, x?)))
             .collect::<Result<_, _>>()
             .map(Node::List);
     }

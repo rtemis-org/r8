@@ -6,9 +6,11 @@
     <!-- The page contacts no other server, so that no data leaves the computer. -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self'; form-action 'none'; base-uri 'none'"
+      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self'; img-src data:; form-action 'none'; base-uri 'none'"
     />
     <title>r8</title>
+    <!-- An empty icon: Firefox asks for /favicon.ico where the page names none. -->
+    <link rel="icon" href="data:," />
     <link rel="stylesheet" href="page.css" />
     <script type="module" src="page.js"></script>
   </head>

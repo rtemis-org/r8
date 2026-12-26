@@ -26,9 +26,11 @@ use rtemis_r8::diagnostic::python_text::{
 };
 use rtemis_r8::identity::Digest;
 use rtemis_r8::ir::{FieldDef, FieldType};
+use rtemis_r8::layout::LayoutOptions;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::{PythonSyntax, Segment};
 use rtemis_r8::rules::TypeLookup;
+use rtemis_r8::text::notebook_html;
 use rtemis_r8::validate::{
     Change, Options, RuleCache, ValueError, check_change, check_construction,
 };
@@ -452,6 +454,16 @@ impl Value {
         let fields: Vec<_> = fields.collect::<PyResult<_>>()?;
         let class = slf.get_type().name()?;
         Ok(value_text(&class.to_cow()?, &fields))
+    }
+
+    /// The type and a line for each field, which Jupyter shows. The content of a
+    /// sensitive field is withheld.
+    fn _repr_html_(&self) -> String {
+        notebook_html(
+            &self
+                .0
+                .layout(&LayoutOptions::default().syntax(&PythonSyntax)),
+        )
     }
 
     /// Another object is not equal to a value, by Python's own `==`.
