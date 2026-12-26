@@ -10,6 +10,7 @@ use std::sync::Arc;
 use regex::Regex;
 
 use super::calc::{Kind, kind_of};
+use super::date_format::{DateFormat, FormatFault};
 use super::eval::{Scalar, unwrap_option};
 use super::fault::{
     Among, Doc, Example, ExprPlace, Fault, Part, Phrase, Shape, count, expr, name, phrase, typed,
@@ -218,6 +219,9 @@ pub enum Op {
     ExtractPart,
     /// `parse_double(x)`: the number that the string `x` writes.
     ParseDouble,
+    /// `parse_date(x, date_format = )`: the date that the string `x` writes, whose format
+    /// is a compiled constant ([`Scalar::DateFormat`]).
+    ParseDate,
 }
 
 impl Op {
@@ -296,6 +300,7 @@ impl Op {
             Op::ExtractMatch => O::ExtractMatch,
             Op::ExtractPart => O::ExtractPart,
             Op::ParseDouble => O::ParseDouble,
+            Op::ParseDate => O::ParseDate,
         }
     }
 }
@@ -686,7 +691,7 @@ fn type_of_constant(x: &Scalar) -> Ty {
         Scalar::Array(xs) => Ty::Array(Box::new(xs.first().map_or(Ty::Any, type_of_constant))),
         Scalar::Types(_) => Ty::ColumnTypes,
         Scalar::Other(t) => t.clone(),
-        Scalar::Sought(_) | Scalar::Rewrite(_) => Ty::String,
+        Scalar::Sought(_) | Scalar::Rewrite(_) | Scalar::DateFormat(_) => Ty::String,
     }
 }
 
@@ -939,6 +944,7 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         O::ExtractMatch => (Op::ExtractMatch, 2..=3),
         O::ExtractPart => (Op::ExtractPart, 3..=3),
         O::ParseDouble => (Op::ParseDouble, 1..=1),
+        O::ParseDate => (Op::ParseDate, 1..=2),
         O::IsNa
         | O::IsNan
         | O::LooseEq
@@ -2867,7 +2873,7 @@ impl Compiler<'_> {
             | Operator::ExtractPart => {
                 return self.rewrite(op, args, path);
             }
-            Operator::ParseDouble => return self.parse_text(op, args, path),
+            Operator::ParseDouble | Operator::ParseDate => return self.parse_text(op, args, path),
             Operator::InBounds => return self.in_bounds(args, path),
             Operator::Disjoint => return self.disjoint(args, path),
             Operator::If => {
@@ -3213,8 +3219,9 @@ impl Compiler<'_> {
             Op::In | Op::Contains | Op::StartsWith | Op::EndsWith | Op::Matches => Ty::Bool,
             // `rewrite()` checks the operands.
             Op::Replace | Op::ReplaceMatches | Op::ExtractMatch | Op::ExtractPart => Ty::String,
-            // `parse_text()` checks the operand.
+            // `parse_text()` checks the operands.
             Op::ParseDouble => PARSED,
+            Op::ParseDate => Ty::Date,
             Op::Cat => {
                 for (i, x) in t.iter().enumerate() {
                     if !matches!(
@@ -3656,7 +3663,8 @@ impl Compiler<'_> {
     }
 
     /// Whether `x`, the first operand of `op`, written as `written`, is a string; a
-    /// refusal where it is none. A number needs no reading by [`Compiler::parse_text()`].
+    /// refusal where it is none. A number and a date need no reading by
+    /// [`Compiler::parse_text()`].
     fn is_string(
         &mut self,
         (x, t): (&Expr, &Ty),
@@ -3673,18 +3681,29 @@ impl Compiler<'_> {
             true => fault.found(expr(written)),
             false => fault.found(t),
         };
-        let is_number = op == Operator::ParseDouble && matches!(t, Ty::Number { .. });
-        let hint = is_number.then(|| {
-            let double = crate::ir::build::call(Operator::AsDouble, vec![written.clone()]);
-            phrase![expr(&double), " gives a number as a double"]
-        });
+        let hint = match (op, t) {
+            (Operator::ParseDouble, Ty::Number { .. }) => {
+                let double = crate::ir::build::call(Operator::AsDouble, vec![written.clone()]);
+                Some(phrase![expr(&double), " gives a number as a double"])
+            }
+            (Operator::ParseDate, Ty::Date) => {
+                Some(phrase![expr(written), " is a date; use it without ", op])
+            }
+            _ => None,
+        };
         self.error("rule_type", &format!("{path}/0"), fault.hint_of(hint));
         false
     }
 
-    /// `parse_double()`, whose string is read at each row.
+    /// `parse_double()` and `parse_date()`, whose string is read at each row, and whose
+    /// format of a date is compiled.
     fn parse_text(&mut self, op: Operator, args: &[&Logic], path: &str) -> (Expr, Ty) {
-        let refused = (Expr::Lit(Scalar::Null), PARSED);
+        let (code, _) = eager_operator(op).expect("a function of a string");
+        let ty = match op {
+            Operator::ParseDate => Ty::Date,
+            _ => PARSED,
+        };
+        let refused = (Expr::Lit(Scalar::Null), ty.clone());
         if !self.arity(op, args, path) || self.is_in_rule_of_type(op, path) {
             return refused;
         }
@@ -3693,8 +3712,84 @@ impl Compiler<'_> {
         if self.errors.len() > before || !self.is_string((&x, &t), op, args[0], path) {
             return refused;
         }
-        let (code, _) = eager_operator(op).expect("a function of a string");
-        (Expr::Op(code, vec![x]), PARSED)
+        let mut operands = vec![x];
+        if args.len() > 1 {
+            let Some(format) = self.date_format(args, path) else {
+                return refused;
+            };
+            operands.push(Expr::Lit(Scalar::DateFormat(Arc::new(format))));
+        }
+        (Expr::Op(code, operands), ty)
+    }
+
+    /// `date_format` of `parse_date()`, the second of its arguments.
+    fn date_format(&mut self, args: &[&Logic], path: &str) -> Option<DateFormat> {
+        let op = Operator::ParseDate;
+        let at = format!("{path}/1");
+        let before = self.errors.len();
+        let written = self.compile(args[1], &at);
+        if self.errors.len() > before {
+            return None;
+        }
+        let text = self.text_constant(&written, args[1], (op, "date_format", &at), true)?;
+        let fault = match DateFormat::new(text) {
+            Ok(format) => return Some(format),
+            Err(fault) => fault,
+        };
+        let token = Part::Token;
+        let first = |op, with: [Logic; 2]| {
+            let mut operands = vec![args[0].clone()];
+            operands.extend(with);
+            expr(&crate::ir::build::call(op, operands))
+        };
+        let string = |text: &str| Logic::String(text.into());
+        let (expected, hint) = match fault {
+            FormatFault::Century => {
+                let year = match text.starts_with("%y") {
+                    true => "^([0-9]{2})",
+                    false => "([0-9]{2})$",
+                };
+                let call = first(Operator::ReplaceMatches, [string(year), string("20$1")]);
+                (
+                    phrase!["a format with a year of four digits, ", token("%Y")],
+                    phrase![
+                        "to read years of two digits, write their century first, as in ",
+                        call
+                    ],
+                )
+            }
+            FormatFault::Time => {
+                let call = first(Operator::ExtractPart, [string(" "), Logic::Integer(1)]);
+                (
+                    phrase!["the format of a date, without a time of day"],
+                    phrase!["to read the date before a time, write ", call],
+                )
+            }
+            FormatFault::NotOnce | FormatFault::Unknown => (
+                phrase![
+                    "a format with the year, the month, and the day, once each, such as ",
+                    expr(&string("%d/%m/%Y"))
+                ],
+                phrase![
+                    token("%Y"),
+                    " is the year, ",
+                    token("%m"),
+                    " the number of the month, ",
+                    token("%b"),
+                    " its short name, ",
+                    token("%B"),
+                    " its whole name, ",
+                    token("%d"),
+                    " the day, and ",
+                    token("%%"),
+                    " a percent sign"
+                ],
+            ),
+        };
+        let subject = phrase![name("date_format"), " of ", op];
+        let fault = Fault::wrong(Shape::Operand, subject, "must be", expected);
+        self.error("rule_date", &at, fault.found(expr(args[1])).hint(hint));
+        None
     }
 
     /// `replace()`, `replace_matches()`, `extract_match()`, and `extract_part()`, whose

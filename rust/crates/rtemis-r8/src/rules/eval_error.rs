@@ -33,6 +33,8 @@ pub enum Undefined {
     NotWhole,
     /// `parse_double` of a text that is not a number.
     NotNumber,
+    /// `parse_date` of a text that is not a date in the form that the call reads.
+    NotDate,
     /// A text to read that is empty or holds white space alone.
     EmptyText,
 }
@@ -48,6 +50,7 @@ impl Undefined {
             Undefined::IntegerOverflow => "integer_overflow",
             Undefined::NotWhole => "not_whole",
             Undefined::NotNumber => "not_number",
+            Undefined::NotDate => "not_date",
             Undefined::EmptyText => "empty_text",
         }
     }
@@ -62,6 +65,7 @@ impl Undefined {
             Undefined::IntegerOverflow,
             Undefined::NotWhole,
             Undefined::NotNumber,
+            Undefined::NotDate,
             Undefined::EmptyText,
         ]
         .into_iter()
@@ -81,6 +85,7 @@ impl Undefined {
             }
             Undefined::NotWhole => "`as_integer` of a number that is not whole",
             Undefined::NotNumber => "a text that is not a number",
+            Undefined::NotDate => "a text that does not read as a date",
             Undefined::EmptyText => "an empty text",
         }
     }
@@ -91,6 +96,9 @@ impl Undefined {
         match self {
             Undefined::DivisionByZero => Some("a finite result, and a division by zero has none"),
             Undefined::NotNumber => Some("a text that is a number, such as \"5.4\""),
+            Undefined::NotDate => Some(
+                "a text that is a date as `date_format` states it, or as 2026-01-31 without it",
+            ),
             Undefined::EmptyText => Some("a text that is not empty"),
             _ => None,
         }

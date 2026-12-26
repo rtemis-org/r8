@@ -1,6 +1,7 @@
-//! The values that `parse_double()` reads from a string, by the grammar of a declared
-//! column of a file ([`crate::cell_text`]).
+//! The values that `parse_double()` and `parse_date()` read from a string, by the grammar
+//! of a declared column of a file ([`crate::cell_text`]) or by a format of dates.
 
+use super::date_format::DateFormat;
 use super::eval_error::Undefined;
 use crate::cell_text;
 
@@ -10,6 +11,14 @@ use crate::cell_text;
 pub(super) fn double(text: &str) -> Result<f64, Undefined> {
     let read = cell_text::double(cell_text::trim(text), true);
     read.ok_or_else(|| cause(text, Undefined::NotNumber))
+}
+
+/// The days since 1970-01-01 of the date that `text` writes, without the spaces around
+/// it: in `format`, and as `2026-01-31` without one.
+pub(super) fn date(text: &str, format: Option<&DateFormat>) -> Result<i32, Undefined> {
+    let t = cell_text::trim(text);
+    let read = format.map_or_else(|| cell_text::date(t), |f| f.read(t));
+    read.ok_or_else(|| cause(text, Undefined::NotDate))
 }
 
 /// Why `text` does not read: it is empty or holds white space alone, or `other`.
@@ -43,6 +52,7 @@ mod tests {
         }
         for text in ["", "  ", "\u{a0}"] {
             assert_eq!(double(text), Err(Undefined::EmptyText), "{text:?}");
+            assert_eq!(date(text, None), Err(Undefined::EmptyText), "{text:?}");
         }
     }
 }

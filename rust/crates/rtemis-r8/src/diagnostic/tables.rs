@@ -337,33 +337,55 @@ impl ExpressionNoValue {
 
 /// The suggestions for a text that does not read for the reason `cause`: a calculation
 /// that gives a missing value for the texts that the user names, and one for every text
-/// that holds another character than those of a number.
+/// that holds another character than those of a number, or has another form than a date
+/// without a format; and before them, a date's format.
 fn missing_for_unread(cause: Undefined, s: &dyn Syntax) -> Vec<Suggestion> {
     use crate::ir::Operator as O;
     use crate::ir::build::call;
     let text = |t: &str| Logic::String(t.into());
     let x = || Logic::Path(FieldPath::new(&["x"]).expect("a name"));
-    let read = || call(O::ParseDouble, vec![x()]);
-    let suggestion = |texts: &str, choice: Vec<Logic>| {
-        let choice = crate::rules::text::text_in(&call(O::If, choice), s);
+    let written = |e: &Logic| crate::rules::text::text_in(e, s);
+    let suggestion = |texts: &str, choice: Vec<Logic>, end: &str| {
+        let choice = written(&call(O::If, choice));
         let missing = "to give a missing value for";
-        Suggestion::words(format!("{missing} {texts}, write `{choice}`"))
+        Suggestion::words(format!("{missing} {texts}, write `{choice}`{end}"))
     };
     if cause == Undefined::EmptyText {
         let is_empty = call(O::StrictEq, vec![call(O::Trim, vec![x()]), text("")]);
-        let choice = vec![is_empty, Logic::Null, read()];
-        return vec![suggestion("an empty text", choice)];
+        let choice = vec![is_empty, Logic::Null, x()];
+        return vec![suggestion("an empty text", choice, " in place of `x`")];
     }
-    let named = Logic::Array([text("NA"), text("<0.3")].into());
-    let is_named = call(O::In, vec![x(), named]);
-    let is_number = call(O::Matches, vec![x(), text("^[-+0-9.eE ]+$")]);
-    vec![
-        suggestion("texts that you name", vec![is_named, Logic::Null, read()]),
-        suggestion(
-            "every text with other characters than a number",
-            vec![is_number, read(), Logic::Null],
+    let is_date = cause == Undefined::NotDate;
+    let (read, named, form, others) = match is_date {
+        true => (
+            O::ParseDate,
+            ["NA", "unknown"],
+            "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "every text of another form than 2026-01-31",
         ),
-    ]
+        false => (
+            O::ParseDouble,
+            ["NA", "<0.3"],
+            "^[-+0-9.eE ]+$",
+            "every text with other characters than a number",
+        ),
+    };
+    let of_x = || call(read, vec![x()]);
+    let is_named = call(O::In, vec![x(), Logic::Array(named.map(text).into())]);
+    let has_form = call(O::Matches, vec![x(), text(form)]);
+    let format = is_date.then(|| {
+        let call = written(&call(read, vec![x(), text("%d/%m/%Y")]));
+        Suggestion::words(format!(
+            "to read dates of another form than 2026-01-31, state the form, as in `{call}`"
+        ))
+    });
+    let named = suggestion(
+        "texts that you name",
+        vec![is_named, Logic::Null, of_x()],
+        "",
+    );
+    let others = suggestion(others, vec![has_form, of_x(), Logic::Null], "");
+    format.into_iter().chain([named, others]).collect()
 }
 
 impl Refusal for ExpressionNoValue {
@@ -433,7 +455,7 @@ impl Refusal for ExpressionNoValue {
             Undefined::NotWhole => out.push(Suggestion::words(
                 "round the number first, as in `as_integer(round(x))`",
             )),
-            Undefined::NotNumber | Undefined::EmptyText => {
+            Undefined::NotNumber | Undefined::NotDate | Undefined::EmptyText => {
                 out.extend(missing_for_unread(self.cause, s));
             }
             _ => {}
@@ -3437,11 +3459,20 @@ mod tests {
              to give a missing value for every text with other characters than a number, write `if (matches(x, \"^[-+0-9.eE ]+$\")) parse_double(x) else NA`"
         );
         assert_eq!(
+            record(Undefined::NotDate, &RSyntax),
+            "`crp` has no value in 5 rows. [expression_no_value]\n    \
+             Expected: a value in every row\n    \
+             Received: a text that does not read as a date in row 3, and in 4 other rows\n  \
+             Suggestion: to read dates of another form than 2026-01-31, state the form, as in `parse_date(x, date_format = \"%d/%m/%Y\")`;\n              \
+             to give a missing value for texts that you name, write `if (x %in% c(\"NA\", \"unknown\")) NA else parse_date(x)`;\n              \
+             to give a missing value for every text of another form than 2026-01-31, write `if (matches(x, \"^[0-9]{4}-[0-9]{2}-[0-9]{2}$\")) parse_date(x) else NA`"
+        );
+        assert_eq!(
             record(Undefined::EmptyText, &R8Syntax),
             "`crp` has no value in 5 rows. [expression_no_value]\n    \
              Expected: a value in every row\n    \
              Received: an empty text in row 3, and in 4 other rows\n  \
-             Suggestion: to give a missing value for an empty text, write `if trim(x) == \"\" { missing } else { parse_double(x) }`"
+             Suggestion: to give a missing value for an empty text, write `if trim(x) == \"\" { missing } else { x }` in place of `x`"
         );
     }
 

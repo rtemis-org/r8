@@ -34,6 +34,7 @@ use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
 
 use super::compile::{Collection, Expr, Op, Root, Step, VariantTag};
+use super::date_format::DateFormat;
 use super::diagnose::shown_scalar;
 use super::eval_error::{Condition, EvalError, Misplaced, Takes, Undefined};
 use super::exact::ExactSum;
@@ -101,6 +102,8 @@ pub enum Scalar {
     /// The compiled constants of a function that rewrites a string, its second
     /// operand alone.
     Rewrite(Arc<Rewrite>),
+    /// The compiled format of `parse_date()`, its second operand alone.
+    DateFormat(Arc<DateFormat>),
 }
 
 /// The type of a column, as `column_types()` gives it. Two are equal where the
@@ -138,7 +141,9 @@ impl Scalar {
             Scalar::Array(_) => "an array".to_string(),
             Scalar::Types(_) => Ty::ColumnTypes.describe(),
             Scalar::Other(t) => t.describe(),
-            Scalar::Sought(_) | Scalar::Rewrite(_) => "a string".to_string(),
+            Scalar::Sought(_) | Scalar::Rewrite(_) | Scalar::DateFormat(_) => {
+                "a string".to_string()
+            }
         }
     }
 
@@ -2460,6 +2465,13 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, Failure> {
         Op::ParseDouble => match &a[0] {
             Scalar::Str(s) => Ok(Scalar::Num(super::read_text::double(s)?)),
             other => Err(operand_error(op.operator(), Takes::String, other)),
+        },
+        Op::ParseDate => match (&a[0], a.get(1)) {
+            (Scalar::Str(s), Some(Scalar::DateFormat(format))) => Ok(Scalar::Date(
+                super::read_text::date(s, Some(format))?.into(),
+            )),
+            (Scalar::Str(s), _) => Ok(Scalar::Date(super::read_text::date(s, None)?.into())),
+            (other, _) => Err(operand_error(op.operator(), Takes::String, other)),
         },
         Op::Trim | Op::ToLowercase | Op::ToUppercase => match &a[0] {
             Scalar::Str(s) => Ok(Scalar::Str(super::changed::changed(op, s))),

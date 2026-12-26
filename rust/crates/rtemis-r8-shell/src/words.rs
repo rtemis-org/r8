@@ -90,7 +90,7 @@ impl Word {
         if let [first, ..] = &mut out[..] {
             first.is_repeated = matches!(&*first.name, "values" | "parts" | "names");
         }
-        if let Some(name) = op.and_then(named_argument) {
+        if let Some((name, _)) = op.and_then(named_argument) {
             for a in out.iter_mut().filter(|a| a.name == name) {
                 (a.is_required, a.is_by_name_alone) = (false, true);
             }
@@ -294,7 +294,7 @@ const OF_MANY_ROWS: [Word; 14] = [
     .missing("If that value is missing, so is the result. `skip_missing = true` takes the last one that is not."),
 ];
 
-const OF_EACH_ROW: [Word; 35] = [
+const OF_EACH_ROW: [Word; 36] = [
     word(
         "is_missing",
         "whether the value is missing",
@@ -519,6 +519,16 @@ const OF_EACH_ROW: [Word; 35] = [
         "labs |> set({number: parse_double(extract_match(id, \"[0-9]+\"))})",
     )
     .note("A string that is not a number, such as `<0.3` or an empty one, is an error of its row."),
+    word(
+        "parse_date",
+        "the date that the string writes",
+        "labs |> set({day: parse_date(concat(visit))})",
+    )
+    .note("`\"%d/%m/%Y\"` reads 31/1/2026, and no format 2026-01-31. Another string is an error of its row.")
+    .arguments(&[
+        ("x", "the strings to read"),
+        ("date_format", "the form of a date; `%b` is `Jan`, and `%B` is `January`"),
+    ]),
     word(
         "concat",
         "one string, made of strings, numbers, and dates",
@@ -770,6 +780,7 @@ replace_matches 8 code character "1" "2" "3" "4" "5" "6" "7" "8"
 extract_match 8 number character "01" "02" "03" "04" "05" "06" "07" "08"
 extract_part 8 ending character "rth" "uth" "rth" missing "uth" "rth" missing "uth"
 parse_double 8 number double 1 2 3 4 5 6 7 8
+parse_date 8 day date 2026-01-12 2026-01-13 2026-01-13 2026-01-15 2026-01-16 ...
 concat 8 key character "north-p01" "south-p02" "north-p03" "east-p04" ...
 as_integer 8 rounded integer 4 18 missing 27 10 33 6 13
 as_double 8 age_double double 41 63 58 70 missing 66 35 52
@@ -833,6 +844,7 @@ each 1 age_mean double 55
             ("is_missing(extract_part(site, \"o\", 3))", "true"),
             ("concat(visit) == \"2026-01-12\"", "true"),
             ("parse_double(\" 1e3 \") == 1000", "true"),
+            ("parse_date(concat(visit)) == visit", "true"),
             ("n_unique(crp, skip_missing = true)", "7"),
         ] {
             let text = printed(&format!(
@@ -863,6 +875,12 @@ each 1 age_mean double 55
             "extract_part(site, \"o\", 0)",
             "parse_double(site)",
             "parse_double(crp)",
+            "parse_date(site)",
+            "parse_date(\"1/2/26\", date_format = \"%d/%m/%y\")",
+            "parse_date(\"2026-01-31 10:20\", date_format = \"%Y-%m-%d %H:%M\")",
+            "parse_date(site, date_format = \"dd/mm/yyyy\")",
+            "parse_date(site, \"%d/%m/%Y\")",
+            "parse_date(visit)",
             "age * 2147483647",
             "contains(site, \"\")",
             "contains(crp, \"4\")",

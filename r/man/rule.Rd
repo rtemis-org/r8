@@ -115,7 +115,8 @@ same as \code{&&} and \code{||}), \code{\%in\%}, \code{if}, \code{is.na()}, \cod
 \code{is.finite()}, \code{coalesce()}, \code{length()}, \code{nchar()} or \code{n_chars()},
 \code{contains()}, \code{starts_with()}, \code{ends_with()}, \code{matches()},
 \code{trim()}, \code{to_lowercase()}, \code{to_uppercase()}, \code{replace()}, \code{replace_matches()},
-\code{extract_match()}, \code{extract_part()}, \code{parse_double()}, \code{nrow()}, \code{ncol()},
+\code{extract_match()}, \code{extract_part()}, \code{parse_double()}, \code{parse_date()},
+\code{nrow()}, \code{ncol()},
 \code{dim()}, \code{colnames()}, \code{rownames()}, \code{column_types()}, \code{levels()},
 \code{abs()}, \code{sign()}, \code{sqrt()}, \code{log()}, \code{log10()},
 \code{log2()}, \code{log1p()}, \code{exp()}, \code{floor()}, \code{ceiling()}, \code{trunc()}, \code{round()},
@@ -152,8 +153,13 @@ gives \code{NA}. \code{parse_double(x)} reads the number that each string writes
 \code{\link[=r8read_table]{r8read_table()}} does: \code{"5.4"}, \code{"+5"}, \code{"007"}, and \code{"1e3"}, with or without spaces around it. A
 string that is not a number, such as \code{"<0.3"}, \code{"NA"}, \code{"1,5"}, or an empty one, is an error of
 its row, which counts the rows and shows no string; \code{if} gives such a string \code{NA}, as in
-\code{calc(if (crp == "NA") NA else parse_double(crp))}. These five stand in a filter and in
-\code{\link[=calc]{calc()}}, and a rule of a type refuses them.
+\code{calc(if (crp == "NA") NA else parse_double(crp))}. \code{parse_date(x)} reads dates written as
+\code{"2026-01-31"}, and \code{parse_date(x, date_format = "\%d/\%m/\%Y")} those of another form: \verb{\%Y} is
+the year in four digits, \verb{\%m} the month in one or two, \verb{\%b} its short English name (\code{Jan}),
+\verb{\%B} its whole one, \verb{\%d} the day in one or two digits, and \code{\%\%} a percent sign. A format gives
+the year, the month, and the day once each. In \code{"\%Y\%m\%d"}, without a text between them, the
+month and the day take two digits. A string that is not such a date is an error of its row.
+These six stand in a filter and in \code{\link[=calc]{calc()}}, and a rule of a type refuses them.
 \code{paste0()}, or \code{concat()}, joins strings, numbers, and dates, without anything between them.
 
 Rules follow the strict semantics of R8's rule language, which is the

@@ -139,12 +139,51 @@ r8> labs |> set({z: parse_double(replace_matches(site, "^n.*$", " "))})
                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
     Expected: a value in every row
     Received: an empty text in row 1, and in 7 other rows
-  Suggestion: to give a missing value for an empty text, write `if trim(x) == "" { missing } else { parse_double(x) }`
+  Suggestion: to give a missing value for an empty text, write `if trim(x) == "" { missing } else { x }` in place of `x`
 r8> labs |> set({z: parse_double(crp)})
 `z` cannot be computed: `parse_double()` must take a string, not a number. [expression_problems]
     labs |> set({z: parse_double(crp)})
                     ^^^^^^^^^^^^^^^^^
   Suggestion: `as_double(crp)` gives a number as a double
+r8> labs |> set({z: parse_date(site)})
+`z` has no value in 8 rows. [expression_no_value]
+    labs |> set({z: parse_date(site)})
+                    ^^^^^^^^^^^^^^^^
+    Expected: a value in every row
+    Received: a text that does not read as a date in row 1, and in 7 other rows
+  Suggestion: to read dates of another form than 2026-01-31, state the form, as in `parse_date(x, date_format = "%d/%m/%Y")`;
+              to give a missing value for texts that you name, write `if x in ["NA", "unknown"] { missing } else { parse_date(x) }`;
+              to give a missing value for every text of another form than 2026-01-31, write `if matches(x, "^[0-9]{4}-[0-9]{2}-[0-9]{2}$") { parse_date(x) } else { missing }`
+r8> labs |> set({z: parse_date(site, date_format = "%d/%m/%y")})
+`z` cannot be computed: `date_format` of `parse_date()` must be a format with a year of four digits, `%Y`, not `"%d/%m/%y"`. [expression_problems]
+    labs |> set({z: parse_date(site, date_format = "%d/%m/%y")})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: to read years of two digits, write their century first, as in `replace_matches(site, "([0-9]{2})$", "20$1")`
+r8> labs |> set({z: parse_date(site, date_format = "%Y-%m-%d %H:%M")})
+`z` cannot be computed: `date_format` of `parse_date()` must be the format of a date, without a time of day, not `"%Y-%m-%d %H:%M"`. [expression_problems]
+    labs |> set({z: parse_date(site, date_format = "%Y-%m-%d %H:%M")})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: to read the date before a time, write `extract_part(site, " ", 1)`
+r8> labs |> set({z: parse_date(site, date_format = "dd/mm/yyyy")})
+`z` cannot be computed: `date_format` of `parse_date()` must be a format with the year, the month, and the day, once each, such as `"%d/%m/%Y"`, not `"dd/mm/yyyy"`. [expression_problems]
+    labs |> set({z: parse_date(site, date_format = "dd/mm/yyyy")})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: `%Y` is the year, `%m` the number of the month, `%b` its short name, `%B` its whole name, `%d` the day, and `%%` a percent sign
+r8> labs |> set({z: parse_date("31/1/2026", "%d/%m/%Y")})
+`date_format` must be given by its name, once, after the other arguments. [rule_syntax]
+    labs |> set({z: parse_date("31/1/2026", "%d/%m/%Y")})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `parse_date("31/1/2026", date_format = "%d/%m/%Y")`
+r8> labs |> set({z: parse_date(visit)})
+`z` cannot be computed: `parse_date()` must take a string, not a date. [expression_problems]
+    labs |> set({z: parse_date(visit)})
+                    ^^^^^^^^^^^^^^^^^
+  Suggestion: `visit` is a date; use it without `parse_date()`
+r8> labs |> set({z: to_date("31/1/2026", "%d/%m/%Y")})
+`to_date()` must be written `parse_date()`. [unknown_rule_function]
+    labs |> set({z: to_date("31/1/2026", "%d/%m/%Y")})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `parse_date("31/1/2026", date_format = "%d/%m/%Y")`
 r8> labs |> set({z: float(replace(id, "p", ""))})
 `float()` must be written `parse_double()`. [unknown_rule_function]
     labs |> set({z: float(replace(id, "p", ""))})

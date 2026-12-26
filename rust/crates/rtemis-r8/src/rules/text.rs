@@ -44,6 +44,7 @@
 use crate::ir::{FieldPath, Logic, Operator};
 use crate::problem::{Neutral, Notation, Syntax};
 use crate::rules::spelling::{self, Form};
+use rtemis_r8_parser::named_argument;
 
 /// The text of `e` in the host-neutral syntax.
 pub fn text(e: &Logic) -> String {
@@ -578,11 +579,16 @@ impl Writer<'_> {
                         Some(n) => format!("-({n})"),
                         None => format!("-{}", self.operand(&args[0], *op, Form::Prefix, false)),
                     },
-                    // `group` has its name in every notation.
-                    (Operator::ExtractMatch, 3) => {
-                        let parts: Vec<String> = args.iter().map(|x| self.write(x)).collect();
+                    // `group` and `date_format` have their names in every notation.
+                    (op, n) if named_argument(*op).is_some_and(|(_, before)| n == before + 1) => {
+                        let mut parts: Vec<String> = args.iter().map(|x| self.write(x)).collect();
+                        if let (Some((own, _)), Some(last)) =
+                            (named_argument(*op), parts.last_mut())
+                        {
+                            *last = format!("{own} = {last}");
+                        }
                         let name = self.s.spelling(*op, Form::Function).unwrap_or_default();
-                        format!("{name}({}, {}, group = {})", parts[0], parts[1], parts[2])
+                        format!("{name}({})", parts.join(", "))
                     }
                     // A typed function: its qualified name, then its arguments by
                     // name.
