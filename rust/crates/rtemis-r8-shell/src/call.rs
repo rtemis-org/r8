@@ -25,7 +25,7 @@ use rtemis_r8::table::join::How;
 use rtemis_r8::table::owned::{Assignment, OwnedColumn, Settings, TableError, Values};
 use rtemis_r8::table::reshape::pivot::Aggregate;
 use rtemis_r8::validate::{Options, RuleCache, check_argument_access};
-use rtemis_r8_lang::{Call, SourceSpan, Statement, Value as Written, ValueKind};
+use rtemis_r8_lang::{Call, SourceSpan, Statement, Value as Written, ValueKind, corrected};
 use rtemis_r8_parser::{ParsedExpr, ParsedExprKind, is_expression_function};
 
 use crate::calculation::{bare_names, over_rows, with_names};
@@ -641,15 +641,6 @@ impl Session {
                 let write = format!("write the date in double quotes, `\"{date}\"`");
                 error.suggestions = vec![Suggestion::words(write)];
             }
-            if let Refusal::Record { error, .. } = &mut refused
-                && error.suggestions.is_empty()
-                && error.code == "expression_problems"
-                && let Some(Given::Value(Value::Table(x))) = arguments.get("x")
-                && let Some(name) = dotted_column(c, x.names().iter(), run.text)
-            {
-                let write = format!("write the name of the column with its backticks: `{name}`");
-                error.suggestions = vec![Suggestion::words(write)];
-            }
             if let Refusal::Record { error, .. } = &mut refused {
                 files::advise(error);
             }
@@ -963,10 +954,17 @@ impl Session {
             },
         )?;
         let mut read: Vec<(String, Given, SourceSpan)> = Vec::with_capacity(params.len());
-        for (p, given) in params.iter().zip(&mut given) {
+        for (i, p) in params.iter().enumerate() {
+            // The table is the first argument, and the others name its columns.
+            if i == 1
+                && let Some(x) = table(&read)
+                && let Some(refused) = self.dotted_columns(x, params, &given, run)
+            {
+                return Err(refused);
+            }
             // `nothing` is an argument left out.
             let left_out = |s: &Source| matches!(s, Source::Written(v) if matches!(v.kind(), ValueKind::Nothing));
-            if let Some((source, at)) = given.take_if(|(s, _)| !left_out(s)) {
+            if let Some((source, at)) = given[i].take_if(|(s, _)| !left_out(s)) {
                 if !files::is_carried(function, p) {
                     return Err(refuse::unread(p.name(), at));
                 }
@@ -1037,6 +1035,72 @@ impl Session {
         })
     }
 
+    /// The refusal of the first column of `x` whose name has a dot, such as
+    /// `Sepal.Length`, and that the arguments `given` of `params` write as a bare name,
+    /// which reads as the field `Length` of `Sepal`. No column has fields. The edit
+    /// writes each such name as its place takes it: in quotes in a list of names, and
+    /// otherwise in backticks.
+    fn dotted_columns(
+        &self,
+        x: &Table,
+        params: &[ParamDef],
+        given: &[Option<(Source, SourceSpan)>],
+        run: &Run<'_>,
+    ) -> Option<Refusal> {
+        let written = |at: SourceSpan| &run.text[at.start as usize..at.end as usize];
+        let is_column = |n: &str| matches!(x.names().find(n), Found::One(_));
+        let is_dotted = |(name, at): &(String, SourceSpan)| {
+            name.contains('.') && written(*at) == name && is_column(name)
+        };
+        let mut arguments = Vec::new();
+        for (p, given) in params.iter().zip(given) {
+            let Some((Source::Written(v), at)) = given else {
+                continue;
+            };
+            let quoted = match Takes::of(p) {
+                Takes::Strings { .. } => true,
+                Takes::Condition | Takes::Entries | Takes::Column { .. } => false,
+                _ => continue,
+            };
+            arguments.push((p.name(), quoted, v, *at, columns_named(v, quoted)));
+        }
+        let (argument, quoted, v, at, names) = arguments
+            .iter()
+            .find(|(.., names)| names.iter().any(is_dotted))?;
+        // A bare name in a list of strings lacks its quotes, with a dot or without.
+        let edits_of = |quoted: bool, names: &[(String, SourceSpan)]| -> Vec<_> {
+            let wrong = names
+                .iter()
+                .filter(|n| is_dotted(n) || quoted && is_column(&n.0));
+            let right = |name: &str| match quoted {
+                true => SYNTAX.string(name),
+                false => bare(name),
+            };
+            wrong.map(|(name, at)| (right(name), *at)).collect()
+        };
+        let mut edits: Vec<_> = arguments
+            .iter()
+            .flat_map(|(_, quoted, .., names)| edits_of(*quoted, names))
+            .collect();
+        edits.sort_by_key(|(_, at)| at.start);
+        let of = join(edits.first()?.1, edits.last()?.1);
+        let new = with_names(of, &edits, run.text);
+        let before = &run.text[run.at.start as usize..of.start as usize];
+        let after = &run.text[of.end as usize..run.at.end as usize];
+        let correction = self
+            .runs(&[before, &new, after].concat())
+            .then(|| corrected(run.text, of.start as usize..of.end as usize, &new))
+            .flatten();
+        let refusal = if *quoted {
+            let list = with_names(v.span(), &edits_of(true, names), run.text);
+            refuse::names_without_quotes(argument, *at, &list)
+        } else {
+            let (name, place) = names.iter().find(|n| is_dotted(n))?;
+            refuse::name_without_backticks(name, *place, correction.as_ref())
+        };
+        Some(refusal.corrected_by(correction))
+    }
+
     /// The refusal of the call `c` of `function`, which draws a chart, without a table: it
     /// suggests the call with the table before `|>` where its first argument is one.
     fn without_table(&self, c: &Call, function: &str, text: &str) -> Refusal {
@@ -1083,7 +1147,7 @@ impl Session {
                 let names = names_of(v).ok_or_else(form)?;
                 Logic::Array(names.iter().map(|(n, _)| text(n)).collect())
             }
-            // A dotted name without its backticks, or a calculation.
+            // A name with a dot that is no column, or a calculation.
             ValueKind::Expression(e)
                 if matches!(
                     e.kind(),
@@ -1417,12 +1481,15 @@ impl Session {
     ) -> Result<Value, Refusal> {
         let bare = match v.kind() {
             ValueKind::Expression(e) => match e.kind() {
-                ParsedExprKind::Path(names) => names.last().map(|(n, _)| &**n),
+                ParsedExprKind::Path(names) => {
+                    let names: Vec<_> = names.iter().map(|(n, _)| &**n).collect();
+                    Some(names.join("."))
+                }
                 _ => None,
             },
             _ => None,
         };
-        if let Some(bare) = bare {
+        if let Some(bare) = &bare {
             let held = self.get(bare).is_some();
             return Err(refuse::bare_name(name, at, columns, bare, held));
         }
@@ -1563,19 +1630,21 @@ fn names_of(v: &Written) -> Option<Vec<(String, bool)>> {
 
 /// The names of `c` that are columns or lack their `@`, each with its place.
 fn names_in(c: &Call) -> Vec<(String, SourceSpan)> {
-    fn read(v: &Written, out: &mut Vec<(String, SourceSpan)>) {
-        match v.kind() {
-            ValueKind::Expression(e) | ValueKind::Rule(e) => bare_names(e, out),
-            ValueKind::Call(c) => c.expression().iter().for_each(|e| bare_names(e, out)),
-            ValueKind::Record(entries) => entries.iter().for_each(|e| read(e.value(), out)),
-            _ => {}
-        }
-    }
     let mut names = Vec::new();
     for a in c.arguments() {
-        read(a.value(), &mut names);
+        names_of_value(a.value(), &mut names);
     }
     names
+}
+
+/// Adds the names that the expressions of `v` read without `@` to `out`.
+fn names_of_value(v: &Written, out: &mut Vec<(String, SourceSpan)>) {
+    match v.kind() {
+        ValueKind::Expression(e) | ValueKind::Rule(e) => bare_names(e, out),
+        ValueKind::Call(c) => c.expression().iter().for_each(|e| bare_names(e, out)),
+        ValueKind::Record(entries) => entries.iter().for_each(|e| names_of_value(e.value(), out)),
+        _ => {}
+    }
 }
 
 /// The place in `c` of what the refusal `error` of its operation on `x` is
@@ -1585,7 +1654,10 @@ fn faulty(c: &Call, x: &Table, a: &Arguments, error: &Error) -> Option<SourceSpa
         return None;
     };
     let is_column = |n: &str| x.names().iter().any(|c| c == n);
-    if let Some((_, at)) = names_in(c).into_iter().find(|(n, _)| !is_column(n)) {
+    // `labs` of `filter(labs, crpp > 10)` names the table.
+    let table = a.place("x");
+    let mut names = names_in(c).into_iter();
+    if let Some((_, at)) = names.find(|(n, at)| !is_column(n) && Some(*at) != table) {
         return Some(at);
     }
     let TableError::NotComputed { columns, why, .. } = error.why() else {
@@ -1612,24 +1684,22 @@ fn faulty(c: &Call, x: &Table, a: &Arguments, error: &Error) -> Option<SourceSpa
     of.next().map(|(e, _)| e.value().span())
 }
 
-/// The first of `columns` whose name holds a dot, such as `crp.text`, that the call `c`
-/// writes without backticks, which reads as the field `text` of `crp`.
-fn dotted_column<'a>(
-    c: &Call,
-    mut columns: impl Iterator<Item = &'a str>,
-    text: &str,
-) -> Option<&'a str> {
-    let call = &text[c.span().start as usize..c.span().end as usize];
-    let is_apart = |c: Option<char>| {
-        c.is_none_or(|c| !c.is_alphanumeric() && !matches!(c, '_' | '.' | '`' | '"'))
+/// The names of `v` that stand for columns, each with its place: those of a condition
+/// or of calculations, and where `quoted`, those that an argument of strings lists.
+fn columns_named(v: &Written, quoted: bool) -> Vec<(String, SourceSpan)> {
+    let mut names = Vec::new();
+    let items = match v.kind() {
+        ValueKind::List(items) => &**items,
+        _ => std::slice::from_ref(v),
     };
-    columns.find(|name| {
-        name.contains('.')
-            && call.match_indices(name).any(|(i, _)| {
-                is_apart(call[..i].chars().next_back())
-                    && is_apart(call[i + name.len()..].chars().next())
-            })
-    })
+    for v in items {
+        let is_name = matches!(v.kind(), ValueKind::Expression(e)
+            if matches!(e.kind(), ParsedExprKind::Path(_)));
+        if is_name || !quoted {
+            names_of_value(v, &mut names);
+        }
+    }
+    names
 }
 
 /// The date in the call `c` that stands without quotes, `2026-12-15`, which reads

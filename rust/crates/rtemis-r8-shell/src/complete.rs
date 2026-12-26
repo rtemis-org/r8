@@ -165,13 +165,20 @@ impl Session {
         {
             return found;
         }
-        let Some((start, in_string)) = word(before) else {
+        let Some((mut start, in_string)) = word(before) else {
             return Vec::new();
         };
+        // `Sepal.Le` begins the column `Sepal.Length`, which is completed with its
+        // backticks or its quotes.
+        let with_dot = dotted_word(before, start).filter(|_| !in_string);
+        start = with_dot.unwrap_or(start);
         let is_closed = editing::is_closed(text, cursor);
         let typed = before[start..].trim_start_matches(['"', '`']);
         let mut found = self.found(before, start, in_string).unwrap_or_default();
         found.retain(|(t, _)| *t != before[start..]);
+        if with_dot.is_some() {
+            found.retain(|(t, _)| t.contains('.'));
+        }
         // A name in backticks is no function's and no argument's.
         if before[start..].starts_with('`') {
             found.retain(|(t, _)| t.starts_with('`') || !(t.ends_with('(') || t.contains(" = ")));
@@ -543,6 +550,16 @@ pub(crate) fn begins_as(text: &str, typed: &str) -> Option<bool> {
     (!typed.is_empty() && letters(name).starts_with(&typed)).then_some(false)
 }
 
+/// Where the name with a dot begins whose last part begins at the byte `start` of `text`,
+/// `Sepal.Le`; `None` for a word without a dot before it.
+fn dotted_word(text: &str, start: usize) -> Option<usize> {
+    let before = text[..start].strip_suffix('.')?;
+    let is_part = |c: char| c.is_alphanumeric() || matches!(c, '_' | '.');
+    let start = before.trim_end_matches(is_part).len();
+    let begins = |c: char| c.is_alphabetic() || c == '_';
+    before[start..].starts_with(begins).then_some(start)
+}
+
 /// Where the word before the cursor, the end of `text`, begins, and whether it is
 /// a string without its end; `None` in a comment and a number. A name in backticks
 /// begins at the first one.
@@ -854,6 +871,33 @@ mod tests {
         let of = "labs |> set({l_x: crp, lx_y: crp}) |>";
         assert_eq!(at(&format!("{of} filter(lx‸")), ["lx_y", "l_x"]);
         assert_eq!(at(&format!("{of} drop([\"lxy‸\"])")), ["\"lx_y\""]);
+    }
+
+    /// A column whose name has a dot takes its backticks, and its quotes in a list of
+    /// names, whether the dot is typed or not.
+    #[test]
+    fn a_name_with_a_dot_completes_with_its_backticks() {
+        let of = "labs |> rename(\"crp\", \"Sepal.Length\")";
+        for typed in ["Sep", "Sepal.", "Sepal.L", "`Sepal.L"] {
+            let of = |call: &str| at(&format!("{of} |> {call}{typed}‸"));
+            assert_eq!(of("filter("), ["`Sepal.Length`"], "{typed}");
+            assert_eq!(of("filter(age > 1 && "), ["`Sepal.Length`"], "{typed}");
+            assert_eq!(of("set({x: "), ["`Sepal.Length`"], "{typed}");
+            assert_eq!(of("set(unit = {"), ["`Sepal.Length`: "], "{typed}");
+            assert_eq!(of("draw_histogram("), ["`Sepal.Length`"], "{typed}");
+            if !typed.starts_with('`') {
+                assert_eq!(of("select("), ["\"Sepal.Length\""], "{typed}");
+                assert_eq!(of("select([\"age\", "), ["\"Sepal.Length\""], "{typed}");
+            }
+        }
+        for text in [
+            "labs |> filter(a.‸",
+            "labs |> filter(crp > 1.‸",
+            "cutoff.‸",
+            "@cutoff.‸",
+        ] {
+            assert_eq!(at(text), [""; 0], "{text}");
+        }
     }
 
     /// The columns are those that the steps before the cursor give.

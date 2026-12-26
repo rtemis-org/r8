@@ -10,6 +10,7 @@ use rtemis_r8::rules::text::text as rules_text;
 use rtemis_r8::rules::{Fault, ParseFault, Part, Phrase, Shape, Undefined};
 use rtemis_r8_lang::{Correction, SourceSpan, corrected, marked, refusal};
 
+use crate::complete::bare;
 use crate::habits::leaving;
 use crate::session::{Failure, SYNTAX, Session};
 
@@ -810,6 +811,33 @@ pub(crate) fn not_a_list(
         refusal,
         phrase([Part::Words("write "), argument_text(name, &write)]),
     )
+}
+
+/// The argument `argument` that lists names of columns without quotes, a name with a dot
+/// among them; `list` is the list that the call means.
+pub(crate) fn names_without_quotes(argument: &str, at: SourceSpan, list: &str) -> Refusal {
+    not_a_list(argument, at, true, None, source(list))
+}
+
+/// The column `name`, whose name has a dot and stands without backticks, and the corrected
+/// line, or the name alone where no line runs.
+pub(crate) fn name_without_backticks(
+    name: &str,
+    at: SourceSpan,
+    correction: Option<&Correction>,
+) -> Refusal {
+    let refusal = must(
+        ARGUMENT,
+        at,
+        phrase([
+            Part::Words("The name of the column "),
+            Part::Name(name.to_string()),
+        ]),
+        "must be",
+        "in backticks, since it has a dot",
+    );
+    let line = correction.map_or_else(|| bare(name), |c| c.line.clone());
+    hinted(refusal, phrase([Part::TypeName(line)]))
 }
 
 /// `refusal` with what the text holds.
