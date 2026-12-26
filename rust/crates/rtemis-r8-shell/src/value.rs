@@ -282,7 +282,8 @@ mod tests {
     fn each_name_has_a_line_with_its_type_and_its_value() {
         let mut session = Session::new();
         assert!(session.values(80).starts_with("No name holds a value yet."));
-        let place = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions/files");
+        let place =
+            crate::tests::path_text(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions/files"));
         let text = format!(
             "labs = read_table(\"{place}/labs.csv\")\n\
              cutoff = 9\n\

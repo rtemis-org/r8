@@ -99,6 +99,7 @@ mod tests {
     fn session() -> Session {
         let mut session = Session::new();
         let place = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions/files/labs.csv");
+        let place = place.replace('\\', "/");
         let text = format!("labs = read_table(\"{place}\")\ncutoff = 9");
         let ran = session.run(&text, &mut Transcript::default());
         ran.unwrap_or_else(|f| panic!("{}", f.error.headline));

@@ -496,7 +496,7 @@ mod tests {
         }
 
         fn file(&self, name: &str) -> String {
-            self.0.join(name).to_str().expect("a path").to_string()
+            crate::tests::path_text(self.0.join(name))
         }
     }
 
