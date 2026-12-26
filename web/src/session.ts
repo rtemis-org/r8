@@ -2,6 +2,7 @@
 
 import type {
   CallHelpDocument,
+  ArraysDocument,
   ColumnsDocument,
   CompletionsDocument,
   EndedDocument,
@@ -12,10 +13,14 @@ import type {
   Range,
   Span,
   TableDocument,
+  TableMadeDocument,
   TextDocument,
   ValuesDocument,
 } from "./documents.ts";
 import type { Answer, Question, StoredFile } from "./protocol.ts";
+import { type Asks, R8Error, Table, arraysOf } from "./table.ts";
+
+export { type ColumnArray, type Expression, R8Error, type Table, textsOf } from "./table.ts";
 
 /** The levels of a factor, in order. */
 export type FactorLevels = { levels: string[]; is_ordered?: boolean };
@@ -44,7 +49,7 @@ type FileRemoval = { removedFile: string };
 type Step = File | Statement | Removal | FileRemoval;
 
 type Reply = Exclude<Answer, { document: string }>;
-type Take = (document: OutputDocument) => void;
+type Take = (document: OutputDocument, bytes?: ArrayBuffer) => void;
 
 export type Options = {
   /** The script of the worker, with the module beside it. */
@@ -79,6 +84,8 @@ export class Session {
   /** The worker's number of each output that the page shows. */
   #outputs = new Map<number, number>();
   #shown = 0;
+  /** The worker's number of each table that the page holds. */
+  #tables = new Map<Table, number>();
   /** The last command that set whether tables have plots, which a restart gives again. */
   #plots: string | undefined;
   /** Whether statements run, which a stop then ends. */
@@ -305,6 +312,86 @@ export class Session {
     });
   }
 
+  /**
+   * The table of a file that the page added, read as `read_table()` reads it: by the descriptor
+   * beside it, or by `descriptor`, the name of another.
+   */
+  open(file: string, { descriptor }: { descriptor?: string } = {}): Promise<Table> {
+    return this.#queued(() => this.#made("open", JSON.stringify({ file, descriptor })));
+  }
+
+  /** The table that `name` holds, which stays with the page when the name takes another value. */
+  table(name: string): Promise<Table> {
+    return this.#queued(() => this.#made("table", name));
+  }
+
+  /** What the tables of the page ask. No table has the number 0, which r8 refuses. */
+  #asks: Asks = {
+    columns: (table, { first, count }) =>
+      this.#queued(async () => {
+        const at = this.#tables.get(table) ?? 0;
+        return (await this.#answer<ColumnsDocument>("table_columns", undefined, at, first, count))
+          .document;
+      }),
+    page: (table, rows, columns) =>
+      this.#queued(async () => {
+        const range = [rows.first, rows.count, columns.first, columns.count];
+        const at = this.#tables.get(table);
+        // The answer of `page` to a lost output names a statement, which a table has not.
+        if (at === undefined) await this.#answer("table_columns", undefined, 0, 0, 0);
+        return (await this.#answer<TableDocument>("page", undefined, at ?? 0, ...range)).document;
+      }),
+    make: (name, asked, table) =>
+      this.#queued(() => this.#made(name, JSON.stringify(asked), this.#tables.get(table) ?? 0)),
+    arrays: (names, table) =>
+      this.#queued(async () => {
+        const at = this.#tables.get(table) ?? 0;
+        const { document, bytes } = await this.#answer<ArraysDocument>(
+          "arrays",
+          JSON.stringify(names),
+          at,
+        );
+        return arraysOf(document.rows, document.columns, bytes ?? new ArrayBuffer(0));
+      }),
+    release: (table) =>
+      this.#queued(async () => {
+        const number = this.#tables.get(table);
+        if (number === undefined) return;
+        this.#tables.delete(table);
+        await this.#asked({ ask: "call", name: "release", numbers: [number] });
+      }),
+  };
+
+  /** The table that the exported function `name` makes. */
+  async #made(name: string, text: string, ...numbers: number[]): Promise<Table> {
+    const { document } = await this.#answer<TableMadeDocument>(name, text, ...numbers);
+    const table = new Table(this.#asks, document);
+    this.#tables.set(table, document.table);
+    return table;
+  }
+
+  /**
+   * The document of a typed function, with the bytes beside it. A refusal rejects. A call that
+   * ends r8 rejects as well, once the session runs again.
+   */
+  async #answer<T extends OutputDocument>(
+    name: string,
+    text?: string,
+    ...numbers: number[]
+  ): Promise<{ document: T; bytes?: ArrayBuffer }> {
+    let given: { document: OutputDocument; bytes?: ArrayBuffer } | undefined;
+    const question: Question = { ask: "call", name, text, numbers };
+    const reply = await this.#ask(question, (document, bytes) => (given = { document, bytes }));
+    if ("lost" in reply) {
+      if (!this.#isClosed) await this.#restart();
+      throw new Error(reply.lost);
+    }
+    if (!given) throw new Error("failed" in reply ? reply.failed : `r8 gave no answer to ${name}`);
+    const { document } = given;
+    if ("severity" in document && document.severity === "error") throw new R8Error(document);
+    return given as { document: T; bytes?: ArrayBuffer };
+  }
+
   #queued<T>(work: () => Promise<T>): Promise<T> {
     const next = this.#last.then(work);
     this.#last = next.catch(() => {});
@@ -316,7 +403,7 @@ export class Session {
     const worker = this.#options.worker ?? new URL("worker.js", import.meta.url);
     this.#worker = new Worker(worker, { type: "module" });
     this.#worker.onmessage = ({ data }: MessageEvent<Answer>) => {
-      if ("document" in data) this.#take(JSON.parse(data.document));
+      if ("document" in data) this.#take(JSON.parse(data.document), data.bytes);
       else this.#reply?.(data);
     };
     this.#worker.onerror = (event) => this.#end(event.message || "the worker failed");
@@ -397,6 +484,7 @@ export class Session {
       isWhole = true;
       this.#worker?.terminate();
       this.#outputs.clear();
+      this.#tables.clear();
       await this.#open();
       for (const step of this.#journal) {
         if (dropped.has(step)) continue;

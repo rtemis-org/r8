@@ -14,7 +14,8 @@ export type StoredFile = { name: string; size: number };
 
 /** What the worker answers: documents as they come, then one of the others. */
 export type Answer =
-  | { document: string }
+  /** `bytes` are those of the arrays of a call. */
+  | { document: string; bytes?: ArrayBuffer }
   | { done: Blob | StoredFile[] | null }
   /** The question failed, and the module goes on. */
   | { failed: string }

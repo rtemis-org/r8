@@ -26,6 +26,9 @@ const FOLDER = "/files";
 
 let module: Module;
 
+/** The bytes of the arrays of the call that runs, which go with its document. */
+let taken: Uint8Array<ArrayBuffer> | undefined;
+
 const tell = (answer: Answer) => postMessage(answer);
 
 async function start(flag: SharedArrayBuffer | null): Promise<void> {
@@ -33,7 +36,16 @@ async function start(flag: SharedArrayBuffer | null): Promise<void> {
   const { default: create } = await import(place);
   module = await create({
     stop: flag && new Int32Array(flag),
-    send: (document: string) => tell({ document }),
+    send: (document: string) => {
+      const bytes = taken?.buffer;
+      taken = undefined;
+      const answer: Answer = { document, bytes };
+      postMessage(answer, { transfer: bytes ? [bytes] : [] });
+    },
+    take: (bytes: Uint8Array, at: number, total: number) => {
+      taken ??= new Uint8Array(total);
+      taken.set(bytes, at);
+    },
   });
   module.FS.mkdir(FOLDER);
   module.FS.chdir(FOLDER);
