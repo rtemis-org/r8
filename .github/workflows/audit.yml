@@ -1,0 +1,30 @@
+name: Security advisories
+
+# The locked dependencies of devel, of every language, against the published
+# security advisories, by the recipe `just audit`, which `just release-check`
+# runs as well. The workflow runs each Monday and on demand: an advisory is
+# published for a lock that no commit changes.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 5 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Locked dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: devel
+      - name: Install the tools
+        run: |
+          cargo install cargo-audit --version 0.23.0 --locked
+          pipx install uv
+          pipx install rust-just
+      - name: Audit
+        run: just audit
