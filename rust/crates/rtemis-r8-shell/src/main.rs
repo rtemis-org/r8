@@ -20,7 +20,7 @@ use rtemis_r8::text::{
     ColorDepth, Facts, HostKind, OutputType, Theme, determine, encode_ansi, encode_plain,
 };
 use rtemis_r8_lang::SourceSpan;
-use rtemis_r8_shell::{Failure, Session, Sink, Value, message_text};
+use rtemis_r8_shell::{Failure, Session, Sink, Value, fault_text, message_text};
 use signal_hook::consts::{SIGINT, SIGTERM};
 
 use crate::interrupt::{Ended, guarded, listen};
@@ -226,18 +226,4 @@ fn run(session: &mut Session, text: &str, sink: &mut dyn Sink) -> Result<(), Box
         print_message(message_text(&failure.error));
     }
     ran
-}
-
-/// The message of a fault of r8 itself at `place`, which the user can report;
-/// `keeps` where the prompt goes on with the values of the session.
-fn fault_text(place: &str, keeps: bool) -> String {
-    let kept = match keeps {
-        true => " The statement gave no value, and each name keeps the one that it had.",
-        false => "",
-    };
-    format!(
-        "r8 failed by a fault of its own, not of the statement.{kept}\n  \
-         Suggestion: report the statement with the place of the fault, `{place}`, at {}/issues",
-        env!("CARGO_PKG_REPOSITORY")
-    )
 }

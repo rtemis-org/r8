@@ -27,7 +27,7 @@
 18	host:r/src:wording
 18	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-25: the command r8 lint and its warnings
 1	host:rust/crates/rtemis-r8-shell/src:raises  # raised 2026-12-25: the language server
-668	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-25: the command r8 lint and its warnings
+670	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-25: the message of a fault serves the prompt and a page
 0	list:python/tests/conditions-without-code.tsv
 0	list:r/tests/testthat/conditions-without-code.tsv  # raised 2026-12-22: The write of one row and one column, the singular of a sentence listed; its code comes with the other messages of files
 1	python/src/lib.rs
@@ -132,9 +132,9 @@
 1	rust/crates/rtemis-r8-shell/src/interrupt.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 2	rust/crates/rtemis-r8-shell/src/known.rs  # raised 2026-12-25: the columns of files
 17	rust/crates/rtemis-r8-shell/src/lint.rs  # raised 2026-12-25: the command r8 lint and its warnings
-35	rust/crates/rtemis-r8-shell/src/main.rs  # raised 2026-12-25: the command r8 lint and its warnings
+31	rust/crates/rtemis-r8-shell/src/main.rs  # raised 2026-12-25: the command r8 lint and its warnings
 2	rust/crates/rtemis-r8-shell/src/methods.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
-4	rust/crates/rtemis-r8-shell/src/output.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
+10	rust/crates/rtemis-r8-shell/src/output.rs  # raised 2026-12-25: the message of a fault serves the prompt and a page
 18	rust/crates/rtemis-r8-shell/src/prompt.rs  # raised 2026-12-25: the help in its layout, and what each function returns
 133	rust/crates/rtemis-r8-shell/src/refusal.rs  # raised 2026-12-25: a position in a list, and a table given last
 53	rust/crates/rtemis-r8-shell/src/script.rs  # raised 2026-12-25: a name that a script cannot read

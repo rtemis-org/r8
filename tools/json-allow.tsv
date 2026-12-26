@@ -13,6 +13,7 @@ document	rust/crates/rtemis-r8/src/ir/json.rs  # IR documents, which r8to_json()
 document	rust/crates/rtemis-r8/src/ir/json/forms.rs  # the members of an IR document, and their JSON Schema
 document	rust/crates/rtemis-r8/src/value_schema.rs  # the JSON Schema of a type's values
 document	rust/crates/rtemis-r8-shell/src/channel.rs  # the messages of r8's prompt to an editor  # raised 2026-12-25: an editor reads JSON-RPC, as from the language server
+document	rust/crates/rtemis-r8-shell/src/document.rs  # what a statement gives, for the script of a page  # raised 2026-12-25: a page's script reads JSON
 document	rust/crates/rtemis-r8-shell/src/server/mod.rs  # the messages of the Language Server Protocol  # raised 2026-12-25: the protocol of r8's language server is JSON
 2	python/src/lib.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
 4	r/R/extendr-wrappers.R  # raised 2026-12-13: A rule's JSON in the generated source, and the corpus's IR in R

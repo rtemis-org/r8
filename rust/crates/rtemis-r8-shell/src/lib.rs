@@ -19,6 +19,8 @@ mod calculation;
 mod call;
 mod columns;
 mod complete;
+#[cfg(feature = "documents")]
+pub mod document;
 pub mod editing;
 mod files;
 mod follow;
@@ -51,7 +53,7 @@ pub use help::{ArgumentHelp, FunctionHelp, HelpPart, HelpText, code_parts};
 pub use highlight::{Highlight, highlight_tokens};
 pub use known::{FileColumns, FileRead, KnownFiles, files_beside};
 pub use log::{Entry, Log};
-pub use output::{Output, Sink, Transcript, message_text};
+pub use output::{Output, Sink, Transcript, fault_text, message_text, stopped_text};
 pub use script::write_whole;
 pub use session::{Failure, Session};
 pub use value::{Table, Value};

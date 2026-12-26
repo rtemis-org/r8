@@ -1,0 +1,26 @@
+[package]
+name = "rtemis-r8-web"
+description = "r8 in the browser: a session of r8 as a module of WebAssembly"
+version.workspace = true
+edition.workspace = true
+rust-version = "1.95"
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish = false
+
+[dependencies]
+rtemis-r8 = { path = "../rtemis-r8" }
+rtemis-r8-lang = { path = "../rtemis-r8-lang" }
+rtemis-r8-shell = { path = "../rtemis-r8-shell", default-features = false, features = ["documents"] }
+
+[dev-dependencies]
+serde_json = "1"
+
+# The module that a page loads: the C functions of src/main.rs, linked by Emscripten
+# with the arguments of build.rs. On every other target it is an empty program.
+[[bin]]
+name = "r8-web"
+path = "src/main.rs"
+doc = false
