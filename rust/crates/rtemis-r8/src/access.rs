@@ -1936,10 +1936,6 @@ pub(crate) fn count_where<T: Copy>(cells: &[T], is: impl Fn(T) -> bool) -> usize
     cells.chunks(1 << 16).map(block).sum()
 }
 
-fn is_leap(y: u32) -> bool {
-    (y.is_multiple_of(4) && !y.is_multiple_of(100)) || y.is_multiple_of(400)
-}
-
 fn digits(s: &str) -> Option<u32> {
     (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.parse().ok())?
 }
@@ -2057,22 +2053,7 @@ pub fn integer_of_double(x: f64) -> Read<i64> {
 /// A full-date `YYYY-MM-DD` in the proleptic Gregorian calendar, year 0000 to
 /// 9999.
 pub fn valid_date(s: &str) -> bool {
-    let b = s.as_bytes();
-    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
-        return false;
-    }
-    let (Some(y), Some(m), Some(d)) = (digits(&s[0..4]), digits(&s[5..7]), digits(&s[8..10]))
-    else {
-        return false;
-    };
-    let days = match m {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if is_leap(y) => 29,
-        2 => 28,
-        _ => return false,
-    };
-    (1..=days).contains(&d)
+    crate::cell_text::date(s).is_some()
 }
 
 /// The canonical date-time form, `YYYY-MM-DDTHH:MM:SS.ffffffZ`, within the

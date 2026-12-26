@@ -5,15 +5,8 @@
 //! text's whole meaning back: `007` may be an identifier, and is text. Spaces around
 //! a number, a logical, or a date are not part of it.
 
-use rtemis_r8::canonical::days_from_civil;
-
-/// The digits of 2^53, the greatest integer below which a double holds every one.
-const WHOLE: &str = "9007199254740992";
-
-/// The text without the spaces and tabs around it.
-pub fn trim(t: &str) -> &str {
-    t.trim_matches([' ', '\t'])
-}
+use rtemis_r8::cell_text::{beyond_whole, decimal};
+pub use rtemis_r8::cell_text::{date, double, trim};
 
 /// `TRUE`, `True`, `true`, and their opposites.
 pub fn logical(t: &str) -> Option<bool> {
@@ -22,57 +15,6 @@ pub fn logical(t: &str) -> Option<bool> {
         "FALSE" | "False" | "false" => Some(false),
         _ => None,
     }
-}
-
-/// The digits of a decimal number: those before and after the point, and of the
-/// exponent.
-struct Decimal<'t> {
-    plus: bool,
-    whole: &'t str,
-    point: bool,
-    fraction: &'t str,
-    exponent: bool,
-}
-
-fn decimal(t: &str) -> Option<Decimal<'_>> {
-    let digits = |t: &str| t.bytes().take_while(u8::is_ascii_digit).count();
-    let plus = t.starts_with('+');
-    let t = t.strip_prefix(['-', '+']).unwrap_or(t);
-    let n = digits(t);
-    let (whole, mut rest) = t.split_at(n);
-    let mut fraction = "";
-    let point = rest.starts_with('.');
-    if point {
-        let after = &rest[1..];
-        let k = digits(after);
-        (fraction, rest) = after.split_at(k);
-    }
-    if whole.is_empty() && fraction.is_empty() {
-        return None;
-    }
-    let exponent = rest.starts_with(['e', 'E']);
-    if exponent {
-        let after = &rest[1..];
-        let after = after.strip_prefix(['-', '+']).unwrap_or(after);
-        if after.is_empty() || digits(after) != after.len() {
-            return None;
-        }
-    } else if !rest.is_empty() {
-        return None;
-    }
-    Some(Decimal {
-        plus,
-        whole,
-        point,
-        fraction,
-        exponent,
-    })
-}
-
-/// Whether the digits of a whole number, without zeros before them, are of a
-/// number beyond 2^53.
-fn beyond_whole(digits: &str) -> bool {
-    digits.len() > WHOLE.len() || (digits.len() == WHOLE.len() && digits > WHOLE)
 }
 
 /// A whole number in the domain of R8's integers, -2147483647 to 2147483647.
@@ -99,38 +41,6 @@ pub fn integer(t: &str, declared: bool) -> Option<i32> {
     let sign = if t.starts_with('-') { -1 } else { 1 };
     let v = d.whole.parse::<i64>().ok()? * sign;
     i32::try_from(v).ok().filter(|v| *v != i32::MIN)
-}
-
-/// A double: `NaN`, `Inf`, `Infinity`, `-Inf`, and `-Infinity` read as `NaN`
-/// and the infinite values in every inferred or declared column of doubles, as
-/// the default type of a raven's column of doubles admits them. A whole number,
-/// without an exponent and with no digit but zeros after a point, reads where a
-/// double holds it exactly: `9007199254740993` (2^53 + 1) does not read, and
-/// 2^60 does.
-pub fn double(t: &str, declared: bool) -> Option<f64> {
-    match t {
-        "NaN" => return Some(f64::NAN),
-        "Inf" | "Infinity" => return Some(f64::INFINITY),
-        "-Inf" | "-Infinity" => return Some(f64::NEG_INFINITY),
-        _ => {}
-    }
-    let d = decimal(t)?;
-    if !declared && (d.plus || (d.whole.len() > 1 && d.whole.starts_with('0'))) {
-        return None;
-    }
-    // A long number without a point is an identifier more often than a quantity,
-    // and a double does not hold its digits. Its digits are compared, not its
-    // double: the double nearest to 2^53 + 1 is 2^53.
-    if !declared && !d.point && !d.exponent && beyond_whole(d.whole) {
-        return None;
-    }
-    let v: f64 = t.parse().ok().filter(|v: &f64| v.is_finite())?;
-    let whole = !d.exponent && d.fraction.bytes().all(|b| b == b'0');
-    let digits = d.whole.trim_start_matches('0');
-    if whole && beyond_whole(digits) && format!("{:.0}", v.abs()) != digits {
-        return None;
-    }
-    Some(v)
 }
 
 /// The side of a limit: a value below its number, or above it.
@@ -175,34 +85,6 @@ pub fn marks_identifier(t: &str) -> bool {
 /// Whether a text holds a digit.
 pub fn has_digit(t: &str) -> bool {
     t.bytes().any(|b| b.is_ascii_digit())
-}
-
-/// The days since 1970-01-01 of an ISO 8601 date, `2020-01-31`.
-pub fn date(t: &str) -> Option<i32> {
-    let b: &[u8; 10] = t.as_bytes().try_into().ok()?;
-    if b[4] != b'-' || b[7] != b'-' {
-        return None;
-    }
-    let mut n = [0i64; 3];
-    for (v, part) in n.iter_mut().zip([&b[..4], &b[5..7], &b[8..]]) {
-        for c in part {
-            if !c.is_ascii_digit() {
-                return None;
-            }
-            *v = *v * 10 + i64::from(c - b'0');
-        }
-    }
-    let [y, m, d] = n;
-    let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
-    let last = match m {
-        4 | 6 | 9 | 11 => 30,
-        2 => 28 + i64::from(leap),
-        _ => 31,
-    };
-    if !(1..=12).contains(&m) || !(1..=last).contains(&d) {
-        return None;
-    }
-    i32::try_from(days_from_civil(y, m, d)).ok()
 }
 
 /// The microseconds since 1970-01-01T00:00:00Z of an ISO 8601 date-time with an
