@@ -19,6 +19,11 @@ export type PageColumn = {
   is_number: boolean;
   /** The decimals of the cells of a column of doubles, or `each` where each has its own. */
   decimals?: number | "each";
+  /**
+   * The two lines of the plot of the column's distribution, in a font of one width; none where
+   * tables print without plots.
+   */
+  plot?: string[];
   /** The cells as r8 prints them, `null` for a missing one; none in a sensitive column. */
   cells?: (string | null)[];
   /** The whole value of a cell whose print rounds or escapes it. */

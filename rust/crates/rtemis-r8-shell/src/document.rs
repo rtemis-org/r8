@@ -272,6 +272,9 @@ fn column(c: &PageColumn) -> Json {
         Some(Decimals::Same(d)) => of["decimals"] = json!(d),
         None => {}
     }
+    if let Some(lines) = &c.plot {
+        of["plot"] = json!(lines);
+    }
     match &c.cells {
         Cells::Withheld => of["sensitive"] = json!(true),
         Cells::Texts { shown, exact } => {

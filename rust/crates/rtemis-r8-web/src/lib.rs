@@ -79,7 +79,9 @@ impl Host {
         if let Some(command) = Command::of(text) {
             return send(self.command(command));
         }
+        let options = options(&self.session);
         let mut page = Page {
+            options,
             tables: &mut self.tables,
             shown: &mut self.shown,
             text,
@@ -100,11 +102,15 @@ impl Host {
 
     /// `command -> document`: the answer to a command. A page saves and opens files by its
     /// own controls, and ends with its tab.
-    fn command(&self, command: Command) -> String {
+    fn command(&mut self, command: Command) -> String {
         answered(|| match (command.help(&self.session), command) {
             (Some(help), _) => help_or_message(help),
             (None, Command::Values) => values_json(&self.session, WIDTH),
             (None, Command::Log) => log_json(&self.session),
+            (None, Command::Distributions(argument)) => match self.session.set_plots(argument) {
+                Ok(message) => message_json(&message, Severity::Info),
+                Err(message) => message_json(&message, Severity::Error),
+            },
             (None, other) => {
                 message_json(&other.at_terminal_text("on a web page"), Severity::Error)
             }
@@ -115,7 +121,7 @@ impl Host {
     /// message for an output that holds none.
     pub fn page(&self, output: usize, rows: Range<usize>, columns: Range<usize>) -> String {
         answered(|| match self.tables.get(&output) {
-            Some(t) => page_json(output, &t.page(rows, columns, &options())),
+            Some(t) => page_json(output, &t.page(rows, columns, &options(&self.session))),
             None => message_json(GONE, Severity::Error),
         })
     }
@@ -187,12 +193,15 @@ fn help_or_message(help: Result<HelpText, String>) -> String {
     }
 }
 
-fn options() -> PageOptions {
-    PageOptions::default().syntax(&R8Syntax).base(1).exact(true)
+fn options(session: &Session) -> PageOptions {
+    let options = PageOptions::default().syntax(&R8Syntax).base(1).exact(true);
+    options.distributions(session.plots())
 }
 
 /// The page, which takes the outputs of a text that runs.
 struct Page<'a> {
+    /// The settings of the pages of its tables.
+    options: PageOptions,
     tables: &'a mut BTreeMap<usize, Table>,
     shown: &'a mut usize,
     text: &'a str,
@@ -215,7 +224,7 @@ impl Sink for Page<'_> {
         *self.shown += 1;
         let output = *self.shown;
         let (rows, columns) = FIRST_PAGE;
-        let page = &table.page(0..rows, 0..columns, &options());
+        let page = &table.page(0..rows, 0..columns, &self.options);
         self.tables.insert(output, table.clone());
         self.send(&OutputDocument::Table { output, page });
     }

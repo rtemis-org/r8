@@ -150,8 +150,10 @@ fn a_document_withholds_a_sensitive_column() {
     let names = Arc::new(["id", "crp"].into_iter().collect());
     let table = Table::new(2, names, columns, Arc::new(meta.finish())).expect("a table");
     let mut host = Host::default();
+    host.session.set_plots("on").expect("the plots");
     let mut sent = Vec::new();
     let mut page = Page {
+        options: options(&host.session),
         tables: &mut host.tables,
         shown: &mut host.shown,
         text: "",
@@ -401,10 +403,6 @@ fn a_command_gives_its_answer() {
             "`:run` must be run in r8 at a terminal, not on a web page.",
         ),
         (
-            ":distributions on",
-            "`:distributions` must be run in r8 at a terminal, not on a web page.",
-        ),
-        (
             ":quit",
             "`:quit` must be run in r8 at a terminal, not on a web page.",
         ),
@@ -438,4 +436,26 @@ fn a_removed_name_is_unknown_to_statements() {
     let sent = run(&mut host, "a = 3\nc = a");
     assert_eq!(sent.last().unwrap()["state"], "value");
     assert_eq!(sent.last().unwrap()["reads"], json!([3]));
+}
+
+/// The command sets the plots of the tables shown after it and of each page asked for, and
+/// a wrong argument sets nothing.
+#[test]
+fn a_table_has_plots_after_the_command() {
+    let mut host = Host::default();
+    let labs = Labs::new("plots", 40);
+    run(&mut host, &labs.read());
+    let plot = |t: &Json, i: usize| t["page"][i]["plot"].clone();
+    assert_eq!(plot(&run(&mut host, "labs")[0], 1), Json::Null);
+    let on = &run(&mut host, ":distributions on")[0];
+    assert_eq!(text(on), "Tables print with a plot of each column.");
+    assert_eq!(run(&mut host, ":distributions yes")[0]["severity"], "error");
+    let shown = &run(&mut host, "labs")[0];
+    let lines = plot(shown, 1);
+    assert!(lines[1].as_str().expect("a line").contains('█'), "{lines}");
+    // The texts are distinct.
+    assert_eq!(plot(shown, 0), json!(["", ""]));
+    assert_eq!(plot(&read(&host.page(1, 1..2, 0..2)), 1), lines);
+    run(&mut host, ":distributions off");
+    assert_eq!(plot(&run(&mut host, "labs")[0], 1), Json::Null);
 }

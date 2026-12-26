@@ -49,6 +49,7 @@ impl Cells {
             asked,
             count: self.count,
             is_silent,
+            plots: self.session.plots(),
         };
         outputs.publish(
             "execute_input",
@@ -117,6 +118,7 @@ fn cell(session: &mut Session, code: &str, outputs: &mut Outputs) -> Result<(), 
             return Ok(());
         }
         Command::Save(arguments) => session.save(arguments, 0),
+        Command::Distributions(argument) => session.set_plots(argument),
         Command::Run(file) => session.run_file(file, outputs),
         other => Err(other.at_terminal_text("in a notebook")),
     };
@@ -131,6 +133,8 @@ struct Outputs<'a> {
     count: u64,
     /// Whether the front end asked for no output.
     is_silent: bool,
+    /// Whether the head of a table holds a plot of each column.
+    plots: bool,
 }
 
 impl Outputs<'_> {
@@ -152,7 +156,7 @@ impl Sink for Outputs<'_> {
     fn value(&mut self, value: &Value, _: SourceSpan) {
         let mut data = json!({"text/plain": value.text()});
         if let Value::Table(t) = value {
-            data["text/html"] = json!(t.notebook_html(&R8Syntax));
+            data["text/html"] = json!(t.notebook_html(&R8Syntax, self.plots));
         }
         self.publish(
             "execute_result",

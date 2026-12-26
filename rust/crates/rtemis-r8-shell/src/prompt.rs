@@ -435,7 +435,9 @@ fn answer(session: &mut Session, system: &mut System, channel: &mut Channel, tex
             }
             channel.gained(session, ran);
         }
-        Some(Command::Distributions(argument)) => print_message(session.set_plots(argument)),
+        Some(Command::Distributions(argument)) => match session.set_plots(argument) {
+            Ok(message) | Err(message) => print_message(message),
+        },
         _ => {
             let terminal = Terminal {
                 bindings: true,
