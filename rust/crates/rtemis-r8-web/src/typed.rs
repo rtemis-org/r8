@@ -245,8 +245,7 @@ impl Held {
 /// The refusal of a column whose texts have more bytes than the offsets of an array count.
 fn too_long(name: &str, bytes: u64) -> String {
     format!(
-        "The column {} must hold at most 2 GiB of text for the page to take its cells in one call, \
-         not {}.\n  \
+        "The column {} must hold at most 2 GiB of text for the page to read it at once, not {}.\n  \
          Suggestion: filter the table to fewer rows first",
         R8Syntax.name(name),
         format_size(bytes)

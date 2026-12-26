@@ -101,7 +101,7 @@ export class Table {
     { by = [] }: { by?: string[] } = {},
   ): Promise<Table> {
     const entries = Object.entries(aggregates);
-    for (const [name, expression] of entries) checkFinite(expression, `aggregate \`${name}\` of \`summarize()\``);
+    for (const [name, expression] of entries) checkFinite(expression, `column \`${name}\` of \`summarize()\``);
     return this.#asks.make("summarize", { aggregates: entries, by }, this);
   }
 
@@ -121,9 +121,13 @@ export class Table {
  * value of r8.
  */
 function checkFinite(of: Expression | undefined, name: string): void {
-  if (of === undefined) throw new TypeError(`The ${name} must hold values, not undefined.`);
+  if (of === undefined) {
+    throw new TypeError(
+      `Every part of the ${name} must have a value, and one was left out.\n  Suggestion: look for JavaScript's \`undefined\` among the values that the page puts into it`,
+    );
+  }
   if (typeof of === "number" && !Number.isFinite(of)) {
-    throw new RangeError(`The ${name} must hold finite numbers, not ${of}.`);
+    throw new RangeError(`Each number in the ${name} must be finite, not ${of}.`);
   }
   if (typeof of === "object" && of !== null) {
     for (const inner of Object.values(of)) checkFinite(inner, name);

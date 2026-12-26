@@ -38,12 +38,12 @@ test("a value that JSON writes as null is refused before r8 is asked", async () 
   const table = new Table({} as Asks, { rows: 0, columns: 0, messages: [] });
   const above = (limit: number) => ({ ">": [{ val: ["crp"] }, limit] });
   await assert.rejects(table.filter(above(Number.NaN)), {
-    message: "The condition of `filter()` must hold finite numbers, not NaN.",
+    message: "Each number in the condition of `filter()` must be finite, not NaN.",
   });
   await assert.rejects(table.filter(above(undefined as unknown as number)), {
-    message: "The condition of `filter()` must hold values, not undefined.",
+    message: /^Every part of the condition of `filter\(\)` must have a value/,
   });
   await assert.rejects(table.summarize({ high: above(Number.POSITIVE_INFINITY) }), {
-    message: "The aggregate `high` of `summarize()` must hold finite numbers, not Infinity.",
+    message: "Each number in the column `high` of `summarize()` must be finite, not Infinity.",
   });
 });
