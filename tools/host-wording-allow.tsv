@@ -27,7 +27,7 @@
 18	host:r/src:wording
 14	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-25: a position in a list, and a table given last
 1	host:rust/crates/rtemis-r8-shell/src:raises  # raised 2026-12-25: the language server
-485	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-25: the types beside the lines
+576	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-25: the help of the words of a calculation
 0	list:python/tests/conditions-without-code.tsv
 0	list:r/tests/testthat/conditions-without-code.tsv  # raised 2026-12-22: The write of one row and one column, the singular of a sentence listed; its code comes with the other messages of files
 1	python/src/lib.rs
@@ -148,3 +148,4 @@
 6	rust/crates/rtemis-r8-shell/src/system.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 1	rust/crates/rtemis-r8-shell/src/tables.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 13	rust/crates/rtemis-r8-shell/src/value.rs  # raised 2026-12-25: the types beside the lines
+91	rust/crates/rtemis-r8-shell/src/words.rs  # raised 2026-12-25: the help of the words of a calculation
