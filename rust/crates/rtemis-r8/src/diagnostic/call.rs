@@ -604,6 +604,18 @@ pub fn short_name(qualified: &str) -> &str {
     qualified.rsplit("::").next().unwrap_or(qualified)
 }
 
+/// `(function, syntax) -> code`: the function of the qualified name `qualified`
+/// in a sentence: its call without arguments, `` `r8select()` ``, and an
+/// operator, such as `base::[`, by its name, `` `[` ``, as the user wrote it.
+pub(crate) fn named(qualified: &str, s: &dyn crate::problem::Syntax) -> String {
+    let short = short_name(qualified);
+    let is_name = |c: char| c.is_alphanumeric() || c == '_' || c == '.';
+    match short.chars().all(is_name) {
+        true => format!("`{}`", s.call(&call(qualified, &[]))),
+        false => format!("`{short}`"),
+    }
+}
+
 /// How a host writes the parts of a call; [`Writer::write`] writes a whole
 /// call from them.
 pub trait Writer {

@@ -333,16 +333,13 @@ fn a_failed_reservation_of_the_index_is_the_refusal_of_the_index_of_the_groups()
     let d = Diagnostic::refusal(&m, &RSyntax);
     assert_eq!(d.code, "summarize_memory");
     assert!(
-        d.headline.starts_with("The summary could not allocate ")
-            && d.headline.ends_with(" for the index of the groups."),
+        d.headline
+            .starts_with("`r8summarize()` ran out of memory: it needed at least "),
         "{}",
         d.headline
     );
-    let received = d.received.and_then(|r| r.text).unwrap();
-    assert!(
-        received.ends_with(" for the index of the groups; the 5 rows of `x` by `id`"),
-        "{received}"
-    );
+    assert_eq!(d.detail.as_deref(), Some("  `x` has 5 rows."));
+    assert_eq!((d.expected, d.received), (None, None));
     assert_eq!(d.suggestions.len(), 1);
     assert!(
         d.suggestions[0]

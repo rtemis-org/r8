@@ -66,6 +66,8 @@ struct Refused {
     name: QualifiedName,
     /// The type, `None` for a name that no table type has.
     of: Option<TableType>,
+    /// The rows of the table of the call, `None` for a call without one.
+    rows: Option<u64>,
     /// The keys of the first group in which an expression has no value.
     group: Option<Vec<(String, Shown)>>,
     /// A name that the table does not have for each column whose new values are of
@@ -104,7 +106,7 @@ impl Error {
     pub fn diagnostic(&self, s: &dyn Syntax) -> Diagnostic {
         let r = &*self.0;
         let of = r.of.as_ref();
-        let mut d = (r.why).record(r.function, &r.name, of, r.group.as_deref(), s);
+        let mut d = (r.why).record(r.function, &r.name, of, r.rows, r.group.as_deref(), s);
         // A host with `calc()` states a type there.
         if !s.has("R8::calc") {
             d.suggestions.extend(r.new_names.iter().map(|name| {
@@ -324,6 +326,7 @@ impl TableError {
             _ => Vec::new(),
         };
         let mut e = self.of_type(Some(function), x.table_type());
+        e.0.rows = Some(x.rows() as u64);
         e.0.group = group;
         e.0.new_names = new_names;
         e
@@ -352,6 +355,7 @@ impl TableError {
             function,
             name: name.clone(),
             of,
+            rows: None,
             group: None,
             new_names: Vec::new(),
         }))
@@ -387,7 +391,7 @@ impl TableError {
             TableError::NotUpdated(_) => "update_refused".into(),
             why @ (TableError::Declaration(_) | TableError::Registry(_)) => {
                 let raven = TableType::raven();
-                why.record(None, raven.name(), None, None, &Neutral)
+                why.record(None, raven.name(), None, None, None, &Neutral)
                     .code
                     .into()
             }

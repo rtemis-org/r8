@@ -280,7 +280,7 @@ impl Core {
     /// The rows in the order of the key.
     pub fn sort<L: Layout>(&self, k: Key<'_, L>, v: &[f64], threads: usize) -> Vec<u32> {
         let keys = key_columns(Node::Table(k, v), self.def(k), &["k"]).expect("the key");
-        order_rows(&keys, &[false], threads)
+        order_rows(&keys, &[false], threads).expect("the memory of the order")
     }
 
     /// The rows of `x` and of `y` of their inner join by the key.

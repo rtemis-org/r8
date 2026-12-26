@@ -11,7 +11,7 @@ use crate::diagnostic::call::{CallExpr, call, field_type, reference};
 use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
 use crate::ir::FieldType;
 use crate::ir::notation::notation;
-use crate::memory::{MemoryRefusal, refusal_of};
+use crate::memory::{MemoryRefusal, refusal_of, result_rows_text};
 use crate::message::{group_digits, pluralize};
 use crate::metadata::ColumnKind;
 use crate::problem::{Lit, Syntax, and_list, column_levels, hides_content};
@@ -432,7 +432,9 @@ impl Refusal for UnpivotRefusal {
             UnpivotRefusal::Rows { rows } => {
                 format!("The unpivot gives {} rows.", group_digits(*rows))
             }
-            UnpivotRefusal::Memory { memory, .. } => memory.headline("The unpivot", s),
+            UnpivotRefusal::Memory { memory, .. } => {
+                memory.headline("The unpivot", Some("R8::unpivot"), s)
+            }
         }
     }
 
@@ -585,6 +587,18 @@ impl Refusal for UnpivotRefusal {
                 s.name("x")
             )),
         }
+    }
+
+    fn detail(&self, s: &dyn Syntax) -> Option<String> {
+        let UnpivotRefusal::Memory {
+            memory,
+            rows,
+            x_rows,
+        } = self
+        else {
+            return None;
+        };
+        memory.detail(|| result_rows_text(*rows, *x_rows, s))
     }
 
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {

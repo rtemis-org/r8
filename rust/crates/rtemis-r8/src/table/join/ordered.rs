@@ -712,7 +712,10 @@ impl SortMemory {
                 if p.groups == 1 { "its size calls" } else { "their sizes call" },
             ));
             let subject = format!("With the radix sort of the large groups of {y}, the join");
-            detail.push(format!("  {}", p.refusal.headline(&subject, s)));
+            detail.push(format!(
+                "  {}",
+                p.refusal.headline(&subject, Some("R8::join"), s)
+            ));
         }
         if let Some(refusal) = &self.x {
             paths.push(format!(
@@ -722,7 +725,10 @@ impl SortMemory {
                 "With the sort of the {} of {x}, the join",
                 pluralize(self.x_rows, "row", "rows"),
             );
-            detail.push(format!("  {}", refusal.headline(&subject, s)));
+            detail.push(format!(
+                "  {}",
+                refusal.headline(&subject, Some("R8::join"), s)
+            ));
         }
         let refusal = self.y.as_ref().map(|p| &p.refusal).or(self.x.as_ref());
         let mut suggestions: Vec<Suggestion> =

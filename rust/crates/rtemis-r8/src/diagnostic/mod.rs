@@ -851,6 +851,13 @@ pub trait Refusal {
     fn expected(&self, s: &dyn Syntax) -> String;
     /// What the call got, its positions in the convention of `s`.
     fn received(&self, s: &dyn Syntax) -> Received;
+    /// The lines after the headline of a refusal whose record has no
+    /// [`Refusal::expected`] and no [`Refusal::received`], such as an
+    /// allocation that failed, which no argument caused; empty where it has
+    /// none of these either. `None` for every other refusal.
+    fn detail(&self, _s: &dyn Syntax) -> Option<String> {
+        None
+    }
     /// The actions that the runtime computes.
     fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
         Vec::new()
@@ -927,11 +934,14 @@ impl Diagnostic {
     /// for a refusal whose record takes a kind outside [`PairKind`], such as
     /// an argument of a declaration ([`facts::WrongKind::record`]).
     pub(crate) fn refusal_of(f: &dyn Refusal, kind: Kind, s: &dyn Syntax) -> Diagnostic {
+        let detail = f.detail(s);
+        let compared = detail.is_none();
         Diagnostic {
             function: f.function(),
             argument: f.argument().map(str::to_string),
-            expected: Some(f.expected(s)),
-            received: Some(f.received(s)),
+            expected: compared.then(|| f.expected(s)),
+            received: compared.then(|| f.received(s)),
+            detail: detail.filter(|d| !d.is_empty()),
             suggestions: f.suggestions(s),
             ..Diagnostic::new(f.code(), kind, Severity::Error, f.headline(s))
         }
@@ -1007,8 +1017,7 @@ impl Diagnostic {
     /// counted calls, in the order of their first call; `None` where it is
     /// empty. `headline` words the headline from the function, `Some` where
     /// the calls are of one function, and the further calls, such as "3
-    /// further calls". A function is written as its call without arguments,
-    /// `` `r8select()` ``, and an operator by its name, `` `[` ``. With
+    /// further calls". A function is written as [`call::named()`] writes it. With
     /// `listed`, a summary of several functions gives each a line of its
     /// further calls.
     ///
@@ -1024,17 +1033,7 @@ impl Diagnostic {
         headline: impl Fn(Option<&str>, &str) -> String,
     ) -> Option<Diagnostic> {
         let further = |n: u64| crate::message::pluralize(n, "further call", "further calls");
-        let function = |f: &str| {
-            let short = call::short_name(f);
-            if short
-                .chars()
-                .all(|c| c.is_alphanumeric() || c == '_' || c == '.')
-            {
-                format!("`{}`", s.call(&call::call(f, &[])))
-            } else {
-                format!("`{short}`")
-            }
-        };
+        let function = |f: &str| call::named(f, s);
         let (function_name, headline, detail) = match calls {
             [] => return None,
             [(f, n)] => (

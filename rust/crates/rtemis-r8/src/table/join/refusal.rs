@@ -12,7 +12,7 @@ use crate::diagnostic::call::{CallExpr, call, field_type, reference};
 use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
 use crate::ir::FieldType;
 use crate::ir::notation::notation;
-use crate::memory::{MemoryRefusal, refusal_of};
+use crate::memory::{self, MemoryRefusal, refusal_of, result_rows_text};
 use crate::message::{group_digits, pluralize};
 use crate::metadata::ColumnKind;
 use crate::problem::{
@@ -852,7 +852,7 @@ impl Refusal for JoinRefusal {
                 rows,
                 table: Some(t),
             } => format!("{} has {} rows.", s.name(t.name()), group_digits(*rows)),
-            JoinRefusal::Memory { memory, .. } => memory.headline("The join", s),
+            JoinRefusal::Memory { memory, .. } => memory.headline("The join", Some("R8::join"), s),
             JoinRefusal::Filtering { how, argument } => format!(
                 "A {} join takes no {}: it keeps rows of {} and adds no column.",
                 how.name(),
@@ -1137,6 +1137,21 @@ impl Refusal for JoinRefusal {
             }),
             JoinRefusal::Filtering { argument, .. } => text(argument.clone()),
         }
+    }
+
+    fn detail(&self, s: &dyn Syntax) -> Option<String> {
+        let JoinRefusal::Memory {
+            memory,
+            rows,
+            x_rows,
+        } = self
+        else {
+            return None;
+        };
+        memory.detail(|| match rows {
+            Some(rows) => result_rows_text(*rows, *x_rows, s),
+            None => memory::rows_text(*x_rows, s),
+        })
     }
 
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
