@@ -406,7 +406,7 @@ fn a_command_gives_its_answer() {
         ),
         (
             ":qit",
-            "`:qit` must be a command of the shell, such as `:help` or `:save`.",
+            "r8 has no command `:qit`.\n  Suggestion: leave r8 with `:quit`, or Ctrl-D",
         ),
     ] {
         assert_eq!(text(&answer(&mut host, command)), message);
