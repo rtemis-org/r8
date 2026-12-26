@@ -1,7 +1,7 @@
 {
   "name": "r8",
   "displayName": "r8",
-  "description": "Errors with their fixes, completion, help, and colors for r8's scripts, their statements run in a terminal, and their charts",
+  "description": "The language of r8, a type system for scientific computing: errors with fixes, types, completion from your data's columns, and statements that run in a terminal",
   "version": "0.0.0",
   "publisher": "rtemis-org",
   "license": "BSD-3-Clause",
@@ -11,7 +11,7 @@
     "url": "https://github.com/rtemis-org/r8.git",
     "directory": "editors/vscode"
   },
-  "homepage": "https://www.rtemis.org",
+  "homepage": "https://r8.rtemis.org",
   "engines": {
     "vscode": "^1.106.0"
   },

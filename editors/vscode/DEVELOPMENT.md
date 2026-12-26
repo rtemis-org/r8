@@ -1,0 +1,37 @@
+# Development of the extension of r8 for VS Code
+
+## Build
+
+`just install` builds `target/vscode/r8.vsix` and installs it. It needs Node 23.6 or later and VS Code's command `code`.
+
+`icons/r8.svg` is the extension's icon, r8's mark in a circle, from which `rsvg-convert -w 256 -h 256 icons/r8.svg -o icons/r8.png` writes the PNG that VS Code shows. `icons/r8-light.svg` and `icons/r8-dark.svg` are the icon of `.r8` files, the mark of `macos/Icons/r8.svg` in a square, in the colors of a light and a dark theme.
+
+## Trial by hand
+
+After a change, in a trusted folder with a file `labs.csv` and this script, `trial.r8`:
+
+```
+# %% Read
+labs = read_table("labs.csv")
+
+# %% Fit
+b = [
+  1, 2
+]
+c = $
+```
+
+1. `$` is underlined, and its message names it. The outline shows "Read" with `labs`, and "Fit" with `b`.
+2. Shift+Enter in "Read" opens the terminal and prints the line of `labs`; the cursor goes to "Fit".
+3. Cmd+Enter in the list prints the line of `b`; the cursor goes to `c`.
+4. In the terminal, type `;`. Cmd+Enter on `labs` prints its line at `r8>`, not at `shell>`.
+5. A selected line `:quit` is refused, and the terminal stays.
+6. Run File prints the error of `c` and keeps its output.
+7. Cmd+Enter on `c = 1` in the last line, without a line after it, adds an empty line and puts the cursor there. A second Cmd+Enter adds none, and one Undo removes it.
+8. Start REPL shows the open terminal with the cursor in it, and opens a new one after `:quit`.
+9. After `c = 1`, `lab` offers `labs`, the pointer on `filter` in `labs |> filter(a > 1)` shows its help, and `lab |> filter(a > 1)` is underlined with a fix.
+10. After `labs = read_table("labs.csv")`, `labs |> filter(` offers the file's columns with their types, and a column that the file does not have is underlined. A column added to the file is offered after the next edit. With `r8.readColumns` off, neither happens. `read_table("` offers the files of the folder.
+11. The explorer shows r8's mark beside `trial.r8`, in a light and in a dark theme, where the theme of file icons has none of its own for `.r8`.
+12. `table, 2 columns` stands after `labs = read_table("labs.csv")`, and after each line of a pipeline over `labs`; the pointer on it lists the columns. After `cutoff = 10 # a cutoff`, `integer` stands before the comment.
+13. In a folder that is not trusted, no terminal opens and nothing is underlined.
+14. Show Charts opens the pane at the right, which says that no chart is shown yet.
