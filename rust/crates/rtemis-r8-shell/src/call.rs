@@ -1464,6 +1464,28 @@ fn without(text: &str, call: SourceSpan, argument: SourceSpan) -> String {
     }
 }
 
+/// The call `c` of `text` whose first argument is `table`, the value of the argument at
+/// `argument`, before the others.
+fn table_first(text: &str, c: &Call, argument: SourceSpan, table: SourceSpan) -> String {
+    let of = |at: SourceSpan| &text[at.start as usize..at.end as usize];
+    let others = without(text, c.span(), argument);
+    let (function, others) = others.split_once('(').unwrap_or((&others, ")"));
+    format!("{function}({}, {}", of(table), others.trim_start())
+}
+
+/// Whether `v` can be a table: a name, a call, or a pipeline.
+fn is_value_of_name(v: &Written) -> bool {
+    match v.kind() {
+        ValueKind::Expression(e) => {
+            matches!(
+                e.kind(),
+                ParsedExprKind::Path(_) | ParsedExprKind::SessionValue(_)
+            )
+        }
+        v => matches!(v, ValueKind::Call(_) | ValueKind::Pipeline { .. }),
+    }
+}
+
 /// The list of the one column of `by` among `before`, or an example.
 fn one_key(before: &[(String, Given, SourceSpan)]) -> CallExpr {
     let by = before.iter().find(|(n, ..)| n == "by");
@@ -1509,7 +1531,13 @@ fn matched<'a>(
         let at = a.name().map_or(v.span(), |n| join(n.span(), v.span()));
         match place {
             Some(i) if given[i].is_some() => {
-                let call = without(text, c.span(), at);
+                let call = match &given[i] {
+                    // The first argument by position was meant for the next one.
+                    Some((Source::Written(first), _)) if i == 0 && !is_value_of_name(first) => {
+                        table_first(text, c, at, v.span())
+                    }
+                    _ => without(text, c.span(), at),
+                };
                 return Err(refuse::given_twice(params[i].name(), at, &call));
             }
             Some(i) => given[i] = Some((Source::Written(v), v.span())),

@@ -1,7 +1,7 @@
 {
   "name": "r8",
   "displayName": "r8",
-  "description": "Errors, colors, and the outline of r8's scripts, their statements run in a terminal, and their charts",
+  "description": "Errors with their fixes, completion, help, and colors for r8's scripts, their statements run in a terminal, and their charts",
   "version": "0.0.0",
   "publisher": "rtemis-org",
   "license": "BSD-3-Clause",

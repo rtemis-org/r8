@@ -22,11 +22,15 @@ let channel: Channel | undefined;
 /** The language server, and the program that it runs. */
 let running: { client: LanguageClient; program: string } | undefined;
 
-export async function activate(context: vscode.ExtensionContext): Promise<void> {
+/** The start that has not ended, which every command waits for. */
+let starting: Promise<void> | undefined;
+
+export function activate(context: vscode.ExtensionContext): void {
   const run = (name: string, command: (editor: vscode.TextEditor) => Promise<void>) =>
     vscode.commands.registerCommand(name, async () => {
       const editor = vscode.window.activeTextEditor;
       if (editor?.document.languageId === LANGUAGE && vscode.workspace.isTrusted) {
+        await start();
         await command(editor);
       }
     });
@@ -44,20 +48,28 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }),
   );
   channel = registerChannel(context, registerCharts(context));
-  await start();
+  // VS Code fills the extension's views once this function has returned.
+  void start();
 }
 
 export async function deactivate(): Promise<void> {
+  await starting;
   const client = running?.client;
   running = undefined;
   await client?.dispose();
 }
 
-/** Starts the server in a trusted workspace, or states why r8 cannot start. */
-async function start(): Promise<void> {
-  if (!vscode.workspace.isTrusted || running) {
-    return;
+/** Starts the server in a trusted workspace where none runs, or states why r8 cannot
+ * start. */
+function start(): Promise<void> {
+  if (!vscode.workspace.isTrusted || running !== undefined) {
+    return Promise.resolve();
   }
+  starting ??= startServer().finally(() => (starting = undefined));
+  return starting;
+}
+
+async function startServer(): Promise<void> {
   const program = findProgram();
   const fault = program === undefined ? MISSING : await faultOf(program);
   if (program === undefined || fault !== undefined) {
@@ -76,9 +88,12 @@ async function start(): Promise<void> {
     { command: program, args: ["lsp"] },
     { documentSelector: [{ language: LANGUAGE }], initializationOptions: { readColumns } },
   );
-  // The client states a failed start itself.
-  await client.start();
-  running = { client, program };
+  try {
+    await client.start();
+    running = { client, program };
+  } catch {
+    // The client has stated why.
+  }
 }
 
 const MISSING =
@@ -137,7 +152,7 @@ async function runStatement(editor: vscode.TextEditor): Promise<void> {
   }
   const client = running?.client;
   if (client === undefined) {
-    return start();
+    return;
   }
   const answer = await client.sendRequest<Around[] | null>("textDocument/selectionRange", {
     textDocument: { uri: client.code2ProtocolConverter.asUri(document.uri) },
@@ -155,7 +170,7 @@ async function runCell(editor: vscode.TextEditor): Promise<void> {
   const { document, selection } = editor;
   const client = running?.client;
   if (client === undefined) {
-    return start();
+    return;
   }
   const found = await client.sendRequest<Marked[] | null>("textDocument/documentSymbol", {
     textDocument: { uri: client.code2ProtocolConverter.asUri(document.uri) },
@@ -234,7 +249,6 @@ function send(document: vscode.TextDocument, text: string): boolean {
     return false;
   }
   if (running === undefined) {
-    void start();
     return false;
   }
   const terminal = terminalOf(running.program, document);

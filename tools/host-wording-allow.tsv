@@ -25,9 +25,9 @@
 0	host:r/src:descriptions
 0	host:r/src:raises
 18	host:r/src:wording
-13	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-25: the columns of files
+14	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-25: a position in a list, and a table given last
 1	host:rust/crates/rtemis-r8-shell/src:raises  # raised 2026-12-25: the language server
-469	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-25: the columns of files
+477	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-25: a position in a list, and a table given last
 0	list:python/tests/conditions-without-code.tsv
 0	list:r/tests/testthat/conditions-without-code.tsv  # raised 2026-12-22: The write of one row and one column, the singular of a sentence listed; its code comes with the other messages of files
 1	python/src/lib.rs
@@ -124,7 +124,7 @@
 12	r/src/view.c
 13	rust/crates/rtemis-r8-shell/src/banner.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 6	rust/crates/rtemis-r8-shell/src/calculation.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
-63	rust/crates/rtemis-r8-shell/src/call.rs  # raised 2026-12-25: the columns of files
+64	rust/crates/rtemis-r8-shell/src/call.rs  # raised 2026-12-25: a position in a list, and a table given last
 9	rust/crates/rtemis-r8-shell/src/complete.rs  # raised 2026-12-25: the facts of set()
 8	rust/crates/rtemis-r8-shell/src/files.rs  # raised 2026-12-25: the columns of files
 10	rust/crates/rtemis-r8-shell/src/habits.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
@@ -135,7 +135,7 @@
 2	rust/crates/rtemis-r8-shell/src/methods.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 4	rust/crates/rtemis-r8-shell/src/output.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 17	rust/crates/rtemis-r8-shell/src/prompt.rs  # raised 2026-12-25: the command :run
-126	rust/crates/rtemis-r8-shell/src/refusal.rs  # raised 2026-12-25: an unknown name in a file
+133	rust/crates/rtemis-r8-shell/src/refusal.rs  # raised 2026-12-25: a position in a list, and a table given last
 53	rust/crates/rtemis-r8-shell/src/script.rs  # raised 2026-12-25: a name that a script cannot read
 2	rust/crates/rtemis-r8-shell/src/select.rs  # raised 2026-12-25: each() in select() and drop(), its help and its completion
 1	rust/crates/rtemis-r8-shell/src/server/fixes.rs  # raised 2026-12-25: the title of a quick fix

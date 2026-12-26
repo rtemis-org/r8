@@ -6,6 +6,7 @@ use rtemis_r8::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
 use rtemis_r8::ir::{Logic, Operator};
 use rtemis_r8::name::nearest;
 use rtemis_r8::rules::fault::{self, code, phrase_of as phrase};
+use rtemis_r8::rules::text::text as rules_text;
 use rtemis_r8::rules::{Fault, ParseFault, Part, Phrase, Shape, Undefined};
 use rtemis_r8_lang::{Correction, SourceSpan, corrected, marked, refusal};
 
@@ -295,6 +296,30 @@ pub(crate) fn given_twice(name: &str, at: SourceSpan, call: &str) -> Refusal {
         "given once",
     );
     hinted(refusal, phrase([Part::Words("write "), code(call)]))
+}
+
+/// `written`, such as `x[1]`, a value of `name` taken by its position at `at`, where the
+/// name holds the constant or the list `held`.
+pub(crate) fn no_position(name: &str, written: &str, held: &Logic, at: SourceSpan) -> Refusal {
+    const CODE: &str = "token_unexpected";
+    let Logic::Array(items) = held else {
+        let requirement = "without brackets, since it holds one value";
+        return must(CODE, at, code(name), "must be written", requirement);
+    };
+    let sentence = format!(
+        "`{written}` was not read, since r8 does not take one value out of a list by its \
+         position yet."
+    );
+    let mut error = Box::new(Diagnostic::new(
+        CODE,
+        Kind::Syntax,
+        Severity::Error,
+        sentence,
+    ));
+    let first = items.first().map(rules_text);
+    let hint = first.map(|first| format!("write `{first}`, the first value of `{name}`"));
+    error.suggestions = hint.map(Suggestion::words).into_iter().collect();
+    Refusal::Record { error, at }
 }
 
 /// An argument of the function `function` that this version does not read.
