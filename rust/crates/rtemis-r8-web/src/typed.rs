@@ -1,0 +1,376 @@
+//! The typed functions over tables, for the script of a page: a table that the page holds by
+//! a number, a filter and a summary of it by expressions given as values, and its cells as
+//! the bytes of typed arrays.
+
+use std::borrow::Cow;
+use std::collections::BTreeSet;
+use std::ops::Range;
+use std::rc::Rc;
+
+use rtemis_r8::diagnostic::messages::sensitive::ColumnSensitive;
+use rtemis_r8::diagnostic::{Diagnostic, Severity};
+use rtemis_r8::ir::Logic;
+use rtemis_r8::problem::{R8Syntax, Syntax};
+use rtemis_r8::rules::calc::{Entry, Naming, expand};
+use rtemis_r8::rules::reads;
+use rtemis_r8::table::owned::{
+    Aggregate, ArrowValues, Error, Notes, OwnedView, PageOptions, Settings, TablePage,
+};
+use rtemis_r8::text::format_size;
+use rtemis_r8_io::{ReadTableOptions, read_table};
+use rtemis_r8_shell::document::message_json;
+use rtemis_r8_shell::document::typed::{
+    ArrayPlace, FileAsked, SummaryAsked, arrays_json, condition_asked, file_asked, names_asked,
+    refusal_json, summary_asked, table_columns_json, table_json,
+};
+use rtemis_r8_shell::{Table, Value};
+
+use crate::{Host, answered};
+
+/// The answer for a number under which the host keeps no table.
+pub(crate) const RELEASED: &str = "r8 no longer holds this table: it was released, or r8 started again \
+                        without it.\n  \
+                        Suggestion: open the file again, or repeat the filter or the summary that \
+                        made the table";
+
+/// Takes the bytes of the arrays of a call: the place of the first of them, the bytes, and
+/// the number of bytes of all arrays.
+pub type TakeBytes<'a> = &'a mut dyn FnMut(usize, &[u8], usize);
+
+/// A table that the page holds: every row of it, or those at positions, from 0, so that a
+/// filter copies no column.
+pub struct Held {
+    pub table: Table,
+    rows: Option<Rc<Vec<u32>>>,
+}
+
+/// Why a typed function gives no answer.
+enum Refusal {
+    /// The core's refusal.
+    Core(Box<Diagnostic>),
+    /// A sentence of this crate.
+    Text(String),
+}
+
+impl From<Error> for Refusal {
+    fn from(e: Error) -> Refusal {
+        Refusal::Core(Box::new(e.diagnostic(&R8Syntax)))
+    }
+}
+
+impl From<Box<Diagnostic>> for Refusal {
+    fn from(d: Box<Diagnostic>) -> Refusal {
+        Refusal::Core(d)
+    }
+}
+
+impl Refusal {
+    fn json(&self) -> String {
+        match self {
+            Refusal::Core(d) => refusal_json(d),
+            Refusal::Text(text) => message_json(text, Severity::Error),
+        }
+    }
+}
+
+/// The settings of a read of cells beside a call, which gives no message.
+fn silent() -> Settings {
+    Settings::default().with_verbosity(0)
+}
+
+impl Held {
+    /// The whole table `table`.
+    pub fn whole(table: Table) -> Held {
+        Held { table, rows: None }
+    }
+
+    fn row_count(&self) -> usize {
+        (self.rows.as_ref()).map_or(self.table.rows(), |rows| rows.len())
+    }
+
+    pub fn page(
+        &self,
+        rows: Range<usize>,
+        columns: Range<usize>,
+        options: &PageOptions,
+    ) -> TablePage {
+        match &self.rows {
+            None => self.table.page(rows, columns, options),
+            Some(at) => self.table.page_at(at, rows, columns, options),
+        }
+    }
+
+    /// The table of the rows `at` with the columns that a call reads, those of `names` in the
+    /// order of the table, or its first one where the call reads none, whose rows it counts.
+    /// A name that no column has gives the table without rows, whose refusal is that of the
+    /// call over the whole table.
+    fn read_at(&self, at: &[u32], names: &[String]) -> Result<Table, Error> {
+        let of = self.table.names();
+        let found: Option<BTreeSet<usize>> = names.iter().map(|n| of.find(n).first()).collect();
+        let Some(mut found) = found else {
+            return Ok(self.table.take(&[], &silent())?.0);
+        };
+        if found.is_empty() && !self.table.columns().is_empty() {
+            found.insert(0);
+        }
+        let names: Vec<&str> = found.iter().map(|&i| of.get(i)).collect();
+        Ok(self.table.index(at, &names, &silent())?.0)
+    }
+
+    /// The rows where `condition` is true, which share the columns.
+    fn filter(&self, condition: &Logic) -> Result<(Held, Notes), Refusal> {
+        let settings = Settings::default();
+        let (rows, notes) = match &self.rows {
+            None => self.table.rows_where(condition, &settings)?,
+            Some(at) => {
+                let read = self.read_at(at, &reads(condition))?;
+                let (mut rows, notes) = read.rows_where(condition, &settings)?;
+                rows.iter_mut().for_each(|r| *r = at[*r as usize]);
+                (rows, notes)
+            }
+        };
+        let held = Held {
+            table: self.table.clone(),
+            rows: Some(Rc::new(rows)),
+        };
+        Ok((held, notes))
+    }
+
+    /// A row for each group of the rows by `asked.by`, with its aggregates.
+    fn summarize(&self, asked: &SummaryAsked) -> Result<(Held, Notes), Refusal> {
+        let by: Vec<&str> = asked.by.iter().map(String::as_str).collect();
+        let aggregates = asked.aggregates.iter().map(|(name, expr)| Aggregate {
+            name,
+            expr,
+            ty: None,
+        });
+        let aggregates: Vec<Aggregate> = aggregates.collect();
+        let settings = Settings::default();
+        let (made, notes) = match &self.rows {
+            None => self.table.summarize(&aggregates, &by, &settings)?,
+            Some(at) => {
+                let read = self.read_at(at, &self.reads_of(asked, &by))?;
+                read.summarize(&aggregates, &by, &settings)?
+            }
+        };
+        Ok((Held::whole(made), notes))
+    }
+
+    /// The columns that a summary reads, those that an `each()` selects among them. Where the
+    /// summary is refused, they hold a name that no column has.
+    fn reads_of(&self, asked: &SummaryAsked, by: &[&str]) -> Vec<String> {
+        let entries = asked.aggregates.iter().map(|(name, expr)| Entry {
+            name: Some(name),
+            expr,
+            names: None,
+        });
+        let entries: Vec<Entry> = entries.collect();
+        let (view, def) = (OwnedView::new(&self.table), self.table.table_type().def());
+        let expanded = expand(view, def, by, &entries, Naming::Entries);
+        let read = expanded.map(|e| e.columns.iter().flat_map(|c| reads(&c.expr)).collect());
+        let read: Vec<String> = read.unwrap_or_else(|_| vec![String::new()]);
+        [&asked.by[..], &read].concat()
+    }
+
+    /// The cells of the columns `names`, given to `take`, and the document of their places.
+    fn arrays(&self, names: &[String], take: TakeBytes) -> Result<String, Refusal> {
+        let sensitive = self.table.sensitive_columns();
+        if let Some((name, _)) = sensitive.iter().find(|(s, _)| names.contains(s)) {
+            let name = name.clone();
+            let refused = Diagnostic::message(&ColumnSensitive { name }, &R8Syntax);
+            return Err(Refusal::Core(Box::new(refused)));
+        }
+        let asked: Vec<&str> = names.iter().map(String::as_str).collect();
+        let (read, _) = match &self.rows {
+            None => self.table.select(&asked, &silent())?,
+            Some(at) => self.table.index(at, &asked, &silent())?,
+        };
+        let at = |name: &&str| read.names().find(name).first().expect("a column asked for");
+        let columns: Vec<_> = asked.iter().map(|n| (*n, &read.columns()[at(n)])).collect();
+        let mut bytes = Bytes::default();
+        let mut places = Vec::with_capacity(columns.len());
+        for (name, column) in columns {
+            let buffers = column.arrow_buffers().map_err(Error::from)?;
+            let mut place = ArrayPlace {
+                name,
+                kind: column.kind(),
+                values: 0..0,
+                offsets: None,
+                valid: buffers.validity.map(|bits| bytes.add(bits.into())),
+                levels: None,
+                zone: None,
+            };
+            place.values = match buffers.values {
+                ArrowValues::Logical(bits) => {
+                    let cell = |i: usize| (bits[i / 8] >> (i % 8)) & 1;
+                    bytes.add((0..column.len()).map(cell).collect())
+                }
+                ArrowValues::Integer(x) | ArrowValues::Date(x) => bytes.add(bytes_of(x)),
+                ArrowValues::Double(x) => bytes.add(bytes_of(x)),
+                ArrowValues::CivilDatetime(x) => bytes.add(bytes_of(x)),
+                ArrowValues::DateTime { cells, zone } => {
+                    place.zone = zone;
+                    bytes.add(bytes_of(cells))
+                }
+                ArrowValues::Factor { codes, levels, .. } => {
+                    place.levels = Some(levels);
+                    bytes.add(bytes_of(&codes).into_owned().into())
+                }
+                ArrowValues::Character {
+                    offsets,
+                    bytes: texts,
+                } => {
+                    let (first, last) = (offsets[0], offsets[column.len()]);
+                    if i32::try_from(last - first).is_err() {
+                        return Err(Refusal::Text(too_long(name, last - first)));
+                    }
+                    let offsets: Vec<i32> = offsets.iter().map(|o| (o - first) as i32).collect();
+                    place.offsets = Some(bytes.add(bytes_of(&offsets).into_owned().into()));
+                    let texts_at = first as usize..last as usize;
+                    bytes.add(match texts {
+                        Cow::Borrowed(texts) => texts[texts_at].into(),
+                        Cow::Owned(texts) => texts[texts_at].to_vec().into(),
+                    })
+                }
+            };
+            places.push(place);
+        }
+        for (at, part) in &bytes.parts {
+            take(*at, part, bytes.len);
+        }
+        Ok(arrays_json(read.rows(), &places))
+    }
+}
+
+/// The refusal of a column whose texts have more bytes than the offsets of an array count.
+fn too_long(name: &str, bytes: u64) -> String {
+    format!(
+        "The column {} must hold at most 2 GiB of text for the page to read it at once, not {}.\n  \
+         Suggestion: filter the table to fewer rows first",
+        R8Syntax.name(name),
+        format_size(bytes)
+    )
+}
+
+/// The parts of the bytes of a call, each at a multiple of 8 bytes, where an array of any
+/// number can begin.
+#[derive(Default)]
+struct Bytes<'a> {
+    parts: Vec<(usize, Cow<'a, [u8]>)>,
+    len: usize,
+}
+
+impl<'a> Bytes<'a> {
+    /// The place of `part`, after the parts before it.
+    fn add(&mut self, part: Cow<'a, [u8]>) -> Range<usize> {
+        let at = self.len.next_multiple_of(8);
+        self.len = at + part.len();
+        self.parts.push((at, part));
+        at..self.len
+    }
+}
+
+/// A number whose every byte is written.
+trait Number: Copy {}
+impl Number for i32 {}
+impl Number for i64 {}
+impl Number for f64 {}
+
+/// The bytes of `cells`, in the order of the machine, which is that of a typed array.
+fn bytes_of<T: Number>(cells: &[T]) -> Cow<'_, [u8]> {
+    // SAFETY: the pointer and the length are those of `cells`, which is borrowed as long as
+    // the bytes, and a `Number` has no byte that is not written.
+    let bytes = unsafe { std::slice::from_raw_parts(cells.as_ptr().cast(), size_of_val(cells)) };
+    Cow::Borrowed(bytes)
+}
+
+impl Host {
+    /// `(number, call) -> document`: the answer of `call` over the table under `number`.
+    fn over(&self, number: usize, call: impl FnOnce(&Held) -> Result<String, Refusal>) -> String {
+        answered(|| match self.tables.get(&number) {
+            Some(held) => call(held).unwrap_or_else(|refusal| refusal.json()),
+            None => message_json(RELEASED, Severity::Error),
+        })
+    }
+
+    /// Keeps the table that `call` makes, whose document has its number, or gives the refusal.
+    fn keep(&mut self, call: impl FnOnce(&Host) -> Result<(Held, Notes), Refusal>) -> String {
+        answered(|| match call(self) {
+            Err(refusal) => refusal.json(),
+            Ok((held, notes)) => {
+                self.shown += 1;
+                let (rows, columns) = (held.row_count(), held.table.columns().len());
+                self.tables.insert(self.shown, held);
+                table_json(self.shown, rows, columns, &notes.diagnostics(&R8Syntax))
+            }
+        })
+    }
+
+    /// `(number, call) -> document`: the table that `call` makes of the one under `number`.
+    fn keep_of(
+        &mut self,
+        number: usize,
+        call: impl FnOnce(&Held) -> Result<(Held, Notes), Refusal>,
+    ) -> String {
+        self.keep(|host| match host.tables.get(&number) {
+            Some(held) => call(held),
+            None => Err(Refusal::Text(RELEASED.to_string())),
+        })
+    }
+
+    /// `{"file", "descriptor"} -> document`: the table of a file.
+    pub fn open(&mut self, asked: &str) -> String {
+        let FileAsked { file, descriptor } = file_asked(asked);
+        let options = ReadTableOptions::default();
+        let options = match descriptor {
+            Some(path) => options.descriptor_file(path),
+            None => options,
+        };
+        self.keep(|_| {
+            let (table, notes) = read_table(&file, None, &options, &Settings::default())?;
+            Ok((Held::whole(table), notes))
+        })
+    }
+
+    /// `name -> document`: the table that a name of the session holds, whose columns it
+    /// shares.
+    pub fn table(&mut self, name: &str) -> String {
+        self.keep(|host| match host.session.get(name) {
+            Some(Value::Table(table)) => Ok((Held::whole(table.clone()), Notes::default())),
+            held => {
+                let name = R8Syntax.name(name);
+                Err(Refusal::Text(match held {
+                    None => format!(
+                        "The session has no table {name}.\n  \
+                         Suggestion: run a statement that gives a table the name {name}"
+                    ),
+                    Some(value) => {
+                        let value = value.line();
+                        format!("{name} must be a table, not a value of another type ({value}).")
+                    }
+                }))
+            }
+        })
+    }
+
+    /// `(number, from, count) -> document`: columns of the table, without a cell of them.
+    pub fn table_columns(&self, number: usize, from: usize, count: usize) -> String {
+        self.over(number, |x| Ok(table_columns_json(&x.table, from, count)))
+    }
+
+    /// `(expression, number) -> document`: the table of the rows where the condition is true.
+    pub fn filter(&mut self, asked: &str, number: usize) -> String {
+        self.keep_of(number, |x| x.filter(&condition_asked(asked)?))
+    }
+
+    /// `(summary, number) -> document`: the table of a row for each group.
+    pub fn summarize(&mut self, asked: &str, number: usize) -> String {
+        self.keep_of(number, |x| x.summarize(&summary_asked(asked)?))
+    }
+
+    /// `(names, number, take) -> document`: the cells of the columns, whose bytes `take` gets
+    /// before the document that states their places.
+    pub fn arrays(&self, asked: &str, number: usize, take: TakeBytes) -> String {
+        self.over(number, |x| x.arrays(&names_asked(asked), take))
+    }
+}

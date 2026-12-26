@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use super::super::test_support::{every_kind, made, snapshot};
-use super::super::{ColumnNames, FactorColumn};
+use super::super::{ColumnNames, FactorColumn, Settings};
 use super::*;
 use crate::access::ColumnFacts;
 use crate::ir::{ColumnDef, FieldDef, TableDef};
@@ -419,4 +419,22 @@ fn an_option_gives_the_plot_of_each_column() {
     assert!(!html.contains("line-height:1"), "{html}");
     let empty = raven(vec![("n", OwnedColumn::Integer(Vec::new().into()))], &[]);
     assert_eq!(empty.page(0..5, 0..1, &on).page[0].plot, None);
+}
+
+/// A page of rows at positions holds the cells that a page of their copy holds, and states
+/// the rows of the copy, without the counts and the plots that read whole columns.
+#[test]
+fn a_page_at_positions_is_that_of_the_rows_taken() {
+    let t = every_kind(40);
+    let positions = [39, 6, 0, 6, 13, 2];
+    let taken = t.take(&positions, &Settings::default()).unwrap().0;
+    let options = options().exact(true).distributions(true);
+    for (rows, columns) in [(0..6, 0..9), (2..4, 3..5), (4..99, 8..99), (9..12, 0..2)] {
+        let mut whole = taken.page(rows.clone(), columns.clone(), &options);
+        for c in &mut whole.page {
+            (c.missing, c.plot) = (None, None);
+        }
+        assert_eq!(t.page_at(&positions, rows, columns, &options), whole);
+    }
+    assert!(shown(&t.page_at(&[], 0..5, 0..1, &options), 0).is_empty());
 }

@@ -1,5 +1,7 @@
 /** The documents that r8 gives a page. A reader skips a `kind` that it does not know. */
 
+import type { ArrayPlace } from "./table.ts";
+
 /** A part of a line, and its role in it, such as `column_name`. */
 export type Span = [text: string, role: string];
 /** A line, from 0, and the UTF-16 units before a place there. */
@@ -105,11 +107,36 @@ export type ValuesDocument = {
   message: string | null;
 };
 
+/** A column without its cells. */
+export type SummaryColumn = {
+  name: string;
+  type: string;
+  unit: string | null;
+  description: string | null;
+  /** Whether r8 withholds its cells; stated for a table that a page holds. */
+  is_sensitive?: boolean;
+};
+
 export type ColumnsDocument = {
   kind: "columns";
   count: number;
-  columns: { name: string; type: string; unit: string | null; description: string | null }[];
+  columns: SummaryColumn[];
 };
+
+/** A message that a call gives beside its result. */
+export type Diagnosis = TextDocument & { kind: "message" };
+
+/** The number of a table that a typed function made. */
+export type TableMadeDocument = {
+  kind: "table_made";
+  table: number;
+  rows: number;
+  columns: number;
+  messages: Diagnosis[];
+};
+
+/** Where the cells of columns stand in the bytes beside the document. */
+export type ArraysDocument = { kind: "arrays"; rows: number; columns: ArrayPlace[] };
 
 /** The factors of a table with their levels, without a sensitive column. */
 export type LevelsDocument = {
@@ -133,4 +160,6 @@ export type OutputDocument =
   | ValuesDocument
   | ColumnsDocument
   | LevelsDocument
+  | TableMadeDocument
+  | ArraysDocument
   | LogDocument;

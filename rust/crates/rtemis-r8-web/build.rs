@@ -8,7 +8,8 @@ fn main() {
     let imports = format!("--js-library={}/src/imports.js", env!("CARGO_MANIFEST_DIR"));
     let exported = "-sEXPORTED_FUNCTIONS=_main,_malloc,_free,_r8_run,_r8_page,_r8_release,\
                     _r8_help,_r8_complete,_r8_call_help,_r8_is_complete,_r8_values,_r8_columns,_r8_remove,_r8_levels,\
-                    _r8_describe,_r8_restarted";
+                    _r8_describe,_r8_restarted,_r8_open,_r8_table,_r8_table_columns,_r8_filter,\
+                    _r8_summarize,_r8_arrays";
     for argument in [
         &imports,
         exported,

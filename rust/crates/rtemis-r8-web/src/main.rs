@@ -17,6 +17,10 @@ mod exports {
         /// Gives the page a document. The page keeps it and calls no function of the module
         /// before `r8_web_send()` returns: such a call gets an error message for an answer.
         fn r8_web_send(text: *const u8, length: usize);
+
+        /// Gives the page `length` bytes of the arrays of a call, which stand at `at` among
+        /// the `total` bytes of all, and which the page copies before the function returns.
+        fn r8_web_take(bytes: *const u8, length: usize, at: usize, total: usize);
     }
 
     thread_local! {
@@ -26,6 +30,11 @@ mod exports {
     fn send(document: &str) {
         // SAFETY: the pointer and the length are those of a text that lives through the call.
         unsafe { r8_web_send(document.as_ptr(), document.len()) }
+    }
+
+    fn take(at: usize, bytes: &[u8], total: usize) {
+        // SAFETY: the pointer and the length are those of bytes that live through the call.
+        unsafe { r8_web_take(bytes.as_ptr(), bytes.len(), at, total) }
     }
 
     /// Calls `call` with the host and what takes its documents.
@@ -219,5 +228,70 @@ mod exports {
         // SAFETY: the caller states it.
         let name = unsafe { read(name, length) };
         with(|h, send| send(h.columns(&name, from, count)));
+    }
+    /// Keeps the table of a file, and sends its number.
+    ///
+    /// # Safety
+    ///
+    /// `asked` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_open(asked: *const u8, length: usize) {
+        // SAFETY: the caller states it.
+        let asked = unsafe { read(asked, length) };
+        with(|h, send| send(h.open(&asked)));
+    }
+
+    /// Keeps the table that a name of the session holds, and sends its number.
+    ///
+    /// # Safety
+    ///
+    /// `asked` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_table(asked: *const u8, length: usize) {
+        // SAFETY: the caller states it.
+        let asked = unsafe { read(asked, length) };
+        with(|h, send| send(h.table(&asked)));
+    }
+
+    /// Sends `count` columns from `from` of the table `table`, without a cell.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn r8_table_columns(table: usize, from: usize, count: usize) {
+        with(|h, send| send(h.table_columns(table, from, count)));
+    }
+
+    /// Keeps the rows of the table `table` where a condition is true, and sends their number.
+    ///
+    /// # Safety
+    ///
+    /// `asked` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_filter(asked: *const u8, length: usize, table: usize) {
+        // SAFETY: the caller states it.
+        let asked = unsafe { read(asked, length) };
+        with(|h, send| send(h.filter(&asked, table)));
+    }
+
+    /// Keeps the summary of the table `table`, and sends its number.
+    ///
+    /// # Safety
+    ///
+    /// `asked` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_summarize(asked: *const u8, length: usize, table: usize) {
+        // SAFETY: the caller states it.
+        let asked = unsafe { read(asked, length) };
+        with(|h, send| send(h.summarize(&asked, table)));
+    }
+
+    /// Gives the page the bytes of columns of the table `table`, and sends their places.
+    ///
+    /// # Safety
+    ///
+    /// `asked` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_arrays(asked: *const u8, length: usize, table: usize) {
+        // SAFETY: the caller states it.
+        let asked = unsafe { read(asked, length) };
+        with(|h, send| send(h.arrays(&asked, table, &mut take)));
     }
 }

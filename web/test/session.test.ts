@@ -143,6 +143,60 @@ for (const name of names) {
         assert.deepEqual([got.whole, got.open], [true, false]);
       });
 
+      test("a table is opened, filtered, and summarized by values, and its cells are arrays", async () => {
+        await open(page, served.address, "/worker.js");
+        const got = await page.evaluate(async () => {
+          const { session } = r8;
+          const rows = ["a,1.5,low", "b,,O'Neil", "c,3.25,O'Neil", "d,9,low"];
+          await session.addFile("labs.csv", new Blob([["id,mean crp,site", ...rows].join("\n")]));
+          const labs = await session.open("labs.csv");
+          const crp = { val: ["mean crp"] };
+          const high = await labs.filter({ ">": [crp, 2] });
+          const one = await high.filter({ in: [{ val: ["site"] }, ["O'Neil"]] });
+          const bySite = await high.summarize({ mean: { mean: [crp] } }, { by: ["site"] });
+          const refused = await labs.filter({ ">": [{ val: ["crp"] }, 2] }).then(
+            () => null,
+            (e) => ({ name: e.name, text: e.message, code: e.document.code }),
+          );
+          const [cells, ids] = await labs.arrays(["mean crp", "id"]);
+          await r8.run('labs = read_table("labs.csv")');
+          const named = await session.table("labs");
+          await labs.release();
+          const gone = await labs.columns().catch((e) => e.message);
+          const [means] = await bySite.arrays(["mean"]);
+          return {
+            sizes: [labs, high, one, bySite, named].map((t) => [t.rows, t.columnCount]),
+            told: high.messages.length,
+            page: (await one.page({ first: 0, count: 9 }, { first: 0, count: 1 })).page[0]?.cells,
+            columns: (await high.columns(1, 1))[0],
+            refused,
+            gone,
+            values: cells?.kind === "double" && [...cells.values],
+            valid: cells?.valid && [...cells.valid],
+            offsets: ids?.kind === "character" && [...ids.offsets],
+            means: means?.kind === "double" && [...means.values].sort(),
+          };
+        });
+        assert.deepEqual(got.sizes, [
+          [4, 3],
+          [2, 3],
+          [1, 3],
+          [2, 2],
+          [4, 3],
+        ]);
+        assert.equal(got.told, 1);
+        assert.deepEqual(got.page, ["c"]);
+        assert.deepEqual([got.columns?.name, got.columns?.is_sensitive], ["mean crp", false]);
+        assert.equal(got.refused?.name, "R8Error");
+        assert.match(got.refused?.text ?? "", /`crp`/);
+        assert.match(got.gone as unknown as string, /^r8 no longer holds this table/);
+        assert(got.values);
+        assert.deepEqual([got.values[0], got.values[2], got.values[3]], [1.5, 3.25, 9]);
+        assert.deepEqual(got.valid, [0b1101]);
+        assert.deepEqual(got.offsets, [0, 1, 2, 3, 4]);
+        assert.deepEqual(got.means, [3.25, 9]);
+      });
+
       test("a statement that ends r8 leaves every name, output, and file as it was", async () => {
         await open(page, served.address, "/lost.js");
         const got = await page.evaluate(async () => {

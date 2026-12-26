@@ -3,6 +3,7 @@
 
 mod guard;
 mod levels;
+mod typed;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -16,11 +17,11 @@ use rtemis_r8_shell::document::{
     End, OutputDocument, call_help_json, columns_json, completions_json, help_json,
     is_complete_json, levels_json, log_json, message_json, offset, page_json, values_json,
 };
-use rtemis_r8_shell::{
-    Command, HelpText, Session, Sink, Table, Value, call_fault_text, stopped_text,
-};
+use rtemis_r8_shell::{Command, HelpText, Session, Sink, Value, call_fault_text, stopped_text};
 
 use guard::{Ended, guarded};
+use typed::Held;
+pub use typed::TakeBytes;
 
 /// The rows and the columns of a table that its output shows. The page asks for others.
 const FIRST_PAGE: (usize, usize) = (50, 20);
@@ -60,14 +61,15 @@ fn answered(call: impl FnOnce() -> String) -> String {
     }
 }
 
-/// A session, and the tables of the outputs that the page shows.
+/// A session, and the tables that the page holds: those of outputs, and those of typed
+/// functions.
 #[derive(Default)]
 pub struct Host {
     session: Session,
-    /// Each table under the number of its output. A table shares its columns with the
-    /// session's.
-    tables: BTreeMap<usize, Table>,
-    /// The number of tables that outputs have shown.
+    /// Each table under its number, that of its output for one that an output shows. A table
+    /// shares its columns with the session's.
+    tables: BTreeMap<usize, Held>,
+    /// The number of tables that the page has held.
     shown: usize,
 }
 
@@ -233,7 +235,7 @@ fn options(session: &Session) -> PageOptions {
 struct Page<'a> {
     /// The settings of the pages of its tables.
     options: PageOptions,
-    tables: &'a mut BTreeMap<usize, Table>,
+    tables: &'a mut BTreeMap<usize, Held>,
     shown: &'a mut usize,
     text: &'a str,
     /// The statement that runs, from 0.
@@ -256,7 +258,7 @@ impl Sink for Page<'_> {
         let output = *self.shown;
         let (rows, columns) = FIRST_PAGE;
         let page = &table.page(0..rows, 0..columns, &self.options);
-        self.tables.insert(output, table.clone());
+        self.tables.insert(output, Held::whole(table.clone()));
         self.send(&OutputDocument::Table { output, page });
     }
 

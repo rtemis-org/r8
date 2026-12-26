@@ -4,6 +4,7 @@ use std::sync::Arc;
 use rtemis_r8::access::ColumnFacts;
 use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::table::owned::{FactorColumn, OwnedColumn};
+use rtemis_r8_shell::Table;
 use serde_json::{Value as Json, json};
 
 use super::*;
@@ -578,3 +579,5 @@ fn the_levels_of_a_sensitive_column_are_left_out() {
     let given = host.levels("t");
     assert!(given.contains("shown") && !given.contains("zq7"), "{given}");
 }
+
+mod typed;

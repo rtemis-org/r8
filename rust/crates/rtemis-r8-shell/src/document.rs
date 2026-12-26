@@ -22,6 +22,8 @@ use crate::{
     message_text,
 };
 
+pub mod typed;
+
 /// One output of a statement, or the end of one.
 #[derive(Debug)]
 #[non_exhaustive]
@@ -256,16 +258,17 @@ pub fn columns(session: &Session, name: &str, from: usize, count: usize) -> Json
         Some(Value::Table(t)) => (t.columns().len(), column_summaries(t, from, count)),
         _ => (0, Vec::new()),
     };
-    let column = |c: &ColumnSummary| {
-        json!({
-            "name": c.name,
-            "type": c.ty,
-            "unit": c.unit,
-            "description": c.description,
-        })
-    };
-    let columns: Json = columns.iter().map(column).collect();
+    let columns: Json = columns.iter().map(column_members).collect();
     json!({"count": all, "columns": columns})
+}
+
+fn column_members(c: &ColumnSummary) -> Json {
+    json!({
+        "name": c.name,
+        "type": c.ty,
+        "unit": c.unit,
+        "description": c.description,
+    })
 }
 
 fn table(page: &TablePage) -> Json {
