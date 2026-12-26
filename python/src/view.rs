@@ -16,6 +16,7 @@ use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::{Problem, ValueForm, ValueKind};
 use rtemis_r8::rules::{Shown, TypeLookup};
+use rtemis_r8::value::Cell;
 
 use crate::capture::{Array, Cells, Node, Zone};
 
@@ -74,6 +75,10 @@ fn kind(n: &Node) -> Shown {
             }
         }
         Node::Surrogate => "a `str` that holds a lone surrogate".into(),
+        Node::Held(Cell::Value(x)) => {
+            return Shown::Class(x.value_type().name().name.to_string());
+        }
+        Node::Held(_) => return Shown::Class("Vec".into()),
         Node::Other(class) => return Shown::Class(class.clone()),
     })
 }
@@ -165,7 +170,7 @@ impl<'a> JsonNode<'a> for Ref<'a> {
             Node::Bytes(_) => "bytes",
             Node::List(_) | Node::Array(_) => "an array",
             Node::Dict(_) => "an object",
-            Node::Surrogate | Node::Other(_) => "an object of another class",
+            Node::Surrogate | Node::Held(_) | Node::Other(_) => "an object of another class",
         })
     }
     fn f64_slice(self) -> Option<&'a [f64]> {
@@ -190,6 +195,28 @@ impl<'a> PyView<'a> {
         PyView(JsonOf::of(Ref::Node(n)))
     }
 
+    /// The value of the core that the node holds.
+    pub fn held(self) -> Option<&'a Cell> {
+        match self.at() {
+            Some(Ref::Node(Node::Held(x))) => Some(x),
+            _ => None,
+        }
+    }
+
+    /// The storage of an array, and of an `int` or a `float`, or a list of them, by
+    /// the rule of a call that makes a value: doubles where one is a `float`, and
+    /// otherwise none.
+    pub fn storage_of_objects(self) -> Option<Storage> {
+        let is_float = |n: &Node| matches!(n, Node::Float(_));
+        let any = match self.at()? {
+            Ref::Node(Node::Array(_)) => return self.storage(),
+            Ref::Node(Node::List(v)) => v.iter().any(is_float),
+            Ref::Node(n) => is_float(n),
+            Ref::Cell(..) => return None,
+        };
+        any.then_some(Storage::Doubles)
+    }
+
     /// The node that the handle names; `None` for an omitted member and for a
     /// row.
     fn at(self) -> Option<Ref<'a>> {
@@ -211,6 +238,16 @@ impl<'a> PyView<'a> {
     /// Python's words.
     fn mismatch(self, want: ValueKind) -> Form {
         Form::mismatch_shown(want, Some(ValueForm::Python), self.read(kind))
+    }
+
+    /// `type_mismatch`: the object is no value of the class `name`.
+    pub fn not_value_of(self, name: &QualifiedName) -> Form {
+        let value = Problem::ValueOf {
+            of: name.clone(),
+            form: None,
+            relation: None,
+        };
+        Form::type_mismatch(value, Some(self.read(kind)))
     }
 
     /// Refuses an array whose cells are of another kind than `element`, or

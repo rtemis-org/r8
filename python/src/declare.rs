@@ -11,33 +11,34 @@ use std::sync::OnceLock;
 
 use pyo3::PyClass;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyEllipsis, PyList, PyTuple};
+use pyo3::types::{PyDict, PyEllipsis, PyList, PyString, PyTuple};
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::call::{CallExpr, call, expression, type_text};
 use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::diagnostic::messages::build::refusal as build_refusal;
 use rtemis_r8::diagnostic::messages::class_statement::{
-    AnnotationUndefined, ClassNamespaceMissing, ClassRules, FieldAnnotation,
+    AnnotationUndefined, ClassNamespaceMissing, ClassOutdated, ClassRules, FieldAnnotation,
     FieldAnnotationMissing, FieldTypeMissing, Unbuilt, rule_text, unbuilt as unbuilt_part,
 };
-use rtemis_r8::identity::{Digest, declaration_hash, rule_digest};
+use rtemis_r8::identity::{Digest, rule_digest};
 use rtemis_r8::ir::build::{self, BuildError, FieldDefault, FieldSpec, StructSpec};
 use rtemis_r8::ir::{self, RuleDef, TypeDef};
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::problem::{Annotation, PythonSyntax, annotation};
 use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::{ExprPlace, SessionValue, SessionValues, parse};
-
 use rtemis_r8::validate::ValueError;
+use rtemis_r8::value::{Cell, ValueType};
 
-use crate::capture::{Node, Refused, capture};
+use crate::capture::{Node, Refused, capture_held};
+use crate::given::Arg;
 use crate::types::{Given, arguments_of, declared_type, declined, received_of};
 use crate::unbuilt;
-use crate::view::PyView;
+use crate::value::object;
 
 /// The registry of the process, whose first declarations are those of the
 /// namespace `R8`.
-fn registry() -> &'static Registry {
+pub(crate) fn registry() -> &'static Registry {
     static REGISTRY: OnceLock<Registry> = OnceLock::new();
     REGISTRY.get_or_init(|| Registry::with_host(Name::new("python").expect("name")))
 }
@@ -53,7 +54,7 @@ fn declined_message(py: Python<'_>, m: &dyn Message) -> PyErr {
 }
 
 /// `part -> NotImplementedError`: the refusal of a part that is not built.
-fn unbuilt_error(py: Python<'_>, part: Unbuilt<'_>) -> PyErr {
+pub(crate) fn unbuilt_error(py: Python<'_>, part: Unbuilt<'_>) -> PyErr {
     let d = unbuilt_part(part, &PythonSyntax);
     unbuilt(py, &d.code, d.render(&PythonSyntax))
 }
@@ -89,7 +90,7 @@ impl Rule {
 
 /// The result of `==` with `other`: `same` of an object of the class `T`, and
 /// `NotImplemented` for another object.
-fn equality<T: PyClass>(
+pub(crate) fn equality<T: PyClass>(
     other: &Bound<'_, PyAny>,
     same: impl FnOnce(&Bound<'_, T>) -> bool,
 ) -> PyResult<Py<PyAny>> {
@@ -188,12 +189,15 @@ pub fn field(py: Python<'_>, arguments: &Bound<'_, PyDict>) -> PyResult<Field> {
     })
 }
 
-/// The declaration of a class: its qualified name, and the hash of what it declares
-/// with every type that it reaches. Two declarations are equal where both are.
+/// The declaration of a class: its qualified name, the type of its values, and the
+/// attribute that reads each field. Two declarations are equal where the names and the
+/// hashes of what they declare are, with every type that they reach.
 #[pyclass(frozen, module = "rtemis.r8._core")]
 pub struct Declaration {
     pub(crate) name: QualifiedName,
-    hash: Digest,
+    pub(crate) ty: ValueType,
+    /// The attribute of each field in order, `lambda_` for the field `lambda`.
+    pub(crate) attributes: Box<[Py<PyString>]>,
 }
 
 #[pymethods]
@@ -204,15 +208,34 @@ impl Declaration {
         self.name.to_string()
     }
 
+    /// The attribute of each field with the value that a call without it gives, and
+    /// `...` for a required field.
+    #[getter]
+    fn defaults<'py>(
+        &self,
+        py: Python<'py>,
+    ) -> PyResult<Vec<(Bound<'py, PyString>, Bound<'py, PyAny>)>> {
+        let docs = registry().snapshot();
+        let fields = self.ty.fields(0).iter().zip(&self.attributes).enumerate();
+        let pair = |(i, (f, a)): (usize, (&ir::FieldDef, &Py<PyString>))| {
+            let x = match self.ty.default_of(0, i, &docs) {
+                Some(x) => object(py, &x)?,
+                None if matches!(f.ty, ir::FieldType::Option { .. }) => object(py, &Cell::Absent)?,
+                None => PyEllipsis::get(py).to_owned().into_any(),
+            };
+            Ok((a.bind(py).clone(), x))
+        };
+        fields.map(pair).collect()
+    }
+
     fn __eq__(&self, other: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         equality(other, |o: &Bound<'_, Declaration>| {
-            let o = o.get();
-            self.name == o.name && self.hash == o.hash
+            self.ty.is_same(&o.get().ty)
         })
     }
 
     fn __hash__(&self) -> u64 {
-        first_bytes(&self.hash)
+        first_bytes(&self.ty.hash())
     }
 }
 
@@ -231,6 +254,9 @@ pub struct Stated<'py> {
     /// The field's name, `lambda` for `lambda_`.
     #[pyo3(item)]
     name: String,
+    /// The attribute, `lambda_`.
+    #[pyo3(item)]
+    attribute: Py<PyString>,
     /// The annotation, `None` for a field without one.
     #[pyo3(item)]
     annotation: Option<Tree>,
@@ -334,7 +360,7 @@ fn default_of(x: &Bound<'_, PyAny>) -> PyResult<Result<Option<Node>, ValueError>
     if x.is_none() {
         return Ok(Ok(None));
     }
-    match capture(x) {
+    match capture_held(x) {
         Ok(n) => Ok(Ok(Some(n))),
         Err(Refused::Python(e)) => Err(e),
         Err(Refused::Form(f, path)) => Ok(Err(ValueError::of_form(f, path))),
@@ -401,7 +427,7 @@ pub fn declare_struct(
         name: name.clone(),
         ty: ty.clone(),
         default: default.as_ref().map(|d| match d {
-            Ok(Some(node)) => FieldDefault::Value(PyView::new(node)),
+            Ok(Some(node)) => FieldDefault::Value(Arg::new(node)),
             Ok(None) => FieldDefault::Null,
             Err(e) => FieldDefault::Unread(Box::new(e.clone())),
         }),
@@ -425,19 +451,35 @@ pub fn declare_struct(
     if let Some(d) = out.refusal(&PythonSyntax) {
         return Err(declined_record(py, &d));
     }
-    let hash = declaration_hash(&name, &*registry().snapshot());
-    Ok(Declaration { name, hash })
+    let ty = registry().snapshot().value_type(&name).expect("declared");
+    let attributes = fields.iter().map(|f| f.attribute.clone_ref(py));
+    Ok(Declaration {
+        name,
+        ty,
+        attributes: attributes.collect(),
+    })
+}
+
+/// The qualified name of the declared class `declaration`, which an annotation holds.
+/// Raises `DeclarationError` for a class whose name a later statement declares with
+/// other fields: a field names its type, so it would hold values of the later class.
+#[pyfunction]
+pub fn annotated_class(py: Python<'_>, declaration: &Bound<'_, Declaration>) -> PyResult<String> {
+    let d = declaration.get();
+    let last = registry().snapshot().value_type(&d.name);
+    match last.is_some_and(|t| t.is_same(&d.ty)) {
+        true => Ok(d.name.to_string()),
+        false => Err(declined_message(
+            py,
+            &ClassOutdated {
+                name: d.name.to_string(),
+            },
+        )),
+    }
 }
 
 /// Refuses the class `name`, a subclass of the declared struct `parent`.
 #[pyfunction]
 pub fn refuse_subclass(py: Python<'_>, name: &str, parent: &str) -> PyResult<()> {
     Err(unbuilt_error(py, Unbuilt::Subclass { name, parent }))
-}
-
-/// The value of the class `name` with the members `members`.
-#[pyfunction]
-pub fn struct_value(py: Python<'_>, name: &str, members: &Bound<'_, PyDict>) -> PyResult<()> {
-    let _ = members;
-    Err(unbuilt_error(py, Unbuilt::Value { name }))
 }

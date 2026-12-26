@@ -34,7 +34,7 @@ use rtemis_r8::table::reshape::{Aggregate, Columns, Group, Pivot, RowOrder, Unpi
 use rtemis_r8::validate::{Options, RuleCache, check_argument_access};
 
 use crate::capture::{Node, Zone};
-use crate::table::{Column, Table};
+use crate::table::{Column, Items, Table};
 use crate::view::PyView;
 use crate::{argument, captured, recorded, refusal, refused, word};
 
@@ -290,7 +290,7 @@ impl Table {
     fn column(&self, py: Python<'_>, name: &str) -> PyResult<Column> {
         let names = self.cells.names();
         if let Some(i) = names.find(name).first() {
-            return Ok(Column(self.cells.columns()[i].clone()));
+            return Ok(Column(Items::Column(self.cells.columns()[i].clone())));
         }
         let fault = IndexFault::Unknown {
             name: name.to_string(),
@@ -429,8 +429,9 @@ impl Table {
                 .columns
                 .iter()
                 .find(|c| c.name.as_str() == name);
-            let value = if let Ok(c) = value.cast::<Column>() {
-                Given::Cells(c.get().0.clone())
+            let shared = value.cast::<Column>().ok().map(|c| &c.get().0);
+            let value = if let Some(Items::Column(x)) = shared {
+                Given::Cells(x.clone())
             } else if value.is_instance_of::<PyDict>() {
                 Given::Expr(expression(value, Some(name))?)
             } else {

@@ -72,10 +72,9 @@ def test_the_positions_of_a_column_are_those_of_a_list() -> None:
         assert list(column[s]) == cells[s]
     assert list(column[1:][1:]) == [3]
     for i in [3, -4]:
-        with pytest.raises(IndexError, match="3 rows"):
+        with pytest.raises(IndexError, match="3 items"):
             column[i]
-    with pytest.raises(NotImplementedError):
-        column[::2]
+    assert list(column[::2]) == [1, 3]
     for index in [[0], "id", 1.0, np.array([True, False, True])]:
         with pytest.raises(TypeError):
             column[index]  # ty: ignore[invalid-argument-type]

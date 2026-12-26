@@ -1,8 +1,9 @@
 """The functions of `_types.py` as a type checker reads them: the call of a type is a
 value of the field that it declares, so that `n: int = r8.type_integer()` and
-`r8.type_vec(r8.type_double())` at `r8.Vec[float]` are accepted. mypy and pyright
-report an annotation that differs from its type; ty leaves it to the class statement,
-which refuses it. A type whose values have no Python type yet is `Any`.
+`r8.type_vec(r8.type_double())` at `r8.Vec[float]` are accepted, and a declared class
+stands for its values. mypy and pyright report an annotation that differs from its type;
+ty leaves it to the class statement, which refuses it. A type whose values have no Python
+type yet is `Any`.
 """
 
 from collections.abc import Buffer, Sequence
@@ -48,6 +49,15 @@ def type_civil_datetime() -> datetime: ...
 def type_factor(levels: Strings, *, ordered: bool = False) -> Any: ...
 def type_factor_open(*, ordered: bool = False) -> Any: ...
 def type_semi_structured() -> Any: ...
+@overload
+def type_vec[T](
+    type: type[T],
+    *,
+    min_length: int | None = None,
+    max_length: int | None = None,
+    unique: bool = False,
+) -> Vec[T]: ...
+@overload
 def type_vec[T](
     type: T,
     *,
@@ -67,7 +77,19 @@ def type_sparse_matrix(
     nrow: int | None = None,
     ncol: int | None = None,
 ) -> Any: ...
+@overload
+def optional[T](type: type[T]) -> T | None: ...
+@overload
 def optional[T](type: T) -> T | None: ...
+@overload
+def field[T](
+    type: type[T],
+    *,
+    default: Any = ...,
+    description: str = "",
+    unit: str | None = None,
+    sensitive: bool = False,
+) -> T: ...
 @overload
 def field[T](
     type: T,

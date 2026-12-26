@@ -35,10 +35,12 @@ use rtemis_r8::validate::{Change, Checked, Options, RuleCache, ValueError, check
 
 mod capture;
 mod declare;
+mod given;
 mod objects;
 mod operations;
 mod table;
 mod types;
+mod value;
 mod view;
 
 use capture::{Node, Refused, capture};
@@ -132,11 +134,6 @@ fn buffer_refusal(why: String) -> PyErr {
 /// does not build, in the core's words.
 fn unbuilt(py: Python<'_>, code: &str, message: String) -> PyErr {
     coded(py, PyNotImplementedError::new_err(message), code)
-}
-
-/// The refusal of a slice whose step is not 1.
-fn step_refusal() -> PyErr {
-    PyNotImplementedError::new_err("step")
 }
 
 /// Refuses `value`, the argument `name` of a call, unless it is a value of the
@@ -559,8 +556,9 @@ mod _core {
     #[pymodule_export]
     use super::{
         Column, Declarations, R8Error, Table, check_declarations, declare::Declaration,
-        declare::Field, declare::Rule, declare::declare_struct, declare::field,
-        declare::refuse_subclass, declare::rule, declare::struct_value, ir_same, math_library,
-        read_r8d, types::FieldType, types::field_type,
+        declare::Field, declare::Rule, declare::annotated_class, declare::declare_struct,
+        declare::field, declare::refuse_subclass, declare::rule, ir_same, math_library, read_r8d,
+        types::FieldType, types::field_type, value::Member, value::Value, value::hold_class,
+        value::members,
     };
 }

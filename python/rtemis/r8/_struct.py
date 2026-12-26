@@ -6,6 +6,7 @@ and declares it.
 """
 
 import datetime
+import inspect
 import keyword
 import sys
 from collections.abc import Sequence
@@ -14,7 +15,6 @@ from typing import (
     Any,
     ClassVar,
     ForwardRef,
-    Self,
     TypeAliasType,
     Union,
     dataclass_transform,
@@ -88,7 +88,7 @@ def _tree(annotation: Any, module: str) -> tuple[str, Any]:
     if not isinstance(a, type) or origin is not None:
         return "class", repr(a)
     if isinstance(a, StructMeta) and a is not Struct:
-        return "class", a.__r8_declaration__.name
+        return "class", _core.annotated_class(a.__r8_declaration__)
     if a.__module__ == "builtins":
         return "class", a.__name__
     return "class", _NAMES.get(a, a.__module__ + "." + a.__qualname__)
@@ -145,10 +145,17 @@ def _fields(namespace: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _field(name: str, value: Any) -> dict[str, Any]:
+    attribute = name
     # A field named by a keyword of Python is written with an underscore after it.
     if name.endswith("_") and keyword.iskeyword(name[:-1]):
         name = name[:-1]
-    return {"name": name, "value": value, "annotation": None, "named": None}
+    return {
+        "name": name,
+        "attribute": attribute,
+        "value": value,
+        "annotation": None,
+        "named": None,
+    }
 
 
 def _package(module: str) -> tuple[str | None, str]:
@@ -209,7 +216,9 @@ class StructMeta(type):
         rules: Rule | Sequence[Rule] = (),
         version: int = 1,
     ) -> "StructMeta":
-        if not bases:
+        body = dict(body)
+        body.setdefault("__slots__", ())
+        if _core.Value in bases:
             return super().__new__(meta, name, bases, body)
         for base in bases:
             if isinstance(base, StructMeta) and base is not Struct:
@@ -217,12 +226,32 @@ class StructMeta(type):
         header = {"description": description, "rules": rules, "version": version}
         if namespace is not None:
             header["namespace"] = namespace
-        body = dict(body)
+        fields = _fields(body)
         declaration = _core.declare_struct(
-            name, header, _fields(body), *_package(body["__module__"])
+            name, header, fields, *_package(body["__module__"])
         )
         body["__r8_declaration__"] = declaration
-        return super().__new__(meta, name, bases, body)
+        body.update(_core.members(declaration))
+        made = super().__new__(meta, name, bases, body)
+        _core.hold_class(made)
+        return made
+
+    @property
+    def __signature__(cls) -> inspect.Signature:
+        """The fields as keyword arguments, which `help()` and an editor show."""
+        own = cls.__dict__.get("__r8_declaration__")
+        types = inspect.get_annotations(cls)
+        required = inspect.Parameter.empty
+        parts = [
+            inspect.Parameter(
+                name,
+                inspect.Parameter.KEYWORD_ONLY,
+                default=required if default is ... else default,
+                annotation=types.get(name, required),
+            )
+            for name, default in ([] if own is None else own.defaults)
+        ]
+        return inspect.Signature(parts)
 
     # A class statement that runs again, as a cell of a notebook does, makes another
     # class. Values of the earlier one are values of it where both declare the same.
@@ -236,7 +265,7 @@ class StructMeta(type):
         return own is not None and own == getattr(subclass, "__r8_declaration__", None)
 
 
-class Struct(metaclass=StructMeta):
+class Struct(_core.Value, metaclass=StructMeta):
     """The base of a declared struct.
 
     A class of it declares a type, each field an annotation and the call of its R8
@@ -251,11 +280,19 @@ class Struct(metaclass=StructMeta):
     module, and a script or a notebook states it. A field of a declared class is the
     annotation alone, `kernel: Kernel`. A field named by a keyword of Python takes an
     underscore, `lambda_`, and is `lambda` in the declaration.
+
+    A call of the class makes a value, which is checked whole and never changes::
+
+        gbm = GBM(learning_rate=0.1)
+        slower = copy.replace(gbm, learning_rate=0.05)
+
+    A call that gives a value outside the declaration raises `ValidationError`, which
+    names each problem.
     """
 
-    def __new__(cls, **members: Any) -> Self:
-        return _core.struct_value(cls.__name__, members)
 
+# `isinstance(x, Sequence)` holds, and a match statement takes `[first, *rest]`.
+Sequence.register(Vec)
 
 # A traceback and `help()` name each object by the module that exports it.
 Struct.__module__ = rule.__module__ = "rtemis.r8"
