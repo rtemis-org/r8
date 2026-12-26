@@ -1,0 +1,261 @@
+//! What a chart refuses, and what it says of the points that it leaves out.
+
+use super::{ChartKind, MOST_GROUPS, MOST_POINTS};
+use crate::diagnostic::{
+    Diagnostic, MISSING_VALUES, Object, PairKind, Received, Refusal, Severity, Suggestion,
+};
+use crate::message::{group_digits, pluralize};
+use crate::metadata::ColumnKind;
+use crate::problem::{Syntax, and_list, listed_names, or_list};
+
+/// The refusal of a call that draws a chart.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ChartRefusal {
+    pub kind: ChartKind,
+    /// The parameter whose argument is refused.
+    pub argument: &'static str,
+    pub why: Why,
+}
+
+/// Why a chart refuses an argument.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Why {
+    /// The column named is sensitive.
+    Sensitive { column: String },
+    /// The column named is of another kind than the argument takes.
+    Kind {
+        column: String,
+        held: ColumnKind,
+        /// Whether the argument takes dates and date-times as well as numbers.
+        takes_times: bool,
+    },
+    /// The column named holds a number below zero.
+    Negative { column: String },
+    /// The column named has more distinct values than a chart has groups.
+    Groups { column: String, is_number: bool },
+    /// Another argument that the call gives excludes this one.
+    Excluded { by: Excluded },
+    /// The limits of an axis are not two values of the axis, the lower first.
+    Limits {
+        /// The argument, as the core writes it.
+        given: String,
+        is_time: bool,
+    },
+    /// The chart has more points than a page draws.
+    Points {
+        points: u64,
+        /// Whether each row is one point.
+        of_rows: bool,
+    },
+    /// No row has a value in each column.
+    NoPoints { rows: u64, columns: Vec<String> },
+}
+
+/// What excludes an argument.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Excluded {
+    /// `group`, which sets the color of a point too.
+    Group,
+    /// Several columns of `y`, whose points the color tells apart.
+    SeveralY,
+    /// A horizontal axis of dates or date-times, whose unit is another than that of `y`.
+    Times,
+}
+
+impl Why {
+    /// What the argument must be, and what was given.
+    fn parts(&self, s: &dyn Syntax) -> (String, String) {
+        match self {
+            Why::Sensitive { column } => (
+                "a column that is not sensitive".to_string(),
+                format!("{}, which the table marks as sensitive", s.name(column)),
+            ),
+            Why::Kind {
+                column,
+                held,
+                takes_times,
+            } => (
+                match takes_times {
+                    true => "a column of numbers, dates, or date-times",
+                    false => "a column of numbers",
+                }
+                .to_string(),
+                format!("{}, {} column", s.name(column), held.noun()),
+            ),
+            Why::Negative { column } => (
+                "a column of numbers from 0 up".to_string(),
+                format!("{}, which holds a negative number", s.name(column)),
+            ),
+            Why::Groups { column, .. } => (
+                format!("a column of at most {MOST_GROUPS} distinct values"),
+                format!("{}, which has more", s.name(column)),
+            ),
+            Why::Excluded { by } => (
+                match by {
+                    Excluded::Group => "left out where `group` is given",
+                    Excluded::SeveralY => "left out where `y` names several columns",
+                    Excluded::Times => "left out where `x` holds dates or date-times",
+                }
+                .to_string(),
+                "given".to_string(),
+            ),
+            Why::Limits { given, is_time } => (
+                match is_time {
+                    true => "a list of two dates in quotes, the earlier first",
+                    false => "a list of two numbers, the lower first",
+                }
+                .to_string(),
+                given.clone(),
+            ),
+            Why::Points { points, of_rows } => {
+                let what = if *of_rows { "rows" } else { "points" };
+                (
+                    format!("a table of at most {} {what}", group_digits(MOST_POINTS)),
+                    format!("of {}", group_digits(*points)),
+                )
+            }
+            Why::NoPoints { rows, columns } => (
+                match &listed_names(columns, s)[..] {
+                    [one] => {
+                        format!("a table with a row in which {one} is neither missing nor infinite")
+                    }
+                    some => format!(
+                        "a table with a row in which {} are neither missing nor infinite",
+                        and_list(some)
+                    ),
+                },
+                match rows {
+                    0 => "a table without rows".to_string(),
+                    n => format!("{} without one", pluralize(*n, "row", "rows")),
+                },
+            ),
+        }
+    }
+}
+
+impl Refusal for ChartRefusal {
+    fn code(&self) -> String {
+        match self.why {
+            Why::Sensitive { .. } => "chart_column_sensitive",
+            Why::Kind { .. } => "chart_column_type",
+            Why::Negative { .. } | Why::Limits { .. } => "chart_option",
+            Why::Groups { .. } => "chart_groups",
+            Why::Excluded { .. } => "chart_arguments",
+            Why::Points { .. } => "chart_points",
+            Why::NoPoints { .. } => "chart_no_points",
+        }
+        .to_string()
+    }
+
+    fn kind(&self) -> PairKind {
+        PairKind::Argument
+    }
+
+    fn headline(&self, s: &dyn Syntax) -> String {
+        let (expected, given) = self.why.parts(s);
+        let name = s.name(self.argument);
+        match self.why {
+            Why::Excluded { .. } => format!("{name} must be {expected}."),
+            Why::Points { points, of_rows } => format!(
+                "{name} must have at most {} {} to draw, not {}.",
+                group_digits(MOST_POINTS),
+                if of_rows { "rows" } else { "points" },
+                group_digits(points)
+            ),
+            Why::NoPoints { rows, .. } => format!(
+                "{name} must be {expected}, and {}.",
+                match rows {
+                    0 => "it has no rows",
+                    _ => "it has no such row",
+                }
+            ),
+            _ => format!("{name} must be {expected}, not {given}."),
+        }
+    }
+
+    fn expected(&self, s: &dyn Syntax) -> String {
+        self.why.parts(s).0
+    }
+
+    fn received(&self, s: &dyn Syntax) -> Received {
+        Received {
+            text: Some(self.why.parts(s).1),
+            ..Received::of(Object::Other)
+        }
+    }
+
+    fn suggestions(&self, _: &dyn Syntax) -> Vec<Suggestion> {
+        let words = match &self.why {
+            Why::Sensitive { .. } => "name another column, since a chart shows each value",
+            Why::Kind { .. } if self.argument == "color" => {
+                "write `group` in place of `color` for a column that is not of numbers"
+            }
+            Why::Kind { .. } | Why::Negative { .. } => return Vec::new(),
+            Why::Groups {
+                is_number: true, ..
+            } => "write `color` in place of `group` for a column of many numbers",
+            Why::Groups { .. } => "keep the rows of fewer groups with `filter()` before the chart",
+            Why::Excluded { by } => match by {
+                Excluded::Group => "leave out `color` or `group`, since both color the points",
+                Excluded::SeveralY => {
+                    "leave out `color`, or name one column in `y`, since the color of a point tells the columns apart"
+                }
+                Excluded::Times => "leave out `equal_axes`",
+            },
+            Why::Limits { is_time: true, .. } => {
+                "write the limits as in `[\"2026-01-01\", \"2026-12-31\"]`"
+            }
+            Why::Limits { .. } => "write the limits as in `[0, 100]`",
+            Why::Points { .. } => "keep fewer rows with `filter()` before the chart",
+            Why::NoPoints { rows: 0, .. } => return Vec::new(),
+            Why::NoPoints { .. } => "name columns that have their values in the same rows",
+        };
+        vec![Suggestion::words(words)]
+    }
+
+    fn function(&self) -> Option<String> {
+        Some(self.kind.qualified().to_string())
+    }
+
+    fn argument(&self) -> Option<&str> {
+        Some(self.argument)
+    }
+}
+
+/// The points that a chart leaves out.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct PointsMissing {
+    pub kind: ChartKind,
+    pub left_out: u64,
+    /// The points of the chart with those left out.
+    pub of: u64,
+    /// The columns in which a value is missing.
+    pub columns: Vec<String>,
+    /// Whether an infinite value leaves one of them out.
+    pub is_infinite: bool,
+}
+
+impl PointsMissing {
+    /// The message, for information.
+    pub fn record(&self, s: &dyn Syntax) -> Diagnostic {
+        let headline = format!(
+            "The chart leaves out {} of {}, whose value of {} is {}.",
+            group_digits(self.left_out),
+            pluralize(self.of, "point", "points"),
+            or_list(&listed_names(&self.columns, s)),
+            match self.is_infinite {
+                true => "missing or infinite",
+                false => "missing",
+            }
+        );
+        Diagnostic {
+            function: Some(self.kind.qualified().to_string()),
+            ..Diagnostic::new(
+                "chart_points_missing",
+                MISSING_VALUES,
+                Severity::Info,
+                headline,
+            )
+        }
+    }
+}

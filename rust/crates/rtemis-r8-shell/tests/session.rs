@@ -392,15 +392,15 @@ fn an_unknown_function_names_those_that_the_shell_has() {
         ),
         (
             "labs = 0\nlabs |> dropna()",
-            "write one of `distribution`, `drop`, `filter`,",
+            "write one of `distribution`, `draw_scatter`, `drop`, `filter`,",
         ),
         (
             "frame(1)",
-            "write one of `distribution`, `drop`, `filter`, `inspect`, `join`,",
+            "write one of `distribution`, `draw_scatter`, `drop`, `filter`, `inspect`, `join`,",
         ),
         (
             "stats::scaled(1)",
-            "write one of `distribution`, `drop`, `filter`, `inspect`, `join`,",
+            "write one of `distribution`, `draw_scatter`, `drop`, `filter`, `inspect`, `join`,",
         ),
     ] {
         let ran = run(&mut Session::new(), text).1;
@@ -466,10 +466,11 @@ fn a_text_is_read_whole_before_it_runs() {
 fn each_code_of_the_shell_is_reached() {
     for e in SHELL_ENTRIES {
         let reached = REFUSED.iter().any(|(_, code, ..)| *code == e.code);
-        // The tests of the warnings are beside them.
+        // The tests of the warnings, and those of what a chart refuses, are beside them.
+        let is_of_chart = e.code.starts_with("chart_");
         let is_warning = e.severity == Severity::Warning;
         assert!(
-            reached || is_warning || e.code == "value_bound",
+            reached || is_warning || is_of_chart || e.code == "value_bound",
             "{}",
             e.code
         );

@@ -5,7 +5,9 @@ use rtemis_r8::ir::{FieldType, Literal, Logic, ParamDef};
 use rtemis_r8::name::{QualifiedName, nearest, sharing_word};
 use rtemis_r8::problem::series;
 
-use crate::call::{FUNCTIONS, Takes, is_required};
+use rtemis_r8::chart::ChartKind;
+
+use crate::call::{DATA, FUNCTIONS, Takes, is_required};
 use crate::files;
 use crate::habits::{Habit, habit};
 use crate::highlight::{Highlight, highlight_tokens};
@@ -62,7 +64,7 @@ impl About {
 }
 
 /// The functions, in the order in which a session uses them.
-const HELP: [About; 15] = [
+const HELP: [About; 16] = [
     about(
         "read_table",
         "reads a CSV, TSV, or Parquet file",
@@ -210,6 +212,19 @@ const HELP: [About; 15] = [
         &["distribution(labs, \"site\")"],
     ),
     about(
+        ChartKind::Scatter.function(),
+        "draws a point for each row, at the values of two columns",
+        [
+            "draw_scatter(age, crp, data = labs)",
+            "labs |> draw_scatter(age, crp)",
+        ],
+        "A chart, which VS Code shows beside the script. A row without a value in one of its columns is left out, with a message.",
+    )
+    .more(
+        "A color for each value of a column:",
+        &["labs |> draw_scatter(age, crp, group = site)"],
+    ),
+    about(
         "type_of",
         "gives the type of a value in one line",
         ["type_of(labs)", "labs |> type_of()"],
@@ -235,6 +250,9 @@ pub(crate) fn first_example(function: &str) -> Option<&'static str> {
 /// `None` for a function that takes no table.
 pub(crate) fn example(function: &str) -> Option<String> {
     let about = HELP.iter().find(|a| a.name == function)?;
+    if let Some(call) = about.examples[0].strip_suffix(", data = labs)") {
+        return Some(format!("labs |> {call})"));
+    }
     let arguments = about.examples[0].strip_prefix(&format!("{function}(labs"))?;
     let arguments = arguments.strip_prefix(", ").unwrap_or(arguments);
     Some(format!("labs |> {function}({arguments}"))
@@ -298,9 +316,9 @@ impl Session {
             .enumerate()
             .filter(|(_, p)| is_read(function, p));
         let mut arguments: Vec<_> = read
-            .map(|(i, p)| argument_help(function, p, i >= first))
+            .map(|(i, p)| argument_help(function, p, i >= first || p.name() == DATA))
             .collect();
-        arguments.sort_by_key(|a| a.name == "verbosity");
+        arguments.sort_by_key(|a| (a.name == "verbosity", a.is_by_name_alone));
         Some(FunctionHelp {
             function: about.name,
             about: about.does,
@@ -591,7 +609,7 @@ pub(crate) fn argument_help(function: &str, p: &ParamDef, is_by_name_alone: bool
         _ if (function, p.name()) == ("read_table", "descriptor") => {
             "`true`, `false`, or the path of a file, in double quotes".to_string()
         }
-        (Takes::Table, _) if p.name() == "x" => "a table, which `|>` can give".to_string(),
+        (Takes::Table, _) if matches!(p.name(), "x" | DATA) => "a table, which `|>` can give".to_string(),
         (Takes::Table, _) => "a table".to_string(),
         (Takes::Strings { columns: true }, None) => {
             "a name of a column, an `each()` such as `each(base_type = \"double\")`, or a list of them".to_string()
@@ -605,6 +623,7 @@ pub(crate) fn argument_help(function: &str, p: &ParamDef, is_by_name_alone: bool
             let values = values.map(|v| format!("`{}`", SYNTAX.string(v)));
             series(&values.collect::<Vec<_>>(), "or")
         }
+        (_, Some(FieldType::Double(_))) => "a number".to_string(),
         (_, Some(FieldType::Integer(t))) => match t.min {
             Some(min) => format!("a whole number, {min} or more"),
             None => "a whole number".to_string(),
@@ -671,7 +690,7 @@ fn first_lower(text: &str) -> String {
 fn meaning(function: &str, name: &str) -> Option<&'static str> {
     Some(match (function, name) {
         ("inspect" | "type_of", "x") => "the value to look at",
-        (_, "x") => "the table to work on",
+        (f, "x") if ChartKind::of_function(f).is_none() => "the table to work on",
         ("read" | "read_table", "file") => "the file to read",
         (_, "file") => "the file to write",
         ("filter", "rule") => "the rows to keep",
@@ -886,6 +905,7 @@ pub(crate) fn examples() -> Vec<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::call::first_position;
 
     #[test]
     fn each_function_has_help_within_a_screen() {
@@ -895,13 +915,14 @@ mod tests {
         let session = Session::new();
         for topic in FUNCTIONS.iter().chain(&[""]) {
             let text = session.help(topic).expect("a help").to_string();
-            // `set()` takes nine arguments, `join()` ten, and `read_table()` fourteen; the overview
-            // lists every function and command.
+            // `set()` takes nine arguments, `join()` ten, `read_table()` fourteen, and
+            // `draw_scatter()` twenty-eight; the overview lists every function and command.
             let most = match *topic {
                 "read_table" => 65,
                 "join" => 46,
                 "set" => 47,
-                "" => 40,
+                "draw_scatter" => 115,
+                "" => 41,
                 _ => 43,
             };
             assert!(
@@ -988,7 +1009,10 @@ mod tests {
                 });
                 of.collect()
             };
-            let all = [read("", first), read("", rest), read("last", params)].concat();
+            let mut first = read("", first);
+            // The table of a chart follows the arguments by position.
+            first.rotate_left(first_position(params, false));
+            let all = [first, read("", rest), read("last", params)].concat();
             let help = session.function_help(f).expect("a help");
             let text = |shown| -> String {
                 let parts = help.usage(shown).into_iter().flatten();
@@ -1025,7 +1049,8 @@ mod tests {
     fn a_function_of_a_table_shows_its_call_then_the_pipeline() {
         for a in HELP.iter().filter(|a| !a.name.starts_with("read")) {
             let [call, pipeline] = a.examples;
-            assert!(call.starts_with(&format!("{}(labs", a.name)), "{call}");
+            let is_of_labs = call.starts_with(&format!("{}(labs", a.name));
+            assert!(is_of_labs || call.ends_with(", data = labs)"), "{call}");
             let piped = example(a.name).expect("an example");
             // The second call of a writer writes the file of the first again.
             let piped = match a.name {
@@ -1045,7 +1070,8 @@ mod tests {
             ("fitler", "write `:help filter`"),
             ("arrange", "write `:help sort`"),
             ("group_by", "write `:help summarize` or `:help set`"),
-            ("plot", "write `:help` for the functions that have one"),
+            ("plot", "write `:help draw_scatter`"),
+            ("regress", "write `:help` for the functions that have one"),
         ] {
             let text = session.help(topic).expect_err(topic);
             assert!(text.ends_with(expected), "{text}");

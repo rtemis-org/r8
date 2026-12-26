@@ -52,6 +52,7 @@
 pub mod assign;
 pub mod bind;
 pub mod changes;
+pub mod chart;
 pub mod columns;
 pub mod convert;
 pub mod distribution;

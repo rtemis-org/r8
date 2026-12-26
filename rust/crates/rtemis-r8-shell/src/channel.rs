@@ -16,6 +16,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use lsp_server::{Message, Notification, Request, Response};
+use rtemis_r8::chart::Chart;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::layout::Decimals;
 use rtemis_r8::message::cut_text;
@@ -29,7 +30,7 @@ use rtemis_r8_shell::{
 };
 use serde_json::{Value as Json, json};
 
-use crate::Terminal;
+use crate::{Terminal, print_message};
 
 /// The variables of the editor's address, and of the secret that it gave this terminal.
 const VARIABLES: [&str; 2] = ["R8_EDITOR_ADDRESS", "R8_EDITOR_SECRET"];
@@ -225,6 +226,33 @@ impl Channel {
         );
     }
 
+    /// Gives the editor `chart` to draw, which the statement at `at` of `text` gave, and tells
+    /// whether it took it: no editor listens, or the document is longer than a message.
+    fn draw(&mut self, chart: &Chart, text: &str, at: SourceSpan) -> Result<(), Undrawn> {
+        if self.queue.is_none() {
+            return Err(Undrawn::NoEditor);
+        }
+        let document = chart.document();
+        // A message holds the document as a string, in which each quote takes two bytes.
+        let quotes = document
+            .bytes()
+            .filter(|b| matches!(b, b'"' | b'\\'))
+            .count();
+        if document.len() + quotes + text.len() * 2 > MOST_BYTES - 1024 {
+            return Err(Undrawn::TooLong);
+        }
+        let input = self.input;
+        self.send("r8/chart", || {
+            json!({
+                "input": input,
+                "lines": lines(text, at),
+                "title": &text[at.start as usize..at.end as usize],
+                "document": document,
+            })
+        });
+        Ok(())
+    }
+
     /// Waits for the last messages, for [`LAST_WAIT`] at most.
     pub fn close(mut self) {
         held(&self.held).queue = None;
@@ -322,6 +350,28 @@ fn line_of(value: &Value) -> String {
     cut_text(line.lines().next().unwrap_or_default(), WIDEST)
 }
 
+/// Why no editor draws a chart.
+enum Undrawn {
+    NoEditor,
+    TooLong,
+}
+
+impl Undrawn {
+    /// What the prompt says under the line of the chart.
+    fn text(&self) -> &'static str {
+        match self {
+            Undrawn::NoEditor => {
+                "The chart is not drawn, since r8 draws charts only in VS Code.\n  \
+                 Suggestion: start r8 in VS Code with the command \"r8: Start REPL\""
+            }
+            Undrawn::TooLong => {
+                "The chart is not drawn, since its data are too large for the editor.\n  \
+                 Suggestion: keep fewer rows with `filter()` before the chart"
+            }
+        }
+    }
+}
+
 /// The terminal, whose statements the editor learns as well.
 pub struct Told<'a> {
     pub terminal: Terminal,
@@ -335,6 +385,11 @@ impl Sink for Told<'_> {
         self.terminal.value(value, at);
         if self.channel.queue.is_some() {
             self.channel.line = line_of(value);
+        }
+        if let Value::Chart(chart) = value
+            && let Err(why) = self.channel.draw(chart, self.text, at)
+        {
+            print_message(why.text());
         }
     }
 
@@ -800,6 +855,36 @@ mod tests {
         ["state", "text", "lines", "name", "position", "reads"]
             .map(of)
             .join(" | ")
+    }
+
+    /// A chart goes to the editor where a statement prints it, and not where a name takes it.
+    #[test]
+    fn an_editor_draws_the_chart_that_a_statement_prints() {
+        let mut editor = Editor::new("chart");
+        let mut stream = editor.connection();
+        let file = editor.folder.join("labs.csv");
+        std::fs::write(&file, "age,crp\n40,1.5\n52,2.5\n").expect("a file");
+        let read = format!("labs = read_table({:?})", file.display().to_string());
+        let read = editor.session.run(&read, &mut Transcript::default());
+        read.expect("a table");
+        let call = "labs |> draw_scatter(age, crp)";
+        for text in [&format!("a = {call}"), &format!("1\n{call}")] {
+            editor.enter(text);
+        }
+        assert_eq!(statements(&mut stream, 1, &format!("a = {call}")).len(), 1);
+        let (methods, told): (Vec<_>, Vec<_>) = (0..5).map(|_| next(&mut stream)).unzip();
+        let chart = methods.iter().position(|m| m == "r8/chart");
+        let chart = &told[chart.expect("a chart")];
+        assert_eq!(chart["input"], 2);
+        assert_eq!(
+            (&chart["lines"], &chart["title"]),
+            (&json!([1, 1]), &json!(call))
+        );
+        let document: Json =
+            serde_json::from_str(chart["document"].as_str().expect("a text")).expect("a document");
+        assert_eq!(document["type"], "scatter");
+        assert_eq!(document["data"]["columns"]["age"], json!([40, 52]));
+        close(stream);
     }
 
     #[test]

@@ -63,7 +63,9 @@ impl Followed {
         let (of, columns) = match &self.value {
             Value::Table(t) => (type_of(&self.value), columns_count(t)),
             Value::Unknown if self.is_table => ("table".into(), "? columns".into()),
-            Value::Structure(..) | Value::Distributions(..) => return String::new(),
+            Value::Structure(..) | Value::Distributions(..) | Value::Chart(_) => {
+                return String::new();
+            }
             value => return type_of(value),
         };
         let rows = self

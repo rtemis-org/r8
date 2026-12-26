@@ -241,6 +241,7 @@ pub mod zone;
 #[cfg(feature = "macros")]
 pub use rtemis_r8_macros::R8;
 
+pub use table::chart;
 pub use table::owned::Error;
 
 /// Version of this crate.
