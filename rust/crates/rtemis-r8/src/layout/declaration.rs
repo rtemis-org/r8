@@ -16,6 +16,7 @@ use crate::problem::Syntax;
 use crate::report::rule_text;
 use crate::rules::text::text_in;
 use crate::rules::{Shown, TypeLookup};
+use crate::text::{Role, Text, span_text};
 
 /// The most characters of a default that a print shows.
 pub(crate) const DEFAULT_WIDTH: usize = 60;
@@ -297,6 +298,12 @@ pub fn type_lines(
         }
     }
     split(lines)
+}
+
+/// `(name, def, lookup, syntax) -> text`: the lines of [`type_lines()`] as text, which a
+/// host encodes.
+pub fn type_text(name: &str, def: &TypeDef, lookup: &dyn TypeLookup, s: &dyn Syntax) -> Text {
+    span_text(&type_lines(name, def, lookup, s).join("\n"), Role::Plain)
 }
 
 /// `(name, variant, of) -> header`: `<r8 variant enum@Variant>`, with the

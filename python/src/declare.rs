@@ -29,10 +29,12 @@ use rtemis_r8::ir::build::{
     self, BuildError, ColumnSpec, FieldDefault, FieldSpec, StructSpec, TableSpec,
 };
 use rtemis_r8::ir::{self, RuleDef, TypeDef};
+use rtemis_r8::layout::declaration::type_text as declared_text;
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::problem::{Annotation, PythonSyntax, annotation};
 use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::{ExprPlace, SessionValue, SessionValues, parse};
+use rtemis_r8::text::{Text, notebook_html};
 use rtemis_r8::validate::ValueError;
 use rtemis_r8::value::{Cell, ValueType};
 
@@ -265,6 +267,10 @@ impl Declaration {
         let attributes = attributes_of(py, names)?;
         Ok(Declaration::new(ty, attributes))
     }
+
+    fn print(&self) -> Text {
+        declared_text(&self.name(), self.ty.def(), &self.ty, &PythonSyntax)
+    }
 }
 
 /// `names -> attributes`: the attribute by which a class statement writes each field or
@@ -309,6 +315,16 @@ impl Declaration {
             Ok((a.bind(py).clone(), x))
         };
         fields.map(pair).collect()
+    }
+
+    /// The print of the type: its header, its fields, and its rules.
+    fn text(&self) -> String {
+        self.print().to_string()
+    }
+
+    /// The print of the type in HTML.
+    fn html(&self) -> String {
+        notebook_html(&self.print())
     }
 
     fn __eq__(&self, other: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
