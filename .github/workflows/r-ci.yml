@@ -98,11 +98,45 @@ jobs:
           path: r/check
           if-no-files-found: ignore
 
-  # The runs of the corpus by the crates and by R, and the `.r8d` files that the
-  # table of the core and R's functions write of each result.
+  # Python's binding over this checkout's crates, on the oldest version of Python
+  # that it admits (`requires-python` in python/pyproject.toml).
+  python:
+    name: Python
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      UV_PYTHON: "3.13"
+    defaults:
+      run:
+        working-directory: python
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install the toolchain of rust/rust-toolchain.toml
+        working-directory: rust
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: python -> ../target/python
+      - name: Install uv and just
+        run: pipx install uv && pipx install rust-just
+      - name: Run the tests, the conformance corpus among them
+        run: just test
+      - name: Check the Rust and Python code
+        run: just check
+      - name: Keep the report of the conformance corpus
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: conformance-python
+          path: target/conformance/python
+          if-no-files-found: error
+
+  # The runs of the corpus by the crates, by R, and by Python, and the `.r8d` files
+  # that the table of the core and the functions of R and Python write of each
+  # result.
   hosts:
     name: The conformance corpus across hosts
-    needs: r-cmd-check
+    needs: [r-cmd-check, python]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -117,11 +151,15 @@ jobs:
         with:
           name: conformance-R
           path: target/conformance/R8
+      - uses: actions/download-artifact@v8
+        with:
+          name: conformance-python
+          path: target/conformance/python
       - name: Run the crates' cases
         working-directory: rust
         run: cargo test -p rtemis-r8 -p rtemis-r8-io -p rtemis-r8-tests --all-features --locked
       - name: Compare the hosts
-        run: python3 tools/check-hosts.py rust R
+        run: python3 tools/check-hosts.py rust R python
 
   # The versions of R and the systems that R-universe and CRAN build on, beside
   # the job r-cmd-check: R-devel, the release before R's current one, which
