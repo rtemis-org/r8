@@ -8,6 +8,7 @@
 //! and words each refusal, which is a `DeclarationError`.
 
 use std::cell::OnceCell;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use pyo3::IntoPyObjectExt;
@@ -15,6 +16,7 @@ use pyo3::PyClass;
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyEllipsis, PyList, PyString, PyTuple};
+use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::call::{CallExpr, call, expression, type_text};
 use rtemis_r8::diagnostic::messages::Message;
@@ -35,6 +37,7 @@ use rtemis_r8::layout::declaration::{type_label, type_text as declared_text, var
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::problem::{Annotation, PythonSyntax, annotation, class_name};
 use rtemis_r8::registry::Registry;
+use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::rules::{ExprPlace, SessionValue, SessionValues, parse};
 use rtemis_r8::text::{Text, notebook_html};
 use rtemis_r8::validate::ValueError;
@@ -42,10 +45,22 @@ use rtemis_r8::value::{Cell, ValueType};
 
 use crate::capture::{Node, Refused, capture_held};
 use crate::given::Arg;
-use crate::tables::{TableDeclaration, refuse_table_field, table_declaration_of};
+use crate::tables::{TableDeclaration, table_declaration_of};
 use crate::types::{Given, Read, arguments_of, declared_type, declined, received_of};
 use crate::unbuilt;
 use crate::value::{object, raised, undeclared};
+
+/// Whether a class statement declared a type otherwise than an earlier one, so that a
+/// value can be of an earlier declaration.
+static REDECLARED: AtomicBool = AtomicBool::new(false);
+
+/// The registered declarations, where a value can be of an earlier one; `None` costs a
+/// read of an attribute no look at them.
+pub(crate) fn redeclared() -> Option<Arc<Snapshot>> {
+    REDECLARED
+        .load(Ordering::Relaxed)
+        .then(|| registry().snapshot())
+}
 
 /// The registry of the process, whose first declarations are those of the
 /// namespace `R8`.
@@ -55,7 +70,7 @@ pub(crate) fn registry() -> &'static Registry {
 }
 
 /// `record -> DeclarationError`.
-fn declined_record(py: Python<'_>, d: &Diagnostic) -> PyErr {
+pub(crate) fn declined_record(py: Python<'_>, d: &Diagnostic) -> PyErr {
     declined(py, &d.code, d.render(&PythonSyntax))
 }
 
@@ -182,7 +197,6 @@ fn type_argument(function: &str, arguments: &Bound<'_, PyDict>) -> PyResult<Opti
     let Some(t) = arguments.get_item("type")?.filter(|t| !t.is_none()) else {
         return Ok(None);
     };
-    refuse_table_field(&t)?;
     let ty = declared_type(&t).ok_or_else(|| {
         let e = BuildError::NotFieldType;
         let d = build_refusal(&e, function, &Given(arguments), &PythonSyntax);
@@ -491,9 +505,6 @@ fn type_of(
             },
         ));
     }
-    for x in [&f.value, &f.named].into_iter().flatten() {
-        refuse_table_field(x)?;
-    }
     let stated = match given.more {
         true => given.ty.clone(),
         false => f.value.as_ref().and_then(|v| declared_type(v)),
@@ -620,6 +631,9 @@ fn namespace_of<'a>(
 /// `DeclarationError` for one that the core refuses, which leaves the registry
 /// unchanged.
 fn register(py: Python<'_>, name: &QualifiedName, package: &str, def: TypeDef) -> PyResult<()> {
+    if registry().snapshot().find(name).is_some_and(|d| *d != def) {
+        REDECLARED.store(true, Ordering::Relaxed);
+    }
     let out = registry()
         .declare_type_for(&name.namespace, package, def)
         .map_err(|e| declined_record(py, &e.record(&PythonSyntax)))?;
@@ -900,15 +914,26 @@ pub fn declare_table(
 /// Raises `DeclarationError` for a class whose name a later statement declares with
 /// other fields: a field names its type, so it would hold values of the later class.
 #[pyfunction]
-pub fn annotated_class(py: Python<'_>, declaration: &Bound<'_, Declaration>) -> PyResult<String> {
-    let d = declaration.get();
-    let last = registry().snapshot().value_type(&d.name);
-    match last.is_some_and(|t| t.is_same(&d.ty)) {
-        true => Ok(class_name(&d.name, d.variant())),
+pub fn annotated_class(declaration: &Bound<'_, PyAny>) -> PyResult<String> {
+    let (py, docs) = (declaration.py(), registry().snapshot());
+    let (name, variant, is_last) = match declaration.cast::<TableDeclaration>() {
+        Ok(d) => {
+            let (d, name) = (d.get(), d.get().type_name());
+            let last = docs.table_type(name).ok();
+            (name, None, last.is_some_and(|t| t.hash() == d.hash()))
+        }
+        Err(_) => {
+            let d = declaration.cast::<Declaration>()?.get();
+            let last = docs.value_type(&d.name);
+            (&d.name, d.variant(), last.is_some_and(|t| t.is_same(&d.ty)))
+        }
+    };
+    match is_last {
+        true => Ok(class_name(name, variant)),
         false => Err(declined_message(
             py,
             &ClassOutdated {
-                name: d.name.to_string(),
+                name: name.to_string(),
             },
         )),
     }

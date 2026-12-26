@@ -12,7 +12,9 @@
 //! of their JSON form, in dictionaries and lists, whose leaves are Python's
 //! own objects.
 
+use std::borrow::Cow;
 use std::ffi::CStr;
+use std::sync::Arc;
 
 use pyo3::buffer::{Element, ElementType, PyBuffer, PyUntypedBuffer};
 use pyo3::exceptions::{PyBufferError, PyValueError};
@@ -25,12 +27,16 @@ use pyo3::types::{
 };
 use rtemis_r8::access::{Form, is_na_real, too_deep};
 use rtemis_r8::canonical::days_from_civil;
-use rtemis_r8::problem::{Held, Segment, ValueForm, ValueKind};
+use rtemis_r8::compiled::Snapshot;
+use rtemis_r8::problem::{Held, PythonSyntax, Segment, ValueForm, ValueKind};
 use rtemis_r8::rules::Shown;
+use rtemis_r8::table::owned::{OwnedView, Table, TableError};
 use rtemis_r8::validate::MAX_NESTING;
-use rtemis_r8::value::Cell;
+use rtemis_r8::value::{Cell, OwnedList, OwnedValue, Within};
 
+use crate::declare::{redeclared, registry};
 use crate::table::Column;
+use crate::tables::TableValue;
 use crate::value::Value;
 
 /// The zone of an aware `datetime`.
@@ -352,7 +358,7 @@ fn node(x: &Bound<'_, PyAny>, depth: u32, held: bool) -> Result<Node, Refused> {
             .map(Node::Dict);
     }
     if held && let Some(cell) = held_cell(x) {
-        return Ok(Node::Held(cell));
+        return as_registered(cell).map(Node::Held);
     }
     if let Some(n) = array(x, depth)? {
         return Ok(n);
@@ -361,11 +367,84 @@ fn node(x: &Bound<'_, PyAny>, depth: u32, held: bool) -> Result<Node, Refused> {
 }
 
 /// The cell of an object that shares what the core holds.
-fn held_cell(x: &Bound<'_, PyAny>) -> Option<Cell> {
+pub(crate) fn held_cell(x: &Bound<'_, PyAny>) -> Option<Cell> {
     if let Ok(v) = x.cast::<Value>() {
         return Some(Cell::Value(v.get().0.clone()));
     }
+    if let Ok(t) = x.cast::<TableValue>() {
+        return Some(Cell::Table(Arc::new(t.get().0.clone())));
+    }
     x.cast::<Column>().ok()?.get().items.cell()
+}
+
+/// The cell `x`, a table of it under the registered declaration of its type. A table and a
+/// value made under a declaration that differs in what a value holds are refused
+/// (`declaration_changed`), as R refuses them. A value of a class whose statement ran again
+/// unchanged is of the registered declaration.
+pub(crate) fn as_registered(x: Cell) -> Result<Cell, Refused> {
+    let docs = registry().snapshot();
+    let other = |differs| {
+        let form = Form::other_declaration(differs, Some(ValueForm::Python));
+        Refused::Form(form, Vec::new())
+    };
+    let registered = |x: &Cell| match x {
+        Cell::Table(t) => match t.with_registered_type(&docs) {
+            Ok(t) => Ok(Cell::Table(Arc::new(t))),
+            Err(e) => match e.why() {
+                TableError::Other(o) => Err(other(o.difference(&PythonSyntax))),
+                _ => unreachable!(),
+            },
+        },
+        Cell::Value(v) => match v.value_type().difference(&docs, &PythonSyntax) {
+            Some(differs) => Err(other(differs)),
+            None => Ok(under_registered(v, &docs).unwrap_or_else(|| x.clone())),
+        },
+        x => Ok(x.clone()),
+    };
+    let Cell::List(items) = &x else {
+        return registered(&x);
+    };
+    let named = |x: &Cell| matches!(x, Cell::Table(_) | Cell::Value(_));
+    if !items.items().iter().any(named) {
+        return Ok(x);
+    }
+    let item = |(i, x): (usize, &Cell)| {
+        registered(x).map_err(|r| r.under(|| Segment::Element(i as u64, Held::Boxed)))
+    };
+    let items = items.items().iter().enumerate().map(item);
+    let items = OwnedList::new(items.collect::<Result<_, _>>()?).expect("items");
+    Ok(Cell::List(Arc::new(items)))
+}
+
+/// `value -> value`: `x` as a read or a print shows it: under the registered declaration,
+/// where that differs in nothing that a value holds, so that a field is withheld that a
+/// later class statement marks as sensitive.
+pub(crate) fn as_shown(x: &OwnedValue) -> Cow<'_, OwnedValue> {
+    let now = redeclared().and_then(|docs| {
+        let alike = x.value_type().difference(&docs, &PythonSyntax).is_none();
+        alike.then(|| under_registered(x, &docs)).flatten()
+    });
+    match now {
+        Some(Cell::Value(x)) => Cow::Owned(x),
+        _ => Cow::Borrowed(x),
+    }
+}
+
+/// [`as_shown()`] of a table.
+pub(crate) fn table_as_shown(x: &Table) -> Cow<'_, Table> {
+    let now = redeclared().and_then(|docs| x.with_registered_type(&docs).ok());
+    now.map_or(Cow::Borrowed(x), Cow::Owned)
+}
+
+/// The value `x` under the declaration of its type in `docs`, whose sensitive fields are
+/// withheld from then on; `None` where it is of that declaration already, and where `docs`
+/// holds no such type.
+fn under_registered(x: &OwnedValue, docs: &Snapshot) -> Option<Cell> {
+    let now = docs.value_type(x.value_type().name())?;
+    if now.is_same(x.value_type()) {
+        return None;
+    }
+    Cell::of_named(OwnedView::of_value(x), now.name(), &Within::session(docs)).ok()
 }
 
 /// The number `x`, whose `NaN` is the one `NaN` that is no missing value.

@@ -200,8 +200,9 @@ def test_a_document_of_another_declaration_is_refused() -> None:
 
     before = declared("mg")
     value = before(x=1.0)
-    now = declared("g")
     plain, whole = r8.to_json(value), r8.to_json(value, declarations=True)
+    assert r8.from_json(before, plain) == value
+    now = declared("g")
     text = refused(
         r8.DocumentError, "declaration_changed", lambda: r8.from_json(now, plain)
     )
@@ -212,8 +213,9 @@ def test_a_document_of_another_declaration_is_refused() -> None:
     )
     assert "`mg`" in text and 'declaration="any"' in text
     assert r8.from_json(now, plain, declaration="any").x == 1.0
-    # The class of the value reads it still, after another statement of its name.
-    assert r8.from_json(before, plain) == value
+    # The class of the earlier statement reads no document.
+    with pytest.raises(r8.DeclarationError, match="declaration_changed"):
+        r8.from_json(before, plain)
 
 
 def test_arguments_of_another_kind_are_refused() -> None:

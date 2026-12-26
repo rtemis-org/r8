@@ -26,7 +26,7 @@ use rtemis_r8::validate::{ErrorList, ValueError};
 
 use crate::capture::{Node, Refused, capture};
 use crate::declare::declaration_of;
-use crate::tables::{refuse_table_field, table_declaration_of};
+use crate::tables::table_declaration_of;
 use crate::value::Value;
 use crate::view::PyView;
 use crate::{coded, unbuilt, worded};
@@ -289,14 +289,19 @@ fn read(function: &str, given: &Bound<'_, PyDict>) -> Result<Read, Unread> {
     }
 }
 
-/// `object -> type`: the field type that `x` gives, itself one or the class of a struct
-/// or of an enum; `None` for another object, the class of a variant among them.
+/// `object -> type`: the field type that `x` gives, itself one or the class of a struct,
+/// of an enum, or of a table; `None` for another object, the class of a variant among
+/// them.
 pub(crate) fn declared_type(x: &Bound<'_, PyAny>) -> Option<ir::FieldType> {
     match x.cast::<FieldType>() {
         Ok(t) => Some(t.get().0.clone()),
         Err(_) => declaration_of(x)
             .filter(|d| d.get().variant().is_none())
-            .map(|d| build::named_type(d.get().name.clone())),
+            .map(|d| build::named_type(d.get().name.clone()))
+            .or_else(|| {
+                let d = table_declaration_of(x)?;
+                Some(build::named_type(d.get().type_name().clone()))
+            }),
     }
 }
 
@@ -392,9 +397,6 @@ pub fn field_type(
     arguments: &Bound<'_, PyDict>,
 ) -> PyResult<FieldType> {
     let x = arguments_of(py, function, arguments)?;
-    if let Some(t) = arguments.get_item("type")? {
-        refuse_table_field(&t)?;
-    }
     let ty = built(function, arguments, &x).map_err(|e| {
         let d = build_refusal(&e, function, &Given(arguments), &PythonSyntax);
         let text = d.render(&PythonSyntax);

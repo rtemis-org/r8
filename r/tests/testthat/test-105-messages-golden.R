@@ -322,6 +322,16 @@ golden_recipes <- function() {
       )
     })
   }
+  Login <- declare_in("sensgold", {
+    new_struct(
+      "Login",
+      fields = list(
+        user = type_character(),
+        token = field(type_character(), sensitive = TRUE)
+      )
+    )
+  })
+  login <- function() Login(user = "ana", token = "s3cret")
   fns_type <- function() {
     declare_in("rulesfns", {
       new_struct(
@@ -876,6 +886,22 @@ golden_recipes <- function() {
         list(A = A, C = new_struct("C", extends = A))
       })
       r8upcast(types[["A"]](a = 1), types[["C"]])
+    }),
+    sensitive_field_read = raised(function() login()$token),
+    sensitive_field_exposed = raised(function() r8expose(login(), "user")),
+    sensitive_field_to_json = raised(function() r8to_json(login())),
+    sensitive_field_of_call = raised(function() {
+      type <- Login
+      f <- declare_in("sensgold", {
+        new_function(function(x = arg(type)) x$user, name = "f")
+      })
+      r8call_to_json(f, login())
+    }),
+    sensitive_column_to_json = raised(function() {
+      r8to_json(r8set(
+        Raven(id = 1:2, crp = c(1, 2)),
+        sensitive = c(crp = TRUE)
+      ))
     })
   )
 }

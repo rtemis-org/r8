@@ -97,7 +97,7 @@ def _tree(annotation: Any, module: str) -> tuple[str, Any]:
         return "class", repr(a)
     if isinstance(a, DeclaredMeta):
         own = getattr(a, "__r8_declaration__", None)
-        if isinstance(own, _core.Declaration):
+        if own is not None:
             return "class", _core.annotated_class(own)
     if a.__module__ == "builtins":
         return "class", a.__name__
@@ -107,7 +107,7 @@ def _tree(annotation: Any, module: str) -> tuple[str, Any]:
 def _named(annotation: Any, module: str) -> Any:
     """The type that an annotation declares without a call: a declared class, the enum
     of an alias `Value`, or an option of one. `None` for another annotation. The core
-    refuses the class of a table, and names `Value` where the annotation is the enum
+    names `Value` where the annotation is the enum
     itself, a variant, or a union of variants."""
     a = _resolved(annotation, module)
     if isinstance(a, TypeAliasType):

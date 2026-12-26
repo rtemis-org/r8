@@ -34,6 +34,7 @@
 #'   [type_semi_structured()], [type_dyn()], [type_subtype()],
 #'   [R's own column types][type_r], [host_class()], [optional()].
 #' - Values of declared types: [fields of a value][r8_value_fields],
+#'   [r8expose()],
 #'   [guards of a value][r8_value_guards],
 #'   [comparison of values][Ops.r8_value], [r8validate()], [r8hash()],
 #'   [r8equal()], [r8size()], [r8inspect()], [r8is_variant()],

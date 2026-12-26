@@ -4,6 +4,7 @@
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
 use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::diagnostic::messages::sensitive::json_refusal;
 use rtemis_r8::diagnostic::relations::Relation;
 use rtemis_r8::ir::{IR_VERSION, IrDocument};
 use rtemis_r8::name::QualifiedName;
@@ -206,11 +207,13 @@ fn r8_read_call(text: crate::utf8::Utf8, admitted: crate::utf8::Utf8s) -> Result
 ///
 /// @param name Character: The function's qualified name.
 /// @param values List: The arguments, by parameter name.
-/// @return List: `json`, the document's text, or `errors`, the problems.
+/// @param sensitive Logical: The document holds the content of sensitive fields.
+/// @return List: `json`, the document's text, or `errors`, the problems; or an object of
+///   class `r8_refused` for sensitive content that the document withholds.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_write_call(name: crate::utf8::Utf8, values: List) -> Result<List> {
+fn r8_write_call(name: crate::utf8::Utf8, values: List, sensitive: bool) -> Result<Robj> {
     let name: &str = &name;
     let q = QualifiedName::parse(name).map_err(|e| fail(e.to_string()))?;
     let docs = crate::declare::snapshot()?;
@@ -243,18 +246,24 @@ fn r8_write_call(name: crate::utf8::Utf8, values: List) -> Result<List> {
         }
     }
     if !errors.is_empty() {
-        return Ok(list!(errors = value_errors(&errors)));
+        return Ok(list!(errors = value_errors(&errors)).into());
     }
-    let text = rtemis_r8::call::write_call(&q, &args, &*docs);
+    let text = match rtemis_r8::call::write_call(&q, &args, &*docs, sensitive) {
+        Ok(text) => text,
+        Err((argument, found)) => {
+            let d = json_refusal(&found, Some((name, &argument)), &RSyntax);
+            return Ok(crate::table::refusal(&d));
+        }
+    };
     let read = crate::construct::with_cache(|cache| {
         rtemis_r8::call::read_call(&text, std::slice::from_ref(&q), &*docs, cache)
     });
     Ok(match read {
         Ok(_) => {
             changes.note();
-            list!(json = text)
+            list!(json = text).into()
         }
-        Err(errors) => list!(errors = value_errors(&errors)),
+        Err(errors) => list!(errors = value_errors(&errors)).into(),
     })
 }
 

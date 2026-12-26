@@ -33,8 +33,10 @@ leaves it out gives \code{NULL}.}
 
 \item{sensitive}{Logical: Withhold the value in prints, in messages, and in
 the problems of a refusal or a report, which show \verb{<sensitive>} in its
-place. The value itself stays readable: \code{x$name}, \code{r8to_json()}, and a file
-give it.}
+place. \code{\link[=r8expose]{r8expose()}} alone reads the field: \code{x$name} refuses it, and so do
+\code{\link[=r8to_json]{r8to_json()}} and \code{\link[=r8call_to_json]{r8call_to_json()}} unless the call states
+\code{sensitive = "write"}. An \code{.r8d} file, an RDS file, and a typed function
+that takes the value hold it.}
 
 \item{unit}{Optional Character: A unit code, by convention UCUM, such as
 \code{"mg"}; \code{NULL} for no unit.}

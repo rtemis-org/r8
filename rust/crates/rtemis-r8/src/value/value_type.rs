@@ -8,7 +8,9 @@ use crate::compiled::{CompiledType, Snapshot};
 use crate::identity::{Digest, declaration_hash};
 use crate::ir::{FieldDef, LiteralRef, Reference, TypeDef, VariantKind};
 use crate::name::QualifiedName;
+use crate::problem::Syntax;
 use crate::rules::TypeLookup;
+use crate::update::OtherDeclaration;
 
 /// The type of a struct or an enum with its whole definition: its own, and that of
 /// each type that it names, at any depth. The values of the type share it; a clone
@@ -145,6 +147,51 @@ impl ValueType {
     pub fn is_same(&self, other: &ValueType) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
             || (self.name() == other.name() && self.hash() == other.hash())
+    }
+
+    /// `(type, declarations, syntax) -> what differs`: what a value of this type was made
+    /// under and `docs` declares otherwise, with the types in the notation of `s`; `None`
+    /// where `docs` declares the type alike, where every difference is one that no value
+    /// holds, as a default is, and where `docs` holds no such type
+    /// ([`OtherDeclaration::of()`]).
+    pub fn difference(&self, docs: &Snapshot, s: &dyn Syntax) -> Option<OtherDeclaration> {
+        let registered = match docs.value_type(self.name()) {
+            Some(now) if self.is_same(&now) => return None,
+            Some(now) => now.hash(),
+            None => {
+                docs.find(self.name())?;
+                declaration_hash(self.name(), docs)
+            }
+        };
+        let ancestors: Vec<_> = self
+            .ancestors(self.name())
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        let made = || Some(self);
+        OtherDeclaration::of(
+            self.name(),
+            &ancestors,
+            self.hash(),
+            made,
+            docs,
+            registered,
+            s,
+        )
+    }
+
+    /// `(type, declarations) -> names`: the types, this one or those that it names, whose
+    /// own definition `docs` holds otherwise, in the order of their names.
+    pub fn changed_types(&self, docs: &Snapshot) -> Vec<QualifiedName> {
+        let changed = |q: &&QualifiedName| {
+            let now = docs.find(q);
+            now.is_some_and(|now| Some(now) != self.find(q))
+                && self.hash_of(q) != Some(declaration_hash(q, docs))
+        };
+        let names = self.0.others.keys().chain([self.name()]);
+        let mut names: Vec<_> = names.filter(changed).cloned().collect();
+        names.sort();
+        names
     }
 
     /// `name -> variant`: the place of the variant `name` of an enum.

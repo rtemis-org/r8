@@ -4,7 +4,9 @@
 use crate::diagnostic::call::type_text;
 use crate::diagnostic::{Diagnostic, Kind};
 use crate::ir::FieldType;
+use crate::layout::shape_text;
 use crate::message::more_items;
+use crate::name::QualifiedName;
 use crate::problem::PythonSyntax;
 use crate::validate::ValueError;
 
@@ -40,6 +42,15 @@ pub fn value_text(class: &str, fields: &[(String, Option<String>)]) -> String {
     };
     let fields: Vec<String> = fields.iter().map(field).collect();
     format!("{class}({})", fields.join(", "))
+}
+
+/// `(type, rows, columns) -> text`: a table within the text of a value, in a text that is
+/// no code: `<demo::Visits: 3 rows x 2 columns>`.
+pub fn table_text(name: &QualifiedName, rows: usize, columns: usize) -> String {
+    format!(
+        "<{name}: {}>",
+        shape_text(rows as u64, columns as u64, false)
+    )
 }
 
 /// `(class, attribute) -> text`: the attribute by which a class reads a field.

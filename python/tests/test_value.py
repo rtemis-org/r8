@@ -286,10 +286,12 @@ def declare_inner(minimum: int) -> Any:
 def test_a_value_keeps_the_type_that_checked_it() -> None:
     first = declare_inner(0)
     x = first(a=1)
-    same, later = declare_inner(0), declare_inner(5)
+    same = declare_inner(0)
     assert isinstance(x, same) and x == same(a=1)
-    assert not isinstance(x, later) and x != later(a=5)
     assert copy.replace(x, a=2).a == 2
+    later = declare_inner(5)
+    assert not isinstance(x, later) and x != later(a=5)
+    assert x.a == 1 and repr(x) == "Inner(a=1)"
     assert refused(lambda: later(a=1)).code == "below_min"
 
 

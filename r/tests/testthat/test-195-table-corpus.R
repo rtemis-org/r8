@@ -430,7 +430,7 @@ test_that("R's functions give the tables and the refusals of the corpus", {
             )
           )
         }
-        doc <- r8_json_parse(r8to_json(got))
+        doc <- corpus_document(got)
         type <- doc[["$type"]]
         doc <- doc[setdiff(names(doc), c("$type", "$types", "$declarations"))]
         diff <- table_diff(
@@ -444,7 +444,7 @@ test_that("R's functions give the tables and the refusals of the corpus", {
               "the document differs at ",
               paste(diff, collapse = ", "),
               ": R gives ",
-              r8to_json(got)
+              paste(deparse(doc), collapse = "")
             )
           )
         }

@@ -4,11 +4,18 @@
 \alias{r8call_to_json}
 \title{Write a document of a call of a typed function}
 \usage{
-r8call_to_json(...)
+r8call_to_json(..., sensitive = "refuse")
 }
 \arguments{
 \item{...}{The typed function of \code{\link[=new_function]{new_function()}}, unnamed and first, then the
 arguments, as the call of the function takes them.}
+
+\item{sensitive}{Character \{"refuse", "write"\}: \code{"refuse"} refuses an argument
+that holds a field declared with \code{sensitive = TRUE}, at any depth
+(\code{json_field_sensitive}), since the text shows its content. \code{"write"} writes
+the content. A table with a sensitive column is refused under both
+(\code{json_columns_sensitive}). The argument is that of \code{r8call_to_json()}: a
+parameter \code{sensitive} of the function is given by its position.}
 }
 \value{
 Character: The document, of class \code{json}; an invalid argument raises

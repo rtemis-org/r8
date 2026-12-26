@@ -112,6 +112,7 @@ reference:
   desc: "Their fields, equality, checks, and variants."
   contents:
   - r8_value_fields
+  - r8expose
   - r8_value_guards
   - Ops.r8_value
   - r8validate

@@ -237,7 +237,7 @@ impl Build for Builder<'_> {
         let declared = table.columns.iter().filter(|c| c.declared);
         let declared = declared.map(|c| {
             let name =
-                crate::name::Name::new(&c.name).map_err(|e| R8dError::build(e.to_string()))?;
+                crate::name::Name::column(&c.name).map_err(|e| R8dError::build(e.to_string()))?;
             Ok(ColumnDef::new(FieldDef::new(name, c.ty.clone())))
         });
         let declared = declared.collect::<Result<Vec<_>, R8dError>>()?;

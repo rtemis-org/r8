@@ -8,7 +8,7 @@ use super::{Fact, FactError, FactProblem, FactSource, ReceivedClause, Requiremen
 use crate::diagnostic::call::type_text;
 use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion, one_line};
 use crate::ir::FieldType;
-use crate::problem::Syntax;
+use crate::problem::{Syntax, and_list};
 use crate::rules::ParseFault;
 
 /// What a class statement declares, the fact `of`: `"struct"`, `"table"`, `"enum"`, or
@@ -64,6 +64,39 @@ impl Fact for Declares {
             _ => Err(FactError::new(src.key(), name, FactProblem::Unknown)),
         }
     }
+}
+
+/// `(class, types) -> refusal`: `declaration_changed`, where a class is called that was
+/// declared with another declaration of its type, or of a type that it names, than the
+/// registered one. A value of it would hold the earlier types, without a mark such as
+/// `sensitive` that a later class statement adds. `types` names those that a later class
+/// statement declares with a difference, none where it is the type of the class itself.
+pub fn class_changed(class: &str, types: &[String]) -> Diagnostic {
+    let named: Vec<_> = types.iter().map(|t| format!("`{t}`")).collect();
+    let headline = match named.as_slice() {
+        [] => format!(
+            "This `{class}` is the class of an earlier class statement, and a later one declares its type with a difference."
+        ),
+        [one] => format!("`{class}` was declared with an earlier {one}."),
+        types => format!(
+            "`{class}` was declared with earlier declarations of {}.",
+            and_list(types)
+        ),
+    };
+    let suggestion = match named.is_empty() {
+        true => format!("call the class that the last class statement of `{class}` made"),
+        false => format!("run the class statement of `{class}` again"),
+    };
+    Diagnostic {
+        suggestions: vec![suggestion.into()],
+        ..Diagnostic::new(
+            "declaration_changed",
+            Kind::OtherDeclaration,
+            Severity::Error,
+            headline,
+        )
+    }
+    .checked()
 }
 
 messages! {
@@ -417,11 +450,6 @@ pub enum Unbuilt<'a> {
         /// What the class declares.
         of: Declares,
     },
-    /// The table type `name` as the type of a field.
-    TableField {
-        /// Its qualified name.
-        name: &'a str,
-    },
     /// The class `name`, a subclass of the declared class `parent`.
     Subclass {
         /// The class's name.
@@ -479,10 +507,6 @@ pub fn unbuilt(part: Unbuilt<'_>, s: &dyn Syntax) -> Diagnostic {
                 of.kind(),
                 of.member()
             )),
-        ),
-        Unbuilt::TableField { name } => (
-            format!("A field cannot hold a table of `{name}` yet in Python."),
-            Some("declare the struct in R, or leave the field out until then".to_string()),
         ),
         Unbuilt::Subclass { name, parent, of } => (
             format!(

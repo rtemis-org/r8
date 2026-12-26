@@ -85,6 +85,7 @@ test_that("each exported function's refusal names its function and the user's ca
     r8drop = quote(r8drop(1, "a")),
     r8equal = quote(r8equal(1, 2)),
     r8explain = quote(r8explain(1)),
+    r8expose = quote(r8expose(1, "a")),
     r8filter = quote(r8filter(1, rule(a > 1))),
     r8from_json = quote(r8from_json(1, "{}")),
     r8hash = quote(r8hash(1)),

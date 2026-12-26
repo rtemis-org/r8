@@ -10,7 +10,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
-from typing import final
+from typing import Any, final
 
 import pytest
 
@@ -58,6 +58,12 @@ class Fit(r8.Struct, namespace="hosts_test"):
     kernels: r8.Vec[Kernel.Value] = r8.type_vec(Kernel)
 
 
+class Study(r8.Struct, namespace="hosts_test"):
+    visits: Visits
+    earlier: Visits | None = r8.field(default=None)
+    parts: r8.Vec[Visits] = r8.type_vec(Visits)
+
+
 def problem(text: str) -> tuple[list[str], list[str]]:
     """The codes of the message `text`, and what each problem expected."""
     return re.findall(r"\[(\w+)\]", text), re.findall(r"Expected: (.*)", text)
@@ -73,10 +79,17 @@ def test_both_hosts_hold_one_declaration(tmp_path: Path) -> None:
         patient=["a", "b"], start=[0.0, 1.5], end=[2.0, 4.0], mean_sbp=[120, 130]
     )
     fit = Fit(kernels=[Kernel.Linear(), Kernel.Rbf(gamma=0.5), gbm])
+    study = Study(visits=visits, parts=[visits, visits])
+    r8.write(study, tmp_path / "python_study.r8d")
     r8.write(gbm, tmp_path / "python_gbm.r8d")
     r8.write(visits, tmp_path / "python_visits.r8d")
     r8.write(fit, tmp_path / "python_fit.r8d")
-    kinds = {"gbm": (GBM, gbm), "visits": (Visits, visits), "fit": (Fit, fit)}
+    kinds: dict[str, tuple[Any, Any]] = {
+        "gbm": (GBM, gbm),
+        "visits": (Visits, visits),
+        "fit": (Fit, fit),
+        "study": (Study, study),
+    }
     for name, (_, x) in kinds.items():
         text = r8.to_json(x, declarations=True)
         (tmp_path / f"python_{name}.json").write_text(text, encoding="utf-8")
@@ -94,10 +107,10 @@ def test_both_hosts_hold_one_declaration(tmp_path: Path) -> None:
     def lines(name: str) -> list[str]:
         return (tmp_path / name).read_text(encoding="utf-8").splitlines()
 
-    assert lines("equal.txt") == ["TRUE", "TRUE", "TRUE"]
+    assert lines("equal.txt") == ["TRUE"] * 4
     said = "\n".join(lines("messages.txt"))
     assert "not registered" not in said and "another declaration" not in said
-    hashes = [_core.content_hash(x) for x in (gbm, visits, fit)]
+    hashes = [_core.content_hash(x) for x in (gbm, visits, fit, study)]
     assert lines("hashes.txt") == hashes
 
     # A value is of a class of this module where R declared the type alike.
@@ -106,9 +119,11 @@ def test_both_hosts_hold_one_declaration(tmp_path: Path) -> None:
     assert type(y) is Visits and y == visits
     z = r8.read(tmp_path / "r_fit.r8d")
     assert type(z) is Fit and z == fit
+    held = r8.read(tmp_path / "r_study.r8d")
+    assert type(held) is Study and type(held.visits) is Visits and held == study
 
     # Each host reads the documents of the other, and writes the same text.
-    assert lines("json_equal.txt") == ["TRUE", "TRUE", "TRUE"]
+    assert lines("json_equal.txt") == ["TRUE"] * 4
     for name, (of, x) in kinds.items():
         (text,) = lines(f"r_{name}.json")
         assert text == r8.to_json(x) and r8.from_json(of, text) == x

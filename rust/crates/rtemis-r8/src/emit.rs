@@ -455,6 +455,14 @@ pub struct Sensitive {
     pub columns: Vec<String>,
 }
 
+impl Sensitive {
+    /// Whether a JSON document withholds the content: the cells of a sensitive column
+    /// always, and a sensitive field unless `fields` allows it.
+    pub(crate) fn is_withheld(&self, fields: bool) -> bool {
+        !self.columns.is_empty() || (!fields && self.field.is_some())
+    }
+}
+
 /// Writes a valid value's normalized form.
 pub struct Emitter<'l, S: Sink> {
     pub lookup: &'l dyn TypeLookup,

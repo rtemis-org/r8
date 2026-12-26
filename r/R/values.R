@@ -21,11 +21,12 @@
 .r8_c_names <- NULL
 .r8_c_require <- NULL
 
-# The native symbols of the C routines `get` and `fields`, which read fields,
-# `set`, which replaces one, `set_cells`, which writes cells of a table, and
+# The native symbols of the C routines `get` and `fields`, which read fields and
+# refuse a sensitive one, `expose`, which reads that, `set`, which replaces one, `set_cells`, which writes cells of a table, and
 # `get_cells`, which reads a table's rows and columns.
 .r8_c_get <- NULL
 .r8_c_fields <- NULL
+.r8_c_expose <- NULL
 .r8_c_set <- NULL
 .r8_c_set_cells <- NULL
 .r8_c_get_cells <- NULL
@@ -230,17 +231,18 @@ r8update <- function(x, ..., verbosity = 1L) {
 #' Signal that an argument is not an R8 value
 #'
 #' @param x The argument, `x` of the caller.
-#' @param fun Character: The caller, for the message.
+#' @param expected Character: The kind of value that the caller takes, as
+#'   `refuse_argument()` takes it.
 #'
 #' @return Does not return; signals `r8_type_error`.
 #'
 #' @keywords internal
 #' @noRd
-refuse_non_value <- function(x) {
+refuse_non_value <- function(x, expected = "value") {
   if (inherits(x, "r8_value")) {
     r8_fail("value_without_identity", received = x)
   }
-  refuse_argument("x", x, "value")
+  refuse_argument("x", x, expected)
 } # /R8::refuse_non_value
 
 
@@ -981,7 +983,7 @@ new_dgc <- function(i, p, x, dim, dimnames = NULL) {
 #' `x[c("a", "b")]` several, as a plain named list; an unknown name is an
 #' error. `as.list(x)` gives every field as a plain named list, in declaration
 #' order and with `NULL` for an absent field, so that `lapply()`, `vapply()`,
-#' and `Filter()` take a value.
+#' and `Filter()` take a value. `with(x, expr)` evaluates `expr` over the fields.
 #'
 #' `x$name <- v` and `x[["name"]] <- v` return a new value, validated; `x` is
 #' unchanged. `x[c("a", "b")] <- list(v, w)` replaces several fields: each is
@@ -989,6 +991,19 @@ new_dgc <- function(i, p, x, dim, dimnames = NULL) {
 #' so a rule between the fields holds for the result and not for each step.
 #' The list has one element per name, and its own names, when it has them, are
 #' the fields'.
+#'
+#' @section Sensitive fields:
+#' A field declared with `sensitive = TRUE` ([field()]) is read by [r8expose()]
+#' alone. `x$token`, `x[["token"]]`, and `x["token"]` refuse it, and `as.list(x)`,
+#' `with(x, expr)`, `as.character(x)`, and `paste(x)` refuse a value that has one
+#' (`field_sensitive`). A write takes it: `x$token <- v`. A field that holds
+#' another value gives it, and that value refuses its own sensitive fields.
+#'
+#' The mark guards against showing the content by accident, and not against a person
+#' who means to read it. The refusals are methods of the class of `x`: a function of R that reads the
+#' list under a value, such as `unclass()`, `do.call()`, `eval()`, `list2env()`,
+#' `as.numeric()`, `rapply()`, and `dput()`, gives the content, and so does
+#' compiled code.
 #'
 #' @section Tables:
 #' `x[[i]]` of a table also reads a column by its position, one whole number
@@ -1017,9 +1032,12 @@ new_dgc <- function(i, p, x, dim, dimnames = NULL) {
 #'   the position of a column; for `x[i]`, one name or more, each once in an
 #'   assignment.
 #' @param value The new field value; for `x[i]`, a list of new field values.
+#' @param data An R8 value.
+#' @param expr Expression: Code over the fields of `data`.
 #' @param ... Not used.
 #'
-#' @return The field's value, a named list of fields, or the new R8 value.
+#' @return The field's value, a named list of fields, the value of `expr`, one
+#'   string for each field, or the new R8 value.
 #'
 #' @examples
 #' op <- options(r8.namespace = "demo")
@@ -1092,6 +1110,72 @@ new_dgc <- function(i, p, x, dim, dimnames = NULL) {
 as.list.r8_value <- function(x, ...) {
   .Call(.r8_c_fields, x, NULL)
 } # /R8::as.list.r8_value
+
+
+# %% with.r8_value ----
+#' @rdname r8_value_fields
+#' @export
+with.r8_value <- function(data, expr, ...) {
+  eval(substitute(expr), as.list(data), enclos = parent.frame())
+} # /R8::with.r8_value
+
+
+# %% as.character.r8_value ----
+#' @rdname r8_value_fields
+#' @export
+as.character.r8_value <- function(x, ...) {
+  as.character(as.list(x), ...)
+} # /R8::as.character.r8_value
+
+
+# %% r8expose ----
+#' Read a sensitive field
+#'
+#' Gives the content of a field declared with `sensitive = TRUE` ([field()]),
+#' which `x$name` and the other reads of a value refuse
+#' ([`$`][r8_value_fields]). The content is a plain R object: a print, a message,
+#' and a file show it as any other.
+#'
+#' The call takes a sensitive field alone, so a search of the code for
+#' `r8expose` finds each place that reads one. The name of another field is
+#' refused with the read to write in its place (`field_not_sensitive`).
+#'
+#' @param x A value of an R8 struct or of a variant of an enum.
+#' @param name Character: The name of a sensitive field.
+#'
+#' @return The field's value, `NULL` for an absent one.
+#'
+#' @seealso [field()], which marks a field `sensitive`.
+#'
+#' @examples
+#' op <- options(r8.namespace = "demo")
+#' Login <- new_struct("Login", fields = list(
+#'   user = type_character(),
+#'   token = field(type_character(), sensitive = TRUE)
+#' ))
+#' x <- Login(user = "ana", token = "abc")
+#' x
+#' try(x$token)
+#' nchar(r8expose(x, "token"))
+#' options(op)
+#'
+#' @export
+r8expose <- function(x, name) {
+  if (!is_value(x)) {
+    refuse_non_value(x, "struct_value")
+  }
+  if (inherits(x, "r8_table")) {
+    refuse_argument("x", x, "struct_value")
+  }
+  if (!is.character(name) || length(name) != 1L || is.na(name)) {
+    name <- argument_value(name, "name", "string")
+  }
+  at <- unwrap(r8_exposed_field(x, name))
+  if (is.null(at)) {
+    other_abort(x)
+  }
+  .Call(.r8_c_expose, x, at)
+} # /R8::r8expose
 
 
 # %% $<-.r8_value ----
@@ -1490,6 +1574,11 @@ value_attributes_abort <- function(x) {
 #'   documents in `"$ir"`, so that [r8from_json()] can tell what differs after a
 #'   declaration changes, and read the document where its fields mean the same.
 #'   Applies to a value.
+#' @param sensitive Character \{"refuse", "write"\}: `"refuse"` refuses a value with
+#'   a field declared with `sensitive = TRUE`, in `x` or in a value that
+#'   it holds (`json_field_sensitive`), since the text shows its content. `"write"`
+#'   writes the content. A table with a sensitive column is refused under both
+#'   (`json_columns_sensitive`). Applies to a value.
 #'
 #' @return Character: The JSON text.
 #'
@@ -1502,11 +1591,12 @@ value_attributes_abort <- function(x) {
 #' options(op)
 #'
 #' @export
-r8to_json <- function(x, ..., declarations = FALSE) {
+r8to_json <- function(x, ..., declarations = FALSE, sensitive = "refuse") {
   if (...length() > 0L) {
     .refuse_dots(...)
   }
   check_flag(declarations, "declarations")
+  writes <- writes_sensitive(sensitive)
   if (inherits(x, "r8_function")) {
     return(r8_function_document(names(call_functions(list(x)))))
   }
@@ -1523,12 +1613,30 @@ r8to_json <- function(x, ..., declarations = FALSE) {
     }
     refuse_argument("x", x, "json")
   }
-  res <- r8_value_to_document(x, declarations)
+  res <- unwrap(r8_value_to_document(x, declarations, writes))
   if (!is.null(res[["errors"]])) {
     value_abort(res[["errors"]], value_type(x), attempt = "write")
   }
   res[["json"]]
 } # /R8::r8to_json
+
+
+# %% writes_sensitive ----
+#' Whether a document holds the content of sensitive fields
+#'
+#' @param sensitive Character \{"refuse", "write"\}: The argument `sensitive` of
+#'   `r8to_json()` and `r8call_to_json()`.
+#'
+#' @return Logical; another value raises `r8_argument_error`.
+#'
+#' @keywords internal
+#' @noRd
+writes_sensitive <- function(sensitive) {
+  if (!identical(sensitive, "refuse") && !identical(sensitive, "write")) {
+    sensitive <- argument_value(sensitive, "sensitive", "json_sensitive")
+  }
+  identical(sensitive, "write")
+} # /R8::writes_sensitive
 
 
 # %% r8from_json ----

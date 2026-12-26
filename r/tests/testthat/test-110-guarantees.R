@@ -767,7 +767,9 @@ test_that("a message of a guarantee withholds a sensitive field's values and tho
     )
     capped <- new_function(
       "capped",
-      function(p = arg(Patient), add = arg(type_double())) p$doses + add,
+      function(p = arg(Patient), add = arg(type_double())) {
+        r8expose(p, "doses") + add
+      },
       ensures = list(
         below = rule(all(.result, .x <= p$cap)),
         among = rule(all(.result, .x %in% p$doses)),

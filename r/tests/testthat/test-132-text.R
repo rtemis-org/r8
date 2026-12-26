@@ -647,7 +647,6 @@ test_that("a sensitive field is withheld from the text of a value", {
     )
   )
   expect_output(str(k), "token  character  <sensitive>", fixed = TRUE)
-  # Reads and documents hold the value.
-  expect_identical(k$token, "s3cret")
-  expect_match(r8to_json(k), "s3cret")
+  # The value holds its content (`test-202-sensitive-fields.R`).
+  expect_identical(r8expose(k, "token"), "s3cret")
 })

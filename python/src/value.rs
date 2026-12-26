@@ -20,11 +20,13 @@ use rtemis_r8::diagnostic::conversions::{Conversions, Named, Subject, Throttle};
 use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
 use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::diagnostic::messages::class_statement::{
-    ClassUndeclared, Declares, FieldsUnnamed, Unbuilt, ValueImmutable,
+    ClassUndeclared, Declares, FieldsUnnamed, Unbuilt, ValueImmutable, class_changed,
 };
 use rtemis_r8::diagnostic::messages::sensitive::{exposed_field, read_refusal};
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, value_refusal};
-use rtemis_r8::diagnostic::python_text::{MISSING, member_text, unbuilt_text, value_text};
+use rtemis_r8::diagnostic::python_text::{
+    MISSING, member_text, table_text, unbuilt_text, value_text,
+};
 use rtemis_r8::identity::Digest;
 use rtemis_r8::ir::{FieldDef, FieldType, TypeDef};
 use rtemis_r8::layout::LayoutOptions;
@@ -37,12 +39,12 @@ use rtemis_r8::validate::{
 };
 use rtemis_r8::value::{Cell, OwnedValue, Refused as Unmade, ValueType, Within};
 
-use crate::capture::{Node, Refused, capture_held};
-use crate::declare::{Declaration, declaration_of, registry, unbuilt_error};
+use crate::capture::{Node, Refused, as_shown, capture_held};
+use crate::declare::{Declaration, declaration_of, declined_record, registry, unbuilt_error};
 use crate::given::{Arg, Call, Slot};
 use crate::objects::{date, datetime, instant};
 use crate::table::{Column, Items};
-use crate::tables::{TableValue, table_declaration_of};
+use crate::tables::{TableValue, table_declaration_of, table_instance};
 use crate::types::received_of;
 use crate::{argument_problem, changes_list, coded, exception, problem};
 
@@ -191,6 +193,23 @@ fn same_form(n: &Node, ty: &FieldType) -> Option<Cell> {
         (Node::Held(x), FieldType::Named { .. } | FieldType::Vec { .. }) => x.clone(),
         _ => return None,
     })
+}
+
+/// Refuses the class of `d` where the registered declarations of its type and of the types
+/// that it names are others than those that it was declared with: a value of it would be
+/// converted to the earlier ones.
+pub(crate) fn current(py: Python<'_>, d: &Declaration) -> PyResult<()> {
+    let docs = &*registry().snapshot();
+    let last = docs.value_type(&d.name);
+    if last.is_none_or(|last| last.is_same(&d.ty)) {
+        return Ok(());
+    }
+    let types = d.ty.changed_types(docs);
+    let types = match types.contains(&d.name) {
+        true => Vec::new(),
+        false => types.iter().map(|q| q.name.to_string()).collect(),
+    };
+    Err(declined_record(py, &class_changed(&d.class(), &types)))
 }
 
 /// The value of the class of `d` with the members of `call`: a new one, or `base` with
@@ -390,8 +409,9 @@ fn class_of(py: Python<'_>, ty: &ValueType, at: usize) -> PyResult<Py<PyType>> {
 }
 
 /// The Python object of the cell of a field: `None` for an absent one, a `Vec` for a
-/// vector, and an object of its class for a value of a struct or of an enum. The caller refuses a
-/// missing value, and a field of a type that Python does not build.
+/// vector, and an object of its class for a value of a struct or of an enum and for a
+/// table. The caller refuses a missing value, and a field of a type that Python does not
+/// build.
 pub fn object<'py>(py: Python<'py>, x: &Cell) -> PyResult<Bound<'py, PyAny>> {
     match x {
         Cell::Omitted | Cell::Absent | Cell::Missing => Ok(py.None().into_bound(py)),
@@ -412,15 +432,18 @@ pub fn object<'py>(py: Python<'py>, x: &Cell) -> PyResult<Bound<'py, PyAny>> {
             Column::of_field(Items::List(x.clone(), all)).into_bound_py_any(py)
         }
         Cell::Value(x) => instance(py, x),
+        Cell::Table(x) => table_instance(py, (**x).clone()),
         _ => unreachable!(),
     }
 }
 
 /// The text of the cell of a field, as `repr()` shows it: that of its object, or for a
-/// value that Python does not build a text that is no code.
+/// table its name and its shape, and for a value that Python does not build a text that is
+/// no code.
 pub fn shown(py: Python<'_>, x: &Cell) -> PyResult<String> {
     match x {
         Cell::Missing => Ok(MISSING.to_string()),
+        Cell::Table(x) => Ok(table_text(x.table_type().name(), x.rows(), x.names().len())),
         x => Ok(object(py, x)?.repr()?.to_string()),
     }
 }
@@ -466,6 +489,7 @@ impl Value {
             };
             return Err(raised::<PyTypeError>(py, &m));
         }
+        current(py, d)?;
         made(py, d, call_of(d, members)?, None).map(Value)
     }
 
@@ -473,7 +497,8 @@ impl Value {
     /// content of a sensitive field is withheld.
     fn __repr__(slf: &Bound<'_, Self>) -> PyResult<String> {
         let (py, d) = (slf.py(), Value::declaration(slf)?);
-        let cells = slf.get().0.field_defs().iter().zip(slf.get().0.cells());
+        let x = as_shown(&slf.get().0);
+        let cells = x.field_defs().iter().zip(x.cells());
         let builds = d.get().builds.iter();
         let field =
             |(((f, x), attribute), builds): (((&FieldDef, &Cell), &Py<PyString>), &bool)| {
@@ -492,11 +517,7 @@ impl Value {
     /// The type and a line for each field, which Jupyter shows. The content of a
     /// sensitive field is withheld.
     fn _repr_html_(&self) -> String {
-        notebook_html(
-            &self
-                .0
-                .layout(&LayoutOptions::default().syntax(&PythonSyntax)),
-        )
+        notebook_html(&as_shown(&self.0).layout(&LayoutOptions::default().syntax(&PythonSyntax)))
     }
 
     /// Another object is not equal to a value, by Python's own `==`.
@@ -523,6 +544,7 @@ impl Value {
         changes: Option<&Bound<'py, PyDict>>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let d = Value::declaration(slf)?;
+        current(slf.py(), d.get())?;
         let call = call_of(d.get(), changes)?;
         let x = made(slf.py(), d.get(), call, Some(&slf.get().0))?;
         slf.get_type().call1((Made(x),))
@@ -569,7 +591,7 @@ pub fn expose<'py>(x: &Bound<'py, PyAny>, name: &Bound<'py, PyAny>) -> PyResult<
     if let Some((code, text)) = argument_problem("string", "name", name)? {
         return Err(exception::<PyTypeError>(py, &code, text));
     }
-    let (d, x) = (Value::declaration(value)?, &value.get().0);
+    let (d, x) = (Value::declaration(value)?, &as_shown(&value.get().0));
     let (d, name) = (d.get(), name.extract::<String>()?);
     let at = exposed_field(&d.label(), x.field_defs(), &name, &PythonSyntax)
         .map_err(|d| exception::<PyValueError>(py, &d.code, d.render(&PythonSyntax)))?;
@@ -645,6 +667,7 @@ impl Member {
         if x.variant_index() != this.variant || !x.value_type().is_same(&this.ty) {
             return Err(instance.cast::<Member>().map(drop).unwrap_err().into());
         }
+        let x = as_shown(x);
         let f = &x.field_defs()[this.at];
         if let Some(d) = read_refusal(&this.label, f, &PythonSyntax) {
             return Err(exception::<PyTypeError>(

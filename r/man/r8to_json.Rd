@@ -4,7 +4,7 @@
 \alias{r8to_json}
 \title{Write an R8 value or declaration as JSON}
 \usage{
-r8to_json(x, ..., declarations = FALSE)
+r8to_json(x, ..., declarations = FALSE, sensitive = "refuse")
 }
 \arguments{
 \item{x}{An R8 value, an R8 type, a field type, or a typed function of
@@ -18,6 +18,12 @@ refused, naming the parameter to use.}
 documents in \code{"$ir"}, so that \code{\link[=r8from_json]{r8from_json()}} can tell what differs after a
 declaration changes, and read the document where its fields mean the same.
 Applies to a value.}
+
+\item{sensitive}{Character \{"refuse", "write"\}: \code{"refuse"} refuses a value with
+a field declared with \code{sensitive = TRUE}, in \code{x} or in a value that
+it holds (\code{json_field_sensitive}), since the text shows its content. \code{"write"}
+writes the content. A table with a sensitive column is refused under both
+(\code{json_columns_sensitive}). Applies to a value.}
 }
 \value{
 Character: The JSON text.

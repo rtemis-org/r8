@@ -7,6 +7,7 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Instant;
 
 use pyo3::exceptions::{
@@ -16,7 +17,7 @@ use pyo3::exceptions::{
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::type_object::PyTypeInfo;
-use pyo3::types::{PyList, PyString, PyType};
+use pyo3::types::{PyList, PyString, PyTuple, PyType};
 use rtemis_r8::diagnostic::facts::{EmptyPath, Takes, WrongKind};
 use rtemis_r8::diagnostic::problems::{Attempt, Context, NoObjects, Site, value_refusal};
 use rtemis_r8::diagnostic::python_text::FileException;
@@ -24,12 +25,13 @@ use rtemis_r8::diagnostic::{Diagnostic, Object, Received};
 use rtemis_r8::file::write_message;
 use rtemis_r8::problem::PythonSyntax;
 use rtemis_r8::r8d::{FileRefused, R8dError, open_file, read_message};
-use rtemis_r8::table::owned::{Settings, TableError};
+use rtemis_r8::table::owned::{Settings, Table, TableError};
 use rtemis_r8::validate::ValueError;
 use rtemis_r8::value::{Cell, Refused};
 
+use crate::capture::as_registered;
 use crate::declare::{declaration_of, registry};
-use crate::tables::{TableValue, table_declaration_of, table_instance};
+use crate::tables::{TableValue, not_found, table_declaration_of, table_instance};
 use crate::types::received_of;
 use crate::value::{Value, invalid, object};
 use crate::{argument_problem, coded, exception};
@@ -154,10 +156,39 @@ pub fn write(
     report(py, &message)
 }
 
-/// The value or the table that the `.r8d` file `file` holds.
+/// The names `x`, each once, given for the argument `name`: one string, or a list of
+/// strings; `None` for `None`.
+fn names_of(name: &str, x: &Bound<'_, PyAny>) -> PyResult<Option<Vec<String>>> {
+    if x.is_none() {
+        return Ok(None);
+    }
+    if let Ok(one) = x.cast::<PyString>() {
+        return Ok(Some(vec![one.extract()?]));
+    }
+    match argument_problem("distinct_strings", name, x)? {
+        None => x
+            .try_iter()?
+            .map(|x| x?.extract())
+            .collect::<PyResult<_>>()
+            .map(Some),
+        Some((code, text)) => Err(
+            match x.cast::<PyList>().is_ok() || x.cast::<PyTuple>().is_ok() {
+                true => exception::<PyValueError>(x.py(), &code, text),
+                false => exception::<PyTypeError>(x.py(), &code, text),
+            },
+        ),
+    }
+}
+
+/// The value or the table that the `.r8d` file `file` holds, or the columns `columns` of
+/// its table, whose other cells are not read.
 #[pyfunction]
-pub fn read<'py>(file: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+pub fn read<'py>(
+    file: &Bound<'py, PyAny>,
+    columns: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyAny>> {
     let (py, start) = (file.py(), Instant::now());
+    let columns = names_of("columns", columns)?;
     let (place, label) = path_of(file)?;
     let damaged = |error: &R8dError| {
         let d = FileRefused::at(error, &label).record(&PythonSyntax);
@@ -172,16 +203,27 @@ pub fn read<'py>(file: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     };
     let read = py.detach(|| {
         let mut reader = open_file(&place).map_err(|e| Refused::Failed(e.into()))?;
-        Cell::from_file(&mut reader, docs)
+        let Some(columns) = &columns else {
+            return Cell::from_file(&mut reader, docs);
+        };
+        let names: Vec<&str> = columns.iter().map(String::as_str).collect();
+        let (x, notes) =
+            Table::from_file(&mut reader, Some(&names), docs).map_err(Refused::Failed)?;
+        Ok((Cell::Table(Arc::new(x)), notes))
     });
     let (cell, notes) = read.map_err(|r| match r {
         Refused::Failed(e) => match e.why() {
             TableError::File(why) => damaged(why),
             TableError::Invalid(errors) => outside(errors),
+            // A read takes its columns by name alone.
+            TableError::Index(_) => not_found(py, &e.diagnostic(&PythonSyntax)),
             _ => refused(py, &e.diagnostic(&PythonSyntax), &place),
         },
         Refused::Invalid(errors) => outside(&errors),
     })?;
+    // A file whose declaration differs in nothing that a value holds gives a value of the
+    // registered one, which withholds the fields that it marks as sensitive.
+    let cell = as_registered(cell.clone()).unwrap_or(cell);
     let (made, name, shape, lines) = match &cell {
         Cell::Table(x) => {
             let shape = (x.rows() as u64, x.columns().len() as u64);
