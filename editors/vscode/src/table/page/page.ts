@@ -197,20 +197,20 @@ function tellLines(at: HTMLElement, text: string): void {
 function tell(text: string, gives: string | null): void {
   tellLines(message, text);
   statement = gives;
-  write.disabled = gives === null && shown?.reads === undefined;
   markField();
-  tellCount();
 }
 
-/** Marks the field where the rows shown are not those of the condition entered in it. */
+/** Marks the field where r8 refused the condition in it, which leaves the rows of the last one,
+ * as the count then says, and offers no statement for the script meanwhile. */
 function markField(): void {
   const isOther = entered !== arranged.of.condition && written() === entered;
   filter.setAttribute("aria-invalid", String(isOther));
-}
-
-function tellCount(): void {
-  const [some, all] = [rows, total].map((n) => n.toLocaleString("en-US"));
-  count.textContent = arranged.of.condition === null ? "" : `${some} of ${all} rows`;
+  write.disabled = isOther || (statement === null && shown?.reads === undefined);
+  if (wanted === undefined) {
+    const [some, all] = [rows, total].map((n) => n.toLocaleString("en-US"));
+    const of = isOther ? ", still of the last filter" : "";
+    count.textContent = arranged.of.condition === null ? "" : `${some} of ${all} rows${of}`;
+  }
 }
 
 /** Sorts by the column at `column`, whose order goes on by one, beside the others where
