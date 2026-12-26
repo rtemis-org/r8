@@ -201,7 +201,7 @@ test_that("r8write_rds() states what it wrote, and returns the file invisibly", 
   expect_match(
     conditionMessage(m),
     paste0(
-      "Wrote 3 rows x 2 columns to ",
+      "Wrote 3 rows \u00d7 2 columns to ",
       file,
       " (rds, ",
       file.size(file),

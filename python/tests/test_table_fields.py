@@ -92,8 +92,8 @@ def test_a_field_refuses_another_table() -> None:
 
 def test_the_print_of_a_value_states_the_shape_of_its_table() -> None:
     assert repr(study()) == (
-        "Study(name='s', visits=<table_fields_test::Visits: 2 rows x 3 columns>, "
-        "earlier=None, parts=Vec([<table_fields_test::Visits: 2 rows x 3 columns>]))"
+        "Study(name='s', visits=<table_fields_test::Visits: 2 rows × 3 columns>, "
+        "earlier=None, parts=Vec([<table_fields_test::Visits: 2 rows × 3 columns>]))"
     )
     assert "visits" in study()._repr_html_()
 

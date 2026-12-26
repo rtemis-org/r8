@@ -27,7 +27,7 @@
 18	host:r/src:wording
 17	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-25: the command r8 lint and its warnings
 1	host:rust/crates/rtemis-r8-shell/src:raises  # raised 2026-12-25: the language server
-955	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-26: the help of draw_bar()
+958	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-26: a column name without quotes
 0	host:rust/crates/rtemis-r8-web/src:codes
 0	host:rust/crates/rtemis-r8-web/src:descriptions
 0	host:rust/crates/rtemis-r8-web/src:raises
@@ -153,7 +153,7 @@
 23	rust/crates/rtemis-r8-shell/src/output.rs  # raised 2026-12-25: what is lost when r8 restarts on a page, and what to do
 12	rust/crates/rtemis-r8-shell/src/page.rs  # raised 2026-12-26: the chart in the browser and in a page
 15	rust/crates/rtemis-r8-shell/src/prompt.rs  # raised 2026-12-26: the command :view
-151	rust/crates/rtemis-r8-shell/src/refusal.rs  # raised 2026-12-26: a column whose name has a dot
+154	rust/crates/rtemis-r8-shell/src/refusal.rs  # raised 2026-12-26: a column name without quotes
 53	rust/crates/rtemis-r8-shell/src/script.rs  # raised 2026-12-25: a name that a script cannot read
 14	rust/crates/rtemis-r8-shell/src/scripts.rs  # raised 2026-12-25: the command r8 lint and its warnings
 2	rust/crates/rtemis-r8-shell/src/select.rs  # raised 2026-12-25: each() in select() and drop(), its help and its completion

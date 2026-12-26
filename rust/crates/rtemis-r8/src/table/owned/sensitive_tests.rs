@@ -720,12 +720,15 @@ fn a_conversion_and_a_pivot_withhold_the_levels_of_a_raven() {
 }
 
 /// The levels of a sensitive factor are withheld where a condition or an expression
-/// compares it with a text that is none of them, and where the host hides values.
+/// compares it with a text that is none of them, where the host hides values, and in the
+/// page of a notebook.
 #[test]
 fn a_comparison_withholds_the_levels_of_a_raven() {
     let s = Settings::default();
     for sensitive in [false, true] {
         let x = arms(["zq1", "zq2"], sensitive);
+        let html = x.notebook_html(&R8Syntax, true);
+        assert_eq!(html.contains("zq"), !sensitive, "{html}");
         for condition in [r#"arm == "b""#, r#""b" != arm"#, r#"arm in ["zq1", "b"]"#] {
             let condition = expr(condition);
             let refused = [

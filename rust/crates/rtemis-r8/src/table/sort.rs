@@ -255,7 +255,7 @@ pub fn directions<S: AsRef<str>>(
                 return Err(Box::new(TableRefusal::DescendingNotInBy {
                     name: name.as_ref().to_string(),
                     by: by.iter().map(|b| b.as_ref().to_string()).collect(),
-                    at: at as u64,
+                    at: (descending.len() > 1).then_some(at as u64),
                 }));
             }
         }
@@ -1111,7 +1111,7 @@ mod tests {
             Err(Box::new(TableRefusal::DescendingNotInBy {
                 name: "c".to_string(),
                 by: vec!["a".to_string(), "b".to_string()],
-                at: 1,
+                at: Some(1),
             }))
         );
     }

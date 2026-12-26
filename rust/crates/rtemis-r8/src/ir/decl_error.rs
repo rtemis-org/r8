@@ -1266,7 +1266,7 @@ impl DeclErrorKind {
                     format!("field `{field}` of a child declaration is its own")
                 }
                 OrderCause::ChildRule { index } => {
-                    let rule = crate::problem::Position(*index as u64).text(s);
+                    let rule = crate::problem::Ordinal(*index as u64 + 1);
                     format!("rule {rule} of a child declaration is its own")
                 }
                 OrderCause::NoParent { name, what } => {
@@ -2156,7 +2156,7 @@ mod tests {
             (
                 K::ExtendsOrder(OrderCause::ChildRule { index: 2 }),
                 "extends_order",
-                "rule 2 of a child declaration is its own",
+                "rule 3 of a child declaration is its own",
             ),
             (
                 K::ExtendsOrder(OrderCause::NoParent {
@@ -2348,7 +2348,7 @@ mod tests {
                     },
                 },
                 "default_violates_rule",
-                "the defaults violate rule 0, so a value that leaves `a` and `b` to the defaults fails; give `a` and `b` defaults that satisfy the rule",
+                "the defaults violate rule 1, so a value that leaves `a` and `b` to the defaults fails; give `a` and `b` defaults that satisfy the rule",
             ),
             (
                 K::DefaultViolatesRule {
@@ -2360,7 +2360,7 @@ mod tests {
                     },
                 },
                 "default_violates_rule",
-                "the defaults violate rule 0, so `S()` fails; give `a` a default that satisfies the rule",
+                "the defaults violate rule 1, so `S()` fails; give `a` a default that satisfies the rule",
             ),
             (
                 K::DefaultViolatesRule {
@@ -2372,7 +2372,7 @@ mod tests {
                     },
                 },
                 "default_violates_rule",
-                "the defaults violate rule 0, so every value of `pkg::S` fails",
+                "the defaults violate rule 1, so every value of `pkg::S` fails",
             ),
             (
                 K::DefaultViolatesRule {
@@ -2380,7 +2380,7 @@ mod tests {
                     of: DefaultsOf::Call,
                 },
                 "default_violates_rule",
-                "the defaults violate rule 1, so a call that omits `n` fails; give `n` a default that satisfies the rule",
+                "the defaults violate rule 2, so a call that omits `n` fails; give `n` a default that satisfies the rule",
             ),
             (
                 K::DefaultViolatesRule {
@@ -2388,7 +2388,7 @@ mod tests {
                     of: DefaultsOf::Call,
                 },
                 "default_violates_rule",
-                "the defaults violate rule 1, so every call fails",
+                "the defaults violate rule 2, so every call fails",
             ),
             (
                 K::TagWithoutMember {

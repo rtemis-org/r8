@@ -322,7 +322,6 @@ fn a_refused_list_of_names_is_written_as_one() {
             "sort([\"a\", \"b\"], descending = true)",
             "descending = \"crp\"",
         ),
-        ("sort(site)", "by = \"site\""),
         ("sort(1)", "by = \"crp\""),
     ] {
         let mut session = Session::new();
@@ -339,6 +338,37 @@ fn a_refused_list_of_names_is_written_as_one() {
             shown.ends_with(&format!("Suggestion: write `{suggestion}`")),
             "{shown}"
         );
+    }
+}
+
+/// Names of columns without quotes are named in the refusal, which writes them right.
+#[test]
+fn a_column_without_quotes_is_named() {
+    for (text, headline, right) in [
+        (
+            "sort(site)",
+            "The column name `site` must be in double quotes.",
+            "\"site\"",
+        ),
+        (
+            "select([site, \"id\", crp])",
+            "The column names `site` and `crp` must be in double quotes.",
+            "[\"site\", \"id\", \"crp\"]",
+        ),
+        (
+            "select([site, crp, id])",
+            "The column names `site`, `crp`, and `id` must be in double quotes.",
+            "[\"site\", \"crp\", \"id\"]",
+        ),
+    ] {
+        let mut session = Session::new();
+        run(&mut session, "labs = 0").1.expect("a session");
+        let ran = run(&mut session, &format!("labs |> {text}")).1;
+        let error = ran.expect_err(text).error;
+        assert_eq!(error.headline, headline);
+        let shown = message_text(&error);
+        let suggestion = format!("Suggestion: write `{right}`");
+        assert!(shown.ends_with(&suggestion), "{shown}");
     }
 }
 
@@ -490,7 +520,7 @@ fn a_column_with_a_dot_is_refused_with_its_right_form() {
     );
     run(&mut session, &read).1.expect("a table");
     let backticks = "must be in backticks, since it has a dot.";
-    let list = "must be a name of a column or a list of names.";
+    let list = "must be in double quotes.";
     for (text, headline, right) in [
         (
             "iris |> filter(Sepal.Length > 7.5)",

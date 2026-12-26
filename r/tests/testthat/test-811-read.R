@@ -101,7 +101,7 @@ test_that("a read writes one message of the file, the value, and its size", {
   expect_match(m, "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2} Read ")
   expect_true(endsWith(
     m,
-    paste0(" Read ", name, " as a raven: 3 rows x 2 columns. [r8read_table]\n")
+    paste0(" Read ", name, " as a raven: 3 rows \u00d7 2 columns. [r8read_table]\n")
   ))
   # With a table type, the value is of the type, by its qualified name.
   Lab <- new_table_type(
@@ -120,7 +120,7 @@ test_that("a read writes one message of the file, the value, and its size", {
       name,
       " as ",
       attr(Lab, "r8_name"),
-      ": 3 rows x 2 columns. [r8read_table]\n"
+      ": 3 rows \u00d7 2 columns. [r8read_table]\n"
     )
   ))
   # A type_table() gives a raven; a column of original texts is a column of it.
@@ -134,7 +134,7 @@ test_that("a read writes one message of the file, the value, and its size", {
     recode_in = list(lab = c("<0.1" = 0.05)),
     keep_text_in = "lab"
   ))
-  expect_true(endsWith(m, " as a raven: 3 rows x 3 columns. [r8read_table]\n"))
+  expect_true(endsWith(m, " as a raven: 3 rows \u00d7 3 columns. [r8read_table]\n"))
   # A Parquet file, by its name.
   p <- tempfile(fileext = ".parquet")
   on.exit(unlink(p), add = TRUE)
@@ -145,7 +145,7 @@ test_that("a read writes one message of the file, the value, and its size", {
     paste0(
       " Read ",
       p,
-      " as a raven: 3 rows x 2 columns. [r8read_table]\n"
+      " as a raven: 3 rows \u00d7 2 columns. [r8read_table]\n"
     )
   ))
   # At verbosity 0, no message.
@@ -167,7 +167,7 @@ test_that("a read writes one message of the file, the value, and its size", {
   expect_identical(seen[[1L]][["caller"]], "R8::read_table")
   expect_identical(
     untimed(seen[[1L]][["text"]]),
-    paste0("Read ", name, " as a raven: 3 rows x 2 columns.")
+    paste0("Read ", name, " as a raven: 3 rows \u00d7 2 columns.")
   )
   options(op)
   # A read that does not complete writes no message; its error describes the

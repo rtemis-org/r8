@@ -534,11 +534,11 @@ pub enum DescriptorWritten<'a> {
 /// ([`crate::text::format_size`]), then the descriptor that the write writes
 /// with a table's cells. A table, a value
 /// that the host describes with rows and columns, is stated by them, and any
-/// other value as [`Received::words`] states it: `Wrote 150 rows x 5 columns
+/// other value as [`Received::words`] states it: `Wrote 150 rows × 5 columns
 /// to visits.csv (csv, 7.07 KiB).`, ``Wrote a value of `labkit::Fit` to
 /// fit.r8d (r8d, 2.31 KiB).``, `Wrote a list of 3 elements to fit.rds (rds,
-/// 120 B).`, `Wrote 150 rows x 5 columns to visits.csv (csv, 7.07 KiB), and
-/// its descriptor to visits.csv.r8h (1.02 KiB).`, or ``Wrote 150 rows x 5
+/// 120 B).`, `Wrote 150 rows × 5 columns to visits.csv (csv, 7.07 KiB), and
+/// its descriptor to visits.csv.r8h (1.02 KiB).`, or ``Wrote 150 rows × 5
 /// columns to visits.parquet (parquet, 7.07 KiB), with its descriptor in its
 /// key `r8`.``
 pub fn write_message(
@@ -551,7 +551,7 @@ pub fn write_message(
 ) -> Diagnostic {
     let held = match (what.object, what.rows, what.columns) {
         (Object::Value | Object::Table, Some(rows), Some(columns)) => format!(
-            "{} x {}",
+            "{} × {}",
             pluralize(rows, "row", "rows"),
             pluralize(columns, "column", "columns")
         ),
@@ -932,7 +932,7 @@ mod tests {
         };
         assert_eq!(
             write_message("visits.csv", &table, "csv", 7240, None, &s).headline,
-            "Wrote 150 rows x 5 columns to visits.csv (csv, 7.07 KiB)."
+            "Wrote 150 rows × 5 columns to visits.csv (csv, 7.07 KiB)."
         );
         let one = Received {
             class: Some("R8::Raven".into()),
@@ -942,7 +942,7 @@ mod tests {
         };
         assert_eq!(
             write_message("x.r8d", &one, "r8d", 120, None, &s).headline,
-            "Wrote 1 row x 1 column to x.r8d (r8d, 120 B)."
+            "Wrote 1 row × 1 column to x.r8d (r8d, 120 B)."
         );
         let fit = Received {
             class: Some("labkit::Fit".into()),
@@ -970,7 +970,7 @@ mod tests {
                 &s
             )
             .headline,
-            "Wrote 150 rows x 5 columns to visits.csv (csv, 7.07 KiB), and its descriptor to visits.csv.r8h (1.02 KiB)."
+            "Wrote 150 rows × 5 columns to visits.csv (csv, 7.07 KiB), and its descriptor to visits.csv.r8h (1.02 KiB)."
         );
         assert_eq!(
             write_message(
@@ -982,7 +982,7 @@ mod tests {
                 &s
             )
             .headline,
-            "Wrote 150 rows x 5 columns to visits.parquet (parquet, 7.07 KiB), with its descriptor in its key `r8`."
+            "Wrote 150 rows × 5 columns to visits.parquet (parquet, 7.07 KiB), with its descriptor in its key `r8`."
         );
     }
 }

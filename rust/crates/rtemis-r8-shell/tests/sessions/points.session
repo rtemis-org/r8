@@ -1,9 +1,9 @@
 A function after a point, as pandas and polars write it.
 
 r8> labs = read_table("labs.csv")
-labs: 8 rows, 5 columns
+labs: 8 rows × 5 columns
 r8> sites = read_table("sites.csv")
-sites: 3 rows, 3 columns
+sites: 3 rows × 3 columns
 r8> labs.filter(crp > 10)
 A function must be called after `|>`, not after a dot. [token_unexpected]
     labs.filter(crp > 10)

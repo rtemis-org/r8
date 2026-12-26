@@ -1,7 +1,7 @@
 Charts of the columns of a table: what draws, what is left out, and what is refused.
 
 r8> labs = read_table("labs.csv")
-labs: 8 rows, 5 columns
+labs: 8 rows × 5 columns
 r8> labs |> draw_scatter(age, crp)
 The chart leaves out 2 of 8 points, whose value of `age` or `crp` is missing.
 scatter of crp by age, 6 points
@@ -75,7 +75,7 @@ r8> labs |> draw_scatter(age, crp, fit = "gam")
                                    ^^^
   Suggestion: leave it out
 r8> hidden = labs |> set(sensitive = {crp: true})
-hidden: 8 rows, 5 columns
+hidden: 8 rows × 5 columns
 r8> hidden |> draw_scatter(age, crp)
 `y` must be a column that is not sensitive, not `crp`, which the table marks as sensitive. [chart_column_sensitive]
     hidden |> draw_scatter(age, crp)
@@ -201,7 +201,7 @@ The shell has no function `geom_histogram`. [function_unknown]
 r8> labs |> draw_bar(site)
 bar chart of rows by site, 3 bars
 r8> by_site = labs |> summarize({mean_crp: mean(crp, skip_missing = true)}, by = "site")
-by_site: 3 rows, 2 columns
+by_site: 3 rows × 2 columns
 r8> by_site |> draw_bar(site, mean_crp, horizontal = true, order = "decreasing", value_limits = [0, 100])
 bar chart of mean_crp by site, 3 bars
 r8> crp_bars = labs |> draw_bar(site, group = visit, stack = true)

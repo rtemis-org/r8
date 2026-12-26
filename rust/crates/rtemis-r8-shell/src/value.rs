@@ -126,7 +126,7 @@ impl Value {
     pub fn line(&self) -> String {
         let of = type_of(self);
         let more = match self {
-            Value::Table(t) => extent(t).replace(", ", " × "),
+            Value::Table(t) => extent(t),
             Value::Constant(Logic::Array(items)) if items.is_empty() => return of,
             Value::Constant(Logic::Null) | Value::Structure(..) | Value::Distributions(..) => {
                 return of;
@@ -155,7 +155,7 @@ impl Value {
             Value::Rule(r) => SessionValue::Rule(r.clone()),
             Value::Unknown => SessionValue::Constant(Logic::Null),
             Value::Table(t) => SessionValue::Other(Received {
-                text: Some(format!("a table of {}", extent(t).replace(", ", " and "))),
+                text: Some(format!("a table of {}", extent(t).replace(" × ", " and "))),
                 ..Received::of(Object::Other)
             }),
             Value::Type(_) | Value::Structure(..) | Value::Distributions(..) | Value::Chart(_) => {
@@ -250,10 +250,10 @@ fn structure(x: &Value, head: usize, width: usize) -> Text {
     layout_items(&type_of(x), &first, length, &options)
 }
 
-/// The rows and the columns of `t`: `212 rows, 9 columns`.
+/// The rows and the columns of `t`: `212 rows × 9 columns`.
 fn extent(t: &Table) -> String {
     let rows = pluralize(t.rows() as u64, "row", "rows");
-    format!("{rows}, {}", columns_count(t))
+    format!("{rows} × {}", columns_count(t))
 }
 
 /// The number of the columns of `t`: `9 columns`.

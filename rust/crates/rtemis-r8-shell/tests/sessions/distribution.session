@@ -1,7 +1,7 @@
 The distributions of columns, by the names of r8 and of other languages.
 
 r8> labs = read_table("labs.csv")
-labs: 8 rows, 5 columns
+labs: 8 rows × 5 columns
 r8> distribution(labs, "crp")
 crp  double, 8 rows, 1 missing (13% of all rows)
                                                         rows  % of 7 not missing
@@ -47,16 +47,16 @@ age  integer, 6 rows, 1 missing (17% of all rows)
 70 to 79  ██████████████████████                           1     20
  missing                                                   1
 r8> labs |> distribution(crp)
-`columns` must be a name of a column or a list of names. [argument_form]
+The column name `crp` must be in double quotes. [argument_form]
     labs |> distribution(crp)
                          ^^^
-  Suggestion: write `columns = "crp"`
+  Suggestion: write `"crp"`
 r8> distribution(labs, "crpp")
 `crpp` is not a column of the table. [unknown_column]
     distribution(labs, "crpp")
                        ^^^^^^
     Expected: one of the columns `id`, `site`, `visit`, `crp`, or `age`
-    Received: the text "crpp", at element 1
+    Received: the text "crpp"
   Suggestion: use the column `crp`, whose name is nearest
 r8> d = distribution(labs, "site")
 d: distribution

@@ -62,10 +62,7 @@ impl DroppedRule {
     fn label(&self, s: &dyn Syntax) -> String {
         match &self.id {
             Some(id) => format!("rule {}", s.name(id)),
-            None => format!(
-                "rule {}",
-                crate::problem::Position(self.position as u64).text(s)
-            ),
+            None => format!("rule {}", crate::problem::Ordinal(self.position as u64 + 1)),
         }
     }
 }

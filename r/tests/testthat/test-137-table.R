@@ -688,7 +688,7 @@ test_that("x[[i]] of a table reads one column by its position", {
     paste0(
       "`i` asks for column 3; the table has 2 columns. [index_out_of_range]\n",
       "    Expected: the name of a column or its whole position from 1 to 2\n",
-      "    Received: 3, at element 1"
+      "    Received: 3"
     )
   )
   expect_identical(conditionCall(e), quote(v[[3]]))

@@ -83,7 +83,8 @@ pub struct IndexRefusal {
     /// What it asks for.
     pub fault: IndexFault,
     /// The index, as the host describes it, which a fault of the whole index
-    /// shows.
+    /// shows, and whose length tells whether a message states an element's
+    /// position.
     pub index: Received,
     /// The names of the columns, which the record of an unknown name lists;
     /// empty for rows.
@@ -105,11 +106,7 @@ impl IndexRefusal {
                 &super::facts::UnknownColumn {
                     name: name.clone(),
                     columns: self.names.clone(),
-                    received: Received {
-                        // An index of one name has no elements to count.
-                        at: (!self.one).then_some(*at),
-                        ..Received::element(Object::Text, name.clone(), *at)
-                    },
+                    received: self.element(Object::Text, name.clone(), *at),
                 },
                 s,
             ),
@@ -121,6 +118,19 @@ impl IndexRefusal {
         Diagnostic {
             argument: Some(self.argument.clone()),
             ..record
+        }
+    }
+
+    /// Whether the index holds one element, whose position no message states.
+    fn is_single(&self) -> bool {
+        self.one || self.index.length == Some(1)
+    }
+
+    /// The element `literal` of the index at `at`, from 0.
+    fn element(&self, object: Object, literal: impl Into<String>, at: u64) -> Received {
+        Received {
+            at: (!self.is_single()).then_some(at),
+            ..Received::element(object, literal, at)
         }
     }
 
@@ -177,6 +187,7 @@ impl Refusal for IndexRefusal {
         let a = s.name(&self.argument);
         let part = self.part.one();
         match &self.fault {
+            IndexFault::Na { .. } if self.is_single() => format!("{a} holds NA."),
             IndexFault::Na { at } => format!(
                 "{a} holds NA at element {}.",
                 crate::problem::Position(*at).text(s)
@@ -259,9 +270,9 @@ impl Refusal for IndexRefusal {
     }
     fn received(&self, _s: &dyn Syntax) -> Received {
         match &self.fault {
-            IndexFault::Na { at } => Received::element(Object::Logical, "NA", *at),
+            IndexFault::Na { at } => self.element(Object::Logical, "NA", *at),
             IndexFault::NotWhole { value, at } | IndexFault::OutOfRange { value, at } => {
-                Received::element(Object::Number, number(*value), *at)
+                self.element(Object::Number, number(*value), *at)
             }
             // Without its place, which a host that counts from 1 would write from 1
             // beside a position from 0.
@@ -270,14 +281,12 @@ impl Refusal for IndexRefusal {
                 ..Received::element(Object::Number, position.to_string(), 0)
             },
             IndexFault::MixedSigns { negative, .. } => {
-                Received::element(Object::Number, number(negative.0), negative.1)
+                self.element(Object::Number, number(negative.0), negative.1)
             }
             IndexFault::Length { .. } => self.index.clone(),
             IndexFault::Repeated { name, at }
             | IndexFault::Ambiguous { name, at }
-            | IndexFault::Unknown { name, at } => {
-                Received::element(Object::Text, name.clone(), *at)
-            }
+            | IndexFault::Unknown { name, at } => self.element(Object::Text, name.clone(), *at),
             IndexFault::ConditionMissing { .. } => self.index.clone(),
         }
     }
@@ -599,7 +608,7 @@ pub fn select_items_problem(
             part: Part::Column,
             count: names.len() as u64,
             fault: fault.clone(),
-            index: Received::of(Object::List),
+            index: Received::elements(Object::List, items.len() as u64),
             names: names.to_vec(),
             one: false,
         }
@@ -1089,8 +1098,9 @@ pub enum TableRefusal {
         argument: String,
         /// The name.
         name: String,
-        /// Its place, from 0, which the host writes in its convention.
-        at: u64,
+        /// Its place, from 0, which the host writes in its convention; `None` where
+        /// the argument holds one name.
+        at: Option<u64>,
     },
     /// A column of `descending` that `by` does not hold.
     DescendingNotInBy {
@@ -1099,8 +1109,8 @@ pub enum TableRefusal {
         /// The columns of `by`.
         by: Vec<String>,
         /// Its place in `descending`, from 0, which the host writes in its
-        /// convention.
-        at: u64,
+        /// convention; `None` where the argument holds one name.
+        at: Option<u64>,
     },
     /// Facts given for a column that the table's type declares.
     FactsOfDeclared {
@@ -1194,7 +1204,7 @@ impl Taking {
 }
 
 /// The rules of a value to bind as a message lists them: each by its ID, or by
-/// its position from the host's base, with its condition, the first
+/// its place, counted from 1, with its condition, the first
 /// three and the number of the others.
 fn rules_text(rules: &[(Option<String>, String)], s: &dyn Syntax) -> String {
     const SHOWN: usize = 3;
@@ -1205,7 +1215,7 @@ fn rules_text(rules: &[(Option<String>, String)], s: &dyn Syntax) -> String {
         .map(|(i, (id, text))| {
             let label = match id {
                 Some(id) => s.name(id),
-                None => format!("rule {}", crate::problem::Position(i as u64).text(s)),
+                None => format!("rule {}", crate::problem::Ordinal(i as u64 + 1)),
             };
             format!("{label}: {text}")
         })
@@ -1706,12 +1716,12 @@ impl Refusal for TableRefusal {
                 text: Some(format!("{} rows", group_digits(*rows))),
                 ..Received::of(Object::Other)
             },
-            TableRefusal::ColumnNameInvalid { name, at, .. } => {
-                Received::element(Object::Text, name.clone(), *at)
-            }
-            TableRefusal::DescendingNotInBy { name, at, .. } => {
-                Received::element(Object::Text, name.clone(), *at)
-            }
+            TableRefusal::ColumnNameInvalid { name, at, .. }
+            | TableRefusal::DescendingNotInBy { name, at, .. } => Received {
+                text: Some(name.clone()),
+                at: *at,
+                ..Received::of(Object::Text)
+            },
             TableRefusal::FactsOfDeclared { column, .. } => Received {
                 text: Some(column.clone()),
                 ..Received::of(Object::Text)
@@ -3076,12 +3086,12 @@ mod tests {
             TableRefusal::ColumnNameInvalid {
                 argument: "to".into(),
                 name: String::new(),
-                at: 1,
+                at: Some(1),
             },
             TableRefusal::DescendingNotInBy {
                 name: "a".into(),
                 by: vec!["b".into()],
-                at: 1,
+                at: Some(1),
             },
             TableRefusal::FactsOfDeclared {
                 column: "a".into(),
@@ -3203,6 +3213,13 @@ mod tests {
              Expected: whole positions from 0 to 149, or from -150 to -1\n    \
              Received: 150, at element 0"
         );
+        // One element has no position to state.
+        let r = IndexRefusal {
+            index: Received::elements(Object::Number, 1),
+            ..r
+        };
+        let d = Diagnostic::refusal(&r, &crate::problem::Neutral);
+        assert_eq!(d.received.and_then(|x| x.at), None);
     }
 
     /// A call of the core counts from 0 also in a host that counts from 1.
@@ -3256,7 +3273,7 @@ mod tests {
             d.render(&RSyntax),
             "`i` asks for column 6; the table has 5 columns. [index_out_of_range]\n    \
              Expected: the name of a column or its whole position from 1 to 5\n    \
-             Received: 6, at element 1"
+             Received: 6"
         );
     }
 

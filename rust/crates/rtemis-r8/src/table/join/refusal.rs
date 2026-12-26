@@ -1346,7 +1346,7 @@ impl Refusal for JoinRefusal {
                         ),
                     ),
                     Suggestion::words(format!(
-                        "add to {} a column of both tables that tells the matches apart",
+                        "add to {} another column that both tables have, such as a date, so that each row matches only one",
                         s.name("by")
                     )),
                 ]
@@ -1397,7 +1397,7 @@ impl Refusal for JoinRefusal {
                 let mut out = Vec::new();
                 if rows.is_some() {
                     out.push(Suggestion::words(format!(
-                        "add to {} a column of both tables that tells the matches apart, so that each row of {} matches fewer rows of {}",
+                        "add to {} another column that both tables have, so that each row of {} matches fewer rows of {}",
                         s.name("by"),
                         s.name("x"),
                         s.name("y")

@@ -59,7 +59,7 @@ replaces no file and flushes nothing. A write that the file system
 refuses is refused with \code{file_not_written} and the file system's reason. The
 write states the file as the call gave it, the rows and the columns of a
 table or the type of another object, the format, and the size, such as
-\verb{Wrote 150 rows x 5 columns to data/visits.rds (rds, 7.07 KiB).}
+\verb{Wrote 150 rows × 5 columns to data/visits.rds (rds, 7.07 KiB).}
 }
 \examples{
 op <- options(r8.namespace = "demo")

@@ -1,9 +1,9 @@
 A pipeline as an argument of a call: a table made where a function takes it.
 
 r8> labs = read_table("labs.csv")
-labs: 8 rows, 5 columns
+labs: 8 rows × 5 columns
 r8> sites = read_table("sites.csv")
-sites: 3 rows, 3 columns
+sites: 3 rows × 3 columns
 r8> labs |> join(sites |> filter(beds > 100), by = "site", how = "inner") |> select(["id", "city", "beds"])
 <raven table> 6 rows × 3 columns
 ┌───┬───────────┬───────────┬─────────┐

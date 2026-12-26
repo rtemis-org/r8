@@ -192,7 +192,7 @@ test_that("r8write_table() states what it wrote, and returns the file invisibly"
   expect_identical(out, list(value = f, visible = FALSE))
   expect_match(
     conditionMessage(m),
-    paste0("Wrote 3 rows x 2 columns to ", f, " (csv, ", file.size(f), " B)."),
+    paste0("Wrote 3 rows \u00d7 2 columns to ", f, " (csv, ", file.size(f), " B)."),
     fixed = TRUE
   )
   p <- file.path(dir, "v.parquet")
@@ -200,7 +200,7 @@ test_that("r8write_table() states what it wrote, and returns the file invisibly"
   expect_match(
     conditionMessage(m),
     paste0(
-      "Wrote 3 rows x 2 columns to ",
+      "Wrote 3 rows \u00d7 2 columns to ",
       p,
       " (parquet, ",
       file.size(p),

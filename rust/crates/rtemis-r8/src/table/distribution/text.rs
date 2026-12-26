@@ -210,7 +210,7 @@ fn list(d: &Distributions, table: &str, options: &LayoutOptions) -> Vec<Line> {
         let more = crate::message::pluralize(more as u64, "more column", "more columns");
         let columns = options.syntax.name("columns");
         lines.push(muted(format!(
-            "{more}, of which {columns} can name up to {MOST_LINES}"
+            "{more} not shown. Name up to {MOST_LINES} in {columns} to choose which."
         )));
     }
     let is_drawn = |c: &&ColumnDistribution| match &c.counts {

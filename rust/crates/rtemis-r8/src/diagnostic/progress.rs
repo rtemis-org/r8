@@ -8,7 +8,7 @@
 //! and prints the line as `<timestamp> <text> [<caller>]`, without the code:
 //!
 //! ```text
-//! 2026-12-19 06:28:05 Read visits.r8d as labkit::Visits: 1,204 rows x 12 columns. [r8read]
+//! 2026-12-19 06:28:05 Read visits.r8d as labkit::Visits: 1,204 rows × 12 columns. [r8read]
 //! ```
 
 use super::{Diagnostic, Kind, Severity};

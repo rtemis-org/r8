@@ -313,7 +313,7 @@ fn a_wide_table_prints_128_lines() {
     assert!(lines[0].starts_with("5,000 columns, 3 rows; "));
     assert_eq!(
         lines[130],
-        "4,872 more columns, of which `columns` can name up to 128"
+        "4,872 more columns not shown. Name up to 128 in `columns` to choose which."
     );
     assert_eq!(lines[131], "distribution(labs, \"g1\") draws one column.");
 }

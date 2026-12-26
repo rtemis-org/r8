@@ -1424,6 +1424,31 @@ mod tests {
             assert!(!all.contains("7007"), "{all}");
             assert!(!of["message"].to_string().contains("7007.25"), "{of}");
         }
+
+        let file = editor.folder.join("arms.csv");
+        // Enough rows for a read of the texts as a factor.
+        let rows = "1,zq1\n2,zq2\n".repeat(200);
+        std::fs::write(&file, format!("id,arm\n{rows}")).expect("a file");
+        editor.enter(&format!(
+            "arms = read_table(\"{}\", categorical_text_max_levels = 2) |> set({{}}, sensitive = {{arm: true}})",
+            file.display()
+        ));
+        let open = ask(&mut stream, "r8/open", json!({"name": "arms"}));
+        let output = &open["output"];
+        for (i, condition) in ["arm == \"a\"", "arm == ", "arm > \"a\""]
+            .iter()
+            .enumerate()
+        {
+            let asked = json!({"output": output, "text": condition, "cursor": condition.len()});
+            let field = ask(&mut stream, "r8/condition", asked);
+            let asked = json!({"output": output, "request": i, "condition": condition, "by": []});
+            ask(&mut stream, "r8/arrange", asked);
+            let of = arranged(&mut told);
+            assert_eq!(of["rows"], Json::Null, "{of}");
+            assert!(of["message"].is_string(), "{of}");
+            let all = json!([field, of]).to_string();
+            assert!(!all.contains("zq"), "{all}");
+        }
     }
 
     /// A window that is loaded again closes the connection and listens at the address again.
