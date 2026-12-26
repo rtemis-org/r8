@@ -1,11 +1,8 @@
 /** The test page: it opens files, runs statements, and draws what they give. */
 
-import type { OutputDocument, Span, TableDocument } from "../src/documents.ts";
+import type { OutputDocument } from "../src/documents.ts";
 import { Session } from "../src/session.ts";
-
-/** The rows and the columns of a page of a table. */
-const ROWS = 50;
-const COLUMNS = 20;
+import { drawDocument } from "../src/view.ts";
 
 const at = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const [open, text] = [at<HTMLInputElement>("open"), at<HTMLTextAreaElement>("text")];
@@ -31,87 +28,14 @@ function button(label: string, isOff: boolean, press: () => void): HTMLElement {
   return made;
 }
 
-const spans = (line: Span[]) => line.map(([text, role]) => element("span", `role-${role}`, text));
-
-function lines(of: Span[][], className = ""): HTMLElement {
-  return element("pre", className, ...of.flatMap((line) => [...spans(line), "\n"]));
-}
-
-function table(t: TableDocument, turn: (row: number, column: number) => void): HTMLElement {
-  const heads = t.page.map((c) => {
-    const about = [c.type, c.qualifier, c.missing ? `${c.missing} ${t.missing_word}` : null];
-    const head = element("th", c.is_number ? "number" : "", c.name);
-    head.append(element("small", "", about.filter(Boolean).join(", ")));
-    head.title = c.description ?? "";
-    return head;
-  });
-  const count = Math.max(0, Math.min(ROWS, t.rows - t.first_row));
-  const rows = Array.from({ length: count }, (_, i) => {
-    const cells = t.page.map((c) => {
-      const cell = c.cells?.[i];
-      const isMissing = cell === null;
-      const names = [c.is_number ? "number" : "", isMissing ? "missing" : ""];
-      const made = element("td", names.join(" ").trim(), isMissing ? c.missing_text : (cell ?? ""));
-      made.title = c.exact?.[i] ?? "";
-      return made;
-    });
-    return element("tr", "", element("td", "row", `${t.first_number + t.first_row + i}`), ...cells);
-  });
-  const { first_row: row, first_column: column } = t;
-  return element(
-    "div",
-    "",
-    element("div", "", ...spans(t.header)),
-    element(
-      "div",
-      "scroll",
-      element(
-        "table",
-        "",
-        element("thead", "", element("tr", "", element("th"), ...heads)),
-        element("tbody", "", ...rows),
-      ),
-    ),
-    lines(t.rules),
-    button("Rows before", row === 0, () => turn(Math.max(0, row - ROWS), column)),
-    button("Rows after", row + ROWS >= t.rows, () => turn(row + ROWS, column)),
-    button("Columns before", column === 0, () => turn(row, Math.max(0, column - COLUMNS))),
-    button("Columns after", column + COLUMNS >= t.columns, () => turn(row, column + COLUMNS)),
-  );
-}
-
 function add(child: HTMLElement): void {
   outputs.append(element("div", "output", child));
 }
 
 function draw(session: Session, given: OutputDocument): void {
-  switch (given.kind) {
-    case "table": {
-      const { output } = given;
-      tables.push(output);
-      const turn = async (row: number, column: number) => {
-        const rows = { first: row, count: ROWS };
-        const page = await session.page(output, rows, { first: column, count: COLUMNS });
-        const next = page.kind === "table" ? table(page, turn) : lines(page.lines, "error");
-        drawn.replaceWith(next);
-        drawn = next;
-      };
-      let drawn = table(given, turn);
-      return add(drawn);
-    }
-    case "values":
-      return add(element("pre", "", given.message ?? given.values.map(named).join("\n")));
-    case "log":
-      return add(element("pre", "", given.message ?? given.entries.map((e) => e.text).join("\n")));
-    case "ended":
-      return given.lines && add(lines(given.lines, "error"));
-    case "value":
-    case "binding":
-    case "message":
-    case "error":
-    case "help":
-      return add(lines(given.lines, given.severity === "error" ? "error" : ""));
-  }
+  if (given.kind === "table") tables.push(given.output);
+  const drawn = drawDocument(given, { turn: (...of) => session.page(...of) });
+  if (drawn) add(drawn);
 }
 
 const named = (v: { name: string; line: string }) => `${v.name}: ${v.line}`;
@@ -133,7 +57,7 @@ async function update(session: Session): Promise<void> {
 
 function show(error: unknown): void {
   state.textContent = String(error);
-  state.className = "error";
+  state.className = "r8-error";
 }
 
 const session = await Session.start({

@@ -86,9 +86,9 @@ for (const name of names) {
         await page.getByRole("button", { name: "Save labs.csv" }).waitFor();
         await page.fill("#text", 'labs = read_table("labs.csv")\nlabs\n@nosuch');
         await page.click("#run");
-        await page.locator(".error").first().waitFor();
+        await page.locator(".r8-error").first().waitFor();
         assert.equal(await page.locator("tbody tr").count(), 50);
-        assert.equal(await page.locator("td.missing").count(), 1);
+        assert.equal(await page.locator("td.r8-missing").count(), 1);
         await page.getByRole("button", { name: "Rows after" }).click();
         await page.getByRole("cell", { name: "p99", exact: true }).waitFor();
         assert.match((await page.textContent("#values")) ?? "", /labs: table, 120 rows/);
