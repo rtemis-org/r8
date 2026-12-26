@@ -153,6 +153,22 @@ impl SessionValues for Asked {
     }
 }
 
+/// The expression of the text `text`, given for the argument `name`. A text that is no
+/// expression of r8 raises the exception that `refused` makes of the record.
+pub(crate) fn expression_of(
+    py: Python<'_>,
+    name: &str,
+    text: &str,
+    place: ExprPlace,
+    refused: impl Fn(Python<'_>, &Diagnostic) -> PyErr,
+) -> PyResult<ir::Logic> {
+    let asked = Asked::default();
+    parse(text, place, &asked).map_err(|f| match asked.0.get() {
+        Some(name) => unbuilt_error(py, Unbuilt::Outside { name }),
+        None => refused(py, &rule_text(name, text, &f, &PythonSyntax)),
+    })
+}
+
 /// The rule of the arguments of `r8.rule()`, by name. Raises `DeclarationError` for
 /// a text that is no expression of r8.
 #[pyfunction]
@@ -160,14 +176,13 @@ pub fn rule(py: Python<'_>, arguments: &Bound<'_, PyDict>) -> PyResult<Rule> {
     let x = arguments_of(py, "R8::rule", arguments)?;
     let read = |name: &str| {
         let text = x.text(name)?;
-        let asked = Asked::default();
-        Some(parse(text, ExprPlace::Rule, &asked).map_err(|f| {
-            if let Some(name) = asked.0.get() {
-                return unbuilt_error(py, Unbuilt::Outside { name });
-            }
-            let d = rule_text(name, text, &f, &PythonSyntax);
-            declined_record(py, &d)
-        }))
+        Some(expression_of(
+            py,
+            name,
+            text,
+            ExprPlace::Rule,
+            declined_record,
+        ))
     };
     let refused = |e: BuildError| {
         declined_record(

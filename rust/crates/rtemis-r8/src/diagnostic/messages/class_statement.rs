@@ -315,6 +315,47 @@ messages! {
     ),
     suggests [format!("write `x[\"{}\"]`", m.name)];
 
+    /// The columns of `set()` or the calculations of `summarize()` and `pivot()` are no
+    /// dictionary by name.
+    ColumnsNotDict = "columns_not_dict" {
+        /// The argument.
+        argument: String,
+        /// The class of what the call gives, or of a key that is no string.
+        given: String,
+        /// `given` is the class of a key.
+        key: bool,
+        /// A call that works.
+        example: String,
+    }
+    |m, _s| match m.key {
+        true => format!("The keys of `{}` must be names of columns, not an object of the class `{}`.", m.argument, m.given),
+        false => format!("`{}` must be a dictionary with the name of each column as its key, not an object of the class `{}`.", m.argument, m.given),
+    },
+    suggests [format!("write a call such as `{}`", m.example)];
+
+    /// `bind()` is called with what is no list of tables.
+    TablesNotList = "tables_not_list" {
+        /// The class of what the call gives, or of an item of its list.
+        given: String,
+        /// `given` is the class of an item.
+        item: bool,
+    }
+    |m, _s| match m.item {
+        true => format!("`tables` must hold tables alone, not an object of the class `{}`.", m.given),
+        false => format!("`tables` must be a list of tables, not an object of the class `{}`.", m.given),
+    },
+    suggests ["write the tables in brackets, such as `r8.bind([x, y])`".to_string()];
+
+    /// `rename()` is called with a dictionary.
+    RenamePairs = "rename_pairs" {
+        /// The first name to change.
+        from: String,
+        /// The new name of that column.
+        to: String,
+    }
+    |m, _s| "`rename()` must have the old names and the new names as two arguments, not as one dictionary.".to_string(),
+    suggests [format!("write `x.rename(\"{}\", \"{}\")`, or two lists of names", m.from, m.to)];
+
     /// A class is called with values that no name gives to a field.
     FieldsUnnamed = "fields_unnamed" {
         /// The class's name.
@@ -480,7 +521,7 @@ pub enum Unbuilt<'a> {
         /// The position.
         index: usize,
     },
-    /// The value `@name` in the text of a rule.
+    /// The value `@name` in the text of an expression.
     Outside {
         /// The name.
         name: &'a str,
@@ -544,9 +585,9 @@ pub fn unbuilt(part: Unbuilt<'_>, s: &dyn Syntax) -> Diagnostic {
         ),
         Unbuilt::Outside { name } => (
             format!(
-                "The rule reads `@{name}`, a value from outside the rule, which Python does not build yet."
+                "The expression reads `@{name}`, a value from outside it, which Python does not build yet."
             ),
-            Some("write the value itself in the rule".to_string()),
+            Some("write the value itself in the expression".to_string()),
         ),
     };
     let mut d = Diagnostic::new(

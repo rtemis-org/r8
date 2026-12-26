@@ -45,6 +45,7 @@ mod table;
 mod tables;
 mod types;
 mod value;
+mod verbs;
 mod view;
 
 use capture::{Node, Refused, capture};
@@ -589,7 +590,8 @@ mod _core {
         declare::refuse_subclass, declare::refuse_variant, declare::rule, documents::read_document,
         documents::type_schema, documents::write_document, files::content_hash,
         files::declaration_hash, files::read, files::write, ir_same, math_library, read_r8d,
-        tables::TableDeclaration, tables::TableValue, types::FieldType, types::field_type,
-        value::Member, value::Value, value::expose, value::hold_class, value::members,
+        tables::ColumnKey, tables::TableDeclaration, tables::TableValue, types::FieldType,
+        types::field_type, value::Member, value::Value, value::expose, value::hold_class,
+        value::members, verbs::bind_tables, verbs::table_verb,
     };
 }

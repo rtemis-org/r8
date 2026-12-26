@@ -5,12 +5,17 @@ header from the class's keywords, and each column from its annotation and the ca
 `=`. The core checks the declaration and declares it.
 """
 
+import datetime
 import inspect
-from collections.abc import Sequence
-from typing import Any, dataclass_transform
+from collections.abc import Buffer, Mapping, Sequence
+from typing import Any, Literal, Self, dataclass_transform
 
 from rtemis.r8 import _core, _struct, _types
 from rtemis.r8._core import Rule
+
+type How = Literal["left", "inner", "right", "full", "semi", "anti"]
+type Relationship = Literal["many_to_one", "one_to_one", "one_to_many", "many_to_many"]
+type MustMatch = Literal["none", "x", "y", "both"]
 
 
 @dataclass_transform(
@@ -57,6 +62,7 @@ class TableMeta(_struct.DeclaredMeta):
         declaration = _core.declare_table(
             name, header, columns, *_struct.package_of(body["__module__"])
         )
+        body |= keys_of(declaration)
         body["__r8_declaration__"] = declaration
         made = super().__new__(meta, name, bases, body)
         _core.hold_class(made)
@@ -114,6 +120,16 @@ class Table(_core.TableValue, metaclass=TableMeta):
         visits = Visits(patient=["a", "b"], start=[0.0, 1.5], end=[2.0, 4.0])
         visits["start"][0]
 
+    `visits[Visits.start]` reads the column as well, and a type checker then knows the
+    type of its items. A column whose name is an attribute of every table, such as
+    `rows` or `filter`, is declared under another attribute, with its name in the call::
+
+        n_rows: r8.Vec[int] = r8.column(r8.type_integer(), name="rows")
+
+    A method such as `filter()` makes a table of another and leaves its own as it is.
+    An expression, such as the condition of `filter()`, is a text of r8, which names the
+    columns.
+
     A call that gives a table outside the declaration raises `ValidationError`, which
     names each problem.
     """
@@ -121,12 +137,416 @@ class Table(_core.TableValue, metaclass=TableMeta):
     # A table has columns and rows, and is no sequence of either.
     __iter__ = None
 
+    def filter(
+        self, rule: str, *, n_threads: int | None = None, verbosity: int = 1
+    ) -> Self:
+        """The rows where the condition `rule` is true::
+
+            visits.filter('end - start > 2 && patient != "b"')
+
+        A row where the condition is missing is left out, and a message states how many;
+        ``"is_missing(age) || age > 65"`` keeps the rows without an age. A column whose
+        name is no word stands in backticks: ``"`mean sbp` > 140"``. A name that no column
+        has raises `ColumnNotFoundError`.
+
+        `n_threads` is the number of threads that the work may use, by default a number
+        that r8 chooses. The messages of the call go to the logger `rtemis.r8`, and are
+        printed where the application has configured no handler; with `verbosity=0` there
+        are none.
+        """
+        return _core.table_verb(
+            self, "filter", rule=rule, n_threads=n_threads, verbosity=verbosity
+        )
+
+    def set(
+        self,
+        values: Mapping[str, str | Sequence[Any] | Buffer],
+        *,
+        by: str | Sequence[str] | None = None,
+        n_threads: int | None = None,
+        memory_limit: float | None = None,
+        verbosity: int = 1,
+    ) -> "Table":
+        """The table with columns added or replaced, each by its name: a string is a
+        calculation over the rows, and a sequence or an array holds the cells::
+
+            visits.set({"days": "end - start", "site": ["north", "south"]})
+
+        Each calculation reads the columns of the table that the method is called on. An
+        aggregate in it, such as `mean(end)`, is over all rows, or over the rows of each
+        group by the columns `by`. The texts of a column are a list, one for each row, and
+        one text for every row stands in double quotes within the string: `'"north"'`,
+        since `"north"` reads the column `north`. A column that the class declares keeps
+        its type, and its values are checked; a table takes another column where its class
+        is `open`.
+
+        `n_threads` is the number of threads that the work may use, `memory_limit` the
+        bytes that the call may take, and `verbosity=0` silences the messages.
+        """
+        return _core.table_verb(
+            self,
+            "set",
+            values=values,
+            by=by,
+            n_threads=n_threads,
+            memory_limit=memory_limit,
+            verbosity=verbosity,
+        )
+
+    def summarize(
+        self,
+        aggregates: Mapping[str, str],
+        *,
+        by: str | Sequence[str] | None = None,
+        n_threads: int | None = None,
+        memory_limit: float | None = None,
+        verbosity: int = 1,
+    ) -> "Table":
+        """One row for each group by the columns `by`, or one row in all, with the value
+        of each calculation of `aggregates` by the name of its column::
+
+            visits.summarize({"visits": "n()", "longest": "max(end - start)"})
+
+        The columns of `by` come first, and the groups stand in the order in which each
+        first appears. `n_threads` is the number of threads that the work may use,
+        `memory_limit` the bytes that the call may take, and `verbosity=0` silences the
+        messages.
+        """
+        return _core.table_verb(
+            self,
+            "summarize",
+            aggregates=aggregates,
+            by=by,
+            n_threads=n_threads,
+            memory_limit=memory_limit,
+            verbosity=verbosity,
+        )
+
+    def pivot(
+        self,
+        names_from: str,
+        *,
+        values_from: str | Sequence[str] | None = None,
+        aggregates: Mapping[str, str] | None = None,
+        by: str | Sequence[str] | None = None,
+        fill: object = None,
+        separator: str = "_",
+        max_columns: int | None = None,
+        n_threads: int | None = None,
+        memory_limit: float | None = None,
+        verbosity: int = 1,
+    ) -> "Table":
+        """The wide form: a column for each value of the column `names_from`, and a row
+        for each group by the columns `by`. The cells are those of `values_from`, or the
+        value of each calculation of `aggregates` over the rows of the cell::
+
+            labs.pivot("test", values_from="value", by="patient")
+            labs.pivot("test", aggregates={"n": "n()"}, by="patient")
+
+        Without `by`, the groups are those of every column that the call does not name, which
+        a message lists. `fill` is the value of a cell that no row gives, by default a
+        missing one, or the calculation over no rows. `separator` stands between the
+        parts of a new name where there are several value columns or calculations.
+
+        A call that makes more than `max_columns` columns is refused. `n_threads` is the
+        number of threads that the work may use, `memory_limit` the bytes that the call
+        may take, and `verbosity=0` silences the messages.
+        """
+        return _core.table_verb(
+            self,
+            "pivot",
+            names_from=names_from,
+            values_from=values_from,
+            aggregates=aggregates,
+            by=by,
+            fill=fill,
+            separator=separator,
+            max_columns=max_columns,
+            n_threads=n_threads,
+            memory_limit=memory_limit,
+            verbosity=verbosity,
+        )
+
+    def unpivot(
+        self,
+        columns: str | Sequence[str] | Mapping[str, str | Sequence[str]],
+        *,
+        names_to: str = "name",
+        values_to: str | None = None,
+        labels: str | Sequence[str] | None = None,
+        drop_missing: bool = False,
+        row_order: Literal["row_major", "column_major"] = "row_major",
+        n_threads: int | None = None,
+        memory_limit: float | None = None,
+        verbosity: int = 1,
+    ) -> "Table":
+        """The long form: the columns `columns` stacked into one column, `values_to` or
+        `value`, beside the column `names_to` of their names. The other columns are
+        repeated::
+
+            visits.unpivot(["sbp_1", "sbp_2"], names_to="visit", values_to="sbp")
+
+        A dictionary makes several value columns, each of the columns that it lists, and
+        `labels` names the places in the lists::
+
+            visits.unpivot(
+                {"sbp": ["sbp_1", "sbp_2"], "dbp": ["dbp_1", "dbp_2"]},
+                names_to="visit",
+                labels=["first", "second"],
+            )
+
+        `drop_missing` leaves out the rows whose values are all missing. The rows of one
+        row of the table stand together, or, with `row_order="column_major"`, those of
+        one stacked column. `n_threads` is the number of threads that the work may use,
+        `memory_limit` the bytes that the call may take, and `verbosity=0` silences the
+        messages.
+        """
+        return _core.table_verb(
+            self,
+            "unpivot",
+            columns=columns,
+            names_to=names_to,
+            values_to=values_to,
+            labels=labels,
+            drop_missing=drop_missing,
+            row_order=row_order,
+            n_threads=n_threads,
+            memory_limit=memory_limit,
+            verbosity=verbosity,
+        )
+
+    def join(
+        self,
+        y: "Table",
+        *,
+        by: str | Sequence[str] | None = None,
+        by_y: str | Sequence[str] | None = None,
+        how: How = "left",
+        relationship: Relationship = "many_to_one",
+        must_match: MustMatch = "none",
+        suffix_y: str | None = None,
+        n_threads: int | None = None,
+        memory_limit: float | None = None,
+        verbosity: int = 1,
+    ) -> "Table":
+        """The rows of the table, each with the row of `y` whose keys are equal::
+
+            visits.join(patients, by="patient")
+
+        `by` names the key columns, by default the names that the two tables share, which
+        a message states, and `by_y` those of `y` where their names differ. A missing key
+        equals a missing key.
+
+        `how` says which rows the result has: `"left"` every row of the table, `"inner"`
+        those that match, `"right"` every row of `y`, and `"full"` every row of both;
+        `"semi"` gives the rows of the table that match, and `"anti"` those that do not,
+        without columns of `y`. `relationship` states how many rows may match, by default
+        many rows of the table to one of `y`, and `must_match` the tables, `"x"`, `"y"`,
+        or `"both"`, whose every row must match, where `"x"` is the table of the method.
+        A call that breaks either is refused.
+
+        A column of `y` whose name the table has takes the suffix `suffix_y`, without
+        which the call is refused. `n_threads` is the number of threads that the work may
+        use, `memory_limit` the bytes that the call may take, and `verbosity=0` silences
+        the messages.
+        """
+        return _core.table_verb(
+            self,
+            "join",
+            y=y,
+            by=by,
+            by_y=by_y,
+            how=how,
+            relationship=relationship,
+            must_match=must_match,
+            suffix_y=suffix_y,
+            n_threads=n_threads,
+            memory_limit=memory_limit,
+            verbosity=verbosity,
+        )
+
+    def join_asof(
+        self,
+        y: "Table",
+        asof: str,
+        *,
+        by: str | Sequence[str] | None = None,
+        by_y: str | Sequence[str] | None = None,
+        asof_y: str | None = None,
+        search_direction: Literal["backward", "forward"] = "backward",
+        allow_exact_matches: bool = True,
+        max_distance: float | datetime.timedelta | None = None,
+        how: How = "left",
+        relationship: Relationship = "many_to_one",
+        must_match: MustMatch = "none",
+        suffix_y: str | None = None,
+        n_threads: int | None = None,
+        memory_limit: float | None = None,
+        verbosity: int = 1,
+    ) -> "Table":
+        """The rows of the table, each with the row of `y` of equal keys whose value of
+        an ordered column is the nearest at or before its own::
+
+            visits.join_asof(
+                labs, "visit_date", asof_y="lab_date", by="patient",
+                max_distance=datetime.timedelta(days=30),
+            )
+
+        `asof` is the ordered column, of numbers, dates, or date-times, and `asof_y` that
+        of `y` where its name differs. `search_direction="forward"` takes the nearest at
+        or after, and `allow_exact_matches=False` leaves out an equal value.
+        `max_distance` bounds the distance: a number for numbers, and a `timedelta` for
+        dates and date-times. The other arguments are those of `join()`.
+        """
+        return _core.table_verb(
+            self,
+            "join_asof",
+            y=y,
+            asof=asof,
+            by=by,
+            by_y=by_y,
+            asof_y=asof_y,
+            search_direction=search_direction,
+            allow_exact_matches=allow_exact_matches,
+            max_distance=max_distance,
+            how=how,
+            relationship=relationship,
+            must_match=must_match,
+            suffix_y=suffix_y,
+            n_threads=n_threads,
+            memory_limit=memory_limit,
+            verbosity=verbosity,
+        )
+
+    def join_overlap(
+        self,
+        y: "Table",
+        bounds: Literal["[]", "[)", "(]", "()"],
+        *,
+        by: str | Sequence[str] | None = None,
+        by_y: str | Sequence[str] | None = None,
+        point: str | None = None,
+        point_y: str | None = None,
+        endpoints: Sequence[str] | None = None,
+        endpoints_y: Sequence[str] | None = None,
+        how: How = "left",
+        relationship: Relationship = "many_to_one",
+        must_match: MustMatch = "none",
+        suffix_y: str | None = None,
+        n_threads: int | None = None,
+        memory_limit: float | None = None,
+        verbosity: int = 1,
+    ) -> "Table":
+        """The rows of the table, each with the row of `y` of equal keys, where a point of
+        one table is within an interval of the other::
+
+            labs.join_overlap(
+                stays, "[)", point="day", endpoints_y=["admitted", "left"], by="patient"
+            )
+
+        `bounds` says whether the start and the end are in the interval: `"[)"` has the
+        start and not the end. The call names `point`, a column of the table, and
+        `endpoints_y`, the start and the end in `y`, or `endpoints` of the table and
+        `point_y` of `y`. The other arguments are those of `join()`.
+        """
+        return _core.table_verb(
+            self,
+            "join_overlap",
+            y=y,
+            bounds=bounds,
+            by=by,
+            by_y=by_y,
+            point=point,
+            point_y=point_y,
+            endpoints=endpoints,
+            endpoints_y=endpoints_y,
+            how=how,
+            relationship=relationship,
+            must_match=must_match,
+            suffix_y=suffix_y,
+            n_threads=n_threads,
+            memory_limit=memory_limit,
+            verbosity=verbosity,
+        )
+
+    def select(self, columns: str | Sequence[str], *, verbosity: int = 1) -> "Table":
+        """The columns named, those that the class declares first::
+
+            visits.select(["patient", "start"])
+
+        Without a column that the class requires, the result is of the type `R8::Raven`,
+        which takes any columns. A rule that reads a column left out does not hold for
+        it, which a message says; with `verbosity=0` there is none.
+        """
+        return _core.table_verb(self, "select", columns=columns, verbosity=verbosity)
+
+    def drop(self, columns: str | Sequence[str], *, verbosity: int = 1) -> "Table":
+        """The table without the columns named::
+
+            visits.drop("end")
+
+        Its type and its messages are those of `select()`.
+        """
+        return _core.table_verb(self, "drop", columns=columns, verbosity=verbosity)
+
+    def sort(
+        self,
+        by: str | Sequence[str],
+        *,
+        descending: str | Sequence[str] | None = None,
+        n_threads: int | None = None,
+        verbosity: int = 1,
+    ) -> Self:
+        """The rows in the order of the columns `by`; the first decides, and each next
+        one orders the rows that tie::
+
+            visits.sort(["start", "patient"], descending="start")
+
+        `descending` names the columns of `by` that descend. Rows that tie in every
+        column keep their order, and missing values come last. `n_threads` is the number
+        of threads that the work may use, and `verbosity=0` silences the messages.
+        """
+        return _core.table_verb(
+            self,
+            "sort",
+            by=by,
+            descending=descending,
+            n_threads=n_threads,
+            verbosity=verbosity,
+        )
+
+    def rename(
+        self,
+        from_: str | Sequence[str],
+        to: str | Sequence[str] = (),
+        /,
+        *,
+        verbosity: int = 1,
+    ) -> Self:
+        """The table whose column `from_` has the name `to`; two lists rename several
+        columns, pair by pair::
+
+            visits.rename("comment", "note")
+
+        A column that the class requires keeps its name. A column that takes a declared
+        name takes the declared type, and its values are checked. `verbosity=0` silences
+        the messages.
+        """
+        names: dict[str, Any] = {"from": from_, "to": to}
+        return _core.table_verb(self, "rename", **names, verbosity=verbosity)
+
+
+def keys_of(declaration: _core.TableDeclaration) -> dict[str, Any]:
+    """The key of each column by its attribute. An attribute that `Table` has, such as
+    `filter`, stays that of `Table`."""
+    return {k: v for k, v in declaration.keys.items() if not hasattr(Table, k)}
+
 
 def class_of(declaration: _core.TableDeclaration) -> TableMeta:
     """The class of a table type that a file declares and no class statement of the
     session does."""
     namespace, _, name = declaration.name.partition("::")
-    body = {
+    body = keys_of(declaration) | {
         "__slots__": (),
         "__module__": namespace,
         "__r8_declaration__": declaration,
@@ -136,5 +556,48 @@ def class_of(declaration: _core.TableDeclaration) -> TableMeta:
     return made
 
 
-# A traceback and `help()` name the class by the module that exports it.
-Table.__module__ = "rtemis.r8"
+def bind[T: Table](
+    tables: Sequence[T], *, n_threads: int | None = None, verbosity: int = 1
+) -> T:
+    """The rows of `tables`, a list, one table after another, as a table of the class of
+    the first::
+
+        r8.bind([january, february])
+
+    The tables are of one class and have the same columns. A column that the class
+    declares `unique` has each value once in the result as well. `n_threads` is the
+    number of threads that the work may use, and `verbosity=0` silences the messages.
+    """
+    return _core.bind_tables(tables, n_threads=n_threads, verbosity=verbosity)
+
+
+def convert[T: Table](
+    x: Table,
+    type: type[T],
+    *,
+    reorder_levels: bool = False,
+    convert_zones: bool = False,
+    verbosity: int = 1,
+) -> T:
+    """The table `x` as a table of the class `type`, which checks it whole::
+
+        visits = r8.convert(r8.read("visits.r8d"), Visits)
+
+    A column takes the type that the class declares, where its values admit it, and a
+    message states each change. A call that would lose a value or show a sensitive
+    column is refused. `reorder_levels` puts the levels of a factor in the declared
+    order, and `convert_zones` gives date-times the declared zone at the same instants;
+    each is refused otherwise. `verbosity=0` silences the messages.
+    """
+    return _core.table_verb(
+        x,
+        "convert",
+        type=type,
+        reorder_levels=reorder_levels,
+        convert_zones=convert_zones,
+        verbosity=verbosity,
+    )
+
+
+# A traceback and `help()` name each object by the module that exports it.
+Table.__module__ = bind.__module__ = convert.__module__ = "rtemis.r8"

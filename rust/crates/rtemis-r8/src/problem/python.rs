@@ -19,6 +19,22 @@ use std::borrow::Cow;
 #[derive(Debug)]
 pub struct PythonSyntax;
 
+/// The functions of a table that Python has as methods of `r8.Table`: `x.filter("n > 1")`.
+const METHODS: [&str; 12] = [
+    "R8::drop",
+    "R8::filter",
+    "R8::join",
+    "R8::join_asof",
+    "R8::join_overlap",
+    "R8::pivot",
+    "R8::rename",
+    "R8::select",
+    "R8::set",
+    "R8::sort",
+    "R8::summarize",
+    "R8::unpivot",
+];
+
 /// `text -> literal`: `text` as a string literal of Python in double quotes. A
 /// character that a shown text escapes ([`crate::text::is_escaped`]) is `\n`,
 /// `\r`, `\t`, `\x1b`, or `\u202e`, and every other one is as it is.
@@ -134,10 +150,10 @@ impl Syntax for PythonSyntax {
         Notation::R8
     }
     /// The text of r8 writes an expression where R calls `calc()`; the module
-    /// converts no table by `to_raven()`, has no operation of a table, reads no text file, declares no
-    /// typed function, and has no function of the settings, each of which is an argument
-    /// of a call. A class declares each type, and is the type of its values. A `type_*()` function
-    /// has no argument that admits a missing value.
+    /// converts no table by `to_raven()`, reads no text file, declares no typed function, selects no columns by `each()`, and
+    /// has no function of the settings, each of which is an argument of a call. A class
+    /// declares each type, and is the type of its values. A `type_*()` function has no
+    /// argument that admits a missing value.
     fn has(&self, qualified: &str) -> bool {
         !matches!(
             qualified,
@@ -145,16 +161,34 @@ impl Syntax for PythonSyntax {
                 | "R8::calcs"
                 | "R8::distribution"
                 | "R8::double(na)"
+                | "R8::each"
                 | "R8::new_function"
                 | "R8::schema"
                 | "R8::to_raven"
                 | "R8::update"
-                | "R8::select"
-                | "R8::drop"
-                | "R8::set"
                 | "R8::read_table(recode_in)"
                 | "R8::setting"
         )
+    }
+    /// The module converts no table by `to_raven()`, its expressions read no value from
+    /// outside, and `set()` takes the values of columns, and no fact of one.
+    fn runs(&self, call: &CallExpr) -> bool {
+        const FACTS: [&str; 5] = ["description", "of", "sensitive", "types", "unit"];
+        let each = |m: &[(String, CallExpr)]| m.iter().all(|(_, e)| self.runs(e));
+        match call {
+            CallExpr::Call {
+                function: f,
+                arguments: a,
+            } => {
+                let is_fact = |(k, _): &(String, CallExpr)| FACTS.contains(&k.as_str());
+                !matches!(&**f, "R8::to_raven" | "R8::val")
+                    && !(f == "R8::set" && a.iter().any(is_fact))
+                    && each(a)
+            }
+            CallExpr::Record { members, .. } => each(members),
+            CallExpr::Vector(items) => items.iter().all(|e| self.runs(e)),
+            _ => true,
+        }
     }
     fn vector_of(&self, items: &str) -> String {
         match items {
@@ -305,7 +339,8 @@ pub fn annotation(ty: &FieldType, lookup: &dyn TypeLookup) -> Option<Annotation>
 /// `e` with each function that holds an expression in R's code in Python's form:
 /// `val(x)` as `@x` of r8's text, `calc(e)` without a type as the string of `e`,
 /// the code within `rule()` as a string, `calcs()` and `list()` of named entries
-/// as a dictionary, and an argument that is a list of one string as the string.
+/// as a dictionary, and an argument that is a list of one string as the string. A
+/// function of a table is a method of its first argument ([`METHODS`]).
 fn translated(e: &CallExpr) -> CallExpr {
     let named = |items: &[(String, CallExpr)]| -> Vec<(String, CallExpr)> {
         let of = |(k, v): &(String, CallExpr)| (k.clone(), translated(v));
@@ -320,6 +355,32 @@ fn translated(e: &CallExpr) -> CallExpr {
             function,
             arguments,
         } => match (&**function, &arguments[..]) {
+            (f, [(k, x), rest @ ..]) if METHODS.contains(&f) && matches!(&**k, "x" | "") => {
+                let argument = |(k, v): (String, CallExpr)| match (f, v) {
+                    // `from` is a word of Python, so that `rename()` names no argument.
+                    ("R8::rename", v) => (String::new(), v),
+                    // A condition is r8's text.
+                    (
+                        "R8::filter",
+                        CallExpr::Call {
+                            function,
+                            mut arguments,
+                        },
+                    ) if function == "R8::rule" && arguments.len() == 1 => {
+                        (k, arguments.remove(0).1)
+                    }
+                    (_, v) => (k, v),
+                };
+                let rest = named(rest).into_iter().map(super::r8::argument);
+                CallExpr::Call {
+                    function: format!(
+                        "{}.{}",
+                        Syntax::call(&PythonSyntax, x),
+                        Writer::function(&PythonSyntax, f)
+                    ),
+                    arguments: rest.map(argument).collect(),
+                }
+            }
             ("R8::val", [(_, CallExpr::Reference(n) | CallExpr::Variable(n))]) => {
                 CallExpr::Source(format!("@{}", crate::rules::text::name(n, &PythonSyntax)))
             }
@@ -357,10 +418,19 @@ fn translated(e: &CallExpr) -> CallExpr {
 /// The calls of Python. The declaration of a method and that of a typed function
 /// have no form in Python; they are written as [`Neutral`] writes them.
 impl Writer for PythonSyntax {
-    /// `r8.filter`, `r8.type_double`, and `r8.optional`: a function of R8 by R's
-    /// name of it without the prefix `r8`, as a member of the module `r8`, and
-    /// another function by its name.
+    /// `r8.read`, `r8.type_double`, and `r8.optional`: a function of R8 by R's
+    /// name of it without the prefix `r8`, as a member of the module `r8`; a method of a
+    /// table, `filter`, and another function by its name.
     fn function(&self, qualified: &str) -> String {
+        if METHODS.contains(&qualified) {
+            return qualified["R8::".len()..].to_string();
+        }
+        // A method and its table, as [`translated()`] writes them.
+        if let Some((_, method)) = qualified.rsplit_once('.')
+            && METHODS.iter().any(|m| m["R8::".len()..] == *method)
+        {
+            return qualified.to_string();
+        }
         let name = super::r::r_function(qualified);
         match qualified.starts_with("R8::") {
             true => format!("r8.{}", name.strip_prefix("r8").unwrap_or(&name)),
@@ -419,7 +489,11 @@ impl Writer for PythonSyntax {
         format!("{{{}}}", items.join(", "))
     }
     fn splice(&self, function: &str, list: &str) -> String {
-        format!("{function}(*{list})")
+        match function {
+            // It takes a list of tables.
+            "r8.bind" => format!("{function}({list})"),
+            _ => format!("{function}(*{list})"),
+        }
     }
     fn member(&self, object: &str, name: &str) -> String {
         format!("{object}[{}]", python_string(name))
@@ -547,9 +621,25 @@ mod tests {
     }
 
     #[test]
+    fn a_call_of_a_fact_or_of_a_raven_does_not_run() {
+        let x = ("x", variable("labs"));
+        let set = |k| {
+            call(
+                "R8::set",
+                &[x.clone(), (k, CallExpr::record([("a", 1.into())]))],
+            )
+        };
+        assert!(PythonSyntax.runs(&set("values")));
+        assert!(!PythonSyntax.runs(&set("unit")));
+        let raven = call("R8::to_raven", std::slice::from_ref(&x));
+        assert!(!PythonSyntax.runs(&call("R8::drop", &[("x", raven)])));
+    }
+
+    #[test]
     fn a_function_is_a_member_of_the_module() {
         for (function, text) in [
-            ("R8::filter", "r8.filter()"),
+            ("R8::filter", "filter()"),
+            ("R8::bind", "r8.bind()"),
             ("R8::double", "r8.type_double()"),
             ("R8::option", "r8.optional()"),
             ("R8::field", "r8.field()"),
@@ -566,7 +656,31 @@ mod tests {
         for (e, text) in [
             (
                 call("R8::drop", &[x(), ("columns", CallExpr::from(vec!["a"]))]),
-                r#"r8.drop(labs, columns="a")"#,
+                r#"labs.drop(columns="a")"#,
+            ),
+            (
+                call(
+                    "R8::drop",
+                    &[
+                        ("x", call("R8::convert", &[x()])),
+                        ("columns", "a::b".into()),
+                    ],
+                ),
+                r#"r8.convert(labs).drop(columns="a::b")"#,
+            ),
+            (
+                call(
+                    "R8::rename",
+                    &[x(), ("from", "a".into()), ("to", "b".into())],
+                ),
+                r#"labs.rename("a", "b")"#,
+            ),
+            (
+                call(
+                    "R8::filter",
+                    &[x(), ("rule", call("R8::rule", &[("", mean())]))],
+                ),
+                r#"labs.filter(rule="mean(crp)")"#,
             ),
             (
                 call(
@@ -576,7 +690,7 @@ mod tests {
                         ("unit", CallExpr::record([("mean crp", "mg/L".into())])),
                     ],
                 ),
-                r#"r8.set(labs, unit={"mean crp": "mg/L"})"#,
+                r#"labs.set(unit={"mean crp": "mg/L"})"#,
             ),
             (
                 call(
@@ -598,7 +712,7 @@ mod tests {
                     "R8::summarize",
                     &[x(), ("aggregates", call("calcs", &[("m", mean())]))],
                 ),
-                r#"r8.summarize(labs, aggregates={"m": "mean(crp)"})"#,
+                r#"labs.summarize(aggregates={"m": "mean(crp)"})"#,
             ),
             (
                 call("R8::rule", &[("", source("crp > 1"))]),
@@ -615,7 +729,7 @@ mod tests {
                 },
                 "timedelta(hours=1.5)",
             ),
-            (splice("R8::bind", variable("tables")), "r8.bind(*tables)"),
+            (splice("R8::bind", variable("tables")), "r8.bind(tables)"),
             (member(variable("tys"), "site"), r#"tys["site"]"#),
             (
                 function_literal(&[("x", None), ("n", Some(1.into()))], variable("x")),

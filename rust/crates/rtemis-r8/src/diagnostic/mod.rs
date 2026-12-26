@@ -1121,8 +1121,10 @@ impl Diagnostic {
         // in `;`, and a line of a suggestion after its first is indented two
         // spaces more than the text of a suggestion, so that a reader tells
         // a further line of one suggestion from the next suggestion.
-        let n = self.suggestions.len();
-        for (i, x) in self.suggestions.iter().enumerate() {
+        let runs = |x: &&Suggestion| x.call.as_ref().is_none_or(|c| s.runs(c));
+        let shown: Vec<&Suggestion> = self.suggestions.iter().filter(runs).collect();
+        let n = shown.len();
+        for (i, x) in shown.into_iter().enumerate() {
             let mut text = x.text(s).replace('\n', &format!("\n{:16}", ""));
             if i + 1 < n {
                 text.push(';');

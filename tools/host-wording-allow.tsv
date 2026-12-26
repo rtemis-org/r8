@@ -11,8 +11,8 @@
 0	host:python/rtemis:wording
 0	host:python/src:codes
 0	host:python/src:descriptions
-0	host:python/src:raises
-21	host:python/src:wording
+1	host:python/src:raises  # raised 2026-12-26: Python's lookup of an attribute ends in an AttributeError without a text
+27	host:python/src:wording  # raised 2026-12-26: the methods of a table; no line words a message
 184	host:r/R:codes  # raised 2026-12-22: a function whose name was declared again is refused under its own code
 0	host:r/R:descriptions  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 8	host:r/R:raises
@@ -36,6 +36,8 @@
 0	list:r/tests/testthat/conditions-without-code.tsv  # raised 2026-12-22: The write of one row and one column, the singular of a sentence listed; its code comes with the other messages of files
 1	python/src/lib.rs
 1	python/src/objects.rs
+2	python/src/tables.rs  # raised 2026-12-26: the label `Visits.age` and an AttributeError without a text
+4	python/src/verbs.rs  # raised 2026-12-26: the call of join() and three states that cannot occur
 19	python/src/view.rs
 3	r/R/bench.R
 4	r/R/call.R

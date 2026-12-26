@@ -354,7 +354,7 @@ impl Refusal for UnpivotRefusal {
                 s.name("columns")
             ),
             UnpivotRefusal::LabelsRequired { .. } => format!(
-                "{} must be given where {} is a list.",
+                "{} must be given where {} names its value columns.",
                 s.name("labels"),
                 s.name("columns")
             ),
@@ -440,6 +440,9 @@ impl Refusal for UnpivotRefusal {
 
     fn expected(&self, s: &dyn Syntax) -> String {
         match self {
+            UnpivotRefusal::ColumnsEmpty { .. } if !s.has("R8::each") => {
+                "the names of the columns to stack".to_string()
+            }
             UnpivotRefusal::ColumnsEmpty { .. } => format!(
                 "the names of the columns to stack, or an {} that selects them",
                 s.call(&call("R8::each", &[]))

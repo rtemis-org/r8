@@ -1,0 +1,588 @@
+//! The methods of `r8.Table` that make a table of another, such as `visits.filter()`:
+//! the arguments of a call, the operation of the core, its messages, and its refusals.
+//!
+//! An argument of another kind than the core declares raises `TypeError`, and one of that
+//! kind outside its values `ValueError`. A name that no column has raises
+//! `ColumnNotFoundError`, a call whose result passes the limit of memory `MemoryError`,
+//! and every other refusal `ValidationError`.
+
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use pyo3::exceptions::{PyMemoryError, PyTypeError, PyValueError};
+use pyo3::prelude::*;
+use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
+use rtemis_r8::Error;
+use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
+use rtemis_r8::diagnostic::messages::class_statement::{
+    ColumnsNotDict, RenamePairs, TablesNotList,
+};
+use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, value_refusal};
+use rtemis_r8::ir::Logic;
+use rtemis_r8::memory::MemoryLimit;
+use rtemis_r8::problem::PythonSyntax;
+use rtemis_r8::rules::ExprPlace;
+use rtemis_r8::table::join::{
+    AsOf, Bounds, How, Join, MustMatch, Ordered, Overlap, Relationship, SearchDirection,
+};
+use rtemis_r8::table::owned::{
+    Assignment, ConvertOptions, Notes, OwnedColumn, Settings, Table, TableError, Values,
+};
+use rtemis_r8::table::reshape::pivot::MAX_COLUMNS;
+use rtemis_r8::table::reshape::{Aggregate, Columns, Group, Pivot, RowOrder, Unpivot};
+use rtemis_r8::validate::ValueError;
+use rtemis_r8::value::Cell;
+
+use crate::capture::{Refused, as_registered};
+use crate::declare::{expression_of, registry};
+use crate::files;
+use crate::operations::{cells, distance, texts};
+use crate::tables::{TableValue, cells_of, not_found, table_declaration_of, table_instance};
+use crate::types::received_of;
+use crate::value::{self, invalid, raised};
+use crate::{argument_problem, exception};
+
+/// The table and the messages, or the refusal, of an operation of the core.
+type Done = Result<(Table, Notes), Error>;
+
+/// `argument -> key`: the key by which the core declares the type of the argument `name`
+/// of a verb ([`rtemis_r8::arguments::field_type()`]).
+fn key(name: &str) -> &'static str {
+    match name {
+        "n_threads" => "threads",
+        "how" => "how",
+        "relationship" => "relationship",
+        "must_match" => "must_match",
+        "search_direction" => "search_direction",
+        "bounds" => "bounds",
+        "row_order" => "row_order",
+        "drop_missing" | "allow_exact_matches" | "reorder_levels" | "convert_zones" => "flag",
+        "names_from" | "names_to" | "values_to" | "separator" | "suffix_y" => "string",
+        "asof" | "asof_y" | "point" | "point_y" => "string",
+        "verbosity" | "max_columns" => "count",
+        "memory_limit" => "bytes",
+        "rule" => "string",
+        _ => "strings",
+    }
+}
+
+/// `x`, given for the argument or the entry `name`, which the type of `key` admits.
+fn checked<'a, 'py>(
+    name: &str,
+    key: &str,
+    x: &'a Bound<'py, PyAny>,
+) -> PyResult<&'a Bound<'py, PyAny>> {
+    let Some((code, text)) = argument_problem(key, name, x)? else {
+        return Ok(x);
+    };
+    let is_kind = match key {
+        "flag" => x.is_instance_of::<PyBool>(),
+        "threads" | "count" => x.is_instance_of::<PyInt>() && !x.is_instance_of::<PyBool>(),
+        "bytes" => {
+            (x.is_instance_of::<PyInt>() || x.is_instance_of::<PyFloat>())
+                && !x.is_instance_of::<PyBool>()
+        }
+        "strings" => x.is_instance_of::<PyList>() || x.is_instance_of::<PyTuple>(),
+        _ => x.is_instance_of::<PyString>(),
+    };
+    Err(match is_kind {
+        true => exception::<PyValueError>(x.py(), &code, text),
+        false => exception::<PyTypeError>(x.py(), &code, text),
+    })
+}
+
+/// The names `x`, given for the argument or the entry `name`: one string, or a list of
+/// strings.
+fn names_of(name: &str, x: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
+    if let Ok(one) = x.cast::<PyString>() {
+        return Ok(vec![one.extract()?]);
+    }
+    let names = checked(name, "strings", x)?.try_iter()?;
+    names.map(|x| x?.extract()).collect()
+}
+
+/// The calculations `read`, as the core takes them.
+fn entries_of(read: &[(String, Logic)]) -> Vec<Aggregate<'_>> {
+    let ty = None;
+    (read.iter())
+        .map(|(name, expr)| Aggregate { name, expr, ty })
+        .collect()
+}
+
+/// The arguments of a call by name; `None` is an argument left out.
+struct Arguments<'a, 'py>(&'a Bound<'py, PyDict>);
+
+impl<'py> Arguments<'_, 'py> {
+    /// The argument `name` as the call gives it.
+    fn given(&self, name: &str) -> PyResult<Bound<'py, PyAny>> {
+        let none = || self.0.py().None().into_bound(self.0.py());
+        Ok(self.0.get_item(name)?.unwrap_or_else(none))
+    }
+
+    /// The argument `name`, which its declared type admits.
+    fn checked(&self, name: &str) -> PyResult<Bound<'py, PyAny>> {
+        let x = self.given(name)?;
+        checked(name, key(name), &x)?;
+        Ok(x)
+    }
+
+    /// The text of the argument `name`; `None` where the call leaves it out.
+    fn text(&self, name: &str) -> PyResult<Option<String>> {
+        match self.given(name)?.is_none() {
+            true => Ok(None),
+            false => self.checked(name)?.extract().map(Some),
+        }
+    }
+
+    /// The option that the word of the argument `name` names, by `parse`.
+    fn word<T>(&self, name: &str, parse: fn(&str) -> Option<T>) -> PyResult<T> {
+        let word: String = self.checked(name)?.extract()?;
+        Ok(parse(&word).expect("declared"))
+    }
+
+    /// The names of the argument `name`: one string, or a list of strings.
+    fn names(&self, name: &str) -> PyResult<Vec<String>> {
+        names_of(name, &self.given(name)?)
+    }
+
+    /// The names of the argument `name`; `None` where the call leaves it out.
+    fn names_given(&self, name: &str) -> PyResult<Option<Vec<String>>> {
+        match self.given(name)?.is_none() {
+            true => Ok(None),
+            false => self.names(name).map(Some),
+        }
+    }
+
+    /// The names of the argument `name`; none where the call leaves it out.
+    fn names_or_none(&self, name: &str) -> PyResult<Vec<String>> {
+        Ok(self.names_given(name)?.unwrap_or_default())
+    }
+
+    /// The calculations of the argument `aggregates`, each by the name of its column.
+    fn aggregates(&self, example: &str) -> PyResult<Vec<(String, Logic)>> {
+        let entry = |(name, x): (String, Bound<'_, PyAny>)| {
+            let text: String = checked(&name, "string", &x)?.extract()?;
+            let expr = expression(x.py(), &name, &text, ExprPlace::Calculation)?;
+            Ok((name, expr))
+        };
+        let entries = self.entries("aggregates", example)?;
+        entries.into_iter().map(entry).collect()
+    }
+
+    /// The entries of the argument `name`, a dictionary by the names of columns; none
+    /// where the call leaves it out. `example` is a call that works.
+    fn entries(&self, name: &str, example: &str) -> PyResult<Vec<(String, Bound<'py, PyAny>)>> {
+        let refused = |x: &Bound<'py, PyAny>, key: bool| {
+            let given = x.get_type().name().map(|n| n.to_string());
+            let m = ColumnsNotDict {
+                argument: name.to_string(),
+                given: given.unwrap_or_default(),
+                key,
+                example: example.to_string(),
+            };
+            raised::<PyTypeError>(x.py(), &m)
+        };
+        let x = self.given(name)?;
+        let entries = x.cast::<PyDict>().map_err(|_| refused(&x, false))?;
+        let entry = |(k, v): (Bound<'py, PyAny>, _)| match k.cast::<PyString>() {
+            Ok(name) => Ok((name.extract()?, v)),
+            Err(_) => Err(refused(&k, true)),
+        };
+        entries.iter().map(entry).collect()
+    }
+
+    /// The settings of the call.
+    fn settings(&self) -> PyResult<Settings> {
+        let mut settings = Settings::default();
+        if !self.given("n_threads")?.is_none() {
+            settings = settings.with_threads(self.checked("n_threads")?.extract()?);
+        }
+        if !self.given("memory_limit")?.is_none() {
+            let bytes = self.checked("memory_limit")?.extract()?;
+            settings =
+                settings.with_memory_limit(MemoryLimit::of_number(bytes).unwrap_or_default());
+        }
+        Ok(settings.with_verbosity(self.checked("verbosity")?.extract()?))
+    }
+}
+
+/// The expression of the text `text`, given for `name`, the argument or the column that it
+/// computes.
+fn expression(py: Python<'_>, name: &str, text: &str, place: ExprPlace) -> PyResult<Logic> {
+    expression_of(py, name, text, place, |py, d| refusal(py, d, &[]))
+}
+
+/// `(record, problems) -> ValidationError`.
+fn refusal(py: Python<'_>, d: &Diagnostic, errors: &[ValueError]) -> PyErr {
+    invalid(py, &d.code, d.render(&PythonSyntax), errors)
+}
+
+/// The exception of the refusal `e` of the core.
+fn failed(py: Python<'_>, e: &Error) -> PyErr {
+    let d = e.diagnostic(&PythonSyntax);
+    match e.why() {
+        _ if e.is_unknown_column() => not_found(py, &d),
+        _ if e.is_out_of_memory() => {
+            exception::<PyMemoryError>(py, &d.code, d.render(&PythonSyntax))
+        }
+        TableError::Invalid(errors) => refusal(py, &d, errors),
+        _ => refusal(py, &d, &[]),
+    }
+}
+
+/// The refusal of `x`, given for the argument `argument`, which takes `takes`.
+fn wrong(argument: &str, takes: Takes, x: &Bound<'_, PyAny>) -> PyErr {
+    let refused = WrongKind {
+        argument: argument.to_string(),
+        takes,
+        received: received_of(x),
+    };
+    let d = refused.record(&PythonSyntax);
+    exception::<PyTypeError>(x.py(), &d.code, d.render(&PythonSyntax))
+}
+
+/// The table `x`, given for the argument `argument`, as [`registered()`] gives it.
+fn table_of(argument: &str, x: &Bound<'_, PyAny>) -> PyResult<Table> {
+    let held = x.cast::<TableValue>();
+    let held = held.map_err(|_| wrong(argument, Takes::Table, x))?;
+    registered(x.py(), &held.get().0)
+}
+
+/// The table `x` under the registered declaration of its type, whose marks of sensitive
+/// columns the result then has. A table made under a declaration that differs in what a
+/// table holds is refused.
+fn registered(py: Python<'_>, x: &Table) -> PyResult<Table> {
+    let name = x.type_name().to_string();
+    match as_registered(Cell::Table(Arc::new(x.clone()))) {
+        Ok(Cell::Table(x)) => Ok(Arc::unwrap_or_clone(x)),
+        Ok(_) => unreachable!(),
+        Err(Refused::Python(e)) => Err(e),
+        Err(Refused::Form(f, path)) => {
+            let errors = [ValueError::of_form(f, path)];
+            let (context, docs) = (Context::of(Site::Value, &name), registry().snapshot());
+            let (code, text) = value_refusal(&errors, &context, &NoObjects, &*docs, &PythonSyntax);
+            Err(invalid(py, &code, text, &errors))
+        }
+    }
+}
+
+/// Gives the messages of a call to the logger, or prints each text once in a run.
+fn say(py: Python<'_>, x: &Table, mut notes: Notes) -> PyResult<()> {
+    static PRINTED: Mutex<Option<(i64, HashSet<String>)>> = Mutex::new(None);
+    value::report(py, x.type_name(), std::mem::take(&mut notes.changes))?;
+    let records = notes.diagnostics(&PythonSyntax);
+    if records.is_empty() {
+        return Ok(());
+    }
+    let messages = py.import("rtemis.r8._messages")?;
+    let run: Option<i64> = messages.call_method0("run_that_prints")?.extract()?;
+    for d in &records {
+        if let Some(run) = run {
+            let mut held = PRINTED.lock().unwrap_or_else(PoisonError::into_inner);
+            let held = match &mut *held {
+                Some(held) if held.0 == run => held,
+                held => held.insert((run, HashSet::new())),
+            };
+            if !held.1.insert(d.render(&PythonSyntax)) {
+                continue;
+            }
+        }
+        files::report(py, d)?;
+    }
+    Ok(())
+}
+
+/// The call of `join()`, `join_asof()`, or `join_overlap()`, as `verb` names it.
+fn join(verb: &str, x: &Table, a: &Arguments<'_, '_>, settings: &Settings) -> PyResult<Done> {
+    let (py, y) = (a.0.py(), a.given("y")?);
+    let y = &table_of("y", &y)?;
+    let (by, by_y) = (a.names_given("by")?, a.names_given("by_y")?);
+    let suffix_y = a.text("suffix_y")?;
+    let how = a.word("how", How::parse)?;
+    let relationship = a.word("relationship", Relationship::parse)?;
+    let must_match = a.word("must_match", MustMatch::parse)?;
+    let (asof, asof_y) = match verb {
+        "join_asof" => (a.checked("asof")?.extract()?, a.text("asof_y")?),
+        _ => (String::new(), None),
+    };
+    let most = Some(a.given("max_distance")?).filter(|d| !d.is_none());
+    let most = most.as_ref().map(distance);
+    let (point, point_y) = (a.text("point")?, a.text("point_y")?);
+    let (ends, ends_y) = (a.names_given("endpoints")?, a.names_given("endpoints_y")?);
+    let (ends, ends_y) = (ends.as_deref().map(texts), ends_y.as_deref().map(texts));
+    let ordered = match verb {
+        "join_asof" => Some(Ordered::AsOf(AsOf {
+            asof: &asof,
+            asof_y: asof_y.as_deref(),
+            search_direction: a.word("search_direction", SearchDirection::parse)?,
+            allow_exact_matches: a.checked("allow_exact_matches")?.extract()?,
+            max_distance: most.as_ref(),
+        })),
+        "join_overlap" => Some(Ordered::Overlap(Overlap {
+            point: point.as_deref(),
+            point_y: point_y.as_deref(),
+            endpoints: ends.as_deref(),
+            endpoints_y: ends_y.as_deref(),
+            bounds: Some(a.word("bounds", Bounds::parse)?),
+        })),
+        _ => None,
+    };
+    let (by, by_y) = (by.as_deref().map(texts), by_y.as_deref().map(texts));
+    Ok(py.detach(|| {
+        let mut call = Join::default();
+        call.by = by.as_deref();
+        call.by_y = by_y.as_deref();
+        call.how = how;
+        call.relationship = relationship;
+        call.must_match = must_match;
+        call.suffix_y = suffix_y.as_deref();
+        call.ordered = ordered;
+        x.join(y, &call, settings)
+    }))
+}
+
+/// The call of `pivot()`.
+fn pivot(x: &Table, a: &Arguments<'_, '_>, settings: &Settings) -> PyResult<Done> {
+    let py = a.0.py();
+    let names_from: String = a.checked("names_from")?.extract()?;
+    let read = match a.given("aggregates")?.is_none() {
+        true => None,
+        false => Some(a.aggregates(r#"x.pivot("test", aggregates={"n": "n()"})"#)?),
+    };
+    let (values_from, by) = (a.names_given("values_from")?, a.names_given("by")?);
+    let separator: String = a.checked("separator")?.extract()?;
+    let max_columns = match a.given("max_columns")?.is_none() {
+        true => MAX_COLUMNS,
+        false => a.checked("max_columns")?.extract()?,
+    };
+    let fill = a.given("fill")?;
+    let fill = match fill.is_none() {
+        true => None,
+        // A list keeps its number of values, which the core refuses beyond one.
+        false if fill.is_instance_of::<PyList>() => Some(fill),
+        false => Some(PyList::new(py, [fill])?.into_any()),
+    };
+    let fill = fill.map(|f| {
+        cells(&f, "fill", None, |py, c, t| {
+            exception::<PyTypeError>(py, c, t)
+        })
+    });
+    let fill = fill.transpose()?;
+    Ok(py.detach(|| {
+        let entries = read.as_deref().map(entries_of);
+        let (values_from, by) = (values_from.as_deref().map(texts), by.as_deref().map(texts));
+        let call = Pivot {
+            names_from: &names_from,
+            values_from: values_from.as_deref(),
+            aggregates: entries.as_deref(),
+            by: by.as_deref(),
+            separator: &separator,
+            max_columns,
+            memory_limit: settings.memory_limit,
+            threads: settings.threads,
+        };
+        x.pivot(&call, fill.as_ref(), settings)
+    }))
+}
+
+/// The call of `unpivot()`, whose `columns` are names, or a dictionary of the value
+/// columns, each with the names of the columns that it stacks.
+fn unpivot(x: &Table, a: &Arguments<'_, '_>, settings: &Settings) -> PyResult<Done> {
+    let (names_to, values_to) = (
+        a.checked("names_to")?.extract::<String>()?,
+        a.text("values_to")?,
+    );
+    let labels = a.names_given("labels")?;
+    let drop_missing = a.checked("drop_missing")?.extract()?;
+    let row_order = a.word("row_order", RowOrder::from_name)?;
+    let (mut one, mut groups) = (Vec::new(), None);
+    if a.given("columns")?.is_instance_of::<PyDict>() {
+        let entry = |(name, x): (String, Bound<'_, PyAny>)| Ok((names_of(&name, &x)?, name));
+        let entries = a.entries("columns", r#"x.unpivot({"sbp": ["sbp_1", "sbp_2"]})"#)?;
+        groups = Some(
+            entries
+                .into_iter()
+                .map(entry)
+                .collect::<PyResult<Vec<_>>>()?,
+        );
+    } else {
+        one = a.names("columns")?;
+    }
+    Ok(a.0.py().detach(|| {
+        let (one, labels) = (texts(&one), labels.as_deref().map(texts));
+        let stacked: Option<Vec<_>> = (groups.as_ref()).map(|g| {
+            g.iter()
+                .map(|(columns, name)| (name, texts(columns)))
+                .collect()
+        });
+        let stacked: Option<Vec<_>> = (stacked.as_ref()).map(|g| {
+            g.iter()
+                .map(|(name, columns)| Group { name, columns })
+                .collect()
+        });
+        let call = Unpivot {
+            columns: match &stacked {
+                Some(groups) => Columns::Groups(groups),
+                None => Columns::One(&one),
+            },
+            names_to: &names_to,
+            values_to: values_to.as_deref(),
+            labels: labels.as_deref(),
+            drop_missing,
+            row_order,
+            memory_limit: settings.memory_limit,
+            threads: settings.threads,
+        };
+        x.unpivot(&call, settings)
+    }))
+}
+
+/// The table that the method `verb` of the table `x` makes with the arguments
+/// `arguments`, of the class that declares its type. The core works without the lock of
+/// the interpreter.
+#[pyfunction]
+#[pyo3(signature = (x, verb, /, **arguments))]
+pub fn table_verb<'py>(
+    x: &Bound<'py, PyAny>,
+    verb: &str,
+    arguments: Option<&Bound<'py, PyDict>>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let (py, a) = (x.py(), Arguments(arguments.expect("the arguments")));
+    let x = &table_of("x", x)?;
+    let settings = &a.settings()?;
+    let run = |f: &(dyn Fn() -> Done + Sync)| py.detach(f);
+    let done = match verb {
+        "filter" => {
+            let text: String = a.checked("rule")?.extract()?;
+            let rule = expression(py, "rule", &text, ExprPlace::Filter)?;
+            run(&|| x.filter(&rule, settings)).map(|(made, mut notes)| {
+                let missing = notes.rows_missing.take();
+                notes.rows_missing = missing.map(|n| n.with_written(Some(text)));
+                (made, notes)
+            })
+        }
+        "select" => {
+            let columns = a.names("columns")?;
+            run(&|| x.select(&texts(&columns), settings))
+        }
+        "drop" => {
+            let columns = a.names("columns")?;
+            run(&|| x.drop(&texts(&columns), settings))
+        }
+        "set" => {
+            enum Given {
+                Cells(OwnedColumn),
+                Expr(Logic),
+            }
+            let (mut columns, mut changed) = (Vec::new(), Vec::new());
+            for (name, value) in a.entries("values", r#"x.set({"ratio": "a / b"})"#)? {
+                let given = if let Ok(text) = value.cast::<PyString>() {
+                    let place = ExprPlace::Calculation;
+                    Given::Expr(expression(py, &name, &text.to_cow()?, place)?)
+                } else {
+                    let (cells, changes) = cells_of(x, &name, &value)?;
+                    changed.extend(changes);
+                    Given::Cells(cells)
+                };
+                columns.push((name, given));
+            }
+            let by = a.names_or_none("by")?;
+            let columns: Vec<_> = (columns.iter())
+                .map(|(column, given)| Assignment {
+                    column,
+                    values: match given {
+                        Given::Cells(c) => Values::Cells(c),
+                        Given::Expr(e) => Values::Expr(e),
+                    },
+                    ty: None,
+                })
+                .collect();
+            run(&|| x.assign(&columns, &texts(&by), settings)).map(|(made, mut notes)| {
+                notes.changes.splice(..0, changed);
+                (made, notes)
+            })
+        }
+        "summarize" => {
+            let read = a.aggregates(r#"x.summarize({"n": "n()"})"#)?;
+            let by = a.names_or_none("by")?;
+            run(&|| x.summarize(&entries_of(&read), &texts(&by), settings))
+        }
+        "join" | "join_asof" | "join_overlap" => join(verb, x, &a, settings)?,
+        "convert" => {
+            let ty = a.given("type")?;
+            let d =
+                table_declaration_of(&ty).ok_or_else(|| wrong("type", Takes::TableType, &ty))?;
+            d.get().current(py)?;
+            let options = ConvertOptions::default()
+                .with_reorder_levels(a.checked("reorder_levels")?.extract()?)
+                .with_convert_zones(a.checked("convert_zones")?.extract()?);
+            let to = registry().snapshot().table_type(d.get().type_name());
+            let to = to.map_err(|e| failed(py, &e))?;
+            run(&|| x.convert(&to, &options, settings))
+        }
+        "pivot" => pivot(x, &a, settings)?,
+        "unpivot" => unpivot(x, &a, settings)?,
+        "sort" => {
+            let (by, descending) = (a.names("by")?, a.names_or_none("descending")?);
+            run(&|| x.sort(&texts(&by), &texts(&descending), settings))
+        }
+        "rename" => {
+            if let Ok(pairs) = a.given("from")?.cast::<PyDict>() {
+                let pair = pairs.items().get_item(0).and_then(|p| p.extract());
+                let (from, to) = pair.unwrap_or_else(|_| ("a".into(), "b".into()));
+                return Err(raised::<PyTypeError>(py, &RenamePairs { from, to }));
+            }
+            let (from, to) = (a.names("from")?, a.names("to")?);
+            run(&|| x.rename(&texts(&from), &texts(&to), settings))
+        }
+        _ => unreachable!("the method `{verb}`"),
+    };
+    finished(py, x, done, settings)
+}
+
+/// The table that the core made of `x`, after its messages, or the exception of its
+/// refusal.
+fn finished<'py>(
+    py: Python<'py>,
+    x: &Table,
+    done: Done,
+    settings: &Settings,
+) -> PyResult<Bound<'py, PyAny>> {
+    let (made, notes) = done.map_err(|e| failed(py, &e))?;
+    if settings.verbosity > 0 {
+        say(py, x, notes)?;
+    }
+    table_instance(py, made)
+}
+
+/// The rows of `tables`, a list, one table after another.
+#[pyfunction]
+#[pyo3(signature = (tables, /, **arguments))]
+pub fn bind_tables<'py>(
+    tables: &Bound<'py, PyAny>,
+    arguments: Option<&Bound<'py, PyDict>>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let py = tables.py();
+    let refused = |x: &Bound<'py, PyAny>, item: bool| {
+        let given = x.get_type().name().map(|n| n.to_string());
+        let given = given.unwrap_or_default();
+        raised::<PyTypeError>(py, &TablesNotList { given, item })
+    };
+    if !tables.is_instance_of::<PyList>() && !tables.is_instance_of::<PyTuple>() {
+        return Err(refused(tables, false));
+    }
+    let item = |x: PyResult<Bound<'py, PyAny>>| {
+        let x = x?;
+        let held = x.cast::<TableValue>().map_err(|_| refused(&x, true))?;
+        registered(py, &held.get().0)
+    };
+    let held: Vec<Table> = tables.try_iter()?.map(item).collect::<PyResult<_>>()?;
+    let settings = &Arguments(arguments.expect("the arguments")).settings()?;
+    let all: Vec<&Table> = held.iter().collect();
+    let done = py.detach(|| Table::bind(&all, settings));
+    match held.first() {
+        Some(first) => finished(py, first, done, settings),
+        None => Err(done.map_or_else(|e| failed(py, &e), |_| unreachable!())),
+    }
+}

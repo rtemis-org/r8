@@ -17,7 +17,7 @@ use crate::r8d::R8dError;
 use crate::registry::{Outcome, RegistryError};
 use crate::rules::calc::NotComputed;
 use crate::rules::key_cells::group_cells;
-use crate::rules::{NotChosen, Shown, TypeLookup};
+use crate::rules::{NotChosen, RuleError, Shown, TypeLookup};
 use crate::table::assign::WriteRefusal;
 use crate::table::facts::StatementFault;
 use crate::table::join::JoinRefusal;
@@ -130,6 +130,27 @@ impl Error {
                 let own = refusal_of(self.0.function.unwrap_or_default()).0;
                 own != "table_memory" && why.code() == own
             }
+        }
+    }
+
+    /// `error -> bool`: whether the call names a column that the table lacks, as an
+    /// argument or in an expression.
+    pub fn is_unknown_column(&self) -> bool {
+        let unknown =
+            |errors: &[RuleError]| (errors.iter()).any(|e| e.fault.is_unknown_column().is_some());
+        let own = matches!(
+            &*self.0.code,
+            "unknown_column"
+                | "join_key_unknown"
+                | "pivot_column_unknown"
+                | "unpivot_column_unknown"
+        );
+        own || match &self.0.why {
+            TableError::NotChosen(why) => matches!(&**why, NotChosen::Rule(e) if unknown(e)),
+            TableError::NotComputed { why, .. } => {
+                matches!(&**why, NotComputed::Rule { errors, .. } if unknown(errors))
+            }
+            _ => false,
         }
     }
 

@@ -1074,6 +1074,11 @@ pub trait Syntax: std::fmt::Debug {
     fn has(&self, _qualified: &str) -> bool {
         true
     }
+    /// Whether the host runs `call`, a suggested call: its functions and their arguments
+    /// are the host's. A rendered message leaves out the suggestion of another.
+    fn runs(&self, _call: &crate::diagnostic::call::CallExpr) -> bool {
+        true
+    }
     /// The type of a vector of `items`, the notation of its elements' type.
     fn vector_of(&self, items: &str) -> String {
         format!("vector of {items}")
