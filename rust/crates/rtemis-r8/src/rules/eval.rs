@@ -2201,15 +2201,20 @@ pub(super) fn power_of(power: crate::math::Power, x: f64, y: f64) -> f64 {
     }
 }
 
-/// `x^y` where `x` or `y` may be a `NaN`: 1 where `x` is 1 or `y` is 0, a `NaN`
-/// or a missing cell as the other included, as in R, and `power` elsewhere.
+/// `x^y` where `x` or `y` may be a `NaN`, from `v`, what the library's `pow()`
+/// gives for them: 1 where `x` is 1 or `y` is 0, a `NaN` or a missing cell as
+/// the other included, as in R, and `v` elsewhere.
 ///
-/// The test stands before the library's function: R's missing double is a
-/// signaling `NaN`, for which `pow()` of glibc gives a `NaN` in both cases,
-/// where that of macOS gives 1.
+/// The operands are compared only where `v` is a `NaN`: where `x` is 1 or `y`
+/// is 0, a library gives 1 or a `NaN`. R's missing double is a signaling `NaN`,
+/// for which `pow()` of glibc gives a `NaN` and that of macOS gives 1.
 #[inline(always)]
-pub(super) fn one_or(x: f64, y: f64, power: impl FnOnce() -> f64) -> f64 {
-    if x == 1.0 || y == 0.0 { 1.0 } else { power() }
+pub(super) fn one_where_nan(v: f64, x: f64, y: f64) -> f64 {
+    if v.is_nan() && (x == 1.0 || y == 0.0) {
+        1.0
+    } else {
+        v
+    }
 }
 
 /// `x^y` for the exponents 2, 3, and 4. `x^2` is `x * x`, one rounded product,
@@ -2371,9 +2376,10 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, Failure> {
             let (x, y) = (want_number(&a[0], op)?, want_number(&a[1], op)?);
             match power_undefined(x, y) {
                 Some(e) => Err(e.into()),
-                None => Ok(Scalar::Num(one_or(x, y, || {
-                    power_of(crate::math::power(), x, y)
-                }))),
+                None => {
+                    let v = power_of(crate::math::power(), x, y);
+                    Ok(Scalar::Num(one_where_nan(v, x, y)))
+                }
             }
         }
         Op::N | Op::Count => Err(Box::new(EvalError::Misplaced(Misplaced::Aggregate(
