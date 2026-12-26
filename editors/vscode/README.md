@@ -67,6 +67,7 @@ r8 starts in a trusted workspace alone. In any other one, its scripts have no co
 | Start REPL | | opens r8's terminal, or shows the one that is open |
 | Clear Results | | removes the results beside the lines |
 | Open Help | | opens the help of the function at the cursor |
+| View Table | | shows the table whose name is at the cursor in a tab |
 | Show Charts | | opens the pane of charts |
 | Previous Chart, Next Chart | the arrows of the pane | shows the chart before or after the shown one |
 | Save Chart | the save button of the pane | writes the shown chart as an SVG or a PNG image |
@@ -108,6 +109,10 @@ The tab r8 in the bar at the left lists the names of the session that runs in r8
 ## The help of the functions
 
 The pointer on the name of a function shows what it does, examples, and its arguments: what each one means, what it takes, and its default. The pointer on the name of an argument in a call shows that argument alone. The tab r8 lists the functions under "Functions". A click there, the link in the pointer's text, or the command Open Help at the cursor opens the whole help in a pane at the right of the window, which also states what the function returns and stays open beside the script.
+
+## Tables
+
+`:view labs` in r8's terminal shows the table `labs` in a tab of the editor, and `:view labs |> filter(age >= 18)` shows what the statement gives without a name for it. A click on a table under Values does the same, and so does the command View Table with the cursor on a name in a script. The tab scrolls through every row and column, and each column's header states its type, its unit, and its missing cells. The arrow keys, Page Up, Page Down, Home, and End move the chosen cell, with Cmd on macOS or Ctrl elsewhere to the end of the table, and Copy copies the cell's whole value. When the name gets another table, the tab shows it. The cells of a sensitive column stay in r8.
 
 ## Charts
 

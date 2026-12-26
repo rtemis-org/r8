@@ -14,6 +14,7 @@ import { registerCharts } from "./chart/pane.ts";
 import { type Help, registerHelp } from "./help/view.ts";
 import { LONGEST, Queue } from "./queue.ts";
 import { faultOfVersion, runnable, sent } from "./text.ts";
+import { registerTables } from "./table/tabs.ts";
 import { registerValues } from "./values/view.ts";
 
 const LANGUAGE = "r8";
@@ -84,6 +85,7 @@ export function activate(context: vscode.ExtensionContext): void {
   besides = new Besides(channel, () => running?.client);
   context.subscriptions.push(besides);
   registerValues(context, channel);
+  registerTables(context, channel);
   help = registerHelp(context, () => running?.client, start);
   // VS Code fills the extension's views once this function has returned.
   void start();

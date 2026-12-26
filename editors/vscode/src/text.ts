@@ -54,3 +54,18 @@ export function cellsAmong(lines: readonly string[]): number[] {
 export function sent(text: string): string {
   return `${CLEAR}\x1b[200~${text}\x1b[201~\r`;
 }
+
+const NAME = /`[^`]+`|[\p{L}_][\p{L}\p{N}_.]*/gu;
+
+/** The name of a session at the place `at` of `line`, without its backticks, where one
+ * stands. */
+export function nameAt(line: string, at: number): string | undefined {
+  const found = [...line.matchAll(NAME)].find((m) => m.index <= at && at <= m.index + m[0].length);
+  return found?.[0].replaceAll("`", "");
+}
+
+/** The name that `text` is, without its backticks; nothing for another expression. */
+export function nameOf(text: string): string | undefined {
+  const name = nameAt(text, 0);
+  return name === text || `\`${name}\`` === text ? name : undefined;
+}
