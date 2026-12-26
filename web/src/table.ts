@@ -208,7 +208,7 @@ export class R8Error extends Error {
 /** The end of a call over a table that `Session.stop()` stopped. */
 export class Stopped extends Error {
   constructor() {
-    super("The call was stopped before it ended, and gave no answer.");
+    super("This call was stopped before it gave an answer.\n  Suggestion: make the call again");
     this.name = "Stopped";
   }
 }
