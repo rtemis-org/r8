@@ -64,6 +64,8 @@ type Call = {
   table: Table;
   /** The call that made the table that it reads. */
   of?: Call;
+  /** The call that made the table whose rows it binds below those. */
+  below?: Call;
   /** The statement that gave its table a name. */
   reads?: Statement;
 };
@@ -420,14 +422,18 @@ export class Session {
       }),
     make: (name, asked, table, bytes) =>
       this.#queued(() => {
-        const of = this.#journal.find((s) => "call" in s && s.table === table);
-        const step = { call: name, asked: JSON.stringify(asked), bytes, of: of as Call };
+        const step = { call: name, asked: JSON.stringify(asked), bytes, of: this.#maker(table) };
         return this.#made(step, table);
       }),
     slice: ({ first, count }, table) =>
       this.#queued(() => {
-        const of = this.#journal.find((s) => "call" in s && s.table === table);
-        return this.#made({ call: "slice", numbers: [first, count], of: of as Call }, table);
+        const step = { call: "slice" as const, numbers: [first, count], of: this.#maker(table) };
+        return this.#made(step, table);
+      }),
+    bindRows: (below, table) =>
+      this.#queued(() => {
+        const [of, under] = [this.#maker(table), this.#maker(below)];
+        return this.#made({ call: "bind_rows", of, below: under }, table, below);
       }),
     hash: (table) =>
       this.#queued(async () => {
@@ -482,9 +488,14 @@ export class Session {
     this.#journal.push({ file, content });
   }
 
-  /** The table that a call makes, of `from` where it reads one. */
-  async #made(step: Omit<Call, "table">, from?: Table): Promise<Table> {
-    const numbers = [...(from ? [this.#tables.get(from) ?? 0] : []), ...(step.numbers ?? [])];
+  /** The call that made a table of the page. */
+  #maker(table: Table): Call | undefined {
+    return this.#journal.find((s): s is Call => "call" in s && s.table === table);
+  }
+
+  /** The table that a call makes, of the tables `from` that it reads. */
+  async #made(step: Omit<Call, "table">, ...from: Table[]): Promise<Table> {
+    const numbers = [...from.map((t) => this.#tables.get(t) ?? 0), ...(step.numbers ?? [])];
     const { call: name, asked: text, bytes } = step;
     const { document } = await this.#answer<TableMadeDocument>({ name, text, numbers, bytes });
     const table = new Table(this.#asks, document);
@@ -500,6 +511,7 @@ export class Session {
       if ("call" in step && !this.#tables.has(step.table) && !kept.has(step)) continue;
       kept.add(step);
       if ("of" in step && step.of) kept.add(step.of);
+      if ("below" in step && step.below) kept.add(step.below);
     }
     this.#journal = this.#journal.filter((s) => kept.has(s));
   }
@@ -638,7 +650,11 @@ export class Session {
       for (const step of this.#journal) {
         if (dropped.has(step)) continue;
         const reads =
-          "text" in step ? [step.of, ...step.reads] : "call" in step ? [step.of, step.reads] : [];
+          "text" in step
+            ? [step.of, ...step.reads]
+            : "call" in step
+              ? [step.of, step.below, step.reads]
+              : [];
         if (reads.some((s) => s && dropped.has(s))) {
           dropped.add(step);
           continue;
@@ -682,9 +698,10 @@ export class Session {
 
   /** Makes the table of a call again, whose number `made` takes. */
   async #callAgain(step: Call, made: Map<Call, number>): Promise<"done" | "failed" | "lost"> {
-    const { call: name, asked: text, bytes, of } = step;
+    const { call: name, asked: text, bytes, of, below } = step;
     let number: number | undefined;
-    const numbers = [...(of ? [made.get(of) ?? 0] : []), ...(step.numbers ?? [])];
+    const from = [of, below].flatMap((call) => (call ? [made.get(call) ?? 0] : []));
+    const numbers = [...from, ...(step.numbers ?? [])];
     const reply = await this.#stoppable({ ask: "call", name, text, numbers, bytes }, (document) => {
       if (document.kind === "table_made") number = document.table;
     });

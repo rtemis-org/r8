@@ -438,6 +438,13 @@ mod exports {
         with(|h, send| send(h.slice(table, first..first.saturating_add(count))));
     }
 
+    /// Keeps the rows of the table `table` and below them those of the table `below`, and sends
+    /// their number.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn r8_bind_rows(table: usize, below: usize) {
+        with(|h, send| send(h.bind_rows(table, below)));
+    }
+
     /// Sends the hash of the content of the table `table`.
     #[unsafe(no_mangle)]
     pub extern "C" fn r8_hash(table: usize) {

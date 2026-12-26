@@ -2,6 +2,7 @@
 export type FunctionName =
   | "arrays"
   | "bind"
+  | "bind_rows"
   | "call_help"
   | "columns"
   | "complete"

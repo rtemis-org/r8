@@ -310,6 +310,9 @@ for (const name of names) {
           const wide = await written.set(two, { types: { crp: "double" } });
           const long = await (await wide.unpivot(["crp", "twice"], { namesTo: "of" })).sort(["id"]);
           const head = await long.slice({ first: 1, count: 2 });
+          const last = await long.slice({ first: 0, count: 1 });
+          const bound = await head.bindRows(last);
+          await last.release();
           await renamed.write("high.r8d");
           await renamed.write("high.r8d", { overwrite: true });
           const told = await renamed.writeTable("high.csv", { descriptor: true });
@@ -325,6 +328,7 @@ for (const name of names) {
             bound: (await (await session.table("high")).page(all, all)).page.map((c) => c.cells),
             head: (await head.page(all, all)).page.map((c) => c.cells),
             hash: await head.hash(),
+            both: (await bound.page(all, all)).page.map((c) => c.cells),
           });
           const before = await state();
           await renamed.release();
@@ -339,6 +343,7 @@ for (const name of names) {
         assert.match(got.line, /^high: /);
         assert.deepEqual(before.head[0], ["b", "c"]);
         assert.equal(before.head.length, 3);
+        assert.deepEqual(before.both[0], [...(before.head[0] ?? []), "b"]);
         assert.match(before.hash, /^sha256:[0-9a-f]{64}$/);
         assert.match(got.refused[0] ?? "", /^`to` holds another number of names than the 1 column/);
         assert.match(got.refused[1] ?? "", /^`to` names `a` twice\./);
