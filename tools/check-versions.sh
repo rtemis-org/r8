@@ -12,7 +12,8 @@
 # versions are independent. It reports whether the
 # tree is a release tree: the rtemis-r8, the rtemis-r8-parser, and the rtemis-r8-io of the
 # binding's Cargo.lock and of r/src/rust/vendor.tar.xz are the crates.io releases
-# of the workspace's version. With
+# of the workspace's version, and every other crate has one version in the two,
+# so that `just audit`, which reads the lock, holds for the archive. With
 # --release, it also fails when the tree is not a release tree. Run from the
 # repository root.
 set -euo pipefail
@@ -117,6 +118,18 @@ for crate in rtemis-r8 rtemis-r8-parser rtemis-r8-io; do
     released=0
   fi
 done
+# Every crate of crates.io in the lock, and every vendored crate, as "name version".
+unpacked=$(mktemp -d)
+trap 'rm -rf "$unpacked"' EXIT
+tar -xJf r/src/rust/vendor.tar.xz -C "$unpacked"
+awk '/^name = /{n=$3} /^version = /{v=$3} /^source = "registry/{gsub(/"/, "", n); gsub(/"/, "", v); print n, v}' r/src/rust/Cargo.lock | sort > "$unpacked/locked"
+awk 'FNR == 1 {n=""; v=""} /^name = / && n == "" {n=$3} /^version = / && v == "" {v=$3; gsub(/"/, "", n); gsub(/"/, "", v); print n, v}' "$unpacked"/vendor/*/Cargo.toml | sort > "$unpacked/vendored"
+differ=$(diff "$unpacked/locked" "$unpacked/vendored" | sed -n -e 's/^< \(.*\)/  \1 (Cargo.lock alone)/p' -e 's/^> \(.*\)/  \1 (vendor.tar.xz alone)/p' || true)
+echo "Vendored crates: $(wc -l < "$unpacked/vendored" | tr -d ' '), those of Cargo.lock: $([[ -z "$differ" ]] && echo yes || echo no)"
+if [[ -n "$differ" ]]; then
+  echo "$differ"
+  released=0
+fi
 if [[ $released -eq 1 ]]; then
   echo "Release tree: yes"
 else
