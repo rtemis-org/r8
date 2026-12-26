@@ -110,7 +110,8 @@ with \code{by}.
 \item \code{quantile(x, p)}: the quantile at one probability \code{p} from 0 to 1, by R's
 type 7 (also written \code{probs = p}).
 \item \code{sd()} and \code{var()}: the standard deviation and the variance over \code{n - 1}.
-\item \code{min()} and \code{max()}: the least and the greatest value.
+\item \code{min()} and \code{max()}: the least and the greatest value of one column. \code{pmin()}
+and \code{pmax()} compare the cells of each row, over several columns.
 \item \code{first()} and \code{last()}: the cell of the first and the last row, of the
 column's kind.
 }

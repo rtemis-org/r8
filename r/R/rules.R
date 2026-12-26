@@ -916,7 +916,8 @@ each_call <- function(s) {
 #' * `quantile(x, p)`: the quantile at one probability `p` from 0 to 1, by R's
 #'   type 7 (also written `probs = p`).
 #' * `sd()` and `var()`: the standard deviation and the variance over `n - 1`.
-#' * `min()` and `max()`: the least and the greatest value.
+#' * `min()` and `max()`: the least and the greatest value of one column. `pmin()`
+#'   and `pmax()` compare the cells of each row, over several columns.
 #' * `first()` and `last()`: the cell of the first and the last row, of the
 #'   column's kind.
 #'

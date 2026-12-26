@@ -3731,6 +3731,22 @@ pub struct Calc {
     pub zone: Zone,
 }
 
+/// An aggregate that takes the column `cell` as a summary's whole expression,
+/// for the message about a column outside an aggregate: `mean(x)`, or
+/// `first(x)` for a column that has no mean, such as one of strings. `None`
+/// where neither takes the column, and for a semi-structured column, whose
+/// cells alone decide it.
+fn aggregate_of(cell: &Cell, columns: &dyn RowScope, lookup: &dyn TypeLookup) -> Option<Logic> {
+    if matches!(unwrap_option(&cell.ty), FieldType::SemiStructured) {
+        return None;
+    }
+    let path = FieldPath::new(&[&cell.name]).ok()?;
+    [Operator::Mean, Operator::First]
+        .into_iter()
+        .map(|op| crate::ir::build::call(op, vec![Logic::Path(path.clone())]))
+        .find(|e| compile_calc(e, columns, lookup, true, None, None).is_ok())
+}
+
 /// Compiles an expression that computes a column of a table. A summary reads
 /// cells within aggregates only. `stated` is the column type that the call
 /// states for the column, `calc(type = )`, which decides the zone of a
@@ -3759,21 +3775,22 @@ pub fn compile_calc(
     if c.errors.is_empty() {
         if summary && let Some(k) = cell_outside(&expr) {
             let column = c.cells[k].name.to_string();
-            let path = FieldPath::new(&[&column]).map_or(Logic::Null, Logic::Path);
-            let mean = crate::ir::build::call(Operator::Mean, vec![path]);
+            let expected = match aggregate_of(&c.cells[k], columns, lookup) {
+                Some(example) => phrase![
+                    "inside an aggregate, such as ",
+                    Part::Expr(Box::new(example))
+                ],
+                None => "inside an aggregate".into(),
+            };
             c.error(
                 "calc_summary",
                 "",
-                Fault::required(
-                    Shape::Place,
-                    Part::Name(column),
-                    "must be",
-                    phrase!["inside an aggregate, such as ", Part::Expr(Box::new(mean))],
-                )
-                .hint(phrase![
-                    Part::Function("R8::set"),
-                    " computes a column with a value for every row"
-                ]),
+                Fault::required(Shape::Place, Part::Name(column), "must be", expected).hint(
+                    phrase![
+                        Part::Function("R8::set"),
+                        " computes a column with a value for every row"
+                    ],
+                ),
             );
         }
         if !matches!(
