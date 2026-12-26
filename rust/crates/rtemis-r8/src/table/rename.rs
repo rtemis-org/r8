@@ -636,6 +636,7 @@ fn values<'t>(
         meta: None,
         rows: None,
         places,
+        marked: Vec::new(),
     };
     let mut errors = check(&part, &names);
     if errors.is_empty() {

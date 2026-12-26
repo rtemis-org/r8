@@ -24,7 +24,7 @@ mod set_call;
 pub use set_call::{SetArgs, SetCall, SetColumn, SetFault, StatementArg, TypeArg, ValueEntry};
 
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::access::{ColumnFacts, is_sensitive};
 use crate::diagnostic::facts::UnknownColumn;
@@ -78,7 +78,8 @@ pub enum AssignCall<'a> {
         /// states them.
         facts: Option<&'a [ColumnFacts]>,
         /// The statements of the call, of which one that removes a fact is no
-        /// drop to report.
+        /// drop to report, and one that marks a column `unique` has its cells
+        /// checked.
         statements: &'a [Statement],
     },
 }
@@ -177,6 +178,13 @@ pub enum Source {
     Given(usize),
 }
 
+/// The metadata `meta` with the column at `order[k]` moved to each position `k`: the
+/// same columns, which keep their marks.
+fn reordered(meta: &TableMetadata, order: &[usize]) -> TableMetadata {
+    let made = meta.gather(order);
+    made.keep_unique(meta, |k| Some(order[k]), Distinct::RowsOnce)
+}
+
 /// The result `columns` of the metadata `meta` with the column at `order[k]`
 /// moved to each position `k`, and the part that its check reads moved with
 /// them: the position of each column of the part, in order, and the metadata of
@@ -197,10 +205,10 @@ fn moved(
     part.columns = at.iter().map(|&(k, _)| k).collect();
     if let Some(meta) = &mut part.meta {
         let from: Vec<usize> = at.iter().map(|&(_, j)| j).collect();
-        *meta = meta.gather(&from);
+        *meta = reordered(meta, &from);
     }
     let columns = order.iter().map(|&i| columns[i]).collect();
-    (columns, meta.gather(order))
+    (columns, reordered(meta, order))
 }
 
 /// The description of the result of a call that writes whole columns of a
@@ -236,8 +244,33 @@ pub struct Assigned<'m> {
 #[derive(Clone, Copy)]
 enum Mode<'a> {
     Write,
-    Set(Option<&'a [ColumnFacts]>),
-    DryRun(&'a [GivenColumn<'a>]),
+    Set(Option<&'a [ColumnFacts]>, &'a [Statement]),
+    DryRun(&'a [GivenColumn<'a>], &'a [Statement]),
+}
+
+impl<'a> Mode<'a> {
+    /// The statements of the call.
+    fn statements(self) -> &'a [Statement] {
+        match self {
+            Mode::Write => &[],
+            Mode::Set(_, statements) | Mode::DryRun(_, statements) => statements,
+        }
+    }
+
+    /// Whether the call makes the column at `k` of the result, before the order of
+    /// its columns, sensitive by a statement.
+    fn states_sensitive(self, k: usize) -> bool {
+        matches!(self, Mode::Set(Some(facts), _) if facts.get(k).is_some_and(|f| f.sensitive))
+    }
+}
+
+/// Whether each column that `statements` names is `unique` by the last statement of
+/// the mark.
+fn stated_unique(statements: &[Statement]) -> HashMap<&str, bool> {
+    let marks = statements.iter().filter(|s| s.fact == Fact::Unique);
+    marks
+        .map(|s| (s.column.as_str(), s.text.is_some()))
+        .collect()
 }
 
 /// The columns of a table value as the core reads them, through its host.
@@ -273,15 +306,16 @@ fn lost_facts<'n, 's>(
     // The result holds the columns of the table first, each at its place, so a
     // column that the call writes is known by its position.
     for (i, source) in columns.iter().enumerate() {
-        let Some(held) = meta.0.facts(i) else {
-            continue;
-        };
-        let read = |t: &str| changed.contains(t);
-        if matches!(source, Source::X(_)) && !held.of.as_deref().is_some_and(read) {
+        let read = |f: &ColumnFacts| f.of.as_deref().is_some_and(|t| changed.contains(t));
+        let held = meta.0.facts(i);
+        if match source {
+            Source::X(_) => !held.is_some_and(read),
+            Source::Given(_) => held.is_none() && !meta.0.is_unique(i),
+        } {
             continue;
         }
         let name = name_at(i);
-        let lost: Vec<(Fact, String)> = changed_facts(&name, Some(held), meta.1.facts(i))
+        let lost: Vec<(Fact, String)> = changed_facts(&name, i, meta.0, meta.1)
             .filter(|c| c.after.is_none())
             .filter(|c| !restated.contains(&(c.column, c.fact.name())))
             .filter_map(|c| Some((c.fact, c.before?.to_string())))
@@ -361,7 +395,7 @@ pub fn assign<'m, 'n>(
     };
     let mode = match call {
         AssignCall::Write | AssignCall::WriteCells { .. } => Mode::Write,
-        AssignCall::Set { facts, .. } => Mode::Set(facts),
+        AssignCall::Set { facts, statements } => Mode::Set(facts, statements),
     };
     let placed = placed(meta.len(), position, given.len(), |j| given[j].name);
     if matches!(mode, Mode::Write)
@@ -413,7 +447,7 @@ pub fn assign<'m, 'n>(
                 && (given[j].sensitive || k < width && meta.is_sensitive(k)),
             ..ColumnFacts::default()
         };
-        if matches!(mode, Mode::Set(_)) && !declared(given[j].name) {
+        if matches!(mode, Mode::Set(..)) && !declared(given[j].name) {
             facts.unit = given[j].unit.map(str::to_string);
         }
         facts
@@ -434,7 +468,7 @@ pub fn assign<'m, 'n>(
         }
     };
     let stated = match mode {
-        Mode::Set(facts) => facts,
+        Mode::Set(facts, _) => facts,
         _ => None,
     };
     // A call that keeps the names, the stored types, and the facts of every
@@ -500,14 +534,32 @@ pub fn assign<'m, 'n>(
             None if cells => composed,
             None => retarget_facts(composed, &|t| (!changed.contains(t)).then(|| t.to_string())),
         };
+        // A write keeps the mark `unique` of a column that it gives new cells, and
+        // `r8set()` drops it with the cells, unless the call states it. The check of
+        // the part reads the cells of each column whose mark the call adds or keeps
+        // over new cells.
+        let from = |k: usize| match columns[k] {
+            Source::X(i) => Some(i),
+            Source::Given(j) => matches!(mode, Mode::Write).then(|| d.placed.at[j]),
+        };
+        let mut composed = composed.keep_unique(meta, from, Distinct::Checked);
+        let marks = stated_unique(mode.statements());
+        if !marks.is_empty() {
+            let name = |k: usize| match columns[k] {
+                Source::X(i) => name_at(i),
+                Source::Given(j) => Cow::Borrowed(given[j].name),
+            };
+            let kept = composed.clone();
+            composed = composed.with_unique(|k| {
+                let stated = marks.get(&*name(k)).copied();
+                stated.unwrap_or_else(|| kept.is_unique(k))
+            });
+        }
         // The write drops the facts of a column that it writes, `of` of a
         // column that names one, and `of` of a column that it converts to
         // another kind than texts; the call itself states any other removal.
-        if states_dropped && meta.has_texts() && !cells {
-            let statements = match call {
-                AssignCall::Set { statements, .. } => statements,
-                _ => &[],
-            };
+        if states_dropped && (meta.has_texts() || meta.has_unique()) && !cells {
+            let statements = mode.statements();
             let stated = |i: usize| (statements[i].column.as_str(), statements[i].fact);
             let result = &composed;
             dropped.columns = lost_facts(
@@ -518,7 +570,7 @@ pub fn assign<'m, 'n>(
                 &|j| given[j].converts,
                 (statements.len(), &stated),
             );
-            if !dropped.is_empty() && matches!(mode, Mode::Set(_)) {
+            if !dropped.is_empty() && matches!(mode, Mode::Set(..)) {
                 dropped.function = Some("R8::set".to_string());
             }
         }
@@ -545,16 +597,6 @@ pub fn assign<'m, 'n>(
             }
         }
     };
-    // A write keeps the mark `unique` of a column that it gives new cells, which
-    // the check of the part reads, and `r8set()` drops it with the cells.
-    let from = |k: usize| match columns[k] {
-        Source::X(i) => Some(i),
-        Source::Given(j) => matches!(mode, Mode::Write).then(|| d.placed.at[j]),
-    };
-    let out = match out {
-        Cow::Owned(made) => Cow::Owned(made.keep_unique(meta, from, Distinct::Checked)),
-        shared => shared,
-    };
     Ok(Assigned {
         columns,
         part: d.part,
@@ -570,7 +612,7 @@ pub fn assign<'m, 'n>(
 /// the columns `given`,
 /// where the columns `pending`, whose cells the call computes, are checked
 /// against a closed table's columns and the rules that read one of them are
-/// left out; or the problems that refuse it, those of the types that the call
+/// left out, as is the mark `unique` that `statements` states of one; or the problems that refuse it, those of the types that the call
 /// states or computes for the columns of `given` and of `pending` included.
 #[allow(clippy::too_many_arguments)]
 pub fn dry_run(
@@ -582,6 +624,7 @@ pub fn dry_run(
     held_type: &dyn Fn(usize) -> Option<FieldType>,
     given: &[GivenColumn<'_>],
     pending: &[GivenColumn<'_>],
+    statements: &[Statement],
 ) -> Result<(Vec<Source>, Part), Vec<ValueError>> {
     let t = Table {
         def,
@@ -592,7 +635,8 @@ pub fn dry_run(
         held_type,
     };
     let placed = placed(meta.len(), position, given.len(), |j| given[j].name);
-    described(&t, given, placed, Mode::DryRun(pending)).map(|d| (d.placed.columns, d.part))
+    described(&t, given, placed, Mode::DryRun(pending, statements))
+        .map(|d| (d.placed.columns, d.part))
 }
 
 /// The refusal of a write of the columns `given`, whose places in the result
@@ -681,7 +725,7 @@ fn described(
             .map(|j| &def.columns[j])
     };
     let pending: &[GivenColumn<'_>] = match mode {
-        Mode::DryRun(pending) => pending,
+        Mode::DryRun(pending, _) => pending,
         _ => &[],
     };
     if !def.open
@@ -709,7 +753,7 @@ fn described(
         };
         let ty = match mode {
             Mode::Write => held_at.and_then(t.held_type),
-            Mode::Set(_) | Mode::DryRun(_) => match &g.stated_type {
+            Mode::Set(..) | Mode::DryRun(..) => match &g.stated_type {
                 Some(ty) => Some(ty.clone()),
                 None => {
                     let held = declared(g.name)
@@ -757,8 +801,7 @@ fn described(
     }
     let pending: HashSet<&str> = pending.iter().map(|g| g.name).collect();
     let computes = |name: &str| pending.contains(name);
-    let writes = matches!(mode, Mode::Write);
-    let part = part_of(t, given, &placed, &stored_types, writes, &computes)?;
+    let part = part_of(t, given, &placed, &stored_types, mode, &computes)?;
     Ok(Described {
         placed,
         part,
@@ -770,14 +813,14 @@ fn described(
 /// places `placed`, with the rules that read them, the type's and the
 /// table's own, and the columns that those rules read. A rule that reads a
 /// column of which `pending` holds is left out. A column marked `unique` that a
-/// write gives new cells, as `writes` states, is read as one that its type
-/// declares so.
+/// write gives new cells is read as one that its type declares so, and so is each
+/// column that the call marks, whose cells the part holds whole.
 fn part_of(
     t: &Table<'_>,
     given: &[GivenColumn<'_>],
     placed: &Placed,
     stored_types: &[Option<FieldType>],
-    writes: bool,
+    mode: Mode<'_>,
     pending: &dyn Fn(&str) -> bool,
 ) -> Result<Part, Vec<ValueError>> {
     let (def, meta) = (t.def, t.meta);
@@ -786,6 +829,21 @@ fn part_of(
     let reads_changed = |of: &[String]| {
         of.iter().any(|n| changed.contains(n.as_str())) && !of.iter().any(|n| pending(n))
     };
+    let writes = matches!(mode, Mode::Write);
+    let marks = stated_unique(mode.statements());
+    let stated = |n: &str| marks.get(n) == Some(&true) && !pending(n);
+    // The columns whose distinct cells the check reads, by their positions: the given
+    // ones that the call marks or whose mark it keeps, and the others that it marks.
+    let places = at.iter().zip(given).map(|(&k, g)| (k, g.name));
+    let kept = |k: usize| writes && meta.is_unique(k);
+    let mut unique: HashMap<usize, &str> = places.filter(|&(k, n)| stated(n) || kept(k)).collect();
+    for &n in marks.keys().filter(|n| stated(n) && !changed.contains(*n)) {
+        if let Some(k) = (t.position)(n).filter(|&k| !meta.is_unique(k)) {
+            unique.insert(k, n);
+        }
+    }
+    let is_unique = |k: usize| unique.contains_key(&k);
+    let sensitive = |k: usize| mode.states_sensitive(k) || meta.is_sensitive(k);
     let mut rules = Vec::new();
     let mut own = Vec::new();
     let mut places = Vec::new();
@@ -817,24 +875,25 @@ fn part_of(
     for ((g, ty), &k) in given.iter().zip(stored_types).zip(at) {
         if let Some(ty) = ty {
             let mut column = column_def(g.name, ty)?;
-            column.field.sensitive = g.sensitive || k < meta.len() && meta.is_sensitive(k);
-            column.unique = writes && meta.is_unique(k);
+            column.field.sensitive = g.sensitive || sensitive(k);
+            column.unique = is_unique(k);
             declared.push(column);
         }
     }
     // The part's columns, each with its name: the given columns, and the
-    // columns of the table that a rule reads, found by name.
+    // columns of the table that a rule reads or that the call marks, found by name.
     let mut named: Vec<(usize, &str)> = at.iter().zip(given).map(|(&k, g)| (k, g.name)).collect();
     named.extend(
         read.iter()
             .filter_map(|n| (t.position)(n).map(|k| (k, n.as_str()))),
     );
+    named.extend(unique.iter().map(|(&k, &n)| (k, n)));
     named.sort_unstable_by_key(|&(k, _)| k);
     named.dedup_by_key(|&mut (k, _)| k);
-    // The metadata of a part whose own rules read what changed: a column that
-    // the part declares stores no type, a column of the table keeps its type,
-    // and a given column takes that of its vector.
-    let part_meta = (!own.is_empty()).then(|| {
+    // The metadata of a part whose own rules read what changed, or of which the call
+    // marks a column: a column that the part declares stores no type, a column of the
+    // table keeps its type, and a given column takes that of its vector.
+    let part_meta = (!own.is_empty() || !unique.is_empty()).then(|| {
         let name_at = |i: usize| declared[i].name.as_str();
         let declares = name_index::places(declared.len(), name_at, named.iter().map(|n| n.1));
         meta.compose(
@@ -843,15 +902,27 @@ fn part_of(
                 .zip(declares)
                 .map(|(&(k, _), declared)| match columns[k] {
                     _ if declared.is_some() => ColumnPart::new(None, ColumnFacts::default()),
-                    Source::X(i) => ColumnPart::At(i),
-                    Source::Given(j) => {
-                        ColumnPart::new(given[j].inferred_type.clone(), ColumnFacts::default())
+                    Source::X(i) if !mode.states_sensitive(i) => ColumnPart::At(i),
+                    Source::X(i) => {
+                        let mut facts = meta.facts(i).cloned().unwrap_or_default();
+                        facts.sensitive = true;
+                        ColumnPart::new(meta.stored_type(i).cloned(), facts)
                     }
+                    Source::Given(j) => ColumnPart::new(
+                        given[j].inferred_type.clone(),
+                        ColumnFacts {
+                            sensitive: given[j].sensitive || sensitive(k),
+                            ..ColumnFacts::default()
+                        },
+                    ),
                 })
                 .collect(),
         )
         .with_rules(own)
+        .with_unique(|j| is_unique(named[j].0))
     });
+    let marked = at.iter().zip(given).filter(|&(&k, _)| kept(k));
+    let marked = marked.map(|(_, g)| g.name.to_string()).collect();
     Ok(Part {
         columns: named.into_iter().map(|(k, _)| k).collect(),
         declared,
@@ -859,6 +930,7 @@ fn part_of(
         meta: part_meta,
         rows: None,
         places,
+        marked,
     })
 }
 
@@ -971,8 +1043,15 @@ mod tests {
                 asked.set(asked.get() + 1);
                 false
             };
-            let part =
-                part_of(&t, &given, &placed, &vec![None; n], false, &pending).expect("a part");
+            let part = part_of(
+                &t,
+                &given,
+                &placed,
+                &vec![None; n],
+                Mode::Set(None, &[]),
+                &pending,
+            )
+            .expect("a part");
             assert_eq!((part.columns.len(), part.places.len()), (n + 1, n));
             asked.get()
         });
@@ -1308,6 +1387,7 @@ mod tests {
                 &|_| Some(double()),
                 &given,
                 &pending,
+                &[],
             )
             .expect_err("a problem");
             assert_eq!(e[0].code, "calc_type_declared");
@@ -1320,6 +1400,7 @@ mod tests {
             &|k| names.iter().position(|n| *n == k),
             &|_| Some(double()),
             &[stated(double())],
+            &[],
             &[],
         )
         .expect("a part");
@@ -1380,6 +1461,7 @@ mod tests {
             &|_| Some(double()),
             &[given("a")],
             &[given("c")],
+            &[],
         )
         .expect("a part");
         assert!(part.rules.is_empty() && part.meta.is_none());

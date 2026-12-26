@@ -17,6 +17,7 @@ use crate::metadata::{TableMetadata, differing_units};
 use crate::name_index::NameIndex;
 use crate::problem::{Segment, pointer};
 use crate::rules::{TypeLookup, rule_reads};
+use crate::table::facts::suggest_unmarking;
 use crate::validate::{Change, Options, RuleCache, ValueError, check_table_access};
 
 /// The part of the result of a call that its check reads: the columns that an
@@ -52,6 +53,9 @@ pub struct Part {
     /// The place of each rule of `rules`, then of each own rule of `meta`, among
     /// the rules of the table's type and then its own rules.
     pub places: Vec<usize>,
+    /// The columns that a write gives new cells and that the table marks `unique`,
+    /// whose problems name the call that removes the mark ([`suggest_unmarking()`]).
+    pub marked: Vec<String>,
 }
 
 impl Part {
@@ -62,11 +66,13 @@ impl Part {
 
     /// Places the problems `errors` of a check of the part in the table: a cell
     /// at its row where the check read [`Part::rows`] alone, and a rule at its
-    /// place among the table's rules.
+    /// place among the table's rules. A repeated value of a column of
+    /// [`Part::marked`] takes the call that removes the mark.
     pub fn place(&self, errors: &mut [ValueError]) {
         if let Some(rows) = &self.rows {
             number_rows(errors, rows, rows.len());
         }
+        suggest_unmarking(errors, |name| self.marked.iter().any(|m| m == name));
         for e in errors {
             e.rule_index = e
                 .rule_index

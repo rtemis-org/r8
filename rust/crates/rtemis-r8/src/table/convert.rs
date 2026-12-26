@@ -377,6 +377,7 @@ pub fn convert<'t>(
             None => !lacked.is_empty() && lacked.contains(to.columns[j].name.as_str()),
         };
         Part {
+            marked: Vec::new(),
             declared: (0..to.columns.len())
                 .filter(|&j| in_part(j))
                 .map(|j| to.columns[j].clone())

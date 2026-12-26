@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "The rows of `R8::Columns` that `r8columns()` gives of a table, one for each column in order: its name, base type, type, unit, description, `of`, source name, whether it is sensitive, and whether the table's type declares it.",
+  "description": "The rows of `R8::Columns` that `r8columns()` gives of a table, one for each column in order: its name, base type, type, unit, description, `of`, source name, whether it is sensitive, whether it is unique, and whether the table's type declares it.",
   "ir": [
     {
       "$ir": 1,
@@ -25,7 +25,8 @@
               "type": {
                 "kind": "integer"
               },
-              "description": ""
+              "description": "",
+              "unique": true
             },
             {
               "name": "w",
@@ -117,6 +118,7 @@
             "of": null,
             "source_name": null,
             "sensitive": false,
+            "unique": false,
             "declared": false
           },
           {
@@ -128,6 +130,7 @@
             "of": "dose",
             "source_name": null,
             "sensitive": false,
+            "unique": false,
             "declared": false
           },
           {
@@ -139,6 +142,7 @@
             "of": null,
             "source_name": "Age, years",
             "sensitive": false,
+            "unique": false,
             "declared": false
           }
         ]
@@ -189,6 +193,7 @@
             "of": null,
             "source_name": null,
             "sensitive": false,
+            "unique": true,
             "declared": true
           },
           {
@@ -200,6 +205,7 @@
             "of": null,
             "source_name": null,
             "sensitive": false,
+            "unique": false,
             "declared": true
           },
           {
@@ -211,6 +217,7 @@
             "of": null,
             "source_name": null,
             "sensitive": false,
+            "unique": false,
             "declared": true
           },
           {
@@ -222,6 +229,7 @@
             "of": null,
             "source_name": null,
             "sensitive": false,
+            "unique": false,
             "declared": false
           }
         ]
@@ -294,6 +302,7 @@
             "of": null,
             "source_name": null,
             "sensitive": false,
+            "unique": false,
             "declared": false
           },
           {
@@ -305,6 +314,7 @@
             "of": null,
             "source_name": null,
             "sensitive": false,
+            "unique": false,
             "declared": false
           },
           {
@@ -316,6 +326,7 @@
             "of": null,
             "source_name": null,
             "sensitive": false,
+            "unique": false,
             "declared": false
           },
           {
@@ -327,6 +338,7 @@
             "of": null,
             "source_name": null,
             "sensitive": false,
+            "unique": false,
             "declared": false
           },
           {
@@ -338,6 +350,7 @@
             "of": null,
             "source_name": null,
             "sensitive": false,
+            "unique": false,
             "declared": false
           }
         ]

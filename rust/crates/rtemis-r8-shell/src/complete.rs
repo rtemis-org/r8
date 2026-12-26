@@ -374,7 +374,7 @@ impl Session {
                 }
                 found
             }
-            // The mark that `sensitive` states of a column.
+            // The mark that `sensitive` or `unique` states of a column.
             (Takes::Marks, Some(Within::Record { in_entry: true })) => ["true", "false"]
                 .map(|m| (m.to_string(), String::new()))
                 .to_vec(),

@@ -780,13 +780,15 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
         ("rename", "to") => "their new names, in the same order",
         ("set", "values") => "the columns to add or to replace",
         ("set" | "summarize", "by") => "the groups",
-        ("set", "unit") => "the units of columns; `unit = {crp: missing}` removes one",
-        ("set", "description") => "what columns hold; `description = {crp: missing}` removes it",
+        ("set", "unit" | "description") => "a text for each column; `{crp: missing}` removes it",
         ("set", "of") => {
             "the column whose original strings a column holds, as in `{crp_text: \"crp\"}`"
         }
         ("set", "sensitive") => {
             "which columns print as `<sensitive>`: `{crp: true}` marks `crp` and the column of its original texts, `{crp: false}` unmarks `crp` alone"
+        }
+        ("set", "unique") => {
+            "the columns whose values must not repeat, though missing values may: `{id: true}` checks and marks `id`, `{id: false}` unmarks it"
         }
         ("sort", "by") => "the columns to order by, the most important first",
         ("sort", "descending") => "the columns of `by` to order from high to low",
@@ -1017,14 +1019,14 @@ mod tests {
         let words = words::words().map(|w| w.name);
         for topic in FUNCTIONS.into_iter().chain([""]).chain(words) {
             let text = session.help(topic).expect("a help").to_string();
-            // `set()` takes nine arguments, `join()` ten, `read_table()` fourteen,
+            // `set()` and `join()` take ten arguments, `read_table()` fourteen,
             // `draw_histogram()` sixteen, `draw_bar()` seventeen, and `draw_scatter()`
             // twenty-eight; the overview lists every function and command.
             let most = match topic {
                 "" => 48,
                 "read_table" => 65,
                 "join" => 46,
-                "set" => 47,
+                "set" => 51,
                 "draw_scatter" => 115,
                 "draw_bar" => 85,
                 "draw_histogram" => 80,

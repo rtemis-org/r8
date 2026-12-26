@@ -1270,12 +1270,12 @@ fn run_set_call(case: &Value) -> Option<String> {
             _ => StatementArg::Other,
         }
     }
-    fn marks(v: &Value) -> StatementArg<'_> {
+    fn marks<'v>(v: &'v Value, mark: &str) -> StatementArg<'v> {
         match v {
             Value::Null => StatementArg::Null,
             Value::Array(a) => StatementArg::Marks(
                 a.iter()
-                    .map(|s| (s["column"].as_str(), s["sensitive"].as_bool()))
+                    .map(|s| (s["column"].as_str(), s[mark].as_bool()))
                     .collect(),
             ),
             _ => StatementArg::Other,
@@ -1302,7 +1302,8 @@ fn run_set_call(case: &Value) -> Option<String> {
         units: statement(&input["units"]),
         descriptions: statement(&input["descriptions"]),
         of: statement(&input["of"]),
-        sensitive: marks(&input["sensitive"]),
+        sensitive: marks(&input["sensitive"], "sensitive"),
+        unique: marks(&input["unique"], "unique"),
     };
     let held: Vec<&str> = options["held"]
         .as_array()
@@ -1974,6 +1975,7 @@ fn columns_of<'a, A: rtemis_r8::access::Access<'a>>(
             m.insert((*k).into(), v.map_or(Value::Null, Value::from));
         }
         m.insert("sensitive".into(), row.is_sensitive().into());
+        m.insert("unique".into(), row.unique.into());
         m.insert("declared".into(), row.declared.is_some().into());
         out.push(Value::Object(m));
     }
@@ -2176,7 +2178,15 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         },
         Some("dry_run") => {
             return match dry_run(
-                def, &index, &ty, &meta, &position, &held_type, &given, &pending,
+                def,
+                &index,
+                &ty,
+                &meta,
+                &position,
+                &held_type,
+                &given,
+                &pending,
+                &[],
             ) {
                 Err(e) => errors(e),
                 Ok((columns, part)) => {

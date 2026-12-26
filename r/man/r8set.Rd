@@ -13,6 +13,7 @@ r8set(
   description = NULL,
   of = NULL,
   sensitive = NULL,
+  unique = NULL,
   types = NULL,
   n_threads = NULL,
   reorder_levels = FALSE,
@@ -50,6 +51,10 @@ shows, and \code{FALSE} removes the mark. A call that replaces the values of a s
 column keeps the mark, and a column that an expression computes from a sensitive one is
 marked, so \code{FALSE} is the one way to remove it. \code{TRUE} marks the column of the
 original texts too, which \code{FALSE} leaves marked.}
+
+\item{unique}{Optional named Logical: Whether the values of columns are unique, by the
+names of the columns: \code{TRUE} checks that no two rows hold one value and marks the
+column, and \code{FALSE} removes the mark. Missing values may repeat.}
 
 \item{types}{Optional List: The new types of columns, field types named by
 the columns, such as \code{list(age = type_double())}: of a column that a
@@ -145,6 +150,18 @@ leaves the mark of \code{crp.text}; a message states either, and
 gives it other values, and \code{sensitive = c(crp = FALSE)} removes it. The
 mark of a column that the type of \code{x} declares is that of its declaration, and
 \code{\link[=r8to_raven]{r8to_raven()}} gives a table whose mark \code{r8set()} can remove.
+}
+
+\section{Unique columns}{
+
+\code{r8set(x, unique = c(id = TRUE))} marks a column of which no two rows hold one value;
+missing values may repeat. The call checks the column and refuses a value that repeats
+(\code{not_unique}). While the column has the mark, a call that would repeat a value is
+refused: rows taken twice, such as \code{x[c(1, 1), ]}, a value written to a cell, and
+\code{rbind()} of tables that share a value. \code{unique = c(id = FALSE)} removes the mark. A
+call of \code{r8set()} that gives the column new values, or converts it, removes the mark
+too and says so, unless it states \code{unique} again. The mark of a column that the type
+of \code{x} declares is that of its declaration, \code{column(unique = )}.
 }
 
 \section{Values of a group}{
@@ -250,6 +267,9 @@ r8set(
 
 # A sensitive column, whose values are not shown.
 r8set(visits, sensitive = c(weight = TRUE))
+
+# A column of which no two rows may hold one value.
+r8columns(r8set(visits, unique = c(weight = TRUE)))
 
 # The difference of each weight from the mean of its patient.
 r8set(visits, calcs(change = weight - mean(weight)), by = "patient")

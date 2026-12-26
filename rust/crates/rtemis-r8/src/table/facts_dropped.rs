@@ -1,7 +1,7 @@
 //! The message of the facts that a write of whole columns drops
 //! ([`FactsDropped`], `facts_dropped`): the unit, the description, `of`, and
-//! the source name of a column whose vector the call replaces, and `of` of a
-//! column that names a replaced one.
+//! the source name of a column whose vector the call replaces, its mark `unique`,
+//! and `of` of a column that names a replaced one.
 
 use crate::diagnostic::call::{CallExpr, call, reference, suggested};
 use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
@@ -37,6 +37,11 @@ impl DroppedFacts {
     /// holds, and nothing else.
     fn is_link(&self) -> bool {
         self.facts.iter().all(|(f, _)| *f == Fact::Of)
+    }
+
+    /// Whether the column lost marks, and nothing else.
+    fn is_mark(&self) -> bool {
+        self.facts.iter().all(|(f, _)| f.is_mark())
     }
 }
 
@@ -74,6 +79,7 @@ fn fact_text(fact: Fact, text: &str, s: &dyn Syntax) -> String {
             "its link to {}, whose original texts it holds",
             s.name(text)
         ),
+        _ if fact.is_mark() => fact.noun().to_string(),
         _ => format!("{}, {}", fact.noun(), s.lit(&Lit::Str(text.to_string()))),
     }
 }
@@ -89,15 +95,19 @@ impl FactsDropped {
     /// column alone, the conversion of a copy, which keeps the column's link.
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
         let mut arguments = vec![("x", reference("x"))];
-        for fact in [Fact::Unit, Fact::Description, Fact::Of] {
+        for fact in [Fact::Unit, Fact::Description, Fact::Of, Fact::Unique] {
+            let value = |text: &str| match fact.is_mark() {
+                true => CallExpr::from(true),
+                false => CallExpr::from(text),
+            };
             let texts: Vec<(&str, CallExpr)> = self
                 .columns
                 .iter()
                 // A converted column holds no texts, so it takes no `of`.
-                .filter(|c| c.loss != Loss::Converted)
+                .filter(|c| c.loss != Loss::Converted || fact != Fact::Of)
                 .filter_map(|c| {
                     let (_, t) = c.facts.iter().find(|(f, _)| *f == fact)?;
-                    Some((c.column.as_str(), CallExpr::from(t.as_str())))
+                    Some((c.column.as_str(), value(t)))
                 })
                 .collect();
             if !texts.is_empty() {
@@ -118,15 +128,22 @@ impl FactsDropped {
             && let Some(c) = suggested(call("R8::set", &arguments))
         {
             let links = self.columns.iter().all(DroppedFacts::is_link);
-            let what = if links { "link" } else { "metadata" };
-            out.push(Suggestion::call(c, format!("states the {what} again")));
+            let what = if links {
+                "states the link again"
+            } else if self.columns.iter().all(DroppedFacts::is_mark) {
+                "checks the new values and marks the column again"
+            } else {
+                "states the metadata again"
+            };
+            out.push(Suggestion::call(c, what));
         }
         // The text of r8 writes no cells.
         if !matches!(s.notation(), Notation::R8)
             && let Some(c) = self.columns.iter().find(|c| c.loss == Loss::Replaced)
         {
+            let kept = if c.is_mark() { "mark" } else { "metadata" };
             out.push(Suggestion::words(format!(
-                "x[i, {}] <- value changes rows and keeps the metadata",
+                "x[i, {}] <- value changes rows and keeps the {kept}",
                 s.lit(&Lit::Str(c.column.clone()))
             )));
         }
@@ -190,6 +207,13 @@ impl FactsDropped {
                 (link, None)
             }
             [one] if one.is_link() => (texts(one), None),
+            [one] if one.is_mark() => {
+                let marks: Vec<String> =
+                    (one.facts.iter()).map(|(f, _)| s.name(f.name())).collect();
+                let marks = marks.join(", ");
+                let text = format!("its mark {marks}, so its values may repeat");
+                (text, None)
+            }
             [one] => (format!("its metadata: {}", texts(one)), None),
             many => {
                 let lines: Vec<String> = (many.iter())

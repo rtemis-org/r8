@@ -536,6 +536,69 @@
       "expect": {
         "fault": "not_column_marks"
       }
+    },
+    {
+      "id": "the-marks-of-unique-columns",
+      "description": "`unique` states its marks after those of `sensitive`.",
+      "op": "set_call",
+      "input": {
+        "sensitive": [
+          {
+            "column": "a",
+            "sensitive": true
+          }
+        ],
+        "unique": [
+          {
+            "column": "a",
+            "unique": true
+          },
+          {
+            "column": "b",
+            "unique": false
+          }
+        ]
+      },
+      "options": {},
+      "expect": {
+        "columns": [],
+        "names": [],
+        "converted": [],
+        "statements": [
+          {
+            "column": "a",
+            "fact": "sensitive",
+            "text": "true"
+          },
+          {
+            "column": "a",
+            "fact": "unique",
+            "text": "true"
+          },
+          {
+            "column": "b",
+            "fact": "unique",
+            "text": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-unique-mark-that-is-missing",
+      "description": "A mark `unique` is stated or removed, and a missing one is refused.",
+      "op": "set_call",
+      "input": {
+        "unique": [
+          {
+            "column": "a",
+            "unique": null
+          }
+        ]
+      },
+      "options": {},
+      "expect": {
+        "fault": "not_column_marks"
+      }
     }
   ]
 }

@@ -13,7 +13,7 @@ use crate::rules::TableNotRead;
 use crate::table::facts::{Fact, MARKED};
 
 /// The names of the columns of `R8::Columns`, in their order.
-pub const COLUMN_NAMES: [&str; 9] = [
+pub const COLUMN_NAMES: [&str; 10] = [
     "name",
     "base_type",
     "type",
@@ -22,6 +22,7 @@ pub const COLUMN_NAMES: [&str; 9] = [
     "of",
     "source_name",
     "sensitive",
+    "unique",
     "declared",
 ];
 
@@ -38,6 +39,9 @@ pub struct ColumnRow<'a> {
     pub declared: Option<&'a ColumnDef>,
     /// The facts that the table's metadata holds of any other column.
     pub facts: Option<&'a ColumnFacts>,
+    /// Whether the column is unique, by its declaration, or else by the mark of the
+    /// table's metadata.
+    pub unique: bool,
 }
 
 impl ColumnRow<'_> {
@@ -64,6 +68,12 @@ fn is_sensitive(declared: Option<&ColumnDef>, facts: Option<&ColumnFacts>) -> bo
     }
 }
 
+/// Whether the column at `i` is unique, by its declaration `declared`, or else by the
+/// mark of the table's metadata `meta`.
+fn is_unique(declared: Option<&ColumnDef>, meta: &TableMetadata, i: usize) -> bool {
+    declared.map_or_else(|| meta.is_unique(i), |c| c.unique)
+}
+
 /// The unit, description, `of`, and `source_name` of a column, in the order of
 /// `COLUMN_NAMES[3..7]`: the unit and the description, where it is not empty,
 /// of its declaration `declared`, which states no `of` and no `source_name`; or
@@ -85,7 +95,9 @@ fn facts_of<'a>(
 /// Each column `names` of a table of the type `def`, whose metadata is `meta`,
 /// that has facts, in their order, after its position: each fact that the
 /// column has, before its text ([`Fact::of()`]), in the order of [`Fact::ALL`],
-/// read without the column's type; a declared column is found by `NameIndex`.
+/// read without the column's type; a declared column is found by `NameIndex`. The
+/// mark `unique` is left out, since it holds of the rows of the table and not of a
+/// table made with these facts.
 pub fn column_facts<'m, 'n>(
     def: &'m TableDef,
     names: impl IntoIterator<Item = &'n str>,
@@ -129,6 +141,7 @@ pub fn columns<'m, 'n, 'a, A: Access<'a> + Copy>(
                 ty,
                 declared,
                 facts,
+                unique: is_unique(declared, meta, i),
             })
         })
 }
@@ -159,7 +172,7 @@ pub fn column_types<'m, 'n, 'a, A: Access<'a> + Copy>(
 /// columns `names` in their order, as `r8schema()` gives it: a closed table
 /// type with the rules of `def`, of each column's declaration where `def`
 /// declares it, and else of its effective type ([`column_types()`]) with the
-/// unit, the description, and the mark `sensitive` of the metadata. An error is
+/// unit, the description, and the marks of the metadata. An error is
 /// a column whose type does not read, or whose name is no name of a column,
 /// which a table that R8 has checked never holds.
 pub fn schema<'n, 'a, A: Access<'a> + Copy>(
@@ -180,12 +193,15 @@ pub fn schema<'n, 'a, A: Access<'a> + Copy>(
                 .map_err(|_| Form::new("column_name", crate::name::column_name_text(name)))?;
             let facts = meta.facts(i);
             let text = |f: fn(&ColumnFacts) -> &Option<String>| facts.and_then(|x| f(x).clone());
-            Ok(ColumnDef::new(FieldDef {
-                description: text(|f| &f.description).unwrap_or_default().into(),
-                unit: text(|f| &f.unit).map(String::into_boxed_str),
-                sensitive: meta.is_sensitive(i),
-                ..FieldDef::new(column, ty.into_owned())
-            }))
+            Ok(ColumnDef {
+                unique: meta.is_unique(i),
+                ..ColumnDef::new(FieldDef {
+                    description: text(|f| &f.description).unwrap_or_default().into(),
+                    unit: text(|f| &f.unit).map(String::into_boxed_str),
+                    sensitive: meta.is_sensitive(i),
+                    ..FieldDef::new(column, ty.into_owned())
+                })
+            })
         })
         .collect::<Result<Box<[ColumnDef]>, Form>>()?;
     Ok(FieldType::Table {
@@ -273,14 +289,17 @@ mod tests {
         let mut b = TableMetadata::builder(2);
         b.push(None, ColumnFacts::default());
         b.push(Some(FieldType::Logical), marked);
-        let marked = b.finish();
+        let marked = b.finish().with_unique(|i| i == 1);
         let facts = column_facts(&def, ["id", "w"], &marked).nth(1);
         assert_eq!(facts, Some((1, vec![(Fact::Sensitive, MARKED)])));
+        let unique = columns(&def, ["id", "w"], &marked, v, cells).map(|r| r.unwrap().unique);
+        assert_eq!(unique.collect::<Vec<_>>(), [false, true]);
         let of_marked = schema(&def, ["id", "w"], &marked, v, cells).expect("a schema");
         let FieldType::Table { columns: got, .. } = of_marked else {
             panic!("a table type");
         };
         assert_eq!([got[0].sensitive, got[1].sensitive], [false, true]);
+        assert_eq!([got[0].unique, got[1].unique], [false, true]);
         let unread = schema(&def, ["id", "w", "x"], &meta, v, cells);
         assert!(matches!(unread, Err(TableNotRead::Form(_))));
         let mut b = TableMetadata::builder(1);
