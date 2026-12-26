@@ -57,6 +57,7 @@ impl Document {
         self.version
     }
 
+    #[cfg(test)]
     pub fn text(&self) -> &str {
         &self.text
     }

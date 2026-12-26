@@ -84,11 +84,13 @@ impl Value {
     }
 
     /// The type of the value as a line shows it before the statement runs: the words of
-    /// `type_of()`, and the number of a table's columns: `table, 5 columns`,
-    /// `list of character`. Empty for a value that only a run gives.
+    /// `type_of()`, and a table's size, whose rows only a run tells: `table, ? rows × 5 columns`,
+    /// `list of character`. Empty for a value that only a run gives, and for the answers
+    /// of `type_of()` and `inspect()`, whose kind tells nothing.
     pub fn type_line(&self) -> String {
         match self {
-            Value::Table(t) => [type_of(self), columns_count(t)].join(", "),
+            Value::Table(t) => format!("{}, ? rows × {}", type_of(self), columns_count(t)),
+            Value::Type(_) | Value::Structure(..) => String::new(),
             _ => type_of(self),
         }
     }

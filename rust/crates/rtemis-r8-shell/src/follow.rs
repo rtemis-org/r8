@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use rtemis_r8::name::is_identifier;
-use rtemis_r8_lang::{SourceSpan, StatementKind, StatementText, parse, statements};
+use rtemis_r8_lang::{StatementKind, StatementText, parse, statements};
 
 use crate::Transcript;
 use crate::help::{purpose, takes};
@@ -39,9 +39,6 @@ pub struct Followed {
     pub failure: Option<Failure>,
     /// The name that the statement binds.
     pub name: Option<Box<str>>,
-    /// What the parts of the statement's pipeline give, but for the last one, whose value
-    /// is the statement's, each with its place in the text; none in one that fails.
-    pub steps: Vec<(Value, SourceSpan)>,
     /// The files, as the statements name them, whose first cells gave the types of the
     /// columns, which the whole file can change.
     pub guessed: Vec<Box<str>>,
@@ -86,14 +83,10 @@ impl Session {
             value: Value::Unknown,
             failure,
             name: None,
-            steps: Vec::new(),
             guessed: Vec::new(),
         });
         followed.name = bound(own).map(Into::into);
         self.hold(&followed);
-        for (_, at) in &mut followed.steps {
-            (at.start, at.end) = (start + at.start, start + at.end);
-        }
         if let Some(f) = &mut followed.failure {
             let corrects = f.correction.as_mut().map(|c| &mut c.at);
             for at in [Some(&mut f.at), corrects].into_iter().flatten() {
@@ -160,7 +153,6 @@ impl Session {
             value,
             failure: None,
             name: None,
-            steps: run.steps,
             guessed,
         })
     }
@@ -211,7 +203,7 @@ mod tests {
         let found = statements(text);
         let failures = found.iter().filter_map(|s| session.follow(s, text).failure);
         let shown = failures.map(|f| {
-            let SourceSpan { start, end } = f.at;
+            let rtemis_r8_lang::SourceSpan { start, end } = f.at;
             let new = f
                 .correction
                 .map_or(String::new(), |c| [" -> ", &c.new].concat());
@@ -389,23 +381,15 @@ mod tests {
         assert_eq!(at("read_table(\"labs.csv\") |> sort(\"n"), ["\"n beds\""]);
     }
 
-    /// Each step of the statement's own pipeline has its value, and a type of the first
-    /// cells stays marked through names and steps.
+    /// A type of the first cells stays marked through names and steps.
     #[test]
-    fn the_steps_of_a_pipeline_and_the_guessed_types_are_known() {
+    fn the_types_and_the_guessed_ones_are_known() {
         let folder = Arc::new(Folder::new("steps"));
         let mut session = Session::following().with_files(folder);
         let text = "labs = read_table(\"labs.csv\")\nsites = read_table(\"sites.csv\")\nlate = read_table(\"late.csv\")\n\
                     labs |> join(sites |> select(\"id\"), by = \"id\") |> set({m: crp * 2})\n\
-                    labs |> select(\"id\")\nall = late |> sort(\"n\")\nall |> filter(m > 1)";
-        let shown = |f: Followed| {
-            let steps = f.steps.iter();
-            let steps: Vec<_> = steps
-                .map(|(v, at)| format!("{} {}", &text[at.start as usize..][..4], v.type_line()))
-                .collect();
-            let value = f.value.type_line();
-            format!("{} -> {value} {:?}", steps.join("; "), f.guessed)
-        };
+                    labs |> select(\"id\")\nall = late |> sort(\"n\")\nall |> filter(m > 1)\ntype_of(all)";
+        let shown = |f: Followed| format!("{} {:?}", f.value.type_line(), f.guessed);
         let statements = statements(text);
         let found: Vec<_> = (statements.iter())
             .map(|s| shown(session.follow(s, text)))
@@ -413,13 +397,14 @@ mod tests {
         assert_eq!(
             found,
             [
-                " -> table, 3 columns []",
-                " -> table, 2 columns []",
-                " -> table, 2 columns [\"late.csv\"]",
-                "labs table, 3 columns; join table, 3 columns -> table, 4 columns []",
-                "labs table, 3 columns -> table, 1 column []",
-                "late table, 2 columns -> table, 2 columns [\"late.csv\"]",
-                " ->  []",
+                "table, ? rows × 3 columns []",
+                "table, ? rows × 2 columns []",
+                "table, ? rows × 2 columns [\"late.csv\"]",
+                "table, ? rows × 4 columns []",
+                "table, ? rows × 1 column []",
+                "table, ? rows × 2 columns [\"late.csv\"]",
+                " []",
+                " [\"late.csv\"]",
             ]
         );
         let labs = session.get("labs").expect("a table");
@@ -439,8 +424,14 @@ mod tests {
         assert!(session.run(&read, &mut Transcript::default()).is_ok());
         let typed = session.without_rows(100);
         for (text, expected) in [
-            ("labs |> select([\"id\", \"crp\"])", "table, 2 columns"),
-            ("high = labs |> filter(crp > @cutoff)", "table, 5 columns"),
+            (
+                "labs |> select([\"id\", \"crp\"])",
+                "table, ? rows × 2 columns",
+            ),
+            (
+                "high = labs |> filter(crp > @cutoff)",
+                "table, ? rows × 5 columns",
+            ),
             ("@cutoff / 4", "double"),
             ("a = 1\n[@a, 2]", "list of integer"),
             ("labs |> filter(", ""),

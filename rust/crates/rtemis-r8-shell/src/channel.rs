@@ -221,10 +221,13 @@ fn lines(text: &str, at: SourceSpan) -> Json {
     json!([line(at.start), line(at.end)])
 }
 
-/// The value as the command `:values` prints it, with its type, or the first line of
-/// that, cut at [`WIDEST`].
+/// The value as the command `:values` prints it, with its type, and the answer of
+/// `type_of()` as it is; the first line of that, cut at [`WIDEST`].
 fn line_of(value: &Value) -> String {
-    let line = value.line();
+    let line = match value {
+        Value::Type(_) => value.summary(),
+        _ => value.line(),
+    };
     cut_text(line.lines().next().unwrap_or_default(), WIDEST)
 }
 

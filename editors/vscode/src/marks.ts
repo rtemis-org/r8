@@ -311,6 +311,22 @@ const AGAIN = "Run this statement again.";
 
 const position = (run: Run) => run.statement.position ?? 0;
 
+/** What stands beside a line: the type of its statement, its result, or both where the
+ * result is out of date. */
+export type Beside<T> = { line: number; type?: T; result?: Shown };
+
+/** What stands beside each line that has a type or a result. */
+export function besideOf<T extends { line: number }>(types: readonly T[], results: readonly Shown[]): Beside<T>[] {
+  const beside = new Map<number, Beside<T>>(results.map((r) => [r.line, { line: r.line, result: r }]));
+  for (const type of types) {
+    const result = beside.get(type.line)?.result;
+    if (result === undefined || result.cause !== undefined) {
+      beside.set(type.line, { line: type.line, type, result });
+    }
+  }
+  return [...beside.values()];
+}
+
 /** The words that stand beside a line, such as `out of date: table, 3 rows × 6 columns`. */
 export function labelOf({ state, cause, text, messages }: Shown): string {
   const cut = text.length > WIDEST ? `${[...text].slice(0, WIDEST - 1).join("")}…` : text;

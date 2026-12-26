@@ -646,7 +646,10 @@ fn the_columns_of_a_file_arrive_beside_the_answers() {
     let range = gen_lsp_types::Range { start, end: at };
     let types = InlayHintParams::new(document(), range, Default::default());
     let types = editor.ask::<InlayHintRequest>(types);
-    assert!(types.contains(r#""label":"table, 2 columns""#), "{types}");
+    assert!(
+        types.contains(r#""label":"table, ? rows × 2 columns""#),
+        "{types}"
+    );
     assert!(
         types.contains(r#""tooltip":"id: character\ncrp: double""#),
         "{types}"
@@ -667,12 +670,12 @@ fn the_columns_of_a_file_arrive_beside_the_answers() {
     assert!(told.contains("The table has no column `crpp`."), "{told}");
     assert_eq!(editor.errors(), none(3));
     is_told(&editor);
-    // Each line of a pipeline has the type of its last step.
+    // A pipeline of several lines has one type, at its end, and `type_of()` has none.
     let text = "labs = read_table(\"labs.csv\")\nlabs |> # é\n  sort(\"id\") |> select(\"id\") |>\n  \
-                set({m: 1})\n";
+                set({m: 1})\ntype_of(labs)\n";
     editor.change(4, text);
     let end = Position {
-        line: 4,
+        line: 5,
         character: 0,
     };
     let range = gen_lsp_types::Range { start, end };
@@ -686,10 +689,8 @@ fn the_columns_of_a_file_arrive_beside_the_answers() {
     }
     let place = |line, character| format!(r#"{{"line":{line},"character":{character}"#);
     let expected = [
-        (place(0, 29), "table, 2 columns".to_string()),
-        (place(1, 7), "table, 2 columns".to_string()),
-        (place(2, 31), "table, 1 column".to_string()),
-        (place(3, 13), "table, 2 columns".to_string()),
+        (place(0, 29), "table, ? rows × 2 columns".to_string()),
+        (place(3, 13), "table, ? rows × 2 columns".to_string()),
     ];
     assert_eq!(found, expected);
     let editor = Editor::with(params(false));
