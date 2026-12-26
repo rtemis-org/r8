@@ -11,6 +11,7 @@ import { Besides } from "./beside.ts";
 import { type Channel, registerChannel } from "./channel.ts";
 import { registerCharts } from "./chart/pane.ts";
 import { type Help, registerHelp } from "./help/view.ts";
+import { Queue } from "./queue.ts";
 import { faultOfVersion, runnable, sent } from "./text.ts";
 import { registerValues } from "./values/view.ts";
 
@@ -27,6 +28,9 @@ let besides: Besides | undefined;
 
 /** The help of the functions. */
 let help: Help | undefined;
+
+/** The texts for the terminals whose r8 starts. */
+const queue = new Queue<vscode.Terminal>((terminal, text) => terminal.sendText(text, false));
 
 /** The language server, and the program that it runs. */
 let running: { client: LanguageClient; program: string } | undefined;
@@ -57,6 +61,10 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
   channel = registerChannel(context, registerCharts(context));
+  context.subscriptions.push(
+    channel.onDidStand((terminal) => queue.release(terminal)),
+    vscode.window.onDidCloseTerminal((terminal) => queue.drop(terminal)),
+  );
   besides = new Besides(channel, () => running?.client);
   context.subscriptions.push(besides);
   registerValues(context, channel);
@@ -275,7 +283,7 @@ function send(document: vscode.TextDocument, range?: vscode.Range): boolean {
   const terminal = terminalOf(running.program, document);
   terminal.show(true);
   besides?.sent(terminal, checked, document, range);
-  terminal.sendText(sent(checked), false);
+  queue.send(terminal, sent(checked));
   return true;
 }
 
@@ -293,13 +301,18 @@ function terminalOf(program: string, document?: vscode.TextDocument): vscode.Ter
   if (found !== undefined) {
     return found;
   }
+  const env = channel?.environment() ?? {};
   const terminal = vscode.window.createTerminal({
     name: "r8",
     shellPath: program,
     cwd: folderOf(document),
-    env: channel?.environment() ?? {},
+    env,
   });
   opened.set(terminal, program);
+  // Without an address, no r8 tells that its prompt stands.
+  if (Object.keys(env).length > 0) {
+    queue.hold(terminal);
+  }
   return terminal;
 }
 
