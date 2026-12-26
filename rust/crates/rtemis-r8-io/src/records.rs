@@ -987,8 +987,11 @@ impl Condition for FileState {
             }
         }
     }
-    fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
+    fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
         match self {
+            FileState::Missing { file, .. } => {
+                Vec::from_iter(rtemis_r8::file::escaped_path_suggestion(file, s))
+            }
             FileState::Compressed { .. } => vec![Suggestion::words(
                 "decompress the file, such as with gunzip, and read the file that it gives",
             )],
