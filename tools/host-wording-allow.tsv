@@ -132,7 +132,7 @@
 1	rust/crates/rtemis-r8-shell/src/interrupt.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 2	rust/crates/rtemis-r8-shell/src/known.rs  # raised 2026-12-25: the columns of files
 17	rust/crates/rtemis-r8-shell/src/lint.rs  # raised 2026-12-25: the command r8 lint and its warnings
-35	rust/crates/rtemis-r8-shell/src/main.rs  # raised 2026-12-25: the command r8 lint and its warnings
+31	rust/crates/rtemis-r8-shell/src/main.rs  # raised 2026-12-25: the command r8 lint and its warnings
 2	rust/crates/rtemis-r8-shell/src/methods.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 4	rust/crates/rtemis-r8-shell/src/output.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 18	rust/crates/rtemis-r8-shell/src/prompt.rs  # raised 2026-12-25: the help in its layout, and what each function returns

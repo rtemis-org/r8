@@ -132,7 +132,9 @@ pub enum Cells {
 impl Table {
     /// `(table, rows, columns, options) -> page`: the cells of `rows` and `columns`,
     /// positions from 0, as the print of the table writes them, with what the print
-    /// states of each column. A range beyond the table is cut to it. No other column is
+    /// states of each column. The decimals of a double depend on the cells of the page, as
+    /// in the print, so that two pages of one column can write a value with different ones:
+    /// [`PageOptions::exact`] gives the value. A range beyond the table is cut to it. No other column is
     /// read, and the cells of a sensitive column are withheld.
     pub fn page(
         &self,
