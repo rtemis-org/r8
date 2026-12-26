@@ -7805,6 +7805,60 @@
       "expect": {
         "errors": [ { "code": "rule_field", "path": "/types/1/rules/0/invariant/===/0/n_unique/0/val" } ]
       }
+    },
+    {
+      "id": "replace-in-a-rule-of-a-type",
+      "description": "A function that replaces or extracts stands in a filter and in a calculation alone.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "Site",
+            "version": 1,
+            "fields": [
+              {
+                "name": "code",
+                "type": {
+                  "kind": "character"
+                }
+              }
+            ],
+            "rules": [
+              {
+                "id": "R",
+                "invariant": {
+                  "===": [
+                    {
+                      "replace": [
+                        {
+                          "val": [
+                            "code"
+                          ]
+                        },
+                        "-",
+                        ""
+                      ]
+                    },
+                    "a"
+                  ]
+                },
+                "description": "Message."
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_operator",
+            "path": "/types/0/rules/0/invariant/===/0/replace"
+          }
+        ]
+      }
     }
   ]
 }

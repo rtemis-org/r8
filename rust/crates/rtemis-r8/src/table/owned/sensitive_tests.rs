@@ -425,6 +425,13 @@ fn a_function_of_strings_keeps_the_mark() {
         ("trim(hidden)", true),
         ("to_uppercase(hidden)", true),
         ("to_uppercase(shown)", false),
+        (r#"replace(hidden, "l", "")"#, true),
+        (r#"replace(shown, "l", hidden)"#, true),
+        (r#"replace_matches(hidden, "^l", "")"#, true),
+        (r#"extract_match(hidden, "^l")"#, true),
+        (r#"extract_part(hidden, "a", 1)"#, true),
+        (r#"concat(shown, hidden)"#, true),
+        (r#"extract_part(shown, "a", 1)"#, false),
         (r#"matches(shown, "^l")"#, false),
         ("n_chars(shown)", false),
     ] {

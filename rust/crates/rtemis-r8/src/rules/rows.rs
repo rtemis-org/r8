@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 use super::aggregate_na::{AggregateNa, Chosen};
 use super::calc::{self, Argument, CallValue, Data, Functions, Kind};
-use super::changed::{Written, changed_cell, changed_levels};
+use super::changed::{Change, ChangedLevels, Written, changed_cell};
 use super::compile::{
     ArgValue, CallArg, Cell, Expr, Op, RowScope, Rows, RuleError, compile_rows, declared_cell,
     reads_cell_outside,
@@ -41,6 +41,7 @@ use super::rows_missing::MissingRows;
 use super::sums::SumBatch;
 use super::{Shown, TypeLookup};
 use crate::access::{Access, Factor, Read, Table, is_na_real};
+use crate::canonical::{civil_datetime_text, date_text, datetime_text};
 use crate::emit::number_text;
 use crate::ir::{FieldType, Logic, RuleDef, TableDef};
 use crate::math::{cube, fourth_power, is_beyond_exact_products};
@@ -788,6 +789,15 @@ pub(super) enum Instant {
 }
 
 impl Instant {
+    /// The instant `t` in ISO 8601.
+    fn text(self, t: i64) -> String {
+        match self {
+            Instant::Date => date_text(t),
+            Instant::DateTime => datetime_text(t),
+            Instant::Civil => civil_datetime_text(t),
+        }
+    }
+
     fn scalar(self, t: i64) -> Scalar {
         match self {
             Instant::Date => Scalar::Date(t),
@@ -839,7 +849,7 @@ pub(super) enum Levels<'e, 'a> {
     Column(&'e [Cow<'a, str>]),
     /// What a function gives for each level of a column, of which two may be one
     /// text.
-    Changed(Arc<Vec<Cow<'static, str>>>),
+    Changed(Arc<ChangedLevels>),
 }
 
 impl<'a> std::ops::Deref for Levels<'_, 'a> {
@@ -848,7 +858,7 @@ impl<'a> std::ops::Deref for Levels<'_, 'a> {
     fn deref(&self) -> &[Cow<'a, str>] {
         match self {
             Levels::Column(levels) => levels,
-            Levels::Changed(levels) => levels,
+            Levels::Changed(levels) => &levels.texts,
         }
     }
 }
@@ -1816,9 +1826,9 @@ pub(super) struct Eval<'a, A> {
     /// The number of characters of each level of a factor, by the place of the
     /// call of `n_chars()` that reads it.
     lengths: RefCell<HashMap<usize, Vec<f64>>>,
-    /// What `trim()` or a case function gives for each level of a factor, by the
-    /// place of the call.
-    changed: RefCell<HashMap<usize, Arc<Vec<Cow<'static, str>>>>>,
+    /// What a function of a string gives for each level of a factor, by the place of
+    /// the call.
+    changed: RefCell<HashMap<usize, Arc<ChangedLevels>>>,
 }
 
 /// The values of an aggregate as its rows are read.
@@ -3401,7 +3411,19 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 }
                 Ok(Block::Number(Numbers::Own(out), states))
             }
-            Op::Trim | Op::ToLowercase | Op::ToUppercase => self.changed(e, op, one(0)?, n),
+            Op::Trim | Op::ToLowercase | Op::ToUppercase => {
+                self.changed(e, Change::Of(op), one(0)?, None, n)
+            }
+            Op::Replace | Op::ReplaceMatches | Op::ExtractMatch | Op::ExtractPart => {
+                let Some(Expr::Lit(Scalar::Rewrite(rewrite))) = args.get(1) else {
+                    return Err(RowsNotEvaluated::Internal(OperandFault::WholeField));
+                };
+                let to = match args.len() {
+                    3 => Some(one(2)?),
+                    _ => None,
+                };
+                self.changed(e, Change::By(rewrite), one(0)?, to, n)
+            }
             Op::Contains | Op::StartsWith | Op::EndsWith | Op::Matches => {
                 if let [Expr::Cell(k), Expr::Lit(Scalar::Sought(sought))] = args
                     && let Some(x) = self.by_key(e, *k, lo, hi, |t| sought.is_in(t))
@@ -3435,20 +3457,23 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             }
             Op::Cat => {
                 let parts = (0..args.len()).map(one).collect::<Result<Vec<_>, _>>()?;
-                let mut out = vec![String::new(); n];
+                let mut out = Written::with_capacity(n)?;
                 let mut states: States = None;
-                for b in &parts {
-                    for (i, o) in out.iter_mut().enumerate() {
-                        if let Err(s) = append(o, b, i) {
-                            let s0 = &mut states.get_or_insert_with(|| vec![0; n])[i];
-                            *s0 = (*s0).max(s);
+                for i in 0..n {
+                    let mut state = 0;
+                    for b in &parts {
+                        match append(&mut out, b, i)? {
+                            Ok(()) => {}
+                            Err(s) => state = state.max(s),
                         }
                     }
+                    if state != 0 {
+                        out.clear_row();
+                        states.get_or_insert_with(|| vec![0; n])[i] = state;
+                    }
+                    out.end_row()?;
                 }
-                Ok(Block::Text(
-                    out.into_iter().map(Cow::Owned).collect(),
-                    states,
-                ))
+                Ok(Block::Written(out, states))
             }
             Op::Pow => {
                 let (a, b) = (one(0)?, one(1)?);
@@ -3576,42 +3601,67 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         }
     }
 
-    /// The strings that `op`, `trim()` or a case function, gives for the block `x`. The
-    /// levels of a factor are changed once for the evaluation, and `trim()` of cells
-    /// that the host holds writes no text.
+    /// The strings that `change` gives for the block `x`, with the strings `to` of the
+    /// rows where `replace()` takes them. The levels of a factor are changed once for
+    /// the evaluation, and a part of a cell that the host holds is no new text.
     fn changed<'e>(
         &'e self,
         e: &Expr,
-        op: Op,
+        change: Change<'_>,
         x: Block<'e, 'a>,
+        to: Option<Block<'e, 'a>>,
         n: usize,
     ) -> Result<Block<'e, 'a>, RowsNotEvaluated> {
-        match x {
-            Block::Label(codes, levels) => {
+        match (x, to) {
+            (Block::Label(mut codes, levels), None) => {
                 let mut held = self.changed.borrow_mut();
                 let of = match held.entry(std::ptr::from_ref(e) as usize) {
                     Entry::Occupied(of) => of.into_mut(),
                     Entry::Vacant(place) => {
-                        place.insert(Arc::new(changed_levels(op, &levels, LEVELS)?))
+                        place.insert(Arc::new(ChangedLevels::new(change, &levels, LEVELS)?))
                     }
                 };
+                // A level for which the function gives none is a missing cell.
+                if !of.none.is_empty() {
+                    let none = |c: i32| {
+                        let k = usize::try_from(c).ok().and_then(|c| c.checked_sub(1));
+                        k.is_some_and(|k| of.none.binary_search(&k).is_ok())
+                    };
+                    for c in codes.to_mut() {
+                        if none(*c) {
+                            *c = i32::MIN;
+                        }
+                    }
+                }
                 Ok(Block::Label(codes, Levels::Changed(Arc::clone(of))))
             }
-            Block::Text(x, states) if op == Op::Trim => {
-                let cells = x.into_iter().map(|t| changed_cell(op, t));
-                Ok(Block::Text(cells.collect::<Result<_, _>>()?, states))
+            (Block::Text(x, mut states), None) if change.gives_part() => {
+                let mut out = Vec::with_capacity(n);
+                for (i, text) in x.into_iter().enumerate() {
+                    let given = changed_cell(change, text)?;
+                    if given.is_none() && states.as_ref().is_none_or(|s| s[i] == 0) {
+                        mark_missing(&mut states, n, i);
+                    }
+                    out.push(given.unwrap_or_default());
+                }
+                Ok(Block::Text(out, states))
             }
-            x => {
+            (x, to) => {
                 let mut out = Written::with_capacity(n)?;
                 let mut states: States = None;
                 for i in 0..n {
-                    match x.text(i) {
-                        Ok(text) => out.push(op, text)?,
-                        Err(s) => {
-                            out.push_empty()?;
-                            states.get_or_insert_with(|| vec![0; n])[i] = s;
+                    let to = to.as_ref().map(|to| to.text(i)).transpose();
+                    let state = match (x.text(i), to) {
+                        (Ok(text), Ok(to)) => match out.push(change, text, to)? {
+                            true => continue,
+                            false => MISSING,
+                        },
+                        (x, to) => {
+                            out.end_row()?;
+                            x.err().max(to.err()).unwrap_or(MISSING)
                         }
-                    }
+                    };
+                    states.get_or_insert_with(|| vec![0; n])[i] = state;
                 }
                 Ok(Block::Written(out, states))
             }
@@ -4252,24 +4302,33 @@ fn aggregates<'e>(e: &'e Expr, out: &mut Vec<(usize, Found<'e>)>) {
     }
 }
 
-/// Appends cell `i` of an operand of `cat`, as text.
-fn append(to: &mut String, b: &Block<'_, '_>, i: usize) -> Result<(), u8> {
+/// Adds cell `i` of an operand of `concat()` to the string of its row, as text: a
+/// number by its shortest text, and an instant in ISO 8601. The inner `Err` is the
+/// state of a cell without a value.
+fn append(to: &mut Written, b: &Block<'_, '_>, i: usize) -> Result<Result<(), u8>, MemoryRefusal> {
     let x = match b {
         Block::Number(x, s) => match s.as_ref().map_or(0, |s| s[i]) {
             0 => x.all()[i],
-            s => return Err(s),
+            s => return Ok(Err(s)),
         },
         Block::One(Scalar::Num(x)) => *x,
-        _ => {
-            to.push_str(b.text(i)?);
-            return Ok(());
+        b => {
+            if let Some(of) = b.instant() {
+                return match b.time(i) {
+                    Ok(t) => to.push_str(&of.text(t)).map(Ok),
+                    Err(s) => Ok(Err(s)),
+                };
+            }
+            return match b.text(i) {
+                Ok(text) => to.push_str(text).map(Ok),
+                Err(s) => Ok(Err(s)),
+            };
         }
     };
-    if x.is_nan() {
-        return Err(MISSING);
+    match x.is_nan() {
+        true => Ok(Err(MISSING)),
+        false => to.push_str(&number_text(x)).map(Ok),
     }
-    to.push_str(&number_text(x));
-    Ok(())
 }
 
 #[cfg(test)]

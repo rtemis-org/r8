@@ -228,4 +228,14 @@ operators! {
     ToLowercase = "to_lowercase",
     /// `to_uppercase`: a string in uppercase, by Unicode's full case mapping.
     ToUppercase = "to_uppercase",
+    /// `replace`: a string with each occurrence of a text replaced by another.
+    Replace = "replace",
+    /// `replace_matches`: a string with each match of a regular expression replaced.
+    ReplaceMatches = "replace_matches",
+    /// `extract_match`: the first match of a regular expression in a string, or one
+    /// group of it, the third operand; missing where there is none.
+    ExtractMatch = "extract_match",
+    /// `extract_part`: the part of a string at a position, counted from 1, between
+    /// separators; missing past the last one.
+    ExtractPart = "extract_part",
 }

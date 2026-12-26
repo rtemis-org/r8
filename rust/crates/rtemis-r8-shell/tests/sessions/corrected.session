@@ -64,6 +64,72 @@ A text compared with `to_uppercase(site)` must be in uppercase, as `to_uppercase
     labs |> filter(to_uppercase(site) in ["NORTH", "South"])
                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   Suggestion: write "SOUTH"
+r8> labs |> set({z: cat(site, "a")})
+`cat()` must be written `concat()`. [unknown_rule_function]
+    labs |> set({z: cat(site, "a")})
+                    ^^^^^^^^^^^^^^
+  Suggestion: write `concat(site, "a")`
+r8> labs |> set({z: gsub("(o)", "\\1x", site)})
+`gsub()` must be written `replace_matches()`. [unknown_rule_function]
+    labs |> set({z: gsub("(o)", "\\1x", site)})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `replace_matches(site, "(o)", "${1}x")`
+r8> labs |> set({z: paste(site, id)})
+`paste()` must be written `concat()`. [unknown_rule_function]
+    labs |> set({z: paste(site, id)})
+                    ^^^^^^^^^^^^^^^
+r8> labs |> set({z: substr(site, 1, 2)})
+`substr()` must be written `extract_match()`. [unknown_rule_function]
+    labs |> set({z: substr(site, 1, 2)})
+                    ^^^^^^^^^^^^^^^^^^
+r8> labs |> set({z: replace(site, "", "-")})
+`z` cannot be computed: `from` of `replace()` must be a string of at least one character, not "". [expression_problems]
+    labs |> set({z: replace(site, "", "-")})
+                    ^^^^^^^^^^^^^^^^^^^^^^
+r8> labs |> set({z: replace_matches(site, "(", "-")})
+`z` cannot be computed: `pattern` of `replace_matches()` must be a valid regular expression, not `"("`. [expression_problems]
+    labs |> set({z: replace_matches(site, "(", "-")})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: to replace this text as it is written, write `replace(site, "(", "-")`
+r8> labs |> set({z: replace_matches(site, "o*", "-")})
+`z` cannot be computed: `pattern` of `replace_matches()` must be a regular expression that matches at least one character, not `"o*"`. [expression_problems]
+    labs |> set({z: replace_matches(site, "o*", "-")})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `"o+"`
+r8> labs |> set({z: replace_matches(site, "o", "$1")})
+`z` cannot be computed: `to` of `replace_matches()` must be a text that refers to groups of the pattern, not `"$1"`. [expression_problems]
+    labs |> set({z: replace_matches(site, "o", "$1")})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: the pattern has no group; put parentheses around the part to keep
+r8> labs |> set({z: replace_matches(site, "(?<v>o)", "$v")})
+`z` cannot be computed: `to` of `replace_matches()` must be a text with braces around its group, not `"$v"`. [expression_problems]
+    labs |> set({z: replace_matches(site, "(?<v>o)", "$v")})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `"${v}"`
+r8> labs |> set({z: extract_match(site, "(o)")})
+`z` cannot be computed: `group` of `extract_match()` must be given where the pattern has a group, a part in parentheses. [expression_problems]
+    labs |> set({z: extract_match(site, "(o)")})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `extract_match(site, "(o)", group = 1)` for the first group, or `extract_match(site, "(o)", group = 0)` for the whole match
+r8> labs |> set({z: extract_match(site, "(o)", 1)})
+`group` must be given by its name, once, after the other arguments. [rule_syntax]
+    labs |> set({z: extract_match(site, "(o)", 1)})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `extract_match(site, "(o)", group = 1)`
+r8> labs |> set({z: extract_match(site, "(o)", group = 2)})
+`z` cannot be computed: `group` of `extract_match()` must be the number or the name of a group of the pattern, not `2`. [expression_problems]
+    labs |> set({z: extract_match(site, "(o)", group = 2)})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: the pattern has 1 group
+r8> labs |> set({z: extract_part(site, "o", 0)})
+`z` cannot be computed: `position` of `extract_part()` must be a whole number of at least 1, not `0`. [expression_problems]
+    labs |> set({z: extract_part(site, "o", 0)})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+r8> labs |> set({z: concat(site, crp > 10)})
+`z` cannot be computed: `concat()` must join strings, numbers, dates, and date-times, not a logical. [expression_problems]
+    labs |> set({z: concat(site, crp > 10)})
+                    ^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: give the text of each case, as in `if crp > 10 { "yes" } else { "no" }`
 r8> labs |> summarize({n: n()}, by = [site])
 `by` must be a name of a column or a list of names. [argument_form]
     labs |> summarize({n: n()}, by = [site])
@@ -320,10 +386,6 @@ r8> labs |> filter(site in 5)
 `in` must search a list or a vector, not a number. [expression_problems]
     labs |> filter(site in 5)
                    ^^^^^^^^^
-r8> labs |> set({z: cat(crp, visit)})
-`z` cannot be computed: `cat()` must join strings and numbers, not a date. [expression_problems]
-    labs |> set({z: cat(crp, visit)})
-                    ^^^^^^^^^^^^^^^
 r8> labs |> set({z: is_nothing(crp)})
 `z` cannot be computed: `is_nothing()` must test a field, not a cell of a row. [expression_problems]
     labs |> set({z: is_nothing(crp)})

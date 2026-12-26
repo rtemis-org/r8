@@ -439,12 +439,21 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
                 Some((logic(value, place)?, hint)),
             )
         }
-        K::ArgumentNameNotAllowed { .. } => must(
+        K::ArgumentNameRequired { op, name, args } => {
+            let written = call(*op, logics(args, place)?);
+            must(
+                Part::Name((*name).to_string()),
+                "must be",
+                "given by its name, once, after the other arguments",
+            )
+            .hint(phrase!["write ", Part::Expr(Box::new(written))])
+        }
+        K::ArgumentNameNotAllowed { only, .. } => must(
             "an argument of this function",
             "must be",
             phrase![
                 "given without a name; only ",
-                Part::Token("skip_missing = true"),
+                Part::Token(only.unwrap_or("skip_missing = true")),
                 " has one, and it comes last"
             ],
         ),

@@ -3,11 +3,12 @@
 //!
 //! `text <rows> <rounds> <threads>` prints the milliseconds of each round, one
 //! line for each function, column, and system, separated by tabs. `POLARS_MAX_THREADS`
-//! states the threads of polars. The means of the two systems agree, or the program
+//! states the threads of polars. The values of the two systems agree, or the program
 //! stops.
 //!
-//! Each run is a mean over the answers for every row, which writes no column of
-//! texts: `trim()` and the case functions run within `n_chars()`.
+//! Each run is a mean of numbers, or a count of the rows where a condition is true,
+//! over the answers for every row, which writes no column of texts: a function that
+//! gives strings runs within `n_chars()`.
 //! `==` stands beside the functions as the comparison that reads the same cells.
 //! The core's mean is exact, and that of polars is a sum in the order of its
 //! threads. The factor is an `Enum` in polars, whose functions of text take it
@@ -18,6 +19,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use polars::prelude::*;
+use rtemis_r8::access::ColumnFacts;
+use rtemis_r8::ir::build::factor_of;
 use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::rules::{ExprPlace, NoSession, parse};
 use rtemis_r8::table::owned::{
@@ -30,7 +33,8 @@ const WORDS: [&str; 12] = [
 ];
 const LEVELS: usize = 1_000;
 
-/// A text of 4 to 9 words and the number `k`, some with a space at the end, the same for equal `k`.
+/// A text of 4 to 9 words and the number `k`, some with a space at the end, the same for
+/// equal `k`.
 fn text(k: usize) -> String {
     let mut state = (k as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
     let mut next = |n: u64| {
@@ -66,10 +70,14 @@ fn inputs(rows: usize) -> (Table, DataFrame) {
     let f = labels.cast(&DataType::from_frozen_categories(of));
     let frame = DataFrame::new(rows, vec![s, f.expect("texts of the levels")]);
 
+    let of = factor_of(levels.to_vec().into(), false, false).expect("a factor's type");
+    let mut metadata = TableMetadata::builder(2);
+    metadata.push(None, ColumnFacts::default());
+    metadata.push(Some(of), ColumnFacts::default());
     let factor = FactorColumn::new(codes.into(), levels, false).expect("a factor");
     let columns = vec![OwnedColumn::Character(texts), OwnedColumn::Factor(factor)];
     let names = Arc::new(ColumnNames::from_iter(["s", "f"]));
-    let table = Table::new(rows, names, columns, Arc::new(TableMetadata::empty(2)));
+    let table = Table::new(rows, names, columns, Arc::new(metadata.finish()));
     (table.expect("a table"), frame.expect("columns of one length"))
 }
 
@@ -94,10 +102,30 @@ fn operations(c: &str) -> Vec<(String, Expr)> {
         (format!("n_chars(trim({c}))"), s().strip_chars(lit(NULL)).str().len_chars()),
         (format!("n_chars(to_lowercase({c}))"), s().to_lowercase().str().len_chars()),
         (format!("n_chars(to_uppercase({c}))"), s().to_uppercase().str().len_chars()),
+        (
+            format!("n_chars(replace({c}, \"dose\", \"d.\"))"),
+            s().replace_all(lit("dose"), lit("d."), true).str().len_chars(),
+        ),
+        (
+            format!("n_chars(replace_matches({c}, \"([0-9])$\", \"<$1>\"))"),
+            s().replace_all(lit("([0-9])$"), lit("<$1>"), false).str().len_chars(),
+        ),
+        (
+            format!("n_chars(extract_match({c}, \"[0-9]+\"))"),
+            s().extract(lit("[0-9]+"), 0).str().len_chars(),
+        ),
+        (
+            format!("n_chars(extract_part({c}, \" \", 2))"),
+            s().split(lit(" ")).list().get(lit(1), true).str().len_chars(),
+        ),
+        (
+            format!("n_chars(concat({c}, \"-\", {c}))"),
+            concat_str([x(), lit("-"), x()], "", false).str().len_chars(),
+        ),
     ]
 }
 
-/// `(call) -> (milliseconds, mean)`: one run, without the drop of its result.
+/// `(call) -> (milliseconds, value)`: one run, without the drop of its result.
 fn timed(f: impl FnOnce() -> f64) -> (f64, f64) {
     let start = Instant::now();
     let mean = black_box(f());
@@ -116,17 +144,21 @@ fn main() {
     let settings = Settings::default().with_threads(threads);
     for (c, column) in [("s", "text"), ("f", "factor")] {
         for (call, peer) in operations(c) {
-            let expr = parse(&format!("mean({call})"), ExprPlace::Calculation, &NoSession);
+            let is_number = call.starts_with("n_chars");
+            let aggregate = if is_number { "mean" } else { "count" };
+            let text = format!("{aggregate}({call})");
+            let expr = parse(&text, ExprPlace::Calculation, &NoSession);
             let expr = expr.expect("an expression");
             let core = || {
                 let entry = Aggregate { name: "m", expr: &expr, ty: None };
-                let made = table.summarize(&[entry], &[], &settings).expect("a mean").0;
+                let made = table.summarize(&[entry], &[], &settings).expect("one value").0;
                 match &made.columns()[0] {
                     OwnedColumn::Double(m) => m[0],
-                    other => panic!("a mean of the kind {:?}", other.kind()),
+                    OwnedColumn::Integer(m) => f64::from(m[0]),
+                    other => panic!("a value of the kind {:?}", other.kind()),
                 }
             };
-            let peer = peer.mean();
+            let peer = if is_number { peer.mean() } else { peer.sum().cast(DataType::Float64) };
             let polars = || {
                 let made = frame.clone().lazy().select([peer.clone().alias("m")]).collect();
                 let made = made.expect("polars runs");

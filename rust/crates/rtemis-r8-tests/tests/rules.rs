@@ -429,6 +429,25 @@ fn the_operands_of_is_null_and_is_subsequence_are_checked() {
     assert_eq!(e.len(), 1, "{e:?}");
 }
 
+/// A rule of a type tests a value as it is: a function that replaces or
+/// extracts is refused there, with the function that tests a string.
+#[test]
+fn a_rule_of_a_type_refuses_a_function_that_changes_a_string() {
+    let doc = svm_doc();
+    let r = rtemis_r8::problem::r::RSyntax;
+    let e = refused(
+        &doc,
+        1,
+        json!({"invariant": {"===": [{"replace": ["a-b", "-", ""]}, "ab"]}}),
+    );
+    assert_eq!(e[0].code, "rule_operator");
+    assert_eq!(
+        e[0].fault.sentence(&r),
+        "`replace()` must stand in a filter or in a calculation, not in the rule of a type; \
+         `matches()` tests what a string holds"
+    );
+}
+
 /// A path is `val` of an array of names: JSONLogic's `var` is refused with
 /// `val`'s form of its operand, both readings of a string with a period
 /// among them, and an operator that R8 lacks names the nearest one.

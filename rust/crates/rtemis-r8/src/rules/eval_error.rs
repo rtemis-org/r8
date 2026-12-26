@@ -134,7 +134,7 @@ pub enum Takes {
     Matrix,
     /// A table.
     Table,
-    /// Strings and numbers, which `paste0()` joins.
+    /// Strings, numbers, dates, and date-times, which `concat()` joins.
     Joinable,
     /// An array, which `%in%` searches.
     Searchable,
@@ -158,7 +158,7 @@ impl Takes {
             Takes::TableOrMatrix => "must take a table or a matrix",
             Takes::Matrix => "must take a matrix",
             Takes::Table => "must take a table",
-            Takes::Joinable => "must join strings and numbers",
+            Takes::Joinable => "must join strings, numbers, dates, and date-times",
             Takes::Searchable => "must search a list or a vector",
             Takes::Countable => "must count the elements of an array",
             Takes::Elements => "must take an array whose elements are scalars or arrays",

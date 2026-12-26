@@ -70,6 +70,32 @@ test_that("a rule searches the strings of a text and of a factor column", {
   expect_identical(z$to, c("NORTH", "SOUTH", "NORTH", NA, "EAST"))
   refuses(kept(x, rule(to_lowercase(code) == "E11")), "expression_problems")
   refuses(rule(toupper(code) == "E11"), "unknown_rule_function")
+  expect_error(calc(toupper(code)), "write `to_uppercase(code)`", fixed = TRUE)
+  refuses(calc(substr(code, 1, 2)), "calc_host_function")
+  toupper <- function(x) x
+  refuses(calc(toupper(code)), "calc_host_function")
+  z <- r8set(
+    x,
+    list(
+      a = calc(replace(site, "th", "")),
+      b = calc(replace_matches(site, "(o)(.)", "$2$1")),
+      c = calc(extract_match(site, "(o)(.)", group = 2)),
+      d = calc(extract_part(site, "o", 2)),
+      e = calc(concat(site, "-", val(as.Date("2026-01-15"))))
+    ),
+    verbosity = 0L
+  )
+  expect_identical(z$a, c("nor", "sou", "nor", NA, "east"))
+  expect_identical(z$b, c("nroth", "suoth", "nroth", NA, "east"))
+  expect_identical(z$c, c("r", "u", "r", NA, NA))
+  expect_identical(z$d, c("rth", "uth", "rth", NA, NA))
+  expect_identical(z$e[[1L]], "north-2026-01-15")
+  refuses(calc(extract_match(site, "(o)", 1)), "unknown_rule_argument")
+  expect_error(
+    calc(gsub("(o)", "\\1$", site)),
+    'replace_matches(site, "(o)", "$1$$")',
+    fixed = TRUE
+  )
   refuses(kept(x, rule(matches(code, "("))), "expression_problems")
 })
 

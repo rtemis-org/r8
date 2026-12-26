@@ -7,6 +7,8 @@
 
 use std::sync::Arc;
 
+use regex::Regex;
+
 use super::calc::{Kind, kind_of};
 use super::eval::{Scalar, unwrap_option};
 use super::fault::{
@@ -14,10 +16,12 @@ use super::fault::{
     var,
 };
 use super::guarantee::{KeptPart, reads_arguments_alone};
+use super::rewrite::{ReferenceFault, Replacement, Rewrite, group_of, matches_empty};
 use super::ty::{Members, Ty, TypeLookup, VariantFields, members};
 use super::zones::{Decides, Supply, Zone, zone_of};
 use crate::access::{valid_date, valid_posixct};
 use crate::canonical::{date_days, datetime_micros};
+use crate::emit::number_text;
 use crate::ir::logic::RESULT;
 use crate::ir::{FieldDef, FieldPath, FieldType, Logic, Operator, ReturnType, TypeDef};
 use crate::name::QualifiedName;
@@ -203,6 +207,15 @@ pub enum Op {
     /// `to_lowercase(x)` and `to_uppercase(x)`: `x` in one case.
     ToLowercase,
     ToUppercase,
+    /// `replace(x, from, to)`, `replace_matches(x, pattern, to)`,
+    /// `extract_match(x, pattern, group = )`, and
+    /// `extract_part(x, separator, position)`: the second operand holds the constants,
+    /// compiled ([`Scalar::Rewrite`]), and a third one is the string of the row that
+    /// `replace()` writes.
+    Replace,
+    ReplaceMatches,
+    ExtractMatch,
+    ExtractPart,
 }
 
 impl Op {
@@ -276,6 +289,10 @@ impl Op {
             Op::Trim => O::Trim,
             Op::ToLowercase => O::ToLowercase,
             Op::ToUppercase => O::ToUppercase,
+            Op::Replace => O::Replace,
+            Op::ReplaceMatches => O::ReplaceMatches,
+            Op::ExtractMatch => O::ExtractMatch,
+            Op::ExtractPart => O::ExtractPart,
         }
     }
 }
@@ -659,7 +676,7 @@ fn type_of_constant(x: &Scalar) -> Ty {
         Scalar::Array(xs) => Ty::Array(Box::new(xs.first().map_or(Ty::Any, type_of_constant))),
         Scalar::Types(_) => Ty::ColumnTypes,
         Scalar::Other(t) => t.clone(),
-        Scalar::Sought(_) => Ty::String,
+        Scalar::Sought(_) | Scalar::Rewrite(_) => Ty::String,
     }
 }
 
@@ -907,6 +924,10 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         O::Trim => (Op::Trim, 1..=1),
         O::ToLowercase => (Op::ToLowercase, 1..=1),
         O::ToUppercase => (Op::ToUppercase, 1..=1),
+        O::Replace => (Op::Replace, 3..=3),
+        O::ReplaceMatches => (Op::ReplaceMatches, 3..=3),
+        O::ExtractMatch => (Op::ExtractMatch, 2..=3),
+        O::ExtractPart => (Op::ExtractPart, 3..=3),
         O::IsNa
         | O::IsNan
         | O::LooseEq
@@ -2833,6 +2854,12 @@ impl Compiler<'_> {
             Operator::Contains | Operator::StartsWith | Operator::EndsWith | Operator::Matches => {
                 return self.search(op, args, path);
             }
+            Operator::Replace
+            | Operator::ReplaceMatches
+            | Operator::ExtractMatch
+            | Operator::ExtractPart => {
+                return self.rewrite(op, args, path);
+            }
             Operator::InBounds => return self.in_bounds(args, path),
             Operator::Disjoint => return self.disjoint(args, path),
             Operator::If => {
@@ -3176,23 +3203,43 @@ impl Compiler<'_> {
             }
             // `membership()` and `search()` check the operands.
             Op::In | Op::Contains | Op::StartsWith | Op::EndsWith | Op::Matches => Ty::Bool,
+            // `rewrite()` checks the operands.
+            Op::Replace | Op::ReplaceMatches | Op::ExtractMatch | Op::ExtractPart => Ty::String,
             Op::Cat => {
                 for (i, x) in t.iter().enumerate() {
                     if !matches!(
                         x,
-                        Ty::String | Ty::Number { .. } | Ty::Any | Ty::SemiStructured
+                        Ty::String
+                            | Ty::Number { .. }
+                            | Ty::Date
+                            | Ty::Posixct
+                            | Ty::Civil
+                            | Ty::Any
+                            | Ty::SemiStructured
                     ) {
-                        self.error(
-                            "rule_type",
-                            &format!("{path}/{i}"),
-                            Fault::wrong(
-                                Shape::Operand,
-                                Operator::Cat,
-                                "must join",
-                                "strings and numbers",
-                            )
-                            .found(x),
-                        );
+                        let fault = Fault::wrong(
+                            Shape::Operand,
+                            Operator::Cat,
+                            "must join",
+                            "strings, numbers, dates, and date-times",
+                        )
+                        .found(x);
+                        let fault = match x {
+                            Ty::Bool => {
+                                let words = ["yes", "no"].map(|w| Logic::String(w.into()));
+                                let [yes, no] = words;
+                                let chosen = crate::ir::build::call(
+                                    Operator::If,
+                                    vec![args[i].clone(), yes, no],
+                                );
+                                fault.hint(phrase![
+                                    "give the text of each case, as in ",
+                                    expr(&chosen)
+                                ])
+                            }
+                            _ => fault,
+                        };
+                        self.error("rule_type", &format!("{path}/{i}"), fault);
                     }
                 }
                 Ty::String
@@ -3578,6 +3625,316 @@ impl Compiler<'_> {
                 ]);
                 self.error("rule_pattern", &place(i), fault);
                 refused
+            }
+        }
+    }
+
+    /// `replace()`, `replace_matches()`, `extract_match()`, and `extract_part()`, whose
+    /// constants are checked and compiled ([`Rewrite`]).
+    fn rewrite(&mut self, op: Operator, args: &[&Logic], path: &str) -> (Expr, Ty) {
+        let refused = (Expr::Lit(Scalar::Null), Ty::String);
+        if !self.arity(op, args, path) {
+            return refused;
+        }
+        if self.place == ExprPlace::Rule {
+            // A missing result would satisfy a rule, and a replaced one would hide
+            // what the value holds.
+            let fault = Fault::wrong(
+                Shape::Place,
+                op,
+                "must stand",
+                "in a filter or in a calculation",
+            );
+            let fault = fault
+                .found("in the rule of a type")
+                .hint(phrase![Operator::Matches, " tests what a string holds"]);
+            self.error("rule_operator", path, fault);
+            return refused;
+        }
+        let before = self.errors.len();
+        let mut parts = self.operands(args, path);
+        if self.errors.len() > before {
+            return refused;
+        }
+        let last = parts.split_off(1);
+        let Some((x, x_type)) = parts.pop() else {
+            return refused;
+        };
+        let is_string = |t: &Ty| matches!(t, Ty::String | Ty::Any | Ty::SemiStructured);
+        if !is_string(&x_type) || missing_constant(&x) {
+            let fault = Fault::wrong(Shape::Operand, op, "must take", "a string");
+            let fault = match missing_constant(&x) {
+                true => fault.found(expr(args[0])),
+                false => fault.found(&x_type),
+            };
+            self.error("rule_type", &format!("{path}/0"), fault);
+            return refused;
+        }
+        let compiled = match op {
+            Operator::Replace => self.replace(&last, args, path),
+            Operator::ReplaceMatches => self.replace_matches(&last, args, path),
+            Operator::ExtractMatch => self.extract_match(&last, args, path),
+            _ => self.extract_part(&last, args, path),
+        };
+        let Some(rewrite) = compiled else {
+            return refused;
+        };
+        let is_of_row = matches!(rewrite, Rewrite::Replace { to: None, .. });
+        let (code, _) = eager_operator(op).expect("a function of a string");
+        let mut operands = vec![x, Expr::Lit(Scalar::Rewrite(Arc::new(rewrite)))];
+        if is_of_row {
+            operands.extend(last.into_iter().nth(1).map(|(to, _)| to));
+        }
+        (Expr::Op(code, operands), Ty::String)
+    }
+
+    /// The refusal of the argument `argument` of `op`, at `at`, which must be
+    /// `expected`.
+    fn argument(
+        &mut self,
+        (op, argument, at): (Operator, &'static str, &str),
+        expected: impl Into<Phrase>,
+        found: impl Into<Phrase>,
+        hint: Option<Phrase>,
+    ) {
+        let subject = phrase![name(argument), " of ", op];
+        let fault = Fault::wrong(Shape::Operand, subject, "must be", expected);
+        self.error("rule_type", at, fault.found(found).hint_of(hint));
+    }
+
+    /// The constant text of `argument` of `op`, which is no empty one unless `empty`.
+    fn text_constant<'x>(
+        &mut self,
+        (x, t): &'x (Expr, Ty),
+        written: &Logic,
+        of: (Operator, &'static str, &str),
+        empty: bool,
+    ) -> Option<&'x str> {
+        match x {
+            Expr::Lit(Scalar::Str(text)) if empty || !text.is_empty() => Some(text),
+            Expr::Lit(Scalar::Str(text)) => {
+                let expected = "a string of at least one character";
+                self.argument(of, expected, Part::Str(text.clone()), None);
+                None
+            }
+            _ if *t == Ty::String && !missing_constant(x) => {
+                let expected = "the same string for every row";
+                self.argument(of, expected, expr(written), None);
+                None
+            }
+            _ => {
+                let found = match missing_constant(x) {
+                    true => phrase![expr(written)],
+                    false => phrase![t],
+                };
+                self.argument(of, "a string", found, None);
+                None
+            }
+        }
+    }
+
+    /// The regular expression of `pattern` of `op`, which matches at least one
+    /// character.
+    fn pattern_constant(
+        &mut self,
+        x: &(Expr, Ty),
+        op: Operator,
+        args: &[&Logic],
+        path: &str,
+    ) -> Option<Regex> {
+        let at = format!("{path}/1");
+        let text = self.text_constant(x, args[1], (op, "pattern", &at), false)?;
+        let subject = phrase![name("pattern"), " of ", op];
+        let (expected, hint) = match Regex::new(text) {
+            Ok(pattern) if !matches_empty(&pattern) => return Some(pattern),
+            Ok(_) => {
+                // `*` admits no character, and `+` needs one.
+                let more = text.replace('*', "+");
+                let is_better = Regex::new(&more).is_ok_and(|p| !matches_empty(&p));
+                let more = Logic::String(more.into());
+                let hint = is_better.then(|| phrase!["write ", expr(&more)]);
+                (
+                    "a regular expression that matches at least one character",
+                    hint,
+                )
+            }
+            Err(_) => {
+                let hint = match (op, args) {
+                    (Operator::ReplaceMatches, [x, from, to]) => {
+                        let args = vec![(*x).clone(), (*from).clone(), (*to).clone()];
+                        let call = crate::ir::build::call(Operator::Replace, args);
+                        phrase!["to replace this text as it is written, write ", expr(&call)]
+                    }
+                    _ => {
+                        let escaped = Logic::String(regex::escape(text).into());
+                        phrase!["to find this text as it is written, write ", expr(&escaped)]
+                    }
+                };
+                ("a valid regular expression", Some(hint))
+            }
+        };
+        let fault = Fault::wrong(Shape::Operand, subject, "must be", expected);
+        let fault = fault.found(expr(args[1])).hint_of(hint);
+        self.error("rule_pattern", &at, fault);
+        None
+    }
+
+    fn replace(&mut self, last: &[(Expr, Ty)], args: &[&Logic], path: &str) -> Option<Rewrite> {
+        let op = Operator::Replace;
+        let at = format!("{path}/1");
+        let from = self.text_constant(&last[0], args[1], (op, "from", &at), false)?;
+        let (to, to_type) = &last[1];
+        let to = match to {
+            Expr::Lit(Scalar::Str(to)) => Some(to.as_str().into()),
+            _ if matches!(to_type, Ty::String | Ty::Any | Ty::SemiStructured)
+                && !missing_constant(to) =>
+            {
+                None
+            }
+            _ => {
+                let found = match missing_constant(to) {
+                    true => phrase![expr(args[2])],
+                    false => phrase![to_type],
+                };
+                let at = format!("{path}/2");
+                self.argument(
+                    (op, "to", &at),
+                    "a string or a column of strings",
+                    found,
+                    None,
+                );
+                return None;
+            }
+        };
+        let from = from.into();
+        Some(Rewrite::Replace { from, to })
+    }
+
+    fn replace_matches(
+        &mut self,
+        last: &[(Expr, Ty)],
+        args: &[&Logic],
+        path: &str,
+    ) -> Option<Rewrite> {
+        let op = Operator::ReplaceMatches;
+        let pattern = self.pattern_constant(&last[0], op, args, path)?;
+        let at = format!("{path}/2");
+        let to = self.text_constant(&last[1], args[2], (op, "to", &at), true)?;
+        let fault = match Replacement::new(to, &pattern) {
+            Ok(to) => return Some(Rewrite::ReplaceMatches { pattern, to }),
+            Err(fault) => fault,
+        };
+        let (expected, hint) = match fault {
+            ReferenceFault::Alone => (
+                phrase![
+                    "a text whose ",
+                    Part::Token("$"),
+                    " begins a reference, such as ",
+                    Part::Token("$1")
+                ],
+                phrase![
+                    "write ",
+                    expr(&Logic::String("$$".into())),
+                    " for a dollar sign"
+                ],
+            ),
+            ReferenceFault::Unbraced(group) => (
+                phrase!["a text with braces around its group"],
+                phrase!["write ", expr(&braced(to, &group))],
+            ),
+            ReferenceFault::Unknown => {
+                let groups = pattern.captures_len() - 1;
+                let has = match groups {
+                    0 => {
+                        phrase!["the pattern has no group; put parentheses around the part to keep"]
+                    }
+                    n => phrase!["the pattern has ", Part::Count(n, "group", "groups")],
+                };
+                (phrase!["a text that refers to groups of the pattern"], has)
+            }
+        };
+        let subject = phrase![name("to"), " of ", op];
+        let fault = Fault::wrong(Shape::Operand, subject, "must be", expected);
+        let fault = fault.found(expr(args[2])).hint(hint);
+        self.error("rule_pattern", &at, fault);
+        None
+    }
+
+    fn extract_match(
+        &mut self,
+        last: &[(Expr, Ty)],
+        args: &[&Logic],
+        path: &str,
+    ) -> Option<Rewrite> {
+        let op = Operator::ExtractMatch;
+        let pattern = self.pattern_constant(&last[0], op, args, path)?;
+        let groups = pattern.captures_len() - 1;
+        let Some((group, _)) = last.get(1) else {
+            if groups == 0 {
+                return Some(Rewrite::ExtractMatch { pattern, group: 0 });
+            }
+            let first = crate::ir::build::call(
+                op,
+                vec![args[0].clone(), args[1].clone(), Logic::Integer(1)],
+            );
+            let whole = crate::ir::build::call(
+                op,
+                vec![args[0].clone(), args[1].clone(), Logic::Integer(0)],
+            );
+            let subject = phrase![name("group"), " of ", op];
+            let expected = "given where the pattern has a group, a part in parentheses";
+            let fault = Fault::wrong(Shape::Operand, subject, "must be", expected);
+            let fault = fault.hint(phrase![
+                "write ",
+                expr(&first),
+                " for the first group, or ",
+                expr(&whole),
+                " for the whole match"
+            ]);
+            self.error("rule_pattern", path, fault);
+            return None;
+        };
+        let at = format!("{path}/2");
+        let chosen = match group {
+            Expr::Lit(Scalar::Num(k)) => Some(number_text(*k)),
+            Expr::Lit(Scalar::Str(name)) => Some(name.clone()),
+            _ => None,
+        };
+        if let Some(group) = chosen.as_deref().and_then(|k| group_of(&pattern, k)) {
+            return Some(Rewrite::ExtractMatch { pattern, group });
+        }
+        let expected = match chosen {
+            Some(_) => "the number or the name of a group of the pattern",
+            None => "the number or the name of a group of the pattern, the same for every row",
+        };
+        let hint = phrase!["the pattern has ", Part::Count(groups, "group", "groups")];
+        self.argument((op, "group", &at), expected, expr(args[2]), Some(hint));
+        None
+    }
+
+    fn extract_part(
+        &mut self,
+        last: &[(Expr, Ty)],
+        args: &[&Logic],
+        path: &str,
+    ) -> Option<Rewrite> {
+        let op = Operator::ExtractPart;
+        let at = format!("{path}/1");
+        let separator = self.text_constant(&last[0], args[1], (op, "separator", &at), false)?;
+        let separator = separator.into();
+        match last[1].0 {
+            Expr::Lit(Scalar::Num(k)) if k >= 1.0 && k.fract() == 0.0 && k < 4e15 => {
+                let at = k as usize - 1;
+                Some(Rewrite::ExtractPart { separator, at })
+            }
+            ref position => {
+                let at = format!("{path}/2");
+                let expected = match position {
+                    Expr::Lit(_) => "a whole number of at least 1",
+                    _ => "a whole number of at least 1, the same for every row",
+                };
+                self.argument((op, "position", &at), expected, expr(args[2]), None);
+                None
             }
         }
     }
@@ -4150,4 +4507,11 @@ pub fn compile_computed(
     } else {
         Err(c.errors)
     }
+}
+
+/// `(the text of a replacement, the group of its first reference without braces) ->
+/// the text with braces around that group`: `$dose` gives `${dose}`.
+fn braced(to: &str, group: &str) -> Logic {
+    let written = format!("${group}");
+    Logic::String(to.replacen(&written, &format!("${{{group}}}"), 1).into())
 }

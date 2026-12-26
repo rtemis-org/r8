@@ -83,7 +83,8 @@
 #' same as `&&` and `||`), `%in%`, `if`, `is.na()`, `is.nan()`, `is.null()`, `is_variant()`,
 #' `is.finite()`, `coalesce()`, `length()`, `nchar()` or `n_chars()`,
 #' `contains()`, `starts_with()`, `ends_with()`, `matches()`,
-#' `trim()`, `to_lowercase()`, `to_uppercase()`, `nrow()`, `ncol()`,
+#' `trim()`, `to_lowercase()`, `to_uppercase()`, `replace()`, `replace_matches()`,
+#' `extract_match()`, `extract_part()`, `nrow()`, `ncol()`,
 #' `dim()`, `colnames()`, `rownames()`, `column_types()`, `levels()`,
 #' `abs()`, `sign()`, `sqrt()`, `log()`, `log10()`,
 #' `log2()`, `log1p()`, `exp()`, `floor()`, `ceiling()`, `trunc()`, `round()`,
@@ -91,7 +92,8 @@
 #' `min()`, `max()`, `pmin()`, `pmax()`, `sum()`, `mean()`, `median()`,
 #' `quantile()`, `sd()`, `var()`, `n()`, `count()`, `na_count()`, `n_unique()`,
 #' `first()`, `last()`, `all()`, `any()`, `subset()`, `is_subsequence()`,
-#' `disjoint()`, `in_bounds()`, `non_decreasing()`, `non_increasing()`, `paste0()`, `c()` of constants, `NA`, and `val()`; in an
+#' `disjoint()`, `in_bounds()`, `non_decreasing()`, `non_increasing()`,
+#' `paste0()` or `concat()`, `c()` of constants, `NA`, and `val()`; in an
 #' expression of [calc()], [each()]. `na.rm = TRUE` in an aggregate other than `n()` and `na_count()`
 #' leaves out the missing cells of a table's column.
 #'
@@ -107,6 +109,16 @@
 #' included, and `to_lowercase(x)` and `to_uppercase(x)` give them in one case, by Unicode's
 #' mapping without a locale. Each gives a text also for a factor. A constant that such a text can
 #' never hold, as in `contains(to_lowercase(x), "Aspirin")`, is refused.
+#'
+#' `replace(x, from, to)` replaces every occurrence of the text `from` as it is written; `to` is
+#' a string or a column. `replace_matches(x, pattern, to)` replaces every match of a regular
+#' expression, and its `to` takes the groups of the match: `$1` or `${1}` by number, `${name}`
+#' by name, and `$$` for a dollar sign. `extract_match(x, pattern)` gives the first match, or
+#' with `group = 1` a group of it, by its number or its name; a pattern with a group needs
+#' `group`, and 0 is the whole match. `extract_part(x, separator, position)` gives one of the
+#' parts between the separators, counted from 1. A string without a match, or with fewer parts,
+#' gives `NA`. These four stand in a filter and in [calc()], and a rule of a type refuses them.
+#' `paste0()`, or `concat()`, joins strings, numbers, and dates, without anything between them.
 #'
 #' Rules follow the strict semantics of R8's rule language, which is the
 #' same in every host: `==` is strict equality, so an integer never equals a
@@ -379,7 +391,15 @@ rule_expr <- function(e, env, calls = NULL) {
     if (inherits(f, "r8_function")) {
       return(typed_call(e, f, env, calls))
     }
-    if (!is.null(calls) && is.function(f)) {
+    # The translation refuses R's `gsub()` with the call of `replace_matches()`. A
+    # user's function under such a name is refused here, as any other.
+    if (
+      !is.null(calls) &&
+        is.function(f) &&
+        !(is.name(head) &&
+          (is.primitive(f) || isNamespace(environment(f))) &&
+          r8_has_counterpart(own))
+    ) {
       refuse_untyped_call(e, f, env)
     }
   }
@@ -879,10 +899,10 @@ each_call <- function(s) {
 #'   `sbp_mean` for `calc(mean(sbp))`, and `<function>` for an expression that
 #'   reads no column, `n` for `calc(n())`. A typed function is named without its
 #'   namespace. The name of a column is the same in every language that runs R8,
-#'   so five functions give another word than their own: `na_count()` gives
-#'   `n_missing`, `var()` gives `variance`, `is.na()` gives `is_missing`,
-#'   `paste0()` gives `cat`, and `%/%` gives `floor_div`, as in `sbp_n_missing`
-#'   for `calc(na_count(sbp))`.
+#'   so six functions give another word than their own: `na_count()` gives
+#'   `n_missing`, `nchar()` gives `n_chars`, `var()` gives `variance`, `is.na()`
+#'   gives `is_missing`, `paste0()` gives `concat`, and `%/%` gives `floor_div`, as
+#'   in `sbp_n_missing` for `calc(na_count(sbp))`.
 #' * `names` gives the exact names of an unnamed entry's columns, one for each
 #'   selected column in selection order:
 #'   `calc(mean(each(xs)), names = paste0("avg_", xs))`.

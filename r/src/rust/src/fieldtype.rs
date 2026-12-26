@@ -1153,6 +1153,16 @@ fn r8_rule_words() -> Vec<String> {
         .collect()
 }
 
+/// Whether `name` is a function of another language that r8's function of the same
+/// task replaces with the same arguments, such as `gsub` and `toupper`: the
+/// translation refuses its call with the call of r8's function.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_has_counterpart(name: &str) -> bool {
+    build::has_counterpart(name)
+}
+
 /// Whether the expression `e` is one that R's `rule_expr()` leaves as it is,
 /// so that it needs no evaluation in R: each callee a word of the dialect
 /// ([`is_word()`]), `R8::name`, the word in the namespace of R's function of
@@ -1729,6 +1739,7 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
                 let mut operands = Vec::with_capacity(a.len());
                 let mut skip = false;
                 let mut na_rm_given = false;
+                let mut named = None;
                 for (v, n) in a.iter().zip(&names) {
                     match n.as_str() {
                         "" => operands.push(logic(*v)?),
@@ -1745,6 +1756,9 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
                                 value.as_ref(),
                             )?;
                         }
+                        n if build::is_named_argument(op, n) && named.is_none() => {
+                            named = Some(logic(*v)?)
+                        }
                         other => {
                             return Err(BuildError::RuleArgument {
                                 rule_function: rule_function.clone(),
@@ -1753,6 +1767,10 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
                         }
                     }
                 }
+                if let Some(e) = build::argument_without_name(&rule_function, op, operands.len()) {
+                    return Err(e);
+                }
+                operands.extend(named);
                 if skip {
                     operands = vec![build::call(Operator::NaRm, operands)];
                 }
@@ -1823,6 +1841,7 @@ extendr_module! {
     fn r8_rule;
     fn r8_logic;
     fn r8_rule_words;
+    fn r8_has_counterpart;
     fn r8_calc_fast;
     fn r8_calcs_fast;
     fn r8_calc_is_constant;

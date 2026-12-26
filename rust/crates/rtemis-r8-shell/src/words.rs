@@ -2,7 +2,7 @@
 //! `summarize()` read inside it, and `each()`.
 
 use rtemis_r8::rules::operand_counts;
-use rtemis_r8_parser::{Form, Operator, is_na_rm_allowed, r8_spelling};
+use rtemis_r8_parser::{Form, Operator, is_na_rm_allowed, named_argument, r8_spelling};
 
 use crate::help::{ArgumentHelp, FunctionHelp};
 
@@ -19,7 +19,8 @@ pub(crate) struct Word {
     /// What it does with a missing value, where that is not what its group does.
     missing: Option<&'static str>,
     /// What each argument means, for a word that takes more than one value. The arguments
-    /// of `each` have names; those of any other word are given by position.
+    /// of `each` have names, and so has `group` of `extract_match()`; the others are given
+    /// by position.
     pub arguments: &'static [(&'static str, &'static str)],
 }
 
@@ -88,6 +89,11 @@ impl Word {
         }
         if let [first, ..] = &mut out[..] {
             first.is_repeated = matches!(&*first.name, "values" | "parts" | "names");
+        }
+        if let Some(name) = op.and_then(named_argument) {
+            for a in out.iter_mut().filter(|a| a.name == name) {
+                (a.is_required, a.is_by_name_alone) = (false, true);
+            }
         }
         if op.is_some_and(is_na_rm_allowed) {
             out.push(ArgumentHelp {
@@ -288,7 +294,7 @@ const OF_MANY_ROWS: [Word; 14] = [
     .missing("If that value is missing, so is the result. `skip_missing = true` takes the last one that is not."),
 ];
 
-const OF_EACH_ROW: [Word; 30] = [
+const OF_EACH_ROW: [Word; 34] = [
     word(
         "is_missing",
         "whether the value is missing",
@@ -462,12 +468,58 @@ const OF_EACH_ROW: [Word; 30] = [
     )
     .note("The mapping is Unicode's: `ß` becomes `SS`. A factor gives strings."),
     word(
-        "cat",
-        "one string, made of strings and numbers",
-        "labs |> set({key: cat(site, \"-\", id)})",
+        "replace",
+        "the string with every occurrence of a text replaced",
+        "labs |> set({short: replace(site, \"th\", \"\")})",
     )
-    .note("It puts nothing between the parts. A date is an error.")
-    .arguments(&[("parts", "columns, strings, or numbers, in order")]),
+    .note("It reads `from` as it is written, and upper and lower case differ.")
+    .arguments(&[
+        ("x", "the strings to change"),
+        ("from", "the text to replace, a string"),
+        ("to", "what takes its place, a string or a column"),
+    ]),
+    word(
+        "replace_matches",
+        "the string with every match of a pattern replaced",
+        "labs |> set({code: replace_matches(id, \"^p0*([0-9]+)$\", \"$1\")})",
+    )
+    .note("In `to`, `$1` is the first group of the match, `${name}` a named one, and `$$` a dollar sign.")
+    .arguments(&[
+        ("x", "the strings to change"),
+        ("pattern", "a regular expression, a string"),
+        ("to", "what takes the place of a match, a string"),
+    ]),
+    word(
+        "extract_match",
+        "the first match of a regular expression in the string",
+        "labs |> set({number: extract_match(id, \"p([0-9]+)\", group = 1)})",
+    )
+    .note("A pattern with parentheses needs `group`. The numbers it gives are strings.")
+    .missing("A string without a match gives `missing`, and so does a missing one.")
+    .arguments(&[
+        ("x", "the strings to search"),
+        ("pattern", "a regular expression, a string"),
+        ("group", "the group to take, by number or name; 0 is the whole match"),
+    ]),
+    word(
+        "extract_part",
+        "the part of the string at a position, between separators",
+        "labs |> set({ending: extract_part(site, \"o\", 2)})",
+    )
+    .note("It reads `separator` as it is written.")
+    .missing("A string with fewer parts gives `missing`, and so does a missing one.")
+    .arguments(&[
+        ("x", "the strings to divide"),
+        ("separator", "the text between two parts, a string"),
+        ("position", "a whole number, 1 for the first part"),
+    ]),
+    word(
+        "concat",
+        "one string, made of strings, numbers, and dates",
+        "labs |> set({key: concat(site, \"-\", id)})",
+    )
+    .note("It puts nothing between the parts. A date reads as 2026-01-15.")
+    .arguments(&[("parts", "columns, strings, numbers, or dates, in order")]),
     word(
         "as_integer",
         "the whole number as an integer",
@@ -636,11 +688,12 @@ mod tests {
                 let counts = operand_counts(op).expect("the count of its operands");
                 let is_repeated = operands.first().is_some_and(|a| a.is_repeated);
                 let is_whole = matches!(word.name, "min" | "max");
-                assert_eq!(is_repeated || is_whole, *counts.end() > 2, "{}", word.name);
+                assert_eq!(is_repeated || is_whole, *counts.end() > 3, "{}", word.name);
                 if !is_repeated {
                     assert_eq!(operands.len(), *counts.start(), "{}", word.name);
                 }
-                assert_eq!(!named.is_empty(), is_na_rm_allowed(op), "{}", word.name);
+                let has_named = is_na_rm_allowed(op) || named_argument(op).is_some();
+                assert_eq!(!named.is_empty(), has_named, "{}", word.name);
             }
         }
         let usage = |name: &str| -> String {
@@ -653,6 +706,10 @@ mod tests {
             ("mean", "mean(x, skip_missing = optional)"),
             ("quantile", "quantile(x, p, skip_missing = optional)"),
             ("round", "round(x)"),
+            (
+                "extract_match",
+                "extract_match(x, pattern, group = optional)",
+            ),
             ("coalesce", "coalesce(values, ...)"),
         ] {
             assert_eq!(usage(name), expected);
@@ -702,7 +759,11 @@ n_chars 8 letters integer 5 5 5 4 5 5 4 5
 trim 8 age integer 41 63 58 70 missing 66 35 52
 to_lowercase 3 age integer 41 58 66
 to_uppercase 8 code character "NORTH" "SOUTH" "NORTH" "EAST" "SOUTH" "NORTH" "EAST" ...
-cat 8 key character "north-p01" "south-p02" "north-p03" "east-p04" ...
+replace 8 short character "nor" "sou" "nor" "east" "sou" "nor" "east" "sou"
+replace_matches 8 code character "1" "2" "3" "4" "5" "6" "7" "8"
+extract_match 8 number character "01" "02" "03" "04" "05" "06" "07" "08"
+extract_part 8 ending character "rth" "uth" "rth" missing "uth" "rth" missing "uth"
+concat 8 key character "north-p01" "south-p02" "north-p03" "east-p04" ...
 as_integer 8 rounded integer 4 18 missing 27 10 33 6 13
 as_double 8 age_double double 41 63 58 70 missing 66 35 52
 is_finite 7 age integer 41 63 70 missing 66 35 52
@@ -754,6 +815,16 @@ each 1 age_mean double 55
             ("n_chars(\"e\\u{301}\")", "2"),
             ("trim(\"\\u{a0} 5 mg \") == \"5 mg\"", "true"),
             ("to_uppercase(\"Straße\") == \"STRASSE\"", "true"),
+            ("replace(site, \"N\", \"\") == site", "true"),
+            ("replace(\"a.b\", \".\", site) == \"anorthb\"", "true"),
+            (
+                "replace_matches(\"5mg\", \"(?<n>[0-9])mg\", \"$$${n}\") == \"$5\"",
+                "true",
+            ),
+            ("extract_match(site, \"(o)r\", group = 0) == \"or\"", "true"),
+            ("is_missing(extract_match(site, \"[0-9]+\"))", "true"),
+            ("is_missing(extract_part(site, \"o\", 3))", "true"),
+            ("concat(visit) == \"2026-01-12\"", "true"),
             ("n_unique(crp, skip_missing = true)", "7"),
         ] {
             let text = printed(&format!(
@@ -776,7 +847,12 @@ each 1 age_mean double 55
             "log2(0)",
             "floor_div(1, 0)",
             "as_integer(1.5)",
-            "cat(site, visit)",
+            "concat(site, crp > 10)",
+            "replace(site, \"\", \"-\")",
+            "replace_matches(site, \"o\", \"$1\")",
+            "extract_match(site, \"(o)\")",
+            "extract_match(site, \"(o)\", 1)",
+            "extract_part(site, \"o\", 0)",
             "age * 2147483647",
             "contains(site, \"\")",
             "contains(crp, \"4\")",
