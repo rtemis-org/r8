@@ -1017,7 +1017,7 @@ impl Diagnostic {
     /// counted calls, in the order of their first call; `None` where it is
     /// empty. `headline` words the headline from the function, `Some` where
     /// the calls are of one function, and the further calls, such as "3
-    /// further calls". A function is written as [`call::named()`] writes it. With
+    /// further calls". A function is written as in the message of one call. With
     /// `listed`, a summary of several functions gives each a line of its
     /// further calls.
     ///
