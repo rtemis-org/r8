@@ -19,6 +19,10 @@
 //!   that only `y` has, unless `must_match` requires every row of `y` to
 //!   match: it stores the union of the two keys' types, and the facts of the
 //!   key of `x`.
+//! - A key is sensitive where it is sensitive in either table, and with it a
+//!   column of `x` that holds the key's original texts. Where the type of `x`
+//!   declares a column that gains the mark so, the result is a raven, since the
+//!   type states no mark for it.
 //! - Each column whose stored type differs from its type in its table is
 //!   listed for the message `join_types` ([`JoinTypes`]), with the rows of
 //!   each table that match none.
@@ -39,6 +43,7 @@ use super::types::{JoinTypes, TypeChange};
 use super::{Given, How, Join, JoinedColumn, Side, Source};
 use crate::access::{ColumnFacts, is_sensitive};
 use crate::diagnostic::join_rules::{EqualRule, JoinRule, JoinRules};
+use crate::diagnostic::types::SensitiveKey;
 use crate::ir::{Bound, CharacterType, DoubleType, FieldType, IntegerType, RuleDef, TableDef};
 use crate::metadata::{ColumnKind, Merged, TableMetadata};
 use crate::table::input::Input;
@@ -57,6 +62,9 @@ pub struct JoinedTable {
     /// The columns whose stored types differ from their types in their
     /// tables.
     pub types: JoinTypes,
+    /// The keys that are sensitive in `y` and not in `x`, where their mark alone makes
+    /// the result a raven, for the message `type_changed`.
+    pub remarked: Vec<SensitiveKey>,
 }
 
 /// The rules of `rules` whose table has every column that they read.
@@ -118,7 +126,34 @@ pub(super) fn joined_table(
     given: &Given,
     unmatched: Unmatched,
 ) -> JoinedTable {
-    let keeps = keeps_type(x.def, columns, call);
+    let marked = |t: &Input<'_>, i: usize| {
+        is_sensitive(t.declared(&t.names[i]).map(|c| &c.field), t.meta, i)
+    };
+    // The keys of `x` that are sensitive in `y` alone, whose cells the result shows: a
+    // key is sensitive where it is in either table, and with it the column that holds
+    // the original texts of the key.
+    let gained: Vec<usize> = (columns.iter())
+        .filter_map(|c| match c.source {
+            Source::Key { x: i, y: j } => (marked(y, j) && !marked(x, i)).then_some(i),
+            _ => None,
+        })
+        .collect();
+    let gains = |i: usize| {
+        !gained.is_empty()
+            && (gained.contains(&i)
+                || (x.column(i).1.of).is_some_and(|of| gained.iter().any(|&k| x.names[k] == of)))
+    };
+    // The type of `x` states which of its columns are sensitive, so a result with
+    // another mark is a raven.
+    let mut keeps = keeps_type(x.def, columns, call);
+    let mut remarked = Vec::new();
+    if keeps && (0..x.names.len()).any(|i| gains(i) && x.declared(&x.names[i]).is_some()) {
+        keeps = false;
+        remarked.extend(gained.iter().map(|&i| SensitiveKey {
+            name: x.names[i].to_string(),
+            ty: x.declared(&x.names[i]).map(|c| c.ty.clone()),
+        }));
+    }
     let (x_filled, y_filled) = fills(call);
     let rows_of_y_alone = call.how.outer_y() && !call.must_match.of(Side::Y);
     // The name in the result of each column of `y`: its own, a suffixed one,
@@ -137,9 +172,6 @@ pub(super) fn joined_table(
     }
     let mut b = TableMetadata::builder(columns.len());
     let mut changes: Vec<TypeChange> = Vec::new();
-    let marked = |t: &Input<'_>, i: usize| {
-        is_sensitive(t.declared(&t.names[i]).map(|c| &c.field), t.meta, i)
-    };
     // Lists the column `c` of `table` where the type `to` that it stores
     // differs from its type `from`; `None` is the default of the kind, the
     // optional form of `from`'s kind.
@@ -172,23 +204,25 @@ pub(super) fn joined_table(
                 (None, ColumnFacts::default())
             }
             Source::X(i) => {
-                let (ty, facts) = x.column(i);
+                let (ty, mut facts) = x.column(i);
+                facts.sensitive |= gains(i);
                 let stored = if x_filled {
                     optional(ty.clone())
                 } else {
                     ty.clone()
                 };
-                changed(c, Some(Side::X), marked(x, i), &ty, &stored);
+                changed(c, Some(Side::X), facts.sensitive, &ty, &stored);
                 (stored, facts)
             }
             Source::Key { x: i, y: j } => {
-                let (ty, facts) = x.column(i);
+                let (ty, mut facts) = x.column(i);
+                facts.sensitive |= gains(i);
                 let stored = if rows_of_y_alone {
                     union(ty.clone(), y.column(j).0)
                 } else {
                     ty.clone()
                 };
-                changed(c, None, marked(x, i) || marked(y, j), &ty, &stored);
+                changed(c, None, facts.sensitive, &ty, &stored);
                 (stored, facts)
             }
             Source::Y(j) => {
@@ -310,6 +344,7 @@ pub(super) fn joined_table(
             x_unmatched: unmatched.x,
             y_unmatched: unmatched.y,
         },
+        remarked,
     }
 }
 

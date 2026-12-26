@@ -203,6 +203,7 @@ fn made_differs(
             notes.sort_memory.map(|_| "join_sort_memory"),
             notes.join_rules.map(|_| "join_rules"),
             notes.join_types.map(|_| "join_types"),
+            notes.type_changed.map(|_| "type_changed"),
             notes.memory_share.map(|_| "memory_share"),
         ];
         let codes: Vec<&str> = codes.into_iter().flatten().collect();

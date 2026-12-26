@@ -1413,9 +1413,10 @@ fn unit_repairs(
 
 /// `(column, taking, type) -> suggestion`: the call that removes the mark `sensitive`
 /// of the column that `taking` gives the declared name `column` of the table type
-/// `type_name`. A column that a type declares loses its mark in a raven of its table.
+/// `type_name`, and that converts the table to it where the refused call gives a value
+/// of the type. A column that a type declares loses its mark in a raven of its table.
 /// The cells of a computed column are those that the refused call gives in a raven of
-/// `x`, which then converts to the type.
+/// `x`.
 fn unmarked(column: &str, taking: &Taking, type_name: &str, s: &dyn Syntax) -> Suggestion {
     let raven = || call("R8::to_raven", &[("x", reference("x"))]);
     let (from, table) = match taking {
@@ -1426,7 +1427,7 @@ fn unmarked(column: &str, taking: &Taking, type_name: &str, s: &dyn Syntax) -> S
     let marks = CallExpr::record([(from, CallExpr::from(false))]);
     let table = table.unwrap_or_else(|| reference("x"));
     let set = call("R8::set", &[("x", table), ("sensitive", marks)]);
-    if !matches!(taking, Taking::Computed) {
+    if matches!(taking, Taking::Renamed { .. }) {
         let from = s.name(from);
         return Suggestion::call(
             set,
@@ -1434,8 +1435,16 @@ fn unmarked(column: &str, taking: &Taking, type_name: &str, s: &dyn Syntax) -> S
         );
     }
     let of = CallExpr::Type(type_name.to_string());
+    let made = call("R8::convert", &[("x", set), ("type", of)]);
+    if matches!(taking, Taking::Converted { .. }) {
+        let column = s.name(column);
+        return Suggestion::call(
+            made,
+            format!("gives a `{type_name}` that shows the values of {column}"),
+        );
+    }
     Suggestion::call(
-        call("R8::convert", &[("x", set), ("type", of)]),
+        made,
         format!(
             "gives a `{type_name}` that shows the values of {}, where `y` is what this call gives for `{}` in place of `x`",
             s.name(column),

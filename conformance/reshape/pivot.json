@@ -1644,6 +1644,39 @@
       }
     },
     {
+      "id": "pivot-refuses-names-from-a-sensitive-column",
+      "description": "The values of a sensitive column would be names, which a print shows.",
+      "op": "pivot",
+      "type": "pv::Marked",
+      "input": {
+        "$length": 2,
+        "id": [
+          1,
+          2
+        ],
+        "visit": [
+          "v1",
+          "v2"
+        ],
+        "arm": [
+          "zq1",
+          "zq2"
+        ]
+      },
+      "options": {
+        "names_from": "arm",
+        "values_from": [
+          "id"
+        ],
+        "by": [
+          "visit"
+        ]
+      },
+      "expect": {
+        "refused": "pivot_names_sensitive"
+      }
+    },
+    {
       "id": "pivot-refuses-a-call-without-values",
       "description": "Neither `values_from` nor `aggregates`.",
       "op": "pivot",

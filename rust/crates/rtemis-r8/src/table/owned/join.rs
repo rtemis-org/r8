@@ -3,6 +3,7 @@
 use super::host::{OwnedColumns, gathered};
 use super::results::table;
 use super::{Error, Notes, OwnedColumn, OwnedView, Settings, Table, TableError};
+use crate::diagnostic::types::TypeChanged;
 use crate::memory::Budget;
 use crate::table::gather::FillValue;
 use crate::table::join::{Join, PAIRS, Source, join};
@@ -15,8 +16,9 @@ impl Table {
     /// columns.
     ///
     /// The notes hold the keys taken by default, the intervals without an endpoint,
-    /// the sorts that memory refused, the rules kept and left, and the types that
-    /// change ([`crate::table::join::JoinMessages`]).
+    /// the sorts that memory refused, the rules kept and left, the types that change, and
+    /// the type that a sensitive key of `y` makes the result leave
+    /// ([`crate::table::join::JoinMessages`]).
     ///
     /// The refusals: the call and the matches; and the memory of the columns of the
     /// result ([`Error::is_out_of_memory()`]), which `memory_limit` covers beside
@@ -54,6 +56,11 @@ impl Table {
             sort_memory: said.sort_memory.cloned(),
             join_rules: said.rules.cloned(),
             join_types: said.types.cloned(),
+            type_changed: TypeChanged::of_join(
+                call.function(),
+                &self.type_name().to_string(),
+                said.remarked,
+            ),
             memory_share: said.memory.cloned(),
             ..Notes::default()
         };

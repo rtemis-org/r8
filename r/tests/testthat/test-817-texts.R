@@ -120,6 +120,44 @@ test_that("the original texts of a sensitive column are withheld with it", {
   expect_identical(r8columns(z)$sensitive, c(FALSE, TRUE))
 })
 
+test_that("r8infer() and r8set_types() withhold the texts of a column that the table marks", {
+  raw <- Raven(
+    id = sprintf("%d", 1:12),
+    crp = c(rep("5.4", 10), "zq-pending", "<0.3"),
+    site = rep(c("zq-A", "zq-B"), 6)
+  )
+  x <- r8set(raw, sensitive = c(crp = TRUE, site = TRUE))
+  shown <- function(x) paste(format(x), collapse = "\n")
+  told <- function(expr) {
+    conditionMessage(expect_error(expr, class = "r8_value_error"))
+  }
+  cells <- "zq-|<0[.]3"
+  infer <- function(x) r8infer(x, categorical_text_max_levels = 4L)
+  types <- list(crp = type_double(na = TRUE))
+  # The same calls state the texts of a table without a mark.
+  expect_match(shown(infer(raw)), cells)
+  expect_match(told(r8set_types(raw, types = types)), cells)
+  r <- infer(x)
+  expect_no_match(shown(r), cells)
+  expect_true(all(is.na(r$unread$text)))
+  expect_no_match(told(r8set_types(x, types = types)), cells)
+  # What the next call takes as its argument is whole.
+  expect_identical(unlist(r$types$site$levels), c("zq-A", "zq-B"))
+  # The message of an inference states no text either, and the marks stay.
+  m <- expect_message(
+    y <- r8set_types(
+      x,
+      infer_types = "smart",
+      recode_in = list(crp = c("<0.3" = 0.15)),
+      na_strings_in = list(crp = "zq-pending"),
+      categorical_text_max_levels = 4L
+    ),
+    class = "r8_info_types_inferred"
+  )
+  expect_no_match(conditionMessage(m), "zq-[AB]")
+  expect_identical(r8columns(y)$sensitive, c(FALSE, TRUE, TRUE))
+})
+
 test_that("a mark of a column extends to the column of its original texts", {
   x <- r8set(Raven(crp = 0.15, crp.text = "<0.3"), of = c(crp.text = "crp"))
   marks <- function(x) r8columns(x)$sensitive

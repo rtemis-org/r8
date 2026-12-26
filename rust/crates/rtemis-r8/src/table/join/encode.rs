@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::MATCH;
 use crate::access::Access;
-use crate::memory::{MemoryRefusal, hash_bytes, try_collect, try_vec, try_with_capacity};
+use crate::memory::{MemoryRefusal, hash_bytes, try_collect, try_room, try_vec, try_with_capacity};
 use crate::metadata::ColumnKind;
 use crate::progress::tick_block;
 use crate::rules::key_cells::{KeyCells, KeyColumns};
@@ -568,16 +568,17 @@ struct Labels<'a> {
 impl<'a> Labels<'a> {
     /// The key of the label `t`: its number, given to it where `add` and it
     /// has none, and [`MISSING_KEY`] where it has none.
-    fn key(&mut self, t: Cow<'a, str>, add: bool) -> u64 {
+    fn key(&mut self, t: Cow<'a, str>, add: bool) -> Result<u64, MemoryRefusal> {
         if let Some(&n) = self.of.get(t.as_ref()) {
-            return u64::from(n);
+            return Ok(u64::from(n));
         }
         if !add {
-            return MISSING_KEY;
+            return Ok(MISSING_KEY);
         }
+        try_room(&mut self.of, MATCH)?;
         let n = self.of.len() as u32;
         self.of.insert(t, n);
-        u64::from(n)
+        Ok(u64::from(n))
     }
 
     /// The keys of the cells of `c`, a factor where `factor`, by label; a
@@ -590,9 +591,11 @@ impl<'a> Labels<'a> {
     ) -> Result<Vec<u64>, MemoryRefusal> {
         let mut out = try_with_capacity(c.rows(), MATCH)?;
         if factor {
-            let levels = c.levels().unwrap_or_default();
-            let levels: Vec<u64> =
-                try_collect(levels.iter().map(|l| self.key(l.clone(), add)), MATCH)?;
+            let labels = c.levels().unwrap_or_default();
+            let mut levels: Vec<u64> = try_with_capacity(labels.len(), MATCH)?;
+            for l in labels {
+                levels.push(self.key(l.clone(), add)?);
+            }
             for (lo, cells) in blocks(c) {
                 match cells {
                     KeyCells::Codes(x) => out.extend(x.iter().map(|&v| {
@@ -625,13 +628,14 @@ impl<'a> Labels<'a> {
                     match seen.get(&host[i]) {
                         Some(&k) => k,
                         None => {
-                            let k = self.key(t, add);
+                            let k = self.key(t, add)?;
+                            try_room(&mut seen, MATCH)?;
                             seen.insert(host[i], k);
                             k
                         }
                     }
                 } else {
-                    self.key(t, add)
+                    self.key(t, add)?
                 };
                 out.push(k);
             }
@@ -727,6 +731,7 @@ fn number_key_rows(x: &[Vec<u64>], y: &[Vec<u64>]) -> Result<RowKeys, MemoryRefu
                 *k = MISSING_KEY;
                 continue;
             }
+            try_room(&mut at, MATCH)?;
             let next = at.len() as u64;
             *k = *at.entry((*k, v)).or_insert(next);
         }

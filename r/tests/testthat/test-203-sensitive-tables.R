@@ -243,3 +243,42 @@ test_that("a comparison by waldo and testthat shows no sensitive cell", {
     expect_identical(runif(1), drawn)
   }
 })
+
+test_that("a table made before a mark joins and binds with the mark", {
+  declare <- function(ns, ...) {
+    crp <- column(...)
+    declare_in(
+      ns,
+      new_table_type("Labs", columns = list(id = type_integer(), crp = crp))
+    )
+  }
+  Labs <- declare("senstab_later", type_double())
+  x <- Labs(id = 1:2, crp = CRP)
+  sites <- Raven(id = 1:2, site = c("a", "b"))
+  # The later declaration adds the mark alone.
+  Labs <- declare("senstab_later", type_double(), sensitive = TRUE)
+  y <- Labs(id = 3L, crp = 5)
+  for (made in list(
+    r8join(x, sites, by = "id", verbosity = 0L),
+    r8join(sites, x, by = "id", verbosity = 0L),
+    rbind(x, y),
+    rbind(y, x),
+    rbind(x, x)
+  )) {
+    withholds(made$crp, "column_sensitive")
+    expect_no_match(capture.output(print(made)), "7319|8426")
+  }
+  # A later declaration that changes more refuses the earlier table.
+  Labs <- declare("senstab_later", type_double(max = 9000), sensitive = TRUE)
+  y <- Labs(id = 3L, crp = 5)
+  for (refused in list(
+    expect_error(r8join(x, sites, by = "id")),
+    expect_error(r8join(sites, x, by = "id")),
+    expect_error(rbind(x, y)),
+    expect_error(rbind(y, x))
+  )) {
+    text <- conditionMessage(refused)
+    expect_match(text, "[declaration_changed]", fixed = TRUE)
+    expect_no_match(text, "7319|8426")
+  }
+})

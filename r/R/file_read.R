@@ -90,7 +90,8 @@
 #' `sensitive`, so that a print withholds the original texts too.
 #'
 #' @section Values withheld:
-#' A column that the type marks `sensitive` ([column()]), and every column under
+#' A column that the type marks `sensitive` ([column()]), one that the R8 table
+#' given to [r8infer()] or [r8set_types()] marks so, and every column under
 #' `options(r8.show_values = FALSE)`, states none of its texts in a message, in the
 #' error of a read, and in the reports of [r8check_file()] and [r8infer()]. The texts
 #' of such a column that do not read are one row of `unread`, whose `text` is missing,

@@ -360,16 +360,23 @@ test_that("the messages of the types that a call changes withhold levels and cel
   v <- type_factor(c("zq1", "zq2"))
   tables <- declare_in("tabletypes", {
     of <- function(name, sensitive) {
-      columns <- list(k = type_character(), v = v, i = type_integer())
-      columns <- lapply(columns, column, sensitive = sensitive)
-      new_table_type(name, columns = columns)
+      marked <- lapply(
+        list(v = v, i = type_integer()),
+        column,
+        sensitive = sensitive
+      )
+      new_table_type(name, columns = c(list(k = type_character()), marked))
     }
     list(Marked = of("Marked", TRUE), Plain = of("Plain", FALSE))
   })
-  any_levels <- list(v = type_factor_open())
-  id <- new_table_type("Id", columns = any_levels, open = TRUE)
   keys <- Raven(k = c("zq3", "zq5"))
-  text <- function(of) {
+  text <- function(of, sensitive = FALSE) {
+    marked <- lapply(
+      list(v = type_factor_open(), i = type_integer()),
+      column,
+      sensitive = sensitive
+    )
+    id <- new_table_type("Id", columns = marked, open = TRUE)
     x <- of(k = c("zq3", "zq4"), v = factor(c("zq1", "zq2")), i = 1:2)
     m <- capture_messages({
       r8join(keys, x, by = "k", how = "left")
@@ -379,9 +386,10 @@ test_that("the messages of the types that a call changes withhold levels and cel
     paste(m, collapse = "")
   }
   expect_match(text(tables$Plain), "zq1.*zq3.*zq1")
-  marked <- text(tables$Marked)
-  expect_match(marked, "of 2 levels.*2 new columns of `v`.*of 2 levels")
-  expect_no_match(marked, "zq")
+  marked <- text(tables$Marked, TRUE)
+  expect_match(marked, "of 2 levels.*of 2 levels.*of 2 levels")
+  # The names of the new columns are values of `k`, which is not sensitive.
+  expect_no_match(marked, "zq[125]")
   op <- options(r8.show_values = FALSE)
   on.exit(options(op))
   expect_no_match(text(tables$Plain), "zq")
@@ -596,14 +604,16 @@ test_that("a table with a sensitive column shows no cell in the refusal of its c
     to <- function(name, ..., rules = list()) {
       new_table_type(name, columns = list(...), rules = rules, open = TRUE)
     }
+    # A type that declares the mark takes a sensitive column.
+    lacks <- function(name, sensitive) {
+      mrn <- column(type_character(pattern = "^x-"), sensitive = sensitive)
+      to(name, mrn = mrn, site = type_character())
+    }
     list(
       Marked = labs("Marked", TRUE),
       Plain = labs("Plain", FALSE),
-      Lacks = to(
-        "Lacks",
-        mrn = type_character(pattern = "^x-"),
-        site = type_character()
-      ),
+      Lacks = lacks("Lacks", FALSE),
+      LacksMarked = lacks("LacksMarked", TRUE),
       Ruled = to("Ruled", value = type_double(), rules = list(rule(value < 1)))
     )
   })
@@ -617,12 +627,12 @@ test_that("a table with a sensitive column shows no cell in the refusal of its c
   }
   # Each type, the cell that its refusal shows, and what stays without it.
   cases <- list(
-    list(t$Lacks, "k-1234", c("`mrn`", "^x-", "missing_column")),
-    list(t$Ruled, "7.25", "value < 1")
+    list(t$Lacks, "k-1234", c("`mrn`", "^x-", "missing_column"), t$LacksMarked),
+    list(t$Ruled, "7.25", "value < 1", t$Ruled)
   )
   for (case in cases) {
     expect_match(refusal(t$Plain, case[[1L]]), case[[2L]], fixed = TRUE)
-    m <- refusal(t$Marked, case[[1L]])
+    m <- refusal(t$Marked, case[[4L]])
     expect_no_match(m, "k-1234|7\\.25")
     for (kept in case[[3L]]) {
       expect_match(m, kept, fixed = TRUE)
@@ -749,6 +759,132 @@ test_that("a column computed from a sensitive column is refused where the type s
   expect_true(inherits(z, "marklost::Labs"))
   # Cells that the call gives are the user's own.
   expect_identical(r8set(x, list(dose = c(3, 4)))$dose, c(3, 4))
+})
+
+test_that("a key of a join is sensitive where it is in either table", {
+  Visits <- declare_in(
+    "joinmark",
+    new_table_type("Visits", columns = list(mrn = type_character()))
+  )
+  data <- list(mrn = c("k-1", "k-2"))
+  y <- r8set(
+    Raven(mrn = c("k-2", "k-3"), z = 1:2),
+    sensitive = c(mrn = TRUE)
+  )
+  shown <- function(x) paste(format(x), collapse = "\n")
+  for (x in list(do.call(Raven, data), do.call(Visits, data))) {
+    for (how in c("left", "inner", "right", "full")) {
+      j <- r8join(x, y, by = "mrn", how = how, verbosity = 0L)
+      expect_s3_class(j, class(y)[[1L]])
+      expect_identical(r8columns(j)$sensitive, c(TRUE, FALSE))
+      expect_no_match(shown(j), "k-[123]")
+    }
+    # A semi and an anti join hold the cells of `x` alone, and keep its type.
+    kept <- c(semi = "k-2", anti = "k-1")
+    for (how in names(kept)) {
+      s <- r8join(x, y, by = "mrn", how = how, verbosity = 0L)
+      expect_identical(class(s), class(x))
+      expect_identical(r8columns(s)$sensitive, FALSE)
+      expect_match(shown(s), kept[[how]], fixed = TRUE)
+    }
+  }
+})
+
+test_that("a join says that a sensitive key of `y` makes its result a raven", {
+  Visits <- declare_in(
+    "joinraven",
+    new_table_type(
+      "Visits",
+      columns = list(site = type_character()),
+      open = TRUE
+    )
+  )
+  x <- Visits(site = c("k-1", "k-2"))
+  y <- r8set(Raven(site = c("k-1", "k-2"), z = 1:2), sensitive = c(site = TRUE))
+  said <- function(expr) {
+    m <- NULL
+    withCallingHandlers(
+      expr,
+      r8_info_type_changed = function(e) {
+        m <<- c(m, conditionMessage(e))
+        invokeRestart("muffleMessage")
+      },
+      message = function(e) invokeRestart("muffleMessage")
+    )
+    m
+  }
+  why <- "The result is a raven: the key `site` is sensitive in `y`, and `joinraven::Visits` does not declare it as sensitive."
+  # A left join says so beside the types that it changes.
+  for (how in c("inner", "left")) {
+    m <- said(j <- r8join(x, y, by = "site", how = how))
+    expect_length(m, 1L)
+    expect_match(m, why, fixed = TRUE)
+    expect_s3_class(j, class(y)[[1L]])
+  }
+  for (how in c("semi", "anti")) {
+    expect_null(said(r8join(x, y, by = "site", how = how)))
+  }
+  expect_no_message(r8join(x, y, by = "site", how = "inner", verbosity = 0L))
+  # The type that the call could not keep in any case is no loss to the mark.
+  many <- function(how) {
+    r8join(x, y, by = "site", how = how, relationship = "many_to_many")
+  }
+  expect_null(said(many("inner")))
+})
+
+test_that("a conversion refuses a sensitive column that the type declares without the mark", {
+  t <- declare_in("convertmark", {
+    labs <- function(name, sensitive) {
+      crp <- column(type_double(), sensitive = sensitive)
+      new_table_type(name, columns = list(crp = crp))
+    }
+    list(Marked = labs("Marked", TRUE), Plain = labs("Plain", FALSE))
+  })
+  x <- r8set(Raven(crp = c(7007.25, 7008.25)), sensitive = c(crp = TRUE))
+  e <- expect_error(
+    r8convert(x, t$Plain),
+    class = "r8_error_sensitive_undeclared"
+  )
+  m <- conditionMessage(e)
+  expect_no_match(m, "700[78]")
+  way <- 'r8convert(r8set(x, sensitive = c("crp" = FALSE)), type = Plain)'
+  expect_match(m, way, fixed = TRUE)
+  z <- r8convert(r8set(x, sensitive = c(crp = FALSE)), t$Plain)
+  expect_identical(z$crp, c(7007.25, 7008.25))
+  # A value of a type that marks the column loses the mark in a raven.
+  v <- t$Marked(crp = 7007.25)
+  e <- expect_error(
+    r8convert(v, t$Plain),
+    class = "r8_error_sensitive_undeclared"
+  )
+  way <- 'r8convert(r8set(r8to_raven(v), sensitive = c("crp" = FALSE)), type = Plain)'
+  expect_match(conditionMessage(e), way, fixed = TRUE)
+  # A type that marks the column takes it.
+  expect_match(
+    paste(format(r8convert(x, t$Marked)), collapse = "\n"),
+    "<sensitive>",
+    fixed = TRUE
+  )
+})
+
+test_that("a pivot refuses a sensitive names column", {
+  x <- r8set(
+    Raven(id = c(1L, 1L), arm = c("zq1", "zq2"), v = c(1, 2)),
+    sensitive = c(arm = TRUE)
+  )
+  pivot <- function(x) r8pivot(x, "arm", values_from = "v", by = "id")
+  e <- expect_error(pivot(x), class = "r8_error_pivot_names_sensitive")
+  m <- conditionMessage(e)
+  expect_no_match(m, "zq")
+  expect_match(m, 'r8set(x, sensitive = c("arm" = FALSE))', fixed = TRUE)
+  expect_error(
+    r8dry_run(r8pivot(x, "arm", values_from = "v", by = "id")),
+    class = "r8_error_pivot_names_sensitive"
+  )
+  expect_named(
+    pivot(r8set(x, sensitive = c(arm = FALSE))),
+    c("id", "zq1", "zq2")
+  )
 })
 
 test_that("r8set() marks a column as sensitive and removes the mark", {

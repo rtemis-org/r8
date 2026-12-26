@@ -1,10 +1,16 @@
 //! A session runs statements, holds their values, and refuses what it does not
 //! run.
 
+use std::sync::Arc;
+
 use rtemis_r8::diagnostic::catalog::{SHELL_ENTRIES, of_code};
 use rtemis_r8::diagnostic::{Kind, Severity};
+use rtemis_r8::ir::{ColumnDef, FieldDef, FieldType, TableDef, TypeDef};
+use rtemis_r8::metadata::TableMetadata;
+use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::r8d::describe;
-use rtemis_r8::table::owned::OwnedView;
+use rtemis_r8::registry::Registry;
+use rtemis_r8::table::owned::{ConvertOptions, OwnedColumn, OwnedView, Settings, Table};
 use rtemis_r8_lang::SourceSpan;
 use rtemis_r8_shell::{Failure, Output, Session, Transcript, Value, message_text};
 
@@ -629,4 +635,39 @@ fn a_count_of_rows_and_a_longer_name_have_their_edits() {
         assert_eq!([&text[..from], &c.new, &text[to..]].concat(), right);
         run(&mut session, right).1.expect(right);
     }
+}
+
+/// A join of a table of a named type states that a sensitive key of `y` makes its
+/// result a raven.
+#[test]
+fn a_join_says_that_a_sensitive_key_makes_a_raven() {
+    let site = FieldDef::new(
+        Name::new("site").unwrap(),
+        FieldType::Character(Default::default()),
+    );
+    let visits = TableDef::new(Name::new("Visits").unwrap(), vec![ColumnDef::new(site)]);
+    let registry = Registry::new();
+    registry
+        .declare_type(&Name::new("t").unwrap(), TypeDef::Table(Arc::new(visits)))
+        .unwrap();
+    let to = registry.table_type(&QualifiedName::parse("t::Visits").unwrap());
+    let sites = OwnedColumn::Character(["n", "s"].into_iter().map(Some).collect());
+    let raven = Table::new(
+        2,
+        Arc::new(["site"].into_iter().collect()),
+        vec![sites],
+        Arc::new(TableMetadata::empty(1)),
+    )
+    .unwrap();
+    let options = ConvertOptions::default();
+    let x = raven.convert(&to.unwrap(), &options, &Settings::default());
+    let mut session = Session::new();
+    session.give("x", Value::Table(x.unwrap().0));
+    session.give("y", Value::Table(raven));
+    let text = "secret = set(y, sensitive = {site: true})\n\
+                x |> join(secret, by = \"site\", how = \"inner\")";
+    let (out, ran) = run(&mut session, text);
+    assert!(ran.is_ok());
+    let why = "The result is a raven: the key `site` is sensitive in `y`, and `t::Visits` does not declare it as sensitive.";
+    assert!(out.contains(why), "{out}");
 }

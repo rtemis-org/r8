@@ -58,6 +58,7 @@ use rtemis_r8::diagnostic::conversions::{Conversions, Named, Subject, Throttle};
 use rtemis_r8::diagnostic::host_calls::HostCalls;
 use rtemis_r8::diagnostic::join_rules::JoinRules;
 use rtemis_r8::diagnostic::rules_dropped::RulesDropped;
+use rtemis_r8::diagnostic::types::TypeChanged;
 use rtemis_r8::diagnostic::{Diagnostic, Kind, Severity, summary_key};
 use rtemis_r8::memory::MemoryShare;
 use rtemis_r8::problem::{RSyntax, positioned};
@@ -205,7 +206,7 @@ enum TypesNote {
     /// What the declaration of a table type replaces in the table converted.
     Converted(Replaced),
     /// The type that a selection's result leaves.
-    Changed(rtemis_r8::diagnostic::types::TypeChanged),
+    Changed(TypeChanged),
     /// The facts of columns that a write of whole columns drops.
     Facts(FactsDropped),
 }
@@ -277,6 +278,9 @@ struct Notes {
     /// The column types of the call's result (`note_join()`,
     /// `note_unpivot_types()`, `note_pivot_types()`, `note_replaced()`).
     types: Option<TypesNote>,
+    /// The type that a sensitive key of `y` makes the result of a join leave
+    /// (`note_join()`), beside the column types that the join changes.
+    remarked: Option<TypesNote>,
     /// The columns of original texts whose marks the call decides without naming them
     /// (`note_text_marks()`).
     text_marks: Option<TextMarks>,
@@ -303,6 +307,7 @@ impl Notes {
             && self.sort_memory.is_none()
             && self.rules.is_none()
             && self.types.is_none()
+            && self.remarked.is_none()
             && self.text_marks.is_none()
             && self.host_calls.is_none()
             && self.memory.is_none()
@@ -333,6 +338,7 @@ impl Notes {
             self.sort_memory.take().map(|m| m.record(&RSyntax)),
             self.rules.take().and_then(|r| r.record()),
             self.types.take().and_then(|t| t.record()),
+            self.remarked.take().and_then(|t| t.record()),
             self.text_marks.take().and_then(|t| t.record(&RSyntax)),
             self.host_calls.take().and_then(|c| c.record(&RSyntax)),
             self.memory.take().map(|m| m.record(&RSyntax)),
@@ -487,7 +493,7 @@ pub(crate) fn note_replaced(r: Replaced) {
 /// named type without a required column, for the call's message of the kind
 /// `types` (`type_changed`), which the C routine that ends the call raises as
 /// it raises the changes; `verbosity = 0` adds none.
-pub(crate) fn note_type_changed(t: rtemis_r8::diagnostic::types::TypeChanged) {
+pub(crate) fn note_type_changed(t: TypeChanged) {
     if MODE.with(Cell::get) == SILENT {
         return;
     }
@@ -550,10 +556,11 @@ pub(crate) fn note_names_cleaned(c: rtemis_r8::name::clean::Cleaning) {
 /// (`join_by_default`), the intervals of a missing endpoint
 /// (`join_endpoints_missing`), the sorts that memory refused
 /// (`join_sort_memory`), the rules kept and
-/// left (`join_rules`), the column types changed (`join_types`), and the
+/// left (`join_rules`), the column types changed (`join_types`), the type `x_type` of
+/// `x` that a sensitive key of `y` makes the result leave (`type_changed`), and the
 /// share of the memory limit (`memory_share`). A message that the join gives
 /// replaces the note of its kind; `verbosity = 0` adds none.
-pub(crate) fn note_join(m: JoinMessages<'_>) {
+pub(crate) fn note_join(m: JoinMessages<'_>, function: &str, x_type: &str) {
     if MODE.with(Cell::get) == SILENT {
         return;
     }
@@ -568,6 +575,9 @@ pub(crate) fn note_join(m: JoinMessages<'_>) {
         n.sort_memory = m.sort_memory.cloned().or(n.sort_memory.take());
         n.rules = m.rules.cloned().map(RulesNote::Join).or(n.rules.take());
         n.types = m.types.cloned().map(TypesNote::Join).or(n.types.take());
+        n.remarked = TypeChanged::of_join(function, x_type, m.remarked)
+            .map(TypesNote::Changed)
+            .or(n.remarked.take());
         n.memory = m.memory.cloned().or(n.memory.take());
     });
 }

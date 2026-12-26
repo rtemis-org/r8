@@ -283,7 +283,9 @@ From <- function(source) {
 #' declare; a unit that the type does not declare; a description, an `of`, or a
 #' source name that it declares otherwise or not at all; and each rule that takes
 #' another ID or another description. A column without a unit takes the declared
-#' one, and a column of another unit is refused (`unit_differs`).
+#' one, and a column of another unit is refused (`unit_differs`). A sensitive
+#' column that `type` declares without `sensitive = TRUE` is refused
+#' (`sensitive_undeclared`), since the result would show its cells.
 #'
 #' The conversion reads the cells of the columns whose types do not follow from
 #' those of `x`, and of the columns that the rules to check read.

@@ -1189,6 +1189,14 @@ fn check<'a, A: Access<'a>>(
             .into());
         }
     }
+    // The values become names, which hold no mark and which every print shows.
+    if names_key.sensitive {
+        return Err(PivotRefusal::NamesSensitive {
+            name: names_key.name.clone(),
+            declared: (x_def.columns.iter()).any(|c| c.name.as_str() == names_key.name),
+        }
+        .into());
+    }
     let closed_levels: Option<Vec<String>> = match inner(&names_key.ty) {
         FieldType::Factor { levels, .. } => Some(levels.iter().map(|l| l.to_string()).collect()),
         _ => None,
@@ -1340,7 +1348,6 @@ fn check<'a, A: Access<'a>>(
         label: names.labels[j].clone(),
         why,
         names_from: call.names_from.to_string(),
-        sensitive: cols.keys[0].sensitive,
     };
     for (name, v, j) in &new_names {
         if !crate::name::is_column_name(name) {
@@ -1620,7 +1627,6 @@ fn check<'a, A: Access<'a>>(
             function: "R8::pivot".to_string(),
             changes,
             aggregates: matches!(values, Values::Aggregates(_)),
-            names_sensitive: cols.keys[0].sensitive,
             sensitive: has_sensitive,
         },
         by_default,

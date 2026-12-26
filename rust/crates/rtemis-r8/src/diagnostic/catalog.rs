@@ -675,6 +675,7 @@ pub static ENTRIES: &[Entry] = &[
     record("pivot_column_unknown", Argument, Severity::Error),
     record("pivot_column_repeated", Argument, Severity::Error),
     record("pivot_names_type", Argument, Severity::Error),
+    record("pivot_names_sensitive", Argument, Severity::Error),
     record("pivot_value_type", Argument, Severity::Error),
     record("pivot_fill", Argument, Severity::Error),
     record("pivot_column_unread", Value, Severity::Error),

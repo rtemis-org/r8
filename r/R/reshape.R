@@ -167,6 +167,10 @@ r8unpivot <- function(
 #' list of entries reads back. A new name that is not a column name, that a
 #' column of `by` holds, or that repeats is refused.
 #'
+#' A sensitive names column is refused (`pivot_names_sensitive`), since its
+#' values would show as the names of columns:
+#' `r8set(x, sensitive = c(arm = FALSE))` gives a table to pivot that shows them.
+#'
 #' @section Values:
 #' With `values_from`, the new column of a value column and a name holds, in
 #' the row of each group, the cell of the one row of the cell. A cell that two

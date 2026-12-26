@@ -14,6 +14,7 @@ use crate::access::ColumnFacts;
 use crate::memory::MemoryLimit;
 use crate::metadata::TableMetadata;
 use crate::peak::refusing;
+use crate::table::join::{AsOf, How, Join, Ordered, Relationship, SearchDirection};
 use crate::table::reshape::{Columns, RowOrder, Unpivot};
 
 /// The rows of the tables: the least bytes of a refused block, one byte a row,
@@ -143,4 +144,52 @@ fn an_unpivot_that_the_allocator_refuses_is_refused() {
 fn a_bind_that_the_allocator_refuses_is_refused() {
     let x = table();
     refused("bind", "bind()", || Table::bind(&[&x, &x], &settings()));
+}
+
+#[test]
+fn a_join_that_the_allocator_refuses_is_refused() {
+    let x = table();
+    let (y, _) = x.select(&["g", "s", "r", "i"], &settings()).unwrap();
+    for by in [&["s"][..], &["r"], &["s", "r"]] {
+        let one = Join::default()
+            .by(by)
+            .threads(1)
+            .memory_limit(MemoryLimit::Unlimited);
+        let many = (one.how(How::Full).suffix_y("_y")).relationship(Relationship::ManyToMany);
+        for call in [many, one.how(How::Semi)] {
+            refused(&format!("join {by:?} {:?}", call.how), "join()", || {
+                x.join(&y, &call, &settings())
+            });
+        }
+    }
+}
+
+#[test]
+fn an_as_of_join_that_the_allocator_refuses_is_refused() {
+    let x = table();
+    let (y, _) = x.select(&["g", "s", "r"], &settings()).unwrap();
+    let nearest = Ordered::AsOf(AsOf {
+        asof: "r",
+        asof_y: None,
+        search_direction: SearchDirection::Backward,
+        allow_exact_matches: false,
+        max_distance: None,
+    });
+    for by in [&["g"][..], &["s"], &["g", "s"]] {
+        let call = Join::default()
+            .by(by)
+            .suffix_y("_y")
+            .threads(1)
+            .ordered(nearest)
+            .memory_limit(MemoryLimit::Unlimited);
+        // A sort of `y` that finds no memory runs in place, so a call that is given
+        // fewer blocks may give a result.
+        let join = || x.join(&y, &call, &settings());
+        for given in 0..60 {
+            if let Err(e) = refusing(N, given, join) {
+                assert!(e.is_out_of_memory(), "{by:?}, {given}: {e}");
+            }
+        }
+        assert!(join().is_ok());
+    }
 }
