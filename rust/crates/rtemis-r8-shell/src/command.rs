@@ -104,8 +104,10 @@ fn unknown(text: &str) -> String {
     let near = command(name).or_else(|| nearest(name, COMMANDS));
     let suggestion = match near {
         Some(":quit") => leaving(false).text(SYNTAX),
-        // The name of the file stands after both.
-        Some(near @ (":run" | ":save")) => format!("write `{}`", text.replacen(name, near, 1)),
+        // The topic or the name of the file stands after these.
+        Some(near @ (":help" | ":run" | ":save")) => {
+            format!("write `{}`", text.replacen(name, near, 1))
+        }
         Some(near) => format!("write `{near}`"),
         None => format!(
             "write {}",
@@ -183,7 +185,7 @@ mod tests {
             (":exit", "leave r8 with `:quit`, or Ctrl-D"),
             (":ls", "write `:values`"),
             (":?", "write `:help`"),
-            (":hlep filter", "write `:help`"),
+            (":hlep filter", "write `:help filter`"),
             (":source clean.r8", "write `:run clean.r8`"),
             (
                 ":values a",
