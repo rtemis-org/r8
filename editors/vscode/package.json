@@ -265,14 +265,9 @@
       ],
       "secondarySidebar": [
         {
-          "id": "r8-charts",
-          "title": "Charts",
-          "icon": "$(graph)"
-        },
-        {
-          "id": "r8-help",
-          "title": "Help",
-          "icon": "$(question)"
+          "id": "r8-panes",
+          "title": "r8",
+          "icon": "icons/r8-dark.svg"
         }
       ]
     },
@@ -287,20 +282,20 @@
           "name": "Functions"
         }
       ],
-      "r8-charts": [
-        {
-          "id": "r8.charts",
-          "name": "Charts",
-          "type": "webview",
-          "when": "r8.hasChartView"
-        }
-      ],
-      "r8-help": [
+      "r8-panes": [
         {
           "id": "r8.help",
           "name": "Help",
           "type": "webview",
-          "when": "r8.hasHelpView"
+          "visibility": "visible",
+          "when": "r8.hasPanes || activeAuxiliary == 'workbench.view.extension.r8-panes'"
+        },
+        {
+          "id": "r8.charts",
+          "name": "Charts",
+          "type": "webview",
+          "visibility": "visible",
+          "when": "r8.hasPanes || activeAuxiliary == 'workbench.view.extension.r8-panes'"
         }
       ]
     },

@@ -67,7 +67,7 @@ class HelpPage extends SidePage {
   #place: Place = "sideBar";
 
   constructor() {
-    super({ view: "r8.help", container: "r8-help", title: "Help", context: "r8.hasHelpView" });
+    super({ view: "r8.help", title: "Help" });
   }
 
   /** Shows `help`, and leaves the cursor where it is. */

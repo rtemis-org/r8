@@ -36,7 +36,7 @@ class Pane extends SidePage {
   #saved: ((answer: FromPage | undefined) => void) | undefined;
 
   constructor(folder: vscode.Uri) {
-    super({ view: VIEW, container: "r8-charts", title: "Charts", context: "r8.hasChartView" });
+    super({ view: VIEW, title: "Charts" });
     this.#folder = folder;
   }
 
@@ -129,6 +129,7 @@ html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
 body { display: flex; flex-direction: column; background: var(--vscode-${place}-background); }
 #title { padding: 4px 12px; color: var(--vscode-descriptionForeground); font: 12px var(--vscode-editor-font-family); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #text { padding: 8px 12px; overflow-wrap: anywhere; }
+.empty { color: var(--vscode-descriptionForeground); }
 #chart { flex: 1; min-height: 0; }
 [hidden] { display: none; }
 </style>

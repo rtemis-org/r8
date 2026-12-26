@@ -268,7 +268,7 @@ body { display: flex; flex-direction: column; background: var(--vscode-editor-ba
 #refusal { padding: 8px 12px; overflow: auto; white-space: pre-wrap; }
 body:not(.refused) > #refusal, .refused > :not(#refusal), .empty > #band { display: none; }
 #why { margin-bottom: 12px; }
-#write, #open-text { padding: 2px 10px; font: inherit; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 1px solid var(--vscode-button-border, transparent); }
+#write, #open-text { padding: 2px 10px; font: inherit; white-space: nowrap; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 1px solid var(--vscode-button-border, transparent); }
 #write:enabled, #open-text { cursor: pointer; }
 #write:enabled:hover, #open-text:hover { background: var(--vscode-button-secondaryHoverBackground); }
 #write:disabled { opacity: 0.5; }

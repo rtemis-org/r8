@@ -860,7 +860,8 @@ fn tab_leaves_one_closing_quote() {
 }
 
 /// The bracket at the cursor and its other half are bold and underlined, a move of the
-/// cursor alone moves the marks, and the system's shell has none.
+/// cursor alone moves the marks, and the system's shell has none. A line that Enter or
+/// Ctrl-C ends stands above the next prompt without them.
 #[test]
 fn the_bracket_at_the_cursor_and_its_other_half_are_marked() {
     /// The drawing after the key `key`, where `<` and `>` stand around each mark.
@@ -881,7 +882,10 @@ fn the_bracket_at_the_cursor_and_its_other_half_are_marked() {
     assert_eq!(marked(&mut screen, left), "r8> f(<[>1, 2<]>)");
     assert_eq!(marked(&mut screen, left), "r8> f(<[>1, 2<]>)");
     assert_eq!(marked(&mut screen, left), "r8> f([1, 2])");
-    screen.enters("\u{3}", "");
+    assert_eq!(marked(&mut screen, "\u{3}"), "r8> f([1, 2])");
+    screen.type_text("(1 + 2");
+    assert_eq!(marked(&mut screen, ")"), "r8> <(>1 + 2<)>");
+    assert_eq!(marked(&mut screen, "\r"), "r8> (1 + 2)");
     screen.press(";");
     screen.wait_for("shell> ");
     screen.wait_for("\u{1b}[?25h");

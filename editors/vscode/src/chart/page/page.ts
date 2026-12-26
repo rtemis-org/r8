@@ -7,7 +7,7 @@ import { editorLook, unknownText } from "./look.ts";
 
 declare function acquireVsCodeApi(): { postMessage(message: FromPage): void };
 
-const EMPTY = "No chart is shown yet. A statement that draws a chart shows it here.";
+const EMPTY = "A chart of draw_scatter(), draw_histogram(), or draw_bar() shows here.";
 
 const editor = acquireVsCodeApi();
 const element = (id: string) => document.getElementById(id) as HTMLElement;
@@ -22,6 +22,7 @@ const size = () => ({ width: surface.clientWidth, height: surface.clientHeight }
 /** Shows `message` in the chart's place, or the chart where there is none. */
 function say(message: string): void {
   text.textContent = message;
+  text.className = message === EMPTY ? "empty" : "";
   text.hidden = message === "";
   surface.hidden = message !== "";
 }
