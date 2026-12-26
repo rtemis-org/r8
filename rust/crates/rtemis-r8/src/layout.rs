@@ -8,6 +8,9 @@
 
 pub mod declaration;
 pub mod declaration_line;
+// The lines are complete, and their tests alone read them.
+#[cfg_attr(not(test), expect(dead_code))]
+pub(crate) mod distribution;
 mod structure;
 
 use std::borrow::Cow;
