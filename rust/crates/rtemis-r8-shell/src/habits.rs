@@ -2,6 +2,7 @@
 //! suggestion of a refusal alone. Each of these names stays refused, since r8
 //! has one name for each function.
 
+use rtemis_r8::chart::ChartKind;
 use rtemis_r8::ir::{Operator, ParamDef};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::fault::{code, phrase_of};
@@ -69,11 +70,15 @@ const TYPES: Habit = Habit::Function {
     example: "inspect(labs)",
 };
 const DISTRIBUTION: Habit = function("distribution", "distribution(labs, \"crp\")");
+const SCATTER: Habit = function(
+    ChartKind::Scatter.function(),
+    "labs |> draw_scatter(age, crp)",
+);
 const TYPE_OF: Habit = function("type_of", "type_of(labs)");
 /// Names of functions of R, dplyr, data.table, pandas, and polars that have a
 /// counterpart in r8, in code-point order. A name near a function of r8, such as
 /// `summarise`, or with a word of one, such as `read_csv`, needs no row.
-const HABITS: [(&str, Habit); 48] = [
+const HABITS: [(&str, Habit); 51] = [
     ("View", Habit::View),
     ("agg", SUMMARIZE),
     ("aggregate", SUMMARIZE),
@@ -90,6 +95,7 @@ const HABITS: [(&str, Habit); 48] = [
     ("fread", READ),
     ("full_join", join("how = \"full\"")),
     ("fwrite", WRITE),
+    ("geom_point", SCATTER),
     ("group_by", Habit::Groups),
     ("groupby", Habit::Groups),
     ("hist", DISTRIBUTION),
@@ -104,11 +110,13 @@ const HABITS: [(&str, Habit); 48] = [
     ("mutate", SET),
     ("order", SORT),
     ("order_by", SORT),
+    ("plot", SCATTER),
     ("q", Habit::Quit),
     ("query", FILTER),
     ("quit", Habit::Quit),
     ("require", Habit::Loading),
     ("right_join", join("how = \"right\"")),
+    ("scatterplot", SCATTER),
     ("semi_join", join("how = \"semi\"")),
     ("sort_values", SORT),
     ("stem", DISTRIBUTION),

@@ -9,7 +9,7 @@ use rtemis_r8::rules::{ExprPlace, from_parsed};
 use rtemis_r8_lang::{Call, StatementKind, Value as Written, ValueKind, parse};
 use rtemis_r8_parser::ParsedExprKind;
 
-use crate::call::{FUNCTIONS, Takes, is_required};
+use crate::call::{FUNCTIONS, Takes, first_position, is_required};
 use crate::select::each_of;
 use crate::session::{SYNTAX, Session};
 use crate::value::Value;
@@ -96,6 +96,8 @@ impl Session {
             }
             (Takes::Strings { .. }, kind) => matches!(kind, ValueKind::List(_)),
             (Takes::Condition, _) => true,
+            (Takes::Column { .. }, ValueKind::Expression(_)) => true,
+            (Takes::Column { many }, kind) => many && matches!(kind, ValueKind::List(_)),
             (Takes::Constant, ValueKind::Expression(e)) if p.name() == "file" => match e.kind() {
                 ParsedExprKind::Path(_) => self.is_path(v),
                 kind => matches!(
@@ -158,7 +160,8 @@ impl Session {
         let q = QualifiedName::parse(&format!("R8::{function}")).ok()?;
         let (params, positional, _) = self.declared(&q)?;
         let mut by_position = params[..positional.unwrap_or(params.len())].iter();
-        by_position.by_ref().take(usize::from(piped)).for_each(drop);
+        let first = first_position(params, piped);
+        by_position.by_ref().take(first).for_each(drop);
         let (mut given, mut has_other) = (Vec::new(), false);
         for a in c.arguments() {
             let p = match a.name() {

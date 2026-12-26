@@ -1,5 +1,6 @@
 //! The values that a session holds.
 
+use rtemis_r8::chart::Chart;
 use rtemis_r8::diagnostic::{Object, Received};
 use rtemis_r8::ir::build::constant_type;
 use rtemis_r8::ir::notation::{held_notation, list_notation};
@@ -38,6 +39,8 @@ pub enum Value {
     /// The distributions of columns, as `distribution()` gives them, and the name that
     /// its call gives the table. A host lays them out in its width.
     Distributions(Box<Distributions>, String),
+    /// A chart, which a host draws or shows as its one line.
+    Chart(Chart),
     /// A value that only a run gives, such as the table of a file, in a session that
     /// follows a text ([`Session::follow()`]). No session that runs one holds it.
     Unknown,
@@ -54,6 +57,7 @@ impl Value {
                 encode_plain(&self.layout(80))
             }
             Value::Type(t) => t.clone(),
+            Value::Chart(c) => c.to_string(),
             Value::Unknown => String::new(),
         }
     }
@@ -132,13 +136,14 @@ impl Value {
         [of, more].join(", ")
     }
 
-    /// What a message calls the answer of `type_of()`, `inspect()`, or `distribution()`, which no
-    /// function of tables and no calculation takes; `None` for every other value.
+    /// What a message calls a chart and the answer of `type_of()`, `inspect()`, or
+    /// `distribution()`, which no function of tables and no calculation takes; `None` for every other value.
     pub(crate) fn printed_kind(&self) -> Option<&'static str> {
         match self {
             Value::Type(_) => Some("a type"),
             Value::Structure(..) => Some("a structure"),
             Value::Distributions(..) => Some("a distribution"),
+            Value::Chart(_) => Some("a chart"),
             _ => None,
         }
     }
@@ -153,7 +158,7 @@ impl Value {
                 text: Some(format!("a table of {}", extent(t).replace(", ", " and "))),
                 ..Received::of(Object::Other)
             }),
-            Value::Type(_) | Value::Structure(..) | Value::Distributions(..) => {
+            Value::Type(_) | Value::Structure(..) | Value::Distributions(..) | Value::Chart(_) => {
                 SessionValue::Other(Received {
                     text: self.printed_kind().map(str::to_string),
                     ..Received::of(Object::Other)
@@ -202,6 +207,7 @@ pub(crate) fn type_of(x: &Value) -> String {
         Value::Type(_) => "type".to_string(),
         Value::Structure(..) => "structure".to_string(),
         Value::Distributions(..) => crate::call::DISTRIBUTION.to_string(),
+        Value::Chart(_) => "chart".to_string(),
         Value::Unknown => String::new(),
         Value::Constant(Logic::Null) => "missing".to_string(),
         Value::Constant(l) => match l {

@@ -8,12 +8,13 @@
 use std::sync::{Arc, LazyLock};
 
 use rtemis_r8::Error;
+use rtemis_r8::chart::{ChartKind, FIT_OPTIONS};
 use rtemis_r8::diagnostic::call::CallExpr;
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, record};
 use rtemis_r8::diagnostic::relations::{Relation, Unmatched, unmatched_received};
 use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
 use rtemis_r8::ir::build::integer;
-use rtemis_r8::ir::{FieldType, Literal, LiteralRef, Logic, Operator, Param, ParamDef};
+use rtemis_r8::ir::{Double, FieldType, Literal, LiteralRef, Logic, Operator, Param, ParamDef};
 use rtemis_r8::name::{QualifiedName, is_identifier, is_one_edit, nearest, sharing_word};
 use rtemis_r8::name_index::Found;
 use rtemis_r8::registry::Registry;
@@ -64,7 +65,7 @@ fn near_column(error: &Diagnostic, a: &Arguments, at: SourceSpan, text: &str) ->
     let written = &text[at.start as usize..at.end as usize];
     let is_string = written.starts_with('"');
     let name = written.trim_matches(['"', '`']);
-    let near = ["x", "y"].iter().find_map(|table| {
+    let near = ["x", "y", "data"].iter().find_map(|table| {
         let Some(Given::Value(Value::Table(t))) = a.get(table) else {
             return None;
         };
@@ -93,6 +94,26 @@ fn distribution(a: &Arguments, text: &str) -> tables::Made {
     Ok((value, Default::default()))
 }
 
+/// The chart of the kind `kind` that the arguments `a` state.
+fn chart(kind: ChartKind, a: &Arguments) -> tables::Made {
+    let options = a.given.iter().filter_map(|(name, given, _)| match given {
+        Given::Literal(l) => Some((&**name, l.clone())),
+        _ => None,
+    });
+    let (made, notes) = a.table(DATA).draw(kind, &options.collect::<Vec<_>>())?;
+    Ok((Value::Chart(made), notes))
+}
+
+/// The parameter that takes the table of a chart, by `|>` or by its name.
+pub(crate) const DATA: &str = "data";
+
+/// The place among `params` of the parameter that takes the first argument without a name:
+/// the second where `|>` gives the first, and after the table of a chart, which no argument
+/// without a name gives.
+pub(crate) fn first_position(params: &[ParamDef], is_piped: bool) -> usize {
+    usize::from(is_piped || params.first().is_some_and(|p| p.name() == DATA))
+}
+
 /// Whether the call `c` of `text` selects columns by their types, as
 /// `each(base_type = "double")` does.
 fn selects_by_type(c: &Call, text: &str) -> bool {
@@ -104,8 +125,9 @@ fn selects_by_type(c: &Call, text: &str) -> bool {
 pub(crate) const DISTRIBUTION: &str = "distribution";
 
 /// r8's functions that the shell has, in code-point order.
-pub(crate) const FUNCTIONS: [&str; 15] = [
+pub(crate) const FUNCTIONS: [&str; 16] = [
     DISTRIBUTION,
+    ChartKind::Scatter.function(),
     "drop",
     "filter",
     "inspect",
@@ -313,6 +335,10 @@ pub(crate) enum Takes {
     Strings {
         columns: bool,
     },
+    /// The name of a column, or a list of them where `many`: each bare, or as a string.
+    Column {
+        many: bool,
+    },
     Constant,
     /// An argument that the shell does not read.
     Unread,
@@ -321,18 +347,22 @@ pub(crate) enum Takes {
 impl Takes {
     pub(crate) fn of(p: &ParamDef) -> Takes {
         let columns = matches!(p, ParamDef::Full(p) if p.columns_of.is_some());
+        let of_chart = matches!(p, ParamDef::Full(p) if p.columns_of.as_deref() == Some(DATA));
         match (p.ty(), p.name()) {
+            (ty, _) if of_chart => Takes::Column {
+                many: matches!(ty, Some(FieldType::Vec { .. })),
+            },
             // `dyn(Table)`, or the trait of every tabular value.
             (Some(FieldType::Dyn { .. }), _) => Takes::Table,
             (Some(FieldType::Vec { .. }), _) => Takes::Strings { columns },
             (Some(_), _) => Takes::Constant,
             (None, "x") if matches!(p, ParamDef::Full(p) if !p.dispatch) => Takes::Value,
             // The first parameter of a generic has the type of its dispatch.
-            (None, "x") => Takes::Table,
+            (None, "x" | DATA) => Takes::Table,
             (None, "rule") => Takes::Condition,
             (None, "values" | "aggregates") => Takes::Entries,
             (None, "columns") => Takes::Strings { columns: true },
-            (None, "descriptor") => Takes::Constant,
+            (None, "descriptor" | "xlim" | "ylim") => Takes::Constant,
             (None, "na_strings_in") => Takes::Texts,
             (None, "unit" | "description" | "of") => Takes::Facts,
             (None, "sensitive") => Takes::Marks,
@@ -345,6 +375,21 @@ impl Takes {
     pub(crate) fn form(&self, name: &str) -> Option<(&'static str, &'static str)> {
         let calculations = "names and calculations in braces";
         Some(match (self, name) {
+            (Takes::Table, DATA) => (
+                "a table, which `|>` can give",
+                "labs |> draw_scatter(age, crp)",
+            ),
+            (Takes::Column { many: false }, _) => {
+                ("a name of a column", "labs |> draw_scatter(age, crp)")
+            }
+            (Takes::Column { many: true }, _) => (
+                "a name of a column or a list of names",
+                "labs |> draw_scatter(age, crp)",
+            ),
+            (Takes::Constant, "xlim" | "ylim") => (
+                "a list of two numbers, or of two dates in double quotes",
+                "xlim = [0, 100]",
+            ),
             (Takes::Table, _) => ("a table, which `|>` can give", "labs |> filter(crp > 10)"),
             (Takes::Value, _) => ("a value, such as a table or a list", "type_of(labs)"),
             (Takes::Condition, _) => ("a condition on the columns", "filter(crp > 10)"),
@@ -423,6 +468,10 @@ impl Session {
         &self,
         q: &QualifiedName,
     ) -> Option<(&[ParamDef], Option<usize>, Option<&str>)> {
+        let drawn = ChartKind::of_function(q.name.as_str());
+        if let Some(kind) = drawn.filter(|_| q.namespace.as_str() == "R8") {
+            return Some((kind.parameters(), Some(kind.positional()), None));
+        }
         match (q.namespace.as_str(), q.name.as_str()) {
             ("R8", "type_of") => return Some((&OF_ANY_VALUE[..1], None, None)),
             ("R8", "inspect") => return Some((&*OF_ANY_VALUE, Some(1), None)),
@@ -508,9 +557,10 @@ impl Session {
         let at = c.name().span();
         let made = match c.name().name() {
             DISTRIBUTION => Some(distribution(&arguments, run.text)),
-            name => match &mut run.positions {
-                Some(found) => tables::positions(name, &arguments, found),
-                None => tables::run(name, &arguments),
+            name => match (ChartKind::of_function(name), &mut run.positions) {
+                (Some(kind), _) => Some(chart(kind, &arguments)),
+                (None, Some(found)) => tables::positions(name, &arguments, found),
+                (None, None) => tables::run(name, &arguments),
             },
         };
         let Some(made) = made else {
@@ -865,6 +915,18 @@ impl Session {
         let qualified = QualifiedName::parse(&format!("R8::{function}")).expect("a name");
         let (params, positional, method) = self.declared(&qualified).expect("a declaration");
         let is_piped = piped.is_some();
+        if ChartKind::of_function(function).is_some() {
+            let named = |name: &str| {
+                let mut names = c.arguments().iter().filter_map(|a| a.name());
+                names.find(|n| n.name() == name)
+            };
+            if let Some(n) = FIT_OPTIONS.iter().find_map(|name| named(name)) {
+                return Err(refuse::no_fitted_line(n.name(), n.span(), function));
+            }
+            if !is_piped && named(DATA).is_none() {
+                return Err(self.without_table(c, function, run.text));
+            }
+        }
         let columns = self.columns_of(c, piped.as_ref().map(|(v, _)| v));
         let mut given = matched(c, piped, params, positional, &qualified, run.text).map_err(
             |mut refused| {
@@ -947,6 +1009,76 @@ impl Session {
             given: read,
             at: c.span(),
         })
+    }
+
+    /// The refusal of the call `c` of `function`, which draws a chart, without a table: it
+    /// suggests the call with the table before `|>` where its first argument is one.
+    fn without_table(&self, c: &Call, function: &str, text: &str) -> Refusal {
+        let first = c.arguments().first().filter(|a| a.name().is_none());
+        let table = first.map(|a| a.value()).filter(|v| match v.kind() {
+            ValueKind::Expression(e) => matches!(e.kind(), ParsedExprKind::Path(names)
+                if names.len() == 1 && matches!(self.get(&names[0].0), Some(Value::Table(_)))),
+            v => matches!(v, ValueKind::Call(_) | ValueKind::Pipeline { .. }),
+        });
+        let call = table.map(|v| {
+            let of = |at: SourceSpan| &text[at.start as usize..at.end as usize];
+            format!("{} |> {}", of(v.span()), without(text, c.span(), v.span()))
+        });
+        refuse::chart_without_table(function, c.name().span(), call)
+    }
+
+    /// The names of columns that `v` gives for the parameter `name` of a chart: one, bare
+    /// or as a string, or a list of them where `many`.
+    fn column_names(
+        &self,
+        name: &str,
+        v: &Written,
+        at: SourceSpan,
+        many: bool,
+        run: &mut Run<'_>,
+    ) -> Result<Value, Refusal> {
+        let text = |s: &str| Logic::String(s.into());
+        let bare = |v: &Written| match v.kind() {
+            ValueKind::Expression(e) => match e.kind() {
+                ParsedExprKind::Path(names) if names.len() == 1 => Some(text(&names[0].0)),
+                _ => None,
+            },
+            _ => None,
+        };
+        let form = || {
+            let (expected, example) = Takes::Column { many }.form(name).expect("a form");
+            refuse::argument(name, at, expected, example)
+        };
+        let given = match v.kind() {
+            _ if bare(v).is_some() => bare(v).expect("a name"),
+            ValueKind::List(_) if many => {
+                let names = names_of(v).ok_or_else(form)?;
+                Logic::Array(names.iter().map(|(n, _)| text(n)).collect())
+            }
+            // A dotted name without its backticks, or a calculation.
+            ValueKind::Expression(e)
+                if matches!(
+                    e.kind(),
+                    ParsedExprKind::Path(_) | ParsedExprKind::Call { .. }
+                ) =>
+            {
+                return Err(form());
+            }
+            ValueKind::Call(c) if c.expression().is_some() => return Err(form()),
+            _ => match self.value(v, run)? {
+                Value::Constant(l) => l,
+                _ => return Err(form()),
+            },
+        };
+        let is_name = |l: &Logic| matches!(l, Logic::String(_));
+        Ok(Value::Constant(match given {
+            one @ Logic::String(_) if many => Logic::Array([one].into()),
+            Logic::Array(items) if many && !items.is_empty() && items.iter().all(is_name) => {
+                Logic::Array(items)
+            }
+            one @ Logic::String(_) => one,
+            _ => return Err(form()),
+        }))
     }
 
     /// The argument `source` at `at` as the parameter `p` takes it; `before`
@@ -1133,6 +1265,9 @@ impl Session {
                     }
                 }
             }
+            (Takes::Column { many }, Source::Written(v)) => {
+                self.column_names(name, v, at, *many, run)?
+            }
             (Takes::Strings { columns }, Source::Written(v)) => {
                 // `select()` and `drop()`, whose declaration leaves the type open.
                 let items = with_each(v).filter(|_| p.ty().is_none());
@@ -1153,7 +1288,7 @@ impl Session {
         let Value::Constant(l) = &value else {
             return Err(refuse::argument(name, at, "a constant", "10"));
         };
-        let l = literal(l).expect("a constant");
+        let mut l = literal(l).expect("a constant");
         let Some(ty) = p.ty() else {
             // The one constant whose declaration states no type.
             let is_choice = matches!(l, Literal::Logical(_) | Literal::Character(_));
@@ -1165,6 +1300,10 @@ impl Session {
         let declarations = &*self.declarations;
         let mut cache = RuleCache::default();
         let options = Options::default();
+        // A number written without a point is a double where the parameter takes one.
+        if takes_doubles(ty) {
+            to_doubles(&mut l);
+        }
         let checked = check_argument_access(
             LiteralRef::new(&l),
             name,
@@ -1324,7 +1463,7 @@ fn written(
     let position = match input {
         Some(at) if position == 0 => return Some(of(at)).filter(|t| is_identifier(t)),
         Some(_) => position - 1,
-        None => position,
+        None => position.checked_sub(first_position(params, false))?,
     };
     let mut unnamed = c.arguments().iter().filter(|a| a.name().is_none());
     unnamed.nth(position).map(|a| of(a.value().span()))
@@ -1334,6 +1473,25 @@ fn written(
 pub(crate) fn is_required(p: &ParamDef) -> bool {
     !matches!(p, ParamDef::Full(d)
         if d.default.is_some() || d.decided_default || d.host_default.is_some())
+}
+
+/// Whether the type `ty` of a parameter is that of a double or of several.
+fn takes_doubles(ty: &FieldType) -> bool {
+    match ty {
+        FieldType::Double(_) => true,
+        FieldType::Option { inner } => takes_doubles(inner),
+        FieldType::Vec { element, .. } => takes_doubles(element),
+        _ => false,
+    }
+}
+
+/// Writes each integer of `l`, a constant or a list of them, as the double of its value.
+fn to_doubles(l: &mut Literal) {
+    match l {
+        Literal::Integer(i) => *l = Literal::Double(Double::value(f64::from(*i))),
+        Literal::List(items) => items.iter_mut().for_each(to_doubles),
+        _ => {}
+    }
 }
 
 /// The table of the first argument among `before`.
@@ -1616,10 +1774,9 @@ fn matched<'a>(
     let mut unmatched: Vec<(Unmatched, SourceSpan)> = Vec::new();
     // No parameter that an argument takes by name alone takes a calculation.
     let mut calculates = false;
-    let mut next = 0;
+    let mut next = first_position(params, piped.is_some());
     if let Some((value, at)) = piped {
         given[0] = Some((Source::Piped(value), at));
-        next = 1;
     }
     for a in c.arguments() {
         let v = a.value();

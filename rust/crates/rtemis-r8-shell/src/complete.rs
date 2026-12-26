@@ -15,7 +15,7 @@ use rtemis_r8_lang::{SourceSpan, StatementKind, parse};
 use rtemis_r8_parser::{Form, Mode, Operator, Token, Tokens, is_na_rm_allowed, r8_spelling};
 
 use crate::Transcript;
-use crate::call::{FUNCTIONS, Takes};
+use crate::call::{DATA, FUNCTIONS, Takes, first_position};
 use crate::session::{Run, SYNTAX, Session};
 use crate::value::{Table, Value};
 use crate::{editing, files, help};
@@ -113,7 +113,7 @@ impl OpenCall {
             return params.iter().find(|p| p.name() == n);
         }
         let unnamed = self.before.iter().filter(|(n, _)| n.is_none()).count();
-        let place = usize::from(self.piped.is_some()) + unnamed;
+        let place = first_position(params, self.piped.is_some()) + unnamed;
         let p = params
             .get(place)
             .filter(|_| positional.is_none_or(|n| place < n))?;
@@ -132,7 +132,10 @@ impl OpenCall {
         match (&self.piped, place) {
             (Some(piped), 0) => Some(piped),
             (Some(_), place) => unnamed.nth(place - 1).map(|(_, t)| &**t),
-            (None, place) => unnamed.nth(place).map(|(_, t)| &**t),
+            (None, place) => {
+                let place = place.checked_sub(first_position(params, false))?;
+                unnamed.nth(place).map(|(_, t)| &**t)
+            }
         }
     }
 }
@@ -389,6 +392,18 @@ impl Session {
                     None if !begins => Vec::new(),
                     _ => found,
                 }
+            }
+            (Takes::Column { many }, None | Some(Within::List))
+                if (begins || inside.is_some()) && (many || inside.is_none()) =>
+            {
+                let mut found = columns(DATA);
+                for (name, _) in &mut found {
+                    *name = match in_string {
+                        true => SYNTAX.string(name),
+                        false => bare(name),
+                    };
+                }
+                found
             }
             (Takes::Constant, None) if begins && p.name() == "file" => {
                 self.files(&call.function, typed.trim_start_matches('"'))
@@ -742,8 +757,8 @@ mod tests {
         assert_eq!(at("la‸"), ["labs"]);
         assert_eq!(at("x = r‸"), ["read(", "read_table(", "rename("]);
         assert_eq!(at("labs |> s‸"), ["select(", "set(", "sort(", "summarize("]);
-        assert_eq!(at("labs |>\n  dr‸"), ["drop("]);
-        assert_eq!(at("labs |> ‸").len(), 13);
+        assert_eq!(at("labs |>\n  dr‸"), ["draw_scatter(", "drop("]);
+        assert_eq!(at("labs |> ‸").len(), 14);
         assert_eq!(at("labs ‸"), [""; 0]);
         assert_eq!(at("labs |> filter(crp > 1‸"), [""; 0]);
         assert_eq!(at("labs # l‸"), [""; 0]);
@@ -999,6 +1014,8 @@ mod tests {
                 }
             }
             let is_piped = matches!(Takes::of(&params[0]), Takes::Table | Takes::Value);
+            // The first argument by position, which is not the table of a chart.
+            let first = first_position(params, false);
             let written = |p: &str| match p {
                 "x" | "y" => "labs",
                 _ => "1",
@@ -1010,7 +1027,9 @@ mod tests {
                 let named: String = names[..given].iter().map(named).collect();
                 calls.push((format!("{function}({named}"), given));
             }
-            calls.push((format!("{function}({}, ", written(names[0])), 1));
+            if first == 0 {
+                calls.push((format!("{function}({}, ", written(names[0])), 1));
+            }
             if is_piped {
                 calls.push((format!("labs |> {function}("), 1));
             }

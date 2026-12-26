@@ -242,6 +242,47 @@ pub(crate) fn subset_of_table(at: SourceSpan, call: &str) -> Refusal {
     hinted(refusal, write(call))
 }
 
+/// The option `name` of a fitted line, which `function` does not draw.
+pub(crate) fn no_fitted_line(name: &str, at: SourceSpan, function: &str) -> Refusal {
+    let refusal = must(
+        ARGUMENT,
+        at,
+        Part::Name(name.to_string()),
+        "must be",
+        phrase([
+            Part::Words("left out, since "),
+            code(&format!("{function}()")),
+            Part::Words(" draws no fitted line yet"),
+        ]),
+    );
+    hinted(refusal, phrase([Part::Words("leave it out")]))
+}
+
+/// The call of `function`, which draws a chart, without a table; `call` is the same call
+/// with its table before `|>`, where the call gives one.
+pub(crate) fn chart_without_table(function: &str, at: SourceSpan, call: Option<String>) -> Refusal {
+    let refusal = must(
+        ARGUMENT,
+        at,
+        phrase([Part::Words("The table of "), code(&format!("{function}()"))]),
+        "must be",
+        phrase([
+            Part::Words("given before "),
+            code("|>"),
+            Part::Words(", or by its name "),
+            code("data"),
+        ]),
+    );
+    let example = format!("labs |> {function}(age, crp)");
+    hinted(
+        refusal,
+        match call {
+            Some(call) => write(&call),
+            None => write_as_in("write it as in ", &example),
+        },
+    )
+}
+
 /// The keys of a sort in `desc()` or after `-`, which r8 writes as the call `call`.
 pub(crate) fn descending(name: &str, at: SourceSpan, call: &str) -> Refusal {
     let refusal = must(

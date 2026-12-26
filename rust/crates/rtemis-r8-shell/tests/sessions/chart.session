@@ -1,0 +1,105 @@
+Charts of the columns of a table: what draws, what is left out, and what is refused.
+
+r8> labs = read_table("labs.csv")
+labs: 8 rows, 5 columns
+r8> labs |> draw_scatter(age, crp)
+The chart leaves out 2 of 8 points, whose value of `age` or `crp` is missing.
+scatter of crp by age, 6 points
+r8> crp_by_age = draw_scatter("age", "crp", group = site, data = labs, point_size = 8)
+The chart leaves out 2 of 8 points, whose value of `age` or `crp` is missing.
+crp_by_age: scatter of crp by age, 6 points
+r8> crp_by_age
+scatter of crp by age, 6 points
+r8> type_of(crp_by_age)
+chart
+r8> labs |> filter(crp > 5) |> draw_scatter(visit, [crp, age], title = "Visits", ylim = [0, 100])
+1 of 8 rows was left out because `crp` is missing in it.
+  Suggestion: keep it with the condition `crp > 5 || is_missing(crp)`;
+              leave it out without this message with the condition `crp > 5 && !is_missing(crp)`
+The chart leaves out 1 of 12 points, whose value of `age` is missing.
+scatter of crp and age by visit, 11 points
+r8> draw_scatter(labs, age, crp)
+The table of `draw_scatter()` must be given before `|>`, or by its name `data`. [argument_form]
+    draw_scatter(labs, age, crp)
+    ^^^^^^^^^^^^
+  Suggestion: write `labs |> draw_scatter(age, crp)`
+r8> labs |> draw_scatter(site, crp)
+`x` must be a column of numbers, dates, or date-times, not `site`, a character column. [chart_column_type]
+    labs |> draw_scatter(site, crp)
+                         ^^^^
+    Expected: a column of numbers, dates, or date-times
+    Received: `site`, a character column
+r8> labs |> draw_scatter(age, crpp)
+`crpp` is not a column of the table. [unknown_column]
+    labs |> draw_scatter(age, crpp)
+                              ^^^^
+    Expected: one of the columns `id`, `site`, `visit`, `crp`, or `age`
+    Received: the text "crpp", at element 1
+  Suggestion: use the column `crp`, whose name is nearest
+r8> labs |> draw_scatter(age)
+`y` is not given, and `draw_scatter()` takes no default for it. [call_argument_missing]
+    labs |> draw_scatter(age)
+            ^^^^^^^^^^^^
+    Expected: a name of a column or a list of names
+    Received: none
+  Suggestion: write it as in `labs |> draw_scatter(age, crp)`
+r8> labs |> draw_scatter(age, crp * 2)
+`y` must be a name of a column or a list of names. [argument_form]
+    labs |> draw_scatter(age, crp * 2)
+                              ^^^^^^^
+  Suggestion: write it as in `labs |> draw_scatter(age, crp)`
+r8> labs |> draw_scatter(age, crp, xlim = [60, 20])
+`xlim` must be a list of two numbers, the lower first, not [60, 20]. [chart_option]
+    labs |> draw_scatter(age, crp, xlim = [60, 20])
+                                          ^^^^^^^^
+    Expected: a list of two numbers, the lower first
+    Received: [60, 20]
+  Suggestion: write the limits as in `[0, 100]`
+r8> labs |> draw_scatter(age, crp, point_alpha = 3)
+`point_alpha` must be a number at most 1, not 3. [value_problems_argument]
+    labs |> draw_scatter(age, crp, point_alpha = 3)
+                                                 ^
+  `point_alpha` [above_max]
+    Expected: a number at most 1
+    Received: 3
+r8> labs |> draw_scatter(age, crp, group = site, color = age)
+`color` must be left out where `group` is given. [chart_arguments]
+    labs |> draw_scatter(age, crp, group = site, color = age)
+                                                         ^^^
+    Expected: left out where `group` is given
+    Received: given
+  Suggestion: leave out `color` or `group`, since both color the points
+r8> labs |> draw_scatter(age, crp, fit = "gam")
+`fit` must be left out, since `draw_scatter()` draws no fitted line yet. [argument_form]
+    labs |> draw_scatter(age, crp, fit = "gam")
+                                   ^^^
+  Suggestion: leave it out
+r8> hidden = labs |> set(sensitive = {crp: true})
+hidden: 8 rows, 5 columns
+r8> hidden |> draw_scatter(age, crp)
+`y` must be a column that is not sensitive, not `crp`, which the table marks as sensitive. [chart_column_sensitive]
+    hidden |> draw_scatter(age, crp)
+                                ^^^
+    Expected: a column that is not sensitive
+    Received: `crp`, which the table marks as sensitive
+  Suggestion: name another column, since a chart shows each value
+r8> crp_by_age |> filter(crp > 1)
+The value before `|>` must be a table, not a chart. [argument_form]
+    crp_by_age |> filter(crp > 1)
+    ^^^^^^^^^^
+  Suggestion: give a table, such as `labs`
+r8> labs |> plot(age, crp)
+The shell has no function `plot`. [function_unknown]
+    labs |> plot(age, crp)
+            ^^^^
+  Suggestion: write it as in `labs |> draw_scatter(age, crp)`
+r8> labs |> scatterplot(age, crp)
+The shell has no function `scatterplot`. [function_unknown]
+    labs |> scatterplot(age, crp)
+            ^^^^^^^^^^^
+  Suggestion: write it as in `labs |> draw_scatter(age, crp)`
+r8> labs |> geom_point(age, crp)
+The shell has no function `geom_point`. [function_unknown]
+    labs |> geom_point(age, crp)
+            ^^^^^^^^^^
+  Suggestion: write it as in `labs |> draw_scatter(age, crp)`

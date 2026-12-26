@@ -220,10 +220,11 @@ mod tests {
     fn a_question_without_help_is_corrected_in_its_own_form() {
         for (text, expected) in [
             ("?fitler", "write `?filter`"),
-            ("?plot", "write `?` for the functions that have one"),
+            ("?plot", "write `?draw_scatter`"),
+            ("?regress", "write `?` for the functions that have one"),
             (":help fitler", "write `:help filter`"),
             ("help(filter)", "Suggestion: ?filter"),
-            ("help(plot)", "Suggestion: ?"),
+            ("help(regress)", "Suggestion: ?"),
             (
                 ":qit",
                 "no command `:qit`.\n  Suggestion: leave r8 with `:quit`, or Ctrl-D",
