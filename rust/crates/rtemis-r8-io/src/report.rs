@@ -20,13 +20,15 @@ pub fn unread_message(kind: &Kind) -> &'static str {
     }
 }
 
-/// A problem of the check: its rule, the columns that it names, and its row.
+/// A problem of the check: its rule, which of a rule and a column it is of, and
+/// its row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CheckedProblem<'a> {
     /// The rule, a column's name for the check of its type.
     pub rule: &'a str,
-    /// The columns.
-    pub columns: &'a str,
+    /// Whether the problem is a rule's, not a column's
+    /// ([`rtemis_r8::report::is_of_rule`]).
+    pub of_rule: bool,
     /// The row; `None` for a problem of no row.
     pub row: Option<u64>,
 }
@@ -58,12 +60,12 @@ pub struct Merged {
 ///
 /// The check reads such a cell as missing. A column whose type admits missing
 /// cells passes there, so its rule gains the column's cells that do not read;
-/// another column counts them as failed already. A problem of a column's own
-/// rule in the row of such a cell is that of the missing cell, which the cell's
-/// problem replaces. The problems are in the order of the rules, then of the
-/// rows, at most `limit` for a rule. A column's rule is the first of its name,
-/// since the columns come before the rules, one of which may have the name of a
-/// column; the problems of the two are listed together.
+/// another column counts them as failed already. A problem of a column in the
+/// row of such a cell is that of the missing cell, which the cell's problem
+/// replaces; one of a rule stays, since the rule has its own answer there. The
+/// problems are in the order of the rules, then of the rows, at most `limit`
+/// for each. A rule may have the name of a column: the columns come before the
+/// rules, so the first of a name is the column's, and the last the rule's.
 pub fn merge_unread(
     rules: &[&str],
     problems: &[CheckedProblem<'_>],
@@ -71,35 +73,38 @@ pub fn merge_unread(
     cells: &[(&str, u64)],
     limit: usize,
 ) -> Merged {
-    let mut place: HashMap<&str, usize> = HashMap::new();
+    // The first and the last place of each name.
+    let mut place: HashMap<&str, (usize, usize)> = HashMap::new();
     for (i, r) in rules.iter().enumerate() {
-        place.entry(r).or_insert(i);
+        place.entry(r).or_insert((i, i)).1 = i;
     }
     let mut failed = vec![0; rules.len()];
     for u in unread.iter().filter(|u| u.optional) {
-        if let Some(&at) = place.get(u.column) {
+        if let Some(&(at, _)) = place.get(u.column) {
             failed[at] += u.cells;
         }
     }
     let listed: HashSet<(&str, u64)> = cells.iter().copied().collect();
     let of_missing = |p: &CheckedProblem<'_>| {
-        p.rule == p.columns && p.row.is_some_and(|row| listed.contains(&(p.rule, row)))
+        !p.of_rule && p.row.is_some_and(|row| listed.contains(&(p.rule, row)))
     };
     let last = rules.len();
+    let place_of = |name: &str, of_rule: bool| {
+        (place.get(name)).map_or(last, |&(column, rule)| if of_rule { rule } else { column })
+    };
     // The rule's place, the row, and the problem's place; a problem of no row
     // comes after those of its rule.
     let mut at: Vec<(usize, u64, usize)> = problems
         .iter()
         .enumerate()
         .filter(|(_, p)| !of_missing(p))
-        .map(|(i, p)| (p.rule, p.row.unwrap_or(u64::MAX), i))
+        .map(|(i, p)| (place_of(p.rule, p.of_rule), p.row.unwrap_or(u64::MAX), i))
         .chain(
             cells
                 .iter()
                 .enumerate()
-                .map(|(i, (column, row))| (*column, *row, problems.len() + i)),
+                .map(|(i, (column, row))| (place_of(column, false), *row, problems.len() + i)),
         )
-        .map(|(rule, row, i)| (place.get(rule).copied().unwrap_or(last), row, i))
         .collect();
     at.sort_unstable();
     let mut taken = vec![0; last + 1];
@@ -118,10 +123,10 @@ pub fn merge_unread(
 mod tests {
     use super::*;
 
-    fn problem<'a>(rule: &'a str, columns: &'a str, row: u64) -> CheckedProblem<'a> {
+    fn problem(rule: &str, of_rule: bool, row: u64) -> CheckedProblem<'_> {
         CheckedProblem {
             rule,
-            columns,
+            of_rule,
             row: Some(row),
         }
     }
@@ -137,9 +142,9 @@ mod tests {
     #[test]
     fn a_cell_that_does_not_read_replaces_its_missing_cell() {
         let problems = [
-            problem("a", "a", 2),
-            problem("a", "a", 3),
-            problem("order", "a, b", 2),
+            problem("a", false, 2),
+            problem("a", false, 3),
+            problem("order", true, 2),
         ];
         let merged = merge_unread(
             &["a", "b", "order"],
@@ -157,10 +162,10 @@ mod tests {
     #[test]
     fn each_rule_lists_its_first_rows() {
         let problems = [
-            problem("a", "a", 9),
+            problem("a", false, 9),
             CheckedProblem {
                 rule: "a",
-                columns: "a",
+                of_rule: false,
                 row: None,
             },
         ];
@@ -178,10 +183,26 @@ mod tests {
     /// that of a rule of its name.
     #[test]
     fn a_rule_named_as_a_column_gains_no_cell() {
-        let problems = [problem("a", "b", 2), problem("a", "b", 4)];
+        let problems = [problem("a", true, 2), problem("a", true, 4)];
         let of = [unread("a", 1, true)];
         let merged = merge_unread(&["a", "b", "a"], &problems, &of, &[("a", 3)], 10);
         assert_eq!(merged.failed, [1, 0, 0]);
-        assert_eq!(merged.problems, [0, 2, 1]);
+        assert_eq!(merged.problems, [2, 0, 1]);
+    }
+
+    /// A rule that has the name of a column has a limit of its own, and keeps
+    /// its problem in the row of a cell that does not read.
+    #[test]
+    fn a_rule_named_as_a_column_keeps_its_problems() {
+        let problems = [
+            problem("a", false, 1),
+            problem("a", false, 2),
+            problem("a", true, 3),
+            problem("a", true, 4),
+        ];
+        let of = [unread("a", 1, true)];
+        let merged = |limit| merge_unread(&["a", "a"], &problems, &of, &[("a", 3)], limit);
+        assert_eq!(merged(10).problems, [0, 1, 4, 2, 3]);
+        assert_eq!(merged(1).problems, [0, 2]);
     }
 }

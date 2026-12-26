@@ -588,13 +588,12 @@ pub struct Listed {
     pub row: Option<u64>,
 }
 
-impl Listed {
-    /// Whether the problem is a rule's, not a column's: a problem of a column
-    /// names it, and one of a rule has a code of its own or, where the rule was
-    /// not read, names no column.
-    fn is_of_rule(&self) -> bool {
-        self.columns.is_empty() || matches!(self.code.as_str(), "rule_violation" | "rule_error")
-    }
+/// Whether a problem of the columns `columns` and the code `code`, as a report
+/// holds them ([`ProblemText`]), is a rule's, not a column's: a problem of a
+/// column names it, and one of a rule has a code of its own or, where the rule
+/// was not read, names no column.
+pub fn is_of_rule(columns: &str, code: &str) -> bool {
+    columns.is_empty() || matches!(code, "rule_violation" | "rule_error")
 }
 
 /// The problems of each line of `rules`, in the order of `problems`. A rule may
@@ -615,7 +614,7 @@ fn problems_of<'p>(rules: &[Count], problems: &'p [Listed]) -> Vec<Vec<&'p Liste
         let mut own = named.get(r.rule.as_str()).cloned().unwrap_or_default();
         if lines[r.rule.as_str()] > 1 {
             let is_rule = follows && !r.requirement.is_empty();
-            own.retain(|p| p.is_of_rule() == is_rule);
+            own.retain(|p| is_of_rule(&p.columns, &p.code) == is_rule);
         }
         own
     };
