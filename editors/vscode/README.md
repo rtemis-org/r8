@@ -1,6 +1,6 @@
 # r8 for VS Code
 
-Errors with their fixes, completion, help, colors, and the outline for r8's scripts, `.r8` files, and commands that run their statements in a terminal.
+Errors with their fixes, completion, help, colors, and the outline for r8's scripts, `.r8` files, commands that run their statements in a terminal, and a pane for their charts.
 
 The extension needs the program `r8` on the `PATH`, or its full path in the setting `r8.path`.
 
@@ -10,6 +10,9 @@ The extension needs the program `r8` on the `PATH`, or its full path in the sett
 | Run Cell | Shift+Enter | runs the cell at the cursor, or the whole script where it has no marks |
 | Run File | the play button | runs the saved file, by `r8 <file>` |
 | Start REPL | | opens r8's terminal, or shows the one that is open |
+| Show Charts | | opens the pane of charts |
+| Previous Chart, Next Chart | the arrows of the pane | shows the chart before or after the shown one |
+| Save Chart | the save button of the pane | writes the shown chart as an SVG or a PNG image |
 
 After a statement or a cell runs, the cursor goes to the next one. After the last one it goes to an empty line at the end of the script, which is added where there is none.
 
@@ -20,6 +23,8 @@ Statements run in a terminal named "r8", where their names stay for the statemen
 A script that reads a table, `labs = read_table("labs.csv")`, is checked against the file's columns: `labs |> filter(crpp > 1)` is an error with a fix where the column is `crp`. r8 reads the names of the columns and their types, from the first 64 KB of a CSV or TSV file, and shows no value of a cell. A file whose content is only online, or that is on another computer (`\\server\labs.csv`), is not read. A network disk that is mounted as a folder is read like any other: where it does not answer, r8 gives up after 10 seconds, and the script is checked without the columns. The setting `r8.readColumns` turns this off.
 
 In a workspace without trust, r8 does not start, and its scripts have no colors.
+
+Charts appear in a pane at the right of the window, in the colors of the editor. An editor that keeps that place for itself, such as Cursor, shows them in a tab beside the script. The pane keeps the last 30 charts of the window, or fewer where their data exceed 200 MB. A saved chart has a white background.
 
 ## Build
 
@@ -54,3 +59,4 @@ c = $
 10. After `labs = read_table("labs.csv")`, `labs |> filter(` offers the file's columns with their types, and a column that the file does not have is underlined. A column added to the file is offered after the next edit. With `r8.readColumns` off, neither happens. `read_table("` offers the files of the folder.
 11. The explorer shows r8's mark beside `trial.r8`, in a light and in a dark theme, where the theme of file icons has none of its own for `.r8`.
 12. In a folder that is not trusted, no terminal opens and nothing is underlined.
+13. Show Charts opens the pane at the right, which says that no chart is shown yet.

@@ -1,7 +1,7 @@
 {
   "name": "r8",
   "displayName": "r8",
-  "description": "Errors, colors, and the outline of r8's scripts, and their statements run in a terminal",
+  "description": "Errors, colors, and the outline of r8's scripts, their statements run in a terminal, and their charts",
   "version": "0.0.0",
   "publisher": "rtemis-org",
   "license": "BSD-3-Clause",
@@ -13,7 +13,7 @@
   },
   "homepage": "https://www.rtemis.org",
   "engines": {
-    "vscode": "^1.91.0"
+    "vscode": "^1.106.0"
   },
   "categories": [
     "Programming Languages",
@@ -24,6 +24,8 @@
   "files": [
     "extension.cjs",
     "icons",
+    "chart.js",
+    "NOTICES.txt",
     "language-configuration.json",
     "LICENSE.md"
   ],
@@ -79,6 +81,32 @@
         "title": "Start REPL",
         "category": "r8",
         "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "r8.showCharts",
+        "title": "Show Charts",
+        "category": "r8"
+      },
+      {
+        "command": "r8.previousChart",
+        "title": "Previous Chart",
+        "category": "r8",
+        "icon": "$(arrow-left)",
+        "enablement": "r8.hasPrevious"
+      },
+      {
+        "command": "r8.nextChart",
+        "title": "Next Chart",
+        "category": "r8",
+        "icon": "$(arrow-right)",
+        "enablement": "r8.hasNext"
+      },
+      {
+        "command": "r8.saveChart",
+        "title": "Save Chart",
+        "category": "r8",
+        "icon": "$(save)",
+        "enablement": "r8.hasChart"
       }
     ],
     "keybindings": [
@@ -114,6 +142,59 @@
           "command": "r8.runFile",
           "when": "resourceLangId == r8 && isWorkspaceTrusted"
         }
+      ],
+      "view/title": [
+        {
+          "command": "r8.previousChart",
+          "when": "view == r8.charts",
+          "group": "navigation@1"
+        },
+        {
+          "command": "r8.nextChart",
+          "when": "view == r8.charts",
+          "group": "navigation@2"
+        },
+        {
+          "command": "r8.saveChart",
+          "when": "view == r8.charts",
+          "group": "navigation@3"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "r8.previousChart",
+          "when": "activeWebviewPanelId == r8.charts",
+          "group": "navigation@1"
+        },
+        {
+          "command": "r8.nextChart",
+          "when": "activeWebviewPanelId == r8.charts",
+          "group": "navigation@2"
+        },
+        {
+          "command": "r8.saveChart",
+          "when": "activeWebviewPanelId == r8.charts",
+          "group": "navigation@3"
+        }
+      ]
+    },
+    "viewsContainers": {
+      "secondarySidebar": [
+        {
+          "id": "r8-charts",
+          "title": "Charts",
+          "icon": "$(graph)"
+        }
+      ]
+    },
+    "views": {
+      "r8-charts": [
+        {
+          "id": "r8.charts",
+          "name": "Charts",
+          "type": "webview",
+          "when": "r8.hasChartView"
+        }
       ]
     },
     "configuration": {
@@ -139,15 +220,18 @@
     }
   },
   "scripts": {
-    "check": "tsc --noEmit",
-    "bundle": "esbuild src/extension.ts --bundle --platform=node --target=node20 --format=cjs --external:vscode"
+    "check": "tsc --noEmit && tsc --noEmit -p src/chart/page",
+    "bundle": "esbuild src/extension.ts --bundle --platform=node --target=node20 --format=cjs --external:vscode",
+    "bundle-page": "esbuild src/chart/page/page.ts --bundle --platform=browser --target=chrome140 --format=iife --legal-comments=none"
   },
   "dependencies": {
+    "@rtemis/draw": "0.12.0",
+    "echarts": "6.1.0",
     "vscode-languageclient": "12.0.0"
   },
   "devDependencies": {
     "@types/node": "20.19.0",
-    "@types/vscode": "1.91.0",
+    "@types/vscode": "1.106.0",
     "esbuild": "0.28.2",
     "typescript": "7.1.2"
   }

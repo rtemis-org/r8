@@ -11,5 +11,6 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "test"]
+  "include": ["src", "test", "notices.ts"],
+  "exclude": ["src/chart/page", "test/chart.test.ts"]
 }

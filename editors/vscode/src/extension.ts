@@ -7,6 +7,7 @@ import { accessSync, constants, statSync } from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { LanguageClient } from "vscode-languageclient/node";
+import { registerCharts } from "./chart/pane.ts";
 import { faultOfVersion, runnable, sent } from "./text.ts";
 
 const LANGUAGE = "r8";
@@ -38,6 +39,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       }
     }),
   );
+  registerCharts(context);
   await start();
 }
 

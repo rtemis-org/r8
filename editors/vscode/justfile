@@ -14,7 +14,7 @@ default:
 # Check the types and run the tests
 check:
     npm ci --ignore-scripts --no-audit --no-fund
-    npx --no-install tsc
+    npm run --silent check
     node --test test/*.test.ts
 
 # `vsce` is fetched for the packaging alone, at one version.
@@ -23,6 +23,8 @@ build: check
     rm -rf "{{out}}"
     mkdir -p "{{out}}/extension"
     npm run --silent bundle -- --minify --outfile="{{out}}/extension/extension.cjs" --log-level=warning
+    npm run --silent bundle-page -- --minify --outfile="{{out}}/extension/chart.js" --log-level=warning
+    node notices.ts > "{{out}}/extension/NOTICES.txt"
     cp README.md package.json language-configuration.json "{{out}}/extension/"
     cp -R icons "{{out}}/extension/icons"
     cp ../../LICENSE.md "{{out}}/extension/LICENSE.md"
