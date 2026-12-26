@@ -333,6 +333,19 @@ messages! {
     },
     suggests [format!("write a call such as `{}`", m.example)];
 
+    /// `bind()` is called with what is no list of tables.
+    TablesNotList = "tables_not_list" {
+        /// The class of what the call gives, or of an item of its list.
+        given: String,
+        /// `given` is the class of an item.
+        item: bool,
+    }
+    |m, _s| match m.item {
+        true => format!("`tables` must be a list of tables alone, not with an object of the class `{}`.", m.given),
+        false => format!("`tables` must be a list of tables, not an object of the class `{}`.", m.given),
+    },
+    suggests ["write the tables in brackets, such as `r8.bind([x, y])`".to_string()];
+
     /// `rename()` is called with a dictionary.
     RenamePairs = "rename_pairs" {
         /// The first name to change.

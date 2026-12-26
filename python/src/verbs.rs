@@ -15,7 +15,9 @@ use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use rtemis_r8::Error;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
-use rtemis_r8::diagnostic::messages::class_statement::{ColumnsNotDict, RenamePairs};
+use rtemis_r8::diagnostic::messages::class_statement::{
+    ColumnsNotDict, RenamePairs, TablesNotList,
+};
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, value_refusal};
 use rtemis_r8::ir::Logic;
 use rtemis_r8::memory::MemoryLimit;
@@ -25,7 +27,7 @@ use rtemis_r8::table::join::{
     AsOf, Bounds, How, Join, MustMatch, Ordered, Overlap, Relationship, SearchDirection,
 };
 use rtemis_r8::table::owned::{
-    Assignment, Notes, OwnedColumn, Settings, Table, TableError, Values,
+    Assignment, ConvertOptions, Notes, OwnedColumn, Settings, Table, TableError, Values,
 };
 use rtemis_r8::table::reshape::pivot::MAX_COLUMNS;
 use rtemis_r8::table::reshape::{Aggregate, Columns, Group, Pivot, RowOrder, Unpivot};
@@ -36,7 +38,7 @@ use crate::capture::{Refused, as_registered};
 use crate::declare::{expression_of, registry};
 use crate::files;
 use crate::operations::{cells, distance, texts};
-use crate::tables::{TableValue, cells_of, not_found, table_instance};
+use crate::tables::{TableValue, cells_of, not_found, table_declaration_of, table_instance};
 use crate::types::received_of;
 use crate::value::{self, invalid, raised};
 use crate::{argument_problem, exception};
@@ -55,7 +57,7 @@ fn key(name: &str) -> &'static str {
         "search_direction" => "search_direction",
         "bounds" => "bounds",
         "row_order" => "row_order",
-        "drop_missing" | "allow_exact_matches" => "flag",
+        "drop_missing" | "allow_exact_matches" | "reorder_levels" | "convert_zones" => "flag",
         "names_from" | "names_to" | "values_to" | "separator" | "suffix_y" => "string",
         "asof" | "asof_y" | "point" | "point_y" => "string",
         "verbosity" | "max_columns" => "count",
@@ -229,6 +231,24 @@ fn failed(py: Python<'_>, e: &Error) -> PyErr {
     }
 }
 
+/// The refusal of `x`, given for the argument `argument`, which takes `takes`.
+fn wrong(argument: &str, takes: Takes, x: &Bound<'_, PyAny>) -> PyErr {
+    let refused = WrongKind {
+        argument: argument.to_string(),
+        takes,
+        received: received_of(x),
+    };
+    let d = refused.record(&PythonSyntax);
+    exception::<PyTypeError>(x.py(), &d.code, d.render(&PythonSyntax))
+}
+
+/// The table `x`, given for the argument `argument`, as [`registered()`] gives it.
+fn table_of(argument: &str, x: &Bound<'_, PyAny>) -> PyResult<Table> {
+    let held = x.cast::<TableValue>();
+    let held = held.map_err(|_| wrong(argument, Takes::Table, x))?;
+    registered(x.py(), &held.get().0)
+}
+
 /// The table `x` under the registered declaration of its type, whose marks of sensitive
 /// columns the result then has. A table made under a declaration that differs in what a
 /// table holds is refused.
@@ -276,16 +296,7 @@ fn say(py: Python<'_>, x: &Table, mut notes: Notes) -> PyResult<()> {
 /// The call of `join()`, `join_asof()`, or `join_overlap()`, as `verb` names it.
 fn join(verb: &str, x: &Table, a: &Arguments<'_, '_>, settings: &Settings) -> PyResult<Done> {
     let (py, y) = (a.0.py(), a.given("y")?);
-    let y = y.cast::<TableValue>().map_err(|_| {
-        let refused = WrongKind {
-            argument: "y".to_string(),
-            takes: Takes::Table,
-            received: received_of(&y),
-        };
-        let d = refused.record(&PythonSyntax);
-        exception::<PyTypeError>(py, &d.code, d.render(&PythonSyntax))
-    })?;
-    let y = &registered(py, &y.get().0)?;
+    let y = &table_of("y", &y)?;
     let (by, by_y) = (a.names_given("by")?, a.names_given("by_y")?);
     let suffix_y = a.text("suffix_y")?;
     let how = a.word("how", How::parse)?;
@@ -433,12 +444,12 @@ fn unpivot(x: &Table, a: &Arguments<'_, '_>, settings: &Settings) -> PyResult<Do
 #[pyfunction]
 #[pyo3(signature = (x, verb, /, **arguments))]
 pub fn table_verb<'py>(
-    x: &Bound<'py, TableValue>,
+    x: &Bound<'py, PyAny>,
     verb: &str,
     arguments: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let (py, a) = (x.py(), Arguments(arguments.expect("the arguments")));
-    let x = &registered(py, &x.get().0)?;
+    let x = &table_of("x", x)?;
     let settings = &a.settings()?;
     let run = |f: &(dyn Fn() -> Done + Sync)| py.detach(f);
     let done = match verb {
@@ -498,6 +509,18 @@ pub fn table_verb<'py>(
             run(&|| x.summarize(&entries_of(&read), &texts(&by), settings))
         }
         "join" | "join_asof" | "join_overlap" => join(verb, x, &a, settings)?,
+        "convert" => {
+            let ty = a.given("type")?;
+            let d =
+                table_declaration_of(&ty).ok_or_else(|| wrong("type", Takes::TableType, &ty))?;
+            d.get().current(py)?;
+            let options = ConvertOptions::default()
+                .with_reorder_levels(a.checked("reorder_levels")?.extract()?)
+                .with_convert_zones(a.checked("convert_zones")?.extract()?);
+            let to = registry().snapshot().table_type(d.get().type_name());
+            let to = to.map_err(|e| failed(py, &e))?;
+            run(&|| x.convert(&to, &options, settings))
+        }
         "pivot" => pivot(x, &a, settings)?,
         "unpivot" => unpivot(x, &a, settings)?,
         "sort" => {
@@ -515,9 +538,51 @@ pub fn table_verb<'py>(
         }
         _ => unreachable!("the method `{verb}`"),
     };
+    finished(py, x, done, settings)
+}
+
+/// The table that the core made of `x`, after its messages, or the exception of its
+/// refusal.
+fn finished<'py>(
+    py: Python<'py>,
+    x: &Table,
+    done: Done,
+    settings: &Settings,
+) -> PyResult<Bound<'py, PyAny>> {
     let (made, notes) = done.map_err(|e| failed(py, &e))?;
     if settings.verbosity > 0 {
         say(py, x, notes)?;
     }
     table_instance(py, made)
+}
+
+/// The rows of `tables`, a list, one table after another.
+#[pyfunction]
+#[pyo3(signature = (tables, /, **arguments))]
+pub fn bind_tables<'py>(
+    tables: &Bound<'py, PyAny>,
+    arguments: Option<&Bound<'py, PyDict>>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let py = tables.py();
+    let refused = |x: &Bound<'py, PyAny>, item: bool| {
+        let given = x.get_type().name().map(|n| n.to_string());
+        let given = given.unwrap_or_default();
+        raised::<PyTypeError>(py, &TablesNotList { given, item })
+    };
+    if !tables.is_instance_of::<PyList>() && !tables.is_instance_of::<PyTuple>() {
+        return Err(refused(tables, false));
+    }
+    let item = |x: PyResult<Bound<'py, PyAny>>| {
+        let x = x?;
+        let held = x.cast::<TableValue>().map_err(|_| refused(&x, true))?;
+        registered(py, &held.get().0)
+    };
+    let held: Vec<Table> = tables.try_iter()?.map(item).collect::<PyResult<_>>()?;
+    let settings = &Arguments(arguments.expect("the arguments")).settings()?;
+    let all: Vec<&Table> = held.iter().collect();
+    let done = py.detach(|| Table::bind(&all, settings));
+    match held.first() {
+        Some(first) => finished(py, first, done, settings),
+        None => Err(done.map_or_else(|e| failed(py, &e), |_| unreachable!())),
+    }
 }

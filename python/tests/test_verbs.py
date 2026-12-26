@@ -431,3 +431,41 @@ def test_a_join_keeps_the_marks_of_sensitive_columns() -> None:
     with pytest.raises(TypeError) as e:
         made["value"]
     assert getattr(e.value, "code", None) == "column_sensitive"
+
+
+def test_bind_puts_the_rows_one_after_another() -> None:
+    x = labs()
+    made = r8.bind([x, x.filter("age > 65")])
+    assert_type(made, Labs)
+    assert type(made) is Labs and list(made["id"]) == ["a", "b", "c", "b", "c"]
+    assert "8.5" not in repr(made)
+    assert r8.bind((x,)) == x
+    assert "`r8.bind([x, y])`" in raised(TypeError, r8.bind, x)
+    raised(TypeError, r8.bind, [x, 3])
+    raised(r8.ValidationError, r8.bind, [x, results()])
+    raised(r8.ValidationError, r8.bind, [])
+
+
+def test_convert_gives_a_table_of_the_class(messages: list[str]) -> None:
+    class Ages(r8.Table, namespace="verbs_test"):
+        id: r8.Vec[str] = r8.column(r8.type_character())
+        age: r8.Vec[float] = r8.column(r8.type_double(min=0))
+
+    x = labs().select(["id", "age"]).rename("age", "years")
+    make: Any = r8.convert
+    text = raised(r8.ValidationError, make, x, Ages)
+    assert "age" in text
+    made = r8.convert(x.rename("years", "age"), Ages)
+    assert_type(made, Ages)
+    assert type(made) is Ages and list(made["age"]) == [40.0, 71.5, 66.0]
+    raised(TypeError, make, x, "Ages")
+    raised(TypeError, make, {"id": ["a"]}, Ages)
+    raised(TypeError, make, x, r8.type_double())
+
+
+def test_convert_shows_no_sensitive_column() -> None:
+    class Plain(r8.Table, namespace="verbs_test"):
+        id: r8.Vec[str] = r8.column(r8.type_character())
+        crp: r8.Vec[float] = r8.column(r8.type_double())
+
+    raised(r8.ValidationError, r8.convert, labs().select(["id", "crp"]), Plain)

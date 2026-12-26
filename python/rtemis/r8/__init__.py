@@ -21,7 +21,7 @@ from rtemis.r8._files import read, write
 from rtemis.r8._json import from_json, to_json, to_json_schema
 from rtemis.r8._sensitive import expose
 from rtemis.r8._struct import Struct, rule
-from rtemis.r8._table import Table
+from rtemis.r8._table import Table, bind, convert
 from rtemis.r8._types import (
     column,
     field,
@@ -60,7 +60,9 @@ __all__ = [
     "ValidationError",
     "Variant",
     "Vec",
+    "bind",
     "column",
+    "convert",
     "expose",
     "field",
     "from_json",

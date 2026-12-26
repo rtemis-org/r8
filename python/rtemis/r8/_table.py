@@ -540,5 +540,48 @@ def class_of(declaration: _core.TableDeclaration) -> TableMeta:
     return made
 
 
-# A traceback and `help()` name the class by the module that exports it.
-Table.__module__ = "rtemis.r8"
+def bind[T: Table](
+    tables: Sequence[T], *, n_threads: int | None = None, verbosity: int = 1
+) -> T:
+    """The rows of `tables`, a list, one table after another, as a table of the class of
+    the first::
+
+        r8.bind([january, february])
+
+    The tables are of one class and have the same columns. A column that the class
+    declares `unique` has each value once in the result as well. `n_threads` is the
+    number of threads that the work may use, and `verbosity=0` silences the messages.
+    """
+    return _core.bind_tables(tables, n_threads=n_threads, verbosity=verbosity)
+
+
+def convert[T: Table](
+    x: Table,
+    type: type[T],
+    *,
+    reorder_levels: bool = False,
+    convert_zones: bool = False,
+    verbosity: int = 1,
+) -> T:
+    """The table `x` as a table of the class `type`, which checks it whole::
+
+        visits = r8.convert(r8.read("visits.r8d"), Visits)
+
+    A column takes the type that the class declares, where its values admit it, and a
+    message states each change. A call that would lose a value or show a sensitive
+    column is refused. `reorder_levels` puts the levels of a factor in the declared
+    order, and `convert_zones` gives date-times the declared zone at the same instants;
+    each is refused otherwise. `verbosity=0` silences the messages.
+    """
+    return _core.table_verb(
+        x,
+        "convert",
+        type=type,
+        reorder_levels=reorder_levels,
+        convert_zones=convert_zones,
+        verbosity=verbosity,
+    )
+
+
+# A traceback and `help()` name each object by the module that exports it.
+Table.__module__ = bind.__module__ = convert.__module__ = "rtemis.r8"
