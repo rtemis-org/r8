@@ -22,7 +22,7 @@ The binding checks declarations, validates values, and gives their canonical for
 
 ## Development
 
-The build needs Python 3.13 or later, [`uv`](https://docs.astral.sh/uv/), Rust, and [`just`](https://just.systems).
+The build needs Python 3.14 or later, [`uv`](https://docs.astral.sh/uv/), Rust, and [`just`](https://just.systems).
 
 ```sh
 just test       # build the module, and run the tests

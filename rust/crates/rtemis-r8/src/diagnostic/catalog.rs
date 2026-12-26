@@ -126,6 +126,7 @@ pub const RULE_CODES: &[&str] = &[
     "session_rule_conditional",
     "session_value_not_constant",
     "session_value_unknown",
+    "template_value",
     "too_deep",
     "unknown_rule_function",
     "val_in_text",

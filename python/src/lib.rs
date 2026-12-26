@@ -43,6 +43,7 @@ mod objects;
 mod operations;
 mod table;
 mod tables;
+mod template;
 mod types;
 mod value;
 mod verbs;

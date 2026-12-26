@@ -10,11 +10,10 @@
 use crate::diagnostic::Received;
 use crate::ir::build::call;
 use crate::ir::{FieldPath, Logic, Operator, RuleDef};
-use crate::problem::Neutral;
-use crate::rules::fault::{Fault, Part, Phrase, Shape, phrase};
-use crate::rules::parse_fault::ParseFault;
+use crate::rules::fault::{ExprPlace, Fault, Part, Phrase, Shape, phrase};
+use crate::rules::parse_fault::{ParseFault, word_kind};
 use crate::rules::{INTEGER_MIN, is_within_depth, too_deep_fault};
-use rtemis_r8_parser::{ParsedExpr, ParsedExprKind, SourceSpan};
+use rtemis_r8_parser::{ParseErrorKind, ParsedExpr, ParsedExprKind, SourceSpan};
 
 /// A value that a session holds, as an expression reads it.
 #[derive(Debug, Clone, PartialEq)]
@@ -26,6 +25,9 @@ pub enum SessionValue {
     /// A value of another kind, such as a table, by its description, which the
     /// refusal states.
     Other(Received),
+    /// An integer, or a list with one, outside `-2_147_483_647..=2_147_483_647`, of a
+    /// host whose integers are longer.
+    IntegerOutOfRange,
 }
 
 /// The values that a host's session holds.
@@ -84,12 +86,22 @@ pub(crate) fn enter(
         None => return Err(refusal("session_value_unknown", at, unknown(names, values))),
         Some(SessionValue::Constant(l)) if is_constant(&l) => l,
         Some(SessionValue::Constant(l)) => {
-            let found = Part::Expr(Box::new(l));
+            let found = match &l {
+                Logic::Double(x) => Part::Double(x.get()),
+                Logic::Array(items) if !items.iter().any(is_nested) => {
+                    Part::Words("a list with a number that is not finite")
+                }
+                _ => Part::Expr(Box::new(l)),
+            };
             return Err(refusal(NOT_CONSTANT, at, not_constant(names, found)));
         }
         Some(SessionValue::Other(r)) => {
-            let found = Part::Cause(r.words(&Neutral));
+            let found = Part::Received(Box::new(r));
             return Err(refusal(NOT_CONSTANT, at, not_constant(names, found)));
+        }
+        Some(SessionValue::IntegerOutOfRange) => {
+            let kind = ParseErrorKind::IntegerOutOfRange;
+            return Err(word_kind(&kind, at, ExprPlace::Rule));
         }
         Some(SessionValue::Rule(rule)) => {
             let RuleDef {
@@ -122,6 +134,11 @@ fn is_constant(l: &Logic) -> bool {
     }
 }
 
+/// Whether `l` is an expression or an array, and no single constant.
+fn is_nested(l: &Logic) -> bool {
+    matches!(l, Logic::Array(_) | Logic::Path(_) | Logic::Call { .. })
+}
+
 /// The fault of a name, or of a member of a value, that the session lacks.
 fn unknown(names: &[&str], values: &dyn SessionValues) -> Fault {
     let (first, members) = names.split_at(1);
@@ -134,7 +151,8 @@ fn unknown(names: &[&str], values: &dyn SessionValues) -> Fault {
         let held = match held {
             SessionValue::Constant(l) => Part::Expr(Box::new(l)),
             SessionValue::Rule(_) => Part::Words("a rule"),
-            SessionValue::Other(r) => Part::Cause(r.words(&Neutral)),
+            SessionValue::IntegerOutOfRange => Part::Words("an integer"),
+            SessionValue::Other(r) => Part::Received(Box::new(r)),
         };
         return wrong(phrase!["a value that ", mark(first), " holds"]).hint(phrase![
             mark(first),
@@ -239,6 +257,7 @@ mod tests {
     use crate::diagnostic::Object;
     use crate::ir::Double;
     use crate::name::Name;
+    use crate::problem::Neutral;
     use crate::rules::{ExprPlace, parse};
     use std::collections::BTreeMap;
 

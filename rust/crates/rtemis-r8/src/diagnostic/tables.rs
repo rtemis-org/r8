@@ -885,10 +885,19 @@ pub fn expression_problems(
                 }
             }
             if let Some(v) = e.fault.is_unknown_column() {
-                let t = Suggestion::call(
-                    call("R8::val", &[("x", reference(v))]),
-                    format!("reads a variable of the caller named {}", s.name(v)),
-                );
+                // `{limit}` where the host has template strings, for a variable's name.
+                let is_name = v.chars().all(|c| c.is_alphanumeric() || c == '_');
+                let template = s.template(&["... ".into(), " ...".into()], &[v.to_string()]);
+                let t = match template.filter(|_| is_name) {
+                    Some(code) => Suggestion::words(format!(
+                        "write a template string, `{code}`, for the value of a variable named {}",
+                        s.name(v)
+                    )),
+                    None => Suggestion::call(
+                        call("R8::val", &[("x", reference(v))]),
+                        format!("reads a variable of the caller named {}", s.name(v)),
+                    ),
+                };
                 if !suggestions.contains(&t) {
                     suggestions.push(t);
                 }

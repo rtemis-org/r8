@@ -1,0 +1,150 @@
+//! The texts of r8 that Python gives: a `str`, or a template string,
+//! `t"sbp > {limit}"`, whose values the core puts into the expression.
+
+use pyo3::prelude::*;
+use pyo3::pybacked::PyBackedStr;
+use pyo3::sync::PyOnceLock;
+use pyo3::types::{PyList, PyString, PyType};
+use rtemis_r8::canonical::{civil_datetime_text, date_text, datetime_text};
+use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::ir::{Double, Logic};
+use rtemis_r8::problem::PythonSyntax;
+use rtemis_r8::rules::template::{Interpolation, TextGiven};
+use rtemis_r8::rules::{ExprPlace, INTEGER_MIN, SessionValue};
+
+use crate::capture::{Node, Refused, capture};
+use crate::declare::Rule;
+use crate::table::Column;
+use crate::types::received_of;
+
+/// Whether `x` is a template string.
+pub(crate) fn is_template(x: &Bound<'_, PyAny>) -> PyResult<bool> {
+    static CLASS: PyOnceLock<Py<PyType>> = PyOnceLock::new();
+    x.is_instance(CLASS.import(x.py(), "string.templatelib", "Template")?)
+}
+
+/// The text of a call: its parts, one more than its values. A `str` has one part.
+pub(crate) struct GivenText {
+    literals: Vec<PyBackedStr>,
+    values: Vec<Interpolation>,
+}
+
+impl GivenText {
+    /// `x -> text`, where `x` is a `str` or a template string.
+    pub(crate) fn of(x: &Bound<'_, PyAny>) -> PyResult<GivenText> {
+        if let Ok(text) = x.cast::<PyString>() {
+            let (literals, values) = (vec![text.clone().try_into()?], Vec::new());
+            return Ok(GivenText { literals, values });
+        }
+        let values = x.getattr("interpolations")?.try_iter()?;
+        Ok(GivenText {
+            literals: x.getattr("strings")?.extract()?,
+            values: values
+                .map(|i| interpolation(&i?))
+                .collect::<PyResult<_>>()?,
+        })
+    }
+
+    /// The text of a `str`; `None` for a template string.
+    pub(crate) fn plain(&self) -> Option<String> {
+        match &self.literals[..] {
+            [text] => Some(text.to_string()),
+            _ => None,
+        }
+    }
+
+    /// The expression of the text, given for the argument or the column `name`. A text
+    /// that is no expression of r8 raises the exception that `refused` makes of the
+    /// record.
+    pub(crate) fn expression(
+        self,
+        py: Python<'_>,
+        name: &str,
+        place: ExprPlace,
+        refused: impl Fn(Python<'_>, &Diagnostic) -> PyErr,
+    ) -> PyResult<Logic> {
+        let literals = self.literals.iter().map(|t| &**t).collect();
+        let text = TextGiven::template(literals, self.values);
+        (text.parse(place, &PythonSyntax))
+            .map_err(|e| refused(py, &text.refused(name, &e, &PythonSyntax)))
+    }
+}
+
+/// `string.templatelib.Interpolation -> Interpolation`.
+fn interpolation(x: &Bound<'_, PyAny>) -> PyResult<Interpolation> {
+    Ok(Interpolation {
+        source: x.getattr("expression")?.extract()?,
+        conversion: x.getattr("conversion")?.extract()?,
+        format: x.getattr("format_spec")?.extract()?,
+        value: value(&x.getattr("value")?)?,
+    })
+}
+
+/// The value `x` as an expression reads it: a rule, one constant, or a list of
+/// constants, such as a `tuple`, an array of one dimension, or an `r8.Vec`.
+fn value(x: &Bound<'_, PyAny>) -> PyResult<SessionValue> {
+    if let Ok(rule) = x.cast::<Rule>() {
+        return Ok(SessionValue::Rule(Box::new(rule.get().0.clone())));
+    }
+    let other = || SessionValue::Other(received_of(x));
+    // Its items as Python reads them, since its array marks a missing one.
+    let node = match x.is_instance_of::<Column>() {
+        true => {
+            let items: Vec<_> = x.try_iter()?.collect::<PyResult<_>>()?;
+            capture(PyList::new(x.py(), items)?.as_any())
+        }
+        false => capture(x),
+    };
+    let node = match node {
+        Ok(node) => node,
+        Err(Refused::Form(..)) => return Ok(other()),
+        Err(Refused::Python(e)) => return Err(e),
+    };
+    let constants = match &node {
+        Node::List(items) => items.iter().map(constant).collect(),
+        Node::Array(a) if a.shape.len() == 1 => (0..a.len)
+            .filter_map(|i| a.cell(i))
+            .map(|n| constant(&n))
+            .collect(),
+        one => {
+            return Ok(match constant(one) {
+                Ok(l) => SessionValue::Constant(l),
+                Err(Unfit::Integer) => SessionValue::IntegerOutOfRange,
+                Err(Unfit::Kind) => other(),
+            });
+        }
+    };
+    let constants: Result<Box<[Logic]>, Unfit> = constants;
+    Ok(match constants {
+        Ok(items) => SessionValue::Constant(Logic::Array(items)),
+        Err(Unfit::Integer) => SessionValue::IntegerOutOfRange,
+        Err(Unfit::Kind) => other(),
+    })
+}
+
+/// Why a value is no constant of an expression.
+enum Unfit {
+    /// An integer beyond the 32 bits of r8's.
+    Integer,
+    /// Another kind of value.
+    Kind,
+}
+
+/// The constant `x`. A date and a date-time are the texts that r8 writes for them. A
+/// `float` that is not finite stays as it is, and the core refuses it.
+fn constant(x: &Node) -> Result<Logic, Unfit> {
+    Ok(match x {
+        Node::Bool(b) => Logic::Bool(*b),
+        Node::Int(i) => match i32::try_from(*i) {
+            Ok(i) if i >= INTEGER_MIN => Logic::Integer(i),
+            _ => return Err(Unfit::Integer),
+        },
+        Node::BigInt(_) => return Err(Unfit::Integer),
+        Node::Float(x) => Logic::Double(Double::constant(*x).unwrap_or(Double::value(*x))),
+        Node::Str(s) => Logic::String((&**s).into()),
+        Node::Date(days) => Logic::String(date_text(*days).into()),
+        Node::Instant(micros, _) => Logic::String(datetime_text(*micros).into()),
+        Node::Civil(micros) => Logic::String(civil_datetime_text(*micros).into()),
+        _ => return Err(Unfit::Kind),
+    })
+}

@@ -35,10 +35,11 @@ use rtemis_r8::validate::ValueError;
 use rtemis_r8::value::Cell;
 
 use crate::capture::{Refused, as_registered};
-use crate::declare::{expression_of, registry};
+use crate::declare::registry;
 use crate::files;
 use crate::operations::{cells, distance, texts};
 use crate::tables::{TableValue, cells_of, not_found, table_declaration_of, table_instance};
+use crate::template::{GivenText, is_template};
 use crate::types::received_of;
 use crate::value::{self, invalid, raised};
 use crate::{argument_problem, exception};
@@ -162,8 +163,8 @@ impl<'py> Arguments<'_, 'py> {
     /// The calculations of the argument `aggregates`, each by the name of its column.
     fn aggregates(&self, example: &str) -> PyResult<Vec<(String, Logic)>> {
         let entry = |(name, x): (String, Bound<'_, PyAny>)| {
-            let text: String = checked(&name, "string", &x)?.extract()?;
-            let expr = expression(x.py(), &name, &text, ExprPlace::Calculation)?;
+            let text = text_given(&name, &x)?;
+            let expr = expression(x.py(), &name, text, ExprPlace::Calculation)?;
             Ok((name, expr))
         };
         let entries = self.entries("aggregates", example)?;
@@ -207,10 +208,18 @@ impl<'py> Arguments<'_, 'py> {
     }
 }
 
+/// The text `x`, given for `name`: a `str` or a template string.
+fn text_given(name: &str, x: &Bound<'_, PyAny>) -> PyResult<GivenText> {
+    match is_template(x)? {
+        true => GivenText::of(x),
+        false => GivenText::of(checked(name, "string", x)?),
+    }
+}
+
 /// The expression of the text `text`, given for `name`, the argument or the column that it
 /// computes.
-fn expression(py: Python<'_>, name: &str, text: &str, place: ExprPlace) -> PyResult<Logic> {
-    expression_of(py, name, text, place, |py, d| refusal(py, d, &[]))
+fn expression(py: Python<'_>, name: &str, text: GivenText, place: ExprPlace) -> PyResult<Logic> {
+    text.expression(py, name, place, |py, d| refusal(py, d, &[]))
 }
 
 /// `(record, problems) -> ValidationError`.
@@ -454,11 +463,14 @@ pub fn table_verb<'py>(
     let run = |f: &(dyn Fn() -> Done + Sync)| py.detach(f);
     let done = match verb {
         "filter" => {
-            let text: String = a.checked("rule")?.extract()?;
-            let rule = expression(py, "rule", &text, ExprPlace::Filter)?;
+            let text = text_given("rule", &a.given("rule")?)?;
+            // A message on missing values quotes a `str`, and writes the expression of a
+            // template string, which holds its values.
+            let written = text.plain();
+            let rule = expression(py, "rule", text, ExprPlace::Filter)?;
             run(&|| x.filter(&rule, settings)).map(|(made, mut notes)| {
                 let missing = notes.rows_missing.take();
-                notes.rows_missing = missing.map(|n| n.with_written(Some(text)));
+                notes.rows_missing = missing.map(|n| n.with_written(written));
                 (made, notes)
             })
         }
@@ -477,9 +489,10 @@ pub fn table_verb<'py>(
             }
             let (mut columns, mut changed) = (Vec::new(), Vec::new());
             for (name, value) in a.entries("values", r#"x.set({"ratio": "a / b"})"#)? {
-                let given = if let Ok(text) = value.cast::<PyString>() {
+                let is_text = value.is_instance_of::<PyString>() || is_template(&value)?;
+                let given = if is_text {
                     let place = ExprPlace::Calculation;
-                    Given::Expr(expression(py, &name, &text.to_cow()?, place)?)
+                    Given::Expr(expression(py, &name, GivenText::of(&value)?, place)?)
                 } else {
                     let (cells, changes) = cells_of(x, &name, &value)?;
                     changed.extend(changes);

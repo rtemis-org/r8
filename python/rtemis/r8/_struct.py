@@ -5,12 +5,14 @@ field from its annotation and the call after `=`. The core checks the declaratio
 and declares it.
 """
 
+import annotationlib
 import datetime
 import inspect
 import keyword
 import sys
 from collections.abc import Callable, Sequence
-from types import MethodType, NoneType, UnionType
+from string.templatelib import Template
+from types import MethodType, NoneType
 from typing import (
     Any,
     ClassVar,
@@ -33,9 +35,9 @@ _NAMES = {
 
 
 def rule(
-    invariant: str,
+    invariant: str | Template,
     *,
-    when: str | None = None,
+    when: str | Template | None = None,
     description: str | None = None,
     id: str | None = None,
 ) -> Rule:
@@ -43,6 +45,9 @@ def rule(
 
     `invariant` is an expression of r8 over the names of the fields, such as
     `"learning_rate <= 0.5"`, and `when` the condition under which the rule applies.
+    A template string takes a value of the program, `t"learning_rate <= {limit}"`: a
+    constant, a list of constants, or another rule. A brace of r8's `if` is then
+    doubled.
     A violation shows `description`, or without one the invariant. `id` names the
     rule, unique within its type.
     """
@@ -62,8 +67,8 @@ def _resolved(annotation: Any, module: str) -> Any:
     try:
         if isinstance(annotation, str):
             return _resolved(eval(annotation, vars(sys.modules[module])), module)
-        # A name that is not defined, from Python 3.14 on.
-        if isinstance(annotation, ForwardRef) and sys.version_info >= (3, 14):
+        # A name that is not defined.
+        if isinstance(annotation, ForwardRef):
             return _resolved(annotation.evaluate(), module)
     except NameError as e:
         return _Undefined(e.name or str(e))
@@ -89,7 +94,7 @@ def _tree(annotation: Any, module: str) -> tuple[str, Any]:
         enum = _core.annotated_class(ENUMS[a].__r8_declaration__)
         return "class", enum + ".Value"
     origin = get_origin(a)
-    if origin in (Union, UnionType):
+    if origin is Union:
         return "union", [_tree(x, module) for x in get_args(a)]
     if origin is Vec:
         return "vec", [_tree(x, module) for x in get_args(a)]
@@ -112,7 +117,7 @@ def _named(annotation: Any, module: str) -> Any:
     a = _resolved(annotation, module)
     if isinstance(a, TypeAliasType):
         return ENUMS[a]
-    if get_origin(a) in (Union, UnionType):
+    if get_origin(a) is Union:
         parts = [x for x in get_args(a) if x is not NoneType]
         enums = {getattr(x, "__r8_enum__", None) for x in parts}
         if len(parts) > 1 and len(enums) == 1:
@@ -126,13 +131,10 @@ def _named(annotation: Any, module: str) -> Any:
 
 
 def _annotations(namespace: dict[str, Any]) -> dict[str, Any]:
-    """The annotations of the class body `namespace`, in their order. Python 3.14 and
-    later evaluate them on request, here with a mark for a name that is not
-    defined."""
+    """The annotations of the class body `namespace`, in their order. Python
+    evaluates them on request, here with a mark for a name that is not defined."""
     given = namespace.get("__annotations__")
-    if given is None and sys.version_info >= (3, 14):
-        import annotationlib
-
+    if given is None:
         annotate = annotationlib.get_annotate_from_class_namespace(namespace)
         if annotate is not None:
             given = annotationlib.call_annotate_function(
@@ -254,7 +256,7 @@ class StructMeta(DeclaredMeta):
         description: str = "",
         rules: Rule | Sequence[Rule] = (),
         version: int = 1,
-    ) -> "StructMeta":
+    ) -> StructMeta:
         body = dict(body)
         body.setdefault("__slots__", ())
         if _core.Value in bases:

@@ -59,6 +59,7 @@ pub(crate) mod session;
 mod sought;
 pub mod spelling;
 mod sums;
+pub mod template;
 pub mod text;
 mod ty;
 mod zones;

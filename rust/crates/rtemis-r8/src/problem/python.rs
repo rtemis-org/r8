@@ -190,6 +190,18 @@ impl Syntax for PythonSyntax {
             _ => true,
         }
     }
+    /// `t"sbp > {limit}"`, where a brace of r8's text is doubled.
+    fn template(&self, literals: &[String], values: &[String]) -> Option<String> {
+        let mut out = "t\"".to_string();
+        for (i, text) in literals.iter().enumerate() {
+            let text = python_string(&text.replace('{', "{{").replace('}', "}}"));
+            out.push_str(&text[1..text.len() - 1]);
+            if let Some(value) = values.get(i) {
+                out.push_str(&format!("{{{value}}}"));
+            }
+        }
+        Some(out + "\"")
+    }
     fn vector_of(&self, items: &str) -> String {
         match items {
             "character" => "list of strings".to_string(),

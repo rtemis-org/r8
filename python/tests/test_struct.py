@@ -145,9 +145,7 @@ def test_a_refused_field(
 
 
 def test_a_name_that_is_not_defined(module: types.ModuleType) -> None:
-    # Python 3.13 evaluates an annotation before the class is made.
-    later = sys.version_info >= (3, 14)
-    with pytest.raises(r8.DeclarationError if later else NameError, match="Undefined"):
+    with pytest.raises(r8.DeclarationError, match="Undefined"):
         run(module, 'class A(r8.Struct, namespace="demo"):\n    a: r8.Vec[Undefined]')
 
 
@@ -335,11 +333,6 @@ def test_a_refused_rule_shows_its_text() -> None:
     with pytest.raises(r8.DeclarationError) as e:
         r8.rule("a > 1 and b")
     assert "write `a && b`" in str(e.value) and "in `a > 1 and b`" in str(e.value)
-
-
-def test_a_value_from_outside_a_rule_is_not_built() -> None:
-    with pytest.raises(NotImplementedError, match="`@limit`"):
-        r8.rule("a > @limit")
 
 
 class Checked(r8.Struct, namespace="demo", description="What a type checker reads"):
