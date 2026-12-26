@@ -71,7 +71,7 @@ pub struct Arrangement {
 
 impl Arrangement {
     /// `"labs" -> "labs |>\n  filter(age >= 18)"`: the statement that gives these rows of the
-    /// table that `text` gives, as [`format`] lays it out. `None` where every row stands in
+    /// table that `text` gives, as [`format()`] lays it out. `None` where every row stands in
     /// its order, and where `text` is no value on one line.
     pub fn statement(&self, text: &str) -> Option<String> {
         let calls = [self.filter_call(), self.sort_call()];
