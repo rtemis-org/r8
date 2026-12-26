@@ -145,9 +145,7 @@ def test_a_refused_field(
 
 
 def test_a_name_that_is_not_defined(module: types.ModuleType) -> None:
-    # Python 3.13 evaluates an annotation before the class is made.
-    later = sys.version_info >= (3, 14)
-    with pytest.raises(r8.DeclarationError if later else NameError, match="Undefined"):
+    with pytest.raises(r8.DeclarationError, match="Undefined"):
         run(module, 'class A(r8.Struct, namespace="demo"):\n    a: r8.Vec[Undefined]')
 
 

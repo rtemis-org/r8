@@ -42,7 +42,7 @@ class TableMeta(_struct.DeclaredMeta):
         rules: Rule | Sequence[Rule] = (),
         version: int = 1,
         open: bool = False,
-    ) -> "TableMeta":
+    ) -> TableMeta:
         body = dict(body)
         body.setdefault("__slots__", ())
         if _core.TableValue in bases:
@@ -166,7 +166,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
         n_threads: int | None = None,
         memory_limit: float | None = None,
         verbosity: int = 1,
-    ) -> "Table":
+    ) -> Table:
         """The table with columns added or replaced, each by its name: a string is a
         calculation over the rows, and a sequence or an array holds the cells::
 
@@ -201,7 +201,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
         n_threads: int | None = None,
         memory_limit: float | None = None,
         verbosity: int = 1,
-    ) -> "Table":
+    ) -> Table:
         """One row for each group by the columns `by`, or one row in all, with the value
         of each calculation of `aggregates` by the name of its column::
 
@@ -235,7 +235,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
         n_threads: int | None = None,
         memory_limit: float | None = None,
         verbosity: int = 1,
-    ) -> "Table":
+    ) -> Table:
         """The wide form: a column for each value of the column `names_from`, and a row
         for each group by the columns `by`. The cells are those of `values_from`, or the
         value of each calculation of `aggregates` over the rows of the cell::
@@ -279,7 +279,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
         n_threads: int | None = None,
         memory_limit: float | None = None,
         verbosity: int = 1,
-    ) -> "Table":
+    ) -> Table:
         """The long form: the columns `columns` stacked into one column, `values_to` or
         `value`, beside the column `names_to` of their names. The other columns are
         repeated::
@@ -317,7 +317,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
 
     def join(
         self,
-        y: "Table",
+        y: Table,
         *,
         by: str | Sequence[str] | None = None,
         by_y: str | Sequence[str] | None = None,
@@ -328,7 +328,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
         n_threads: int | None = None,
         memory_limit: float | None = None,
         verbosity: int = 1,
-    ) -> "Table":
+    ) -> Table:
         """The rows of the table, each with the row of `y` whose keys are equal::
 
             visits.join(patients, by="patient")
@@ -367,7 +367,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
 
     def join_asof(
         self,
-        y: "Table",
+        y: Table,
         asof: str,
         *,
         by: str | Sequence[str] | None = None,
@@ -383,7 +383,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
         n_threads: int | None = None,
         memory_limit: float | None = None,
         verbosity: int = 1,
-    ) -> "Table":
+    ) -> Table:
         """The rows of the table, each with the row of `y` of equal keys whose value of
         an ordered column is the nearest at or before its own::
 
@@ -420,7 +420,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
 
     def join_overlap(
         self,
-        y: "Table",
+        y: Table,
         bounds: Literal["[]", "[)", "(]", "()"],
         *,
         by: str | Sequence[str] | None = None,
@@ -436,7 +436,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
         n_threads: int | None = None,
         memory_limit: float | None = None,
         verbosity: int = 1,
-    ) -> "Table":
+    ) -> Table:
         """The rows of the table, each with the row of `y` of equal keys, where a point of
         one table is within an interval of the other::
 
@@ -469,7 +469,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
             verbosity=verbosity,
         )
 
-    def select(self, columns: str | Sequence[str], *, verbosity: int = 1) -> "Table":
+    def select(self, columns: str | Sequence[str], *, verbosity: int = 1) -> Table:
         """The columns named, those that the class declares first::
 
             visits.select(["patient", "start"])
@@ -480,7 +480,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
         """
         return _core.table_verb(self, "select", columns=columns, verbosity=verbosity)
 
-    def drop(self, columns: str | Sequence[str], *, verbosity: int = 1) -> "Table":
+    def drop(self, columns: str | Sequence[str], *, verbosity: int = 1) -> Table:
         """The table without the columns named::
 
             visits.drop("end")

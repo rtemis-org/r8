@@ -43,7 +43,7 @@ class VariantMeta(_struct.StructMeta):
     """The class of each variant, which its enum declares."""
 
     __r8_variant__: dict[str, Any]
-    __r8_enum__: "EnumMeta"
+    __r8_enum__: EnumMeta
 
     # Type checkers refuse `Self` in a metaclass.
     def __new__(  # noqa: PYI034
@@ -55,7 +55,7 @@ class VariantMeta(_struct.StructMeta):
         *,
         description: str = "",
         rules: Rule | Sequence[Rule] = (),
-    ) -> "VariantMeta":
+    ) -> VariantMeta:
         body = dict(body)
         body.setdefault("__slots__", ())
         stated: dict[str, Any] = {"name": name, "of": None}
@@ -100,7 +100,7 @@ class EnumMeta(_struct.DeclaredMeta):
         description: str = "",
         version: int = 1,
         tag: str = "type",
-    ) -> "EnumMeta":
+    ) -> EnumMeta:
         if not bases:
             return super().__new__(meta, name, bases, body)
         for base in bases:
