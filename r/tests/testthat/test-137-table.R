@@ -2060,6 +2060,7 @@ test_that("a table type made from the schema of a raven keeps its sensitive colu
     shown <- format(y)
     expect_true(any(grepl("<sensitive>", shown, fixed = TRUE)))
     expect_false(any(grepl("700|800", shown)))
+    expect_match(format(Labs)[[3L]], "^  crp: double .*, sensitive$")
     # The type states the mark for a table that has none.
     expect_identical(r8columns(r8convert(d, Labs))$sensitive, c(FALSE, TRUE))
     # Its raven has the mark, and so has the schema of either.
