@@ -19,6 +19,7 @@ use rtemis_r8_parser::{
 use crate::error::{ExpectedPart, SyntaxError, SyntaxErrorKind as K};
 use crate::habits::{after_if, habit, windows_path};
 use crate::line_column;
+use crate::metadata::{invalid_fault, value_fault};
 use crate::parse::parse;
 use crate::tree::{Call, StatementKind, ValueKind};
 
@@ -57,7 +58,11 @@ impl SyntaxError {
         // Each of these errors is of a text whose words r8 reads.
         let is_read = matches!(
             self.kind(),
-            K::EntryRepeated { .. } | K::ArgumentRepeated { .. }
+            K::EntryRepeated { .. }
+                | K::ArgumentRepeated { .. }
+                | K::MetadataNotFirst
+                | K::MetadataValue { .. }
+                | K::MetadataInvalid { .. }
         ) || matches!(self.kind(), K::Expression(e) if matches!(e.kind(), P::InfixRequired { .. }));
         let lacks_else =
             matches!(self.kind(), K::Expression(e) if matches!(e.kind(), P::IfWithoutElse { .. }));
@@ -438,7 +443,8 @@ fn nearest_function(name: &str) -> Option<&'static str> {
     near.filter(|f| is_one_edit(name, f))
 }
 
-/// The code of a refusal, an entry of `catalog::LANG_ENTRIES`, or the parser's.
+/// The code of a refusal: an entry of `catalog::LANG_ENTRIES`, the parser's, or the
+/// validator's.
 fn code(kind: &K) -> &'static str {
     match kind {
         K::Expression(e) => e.kind().code(),
@@ -449,6 +455,9 @@ fn code(kind: &K) -> &'static str {
         K::NameNotIdentifier { .. } => "name_not_identifier",
         K::RuleBound { .. } => "rule_bound",
         K::NamespaceNotFirst => "namespace_not_first",
+        K::MetadataNotFirst => "metadata_not_first",
+        K::MetadataValue { .. } => "metadata_value",
+        K::MetadataInvalid { error, .. } => error.code,
         K::PipedNameWithoutCall { .. } => "pipe_without_call",
         K::PipelineMisplaced => "pipeline_misplaced",
         K::CallAsOperand { .. } => "call_as_operand",
@@ -540,8 +549,23 @@ fn fault(kind: &K) -> Fault {
             Words("write the rule where it is used, such as "),
             Token("filter(labs, age >= 18)"),
         ])),
-        K::NamespaceNotFirst => must(Token("namespace"), "must be", "the first line")
-            .hint("move the line to the top of the text"),
+        K::NamespaceNotFirst => must(Token("namespace"), "must stand", "before every other statement")
+            .hint(phrase([
+                Words("move the line to the top of the text, or directly below the block "),
+                Token("metadata"),
+            ])),
+        K::MetadataNotFirst => must(
+            phrase([Words("the block "), Token("metadata")]),
+            "must stand",
+            "once, at the top of the text",
+        )
+        .hint("move the block above every other line of code, or join it with the block there"),
+        K::MetadataValue {
+            name: n,
+            is_custom,
+            found,
+        } => value_fault(n, *is_custom, found),
+        K::MetadataInvalid { error, found } => invalid_fault(error, found),
         K::PipedNameWithoutCall { name: n } => must(
             name(n),
             "must have",

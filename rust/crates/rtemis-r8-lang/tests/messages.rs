@@ -42,6 +42,8 @@ const REFUSED: &[&str] = &[
     "filter(labs, summ(crp) > 1)",
     "filter(labs, crp >)",
     "crp = \"abc",
+    "x = 1\nmetadata {}",
+    "metadata {title: labs}",
 ];
 
 fn record(text: &str) -> Diagnostic {

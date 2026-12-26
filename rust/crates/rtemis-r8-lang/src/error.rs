@@ -3,6 +3,7 @@
 
 use std::fmt;
 
+use rtemis_r8::validate::ValueError;
 use rtemis_r8_parser::{ParseError, ParseErrorKind, SourceSpan, TokenFound};
 
 /// A refusal of a text of statements: what the text gets wrong, and its place.
@@ -133,6 +134,26 @@ pub enum SyntaxErrorKind {
     },
     /// `namespace name` after another statement.
     NamespaceNotFirst,
+    /// The block `metadata` after another statement, or a second one.
+    MetadataNotFirst,
+    /// An entry of the block `metadata` that is no constant, or an entry of its `custom`
+    /// that is none of the values that `custom` takes.
+    MetadataValue {
+        /// The entry's name.
+        name: Box<str>,
+        /// Whether the entry is one of `custom`.
+        is_custom: bool,
+        /// What the text writes.
+        found: WrittenForm,
+    },
+    /// A value of the block `metadata` that its declaration refuses
+    /// (`rtemis_r8::script`).
+    MetadataInvalid {
+        /// The problem, whose code is the refusal's.
+        error: Box<ValueError>,
+        /// The form of the value refused.
+        found: WrittenForm,
+    },
     /// `value |> name`, without the parentheses of a call.
     PipedNameWithoutCall {
         /// The name.
@@ -177,6 +198,36 @@ pub enum SyntaxErrorKind {
     },
     /// Calls, lists, and records nested deeper than [`crate::parse()`] reads.
     TooDeep,
+}
+
+/// The form of a value that a text writes.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum WrittenForm {
+    /// A string in quotes.
+    Text,
+    /// A string in quotes that holds a tab, a line break, or another control character.
+    TextWithControl,
+    /// A number.
+    Number,
+    /// `true` or `false`.
+    Logical(bool),
+    /// `missing`.
+    Missing,
+    /// `nothing`.
+    Nothing,
+    /// A name, or `@name`, as the text writes it.
+    Name(Box<str>),
+    /// A calculation, a call, a pipeline, or a rule.
+    Calculation,
+    /// A list.
+    List,
+    /// A list in a list.
+    ListInList,
+    /// A list of values of several kinds.
+    ListOfKinds,
+    /// A record.
+    Record,
 }
 
 /// What the grammar of statements takes where it refuses a token.

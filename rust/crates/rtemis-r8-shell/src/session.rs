@@ -310,6 +310,8 @@ impl Session {
                     .binding(&Diagnostic::message(&bound, SYNTAX), run.at);
                 self.bind(name.name(), value);
             }
+            // The text is read, so the block is right; the session takes nothing of it.
+            StatementKind::Metadata(_) => {}
             _ => return Err(refuse::namespace(s.span())),
         }
         Ok(())

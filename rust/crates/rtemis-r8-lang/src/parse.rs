@@ -12,6 +12,7 @@ use rtemis_r8_parser::{
 };
 
 use crate::error::{ExpectedPart, SyntaxError, SyntaxErrorKind as K};
+use crate::metadata::check_metadata;
 use crate::tree::{
     Argument, Call, Entry, Identifier, Script, Statement, StatementKind, Value, ValueKind,
 };
@@ -42,7 +43,7 @@ fn read(text: &str) -> Parse<Script> {
             Token::LineEnd => {
                 p.tokens.next();
             }
-            _ => statements.push(p.statement(statements.is_empty())?),
+            _ => statements.push(p.statement()?),
         }
     }
 }
@@ -50,6 +51,17 @@ fn read(text: &str) -> Parse<Script> {
 pub(crate) struct Parser {
     pub(crate) tokens: Tokens,
     pub(crate) depth: u32,
+    before: Before,
+}
+
+/// What stands before a statement.
+#[derive(Clone, Copy, PartialEq)]
+enum Before {
+    Nothing,
+    /// The block `metadata` alone.
+    Metadata,
+    /// Another statement.
+    Statement,
 }
 
 fn refuse(kind: K, at: SourceSpan) -> SyntaxError {
@@ -66,7 +78,11 @@ fn join(a: SourceSpan, b: SourceSpan) -> SourceSpan {
 impl Parser {
     /// A parser at the position of `tokens`, outside every bracket.
     pub(crate) fn new(tokens: Tokens) -> Parser {
-        Parser { tokens, depth: 0 }
+        Parser {
+            tokens,
+            depth: 0,
+            before: Before::Nothing,
+        }
     }
 
     /// The refusal of the token at the position, where the grammar takes
@@ -95,8 +111,11 @@ impl Parser {
         }
     }
 
-    /// The statement at the position, `alone` where none stands before it.
-    pub(crate) fn statement(&mut self, alone: bool) -> Parse<Statement> {
+    /// The statement at the position. A refused one stands before the next as well.
+    pub(crate) fn statement(&mut self) -> Parse<Statement> {
+        let before = std::mem::replace(&mut self.before, Before::Statement);
+        // No statement that a line could go on stands before it.
+        let alone = before != Before::Statement;
         let (first, start) = self.tokens.peek();
         // `in = 1` gives a name a value, and `in` is no name.
         let is_bound = matches!(first, Token::Name(_)) && self.tokens.peek_nth(1).0.is("=");
@@ -126,6 +145,15 @@ impl Parser {
             }
             self.tokens.next();
             StatementKind::Namespace(self.bound_name()?)
+        } else if first.is("metadata") && second.is("{") {
+            if before != Before::Nothing {
+                return Err(refuse(K::MetadataNotFirst, start));
+            }
+            self.before = Before::Metadata;
+            self.tokens.next();
+            let record = self.record(false)?;
+            check_metadata(&record)?;
+            StatementKind::Metadata(record)
         } else if second.is("=") {
             let name = self.bound_name()?;
             self.tokens.next();
@@ -141,7 +169,9 @@ impl Parser {
         };
         let last = match &kind {
             StatementKind::Namespace(name) => name.span,
-            StatementKind::Binding { value, .. } | StatementKind::Value(value) => value.span,
+            StatementKind::Binding { value, .. }
+            | StatementKind::Value(value)
+            | StatementKind::Metadata(value) => value.span,
         };
         let span = join(start, last);
         match self.tokens.peek().0 {

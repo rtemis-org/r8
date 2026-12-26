@@ -205,6 +205,7 @@ impl Session {
                 None => self.printed(v, &mut run),
             },
             StatementKind::Binding { value, .. } => self.any_value(value, &mut run),
+            StatementKind::Metadata(_) => Ok(Value::Unknown),
             _ => Err(refuse::namespace(s.span())),
         }?;
         let (rows, is_table) = (run.rows, run.is_table);

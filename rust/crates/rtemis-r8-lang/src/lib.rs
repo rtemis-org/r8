@@ -16,6 +16,9 @@
 //! A statement ends at the end of its line, unless a bracket is open or the
 //! line ends in an operator or in `|>`.
 //!
+//! A text can begin with the block `metadata {title: "Labs cleaning"}`, what a script says
+//! of itself, whose fields `rtemis_r8::script` declares.
+//!
 //! An editor reads a text that is still being written: [`statements()`] takes it
 //! apart into statements, each with its own refusal, and [`sections()`] gives the
 //! sections and the cells that its comments begin. [`format()`] lays a text out in
@@ -25,12 +28,13 @@ mod error;
 mod format;
 mod habits;
 mod message;
+mod metadata;
 mod parse;
 mod sections;
 mod split;
 mod tree;
 
-pub use error::{ExpectedPart, SyntaxError, SyntaxErrorKind};
+pub use error::{ExpectedPart, SyntaxError, SyntaxErrorKind, WrittenForm};
 pub use format::format;
 pub use message::{Correction, corrected, marked, refusal, shown};
 pub use parse::parse;

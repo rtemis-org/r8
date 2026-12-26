@@ -46,6 +46,7 @@ fn a_binding_prints_its_line_and_a_value_prints_itself() {
         ),
         ("", ""),
         ("# a comment\n", ""),
+        ("metadata {title: \"Labs\"}\nx = 1\nx", "x: 1\n1\n"),
     ] {
         assert_eq!(printed(text), expected, "{text}");
     }

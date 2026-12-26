@@ -937,6 +937,8 @@ pub static LANG_ENTRIES: &[Entry] = &[
     record("entry_backticks_unnecessary", Syntax, Severity::Error),
     record("entry_name", Syntax, Severity::Error),
     record("entry_repeated", Syntax, Severity::Error),
+    record("metadata_not_first", Syntax, Severity::Error),
+    record("metadata_value", Syntax, Severity::Error),
     record("name_not_identifier", Syntax, Severity::Error),
     record("namespace_not_first", Syntax, Severity::Error),
     record("operator_at_start", Syntax, Severity::Error),
@@ -971,6 +973,17 @@ pub static SHELL_ENTRIES: &[Entry] = &[
     record("value_bound", Progress, Severity::Info),
     record("value_over_column", Syntax, Severity::Warning),
     record("value_removed", Progress, Severity::Info),
+];
+
+/// The code of each problem that the validator finds in the block `metadata` of a script
+/// ([`crate::script`]), in code-point order. A session of r8 refuses the text by it, as a
+/// syntax error.
+pub const METADATA_CODES: &[&str] = &[
+    "missing_field",
+    "pattern_mismatch",
+    "rule_violation",
+    "type_mismatch",
+    "unknown_field",
 ];
 
 /// Every entry of the catalog: [`ENTRIES`], [`IO_ENTRIES`], [`LANG_ENTRIES`],
