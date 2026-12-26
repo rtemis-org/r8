@@ -642,10 +642,11 @@ pub fn diagnosis(r: &RuleDef, mut d: crate::rules::Diagnosis) -> Box<crate::rule
 const INT_MIN: i64 = -2_147_483_647;
 const INT_MAX: i64 = 2_147_483_647;
 
-/// The deepest nesting of a value: of named types, `vec()`, maps, and the lists of
-/// a `type_semi_structured()` value. A document of a value of this depth reads within the
-/// 128 levels of a JSON parser's recursion limit, and the stack holds every walk of
-/// the value.
+/// The deepest nesting of a value, itself the first level: of named types, `vec()`,
+/// maps, and the lists of a `type_semi_structured()` value. The check of a value and the
+/// writers count alike, so that a valid value can be written. A document of a value of
+/// this depth reads within the 128 levels of a JSON parser's recursion limit, and the
+/// stack holds every walk of the value.
 pub const MAX_NESTING: u32 = 100;
 
 const ENVELOPE: [&str; 4] = ["$type", "$types", "$declarations", "$ir"];
@@ -1706,6 +1707,13 @@ impl<'l> Validator<'l, '_> {
             Some(Shown::Missing),
             None,
         );
+    }
+
+    /// Checks a whole value of the named type `ty`, the first of the levels that a
+    /// value nests ([`MAX_NESTING`]).
+    fn root<'a, A: Access<'a>>(&mut self, ty: &QualifiedName, v: A, path: &P, envelope: &[&str]) {
+        self.nesting = 1;
+        self.named_type(ty, v, path, envelope);
     }
 
     /// Checks a value of a field type. An absent value is reported as a
@@ -4696,7 +4704,7 @@ pub fn check_access<'a, A: Access<'a>>(
     options: Options,
 ) -> Checked {
     let mut v = Validator::new(lookup, cache, options);
-    v.named_type(ty, value, &P::Root("").within(options.sensitive), &[]);
+    v.root(ty, value, &P::Root("").within(options.sensitive), &[]);
     v.into_checked()
 }
 
@@ -4721,7 +4729,7 @@ pub fn check_construction<'a, A: Access<'a>>(
 ) -> Checked {
     let mut v = Validator::new(lookup, cache, options);
     v.mask = Some(Mask::Given(given));
-    v.named_type(ty, value, &P::Root("").within(options.sensitive), &[]);
+    v.root(ty, value, &P::Root("").within(options.sensitive), &[]);
     v.into_checked()
 }
 
@@ -4748,7 +4756,7 @@ pub fn check_change<'a, A: Access<'a>>(
 ) -> Checked {
     let mut v = Validator::new(lookup, cache, options);
     v.mask = Some(Mask::Changed(changed));
-    v.named_type(ty, value, &P::Root("").within(options.sensitive), &[]);
+    v.root(ty, value, &P::Root("").within(options.sensitive), &[]);
     v.into_checked()
 }
 
@@ -4783,6 +4791,8 @@ pub(crate) fn defaults_found(
             Some(d) => {
                 let mut v = Validator::new(lookup, &mut cache, Options::default());
                 v.sensitive = u32::from(f.sensitive);
+                // The value of the type is the first level.
+                v.nesting = 1;
                 let root = P::Root("");
                 let path = P::Key(&root, f.name.as_str());
                 let d = crate::ir::LiteralRef::new(d);
@@ -4836,7 +4846,7 @@ pub(crate) fn validate_enveloped<'a, A: Access<'a>>(
     cache: &mut RuleCache,
 ) -> Vec<ValueError> {
     let mut v = Validator::new(lookup, cache, Options::default());
-    v.named_type(ty, value, &P::Root(""), &ENVELOPE);
+    v.root(ty, value, &P::Root(""), &ENVELOPE);
     v.finish()
 }
 
