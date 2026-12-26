@@ -65,6 +65,8 @@ mod text;
 mod text_cells;
 #[cfg(test)]
 mod type_tests;
+#[cfg(test)]
+mod unique_tests;
 mod update;
 mod value;
 mod view;

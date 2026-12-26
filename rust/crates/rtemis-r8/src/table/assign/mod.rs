@@ -33,7 +33,8 @@ use crate::diagnostic::{Diagnostic, Object, Received};
 use crate::ir::{ColumnDef, FieldDef, FieldType, TableDef};
 use crate::memory::{MemoryRefusal, try_collect};
 use crate::metadata::{
-    ColumnKind, Part as ColumnPart, TableMetadata, column_order, is_default, retarget_facts,
+    ColumnKind, Distinct, Part as ColumnPart, TableMetadata, column_order, is_default,
+    retarget_facts,
 };
 use crate::name::{Name, QualifiedName};
 use crate::name_index::{self, NameIndex};
@@ -447,7 +448,9 @@ pub fn assign<'m, 'n>(
         && d.placed.at.iter().enumerate().all(|(j, &k)| {
             let kept = || {
                 let facts = facts_of(k, j);
-                !facts.has_texts() && facts.sensitive == meta.is_sensitive(k)
+                !facts.has_texts()
+                    && facts.sensitive == meta.is_sensitive(k)
+                    && (matches!(mode, Mode::Write) || !meta.is_unique(k))
             };
             (cells || kept())
                 && type_of(k, j).filter(|t| !is_default(t)).as_ref() == meta.stored_type(k)
@@ -541,6 +544,16 @@ pub fn assign<'m, 'n>(
                 Cow::Owned(meta)
             }
         }
+    };
+    // A write keeps the mark `unique` of a column that it gives new cells, which
+    // the check of the part reads, and `r8set()` drops it with the cells.
+    let from = |k: usize| match columns[k] {
+        Source::X(i) => Some(i),
+        Source::Given(j) => matches!(mode, Mode::Write).then(|| d.placed.at[j]),
+    };
+    let out = match out {
+        Cow::Owned(made) => Cow::Owned(made.keep_unique(meta, from, Distinct::Checked)),
+        shared => shared,
     };
     Ok(Assigned {
         columns,
@@ -744,7 +757,8 @@ fn described(
     }
     let pending: HashSet<&str> = pending.iter().map(|g| g.name).collect();
     let computes = |name: &str| pending.contains(name);
-    let part = part_of(t, given, &placed, &stored_types, &computes)?;
+    let writes = matches!(mode, Mode::Write);
+    let part = part_of(t, given, &placed, &stored_types, writes, &computes)?;
     Ok(Described {
         placed,
         part,
@@ -755,12 +769,15 @@ fn described(
 /// The part of the result that its check reads: the given columns, at their
 /// places `placed`, with the rules that read them, the type's and the
 /// table's own, and the columns that those rules read. A rule that reads a
-/// column of which `pending` holds is left out.
+/// column of which `pending` holds is left out. A column marked `unique` that a
+/// write gives new cells, as `writes` states, is read as one that its type
+/// declares so.
 fn part_of(
     t: &Table<'_>,
     given: &[GivenColumn<'_>],
     placed: &Placed,
     stored_types: &[Option<FieldType>],
+    writes: bool,
     pending: &dyn Fn(&str) -> bool,
 ) -> Result<Part, Vec<ValueError>> {
     let (def, meta) = (t.def, t.meta);
@@ -801,6 +818,7 @@ fn part_of(
         if let Some(ty) = ty {
             let mut column = column_def(g.name, ty)?;
             column.field.sensitive = g.sensitive || k < meta.len() && meta.is_sensitive(k);
+            column.unique = writes && meta.is_unique(k);
             declared.push(column);
         }
     }
@@ -953,7 +971,8 @@ mod tests {
                 asked.set(asked.get() + 1);
                 false
             };
-            let part = part_of(&t, &given, &placed, &vec![None; n], &pending).expect("a part");
+            let part =
+                part_of(&t, &given, &placed, &vec![None; n], false, &pending).expect("a part");
             assert_eq!((part.columns.len(), part.places.len()), (n + 1, n));
             asked.get()
         });

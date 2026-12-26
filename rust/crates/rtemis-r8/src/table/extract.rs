@@ -1,8 +1,8 @@
 //! The table that keeps some rows and some columns of a table, as `x[i, j]`,
 //! `r8select()`, `r8drop()`, `r8filter()`, a sort, the semi and the anti
 //! join, and a read of some columns of a file make it: its columns, its type
-//! or a raven, its metadata, whether its rows are checked against the unique
-//! columns, and the messages of the rules that it leaves and of its change of
+//! or a raven, its metadata, the unique columns that are checked for a
+//! repeated value, and the messages of the rules that it leaves and of its change of
 //! type ([`Extracted`], [`extract()`]). A host gathers the rows ([`Rows`]) and
 //! makes the value from it. The columns that a drop keeps
 //! ([`kept_columns()`]) and the description of a result without its cells,
@@ -16,7 +16,8 @@ use crate::diagnostic::types::TypeChanged;
 use crate::ir::dispatch::RAVEN;
 use crate::ir::notation::notation;
 use crate::ir::{FieldType, TableDef, TypeDef};
-use crate::metadata::{TableMetadata, select};
+use crate::memory::try_zeros;
+use crate::metadata::{Distinct, TableMetadata, select};
 use crate::name::QualifiedName;
 use crate::name_index::{HostNames, NameIndex, find_at};
 use crate::rules::TypeLookup;
@@ -108,10 +109,10 @@ pub struct Extracted<'m> {
     pub rules_dropped: Option<RulesDropped>,
     /// The result's change of type, for the message `type_changed`.
     pub type_changed: Option<TypeChanged>,
-    /// Whether the host checks the result's unique columns for a repeated
-    /// value: the rows repeat a row ([`Rows::At`]), and the result keeps a
-    /// column that `def` declares unique.
-    pub checks_unique: bool,
+    /// The unique columns of the result ([`unique_columns()`]) that the host
+    /// checks for a repeated value, each by its position in `x`: every one where
+    /// the rows repeat a row ([`Rows::At`]), and none otherwise.
+    pub unique: Vec<usize>,
 }
 
 /// The extract of the columns `columns`, each by its position from 0, and of
@@ -136,7 +137,7 @@ pub struct Extracted<'m> {
 /// or else by one lookup of its name, so that an extract of `k` of the `n`
 /// columns of a type takes time in `n + k`. A repeated row is found by one
 /// flag a row, where the rows may repeat one and the result keeps a unique
-/// column ([`Extracted::checks_unique`]).
+/// column ([`Extracted::unique`]).
 ///
 /// Refuses a result that lacks a required column of `def` where `lookup`
 /// holds no table type `R8::Raven` ([`RavenUnregistered`]).
@@ -162,7 +163,7 @@ pub fn extract<'m, 'n>(
             meta: Cow::Borrowed(meta),
             rules_dropped: None,
             type_changed: None,
-            checks_unique: checks_unique(def, &names, |_| true, rows),
+            unique: repeated(def, meta, &names, |_| true, rows),
         });
     }
     let raven = QualifiedName::parse(RAVEN).expect("a qualified name");
@@ -192,42 +193,75 @@ pub fn extract<'m, 'n>(
             names.find_at(j, c).is_some_and(|p| kept[p])
         })
     };
+    let why = match rows {
+        Rows::Every | Rows::Once(_) => Distinct::RowsOnce,
+        Rows::At(_) => Distinct::Checked,
+    };
+    let from: Vec<usize> = s.order.iter().map(|&k| columns[k]).collect();
     Ok(Extracted {
-        columns: s.order.iter().map(|&k| columns[k]).collect(),
         keeps_columns: false,
         keeps_type: s.keeps_type,
-        meta: Cow::Owned(s.meta),
+        meta: Cow::Owned(s.meta.keep_unique(meta, |k| Some(from[k]), why)),
+        columns: from,
         rules_dropped,
         type_changed,
-        checks_unique: checks_unique(def, &names, |p| kept[p], rows),
+        unique: repeated(def, meta, &names, |p| kept[p], rows),
     })
 }
 
-/// Whether the rows `rows` repeat a row and the columns of `x`, named
-/// `names`, that `kept` admits by position hold a column that `def` declares
-/// unique ([`Extracted::checks_unique`]). Only rows that may repeat one are
+/// The unique columns of `x`, a value of the table `def` with the metadata
+/// `meta`, that `kept` admits by position, where the rows `rows` repeat a row, and
+/// none otherwise ([`Extracted::unique`]). Only rows that may repeat one are
 /// read, and only where such a column is kept.
-fn checks_unique(
+fn repeated(
     def: &TableDef,
+    meta: &TableMetadata,
     names: &HostNames<'_, '_>,
     kept: impl Fn(usize) -> bool,
     rows: Rows<'_>,
-) -> bool {
+) -> Vec<usize> {
     let Rows::At(at) = rows else {
-        return false;
+        return Vec::new();
     };
-    let unique = def
-        .columns
-        .iter()
-        .enumerate()
-        .any(|(j, c)| c.unique && names.find_at(j, c.name.as_str()).is_some_and(&kept));
-    if !unique {
-        return false;
+    let mut unique = unique_columns(def, meta, |j, name| names.find_at(j, name));
+    unique.retain(|&i| kept(i));
+    if unique.is_empty() {
+        return unique;
     }
-    // One flag a row, up to the last row asked for.
-    let mut seen = vec![false; at.iter().max().map_or(0, |&r| r as usize + 1)];
-    at.iter()
-        .any(|&r| std::mem::replace(&mut seen[r as usize], true))
+    // One flag a row, up to the last row asked for. Without the memory for them,
+    // the check of the cells decides, as where a row repeats.
+    let count = at.iter().max().map_or(0, |&r| r as usize + 1);
+    let Ok(mut seen) = try_zeros::<bool>(count, "the rows taken") else {
+        return unique;
+    };
+    let repeats = at
+        .iter()
+        .any(|&r| std::mem::replace(&mut seen[r as usize], true));
+    if !repeats {
+        unique.clear();
+    }
+    unique
+}
+
+/// The positions, in order, of the unique columns of a value of the table `def`
+/// whose metadata is `meta`: those that `def` declares `unique`, and those that
+/// the value marks so ([`TableMetadata::is_unique`]). `position` gives the
+/// position of the column of a name that `def` declares at a place.
+pub fn unique_columns(
+    def: &TableDef,
+    meta: &TableMetadata,
+    position: impl Fn(usize, &str) -> Option<usize>,
+) -> Vec<usize> {
+    let declared = def.columns.iter().enumerate().filter(|(_, c)| c.unique);
+    let mut unique: Vec<usize> = declared
+        .filter_map(|(j, c)| position(j, c.name.as_str()))
+        .collect();
+    if meta.has_unique() {
+        unique.extend((0..meta.len()).filter(|&i| meta.is_unique(i)));
+    }
+    unique.sort_unstable();
+    unique.dedup();
+    unique
 }
 
 /// The columns of a table of `n` columns that a drop of the columns `dropped`
@@ -700,33 +734,37 @@ mod tests {
     #[test]
     fn a_repeated_row_is_checked_where_a_unique_column_is_kept() {
         let (q, def) = patients();
-        // A value without the optional `code`.
-        let names = ["id", "sbp"];
-        let meta = TableMetadata::empty(2);
-        let checks = |columns: &[usize], rows: Rows<'_>| {
-            let e = extract_of(
-                &def,
-                &q,
-                &ravens(),
-                &names,
-                &meta,
-                columns,
-                rows,
-                ExtractCall::Index,
+        // A value without the optional `code`, and with `site`, which it marks.
+        let names = ["id", "sbp", "site"];
+        let meta = TableMetadata::empty(3).with_unique(|i| i == 2);
+        let extracted = |columns: &[usize], rows: Rows<'_>| {
+            let call = ExtractCall::Index;
+            let e = extract_of(&def, &q, &ravens(), &names, &meta, columns, rows, call).unwrap();
+            // The mark goes with its column.
+            let marked = (0..e.columns.len()).filter(|&k| e.meta.is_unique(k));
+            assert!(
+                marked
+                    .map(|k| e.columns[k])
+                    .eq(columns.iter().copied().filter(|&i| i == 2))
             );
-            e.unwrap().checks_unique
+            e.unique
         };
-        // Every column in its place, and `id` alone, which makes a raven.
-        assert!(checks(&[0, 1], Rows::At(&[1, 0, 1])));
-        assert!(checks(&[0], Rows::At(&[0, 0])));
-        // Without `id`, the unique column that the value holds.
-        assert!(!checks(&[1], Rows::At(&[0, 0])));
-        // Rows without a repeat, a rule's rows, and every row.
-        assert!(!checks(&[0, 1], Rows::At(&[1, 0])));
-        assert!(!checks(&[0, 1], Rows::Once(&[0, 1])));
-        assert!(!checks(&[0, 1], Rows::Every));
-        // No row: nothing repeats.
-        assert!(!checks(&[0, 1], Rows::At(&[])));
+        // Every column in its place, and some, which make a raven.
+        assert_eq!(extracted(&[0, 1, 2], Rows::At(&[1, 0, 1])), [0, 2]);
+        assert_eq!(extracted(&[2, 0], Rows::At(&[0, 0])), [0, 2]);
+        assert_eq!(extracted(&[0], Rows::At(&[0, 0])), [0]);
+        assert_eq!(extracted(&[1, 2], Rows::At(&[0, 0])), [2]);
+        // Without a unique column that the value holds.
+        assert_eq!(extracted(&[1], Rows::At(&[0, 0])), [0; 0]);
+        // Rows without a repeat, a rule's rows, every row, and no row.
+        for rows in [
+            Rows::At(&[1, 0]),
+            Rows::Once(&[0, 1]),
+            Rows::Every,
+            Rows::At(&[]),
+        ] {
+            assert_eq!(extracted(&[0, 1, 2], rows), [0; 0]);
+        }
     }
 
     #[test]

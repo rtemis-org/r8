@@ -4,7 +4,6 @@
 use std::sync::Arc;
 
 use super::call::{Notes, Settings};
-use super::extract::check_unique;
 use super::host::{NEW, NewColumn, TEXTS};
 use super::pools::{Pools, pools};
 use super::table::share_levels;
@@ -74,7 +73,7 @@ impl Table {
             let levels: Vec<_> = tables.iter().map(|t| levels(&t.columns()[i])).collect();
             jobs[i].combined = Some(combined_levels(&levels, MISSING_CODE));
         }
-        let (at, unique) = first.unique();
+        let at = first.unique();
         let mut is_unique = vec![false; jobs.len()];
         at.iter().for_each(|&i| is_unique[i] = true);
         let (keys, others): (Vec<_>, Vec<_>) = jobs.into_iter().partition(|j| is_unique[j.at]);
@@ -85,12 +84,12 @@ impl Table {
         };
         let cells = at.iter().map(cell).collect::<Result<Vec<_>, _>>();
         let cells = cells.expect("each unique column is written");
-        check_unique(&cells, &unique)?;
+        let why = first.check_unique(&at, &cells)?;
         made.extend(written(others, rows, settings.threads)?);
         made.sort_unstable_by_key(|m| m.0);
         let mut columns = made.into_iter().map(|m| m.1).collect::<Vec<_>>();
         share_levels(&mut columns);
-        Ok((first.with_rows(rows, columns), Notes::default()))
+        Ok((first.with_rows(rows, columns, why), Notes::default()))
     }
 }
 

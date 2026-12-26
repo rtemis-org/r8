@@ -1438,18 +1438,20 @@ pub(crate) fn w_table_metadata(w: &mut W, m: &crate::metadata::TableMetadata) {
         2 => (0..m.len()).for_each(|i| w.0.extend_from_slice(&(m.entry(i) as u16).to_le_bytes())),
         _ => (0..m.len()).for_each(|i| w.0.extend_from_slice(&m.entry(i).to_le_bytes())),
     }
-    let with: Vec<(usize, &crate::access::ColumnFacts)> = (0..m.len())
-        .filter_map(|i| Some((i, m.facts(i)?)))
+    let with: Vec<usize> = (0..m.len())
+        .filter(|&i| m.facts(i).is_some() || m.is_unique(i))
         .collect();
+    let none = crate::access::ColumnFacts::default();
     w.len(with.len());
-    for (i, f) in with {
+    for i in with {
+        let f = m.facts(i).unwrap_or(&none);
         w.len(i);
         let texts = [&f.unit, &f.description, &f.of, &f.source_name];
         let mut flags = 0u8;
         for (bit, t) in texts.iter().enumerate() {
             flags |= u8::from(t.is_some()) << bit;
         }
-        w.u8(flags | u8::from(f.sensitive) << 4);
+        w.u8(flags | u8::from(f.sensitive) << 4 | u8::from(m.is_unique(i)) << 5);
         for t in texts.into_iter().flatten() {
             w.str(t);
         }
@@ -2510,7 +2512,7 @@ pub(crate) fn r_table_metadata(r: &mut R, columns: usize) -> Res<crate::metadata
     }
     let facts = r.seq(2, |r| {
         let at = usize::try_from(r.uv()?).map_err(|_| RecordError::Truncated)?;
-        let flags = r.flags(0x1f, "column facts")?;
+        let flags = r.flags(0x3f, "column facts")?;
         let mut text = |bit: u8| -> Res<Option<String>> {
             Ok(if flags & (1 << bit) != 0 {
                 Some(r.str()?.to_owned())
@@ -2525,7 +2527,7 @@ pub(crate) fn r_table_metadata(r: &mut R, columns: usize) -> Res<crate::metadata
             source_name: text(3)?,
             sensitive: flags & 1 << 4 != 0,
         };
-        Ok((at, facts))
+        Ok((at, facts, flags & 1 << 5 != 0))
     })?;
     let rules = r.seq(2, r_rule)?;
     crate::metadata::TableMetadata::from_parts(len, types, &keys, &entries, facts, rules)
@@ -2770,16 +2772,17 @@ mod tests {
                 ..Default::default()
             },
         );
-        let m = b.finish();
+        let m = b.finish().with_unique(|i| i > 0);
         let bytes = encode_table_metadata(&m);
         let read = decode_table_metadata(&bytes, 3).unwrap();
         assert_eq!(read, m);
         assert!(read.is_sensitive(0) && !read.is_sensitive(1) && read.is_sensitive(2));
+        assert!(!read.is_unique(0) && read.is_unique(1) && read.is_unique(2));
         let mut b = TableMetadata::builder(1);
         b.push(None, ColumnFacts::SENSITIVE);
         let one = encode_table_metadata(&b.finish());
         let at = one.iter().rposition(|&b| b == 1 << 4).unwrap();
-        for flags in [0, 1 << 5] {
+        for flags in [0, 1 << 6] {
             let mut damaged = one.clone();
             damaged[at] = flags;
             assert!(decode_table_metadata(&damaged, 1).is_err(), "{flags}");

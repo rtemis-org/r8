@@ -22,6 +22,10 @@
 //! shares its rules ([`TableMetadata::compose`]); the caller of an operation
 //! that removes or renames columns keeps those whose columns remain
 //! ([`TableMetadata::keep_rules`]).
+//!
+//! A column's mark `unique` states a property of its cells, so a structure made
+//! from another has it only where the caller states why it holds
+//! ([`TableMetadata::keep_unique`], [`Distinct`]).
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -843,8 +847,8 @@ pub struct TableMetadata {
     /// Each column's facts that are texts, or none where no column has any; the
     /// marks of `marks` are in them too.
     facts: Box<[Option<Box<ColumnFacts>>]>,
-    /// A byte for each column, [`SENSITIVE`] or 0, or none where every byte is 0, so
-    /// that a table of many marked columns holds no box for each.
+    /// A byte for each column, of the bits [`SENSITIVE`] and [`UNIQUE`], or none where
+    /// every byte is 0, so that a table of many marked columns holds no box for each.
     marks: Box<[u8]>,
     /// The table's own rules, which its rows satisfy beside the rules of its
     /// type; shared by a structure made from this one, and `None` where the
@@ -971,16 +975,36 @@ fn stored_types(types: Vec<FieldType>) -> Arc<[FieldType]> {
 /// The bit of a column's mark that states it sensitive.
 const SENSITIVE: u8 = 1;
 
-/// The marks of the columns of which `sensitive` gives whether each is sensitive, in
-/// the one form of [`TableMetadata`]: none where no column is.
-fn marks(sensitive: impl IntoIterator<Item = bool>) -> Box<[u8]> {
-    let marks: Vec<u8> = (sensitive.into_iter())
-        .map(|s| if s { SENSITIVE } else { 0 })
-        .collect();
+/// The bit of a column's mark that states that no two of its present cells are equal.
+/// The equality and the hash of a table do not read it.
+const UNIQUE: u8 = 2;
+
+/// The marks `each`, a byte for each column, in the one form of [`TableMetadata`]: none
+/// where no column has one.
+fn marks(each: impl IntoIterator<Item = u8>) -> Box<[u8]> {
+    let marks: Vec<u8> = each.into_iter().collect();
     match marks.iter().any(|&m| m != 0) {
         true => marks.into(),
         false => Box::default(),
     }
+}
+
+/// The mark of a column that is sensitive where `sensitive`, and unique where `unique`.
+fn mark(sensitive: bool, unique: bool) -> u8 {
+    (u8::from(sensitive) * SENSITIVE) | (u8::from(unique) * UNIQUE)
+}
+
+/// Why no two present cells of a column of a result are equal, where they are not in
+/// the column of the table that the result is made from. An operation that gives a
+/// result the `unique` marks of a table states one, since cells that repeat break the
+/// mark.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Distinct {
+    /// The result holds each row of the table at most once, with its cells.
+    RowsOnce,
+    /// The call checks each unique column whose cells the result repeats, joins with
+    /// those of another table, or writes, and refuses a value that is there twice.
+    Checked,
 }
 
 /// The facts `facts` as a table holds those of a column: none without a text, since the
@@ -1063,6 +1087,46 @@ impl TableMetadata {
     /// Whether some column is marked sensitive.
     pub fn has_sensitive(&self) -> bool {
         self.marks.iter().any(|m| m & SENSITIVE != 0)
+    }
+
+    /// Whether column `i` is marked `unique`: no two of its present cells are equal. The
+    /// declaration states it for a column of a named type.
+    pub fn is_unique(&self, i: usize) -> bool {
+        self.marks.get(i).is_some_and(|m| m & UNIQUE != 0)
+    }
+
+    /// Whether some column is marked `unique`.
+    pub fn has_unique(&self) -> bool {
+        self.marks.iter().any(|m| m & UNIQUE != 0)
+    }
+
+    /// This structure with the mark `unique` on the columns that `unique` admits by
+    /// position, and on no other. The caller has checked their cells.
+    pub fn with_unique(self, unique: impl Fn(usize) -> bool) -> TableMetadata {
+        let each = (0..self.len).map(|i| mark(self.is_sensitive(i), unique(i)));
+        TableMetadata {
+            marks: marks(each),
+            ..self
+        }
+    }
+
+    /// This structure, of a result made from a table of the structure `of`, with the
+    /// `unique` marks of that table: column `i` has the mark of the column of `of` at
+    /// `from(i)`, `None` for a column that the call makes. The caller states why the
+    /// marks hold in the result. It is the one way that a mark passes from a table to
+    /// another: [`TableMetadata::compose`], [`TableMetadata::gather`], and
+    /// [`TableMetadata::extend`] give none, so an operation that does not call it
+    /// drops the marks.
+    pub fn keep_unique(
+        self,
+        of: &TableMetadata,
+        from: impl Fn(usize) -> Option<usize>,
+        _why: Distinct,
+    ) -> TableMetadata {
+        match of.has_unique() {
+            true => self.with_unique(|i| from(i).is_some_and(|i| of.is_unique(i))),
+            false => self,
+        }
     }
 
     /// Whether some column has a fact that is a text, such as its unit; the marks are
@@ -1178,7 +1242,8 @@ impl TableMetadata {
     /// structure of a select, a drop, or a reorder. The result shares the
     /// list of types where it keeps every type, and renumbers its index
     /// otherwise; the order of the types stays that of their bytes. Each
-    /// position is less than [`TableMetadata::len`].
+    /// position is less than [`TableMetadata::len`]. No column is marked `unique`
+    /// ([`TableMetadata::keep_unique`]).
     pub fn gather(&self, positions: &[usize]) -> TableMetadata {
         self.compose(positions.iter().map(|&p| Part::At(p)).collect())
     }
@@ -1191,7 +1256,8 @@ impl TableMetadata {
     /// [`TableMetadata::gather`] does; otherwise the builder makes it. The
     /// result shares the rules of this structure, of which the caller keeps
     /// those whose columns the result holds ([`TableMetadata::keep_rules`]).
-    /// Each position is less than [`TableMetadata::len`].
+    /// Each position is less than [`TableMetadata::len`]. No column is marked `unique`
+    /// ([`TableMetadata::keep_unique`]).
     pub fn compose(&self, parts: Vec<Part>) -> TableMetadata {
         let typed = parts.iter().any(|p| match p {
             Part::New(c) => c.ty.as_ref().is_some_and(|t| !is_default(t)),
@@ -1259,9 +1325,10 @@ impl TableMetadata {
             .into_iter()
             .enumerate()
             .map(|(i, p)| {
-                if self.mark_of(&p) {
+                let mark = self.mark_of(&p);
+                if mark != 0 {
                     marks.resize(entries.len(), 0);
-                    marks[i] = SENSITIVE;
+                    marks[i] = mark;
                 }
                 match p {
                     Part::At(i) => self.facts.get(i).cloned().flatten(),
@@ -1284,12 +1351,13 @@ impl TableMetadata {
         }
     }
 
-    /// The mark of the column that `part` gives.
-    fn mark_of(&self, part: &Part) -> bool {
-        match part {
+    /// The mark of the column that `part` gives, without `unique`.
+    fn mark_of(&self, part: &Part) -> u8 {
+        let sensitive = match part {
             Part::At(i) => self.is_sensitive(*i),
             Part::New(c) => c.facts.sensitive,
-        }
+        };
+        mark(sensitive, false)
     }
 
     /// A new structure: the metadata of the columns of this structure, in
@@ -1306,7 +1374,8 @@ impl TableMetadata {
     /// value with the stored types and the new types before it, a scan that
     /// the limit bounds, and the builder interns more by their bytes. The result shares the rules of this
     /// structure. Each position of a [`Part::At`] is less than
-    /// [`TableMetadata::len`].
+    /// [`TableMetadata::len`]. No column is marked `unique`
+    /// ([`TableMetadata::keep_unique`]).
     #[must_use]
     pub fn extend(&self, added: Vec<Part>) -> TableMetadata {
         let own = |p: &Part| match p {
@@ -1377,11 +1446,12 @@ impl TableMetadata {
             .map(|r| &r[..n])
             .filter(|r| r.iter().enumerate().any(|(k, &e)| e != k as u32 + 1));
         let index = self.index.extend(self.len, old, &more, types.len());
-        let marks = match self.marks.is_empty() && !added.iter().any(|p| self.mark_of(p)) {
+        let unmarked = self.marks.is_empty() && added.iter().all(|p| self.mark_of(p) == 0);
+        let marks = match unmarked {
             true => Box::default(),
             false => marks(
                 (0..self.len)
-                    .map(|i| self.is_sensitive(i))
+                    .map(|i| mark(self.is_sensitive(i), false))
                     .chain(added.iter().map(|p| self.mark_of(p))),
             ),
         };
@@ -1415,8 +1485,8 @@ impl TableMetadata {
     }
 
     /// This structure with the facts that `f` gives each column from its
-    /// position and its facts; the types and the rules are shared. A column of
-    /// empty facts has none.
+    /// position and its facts; the types and the rules are shared, and the marks
+    /// `unique` are kept, since the cells are. A column of empty facts has none.
     pub fn map_facts(
         &self,
         mut f: impl FnMut(usize, Option<&ColumnFacts>) -> ColumnFacts,
@@ -1425,7 +1495,7 @@ impl TableMetadata {
         let each: Vec<Option<Box<ColumnFacts>>> = (0..self.len)
             .map(|i| {
                 let g = f(i, self.facts(i));
-                marked.push(g.sensitive);
+                marked.push(mark(g.sensitive, self.is_unique(i)));
                 boxed(g)
             })
             .collect();
@@ -1449,14 +1519,15 @@ impl TableMetadata {
     /// ([`crate::ir::check_column_type`]) and each the type of some column;
     /// `entries` empty where `types` is, and otherwise one for each column,
     /// at most the number of types; `facts` at positions in increasing order,
-    /// each below `len` and with at least one fact; `rules` a set of rules
+    /// each below `len`, with whether the column is unique, and with at least
+    /// one fact or that mark; `rules` a set of rules
     /// that [`crate::ir::rule_set`] admits, none inherited from a type.
     pub fn from_parts(
         len: usize,
         types: Vec<FieldType>,
         keys: &[&[u8]],
         entries: &[u32],
-        facts: Vec<(usize, ColumnFacts)>,
+        facts: Vec<(usize, ColumnFacts, bool)>,
         rules: Vec<RuleDef>,
     ) -> Result<TableMetadata, String> {
         if keys.windows(2).any(|w| w[0] >= w[1]) {
@@ -1489,22 +1560,22 @@ impl TableMetadata {
         let mut by_column: Vec<Option<Box<ColumnFacts>>> = Vec::new();
         let mut marked = Vec::new();
         if !facts.is_empty() {
-            if facts.iter().any(|(_, f)| f.has_texts()) {
+            if facts.iter().any(|(_, f, _)| f.has_texts()) {
                 by_column = vec![None; len];
             }
-            marked = vec![false; len];
+            marked = vec![0; len];
             let mut last: Option<usize> = None;
-            for (p, f) in facts {
+            for (p, f, unique) in facts {
                 if p >= len || last.is_some_and(|l| p <= l) {
                     return Err("its facts are not at increasing positions of its columns".into());
                 }
-                if f.is_empty() {
+                if f.is_empty() && !unique {
                     return Err(format!(
                         "the facts of the column at index {p}, from 0, are none"
                     ));
                 }
                 last = Some(p);
-                marked[p] = f.sensitive;
+                marked[p] = mark(f.sensitive, unique);
                 if f.has_texts() {
                     by_column[p] = Some(Box::new(f));
                 }
@@ -1685,7 +1756,7 @@ impl Builder {
             index: Index::new(&entries, types.len()),
             types: stored_types(types),
             facts: facts.into(),
-            marks: marks(marked),
+            marks: marks(marked.into_iter().map(|s| mark(s, false))),
             rules: None,
         }
     }
@@ -1784,6 +1855,41 @@ mod tests {
             _ => hidden(f.cloned().unwrap_or_default()),
         });
         assert_eq!(marked(&shown), [true, false, true]);
+    }
+
+    /// The mark `unique` shares the byte of `sensitive`. A structure made from another
+    /// has it where the caller carries it alone, and a change of the facts keeps it.
+    #[test]
+    fn the_mark_unique_passes_where_the_caller_carries_it_alone() {
+        let one = with_marks(&[false, true, false]).with_unique(|i| i > 0);
+        let unique = |m: &TableMetadata| (0..m.len()).map(|i| m.is_unique(i)).collect::<Vec<_>>();
+        assert_eq!(&one.marks[..], [0, SENSITIVE | UNIQUE, UNIQUE]);
+        assert!(one.has_unique() && !one.stores_nothing());
+        let new = |ty| Part::new(ty, ColumnFacts::default());
+        for made in [
+            one.gather(&[2, 1]),
+            one.compose(vec![Part::At(1), new(None)]),
+            one.compose(vec![Part::At(1), new(Some(double(0.0)))]),
+            one.extend(vec![Part::At(1)]),
+        ] {
+            assert!(!made.has_unique());
+        }
+        // A column that the call makes has no mark, and the other marks stay.
+        let from = [Some(2), None, Some(1)];
+        let made = one.compose(vec![Part::At(2), new(None), Part::At(1)]);
+        let kept = made.keep_unique(&one, |i| from[i], Distinct::RowsOnce);
+        assert_eq!(unique(&kept), [true, false, true]);
+        assert_eq!(marked(&kept), [false, false, true]);
+        let facts = one.map_facts(|_, _| unit("mg"));
+        assert_eq!(unique(&facts), [false, true, true]);
+        assert_eq!(marked(&facts), [false; 3]);
+        // Without a mark, the structure has its one form.
+        assert_eq!(
+            one.with_unique(|_| false),
+            with_marks(&[false, true, false])
+        );
+        let none = TableMetadata::empty(2).with_unique(|_| false);
+        assert!(none.marks.is_empty());
     }
 
     #[test]

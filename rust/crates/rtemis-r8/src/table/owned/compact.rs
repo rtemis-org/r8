@@ -4,6 +4,7 @@ use std::ops::Range;
 
 use super::{ArcSlice, DateTimeColumn, FactorColumn, LogicalColumn, OwnedColumn, Table};
 use crate::memory::{Budget, MemoryRefusal};
+use crate::metadata::Distinct;
 
 /// The part of a call's memory that the copied cells take.
 const COPY: &str = "the copy of the rows";
@@ -130,6 +131,7 @@ impl Table {
             true => c.compacted(),
             false => Ok(c.clone()),
         });
-        Ok(self.with_rows(self.rows(), columns.collect::<Result<_, _>>()?))
+        let columns = columns.collect::<Result<_, _>>()?;
+        Ok(self.with_rows(self.rows(), columns, Distinct::RowsOnce))
     }
 }

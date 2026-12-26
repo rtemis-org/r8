@@ -29,7 +29,8 @@ use crate::diagnostic::{Diagnostic, Object, PairKind, Received, Refusal, Suggest
 use crate::ir::TableDef;
 use crate::message::pluralize;
 use crate::metadata::{
-    Part as ColumnPart, TableMetadata, column_order, renamed_declared, retarget_facts, unit_at,
+    Distinct, Part as ColumnPart, TableMetadata, column_order, renamed_declared, retarget_facts,
+    unit_at,
 };
 use crate::name::QualifiedName;
 use crate::name::clean::{Cleaning, Like, Style, cleaning};
@@ -366,11 +367,21 @@ pub fn rename<'n>(
         Some(t) if taken.contains(t) => ColumnPart::new(None, ColumnFacts::default()),
         _ => ColumnPart::At(k),
     };
+    let of = meta;
     let meta = match &columns {
         _ if taken.is_empty() => meta.clone(),
         None => meta.compose((0..meta.len()).map(part).collect()),
         Some(order) => meta.compose(order.iter().map(|&k| part(k)).collect()),
     };
+    // A column of a declared name is unique as its declaration states.
+    let meta = meta.keep_unique(
+        of,
+        |i| {
+            let k = columns.as_ref().map_or(i, |order| order[i]);
+            Some(k).filter(|&k| !new_of(k).is_some_and(|t| taken.contains(t)))
+        },
+        Distinct::RowsOnce,
+    );
     // The facts `of` and `source_name` that name a renamed column, and the
     // table's own rules, read each renamed column by its new name.
     // The map from old names to new ones is made only where a fact or a rule

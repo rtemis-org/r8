@@ -28,8 +28,8 @@ use rtemis_r8::ir::notation::notation;
 use rtemis_r8::ir::{ColumnDef, FieldType, Logic, RuleDef, TableDef, TypeDef};
 use rtemis_r8::memory::{CallMemory, MemoryRefusal};
 use rtemis_r8::metadata::{
-    ColumnKind, Part as ColumnPart, TableMetadata, column_order, declared_facts, retarget, unit_at,
-    unit_problem,
+    ColumnKind, Distinct, Part as ColumnPart, TableMetadata, column_order, declared_facts,
+    retarget, unit_at, unit_problem,
 };
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::name_index::{NameIndex, NamesRead, declared_at};
@@ -612,7 +612,12 @@ fn assemble_columns(
             return Ok(x);
         }
     }
-    let meta = if in_order { meta } else { meta.gather(&order) };
+    let meta = match in_order {
+        true => meta,
+        false => meta
+            .gather(&order)
+            .keep_unique(&meta, |k| Some(order[k]), Distinct::RowsOnce),
+    };
     let names: Vec<&str> = order.iter().map(|&i| names[i]).collect();
     unsafe {
         let strings = Rf_protect(match &from {
@@ -1410,7 +1415,7 @@ fn extracted_value(h: &Held, columns: &[usize], rows: Rows<'_>, call: ExtractCal
             .map(|i| unsafe { VECTOR_ELT(g.get(), i as R_xlen_t) })
             .collect(),
     };
-    if e.checks_unique {
+    if !e.unique.is_empty() {
         let names: Vec<&str> = e.columns.iter().map(|&k| &*h.names[k]).collect();
         if let Some(refused) = unique_problems(h.def(), &list, &names, n, &h.docs) {
             return refused;

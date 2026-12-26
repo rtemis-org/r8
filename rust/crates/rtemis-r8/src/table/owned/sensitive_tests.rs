@@ -687,6 +687,41 @@ fn a_bind_and_a_join_withhold_the_levels_of_a_raven() {
     }
 }
 
+/// A repeated level of a factor that a type declares `unique` and sensitive is refused
+/// at its row, without the level, for stated and for open levels.
+#[test]
+fn a_repeated_level_of_a_sensitive_unique_factor_is_withheld() {
+    let levels: Box<[Box<str>]> = ["zq1", "zq2"].map(Box::from).into();
+    let stated = build::factor_of(levels.clone(), false, false).unwrap();
+    let open = FieldType::FactorOpen {
+        ordered: false,
+        missing: false,
+    };
+    for ty in [stated, open] {
+        for sensitive in [false, true] {
+            let mut field = FieldDef::new(Name::new("arm").unwrap(), ty.clone());
+            field.sensitive = sensitive;
+            let mut column = ColumnDef::new(field);
+            column.unique = true;
+            let docs = snapshot([TableDef::new(Name::new("Arms").unwrap(), vec![column])]);
+            let arm = FactorColumn::new(vec![1, 2].into(), levels.to_vec().into(), false);
+            let columns = vec![OwnedColumn::Factor(arm.unwrap())];
+            let names = Arc::new(ColumnNames::from_iter(["arm"]));
+            let meta = Arc::new(TableMetadata::empty(1));
+            let x = made("t::Arms", &docs, 2, names, columns, meta).unwrap();
+            let s = Settings::default();
+            for e in [x.take(&[1, 1], &s), Table::bind(&[&x, &x], &s)] {
+                let e = e.unwrap_err();
+                for s in [&R8Syntax as &dyn Syntax, &RSyntax] {
+                    let text = e.diagnostic(s).render(s);
+                    assert!(text.contains("not_unique"), "{text}");
+                    assert_eq!(text.contains("zq"), !sensitive, "{text}");
+                }
+            }
+        }
+    }
+}
+
 /// The levels of a sensitive factor of a raven are withheld where a conversion states the
 /// type that it replaces, and where a pivot refuses its fill.
 #[test]

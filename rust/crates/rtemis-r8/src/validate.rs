@@ -3769,7 +3769,8 @@ impl<'l> Validator<'l, '_> {
                     }
                     let text = matches!(unwrap_option(&ft).0, FieldType::Character(_));
                     extra.push((i, k.clone(), text));
-                    cells.push((k.as_ref(), ft, false, meta.is_sensitive(i), *x));
+                    let (unique, sensitive) = (meta.is_unique(i), meta.is_sensitive(i));
+                    cells.push((k.as_ref(), ft, unique, sensitive, *x));
                 }
                 Ok(_) => self.error(
                     "column_type",

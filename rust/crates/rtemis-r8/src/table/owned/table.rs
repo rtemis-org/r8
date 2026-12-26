@@ -13,7 +13,7 @@ use crate::diagnostic::{Object, Received};
 use crate::ir::{ColumnDef, FieldType, TableDef};
 use crate::memory::MemoryRefusal;
 use crate::message::group_digits;
-use crate::metadata::{ColumnKind, TableMetadata, saved_column_difference};
+use crate::metadata::{ColumnKind, Distinct, TableMetadata, saved_column_difference};
 use crate::name::QualifiedName;
 use crate::name_index::{NameIndex, find_at};
 use crate::table::join::MAX_ROWS;
@@ -313,8 +313,14 @@ impl Table {
     }
 
     /// The table of `columns`, the cells of `rows` rows taken from its own
-    /// columns, with its type, its names, and its metadata.
-    pub(super) fn with_rows(&self, rows: usize, columns: Vec<OwnedColumn>) -> Table {
+    /// columns, with its type, its names, and its metadata. The caller states why no
+    /// value of a `unique` column repeats in them.
+    pub(super) fn with_rows(
+        &self,
+        rows: usize,
+        columns: Vec<OwnedColumn>,
+        _why: Distinct,
+    ) -> Table {
         Table {
             of: self.of.clone(),
             rows,
@@ -332,7 +338,8 @@ impl Table {
             OwnedColumn::Character(x) => x.to_codes().map(OwnedColumn::Character),
             c => Ok(c.clone()),
         });
-        Ok(self.with_rows(self.rows, columns.collect::<Result<_, _>>()?))
+        let columns = columns.collect::<Result<_, _>>()?;
+        Ok(self.with_rows(self.rows, columns, Distinct::RowsOnce))
     }
 
     /// The rows at the positions `range`, without a copy of a cell, with the
@@ -349,7 +356,7 @@ impl Table {
         );
         let columns = self.columns.iter();
         let columns = columns.map(|c| c.slice(range.clone())).collect();
-        self.with_rows(range.len(), columns)
+        self.with_rows(range.len(), columns, Distinct::RowsOnce)
     }
 }
 

@@ -23,6 +23,7 @@
 //!   column of `x` that holds the key's original texts. Where the type of `x`
 //!   declares a column that gains the mark so, the result is a raven, since the
 //!   type states no mark for it.
+//! - A column of `x` marked `unique` keeps the mark in a semi and an anti join.
 //! - Each column whose stored type differs from its type in its table is
 //!   listed for the message `join_types` ([`JoinTypes`]), with the rows of
 //!   each table that match none.
@@ -45,7 +46,7 @@ use crate::access::{ColumnFacts, is_sensitive};
 use crate::diagnostic::join_rules::{EqualRule, JoinRule, JoinRules};
 use crate::diagnostic::types::SensitiveKey;
 use crate::ir::{Bound, CharacterType, DoubleType, FieldType, IntegerType, RuleDef, TableDef};
-use crate::metadata::{ColumnKind, Merged, TableMetadata};
+use crate::metadata::{ColumnKind, Distinct, Merged, TableMetadata};
 use crate::table::input::Input;
 
 /// The type, the metadata, and the rules of a join's result.
@@ -327,9 +328,21 @@ pub(super) fn joined_table(
             }),
         }
     }
+    let meta = b.finish().with_rules(own);
+    // A semi and an anti join hold each row of `x` at most once.
+    let meta = match call.how.filters() {
+        true => {
+            let of_x = |k: usize| match columns[k].source {
+                Source::X(i) | Source::Key { x: i, .. } => Some(i),
+                _ => None,
+            };
+            meta.keep_unique(x.meta, of_x, Distinct::RowsOnce)
+        }
+        false => meta,
+    };
     JoinedTable {
         keeps_type: keeps,
-        meta: b.finish().with_rules(own),
+        meta,
         rules: JoinRules {
             function: call.function().to_string(),
             kept,

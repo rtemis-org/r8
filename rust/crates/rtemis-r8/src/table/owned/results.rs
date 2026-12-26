@@ -14,7 +14,7 @@ use crate::access::{ColumnFacts, Form, is_na_real};
 use crate::ir::build::with_na;
 use crate::ir::{ColumnDef, FieldType};
 use crate::memory::{MemoryRefusal, try_collect, try_vec};
-use crate::metadata::{ColumnKind, TableMetadata, column_order, is_default};
+use crate::metadata::{ColumnKind, Distinct, TableMetadata, column_order, is_default};
 use crate::name_index::NameIndex;
 use crate::problem::{Held, Problem, Segment};
 use crate::rules::NoLookup;
@@ -254,7 +254,7 @@ pub(super) fn assembled<T>(
     let stored = store(&mut columns, &taken)?;
     if assigned.keeps_identity {
         share_levels(&mut columns);
-        return Ok((x.with_rows(rows, columns), stored));
+        return Ok((x.with_rows(rows, columns, Distinct::Checked), stored));
     }
     let meta = assigned.meta.into_owned();
     let made = table(Some(x), rows, names.into_iter(), columns, meta);
@@ -292,7 +292,10 @@ pub(super) fn converted_as(
         x.rows(),
         Arc::new(order.iter().map(|&i| names[i]).collect()),
         columns,
-        Arc::new(meta.gather(&order)),
+        Arc::new(
+            meta.gather(&order)
+                .keep_unique(meta, |k| Some(order[k]), Distinct::RowsOnce),
+        ),
     );
     Ok((made.unwrap_or_else(|why| panic!("{why}")), changes))
 }

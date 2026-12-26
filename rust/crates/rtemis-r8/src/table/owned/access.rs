@@ -10,7 +10,7 @@ use crate::access::{Access, Form, HostZone, Read, column_type};
 use crate::compiled::Snapshot;
 use crate::ir::{ColumnDef, FieldType};
 use crate::memory::try_collect;
-use crate::metadata::{ColumnKind, column_order};
+use crate::metadata::{ColumnKind, Distinct, column_order};
 use crate::name::QualifiedName;
 use crate::name_index::NameIndex;
 use crate::problem::ValueKind;
@@ -88,7 +88,10 @@ impl Table {
             columns.push(OwnedColumn::from_access(cells, &held, rows)?);
         }
         let names = Arc::new(order.iter().map(|&i| names[i]).collect::<ColumnNames>());
-        let meta = Arc::new(meta.gather(&order));
+        let kept = meta
+            .gather(&order)
+            .keep_unique(&meta, |k| Some(order[k]), Distinct::RowsOnce);
+        let meta = Arc::new(kept);
         Table::of_type(of, declared, rows, names, columns, meta).map_err(TableError::Parts)
     }
 }
