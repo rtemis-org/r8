@@ -12,8 +12,17 @@ export function pageOf(help: string, place: string): string {
 <title>Help</title>
 <style>
 body { max-width: 56em; margin: 0; padding: 8px 16px 16px; background: var(--vscode-${place}-background); color: var(--vscode-foreground); font: var(--vscode-font-size) / 1.5 var(--vscode-font-family); }
+header, footer { display: flex; flex-wrap: wrap; gap: 0 20px; color: var(--vscode-descriptionForeground); }
+header { justify-content: space-between; padding-bottom: 6px; border-bottom: 1px solid var(--vscode-panel-border); }
+header span:last-child { margin-left: auto; }
+footer { margin-top: 20px; padding-top: 6px; border-top: 1px solid var(--vscode-panel-border); }
+h1 { margin: 14px 0 18px; font-size: 1.5em; font-weight: normal; line-height: 1.35; overflow-wrap: anywhere; }
+h2 { margin: 24px 0 8px; font-size: 1em; }
+a { color: var(--vscode-textLink-foreground); text-decoration: none; }
+a:hover { text-decoration: underline; }
 p { margin: 0 0 12px; }
-pre { margin: 0 0 12px; overflow-x: auto; }
+/* The usage and the examples, which a reader looks for first. */
+pre { margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; overflow-x: auto; }
 pre, code { background: none; color: inherit; font-family: var(--vscode-editor-font-family); font-size: var(--vscode-editor-font-size); font-variant-ligatures: none; }
 table { border-collapse: collapse; width: 100%; }
 td { padding: 0 0 6px; vertical-align: top; }
@@ -21,8 +30,8 @@ td:last-child { white-space: nowrap; }
 code { padding: 0; }
 @media (max-width: 480px) {
   /* The name and the default share a line, and the text takes the width under them. */
-  tr { display: grid; grid-template-columns: 1fr auto; }
-  td { padding: 0; }
+  tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  td { padding: 0; overflow-wrap: anywhere; }
   td:nth-child(2) { grid-area: 2 / 1 / 3 / 3; padding: 0 0 8px 16px; }
   td:first-child br, td:last-child br { display: none; }
 }

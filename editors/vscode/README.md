@@ -67,7 +67,7 @@ r8 starts in a trusted workspace alone. In any other one, its scripts have no co
 | Run File | the play button | runs the saved file, by `r8 <file>` |
 | Start REPL | | opens r8's terminal, or shows the one that is open |
 | Clear Results | | removes the results beside the lines |
-| Open Help | | opens the help of the function at the cursor |
+| Open Help | Shift+F1 | opens the help of the function at the cursor |
 | View Table | | shows the table whose name is at the cursor in a tab |
 | Show Charts | | opens the pane of charts |
 | Previous Chart, Next Chart | the arrows of the pane | shows the chart before or after the shown one |
@@ -111,7 +111,7 @@ The tab r8 in the bar at the left lists the names of the session that runs in r8
 
 ## The help of the functions
 
-The pointer on the name of a function shows what it does, examples, and its arguments: what each one means, what it takes, and its default. The pointer on the name of an argument in a call shows that argument alone. The tab r8 lists the functions under "Functions". A click there, the link in the pointer's text, or the command Open Help at the cursor opens the whole help in a pane at the right of the window, which also states what the function returns and stays open beside the script.
+The pointer on the name of a function shows what it does, examples, and its arguments: what each one means, what it takes, and its default. The pointer on the name of an argument in a call shows that argument alone. The tab r8 lists the functions under "Functions". A click there, the link in the pointer's text, or the command Open Help at the cursor opens the whole help in a pane at the right of the window, which also states what the function returns and stays open beside the script. `?filter` in r8's terminal opens the same page. All Functions, at the foot of a page, lists every function, those of a calculation such as `mean()` too.
 
 ## Tables
 

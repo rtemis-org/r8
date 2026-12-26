@@ -56,14 +56,54 @@ pub fn function_in_html(help: &FunctionHelp) -> String {
 
 /// The whole `help` in HTML, for a page of its own.
 pub fn page(help: &FunctionHelp) -> String {
+    let mut body = format!("<h1>{}</h1>\n", head(help));
+    let arguments = match help.arguments.is_empty() {
+        true => String::new(),
+        false => table(help.arguments.iter(), ""),
+    };
+    for (heading, html) in [
+        ("Usage", laid_out_usage(help)),
+        ("Examples", calls(help)),
+        ("Returns", format!("<p>{}</p>", text(&help.returns))),
+        ("Arguments", arguments),
+    ] {
+        if !html.is_empty() {
+            body += &format!("<h2>{heading}</h2>\n{html}\n");
+        }
+    }
+    framed(help.group, &body)
+}
+
+/// The page that lists every function of `helps` under its group, each with a link to its help.
+pub fn list(helps: impl Iterator<Item = FunctionHelp>) -> String {
+    let mut body = String::from("<h1>All functions</h1>");
+    let mut group = "";
+    for help in helps {
+        if group != help.group {
+            group = help.group;
+            body += &format!("\n<h2>{group}</h2>");
+        }
+        let link = link(help.function, &html(help.function));
+        body += &format!("\n<p>{}&nbsp; {}</p>", code(&link), text(&help.about));
+    }
+    framed("", &body)
+}
+
+/// `body` between the head of a page, with the `group` of its function, and the foot: the version
+/// of the r8 that writes the page, and links to the list of functions and to the website.
+fn framed(group: &str, body: &str) -> String {
     format!(
-        "<p>{}</p>\n{}\n{}\n<p><strong>Returns</strong>&nbsp; {}</p>\n{}",
-        head(help),
-        usage(help, None),
-        examples(help),
-        text(&help.returns),
-        table(help.arguments.iter(), ""),
+        "<header><span>{group}</span><span>r8 Documentation</span></header>\n{body}\n\
+         <footer><span>r8 {}</span>{}<a href=\"https://r8.rtemis.org/docs\">r8.rtemis.org</a></footer>",
+        env!("CARGO_PKG_VERSION"),
+        link("", "All functions"),
     )
+}
+
+/// A link that opens the help of `function`, or the list of the functions where it is empty.
+fn link(function: &str, html: &str) -> String {
+    // Without a title, VS Code shows the command at the pointer.
+    format!("<a href=\"command:r8.openHelp?%5B%22{function}%22%5D\" title=\"Open Help\">{html}</a>")
 }
 
 /// The function and what it does.
@@ -76,23 +116,54 @@ fn head(help: &FunctionHelp) -> String {
 /// given ([`FunctionHelp::usage()`]).
 fn usage(help: &FunctionHelp, shown: Option<&[&str]>) -> String {
     let parts = help.usage(shown).into_iter().flatten();
-    let parts = parts.map(|(part, text)| match part {
+    let call = code(&parts.map(usage_part).collect::<String>());
+    format!("<p><strong>Usage</strong>&nbsp; {call}</p>")
+}
+
+/// The whole call as the formatter lays it out: on one line of 80 characters, or with each
+/// argument on a line of its own.
+fn laid_out_usage(help: &FunctionHelp) -> String {
+    let parts = help.usage(None);
+    let texts = parts.iter().flatten().map(|(_, text)| text.chars().count());
+    let is_wide = texts.sum::<usize>() > 80;
+    let count = parts.len();
+    let mut out = String::new();
+    for (i, mut argument) in parts.into_iter().enumerate() {
+        if is_wide && i > 0 {
+            out += "\n  ";
+            // The comma and its space, or the closing bracket.
+            argument.pop();
+        }
+        // The word `optional` has the color of the code, since the block is what a user reads
+        // first.
+        out.extend(argument.into_iter().map(|(part, text)| match part {
+            HelpPart::Muted => html(&text),
+            _ => usage_part((part, text)),
+        }));
+        if is_wide && i > 0 {
+            out += if i + 1 < count { "," } else { "\n)" };
+        }
+    }
+    format!("<pre>{out}</pre>")
+}
+
+fn usage_part((part, text): (HelpPart, String)) -> String {
+    match part {
         HelpPart::Function => colored(FUNCTION, &html(&text)),
         HelpPart::Argument => colored(ARGUMENT, &html(&text)),
         HelpPart::Muted => colored(MUTED, &html(&text)),
         HelpPart::Code(h) => highlighted(h, &text),
         _ => html(&text),
-    });
-    let call = code(&parts.collect::<String>());
-    format!("<p><strong>Usage</strong>&nbsp; {call}</p>")
+    }
 }
 
 /// The examples, and those of another form of the call after a sentence on it.
 fn examples(help: &FunctionHelp) -> String {
-    let mut out = format!(
-        "<p><strong>Examples</strong></p>\n\n{}",
-        block(help.examples)
-    );
+    format!("<p><strong>Examples</strong></p>\n\n{}", calls(help))
+}
+
+fn calls(help: &FunctionHelp) -> String {
+    let mut out = block(help.examples);
     if let Some((does, calls)) = help.more {
         out += &format!("\n\n<p>{}</p>\n\n{}", text(does), block(calls));
     }
@@ -286,7 +357,53 @@ mod tests {
             for (_, part) in plain {
                 assert!(!part.contains(['*', '_', '[', '<']), "{first}");
             }
-            assert!(page(&help).contains("<strong>Returns</strong>"));
+        }
+    }
+
+    #[test]
+    fn a_page_has_a_head_a_foot_and_the_usage_as_the_formatter_lays_it_out() {
+        let session = Session::new();
+        // The text between the tags, without the marks of HTML.
+        let plain = |html: &str| -> String {
+            let parts = html
+                .split('<')
+                .map(|p| p.split_once('>').map_or(p, |(_, t)| t));
+            let text = parts.collect::<String>().replace("&quot;", "\"");
+            text.replace("&nbsp;", " ").replace("&gt;", ">")
+        };
+        for help in session.function_helps() {
+            let page = page(&help);
+            for part in [
+                "<h1>",
+                "r8 Documentation",
+                "<h2>Usage</h2>",
+                "<h2>Returns</h2>",
+            ] {
+                assert_eq!(page.matches(part).count(), 1, "{part}: {page}");
+            }
+            assert!(
+                page.contains(help.group) && !help.group.is_empty(),
+                "{page}"
+            );
+            assert!(page.contains(env!("CARGO_PKG_VERSION")), "{page}");
+            assert!(page.contains("command:r8.openHelp?%5B%22%22%5D"), "{page}");
+            // `each()` takes strings alone, for which the names of its usage stand.
+            if help.function == "each" {
+                continue;
+            }
+            let usage = plain(&laid_out_usage(&help));
+            // `optional` and `...` stand for what a call gives.
+            let call = usage.replace("...", "rest");
+            let call = call.replace("skip_missing = optional", "skip_missing = true");
+            let formatted = rtemis_r8_lang::format(&call).expect("a call");
+            // A call of the shell takes a comma after its last argument too.
+            let formatted = formatted.trim_end().replace(",\n)", "\n)");
+            assert_eq!(formatted, call, "{}", help.function);
+        }
+        let list = list(session.function_helps());
+        assert_eq!(list.matches("<h2>").count(), 4, "{list}");
+        for help in session.function_helps() {
+            assert!(list.contains(&link(help.function, help.function)), "{list}");
         }
     }
 }

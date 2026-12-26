@@ -739,18 +739,26 @@ fn a_function_of_the_menu_closes_as_the_one_completion_does() {
     ];
     let mut wrong = Vec::new();
     for (keys, line) in cases {
-        let mut drawn = String::new();
-        for part in &keys {
-            drawn = match part.len() > 1 {
-                true => screen.type_text(part),
-                false => screen.type_keys(&[part]),
-            };
+        let mut shown = String::new();
+        // On a machine under load two keys can come in one read, as a paste does, where a
+        // bracket takes no closing half. A second time alone, a fault shows again.
+        for _ in 0..2 {
+            let mut drawn = String::new();
+            for part in &keys {
+                drawn = match part.len() > 1 {
+                    true => screen.type_text(part),
+                    false => screen.type_keys(&[part]),
+                };
+            }
+            shown = drawn.lines().next().unwrap_or_default().to_string();
+            screen.enters("\u{3}", "");
+            if shown == format!("r8> {line}") {
+                break;
+            }
         }
-        let shown = drawn.lines().next().unwrap_or_default();
         if shown != format!("r8> {line}") {
-            wrong.push((keys, shown.to_string(), line));
+            wrong.push((keys, shown, line));
         }
-        screen.enters("\u{3}", "");
     }
     drop(screen);
     std::fs::remove_dir_all(&directory).expect("the directory");

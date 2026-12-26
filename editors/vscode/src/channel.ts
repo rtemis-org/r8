@@ -47,6 +47,7 @@ export class Channel implements vscode.Disposable {
   readonly #standing = new vscode.EventEmitter<vscode.Terminal>();
   readonly #viewed = new vscode.EventEmitter<View>();
   readonly #arranged = new vscode.EventEmitter<OfTable>();
+  readonly #askedHelp = new vscode.EventEmitter<string>();
   readonly #closed: vscode.Disposable;
   #address: string | undefined;
 
@@ -57,6 +58,8 @@ export class Channel implements vscode.Disposable {
   readonly onDidView = this.#viewed.event;
   /** The rows of a tab's table are arranged, or r8 refused to. */
   readonly onDidArrange = this.#arranged.event;
+  /** `?filter` asked for the page of a help. */
+  readonly onDidAskHelp = this.#askedHelp.event;
   /** An r8 started or ended. */
   readonly onDidChangeSessions = this.#sessionsChanged.event;
 
@@ -82,6 +85,7 @@ export class Channel implements vscode.Disposable {
     this.#standing.dispose();
     this.#viewed.dispose();
     this.#arranged.dispose();
+    this.#askedHelp.dispose();
     this.#sessionsChanged.dispose();
   }
 
@@ -189,6 +193,10 @@ export class Channel implements vscode.Disposable {
     if (method === "r8/chart") {
       const { document, title, lines } = message as Drawn;
       await this.#show(document, { title, line: lines?.[0] });
+      return;
+    }
+    if (method === "r8/help") {
+      this.#askedHelp.fire((message as unknown as { html: string }).html);
       return;
     }
     if (method === "r8/view") {

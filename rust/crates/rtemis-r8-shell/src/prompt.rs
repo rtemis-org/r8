@@ -399,6 +399,11 @@ fn answer(session: &mut Session, system: &mut System, channel: &mut Channel, tex
         return system.run(command);
     }
     let command = Command::of(text);
+    if let Some(help) = command.and_then(|c| c.function_help(session))
+        && channel.help(&help)
+    {
+        return;
+    }
     if let Some(help) = command.and_then(|c| c.help(session)) {
         return match help {
             Ok(text) => print_line(painted(&text)),
