@@ -8,14 +8,17 @@ use super::call::{Notes, Settings};
 use super::host::gathered;
 use super::results::{checked, table};
 use super::{ColumnNames, Error, OwnedColumn, OwnedView, Table, TableError};
+use crate::access::{column_type, is_sensitive};
 use crate::diagnostic::tables::{IndexRefusal, Part};
 use crate::diagnostic::{Object, Received};
 use crate::index::{IndexFault, positions_found};
-use crate::ir::{ColumnDef, Logic};
+use crate::ir::Logic;
 use crate::memory::{Budget, MemoryLimit, MemoryRefusal};
+use crate::metadata::Distinct;
+use crate::name_index::NameIndex;
 use crate::rules::key_cells::key_columns;
 use crate::rules::{ChosenFor, NotChosen, choose_rows};
-use crate::table::extract::{ExtractCall, Extracted, Rows, extract, kept_columns};
+use crate::table::extract::{ExtractCall, Extracted, Rows, extract, kept_columns, unique_columns};
 use crate::table::gather::{GatherColumn, GatherPositions};
 use crate::table::join::MAX_ROWS;
 use crate::table::sort::{directions, order_rows};
@@ -67,9 +70,10 @@ impl Table {
     /// [`Table::select()`] gives them. Only these columns are copied.
     ///
     /// The refusals are those of both, the columns' first. A row may repeat where
-    /// that repeats no value of a column of the result that the type of the table
-    /// declares `unique`, also where the result is a raven; a selection and a take
-    /// of its result check such a raven for no `unique` column.
+    /// that repeats no value of a column of the result that is `unique` in the table,
+    /// also where the result is a raven. A raven made from a table of a named type
+    /// has no mark of a column that the type declares `unique`, so that a selection
+    /// and a take of its result do not check that column.
     pub fn index(
         &self,
         rows: &[u32],
@@ -350,16 +354,14 @@ impl Table {
         }
         let x = self;
         let e = self.extracted(columns, rows, call);
-        if e.checks_unique {
-            // A repeated row repeats its cells, which only missing ones may do.
-            let mut kept = vec![false; x.columns().len()];
-            e.columns.iter().for_each(|&i| kept[i] = true);
-            let (columns, unique) = self.unique();
-            let held = columns.into_iter().zip(unique).filter(|(i, _)| kept[*i]);
-            let (columns, unique): (Vec<_>, Vec<_>) =
-                held.map(|(i, c)| (&x.columns()[i], c)).unzip();
-            check_unique(&taken(columns.into_iter(), at, settings.threads)?, &unique)?;
-        }
+        // A repeated row repeats its cells, which only missing ones may do.
+        let why = match e.unique.is_empty() {
+            true => Distinct::RowsOnce,
+            false => {
+                let cells = e.unique.iter().map(|&i| &x.columns()[i]);
+                self.check_unique(&e.unique, &taken(cells, at, settings.threads)?)?
+            }
+        };
         let cells = e.columns.iter().map(|&i| &x.columns()[i]);
         let cells = taken(cells, at, settings.threads)?;
         let notes = Notes {
@@ -368,7 +370,7 @@ impl Table {
             ..Notes::default()
         };
         if e.keeps_columns {
-            return Ok((self.with_rows(at.len(), cells), notes));
+            return Ok((self.with_rows(at.len(), cells, why), notes));
         }
         let names = e.columns.iter().map(|&i| x.names().get(i));
         let like = e.keeps_type.then_some(self);
@@ -376,32 +378,42 @@ impl Table {
         Ok((made, notes))
     }
 
-    /// The positions and the declarations of the `unique` columns of the table.
-    pub(super) fn unique(&self) -> (Vec<usize>, Vec<&ColumnDef>) {
-        let names = self.names();
-        let unique = self.def().columns.iter().filter(|c| c.unique);
-        unique
-            .filter_map(|c| Some((names.find(c.name.as_str()).first()?, c)))
-            .unzip()
+    /// The positions of the `unique` columns of the table, in order.
+    pub(super) fn unique(&self) -> Vec<usize> {
+        let position = |_, name: &str| self.names().find(name).first();
+        unique_columns(self.def(), self.metadata(), position)
     }
-}
 
-/// The first problems of the cells `cells`, those of a result of rows of valid
-/// tables, under the declarations `unique` of their columns: a repeated value is the
-/// one that such rows can have.
-pub(super) fn check_unique(cells: &[OwnedColumn], unique: &[&ColumnDef]) -> Result<(), TableError> {
-    let mut errors = Vec::new();
-    for (x, c) in cells.iter().zip(unique) {
-        match checked(x, c.name.as_str(), &c.ty, true, c.sensitive) {
-            Ok(_) => {}
-            Err(TableError::Invalid(e)) => errors.extend(e),
-            Err(other) => return Err(other),
+    /// The check of the cells `cells` of a result of rows of valid tables, those of
+    /// its columns that are `unique` at the positions `at` of the table; or the first
+    /// problems. A repeated value is the one problem that such rows can have.
+    pub(super) fn check_unique(
+        &self,
+        at: &[usize],
+        cells: &[OwnedColumn],
+    ) -> Result<Distinct, TableError> {
+        let (def, meta) = (self.def(), self.metadata());
+        let declared = NameIndex::new(def.columns.len());
+        let mut errors = Vec::new();
+        for (&i, x) in at.iter().zip(cells) {
+            let name = self.names().get(i);
+            let own = declared.find(name, |j| def.columns[j].name.as_str());
+            let own = own.first().map(|j| &def.columns[j]);
+            let view = OwnedView::of_column(x);
+            let ty = column_type(meta, i, name, own.map(|c| &c.ty), view, view)
+                .expect("a type of each column of a table");
+            let sensitive = is_sensitive(own.map(|c| &c.field), meta, i);
+            match checked(x, name, &ty, true, sensitive) {
+                Ok(_) => {}
+                Err(TableError::Invalid(e)) => errors.extend(e),
+                Err(other) => return Err(other),
+            }
         }
-    }
-    errors.truncate(ERROR_LIMIT);
-    match errors.is_empty() {
-        true => Ok(()),
-        false => Err(TableError::Invalid(errors)),
+        errors.truncate(ERROR_LIMIT);
+        match errors.is_empty() {
+            true => Ok(Distinct::Checked),
+            false => Err(TableError::Invalid(errors)),
+        }
     }
 }
 

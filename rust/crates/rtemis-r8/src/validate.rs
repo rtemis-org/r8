@@ -3769,7 +3769,8 @@ impl<'l> Validator<'l, '_> {
                     }
                     let text = matches!(unwrap_option(&ft).0, FieldType::Character(_));
                     extra.push((i, k.clone(), text));
-                    cells.push((k.as_ref(), ft, false, meta.is_sensitive(i), *x));
+                    let (unique, sensitive) = (meta.is_unique(i), meta.is_sensitive(i));
+                    cells.push((k.as_ref(), ft, unique, sensitive, *x));
                 }
                 Ok(_) => self.error(
                     "column_type",
@@ -3971,6 +3972,37 @@ impl<'l> Validator<'l, '_> {
         }
     }
 
+    /// Distinct levels of the present cells of `v`, a column of the factor type `ty`
+    /// whose levels are distinct: a cell of the level of an earlier one is refused at
+    /// its place, as [`Validator::factor`] places a cell. A code of no level is a problem
+    /// of its own.
+    fn distinct_levels<'a, A: Access<'a>>(&mut self, ty: &FieldType, v: A, path: &P) {
+        let (declared, ordered) = ty.factor_parts().unwrap_or((None, false));
+        let Ok(f) = v.factor(declared, ordered) else {
+            return;
+        };
+        let codes_path = P::Raw(path, "/codes");
+        let cell_base = match declared {
+            Some(_) => path,
+            None => &codes_path,
+        };
+        let mut seen = vec![false; f.levels.len()];
+        f.codes.each_in(0, f.codes.len(), |i, c| {
+            let Some(at) = usize::try_from(i64::from(c) - 1).ok() else {
+                return;
+            };
+            if seen.get_mut(at).is_some_and(|s| std::mem::replace(s, true)) {
+                self.report(
+                    "not_unique",
+                    &P::Arr(cell_base, i),
+                    Problem::RepeatedValue,
+                    Some(Shown::string(&f.levels[at])),
+                    None,
+                );
+            }
+        });
+    }
+
     /// Checks the cells of a column of `n` rows; `false` where the column is
     /// not of the type's kind or has another length, so that its cells are not
     /// read.
@@ -3990,6 +4022,9 @@ impl<'l> Validator<'l, '_> {
         let len = if inner.factor_parts().is_some() {
             match self.factor(inner, inner.factor_missing(), true, cells, p) {
                 Some(len) if len as u64 == n => {
+                    if unique {
+                        self.distinct_levels(inner, cells, p);
+                    }
                     self.storage(inner, cells, len, p);
                     return true;
                 }

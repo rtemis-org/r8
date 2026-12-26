@@ -5,6 +5,7 @@ use super::results::part_table;
 use super::{Error, Notes, OwnedColumn, OwnedView, Settings, Table, TableError};
 use crate::access::{column_type, is_sensitive};
 use crate::diagnostic::relations::{Operation, OperationRefused};
+use crate::metadata::Distinct;
 use crate::name_index::NameIndex;
 use crate::table::assign::{AssignCall, GivenColumn, WriteRefusal};
 use crate::table::part::check_part;
@@ -91,7 +92,8 @@ impl Table {
             (x.names().get(i), &columns[i], x.metadata().stored_type(i))
         });
         if let Some(rows) = &part.rows {
-            read = read.with_rows(rows.len(), taken(read.columns().iter(), rows, 1)?);
+            let cells = taken(read.columns().iter(), rows, 1)?;
+            read = read.with_rows(rows.len(), cells, Distinct::RowsOnce);
         }
         check_part(
             OwnedView::new(&read),
@@ -101,7 +103,7 @@ impl Table {
             Options::default(),
         )
         .map_err(TableError::Invalid)?;
-        Ok((self.with_rows(x.rows(), columns), notes))
+        Ok((self.with_rows(x.rows(), columns, Distinct::Checked), notes))
     }
 }
 

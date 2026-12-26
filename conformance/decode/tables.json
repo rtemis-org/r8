@@ -86,6 +86,36 @@
       },
       {
         "kind": "table",
+        "name": "Arms",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "stated",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "a",
+                "b",
+                "c"
+              ],
+              "missing": true
+            },
+            "description": "",
+            "unique": true
+          },
+          {
+            "name": "open",
+            "type": {
+              "kind": "factor_open"
+            },
+            "description": "",
+            "unique": true
+          }
+        ]
+      },
+      {
+        "kind": "table",
         "name": "Raven",
         "description": "",
         "version": 1,
@@ -319,6 +349,83 @@
           {
             "code": "not_unique",
             "path": "/id/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "unique-factor",
+      "description": "A unique factor holds each level at most once, and a missing cell repeats.",
+      "op": "decode",
+      "type": "ns::Arms",
+      "input": {
+        "$length": 4,
+        "stated": [
+          "a",
+          null,
+          "b",
+          null
+        ],
+        "open": {
+          "codes": [
+            2,
+            1,
+            4,
+            3
+          ],
+          "levels": [
+            "p",
+            "q",
+            "r",
+            "s"
+          ]
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "unique-factor-repeated",
+      "description": "A cell of the level of an earlier cell is refused, at its place.",
+      "op": "decode",
+      "type": "ns::Arms",
+      "input": {
+        "$length": 4,
+        "stated": [
+          "a",
+          "b",
+          "a",
+          null
+        ],
+        "open": {
+          "codes": [
+            2,
+            1,
+            2,
+            2
+          ],
+          "levels": [
+            "p",
+            "q",
+            "r",
+            "s"
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "not_unique",
+            "path": "/stated/2"
+          },
+          {
+            "code": "not_unique",
+            "path": "/open/codes/2"
+          },
+          {
+            "code": "not_unique",
+            "path": "/open/codes/3"
           }
         ]
       }
