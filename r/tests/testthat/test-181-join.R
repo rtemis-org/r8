@@ -255,7 +255,7 @@ test_that("R joins the tables of the corpus as the crate joins them", {
             r_types(unlist(expect[["types"]])),
             info = paste(id, "types")
           )
-          out <- r8_json_parse(r8to_json(joined()))
+          out <- corpus_document(joined())
           want <- expect[["columns"]]
           expect_identical(
             names(out)[!startsWith(names(out), "$")],

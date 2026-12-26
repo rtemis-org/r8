@@ -37,6 +37,9 @@
 //                type that each column stores and the facts of each column
 //                (`rtemis_r8::metadata::TableMetadata`), which its finalizer
 //                frees; NULL where no column stores a type or a fact
+//   sensitive    the fields that `r8expose()` alone reads, numbers: the generation
+//                of the registry at which they were found, then their positions
+//                from 0 in increasing order; NULL before the first read of a field
 //
 // A value of a table has its own columns, so its identity is its own: it holds
 // the names of its columns, takes the other parts from the identity of its type,
@@ -58,6 +61,7 @@ enum {
   ID_STAMP,
   ID_BASE,
   ID_METADATA,
+  ID_SENSITIVE,
   ID_LENGTH
 };
 
@@ -644,4 +648,35 @@ SEXP r8_c_is_value(SEXP x) { return Rf_ScalarLogical(r8_value_id(x) != R_NilValu
 SEXP r8_c_names(SEXP x) {
   SEXP id = r8_value_id(x);
   return id == R_NilValue ? R_NilValue : VECTOR_ELT(id, ID_NAMES);
+}
+
+// The generation of the registry; the sensitive fields of the values of the identity
+// `id`, as ID_SENSITIVE holds them; and the core's record of the refusal of a read of
+// the field `at` of `x`, from 0 (value.rs).
+double r8_registry_generation(void);
+SEXP r8_sensitive_fields(SEXP id);
+SEXP r8_read_refused(SEXP x, R_xlen_t at);
+
+void r8_raise_record(SEXP record);
+
+// Refuses a read of the element `at` of `x`, from 0, where it is a sensitive field: a
+// comparison of two numbers for a type without one. The identity holds the fields for a
+// generation of the registry, since the mark is no part of the declaration that an
+// identity is of.
+void r8_check_read(SEXP x, R_xlen_t at) {
+  SEXP id = r8_value_id(x);
+  if (id == R_NilValue || VECTOR_ELT(id, ID_BASE) != R_NilValue) {
+    return;
+  }
+  SEXP held = VECTOR_ELT(id, ID_SENSITIVE);
+  if (held == R_NilValue || REAL_RO(held)[0] != r8_registry_generation()) {
+    held = r8_sensitive_fields(id);
+    SET_VECTOR_ELT(id, ID_SENSITIVE, held);
+  }
+  const double *p = REAL_RO(held);
+  for (R_xlen_t i = 1; i < XLENGTH(held); i++) {
+    if (p[i] == (double) at) {
+      r8_raise_record(r8_read_refused(x, at));
+    }
+  }
 }

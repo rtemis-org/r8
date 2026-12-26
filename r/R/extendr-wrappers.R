@@ -285,10 +285,12 @@ r8_read_call <- function(text, admitted) .Call(wrap__r8_read_call, text, admitte
 #'
 #' @param name Character: The function's qualified name.
 #' @param values List: The arguments, by parameter name.
-#' @return List: `json`, the document's text, or `errors`, the problems.
+#' @param sensitive Logical: The document holds the content of sensitive fields.
+#' @return List: `json`, the document's text, or `errors`, the problems; or an object of
+#'   class `r8_refused` for sensitive content that the document withholds.
 #' @keywords internal
 #' @noRd
-r8_write_call <- function(name, values) .Call(wrap__r8_write_call, name, values)
+r8_write_call <- function(name, values, sensitive) .Call(wrap__r8_write_call, name, values, sensitive)
 
 #' `expression -> expression`: the argument `x` of a call as a message writes
 #' it: a name and a call as they are, with `<class>` in place of each data
@@ -3461,6 +3463,18 @@ r8_calls_raised <- function(id, at, message) .Call(wrap__r8_calls_raised, id, at
 #' @noRd
 r8_register_callers <- function(callers) .Call(wrap__r8_register_callers, callers)
 
+#' The position of a sensitive field of a value, which `r8expose()` reads.
+#'
+#' @param x An R8 value, other than a table.
+#' @param name Character: The field name.
+#' @return Integer: The position, from 1; or an object of class `r8_refused` for a name
+#'   that no field has, and for a field that is not sensitive
+#'   (`rtemis_r8::diagnostic::messages::sensitive::exposed_field()`); `NULL` where this
+#'   R8 does not read the declaration of the value.
+#' @keywords internal
+#' @noRd
+r8_exposed_field <- function(x, name) .Call(wrap__r8_exposed_field, x, name)
+
 #' A shallow duplicate of the value `x`, with its identity: R's `unclass()`
 #' and `attr<-` wrap a list of 64 elements or more in an object of another
 #' class, which is no value.
@@ -3634,10 +3648,13 @@ r8_check_object <- function(x, columns, type, name) .Call(wrap__r8_check_object,
 #'
 #' @param x An R8 value.
 #' @param declarations Logical: The document holds the declarations.
-#' @return List: `list(json = <text>)` or `list(errors = <problems>)`.
+#' @param sensitive Logical: The document holds the content of sensitive fields.
+#' @return List: `list(json = <text>)` or `list(errors = <problems>)`; or an object of
+#'   class `r8_refused` for sensitive content that the document withholds
+#'   (`rtemis_r8::canonical::document_unless_sensitive()`).
 #' @keywords internal
 #' @noRd
-r8_value_to_document <- function(x, declarations) .Call(wrap__r8_value_to_document, x, declarations)
+r8_value_to_document <- function(x, declarations, sensitive) .Call(wrap__r8_value_to_document, x, declarations, sensitive)
 
 #' Reads a document of a type into an R8 value.
 #'

@@ -279,7 +279,12 @@ SEXP r8_field_viewed(SEXP x) {
   return x;
 }
 
-// The field `name` of the value `x`, NULL for an absent one and for another name.
+// Refuses a read of the element `at` of `x`, from 0, where it is a sensitive field
+// (value.c).
+void r8_check_read(SEXP x, R_xlen_t at);
+
+// The field `name` of the value `x`, NULL for an absent one and for another name; a
+// sensitive field is refused.
 SEXP r8_c_get(SEXP x, SEXP name) {
   SEXP names = Rf_getAttrib(x, R_NamesSymbol);
   if (TYPEOF(x) != VECSXP || TYPEOF(names) != STRSXP || TYPEOF(name) != STRSXP ||
@@ -290,6 +295,7 @@ SEXP r8_c_get(SEXP x, SEXP name) {
   R_xlen_t n = XLENGTH(names);
   for (R_xlen_t i = 0; i < n; i++) {
     if (STRING_ELT(names, i) == s) {
+      r8_check_read(x, i);
       return r8_field_out(VECTOR_ELT(x, i));
     }
   }
@@ -297,7 +303,7 @@ SEXP r8_c_get(SEXP x, SEXP name) {
 }
 
 // The fields of the value `x` at the positions `at`, or all of them for NULL, as a
-// named list.
+// named list; a sensitive field among them is refused.
 SEXP r8_c_fields(SEXP x, SEXP at) {
   SEXP names = Rf_getAttrib(x, R_NamesSymbol);
   if (TYPEOF(x) != VECSXP || (at != R_NilValue && TYPEOF(at) != INTSXP)) {
@@ -311,6 +317,7 @@ SEXP r8_c_fields(SEXP x, SEXP at) {
     if (k < 0 || k >= XLENGTH(x)) {
       r8_fail_arguments(__func__);
     }
+    r8_check_read(x, k);
     SET_VECTOR_ELT(out, i, r8_field_out(VECTOR_ELT(x, k)));
     if (TYPEOF(names) == STRSXP && k < XLENGTH(names)) {
       SET_STRING_ELT(to, i, STRING_ELT(names, k));
@@ -319,4 +326,13 @@ SEXP r8_c_fields(SEXP x, SEXP at) {
   Rf_setAttrib(out, R_NamesSymbol, to);
   UNPROTECT(2);
   return out;
+}
+
+// The field of the value `x` at the position `at`, from 1, a sensitive one included.
+SEXP r8_c_expose(SEXP x, SEXP at) {
+  if (TYPEOF(x) != VECSXP || TYPEOF(at) != INTSXP || XLENGTH(at) != 1 || INTEGER_RO(at)[0] < 1 ||
+      INTEGER_RO(at)[0] > XLENGTH(x)) {
+    r8_fail_arguments(__func__);
+  }
+  return r8_field_out(VECTOR_ELT(x, INTEGER_RO(at)[0] - 1));
 }

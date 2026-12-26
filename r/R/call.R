@@ -217,6 +217,12 @@ r8call_from_json <- function(functions, json, ..., load = NULL) {
 #'
 #' @param ... The typed function of [new_function()], unnamed and first, then the
 #'   arguments, as the call of the function takes them.
+#' @param sensitive Character \{"refuse", "write"\}: `"refuse"` refuses an argument
+#'   that holds a field declared with `sensitive = TRUE`, at any depth
+#'   (`json_field_sensitive`), since the text shows its content. `"write"` writes
+#'   the content. A table with a sensitive column is refused under both
+#'   (`json_columns_sensitive`). The argument is that of `r8call_to_json()`: a
+#'   parameter `sensitive` of the function is given by its position.
 #'
 #' @return Character: The document, of class `json`; an invalid argument raises
 #'   `r8_argument_error`.
@@ -235,7 +241,8 @@ r8call_from_json <- function(functions, json, ..., load = NULL) {
 #' options(op)
 #'
 #' @export
-r8call_to_json <- function(...) {
+r8call_to_json <- function(..., sensitive = "refuse") {
+  writes <- writes_sensitive(sensitive)
   # The function is the first argument, without a name, so that a parameter
   # of any name, `f` included, is given by name.
   nms <- ...names()
@@ -271,7 +278,7 @@ r8call_to_json <- function(...) {
       )
     }
   )
-  res <- r8_write_call(q, args)
+  res <- unwrap(r8_write_call(q, args, writes))
   if (!is.null(res[["errors"]])) {
     value_abort(
       res[["errors"]],

@@ -6,6 +6,8 @@
 \alias{[[.r8_value}
 \alias{[.r8_value}
 \alias{as.list.r8_value}
+\alias{with.r8_value}
+\alias{as.character.r8_value}
 \alias{$<-.r8_value}
 \alias{[[<-.r8_value}
 \alias{[<-.r8_value}
@@ -19,6 +21,10 @@
 \method{[}{r8_value}(x, i, ...)
 
 \method{as.list}{r8_value}(x, ...)
+
+\method{with}{r8_value}(data, expr, ...)
+
+\method{as.character}{r8_value}(x, ...)
 
 \method{$}{r8_value}(x, name) <- value
 
@@ -39,12 +45,17 @@ assignment.}
 
 \item{...}{Not used.}
 
+\item{data}{An R8 value.}
+
+\item{expr}{Expression: Code over the fields of \code{data}.}
+
 \item{value}{The new field value; for \code{x[i]}, a list of new field values.}
 
 \item{object}{An R8 value.}
 }
 \value{
-The field's value, a named list of fields, or the new R8 value.
+The field's value, a named list of fields, the value of \code{expr}, one
+string for each field, or the new R8 value.
 
 Does not return.
 }
@@ -53,7 +64,7 @@ Does not return.
 \code{x[c("a", "b")]} several, as a plain named list; an unknown name is an
 error. \code{as.list(x)} gives every field as a plain named list, in declaration
 order and with \code{NULL} for an absent field, so that \code{lapply()}, \code{vapply()},
-and \code{Filter()} take a value.
+and \code{Filter()} take a value. \code{with(x, expr)} evaluates \code{expr} over the fields.
 
 \code{@} reads the associated items of a type, not the fields of a value.
 }
@@ -65,6 +76,21 @@ so a rule between the fields holds for the result and not for each step.
 The list has one element per name, and its own names, when it has them, are
 the fields'.
 }
+\section{Sensitive fields}{
+
+A field declared with \code{sensitive = TRUE} (\code{\link[=field]{field()}}) is read by \code{\link[=r8expose]{r8expose()}}
+alone. \code{x$token}, \code{x[["token"]]}, and \code{x["token"]} refuse it, and \code{as.list(x)},
+\code{with(x, expr)}, \code{as.character(x)}, and \code{paste(x)} refuse a value that has one
+(\code{field_sensitive}). A write takes it: \code{x$token <- v}. A field that holds
+another value gives it, and that value refuses its own sensitive fields.
+
+The mark guards against showing the content by accident, and not against a person
+who means to read it. The refusals are methods of the class of \code{x}: a function of R that reads the
+list under a value, such as \code{unclass()}, \code{do.call()}, \code{eval()}, \code{list2env()},
+\code{as.numeric()}, \code{rapply()}, and \code{dput()}, gives the content, and so does
+compiled code.
+}
+
 \section{Tables}{
 
 \code{x[[i]]} of a table also reads a column by its position, one whole number

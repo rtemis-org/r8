@@ -17,10 +17,13 @@
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result, SEXP};
 use rtemis_r8::access::Node;
-use rtemis_r8::canonical::{civil_datetime_micros, date_days, datetime_micros};
+use rtemis_r8::canonical::{
+    civil_datetime_micros, date_days, datetime_micros, document_unless_sensitive,
+};
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::diagnostic::messages::declaration::{ChangedValue, DeclarationChanged};
+use rtemis_r8::diagnostic::messages::sensitive::json_refusal;
 use rtemis_r8::diagnostic::messages::services::{CodecVariant, VariantMismatch};
 use rtemis_r8::diagnostic::problems::SiteSuggestion;
 use rtemis_r8::diagnostic::tables::{Check, DecodeFault, Internal};
@@ -34,6 +37,7 @@ use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::validate::ValueError;
 
 use crate::declare::registry;
+use crate::table::refusal;
 use crate::value_errors::{value_errors, value_errors_with};
 
 pub(crate) fn fail(message: impl std::fmt::Display) -> Error {
@@ -902,11 +906,14 @@ fn value_type(x: SEXP) -> Result<(QualifiedName, std::sync::Arc<rtemis_r8::compi
 ///
 /// @param x An R8 value.
 /// @param declarations Logical: The document holds the declarations.
-/// @return List: `list(json = <text>)` or `list(errors = <problems>)`.
+/// @param sensitive Logical: The document holds the content of sensitive fields.
+/// @return List: `list(json = <text>)` or `list(errors = <problems>)`; or an object of
+///   class `r8_refused` for sensitive content that the document withholds
+///   (`rtemis_r8::canonical::document_unless_sensitive()`).
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_value_to_document(x: Robj, declarations: bool) -> Result<List> {
+fn r8_value_to_document(x: Robj, declarations: bool, sensitive: bool) -> Result<Robj> {
     crate::interrupt::interruptible(unsafe { x.get() }, || {
         let xs = unsafe { x.get() };
         let (q, docs) = value_type(xs)?;
@@ -916,17 +923,21 @@ fn r8_value_to_document(x: Robj, declarations: bool) -> Result<List> {
             crate::checks::validate_access(v, &q, lookup, cache)
         });
         if !errors.is_empty() {
-            return Ok(list!(errors = value_errors(&errors)));
+            return Ok(list!(errors = value_errors(&errors)).into());
         }
         let hash = |q: &QualifiedName| crate::construct::registry_value_hash(q, lookup);
-        let json = rtemis_r8::canonical::document_with(v, &q, lookup, declarations, &hash);
+        let holds = (declarations, sensitive);
+        let json = match document_unless_sensitive(v, &q, lookup, holds, &hash) {
+            Ok(json) => json,
+            Err(found) => return Ok(refusal(&json_refusal(&found, None, &RSyntax))),
+        };
         if json.len() > i32::MAX as usize {
             return Err(fail(format!(
                 "the document takes {}, and R holds at most 2 GiB in one string; write the value with r8write_rds()",
                 rtemis_r8::text::format_size(json.len() as u64)
             )));
         }
-        Ok(list!(json = json))
+        Ok(list!(json = json).into())
     })
 }
 

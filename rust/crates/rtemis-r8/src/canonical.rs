@@ -398,9 +398,9 @@ pub fn document_unless_sensitive<'a, A: Access<'a>>(
     hash: HashOf<'_>,
 ) -> Result<String, Sensitive> {
     let (text, found) = written_document(value, ty, lookup, declarations, hash);
-    match found.columns.is_empty() && (sensitive || found.field.is_none()) {
-        true => Ok(text),
-        false => Err(found),
+    match found.is_withheld(sensitive) {
+        true => Err(found),
+        false => Ok(text),
     }
 }
 

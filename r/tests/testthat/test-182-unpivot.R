@@ -257,7 +257,7 @@ test_that("R unpivots the tables of the corpus as the crate unpivots them", {
         )
       }
       run <- said(call(1L))
-      out <- r8_json_parse(r8to_json(run$value))
+      out <- corpus_document(run$value)
       want <- expect[["columns"]]
       expect_identical(
         names(out)[!startsWith(names(out), "$")],

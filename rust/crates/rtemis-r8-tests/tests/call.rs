@@ -178,7 +178,7 @@ fn a_call_is_written_from_the_values_in_place() {
             ("\u{ff5e}", Json::new(&none)),
             ("limits", Json::new(&limits)),
         ];
-        write_call(&q("ns::f"), &arguments, &docs)
+        write_call(&q("ns::f"), &arguments, &docs, false).unwrap()
     };
     let text = |types: &str, limits: &str| {
         format!(
@@ -205,6 +205,44 @@ fn a_call_is_written_from_the_values_in_place() {
     let call = rtemis_r8::call::read_call(&text, &[q("ns::f")], &docs, &mut cache).unwrap();
     let limits = call.arguments.iter().find(|(k, _)| k == "limits").unwrap();
     assert_eq!(json!(limits.1)["hi"], json!(9.0));
+}
+
+/// A document of a call withholds a sensitive field, unless the caller takes it, and the
+/// cells of a sensitive column always; the refusal names the argument that holds them.
+#[test]
+fn a_document_of_a_call_withholds_sensitive_content() {
+    let named = |name: &str| json!({"kind": "named", "name": name});
+    let doc = json!({"$ir": 1, "namespace": "ns", "types": [
+          {"kind": "struct", "name": "Login", "description": "", "version": 1, "fields": [
+            {"name": "token", "type": {"kind": "character"}, "sensitive": true}]},
+          {"kind": "struct", "name": "Visit", "description": "", "version": 1, "fields": [
+            {"name": "login", "type": named("ns::Login")}]},
+          {"kind": "table", "name": "Labs", "description": "", "version": 1, "columns": [
+            {"name": "mrn", "type": {"kind": "integer"}, "sensitive": true}]}],
+        "functions": [{"name": "f", "description": "", "params": [
+            {"name": "n", "type": {"kind": "double"}},
+            {"name": "visit", "type": named("ns::Visit")}]},
+          {"name": "g", "description": "", "params": [
+            {"name": "labs", "type": named("ns::Labs")}]}]});
+    let docs = DocumentSet::from(vec![
+        IrDocument::from_json(&doc.to_string(), &rtemis_r8::rules::NoLookup).unwrap(),
+    ]);
+    let (n, visit) = (json!(1.0), json!({"login": {"token": "abc"}}));
+    let arguments = [("n", Json::new(&n)), ("visit", Json::new(&visit))];
+    let written = |sensitive| write_call(&q("ns::f"), &arguments, &docs, sensitive);
+    let (parameter, found) = written(false).unwrap_err();
+    assert_eq!(parameter, "visit");
+    assert_eq!(found.field, Some(("ns::Login".into(), "token".into())));
+    assert!(written(true).unwrap().contains("\"token\":\"abc\""));
+    let labs = json!({"$length": 1, "mrn": [1]});
+    let labs = [("labs", Json::new(&labs))];
+    for sensitive in [false, true] {
+        let (parameter, found) = write_call(&q("ns::g"), &labs, &docs, sensitive).unwrap_err();
+        assert_eq!(
+            (parameter.as_str(), found.columns),
+            ("labs", vec!["mrn".to_string()])
+        );
+    }
 }
 
 /// Problems as `(path, message)`.

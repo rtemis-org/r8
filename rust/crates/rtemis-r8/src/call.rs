@@ -21,7 +21,7 @@ use serde_json::{Map, Value, json};
 use crate::access::{Access, JsonOf};
 use crate::canonical::{Envelope, collect_contained_types, document_error, fill_defaults};
 use crate::diagnostic::call::CallExpr;
-use crate::emit::{Emitter, Writer};
+use crate::emit::{Emitter, Sensitive, Writer};
 use crate::ir::{FieldDef, FieldType, FunctionDef, ParamDef, ReturnType};
 use crate::name::QualifiedName;
 use crate::problem::{Neutral, Problem, Segment};
@@ -608,12 +608,16 @@ fn rule_problems(
 /// form, each argument a parameter's name and its valid value in any host
 /// form, written in place, with `"$types"` holding the version of every named
 /// type that the arguments contain. A field that a value omits is left out,
-/// and a parameter without a type is `null`; [`read_call`] checks the text.
+/// and a parameter without a type is `null`; [`read_call`] checks the text. The first
+/// parameter whose argument has sensitive content, and that content, where the document
+/// withholds it: that of a sensitive field, unless `sensitive`, and the cells of a
+/// sensitive column always ([`crate::canonical::document_unless_sensitive()`]).
 pub fn write_call<'a, A: Access<'a>>(
     f: &QualifiedName,
     arguments: &[(&str, A)],
     lookup: &dyn TypeLookup,
-) -> String {
+    sensitive: bool,
+) -> Result<String, (String, Sensitive)> {
     let params = lookup.function_of(f).map_or(&[][..], |d| &d.params);
     let mut arguments = arguments.to_vec();
     arguments.sort_by(|a, b| member_order(a.0, b.0));
@@ -626,6 +630,9 @@ pub fn write_call<'a, A: Access<'a>>(
         match (params.iter().find(|p| p.name() == k)).and_then(ParamDef::ty) {
             Some(ty) => e.value(ty, v),
             None => e.w.null(),
+        }
+        if e.sensitive.is_withheld(sensitive) {
+            return Err((k.to_string(), e.sensitive));
         }
     }
     e.w.end_object();
@@ -646,7 +653,7 @@ pub fn write_call<'a, A: Access<'a>>(
     let mut out = w.out;
     out.push_str(&e.w.out);
     out.push('}');
-    out
+    Ok(out)
 }
 
 impl CallExpr {

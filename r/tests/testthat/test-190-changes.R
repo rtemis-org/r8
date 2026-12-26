@@ -92,6 +92,6 @@ scenario(
       class = "r8_error_value_problems"
     )
     expect_identical(built$problems$path, e$problems$path)
-    expect_identical(x$token, "abc")
+    expect_identical(r8expose(x, "token"), "abc")
   }
 )

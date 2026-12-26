@@ -882,6 +882,7 @@ bind_own_types <- function(ns) {
   assign(".r8_c_require", .r8_native[["require"]], envir = ns)
   assign(".r8_c_get", .r8_native[["get"]], envir = ns)
   assign(".r8_c_fields", .r8_native[["fields"]], envir = ns)
+  assign(".r8_c_expose", .r8_native[["expose"]], envir = ns)
   assign(".r8_c_check", .r8_native[["check"]], envir = ns)
   assign(".r8_c_native", .r8_native[["native"]], envir = ns)
   assign(".r8_c_value", .r8_native[["value"]], envir = ns)

@@ -16,11 +16,12 @@ use std::sync::Arc;
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::messages::declaration::refused_at_dispatch;
+use rtemis_r8::diagnostic::messages::sensitive::{exposed_field, read_refusal};
 use rtemis_r8::diagnostic::problems::FactsLeft;
 use rtemis_r8::diagnostic::tables::SerializedFault::{Declarations, Metadata, Part};
 use rtemis_r8::diagnostic::tables::{self, SerializedFault, SerializedPart};
 use rtemis_r8::identity::Digest;
-use rtemis_r8::ir::{FieldType, TypeDef};
+use rtemis_r8::ir::{FieldDef, FieldType, TypeDef};
 use rtemis_r8::metadata::{ColumnDifference, TableMetadata, column_difference};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::name_index::NameIndex;
@@ -61,6 +62,7 @@ const ID_RECORD: isize = 4;
 const ID_STAMP: isize = 5;
 const ID_BASE: isize = 6;
 const ID_METADATA: isize = 7;
+// Element 8, the sensitive fields, is of value.c alone.
 
 /// Receives the functions of `value.c` from `R_init_R8()`.
 ///
@@ -1681,8 +1683,97 @@ fn r8_value_copy(x: Robj) -> Robj {
     unsafe { Robj::from_sexp(Rf_shallow_duplicate(x.get())) }
 }
 
+/// The generation of the registry, under which `value.c` holds the sensitive fields of an
+/// identity.
+#[unsafe(no_mangle)]
+pub extern "C" fn r8_registry_generation() -> f64 {
+    GENERATION.load(Ordering::Relaxed) as f64
+}
+
+/// What `f` makes of the type of the values of the identity `id`, by its qualified name and
+/// its variant after `@`, and of their fields, by the registered declaration, or by their
+/// own where it is another; `None` for a table, and where this R8 does not read the
+/// declaration.
+fn with_fields<T>(id: SEXP, f: impl FnOnce(&str, &[FieldDef]) -> T) -> Option<T> {
+    let q = QualifiedName::parse(&type_name_of(id)?).ok()?;
+    let docs = match standing(id) {
+        Standing::Other => value_declarations(id)?,
+        _ => crate::declare::registry().snapshot(),
+    };
+    let variant = unsafe { VECTOR_ELT(id, ID_VARIANT) };
+    let variant = match variant == unsafe { R_NilValue } {
+        true => None,
+        false => string_elt(variant, 0),
+    };
+    let lookup: &dyn TypeLookup = &*docs;
+    let fields = lookup.find(&q)?.fields(variant.as_deref(), lookup)?;
+    // The first class of a value is its type, with its variant.
+    Some(f(class(&q, variant.as_deref(), lookup).first()?, fields))
+}
+
+/// The sensitive fields of the values of the identity `id`, for `value.c`: the generation of
+/// the registry, then their positions from 0; unprotected.
+///
+/// # Safety
+///
+/// `id` is an identity; called on R's main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn r8_sensitive_fields(id: SEXP) -> SEXP {
+    let mut out = vec![r8_registry_generation()];
+    with_fields(id, |_, fields| {
+        let marked = fields.iter().enumerate().filter(|(_, f)| f.sensitive);
+        out.extend(marked.map(|(i, _)| i as f64));
+    });
+    unsafe {
+        let x = Rf_allocVector(SEXPTYPE::REALSXP, out.len() as isize);
+        std::ptr::copy_nonoverlapping(out.as_ptr(), extendr_ffi::REAL(x), out.len());
+        x
+    }
+}
+
+/// The record of the refusal of a read of the field `at` of the value `x`, from 0, which
+/// `value.c` raises; unprotected.
+///
+/// # Safety
+///
+/// `x` is a value whose field `at` is sensitive; called on R's main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn r8_read_refused(x: SEXP, at: isize) -> SEXP {
+    let refusal = id(x).and_then(|id| {
+        with_fields(id, |label, fields| {
+            read_refusal(label, fields.get(at as usize)?, &RSyntax)
+        })?
+    });
+    unsafe { crate::diagnostic::record_r(&refusal.expect("sensitive")).get() }
+}
+
+/// The position of a sensitive field of a value, which `r8expose()` reads.
+///
+/// @param x An R8 value, other than a table.
+/// @param name Character: The field name.
+/// @return Integer: The position, from 1; or an object of class `r8_refused` for a name
+///   that no field has, and for a field that is not sensitive
+///   (`rtemis_r8::diagnostic::messages::sensitive::exposed_field()`); `NULL` where this
+///   R8 does not read the declaration of the value.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_exposed_field(x: Robj, name: crate::utf8::Utf8) -> Robj {
+    let at = id(unsafe { x.get() }).and_then(|id| {
+        with_fields(id, |label, fields| {
+            exposed_field(label, fields, &name, &RSyntax)
+        })
+    });
+    match at {
+        Some(Ok(at)) => (at as i32 + 1).into(),
+        Some(Err(d)) => crate::table::refusal(&d),
+        None => ().into(),
+    }
+}
+
 extendr_module! {
     mod value;
+    fn r8_exposed_field;
     fn r8_value_copy;
     fn r8_value_variants;
     fn r8_sha256;

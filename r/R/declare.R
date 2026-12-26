@@ -41,8 +41,10 @@
 #' @param description Character: What the field holds.
 #' @param sensitive Logical: Withhold the value in prints, in messages, and in
 #'   the problems of a refusal or a report, which show `<sensitive>` in its
-#'   place. The value itself stays readable: `x$name`, `r8to_json()`, and a file
-#'   give it.
+#'   place. [r8expose()] alone reads the field: `x$name` refuses it, and so do
+#'   [r8to_json()] and [r8call_to_json()] unless the call states
+#'   `sensitive = "write"`. An `.r8d` file, an RDS file, and a typed function
+#'   that takes the value hold it.
 #' @param unit Optional Character: A unit code, by convention UCUM, such as
 #'   `"mg"`; `NULL` for no unit.
 #' @param compute Optional `r8_calc`: For a field that admits an absent value,
@@ -160,14 +162,11 @@ calc_call <- function(e, env, arg) {
 #' @param description Character: What the column holds.
 #' @param sensitive Logical: Withhold the value in prints, in messages, and in
 #'   the problems of a refusal or a report, which show `<sensitive>` in its
-#'   place. The value itself stays readable: `x$name`, `r8to_json()`, and a file
-#'   give it.
-#'   The mark belongs to the column of this type, and a result of the type keeps
-#'   it: that of a filter, a sort, a selection of rows, and a selection of
-#'   columns that holds every required one. A [Raven] holds no mark, so that its
-#'   cells print: the result of a selection of columns that lacks a required
-#'   one, of an aggregate, of `r8to_raven()`, and of a join, except one that
-#'   keeps the type of its `x` ([r8join()]).
+#'   place. The cells stay readable: `x$name` and a file of R8 give them.
+#'   [r8to_json()] refuses a table with a sensitive column.
+#'   A result keeps the mark, also a [Raven], as that of `r8to_raven()`, and a
+#'   column that an expression computes from a sensitive one takes it. [r8set()]
+#'   removes the mark from a column that no type declares.
 #' @param unit Optional Character: A unit code, by convention UCUM, such as
 #'   `"mg"`; `NULL` for no unit.
 #' @param unique Logical: The column's values are distinct.

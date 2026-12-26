@@ -252,7 +252,7 @@ test_that("R pivots the tables of the corpus as the crate pivots them", {
         )
       }
       out <- pivot_said(call(1L))
-      json <- r8_json_parse(r8to_json(out$value))
+      json <- corpus_document(out$value)
       want <- expect[["columns"]]
       expect_identical(
         names(json)[!startsWith(names(json), "$")],

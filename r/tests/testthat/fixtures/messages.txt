@@ -4359,3 +4359,33 @@ class: r8_error_question_outside_workflow r8_declaration_error r8_error error co
 kind: declaration
 `question()` works only in the body of a workflow. In the console, write the answer itself in place of the call, such as `agreed <- TRUE`. [question_outside_workflow]
 
+## field_sensitive (error)
+class: r8_error_field_sensitive r8_value_error r8_error error condition
+kind: value
+The field `token` of `sensgold::Login` is sensitive, and must be read by `r8expose()`. [field_sensitive]
+  Suggestion: write `r8expose(x, "token")`
+
+## field_not_sensitive (error)
+class: r8_error_field_not_sensitive r8_value_error r8_error error condition
+kind: value
+`name` must be the name of a sensitive field, and `user` of `sensgold::Login` is not sensitive. [field_not_sensitive]
+  Suggestion: write `x$user`
+
+## json_field_sensitive (error)
+class: r8_error_json_field_sensitive r8_value_error r8_error error condition
+kind: value
+`x` must have no sensitive field to be written as JSON, which is plain text, and `token` of `sensgold::Login` is sensitive. [json_field_sensitive]
+  Suggestion: write `r8to_json(x, sensitive = "write")` to put the content of its sensitive fields into the JSON
+
+## json_field_sensitive (error)
+class: r8_error_json_field_sensitive r8_value_error r8_error error condition
+kind: value
+`x` must have no sensitive field to be written as JSON, which is plain text, and `token` of `sensgold::Login` is sensitive. [json_field_sensitive]
+  Suggestion: add `sensitive = "write"` to the call to put the content of its sensitive fields into the JSON
+
+## json_columns_sensitive (error)
+class: r8_error_json_columns_sensitive r8_value_error r8_error error condition
+kind: value
+`x` must have no sensitive column to be written as JSON, which is plain text, and `crp` is sensitive. [json_columns_sensitive]
+  Suggestion: write `r8write(x, "x.r8d")` to save it in a `.r8d` file, which keeps the cells and marks them as sensitive
+

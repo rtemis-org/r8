@@ -67,6 +67,33 @@ table_canon <- function(x) {
   x
 }
 
+# The JSON document of the table `x` of a case, as a list. r8to_json() refuses a
+# sensitive column, so the document of a table with one is that of its cells
+# with the marks stated, under the table's own type.
+corpus_document <- function(x) {
+  cols <- r8columns(x)
+  marked <- cols[["name"]][cols[["sensitive"]]]
+  if (length(marked) == 0L) {
+    return(r8_json_parse(r8to_json(x)))
+  }
+  plain <- r8set(
+    r8to_raven(x),
+    sensitive = stats::setNames(rep(FALSE, length(marked)), marked),
+    verbosity = 0L
+  )
+  doc <- r8_json_parse(r8to_json(plain))
+  type <- class(x)[[1L]]
+  if (type != "R8::Raven") {
+    # A declared type states its columns and rules, which a raven's document holds.
+    doc <- doc[setdiff(names(doc), c("$columns", "$order", "$facts", "$rules"))]
+  }
+  doc[["$type"]] <- type
+  for (name in intersect(marked, names(doc[["$columns"]]))) {
+    doc[["$columns"]][[name]][["sensitive"]] <- TRUE
+  }
+  doc
+}
+
 # An expression of the rule dialect of a case, as the list that `rule()` holds,
 # its numbers read in R8's JSON form; one that the dialect refuses is the error
 # of its code.

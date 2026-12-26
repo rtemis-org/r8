@@ -24,7 +24,8 @@ test_that("a declaration whose differences have no part in a value is the same",
     expect_identical(r8update(x), x)
     y <- x
     y$a <- 3
-    expect_identical(y$a, 3)
+    marked <- inherits(f, "r8_field") && isTRUE(unclass(f)[["sensitive"]])
+    expect_identical(if (marked) r8expose(y, "a") else y$a, 3)
   }
 })
 

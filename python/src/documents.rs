@@ -101,7 +101,7 @@ pub fn write_document(
         return Ok(type_document(name, &within).expect("declared"));
     };
     written.map_err(|found| {
-        let d = json_refusal(&found, &PythonSyntax);
+        let d = json_refusal(&found, None, &PythonSyntax);
         exception::<PyValueError>(py, &d.code, d.render(&PythonSyntax))
     })
 }

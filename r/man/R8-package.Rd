@@ -37,6 +37,7 @@ with other host languages.
 \code{\link[=type_semi_structured]{type_semi_structured()}}, \code{\link[=type_dyn]{type_dyn()}}, \code{\link[=type_subtype]{type_subtype()}},
 \link[=type_r]{R's own column types}, \code{\link[=host_class]{host_class()}}, \code{\link[=optional]{optional()}}.
 \item Values of declared types: \link[=r8_value_fields]{fields of a value},
+\code{\link[=r8expose]{r8expose()}},
 \link[=r8_value_guards]{guards of a value},
 \link[=Ops.r8_value]{comparison of values}, \code{\link[=r8validate]{r8validate()}}, \code{\link[=r8hash]{r8hash()}},
 \code{\link[=r8equal]{r8equal()}}, \code{\link[=r8size]{r8size()}}, \code{\link[=r8inspect]{r8inspect()}}, \code{\link[=r8is_variant]{r8is_variant()}},
