@@ -14,13 +14,14 @@ use rtemis_r8::problem::{R8Syntax, Syntax};
 use rtemis_r8::rules::calc::{Entry, Naming, expand};
 use rtemis_r8::rules::reads;
 use rtemis_r8::table::owned::{
-    Aggregate, ArrowValues, Error, Notes, OwnedView, PageOptions, Settings, TablePage,
+    Aggregate, ArrowValues, Assignment, Error, Notes, OwnedView, PageOptions, Settings, TablePage,
+    Values,
 };
 use rtemis_r8::text::format_size;
 use rtemis_r8_io::{ReadTableOptions, read_table};
 use rtemis_r8_shell::document::typed::{
-    ArrayPlace, FileAsked, SummaryAsked, arrays_json, condition_asked, file_asked, names_asked,
-    refusal_json, summary_asked, table_columns_json, table_json,
+    ArrayPlace, ColumnsAsked, FileAsked, OrderAsked, arrays_json, columns_asked, condition_asked,
+    file_asked, names_asked, order_asked, refusal_json, table_columns_json, table_json,
 };
 use rtemis_r8_shell::document::{End, OutputDocument, message_json};
 use rtemis_r8_shell::{Table, Value, call_fault_text};
@@ -38,8 +39,8 @@ pub(crate) const RELEASED: &str = "r8 no longer holds this table: it was release
 /// the number of bytes of all arrays.
 pub type TakeBytes<'a> = &'a mut dyn FnMut(usize, &[u8], usize);
 
-/// A table that the page holds: every row of it, or those at positions, from 0, so that a
-/// filter copies no column.
+/// A table that the page holds: every row of it, or those at positions, from 0, in their
+/// order, so that a filter and a sort copy no column.
 pub struct Held {
     pub table: Table,
     rows: Option<Rc<Vec<u32>>>,
@@ -77,6 +78,10 @@ impl Refusal {
 /// The settings of a read of cells beside a call, which gives no message.
 fn silent() -> Settings {
     Settings::default().with_verbosity(0)
+}
+
+fn strs(names: &[String]) -> Vec<&str> {
+    names.iter().map(String::as_str).collect()
 }
 
 impl Held {
@@ -137,10 +142,53 @@ impl Held {
         Ok((held, notes))
     }
 
+    /// The rows in the order of the columns of `asked`, which share the columns. Rows of equal
+    /// keys keep their order.
+    fn sort(&self, asked: &OrderAsked) -> Result<(Held, Notes), Refusal> {
+        let (by, descending) = (strs(&asked.by), strs(&asked.descending));
+        let settings = Settings::default();
+        let rows = match &self.rows {
+            None => self.table.row_order(&by, &descending, &settings)?,
+            Some(at) => {
+                let read = self.read_at(at, &[&asked.by[..], &asked.descending].concat())?;
+                let mut rows = read.row_order(&by, &descending, &settings)?;
+                rows.iter_mut().for_each(|r| *r = at[*r as usize]);
+                rows
+            }
+        };
+        let held = Held {
+            table: self.table.clone(),
+            rows: Some(Rc::new(rows)),
+        };
+        Ok((held, Notes::default()))
+    }
+
+    /// The table with the columns of `asked`, replaced or added, an aggregate in them over the
+    /// row's group. It shares the other columns with a table of every row, and copies those of
+    /// the rows at positions.
+    fn set(&self, asked: &ColumnsAsked) -> Result<(Held, Notes), Refusal> {
+        let by = strs(&asked.by);
+        let columns = asked.columns.iter().map(|(column, expr)| Assignment {
+            column,
+            values: Values::Expr(expr),
+            ty: None,
+        });
+        let columns: Vec<Assignment> = columns.collect();
+        let settings = Settings::default();
+        let (made, notes) = match &self.rows {
+            None => self.table.assign(&columns, &by, &settings)?,
+            Some(at) => {
+                let (read, _) = self.table.take(at, &silent())?;
+                read.assign(&columns, &by, &settings)?
+            }
+        };
+        Ok((Held::whole(made), notes))
+    }
+
     /// A row for each group of the rows by `asked.by`, with its aggregates.
-    fn summarize(&self, asked: &SummaryAsked) -> Result<(Held, Notes), Refusal> {
-        let by: Vec<&str> = asked.by.iter().map(String::as_str).collect();
-        let aggregates = asked.aggregates.iter().map(|(name, expr)| Aggregate {
+    fn summarize(&self, asked: &ColumnsAsked) -> Result<(Held, Notes), Refusal> {
+        let by = strs(&asked.by);
+        let aggregates = asked.columns.iter().map(|(name, expr)| Aggregate {
             name,
             expr,
             ty: None,
@@ -159,8 +207,8 @@ impl Held {
 
     /// The columns that a summary reads, those that an `each()` selects among them. Where the
     /// summary is refused, they hold a name that no column has.
-    fn reads_of(&self, asked: &SummaryAsked, by: &[&str]) -> Vec<String> {
-        let entries = asked.aggregates.iter().map(|(name, expr)| Entry {
+    fn reads_of(&self, asked: &ColumnsAsked, by: &[&str]) -> Vec<String> {
+        let entries = asked.columns.iter().map(|(name, expr)| Entry {
             name: Some(name),
             expr,
             names: None,
@@ -181,7 +229,7 @@ impl Held {
             let refused = Diagnostic::message(&ColumnSensitive { name }, &R8Syntax);
             return Err(Refusal::Core(Box::new(refused)));
         }
-        let asked: Vec<&str> = names.iter().map(String::as_str).collect();
+        let asked = strs(names);
         let (read, _) = match &self.rows {
             None => self.table.select(&asked, &silent())?,
             Some(at) => self.table.index(at, &asked, &silent())?,
@@ -375,9 +423,19 @@ impl Host {
         self.keep_of(number, |x| x.filter(&condition_asked(asked)?))
     }
 
+    /// `(order, number) -> document`: the table of the rows in the order of columns.
+    pub fn sort(&mut self, asked: &str, number: usize) -> String {
+        self.keep_of(number, |x| x.sort(&order_asked(asked)))
+    }
+
+    /// `(columns, number) -> document`: the table with columns computed from expressions.
+    pub fn set(&mut self, asked: &str, number: usize) -> String {
+        self.keep_of(number, |x| x.set(&columns_asked(asked)?))
+    }
+
     /// `(summary, number) -> document`: the table of a row for each group.
     pub fn summarize(&mut self, asked: &str, number: usize) -> String {
-        self.keep_of(number, |x| x.summarize(&summary_asked(asked)?))
+        self.keep_of(number, |x| x.summarize(&columns_asked(asked)?))
     }
 
     /// `(names, number, take) -> document`: the cells of the columns, whose bytes `take` gets

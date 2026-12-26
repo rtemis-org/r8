@@ -25,14 +25,23 @@ pub struct FileAsked {
     pub descriptor: Option<String>,
 }
 
-/// The aggregates of a summary: each its name and its expression, and the columns that
-/// group the rows.
+/// The columns that a summary gives or that a table takes: each its name and its expression,
+/// and the columns that group the rows.
 #[derive(Debug, Clone, PartialEq)]
-pub struct SummaryAsked {
-    /// The aggregates, in order.
-    pub aggregates: Vec<(String, Logic)>,
+pub struct ColumnsAsked {
+    /// The columns, in order.
+    pub columns: Vec<(String, Logic)>,
     /// The columns that group the rows.
     pub by: Vec<String>,
+}
+
+/// The columns by which a table is sorted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrderAsked {
+    /// The columns, the first foremost.
+    pub by: Vec<String>,
+    /// Those of them in descending order.
+    pub descending: Vec<String>,
 }
 
 /// The cells of a column in the bytes that go to a page beside the document. Each range
@@ -93,17 +102,26 @@ pub fn condition_asked(asked: &str) -> Result<Logic, Box<Diagnostic>> {
     expression(&members(asked), None)
 }
 
-/// `{"aggregates": [[name, expression], ...], "by": [name, ...]} -> summary`, or the refusal
-/// of what is no expression.
-pub fn summary_asked(asked: &str) -> Result<SummaryAsked, Box<Diagnostic>> {
+/// `{"by": [name, ...], "descending": [name, ...]} -> order`.
+pub fn order_asked(asked: &str) -> OrderAsked {
     let of = members(asked);
-    let aggregate = |a: &Json| -> Result<(String, Logic), Box<Diagnostic>> {
+    OrderAsked {
+        by: texts(&of["by"]),
+        descending: texts(&of["descending"]),
+    }
+}
+
+/// `{"columns": [[name, expression], ...], "by": [name, ...]} -> columns`, or the refusal of
+/// what is no expression.
+pub fn columns_asked(asked: &str) -> Result<ColumnsAsked, Box<Diagnostic>> {
+    let of = members(asked);
+    let column = |a: &Json| -> Result<(String, Logic), Box<Diagnostic>> {
         let name = a[0].as_str().unwrap_or_default();
         Ok((name.to_string(), expression(&a[1], Some(name))?))
     };
-    let aggregates = of["aggregates"].as_array().into_iter().flatten();
-    Ok(SummaryAsked {
-        aggregates: aggregates.map(aggregate).collect::<Result<_, _>>()?,
+    let columns = of["columns"].as_array().into_iter().flatten();
+    Ok(ColumnsAsked {
+        columns: columns.map(column).collect::<Result<_, _>>()?,
         by: texts(&of["by"]),
     })
 }

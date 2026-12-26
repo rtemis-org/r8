@@ -149,7 +149,7 @@ fn a_filter_keeps_positions_and_every_function_reads_its_rows() {
     );
 
     let mean = json!({"mean": [{"val": ["crp"]}]});
-    let asked = json!({"aggregates": [["n", {"n": []}], ["crp_mean", mean]], "by": ["arm"]});
+    let asked = json!({"columns": [["n", {"n": []}], ["crp_mean", mean]], "by": ["arm"]});
     let made = read(&host.summarize(&asked.to_string(), high));
     let by_arm = number(&made);
     let cells = arrays(&host, by_arm, &["n", "crp_mean", "arm"]);
@@ -167,11 +167,11 @@ fn a_summary_by_a_selection_reads_the_rows_of_the_filter() {
     let (_labs, mut host, labs) = opened("each", 120);
     let high = number(&read(&host.filter(&above("crp", 35.0).to_string(), labs)));
     let each = json!({"mean": [{"each": ["names", ["crp"]]}]});
-    let asked = json!({"aggregates": [["mean", each]], "by": []}).to_string();
+    let asked = json!({"columns": [["mean", each]], "by": []}).to_string();
     let made = read(&host.summarize(&asked, high));
     let cells = arrays(&host, number(&made), &["crp_mean"]);
     assert!((cells[0][0].as_f64().unwrap() - 37.123456).abs() < 1e-9);
-    let rows = json!({"aggregates": [["n", {"n": []}]], "by": []}).to_string();
+    let rows = json!({"columns": [["n", {"n": []}]], "by": []}).to_string();
     let made = number(&read(&host.summarize(&rows, high)));
     assert_eq!(arrays(&host, made, &["n"]), [json!([15])]);
 }
@@ -210,6 +210,74 @@ fn the_arrays_hold_each_kind_and_its_missing_cells() {
     );
 }
 
+#[test]
+fn a_sort_keeps_positions_through_a_filter_and_another_sort() {
+    let (_labs, mut host, labs) = opened("sort", 120);
+    let sort = |host: &mut Host, on: usize, asked: Json| host.sort(&asked.to_string(), on);
+    let down = json!({"by": ["crp", "id"], "descending": ["crp"]});
+    let sorted = number(&read(&sort(&mut host, labs, down.clone())));
+    let ids = arrays(&host, sorted, &["id"]);
+    assert_eq!(ids[0].as_array().unwrap()[..3], ["p119", "p39", "p79"]);
+    assert_eq!(ids[0][119], "c", "a missing cell is last");
+    let page = read(&host.page(sorted, 0..2, 0..1));
+    assert_eq!(page["page"][0]["cells"], json!(["p119", "p39"]));
+
+    // A filter keeps the order of the rows, and a sort of a filter reads its rows alone.
+    let high = number(&read(&host.filter(&above("crp", 37.0).to_string(), sorted)));
+    let of_sorted = arrays(&host, high, &["id"]);
+    let ids = [
+        "p119", "p39", "p79", "p118", "p38", "p78", "p117", "p37", "p77",
+    ];
+    assert_eq!(of_sorted, [json!(ids)]);
+    let high = number(&read(&host.filter(&above("crp", 37.0).to_string(), labs)));
+    let of_high = number(&read(&sort(&mut host, high, down)));
+    assert_eq!(arrays(&host, of_high, &["id"]), of_sorted);
+    let by_arm = number(&read(&sort(&mut host, of_high, json!({"by": ["arm"]}))));
+    let expected = [
+        "p39", "p78", "p117", "p79", "p118", "p37", "p119", "p38", "p77",
+    ];
+    assert_eq!(arrays(&host, by_arm, &["id"]), [json!(expected)]);
+
+    for asked in [
+        json!({"by": ["cpr"]}),
+        json!({"by": ["crp"], "descending": ["id"]}),
+    ] {
+        let whole = refusal(&sort(&mut host, labs, asked.clone()));
+        assert_eq!(refusal(&sort(&mut host, high, asked)), whole);
+    }
+}
+
+#[test]
+fn a_table_takes_columns_of_expressions_over_its_own_rows() {
+    let (_labs, mut host, labs) = opened("set", 120);
+    let crp = json!({"val": ["crp"]});
+    let above_mean = json!({"-": [crp, {"mean": [crp]}]});
+    let asked =
+        json!({"columns": [["above", above_mean], ["crp", {"*": [crp, 2]}]], "by": ["arm"]});
+    let high = number(&read(&host.filter(&above("crp", 37.0).to_string(), labs)));
+    let made = read(&host.set(&asked.to_string(), high));
+    assert_eq!((&made["rows"], &made["columns"]), (&json!(9), &json!(4)));
+    let table = number(&made);
+    let cells = arrays(&host, table, &["id", "above", "crp"]);
+    assert_eq!(cells[0][0], "p37");
+    // Within its arm of the filter, `p37` stands with `p79` and `p118`.
+    let near = |x: &Json, y: f64| (x.as_f64().unwrap() - y).abs() < 1e-9;
+    assert!(
+        near(&cells[1][0], 37.0 - (37.0 + 39.0 + 38.0) / 3.0),
+        "{}",
+        cells[1][0]
+    );
+    assert!(near(&cells[2][0], 74.246912), "{}", cells[2][0]);
+
+    // The table that it was made from is as it was, and a refusal is that of the whole one.
+    assert!(near(&arrays(&host, high, &["crp"])[0][0], 37.123456));
+    let unknown = json!({"columns": [["x", {"val": ["cpr"]}]], "by": []}).to_string();
+    assert_eq!(
+        refusal(&host.set(&unknown, high)),
+        refusal(&host.set(&unknown, labs))
+    );
+}
+
 /// A refusal is a document, which leaves the tables as they are.
 #[test]
 fn a_call_that_is_refused_gives_a_document() {
@@ -221,7 +289,7 @@ fn a_call_that_is_refused_gives_a_document() {
         let unknown = filter(&mut host, on, above("cpr", 1.0));
         assert_eq!(unknown, filter(&mut host, table, above("cpr", 1.0)));
         assert_ne!(filter(&mut host, on, json!({"no": [1]})), "");
-        let asked = json!({"aggregates": [["n", {"n": []}]], "by": ["cpr"]}).to_string();
+        let asked = json!({"columns": [["n", {"n": []}]], "by": ["cpr"]}).to_string();
         assert_eq!(
             refusal(&host.summarize(&asked, on)),
             refusal(&host.summarize(&asked, table))
