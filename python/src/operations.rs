@@ -717,16 +717,27 @@ fn aggregates_of<'a>(read: &'a [(&'a str, Logic, Option<FieldType>)]) -> Vec<Agg
     read.iter().map(entry).collect()
 }
 
-/// The greatest distance `x` of an as-of match: a number, or a `timedelta`, in
-/// microseconds. The core refuses another object.
+/// The greatest distance `x` of an as-of match: a number, or a `timedelta` in
+/// the largest unit that holds it whole, such as 30 days, which a message then
+/// writes. The core refuses another object.
 pub(crate) fn distance(x: &Bound<'_, PyAny>) -> MaxDistance {
     let Ok(d) = x.cast::<PyDelta>() else {
         let number = x.extract().ok().filter(|_| !x.is_instance_of::<PyBool>());
         return number.map_or_else(|| MaxDistance::Other(received_of(x)), MaxDistance::Number);
     };
     let seconds = i64::from(d.get_days()) * 86_400 + i64::from(d.get_seconds());
+    let whole = seconds * 1_000_000 + i64::from(d.get_microseconds());
+    let (unit, size) = [
+        (DurationUnit::Days, 86_400_000_000),
+        (DurationUnit::Hours, 3_600_000_000),
+        (DurationUnit::Minutes, 60_000_000),
+        (DurationUnit::Seconds, 1_000_000),
+    ]
+    .into_iter()
+    .find(|(_, size)| whole % size == 0)
+    .unwrap_or((DurationUnit::Microseconds, 1));
     MaxDistance::Duration {
-        value: (seconds * 1_000_000 + i64::from(d.get_microseconds())) as f64,
-        unit: DurationUnit::Microseconds,
+        value: (whole / size) as f64,
+        unit,
     }
 }

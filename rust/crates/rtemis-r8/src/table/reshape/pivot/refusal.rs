@@ -413,6 +413,10 @@ impl Refusal for PivotRefusal {
                 "value columns of logicals, numbers, texts, a factor, dates, date-times, or civil date-times"
                     .to_string()
             }
+            PivotRefusal::Columns { max, .. } if !s.has("R8::setting") => {
+                let max = group_digits(*max);
+                format!("at most {max} new columns, {}", s.name("max_columns"))
+            }
             PivotRefusal::Columns { max, .. } => format!(
                 "at most {} new columns, the setting {}",
                 group_digits(*max),
@@ -579,11 +583,17 @@ impl Refusal for PivotRefusal {
                     ),
                     "spreads the value columns, one row for each cell",
                 ),
-                Suggestion::words(format!(
-                    "give {}, a list of entries of {}, which reduce the rows of each cell",
-                    s.name("aggregates"),
-                    s.call(&call("R8::calc", &[]))
-                )),
+                Suggestion::words(match s.has("R8::calc") {
+                    true => format!(
+                        "give {}, a list of entries of {}, which reduce the rows of each cell",
+                        s.name("aggregates"),
+                        s.call(&call("R8::calc", &[]))
+                    ),
+                    false => format!(
+                        "give {}, the calculations that reduce the rows of each cell",
+                        s.name("aggregates")
+                    ),
+                }),
             ],
             PivotRefusal::ValuesBoth => vec![Suggestion::words(format!(
                 "keep one of the two: {} spreads the value columns, and {} reduces the rows of each cell",

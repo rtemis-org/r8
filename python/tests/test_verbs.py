@@ -1,5 +1,6 @@
 """The methods of a table that make a table of another."""
 
+import datetime
 import logging
 from collections.abc import Iterator
 from typing import Any, assert_type
@@ -210,6 +211,7 @@ def test_set_refuses_what_is_no_column() -> None:
     raised(r8.ValidationError, x.set, {"a": 3.5})
     raised(r8.ValidationError, x.set, {"a": [1.0]})
     raised(r8.ColumnNotFoundError, x.set, {"site": "north"})
+    assert list(x.set({"site": '"north"'})["site"]) == ["north"] * 3
     raised(r8.ValidationError, x.set, {"a": "age +"})
     text = raised(r8.ValidationError, x.set, {"bmi": ["a", "b", "c"]})
     assert "Expected: a number" in text
@@ -317,3 +319,115 @@ def test_a_reshape_keeps_the_marks_of_sensitive_columns() -> None:
         with pytest.raises(TypeError) as e:
             made[name]
         assert getattr(e.value, "code", None) == "column_sensitive"
+
+
+class Visits(r8.Table, namespace="verbs_test", open=True):
+    patient: r8.Vec[str] = r8.column(r8.type_character())
+    day: r8.Vec[datetime.date] = r8.column(r8.type_date())
+
+
+def visits() -> Visits:
+    make: Any = Visits
+    days = [datetime.date(2026, 1, 10), datetime.date(2026, 3, 2)]
+    return make(patient=["a", "b"], day=days, sbp=[120, 131])
+
+
+def test_join_pairs_the_rows_of_equal_keys(messages: list[str]) -> None:
+    x, y = results(), visits()
+    made = x.join(y)
+    assert_type(made, r8.Table)
+    assert made.names == ["patient", "test", "value", "n", "day", "sbp"]
+    assert list(made["sbp"]) == [120, 120, 131]
+    assert "`patient`" in messages[0]
+    messages.clear()
+    renamed = y.rename("sbp", "n")
+    made = x.join(renamed, by="patient", suffix_y="_visit", verbosity=0)
+    assert list(made["n_visit"]) == [120, 120, 131] and messages == []
+    only_a = y.filter('patient == "a"')
+    assert x.join(only_a, by=["patient"], how="anti").rows == 1
+    assert isinstance(x.join(only_a, by="patient", how="semi"), Results)
+
+
+def test_join_refuses() -> None:
+    x, y = results(), visits()
+    raised(r8.ColumnNotFoundError, x.join, y, by="zz")
+    raised(r8.ValidationError, y.join, x, by="patient")
+    few = y.filter('patient == "a"')
+    raised(r8.ValidationError, x.join, few, by="patient", must_match="x")
+    raised(ValueError, x.join, y, by="patient", how="outer")
+    raised(TypeError, x.join, {"patient": ["a"]})
+    raised(MemoryError, x.join, y, by="patient", memory_limit=1)
+
+
+def test_join_asof_takes_the_nearest_row(caplog: pytest.LogCaptureFixture) -> None:
+    make: Any = Visits
+    first, last = datetime.date(2026, 1, 20), datetime.date(2026, 6, 1)
+    x, y = make(patient=["a", "b"], day=[first, last]), visits()
+    made = x.join_asof(y, "day", by="patient", suffix_y="_y")
+    assert list(made["sbp"]) == [120, 131]
+    near = datetime.timedelta(days=30)
+    made = x.join_asof(
+        y, "day", by="patient", suffix_y="_y", max_distance=near, how="inner"
+    )
+    assert list(made["patient"]) == ["a"]
+    with caplog.at_level("INFO", logger="rtemis.r8"):
+        x.join_asof(y, "day", by="patient", suffix_y="_y", max_distance=near)
+    assert "max_distance=timedelta(days=30)" in caplog.text
+    for near, text in (
+        (datetime.timedelta(days=1, hours=12), "36 hours"),
+        (datetime.timedelta(seconds=1, microseconds=5), "1000005 microseconds"),
+    ):
+        e = raised(
+            r8.ValidationError,
+            x.join_asof,
+            y,
+            "day",
+            by="patient",
+            suffix_y="_y",
+            max_distance=near,
+        )
+        assert text in e
+    y = y.rename("sbp", "age")
+    for wrong in ("30 days", True, 30):
+        raised(
+            r8.ValidationError,
+            x.join_asof,
+            y,
+            "day",
+            by="patient",
+            suffix_y="_y",
+            max_distance=wrong,
+        )
+
+
+def test_join_overlap_takes_the_interval_of_a_point() -> None:
+    class Stays(r8.Table, namespace="verbs_test"):
+        patient: r8.Vec[str] = r8.column(r8.type_character())
+        start: r8.Vec[int] = r8.column(r8.type_integer())
+        end: r8.Vec[int] = r8.column(r8.type_integer())
+
+    make: Any = Stays
+    stays = make(patient=["a", "b"], start=[1, 1], end=[2, 3])
+    made = results().join_overlap(
+        stays,
+        "[)",
+        point="n",
+        endpoints_y=["start", "end"],
+        by="patient",
+        how="inner",
+    )
+    assert list(made["n"]) == [1]
+    closed = results().join_overlap(
+        stays, "[]", point="n", endpoints_y=["start", "end"], how="inner", verbosity=0
+    )
+    assert list(closed["n"]) == [1, 2, 3]
+    raised(ValueError, results().join_overlap, stays, "[", point="n")
+    raised(r8.ValidationError, results().join_overlap, stays, "[)", by="patient")
+
+
+def test_a_join_keeps_the_marks_of_sensitive_columns() -> None:
+    made = visits().join(results(), by="patient", relationship="one_to_many")
+    assert "8.5" not in repr(made)
+    with pytest.raises(TypeError) as e:
+        made["value"]
+    assert getattr(e.value, "code", None) == "column_sensitive"

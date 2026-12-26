@@ -5,12 +5,17 @@ header from the class's keywords, and each column from its annotation and the ca
 `=`. The core checks the declaration and declares it.
 """
 
+import datetime
 import inspect
 from collections.abc import Buffer, Mapping, Sequence
 from typing import Any, Literal, Self, dataclass_transform
 
 from rtemis.r8 import _core, _struct, _types
 from rtemis.r8._core import Rule
+
+type How = Literal["left", "inner", "right", "full", "semi", "anti"]
+type Relationship = Literal["many_to_one", "one_to_one", "one_to_many", "many_to_many"]
+type MustMatch = Literal["none", "x", "y", "both"]
 
 
 @dataclass_transform(
@@ -161,8 +166,8 @@ class Table(_core.TableValue, metaclass=TableMeta):
 
         Each calculation reads the columns of the table that the method is called on. An
         aggregate in it, such as `mean(end)`, is over all rows, or over the rows of each
-        group by the columns `by`. A constant text stands in quotes within the string:
-        `"'north'"`. A column that the class declares keeps its type, and its values are
+        group by the columns `by`. A constant text stands in double quotes within the
+        string: `'"north"'`. A column that the class declares keeps its type, and its values are
         checked; a table takes another column where its class is `open`.
 
         `n_threads` is the number of threads that the work may use, `memory_limit` the
@@ -295,6 +300,160 @@ class Table(_core.TableValue, metaclass=TableMeta):
             labels=labels,
             drop_missing=drop_missing,
             row_order=row_order,
+            n_threads=n_threads,
+            memory_limit=memory_limit,
+            verbosity=verbosity,
+        )
+
+    def join(
+        self,
+        y: "Table",
+        *,
+        by: str | Sequence[str] | None = None,
+        by_y: str | Sequence[str] | None = None,
+        how: How = "left",
+        relationship: Relationship = "many_to_one",
+        must_match: MustMatch = "none",
+        suffix_y: str | None = None,
+        n_threads: int | None = None,
+        memory_limit: float | None = None,
+        verbosity: int = 1,
+    ) -> "Table":
+        """The rows of the table, each with the row of `y` whose keys are equal::
+
+            visits.join(patients, by="patient")
+
+        `by` names the key columns, by default the names that the two tables share, which
+        a message states, and `by_y` those of `y` where their names differ. A missing key
+        equals a missing key.
+
+        `how` says which rows the result has: `"left"` every row of the table, `"inner"`
+        those that match, `"right"` every row of `y`, and `"full"` every row of both;
+        `"semi"` gives the rows of the table that match, and `"anti"` those that do not,
+        without columns of `y`. `relationship` states how many rows may match, by default
+        many rows of the table to one of `y`, and `must_match` the tables, `"x"`, `"y"`,
+        or `"both"`, whose every row must match, where `"x"` is the table of the method.
+        A call that breaks either is refused.
+
+        A column of `y` whose name the table has takes the suffix `suffix_y`, without
+        which the call is refused. `n_threads` is the number of threads that the work may
+        use, `memory_limit` the bytes that the call may take, and `verbosity=0` silences
+        the messages.
+        """
+        return _core.table_verb(
+            self,
+            "join",
+            y=y,
+            by=by,
+            by_y=by_y,
+            how=how,
+            relationship=relationship,
+            must_match=must_match,
+            suffix_y=suffix_y,
+            n_threads=n_threads,
+            memory_limit=memory_limit,
+            verbosity=verbosity,
+        )
+
+    def join_asof(
+        self,
+        y: "Table",
+        asof: str,
+        *,
+        by: str | Sequence[str] | None = None,
+        by_y: str | Sequence[str] | None = None,
+        asof_y: str | None = None,
+        search_direction: Literal["backward", "forward"] = "backward",
+        allow_exact_matches: bool = True,
+        max_distance: float | datetime.timedelta | None = None,
+        how: How = "left",
+        relationship: Relationship = "many_to_one",
+        must_match: MustMatch = "none",
+        suffix_y: str | None = None,
+        n_threads: int | None = None,
+        memory_limit: float | None = None,
+        verbosity: int = 1,
+    ) -> "Table":
+        """The rows of the table, each with the row of `y` of equal keys whose value of
+        an ordered column is the nearest at or before its own::
+
+            visits.join_asof(
+                labs, "visit_date", asof_y="lab_date", by="patient",
+                max_distance=datetime.timedelta(days=30),
+            )
+
+        `asof` is the ordered column, of numbers, dates, or date-times, and `asof_y` that
+        of `y` where its name differs. `search_direction="forward"` takes the nearest at
+        or after, and `allow_exact_matches=False` leaves out an equal value.
+        `max_distance` bounds the distance: a number for numbers, and a `timedelta` for
+        dates and date-times. The other arguments are those of `join()`.
+        """
+        return _core.table_verb(
+            self,
+            "join_asof",
+            y=y,
+            asof=asof,
+            by=by,
+            by_y=by_y,
+            asof_y=asof_y,
+            search_direction=search_direction,
+            allow_exact_matches=allow_exact_matches,
+            max_distance=max_distance,
+            how=how,
+            relationship=relationship,
+            must_match=must_match,
+            suffix_y=suffix_y,
+            n_threads=n_threads,
+            memory_limit=memory_limit,
+            verbosity=verbosity,
+        )
+
+    def join_overlap(
+        self,
+        y: "Table",
+        bounds: Literal["[]", "[)", "(]", "()"],
+        *,
+        by: str | Sequence[str] | None = None,
+        by_y: str | Sequence[str] | None = None,
+        point: str | None = None,
+        point_y: str | None = None,
+        endpoints: Sequence[str] | None = None,
+        endpoints_y: Sequence[str] | None = None,
+        how: How = "left",
+        relationship: Relationship = "many_to_one",
+        must_match: MustMatch = "none",
+        suffix_y: str | None = None,
+        n_threads: int | None = None,
+        memory_limit: float | None = None,
+        verbosity: int = 1,
+    ) -> "Table":
+        """The rows of the table, each with the row of `y` of equal keys, where a point of
+        one table is within an interval of the other::
+
+            labs.join_overlap(
+                stays, "[)", point="day", endpoints_y=["admitted", "left"], by="patient"
+            )
+
+        `bounds` says whether the start and the end are in the interval: `"[)"` has the
+        start and not the end. The call names `point`, a column of the table, and
+        `endpoints_y`, the start and the end in `y`, or `endpoints` of the table and
+        `point_y` of `y`. The other arguments are those of `join()`.
+        """
+        return _core.table_verb(
+            self,
+            "join_overlap",
+            y=y,
+            bounds=bounds,
+            by=by,
+            by_y=by_y,
+            point=point,
+            point_y=point_y,
+            endpoints=endpoints,
+            endpoints_y=endpoints_y,
+            how=how,
+            relationship=relationship,
+            must_match=must_match,
+            suffix_y=suffix_y,
             n_threads=n_threads,
             memory_limit=memory_limit,
             verbosity=verbosity,

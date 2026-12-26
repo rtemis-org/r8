@@ -14,12 +14,16 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use rtemis_r8::Error;
 use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
 use rtemis_r8::diagnostic::messages::class_statement::{ColumnsNotDict, RenamePairs};
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, value_refusal};
 use rtemis_r8::ir::Logic;
 use rtemis_r8::memory::MemoryLimit;
 use rtemis_r8::problem::PythonSyntax;
 use rtemis_r8::rules::ExprPlace;
+use rtemis_r8::table::join::{
+    AsOf, Bounds, How, Join, MustMatch, Ordered, Overlap, Relationship, SearchDirection,
+};
 use rtemis_r8::table::owned::{
     Assignment, Notes, OwnedColumn, Settings, Table, TableError, Values,
 };
@@ -31,8 +35,9 @@ use rtemis_r8::value::Cell;
 use crate::capture::{Refused, as_registered};
 use crate::declare::{expression_of, registry};
 use crate::files;
-use crate::operations::{cells, texts};
+use crate::operations::{cells, distance, texts};
 use crate::tables::{TableValue, cells_of, not_found, table_instance};
+use crate::types::received_of;
 use crate::value::{self, invalid, raised};
 use crate::{argument_problem, exception};
 
@@ -268,6 +273,64 @@ fn say(py: Python<'_>, x: &Table, mut notes: Notes) -> PyResult<()> {
     Ok(())
 }
 
+/// The call of `join()`, `join_asof()`, or `join_overlap()`, as `verb` names it.
+fn join(verb: &str, x: &Table, a: &Arguments<'_, '_>, settings: &Settings) -> PyResult<Done> {
+    let (py, y) = (a.0.py(), a.given("y")?);
+    let y = y.cast::<TableValue>().map_err(|_| {
+        let refused = WrongKind {
+            argument: "y".to_string(),
+            takes: Takes::Table,
+            received: received_of(&y),
+        };
+        let d = refused.record(&PythonSyntax);
+        exception::<PyTypeError>(py, &d.code, d.render(&PythonSyntax))
+    })?;
+    let y = &registered(py, &y.get().0)?;
+    let (by, by_y) = (a.names_given("by")?, a.names_given("by_y")?);
+    let suffix_y = a.text("suffix_y")?;
+    let how = a.word("how", How::parse)?;
+    let relationship = a.word("relationship", Relationship::parse)?;
+    let must_match = a.word("must_match", MustMatch::parse)?;
+    let (asof, asof_y) = match verb {
+        "join_asof" => (a.checked("asof")?.extract()?, a.text("asof_y")?),
+        _ => (String::new(), None),
+    };
+    let most = Some(a.given("max_distance")?).filter(|d| !d.is_none());
+    let most = most.as_ref().map(distance);
+    let (point, point_y) = (a.text("point")?, a.text("point_y")?);
+    let (ends, ends_y) = (a.names_given("endpoints")?, a.names_given("endpoints_y")?);
+    let (ends, ends_y) = (ends.as_deref().map(texts), ends_y.as_deref().map(texts));
+    let ordered = match verb {
+        "join_asof" => Some(Ordered::AsOf(AsOf {
+            asof: &asof,
+            asof_y: asof_y.as_deref(),
+            search_direction: a.word("search_direction", SearchDirection::parse)?,
+            allow_exact_matches: a.checked("allow_exact_matches")?.extract()?,
+            max_distance: most.as_ref(),
+        })),
+        "join_overlap" => Some(Ordered::Overlap(Overlap {
+            point: point.as_deref(),
+            point_y: point_y.as_deref(),
+            endpoints: ends.as_deref(),
+            endpoints_y: ends_y.as_deref(),
+            bounds: Some(a.word("bounds", Bounds::parse)?),
+        })),
+        _ => None,
+    };
+    let (by, by_y) = (by.as_deref().map(texts), by_y.as_deref().map(texts));
+    Ok(py.detach(|| {
+        let mut call = Join::default();
+        call.by = by.as_deref();
+        call.by_y = by_y.as_deref();
+        call.how = how;
+        call.relationship = relationship;
+        call.must_match = must_match;
+        call.suffix_y = suffix_y.as_deref();
+        call.ordered = ordered;
+        x.join(y, &call, settings)
+    }))
+}
+
 /// The call of `pivot()`.
 fn pivot(x: &Table, a: &Arguments<'_, '_>, settings: &Settings) -> PyResult<Done> {
     let py = a.0.py();
@@ -434,6 +497,7 @@ pub fn table_verb<'py>(
             let by = a.names_or_none("by")?;
             run(&|| x.summarize(&entries_of(&read), &texts(&by), settings))
         }
+        "join" | "join_asof" | "join_overlap" => join(verb, x, &a, settings)?,
         "pivot" => pivot(x, &a, settings)?,
         "unpivot" => unpivot(x, &a, settings)?,
         "sort" => {
