@@ -68,6 +68,22 @@ Options:
 The variable NO_COLOR, set to any value, turns off the colors of the prompt.
 ";
 
+/// The text of `r8 --help`.
+fn usage() -> String {
+    let usage = USAGE.trim_end();
+    if !cfg!(feature = "kernel") {
+        return usage.to_string();
+    }
+    usage
+        .replacen("       r8 lsp\n", "       r8 lsp\n       r8 kernel install\n", 1)
+        .replacen(
+            "\nAt the prompt:",
+            "\n`r8 kernel install` lets Jupyter start r8 for a notebook. It writes a file into your\n\
+             folder of Jupyter's kernels, and says where.\n\nAt the prompt:",
+            1,
+        )
+}
+
 /// Prints `text` and a line break on standard output. A reader that closes the
 /// pipe, such as `head`, ends no session.
 fn print_line(text: impl Display) {
@@ -166,7 +182,7 @@ fn main() -> ExitCode {
         }
         [] => io::read_to_string(io::stdin()).map_err(|e| format!("the standard input: {e}")),
         [a] if a == "--help" => {
-            print_line(USAGE.trim_end());
+            print_line(usage());
             return ExitCode::SUCCESS;
         }
         [a] if a == "--version" => {
@@ -180,6 +196,19 @@ fn main() -> ExitCode {
                 Err(e) => {
                     print_message(e);
                     ExitCode::from(2)
+                }
+            };
+        }
+        #[cfg(feature = "kernel")]
+        [a, b] if a == "kernel" && b == "install" => {
+            return match kernel::install() {
+                Ok(told) => {
+                    print_line(told);
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    print_message(e);
+                    ExitCode::FAILURE
                 }
             };
         }
@@ -200,12 +229,15 @@ fn main() -> ExitCode {
             return ExitCode::from(scripts::lint(files));
         }
         [file]
-            if file != "format" && file != "lint" && !file.to_string_lossy().starts_with('-') =>
+            if !(cfg!(feature = "kernel") && file == "kernel")
+                && file != "format"
+                && file != "lint"
+                && !file.to_string_lossy().starts_with('-') =>
         {
             std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.to_string_lossy()))
         }
         _ => {
-            print_message(USAGE.trim_end());
+            print_message(usage());
             return ExitCode::from(2);
         }
     };

@@ -10,7 +10,8 @@ use rtemis_r8_shell::{Command, Session, Sink, Value, fault_text, message_text, s
 use serde_json::{Value as Json, json};
 
 use super::front::{Asked, Front};
-use crate::interrupt::{self, Ended, guarded};
+use super::help;
+use crate::interrupt::{self, Ended, guarded, or_else};
 
 /// The rows and the columns of a table that a cell shows, from the first ones.
 const SHOWN: (usize, usize) = (20, 20);
@@ -28,6 +29,13 @@ pub struct Cells {
 struct Failed(String, String);
 
 impl Cells {
+    /// The reply to a request that asks about the text of a cell; `None` for every other
+    /// request, and where r8 itself fails.
+    pub fn answer(&self, asked: &Asked) -> Option<Json> {
+        let of = &asked.request;
+        or_else(None, || help::answer(&self.session, &of.kind, &of.content))
+    }
+
     /// `(front, asked) -> (reply, is_last)`: runs a cell, whose outputs `front` gets, and
     /// gives its reply, and whether the cells after it are left out.
     pub fn run(&mut self, front: &Front, asked: &Asked) -> (Json, bool) {

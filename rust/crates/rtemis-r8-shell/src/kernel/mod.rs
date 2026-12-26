@@ -8,6 +8,8 @@
 mod cells;
 mod connection;
 mod front;
+mod help;
+mod install;
 mod message;
 mod zmtp;
 
@@ -26,6 +28,7 @@ use crate::interrupt::listen;
 use cells::Cells;
 use connection::Connection;
 use front::{Asked, Front};
+pub use install::install;
 use message::{Request, Writer};
 use zmtp::{Frames, Kind, Peer, Socket};
 
@@ -90,7 +93,10 @@ pub fn serve(file: &Path) -> Result<Infallible, String> {
         };
         front.during(&asked, || {
             if !asked.is_cell() {
-                return front.answer(&asked);
+                return match cells.answer(&asked) {
+                    Some(reply) => front.reply(&asked, &reply),
+                    None => front.answer(&asked),
+                };
             }
             let (reply, is_last) = cells.run(&front, &asked);
             if is_last {

@@ -4,6 +4,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Output, Stdio};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value as Json, json};
@@ -86,9 +87,19 @@ impl Peer {
     }
 }
 
+/// A program that ends with its test.
+struct Running(Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 /// A kernel that runs, with a front end, in a folder of its own.
 struct Kernel {
-    child: Child,
+    running: Running,
     folder: PathBuf,
     writer: Writer,
     shell: Peer,
@@ -98,14 +109,16 @@ struct Kernel {
 
 impl Drop for Kernel {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
         let _ = std::fs::remove_dir_all(&self.folder);
     }
 }
 
 impl Kernel {
     fn new(name: &str) -> Kernel {
+        // One test at a time looks for free ports, until its kernel listens at them: another
+        // would find the same ones free.
+        static PORTS: Mutex<()> = Mutex::new(());
+        let _ports = PORTS.lock().unwrap_or_else(PoisonError::into_inner);
         let folder = std::env::temp_dir().join(format!("r8-kernel-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&folder).expect("a folder");
         let free = || TcpListener::bind("127.0.0.1:0").expect("a port");
@@ -122,12 +135,12 @@ impl Kernel {
         let child = Command::new(env!("CARGO_BIN_EXE_r8"))
             .args(["kernel", "kernel.json"])
             .current_dir(&folder)
-            .spawn()
-            .expect("the binary");
+            .spawn();
+        let running = Running(child.expect("the binary"));
         let mut iopub = Peer::new(ports[2], "SUB");
         iopub.send(&[vec![1]]);
         let mut kernel = Kernel {
-            child,
+            running,
             folder,
             writer: Writer::new(Key::new(KEY).expect("a key")),
             shell: Peer::new(ports[0], "DEALER"),
@@ -309,6 +322,25 @@ fn a_command_runs_as_a_cell() {
     }
 }
 
+#[test]
+fn a_cell_that_is_written_gets_completions_and_help() {
+    let mut kernel = Kernel::new("write");
+    kernel.run("cutoff = 9");
+    for (kind, code, member, reply) in [
+        ("complete", "cut", "matches", json!(["cutoff"])),
+        ("inspect", "cutoff", "found", json!(true)),
+        ("is_complete", "filter(", "status", json!("incomplete")),
+    ] {
+        let place = json!({"code": code, "cursor_pos": code.len(), "detail_level": 0});
+        kernel.ask(&format!("{kind}_request"), place);
+        let (told, _) = kernel.shell.message();
+        assert_eq!(
+            (told.kind, &told.content[member]),
+            (format!("{kind}_reply"), &reply)
+        );
+    }
+}
+
 /// A request to stop ends the statement that runs, and one between two cells does nothing.
 #[test]
 fn a_stop_ends_the_cell_that_runs() {
@@ -359,7 +391,7 @@ fn a_request_ends_the_kernel_and_the_cell_that_runs() {
         (&*reply.kind, &reply.content["restart"]),
         ("shutdown_reply", &json!(true))
     );
-    assert!(kernel.child.wait().expect("an end").success());
+    assert!(kernel.running.0.wait().expect("an end").success());
 }
 
 #[test]
@@ -378,4 +410,28 @@ fn a_file_that_is_not_jupyters_is_refused() {
         assert!(text.starts_with(told), "{text}");
         assert_eq!((out.stdout.len(), out.status.code()), (0, Some(2)));
     }
+}
+
+/// Jupyter finds the kernel by the file that `r8 kernel install` writes, whose place the
+/// variable of Jupyter gives.
+#[test]
+fn an_install_writes_its_file_and_says_where() {
+    let folder = std::env::temp_dir().join(format!("r8-kernel-install-{}", std::process::id()));
+    let r8 = |arguments: &[&str]| -> Output {
+        let mut r8 = Command::new(env!("CARGO_BIN_EXE_r8"));
+        let r8 = r8.args(arguments).env("JUPYTER_DATA_DIR", &folder);
+        r8.stdin(Stdio::null()).output().expect("the binary")
+    };
+    let out = r8(&["kernel", "install"]);
+    let file = folder.join("kernels").join("r8").join("kernel.json");
+    let told = String::from_utf8_lossy(&out.stdout);
+    assert!(told.contains(&*file.to_string_lossy()), "{told}");
+    let text = std::fs::read_to_string(&file).expect("a file");
+    let text: Json = serde_json::from_str(&text).expect("JSON");
+    let argv = json!([env!("CARGO_BIN_EXE_r8"), "kernel", "{connection_file}"]);
+    assert_eq!((&text["argv"], &text["language"]), (&argv, &json!("r8")));
+    let _ = std::fs::remove_dir_all(&folder);
+    let help = r8(&["--help"]);
+    assert!(String::from_utf8_lossy(&help.stdout).contains("r8 kernel install"));
+    assert_eq!(r8(&["kernel"]).status.code(), Some(2));
 }
