@@ -131,7 +131,7 @@ When the file changes on the disk, the tab reads it again and keeps the filter a
 
 ## Charts
 
-Charts appear in the view Charts at the right of the window, below Help, in the colors of the editor. Each of the two views collapses at its title and takes the height that its edge is dragged to, and one opens without closing the other. An editor that keeps that place for itself, such as Cursor, shows them in a tab beside the script. The view keeps the last 30 charts of the window, or fewer where their data exceed 200 MB. A saved chart has a white background.
+Charts appear in the view Charts at the right of the window, below Help, in the colors of the editor. The two views share the height at first. Each collapses at its title and takes the height that its edge is dragged to, and one opens without closing the other. An editor that keeps that place for itself, such as Cursor, shows them in a tab beside the script. The view keeps the last 30 charts of the window, or fewer where their data exceed 200 MB. A saved chart has a white background.
 
 ## Notebooks
 

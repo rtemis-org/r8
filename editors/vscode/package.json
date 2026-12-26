@@ -287,14 +287,14 @@
           "id": "r8.help",
           "name": "Help",
           "type": "webview",
-          "visibility": "collapsed",
+          "visibility": "visible",
           "when": "r8.hasPanes || activeAuxiliary == 'workbench.view.extension.r8-panes'"
         },
         {
           "id": "r8.charts",
           "name": "Charts",
           "type": "webview",
-          "visibility": "collapsed",
+          "visibility": "visible",
           "when": "r8.hasPanes || activeAuxiliary == 'workbench.view.extension.r8-panes'"
         }
       ]

@@ -21,6 +21,8 @@ h2 { margin: 24px 0 8px; font-size: 1em; }
 a { color: var(--vscode-textLink-foreground); text-decoration: none; }
 a:hover { text-decoration: underline; }
 p { margin: 0 0 12px; }
+.empty { color: var(--vscode-descriptionForeground); }
+.empty code { white-space: nowrap; }
 /* The usage and the examples, which a reader looks for first. */
 pre { margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; }
 /* A long line wraps under its start, four characters in. */
@@ -47,4 +49,4 @@ ${help}
 
 /** The page before a function is asked for. */
 export const EMPTY =
-  "<p>No function is chosen yet. Choose one under Functions in the tab r8, or place the cursor on its name in a script and run the command <strong>r8: Open Help</strong>.</p>";
+  "<p class=\"empty\">The help of a function shows here, by <code>?filter</code> in r8's terminal or <strong>r8: Open Help</strong> in a script.</p>";
