@@ -96,7 +96,7 @@ fn numbers(xs: SEXP, of: impl Fn(f64) -> Literal) -> Vec<Literal> {
 }
 
 /// `x -> source`: the R source of a plain logical, integer, double, or
-/// character vector `x` with its names (`problem::r::vector_source()`);
+/// character vector `x` with its names (`problem::r::vector_shown()`);
 /// `None` for another value and for an empty vector with names.
 fn plain_text(xs: SEXP) -> Option<String> {
     let ty = match sexptype(xs) {
@@ -114,7 +114,7 @@ fn plain_text(xs: SEXP) -> Option<String> {
     let names: Option<Vec<Option<&str>>> = names
         .as_ref()
         .map(|n| n.iter().map(|n| n.as_deref()).collect());
-    rtemis_r8::problem::r::vector_source(&items, &ty, names.as_deref())
+    rtemis_r8::problem::r::vector_shown(&items, &ty, names.as_deref())
 }
 
 /// `x -> source`: the R source of a factor `x` whose attributes are its
@@ -162,7 +162,7 @@ fn typed_default_text(x: SEXP, ty: SEXP) -> Option<String> {
 /// written by the core's R literals: the type and the
 /// variant of an R8 value; a factor; a date, a date-time with its `tzone`,
 /// and a civil date-time; and a logical, integer, double, or character
-/// vector with its names (`problem::r::vector_source()`). Another value is
+/// vector with its names (`problem::r::vector_shown()`). Another value is
 /// the text `deparsed`, which R's `deparse()` writes, cut; `NULL` where
 /// `deparsed` is `NULL`.
 ///

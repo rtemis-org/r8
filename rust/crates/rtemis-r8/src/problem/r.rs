@@ -734,14 +734,23 @@ fn bare(t: &crate::ir::FieldType) -> &crate::ir::FieldType {
     }
 }
 
-/// `(literal, type, present) -> source`: one item of a vector of the scalar
-/// type `ty` as R source inside the vector: `TRUE` or `FALSE`, an integer
-/// with `L`, a double as [`r_double`] writes it, a position from 1 with `L`,
+/// The writer of a double in a literal: [`r_double`] in the source of a
+/// declaration, and [`r_double_shown`] in a message and a print.
+type DoubleText = fn(f64) -> String;
+
+/// `(literal, type, present, double) -> source`: one item of a vector of the
+/// scalar type `ty` as R source inside the vector: `TRUE` or `FALSE`, an integer
+/// with `L`, a double as `double` writes it, a position from 1 with `L`,
 /// a string in R's print form, and of a date, a date-time, or a civil
 /// date-time the string that its reader takes. A missing item is `NA` where the vector holds an item that
 /// is `present`, and the typed `NA` of the vector's storage otherwise, as
 /// R's `deparse()` writes it. `None` for an item of another kind.
-fn r_item(l: &crate::ir::Literal, ty: &crate::ir::FieldType, present: bool) -> Option<String> {
+fn r_item(
+    l: &crate::ir::Literal,
+    ty: &crate::ir::FieldType,
+    present: bool,
+    double: DoubleText,
+) -> Option<String> {
     use crate::canonical::{civil_datetime_text, date_text, datetime_text};
     use crate::ir::{FieldType as T, Literal as L};
     Some(match (ty, l) {
@@ -759,7 +768,7 @@ fn r_item(l: &crate::ir::Literal, ty: &crate::ir::FieldType, present: bool) -> O
         ) => "NA_character_".to_string(),
         (T::Logical, L::Logical(b)) => if *b { "TRUE" } else { "FALSE" }.to_string(),
         (T::Integer(_), L::Integer(i)) => format!("{i}L"),
-        (T::Double(_), L::Double(x)) => r_double(x.get()),
+        (T::Double(_), L::Double(x)) => double(x.get()),
         (T::Position, L::Integer(p)) => format!("{}L", i64::from(*p) + 1),
         (T::Character(_), L::Character(s)) => r_string(s),
         (T::Date, L::Date(days)) => r_string(&date_text(i64::from(*days))),
@@ -804,7 +813,7 @@ pub fn datetimes_source(
     };
     let present = items.iter().any(|x| !matches!(x, crate::ir::Literal::Null));
     let texts = (items.iter())
-        .map(|x| r_item(x, &ty, present))
+        .map(|x| r_item(x, &ty, present, r_double))
         .collect::<Option<Vec<_>>>()?;
     Some(posixct_source(
         &r_combine(texts, names, "character(0)"),
@@ -826,6 +835,25 @@ pub fn vector_source(
     element: &crate::ir::FieldType,
     names: Option<&[Option<&str>]>,
 ) -> Option<String> {
+    vector_text(items, element, names, r_double)
+}
+
+/// [`vector_source`] as a print writes it, each double by [`r_double_shown`].
+pub fn vector_shown(
+    items: &[crate::ir::Literal],
+    element: &crate::ir::FieldType,
+    names: Option<&[Option<&str>]>,
+) -> Option<String> {
+    vector_text(items, element, names, r_double_shown)
+}
+
+/// [`vector_source`], each double by `double`.
+fn vector_text(
+    items: &[crate::ir::Literal],
+    element: &crate::ir::FieldType,
+    names: Option<&[Option<&str>]>,
+    double: DoubleText,
+) -> Option<String> {
     use crate::ir::{FieldType as T, Literal as L};
     let element = bare(element);
     if let T::Posixct { zone, .. } = element {
@@ -840,7 +868,7 @@ pub fn vector_source(
     }
     let present = items.iter().any(|x| !matches!(x, L::Null));
     let texts = (items.iter())
-        .map(|x| r_item(x, element, present))
+        .map(|x| r_item(x, element, present, double))
         .collect::<Option<Vec<_>>>()?;
     Some(match element {
         T::Logical => r_combine(texts, names, "logical(0)"),
@@ -915,28 +943,35 @@ fn empty_named(empty: &str) -> String {
 /// [`r_string`], and a list or a map as `list(...)` of its items; `None` for
 /// a value of another kind.
 pub fn untyped_source(l: &crate::ir::Literal) -> Option<String> {
+    untyped_text(l, r_double)
+}
+
+/// [`untyped_source`], each double by `double`.
+fn untyped_text(l: &crate::ir::Literal, double: DoubleText) -> Option<String> {
     use crate::ir::Literal as L;
     Some(match l {
         L::Null => "NULL".to_string(),
         L::Logical(b) => if *b { "TRUE" } else { "FALSE" }.to_string(),
         L::Integer(i) => format!("{i}L"),
-        L::Double(x) => r_double(x.get()),
+        L::Double(x) => double(x.get()),
         L::Character(t) => r_string(t),
         L::List(items) => list_source(
-            items.iter().map(untyped_source).collect::<Option<_>>()?,
+            (items.iter())
+                .map(|x| untyped_text(x, double))
+                .collect::<Option<_>>()?,
             None,
         ),
         L::Map(members) | L::Record(members) => {
             let names: Vec<_> = members.iter().map(|(k, _)| Some(&**k)).collect();
-            let items = members.iter().map(|(_, x)| untyped_source(x));
+            let items = members.iter().map(|(_, x)| untyped_text(x, double));
             list_source(items.collect::<Option<_>>()?, Some(&names))
         }
         _ => return None,
     })
 }
 
-/// `(items, element, shape, dimnames, matrix) -> source`: the R source of a
-/// dense matrix or array, its `items` of the scalar type `element` in
+/// `(items, element, shape, dimnames, matrix, double) -> source`: the R
+/// source of a dense matrix or array, its `items` of the scalar type `element` in
 /// column-major order: `matrix(c(...), nrow = 2)`, with `ncol = ` where it
 /// holds no item, which `nrow` leaves open; `array(c(...), dim = c(2, 2, 2))`;
 /// and `structure(..., dim = )` for dates and date-times, whose class
@@ -948,9 +983,10 @@ fn dense_source(
     shape: &[u64],
     dimnames: Option<&[crate::ir::Literal]>,
     matrix: bool,
+    double: DoubleText,
 ) -> Option<String> {
     use crate::ir::{CharacterType, FieldType as T, Literal as L};
-    let mut args = vec![vector_source(items, element, None)?];
+    let mut args = vec![vector_text(items, element, None, double)?];
     let extents = || r_combine(shape.iter().map(u64::to_string).collect(), None, "");
     let function = match (bare(element), shape) {
         (T::Date | T::Posixct { .. } | T::PosixctOpen { .. } | T::CivilDatetime, _) => {
@@ -1002,21 +1038,23 @@ impl Syntax for RSyntax {
         l: &crate::ir::Literal,
         ty: &crate::ir::FieldType,
         named: super::NamedText<'_>,
+        is_source: bool,
     ) -> Option<String> {
         use crate::ir::{FieldType as T, Literal as L};
         let ty = bare(ty);
+        let double: DoubleText = if is_source { r_double } else { r_double_shown };
         // The missing value of an item of a list is `NA` at a scalar type and
         // `NULL` at another.
         let items = |items: &[&L], element: &T| -> Option<Vec<String>> {
             (items.iter())
                 .map(|x| match x {
                     L::Null if !bare(element).is_scalar() => Some("NULL".to_string()),
-                    x => self.literal(x, element, named),
+                    x => self.literal(x, element, named, is_source),
                 })
                 .collect()
         };
         match (ty, l) {
-            (T::SemiStructured, l) => untyped_source(l),
+            (T::SemiStructured, l) => untyped_text(l, double),
             (T::Raw, L::Raw(bytes)) => Some(match bytes.len() {
                 0 => "raw(0)".to_string(),
                 _ => {
@@ -1025,7 +1063,7 @@ impl Syntax for RSyntax {
                 }
             }),
             (T::Vec { element, .. }, L::List(xs)) if bare(element).is_scalar() => {
-                vector_source(xs, element, None)
+                vector_text(xs, element, None, double)
             }
             (T::Vec { element, .. }, L::List(xs)) => {
                 let xs: Vec<&L> = xs.iter().collect();
@@ -1034,7 +1072,7 @@ impl Syntax for RSyntax {
             (T::BtreeMap { value, .. }, L::Map(m)) if bare(value).is_scalar() => {
                 let names: Vec<_> = m.iter().map(|(k, _)| Some(&**k)).collect();
                 let xs: Vec<L> = m.iter().map(|(_, x)| x.clone()).collect();
-                let text = vector_source(&xs, value, Some(&names))?;
+                let text = vector_text(&xs, value, Some(&names), double)?;
                 Some(if m.is_empty() {
                     empty_named(&text)
                 } else {
@@ -1059,6 +1097,7 @@ impl Syntax for RSyntax {
                 shape,
                 dimnames.as_deref(),
                 matches!(ty, T::Matrix { .. }),
+                double,
             ),
             (
                 T::Factor {
@@ -1077,7 +1116,7 @@ impl Syntax for RSyntax {
                     .collect::<Option<_>>()?;
                 factor_source(&cells, levels, *ordered)
             }
-            (t, l) if t.is_scalar() => vector_source(std::slice::from_ref(l), t, None),
+            (t, l) if t.is_scalar() => vector_text(std::slice::from_ref(l), t, None, double),
             (t, l) => named(l, t),
         }
     }
@@ -1704,12 +1743,23 @@ mod tests {
         ];
         for (l, ty, text) in cases {
             assert_eq!(
-                RSyntax.literal(&l, &ty, &|_, _| None).as_deref(),
+                RSyntax.literal(&l, &ty, &|_, _| None, true).as_deref(),
                 text,
                 "{l:?}"
             );
-            assert_eq!(super::super::Neutral.literal(&l, &ty, &|_, _| None), None);
+            assert_eq!(
+                super::super::Neutral.literal(&l, &ty, &|_, _| None, true),
+                None
+            );
         }
+        // A print writes each double of a literal at 15 digits.
+        let shown = |l: &L, ty: &T| RSyntax.literal(l, ty, &|_, _| None, false);
+        let doubles = vec_of(T::Double(DoubleType::default()));
+        let l = L::List([d(1.0), d(0.1 + 0.2), d(1e300)].into());
+        assert_eq!(shown(&l, &doubles).as_deref(), Some("c(1, 0.3, 1e+300)"));
+        let l = L::List([d(1.0 / 3.0)].into());
+        let text = shown(&l, &T::SemiStructured);
+        assert_eq!(text.as_deref(), Some("list(0.333333333333333)"));
         let names = [Some("a"), Some("b c"), None];
         assert_eq!(
             vector_source(

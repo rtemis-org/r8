@@ -1074,19 +1074,22 @@ pub trait Syntax: std::fmt::Debug {
     /// syntax, whose message words the action alone. Each host's match over
     /// the actions is exhaustive, so that each host decides each new action.
     fn action(&self, a: &action::HostAction) -> Option<String>;
-    /// `(literal, type, named) -> text`: the literal `l` of the field type
-    /// `ty` as the host writes it in code, such as a declaration's default;
+    /// `(literal, type, named, is_source) -> text`: the literal `l` of the field
+    /// type `ty` as the host writes it in code, such as a declaration's default;
     /// `None` where the host has no literal of it, which the caller writes
     /// another way. `named` writes a value of a named type, `l` itself or one
-    /// that `l` holds. The host-neutral syntax has none until the literals of r8-lang
-    /// are decided.
+    /// that `l` holds. Where `is_source`, a double reads back as itself
+    /// ([`Syntax::source_double`]), and otherwise it is as a message writes it
+    /// ([`Syntax::double`]). The host-neutral syntax has none until the
+    /// literals of r8-lang are decided.
     fn literal(
         &self,
         l: &crate::ir::Literal,
         ty: &crate::ir::FieldType,
         named: NamedText<'_>,
+        is_source: bool,
     ) -> Option<String> {
-        let _ = (l, ty, named);
+        let _ = (l, ty, named, is_source);
         None
     }
 }
@@ -1156,7 +1159,8 @@ impl Syntax for ValuesHidden<'_> {
         literal(
             l: &crate::ir::Literal,
             ty: &crate::ir::FieldType,
-            named: NamedText<'_>
+            named: NamedText<'_>,
+            is_source: bool
         ) -> Option<String>;
     }
 }
@@ -1928,8 +1932,8 @@ mod tests {
             );
             let none: NamedText<'_> = &|_, _| None;
             assert_eq!(
-                h.literal(&one.0, &one.1, none),
-                syntax.literal(&one.0, &one.1, none)
+                h.literal(&one.0, &one.1, none, false),
+                syntax.literal(&one.0, &one.1, none, false)
             );
         }
     }

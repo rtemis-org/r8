@@ -640,7 +640,7 @@ pub fn default_source(
         (DefaultContext::Parameter, Literal::Null, FieldType::Option { .. }) => {
             Ok("NULL".to_string())
         }
-        _ => (RSyntax.literal(l, ty, &|_, _| None)).ok_or(DefaultUnwritable::NoLiteral),
+        _ => (RSyntax.literal(l, ty, &|_, _| None, true)).ok_or(DefaultUnwritable::NoLiteral),
     }
 }
 
