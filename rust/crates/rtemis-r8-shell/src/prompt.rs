@@ -469,6 +469,8 @@ fn answer(session: &mut Session, system: &mut System, channel: &mut Channel, tex
             if let Err(failure) = within_terminal(|| run(session, text, &mut sink)) {
                 channel.failed(text, &failure);
             }
+            // A block `metadata` in the text can state another one.
+            show_title(channel, session.title());
         }
     }
 }

@@ -336,10 +336,14 @@ fn a_command_runs_as_a_cell() {
     let saved = std::fs::read_to_string(kernel.folder.join("b.r8")).expect("a file");
     assert_eq!(saved, "# %% a\na = 1\n\n# %% b\nb = a + 12\n");
     assert!(kernel.stream("?filter").1.contains("filter("));
+    kernel.run("metadata {title: \"Labs\", goal: \"a\"}");
     kernel.run(":title The labs");
     assert_eq!(kernel.stream(":save a.r8").0, "stdout");
     let saved = std::fs::read_to_string(kernel.folder.join("a.r8")).expect("a file");
-    assert!(saved.starts_with("# The labs\n") && saved.contains("a = 1"));
+    assert!(
+        saved.starts_with("metadata {\n  title: \"The labs\",\n  goal: \"a\",\n}\n\n# %% a\n")
+            && saved.contains("a = 1")
+    );
     for (code, told) in [
         (
             ":quit",

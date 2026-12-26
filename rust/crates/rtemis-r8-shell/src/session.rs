@@ -16,8 +16,10 @@ use rtemis_r8_lang::{
 };
 use rtemis_r8_parser::{Form, Operator, ParsedExprKind, r8_spelling};
 
+use crate::block::Block;
 use crate::calculation::{calculate, marked_names, needless_mark};
 use crate::call::FUNCTIONS;
+use crate::highlight::{Highlight, highlight_tokens};
 use crate::known::KnownFiles;
 use crate::log::{FileUse, Log};
 use crate::output::{Bound, Sink};
@@ -110,8 +112,10 @@ pub struct Session {
     /// Whether the header of a table that the prompt prints holds a plot of each column
     /// ([`Session::plots()`]).
     plots: bool,
-    /// The title of the session, which `:save` writes into a file.
+    /// The title of the session: that of `:title` or of the block that ran after it.
     title: Option<Box<str>>,
+    /// The last block `metadata` that ran, which `:save` writes with the title.
+    pub(crate) block: Option<Block>,
     /// Whether the last input was a `:reset` that the session refused.
     pub(crate) is_reset_refused: bool,
 }
@@ -139,6 +143,7 @@ impl Session {
             is_of_file: false,
             plots: false,
             title: None,
+            block: None,
             is_reset_refused: false,
         }
     }
@@ -170,24 +175,18 @@ impl Session {
         Ok(message.to_string())
     }
 
-    /// The title that the command `:title` gave the session.
+    /// The title that the command `:title` or the last block `metadata` gave the session.
     pub fn title(&self) -> Option<&str> {
         self.title.as_deref()
     }
 
     /// `title -> message`: the command `:title`, which an empty title asks. A control
     /// character, a line break among them, is a space of the title, since a terminal would
-    /// act on it. A `%` before the first word is left out, since `# %%` begins a cell of a
-    /// script, and so are four or more `-` at the end, which make the line a section mark.
+    /// act on it, and the block `metadata` of a script holds none.
     pub fn set_title(&mut self, title: &str) -> String {
         let words = title.split(|c: char| c.is_whitespace() || c.is_control());
         let words: Vec<_> = words.filter(|w| !w.is_empty()).collect();
         let title = words.join(" ");
-        let title = title.trim_start_matches(['%', ' ']);
-        let title = match title.ends_with("----") {
-            true => title.trim_end_matches(['-', ' ']),
-            false => title,
-        };
         if !title.is_empty() {
             self.title = Some(title.into());
         }
@@ -264,6 +263,19 @@ impl Session {
         let script = parse(text).map_err(|e| Box::new(self.syntax_failure(&e, text)))?;
         for s in script.statements() {
             let at = s.span();
+            // The text is read, so the block is right. It takes the place of an earlier one
+            // whole, the title included. No value depends on it, and the log holds what
+            // makes the values.
+            if let StatementKind::Metadata(record) = s.kind() {
+                let own = &text[at.start as usize..at.end as usize];
+                let is_comment = |(part, _): &(Highlight, &str)| *part == Highlight::Comment;
+                let has_comments = highlight_tokens(own).iter().any(is_comment);
+                let block = Block::new(record, has_comments);
+                self.title = block.title().map(Into::into);
+                self.block = Some(block);
+                sink.ended(self, at);
+                continue;
+            }
             let mut run = Run::new(text, at, sink);
             let ran = self.statement(s, &mut run);
             ran.map_err(|r| Box::new(r.failure(text)))?;
@@ -310,8 +322,6 @@ impl Session {
                     .binding(&Diagnostic::message(&bound, SYNTAX), run.at);
                 self.bind(name.name(), value);
             }
-            // The text is read, so the block is right; the session takes nothing of it.
-            StatementKind::Metadata(_) => {}
             _ => return Err(refuse::namespace(s.span())),
         }
         Ok(())
