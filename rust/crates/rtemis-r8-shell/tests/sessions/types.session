@@ -46,10 +46,6 @@ r8> filter(t, crp > 10)
     filter(t, crp > 10)
            ^
   Suggestion: give a table, such as `labs`
-r8> @t == "double"
-`@t` must hold one value, a list of values, or a rule, not a type. [session_value_not_constant]
-    @t == "double"
-    ^^
 r8> t == "double"
 `t` must be a number or a string, not a type. [statement_unsupported]
     t == "double"

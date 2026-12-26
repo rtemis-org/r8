@@ -4,17 +4,17 @@ r8> cutoff = 10
 cutoff: 10
 r8> cutoff
 10
-r8> @cutoff * 2
+r8> cutoff * 2
 20
 r8> 7 / 2
 3.5
-r8> cutoff = @cutoff + 2.5
+r8> cutoff = cutoff + 2.5
 cutoff: 12.5, in place of its earlier value
-r8> limits = [@cutoff, 20, 1 + 1]
+r8> limits = [cutoff, 20, 1 + 1]
 limits: 3 values
 r8> limits
 [12.5, 20, 2]
-r8> 12 in @limits
+r8> 12 in limits
 false
 r8> missing + 1
 missing

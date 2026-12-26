@@ -332,7 +332,7 @@ impl<'a> Names<'a> {
             ParsedExprKind::SessionValue(names) => self.name(&names[0].0, e.span()),
             ParsedExprKind::Path(names) if of_session => self.name(&names[0].0, e.span()),
             ParsedExprKind::Array(items) | ParsedExprKind::Call { args: items, .. } => {
-                items.iter().for_each(|e| self.expression(e, false));
+                items.iter().for_each(|e| self.expression(e, of_session));
             }
             _ => {}
         }

@@ -58,7 +58,7 @@ fn a_script_prints_no_line_of_a_binding() {
 fn a_failure_ends_a_file_with_status_1() {
     let file = std::env::temp_dir().join(format!("r8-binary-{}.r8", std::process::id()));
     // A file states its own values, and every form of a name reads them.
-    for (line, name) in [("b", "b"), ("2 * @b", "@b"), ("b |> filter(x)", "b")] {
+    for (line, name) in [("b", "b"), ("2 * b", "b"), ("b |> filter(x)", "b")] {
         std::fs::write(&file, format!("1\n{line}\n2\n")).expect("a file");
         let out = r8(&[file.to_str().expect("a path")], "");
         assert_eq!((text(&out.stdout), out.status.code()), ("1\n", Some(1)));

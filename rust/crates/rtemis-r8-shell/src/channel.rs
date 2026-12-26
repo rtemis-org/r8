@@ -985,10 +985,10 @@ mod tests {
         let mut editor = Editor::new("channel");
         let mut stream = editor.connection();
         let file = editor.folder.join("clean.r8");
-        std::fs::write(&file, "b = 2\nc = [@b, 3]\n").expect("a file");
+        std::fs::write(&file, "b = 2\nc = [b, 3]\n").expect("a file");
         let run = format!(":run \"{}\"", file.display());
-        let long = "labs = [\n  1, 2\n]\n@a + 1\n@d\na = 5";
-        for text in ["a = 1", long, "a = [1,", &run, "@a + @b", "; true", "a = )"] {
+        let long = "labs = [\n  1, 2\n]\na + 1\nd\na = 5";
+        for text in ["a = 1", long, "a = [1,", &run, "a + b", "; true", "a = )"] {
             editor.enter(text);
         }
         let told = |stream: &mut _, input, text: &str| -> Vec<String> {
@@ -1021,7 +1021,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            told(&mut stream, 5, "@a + @b"),
+            told(&mut stream, 5, "a + b"),
             ["value | integer, 3 | [0,0] | null | 5 | [0,3]"]
         );
         // The command of the system's shell is not told.
@@ -1555,8 +1555,8 @@ mod tests {
         editor.enter("a = 1");
         let mut stream = editor.connection();
         assert_eq!(statements(&mut stream, 1, "a = 1").len(), 1);
-        editor.enter("@a");
-        assert_eq!(statements(&mut stream, 2, "@a").len(), 1);
+        editor.enter("a");
+        assert_eq!(statements(&mut stream, 2, "a").len(), 1);
         // The questions come again too, without a statement.
         close(editor.connected(true));
         let mut stream = editor.connected(true);

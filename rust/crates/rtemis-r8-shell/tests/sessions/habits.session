@@ -192,16 +192,26 @@ The table has no column `cpr`. [expression_problems]
     Expected: a column of the table: `id`, `site`, `visit`, `crp`, `age`
     Received: `cpr`
   Suggestion: use `crp`, whose name is nearest
+r8> high = crp > 10
+`crp` must be a saved value here, not a column of `labs`. [session_value_unknown]
+    high = crp > 10
+           ^^^
+  Suggestion: write `labs |> set({high: crp > 10})` to calculate with the column
+r8> @cutoff
+`@cutoff` must be written without `@`, which marks a saved value among the columns of a table. [statement_unsupported]
+    @cutoff
+    ^^^^^^^
+  Suggestion: write `cutoff`
 r8> @cutof
 `cutof` must name a value that the session holds. [session_value_unknown]
     @cutof
     ^^^^^^
-  Suggestion: write `@cutoff`
+  Suggestion: write `cutoff`
 r8> 1 + cutof
 `cutof` must name a value that the session holds. [session_value_unknown]
     1 + cutof
         ^^^^^
-  Suggestion: write `@cutoff`
+  Suggestion: write `cutoff`
 r8> labs |> filter(crp > @cutof)
 `@cutof` must name a value that the session holds. [session_value_unknown]
     labs |> filter(crp > @cutof)

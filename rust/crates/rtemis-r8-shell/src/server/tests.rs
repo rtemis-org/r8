@@ -620,7 +620,7 @@ fn types_of(text: &str) -> String {
 fn the_type_stands_after_the_code_of_a_line() {
     for (text, expected) in [
         ("cutoff = 2 * 5 # é", "cutoff = 2 * 5 [integer] # é"),
-        ("a = 1.5\n@a", "a = 1.5 [double]\n@a [double]"),
+        ("a = 1.5\na", "a = 1.5 [double]\na [double]"),
         (
             "sites = [\"a\", \"b\"]",
             "sites = [\"a\", \"b\"] [list of character]",
@@ -630,7 +630,7 @@ fn the_type_stands_after_the_code_of_a_line() {
             "labs = read_table(\"no.csv\")",
         ),
         ("a = $", "a = $"),
-        ("a = @b", "a = @b"),
+        ("a = b", "a = b"),
     ] {
         assert_eq!(types_of(text), expected);
     }
@@ -822,7 +822,7 @@ impl Notebook {
 fn the_cells_of_a_notebook_are_read_as_one_script() {
     let n = Notebook::open(&[
         ("a", "cutoff = 5"),
-        ("b", "limit = @cutoff"),
+        ("b", "limit = cutoff"),
         ("c", ":values"),
     ]);
     assert_eq!(n.errors(3), "a, b, c");

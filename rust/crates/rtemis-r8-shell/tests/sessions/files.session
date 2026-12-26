@@ -360,11 +360,18 @@ r8> read_table("labs.csv", descriptor = "lab.csv")
 There is no file `lab.csv`. [file_missing]
     read_table("labs.csv", descriptor = "lab.csv")
                                         ^^^^^^^^^
-r8> read_table(@fil)
-`fil` must name a value that the session holds. [session_value_unknown]
-    read_table(@fil)
-               ^^^^
-  Suggestion: give the name a value on a line before this one
+r8> read_table(fil)
+`file` must be the path of a file, in double quotes. [argument_form]
+    read_table(fil)
+               ^^^
+  Suggestion: write it as in `"labs.csv"`
+r8> source = "labs.csv"
+source: "labs.csv"
+r8> read_table(sorce)
+`sorce` must name a value that the session holds. [session_value_unknown]
+    read_table(sorce)
+               ^^^^^
+  Suggestion: write `source`
 r8> read_table(labs |> write_table("sites.csv"))
 `sites.csv` exists, and a write without `overwrite` leaves it as it is. [file_exists]
     read_table(labs |> write_table("sites.csv"))

@@ -203,7 +203,7 @@ An entry without a name must be a call of one function, not `if crp > 10 { "high
   Suggestion: write `new_name: if (crp > 10) { "high" } else { "low" }`, with a name that says what it holds
 r8> keys = "site"
 keys: "site"
-r8> labs |> summarize({n: n()}, by = @keys)
+r8> labs |> summarize({n: n()}, by = keys)
 <raven table> 3 rows × 2 columns
 ┌───┬───────────┬─────────┐
 │   │ site      │       n │
@@ -253,7 +253,7 @@ r8> labs |> filter(crp > 20, verbosity = 0) |> drop(each(starts_with = ["v", "a"
 │ 1 │ p04       │ east      │   27.1 │
 │ 2 │ p06       │ north     │   33.4 │
 └───┴───────────┴───────────┴────────┘
-r8> labs |> filter(crp > 20, verbosity = 0) |> select([each(base_type = "integer"), "crp", @keys, each()])
+r8> labs |> filter(crp > 20, verbosity = 0) |> select([each(base_type = "integer"), "crp", keys, each()])
 <raven table> 2 rows × 5 columns
 ┌───┬─────────┬────────┬───────────┬───────────┬────────────┐
 │   │     age │    crp │ site      │ id        │ visit      │
@@ -284,12 +284,12 @@ r8> labs |> select([["id", "crp"], each()])
   Suggestion: columns = ["id", "crp", each()] selects these columns
 r8> pair = ["id", "site"]
 pair: 2 values
-r8> labs |> select([@pair, each(base_type = "double")])
-`columns` at position 1 must be the name of one column or an each(), not `@pair`. [not_select_item]
-    labs |> select([@pair, each(base_type = "double")])
-                    ^^^^^
+r8> labs |> select([pair, each(base_type = "double")])
+`columns` at position 1 must be the name of one column or an each(), not `pair`. [not_select_item]
+    labs |> select([pair, each(base_type = "double")])
+                    ^^^^
     Expected: the name of one column, or an each(), such as each(base_type = "double")
-    Received: `@pair`
+    Received: `pair`
   Suggestion: columns = ["id", "site", each(base_type = "double")] selects these columns
 r8> labs |> select(["idd", each(base_type = "double")])
 `idd` is not a column of the table. [unknown_column]

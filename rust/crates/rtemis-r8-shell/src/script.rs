@@ -576,13 +576,13 @@ mod tests {
         );
         run(
             &mut session,
-            "cutoff = 10\nhigh = [\n  1,\n  2\n]\n@cutoff + 1",
+            "cutoff = 10\nhigh = [\n  1,\n  2\n]\ncutoff + 1",
         );
-        run(&mut session, "low = @cutoff * @cutoff\n[@low, @cutoff]");
+        run(&mut session, "low = cutoff * cutoff\n[low, cutoff]");
         assert_eq!(
             session.log().text(),
-            "1  cutoff = 10\n2  high = [\n     1,\n     2\n   ]\n3  @cutoff + 1  (reads 1)\n\
-             4  low = @cutoff * @cutoff  (reads 1)\n5  [@low, @cutoff]  (reads 1, 4)\n"
+            "1  cutoff = 10\n2  high = [\n     1,\n     2\n   ]\n3  cutoff + 1  (reads 1)\n\
+             4  low = cutoff * cutoff  (reads 1)\n5  [low, cutoff]  (reads 1, 4)\n"
         );
     }
 
@@ -641,7 +641,8 @@ mod tests {
         );
         let told = "The title of the session is `Labs, \"clean\"`.";
         assert_eq!(session.set_title("%% Labs,\u{1b}\n \"clean\" "), told);
-        assert_eq!(session.set_title(""), told);
+        assert_eq!(session.set_title("Labs, \"clean\" ----"), told);
+        assert_eq!(session.set_title("----"), told);
         run(&mut session, "a = 1\nb = 2");
         for (name, of) in [("all.r8", ""), ("b.r8", "b")] {
             let file = place.file(name);
@@ -667,14 +668,14 @@ mod tests {
         let mut session = Session::new();
         run(
             &mut session,
-            "cutoff = 10\nhigh = @cutoff * 2\ncutoff = 20\n@high",
+            "cutoff = 10\nhigh = cutoff * 2\ncutoff = 20\nhigh",
         );
         let message = session.save(&format!("{file} high"), 0).expect("a file");
         assert_eq!(message, format!("Wrote 2 of 4 statements to {file}."));
         let text = std::fs::read_to_string(&file).expect("the file");
         assert_eq!(
             text,
-            "# %% cutoff\ncutoff = 10\n\n# %% high\nhigh = @cutoff * 2\n"
+            "# %% cutoff\ncutoff = 10\n\n# %% high\nhigh = cutoff * 2\n"
         );
         let mut again = Session::new();
         run(&mut again, &text);
@@ -685,7 +686,7 @@ mod tests {
         let left = "2 commands of the system's shell were left out.";
         assert_eq!(message, format!("Wrote 4 statements to {file}.\n  {left}"));
         let text = std::fs::read_to_string(&file).expect("the file");
-        assert!(text.ends_with("\n\n# %%\n@high\n"), "{text}");
+        assert!(text.ends_with("\n\n# %%\nhigh\n"), "{text}");
     }
 
     #[test]
@@ -784,7 +785,7 @@ mod tests {
         let write = |text: &str| std::fs::write(&file, text).expect("a file");
         let mut session = Session::new();
         run(&mut session, "limit = 5\nhigh = 1");
-        write("\u{feff}# %% cutoff\ncutoff = 10 # mg/L\n\nhigh = @cutoff * 2\n@high\n");
+        write("\u{feff}# %% cutoff\ncutoff = 10 # mg/L\n\nhigh = cutoff * 2\nhigh\n");
         let mut out = Transcript::default();
         let message = session.run_file(&file, &mut out).expect("a run");
         let names = "New: `cutoff`.\n  Replaced: `high`.";
@@ -801,9 +802,9 @@ mod tests {
         assert!(!message.contains("left out"), "{message}");
 
         // A failure leaves the session as it was.
-        write("cutoff = 30\nlow = @limit\n");
+        write("cutoff = 30\nlow = limit\n");
         let refused = session.run_file(&file, &mut out).expect_err("a refusal");
-        assert!(refused.contains("2 | low = @limit"), "{refused}");
+        assert!(refused.contains("2 | low = limit"), "{refused}");
         assert!(refused.starts_with("`limit` has no value in "), "{refused}");
         assert_eq!(session.get("cutoff").map(|v| v.text()), Some("10".into()));
         assert_eq!(session.log().entries().len(), 5);

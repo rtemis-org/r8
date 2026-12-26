@@ -16,7 +16,7 @@ use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
 use rtemis_r8::ir::build::integer;
 use rtemis_r8::ir::{Double, FieldType, Literal, LiteralRef, Logic, Operator, Param, ParamDef};
 use rtemis_r8::name::{
-    QualifiedName, is_identifier, is_one_edit, nearest, nearest_column, sharing_word,
+    Name, QualifiedName, is_identifier, is_one_edit, nearest, nearest_column, sharing_word,
 };
 use rtemis_r8::name_index::Found;
 use rtemis_r8::registry::Registry;
@@ -471,10 +471,8 @@ impl Session {
         if c.name().name() == REMOVE {
             return Err(self.misused(c, input, c.name().span(), run));
         }
-        let params = match QualifiedName::parse(&format!("R8::{}", c.name().name())) {
-            Ok(q) => self.declared(&q).map_or(&[][..], |(params, ..)| params),
-            Err(_) => &[],
-        };
+        let params = self.declaration(c.name().name());
+        let params = params.map(|(p, ..)| p).unwrap_or_default();
         let text = run.text;
         let words = |d: &mut Diagnostic| {
             self.keep_runnable(d, &|name| written(c, input, params, name, text));
@@ -490,6 +488,16 @@ impl Session {
             run.sink.message(&note, run.at);
         }
         Ok(value)
+    }
+
+    /// The parameters of the shell's function `function`, as [`Session::declared()`] gives
+    /// them.
+    pub(crate) fn declaration(
+        &self,
+        function: &str,
+    ) -> Option<(&[ParamDef], Option<usize>, Option<&str>)> {
+        let namespace = Name::new("R8").ok()?;
+        self.declared(&QualifiedName::new(namespace, Name::new(function).ok()?))
     }
 
     /// The parameters of r8's function `q`, or of the one method of the generic
@@ -672,7 +680,7 @@ impl Session {
             }
             if let Refusal::Record { error, .. } = &mut refused
                 && let Some(Given::Value(Value::Table(x))) = arguments.get("x")
-                && let Some((call, name)) = self.marked(c, x, run.text)
+                && let Some((call, name)) = self.marked(c, x, &arguments, run.text)
             {
                 // The core suggests the mark for its name alone as well.
                 error
@@ -729,12 +737,25 @@ impl Session {
     /// The text of the call `c` with `@` before each name that the table `x` has no
     /// column of and that the session holds a constant under, or under a near name,
     /// `filter(crp > @cutoff)`; and the first of these names.
-    fn marked(&self, c: &Call, x: &Table, text: &str) -> Option<(String, String)> {
+    fn marked(&self, c: &Call, x: &Table, a: &Arguments, text: &str) -> Option<(String, String)> {
+        let reads_columns = |p: &&ParamDef| {
+            matches!(
+                Takes::of(p),
+                Takes::Condition | Takes::Entries | Takes::Column { .. }
+            )
+        };
+        let (params, ..) = self.declaration(c.name().name())?;
+        let params = params.iter().filter(reads_columns);
+        let places: Vec<_> = params.filter_map(|p| a.place(p.name())).collect();
+        let is_read = |at: SourceSpan| {
+            let holds = |p: &SourceSpan| p.start <= at.start && at.end <= p.end;
+            places.iter().any(holds)
+        };
         let held = |n: &&str| matches!(self.get(n), Some(Value::Constant(_)));
         let mut first = None;
         let mut sought = 0;
         let mut names = Vec::new();
-        for (n, at) in names_in(c) {
+        for (n, at) in names_in(c).into_iter().filter(|(_, at)| is_read(*at)) {
             if x.names().find(&n) != Found::Absent {
                 continue;
             }
@@ -1191,6 +1212,10 @@ impl Session {
                 return Err(form());
             }
             ValueKind::Call(c) if c.expression().is_some() => return Err(form()),
+            // `@which`, since a bare name is a column here.
+            ValueKind::Expression(e) if matches!(e.kind(), ParsedExprKind::SessionValue(_)) => {
+                self.logic(e, ExprPlace::Calculation)?
+            }
             _ => match self.value(v, run)? {
                 Value::Constant(l) => l,
                 _ => return Err(form()),
@@ -1375,10 +1400,15 @@ impl Session {
                 return Ok(Given::Entries(read));
             }
             (Takes::Constant, Source::Written(v)) if name == "file" => {
-                // `read_table(labs.csv)`, and a name whose value is no string.
+                // `read_table(labs.csv)`, and a name whose value is no string. A name near
+                // that of a string is a typing error in it.
                 match self.value(v, run) {
                     Ok(value @ Value::Constant(Logic::String(_))) => value,
-                    Err(why) if !is_bare(v) || matches!(why, Refusal::NotKnown) => {
+                    Err(why)
+                        if !is_bare(v)
+                            || matches!(why, Refusal::NotKnown)
+                            || self.is_near_text(v) =>
+                    {
                         return Err(why);
                     }
                     _ => {
@@ -1449,16 +1479,25 @@ impl Session {
         })
     }
 
+    /// Whether `v` is a name that holds no value and is near one that holds a string.
+    fn is_near_text(&self, v: &Written) -> bool {
+        let ValueKind::Expression(e) = v.kind() else {
+            return false;
+        };
+        let ParsedExprKind::Path(names) = e.kind() else {
+            return false;
+        };
+        let [(name, _)] = &**names else { return false };
+        let near = nearest(name, self.names()).and_then(|n| self.get(n));
+        self.get(name).is_none() && matches!(near, Some(Value::Constant(Logic::String(_))))
+    }
+
     /// The refusal of `v`, a text without its quotes in the record at `at` of the
-    /// argument `name`, which suggests the record with the quotes, or with the mark of
-    /// a name that holds a value.
+    /// argument `name`, which suggests the record with the quotes.
     fn bare_text(&self, name: &str, at: SourceSpan, v: &Written, text: &str) -> Refusal {
         let part = |from: u32, to: u32| &text[from as usize..to as usize];
         let written = part(v.span().start, v.span().end);
-        let value = match self.get(written) {
-            Some(_) => format!("@{written}"),
-            None => SYNTAX.string(written),
-        };
+        let value = SYNTAX.string(written);
         let (before, after) = (part(at.start, v.span().start), part(v.span().end, at.end));
         let (expected, _) = Takes::Facts.form(name).expect("a form");
         refuse::bare_text(name, at, expected, &format!("{before}{value}{after}"))
@@ -1544,9 +1583,10 @@ impl Session {
         if columns && let Some(refusal) = self.not_columns(v, before) {
             return Err(refusal);
         }
-        if let Some(bare) = &bare {
-            let held = self.get(bare).is_some();
-            return Err(refuse::bare_name(name, at, columns, bare, held));
+        if let Some(bare) = &bare
+            && self.get(bare).is_none()
+        {
+            return Err(refuse::bare_name(name, at, columns, bare));
         }
         // `[site]`, whose names the session does not hold, and a function of
         // columns, such as `each()`, which gives no list of names.
@@ -1689,7 +1729,7 @@ fn names_of(v: &Written) -> Option<Vec<(String, bool)>> {
     items.iter().map(item).collect()
 }
 
-/// The names of `c` that are columns or lack their `@`, each with its place.
+/// The bare names of `c`, each with its place.
 fn names_in(c: &Call) -> Vec<(String, SourceSpan)> {
     let mut names = Vec::new();
     for a in c.arguments() {
@@ -2162,7 +2202,7 @@ mod tests {
         ] {
             assert_eq!(read(text), filter, "{text}");
         }
-        let set = read("labs |> set({log_crp: log(crp), n: 1}, by = @keys)");
+        let set = read("labs |> set({log_crp: log(crp), n: 1}, by = keys)");
         assert_eq!(set[1], "values = log_crp: log(crp), n: 1");
         assert_eq!(set[2], "by = List([Character(\"site\")])");
         let join = read("labs |> join(sites, by = [\"site\"])");
@@ -2172,7 +2212,7 @@ mod tests {
             "{join:?}"
         );
         // One string is the list of it, as a session's value is.
-        for text in ["[\"site\"]", "\"site\"", "@keys", "@key"] {
+        for text in ["[\"site\"]", "\"site\"", "keys", "key"] {
             let select = read(&format!("labs |> select({text})"));
             assert_eq!(select[1], "columns = List([Character(\"site\")])");
         }
@@ -2213,8 +2253,7 @@ mod tests {
         assert!(FUNCTIONS.is_sorted());
         let session = session();
         for f in FUNCTIONS {
-            let q = QualifiedName::parse(&format!("R8::{f}")).expect("a name");
-            let (params, ..) = session.declared(&q).expect(f);
+            let (params, ..) = session.declaration(f).expect(f);
             for p in params {
                 let required = matches!(p, ParamDef::Name(_))
                     || matches!(p, ParamDef::Full(p) if p.default.is_none()

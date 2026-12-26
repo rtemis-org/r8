@@ -10,6 +10,7 @@ use rtemis_r8::rules::Phrase;
 use rtemis_r8_lang::{Call, SourceSpan, Value as Written, ValueKind};
 use rtemis_r8_parser::ParsedExprKind;
 
+use crate::calculation::needless_mark;
 use crate::refusal::{self as refuse, Refusal};
 use crate::session::{Run, Session};
 use crate::value::Value;
@@ -42,13 +43,13 @@ impl Message for Removal {
     }
 }
 
-/// The name that `v` is, `labs` or `@labs`, or the text of a string.
+/// The name that `v` is, `labs`, or the text of a string.
 fn name_of(v: &Written) -> Option<(&str, bool)> {
     let ValueKind::Expression(e) = v.kind() else {
         return None;
     };
     match e.kind() {
-        ParsedExprKind::Path(names) | ParsedExprKind::SessionValue(names) => match &**names {
+        ParsedExprKind::Path(names) => match &**names {
             [(name, _)] => Some((name, true)),
             _ => None,
         },
@@ -87,6 +88,11 @@ impl Session {
         };
         for a in c.arguments() {
             let at = a.value().span();
+            if let ValueKind::Expression(e) = a.value().kind()
+                && let Some(refused) = needless_mark(e, self, run.text)
+            {
+                return Err(refused);
+            }
             match a.name().map(|n| n.name()) {
                 Some("verbosity") => match self.value(a.value(), run)? {
                     Value::Constant(Logic::Integer(n)) if n >= 0 => removal.is_told = n > 0,
@@ -274,20 +280,20 @@ mod tests {
             assert!(message.ends_with(expected), "{text}: {message}");
             assert_eq!(session.names().count(), 3, "{text}");
         }
-        let told = ran(&mut session, "remove(labs, @high, labs)");
+        let told = ran(&mut session, "remove(labs, high, labs)");
         assert_eq!(told, "Removed `labs` and `high`.\n");
         assert_eq!(session.names().collect::<Vec<_>>(), ["low"]);
         assert!(ran(&mut session, "remove(low, verbosity = 0)").is_empty());
-        let message = refused(&mut session, "@low + 1");
+        let message = refused(&mut session, "low + 1");
         assert!(message.starts_with("`low` was removed. "), "{message}");
-        ran(&mut session, "low = 1\n@low + 1");
+        ran(&mut session, "low = 1\nlow + 1");
     }
 
     /// The log holds the removal, and what makes a value again needs none.
     #[test]
     fn a_removal_is_an_entry_that_reads_the_names() {
         let mut session = session();
-        ran(&mut session, "sum = @high + @low\nremove(high, sum)");
+        ran(&mut session, "sum = high + low\nremove(high, sum)");
         let entries = session.log().entries();
         assert_eq!(
             (entries[4].text(), entries[4].name()),
@@ -299,7 +305,7 @@ mod tests {
 
     #[test]
     fn a_read_after_a_removal_names_its_line() {
-        let text = "a = 1\nremove(a)\nb = @a\na = 2\nc = @a\nremove(a)\na\n";
+        let text = "a = 1\nremove(a)\nb = a\na = 2\nc = a\nremove(a)\na\n";
         let mut followed = Session::following();
         let statements = rtemis_r8_lang::statements(text);
         let of = statements

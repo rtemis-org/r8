@@ -1,4 +1,5 @@
-//! A calculation outside a table, such as `@cutoff * 2`.
+//! A calculation outside a table, such as `cutoff * 2`, whose names are values of the
+//! session.
 //!
 //! The core computes it as `set()` computes a column, over one row of a table
 //! without columns, so that a calculation gives one kind and one value in both
@@ -12,11 +13,12 @@ use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::rules::calc::NotComputed;
 use rtemis_r8::rules::{ExprPlace, ParseFault};
 use rtemis_r8::table::owned::{Assignment, OwnedColumn, Settings, TableError, Values};
-use rtemis_r8_lang::{ParsedExpr, SourceSpan};
+use rtemis_r8_lang::{ParsedExpr, SourceSpan, corrected};
 use rtemis_r8_parser::ParsedExprKind;
 
+use crate::complete::bare;
 use crate::refusal::{self as refuse, Refusal};
-use crate::session::Session;
+use crate::session::{Run, Session};
 use crate::tables::refused;
 use crate::value::{Table, Value, is_scalar};
 
@@ -27,8 +29,9 @@ static ROW: LazyLock<Table> = LazyLock::new(|| {
     Table::new(1, names, Vec::new(), metadata).expect("a table without columns")
 });
 
-/// `(expression, session) -> constant`: the value of `e`, the expression of the
-/// text `text`. The refusals: a name without its `@`; a function that reads a
+/// `(expression, session, run) -> constant`: the value of `e`, an expression of the
+/// text of `run`, which takes the names that `e` reads. The refusals: a name that the
+/// session does not hold, or holds a table or a type under; a function that reads a
 /// column or a list; an expression without a value, or whose value no constant
 /// holds, an infinite double; and, where the value is `kept` under a name, in a
 /// list, or as an argument, a missing number or string, since a constant holds a
@@ -36,9 +39,10 @@ static ROW: LazyLock<Table> = LazyLock::new(|| {
 pub(crate) fn calculate(
     e: &ParsedExpr,
     session: &Session,
-    text: &str,
+    run: &mut Run<'_>,
     kept: bool,
 ) -> Result<Logic, Refusal> {
+    let text = run.text;
     // R's `subset(labs, crp > 10)`, a function of lists in r8.
     if let ParsedExprKind::Call {
         op: Operator::Subset,
@@ -59,7 +63,10 @@ pub(crate) fn calculate(
     let mut names = Vec::new();
     bare_names(e, &mut names);
     if let Some((name, at)) = names.iter().find(|(n, _)| session.get(n).is_none()) {
-        return Err(refuse::unknown_name(name, *at, true, session));
+        return Err(match session.over_columns(e, run.at, text) {
+            Some(meant) => refuse::column_without_table(name, *at, meant.table, &meant.call),
+            None => refuse::unknown_name(name, *at, false, session),
+        });
     }
     let is_unknown = |(n, _): &(String, SourceSpan)| matches!(session.get(n), Some(Value::Unknown));
     if names.iter().any(is_unknown) {
@@ -75,15 +82,9 @@ pub(crate) fn calculate(
     {
         return Err(refuse::printed_in_calculation(name, found, at));
     }
-    if let Some((name, at)) = names.first() {
-        let marks: Vec<_> = names.iter().map(|(n, at)| (format!("@{n}"), *at)).collect();
-        return Err(refuse::unmarked_name(
-            name,
-            *at,
-            &with_names(e.span(), &marks, text),
-        ));
-    }
-    let logic = session.logic(e, ExprPlace::Calculation)?;
+    run.reads.extend(names.into_iter().map(|(n, _)| n.into()));
+    let mut logic = session.logic(e, ExprPlace::Calculation)?;
+    put_values(&mut logic, session);
     if is_scalar(&logic) {
         return Ok(logic);
     }
@@ -114,6 +115,90 @@ pub(crate) fn calculate(
             Err(refuse::not_finite(written, nan, e.span()))
         }
     }
+}
+
+/// A calculation outside a table as the call that computes a column with it.
+pub(crate) struct OverColumns<'a> {
+    pub table: &'a str,
+    /// The first name that is a column of the table.
+    pub column: String,
+    pub call: String,
+}
+
+impl Session {
+    /// `(calculation, place, text) -> call`: the call that computes `e`, whose statement at
+    /// `at` binds a name to it, over the last table that has a column of its names; `None`
+    /// where the statement binds no name, and where a name is neither a column nor a value.
+    pub(crate) fn over_columns(
+        &self,
+        e: &ParsedExpr,
+        at: SourceSpan,
+        text: &str,
+    ) -> Option<OverColumns<'_>> {
+        let bound = text.get(at.start as usize..e.span().start as usize)?;
+        let bound = bound.trim_end().strip_suffix('=')?.trim();
+        let mut names = Vec::new();
+        bare_names(e, &mut names);
+        let held: Vec<_> = self.bindings().collect();
+        held.into_iter().rev().find_map(|(table, value)| {
+            let Value::Table(x) = value else { return None };
+            let is_column = |n: &str| x.names().iter().any(|c| c == n);
+            let column = names.iter().find(|(n, _)| is_column(n))?.0.clone();
+            let mark = |(n, at): &(String, SourceSpan)| match is_column(n) {
+                true => Some((bare(n), *at)),
+                false => self.get(n).map(|_| (format!("@{}", bare(n)), *at)),
+            };
+            let names = names.iter().map(mark).collect::<Option<Vec<_>>>()?;
+            let function = if reads_many(e).is_some() {
+                "summarize"
+            } else {
+                "set"
+            };
+            let written = with_names(e.span(), &names, text);
+            Some(OverColumns {
+                table,
+                column,
+                call: format!("{} |> {function}({{{bound}: {written}}})", bare(table)),
+            })
+        })
+    }
+}
+
+/// Puts the value of each name of `l` in its place: a constant, or the expression of a rule.
+/// The session holds one under every name.
+fn put_values(l: &mut Logic, session: &Session) {
+    match l {
+        Logic::Path(path) => match session.get(&path.names().join(".")) {
+            Some(Value::Constant(value)) => *l = value.clone(),
+            Some(Value::Rule(rule)) => *l = rule.invariant.clone(),
+            _ => {}
+        },
+        Logic::Array(items) | Logic::Call { args: items, .. } => {
+            items.iter_mut().for_each(|x| put_values(x, session));
+        }
+        _ => {}
+    }
+}
+
+/// The refusal of the first name of `e` with the mark `@`, which has a meaning in a call
+/// that reads columns alone, with the expression of `text` that is meant.
+pub(crate) fn needless_mark(e: &ParsedExpr, session: &Session, text: &str) -> Option<Refusal> {
+    fn marked(e: &ParsedExpr, out: &mut Vec<(String, SourceSpan)>, text: &str) {
+        if let ParsedExprKind::SessionValue(_) = e.kind() {
+            let written = &text[e.span().start as usize..e.span().end as usize];
+            out.push((written.trim_start_matches('@').trim().into(), e.span()));
+        }
+        operands(e).iter().for_each(|x| marked(x, out, text));
+    }
+    let mut names = Vec::new();
+    marked(e, &mut names, text);
+    let (name, at) = names.first()?;
+    if session.get(name.trim_matches('`')).is_none() {
+        return Some(refuse::unknown_name(name, *at, false, session));
+    }
+    let meant = with_names(e.span(), &names, text);
+    let range = e.span().start as usize..e.span().end as usize;
+    Some(refuse::needless_mark(name, *at, &meant).corrected_by(corrected(text, range, &meant)))
 }
 
 /// The refusal `why` of the calculation `written` at `at`, in the words of the

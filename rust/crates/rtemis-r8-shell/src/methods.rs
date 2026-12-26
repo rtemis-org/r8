@@ -2,7 +2,7 @@
 //! `labs.filter(crp > 10)`, and a name of R with a dot, `na.omit`: the refusal
 //! alone, with the line that r8 runs.
 
-use rtemis_r8::name::{QualifiedName, is_identifier};
+use rtemis_r8::name::is_identifier;
 use rtemis_r8_lang::{Call, SourceSpan, StatementKind, ValueKind, corrected, parse, statements};
 
 use crate::call::FUNCTIONS;
@@ -169,9 +169,8 @@ impl Session {
                 ));
             }
             Some(function) => {
-                let q = QualifiedName::parse(&format!("R8::{}", function.unwrap_or_default()));
-                let params = q.ok().and_then(|q| Some(self.declared(&q)?.0));
-                let has = params.is_some_and(|p| p.iter().any(|p| p.name() == own));
+                let declared = self.declaration(&function.unwrap_or_default());
+                let has = declared.is_some_and(|(p, ..)| p.iter().any(|p| p.name() == own));
                 has.then(|| written(&own)).flatten()
             }
         };

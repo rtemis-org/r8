@@ -34,7 +34,7 @@ fn a_binding_prints_its_line_and_a_value_prints_itself() {
     for (text, expected) in [
         ("cutoff = 10", "cutoff: 10\n"),
         ("cutoff = 10.0\ncutoff", "cutoff: 10.0\n10.0\n"),
-        ("a = -3\n@a", "a: -3\n-3\n"),
+        ("a = -3\na", "a: -3\n-3\n"),
         (
             "sites = [\"north\", \"south\"]\nsites",
             "sites: 2 values\n[\"north\", \"south\"]\n",
@@ -60,7 +60,7 @@ fn a_rule_holds_the_values_of_the_session() {
 
 #[test]
 fn a_list_takes_the_session_s_constants() {
-    let out = printed("low = 1\n[low, 2, @low]");
+    let out = printed("low = 1\n[low, 2, low]");
     assert!(out.ends_with("\n[1, 2, 1]\n"), "{out}");
 }
 
@@ -104,10 +104,10 @@ const REFUSED: &[(&str, &str, &str, &str)] = &[
         "`cutoff.low` must name a value that the session holds.",
     ),
     (
-        "x = 1 + cutoff * 2",
+        "x = 1 + @cutoff * 2",
         "statement_unsupported",
-        "cutoff",
-        "`cutoff` must be written `@cutoff` outside a table.",
+        "@cutoff",
+        "`@cutoff` must be written without `@`, which marks a saved value among the columns of a table.",
     ),
     (
         "cutof * 2",
@@ -260,8 +260,8 @@ fn a_refusal_prints_its_line_and_a_name_that_is_near() {
 fn a_calculation_gives_a_value() {
     for (text, expected) in [
         ("1 + 1", "2\n"),
-        ("cutoff = 10\nx = @cutoff * 2\nx", "cutoff: 10\nx: 20\n20\n"),
-        ("a = 1\n[@a + 1, 7 / 2, 4 / 2]", "a: 1\n[2, 3.5, 2.0]\n"),
+        ("cutoff = 10\nx = cutoff * 2\nx", "cutoff: 10\nx: 20\n20\n"),
+        ("a = 1\n[a + 1, 7 / 2, 4 / 2]", "a: 1\n[2, 3.5, 2.0]\n"),
         ("missing + 1", "missing\n"),
         ("x = 1 > 0 && missing", "x: missing\n"),
         ("(1 + 1) in [1, 2]", "true\n"),
@@ -275,13 +275,13 @@ fn a_calculation_gives_a_value() {
 fn a_refused_calculation_says_what_to_write() {
     for (text, shown) in [
         (
-            "x = cutoff * (2 + @cutoff - cutoff)",
-            "write `@cutoff * (2 + @cutoff - @cutoff)`",
+            "x = @cutoff * (2 + cutoff - @cutoff)",
+            "write `cutoff * (2 + cutoff - cutoff)`",
         ),
-        ("cutoff / 0", "write `@cutoff / 0`"),
+        ("@cutoff / 0", "write `cutoff / 0`"),
         (
-            "@cutoff / 0",
-            "`@cutoff / 0` must have a finite result, and a division by zero has none. [expression_no_value]",
+            "cutoff / 0",
+            "`cutoff / 0` must have a finite result, and a division by zero has none. [expression_no_value]",
         ),
         (
             "1e308 * 10",
@@ -295,9 +295,9 @@ fn a_refused_calculation_says_what_to_write() {
             "2147483647 + 1",
             "write a number with a point, such as `2.0`",
         ),
-        ("x = @cutoff + missing", "lose that it is a number"),
+        ("x = cutoff + missing", "lose that it is a number"),
         (
-            "[@cutoff + missing]",
+            "[cutoff + missing]",
             "must have a value that can be saved, not a missing one.",
         ),
         (
@@ -378,15 +378,12 @@ fn a_column_without_quotes_is_named() {
     }
 }
 
-/// A bare name that is a value of the session as well is answered by both
-/// meanings, and an argument given twice by the call that gives it once.
+/// An argument given twice is answered by the call that gives it once, and a value that is
+/// no list of names by what the argument takes.
 #[test]
 fn a_refusal_shows_each_call_that_may_be_meant() {
     for (text, suggestion) in [
-        (
-            "labs |> sort(keys)",
-            "write `by = \"keys\"` for the column `keys`, or `by = @keys` for the value that you named `keys`",
-        ),
+        ("labs |> sort(labs)", "write `by = \"crp\"`"),
         ("labs |> sort(keys, by = [\"a\"])", "write `sort(keys)`"),
         (
             "labs |> filter(x = keys, rule = crp > 1)",

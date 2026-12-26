@@ -775,48 +775,14 @@ pub(crate) fn not_a_table(
     )
 }
 
-/// An argument that takes a list of strings, given the bare name `bare`, which
-/// the session holds a value of where `held`: the name stands for a column, or
-/// for that value.
-pub(crate) fn bare_name(
-    name: &str,
-    at: SourceSpan,
-    columns: bool,
-    bare: &str,
-    held: bool,
-) -> Refusal {
+/// An argument that takes a list of strings, given the bare name `bare`, which the
+/// session holds no value of: the name stands for a column, or for a string.
+pub(crate) fn bare_name(name: &str, at: SourceSpan, columns: bool, bare: &str) -> Refusal {
     let column = list(&[bare]);
-    if !held && columns {
-        return names_without_quotes(&[bare], at, &SYNTAX.call(&column));
+    match columns {
+        true => names_without_quotes(&[bare], at, &SYNTAX.call(&column)),
+        false => not_a_list(name, at, columns, None, column),
     }
-    if !held {
-        return not_a_list(name, at, columns, None, column);
-    }
-    let written = |value: &CallExpr| argument_text(name, value);
-    let refusal = must(
-        ARGUMENT,
-        at,
-        Part::Name(name.to_string()),
-        "must be",
-        strings(columns),
-    );
-    hinted(
-        refusal,
-        phrase([
-            Part::Words("write "),
-            written(&column),
-            Part::Words(if columns {
-                " for the column "
-            } else {
-                " for the string "
-            }),
-            Part::Name(bare.to_string()),
-            Part::Words(", or "),
-            written(&source(&format!("@{bare}"))),
-            Part::Words(" for the value that you named "),
-            Part::Name(bare.to_string()),
-        ]),
-    )
 }
 
 /// `{crp: mg/L}` for `{crp: "mg/L"}`, the argument `name` whose record holds a text
@@ -934,17 +900,40 @@ pub(crate) fn list(names: &[&str]) -> CallExpr {
 
 const UNSUPPORTED: &str = "statement_unsupported";
 
-/// The name `name`, which the session holds, in a calculation outside a table
-/// without its `@`; `marked` is the calculation with the marks.
-pub(crate) fn unmarked_name(name: &str, at: SourceSpan, marked: &str) -> Refusal {
+/// The name `name`, a column of `table` and no saved value, in a calculation outside a
+/// table, with the call that computes a column.
+pub(crate) fn column_without_table(name: &str, at: SourceSpan, table: &str, call: &str) -> Refusal {
+    let refusal = must(
+        "session_value_unknown",
+        at,
+        Part::Name(name.to_string()),
+        "must be",
+        "a saved value here",
+    );
+    let table = Part::Name(table.to_string());
+    let refusal = found_as(refusal, phrase([Part::Words("a column of "), table]));
+    let instead = Part::Words(" to calculate with the column");
+    hinted(
+        refusal,
+        phrase([Part::Words("write "), code(call), instead]),
+    )
+}
+
+/// The value `name` of the session with the mark `@`, where no call reads columns by their
+/// names; `meant` is the expression without the marks.
+pub(crate) fn needless_mark(name: &str, at: SourceSpan, meant: &str) -> Refusal {
     let refusal = must(
         UNSUPPORTED,
         at,
-        Part::Name(name.to_string()),
+        code(&format!("@{name}")),
         "must be written",
-        phrase([code(&format!("@{name}")), Part::Words(" outside a table")]),
+        phrase([
+            Part::Words("without "),
+            Part::Token("@"),
+            Part::Words(", which marks a saved value among the columns of a table"),
+        ]),
     );
-    hinted(refusal, phrase([Part::Words("write "), code(marked)]))
+    hinted(refusal, phrase([Part::Words("write "), code(meant)]))
 }
 
 /// The function `op`, which reads a column of a table or a list whole, in a

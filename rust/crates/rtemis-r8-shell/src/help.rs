@@ -2,7 +2,7 @@
 //! for one function its arguments, as the core declares them.
 
 use rtemis_r8::ir::{FieldType, Literal, Logic, ParamDef};
-use rtemis_r8::name::{QualifiedName, nearest, sharing_word};
+use rtemis_r8::name::{nearest, sharing_word};
 use rtemis_r8::problem::series;
 
 use rtemis_r8::chart::ChartKind;
@@ -352,8 +352,7 @@ impl Session {
         &'a self,
         function: &'a str,
     ) -> Option<impl Iterator<Item = &'a ParamDef>> {
-        let q = QualifiedName::parse(&format!("R8::{function}")).ok()?;
-        let (params, ..) = self.declared(&q)?;
+        let (params, ..) = self.declaration(function)?;
         Some(params.iter().filter(move |p| is_read(function, p)))
     }
 
@@ -372,8 +371,7 @@ impl Session {
         let Some(about) = HELP.iter().find(|a| a.name == function) else {
             return words::help_of(function);
         };
-        let q = QualifiedName::parse(&format!("R8::{function}")).ok()?;
-        let (params, positional, _) = self.declared(&q)?;
+        let (params, positional, _) = self.declaration(function)?;
         let first = positional.unwrap_or(params.len());
         let read = params
             .iter()
@@ -914,7 +912,7 @@ fn overview() -> HelpText {
     }
     out.blank();
     for text in [
-        "In a calculation, `crp` is a column, and `@limit` is your value named `limit`.",
+        "On a table, `filter(crp > @limit)` reads the column `crp` and the value `limit`.",
         "A cell without a value is `missing`, and `is_missing(crp)` tests for it.",
         "`:help mean` explains a function of a calculation, such as `mean(crp)`.",
     ] {
@@ -1095,8 +1093,7 @@ mod tests {
     fn the_usage_of_each_function_is_its_declaration() {
         let session = Session::new();
         for f in FUNCTIONS {
-            let q = QualifiedName::parse(&format!("R8::{f}")).expect("a name");
-            let (params, positional, _) = session.declared(&q).expect("a function");
+            let (params, positional, _) = session.declaration(f).expect("a function");
             let (first, rest) = params.split_at(positional.unwrap_or(params.len()));
             let read = |ps: &'static str, of: &[ParamDef]| -> Vec<String> {
                 let of = of.iter().filter(|p| is_read(f, p));

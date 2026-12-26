@@ -3,14 +3,16 @@
 
 use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
-use rtemis_r8::ir::Operator;
+use rtemis_r8::ir::{Operator, ParamDef};
 use rtemis_r8::problem::Syntax;
 use rtemis_r8_lang::{
-    Call, ParsedExpr, SourceSpan, Statement, StatementKind, Value, ValueKind, corrected, marked,
+    Argument, Call, ParsedExpr, SourceSpan, Statement, StatementKind, Value, ValueKind, corrected,
+    marked,
 };
 use rtemis_r8_parser::ParsedExprKind;
 
 use crate::calculation::operands;
+use crate::call::Takes;
 use crate::possible::is_possible;
 use crate::session::{Failure, SYNTAX, Session};
 
@@ -21,9 +23,75 @@ impl Session {
         let mut found = Vec::new();
         if let StatementKind::Binding { value, .. } | StatementKind::Value(value) = s.kind() {
             expressions(value, &mut |e| self.warnings_of(e, text, &mut found));
+            self.read_values(value, s.span(), text, &mut found);
         }
         found.sort_by_key(|w| w.at.start);
         found
+    }
+
+    /// Adds the warnings of the names in `v`, the value of the statement at `at`, that read a
+    /// saved value and are also the name of a column: in a calculation outside a table, and
+    /// in an argument that takes names of columns, such as `by = site`.
+    fn read_values(&self, v: &Value, at: SourceSpan, text: &str, found: &mut Vec<Failure>) {
+        let calls = match v.kind() {
+            ValueKind::Expression(e) if matches!(e.kind(), ParsedExprKind::Call { .. }) => {
+                if let Some(meant) = self.over_columns(e, at, text)
+                    && self.get(&meant.column).is_some()
+                {
+                    let warning = Warning::ValueOverColumn {
+                        name: &meant.column,
+                        table: meant.table,
+                        reader: "this line",
+                        instead: &meant.call,
+                    };
+                    found.push(warning.record(e.span(), text));
+                }
+                return;
+            }
+            ValueKind::Call(c) => (std::slice::from_ref(c), 0),
+            // The value before `|>` is the first argument.
+            ValueKind::Pipeline { calls, .. } => (&**calls, 1),
+            _ => return,
+        };
+        let (calls, piped) = calls;
+        let arguments = calls.iter().flat_map(|c| {
+            let params = self.declaration(c.name().name());
+            let params = params.map(|(p, ..)| p).unwrap_or_default();
+            let of = move |(i, a): (usize, &'_ Argument)| match a.name() {
+                Some(name) => params.iter().find(|p| p.name() == name.name()),
+                None => params.get(i + piped),
+            };
+            let takes = |p: &&ParamDef| matches!(Takes::of(p), Takes::Strings { columns: true });
+            let all = c.arguments().iter().enumerate();
+            all.filter_map(move |x| Some((x.1, of(x).filter(takes)?.name())))
+        });
+        for (a, argument) in arguments {
+            if let ValueKind::Expression(e) = a.value().kind()
+                && let ParsedExprKind::Path(names) = e.kind()
+                && let [(name, _)] = &**names
+                && self.get(name).is_some()
+                && let Some(table) = self.table_with(name)
+            {
+                let instead = &SYNTAX.string(name);
+                let warning = Warning::ValueOverColumn {
+                    name,
+                    table,
+                    reader: &format!("the argument `{argument}`"),
+                    instead,
+                };
+                found.push(warning.record(e.span(), text));
+            }
+        }
+    }
+
+    /// The last table of the session that has a column `name`.
+    fn table_with(&self, name: &str) -> Option<&str> {
+        let has = |v: &crate::Value| match v {
+            crate::Value::Table(x) => x.names().iter().any(|c| c == name),
+            _ => false,
+        };
+        let tables = self.bindings().filter(|(_, v)| has(v));
+        tables.map(|(n, _)| n).last()
     }
 
     /// Adds the warnings of `e` and of the expressions in it to `found`.
@@ -178,6 +246,15 @@ enum Warning<'a> {
     Unreached { condition: &'a str },
     /// `site in ["A", "A"]`.
     ItemRepeated { item: &'a str },
+    /// `high = crp > 10`, where `crp` is a value and a column of `table`, and what to write
+    /// `instead` for the column.
+    ValueOverColumn {
+        name: &'a str,
+        table: &'a str,
+        /// What reads the value.
+        reader: &'a str,
+        instead: &'a str,
+    },
 }
 
 impl Warning<'_> {
@@ -200,6 +277,7 @@ impl Message for Warning<'_> {
             Warning::Impossible { .. } => "warn_condition_impossible",
             Warning::Unreached { .. } => "warn_branch_unreached",
             Warning::ItemRepeated { .. } => "warn_item_repeated",
+            Warning::ValueOverColumn { .. } => "warn_value_over_column",
         }
     }
 
@@ -214,6 +292,17 @@ impl Message for Warning<'_> {
                  matches it."
             ),
             Warning::ItemRepeated { item } => format!("The list holds `{item}` more than once."),
+            Warning::ValueOverColumn {
+                name,
+                table,
+                reader,
+                ..
+            } => {
+                format!(
+                    "`{name}` is both a saved value and a column of `{table}`, and {reader} reads \
+                     the saved value."
+                )
+            }
         }
     }
 
@@ -235,6 +324,9 @@ impl Message for Warning<'_> {
             }
             Warning::ItemRepeated { .. } => {
                 "remove it, or write the value that is meant in its place".to_string()
+            }
+            Warning::ValueOverColumn { instead, .. } => {
+                format!("for the column, write `{instead}`")
             }
         };
         vec![Suggestion::words(words)]
@@ -323,6 +415,44 @@ mod tests {
             ("labs |> filter(age in [1, 2.5, 1.0])", "item_repeated: 1.0"),
         ] {
             assert_eq!(warnings(text), expected, "{text}");
+        }
+    }
+
+    /// A saved value and a column can have one name, and the place decides which one is read.
+    #[test]
+    fn a_saved_value_with_the_name_of_a_column_has_a_warning() {
+        let place = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions/files/labs.csv");
+        let place = crate::tests::path_text(place);
+        let mut session = Session::new();
+        let before = format!("labs = read_table(\"{place}\")\ncrp = 5\nlow = 1\nsite = \"id\"");
+        let ran = session.run(&before, &mut crate::Transcript::default());
+        ran.expect("a session");
+        let warned = |text: &str| -> Vec<String> {
+            let script = rtemis_r8_lang::parse(text).expect(text);
+            let found = session.warnings(&script.statements()[0], text);
+            let told = found.iter().map(|w| crate::message_text(&w.error));
+            told.map(|t| t.lines().last().unwrap_or_default().trim().to_string())
+                .collect()
+        };
+        for (text, instead) in [
+            ("high = crp > 10", "labs |> set({high: crp > 10})"),
+            ("high = crp > low", "labs |> set({high: crp > @low})"),
+            ("labs |> summarize({n: n()}, by = site)", "\"site\""),
+            ("labs |> sort(site)", "\"site\""),
+            ("sort(labs, \"id\", descending = site)", "\"site\""),
+        ] {
+            let expected = format!("Suggestion: for the column, write `{instead}`");
+            assert_eq!(warned(text), [expected], "{text}");
+        }
+        for text in [
+            "high = low + 1",
+            "crp > 10",
+            "high = crp",
+            "labs |> filter(crp > @crp)",
+            "labs |> summarize({n: n()}, by = \"site\")",
+            "labs |> draw_scatter(age, crp, group = site)",
+        ] {
+            assert!(warned(text).is_empty(), "{text}");
         }
     }
 
