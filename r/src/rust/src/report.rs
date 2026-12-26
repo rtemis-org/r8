@@ -204,13 +204,14 @@ pub(crate) fn report_lines(x: SEXP, most: usize, at: ProblemsAt) -> Vec<String> 
             .collect()
     };
     let rules_t = list_member(x, "rules").unwrap_or(x);
-    let names = text(rules_t, "rule");
+    let (names, requirement) = (text(rules_t, "rule"), text(rules_t, "requirement"));
     let n = names.len();
     let (checked, failed) = (counts(rules_t, "checked", n), counts(rules_t, "failed", n));
     let (errors, missing) = (counts(rules_t, "errors", n), counts(rules_t, "missing", n));
     let rules: Vec<Count> = (0..n)
         .map(|k| Count {
             rule: names[k].clone(),
+            requirement: requirement.get(k).cloned().unwrap_or_default(),
             checked: checked[k],
             failed: failed[k],
             errors: errors[k],
@@ -219,11 +220,14 @@ pub(crate) fn report_lines(x: SEXP, most: usize, at: ProblemsAt) -> Vec<String> 
         .collect();
     let problems_t = list_member(x, "problems").unwrap_or(x);
     let (rule, message) = (text(problems_t, "rule"), text(problems_t, "message"));
+    let (columns, code) = (text(problems_t, "columns"), text(problems_t, "code"));
     let row = list_member(problems_t, "row")
         .filter(|&v| sexptype(v) == SEXPTYPE::INTSXP && xlen(v) == rule.len());
     let problems: Vec<Listed> = (0..rule.len())
         .map(|i| Listed {
             rule: rule[i].clone(),
+            columns: columns.get(i).cloned().unwrap_or_default(),
+            code: code.get(i).cloned().unwrap_or_default(),
             message: message.get(i).cloned().unwrap_or_default(),
             row: row
                 .map(|v| int_elt(v, i))
