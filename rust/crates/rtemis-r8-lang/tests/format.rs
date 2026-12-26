@@ -1,0 +1,162 @@
+//! The layout of statements in r8's one style.
+
+use std::path::Path;
+
+use rtemis_r8_lang::{format, parse};
+
+/// Texts as typed, each with its layout.
+const LAID_OUT: &[(&str, &str)] = &[
+    ("", ""),
+    ("\n \n", ""),
+    ("# only  ", "# only\n"),
+    ("a=1\n\n\n\nb  =  -a", "a = 1\n\nb = -a\n"),
+    ("-1+2\n!a", "-1 + 2\n!a\n"),
+    ("a - -1", "a - -1\n"),
+    ("(a+b)*2^-c", "(a + b) * 2 ^ -c\n"),
+    ("`a b` . c + .x + @y.z", "`a b`.c + .x + @y.z\n"),
+    ("namespace   trial", "namespace trial\n"),
+    (
+        "f ( {a : 1 , `b c`:[1,2 ,]} , )",
+        "f({a: 1, `b c`: [1, 2]})\n",
+    ),
+    (
+        "rule{!is_missing(crp)&&crp>-1.0}",
+        "rule { !is_missing(crp) && crp > -1.0 }\n",
+    ),
+    (
+        "x=if a in[1,2]{\"b\"}else if(c){-1}else{2}",
+        "x = if a in [1, 2] { \"b\" } else if (c) { -1 } else { 2 }\n",
+    ),
+    // A comma here decides whether the call is an expression.
+    ("stats::scaled(x=crp,)", "stats::scaled(x = crp,)\n"),
+    ("f([ ],{ })\r\n# é\r\nb", "f([], {})\r\n# é\r\nb\r\n"),
+    ("labs|>head(5)", "labs |> head(5)\n"),
+    ("labs|>f()|>g()", "labs |>\n  f() |>\n  g()\n"),
+    // An empty line keeps the parts in a bracket apart, but for the first.
+    ("f(\n\n  a, # b\n\n  c\n\n)", "f(\n  a,  # b\n\n  c,\n)\n"),
+    (
+        "f(a # b\n , # c\n d # e\n # g\n)",
+        "f(\n  a,  # b\n  # c\n  d,  # e\n  # g\n)\n",
+    ),
+    (
+        "a = 1 + # b\n  # c\n 2 # d\n# e",
+        "a = 1 +  # b\n  # c\n  2  # d\n# e\n",
+    ),
+    ("f( # a\n)", "f(  # a\n)\n"),
+];
+
+#[test]
+fn a_text_takes_the_one_layout() {
+    for (text, expected) in LAID_OUT {
+        let new = format(text).unwrap_or_else(|e| panic!("{text:?}: {e}"));
+        assert_eq!(&new, expected, "{text:?}");
+    }
+}
+
+/// What does not fit takes a line for each part, and an expression no last comma.
+#[test]
+fn a_long_statement_takes_a_line_for_each_part() {
+    let laid_out = "\
+labs = read_table(
+  \"labs.csv\",
+  na_strings = [\"\", \"NA\", \"unknown\", \"not measured\"],
+  keep_text_in = \"crp\",
+)
+high = labs |>
+  filter(
+    is_missing(crp) ||
+      crp > @cutoff && age >= 18 && is_fasting ||
+      site in [\"Oslo\", \"Riga\"],
+  ) |>
+  set(
+    {
+      log_crp: log(crp),
+      group: if age >= 65 {
+        \"older\"
+      } else if age >= 40 {
+        \"middle\"
+      } else {
+        \"younger\"
+      },
+      share: count_of_the_first_visit /
+        (count_of_the_first_visit + count_of_the_second_visit),
+      middle: mean(
+        crp_at_the_first_visit_of_the_patient,
+        crp_at_the_second_visit_of_the_patient
+      ),
+    },
+    unit = {crp: \"mg/L\"},
+  ) |>  # one row a visit
+  # the city of each site
+  join(read_table(\"sites.csv\"), by = \"site\")
+labs |>
+  filter(
+    site in [
+      \"the first of the hospitals\",
+      \"the second of the hospitals\",
+      \"the third\"
+    ],
+  )
+";
+    assert_eq!(format(laid_out).as_deref(), Ok(laid_out));
+    // Each statement on one line, but for the comments.
+    let mut typed = String::new();
+    for line in laid_out.lines() {
+        let is_new = line.starts_with(char::is_alphabetic);
+        typed += if is_new { "\n" } else { " " };
+        typed += line.trim_start();
+        typed += if line.contains('#') { "\n" } else { "" };
+    }
+    assert_eq!(format(&typed).as_deref(), Ok(laid_out), "{typed}");
+}
+
+/// The width counts characters, and leaves a comment out.
+#[test]
+fn a_line_holds_80_characters() {
+    let of = |n: usize| format!("f(\"{}\", b)", "é".repeat(n - 8));
+    let lines = |text: &str| rtemis_r8_lang::format(text).expect(text).lines().count();
+    assert_eq!([lines(&of(80)), lines(&of(81))], [1, 4]);
+    assert_eq!(lines(&(of(80) + " # a comment")), 1);
+}
+
+#[test]
+fn a_text_with_an_error_has_no_layout() {
+    assert_eq!(
+        format("a = 1\nb = = 2"),
+        Err(parse("a = 1\nb = = 2").unwrap_err())
+    );
+}
+
+/// The formatter itself checks that a text keeps its tokens and comments, and that its
+/// layout is stable. Here every statement of the sessions of the shell, as typed and
+/// with a comment after each token, passes that check.
+#[test]
+fn the_statements_of_the_sessions_keep_their_content() {
+    let sessions = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rtemis-r8-shell/tests/sessions");
+    let mut texts: Vec<String> = LAID_OUT.iter().map(|(text, _)| text.to_string()).collect();
+    for entry in std::fs::read_dir(sessions).expect("the sessions") {
+        let Ok(text) = std::fs::read_to_string(entry.expect("an entry").path()) else {
+            continue;
+        };
+        for line in text.lines() {
+            if let Some(typed) = line.strip_prefix("r8> ") {
+                texts.push(typed.to_string());
+            } else if let Some(more) = line.strip_prefix("  > ") {
+                let typed = texts.last_mut().expect("a statement");
+                *typed += "\n";
+                *typed += more;
+            }
+        }
+    }
+    let (mut plain, mut commented) = (0, 0);
+    for text in &texts {
+        plain += usize::from(format(text).is_ok());
+        for comment in [" # c\n", "\n# c\n", "\n\n  # c\n\n # d\n"] {
+            for (i, _) in text.char_indices() {
+                let new = [&text[..i], comment, &text[i..]].concat();
+                commented += usize::from(format(&new).is_ok());
+            }
+        }
+    }
+    assert!(plain > 300 && commented > 5000, "{plain} and {commented}");
+}
