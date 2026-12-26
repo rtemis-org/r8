@@ -17,10 +17,12 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde_json::Value;
 
-use crate::access::{Access, Dimnames, Indices, MISSING_CODE, SemiNode, base64_encode};
+use crate::access::{Access, Dimnames, Indices, MISSING_CODE, SemiNode, Table, base64_encode};
 use crate::canonical::{civil_datetime_text, date_text, datetime_text};
-use crate::ir::{FieldDef, FieldType, TableDef, TypeDef, VariantKind};
+use crate::ir::{Column, FieldDef, FieldType, TableDef, TypeDef, VariantKind};
+use crate::metadata::TableMetadata;
 use crate::name::QualifiedName;
+use crate::name_index::{NameIndex, declared_at};
 use crate::rules::TypeLookup;
 use crate::tree::member_order;
 
@@ -444,8 +446,9 @@ impl Sink for SameSink<'_> {
 
 // ----------------------------------------------------------------- emitter
 
-/// The sensitive content that a value's form holds, which a JSON document withholds
-/// ([`crate::canonical::document_unless_sensitive()`]).
+/// The sensitive content that a value holds, which a JSON document
+/// ([`crate::canonical::document_unless_sensitive()`]) and a content hash
+/// ([`crate::hash::SensitiveMode`]) withhold.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Sensitive {
     /// The first sensitive field: the type of its value, by its qualified name, and its
@@ -456,6 +459,41 @@ pub struct Sensitive {
 }
 
 impl Sensitive {
+    /// Whether no sensitive content was found.
+    pub fn is_empty(&self) -> bool {
+        self.field.is_none() && self.columns.is_empty()
+    }
+
+    /// Adds the first sensitive one of `fields`, those of the type and the variant `of`,
+    /// where no field was found before.
+    pub(crate) fn add_field(&mut self, of: (&QualifiedName, Option<&str>), fields: &[FieldDef]) {
+        if self.field.is_none()
+            && let Some(f) = fields.iter().find(|f| f.sensitive)
+        {
+            let variant = of.1.map(|v| format!("@{v}")).unwrap_or_default();
+            self.field = Some((format!("{}{variant}", of.0), f.name.to_string()));
+        }
+    }
+
+    /// Adds the sensitive columns of the table `t` of the declared columns `columns` and
+    /// the metadata `meta`, where no table with one was found before.
+    pub(crate) fn add_columns<'a, A: Access<'a>, C: Column>(
+        &mut self,
+        columns: &[C],
+        t: &Table<'a, A>,
+        meta: &TableMetadata,
+    ) {
+        if !self.columns.is_empty() {
+            return;
+        }
+        let index = NameIndex::new(columns.len());
+        let hidden = t.columns.iter().enumerate().filter(|(i, (name, _))| {
+            let declared = declared_at(&index, columns, *i, name).map(|c| c.field());
+            crate::access::is_sensitive(declared, meta, *i)
+        });
+        self.columns = hidden.map(|(_, (name, _))| name.to_string()).collect();
+    }
+
     /// Whether a JSON document withholds the content: the cells of a sensitive column
     /// always, and a sensitive field unless `fields` allows it.
     pub(crate) fn is_withheld(&self, fields: bool) -> bool {
@@ -583,10 +621,12 @@ impl<'l, S: Sink> Emitter<'l, S> {
                 self.dense(element, v)
             }
             FieldType::MatrixOf { of } => {
-                let element = match lookup.find(of) {
-                    Some(TypeDef::Struct(s)) => s.fields.first().map(|f| &f.ty),
-                    _ => None,
+                let fields = match lookup.find(of) {
+                    Some(TypeDef::Struct(s)) => &s.fields[..],
+                    _ => &[],
                 };
+                self.sensitive.add_field((of, None), fields);
+                let element = fields.first().map(|f| &f.ty);
                 self.dense(element.unwrap_or(&FieldType::Logical), v);
             }
             FieldType::SparseMatrix { element, .. } => self.sparse(element, v),
@@ -956,15 +996,8 @@ impl<'l, S: Sink> Emitter<'l, S> {
         }
         // The table's own rules, in their IR's form.
         let meta = v.table_metadata(columns, &t);
-        if self.sensitive.columns.is_empty()
-            && let Ok(meta) = &meta
-        {
-            let hidden = t.columns.iter().enumerate().filter(|(i, (name, _))| {
-                let at = index.find(name, |j| columns[j].field().name.as_str());
-                let declared = at.first().map(|j| columns[j].field());
-                crate::access::is_sensitive(declared, meta, *i)
-            });
-            self.sensitive.columns = hidden.map(|(_, (name, _))| name.to_string()).collect();
+        if let Ok(meta) = &meta {
+            self.sensitive.add_columns(columns, &t, meta);
         }
         let rules: Vec<Value> = meta
             .map(|m| {
@@ -1069,12 +1102,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
         v: A,
         extras: Vec<(String, String)>,
     ) {
-        if self.sensitive.field.is_none()
-            && let Some(f) = fields.iter().find(|f| f.sensitive)
-        {
-            let variant = of.1.map(|v| format!("@{v}")).unwrap_or_default();
-            self.sensitive.field = Some((format!("{}{variant}", of.0), f.name.to_string()));
-        }
+        self.sensitive.add_field((of.0, of.1.as_deref()), fields);
         let mut members: Vec<(&str, Option<usize>)> = fields
             .iter()
             .enumerate()

@@ -445,10 +445,11 @@ mod exports {
         with(|h, send| send(h.bind_rows(table, below)));
     }
 
-    /// Sends the hash of the content of the table `table`.
+    /// Sends the hash of the content of the table `table`, that of its sensitive columns
+    /// included where `include` is 1.
     #[unsafe(no_mangle)]
-    pub extern "C" fn r8_hash(table: usize) {
-        with(|h, send| send(h.hash(table)));
+    pub extern "C" fn r8_hash(table: usize, include: usize) {
+        with(|h, send| send(h.hash(table, include == 1)));
     }
 
     /// Keeps the summary of the table `table`, and sends its number.

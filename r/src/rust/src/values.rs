@@ -810,8 +810,10 @@ fn value_hash(
         threads: usize::try_from(threads).unwrap_or(1).max(1),
         declaration_hash: Some(&declaration),
         host_only: &[],
+        sensitive: rtemis_r8::hash::SensitiveMode::Include,
     };
-    rtemis_r8::hash::content_hash(v, q, lookup, &options)
+    let hash = rtemis_r8::hash::content_hash(v, q, lookup, &options);
+    hash.unwrap_or_else(|_| unreachable!())
 }
 
 /// The content hash of an R8 value, streamed from the R objects in place.

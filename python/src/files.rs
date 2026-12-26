@@ -23,6 +23,7 @@ use rtemis_r8::diagnostic::problems::{Attempt, Context, NoObjects, Site, value_r
 use rtemis_r8::diagnostic::python_text::FileException;
 use rtemis_r8::diagnostic::{Diagnostic, Object, Received};
 use rtemis_r8::file::write_message;
+use rtemis_r8::hash::SensitiveMode;
 use rtemis_r8::problem::PythonSyntax;
 use rtemis_r8::r8d::{FileRefused, R8dError, open_file, read_message};
 use rtemis_r8::table::owned::{Settings, Table, TableError};
@@ -250,16 +251,21 @@ pub fn read<'py>(
     Ok(made)
 }
 
-/// The content hash of the value or the table `x`, `sha256:<hex>`, which every host gives
-/// an equal value; `None` for another object. The tests compare the hosts by it.
+/// The content hash of the value or the table `x`, `sha256:<hex>`, its sensitive content
+/// included, which every host gives an equal value; `None` for another object. The tests compare the hosts by it.
 #[pyfunction]
 pub fn content_hash(x: &Bound<'_, PyAny>) -> Option<String> {
-    let settings = Settings::default();
-    if let Ok(x) = x.cast::<TableValue>() {
-        return Some(x.get().0.content_hash(&settings));
-    }
-    let x = x.cast::<Value>().ok()?;
-    Some(x.get().0.content_hash(&settings))
+    let (mode, settings) = (SensitiveMode::Include, Settings::default());
+    let hash = match x.cast::<TableValue>() {
+        Ok(x) => x.get().0.content_hash(mode, &settings),
+        Err(_) => x
+            .cast::<Value>()
+            .ok()?
+            .get()
+            .0
+            .content_hash(mode, &settings),
+    };
+    hash.ok()
 }
 
 /// The declaration hash of the class `x`, `sha256:<hex>`; `None` for another object.

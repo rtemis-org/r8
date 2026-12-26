@@ -4,6 +4,7 @@ use std::sync::Arc;
 use super::*;
 use crate::access::{Access, Json};
 use crate::compiled::Snapshot;
+use crate::hash::SensitiveMode;
 use crate::layout::LayoutOptions;
 use crate::layout::declaration::type_text;
 use crate::name::QualifiedName;
@@ -245,8 +246,10 @@ fn a_change_shares_the_other_fields() {
     let back = back.unwrap().0;
     assert_eq!(back, x);
     assert_eq!(
-        back.content_hash(&Settings::default()),
-        x.content_hash(&Settings::default())
+        back.content_hash(SensitiveMode::Include, &Settings::default())
+            .unwrap(),
+        x.content_hash(SensitiveMode::Include, &Settings::default())
+            .unwrap()
     );
     assert_eq!(
         codes(change(vec![(0, Cell::double(2.0))])),
@@ -260,7 +263,9 @@ fn a_change_shares_the_other_fields() {
 fn a_value_keeps_the_type_that_it_was_checked_under() {
     let (wide, narrow) = (docs(10), docs(2));
     let x = fit(&wide);
-    let hash = x.content_hash(&Settings::default());
+    let hash = x
+        .content_hash(SensitiveMode::Include, &Settings::default())
+        .unwrap();
     // A change of another field reads the value under its own definition.
     let change = vec![(0, Cell::double(0.25))];
     let (y, _) = x.with_fields(change, &narrow, Options::default()).unwrap();
@@ -269,7 +274,11 @@ fn a_value_keeps_the_type_that_it_was_checked_under() {
     // Its file states that definition, which a session that declares another reads.
     let (_, read) = file(&x, &narrow);
     assert_eq!(read, x);
-    assert_eq!(read.content_hash(&Settings::default()), hash);
+    assert_eq!(
+        read.content_hash(SensitiveMode::Include, &Settings::default())
+            .unwrap(),
+        hash
+    );
     // A value given for a field is one of the definition in force there.
     let cells = vec![Cell::Omitted, doubles(&[]), Cell::Omitted, boxed(3, &wide)];
     assert_eq!(codes(make("t::Fit", cells, &narrow)).len(), 1);
@@ -306,8 +315,10 @@ fn a_value_of_an_unnamed_type_is_read_again_after_its_type_changes() {
     // Its file and its hash read the type that the definition does not name.
     assert_eq!(file(&x, &narrow).1, x);
     assert_ne!(
-        x.content_hash(&Settings::default()),
-        y.content_hash(&Settings::default())
+        x.content_hash(SensitiveMode::Include, &Settings::default())
+            .unwrap(),
+        y.content_hash(SensitiveMode::Include, &Settings::default())
+            .unwrap()
     );
 }
 
@@ -377,7 +388,10 @@ fn a_value_made_in_steps_nests_as_deep_as_every_walk_goes() {
             let (x, y) = (deepest(steps, &docs), deepest(steps, &docs));
             assert_eq!(x, y);
             let settings = Settings::default();
-            assert_eq!(x.content_hash(&settings), y.content_hash(&settings));
+            assert_eq!(
+                x.content_hash(SensitiveMode::Include, &settings).unwrap(),
+                y.content_hash(SensitiveMode::Include, &settings).unwrap()
+            );
             let (bytes, read) = file(&x, &docs);
             assert_eq!(read, x);
             assert_eq!(file(&read, &docs).0, bytes);

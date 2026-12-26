@@ -9,7 +9,7 @@ use std::io::{Cursor, Read, Seek};
 
 use rtemis_r8::access::Access;
 use rtemis_r8::access::{base64_decode, base64_encode, is_na_real};
-use rtemis_r8::hash::{HashOptions, content_hash};
+use rtemis_r8::hash::{HashOptions, SensitiveMode, content_hash};
 use rtemis_r8::ir::{FieldType, TypeDef, VariantKind};
 use rtemis_r8::metadata::ColumnKind;
 use rtemis_r8::name::QualifiedName;
@@ -23,6 +23,14 @@ use serde_json::{Map, Value, json};
 use super::{Needed, type_name};
 
 use super::host;
+
+/// The options of a hash that reads sensitive content as any other.
+fn whole() -> HashOptions<'static> {
+    HashOptions {
+        sensitive: SensitiveMode::Include,
+        ..HashOptions::default()
+    }
+}
 
 /// A double as the corpus writes it: a number, `"NaN"`, `"Infinity"`,
 /// `"-Infinity"`, or `null` for R's `NA_real_`.
@@ -455,7 +463,7 @@ fn write_value(
     let host = host::Host::read(value).map_err(|e| format!("the value read does not read: {e}"))?;
     let bytes =
         write(Vec::new(), host.root(), ty, docs).map_err(|e| format!("{}: {e}", e.code()))?;
-    let hash = content_hash(host.root(), ty, docs, &HashOptions::default());
+    let hash = content_hash(host.root(), ty, docs, &whole()).unwrap();
     Ok((bytes, hash))
 }
 
@@ -639,7 +647,7 @@ fn read_by(bytes: &[u8], cells: &Value) -> Result<Described, Refused> {
     let value = b.table(node, list).map_err(refused)?;
     let built = host::Host::read(&value).expect("a value built reads");
     d.check_cells(built.root(), lookup, 1).map_err(refused)?;
-    let hash = content_hash(built.root(), &ty, lookup, &HashOptions::default());
+    let hash = content_hash(built.root(), &ty, lookup, &whole()).unwrap();
     Ok(Described {
         ty,
         hash,
@@ -679,7 +687,7 @@ pub fn run_write(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     if let Some(want) = expect.get("refused") {
         return Some(format!("wrote {got}, expected the refusal {want}"));
     }
-    let hash = content_hash(host.root(), &ty, docs, &HashOptions::default());
+    let hash = content_hash(host.root(), &ty, docs, &whole()).unwrap();
     if printing() {
         eprintln!("{} {}: {got} {hash}", case["type"], case["id"]);
     }
@@ -799,7 +807,7 @@ pub fn run_descriptor_write(ir: Option<&DocumentSet>, case: &Value) -> Option<St
         Ok(c) => c,
         Err(e) => return Some(format!("the file's columns do not read: {e}")),
     };
-    let hash = content_hash(host.root(), &ty, docs, &HashOptions::default());
+    let hash = content_hash(host.root(), &ty, docs, &whole()).unwrap();
     match read_by(&bytes, &case["input"]) {
         Err((code, why, _)) => Some(format!("the value's own cells: {code}: {why}")),
         Ok(d) if d.ty != ty => Some(format!("the descriptor reads a value of `{}`", d.ty)),

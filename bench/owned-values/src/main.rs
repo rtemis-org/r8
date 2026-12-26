@@ -29,6 +29,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering::Relaxed};
 use std::time::Instant;
 
 use rtemis_r8::compiled::Snapshot;
+use rtemis_r8::hash::SensitiveMode;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::r8d::Reader;
 use rtemis_r8::rules::{DocumentSet, NoLookup};
@@ -227,10 +228,11 @@ fn run(types: &Types, n: usize, runs: usize) {
     time("equal", n, runs, repeats, || {
         elapsed(|| assert!(x.iter().zip(&y).all(|(x, y)| x == y)))
     });
+    let mode = SensitiveMode::Refuse;
     time("hash", n, runs, repeats, || {
         elapsed(|| {
             x.iter()
-                .map(|x| x.content_hash(&settings).len())
+                .map(|x| x.content_hash(mode, &settings).unwrap().len())
                 .sum::<usize>()
         })
     });
@@ -288,7 +290,7 @@ fn stack(what: &str, kb: usize) {
         let work = || match what {
             "construct" => drop(types.make(&types.node, vec![Cell::Value(below.clone())])),
             "equal" => assert!(x == y),
-            "hash" => drop(x.content_hash(&Settings::default())),
+            "hash" => drop(x.content_hash(SensitiveMode::Refuse, &Settings::default())),
             "write" => drop(x.write_file(&path, true).expect("a file")),
             "read_file" => drop(read_file(&path, &types.docs)),
             _ => {}

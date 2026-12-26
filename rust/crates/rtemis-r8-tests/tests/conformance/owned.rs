@@ -14,7 +14,7 @@ use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::conversions::{Conversions, Named, Subject};
 use rtemis_r8::diagnostic::tables::select_items_problem;
-use rtemis_r8::hash::{HashOptions, content_hash};
+use rtemis_r8::hash::{HashOptions, SensitiveMode, content_hash};
 use rtemis_r8::index::{IndexFault, Positions, by_name, positions, positions_once};
 use rtemis_r8::ir::{ColumnDef, FieldType, IrDocument, Logic, TableDef, TypeDef};
 use rtemis_r8::memory::MemoryLimit;
@@ -35,6 +35,14 @@ use rtemis_r8::validate::{
     Change, Options, RuleCache, ValueError, check_table_access, validate_access,
 };
 use serde_json::Value;
+
+/// The options of a hash that reads sensitive content as any other.
+fn whole() -> HashOptions<'static> {
+    HashOptions {
+        sensitive: SensitiveMode::Include,
+        ..HashOptions::default()
+    }
+}
 
 /// The runner of this file in `conformance/hosts.json`, a case of whose `skips` that
 /// passes fails the test. A case of `assign` describes an assignment without its
@@ -477,7 +485,7 @@ fn conversions_differ(ty: &QualifiedName, changes: Vec<Change>, expect: &Value) 
 fn value_differs(made: &Table, docs: &Snapshot, expect: &Value) -> Option<String> {
     let (view, ty) = (OwnedView::new(made), made.type_name());
     let errors = validate_access(view, ty, docs, &mut RuleCache::new());
-    let hash = content_hash(view, ty, docs, &HashOptions::default());
+    let hash = content_hash(view, ty, docs, &whole()).unwrap();
     let want = &expect["value"];
     let zones = made.names().iter().zip(made.columns()).all(|(name, c)| {
         let want = want["zones"].get(name);
@@ -764,7 +772,7 @@ fn run(
         let want = expect[what].as_str();
         (want != Some(&*got)).then(|| format!("{what} {got}, expected {want:?}"))
     };
-    let hash = || content_hash(v, ty, docs, &HashOptions::default());
+    let hash = || content_hash(v, ty, docs, &whole()).unwrap();
     if op != "check" {
         let errors = validate_access(v, ty, docs, &mut RuleCache::new());
         if !errors.is_empty() {
@@ -916,7 +924,7 @@ fn run_read(docs: &Snapshot, case: &Value) -> Option<Option<String>> {
         Err(e) => return refused(e.code()),
     };
     let ty = x.type_name();
-    let hash = content_hash(OwnedView::new(&x), ty, &own, &HashOptions::default());
+    let hash = content_hash(OwnedView::new(&x), ty, &own, &whole()).unwrap();
     let got = (ty.to_string(), hash, x.rows() as u64);
     let text = |member: &str| expect[member].as_str().unwrap_or_default().to_string();
     let want = (text("type"), text("hash"), expect["rows"].as_u64().unwrap());
@@ -1019,7 +1027,7 @@ fn dates_stored_as_integers_are_written_as_doubles() {
     let doubles = super::host::Host::read(&doubles).unwrap();
     let x = owned(integers.root(), &ty, &docs).unwrap();
     let v = OwnedView::new(&x);
-    let hash = content_hash(v, &ty, &docs, &HashOptions::default());
+    let hash = content_hash(v, &ty, &docs, &whole()).unwrap();
     assert_eq!(case["expect"]["hash"], hash);
     let written = rtemis_r8::r8d::write(Vec::new(), v, &ty, &docs).unwrap();
     let want = rtemis_r8::r8d::write(Vec::new(), doubles.root(), &ty, &docs).unwrap();

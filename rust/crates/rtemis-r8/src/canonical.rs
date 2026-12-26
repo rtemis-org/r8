@@ -323,7 +323,8 @@ pub(crate) fn reachable_count(roots: &[QualifiedName], lookup: &dyn TypeLookup) 
 }
 
 /// The content hash of a valid value, `sha256:<hex>` ([`crate::hash`]), or
-/// the value's problems.
+/// the value's problems. `value` holds the content of its sensitive fields and columns as
+/// plain JSON, and the hash includes it.
 pub fn content_hash(
     value: &Value,
     ty: &QualifiedName,
@@ -333,12 +334,12 @@ pub fn content_hash(
     if !errors.is_empty() {
         return Err(errors);
     }
-    Ok(crate::hash::content_hash(
-        Json::new(value),
-        ty,
-        lookup,
-        &crate::hash::HashOptions::default(),
-    ))
+    let options = crate::hash::HashOptions {
+        sensitive: crate::hash::SensitiveMode::Include,
+        ..Default::default()
+    };
+    let hash = crate::hash::content_hash(Json::new(value), ty, lookup, &options);
+    Ok(hash.expect("a hash that includes sensitive content"))
 }
 
 // --------------------------------------------------------------- documents

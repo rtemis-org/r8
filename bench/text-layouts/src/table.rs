@@ -337,6 +337,7 @@ impl Core {
         };
         let q = QualifiedName::parse("bench::Texts").expect("a name");
         content_hash(Node::Table(Key::Texts(k), v), &q, &self.docs, &options)
+            .expect("a hash of no sensitive content")
     }
 
     /// The bytes of the table as a `.r8d` file.

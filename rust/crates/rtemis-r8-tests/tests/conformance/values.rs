@@ -11,6 +11,7 @@ use std::sync::Arc;
 use rtemis_r8::access::{Access, Json, base64_decode, base64_encode};
 use rtemis_r8::canonical::canonical_access;
 use rtemis_r8::compiled::Snapshot;
+use rtemis_r8::hash::SensitiveMode;
 use rtemis_r8::ir::TypeDef;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::r8d::{FileLookup, Reader, write};
@@ -95,7 +96,11 @@ fn shares(a: &Cell, b: &Cell) -> bool {
 fn file_differs(x: &OwnedValue, docs: &dyn TypeLookup, expect: &Value) -> Option<String> {
     let ty = x.value_type().name();
     let bytes = write(Vec::new(), OwnedView::of_value(x), ty, docs).unwrap();
-    let got = [x.content_hash(&Settings::default()), base64_encode(&bytes)];
+    let got = [
+        x.content_hash(SensitiveMode::Include, &Settings::default())
+            .unwrap(),
+        base64_encode(&bytes),
+    ];
     let want = [&expect["hash"], &expect["bytes"]];
     // The hash first: a case of the `skips` differs in its bytes alone.
     let differs = got.iter().zip(want).find(|(a, b)| **b != **a);
@@ -158,7 +163,9 @@ fn run_case(op: &str, docs: &Snapshot, case: &Value, file: &Path) -> Option<Opti
             (expect["json"] != got).then(|| format!("{got}, expected {}", expect["json"]))
         }
         "hash" => {
-            let got = x.content_hash(&Settings::default());
+            let got = x
+                .content_hash(SensitiveMode::Include, &Settings::default())
+                .unwrap();
             (expect["hash"] != got).then(|| format!("{got}, expected {}", expect["hash"]))
         }
         "r8d_write" => match expect.get("refused") {

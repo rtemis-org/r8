@@ -13,6 +13,7 @@
 //! ```
 //! use std::sync::Arc;
 //!
+//! use rtemis_r8::hash::SensitiveMode;
 //! use rtemis_r8::ir::build::{DoubleSpec, double, rule};
 //! use rtemis_r8::ir::{ColumnDef, FieldDef, FieldType, TableDef};
 //! use rtemis_r8::metadata::TableMetadata;
@@ -65,7 +66,8 @@
 //!
 //! // Two tables of one type and equal cells are equal, and have one content hash.
 //! let (y, _) = raven.convert(&labs, &ConvertOptions::default(), &settings)?;
-//! assert!(x == y && x.content_hash(&settings) == y.content_hash(&settings));
+//! let hash = |x: &Table| x.content_hash(SensitiveMode::Refuse, &settings).unwrap();
+//! assert!(x == y && hash(&x) == hash(&y));
 //! # Ok(())
 //! # }
 //! ```
