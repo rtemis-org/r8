@@ -259,7 +259,7 @@ impl Session {
                 ));
             }
         };
-        write(&place, &script.text, is_ours).map_err(|e| {
+        write_whole(&place, &script.text, is_ours).map_err(|e| {
             let refused = NotWritten::of(&e, |_| label.to_string());
             message_text(&refused.record(None, SYNTAX))
         })?;
@@ -463,8 +463,9 @@ fn quoted(file: &str) -> String {
     }
 }
 
-/// Writes `text` to the file at `place`, whole or not at all.
-fn write(place: &Path, text: &str, overwrite: bool) -> Result<(), WriteError> {
+/// Writes `text` to the file at `place`, whole or not at all; a file that exists is
+/// replaced where `overwrite`, and keeps its permissions.
+pub fn write_whole(place: &Path, text: &str, overwrite: bool) -> Result<(), WriteError> {
     let (mut file, new) = Replacement::open(place, overwrite)?;
     file.write_all(text.as_bytes())
         .map_err(|e| WriteError::Io(place.to_path_buf(), e.to_string()))?;

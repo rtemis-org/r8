@@ -10,6 +10,7 @@ mod colors;
 mod document;
 mod files;
 mod fixes;
+mod format;
 mod help;
 mod hints;
 mod outline;
@@ -27,14 +28,16 @@ use gen_lsp_types::{
     CompletionParams, CompletionRequest, Diagnostic, DiagnosticSeverity,
     DidChangeTextDocumentNotification, DidChangeTextDocumentParams,
     DidCloseTextDocumentNotification, DidCloseTextDocumentParams, DidOpenTextDocumentNotification,
-    DidOpenTextDocumentParams, DocumentSymbolParams, DocumentSymbolRequest, HoverParams,
-    HoverRequest, InitializeParams, InitializeResult, InlayHintParams, InlayHintRefreshRequest,
-    InlayHintRequest, Notification as _, PublishDiagnosticsNotification, PublishDiagnosticsParams,
-    Request as _, SelectionRangeParams, SelectionRangeRequest, SemanticTokens,
-    SemanticTokensOptions, SemanticTokensParams, SemanticTokensRequest, ServerCapabilities,
-    ServerInfo, SignatureHelpOptions, SignatureHelpParams, SignatureHelpRequest,
-    TextDocumentContentChangeEvent as Change, TextDocumentIdentifier, TextDocumentPositionParams,
-    TextDocumentSyncKind, Uri, WorkspaceFolders,
+    DidOpenTextDocumentParams, DocumentFormattingParams, DocumentFormattingRequest,
+    DocumentRangeFormattingParams, DocumentRangeFormattingRequest, DocumentSymbolParams,
+    DocumentSymbolRequest, HoverParams, HoverRequest, InitializeParams, InitializeResult,
+    InlayHintParams, InlayHintRefreshRequest, InlayHintRequest, Notification as _,
+    PublishDiagnosticsNotification, PublishDiagnosticsParams, Request as _, SelectionRangeParams,
+    SelectionRangeRequest, SemanticTokens, SemanticTokensOptions, SemanticTokensParams,
+    SemanticTokensRequest, ServerCapabilities, ServerInfo, SignatureHelpOptions,
+    SignatureHelpParams, SignatureHelpRequest, TextDocumentContentChangeEvent as Change,
+    TextDocumentIdentifier, TextDocumentPositionParams, TextDocumentSyncKind, Uri,
+    WorkspaceFolders,
 };
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, RequestId, Response};
 use rtemis_r8_shell::{Failure, Session, message_text};
@@ -223,6 +226,8 @@ impl Server {
         const HOVER: &str = HoverRequest::METHOD.as_str();
         const CALL: &str = SignatureHelpRequest::METHOD.as_str();
         const FIXES: &str = CodeActionRequest::METHOD.as_str();
+        const FORMAT: &str = DocumentFormattingRequest::METHOD.as_str();
+        const FORMAT_RANGE: &str = DocumentRangeFormattingRequest::METHOD.as_str();
         const TYPES: &str = InlayHintRequest::METHOD.as_str();
         // A request of r8's own: the names of the functions, or the page of the help of
         // the one that `function` names or that stands at `position` in `textDocument`.
@@ -275,6 +280,18 @@ impl Server {
                 let fixes = document.map(|d| fixes::fixes(d, d.failures(), &p));
                 Response::new_ok(id, fixes)
             }),
+            FORMAT => r
+                .extract(FORMAT)
+                .map(|(id, p): (_, DocumentFormattingParams)| {
+                    Response::new_ok(id, open(p.text_document).and_then(format::whole))
+                }),
+            FORMAT_RANGE => {
+                r.extract(FORMAT_RANGE)
+                    .map(|(id, p): (_, DocumentRangeFormattingParams)| {
+                        let edits = open(p.text_document).and_then(|d| format::part(d, p.range));
+                        Response::new_ok(id, edits)
+                    })
+            }
             TYPES => r.extract(TYPES).map(|(id, p): (_, InlayHintParams)| {
                 Response::new_ok(id, open(p.text_document).map(|d| hints::hints(d, p.range)))
             }),
@@ -406,6 +423,8 @@ fn initialized() -> InitializeResult {
                 trigger_characters: Some(["(", ","].map(String::from).into()),
                 ..SignatureHelpOptions::default()
             }),
+            document_formatting_provider: Some(true.into()),
+            document_range_formatting_provider: Some(true.into()),
             document_symbol_provider: Some(true.into()),
             selection_range_provider: Some(true.into()),
             ..ServerCapabilities::default()

@@ -675,7 +675,14 @@ fn is_each_name(e: &ParsedExpr) -> bool {
 
 /// Whether the token is an operator between two operands: `&&`, `<`, `in`.
 pub fn is_infix(token: &Token) -> bool {
-    R8_INFIX.iter().any(|(s, ..)| token.is(s))
+    infix_precedence(token).is_some()
+}
+
+/// `token -> precedence`: how tightly an operator between two operands binds them, a
+/// higher number tighter, and `None` for another token.
+pub fn infix_precedence(token: &Token) -> Option<u8> {
+    let found = R8_INFIX.iter().find(|(s, ..)| token.is(s));
+    found.map(|(.., precedence)| *precedence)
 }
 
 /// The argument of an aggregate that leaves out the missing cells: the call

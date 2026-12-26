@@ -1,8 +1,9 @@
 //! The binary `r8`: a prompt, a file, or the standard input, each run by one
-//! [`Session`]; or the language server, `r8 lsp`.
+//! [`Session`]; the language server, `r8 lsp`; or the formatter, `r8 format`.
 
 mod banner;
 mod channel;
+mod format;
 mod interrupt;
 mod menu;
 mod prompt;
@@ -25,12 +26,17 @@ use crate::interrupt::{Ended, guarded, listen};
 
 const USAGE: &str = "\
 Usage: r8 [OPTION] [FILE]
+       r8 format [--check] FILE...
        r8 lsp
 
 Runs the statements of FILE. Without FILE, r8 starts a prompt, or runs the
 statements that another program pipes to it. Only the prompt prints a line when
 a name takes a value, such as `a: 1`. With `lsp`, r8 is the language server
 that an editor starts; a file of that name is written `./lsp`.
+
+`r8 format` lays out each FILE in r8's one style, in place, and changes no
+value, name, or comment. With `--check` it writes nothing and says which files
+would change; a program that runs it reads the exit code 1 where one would.
 
 At the prompt:
   :help      explains the functions, and `:help filter` one of them
@@ -164,7 +170,10 @@ fn main() -> ExitCode {
                 }
             };
         }
-        [file] if !file.to_string_lossy().starts_with('-') => {
+        [a, files @ ..] if a == "format" && format::is_use(files) => {
+            return ExitCode::from(format::run(files));
+        }
+        [file] if file != "format" && !file.to_string_lossy().starts_with('-') => {
             std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.to_string_lossy()))
         }
         _ => {

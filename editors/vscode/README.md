@@ -8,6 +8,7 @@ The r8 language reads, checks, changes, and summarizes tables, at a prompt or in
 - **The type of each statement**, beside its line, before it runs.
 - **The result of each statement**, beside its line, once it has run.
 - **Completion and help** for functions, arguments, saved values, columns, and files.
+- **One layout** for every script, by the command Format Document.
 - **Statements, cells, and files** that run in r8's terminal.
 - **The values of the session**, and the columns of its tables, in a tab of their own.
 
@@ -66,6 +67,10 @@ Statements run in a terminal named "r8", where their names stay for the statemen
 After a statement or a cell runs, the cursor goes to the next one. After the last one it goes to an empty line at the end of the script, which is added where there is none.
 
 A cell begins at a comment `# %%`, or `# %% Read the data`, and a section at `# Read the data ----`. Both end at the next mark.
+
+## The layout of a script
+
+VS Code's commands Format Document and Format Selection lay a script out in r8's one style, which has no settings: what fits in 80 characters stands on one line, and what does not takes one line for each part. Values, names, and the text of comments stay as they are. A selection formats the statements that it touches. A script with an error keeps its layout until the error is corrected. In a terminal, `r8 format clean.r8` does the same to a file, and `r8 format --check clean.r8` says whether it would change.
 
 ## The types beside the lines
 
