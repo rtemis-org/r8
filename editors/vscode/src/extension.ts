@@ -321,6 +321,7 @@ function send(document: vscode.TextDocument, range?: vscode.Range): boolean {
 function dropWaiting(terminal: vscode.Terminal): void {
   const count = queue.drop(terminal).length;
   if (count > 0) {
+    besides?.dropped(terminal);
     const waited = count === 1 ? "The text that waited" : `The ${count} texts that waited`;
     const were = count === 1 ? "was" : "were";
     vscode.window.setStatusBarMessage(`r8: ${waited} for the stopped statement ${were} not run.`, 10_000);
