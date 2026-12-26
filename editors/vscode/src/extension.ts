@@ -7,6 +7,7 @@ import { accessSync, constants, statSync } from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { LanguageClient } from "vscode-languageclient/node";
+import { Results } from "./beside.ts";
 import { type Channel, registerChannel } from "./channel.ts";
 import { registerCharts } from "./chart/pane.ts";
 import { faultOfVersion, runnable, sent } from "./text.ts";
@@ -18,6 +19,9 @@ const SETTINGS = ["r8.path", "r8.readColumns"];
 
 /** What the statements in r8's terminals gave. */
 let channel: Channel | undefined;
+
+/** Their results beside the code. */
+let results: Results | undefined;
 
 /** The language server, and the program that it runs. */
 let running: { client: LanguageClient; program: string } | undefined;
@@ -48,6 +52,8 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
   channel = registerChannel(context, registerCharts(context));
+  results = new Results(channel, () => running?.client);
+  context.subscriptions.push(results);
   // VS Code fills the extension's views once this function has returned.
   void start();
 }
@@ -86,7 +92,11 @@ async function startServer(): Promise<void> {
     LANGUAGE,
     "r8",
     { command: program, args: ["lsp"] },
-    { documentSelector: [{ language: LANGUAGE }], initializationOptions: { readColumns } },
+    {
+      documentSelector: [{ language: LANGUAGE }],
+      initializationOptions: { readColumns },
+      middleware: results?.middleware ?? {},
+    },
   );
   try {
     await client.start();
@@ -147,7 +157,7 @@ async function faultOf(program: string): Promise<string | undefined> {
 async function runStatement(editor: vscode.TextEditor): Promise<void> {
   const { document, selection } = editor;
   if (!selection.isEmpty) {
-    send(document, document.getText(selection));
+    send(document, selection);
     return;
   }
   const client = running?.client;
@@ -159,7 +169,7 @@ async function runStatement(editor: vscode.TextEditor): Promise<void> {
     positions: [selection.active],
   });
   const found = answer?.[0];
-  if (found !== undefined && send(document, document.getText(rangeOf(found)))) {
+  if (found !== undefined && send(document, rangeOf(found))) {
     await moveTo(editor, found.range.end.line + 1);
   }
 }
@@ -178,7 +188,7 @@ async function runCell(editor: vscode.TextEditor): Promise<void> {
   const cells = (found ?? []).filter((s) => s.kind === MODULE).map(rangeOf);
   // Text before the first mark that binds nothing is no cell.
   const cell = cells.findLast((c) => !c.start.isAfter(selection.active)) ?? cells[0];
-  if (send(document, document.getText(cell)) && cell !== undefined) {
+  if (send(document, cell) && cell !== undefined) {
     // A cell ends where the next one starts, and the last one after its last line's text.
     await moveTo(editor, cell.end.character === 0 ? cell.end.line : cell.end.line + 1);
   }
@@ -239,9 +249,10 @@ async function moveTo(editor: vscode.TextEditor, line: number): Promise<void> {
   editor.revealRange(new vscode.Range(at, at));
 }
 
-/** Runs `text` in r8's terminal, and gives whether it was sent. */
-function send(document: vscode.TextDocument, text: string): boolean {
-  const checked = runnable(text);
+/** Runs the text at `range`, or the whole one, in r8's terminal, and gives whether it was
+ * sent. */
+function send(document: vscode.TextDocument, range?: vscode.Range): boolean {
+  const checked = runnable(document.getText(range));
   if (typeof checked !== "string") {
     if (checked.fault !== undefined) {
       void vscode.window.showErrorMessage(checked.fault);
@@ -253,6 +264,7 @@ function send(document: vscode.TextDocument, text: string): boolean {
   }
   const terminal = terminalOf(running.program, document);
   terminal.show(true);
+  results?.sent(terminal, checked, document, range);
   terminal.sendText(sent(checked), false);
   return true;
 }

@@ -83,6 +83,11 @@
         "enablement": "isWorkspaceTrusted"
       },
       {
+        "command": "r8.clearResults",
+        "title": "Clear Results",
+        "category": "r8"
+      },
+      {
         "command": "r8.showCharts",
         "title": "Show Charts",
         "category": "r8"
@@ -210,6 +215,11 @@
           "type": "boolean",
           "default": true,
           "description": "Read the names and types of the columns of the data files that a script names."
+        },
+        "r8.showResults": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the result of each statement beside it once it has run."
         }
       }
     },

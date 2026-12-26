@@ -1,4 +1,4 @@
-# r8 for Visual Studio Code
+# r8 language support for VS Code
 
 [r8](https://r8.rtemis.org) is a type system for scientific computing, written in Rust. A type states what a value must be: the columns of a table, their units, their limits, and the rules between them. r8 checks data against it, and says exactly what is wrong and what to do.
 
@@ -6,6 +6,7 @@ The r8 language reads, checks, changes, and summarizes tables, at a prompt or in
 
 - **Errors while a script is written**, with their fixes, for the language and for the columns of the files that a script reads.
 - **The type of each statement**, beside its line, before it runs.
+- **The result of each statement**, beside its line, once it has run.
 - **Completion and help** for functions, arguments, saved values, columns, and files.
 - **Statements, cells, and files** that run in r8's terminal.
 
@@ -51,6 +52,7 @@ r8 starts in a trusted workspace alone. In any other one, its scripts have no co
 | Run Cell | Shift+Enter | runs the cell at the cursor, or the whole script where it has no marks |
 | Run File | the play button | runs the saved file, by `r8 <file>` |
 | Start REPL | | opens r8's terminal, or shows the one that is open |
+| Clear Results | | removes the results beside the lines |
 | Show Charts | | opens the pane of charts |
 | Previous Chart, Next Chart | the arrows of the pane | shows the chart before or after the shown one |
 | Save Chart | the save button of the pane | writes the shown chart as an SVG or a PNG image |
@@ -67,6 +69,12 @@ A cell begins at a comment `# %%`, or `# %% Read the data`, and a section at `# 
 
 The type of what each statement gives stands beside it before it runs, `table, 5 columns` or `double`, and in a pipeline of several lines beside each line. The pointer on it shows the columns with their types. VS Code's setting `editor.inlayHints.enabled` turns the types off.
 
+## The results beside the lines
+
+Once a statement has run in r8's terminal, its result stands beside its last line, in place of the type: `3 rows, 6 columns` for a table, the value for a constant, or `failed:` with the error. Messages are counted there, and the pointer on the count shows them.
+
+A result is out of date, and says so, where its statement was edited, or where it read another value than the script gives: one whose statement was edited or ran again, one that was typed in the terminal in place of the script's, or one that a statement further down gave. The pointer on it shows which. An Undo of the edit makes it current again. The results stay in memory alone, and go when the terminal closes.
+
 ## The columns of files
 
 A script that reads a table, `labs = read_table("labs.csv")`, is checked against the file's columns: `labs |> filter(crpp > 1)` is an error with a fix where the column is `crp`. r8 reads the names of the columns and their types, from the first 64 KB of a CSV or TSV file, and shows no value of a cell. A file whose content is only online, or that is on another computer (`\\server\labs.csv`), is not read. A network disk that is mounted as a folder is read like any other: where it does not answer, r8 gives up after 10 seconds, and the script is checked without the columns. The setting `r8.readColumns` turns this off.
@@ -81,3 +89,4 @@ Charts appear in a pane at the right of the window, in the colors of the editor.
 |---|---|---|
 | `r8.path` | empty | the full path of the program `r8`; where it is empty, the first `r8` on the `PATH` runs |
 | `r8.readColumns` | on | reads the names and the types of the columns of the files that a script names |
+| `r8.showResults` | on | shows the result of each statement beside it once it has run |
