@@ -749,8 +749,12 @@ fn written(l: &Literal) -> String {
 }
 
 /// The commands and the keys of the prompt, each with what it does.
-const COMMANDS: [(&str, &str); 12] = [
+const COMMANDS: [(&str, &str); 13] = [
     (":values", "lists the names that hold a value"),
+    (
+        ":view",
+        "shows a table in a tab of VS Code, as in `:view labs`",
+    ),
     (":log", "lists the statements that ran"),
     (":save", "writes them to a file, as in `:save clean.r8`"),
     (
@@ -893,7 +897,7 @@ mod tests {
             let most = match *topic {
                 "read_table" => 65,
                 "join" => 46,
-                "" => 39,
+                "" => 40,
                 _ => 43,
             };
             assert!(

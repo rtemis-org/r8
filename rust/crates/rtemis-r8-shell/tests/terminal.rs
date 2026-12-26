@@ -395,6 +395,9 @@ fn a_saved_file_reads_from_the_directory_at_the_time() {
     screen.press(":run clean.r8\r");
     screen.wait_for("Ran 2 statements of clean.r8.");
     screen.wait_for("Replaced: `labs` and `high`.");
+    screen.wait_for("r8> ");
+    screen.press(":view high\r");
+    screen.wait_for("or write `high` to print the table here");
     drop(screen);
     std::fs::remove_dir_all(&directory).expect("the directory");
 }

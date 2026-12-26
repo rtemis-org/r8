@@ -43,6 +43,7 @@ mod tables;
 #[cfg(test)]
 mod tests;
 mod value;
+mod view;
 // The texts are complete, and their tests alone read them.
 #[expect(dead_code)]
 mod words;
@@ -62,3 +63,4 @@ pub use output::{
 pub use script::write_whole;
 pub use session::{Failure, Session};
 pub use value::{Table, Value};
+pub use view::no_editor_text;

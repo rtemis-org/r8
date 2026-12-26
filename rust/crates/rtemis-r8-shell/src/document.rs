@@ -86,11 +86,7 @@ impl OutputDocument<'_> {
     /// text that runs, from 0.
     pub fn json(&self, statement: usize) -> String {
         let mut of = match self {
-            OutputDocument::Table { output, page } => {
-                let mut of = table(page);
-                of["output"] = json!(output);
-                of
-            }
+            OutputDocument::Table { output, page } => self::page(*output, page),
             OutputDocument::Value(text) => json!({"kind": "value", "lines": lines(&text.lines)}),
             OutputDocument::Binding(m) => message("binding", m),
             OutputDocument::Message(m) => message("message", m),
@@ -113,9 +109,15 @@ impl OutputDocument<'_> {
 /// `(output, page) -> json`: another page of the table that the host keeps under the
 /// number `output`.
 pub fn page_json(output: usize, page: &TablePage) -> String {
+    self::page(output, page).to_string()
+}
+
+/// `(output, page) -> document`: a page of the table that the host keeps under the number
+/// `output`, as [`page_json()`] writes it.
+pub fn page(output: usize, page: &TablePage) -> Json {
     let mut of = table(page);
     of["output"] = json!(output);
-    of.to_string()
+    of
 }
 
 /// `help -> json`: a help in its lines, each part with what it is.

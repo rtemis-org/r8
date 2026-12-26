@@ -389,6 +389,10 @@ fn a_command_gives_its_answer() {
     assert_eq!((&log["kind"], &log["entries"]), (&json!("log"), &entries));
     for (command, message) in [
         (
+            ":view labs",
+            "`:view` must be run in a terminal of VS Code, not on a web page.\n  Suggestion: write `labs` to show the table here",
+        ),
+        (
             ":save a.r8",
             "`:save` must be run in r8 at a terminal, not on a page.",
         ),

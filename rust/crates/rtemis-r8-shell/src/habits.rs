@@ -28,6 +28,8 @@ pub(crate) enum Habit {
     List,
     /// The command `:values` of the prompt.
     Values,
+    /// The command `:view` of the prompt.
+    View,
     /// Nothing: r8's functions need no loading.
     Loading,
     /// The command `:quit` of the prompt.
@@ -71,7 +73,8 @@ const TYPE_OF: Habit = function("type_of", "type_of(labs)");
 /// Names of functions of R, dplyr, data.table, pandas, and polars that have a
 /// counterpart in r8, in code-point order. A name near a function of r8, such as
 /// `summarise`, or with a word of one, such as `read_csv`, needs no row.
-const HABITS: [(&str, Habit); 46] = [
+const HABITS: [(&str, Habit); 48] = [
+    ("View", Habit::View),
     ("agg", SUMMARIZE),
     ("aggregate", SUMMARIZE),
     ("anti_join", join("how = \"anti\"")),
@@ -116,6 +119,7 @@ const HABITS: [(&str, Habit); 46] = [
     ("transform", SET),
     ("typeof", TYPE_OF),
     ("value_counts", DISTRIBUTION),
+    ("view", Habit::View),
     ("where", FILTER),
     ("with_columns", SET),
 ];
