@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { labelOf, Marks } from "../src/marks.ts";
+import { besideOf, labelOf, Marks } from "../src/marks.ts";
 import type { Statement } from "../src/results.ts";
 
 const URI = "file:///a.r8";
@@ -200,4 +200,12 @@ test("a text that changed while it was closed loses its results", () => {
   t.run(1, 1, "b");
   t.marks.open(URI, ["a = 1", "b = 3"]);
   assert.deepEqual(t.shown, ["0 v0"]);
+});
+
+test("a type stands beside a line until its result does, and beside one that is out of date", () => {
+  const types = [0, 1, 2].map((line) => ({ line, label: "integer" }));
+  const result = (line: number, cause?: string) => ({ line, state: "value" as const, text: "integer, 1", messages: [], cause });
+  const beside = besideOf(types, [result(1), result(2, "It has changed."), result(4)]);
+  const told = beside.map((b) => `${b.line} ${b.type?.label ?? "-"} ${b.result?.text ?? "-"}`).sort();
+  assert.deepEqual(told, ["0 integer -", "1 - integer, 1", "2 integer integer, 1", "4 - integer, 1"]);
 });

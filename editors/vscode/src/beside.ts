@@ -1,18 +1,26 @@
-// The result of each statement, drawn beside its last line once it has run.
+// What stands beside the last line of each statement: the type of what it gives before it
+// runs, and its result once it has run, both at one place.
 
 import * as vscode from "vscode";
-import type { LanguageClient, Middleware } from "vscode-languageclient/node";
+import { InlayHintRefreshRequest, type LanguageClient, type Middleware } from "vscode-languageclient/node";
 import type { Channel } from "./channel.ts";
-import { labelOf, Marks, type Shown } from "./marks.ts";
+import { besideOf, type Beside, labelOf, Marks, type Shown } from "./marks.ts";
 
-const SETTING = "r8.showResults";
+/** The type of what a statement gives, beside its last line. */
+type Typed = { line: number; label: string; columns?: string };
 
-export class Results implements vscode.Disposable {
+/** The part of an inlay hint of the protocol that r8's server gives. */
+type Hint = { position: { line: number }; label: string; tooltip?: string };
+
+export class Besides implements vscode.Disposable {
   readonly #marks = new Marks<vscode.Terminal>();
-  readonly #beside = vscode.window.createTextEditorDecorationType({ after: { margin: "0 0 0 2em" } });
+  readonly #beside = vscode.window.createTextEditorDecorationType({
+    before: { margin: "0 0 0 2em", fontWeight: "100", color: new vscode.ThemeColor("r8.typeForeground") },
+    after: { margin: "0 0 0 2em" },
+  });
   readonly #all: vscode.Disposable[];
-  /** The lines of each text whose types are left out, joined by commas. */
-  readonly #covered = new Map<string, string>();
+  /** The types of each document, as its server gave them last. */
+  readonly #types = new WeakMap<vscode.TextDocument, Typed[]>();
   readonly #client: () => LanguageClient | undefined;
 
   constructor(channel: Channel, client: () => LanguageClient | undefined) {
@@ -31,16 +39,16 @@ export class Results implements vscode.Disposable {
       vscode.workspace.onDidChangeTextDocument(({ document, contentChanges }) => {
         if (document.languageId === "r8" && contentChanges.length > 0) {
           this.#marks.edit(document.uri.toString(), contentChanges, linesOf(document));
-          this.#draw();
+          void this.#read(document);
         }
       }),
       vscode.workspace.onDidOpenTextDocument((document) => {
         this.#marks.open(document.uri.toString(), linesOf(document));
       }),
-      vscode.window.onDidChangeVisibleTextEditors(() => this.#draw()),
+      vscode.window.onDidChangeVisibleTextEditors(() => this.#readAll()),
       vscode.workspace.onDidChangeConfiguration((e) => {
-        if (e.affectsConfiguration(SETTING)) {
-          this.#draw();
+        if (e.affectsConfiguration("r8.showTypes") || e.affectsConfiguration("r8.showResults")) {
+          this.#readAll();
         }
       }),
       vscode.commands.registerCommand("r8.clearResults", () => {
@@ -66,18 +74,40 @@ export class Results implements vscode.Disposable {
     this.#marks.send(terminal, text, document.uri.toString(), isWhole ? line : undefined);
   }
 
-  /** Leaves out the type of a line whose result stands beside it. */
-  readonly middleware: Middleware = {
-    provideInlayHints: async (document, range, token, next) => {
-      const hints = await next(document, range, token);
-      const covered = new Set(this.#shown(document).filter(isCurrent).map((s) => s.line));
-      return hints?.filter((h) => !covered.has(h.position.line));
-    },
-  };
+  /** VS Code itself draws no type. */
+  readonly middleware: Middleware = { provideInlayHints: () => [] };
 
-  #shown(document: vscode.TextDocument): Shown[] {
-    const isOn = vscode.workspace.getConfiguration("r8").get("showResults", true);
-    return isOn ? this.#marks.shown(document.uri.toString()) : [];
+  /** Reads the types from the server of `client` when it starts and each time it knows more. */
+  follow(client: LanguageClient): void {
+    client.onRequest(InlayHintRefreshRequest.type, () => this.#readAll());
+    this.#readAll();
+  }
+
+  #readAll(): void {
+    for (const document of new Set(vscode.window.visibleTextEditors.map((e) => e.document))) {
+      if (document.languageId === "r8") {
+        void this.#read(document);
+      }
+    }
+  }
+
+  /** Reads the types of `document` and draws. Until the answer comes, VS Code moves what
+   * is drawn with the text; the answer to a text that has changed since is left out. */
+  async #read(document: vscode.TextDocument): Promise<void> {
+    const { version } = document;
+    const client = isOn("showTypes") ? this.#client() : undefined;
+    const end = document.lineAt(document.lineCount - 1).range.end;
+    const asked = client?.sendRequest<Hint[] | null>("textDocument/inlayHint", {
+      textDocument: { uri: client.code2ProtocolConverter.asUri(document.uri) },
+      range: { start: { line: 0, character: 0 }, end: { line: end.line, character: end.character } },
+    });
+    // A server that has ended gives no types.
+    const hints = await asked?.catch(() => null);
+    if (document.version === version) {
+      const typed = (h: Hint) => ({ line: h.position.line, label: h.label, columns: h.tooltip });
+      this.#types.set(document, (hints ?? []).map(typed));
+      this.#draw();
+    }
   }
 
   #draw(): void {
@@ -86,38 +116,38 @@ export class Results implements vscode.Disposable {
       if (document.languageId !== "r8") {
         continue;
       }
-      const shown = this.#shown(document).filter((s) => s.line < document.lineCount);
-      editor.setDecorations(this.#beside, shown.map((s) => decorationOf(s, document)));
-      const uri = document.uri.toString();
-      const covered = shown.filter(isCurrent).map((s) => s.line).join();
-      if ((this.#covered.get(uri) ?? "") !== covered) {
-        this.#covered.set(uri, covered);
-        const hints = this.#client()?.getFeature("textDocument/inlayHint").getProvider(document);
-        hints?.onDidChangeInlayHints.fire();
-      }
+      const results = isOn("showResults") ? this.#marks.shown(document.uri.toString()) : [];
+      const beside = besideOf(this.#types.get(document) ?? [], results);
+      const inside = beside.filter((b) => b.line < document.lineCount);
+      editor.setDecorations(this.#beside, inside.map((b) => decorationOf(b, document)));
     }
   }
 }
 
-const isCurrent = (s: Shown) => s.cause === undefined;
+const isOn = (setting: string) => vscode.workspace.getConfiguration("r8").get(setting, true);
 
-function decorationOf(shown: Shown, document: vscode.TextDocument): vscode.DecorationOptions {
-  const color = shown.cause !== undefined
-    ? "disabledForeground"
-    : shown.state === "failed"
-      ? "editorError.foreground"
-      : "editorCodeLens.foreground";
-  const { end } = document.lineAt(shown.line).range;
+function decorationOf({ line, type, result }: Beside<Typed>, document: vscode.TextDocument): vscode.DecorationOptions {
+  const { end } = document.lineAt(line).range;
   // A code block shows the messages as they are, without links and commands.
-  const hover = new vscode.MarkdownString().appendText(shown.cause ?? "");
-  for (const message of shown.messages) {
-    hover.appendCodeblock(message, "text");
+  const hover = new vscode.MarkdownString().appendText(result?.cause ?? "");
+  for (const text of [...(result?.messages ?? []), ...(type?.columns === undefined ? [] : [type.columns])]) {
+    hover.appendCodeblock(text, "text");
   }
   return {
     range: new vscode.Range(end, end),
     hoverMessage: hover.value === "" ? undefined : hover,
-    renderOptions: { after: { contentText: labelOf(shown), color: new vscode.ThemeColor(color) } },
+    renderOptions: {
+      before: type && { contentText: type.label },
+      after: result && { contentText: labelOf(result), color: new vscode.ThemeColor(colorOf(result)) },
+    },
   };
+}
+
+function colorOf(result: Shown): string {
+  if (result.cause !== undefined) {
+    return "disabledForeground";
+  }
+  return result.state === "failed" ? "editorError.foreground" : "r8.resultForeground";
 }
 
 function linesOf(document: vscode.TextDocument): string[];

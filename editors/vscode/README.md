@@ -68,15 +68,11 @@ A cell begins at a comment `# %%`, or `# %% Read the data`, and a section at `# 
 
 ## The types beside the lines
 
-The type of what each statement gives stands beside it before it runs, `table, 5 columns` or `double`, and in a pipeline of several lines beside each line. The pointer on it shows the columns with their types. They show in r8's files also where VS Code's setting `editor.inlayHints.enabled` is off for all languages. To turn them off, set it to `off` for r8 alone:
-
-```json
-"[r8]": { "editor.inlayHints.enabled": "off" }
-```
+The type of what each statement gives stands beside it before it runs, `table, ? rows × 5 columns` or `double`, in light letters after its last line. The pointer on it shows the columns with their types. The setting `r8.showTypes` turns the types off.
 
 ## The results beside the lines
 
-Once a statement has run in r8's terminal, its result stands beside its last line, in place of the type alone: `table, 3 rows × 6 columns`, `double, 10`, or `failed:` with the error. Messages are counted there, and the pointer on the count shows them.
+Once a statement has run in r8's terminal, its result stands beside its last line, in place of the type: `table, 3 rows × 6 columns`, `double, 10`, or `failed:` with the error. Messages are counted there, and the pointer on the count shows them.
 
 A result is out of date, and says so, where its statement was edited, or where it read another value than the script gives: one whose statement was edited or ran again, one that was typed in the terminal in place of the script's, or one that a statement further down gave. The pointer on it shows which. An Undo of the edit makes it current again. The results stay in memory alone, and go when the terminal closes.
 
@@ -98,4 +94,5 @@ Charts appear in a pane at the right of the window, in the colors of the editor.
 |---|---|---|
 | `r8.path` | empty | the full path of the program `r8`; where it is empty, the first `r8` on the `PATH` runs |
 | `r8.readColumns` | on | reads the names and the types of the columns of the files that a script names |
+| `r8.showTypes` | on | shows the type of what each statement gives beside it before it runs |
 | `r8.showResults` | on | shows the result of each statement beside it once it has run |

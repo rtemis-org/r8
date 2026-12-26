@@ -241,6 +241,11 @@
           "default": true,
           "description": "Read the names and types of the columns of the data files that a script names."
         },
+        "r8.showTypes": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the type of what each statement gives beside it before it runs."
+        },
         "r8.showResults": {
           "type": "boolean",
           "default": true,
@@ -248,10 +253,21 @@
         }
       }
     },
+    "colors": [
+      {
+        "id": "r8.resultForeground",
+        "description": "The result of a statement, beside it.",
+        "defaults": { "dark": "#a6a6a6", "light": "#616161", "highContrast": "#ffffff", "highContrastLight": "#292929" }
+      },
+      {
+        "id": "r8.typeForeground",
+        "description": "The type of what a statement gives, beside it before it runs, drawn in the font's lightest weight.",
+        "defaults": { "dark": "#a0a0a0", "light": "#5c5c5c", "highContrast": "#c5c5c5", "highContrastLight": "#515151" }
+      }
+    ],
     "configurationDefaults": {
       "[r8]": {
-        "editor.semanticHighlighting.enabled": true,
-        "editor.inlayHints.enabled": "on"
+        "editor.semanticHighlighting.enabled": true
       }
     }
   },

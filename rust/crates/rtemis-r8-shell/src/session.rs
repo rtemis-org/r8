@@ -54,9 +54,6 @@ pub(crate) struct Run<'a> {
     /// The files whose first cells alone gave a type that it reads, in a session that
     /// follows a text.
     pub guessed: Vec<Box<str>>,
-    /// What the parts of the statement's own pipeline gave, but for the last one, each
-    /// with its place, in such a session.
-    pub steps: Vec<(Value, SourceSpan)>,
 }
 
 impl<'a> Run<'a> {
@@ -69,7 +66,6 @@ impl<'a> Run<'a> {
             reads: Vec::new(),
             files: Vec::new(),
             guessed: Vec::new(),
-            steps: Vec::new(),
         }
     }
 }
@@ -302,12 +298,7 @@ impl Session {
             ValueKind::Call(c) => self.call(c, None, run),
             ValueKind::Pipeline { input, calls } => {
                 let mut value = (self.any_value(input, run)?, input.span());
-                // A pipeline in an argument ends before the statement does.
-                let is_own = self.follows && v.span().end == run.at.end;
                 for c in calls {
-                    if is_own {
-                        run.steps.push(value.clone());
-                    }
                     value = (self.call(c, Some(value), run)?, c.span());
                 }
                 Ok(value.0)

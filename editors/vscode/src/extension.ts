@@ -7,7 +7,7 @@ import { accessSync, constants, statSync } from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { LanguageClient } from "vscode-languageclient/node";
-import { Results } from "./beside.ts";
+import { Besides } from "./beside.ts";
 import { type Channel, registerChannel } from "./channel.ts";
 import { registerCharts } from "./chart/pane.ts";
 import { faultOfVersion, runnable, sent } from "./text.ts";
@@ -21,8 +21,8 @@ const SETTINGS = ["r8.path", "r8.readColumns"];
 /** What the statements in r8's terminals gave. */
 let channel: Channel | undefined;
 
-/** Their results beside the code. */
-let results: Results | undefined;
+/** Their results, and the types of the statements, beside the code. */
+let besides: Besides | undefined;
 
 /** The language server, and the program that it runs. */
 let running: { client: LanguageClient; program: string } | undefined;
@@ -53,8 +53,8 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
   channel = registerChannel(context, registerCharts(context));
-  results = new Results(channel, () => running?.client);
-  context.subscriptions.push(results);
+  besides = new Besides(channel, () => running?.client);
+  context.subscriptions.push(besides);
   registerValues(context, channel);
   // VS Code fills the extension's views once this function has returned.
   void start();
@@ -97,12 +97,13 @@ async function startServer(): Promise<void> {
     {
       documentSelector: [{ language: LANGUAGE }],
       initializationOptions: { readColumns },
-      middleware: results?.middleware ?? {},
+      middleware: besides?.middleware ?? {},
     },
   );
   try {
     await client.start();
     running = { client, program };
+    besides?.follow(client);
   } catch {
     // The client has stated why.
   }
@@ -266,7 +267,7 @@ function send(document: vscode.TextDocument, range?: vscode.Range): boolean {
   }
   const terminal = terminalOf(running.program, document);
   terminal.show(true);
-  results?.sent(terminal, checked, document, range);
+  besides?.sent(terminal, checked, document, range);
   terminal.sendText(sent(checked), false);
   return true;
 }
