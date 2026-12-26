@@ -520,7 +520,11 @@ fn a_bracket_and_a_quote_come_with_their_closing_half() {
     assert_eq!(screen.type_keys(&["\u{7f}"]), "r8> ");
     assert_eq!(screen.type_keys(&["5", "\u{1b}[D", "("]), "r8> (5");
     screen.enters("\u{3}", "");
-    assert_eq!(screen.type_text(";("), "shell> (");
+    // `;` ends one line editor and starts another, which draws its prompt later.
+    screen.press(";");
+    screen.wait_for("shell> ");
+    screen.wait_for("\u{1b}[?25h");
+    assert_eq!(screen.type_text("("), "shell> (");
 }
 
 /// The type of the line stands at its right end while it is typed, and is gone from the
