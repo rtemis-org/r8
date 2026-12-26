@@ -6,6 +6,10 @@ out := justfile_directory() / "../../target/vscode"
 
 version := `sed -n 's/^version = "\(.*\)"$/\1/p' ../../rust/Cargo.toml | head -n 1`
 
+# The repository, where the extension's page finds its images.
+
+pages := "https://github.com/rtemis-org/r8"
+
 # List available recipes
 default:
     @just --list --unsorted
@@ -28,7 +32,7 @@ build: check
     cp README.md package.json language-configuration.json "{{out}}/extension/"
     cp -R icons "{{out}}/extension/icons"
     cp ../../LICENSE.md "{{out}}/extension/LICENSE.md"
-    cd "{{out}}/extension" && npm exec --yes --ignore-scripts --package=@vscode/vsce@4.1.1 -- vsce package "{{version}}" --no-update-package-json --no-dependencies --out ../r8.vsix
+    cd "{{out}}/extension" && npm exec --yes --ignore-scripts --package=@vscode/vsce@4.1.1 -- vsce package "{{version}}" --no-update-package-json --no-dependencies --baseContentUrl "{{pages}}/blob/HEAD/editors/vscode" --baseImagesUrl "{{pages}}/raw/HEAD/editors/vscode" --out ../r8.vsix
 
 # Install the built extension in VS Code
 install: build
