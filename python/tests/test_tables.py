@@ -379,6 +379,17 @@ def test_a_field_of_a_table_is_not_built(script: dict[str, Any], field: str) -> 
     assert getattr(e.value, "code", None) == "python_unbuilt"
 
 
+def test_a_range_is_a_sequence_of_integers() -> None:
+    class Rows(r8.Table, namespace="tables_test"):
+        n: r8.Vec[int] = r8.column(r8.type_integer())
+
+    assert Rows(n=range(3, 0, -1)) == Rows(n=[3, 2, 1])
+    assert Rows(n=range(0)) == Rows(n=[])
+    for n in (2**31, 10**30):
+        with pytest.raises(r8.ValidationError, match="Received: a `range`"):
+            Rows(n=range(n))
+
+
 def test_a_sensitive_column_is_withheld() -> None:
     held = types.SimpleNamespace(r8=r8)
     code = 'class Secret(r8.Table, namespace="tables_test"):\n'
