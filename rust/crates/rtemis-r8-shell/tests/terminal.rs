@@ -543,6 +543,68 @@ fn a_paste_keeps_its_text() {
     screen.wait_for("b: 3");
 }
 
+/// Several statements as an editor sends them: the key F20, one paste, in which a line
+/// ends as Enter does, and Enter.
+const SENT: &str = "\u{1b}[57383u\u{1b}[200~# %% one\ra = [\r  1,\r  2\r]\r\r\
+                    b = 3 # three\r@b * 21\u{1b}[201~\r";
+
+impl Screen {
+    /// Sends [`SENT`], and waits for what r8 prints of it.
+    fn takes_sent(&mut self) {
+        self.press(SENT);
+        for line in ["a: 2 values", "b: 3", "63", "r8> ", "\u{1b}[?25h"] {
+            self.wait_for(line);
+        }
+    }
+}
+
+/// r8 runs what an editor sends as one text, whose lines and comments are no commands,
+/// whatever the prompt holds: the key before the paste clears a line and goes back from
+/// the system's shell, from the help, and from the search.
+#[test]
+fn what_an_editor_sends_runs_in_r8_from_every_prompt() {
+    let mut screen = Screen::of("xterm", "-q", &std::env::temp_dir(), 80);
+    // Before the first prompt, and at an empty line.
+    screen.takes_sent();
+    screen.takes_sent();
+    for typed in ["d = [1, \"e", ";", ";echo d", "?", "?fil"] {
+        screen.type_text(typed);
+        screen.takes_sent();
+    }
+    screen.press("\u{1b}[200~d = [\r1,\u{1b}[201~");
+    screen.wait_for("\u{1b}[?25h");
+    screen.takes_sent();
+    screen.press("\u{12}");
+    screen.wait_for("(search: ");
+    screen.takes_sent();
+}
+
+/// What an editor sends while a statement runs waits for its end, and stops nothing.
+#[test]
+fn what_an_editor_sends_stops_no_statement() {
+    let directory = std::env::temp_dir().join(format!("r8-sent-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let rows = (0..2_000).map(|i| format!("1,{}\n", i * 7_919 % 4_001));
+    let text = std::iter::once("k,x\n".to_string()).chain(rows);
+    std::fs::write(directory.join("x.csv"), text.collect::<String>()).expect("a file");
+    let mut screen = edited_in(&directory);
+    screen.press("x = read_table(\"x.csv\")\r");
+    screen.wait_for("x: 2,000 rows, 2 columns");
+    screen.wait_for("\u{1b}[?25h");
+    screen.press(
+        "\u{1b}[200~y = 1\npairs = x |> join(x, by = [\"k\"], relationship = \
+         \"many_to_many\", suffix_y = \"_y\") |> sort([\"x\"])\u{1b}[201~\r",
+    );
+    screen.wait_for("y: 1");
+    screen.press(SENT);
+    screen.wait_for("pairs: 4,000,000 rows");
+    for line in ["a: 2 values", "b: 3", "63"] {
+        screen.wait_for(line);
+    }
+    drop(screen);
+    std::fs::remove_dir_all(&directory).expect("the directory");
+}
+
 /// The one completion of a function comes with both brackets, and keys go to the search
 /// of the session's lines, whose Enter takes the line that it found.
 #[test]
