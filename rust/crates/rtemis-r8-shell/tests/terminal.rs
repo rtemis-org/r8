@@ -923,3 +923,42 @@ fn an_editor_is_told_and_its_secret_stays_in_r8() {
     drop(screen);
     std::fs::remove_dir_all(&directory).expect("the directory");
 }
+
+#[test]
+fn a_chart_opens_in_the_browser_and_its_page_goes_with_the_session() {
+    let directory = std::env::temp_dir().join(format!("r8-page-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory");
+    std::fs::write(directory.join("x.csv"), "a,b\n1,2\n2,4\n").expect("a file");
+    std::fs::write(directory.join("browser.sh"), "cp \"$2\" \"$1\"\n").expect("a file");
+    let folder = directory.display();
+    let first = format!(
+        "export TMPDIR='{folder}' BROWSER='sh {folder}/browser.sh {folder}/seen.html %s'; "
+    );
+    let mut screen = Screen::after(&first, "dumb", "-q", &directory, 200);
+    screen.wait_for("r8> ");
+    screen.press("x = read_table(\"x.csv\")\n");
+    screen.wait_for("r8> ");
+    screen.press("x |> draw_scatter(a, b)\n");
+    screen.wait_for("scatter of b by a, 2 points");
+    screen.wait_for("The chart opens in your browser");
+    let page = screen.wait_for(".html");
+    let page = page.rsplit(' ').next().expect("a path").to_string() + ".html";
+    screen.wait_for("r8> ");
+    let seen = std::fs::read_to_string(directory.join("seen.html")).expect("the page");
+    assert!(seen.contains("<title>scatter of b by a, 2 points</title>"));
+    assert_eq!(std::fs::read_to_string(&page).expect("the page"), seen);
+    // A file that the prompt runs draws as the prompt does.
+    std::fs::write(
+        directory.join("x.r8"),
+        "x = read_table(\"x.csv\")\nx |> draw_scatter(b, a)\n",
+    )
+    .expect("a file");
+    screen.press(":run x.r8\n");
+    screen.wait_for("scatter of a by b, 2 points");
+    screen.wait_for("The chart opens in your browser");
+    screen.wait_for("r8> ");
+    screen.press(":quit\n");
+    screen.child.wait().expect("the end of r8");
+    assert!(!std::path::Path::new(&page).exists());
+    std::fs::remove_dir_all(&directory).expect("the directory");
+}

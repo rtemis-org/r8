@@ -523,8 +523,24 @@ impl Session {
                 return Ok((value, Vec::new()));
             }
         }
+        let drawn = match arguments.get("x") {
+            Some(Given::Value(Value::Chart(chart))) if c.name().name() == "write" => Some(chart),
+            _ => None,
+        };
+        if drawn.is_some()
+            && let Some(file) = arguments.string("file")
+            && !files::is_page(file)
+        {
+            let at = arguments.place("file").unwrap_or(c.name().span());
+            return Err(refuse::not_a_page(at, file));
+        }
+        #[cfg(not(feature = "program"))]
+        if drawn.is_some() {
+            return Err(refuse::no_page(arguments.place("x").unwrap_or(c.span())));
+        }
         for (name, given, at) in &arguments.given {
             if let Given::Value(v) = given
+                && drawn.is_none()
                 && !matches!(v, Value::Table(_) | Value::Unknown)
             {
                 return Err(refuse::not_a_table(
@@ -557,6 +573,8 @@ impl Session {
         let at = c.name().span();
         let made = match c.name().name() {
             DISTRIBUTION => Some(distribution(&arguments, run.text)),
+            #[cfg(feature = "program")]
+            "write" if drawn.is_some() => drawn.map(|chart| files::write_page(chart, &arguments)),
             name => match (ChartKind::of_function(name), &mut run.positions) {
                 (Some(kind), _) => Some(chart(kind, &arguments)),
                 (None, Some(found)) => tables::positions(name, &arguments, found),

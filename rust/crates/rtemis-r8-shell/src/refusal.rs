@@ -646,6 +646,35 @@ pub(crate) fn not_a_path(at: SourceSpan, text: &str, example: &str) -> Refusal {
     }
 }
 
+/// The path `file` of a call that writes a chart, which names no page.
+pub(crate) fn not_a_page(at: SourceSpan, file: &str) -> Refusal {
+    let expected = phrase([
+        Part::Words("the path of a page, which ends in "),
+        code(".html"),
+    ]);
+    let name = Part::Name("file".to_string());
+    let refusal = must(ARGUMENT, at, name, "must be", expected);
+    let refusal = found_as(refusal, code(&SYNTAX.string(file)));
+    let page = std::path::Path::new(file).with_extension("html");
+    match page.file_name() {
+        Some(_) => hinted(refusal, write(&SYNTAX.string(&page.to_string_lossy()))),
+        None => hinted(refusal, write("\"chart.html\"")),
+    }
+}
+
+/// A chart that a version of r8 without its pages is to write.
+#[cfg(not(feature = "program"))]
+pub(crate) fn no_page(at: SourceSpan) -> Refusal {
+    let expected = "a table, since this version of r8 writes no charts";
+    must(
+        UNSUPPORTED,
+        at,
+        Part::Name("x".to_string()),
+        "must be",
+        expected,
+    )
+}
+
 /// An argument that takes a table, given `found`, the words of a value that prints
 /// alone, or the text of another; `piped`, by the value before
 /// `|>`, where the text does not write the parameter's name. `held` is a table of the

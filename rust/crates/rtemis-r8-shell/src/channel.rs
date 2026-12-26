@@ -30,6 +30,7 @@ use rtemis_r8_shell::{
 };
 use serde_json::{Value as Json, json};
 
+use crate::browser::Pages;
 use crate::{Terminal, print_message};
 
 /// The variables of the editor's address, and of the secret that it gave this terminal.
@@ -64,6 +65,8 @@ pub struct Channel {
     /// The messages of the statement, as the prompt words them.
     messages: Vec<String>,
     held: Held,
+    /// The charts of a prompt without an editor.
+    pages: Pages,
 }
 
 /// What the thread that answers reads.
@@ -168,6 +171,7 @@ impl Channel {
             line: String::new(),
             messages: Vec::new(),
             held,
+            pages: Pages::default(),
         }
     }
 
@@ -226,11 +230,12 @@ impl Channel {
         );
     }
 
-    /// Gives the editor `chart` to draw, which the statement at `at` of `text` gave, and tells
-    /// whether it took it: no editor listens, or the document is longer than a message.
-    fn draw(&mut self, chart: &Chart, text: &str, at: SourceSpan) -> Result<(), Undrawn> {
+    /// Gives the editor `chart` to draw under `title`, or opens it in the browser where no
+    /// editor listens; `lines` are those of the statement in the input. Gives what the prompt
+    /// says under the line of the chart.
+    fn draw(&mut self, chart: &Chart, title: &str, lines: Option<Json>) -> Option<String> {
         if self.queue.is_none() {
-            return Err(Undrawn::NoEditor);
+            return self.pages.show(chart);
         }
         let document = chart.document();
         // A message holds the document as a string, in which each quote takes two bytes.
@@ -238,19 +243,19 @@ impl Channel {
             .bytes()
             .filter(|b| matches!(b, b'"' | b'\\'))
             .count();
-        if document.len() + quotes + text.len() * 2 > MOST_BYTES - 1024 {
-            return Err(Undrawn::TooLong);
+        if document.len() + quotes + title.len() * 2 > MOST_BYTES - 1024 {
+            return Some(TOO_LONG.to_string());
         }
         let input = self.input;
         self.send("r8/chart", || {
             json!({
                 "input": input,
-                "lines": lines(text, at),
-                "title": &text[at.start as usize..at.end as usize],
+                "lines": lines,
+                "title": title,
                 "document": document,
             })
         });
-        Ok(())
+        None
     }
 
     /// Waits for the last messages, for [`LAST_WAIT`] at most.
@@ -350,27 +355,9 @@ fn line_of(value: &Value) -> String {
     cut_text(line.lines().next().unwrap_or_default(), WIDEST)
 }
 
-/// Why no editor draws a chart.
-enum Undrawn {
-    NoEditor,
-    TooLong,
-}
-
-impl Undrawn {
-    /// What the prompt says under the line of the chart.
-    fn text(&self) -> &'static str {
-        match self {
-            Undrawn::NoEditor => {
-                "The chart is not drawn, since r8 draws charts only in VS Code.\n  \
-                 Suggestion: start r8 in VS Code with the command \"r8: Start REPL\""
-            }
-            Undrawn::TooLong => {
-                "The chart is not drawn, since its data are too large for the editor.\n  \
-                 Suggestion: keep fewer rows with `filter()` before the chart"
-            }
-        }
-    }
-}
+/// What the prompt says of a chart whose document is longer than a message.
+const TOO_LONG: &str = "The chart is not drawn, since its data are too large for the editor.\n  \
+    Suggestion: keep fewer rows with `filter()` before the chart";
 
 /// The terminal, whose statements the editor learns as well.
 pub struct Told<'a> {
@@ -386,10 +373,11 @@ impl Sink for Told<'_> {
         if self.channel.queue.is_some() {
             self.channel.line = line_of(value);
         }
+        let title = &self.text[at.start as usize..at.end as usize];
         if let Value::Chart(chart) = value
-            && let Err(why) = self.channel.draw(chart, self.text, at)
+            && let Some(told) = self.channel.draw(chart, title, Some(lines(self.text, at)))
         {
-            print_message(why.text());
+            print_message(told);
         }
     }
 
@@ -404,6 +392,32 @@ impl Sink for Told<'_> {
 
     fn ended(&mut self, session: &Session, at: SourceSpan) {
         self.channel.gave(session, self.text, at);
+    }
+}
+
+/// The terminal for the statements of a file that the prompt runs, whose charts are drawn as
+/// those of the prompt.
+pub struct Ran<'a> {
+    pub terminal: Terminal,
+    pub channel: &'a mut Channel,
+}
+
+impl Sink for Ran<'_> {
+    fn value(&mut self, value: &Value, at: SourceSpan) {
+        self.terminal.value(value, at);
+        if let Value::Chart(chart) = value
+            && let Some(told) = self.channel.draw(chart, &chart.to_string(), None)
+        {
+            print_message(told);
+        }
+    }
+
+    fn binding(&mut self, line: &Diagnostic, at: SourceSpan) {
+        self.terminal.binding(line, at);
+    }
+
+    fn message(&mut self, message: &Diagnostic, at: SourceSpan) {
+        self.terminal.message(message, at);
     }
 }
 

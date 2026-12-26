@@ -6,7 +6,11 @@ use std::borrow::Cow;
 use std::path::Path;
 
 use rtemis_r8::Error;
+#[cfg(feature = "program")]
+use rtemis_r8::chart::Chart;
 use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
+#[cfg(feature = "program")]
+use rtemis_r8::file::NotWritten;
 use rtemis_r8::ir::{Logic, ParamDef};
 use rtemis_r8::name::nearest;
 use rtemis_r8::r8d::{FileRefused, R8dError, open_file};
@@ -78,6 +82,27 @@ pub(crate) fn write(a: &Arguments) -> Made {
     let place = expanded(file);
     a.table("x")
         .write_file(Path::new(&*place), a.flag("overwrite"))?;
+    Ok((
+        Value::Constant(Logic::String(file.into())),
+        Notes::default(),
+    ))
+}
+
+/// Whether `file` names a page, which takes a chart.
+pub(crate) fn is_page(file: &str) -> bool {
+    file.to_ascii_lowercase().ends_with(".html")
+}
+
+/// The path of the page `file`, which draws `chart`.
+#[cfg(feature = "program")]
+pub(crate) fn write_page(chart: &Chart, a: &Arguments) -> Made {
+    let file = path(a);
+    let place = expanded(file);
+    let page = crate::chart_page(chart);
+    crate::write_whole(Path::new(&*place), &page, a.flag("overwrite")).map_err(|e| {
+        let refused = NotWritten::of(&e, |_| file.to_string());
+        Worded::new(move |s| refused.record(None, s)).error("R8::write")
+    })?;
     Ok((
         Value::Constant(Logic::String(file.into())),
         Notes::default(),
@@ -179,7 +204,7 @@ pub(crate) fn nearest_file(path: &str) -> Option<String> {
 
 /// The paths of the directories, each with `/` after it, and of the files that
 /// `function`, or the command `:run`, reads or writes in the directory of `path`, as `path` begins, in
-/// code-point order: `.r8d` files, scripts, or table files. A relative path begins in
+/// code-point order: `.r8d` files, pages, scripts, or table files. A relative path begins in
 /// `folder`.
 pub(crate) fn beside(folder: &Path, path: &str, function: &str) -> impl Iterator<Item = String> {
     let directory = path.rfind('/').map_or("", |i| &path[..=i]);
@@ -189,7 +214,8 @@ pub(crate) fn beside(folder: &Path, path: &str, function: &str) -> impl Iterator
         .flatten()
         .flatten();
     let ends: &[&str] = match function {
-        "read" | "write" => &[".r8d"],
+        "read" => &[".r8d"],
+        "write" => &[".r8d", ".html"],
         ":run" => &[".r8"],
         _ => &[".csv", ".tsv", ".parquet"],
     };

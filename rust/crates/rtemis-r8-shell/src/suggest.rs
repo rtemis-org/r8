@@ -125,8 +125,11 @@ impl Session {
                 let mut files = p.given.iter().filter(|(p, _)| p.name() == "file");
                 files.all(|(_, v)| match v.kind() {
                     ValueKind::Expression(e) if let ParsedExprKind::String(s) = e.kind() => {
-                        s.to_ascii_lowercase().ends_with(".r8d")
-                            == matches!(function, "read" | "write")
+                        let is_r8d = s.to_ascii_lowercase().ends_with(".r8d");
+                        match function {
+                            "write" => is_r8d || crate::files::is_page(s),
+                            _ => is_r8d == (function == "read"),
+                        }
                     }
                     _ => !self.is_held(v) || self.is_path(v),
                 })
