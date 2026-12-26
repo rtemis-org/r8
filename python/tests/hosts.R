@@ -52,7 +52,8 @@ visits <- Visits(
   `mean sbp` = c(120L, 130L)
 )
 
-fit <- Fit(kernels = list(Kernel@Linear, Kernel@Rbf(gamma = 0.5), Kernel@Held(gbm)))
+held <- Kernel@Held(n_trees = 500L, learning_rate = 0.1, weights = c(0.5, 1))
+fit <- Fit(kernels = list(Kernel@Linear, Kernel@Rbf(gamma = 0.5), held))
 
 messages <- character()
 read <- function(file) {
