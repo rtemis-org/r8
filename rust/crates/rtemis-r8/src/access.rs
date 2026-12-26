@@ -847,6 +847,18 @@ impl<'a, A: Access<'a>> Codes<A> {
         }
     }
 
+    /// The number of missing cells.
+    pub(crate) fn count_missing(&self) -> usize {
+        if let Some(codes) = self.slice() {
+            return count_where(codes, |c| c == MISSING_CODE);
+        }
+        let mut missing = 0;
+        self.each_in(0, self.len(), |_, c| {
+            missing += usize::from(c == MISSING_CODE);
+        });
+        missing
+    }
+
     /// Calls `f` with the code of each cell of `start..end`, in order.
     pub fn each_in(&self, start: usize, end: usize, mut f: impl FnMut(usize, i32)) {
         if let Some(s) = self.slice() {
@@ -1587,6 +1599,13 @@ pub trait Access<'a>: Copy + 'a {
     fn none_absent(self, _n: usize) -> Option<bool> {
         None
     }
+    /// `(sequence, n) -> count`: the number of missing items among the `n` items of a
+    /// sequence. A column of a table that the core owns counts in its array, and one of
+    /// texts in its codes or its validity bits. A host without a count of its own, such as
+    /// R for its vectors, asks a handle for each item.
+    fn count_absent(self, n: usize) -> usize {
+        (0..n).filter(|&i| self.item(i).is_absent()).count()
+    }
     /// Row `i` of a table, whose members are the row's cells.
     fn row(self, i: usize) -> Self;
 
@@ -1890,6 +1909,14 @@ pub fn non_finite_are_missing(cells: &[f64]) -> bool {
 #[inline(always)]
 pub fn is_na_real(x: f64) -> bool {
     (x.to_bits() & 0x7FF0_0000_FFFF_FFFF) == 0x7FF0_0000_0000_07A2
+}
+
+/// The number of `cells` for which `is` holds. Each block counts in 32 bits, of which a
+/// vector register holds twice as many as of a `usize`.
+#[inline]
+pub(crate) fn count_where<T: Copy>(cells: &[T], is: impl Fn(T) -> bool) -> usize {
+    let block = |b: &[T]| b.iter().map(|&x| u32::from(is(x))).sum::<u32>() as usize;
+    cells.chunks(1 << 16).map(block).sum()
 }
 
 fn is_leap(y: u32) -> bool {

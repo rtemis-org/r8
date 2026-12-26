@@ -226,6 +226,30 @@ fn the_validator_checks_what_the_table_does_not() {
 }
 
 #[test]
+fn the_missing_cells_of_a_long_column_are_counted_across_blocks() {
+    // A `NaN` that a calculation gives is a value, and so is a number.
+    let n = 200_001;
+    let na = f64::from_bits(NA_DOUBLE_BITS);
+    let double = |i: usize| [na, f64::NAN, -na, 1954.0, 0.5][i % 5];
+    let kinds = [
+        OwnedColumn::Double((0..n).map(double).collect::<Vec<_>>().into()),
+        OwnedColumn::Integer(
+            (0..n)
+                .map(|i| [NA, 0, -1][i % 3])
+                .collect::<Vec<_>>()
+                .into(),
+        ),
+        OwnedColumn::CivilDatetime((0..n).map(|i| [0, NA64][i % 2]).collect::<Vec<_>>().into()),
+        OwnedColumn::Character((0..n).map(|i| (i % 7 != 3).then_some("t")).collect()),
+    ];
+    for c in &kinds {
+        let v = OwnedView::of_column(c);
+        let each = (0..n).filter(|&i| v.item(i).is_absent()).count();
+        assert!(each > 0 && v.count_absent(n) == each, "{:?}", c.kind());
+    }
+}
+
+#[test]
 fn a_column_reads_whole_and_a_cell_as_its_kind_alone() {
     let x = visits();
     let v = OwnedView::new(&x);
@@ -253,6 +277,7 @@ fn a_column_reads_whole_and_a_cell_as_its_kind_alone() {
         assert!(!c.item(1).is_absent(), "{name}");
         assert_eq!(c.none_absent(4), Some(false), "{name}");
         assert_eq!(c.none_absent(3), None);
+        assert_eq!([c.count_absent(4), c.count_absent(2)], [1, 0], "{name}");
         let two = x.slice(0..2);
         let c = OwnedView::new(&two).member(name);
         assert_eq!(c.none_absent(2), Some(true), "{name}");

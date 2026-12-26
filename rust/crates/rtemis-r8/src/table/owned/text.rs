@@ -10,6 +10,7 @@ use std::sync::Arc;
 use super::text_cells::WALK;
 use super::{Error, TableError};
 use crate::abi::NA_INTEGER;
+use crate::access::count_where;
 use crate::memory::{MemoryRefusal, try_collect, try_with_capacity, try_zeros};
 use crate::message::group_digits;
 use crate::progress::tick_block;
@@ -425,6 +426,25 @@ impl TextColumn {
             return codes.contains(&NA_INTEGER);
         }
         !self.owner.validity.is_empty() && self.bounds(0..self.len).any(|w| w.is_none())
+    }
+
+    /// The number of missing cells, from the codes or the validity bits alone.
+    pub(super) fn count_missing(&self) -> usize {
+        if let Some(codes) = self.codes() {
+            return count_where(codes, |c| c == NA_INTEGER);
+        }
+        let x = &*self.owner;
+        if x.validity.is_empty() {
+            return 0;
+        }
+        let end = self.start + self.len;
+        // The cells of whole bytes, and those before and after them.
+        let from = self.start.next_multiple_of(8).min(end);
+        let to = (end / 8 * 8).max(from);
+        let single = |cells: Range<usize>| cells.filter(|&i| !x.is_present(i)).count();
+        let whole = x.validity[from / 8..to / 8].iter();
+        let whole: usize = whole.map(|bits| bits.count_zeros() as usize).sum();
+        single(self.start..from) + whole + single(to..end)
     }
 
     /// Whether a text holds a NUL character, from one search of the bytes, and of
@@ -1128,6 +1148,8 @@ mod tests {
                     let lens = given[start..end].iter().map(|t| t.map(|t| t.len() as u64));
                     assert!(y.byte_lens().eq(lens.clone()));
                     assert_eq!(y.text_bytes(), lens.flatten().sum::<u64>());
+                    let missing = given[start..end].iter().filter(|t| t.is_none()).count();
+                    assert_eq!(y.count_missing(), missing, "{start}..{end}");
                 }
             }
             let y = x.slice(3..19).slice(1..4);

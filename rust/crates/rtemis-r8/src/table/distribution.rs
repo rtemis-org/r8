@@ -84,14 +84,11 @@ impl ColumnDistribution {
         let counts = Distribution::of(ty, cells, n, is_sensitive);
         let missing = match (&counts, ty.factor_parts()) {
             (Ok(d), _) => d.groups.iter().map(|g| g.missing).sum(),
-            (Err(_), Some((levels, ordered))) => {
-                let mut missing = 0;
-                if let Ok(f) = cells.factor(levels, ordered) {
-                    (f.codes).each_in(0, n, |_, c| missing += u64::from(c == MISSING_CODE));
-                }
-                missing
-            }
-            (Err(_), None) => (0..n).filter(|&i| cells.item(i).is_absent()).count() as u64,
+            (Err(_), Some((levels, ordered))) => match cells.factor(levels, ordered) {
+                Ok(f) => f.codes.count_missing() as u64,
+                Err(_) => 0,
+            },
+            (Err(_), None) => cells.count_absent(n) as u64,
         };
         ColumnDistribution {
             name: name.to_string(),
