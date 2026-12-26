@@ -25,6 +25,7 @@
     "extension.cjs",
     "icons",
     "chart.js",
+    "notebook.js",
     "table.js",
     "NOTICES.txt",
     "language-configuration.json",
@@ -41,6 +42,14 @@
     }
   },
   "contributes": {
+    "notebookRenderer": [
+      {
+        "id": "r8-chart",
+        "displayName": "Chart of r8",
+        "mimeTypes": ["application/vnd.r8.chart+json"],
+        "entrypoint": "./notebook.js"
+      }
+    ],
     "languages": [
       {
         "id": "r8",

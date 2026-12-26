@@ -1,12 +1,15 @@
 /**
  * The charts of a notebook in browsers without a window, by the script that the kernel holds,
- * on a page that adds each output as Jupyter does: `R8_BROWSERS` names the browsers.
+ * on a page that adds each output as Jupyter does, and by the renderer of the extension of VS
+ * Code: `R8_BROWSERS` names the browsers. The renderer's packages are those that `just check`
+ * installs in editors/vscode.
  */
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
+import { build } from "esbuild";
 import { type Browser, type Page, chromium, firefox, webkit } from "playwright-core";
 
 const ROOT = resolve(import.meta.dirname, "../..");
@@ -116,3 +119,46 @@ for (const name of names) {
     });
   });
 }
+
+test("the renderer of VS Code draws in the editor's colors, and lets an output go", async () => {
+  const { outputFiles } = await build({
+    entryPoints: [`${ROOT}/editors/vscode/src/chart/notebook/renderer.ts`],
+    bundle: true,
+    format: "esm",
+    write: false,
+  });
+  const module = `data:text/javascript;base64,${Buffer.from(outputFiles[0]?.text ?? "").toString("base64")}`;
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<body class="vscode-dark"><div id="cell" style="width: 500px"></div>');
+    const got = await page.evaluate(
+      async ({ module, chart, other }) => {
+        const cell = document.getElementById("cell") as HTMLElement;
+        const renderer = (await import(module)).activate();
+        const drawn = async () => {
+          await new Promise((done) => setTimeout(done, 300));
+          const canvases = cell.querySelectorAll("canvas");
+          const color = canvases[0]?.getContext("2d")?.getImageData(1, 1, 1, 1).data[0];
+          return [canvases.length, canvases[0]?.clientWidth, color];
+        };
+        renderer.renderOutputItem({ id: "1", text: () => chart }, cell);
+        const first = await drawn();
+        renderer.renderOutputItem({ id: "1", text: () => chart }, cell);
+        document.body.className = "vscode-light";
+        const again = await drawn();
+        renderer.disposeOutputItem("1");
+        const gone = await drawn();
+        renderer.renderOutputItem({ id: "2", text: () => other }, cell);
+        return { first, again, gone, told: cell.textContent };
+      },
+      { module, chart: JSON.stringify(SCATTER), other: '{"type": "sketch"}' },
+    );
+    assert.deepEqual(got.first, [1, 500, 0x18]);
+    assert.deepEqual(got.again, [1, 500, 255]);
+    assert.equal(got.gone[0], 0);
+    assert.match(got.told ?? "", /cannot draw a chart of the type "sketch"\. Update the extension\.$/);
+  } finally {
+    await browser.close();
+  }
+});
