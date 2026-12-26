@@ -122,7 +122,8 @@ fn cell(session: &mut Session, code: &str, outputs: &mut Outputs) -> Result<(), 
         Command::Run(file) => session.run_file(file, outputs),
         other => Err(other.at_terminal_text("in a notebook")),
     };
-    outputs.stream("stderr", &done.map_err(refused)?);
+    // Front ends paint the standard error as a failure.
+    outputs.stream("stdout", &done.map_err(refused)?);
     Ok(())
 }
 

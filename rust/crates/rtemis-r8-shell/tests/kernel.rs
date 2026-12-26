@@ -306,7 +306,7 @@ fn a_command_runs_as_a_cell() {
     assert_eq!((&*stream, &*text), ("stdout", "a  integer, 1\n"));
     assert_eq!(kernel.stream(":log").1, "1  a = 1\n");
     assert!(kernel.stream("?filter").1.contains("filter("));
-    assert_eq!(kernel.stream(":save a.r8").0, "stderr");
+    assert_eq!(kernel.stream(":save a.r8").0, "stdout");
     let saved = std::fs::read_to_string(kernel.folder.join("a.r8")).expect("a file");
     assert!(saved.contains("a = 1"));
     for (code, told) in [
@@ -343,7 +343,7 @@ fn a_table_has_plots_after_the_command() {
     let on = "Tables print with a plot of each column.\n";
     assert_eq!(
         kernel.stream(":distributions on"),
-        ("stderr".into(), on.into())
+        ("stdout".into(), on.into())
     );
     assert!(html(&mut kernel).contains('█'));
     kernel.run(":distributions off");
