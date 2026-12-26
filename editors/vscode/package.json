@@ -50,6 +50,26 @@
         "entrypoint": "./notebook.js"
       }
     ],
+    "customEditors": [
+      {
+        "viewType": "r8.table",
+        "displayName": "r8 Table",
+        "selector": [
+          { "filenamePattern": "*.csv" },
+          { "filenamePattern": "*.tsv" }
+        ],
+        "priority": "option"
+      },
+      {
+        "viewType": "r8.binaryTable",
+        "displayName": "r8 Table",
+        "selector": [
+          { "filenamePattern": "*.parquet" },
+          { "filenamePattern": "*.r8d" }
+        ],
+        "priority": "default"
+      }
+    ],
     "languages": [
       {
         "id": "r8",

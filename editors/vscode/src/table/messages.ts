@@ -51,8 +51,9 @@ export type Page = {
   page: Column[];
 };
 
-/** A table to show, and a sentence on it, such as that its name has a new one. */
-export type Shown = { output: number; text: string; note: string };
+/** A table to show, and a sentence on it, such as that its name has a new one. That of a file
+ * has the statement `reads`, with which a script reads it. */
+export type Shown = { output: number; text: string; note: string; reads?: string };
 
 /** A column that the rows are sorted by. */
 export type Order = { name: string; descending: boolean };
@@ -60,8 +61,8 @@ export type Order = { name: string; descending: boolean };
 /** The rows that a tab shows of its table: those of `condition`, sorted by `by`. */
 export type Arrangement = { condition: string | null; by: Order[] };
 
-/** What the arrangement of the number `request` gave. */
-export type Arranged = {
+/** The arrangement of the number `request`, and what it gave. */
+export type Arranged = Arrangement & {
   request: number;
   /** The number of its rows, or `null` where r8 refused it, as `message` states. */
   rows: number | null;
@@ -76,10 +77,14 @@ export type ToPage =
   | { show: Shown }
   | { note: string }
   | { page: Page | null; id: number }
-  | { arranged: Arranged };
+  | { arranged: Arranged }
+  /** Why the tab has no table, and whether an editor of text shows the file. */
+  | { refused: string; isText: boolean };
 
 export type FromPage =
   | { ready: true }
   | { ask: Question; id: number }
-  | { arrange: Arrangement & { request: number } }
-  | { write: string };
+  /** A table that `is_new` takes what it can of the arrangement of the last one. */
+  | { arrange: Arrangement & { request: number; is_new: boolean } }
+  | { write: string }
+  | { openText: true };

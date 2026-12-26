@@ -11,6 +11,7 @@ const element = (id: string) => document.getElementById(id) as HTMLElement;
 const [title, note, grid] = [element("title"), element("note"), element("grid")];
 const [filter, write] = [element("filter") as HTMLInputElement, element("write") as HTMLButtonElement];
 const [count, message] = [element("count"), element("message")];
+const [why, openText] = [element("why"), element("open-text")];
 const [space, sight, sample] = [element("space"), element("sight"), element("sample")];
 
 /** The characters of a column at most, and before its cells are known, and those beside its
@@ -74,7 +75,16 @@ function measure(): void {
 function show(next: Shown): void {
   const isOther = next.text !== shown?.text;
   shown = next;
+  document.body.classList.remove("empty");
+  if (document.body.classList.contains("refused")) {
+    document.body.classList.remove("refused");
+    grid.focus();
+  }
   note.textContent = next.note;
+  if (next.reads !== undefined) {
+    write.textContent = "New Script";
+    write.title = "Opens a new script that reads this file, with this filter and this order. Nothing runs.";
+  }
   tiles = new Tiles();
   measured = new Set();
   counted = new Set();
@@ -87,12 +97,14 @@ function show(next: Shown): void {
     [rows, total, columns] = [0, 0, 0];
     chosen = { row: 0, column: 0 };
     [down.offset, across.offset] = [0, 0];
-    [filter.value, entered] = ["", null];
+    filter.value = "";
   } else if (!isNone(last)) {
     // The new table takes the arrangement of the last one before it is shown.
-    arrange(last);
+    arrange(last, true);
     return;
   }
+  // A condition that an earlier table turned off is no fault of this one.
+  entered = null;
   tell("", null);
   askFirst();
 }
@@ -112,10 +124,10 @@ function ask(part: { rows: [number, number]; columns: [number, number] }, counts
 }
 
 /** Asks r8 for the rows of `of`. Those shown stay until it answers. */
-function arrange(of: Arrangement): void {
+function arrange(of: Arrangement, is_new = false): void {
   request += 1;
   wanted = { of, request };
-  editor.postMessage({ arrange: { ...of, request } });
+  editor.postMessage({ arrange: { ...of, request, is_new } });
   const asked = request;
   setTimeout(() => {
     if (wanted?.request === asked) {
@@ -129,10 +141,9 @@ function takeRows(of: Arranged): void {
   if (of.request !== wanted?.request) {
     return;
   }
-  const { of: last } = wanted;
   wanted = undefined;
   if (of.rows === null) {
-    // A new table that refuses the arrangement of the last one is shown as it is.
+    // A new table that r8 cannot arrange is shown as it is.
     const isNew = tiles.isEmpty;
     tell(of.message, isNew ? null : statement);
     if (isNew) {
@@ -140,7 +151,9 @@ function takeRows(of: Arranged): void {
     }
     return;
   }
-  arranged = isNone(last) ? { of: last } : { of: last, request: of.request };
+  const { condition, by } = of;
+  const found = { condition, by };
+  arranged = isNone(found) ? { of: found } : { of: found, request: of.request };
   ({ rows, total } = { rows: of.rows, total: of.total });
   tiles.clear();
   waiting = undefined;
@@ -160,7 +173,7 @@ let statement: string | null = null;
 function tell(text: string, gives: string | null): void {
   message.textContent = text;
   statement = gives;
-  write.disabled = gives === null;
+  write.disabled = gives === null && shown?.reads === undefined;
   markField();
   tellCount();
 }
@@ -423,8 +436,9 @@ filter.addEventListener("keydown", (e) => {
 filter.addEventListener("input", markField);
 
 write.addEventListener("click", () => {
-  if (statement !== null) {
-    editor.postMessage({ write: statement });
+  const text = [shown?.reads, statement].filter((s) => s != null).join("\n\n");
+  if (text !== "") {
+    editor.postMessage({ write: text });
   }
 });
 
@@ -476,6 +490,8 @@ grid.addEventListener(
   { passive: false },
 );
 
+openText.addEventListener("click", () => editor.postMessage({ openText: true }));
+
 new ResizeObserver(draw).observe(grid);
 new ResizeObserver(() => {
   measure();
@@ -496,6 +512,10 @@ window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
     note.textContent = data.note;
   } else if ("arranged" in data) {
     takeRows(data.arranged);
+  } else if ("refused" in data) {
+    document.body.classList.add("refused");
+    why.textContent = data.refused;
+    openText.hidden = !data.isText;
   } else if (data.id === waiting?.id) {
     take(data.page);
   }

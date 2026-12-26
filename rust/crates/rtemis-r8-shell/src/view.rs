@@ -2,10 +2,12 @@
 //! of an editor.
 
 use rtemis_r8::ir::Logic;
+use rtemis_r8::name::clean::{Style, clean_name};
 use rtemis_r8::name::is_identifier;
 use rtemis_r8::table::owned::{OwnedColumn, Settings, Table};
 use rtemis_r8_lang::{Call, Statement, StatementKind, ValueKind, format, parse};
 
+use crate::call::FUNCTIONS;
 use crate::output::{Sink, message_text};
 use crate::session::{Failure, Run, SYNTAX, Session};
 use crate::value::Value;
@@ -146,6 +148,41 @@ impl Session {
         Ok(order)
     }
 
+    /// `(table, name, arrangement) -> (positions, message)`: the rows of `arrangement`, that of
+    /// an earlier table, in the new table `table`, as [`Session::arranged_rows()`] gives them.
+    /// `arrangement` loses the columns of its order that `table` lacks, and a condition that
+    /// the table refuses, each of which the message states.
+    pub fn arranged_rows_again(
+        &self,
+        table: &Table,
+        name: &str,
+        arrangement: &mut Arrangement,
+        sink: &mut dyn Sink,
+    ) -> Result<(Vec<u32>, String), String> {
+        let mut told = Vec::new();
+        arrangement.by.retain(|(column, _)| {
+            let is_held = table.names().iter().any(|n| n == column);
+            if !is_held {
+                told.push(format!(
+                    "The sort by `{column}` was turned off: the table has no column `{column}`.\n"
+                ));
+            }
+            is_held
+        });
+        let mut rows = self.arranged_rows(table, name, arrangement, sink);
+        if let Err(refused) = &rows
+            && !arrangement.condition.trim().is_empty()
+        {
+            told.push(format!(
+                "The filter was turned off: it does not fit the table.\n{}\n",
+                refused.trim_end()
+            ));
+            arrangement.condition.clear();
+            rows = self.arranged_rows(table, name, arrangement, sink);
+        }
+        Ok((rows?, told.concat()))
+    }
+
     /// The positions of the rows that `call`, a `filter()` or a `sort()` without its table,
     /// gives of `table`, which has the name `name` in the messages.
     fn positions(
@@ -169,6 +206,33 @@ impl Session {
         }
         Ok(run.positions.unwrap_or_default())
     }
+}
+
+/// `"data/labs.csv" -> ("labs", "labs = read_table(\"data/labs.csv\")")`: the name that a
+/// script gives the table of the file `path`, and the statement that reads it. The name is
+/// the file's, cleaned as a column's is; it takes `table_` before it where the file's name
+/// begins with a digit, is a function of r8, or is a reserved word of one of its hosts. A
+/// file's name without a word that a cleaning keeps gives `table`.
+pub fn reading(path: &str) -> (String, String) {
+    let file = std::path::Path::new(path);
+    let clean = |text: &str| clean_name(text, Style::Snake, true, 1);
+    let stem = file.file_stem().unwrap_or_default().to_string_lossy();
+    let (name, after_table) = (clean(&stem), clean(&["table", &*stem].join(" ")));
+    // A cleaned name takes `x` before a digit, and `_` after a reserved word.
+    let begins_with_digit = name
+        .strip_prefix('x')
+        .is_some_and(|rest| after_table.strip_prefix("table_") == Some(rest));
+    let is_taken = name.ends_with('_') || FUNCTIONS.contains(&&*name);
+    let name = match begins_with_digit || is_taken || after_table == "table" {
+        true => after_table,
+        false => name,
+    };
+    let is_r8d = file
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("r8d"));
+    let function = if is_r8d { "read" } else { "read_table" };
+    let statement = format!("{name} = {function}({})", SYNTAX.string(path));
+    (name, statement)
 }
 
 /// `(session, table, condition)`: refuses a text that is not one expression on one line,
@@ -313,6 +377,79 @@ mod tests {
         assert_eq!(arrangement(" ", &[]).statement("labs"), None);
         for text in ["labs  # all", "a = labs", "labs\nlabs", ""] {
             assert_eq!(both.statement(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_file_gives_its_table_a_name() {
+        for (path, statement) in [
+            ("labs.csv", "labs = read_table(\"labs.csv\")"),
+            (
+                "data/Lab Results.tsv",
+                "lab_results = read_table(\"data/Lab Results.tsv\")",
+            ),
+            ("study.r8d", "study = read(\"study.r8d\")"),
+            ("2024.csv", "table_2024 = read_table(\"2024.csv\")"),
+            (
+                "2024-visits.csv",
+                "table_2024_visits = read_table(\"2024-visits.csv\")",
+            ),
+            ("x2024.csv", "x2024 = read_table(\"x2024.csv\")"),
+            ("filter.csv", "table_filter = read_table(\"filter.csv\")"),
+            ("if.csv", "table_if = read_table(\"if.csv\")"),
+            ("数据.csv", "table = read_table(\"数据.csv\")"),
+            (".csv", "csv = read_table(\".csv\")"),
+        ] {
+            let (name, given) = reading(path);
+            assert_eq!(given, statement);
+            assert!(is_identifier(&name), "{name}");
+            assert_eq!(format(&given).expect("a statement").trim_end(), given);
+        }
+    }
+
+    /// A new table takes what it can of the arrangement of the last one.
+    #[test]
+    fn a_new_table_turns_off_what_it_refuses() {
+        let session = crate::tables::tests::session();
+        let Some(Value::Table(labs)) = session.get("labs") else {
+            panic!("a table")
+        };
+        let by =
+            |names: &[&str]| -> Vec<_> { names.iter().map(|n| (n.to_string(), true)).collect() };
+        for (condition, columns, kept, message) in [
+            ("crp > 5", &["crp"][..], ("crp > 5", &["crp"][..]), ""),
+            (
+                "crp > 5",
+                &["dose", "crp"],
+                ("crp > 5", &["crp"]),
+                "The sort by `dose` was",
+            ),
+            (
+                "dose > 5",
+                &["crp"],
+                ("", &["crp"]),
+                "The filter was turned off: it does",
+            ),
+            (
+                "dose > 5",
+                &["dose"],
+                ("", &[]),
+                "has no column `dose`.\nThe filter was",
+            ),
+        ] {
+            let mut arrangement = Arrangement {
+                condition: condition.to_string(),
+                by: by(columns),
+            };
+            let said = &mut Transcript::default();
+            let found = session.arranged_rows_again(labs, "labs", &mut arrangement, said);
+            let (rows, told) = found.expect("the rows");
+            assert_eq!(arrangement.condition, kept.0);
+            assert_eq!(arrangement.by, by(kept.1));
+            assert!(told.contains(message), "{told}");
+            assert_eq!(told.is_empty(), message.is_empty());
+            let own = session.arranged_rows(labs, "labs", &arrangement, &mut Transcript::default());
+            assert_eq!(own.as_ref(), Ok(&rows));
         }
     }
 

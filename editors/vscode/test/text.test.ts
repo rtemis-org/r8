@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import * as path from "node:path";
 import { test } from "node:test";
-import { cellsAmong, faultOfVersion, runnable, sent } from "../src/text.ts";
+import { cellsAmong, faultOfVersion, pathInScript, runnable, sent } from "../src/text.ts";
 
 test("statements are sent as one paste after the key that clears the line", () => {
   assert.equal(runnable("\n# one\r\na = [\n\t1]\n\n"), "# one\na = [\n\t1]");
@@ -32,4 +33,15 @@ test("a cell begins at its mark, and a section and the first statements are none
   const lines = ["a = 1", "# %%", "  # %% Read", "# Filter ----", "# %%x", "#%% Read", "# %% Filter ----"];
   assert.deepEqual(cellsAmong(lines), [1, 2, 6]);
   assert.deepEqual(cellsAmong([]), []);
+});
+
+test("a file has the path that a script in the folder writes", () => {
+  const { posix, win32 } = path;
+  assert.equal(pathInScript("/a/data/labs.csv", "/a", posix), "data/labs.csv");
+  assert.equal(pathInScript("/a/..labs.csv", "/a", posix), "..labs.csv");
+  assert.equal(pathInScript("/a/~/labs.csv", "/a", posix), "./~/labs.csv");
+  assert.equal(pathInScript("/b/labs.csv", "/a", posix), "/b/labs.csv");
+  assert.equal(pathInScript("/b/labs.csv", undefined, posix), "/b/labs.csv");
+  assert.equal(pathInScript("C:\\a\\data\\labs.csv", "c:\\a", win32), "data/labs.csv");
+  assert.equal(pathInScript("D:\\labs.csv", "C:\\a", win32), "D:/labs.csv");
 });

@@ -191,6 +191,100 @@ fn the_language_server_speaks_over_its_streams() {
     assert_eq!((text(&cut.stderr), cut.status.code()), ("", Some(1)));
 }
 
+/// The program that an editor starts for the tab of one file reads it, and again once it has
+/// changed, and ends with its input.
+#[test]
+fn a_tab_has_the_table_of_its_file() {
+    use lsp_server::{Message, Request};
+    use serde_json::{Value as Json, json};
+
+    let place = std::env::temp_dir().join(format!("r8-tab-of-file-{}", std::process::id()));
+    std::fs::create_dir_all(place.join("data")).expect("a directory");
+    let file = place.join("data/2024.csv");
+    std::fs::write(&file, "id,crp\na,4\nb,\nc,18\n").expect("a file");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_r8"))
+        .args(["table-server", "data/2024.csv"])
+        .current_dir(&place)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("the binary");
+    let mut keys = child.stdin.take().expect("a pipe");
+    let mut out = std::io::BufReader::new(child.stdout.take().expect("a pipe"));
+    // The answer to a question, and the notification after an arrangement.
+    let mut ask = |method: &str, params: Json| {
+        let asked = Request::new(1.into(), method.to_string(), params);
+        Message::Request(asked)
+            .write(&mut keys)
+            .expect("a question");
+        let mut told = Json::Null;
+        let mut answer = None;
+        while answer.is_none() || (method == "r8/arrange" && told.is_null()) {
+            match Message::read(&mut out).expect("a message") {
+                Some(Message::Notification(n)) => told = n.params,
+                Some(Message::Response(r)) => answer = r.response_result.ok(),
+                other => panic!("an answer, not {other:?}"),
+            }
+        }
+        if told.is_null() {
+            answer.expect("an answer")
+        } else {
+            told
+        }
+    };
+    let read = ask("r8/read", Json::Null);
+    let statement = "table_2024 = read_table(\"data/2024.csv\")";
+    assert_eq!(
+        read,
+        json!({"output": 1, "message": "", "statement": statement})
+    );
+    let page = |output: u64| json!({"output": output, "rows": [0, 9], "columns": [0, 9]});
+    let shown = ask("r8/page", page(1));
+    assert_eq!(shown["page"][1]["cells"], json!(["4", null, "18"]));
+    let by = json!([{"name": "crp", "descending": true}]);
+    let asked = json!({"output": 1, "request": 1, "condition": "crp > 1", "by": by});
+    let told = ask("r8/arrange", asked);
+    assert_eq!(told["rows"], 2);
+    let sorted = "table_2024 |>\n  filter(crp > 1) |>\n  sort(\"crp\", descending = \"crp\")";
+    assert_eq!(told["statement"], sorted);
+
+    // A file that is half written leaves the table of the last read.
+    std::fs::write(&file, "id,age\na,4,").expect("a file");
+    let refused = ask("r8/read", Json::Null);
+    assert_eq!(refused["output"], Json::Null);
+    let message = refused["message"].as_str().expect("a message");
+    assert!(
+        message.starts_with("`data/2024.csv` has 1 line"),
+        "{message}"
+    );
+    assert_eq!(ask("r8/page", page(1))["numbers"], json!([3, 1]));
+    std::fs::write(&file, "id,age\na,4\n").expect("a file");
+    assert_eq!(ask("r8/read", Json::Null)["output"], 2);
+    let asked = json!({
+        "output": 2, "request": 2, "condition": "crp > 1", "by": by, "is_new": true,
+    });
+    let told = ask("r8/arrange", asked);
+    assert_eq!(
+        json!([
+            told["rows"],
+            told["condition"],
+            told["by"],
+            told["statement"]
+        ]),
+        json!([1, null, [], null])
+    );
+    let message = told["message"].as_str().expect("a message");
+    assert!(
+        message.starts_with("The sort by `crp` was turned off"),
+        "{message}"
+    );
+    assert!(message.contains("\nThe filter was turned off"), "{message}");
+
+    drop(keys);
+    assert!(child.wait().expect("a status").success());
+    std::fs::remove_dir_all(&place).expect("the directory");
+}
+
 /// `r8 format` writes the files that change, and `--check` none.
 #[test]
 fn a_file_is_formatted_in_place() {

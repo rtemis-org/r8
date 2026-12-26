@@ -1,5 +1,7 @@
 // The text of statements as r8's prompt takes it from an editor.
 
+import * as path from "node:path";
+
 /** The key F20, which clears the line at r8's prompt and goes back from the system's
  * shell, and stops no statement that runs. */
 const CLEAR = "\x1b[57383u";
@@ -53,6 +55,16 @@ export function cellsAmong(lines: readonly string[]): number[] {
 /** `text` marked as one paste, between the key that clears the line and Enter. */
 export function sent(text: string): string {
   return `${CLEAR}\x1b[200~${text}\x1b[201~\r`;
+}
+
+/** The path of `file` as a script writes it, with `/` between its parts: from `folder` where
+ * the file is in it, or else the full one. `of` holds the rules of the system's paths. */
+export function pathInScript(file: string, folder: string | undefined, of: typeof path = path): string {
+  const way = folder === undefined ? file : of.relative(folder, file);
+  const isInside = way !== ".." && !way.startsWith(`..${of.sep}`) && !of.isAbsolute(way);
+  const found = (isInside ? way : file).split(of.sep).join("/");
+  // r8 reads `~/` as the user's home.
+  return found.startsWith("~") ? `./${found}` : found;
 }
 
 const NAME = /`[^`]+`|[\p{L}_][\p{L}\p{N}_.]*/gu;
