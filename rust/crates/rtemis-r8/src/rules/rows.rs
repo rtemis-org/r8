@@ -27,8 +27,8 @@ use super::compile::{
 };
 use super::diagnose::{Diagnosis, ValueRead, is_comparison, reads_any, shown_scalar};
 use super::eval::{
-    INTEGER_MAX, Scalar, extreme, floor_div, floored_mod, median, power_of, power_undefined,
-    quantile7, unwrap_option, variance,
+    INTEGER_MAX, Scalar, extreme, floor_div, floored_mod, median, one_or, power_of,
+    power_undefined, quantile7, unwrap_option, variance,
 };
 use super::eval_error::Undefined;
 use super::exact::{ExactSum, PairSum};
@@ -1126,9 +1126,13 @@ fn power_into(
         // A constant exponent other than 2, 3, and 4 takes the platform's
         // power without a test of its own.
         (Operand::One(_), false) => x.fill(y, out, |x, y| power.of(x, y)),
-        (Operand::One(_), true) => x.fill(y, out, |x, y| nan_of(power.of(x, y), x, y)),
         (_, false) => x.fill(y, out, |x, y| power_of(power, x, y)),
-        (_, true) => x.fill(y, out, |x, y| nan_of(power_of(power, x, y), x, y)),
+        (Operand::One(_), true) => {
+            x.fill(y, out, |x, y| nan_of(one_or(x, y, || power.of(x, y)), x, y))
+        }
+        (_, true) => x.fill(y, out, |x, y| {
+            nan_of(one_or(x, y, || power_of(power, x, y)), x, y)
+        }),
     }
     if let Some(failed) = failed.filter(|f| f.iter().any(|&f| f != 0)) {
         let marked = states.get_or_insert_with(|| vec![0; out.len()]);
