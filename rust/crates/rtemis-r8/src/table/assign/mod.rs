@@ -26,7 +26,7 @@ pub use set_call::{SetArgs, SetCall, SetColumn, SetFault, StatementArg, TypeArg,
 use std::borrow::Cow;
 use std::collections::HashSet;
 
-use crate::access::ColumnFacts;
+use crate::access::{ColumnFacts, is_sensitive};
 use crate::diagnostic::facts::UnknownColumn;
 use crate::diagnostic::relations::{Operation, OperationRefused};
 use crate::diagnostic::{Diagnostic, Object, Received};
@@ -705,7 +705,11 @@ fn described(
                             held,
                             computed,
                             g.numbers,
-                            declared(g.name).is_some_and(|c| c.sensitive),
+                            is_sensitive(
+                                declared(g.name).map(|c| &c.field),
+                                meta,
+                                held_at.unwrap_or(usize::MAX),
+                            ),
                         )
                     {
                         kind_problems.push(p);
@@ -790,9 +794,11 @@ fn part_of(
         .cloned()
         .collect();
     // A given column of a type is checked as a declared column of its type is.
-    for (g, ty) in given.iter().zip(stored_types) {
+    for ((g, ty), &k) in given.iter().zip(stored_types).zip(at) {
         if let Some(ty) = ty {
-            declared.push(column_def(g.name, ty)?);
+            let mut column = column_def(g.name, ty)?;
+            column.field.sensitive = g.sensitive || k < meta.len() && meta.is_sensitive(k);
+            declared.push(column);
         }
     }
     // The part's columns, each with its name: the given columns, and the

@@ -3706,7 +3706,7 @@ impl<'l> Validator<'l, '_> {
                             .filter(|a| a.plural() != kind.plural())
                             .map_or_else(
                                 || {
-                                    let hidden = self.sensitive > 0;
+                                    let hidden = self.sensitive > 0 || meta.is_sensitive(i);
                                     Part::Notation(Box::new(ft.clone().into_owned()), hidden)
                                 },
                                 |a| Part::Words(a.plural()),
@@ -3735,7 +3735,7 @@ impl<'l> Validator<'l, '_> {
                     }
                     let text = matches!(unwrap_option(&ft).0, FieldType::Character(_));
                     extra.push((i, k.clone(), text));
-                    cells.push((k.as_ref(), ft, false, false, *x));
+                    cells.push((k.as_ref(), ft, false, meta.is_sensitive(i), *x));
                 }
                 Ok(_) => self.error(
                     "column_type",

@@ -223,7 +223,7 @@ fn alone(
     set_rows(unsafe { draft.get() }, xlen(value) as u64);
     let name =
         rtemis_r8::name::Name::column(k).map_err(|e| extendr_api::Error::Other(e.to_string()))?;
-    let sensitive = h.declared(Some(at), k).is_some_and(|c| c.sensitive);
+    let sensitive = h.is_sensitive(at, k);
     let columns = [ColumnDef::new(FieldDef {
         sensitive,
         ..FieldDef::new(name, ty.clone())

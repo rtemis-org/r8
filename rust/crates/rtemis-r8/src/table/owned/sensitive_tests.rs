@@ -5,16 +5,19 @@ use std::sync::Arc;
 
 use super::test_support::{made, snapshot};
 use super::{Aggregate, Assignment, ColumnNames, ConvertOptions, Notes, OwnedColumn, OwnedView};
-use super::{Error, Settings, Table, Values};
+use super::{Error, FactorColumn, Settings, Table, Values};
 use crate::access::ColumnFacts;
 use crate::compiled::Snapshot;
+use crate::ir::build;
 use crate::ir::{ColumnDef, FieldDef, FieldType, Logic, TableDef};
 use crate::layout::LayoutOptions;
 use crate::memory::MemoryLimit;
 use crate::metadata::TableMetadata;
 use crate::name::{Name, QualifiedName};
-use crate::problem::R8Syntax;
+use crate::problem::{R8Syntax, RSyntax, Syntax};
 use crate::r8d::{Reader, write};
+use crate::report::{Texts, check_rules, check_table};
+use crate::rules::NoLookup;
 use crate::rules::fault::ExprPlace;
 use crate::rules::parse::parse;
 use crate::rules::session::NoSession;
@@ -22,6 +25,7 @@ use crate::table::join::{Join, Relationship};
 use crate::table::reshape::pivot::{MAX_COLUMNS, Pivot};
 use crate::table::reshape::unpivot::Unpivot;
 use crate::table::reshape::{Columns, RowOrder};
+use crate::validate::{Options, RuleCache, check_access};
 
 /// A column `name` of doubles, `sensitive` where `sensitive`.
 fn doubles(name: &str, sensitive: bool) -> ColumnDef {
@@ -352,4 +356,219 @@ fn a_column_declared_without_the_mark_takes_no_sensitive_cells() {
     let first = "`marker` is sensitive and cannot be renamed to `crp`, which `t::Open` does not declare as sensitive.";
     assert!(text.starts_with(first), "{text}");
     assert_sensitive(&of(x.rename(&["marker"], &["dose"], &s)), &["dose"]);
+}
+
+/// The type of the doubles of at most 10.
+fn at_most_ten() -> FieldType {
+    build::double(build::DoubleSpec {
+        max: Some(10.0),
+        ..Default::default()
+    })
+    .unwrap()
+}
+
+/// Checks that the refusal of `call` over a raven holds no cell of `crp` in either host's
+/// syntax, and that the refusal of the same call over a table without the mark holds one,
+/// so that the call is one that states a cell.
+fn assert_withheld(call: impl Fn(&Table) -> Result<(Table, Notes), Error>) {
+    let texts = |sensitive: bool| {
+        let e = call(&raven(&labs(sensitive))).unwrap_err();
+        [&R8Syntax as &dyn Syntax, &RSyntax].map(|s| e.diagnostic(s).render(s))
+    };
+    for text in texts(false) {
+        assert!(text.contains("700"), "{text}");
+    }
+    for text in texts(true) {
+        assert!(!text.contains("700"), "{text}");
+    }
+}
+
+/// A message withholds the cells of a sensitive column of a raven, as it does those of a
+/// column that a type declares sensitive.
+#[test]
+fn a_message_withholds_the_cells_of_a_raven() {
+    let s = Settings::default();
+    let low = at_most_ten();
+    let cells = OwnedColumn::Double(vec![7007.25, 1.0].into());
+    let plus = expr("crp + 0.5");
+    let most = expr("max(crp)");
+    // A cell that a stated type refuses: given, computed, and of a summary.
+    for values in [Values::Cells(&cells), Values::Expr(&plus)] {
+        assert_withheld(|x| {
+            let given = Assignment {
+                column: "crp",
+                values,
+                ty: Some(&low),
+            };
+            x.assign(&[given], &[], &s)
+        });
+    }
+    let entry = Aggregate {
+        name: "most",
+        expr: &most,
+        ty: Some(&low),
+    };
+    assert_withheld(|x| x.summarize(&[entry], &[], &s));
+}
+
+/// A rule of a raven withholds the cells that it reads, and so do a report and the
+/// refusal of a group of rows.
+#[test]
+fn a_rule_a_report_and_a_group_withhold_the_cells_of_a_raven() {
+    let s = Settings::default();
+    let below = |text| build::rule(expr(text), None, None, None).unwrap();
+    let (low, high) = (below("crp < 7008"), below("crp < 10000"));
+    // The table's own rule, which a write breaks.
+    let more = expr("crp + 10000");
+    assert_withheld(|x| {
+        let names = Arc::new(ColumnNames::from_iter(x.names().iter()));
+        let meta = TableMetadata::clone(x.metadata()).with_rules(vec![high.clone()]);
+        let x = Table::new(2, names, x.columns().to_vec(), Arc::new(meta)).unwrap();
+        x.assign(&[computed("crp", &more)], &[], &s)
+    });
+    for sensitive in [false, true] {
+        let x = raven(&labs(sensitive));
+        let view = OwnedView::new(&x);
+        let rules = std::slice::from_ref(&low);
+        let (_, alone) = check_rules(view, Some(&[]), rules, &NoLookup, 9).unwrap();
+        let columns = [doubles("crp", false)];
+        let unit = |_: &str| None;
+        let typed = check_table(view, Some(&[]), &unit, &columns, true, rules, &NoLookup, 9);
+        for lines in [alone, typed.unwrap().1] {
+            let texts = format!("{:?}", Texts::of(&lines, rules, &columns, &R8Syntax));
+            assert_eq!(texts.contains("7008.25"), !sensitive, "{texts}");
+        }
+    }
+    // A check of the whole table, whose cell its stored type refuses.
+    let docs = labs(false);
+    for sensitive in [false, true] {
+        let facts = ColumnFacts {
+            sensitive,
+            ..Default::default()
+        };
+        let mut meta = TableMetadata::builder(1);
+        meta.push(Some(at_most_ten()), facts);
+        let names = Arc::new(ColumnNames::from_iter(["crp"]));
+        let columns = vec![OwnedColumn::Double(vec![7007.25].into())];
+        let x = made(
+            "R8::Raven",
+            &docs,
+            1,
+            names,
+            columns,
+            Arc::new(meta.finish()),
+        )
+        .unwrap();
+        let (view, cache) = (OwnedView::new(&x), &mut RuleCache::new());
+        let found = check_access(view, x.type_name(), &docs, cache, Options::default());
+        assert_eq!(found.errors.len(), 1);
+        let text = format!("{:?}", found.errors);
+        assert_eq!(text.contains("7007.25"), !sensitive, "{text}");
+    }
+    // Two rows of one key and one name in a pivot.
+    let same = expr("7007.25 + 0 * crp");
+    assert_withheld(|x| {
+        let arm = expr(r#""a""#);
+        let x = of(x.assign(&[computed("crp", &same), computed("arm", &arm)], &[], &s));
+        let call = Pivot {
+            names_from: "arm",
+            values_from: Some(&["dose"]),
+            aggregates: None,
+            by: Some(&["crp"]),
+            separator: "_",
+            max_columns: MAX_COLUMNS,
+            memory_limit: MemoryLimit::Available,
+            threads: 1,
+        };
+        x.pivot(&call, None, &s)
+    });
+}
+
+/// A raven of the integers `id`, 1 and 2, and the factor `arm`, `sensitive` where
+/// `sensitive`.
+fn arms(levels: [&str; 2], sensitive: bool) -> Table {
+    let levels: Box<[Box<str>]> = levels.map(Box::from).into();
+    let ty = build::factor_of(levels.clone(), false, false).unwrap();
+    let levels = levels.to_vec().into();
+    let arm = FactorColumn::new(vec![1, 2].into(), levels, false).unwrap();
+    let columns = vec![
+        OwnedColumn::Integer(vec![1, 2].into()),
+        OwnedColumn::Factor(arm),
+    ];
+    let mut meta = TableMetadata::builder(2);
+    meta.push(None, ColumnFacts::default());
+    let facts = ColumnFacts {
+        sensitive,
+        ..Default::default()
+    };
+    meta.push(Some(ty), facts);
+    let names = Arc::new(ColumnNames::from_iter(["id", "arm"]));
+    Table::new(2, names, columns, Arc::new(meta.finish())).unwrap()
+}
+
+/// The levels of a sensitive factor of a raven are withheld where two tables differ in
+/// them, in whichever of the two the column is sensitive.
+#[test]
+fn a_bind_and_a_join_withhold_the_levels_of_a_raven() {
+    for (first, second) in [(false, false), (true, false), (false, true)] {
+        let tables = [arms(["zq1", "zq2"], first), arms(["zq1", "zq3"], second)];
+        let e = Table::bind(&[&tables[0], &tables[1]], &Settings::default()).unwrap_err();
+        for s in [&R8Syntax as &dyn Syntax, &RSyntax] {
+            let text = e.diagnostic(s).render(s);
+            assert_eq!(text.contains("zq"), !(first || second), "{text}");
+        }
+    }
+    // A join whose rows may lack a value states the type before and after.
+    for sensitive in [false, true] {
+        let x = arms(["zq1", "zq2"], sensitive);
+        let left = of(x.select(&["id"], &Settings::default()));
+        let more = expr("id + 1");
+        let left = of(left.assign(&[computed("id", &more)], &[], &Settings::default()));
+        let call = Join::default().by(&["id"]);
+        let (_, notes) = left.join(&x, &call, &Settings::default()).unwrap();
+        let texts = notes.diagnostics(&RSyntax);
+        let text: String = texts.iter().map(|d| d.render(&RSyntax)).collect();
+        assert_eq!(text.contains("zq"), !sensitive, "{text}");
+        assert!(text.contains("arm"), "{text}");
+    }
+}
+
+/// The levels of a sensitive factor of a raven are withheld where a conversion states the
+/// type that it replaces, and where a pivot refuses its fill.
+#[test]
+fn a_conversion_and_a_pivot_withhold_the_levels_of_a_raven() {
+    let s = Settings::default();
+    let levels = ["zq1", "zq2"].map(Box::from).into();
+    let ty = build::factor_of(levels, false, true).unwrap();
+    let id = FieldDef::new(
+        Name::new("id").unwrap(),
+        FieldType::Integer(Default::default()),
+    );
+    let arm = FieldDef::new(Name::new("arm").unwrap(), ty);
+    let columns = vec![ColumnDef::new(id), ColumnDef::new(arm)];
+    let docs = snapshot([TableDef::new(Name::new("Arms").unwrap(), columns)]);
+    let to = docs.table_type(&QualifiedName::parse("t::Arms").unwrap());
+    let to = to.unwrap();
+    let fill = OwnedColumn::Double(vec![1.5].into());
+    for sensitive in [false, true] {
+        let x = arms(["zq1", "zq2"], sensitive);
+        let (_, notes) = x.convert(&to, &ConvertOptions::default(), &s).unwrap();
+        let wide = of(x.assign(&[computed("name", &expr(r#""a""#))], &[], &s));
+        let call = Pivot {
+            names_from: "name",
+            values_from: Some(&["arm"]),
+            aggregates: None,
+            by: Some(&["id"]),
+            separator: "_",
+            max_columns: MAX_COLUMNS,
+            memory_limit: MemoryLimit::Available,
+            threads: 1,
+        };
+        let e = wide.pivot(&call, Some(&fill), &s).unwrap_err();
+        let texts = notes.diagnostics(&RSyntax);
+        let stated: String = texts.iter().map(|d| d.render(&RSyntax)).collect();
+        for text in [stated, e.diagnostic(&RSyntax).render(&RSyntax)] {
+            assert_eq!(text.contains("zq"), !sensitive, "{text}");
+        }
+    }
 }

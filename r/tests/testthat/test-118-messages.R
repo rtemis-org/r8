@@ -707,6 +707,13 @@ test_that("a raven keeps a sensitive column through its operations, and in a fil
   expect_no_match(shown(n), "<sensitive>", fixed = TRUE)
   # The mark changes neither equality nor the hash.
   expect_identical(r8hash(x), r8hash(plain))
+  # A refusal withholds the cell.
+  low <- function(x) {
+    given <- list(crp = calc(crp + 0.5, type = type_double(max = 10)))
+    conditionMessage(expect_error(r8set(x, given), class = "r8_value_error"))
+  }
+  expect_match(low(plain), "7007.75", fixed = TRUE)
+  expect_no_match(low(x), "700[78]")
 })
 
 test_that("a column computed from a sensitive column is refused where the type states no mark", {

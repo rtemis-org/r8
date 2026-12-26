@@ -1264,6 +1264,7 @@ fn check<'a, A: Access<'a>>(
     // column where it is no closed factor, whose names are the codes.
     let x_rows = cols.rows;
     let x_meta = &cols.meta;
+    let has_sensitive = x_meta.has_sensitive() || x_def.columns.iter().any(|c| c.field.sensitive);
     let input = Input::new(x_def, x_meta, names.as_deref().unwrap_or_default());
     let n_x = x_rows as u64;
     let by_kinds: Vec<Option<ColumnKind>> = (by_at.iter().zip(&by))
@@ -1517,7 +1518,7 @@ fn check<'a, A: Access<'a>>(
                     ty: Box::new(t),
                     why: e.message.clone(),
                     found: e.found.clone(),
-                    sensitive: x_def.columns.iter().any(|c| c.field.sensitive),
+                    sensitive: has_sensitive,
                 }
                 .into());
             }
@@ -1620,7 +1621,7 @@ fn check<'a, A: Access<'a>>(
             changes,
             aggregates: matches!(values, Values::Aggregates(_)),
             names_sensitive: cols.keys[0].sensitive,
-            sensitive: x_def.columns.iter().any(|c| c.field.sensitive),
+            sensitive: has_sensitive,
         },
         by_default,
         memory,

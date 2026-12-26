@@ -946,6 +946,12 @@ impl Held {
         )
     }
 
+    /// Whether the column `name` at `i` of the table is sensitive.
+    fn is_sensitive(&self, i: usize, name: &str) -> bool {
+        let declared = self.declared(Some(i), name).map(|c| &c.field);
+        rtemis_r8::access::is_sensitive(declared, &self.meta, i)
+    }
+
     /// The first position of each of `names`, found in one pass of the names
     /// ([`crate::rview::names_found()`]), or each by [`Held::position`] where
     /// R holds the names as ALTREP.
@@ -3399,8 +3405,8 @@ fn r8_table_schema(x: Robj) -> Result<Robj> {
     Ok(out)
 }
 
-/// The positions, from 1, of the columns of the table value `x` that its type
-/// marks `sensitive`.
+/// The positions, from 1, of the sensitive columns of the table value `x`, as its type
+/// or, for a column that the type does not declare, its metadata marks them.
 ///
 /// @param x An R8 table.
 /// @return Integer.
@@ -3409,11 +3415,9 @@ fn r8_table_schema(x: Robj) -> Result<Robj> {
 #[extendr]
 fn r8_table_sensitive(x: Robj) -> Result<Vec<i32>> {
     let h = Held::of(unsafe { x.get() }).map_err(fail)?;
-    let marked = h.def().columns.iter().filter(|c| c.field.sensitive);
-    let marked: HashSet<&str> = marked.map(|c| c.field.name.as_str()).collect();
-    let names = h.names.iter().zip(1..);
-    Ok(names
-        .filter_map(|(n, i)| marked.contains(&**n).then_some(i))
+    Ok((0..h.names.len())
+        .filter(|&i| h.is_sensitive(i, &h.names[i]))
+        .map(|i| i as i32 + 1)
         .collect())
 }
 
