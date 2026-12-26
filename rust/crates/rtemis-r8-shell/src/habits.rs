@@ -4,7 +4,6 @@
 
 use rtemis_r8::chart::ChartKind;
 use rtemis_r8::ir::{Operator, ParamDef};
-use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::fault::{code, phrase_of};
 use rtemis_r8::rules::{Part, Phrase};
 use rtemis_r8_lang::{Call, SourceSpan, Value as Written, ValueKind};
@@ -200,8 +199,7 @@ impl Session {
         piped: bool,
         text: &str,
     ) -> Option<String> {
-        let q = QualifiedName::parse(&format!("R8::{function}")).ok()?;
-        let (params, ..) = self.declared(&q)?;
+        let (params, ..) = self.declaration(function)?;
         let mut arguments = c.arguments().iter().peekable();
         let mut out = Vec::new();
         if !piped && let Some(table) = arguments.next_if(|a| a.name().is_none()) {

@@ -4,7 +4,6 @@
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::call::{CallExpr, source};
 use rtemis_r8::ir::{Logic, ParamDef};
-use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::{ExprPlace, from_parsed};
 use rtemis_r8_lang::{Call, StatementKind, Value as Written, ValueKind, parse};
 use rtemis_r8_parser::ParsedExprKind;
@@ -160,8 +159,7 @@ impl Session {
         if !FUNCTIONS.contains(&function) {
             return None;
         }
-        let q = QualifiedName::parse(&format!("R8::{function}")).ok()?;
-        let (params, positional, _) = self.declared(&q)?;
+        let (params, positional, _) = self.declaration(function)?;
         let mut by_position = params[..positional.unwrap_or(params.len())].iter();
         let first = first_position(params, piped);
         by_position.by_ref().take(first).for_each(drop);

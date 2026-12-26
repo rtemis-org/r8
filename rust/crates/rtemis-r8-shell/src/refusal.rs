@@ -900,6 +900,25 @@ pub(crate) fn list(names: &[&str]) -> CallExpr {
 
 const UNSUPPORTED: &str = "statement_unsupported";
 
+/// The name `name`, a column of `table` and no saved value, in a calculation outside a
+/// table, with the call that computes a column.
+pub(crate) fn column_without_table(name: &str, at: SourceSpan, table: &str, call: &str) -> Refusal {
+    let refusal = must(
+        "session_value_unknown",
+        at,
+        Part::Name(name.to_string()),
+        "must be",
+        "a saved value here",
+    );
+    let table = Part::Name(table.to_string());
+    let refusal = found_as(refusal, phrase([Part::Words("a column of "), table]));
+    let instead = Part::Words(" to calculate with the column");
+    hinted(
+        refusal,
+        phrase([Part::Words("write "), code(call), instead]),
+    )
+}
+
 /// The value `name` of the session with the mark `@`, where no call reads columns by their
 /// names; `meant` is the expression without the marks.
 pub(crate) fn needless_mark(name: &str, at: SourceSpan, meant: &str) -> Refusal {

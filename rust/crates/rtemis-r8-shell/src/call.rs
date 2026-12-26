@@ -16,7 +16,7 @@ use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
 use rtemis_r8::ir::build::integer;
 use rtemis_r8::ir::{Double, FieldType, Literal, LiteralRef, Logic, Operator, Param, ParamDef};
 use rtemis_r8::name::{
-    QualifiedName, is_identifier, is_one_edit, nearest, nearest_column, sharing_word,
+    Name, QualifiedName, is_identifier, is_one_edit, nearest, nearest_column, sharing_word,
 };
 use rtemis_r8::name_index::Found;
 use rtemis_r8::registry::Registry;
@@ -471,10 +471,8 @@ impl Session {
         if c.name().name() == REMOVE {
             return Err(self.misused(c, input, c.name().span(), run));
         }
-        let params = match QualifiedName::parse(&format!("R8::{}", c.name().name())) {
-            Ok(q) => self.declared(&q).map_or(&[][..], |(params, ..)| params),
-            Err(_) => &[],
-        };
+        let params = self.declaration(c.name().name());
+        let params = params.map(|(p, ..)| p).unwrap_or_default();
         let text = run.text;
         let words = |d: &mut Diagnostic| {
             self.keep_runnable(d, &|name| written(c, input, params, name, text));
@@ -490,6 +488,16 @@ impl Session {
             run.sink.message(&note, run.at);
         }
         Ok(value)
+    }
+
+    /// The parameters of the shell's function `function`, as [`Session::declared()`] gives
+    /// them.
+    pub(crate) fn declaration(
+        &self,
+        function: &str,
+    ) -> Option<(&[ParamDef], Option<usize>, Option<&str>)> {
+        let namespace = Name::new("R8").ok()?;
+        self.declared(&QualifiedName::new(namespace, Name::new(function).ok()?))
     }
 
     /// The parameters of r8's function `q`, or of the one method of the generic
@@ -730,14 +738,14 @@ impl Session {
     /// column of and that the session holds a constant under, or under a near name,
     /// `filter(crp > @cutoff)`; and the first of these names.
     fn marked(&self, c: &Call, x: &Table, a: &Arguments, text: &str) -> Option<(String, String)> {
-        let q = QualifiedName::parse(&format!("R8::{}", c.name().name())).ok()?;
         let reads_columns = |p: &&ParamDef| {
             matches!(
                 Takes::of(p),
                 Takes::Condition | Takes::Entries | Takes::Column { .. }
             )
         };
-        let params = self.declared(&q)?.0.iter().filter(reads_columns);
+        let (params, ..) = self.declaration(c.name().name())?;
+        let params = params.iter().filter(reads_columns);
         let places: Vec<_> = params.filter_map(|p| a.place(p.name())).collect();
         let is_read = |at: SourceSpan| {
             let holds = |p: &SourceSpan| p.start <= at.start && at.end <= p.end;
@@ -2245,8 +2253,7 @@ mod tests {
         assert!(FUNCTIONS.is_sorted());
         let session = session();
         for f in FUNCTIONS {
-            let q = QualifiedName::parse(&format!("R8::{f}")).expect("a name");
-            let (params, ..) = session.declared(&q).expect(f);
+            let (params, ..) = session.declaration(f).expect(f);
             for p in params {
                 let required = matches!(p, ParamDef::Name(_))
                     || matches!(p, ParamDef::Full(p) if p.default.is_none()

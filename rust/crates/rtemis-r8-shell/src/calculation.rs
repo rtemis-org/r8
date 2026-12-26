@@ -16,6 +16,7 @@ use rtemis_r8::table::owned::{Assignment, OwnedColumn, Settings, TableError, Val
 use rtemis_r8_lang::{ParsedExpr, SourceSpan, corrected};
 use rtemis_r8_parser::ParsedExprKind;
 
+use crate::complete::bare;
 use crate::refusal::{self as refuse, Refusal};
 use crate::session::{Run, Session};
 use crate::tables::refused;
@@ -62,7 +63,10 @@ pub(crate) fn calculate(
     let mut names = Vec::new();
     bare_names(e, &mut names);
     if let Some((name, at)) = names.iter().find(|(n, _)| session.get(n).is_none()) {
-        return Err(refuse::unknown_name(name, *at, false, session));
+        return Err(match session.over_columns(e, run.at, text) {
+            Some(meant) => refuse::column_without_table(name, *at, meant.table, &meant.call),
+            None => refuse::unknown_name(name, *at, false, session),
+        });
     }
     let is_unknown = |(n, _): &(String, SourceSpan)| matches!(session.get(n), Some(Value::Unknown));
     if names.iter().any(is_unknown) {
@@ -110,6 +114,53 @@ pub(crate) fn calculate(
             let nan = matches!(column, OwnedColumn::Double(x) if x[0].is_nan());
             Err(refuse::not_finite(written, nan, e.span()))
         }
+    }
+}
+
+/// A calculation outside a table as the call that computes a column with it.
+pub(crate) struct OverColumns<'a> {
+    pub table: &'a str,
+    /// The first name that is a column of the table.
+    pub column: String,
+    pub call: String,
+}
+
+impl Session {
+    /// `(calculation, place, text) -> call`: the call that computes `e`, whose statement at
+    /// `at` binds a name to it, over the last table that has a column of its names; `None`
+    /// where the statement binds no name, and where a name is neither a column nor a value.
+    pub(crate) fn over_columns(
+        &self,
+        e: &ParsedExpr,
+        at: SourceSpan,
+        text: &str,
+    ) -> Option<OverColumns<'_>> {
+        let bound = text.get(at.start as usize..e.span().start as usize)?;
+        let bound = bound.trim_end().strip_suffix('=')?.trim();
+        let mut names = Vec::new();
+        bare_names(e, &mut names);
+        let held: Vec<_> = self.bindings().collect();
+        held.into_iter().rev().find_map(|(table, value)| {
+            let Value::Table(x) = value else { return None };
+            let is_column = |n: &str| x.names().iter().any(|c| c == n);
+            let column = names.iter().find(|(n, _)| is_column(n))?.0.clone();
+            let mark = |(n, at): &(String, SourceSpan)| match is_column(n) {
+                true => Some((bare(n), *at)),
+                false => self.get(n).map(|_| (format!("@{}", bare(n)), *at)),
+            };
+            let names = names.iter().map(mark).collect::<Option<Vec<_>>>()?;
+            let function = if reads_many(e).is_some() {
+                "summarize"
+            } else {
+                "set"
+            };
+            let written = with_names(e.span(), &names, text);
+            Some(OverColumns {
+                table,
+                column,
+                call: format!("{} |> {function}({{{bound}: {written}}})", bare(table)),
+            })
+        })
     }
 }
 
