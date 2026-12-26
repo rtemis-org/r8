@@ -955,6 +955,39 @@ impl Operand<'_> {
         }
     }
 
+    /// `f` of each pair of cells, written into `out` as it is.
+    #[inline]
+    fn fill(self, other: Operand<'_>, out: &mut [f64], f: impl Fn(f64, f64) -> f64) {
+        match (self, other) {
+            (Operand::Many(a), Operand::Many(b)) => {
+                for ((o, &a), &b) in out.iter_mut().zip(a).zip(b) {
+                    *o = f(a, b);
+                }
+            }
+            (Operand::Many(a), Operand::One(b)) => {
+                for (o, &a) in out.iter_mut().zip(a) {
+                    *o = f(a, b);
+                }
+            }
+            (Operand::One(a), Operand::Many(b)) => {
+                for (o, &b) in out.iter_mut().zip(b) {
+                    *o = f(a, b);
+                }
+            }
+            (Operand::One(a), Operand::One(b)) => out.fill(f(a, b)),
+        }
+    }
+
+    /// Whether `f` holds for a cell. It reads each one, so that the loop
+    /// vectorizes.
+    #[inline]
+    fn any(self, f: impl Fn(f64) -> bool) -> bool {
+        match self {
+            Operand::Many(x) => x.iter().fold(false, |any, &x| any | f(x)),
+            Operand::One(x) => f(x),
+        }
+    }
+
     fn each<T>(self, n: usize, f: impl Fn(f64) -> T) -> Vec<T> {
         self.with(Operand::One(0.0), n, |a, _| f(a))
     }
@@ -1053,6 +1086,62 @@ impl Operand<'_> {
             self.write_with(exponent, out, |x, _| fourth_power(x))
         }
     }
+}
+
+/// `x^y` of each pair of cells, written into `out` as [`Operand::write_with`]
+/// writes it, and `states`, those of the operands, with the errors of the power
+/// ([`power_undefined`]).
+///
+/// The loop that calls the platform's power does nothing else where no operand
+/// has a `NaN`, a missing cell included: a value that it keeps for each cell
+/// across the call costs a tenth of its time.
+fn power_into(
+    x: Operand<'_>,
+    y: Operand<'_>,
+    mut states: States,
+    out: &mut [f64],
+) -> (States, calc::NonFinite) {
+    match y {
+        // A square is one product, without an error.
+        Operand::One(2.0) => return (states, x.write_with(y, out, |x, _| x * x)),
+        Operand::One(k @ (3.0 | 4.0)) => return (states, x.write_products(k, out)),
+        _ => {}
+    }
+    let power = crate::math::power();
+    // An error needs a negative base and a fraction, or 0 and a negative
+    // exponent; each comparison lets a `NaN` pass.
+    let may_fail = match y {
+        Operand::One(k) if k >= 0.0 => k.fract() != 0.0 && x.any(|x| x < 0.0),
+        _ => x.any(|x| x <= 0.0),
+    };
+    let failed = may_fail.then(|| {
+        x.with(y, out.len(), |x, y| match power_undefined(x, y) {
+            Some(Undefined::DivisionByZero) => ZERO_STATE,
+            Some(_) => POWER_STATE,
+            None => 0,
+        })
+    });
+    let has_nan = x.any(f64::is_nan) || y.any(f64::is_nan);
+    match (y, has_nan) {
+        // A constant exponent other than 2, 3, and 4 takes the platform's
+        // power without a test of its own.
+        (Operand::One(_), false) => x.fill(y, out, |x, y| power.of(x, y)),
+        (Operand::One(_), true) => x.fill(y, out, |x, y| nan_of(power.of(x, y), x, y)),
+        (_, false) => x.fill(y, out, |x, y| power_of(power, x, y)),
+        (_, true) => x.fill(y, out, |x, y| nan_of(power_of(power, x, y), x, y)),
+    }
+    if let Some(failed) = failed.filter(|f| f.iter().any(|&f| f != 0)) {
+        let marked = states.get_or_insert_with(|| vec![0; out.len()]);
+        for ((o, s), &f) in out.iter_mut().zip(marked).zip(&failed) {
+            if f != 0 {
+                *o = f64::NAN;
+                if *s <= MISSING {
+                    *s = f;
+                }
+            }
+        }
+    }
+    (states, super::kernel::found(out))
 }
 
 /// What [`Eval::numbers_into`] gives: numbers written into the caller's
@@ -2711,10 +2800,9 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
     }
 
     /// The numbers of `e` over the rows `lo..hi`, as [`Eval::block`] gives
-    /// them: an addition, a subtraction, a product, or a quotient of two
-    /// operands of numbers, and a third or a fourth power, is computed into
-    /// `out`, without a block of its own, and gives its states; any other
-    /// expression gives its block.
+    /// them: an addition, a subtraction, a product, a quotient, or a power of
+    /// two operands of numbers is computed into `out`, without a block of its
+    /// own, and gives its states; any other expression gives its block.
     pub(super) fn numbers_into<'e>(
         &'e self,
         e: &'e Expr,
@@ -2723,24 +2811,22 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         out: &mut [f64],
     ) -> Result<Placed<'e, 'a>, RowsNotEvaluated> {
         let n = hi - lo;
-        if let Expr::Op(Op::Pow, args) = e
-            && let [x, Expr::Lit(Scalar::Num(k @ (3.0 | 4.0)))] = &args[..]
-        {
-            let a = self.block(x, lo, hi)?;
-            let (x, states) = a.numbers(n)?;
-            let found = x.write_products(*k, out);
-            return Ok(Placed::Written(states, found));
-        }
         let (op, [x, y]) = match e {
-            Expr::Op(op @ (Op::Add | Op::Sub | Op::Mul | Op::Div), args) => match &args[..] {
-                [x, y] => (*op, [x, y]),
-                _ => return self.block(e, lo, hi).map(Placed::Block),
-            },
+            Expr::Op(op @ (Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow), args) => {
+                match &args[..] {
+                    [x, y] => (*op, [x, y]),
+                    _ => return self.block(e, lo, hi).map(Placed::Block),
+                }
+            }
             _ => return self.block(e, lo, hi).map(Placed::Block),
         };
         let (a, b) = (self.block(x, lo, hi)?, self.block(y, lo, hi)?);
         let ((x, s), (y, t)) = (a.numbers(n)?, b.numbers(n)?);
         let mut states = merge(s, t);
+        if op == Op::Pow {
+            let (states, found) = power_into(x, y, states, out);
+            return Ok(Placed::Written(states, found));
+        }
         if op == Op::Div {
             // A zero divisor is rare: its cells are marked once one is found.
             let any = match y {
@@ -3242,37 +3328,18 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             Op::Pow => {
                 let (a, b) = (one(0)?, one(1)?);
                 let ((x, s), (y, t)) = (a.numbers(n)?, b.numbers(n)?);
-                let mut states = merge(s, t);
-                // A square is one product, without an error.
+                let states = merge(s, t);
+                // A square is one product, without an error, collected in one
+                // pass: filling the block with zeros first, and looking for
+                // infinities, would take longer than the products.
                 if let Operand::One(2.0) = y {
                     return Ok(Block::Number(
                         Numbers::Own(x.numbers_each(n, |v| v * v)),
                         states,
                     ));
                 }
-                if let Operand::One(k @ (3.0 | 4.0)) = y {
-                    let mut out = vec![0.0; n];
-                    x.write_products(k, &mut out);
-                    return Ok(Block::Number(Numbers::Own(out), states));
-                }
-                let power = crate::math::power();
-                let out = x.numbers_with(y, n, |x, y| match power_undefined(x, y) {
-                    Some(_) => f64::NAN,
-                    None => power_of(power, x, y),
-                });
-                let failed = x.with(y, n, |x, y| match power_undefined(x, y) {
-                    Some(Undefined::DivisionByZero) => ZERO_STATE,
-                    Some(_) => POWER_STATE,
-                    None => 0,
-                });
-                if failed.iter().any(|&f| f != 0) {
-                    let s = states.get_or_insert_with(|| vec![0; n]);
-                    for (s, f) in s.iter_mut().zip(&failed) {
-                        if *f != 0 && *s <= MISSING {
-                            *s = *f;
-                        }
-                    }
-                }
+                let mut out = vec![0.0; n];
+                let (states, _) = power_into(x, y, states, &mut out);
                 Ok(Block::Number(Numbers::Own(out), states))
             }
             Op::Add

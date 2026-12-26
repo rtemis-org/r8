@@ -173,6 +173,75 @@ fn columns_written_in_place_equal_the_columns_the_core_holds() {
     same(&summaries, &[], true);
 }
 
+/// A power of a column that may have missing cells is that of each cell
+/// alone, in place and in the core's columns: a constant exponent, exponents in
+/// a column, those that take products among them, powers that are infinite, and
+/// negative bases under whole exponents.
+#[test]
+fn a_power_beside_missing_cells_is_that_of_its_cells() {
+    let (w, h) = (json!({"val": ["w"]}), json!({"val": ["h"]}));
+    let minus = json!({"-": [w]});
+    let zero = json!({"-": [w, 40]});
+    let input = input();
+    type Of = fn(f64, Option<f64>) -> Option<f64>;
+    let cases: [(Value, Of); 8] = [
+        (json!({"^": [h, 24]}), |_, h| h.map(|h| h.powf(24.0))),
+        (json!({"^": [h, 1.7]}), |_, h| h.map(|h| h.powf(1.7))),
+        (json!({"^": [h, w]}), |w, h| h.map(|h| h.powf(w))),
+        (json!({"^": [w, h]}), |w, h| h.map(|h| w.powf(h))),
+        (json!({"^": [minus, 5]}), |w, _| Some((-w).powf(5.0))),
+        (json!({"^": [minus, -1]}), |w, _| Some((-w).powf(-1.0))),
+        (json!({"^": [w, 190]}), |w, _| Some(w.powf(190.0))),
+        // Bases of 0, 1, and more under exponents in a column, without an error.
+        // 1 to any power is 1, a missing one too, as in R.
+        (json!({"^": [zero, h]}), |w, h| match w - 40.0 {
+            1.0 => Some(1.0),
+            x => h.map(|h| x.powf(h)),
+        }),
+    ];
+    for (e, of) in cases {
+        let expected: Vec<u64> = (0..ROWS)
+            .map(|i| {
+                of(input["w"][i].as_f64().unwrap(), input["h"][i].as_f64())
+                    .map_or(rtemis_r8::abi::NA_DOUBLE_BITS, f64::to_bits)
+            })
+            .collect();
+        for into in [false, true] {
+            let got = run(std::slice::from_ref(&e), &[], false, into).unwrap();
+            assert!(got == [expected.clone()], "{e}");
+        }
+    }
+    // Exponents 0 to 4 and 1.7, in one column. Any cell to the power 0 is 1, a
+    // missing one too, as in R.
+    let exponent = json!({"if": [{">": [w, 100]}, 1.7, {"floor_mod": [w, 5]}]});
+    let mixed = json!({"^": [h, exponent]});
+    let expected: Vec<u64> = (0..ROWS)
+        .map(|i| {
+            let w = input["w"][i].as_f64().unwrap();
+            let Some(h) = input["h"][i].as_f64() else {
+                let is_one = w <= 100.0 && w % 5.0 == 0.0;
+                return if is_one {
+                    1f64.to_bits()
+                } else {
+                    rtemis_r8::abi::NA_DOUBLE_BITS
+                };
+            };
+            let power = match w % 5.0 {
+                _ if w > 100.0 => h.powf(1.7),
+                2.0 => h * h,
+                3.0 => rtemis_r8::math::cube(h),
+                4.0 => rtemis_r8::math::fourth_power(h),
+                k => h.powf(k),
+            };
+            power.to_bits()
+        })
+        .collect();
+    for into in [false, true] {
+        let got = run(std::slice::from_ref(&mixed), &[], false, into).unwrap();
+        assert!(got == [expected.clone()], "mixed");
+    }
+}
+
 /// A missing cell leaves the third and the fourth power of the other cells of
 /// its block as they are.
 #[test]
@@ -214,9 +283,10 @@ fn a_power_without_a_real_value_is_the_same_error_in_place() {
     let zero = json!({"^": [{"val": ["d"]}, -1]});
     let root = json!({"^": [minus, {"val": ["h"]}]});
     let cube = json!({"^": [minus, 3]});
+    let beside = json!({"^": [{"-": [{"val": ["h"]}]}, 0.5]});
     let fifth = json!({"^": [minus, 5]});
     let inverse = json!({"^": [minus, -1]});
-    for (e, text) in [(&zero, "row: 9000"), (&root, "row: 0")] {
+    for (e, text) in [(&zero, "row: 9000"), (&root, "row: 0"), (&beside, "row: 0")] {
         let e = std::slice::from_ref(e);
         let own = run(e, &[], false, false);
         assert_eq!(own, run(e, &[], false, true));
