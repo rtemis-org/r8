@@ -698,6 +698,8 @@ pub(crate) struct GridColumn {
     pub(crate) missing: u64,
     /// The text of each cell shown, `None` for a missing one.
     pub(crate) cells: Vec<Option<String>>,
+    /// The decimals of the cells of a column of doubles that is not sensitive.
+    pub(crate) decimals: Option<Decimals>,
     /// The text of a missing cell: in R `<NA>` of a column of text or of a
     /// factor, which a text `"NA"` differs from, and `NA` otherwise; in r8
     /// `missing`, which a text `"missing"` differs from by its quotes.
@@ -780,7 +782,7 @@ fn table_grid<'a, A: Access<'a>>(
             other => other,
         };
         let c = grid_column(
-            name, inner, unit, sensitive, *cells, &shown, n, counted, words,
+            name, inner, unit, sensitive, *cells, &shown, n, counted, None, words,
         );
         // The first column is always shown; a column whose floor does not fit
         // ends the columns shown.
@@ -1173,7 +1175,7 @@ pub(crate) fn zone_name<'a, A: Access<'a>>(ty: &FieldType, cells: A) -> Option<S
 /// count of a factor's levels (`3 levels`, or `open` for `type_factor_open()`);
 /// and each cell in one line, a date-time as [`instant_text`] writes it in the
 /// zone that the column states, or, for an open column, in the zone that its
-/// host form holds.
+/// host form holds. The doubles take the decimals `held`, or those of the rows `shown`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn grid_column<'a, A: Access<'a>>(
     name: &str,
@@ -1184,6 +1186,7 @@ pub(crate) fn grid_column<'a, A: Access<'a>>(
     shown: &[usize],
     n: usize,
     counted: bool,
+    held: Option<Decimals>,
     words: Words,
 ) -> GridColumn {
     let numeric = matches!(ty, FieldType::Double(_) | FieldType::Integer(_));
@@ -1204,6 +1207,7 @@ pub(crate) fn grid_column<'a, A: Access<'a>>(
     }
     // The zone that the cells of a date-time are written in.
     let zone = zone_name(ty, cells);
+    let mut decimals = None;
     let text: Vec<Option<String>> = if sensitive {
         shown
             .iter()
@@ -1230,7 +1234,9 @@ pub(crate) fn grid_column<'a, A: Access<'a>>(
                 }
             })
             .collect();
-        doubles_text(&x)
+        let (text, used) = doubles_text(&x, held);
+        decimals = Some(used);
+        text
     } else {
         shown
             .iter()
@@ -1286,6 +1292,7 @@ pub(crate) fn grid_column<'a, A: Access<'a>>(
         qualifier,
         missing,
         cells: text,
+        decimals,
         missing_text,
         right: numeric,
         width,
@@ -1395,42 +1402,48 @@ pub(crate) fn escaped_line(s: &str) -> String {
     crate::text::escape_controls(s).into_owned()
 }
 
-/// The doubles of a column with one number of decimals: four significant digits
-/// of the smallest, and no more than a value has.
-fn doubles_text(x: &[Option<f64>]) -> Vec<Option<String>> {
-    let finite = || x.iter().flatten().copied().filter(|v| v.is_finite());
-    let top = finite().fold(0.0f64, |m, v| m.max(v.abs()));
-    let low = finite()
-        .filter(|v| *v != 0.0)
-        .fold(f64::INFINITY, |m, v| m.min(v.abs()));
-    if top >= 1e9 || (low.is_finite() && low < 1e-4) {
-        return x.iter().map(|v| v.map(number)).collect();
+/// How the cells of a column of doubles write their digits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decimals {
+    /// Each cell takes its own digits, as where the cells hold a value of 1e9 or more, or
+    /// one below 0.0001.
+    Each,
+    /// The cells take this number of decimals. One whose four significant digits need more,
+    /// or that is as large or as small as above, takes its own digits.
+    Same(usize),
+}
+
+/// The decimals of four significant digits of `v`, and no more than it has.
+fn own_decimals(v: f64) -> usize {
+    if v == 0.0 {
+        return 0;
     }
-    let decimals = finite()
-        .map(|v| {
-            if v == 0.0 {
-                return 0;
-            }
-            let wanted = (3 - v.abs().log10().floor() as i32).max(0) as usize;
-            let text = format!("{v:.wanted$}");
-            match text.split_once('.') {
-                Some((_, d)) => d.trim_end_matches('0').len(),
-                None => 0,
-            }
-        })
-        .max()
-        .unwrap_or(0);
-    x.iter()
-        .map(|v| {
-            v.map(|v| {
-                if v.is_finite() {
-                    format!("{v:.decimals$}")
-                } else {
-                    number(v)
-                }
-            })
-        })
-        .collect()
+    let wanted = (3 - v.abs().log10().floor() as i32).max(0) as usize;
+    match format!("{v:.wanted$}").split_once('.') {
+        Some((_, d)) => d.trim_end_matches('0').len(),
+        None => 0,
+    }
+}
+
+/// The doubles of a column by the decimals `held`, and those decimals; without them, by
+/// one number of decimals: four significant digits of the smallest, and no more than a
+/// value has.
+fn doubles_text(x: &[Option<f64>], held: Option<Decimals>) -> (Vec<Option<String>>, Decimals) {
+    let finite = || x.iter().flatten().copied().filter(|v| v.is_finite());
+    let is_plain = |v: f64| v == 0.0 || (1e-4..1e9).contains(&v.abs());
+    let decimals = held.unwrap_or_else(|| match finite().all(is_plain) {
+        true => Decimals::Same(finite().map(own_decimals).max().unwrap_or(0)),
+        false => Decimals::Each,
+    });
+    let text = |v: f64| match decimals {
+        Decimals::Same(d)
+            if v.is_finite() && (held.is_none() || is_plain(v) && own_decimals(v) <= d) =>
+        {
+            format!("{v:.d$}")
+        }
+        _ => number(v),
+    };
+    (x.iter().map(|v| v.map(text)).collect(), decimals)
 }
 
 /// The columns of a table, one line each: its name, the type of its cells, its
@@ -2499,6 +2512,7 @@ mod tests {
             qualifier: None,
             missing: 0,
             cells: Vec::new(),
+            decimals: None,
             missing_text: "NA",
             right: false,
             width,

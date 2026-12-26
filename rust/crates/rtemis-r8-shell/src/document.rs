@@ -8,6 +8,7 @@
 //! skips a document whose `kind` it does not know.
 
 use rtemis_r8::diagnostic::{Diagnostic, Severity, styled};
+use rtemis_r8::layout::Decimals;
 use rtemis_r8::table::owned::{Cells, PageColumn, TablePage};
 use rtemis_r8::text::{Line, Role, Span, Text};
 use rtemis_r8_lang::SourceSpan;
@@ -158,6 +159,11 @@ fn column(c: &PageColumn) -> Json {
         "missing_text": c.missing_text,
         "is_number": c.is_number,
     });
+    match c.decimals {
+        Some(Decimals::Each) => of["decimals"] = json!("each"),
+        Some(Decimals::Same(d)) => of["decimals"] = json!(d),
+        None => {}
+    }
     match &c.cells {
         Cells::Withheld => of["sensitive"] = json!(true),
         Cells::Texts { shown, exact } => {

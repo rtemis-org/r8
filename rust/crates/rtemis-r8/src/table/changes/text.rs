@@ -1051,6 +1051,7 @@ fn grid(c: &Changes, options: &LayoutOptions, arrow: &str, lines: &mut Vec<Line>
                 qualifier: None,
                 missing: 0,
                 cells: cells.into_iter().map(|(s, _)| Some(s)).collect(),
+                decimals: None,
                 missing_text: "",
                 right: false,
                 width,
