@@ -186,7 +186,8 @@ mod tests {
     }
 
     fn labs() -> String {
-        let place = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions/files");
+        let place =
+            crate::tests::path_text(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions/files"));
         format!("labs = read_table(\"{place}/labs.csv\")")
     }
 
@@ -241,7 +242,7 @@ mod tests {
     fn a_read_of_a_written_file_needs_its_write() {
         let place = std::env::temp_dir().join(format!("r8-log-{}", std::process::id()));
         std::fs::create_dir_all(&place).expect("a directory");
-        let file = |name: &str| format!("\"{}/{name}\"", place.display());
+        let file = |name: &str| format!("\"{}/{name}\"", crate::tests::path_text(&place));
         let session = session(&[
             &labs(),
             &format!("labs |> write_table({})", file("a.csv")),

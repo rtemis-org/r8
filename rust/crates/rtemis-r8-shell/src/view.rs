@@ -98,7 +98,10 @@ mod tests {
         std::fs::create_dir_all(&folder).expect("a folder");
         let file = folder.join("labs.csv");
         std::fs::write(&file, "id,age\na,17\nb,40\n").expect("a file");
-        let read = format!("labs = read_table(\"{}\")\nx = [1, 2]", file.display());
+        let read = format!(
+            "labs = read_table(\"{}\")\nx = [1, 2]",
+            crate::tests::path_text(&file)
+        );
         session
             .run(&read, &mut Transcript::default())
             .expect("a table");
