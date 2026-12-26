@@ -7,7 +7,6 @@
 //! Python type as which each field reads ([`annotation`]), checks the declaration,
 //! and words each refusal, which is a `DeclarationError`.
 
-use std::cell::OnceCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
@@ -24,7 +23,7 @@ use rtemis_r8::diagnostic::messages::build::refusal as build_refusal;
 use rtemis_r8::diagnostic::messages::class_statement::{
     AnnotationUndefined, ClassNamespaceMissing, ClassOutdated, ClassRules, Declares, EnumCalled,
     EnumExtended, EnumUnion, FieldAnnotation, FieldAnnotationMissing, FieldTypeMissing, Unbuilt,
-    VariantOutside, rule_text, unbuilt as unbuilt_part,
+    VariantOutside, unbuilt as unbuilt_part,
 };
 use rtemis_r8::diagnostic::python_text::{MISSING, attribute as attribute_text, unbuilt_text};
 use rtemis_r8::identity::{Digest, rule_digest};
@@ -37,8 +36,7 @@ use rtemis_r8::layout::declaration::{type_label, type_text as declared_text, var
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::problem::{Annotation, PythonSyntax, annotation, class_name};
 use rtemis_r8::registry::Registry;
-use rtemis_r8::rules::TypeLookup;
-use rtemis_r8::rules::{ExprPlace, SessionValue, SessionValues, parse};
+use rtemis_r8::rules::{ExprPlace, TypeLookup};
 use rtemis_r8::text::{Text, notebook_html};
 use rtemis_r8::validate::ValueError;
 use rtemis_r8::value::{Cell, ValueType};
@@ -46,6 +44,7 @@ use rtemis_r8::value::{Cell, ValueType};
 use crate::capture::{Node, Refused, capture_held};
 use crate::given::Arg;
 use crate::tables::{TableDeclaration, table_declaration_of};
+use crate::template::{GivenText, is_template};
 use crate::types::{Given, Read, arguments_of, declared_type, declined, received_of};
 use crate::unbuilt;
 use crate::value::{object, raised, undeclared};
@@ -96,7 +95,7 @@ pub(crate) fn unbuilt_error(py: Python<'_>, part: Unbuilt<'_>) -> PyErr {
 /// Two rules are equal where they state one condition with one description and one
 /// ID. A rule is immutable and hashable, and `repr()` gives the call that makes it.
 #[pyclass(frozen, module = "rtemis.r8")]
-pub struct Rule(RuleDef);
+pub struct Rule(pub(crate) RuleDef);
 
 #[pymethods]
 impl Rule {
@@ -138,51 +137,25 @@ pub(crate) fn first_bytes(d: &Digest) -> u64 {
     u64::from_le_bytes(*d.0.first_chunk().expect("digest"))
 }
 
-/// The session of a rule's text, which holds no value and keeps the first name that
-/// the text asks for.
-#[derive(Default)]
-struct Asked(OnceCell<String>);
-
-impl SessionValues for Asked {
-    fn value(&self, path: &[&str]) -> Option<SessionValue> {
-        self.0.get_or_init(|| path[0].to_string());
-        None
-    }
-    fn names(&self) -> Vec<&str> {
-        Vec::new()
-    }
-}
-
-/// The expression of the text `text`, given for the argument `name`. A text that is no
-/// expression of r8 raises the exception that `refused` makes of the record.
-pub(crate) fn expression_of(
-    py: Python<'_>,
-    name: &str,
-    text: &str,
-    place: ExprPlace,
-    refused: impl Fn(Python<'_>, &Diagnostic) -> PyErr,
-) -> PyResult<ir::Logic> {
-    let asked = Asked::default();
-    parse(text, place, &asked).map_err(|f| match asked.0.get() {
-        Some(name) => unbuilt_error(py, Unbuilt::Outside { name }),
-        None => refused(py, &rule_text(name, text, &f, &PythonSyntax)),
-    })
-}
-
 /// The rule of the arguments of `r8.rule()`, by name. Raises `DeclarationError` for
 /// a text that is no expression of r8.
 #[pyfunction]
 pub fn rule(py: Python<'_>, arguments: &Bound<'_, PyDict>) -> PyResult<Rule> {
-    let x = arguments_of(py, "R8::rule", arguments)?;
-    let read = |name: &str| {
-        let text = x.text(name)?;
-        Some(expression_of(
-            py,
-            name,
-            text,
-            ExprPlace::Rule,
-            declined_record,
-        ))
+    // The declared type of an expression is a string, for which a template string stands.
+    let declared = arguments.copy()?;
+    for name in ["invariant", "when"] {
+        if let Some(x) = arguments.get_item(name)?
+            && is_template(&x)?
+        {
+            declared.set_item(name, "true")?;
+        }
+    }
+    let x = arguments_of(py, "R8::rule", &declared)?;
+    let read = |name: &str| -> Option<PyResult<ir::Logic>> {
+        x.text(name)?;
+        let text = arguments.get_item(name).transpose()?;
+        let text = text.and_then(|x| GivenText::of(&x));
+        Some(text.and_then(|t| t.expression(py, name, ExprPlace::Rule, declined_record)))
     };
     let refused = |e: BuildError| {
         declined_record(

@@ -335,11 +335,6 @@ def test_a_refused_rule_shows_its_text() -> None:
     assert "write `a && b`" in str(e.value) and "in `a > 1 and b`" in str(e.value)
 
 
-def test_a_value_from_outside_a_rule_is_not_built() -> None:
-    with pytest.raises(NotImplementedError, match="`@limit`"):
-        r8.rule("a > @limit")
-
-
 class Checked(r8.Struct, namespace="demo", description="What a type checker reads"):
     """A type checker takes each call as the field's Python type."""
 

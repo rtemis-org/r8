@@ -8,6 +8,7 @@ header from the class's keywords, and each column from its annotation and the ca
 import datetime
 import inspect
 from collections.abc import Buffer, Mapping, Sequence
+from string.templatelib import Template
 from typing import Any, Literal, Self, dataclass_transform
 
 from rtemis.r8 import _core, _struct, _types
@@ -138,11 +139,15 @@ class Table(_core.TableValue, metaclass=TableMeta):
     __iter__ = None
 
     def filter(
-        self, rule: str, *, n_threads: int | None = None, verbosity: int = 1
+        self, rule: str | Template, *, n_threads: int | None = None, verbosity: int = 1
     ) -> Self:
         """The rows where the condition `rule` is true::
 
             visits.filter('end - start > 2 && patient != "b"')
+
+        A template string takes a value of the program, ``t"end - start > {limit}"``: one
+        constant, a list of constants, or an `r8.rule()`. A brace of r8's `if` is then
+        doubled, ``t"if start > {limit} {{ end > 2 }} else {{ true }}"``.
 
         A row where the condition is missing is left out, and a message states how many;
         ``"is_missing(age) || age > 65"`` keeps the rows without an age. A column whose
@@ -160,7 +165,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
 
     def set(
         self,
-        values: Mapping[str, str | Sequence[Any] | Buffer],
+        values: Mapping[str, str | Template | Sequence[Any] | Buffer],
         *,
         by: str | Sequence[str] | None = None,
         n_threads: int | None = None,
@@ -176,7 +181,8 @@ class Table(_core.TableValue, metaclass=TableMeta):
         aggregate in it, such as `mean(end)`, is over all rows, or over the rows of each
         group by the columns `by`. The texts of a column are a list, one for each row, and
         one text for every row stands in double quotes within the string: `'"north"'`,
-        since `"north"` reads the column `north`. A column that the class declares keeps
+        since `"north"` reads the column `north`. A template string takes a text of the
+        program as it is, `t"{site}"`. A column that the class declares keeps
         its type, and its values are checked; a table takes another column where its class
         is `open`.
 
@@ -195,7 +201,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
 
     def summarize(
         self,
-        aggregates: Mapping[str, str],
+        aggregates: Mapping[str, str | Template],
         *,
         by: str | Sequence[str] | None = None,
         n_threads: int | None = None,
@@ -227,7 +233,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
         names_from: str,
         *,
         values_from: str | Sequence[str] | None = None,
-        aggregates: Mapping[str, str] | None = None,
+        aggregates: Mapping[str, str | Template] | None = None,
         by: str | Sequence[str] | None = None,
         fill: object = None,
         separator: str = "_",

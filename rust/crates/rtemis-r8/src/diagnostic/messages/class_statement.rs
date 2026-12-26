@@ -521,11 +521,6 @@ pub enum Unbuilt<'a> {
         /// The position.
         index: usize,
     },
-    /// The value `@name` in the text of an expression.
-    Outside {
-        /// The name.
-        name: &'a str,
-    },
 }
 
 /// `(part, syntax) -> record`: the refusal `python_unbuilt` of a part of the class
@@ -582,12 +577,6 @@ pub fn unbuilt(part: Unbuilt<'_>, s: &dyn Syntax) -> Diagnostic {
                 "The item at index {index} is a missing value, which Python does not build yet."
             ),
             in_r(),
-        ),
-        Unbuilt::Outside { name } => (
-            format!(
-                "The expression reads `@{name}`, a value from outside it, which Python does not build yet."
-            ),
-            Some("write the value itself in the expression".to_string()),
         ),
     };
     let mut d = Diagnostic::new(

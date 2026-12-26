@@ -11,6 +11,7 @@ import inspect
 import keyword
 import sys
 from collections.abc import Callable, Sequence
+from string.templatelib import Template
 from types import MethodType, NoneType
 from typing import (
     Any,
@@ -34,9 +35,9 @@ _NAMES = {
 
 
 def rule(
-    invariant: str,
+    invariant: str | Template,
     *,
-    when: str | None = None,
+    when: str | Template | None = None,
     description: str | None = None,
     id: str | None = None,
 ) -> Rule:
@@ -44,6 +45,9 @@ def rule(
 
     `invariant` is an expression of r8 over the names of the fields, such as
     `"learning_rate <= 0.5"`, and `when` the condition under which the rule applies.
+    A template string takes a value of the program, `t"learning_rate <= {limit}"`: a
+    constant, a list of constants, or another rule. A brace of r8's `if` is then
+    doubled.
     A violation shows `description`, or without one the invariant. `id` names the
     rule, unique within its type.
     """

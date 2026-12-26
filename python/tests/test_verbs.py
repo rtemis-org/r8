@@ -147,8 +147,8 @@ def test_an_expression_is_refused_by_its_fault() -> None:
     text = raised(r8.ValidationError, x.filter, "age >")
     assert text.startswith("`rule` must be an expression of r8;")
     raised(r8.ValidationError, x.filter, "age + 1")
-    text = raised(NotImplementedError, x.filter, "age > @limit")
-    assert "`@limit`" in text and "write the value itself" in text
+    text = raised(r8.ValidationError, x.filter, "age > @limit")
+    assert '`t"age > {limit}"`' in text
 
 
 def test_an_argument_is_refused_by_its_kind_and_its_value() -> None:

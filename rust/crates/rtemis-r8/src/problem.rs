@@ -1079,6 +1079,11 @@ pub trait Syntax: std::fmt::Debug {
     fn runs(&self, _call: &crate::diagnostic::call::CallExpr) -> bool {
         true
     }
+    /// A template string of the parts `literals`, with the code `values[i]` between the
+    /// braces after each but the last; `None` for a host without one.
+    fn template(&self, _literals: &[String], _values: &[String]) -> Option<String> {
+        None
+    }
     /// The type of a vector of `items`, the notation of its elements' type.
     fn vector_of(&self, items: &str) -> String {
         format!("vector of {items}")
