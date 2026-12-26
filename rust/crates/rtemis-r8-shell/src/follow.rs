@@ -8,7 +8,8 @@ use rtemis_r8::name::is_identifier;
 use rtemis_r8_lang::{StatementKind, StatementText, parse, statements};
 
 use crate::Transcript;
-use crate::help::{argument_help, purpose};
+use crate::complete::open_word;
+use crate::help::{ArgumentHelp, argument_help, purpose};
 use crate::known::KnownFiles;
 use crate::refusal::{self as refuse, Refusal};
 use crate::session::{Failure, Run, Session};
@@ -22,7 +23,7 @@ pub struct CallHelp {
     pub function: String,
     /// What the function does, after its name: "keeps the rows where a condition is
     /// true".
-    pub about: &'static str,
+    pub about: String,
     /// The arguments without the one that a pipeline gives: the name of each, and
     /// its help in one line.
     pub arguments: Vec<(String, String)>,
@@ -197,10 +198,20 @@ impl Session {
         })
     }
 
-    /// `(text, cursor) -> call`: the call of a function of the shell in whose
-    /// parentheses the byte `cursor` of `text` stands.
+    /// `(text, cursor) -> call`: the innermost call of a function of the shell or of a
+    /// calculation in whose parentheses the byte `cursor` of `text` stands.
     pub fn call_help(&self, text: &str, cursor: usize) -> Option<CallHelp> {
-        let (function, is_piped, active) = self.open_call(text.get(..cursor)?)?;
+        let before = text.get(..cursor)?;
+        if let Some((help, active)) = open_word(before) {
+            let line = |a: &ArgumentHelp| (a.name.clone(), a.line());
+            return Some(CallHelp {
+                function: help.function.into(),
+                arguments: help.arguments.iter().map(line).collect(),
+                about: help.about,
+                active,
+            });
+        }
+        let (function, is_piped, active) = self.open_call(before)?;
         let read = self.arguments_read(&function)?;
         let read = read.filter(|p| !(is_piped && p.name() == "x"));
         let arguments: Vec<_> = read
@@ -208,7 +219,7 @@ impl Session {
             .map(|a| (a.name.clone(), a.line()))
             .collect();
         Some(CallHelp {
-            about: purpose(&function),
+            about: purpose(&function).into(),
             active: active.and_then(|a| arguments.iter().position(|(n, _)| *n == a)),
             arguments,
             function,
@@ -568,7 +579,18 @@ mod tests {
             ("filter(‸", "filter", "x"),
             ("filter(labs, ‸)", "filter", "rule"),
             ("labs |> filter(crp > ‸)", "filter", "rule"),
-            ("labs |> filter(log(crp‸))", "filter", "rule"),
+            ("labs |> filter(log(crp‸))", "log", "x"),
+            ("labs |> filter(log(crp) > ‸)", "filter", "rule"),
+            ("labs |> filter((crp + ‸))", "filter", "rule"),
+            ("labs |> filter(length(‸))", "filter", "rule"),
+            ("mean(‸", "mean", "x"),
+            ("mean(crp, ‸", "mean", ""),
+            ("mean(crp, skip_missing = ‸", "mean", "skip_missing"),
+            ("quantile(crp, ‸", "quantile", "p"),
+            ("coalesce(crp, 1.0, ‸", "coalesce", "values"),
+            ("n(‸", "n", ""),
+            ("labs |> select(each(\"crp\", ‸", "each", "names"),
+            ("labs |> select(each(starts_with = ‸", "each", "starts_with"),
             ("labs |> sort([\"a\", ‸])", "sort", "by"),
             ("labs |> sort(\"a\", descending = ‸)", "sort", "descending"),
             ("labs |> filter(crp > 1, ‸)", "filter", ""),
@@ -577,7 +599,7 @@ mod tests {
             let expected = Some((function.to_string(), active.to_string()));
             assert_eq!(of(text), expected, "{text}");
         }
-        for text in ["‸filter(labs)", "filter(labs)‸", "mean(‸", "a = ‸"] {
+        for text in ["‸filter(labs)", "filter(labs)‸", "a = ‸"] {
             assert_eq!(of(text), None, "{text}");
         }
     }

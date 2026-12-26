@@ -8,10 +8,12 @@ use rtemis_r8::problem::series;
 use rtemis_r8::chart::ChartKind;
 
 use crate::call::{DATA, FUNCTIONS, Takes, is_required};
+use crate::complete::begins_as;
 use crate::files;
 use crate::habits::{Habit, habit};
 use crate::highlight::{Highlight, highlight_tokens};
 use crate::session::{SYNTAX, Session};
+use crate::words;
 
 /// The characters in a line of the help.
 const WIDTH: usize = 80;
@@ -259,8 +261,8 @@ pub(crate) fn example(function: &str) -> Option<String> {
 }
 
 impl Session {
-    /// The help of the function `topic`, or that of the prompt where `topic` is
-    /// empty, laid out for a terminal; the error is the sentence of a topic without
+    /// The help of the function `topic`, one of a calculation such as `mean` too, or that
+    /// of the prompt where `topic` is empty, laid out for a terminal; the error is the sentence of a topic without
     /// help and its suggestion.
     pub fn help(&self, topic: &str) -> Result<HelpText, String> {
         // `:help filter()` and `:help "filter"` ask for `filter`.
@@ -275,8 +277,10 @@ impl Session {
         let near = match habit(topic) {
             Some(Habit::Function { name, .. }) => vec![name],
             Some(Habit::Groups) => vec!["summarize", "set"],
-            _ => nearest(topic, FUNCTIONS)
-                .map_or_else(|| sharing_word(topic, FUNCTIONS), |f| vec![f]),
+            _ => {
+                let all = || (FUNCTIONS.into_iter()).chain(words::words().map(|w| w.name));
+                nearest(topic, all()).map_or_else(|| sharing_word(topic, FUNCTIONS), |f| vec![f])
+            }
         };
         let near: Vec<_> = near.iter().map(|f| format!("`:help {f}`")).collect();
         let suggestion = match &near[..] {
@@ -289,6 +293,19 @@ impl Session {
         ))
     }
 
+    /// `typed -> topics`: the functions with a help whose names go on from `typed`, each with
+    /// what it does. Those of a calculation, which are many, wait for the first letter.
+    pub fn help_topics(&self, typed: &str) -> Vec<(&'static str, String)> {
+        let words = words::words().filter(|_| !typed.is_empty());
+        let words = words.map(|w| (w.name, w.gives.replace('`', "")));
+        let topics = FUNCTIONS.map(|f| (f, purpose(f).to_string()));
+        let mut found: Vec<_> = (topics.into_iter().chain(words))
+            .filter_map(|topic| Some((!begins_as(topic.0, typed)?, topic)))
+            .collect();
+        found.sort_by_key(|(is_near, _)| *is_near);
+        found.into_iter().map(|(_, topic)| topic).collect()
+    }
+
     /// The parameters of `function` that the shell reads; `None` for no function of it.
     pub(crate) fn arguments_read<'a>(
         &'a self,
@@ -299,15 +316,21 @@ impl Session {
         Some(params.iter().filter(move |p| is_read(function, p)))
     }
 
-    /// The help of each function of the shell, in the order of `:help`.
+    /// The help of each function of the shell, in the order of `:help`, then of each
+    /// function of a calculation.
     pub fn function_helps(&self) -> impl Iterator<Item = FunctionHelp> {
-        HELP.iter().filter_map(|a| self.function_help(a.name))
+        let names = HELP.iter().map(|a| a.name);
+        let names = names.chain(words::words().map(|w| w.name));
+        names.filter_map(|name| self.function_help(name))
     }
 
-    /// `function -> help`: what the function of the shell does and gives, its examples, and
-    /// its arguments, for a program that lays them out; `None` for no function of it.
+    /// `function -> help`: what a function of the shell or of a calculation does and gives,
+    /// its examples, and its arguments, for a program that lays them out; `None` for a name
+    /// of neither.
     pub fn function_help(&self, function: &str) -> Option<FunctionHelp> {
-        let about = HELP.iter().find(|a| a.name == function)?;
+        let Some(about) = HELP.iter().find(|a| a.name == function) else {
+            return words::help_of(function);
+        };
         let q = QualifiedName::parse(&format!("R8::{function}")).ok()?;
         let (params, positional, _) = self.declared(&q)?;
         let first = positional.unwrap_or(params.len());
@@ -321,16 +344,16 @@ impl Session {
         arguments.sort_by_key(|a| (a.name == "verbosity", a.is_by_name_alone));
         Some(FunctionHelp {
             function: about.name,
-            about: about.does,
+            about: about.does.into(),
             examples: &about.examples,
             more: about.more,
-            returns: about.returns,
+            returns: about.returns.into(),
             arguments,
         })
     }
 }
 
-/// The help of a function of the shell, in its parts. A text holds code between
+/// The help of a function of the shell or of a calculation, in its parts. A text holds code between
 /// backticks ([`code_parts()`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -339,13 +362,13 @@ pub struct FunctionHelp {
     pub function: &'static str,
     /// What the function does, after its name: "keeps the rows where a condition is
     /// true".
-    pub about: &'static str,
+    pub about: String,
     /// Calls of the function, each a statement.
     pub examples: &'static [&'static str],
     /// Another form of the call: a sentence on it, and its calls.
     pub more: Option<(&'static str, &'static [&'static str])>,
     /// What the function gives, in sentences.
-    pub returns: &'static str,
+    pub returns: String,
     /// The arguments: those that a call gives by position or by name, then those by name
     /// alone, `verbosity` last.
     pub arguments: Vec<ArgumentHelp>,
@@ -359,7 +382,8 @@ pub struct ArgumentHelp {
     pub name: String,
     /// What the argument means: "the table to match with".
     pub meaning: String,
-    /// What the argument takes: "a name of a column or a list of names".
+    /// What the argument takes: "a name of a column or a list of names"; empty where the
+    /// meaning says it.
     pub takes: String,
     /// The value that stands for the argument where a call leaves it out, as r8 writes it.
     pub default: Option<String>,
@@ -367,6 +391,8 @@ pub struct ArgumentHelp {
     pub is_required: bool,
     /// Whether a call gives the argument by its name alone.
     pub is_by_name_alone: bool,
+    /// Whether a call can give further values for the argument, one after another.
+    pub is_repeated: bool,
 }
 
 impl ArgumentHelp {
@@ -375,6 +401,7 @@ impl ArgumentHelp {
     pub fn line(&self) -> String {
         let ArgumentHelp { meaning, takes, .. } = self;
         match &self.default {
+            _ if takes.is_empty() => meaning.clone(),
             Some(value) => format!("{meaning}: {takes}; default `{value}`"),
             None => format!("{meaning}: {takes}"),
         }
@@ -395,6 +422,7 @@ impl FunctionHelp {
             let mut parts = vec![(HelpPart::Argument, a.name.clone())];
             match &a.default {
                 Some(value) => parts.extend([vec![plain(" = ")], code(value)].concat()),
+                None if a.is_repeated => parts.push(plain(", ...")),
                 None if a.is_required => {}
                 None => parts.extend([plain(" = "), (HelpPart::Muted, OPTIONAL.into())]),
             }
@@ -403,6 +431,8 @@ impl FunctionHelp {
         }
         if shown.is_some() {
             out.push(vec![plain("...)")]);
+        } else if self.arguments.is_empty() {
+            out.push(vec![plain(")")]);
         } else if let Some(last) = out.last_mut().and_then(|parts| parts.last_mut()) {
             *last = plain(")");
         }
@@ -432,7 +462,7 @@ impl FunctionHelp {
             out.code(vec![space(HEADING)], calls);
         }
         out.blank();
-        out.paragraph(heading("Returns"), self.returns);
+        out.paragraph(heading("Returns"), &self.returns);
         let names = self.arguments.iter().map(|a| a.name.len());
         let widest = names.filter(|w| *w <= NAME_WIDTH).max().unwrap_or(0);
         let right = |a: &ArgumentHelp| match &a.default {
@@ -457,7 +487,8 @@ impl FunctionHelp {
                 out.line(std::mem::replace(&mut lead, vec![space(widest + 2)]));
             }
             let mut right = right(a);
-            for (part, text) in [(HelpPart::Plain, &a.meaning), (HelpPart::Muted, &a.takes)] {
+            let texts = [(HelpPart::Plain, &a.meaning), (HelpPart::Muted, &a.takes)];
+            for (part, text) in texts.into_iter().filter(|(_, t)| !t.is_empty()) {
                 for words in wrapped(part, text, middle) {
                     let mut line = std::mem::replace(&mut lead, vec![space(widest + 2)]);
                     let rest = middle - width(&words);
@@ -655,6 +686,7 @@ pub(crate) fn argument_help(function: &str, p: &ParamDef, is_by_name_alone: bool
         default,
         is_required: is_required(p),
         is_by_name_alone,
+        is_repeated: false,
     }
 }
 
@@ -824,6 +856,7 @@ fn overview() -> HelpText {
     for text in [
         "In a calculation, `crp` is a column, and `@limit` is your value named `limit`.",
         "A cell without a value is `missing`, and `is_missing(crp)` tests for it.",
+        "`:help mean` explains a function of a calculation, such as `mean(crp)`.",
     ] {
         out.line(vec![(HelpPart::Plain, text.into())]);
     }
@@ -848,12 +881,22 @@ impl HelpText {
         self.line(vec![(HelpPart::Strong, text.into())]);
     }
 
-    /// Statements of r8 after `lead`, each on a line.
+    /// Statements of r8 after `lead`, each on a line, or each step on a line of a pipeline
+    /// that is wider.
     fn code(&mut self, mut lead: HelpLine, statements: &[&str]) {
         let indent = width(&lead);
-        for s in statements {
+        let lines = statements.iter().flat_map(|s| {
+            let is_wide = indent + s.chars().count() > WIDTH;
+            let s = if is_wide {
+                s.replace(" |> ", " |>\n  ")
+            } else {
+                s.to_string()
+            };
+            s.lines().map(str::to_string).collect::<Vec<_>>()
+        });
+        for s in lines {
             let lead = std::mem::replace(&mut lead, vec![space(indent)]);
-            self.line([lead, code(s)].concat());
+            self.line([lead, code(&s)].concat());
         }
     }
 
@@ -913,11 +956,12 @@ mod tests {
         names.sort_unstable();
         assert_eq!(names, FUNCTIONS);
         let session = Session::new();
-        for topic in FUNCTIONS.iter().chain(&[""]) {
+        let words = words::words().map(|w| w.name);
+        for topic in FUNCTIONS.into_iter().chain([""]).chain(words) {
             let text = session.help(topic).expect("a help").to_string();
             // `set()` takes nine arguments, `join()` ten, `read_table()` fourteen, and
             // `draw_scatter()` twenty-eight; the overview lists every function and command.
-            let most = match *topic {
+            let most = match topic {
                 "read_table" => 65,
                 "join" => 46,
                 "set" => 47,
@@ -1029,7 +1073,7 @@ mod tests {
         for help in Session::new().function_helps() {
             let arguments = help.arguments.iter();
             let arguments = arguments.flat_map(|a| [&*a.meaning, &*a.takes]);
-            for text in arguments.chain([help.about, help.returns]) {
+            for text in arguments.chain([&*help.about, &help.returns]) {
                 assert_eq!(text.matches('`').count() % 2, 0, "{text}");
                 for (_, part) in code_parts(text).filter(|(is_code, _)| !is_code) {
                     let mut words = part.split(|c: char| !(c.is_alphanumeric() || c == '_'));
@@ -1068,6 +1112,7 @@ mod tests {
         let session = Session::new();
         for (topic, expected) in [
             ("fitler", "write `:help filter`"),
+            ("meen", "write `:help mean`"),
             ("arrange", "write `:help sort`"),
             ("group_by", "write `:help summarize` or `:help set`"),
             ("plot", "write `:help draw_scatter`"),

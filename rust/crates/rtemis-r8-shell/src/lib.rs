@@ -44,8 +44,6 @@ mod tables;
 mod tests;
 mod value;
 mod view;
-// The texts are complete, and their tests alone read them.
-#[expect(dead_code)]
 mod words;
 
 pub use columns::{ColumnSummary, column_summaries};

@@ -637,16 +637,14 @@ fn help_topics(text: &str, cursor: usize) -> Option<Vec<Suggestion>> {
     if !typed.chars().all(is_word) {
         return Some(Vec::new());
     }
-    // A session without names has the functions alone.
-    let functions = Session::new().completions(typed, typed.len()).into_iter();
-    let found = functions.filter_map(|f| {
-        let name = f.text.trim_end_matches('(');
+    let topics = Session::new().help_topics(typed).into_iter();
+    let found = topics.filter_map(|(name, about)| {
         let value = format!("{lead}{name}{end}");
         (value != typed).then(|| Suggestion {
             span: Span::new(cursor - typed.len(), cursor),
             display_override: Some(name.to_string()),
             value,
-            description: Some(f.about),
+            description: Some(about),
             ..Suggestion::default()
         })
     });

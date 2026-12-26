@@ -1,6 +1,11 @@
 //! The help of the words of a calculation: the functions that `set()`, `filter()`, and
 //! `summarize()` read inside it, and `each()`.
 
+use rtemis_r8::rules::operand_counts;
+use rtemis_r8_parser::{Form, Operator, is_na_rm_allowed, r8_spelling};
+
+use crate::help::{ArgumentHelp, FunctionHelp};
+
 /// What a word gives, and one statement over the table `labs` that uses it. A text holds
 /// code between backticks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,11 +52,105 @@ impl Word {
     const fn arguments(self, arguments: &'static [(&'static str, &'static str)]) -> Word {
         Word { arguments, ..self }
     }
+
+    /// The operator that the word calls; `None` for `each`.
+    fn operator(&self) -> Option<Operator> {
+        let is_named = |op: &Operator| r8_spelling(*op, Form::Function) == Some(self.name);
+        Operator::ALL.iter().copied().find(is_named)
+    }
+
+    /// The help of each argument, `skip_missing` last, which a call gives by its name alone
+    /// and with the value `true` alone.
+    fn argument_helps(&self) -> Vec<ArgumentHelp> {
+        let help = |name: &str, meaning: &str, takes: &str| ArgumentHelp {
+            name: name.into(),
+            meaning: meaning.into(),
+            takes: takes.into(),
+            default: None,
+            is_required: true,
+            is_by_name_alone: false,
+            is_repeated: false,
+        };
+        let op = self.operator();
+        let most = op.and_then(operand_counts).map_or(0, |c| *c.end());
+        let mut out: Vec<_> = match self.arguments {
+            [] if most == 0 => Vec::new(),
+            [] => vec![help("x", "the values", "a column or a calculation")],
+            of => of
+                .iter()
+                .map(|(name, means)| help(name, means, ""))
+                .collect(),
+        };
+        if self.name == EACH.name {
+            for (i, a) in out.iter_mut().enumerate() {
+                (a.is_required, a.is_by_name_alone) = (false, i > 0);
+            }
+        }
+        if let [first, ..] = &mut out[..] {
+            first.is_repeated = matches!(&*first.name, "values" | "parts" | "names");
+        }
+        if op.is_some_and(is_na_rm_allowed) {
+            out.push(ArgumentHelp {
+                is_required: false,
+                is_by_name_alone: true,
+                ..help(
+                    SKIP_MISSING,
+                    "whether to leave out the missing values",
+                    "`true`",
+                )
+            });
+        }
+        out
+    }
+}
+
+/// The argument of a function of many rows that leaves out the missing values.
+const SKIP_MISSING: &str = "skip_missing";
+
+/// The help of the word `name`, in the parts of the help of a function of the shell.
+pub(crate) fn help_of(name: &str) -> Option<FunctionHelp> {
+    let (group, word) = word_of(name)?;
+    let returns = [Some(group.all), group.missing(word), word.note];
+    let returns: Vec<_> = returns.into_iter().flatten().collect();
+    Some(FunctionHelp {
+        function: word.name,
+        about: format!("gives {}", word.gives),
+        examples: std::slice::from_ref(&word.example),
+        more: None,
+        returns: returns.join(" "),
+        arguments: word.argument_helps(),
+    })
+}
+
+/// `(help, operands, named) -> place`: the argument of the word of `help` at the cursor of a
+/// call, after `operands` arguments, where `named` is the name written there.
+pub(crate) fn argument_at(
+    help: &FunctionHelp,
+    operands: usize,
+    named: Option<&str>,
+) -> Option<usize> {
+    let of = |name: &str| help.arguments.iter().position(|a| a.name == name);
+    if let Some(name) = named {
+        return of(name);
+    }
+    let first = help.arguments.first()?;
+    let place = if first.is_repeated { 0 } else { operands };
+    help.arguments
+        .get(place)
+        .filter(|a| !a.is_by_name_alone)
+        .map(|_| place)
+}
+
+/// The words, in the order of the index.
+pub(crate) fn words() -> impl Iterator<Item = &'static Word> {
+    GROUPS.iter().flat_map(|g| g.words)
 }
 
 /// Words that read alike.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Group {
+    // For a list of the words, by group.
+    #[expect(dead_code)]
     pub heading: &'static str,
     /// What all of them read or give.
     pub all: &'static str,
@@ -95,9 +194,7 @@ impl Group {
 /// The help of the word `name`; with its group; `None` for one that no
 /// calculation over a table reads.
 pub(crate) fn word_of(name: &str) -> Option<(&'static Group, &'static Word)> {
-    let mut words = GROUPS
-        .iter()
-        .flat_map(|g| g.words.iter().map(move |w| (g, w)));
+    let mut words = (GROUPS.iter()).flat_map(|g| g.words.iter().map(move |w| (g, w)));
     words.find(|(_, w)| w.name == name)
 }
 
@@ -112,8 +209,9 @@ const OF_MANY_ROWS: [Word; 14] = [
     word(
         "count",
         "the number of rows where a condition is true",
-        "labs |> summarize({high: count(crp > 10, skip_missing = true)}, by = \"site\")",
-    ),
+        "labs |> summarize({high: count(crp > 10, skip_missing = true)})",
+    )
+    .arguments(&[("x", "the condition, a calculation that is `true` or `false`")]),
     word(
         "n_missing",
         "the number of missing values",
@@ -400,7 +498,7 @@ const OF_EACH_ROW: [Word; 30] = [
 const EACH: Word = word(
     "each",
     "the columns that it selects, with one result for each",
-    "labs |> summarize({mean(each(\"crp\", \"age\"), skip_missing = true)}, by = \"site\")",
+    "labs |> summarize({mean(each(\"crp\", \"age\"), skip_missing = true)})",
 )
 .note(
     "Without arguments it selects every column; with a type and a beginning, those that have both.",
@@ -422,12 +520,10 @@ const EACH: Word = word(
 
 #[cfg(test)]
 mod tests {
-    use rtemis_r8::rules::each::ARGUMENTS;
-    use rtemis_r8::rules::{operand_counts, sought_name};
-    use rtemis_r8_parser::{Form, Operator, is_na_rm_allowed, r8_spelling};
-
+    use rtemis_r8::rules::sought_name;
     use super::*;
     use crate::{Session, Transcript, message_text};
+    use rtemis_r8::rules::each::ARGUMENTS;
 
     /// The words that no calculation over a table reads, since they read a list, a table,
     /// or a field of a value, as a rule of a type does; then the operators as functions.
@@ -455,10 +551,6 @@ mod tests {
         "mul",
         "or",
     ];
-
-    fn words() -> impl Iterator<Item = &'static Word> {
-        GROUPS.iter().flat_map(|g| g.words)
-    }
 
     /// What `statement` prints over the file of `labs`, or its refusal.
     fn printed(statement: &str) -> Result<String, String> {
@@ -512,7 +604,13 @@ mod tests {
             let counts = operand_counts(*op).expect("the count of its operands");
             // `min()` and `max()` read one column, as a rule, and `pmin()` and `pmax()` several.
             let is_of_one = *counts.end() <= 1 || matches!(word.name, "min" | "max");
-            assert_eq!(word.arguments.is_empty(), is_of_one, "{}", word.name);
+            let is_told_apart = word.name == "count";
+            assert_eq!(
+                word.arguments.is_empty(),
+                is_of_one && !is_told_apart,
+                "{}",
+                word.name
+            );
             if let Some(sought) = sought_name(*op) {
                 assert_eq!(word.arguments[1].0, sought, "{}", word.name);
             }
@@ -527,11 +625,47 @@ mod tests {
         }
     }
 
+    /// The usage of a word names as many operands as its operator takes, the first of them
+    /// again where it takes more, and `skip_missing` where the operator does.
+    #[test]
+    fn the_usage_of_each_word_is_what_its_operator_takes() {
+        for word in words() {
+            let help = help_of(word.name).expect("a help");
+            let (named, operands): (Vec<_>, Vec<_>) =
+                help.arguments.iter().partition(|a| a.is_by_name_alone);
+            if let Some(op) = word.operator() {
+                let counts = operand_counts(op).expect("the count of its operands");
+                let is_repeated = operands.first().is_some_and(|a| a.is_repeated);
+                let is_whole = matches!(word.name, "min" | "max");
+                assert_eq!(is_repeated || is_whole, *counts.end() > 2, "{}", word.name);
+                if !is_repeated {
+                    assert_eq!(operands.len(), *counts.start(), "{}", word.name);
+                }
+                assert_eq!(!named.is_empty(), is_na_rm_allowed(op), "{}", word.name);
+            }
+        }
+        let usage = |name: &str| -> String {
+            let help = help_of(name).expect("a help");
+            let parts = help.usage(None).into_iter().flatten();
+            parts.map(|(_, text)| text).collect()
+        };
+        for (name, expected) in [
+            ("n", "n()"),
+            ("mean", "mean(x, skip_missing = optional)"),
+            ("quantile", "quantile(x, p, skip_missing = optional)"),
+            ("round", "round(x)"),
+            ("coalesce", "coalesce(values, ...)"),
+        ] {
+            assert_eq!(usage(name), expected);
+        }
+        assert!(usage(EACH.name).starts_with("each(names, ..., base_type = optional, "));
+    }
+
     /// The rows of the result of each example, and its last column as `inspect()` shows it:
     /// `crp` has a missing value in its third row, and `age` in its fifth.
     const RESULTS: &str = r#"
 n 3 patients integer 2 3 3
-count 3 high integer 1 1 2
+count 1 high integer 4
 n_missing 3 unknown integer 0 1 0
 n_unique 1 sites integer 3
 sum 3 total double 33.1 37.6 41
@@ -574,7 +708,7 @@ as_integer 8 rounded integer 4 18 missing 27 10 33 6 13
 as_double 8 age_double double 41 63 58 70 missing 66 35 52
 is_finite 7 age integer 41 63 70 missing 66 35 52
 is_nan 8 age integer 41 63 58 70 missing 66 35 52
-each 3 age_mean double 52.5 55 57.5
+each 1 age_mean double 55
 "#;
 
     #[test]
