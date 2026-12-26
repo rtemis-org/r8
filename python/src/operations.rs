@@ -19,7 +19,7 @@ use rtemis_r8::ir::build::with_na;
 use rtemis_r8::ir::{FieldType, Logic};
 use rtemis_r8::memory::MemoryLimit;
 use rtemis_r8::metadata::ColumnKind;
-use rtemis_r8::problem::Neutral;
+use rtemis_r8::problem::PythonSyntax;
 use rtemis_r8::rules::{NoLookup, read};
 use rtemis_r8::semi_structured::untyped;
 use rtemis_r8::table::join::{
@@ -90,7 +90,7 @@ fn expression(x: &Bound<'_, PyAny>, name: Option<&str>) -> PyResult<Logic> {
     let tree = untyped(&mut Depythonizer::from_object(x)).map_err(PyErr::from)?;
     read(&tree, "").map_err(|errors| {
         let errors = [(name.map(str::to_string), errors)];
-        recorded(x.py(), &expression_problems(&errors, &Neutral))
+        recorded(x.py(), &expression_problems(&errors, &PythonSyntax))
     })
 }
 
@@ -159,7 +159,7 @@ fn cells(value: &Bound<'_, PyAny>, name: &str, ty: Option<&FieldType>) -> PyResu
     let v = PyView::new(&n);
     let errors = check_argument_access(v, name, &whole, &NoLookup, cache, options).errors;
     if !errors.is_empty() {
-        let (code, text) = value_refusal(&errors, &context, &NoObjects, &NoLookup, &Neutral);
+        let (code, text) = value_refusal(&errors, &context, &NoObjects, &NoLookup, &PythonSyntax);
         return Err(refusal(value.py(), &code, text));
     }
     let FieldType::Vec { element, .. } = &whole else {
@@ -174,7 +174,7 @@ fn messages<'py>(py: Python<'py>, records: &[Diagnostic]) -> PyResult<Bound<'py,
     for d in records {
         let m = PyDict::new(py);
         m.set_item("code", &*d.code)?;
-        m.set_item("message", d.render(&Neutral))?;
+        m.set_item("message", d.render(&PythonSyntax))?;
         out.append(m)?;
     }
     Ok(out)
@@ -205,7 +205,7 @@ impl Table {
                     names: Vec::new(),
                     one: false,
                 };
-                recorded(py, &refused.record(&Neutral))
+                recorded(py, &refused.record(&PythonSyntax))
             })
         };
         rows.iter().enumerate().map(position).collect()
@@ -219,7 +219,7 @@ impl Table {
     ) -> PyResult<Made<'py>> {
         let x = &self.cells;
         let (cells, notes) = f(x).map_err(|e| refused(py, &e))?;
-        let messages = messages(py, &notes.diagnostics(&Neutral))?;
+        let messages = messages(py, &notes.diagnostics(&PythonSyntax))?;
         let declarations = self.declarations.clone_ref(py);
         Ok((
             Table {
@@ -305,7 +305,7 @@ impl Table {
             names: names.iter().map(str::to_string).collect(),
             one: true,
         };
-        Err(recorded(py, &refused.record(&Neutral)))
+        Err(recorded(py, &refused.record(&PythonSyntax)))
     }
 
     /// The rows at the positions `rows` from 0, a negative one from the end, in that

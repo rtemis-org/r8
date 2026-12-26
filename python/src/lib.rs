@@ -26,7 +26,7 @@ use rtemis_r8::hash::{HashOptions, content_hash};
 use rtemis_r8::ir::{DeclError, IrDocument, check_document, problem_lines};
 use rtemis_r8::math::{MathLibrary, library, set_library};
 use rtemis_r8::name::QualifiedName;
-use rtemis_r8::problem::Neutral;
+use rtemis_r8::problem::{PythonSyntax, Segment};
 use rtemis_r8::r8d::{Contents, FileLookup, FileRefused, R8dError, Reader, write};
 use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::{DocumentSet, NoLookup, TypeLookup};
@@ -61,35 +61,56 @@ fn refusal(py: Python<'_>, code: &str, message: String) -> PyErr {
 }
 
 /// `Error -> R8Error`: the refusal of an operation of the core, its code and its
-/// rendering in the neutral syntax.
+/// rendering in Python's syntax.
 fn refused(py: Python<'_>, e: &Error) -> PyErr {
-    recorded(py, &e.diagnostic(&Neutral))
+    recorded(py, &e.diagnostic(&PythonSyntax))
 }
 
 /// `object -> Node`: the tree of `x`, or `R8Error` of the core's record of
 /// the refusal of one of its objects at the site `context`; an exception that
 /// Python raised while it read `x` is raised as it is.
 fn captured(x: &Bound<'_, PyAny>, context: &Context) -> PyResult<Node> {
-    capture(x).map_err(|r| match r {
-        Refused::Python(e) => e,
-        Refused::Form(f, path) => {
-            let errors = [ValueError::of_form(f, path)];
-            let (code, text) = value_refusal(&errors, context, &NoObjects, &NoLookup, &Neutral);
-            refusal(x.py(), &code, text)
+    capture(x).map_err(|r| capture_refusal(x.py(), r, context))
+}
+
+/// [`captured()`] for a value of a declared type, whose dictionary's keys are the
+/// names of its fields or columns, so that a refusal names the field `weights` as
+/// every other problem of the value does.
+fn captured_fields(x: &Bound<'_, PyAny>, context: &Context) -> PyResult<Node> {
+    capture(x).map_err(|mut r| {
+        if let Refused::Form(_, path) = &mut r
+            && let Some(first) = path.first_mut()
+            && let Segment::Key(name, _) = first
+        {
+            *first = Segment::Field(std::mem::take(name));
         }
+        capture_refusal(x.py(), r, context)
     })
 }
 
+/// The exception of the refusal `r` of a capture at the site `context`.
+fn capture_refusal(py: Python<'_>, r: Refused, context: &Context) -> PyErr {
+    match r {
+        Refused::Python(e) => e,
+        Refused::Form(f, path) => {
+            let errors = [ValueError::of_form(f, path)];
+            let (code, text) =
+                value_refusal(&errors, context, &NoObjects, &NoLookup, &PythonSyntax);
+            refusal(py, &code, text)
+        }
+    }
+}
+
 /// `record -> R8Error`: the refusal of the core's record `d`, its code and its
-/// rendering in the neutral syntax.
+/// rendering in Python's syntax.
 fn recorded(py: Python<'_>, d: &Diagnostic) -> PyErr {
-    refusal(py, &d.code, d.render(&Neutral))
+    refusal(py, &d.code, d.render(&PythonSyntax))
 }
 
 /// `record -> IndexError`: the refusal of a position that a sequence lacks, the
 /// class by which Python ends the iteration of a sequence.
 fn index_refusal(d: &Diagnostic) -> PyErr {
-    PyIndexError::new_err(d.render(&Neutral))
+    PyIndexError::new_err(d.render(&PythonSyntax))
 }
 
 /// `why -> BufferError`: the refusal of the buffer of a column.
@@ -113,7 +134,7 @@ fn argument(key: &str, name: &str, value: &Bound<'_, PyAny>) -> PyResult<()> {
     if errors.is_empty() {
         return Ok(());
     }
-    let (code, text) = value_refusal(&errors, &context, &NoObjects, &NoLookup, &Neutral);
+    let (code, text) = value_refusal(&errors, &context, &NoObjects, &NoLookup, &PythonSyntax);
     Err(refusal(value.py(), &code, text))
 }
 
@@ -128,14 +149,14 @@ fn word<T>(name: &str, value: &Bound<'_, PyAny>, parse: impl Fn(&str) -> Option<
 /// `R8dError -> R8Error`: the refusal of a `.r8d` file, the core's record of
 /// a file that the call names as its bytes ([`FileRefused::of_bytes`]).
 fn file_refusal(py: Python<'_>, e: &R8dError) -> PyErr {
-    recorded(py, &FileRefused::of_bytes(e).record(&Neutral))
+    recorded(py, &FileRefused::of_bytes(e).record(&PythonSyntax))
 }
 
 /// `problems -> R8Error`: the refusal of a declaration's problems, the code of
 /// the first and the core's line of each ([`problem_lines`]).
 fn declaration_refusal(py: Python<'_>, problems: &[DeclError]) -> PyErr {
     let code = problems.first().map_or("declaration_not_read", |e| e.code);
-    refusal(py, code, problem_lines(problems, &Neutral))
+    refusal(py, code, problem_lines(problems, &PythonSyntax))
 }
 
 /// A problem as a dictionary: its code, its JSON Pointer, the rule by its ID
@@ -149,8 +170,9 @@ fn problem<'py>(py: Python<'py>, e: &ValueError) -> PyResult<Bound<'py, PyDict>>
     } else if let Some(i) = e.rule_index {
         d.set_item("rule_index", i)?;
     }
-    d.set_item("message", &e.message)?;
-    if let Some(fix) = e.fix(&Neutral) {
+    let message = e.sentence(&PythonSyntax);
+    d.set_item("message", message.as_deref().unwrap_or(&e.message))?;
+    if let Some(fix) = e.fix(&PythonSyntax) {
         d.set_item("suggestion", fix)?;
     }
     Ok(d)
@@ -187,7 +209,7 @@ fn check_declarations<'py>(py: Python<'py>, json: &str) -> PyResult<Bound<'py, P
         let d = PyDict::new(py);
         d.set_item("code", e.code)?;
         d.set_item("path", &e.path)?;
-        d.set_item("message", e.message_in(&Neutral))?;
+        d.set_item("message", e.message_in(&PythonSyntax))?;
         out.append(d)?;
     }
     Ok(out)
@@ -241,11 +263,11 @@ macro_rules! viewed {
 }
 
 /// The value `x` as a call gives it, or the refusal of one of its objects
-/// ([`captured()`]).
+/// ([`captured_fields()`]).
 fn given<'py>(x: &Bound<'py, PyAny>, context: &Context) -> PyResult<Given<'py>> {
     match x.cast::<Table>() {
         Ok(t) => Ok(Given::Table(t.clone())),
-        Err(_) => captured(x, context).map(Given::Objects),
+        Err(_) => captured_fields(x, context).map(Given::Objects),
     }
 }
 
@@ -315,7 +337,7 @@ impl Declarations {
             Source::File(..) => LookupKind::File,
         };
         let r = Relation::unknown_type_in(ty, lookup);
-        Err(recorded(py, &Diagnostic::refusal(&r, &Neutral)))
+        Err(recorded(py, &Diagnostic::refusal(&r, &PythonSyntax)))
     }
 
     fn validated(&self, q: &QualifiedName, x: &Given<'_>, options: Options) -> Checked {
@@ -350,7 +372,8 @@ impl Declarations {
         if errors.is_empty() {
             return Ok((q, n));
         }
-        let (code, text) = self.with(|l| value_refusal(&errors, &context, &NoObjects, l, &Neutral));
+        let (code, text) =
+            self.with(|l| value_refusal(&errors, &context, &NoObjects, l, &PythonSyntax));
         Err(refusal(py, &code, text))
     }
 }
@@ -446,9 +469,9 @@ impl Declarations {
         let (cells, notes) = viewed!(&x, |v| owned::Table::from_access(v, &q, docs, options))
             .map_err(|e| {
                 // A value's refusal has the code of its first problem.
-                let d = e.diagnostic(&Neutral);
+                let d = e.diagnostic(&PythonSyntax);
                 let code = d.problems.first().map_or(&d.code, |p| &p.code);
-                refusal(py, code, d.render(&Neutral))
+                refusal(py, code, d.render(&PythonSyntax))
             })?;
         let declarations = slf.clone().unbind();
         let made = Table {

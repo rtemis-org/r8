@@ -108,11 +108,14 @@ fn op(op: Operator, args: Vec<Logic>) -> Logic {
 
 /// The entry `name` of a call that computes columns, of the expression
 /// `value`: `ratio = calc(a / b)` in R, and in r8's text the member of a record,
-/// `ratio: a / b`.
+/// `ratio: a / b`, which Python writes as `"ratio": "a / b"`.
 fn entry(s: &dyn Syntax, name: &str, value: &CallExpr) -> String {
     match s.has("R8::calc") {
         true => named_argument(s, name, value),
-        false => format!("{name}: {}", s.call(value)),
+        false => {
+            let record = s.call(&CallExpr::record([(name, value.clone())]));
+            record[1..record.len() - 1].to_string()
+        }
     }
 }
 

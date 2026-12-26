@@ -286,11 +286,7 @@ impl Limit {
     /// setting `"memory_limit"` states".
     fn text(&self, s: &dyn Syntax) -> String {
         match self {
-            Limit::Setting(b) => format!(
-                "{} that the setting {} states",
-                format_size(*b),
-                setting_name(s)
-            ),
+            Limit::Setting(b) => format!("{} that {} states", format_size(*b), setting_name(s)),
             Limit::Read(r) => match (&r.available, &r.total) {
                 (Some((a, _)), _) => format!(
                     "{} of memory available at the call, a reading of the machine's current use",
@@ -307,9 +303,16 @@ impl Limit {
     }
 }
 
-/// The name of the setting as a text writes it: `"memory_limit"`.
+/// The setting as a text names it: `the setting "memory_limit"`, or
+/// `` `memory_limit` `` in a host where the limit is an argument of a call alone.
 fn setting_name(s: &dyn Syntax) -> String {
-    s.lit(&Lit::Str("memory_limit".to_string()))
+    match s.has("R8::setting") {
+        true => format!(
+            "the setting {}",
+            s.lit(&Lit::Str("memory_limit".to_string()))
+        ),
+        false => s.name("memory_limit"),
+    }
 }
 
 /// A call whose need is above half its limit, at most the limit: the facts
@@ -481,7 +484,7 @@ impl MemoryRefusal {
                         format_size(*t)
                     ),
                     (Limit::Setting(b), None) => format!(
-                        "{subject} needs about {n} of memory, more than the {} that the setting {} admits.",
+                        "{subject} needs about {n} of memory, more than the {} that {} admits.",
                         format_size(*b),
                         setting_name(s)
                     ),
@@ -510,11 +513,7 @@ impl MemoryRefusal {
             MemoryRefusal::Over {
                 limit: Limit::Setting(b),
                 ..
-            } => format!(
-                "at most {}, the setting {}",
-                format_size(*b),
-                setting_name(s)
-            ),
+            } => format!("at most {}, {}", format_size(*b), setting_name(s)),
             MemoryRefusal::Over {
                 limit: Limit::Read(r),
                 ..
@@ -575,8 +574,14 @@ impl MemoryRefusal {
             MemoryRefusal::Failed { .. } => Some(Suggestion::words(
                 "use fewer rows or columns, or close other programs that hold much memory",
             )),
+            MemoryRefusal::Over { .. } if !s.has("R8::setting") => {
+                Some(Suggestion::words(format!(
+                    "raise {}, the bytes that the call may take",
+                    s.name("memory_limit")
+                )))
+            }
             MemoryRefusal::Over { .. } => Some(Suggestion::words(format!(
-                "raise the setting {} to the bytes that the call may take, or set it to `Inf`, which leaves the address space as the only bound; {} lists its sources",
+                "raise {} to the bytes that the call may take, or set it to `Inf`, which leaves the address space as the only bound; {} lists its sources",
                 setting_name(s),
                 s.call(&call(
                     "R8::setting",

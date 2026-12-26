@@ -29,6 +29,7 @@ pub fn function_as(qualified: &str, host: &str) -> String {
         .map_or(qualified, |(_, name)| name)
         .to_string()
 }
+pub use python::PythonSyntax;
 pub use r::RSyntax;
 pub use r8::R8Syntax;
 
@@ -498,7 +499,7 @@ pub fn present_text(
     every: Option<&str>,
     s: &dyn Syntax,
 ) -> String {
-    let mut out = present_value(ty, noun, every);
+    let mut out = present_value(ty, noun, every, s);
     if let Some(t) = required_type(ty, s) {
         out.push_str(", as ");
         out.push_str(&t);
@@ -513,8 +514,9 @@ pub(crate) fn present_value(
     ty: &crate::ir::FieldType,
     noun: Option<&str>,
     every: Option<&str>,
+    s: &dyn Syntax,
 ) -> String {
-    let noun = noun.unwrap_or_else(|| scalar_noun(ty));
+    let noun = noun_in(noun.unwrap_or_else(|| scalar_noun(ty)), s);
     match every {
         Some(e) => format!("{noun} in every {e}"),
         None => noun.to_string(),
@@ -528,13 +530,26 @@ fn required_type(ty: &crate::ir::FieldType, s: &dyn Syntax) -> Option<String> {
     crate::diagnostic::call::field_type(ty).map(|c| s.call_line(&c))
 }
 
+/// The noun of one logical value, which [`noun_in`] writes in a host's words.
+pub(crate) const LOGICAL_NOUN: &str = "TRUE or FALSE";
+
+/// `(noun, syntax) -> noun`: the noun of a scalar ([`scalar_noun`]) in the syntax
+/// `s`: that of a logical value by the host's literals ([`Syntax::logical_noun`]),
+/// and every other one as it is.
+fn noun_in<'a>(noun: &'a str, s: &dyn Syntax) -> &'a str {
+    match noun {
+        LOGICAL_NOUN => s.logical_noun(),
+        noun => noun,
+    }
+}
+
 /// The noun of one value of the type `ty`, with its article: "a number" of a
 /// double, "TRUE or FALSE" of a logical, "a level" of a factor, and "a value"
 /// of a type of several values.
 pub fn scalar_noun(ty: &crate::ir::FieldType) -> &'static str {
     use crate::ir::FieldType as T;
     match ty {
-        T::Logical => "TRUE or FALSE",
+        T::Logical => LOGICAL_NOUN,
         T::Integer(_) => "an integer",
         T::Position => "a position",
         T::Double(_) => "a number",
@@ -589,7 +604,7 @@ fn admitted_words(ty: &crate::ir::FieldType, s: &dyn Syntax) -> Option<String> {
             let (values, total) = listed_values(v);
             format!("one of {}", one_of(&values, total, &|x| s.lit(x)))
         }
-        None => scalar_noun(ty).to_string(),
+        None => noun_in(scalar_noun(ty), s).to_string(),
     };
     if let [p @ Problem::Pattern(_)] = &limits[..] {
         return p.expected(Some(&noun), s);
@@ -1059,6 +1074,11 @@ pub trait Syntax: std::fmt::Debug {
     fn missing_word(&self) -> &'static str {
         "missing"
     }
+    /// The two values of a logical, as a requirement names them: "TRUE or
+    /// FALSE" in R and by default, and "True or False" in Python.
+    fn logical_noun(&self) -> &'static str {
+        LOGICAL_NOUN
+    }
     /// The host's language, as a sentence names it after `in`: `R` in R, and
     /// `the host's language` in the host-neutral syntax, so that a message
     /// of a function of the host, such as `calc_host_function`, names the
@@ -1140,6 +1160,7 @@ impl Syntax for ValuesHidden<'_> {
         vector_of(items: &str) -> String;
         missing_value() -> &'static str;
         missing_word() -> &'static str;
+        logical_noun() -> &'static str;
         call(e: &crate::diagnostic::call::CallExpr) -> String;
         call_line(e: &crate::diagnostic::call::CallExpr) -> String;
         function(qualified: &str) -> String;
@@ -1394,6 +1415,7 @@ impl Problem {
     /// the scalar that holds the constraint ([`crate::validate::ValueError::noun`]),
     /// and each phrase without one names its own. `None` for a fact.
     pub fn expected(&self, noun: Option<&str>, s: &dyn Syntax) -> Option<String> {
+        let noun = noun.map(|n| noun_in(n, s));
         let lit = |x: &Lit| s.lit(x);
         let number = noun.unwrap_or("a number");
         Some(match self {
@@ -1659,7 +1681,8 @@ impl Problem {
 /// The host-neutral syntax, for logs and for hosts without a syntax of their
 /// own: a path is a JSON Pointer, a literal or a value is JSON, a call is a
 /// typed call, and a rule is r8's text ([`Notation::R8`]). R's syntax is
-/// [`RSyntax`], and that of r8's text [`R8Syntax`].
+/// [`RSyntax`], that of Python [`PythonSyntax`], and that of r8's text
+/// [`R8Syntax`].
 #[derive(Debug)]
 pub struct Neutral;
 
@@ -1879,7 +1902,7 @@ mod tests {
         ];
         let at = [Segment::Field("f".into())];
         let bound = Problem::AtLeast(Lit::Num(0.0));
-        for syntax in [&RSyntax as &dyn Syntax, &Neutral, &R8Syntax] {
+        for syntax in [&RSyntax as &dyn Syntax, &Neutral, &R8Syntax, &PythonSyntax] {
             let h = ValuesHidden {
                 syntax,
                 hidden: true,

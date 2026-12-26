@@ -173,7 +173,7 @@ fn translated(e: &CallExpr) -> CallExpr {
 
 /// An argument of a call as r8's text writes it: a list of one string is the string,
 /// which every parameter that takes a list takes as well.
-fn argument((name, value): (String, CallExpr)) -> (String, CallExpr) {
+pub(super) fn argument((name, value): (String, CallExpr)) -> (String, CallExpr) {
     match value {
         CallExpr::Vector(mut items) if matches!(items[..], [CallExpr::Text(_)]) => {
             (name, items.remove(0))

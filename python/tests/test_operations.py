@@ -378,3 +378,16 @@ def test_an_argument_of_the_wrong_number_of_values_is_refused() -> None:
     twice = code_of(lambda: t.pivot("site", values_from=["w"], fill=[1.5, 2.5]))
     assert twice == "value_problems_argument"
     assert code_of(lambda: Table.bind([])) == "value_problems_argument"
+
+
+def test_a_call_that_a_message_suggests_is_pythons() -> None:
+    t = visits()
+    with pytest.raises(R8Error) as e:
+        t.join(t, by=["id"])
+    assert 'r8.join(x, y=y, by="id", suffix_y="_y")' in str(e.value)
+    with pytest.raises(
+        R8Error, match="`memory_limit` admits(.|\n)*raise `memory_limit`"
+    ):
+        t.unpivot(["w"], memory_limit=1)
+    with pytest.raises(R8Error, match="raise `max_columns`, the number"):
+        t.pivot("site", values_from=["w"], max_columns=1)

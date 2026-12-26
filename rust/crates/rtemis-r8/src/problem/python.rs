@@ -1,8 +1,335 @@
-//! Python's words for the kinds of value that its view reads
-//! (`python/src/view.rs`): the noun of each kind in a Python object.
+//! The syntax of Python ([`PythonSyntax`]), and Python's words for the kinds of
+//! value that its view reads (`python/src/view.rs`): the noun of each kind in
+//! a Python object.
 
 use super::kind::{ValueKind, dims_noun};
+use super::{Lit, Neutral, Notation, Segment, Syntax, action, found_phrase};
+use crate::diagnostic::call::{CallExpr, Writer, listed};
+use crate::duration::DurationUnit;
+use crate::ir::{Logic, Operator};
+use crate::rules::Shown;
+use crate::rules::spelling::Form;
 use std::borrow::Cow;
+
+/// The syntax of Python: a path as Python reads the value, `weights[1]`, with
+/// positions from 0; `True`, `False`, `None`, and `missing`; and calls of the
+/// module `r8`. An expression of a rule or of a calculation is r8's text, which
+/// Python's code holds in a string, so [`Syntax::string`] and the other parts
+/// of an expression are r8's, and [`Writer::string`] is Python's.
+#[derive(Debug)]
+pub struct PythonSyntax;
+
+/// `text -> literal`: `text` as a string literal of Python in double quotes. A
+/// character that a shown text escapes ([`crate::text::is_escaped`]) is `\n`,
+/// `\r`, `\t`, `\x1b`, or `\u202e`, and every other one is as it is.
+fn python_string(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if crate::text::is_escaped(c) => {
+                let n = u32::from(c);
+                out.push_str(&match n {
+                    0..=0xff => format!("\\x{n:02x}"),
+                    _ => format!("\\u{n:04x}"),
+                });
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+impl Syntax for PythonSyntax {
+    /// `limits.low`, `ps[1].n`, `m["site"]`, and `crp[3]`: the names joined by
+    /// periods, and an element or an entry in brackets.
+    fn path(&self, segments: &[Segment]) -> String {
+        let mut code = String::new();
+        for s in segments {
+            match s {
+                Segment::Field(n) | Segment::Column(n) => {
+                    if !code.is_empty() {
+                        code.push('.');
+                    }
+                    code.push_str(&crate::text::escape_controls(n));
+                }
+                Segment::Key(k, _) => code.push_str(&format!("[{}]", python_string(k))),
+                Segment::Element(i, _) => code.push_str(&format!("[{}]", i + self.base())),
+                Segment::Form(suffix) => code.push_str(&suffix.replace('/', ".")),
+            }
+        }
+        format!("`{code}`")
+    }
+    fn lit(&self, x: &Lit) -> String {
+        match x {
+            Lit::Num(_) => Neutral.lit(x),
+            Lit::Str(t) => python_string(t),
+        }
+    }
+    fn shown(&self, x: &Shown) -> String {
+        match x {
+            Shown::Bool(b) => Writer::boolean(self, *b),
+            Shown::Number(t) => match &**t {
+                "NaN" => "nan",
+                "Inf" => "inf",
+                "-Inf" => "-inf",
+                t => t,
+            }
+            .to_string(),
+            Shown::String { text, cut } => {
+                let q = python_string(text);
+                match cut {
+                    true => format!("{}...\"", &q[..q.len() - 1]),
+                    false => q,
+                }
+            }
+            Shown::Absent => "None".to_string(),
+            Shown::Missing => Syntax::missing_value(self).to_string(),
+            Shown::ColumnType(t) => crate::ir::notation::column_notation(&t.0, t.1, self),
+            Shown::Zone(_) | Shown::Zones(_) | Shown::Unit(_) => found_phrase(x, self),
+            _ => Neutral.shown(x),
+        }
+    }
+    fn name(&self, n: &str) -> String {
+        Neutral.name(n)
+    }
+    fn base(&self) -> u64 {
+        0
+    }
+    fn call(&self, e: &CallExpr) -> String {
+        Writer::write(self, &translated(e))
+    }
+    fn call_line(&self, e: &CallExpr) -> String {
+        Writer::write_line(self, &translated(e))
+    }
+    fn function(&self, qualified: &str) -> String {
+        format!("{}()", Writer::function(self, qualified))
+    }
+    fn integer(&self, i: i32) -> String {
+        Syntax::integer(&Neutral, i)
+    }
+    fn double(&self, x: f64) -> String {
+        Neutral.double(x)
+    }
+    fn string(&self, s: &str) -> String {
+        Syntax::string(&Neutral, s)
+    }
+    fn is_identifier(&self, name: &str) -> bool {
+        Neutral.is_identifier(name)
+    }
+    fn spelling(&self, op: Operator, form: Form) -> Option<&'static str> {
+        Neutral.spelling(op, form)
+    }
+    /// r8's, the notation of the text of an expression.
+    fn notation(&self) -> Notation {
+        Notation::R8
+    }
+    /// The text of r8 writes an expression where R calls `calc()`; the module
+    /// converts no table by `to_raven()`, reads no text file, and has no function
+    /// of the settings, each of which is an argument of a call.
+    fn has(&self, qualified: &str) -> bool {
+        !matches!(
+            qualified,
+            "R8::calc" | "R8::calcs" | "R8::to_raven" | "R8::read_table(recode_in)" | "R8::setting"
+        )
+    }
+    fn vector_of(&self, items: &str) -> String {
+        match items {
+            "character" => "list of strings".to_string(),
+            items => format!("list of {items}"),
+        }
+    }
+    fn missing_value(&self) -> &'static str {
+        "missing"
+    }
+    fn logical_noun(&self) -> &'static str {
+        "True or False"
+    }
+    fn host(&self) -> &'static str {
+        "Python"
+    }
+    fn function_example(&self) -> Option<&'static str> {
+        None
+    }
+    fn action(&self, a: &action::HostAction) -> Option<String> {
+        use action::HostAction as A;
+        match a {
+            A::VectorAsList { .. } => Some("list()".to_string()),
+            A::IntegerAsDouble { .. } => Some("float()".to_string()),
+            A::MapOverGroups
+            | A::RemoveAttributes { .. }
+            | A::ParquetReadExcept { .. }
+            | A::FactorLabels
+            | A::Unorder
+            | A::Order
+            | A::PlainDataFrame
+            | A::FactorOfLevels { .. }
+            | A::NanToNa
+            | A::OneZone
+            | A::RoundMicroseconds
+            | A::IndexByNames { .. }
+            | A::ColumnNamesAt { .. } => None,
+        }
+    }
+}
+
+/// `e` with each function that holds an expression in R's code in Python's form:
+/// `val(x)` as `@x` of r8's text, `calc(e)` without a type as the string of `e`,
+/// the code within `rule()` as a string, `calcs()` and `list()` of named entries
+/// as a dictionary, and an argument that is a list of one string as the string.
+fn translated(e: &CallExpr) -> CallExpr {
+    let named = |items: &[(String, CallExpr)]| -> Vec<(String, CallExpr)> {
+        let of = |(k, v): &(String, CallExpr)| (k.clone(), translated(v));
+        items.iter().map(of).collect()
+    };
+    let text = |x: &CallExpr| match x {
+        CallExpr::Source(t) => CallExpr::Text(t.clone()),
+        x => translated(x),
+    };
+    match e {
+        CallExpr::Call {
+            function,
+            arguments,
+        } => match (&**function, &arguments[..]) {
+            ("R8::val", [(_, CallExpr::Reference(n) | CallExpr::Variable(n))]) => {
+                CallExpr::Source(format!("@{}", crate::rules::text::name(n, &PythonSyntax)))
+            }
+            ("R8::calc", [(k, x)]) if k.is_empty() => text(x),
+            ("R8::rule", [(k, x), rest @ ..]) if k.is_empty() => CallExpr::Call {
+                function: function.clone(),
+                arguments: std::iter::once((k.clone(), text(x)))
+                    .chain(named(rest))
+                    .collect(),
+            },
+            ("R8::calcs" | "calcs" | "list", [_, ..])
+                if arguments.iter().all(|(k, _)| !k.is_empty()) =>
+            {
+                CallExpr::Record {
+                    members: named(arguments),
+                    more: false,
+                }
+            }
+            _ => CallExpr::Call {
+                function: function.clone(),
+                arguments: (named(arguments).into_iter())
+                    .map(super::r8::argument)
+                    .collect(),
+            },
+        },
+        CallExpr::Vector(items) => CallExpr::Vector(items.iter().map(translated).collect()),
+        CallExpr::Record { members, more } => CallExpr::Record {
+            members: named(members),
+            more: *more,
+        },
+        e => e.clone(),
+    }
+}
+
+/// The calls of Python. The declaration of a method and that of a typed function
+/// have no form in Python; they are written as [`Neutral`] writes them.
+impl Writer for PythonSyntax {
+    /// `r8.filter`, `r8.type_double`, and `r8.optional`: a function of R8 by R's
+    /// name of it without the prefix `r8`, as a member of the module `r8`, and
+    /// another function by its name.
+    fn function(&self, qualified: &str) -> String {
+        let name = super::r::r_function(qualified);
+        match qualified.starts_with("R8::") {
+            true => format!("r8.{}", name.strip_prefix("r8").unwrap_or(&name)),
+            false => name,
+        }
+    }
+    fn symbol(&self, name: &str) -> String {
+        Writer::symbol(&Neutral, name)
+    }
+    fn named(&self, name: &str, value: &str) -> String {
+        format!("{}={value}", Writer::symbol(self, name))
+    }
+    fn string(&self, s: &str) -> String {
+        python_string(s)
+    }
+    /// A `float` always with a fraction or an exponent, since `10` is an `int`.
+    fn number(&self, x: f64) -> String {
+        match x.is_finite() {
+            true => Syntax::double(self, x),
+            false if x.is_nan() => "float(\"nan\")".to_string(),
+            false if x > 0.0 => "float(\"inf\")".to_string(),
+            false => "float(\"-inf\")".to_string(),
+        }
+    }
+    fn integer(&self, n: i64) -> String {
+        n.to_string()
+    }
+    fn boolean(&self, b: bool) -> String {
+        if b { "True" } else { "False" }.to_string()
+    }
+    fn nothing(&self) -> String {
+        "None".to_string()
+    }
+    /// r8's text of the expression, in a string.
+    fn expression(&self, e: &Logic) -> String {
+        python_string(&crate::rules::text::text(e))
+    }
+    fn hole(&self, _what: &str) -> String {
+        "...".to_string()
+    }
+    /// `timedelta(hours=1.5)`, of the module `datetime`.
+    fn duration(&self, value: f64, unit: DurationUnit) -> String {
+        let value = crate::emit::number_text(value);
+        format!("timedelta({}={value})", unit.name())
+    }
+    fn array(&self, items: &[CallExpr], line: bool) -> String {
+        let items = listed(items, line, |v| self.written(v, line));
+        format!("[{}]", items.join(", "))
+    }
+    fn record(&self, members: &[(String, CallExpr)], more: bool, line: bool) -> String {
+        let of = |(k, v): &(String, CallExpr)| {
+            format!("{}: {}", python_string(k), self.written(v, line))
+        };
+        let mut items: Vec<String> = members.iter().map(of).collect();
+        items.extend(more.then(|| self.elided()));
+        format!("{{{}}}", items.join(", "))
+    }
+    fn splice(&self, function: &str, list: &str) -> String {
+        format!("{function}(*{list})")
+    }
+    fn member(&self, object: &str, name: &str) -> String {
+        format!("{object}[{}]", python_string(name))
+    }
+    fn function_literal(&self, parameters: &[(String, Option<String>)], body: &str) -> String {
+        let parameters: Vec<String> = parameters
+            .iter()
+            .map(|(p, d)| match d {
+                Some(d) => self.named(p, d),
+                None => Writer::symbol(self, p),
+            })
+            .collect();
+        match parameters.is_empty() {
+            true => format!("lambda: {body}"),
+            false => format!("lambda {}: {body}", parameters.join(", ")),
+        }
+    }
+    fn method(&self, generic: &str, types: &[String], function: &str) -> String {
+        Neutral.method(generic, types, function)
+    }
+    fn assign(&self, name: &str, value: &str) -> String {
+        format!("{} = {value}", Writer::symbol(self, name))
+    }
+    fn typed_function(
+        &self,
+        name: &str,
+        parameters: &[(String, String, Option<String>)],
+        body: &str,
+        return_type: &str,
+    ) -> String {
+        Neutral.typed_function(name, parameters, body, return_type)
+    }
+}
 
 /// The noun of `kind` in a Python object, `None` for a kind that Python's view
 /// does not read.
@@ -36,4 +363,161 @@ pub(super) fn form_noun(kind: ValueKind) -> Option<Cow<'static, str>> {
         | ValueKind::Value
         | ValueKind::Extensions => return None,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::diagnostic::call::{
+        call, expression, function_literal, hole, member, reference, source, splice, variable,
+    };
+    use crate::problem::{Held, action::HostAction};
+
+    fn mean_crp() -> Logic {
+        use crate::rules::{ExprPlace, NoSession, parse};
+        parse("mean(crp)", ExprPlace::Rule, &NoSession).expect("a calculation")
+    }
+
+    #[test]
+    fn a_path_is_the_code_that_reads_the_place() {
+        let column = || Segment::Column("crp".into());
+        let field = |n: &str| Segment::Field(n.into());
+        let element = |i| Segment::Element(i, Held::Unboxed);
+        for (path, text) in [
+            (vec![column()], "`crp`"),
+            (vec![Segment::Column("mean crp".into())], "`mean crp`"),
+            (vec![column(), element(3)], "`crp[3]`"),
+            (vec![field("weights"), element(1)], "`weights[1]`"),
+            (vec![field("limits"), field("low")], "`limits.low`"),
+            (vec![field("ps"), element(1), field("n")], "`ps[1].n`"),
+            (
+                vec![field("m"), Segment::Key("a\"b".into(), None)],
+                r#"`m["a\"b"]`"#,
+            ),
+            (
+                vec![field("dose"), Segment::Form("/levels".into())],
+                "`dose.levels`",
+            ),
+        ] {
+            assert_eq!(PythonSyntax.path(&path), text);
+        }
+    }
+
+    #[test]
+    fn a_value_is_written_as_python_writes_it() {
+        for (x, text) in [
+            (Shown::Missing, "missing"),
+            (Shown::Absent, "None"),
+            (Shown::Bool(true), "True"),
+            (Shown::Bool(false), "False"),
+            (Shown::Position(3), "3"),
+            (Shown::number(f64::NAN), "nan"),
+            (Shown::number(f64::NEG_INFINITY), "-inf"),
+            (Shown::string("a\u{1b}\u{202e}\n"), r#""a\x1b\u202e\n""#),
+            (Shown::Length(3), "length 3"),
+            (Shown::Sensitive, "<sensitive>"),
+        ] {
+            assert_eq!(PythonSyntax.shown(&x), text);
+        }
+        // An expression is r8's text, whose escapes are r8's.
+        assert_eq!(Syntax::string(&PythonSyntax, "a\u{1b}"), r#""a\u{1b}""#);
+    }
+
+    #[test]
+    fn a_function_is_a_member_of_the_module() {
+        for (function, text) in [
+            ("R8::filter", "r8.filter()"),
+            ("R8::double", "r8.type_double()"),
+            ("R8::option", "r8.optional()"),
+            ("R8::field", "r8.field()"),
+            ("stats::median", "median()"),
+        ] {
+            assert_eq!(Syntax::function(&PythonSyntax, function), text);
+        }
+    }
+
+    #[test]
+    fn a_call_is_python_s_code() {
+        let x = || ("x", reference("labs"));
+        let mean = || expression(&mean_crp());
+        for (e, text) in [
+            (
+                call("R8::drop", &[x(), ("columns", CallExpr::from(vec!["a"]))]),
+                r#"r8.drop(labs, columns="a")"#,
+            ),
+            (
+                call(
+                    "R8::set",
+                    &[
+                        x(),
+                        ("unit", CallExpr::record([("mean crp", "mg/L".into())])),
+                    ],
+                ),
+                r#"r8.set(labs, unit={"mean crp": "mg/L"})"#,
+            ),
+            (
+                call(
+                    "f",
+                    &[
+                        ("", 10.0.into()),
+                        ("", 10.into()),
+                        ("", true.into()),
+                        ("", CallExpr::Nothing),
+                        ("", f64::INFINITY.into()),
+                        ("", hole("type")),
+                    ],
+                ),
+                r#"f(10.0, 10, True, None, float("inf"), ...)"#,
+            ),
+            (call("R8::val", &[("x", reference("cutoff"))]), "@cutoff"),
+            (
+                call(
+                    "R8::summarize",
+                    &[x(), ("aggregates", call("calcs", &[("m", mean())]))],
+                ),
+                r#"r8.summarize(labs, aggregates={"m": "mean(crp)"})"#,
+            ),
+            (
+                call("R8::rule", &[("", source("crp > 1"))]),
+                r#"r8.rule("crp > 1")"#,
+            ),
+            (
+                call("list", &[("m", call("R8::calc", &[("", source("n()"))]))]),
+                r#"{"m": "n()"}"#,
+            ),
+            (
+                CallExpr::Duration {
+                    value: 1.5,
+                    unit: DurationUnit::Hours,
+                },
+                "timedelta(hours=1.5)",
+            ),
+            (splice("R8::bind", variable("tables")), "r8.bind(*tables)"),
+            (member(variable("tys"), "site"), r#"tys["site"]"#),
+            (
+                function_literal(&[("x", None), ("n", Some(1.into()))], variable("x")),
+                "lambda x, n=1: x",
+            ),
+            (crate::diagnostic::call::assign("y", variable("x")), "y = x"),
+        ] {
+            assert_eq!(PythonSyntax.call(&e), text);
+        }
+    }
+
+    #[test]
+    fn an_action_with_a_function_of_python_names_it() {
+        let path = vec![Segment::Field("k".into())];
+        assert_eq!(
+            HostAction::IntegerAsDouble { path: path.clone() }.text(&PythonSyntax),
+            "give `k` as a double, with `float()`"
+        );
+        assert_eq!(
+            HostAction::VectorAsList { path }.text(&PythonSyntax),
+            "give `k` as a list of its items, with `list()`"
+        );
+        assert_eq!(
+            HostAction::NanToNa.text(&PythonSyntax),
+            "give a missing value for NaN"
+        );
+    }
 }
