@@ -6,6 +6,7 @@ import type { MessageConnection } from "vscode-jsonrpc/node";
 import type { ShowChart } from "./chart/pane.ts";
 import { type Hello, Listener } from "./listener.ts";
 import { type Drawn, type Input, Inputs } from "./results.ts";
+import type { Arranged } from "./table/messages.ts";
 
 const KEY = "r8.channel";
 const SECRET = "R8_EDITOR_SECRET";
@@ -17,6 +18,9 @@ export type Change = { terminal: vscode.Terminal; input: Input };
 
 /** A table that `:view` shows, by the number under which r8 keeps it. */
 export type View = { terminal: vscode.Terminal; output: number; text: string };
+
+/** What an arrangement of the rows of the table `output` gave. */
+export type OfTable = { terminal: vscode.Terminal; output: number; arranged: Arranged };
 
 /** Opens the channel, whose charts `show` takes. */
 export function registerChannel(context: vscode.ExtensionContext, show: ShowChart): Channel {
@@ -42,6 +46,7 @@ export class Channel implements vscode.Disposable {
   readonly #sessionsChanged = new vscode.EventEmitter<void>();
   readonly #standing = new vscode.EventEmitter<vscode.Terminal>();
   readonly #viewed = new vscode.EventEmitter<View>();
+  readonly #arranged = new vscode.EventEmitter<OfTable>();
   readonly #closed: vscode.Disposable;
   #address: string | undefined;
 
@@ -50,6 +55,8 @@ export class Channel implements vscode.Disposable {
   readonly onDidStand = this.#standing.event;
   /** `:view` gave a table. */
   readonly onDidView = this.#viewed.event;
+  /** The rows of a tab's table are arranged, or r8 refused to. */
+  readonly onDidArrange = this.#arranged.event;
   /** An r8 started or ended. */
   readonly onDidChangeSessions = this.#sessionsChanged.event;
 
@@ -74,6 +81,7 @@ export class Channel implements vscode.Disposable {
     this.#changed.dispose();
     this.#standing.dispose();
     this.#viewed.dispose();
+    this.#arranged.dispose();
     this.#sessionsChanged.dispose();
   }
 
@@ -186,6 +194,11 @@ export class Channel implements vscode.Disposable {
     if (method === "r8/view") {
       const { output, text } = message as unknown as View;
       this.#viewed.fire({ terminal, output, text });
+      return;
+    }
+    if (method === "r8/arranged") {
+      const { output, ...arranged } = message as unknown as Arranged & { output: number };
+      this.#arranged.fire({ terminal, output, arranged });
       return;
     }
     const inputs = this.#inputs.get(terminal) ?? new Inputs();

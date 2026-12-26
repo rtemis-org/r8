@@ -59,6 +59,9 @@ pub(crate) struct Run<'a> {
     pub rows: Option<usize>,
     /// Whether an unknown value that it has made so far is a table.
     pub is_table: bool,
+    /// Where a caller asks for them, the positions of the rows that the last `filter()`
+    /// or `sort()` keeps, in place of a table of these rows.
+    pub positions: Option<Vec<u32>>,
 }
 
 impl<'a> Run<'a> {
@@ -73,6 +76,7 @@ impl<'a> Run<'a> {
             guessed: Vec::new(),
             rows: None,
             is_table: false,
+            positions: None,
         }
     }
 }

@@ -241,3 +241,32 @@ fn a_sort_orders_by_each_column_in_its_direction() {
     assert_eq!(code(sort(&["w", "w"], &[])), "index_repeated");
     assert_eq!(code(sort(&["w"], &["id"])), "descending_not_in_by");
 }
+
+/// The positions of a filter and of a sort are those of the rows that both give, with the
+/// same notes and refusals.
+#[test]
+fn the_positions_are_those_of_the_filter_and_the_sort() {
+    let docs = visits();
+    let x = table_of(&docs);
+    let s = Settings::default();
+    let above = |name: &str, least: f64| rule(json!({">": [{"val": [name]}, least]}));
+    for (rule, expected) in [
+        (above("id", 1.0), &[2][..]),
+        (above("w", 0.75), &[0, 1, 2]),
+        (above("w", 0.0), &[0, 1, 2, 3]),
+        (above("w", 9.0), &[]),
+    ] {
+        let (rows, notes) = x.rows_where(&rule, &s).unwrap();
+        let (y, of_filter) = x.filter(&rule, &s).unwrap();
+        assert_eq!((&*rows, notes), (expected, of_filter));
+        assert_eq!(notes_of(&x.take(&rows, &s).unwrap().0), notes_of(&y));
+    }
+    let refused = x.rows_where(&above("zz", 0.0), &s).unwrap_err();
+    let of_filter = x.filter(&above("zz", 0.0), &s).unwrap_err();
+    assert_eq!(refused.to_string(), of_filter.to_string());
+    assert_eq!(x.row_order(&["id"], &["id"], &s).unwrap(), [2, 0, 1, 3]);
+    assert_eq!(x.row_order(&[], &[], &s).unwrap(), [0, 1, 2, 3]);
+    let refused = x.row_order(&["zz"], &[], &s).unwrap_err();
+    let of_sort = x.sort(&["zz"], &[], &s).unwrap_err();
+    assert_eq!(refused.to_string(), of_sort.to_string());
+}

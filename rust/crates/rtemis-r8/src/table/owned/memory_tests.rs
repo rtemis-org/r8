@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use super::test_support::every_kind;
-use super::{ColumnNames, Error, Notes, OwnedColumn, Settings, Table};
+use super::{ColumnNames, Error, OwnedColumn, Settings, Table};
 use crate::access::ColumnFacts;
 use crate::memory::MemoryLimit;
 use crate::metadata::TableMetadata;
@@ -70,7 +70,7 @@ fn settings() -> Settings {
 /// Calls `f` where the allocator gives it no large block, then one, and so on
 /// until it gives a result: each call before is refused for its memory, in the
 /// words of the call of `function`. Returns the refusals.
-fn refused(what: &str, function: &str, f: impl Fn() -> Result<(Table, Notes), Error>) -> usize {
+fn refused<T>(what: &str, function: &str, f: impl Fn() -> Result<T, Error>) -> usize {
     for given in 0..500 {
         match refusing(N, given, &f) {
             Ok(_) => return given,
@@ -94,6 +94,12 @@ fn a_sort_that_the_allocator_refuses_is_refused() {
         for down in [&[][..], &[name]] {
             let n = refused(name, "sort()", || x.sort(&[name], down, &settings()));
             assert!(n > x.columns().len(), "{name}: {n} refusals");
+            // The order alone is refused in the same words, and copies no column.
+            let of = refused(name, "sort()", || x.row_order(&[name], down, &settings()));
+            assert!(
+                (1..=n - x.columns().len()).contains(&of),
+                "{name}: {of} of {n}"
+            );
         }
     }
     refused("three", "sort()", || {

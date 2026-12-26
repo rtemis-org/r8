@@ -500,7 +500,10 @@ impl Session {
         let at = c.name().span();
         let made = match c.name().name() {
             DISTRIBUTION => Some(distribution(&arguments, run.text)),
-            name => tables::run(name, &arguments),
+            name => match &mut run.positions {
+                Some(found) => tables::positions(name, &arguments, found),
+                None => tables::run(name, &arguments),
+            },
         };
         let Some(made) = made else {
             return Err(refuse::not_run(c.name().name(), at));
