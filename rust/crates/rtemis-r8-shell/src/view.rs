@@ -155,7 +155,7 @@ impl Session {
     ) -> Result<Vec<u32>, String> {
         let mut session = self.clone();
         session.bind(name, Value::Table(table));
-        let text = format!("{name} |> {call}");
+        let text = [name, call].join(" |> ");
         let failed = |f: Failure| message_text(&f.error);
         let script = parse(&text).map_err(|e| failed(self.syntax_failure(&e, &text)))?;
         let mut run = Run::new(&text, script.statements()[0].span(), sink);
