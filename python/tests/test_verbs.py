@@ -4,6 +4,7 @@ import logging
 from collections.abc import Iterator
 from typing import Any, assert_type
 
+import numpy as np
 import pytest
 
 from rtemis import r8
@@ -172,3 +173,68 @@ def test_a_table_of_an_earlier_declaration_is_refused() -> None:
     declare(1)
     text = raised(r8.ValidationError, x.sort, "dose")
     assert "another declaration" in text
+
+
+def test_set_takes_calculations_and_cells() -> None:
+    x = labs()
+    made = x.set({"months": "age * 12", "site": ["n", "s", "n"], "bmi": [1, 2, 3]})
+    assert_type(made, r8.Table)
+    assert isinstance(made, Labs)
+    assert made.names == ["id", "age", "crp", "bmi", "months", "site"]
+    assert list(made["months"]) == [480.0, 858.0, 792.0]
+    assert list(made["site"]) == ["n", "s", "n"]
+    assert x.names == ["id", "age", "crp", "bmi"]
+    assert list(x.set({"n": "n()", "old": x["age"]})["n"]) == [3, 3, 3]
+
+
+def test_set_computes_over_groups() -> None:
+    x = labs().set({"site": ["n", "s", "n"]})
+    made = x.set({"mean": "mean(age)"}, by="site", memory_limit=1e9)
+    assert list(made["mean"]) == [53.0, 71.5, 53.0]
+
+
+def test_a_declared_column_keeps_its_type(messages: list[str]) -> None:
+    x = labs()
+    ages = np.array([1, 2, 3])
+    assert list(x.set({"age": ages})["age"]) == [1.0, 2.0, 3.0]
+    assert len(messages) == 1 and "3 integers" in messages[0]
+    assert "AGE" in raised(r8.ValidationError, x.set, {"age": [1.0, -1.0, 2.0]})
+    text = raised(r8.ValidationError, x.set, {"age": ["a", "b", "c"]})
+    assert "a number" in text or "double" in text
+
+
+def test_set_refuses_what_is_no_column() -> None:
+    x = labs()
+    assert '`x.set({"ratio"' in raised(TypeError, x.set, ["age"])
+    raised(TypeError, x.set, {1: "age"})
+    raised(r8.ValidationError, x.set, {"a": 3.5})
+    raised(r8.ValidationError, x.set, {"a": [1.0]})
+    raised(r8.ColumnNotFoundError, x.set, {"site": "north"})
+    raised(r8.ValidationError, x.set, {"a": "age +"})
+    text = raised(r8.ValidationError, x.set, {"bmi": ["a", "b", "c"]})
+    assert "Expected: a number" in text
+
+
+def test_summarize_gives_a_row_for_each_group() -> None:
+    x = labs().set({"site": ["n", "s", "n"]})
+    made = x.summarize({"n": "n()", "oldest": "max(age)"}, by="site")
+    assert_type(made, r8.Table)
+    assert made.names == ["site", "n", "oldest"]
+    assert list(made["site"]) == ["n", "s"] and list(made["n"]) == [2, 1]
+    assert list(made["oldest"]) == [66.0, 71.5]
+    assert x.summarize({"n": "n()"}).rows == 1
+    raised(TypeError, x.summarize, "n()")
+    raised(TypeError, x.summarize, {"n": 3})
+    raised(r8.ValidationError, x.summarize, {"a": "age"})
+    raised(r8.ColumnNotFoundError, x.summarize, {"n": "n()"}, by="sites")
+
+
+def test_a_column_of_a_sensitive_one_is_sensitive() -> None:
+    x = labs()
+    for made in (
+        x.set({"twice": "crp * 2"}).select(["id", "twice"]),
+        x.summarize({"twice": "mean(crp)"}),
+    ):
+        with pytest.raises(TypeError) as e:
+            made["twice"]
+        assert getattr(e.value, "code", None) == "column_sensitive"

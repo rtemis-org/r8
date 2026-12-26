@@ -6,7 +6,7 @@ header from the class's keywords, and each column from its annotation and the ca
 """
 
 import inspect
-from collections.abc import Sequence
+from collections.abc import Buffer, Mapping, Sequence
 from typing import Any, Self, dataclass_transform
 
 from rtemis.r8 import _core, _struct, _types
@@ -143,6 +143,68 @@ class Table(_core.TableValue, metaclass=TableMeta):
         """
         return _core.table_verb(
             self, "filter", rule=rule, n_threads=n_threads, verbosity=verbosity
+        )
+
+    def set(
+        self,
+        values: Mapping[str, str | Sequence[Any] | Buffer],
+        *,
+        by: str | Sequence[str] | None = None,
+        n_threads: int | None = None,
+        memory_limit: float | None = None,
+        verbosity: int = 1,
+    ) -> "Table":
+        """The table with columns added or replaced, each by its name: a string is a
+        calculation over the rows, and a sequence or an array holds the cells::
+
+            visits.set({"days": "end - start", "site": ["north", "south"]})
+
+        Each calculation reads the columns of the table that the method is called on. An
+        aggregate in it, such as `mean(end)`, is over all rows, or over the rows of each
+        group by the columns `by`. A constant text stands in quotes within the string:
+        `"'north'"`. A column that the class declares keeps its type, and its values are
+        checked; a table takes another column where its class is `open`.
+
+        `n_threads` is the number of threads that the work may use, `memory_limit` the
+        bytes that the call may take, and `verbosity=0` silences the messages.
+        """
+        return _core.table_verb(
+            self,
+            "set",
+            values=values,
+            by=by,
+            n_threads=n_threads,
+            memory_limit=memory_limit,
+            verbosity=verbosity,
+        )
+
+    def summarize(
+        self,
+        aggregates: Mapping[str, str],
+        *,
+        by: str | Sequence[str] | None = None,
+        n_threads: int | None = None,
+        memory_limit: float | None = None,
+        verbosity: int = 1,
+    ) -> "Table":
+        """One row for each group by the columns `by`, or one row in all, with the value
+        of each calculation of `aggregates` by the name of its column::
+
+            visits.summarize({"visits": "n()", "longest": "max(end - start)"})
+
+        The columns of `by` come first, and the groups stand in the order in which each
+        first appears. `n_threads` is the number of threads that the work may use,
+        `memory_limit` the bytes that the call may take, and `verbosity=0` silences the
+        messages.
+        """
+        return _core.table_verb(
+            self,
+            "summarize",
+            aggregates=aggregates,
+            by=by,
+            n_threads=n_threads,
+            memory_limit=memory_limit,
+            verbosity=verbosity,
         )
 
     def select(self, columns: str | Sequence[str], *, verbosity: int = 1) -> "Table":

@@ -4,6 +4,8 @@
 //! A table holds the core's own ([`Table`]), and never changes. A call captures its
 //! columns once, and no code of Python runs while the core checks them.
 
+use std::sync::Arc;
+
 use pyo3::IntoPyObjectExt;
 use pyo3::exceptions::{PyAttributeError, PyTypeError};
 use pyo3::prelude::*;
@@ -25,7 +27,7 @@ use rtemis_r8::problem::{PythonSyntax, Segment, annotation};
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::table::owned::{OwnedColumn, Table, TableError, TableType};
 use rtemis_r8::text::{Text, notebook_html};
-use rtemis_r8::validate::{Options, RuleCache, ValueError, check_argument_access};
+use rtemis_r8::validate::{Change, Options, RuleCache, ValueError, check_argument_access};
 use rtemis_r8::value::Cell;
 
 use crate::capture::{Node, Refused, capture_held, table_as_shown};
@@ -158,15 +160,15 @@ pub struct TableValue(pub Table);
 #[pyclass(frozen, module = "rtemis.r8._core")]
 struct MadeTable(Table);
 
-/// The refusal of a table of the class of `d` for the problems `errors`.
-fn refused_table(py: Python<'_>, d: &TableDeclaration, errors: &[ValueError]) -> PyErr {
-    let context = Context::of(Site::Value, &d.name());
-    let (code, text) = value_refusal(errors, &context, &NoObjects, &d.docs, &PythonSyntax);
+/// The refusal of a table of the type `d` for the problems `errors`.
+fn refused_table(py: Python<'_>, d: &TableType, errors: &[ValueError]) -> PyErr {
+    let context = Context::of(Site::Value, &d.name().to_string());
+    let (code, text) = value_refusal(errors, &context, &NoObjects, &d.snapshot(), &PythonSyntax);
     invalid(py, &code, text, errors)
 }
 
 /// The cells `x`, given for the column `name`.
-fn captured(d: &TableDeclaration, name: &str, x: &Bound<'_, PyAny>) -> PyResult<Node> {
+pub(crate) fn captured(d: &TableType, name: &str, x: &Bound<'_, PyAny>) -> PyResult<Node> {
     capture_held(x).map_err(|r| match r {
         Refused::Python(e) => e,
         Refused::Form(f, mut path) => {
@@ -187,20 +189,35 @@ fn length(n: &Node) -> Option<usize> {
     }
 }
 
-/// The cells `n` of the column `name`, which an open type does not declare, stored as
-/// their own class: logicals where no cell states one.
-fn undeclared_column(py: Python<'_>, d: &TableDeclaration, name: &str, n: Node) -> PyResult<Node> {
+/// The cells `n` of the column `name`, which the open type `d` does not declare, stored
+/// as their own class: logicals where no cell states one.
+fn undeclared_column(py: Python<'_>, d: &TableType, name: &str, n: Node) -> PyResult<Node> {
     let Some(rows) = length(&n).filter(|_| !matches!(n, Node::Held(_))) else {
         return Ok(n);
     };
+    let own = own_type(&n).unwrap_or_else(|| with_na(FieldType::Logical, true));
+    let (made, _) = column_of(py, d, name, &n, own, rows)?;
+    Ok(Cell::column(made).map_or(n, Node::Held))
+}
+
+/// The `rows` cells `n` of the column `name` of a table of the type `d`, stored as the
+/// type `ty`, with the changes of storage.
+fn column_of(
+    py: Python<'_>,
+    d: &TableType,
+    name: &str,
+    n: &Node,
+    ty: FieldType,
+    rows: usize,
+) -> PyResult<(OwnedColumn, Vec<Change>)> {
     let whole = FieldType::Vec {
-        element: Box::new(own_type(&n).unwrap_or_else(|| with_na(FieldType::Logical, true))),
+        element: Box::new(ty),
         min_length: None,
         max_length: None,
         unique: false,
     };
-    let (v, cache) = (Arg::new(&n), &mut RuleCache::default());
-    let found = check_argument_access(v, name, &whole, &d.docs, cache, Options::default());
+    let (v, cache) = (Arg::new(n), &mut RuleCache::default());
+    let found = check_argument_access(v, name, &whole, &d.snapshot(), cache, Options::default());
     if !found.errors.is_empty() {
         return Err(refused_table(py, d, &found.errors));
     }
@@ -209,11 +226,48 @@ fn undeclared_column(py: Python<'_>, d: &TableDeclaration, name: &str, n: Node) 
     };
     let made = OwnedColumn::from_access(v, element, rows);
     let made = made.map_err(|e| unmade(py, d, e.why(), &e.diagnostic(&PythonSyntax)))?;
-    Ok(Cell::column(made).map_or(n, Node::Held))
+    Ok((made, found.changes))
+}
+
+/// The cells `x` that a call sets as the column `name` of the table `of`, with the
+/// changes of storage: of the type that the column has in the table's type or in the
+/// table, or of their own class.
+pub(crate) fn cells_of(
+    of: &Table,
+    name: &str,
+    x: &Bound<'_, PyAny>,
+) -> PyResult<(OwnedColumn, Vec<Change>)> {
+    let (py, d) = (x.py(), of.table_type());
+    let n = captured(d, name, x)?;
+    let def = d.def().columns.iter().find(|c| c.name.as_str() == name);
+    if let Some(c) = def {
+        is_built(py, c)?;
+    }
+    if let Node::Held(Cell::Column(x)) = n {
+        return Ok((Arc::unwrap_or_clone(x), Vec::new()));
+    }
+    let held = || {
+        let i = of.names().find(name).first()?;
+        let stored = of.metadata().stored_type(i).cloned();
+        stored.or_else(|| of.columns()[i].kind().default_type())
+    };
+    let ty = def.map(|c| c.ty.clone()).or_else(held);
+    let ty = ty.or_else(|| own_type(&n));
+    let ty = ty.unwrap_or_else(|| with_na(FieldType::Logical, true));
+    column_of(py, d, name, &n, ty, length(&n).unwrap_or(0))
+}
+
+/// Refuses the column `c` where Python does not build its type yet.
+fn is_built(py: Python<'_>, c: &ColumnDef) -> PyResult<()> {
+    if annotation(&c.ty, &*registry().snapshot()).is_some() {
+        return Ok(());
+    }
+    let (name, ty, of) = (c.name.as_str(), &c.ty, Declares::Table);
+    Err(unbuilt_error(py, Unbuilt::Read { name, ty, of }))
 }
 
 /// The refusal of a table or a column that the core does not make.
-fn unmade(py: Python<'_>, d: &TableDeclaration, why: &TableError, record: &Diagnostic) -> PyErr {
+fn unmade(py: Python<'_>, d: &TableType, why: &TableError, record: &Diagnostic) -> PyErr {
     match why {
         TableError::Invalid(errors) => refused_table(py, d, errors),
         _ => invalid(py, &record.code, record.render(&PythonSyntax), &[]),
@@ -237,15 +291,12 @@ fn made(
         let own = at.or_else(|| defs.iter().position(|c| c.name.as_str() == key));
         let def = own.map(|i| &defs[i]);
         let name = def.map_or(key, |c| c.name.to_string());
-        if let Some(c) = def
-            && annotation(&c.ty, &*registry().snapshot()).is_none()
-        {
-            let (name, ty, of) = (&*name, &c.ty, Declares::Table);
-            return Err(unbuilt_error(py, Unbuilt::Read { name, ty, of }));
+        if let Some(c) = def {
+            is_built(py, c)?;
         }
-        let mut n = captured(d, &name, &x)?;
+        let mut n = captured(&d.of, &name, &x)?;
         if def.is_none() && d.of.def().open {
-            n = undeclared_column(py, d, &name, n)?;
+            n = undeclared_column(py, &d.of, &name, n)?;
         }
         columns.push((name, n));
     }
@@ -256,7 +307,7 @@ fn made(
     };
     let name = d.of.name();
     let x = Table::from_access(Arg::Table(&call), name, &d.docs, Options::default());
-    let (x, notes) = x.map_err(|e| unmade(py, d, e.why(), &e.diagnostic(&PythonSyntax)))?;
+    let (x, notes) = x.map_err(|e| unmade(py, &d.of, e.why(), &e.diagnostic(&PythonSyntax)))?;
     report(py, name, notes.changes)?;
     Ok(x)
 }

@@ -315,6 +315,23 @@ messages! {
     ),
     suggests [format!("write `x[\"{}\"]`", m.name)];
 
+    /// The columns of `set()` or the calculations of `summarize()` are no dictionary by name.
+    ColumnsNotDict = "columns_not_dict" {
+        /// The argument.
+        argument: String,
+        /// The class of what the call gives, or of a key that is no string.
+        given: String,
+        /// `given` is the class of a key.
+        key: bool,
+        /// A call that works.
+        example: String,
+    }
+    |m, _s| match m.key {
+        true => format!("`{}` must be a dictionary whose keys are names of columns, not of the class `{}`.", m.argument, m.given),
+        false => format!("`{}` must be a dictionary by the names of the columns, not an object of the class `{}`.", m.argument, m.given),
+    },
+    suggests [format!("write a call such as `{}`", m.example)];
+
     /// `rename()` is called with a dictionary.
     RenamePairs = "rename_pairs" {
         /// The first name to change.
