@@ -11,6 +11,7 @@ use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyString, PyTuple, PyType};
 use rtemis_r8::access::is_sensitive;
 use rtemis_r8::compiled::Snapshot;
+use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::messages::class_statement::{
     ColumnAttribute, Declares, FieldsUnnamed, Unbuilt,
 };
@@ -213,12 +214,7 @@ fn undeclared_column(py: Python<'_>, d: &TableDeclaration, name: &str, n: Node) 
 }
 
 /// The refusal of a table or a column that the core does not make.
-fn unmade(
-    py: Python<'_>,
-    d: &TableDeclaration,
-    why: &TableError,
-    record: &rtemis_r8::diagnostic::Diagnostic,
-) -> PyErr {
+fn unmade(py: Python<'_>, d: &TableDeclaration, why: &TableError, record: &Diagnostic) -> PyErr {
     match why {
         TableError::Invalid(errors) => refused_table(py, d, errors),
         _ => invalid(py, &record.code, record.render(&PythonSyntax), &[]),
@@ -284,10 +280,9 @@ pub fn table_instance<'py>(py: Python<'py>, x: Table) -> PyResult<Bound<'py, PyA
     class.call1((MadeTable(x),))
 }
 
-/// `(name, message) -> ColumnNotFoundError`: the refusal of a name that no column has.
-fn not_found(py: Python<'_>, x: &Table, name: &str) -> PyErr {
+/// `record -> ColumnNotFoundError`: the refusal of a name that no column has.
+pub fn not_found(py: Python<'_>, d: &Diagnostic) -> PyErr {
     static CLASS: PyOnceLock<Py<PyType>> = PyOnceLock::new();
-    let d = unknown_column(x.names(), name).record(&PythonSyntax);
     match CLASS.import(py, "rtemis.r8._errors", "ColumnNotFoundError") {
         Ok(class) => {
             let e = PyErr::from_type(class.clone(), d.render(&PythonSyntax));
@@ -349,7 +344,10 @@ impl TableValue {
         }
         let name: &str = name.extract()?;
         let Some(i) = x.names().find(name).first() else {
-            return Err(not_found(py, x, name));
+            return Err(not_found(
+                py,
+                &unknown_column(x.names(), name).record(&PythonSyntax),
+            ));
         };
         let of = Declares::Table;
         let defs = &x.table_type().def().columns;

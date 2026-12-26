@@ -246,6 +246,35 @@ def test_the_file_of_a_table(tmp_path: Path, messages: list[str]) -> None:
     raised(FileExistsError, "file_exists", r8.write, x, file)
 
 
+def test_some_columns_of_a_file(tmp_path: Path, messages: list[str]) -> None:
+    file, x = tmp_path / "visits.r8d", visits()
+    r8.write(x, file)
+    # A table with every column that its type requires is of its class.
+    y = r8.read(file, columns=("end", "start", "patient"))
+    assert type(y) is Visits and y == visits(mean_sbp=None)
+    messages.clear()
+    # Another is a raven, and the rule that reads a column left out goes.
+    for columns, names in [("end", ["end"]), (["end", "patient"], ["end", "patient"])]:
+        y = r8.read(file, columns=columns)
+        assert not isinstance(y, Visits) and isinstance(y, r8.Table)
+        assert y.names == names and y["end"] == x["end"]
+        text = "\n".join(messages)
+        assert "[rules_dropped]" in text and "`tables_test::Visits` requires" in text
+        messages.clear()
+    e = raised(r8.ColumnNotFoundError, "unknown_column", r8.read, file, columns="ends")
+    assert "`patient`" in e
+    raised(ValueError, "not_unique", r8.read, file, columns=["end"] * 2)
+    raised(TypeError, "type_mismatch", r8.read, file, columns=1)
+
+    class One(r8.Struct, namespace="tables_test"):
+        n: int = r8.type_integer()
+
+    one = tmp_path / "one.r8d"
+    r8.write(One(n=1), one)
+    e = raised(r8.DocumentError, "r8d_not_table", r8.read, one, columns="n")
+    assert "must hold a table" in e
+
+
 def test_a_table_of_a_file_alone(tmp_path: Path, messages: list[str]) -> None:
     code = 'class T(r8.Table, namespace="file_alone", open=True):\n'
     code += "    lambda_: r8.Vec[int] = r8.column(r8.type_integer(max={}))"
