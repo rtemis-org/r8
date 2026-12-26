@@ -1722,10 +1722,10 @@ impl Compiler<'_> {
     /// A literal compared with a cell of a factor is one of the declared
     /// levels.
     fn labels(&mut self, parts: &[(Expr, Ty)], path: &str) {
-        let Some((name, known)) = parts.iter().find_map(|(e, _)| match e {
+        let Some((name, known, sensitive)) = parts.iter().find_map(|(e, _)| match e {
             Expr::Cell(k) => {
                 let c = &self.cells[*k];
-                Some((c.name.clone(), levels(&c.ty)?.to_vec()))
+                Some((c.name.clone(), levels(&c.ty)?.to_vec(), c.sensitive))
             }
             _ => None,
         }) else {
@@ -1745,11 +1745,7 @@ impl Compiler<'_> {
                 self.errors.push(RuleError::new(
                     "rule_level",
                     format!("{path}/{i}"),
-                    Fault::unknown(
-                        text,
-                        Among::Levels(name.to_string()),
-                        known.iter().map(|l| &**l),
-                    ),
+                    Fault::unknown_level(text, &name, &known, sensitive),
                 ));
                 return;
             }

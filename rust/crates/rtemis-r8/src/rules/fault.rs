@@ -15,6 +15,7 @@ use super::ty::Ty;
 use crate::diagnostic::call::{CallExpr, call, source};
 use crate::diagnostic::messages::{named_argument, string_literal};
 use crate::ir::{Double, FieldPath, FieldType, Logic, Operator};
+use crate::message::pluralize;
 use crate::problem::{Lit, Notation, Syntax};
 
 /// The most names that a fault keeps and that Expected lists.
@@ -552,7 +553,7 @@ pub enum Fault {
         /// Where the name is looked up.
         among: Among,
         /// The first names there, at most eight, which Expected lists; empty
-        /// where none are listed.
+        /// where none are listed, as the levels of a sensitive column.
         known: Vec<String>,
         /// The number of the names there.
         total: usize,
@@ -641,6 +642,24 @@ impl Fault {
             total,
             nearest,
         }
+    }
+
+    /// A text that is none of the `levels` of the factor column `column`. The fault
+    /// of a `sensitive` column holds their number alone.
+    pub(crate) fn unknown_level(
+        name: &str,
+        column: &str,
+        levels: &[Box<str>],
+        sensitive: bool,
+    ) -> Fault {
+        let among = Among::Levels(column.to_string());
+        let mut fault = Fault::unknown(name, among, levels.iter().map(|l| &**l));
+        if let Fault::Unknown { known, .. } = &mut fault
+            && sensitive
+        {
+            known.clear();
+        }
+        fault
     }
 
     /// A fault of the shape `shape`: `subject verb expected`, whose `verb` begins
@@ -755,6 +774,12 @@ impl Fault {
                             format!("`{name}` is not a function of r8{}", near("function"))
                         }
                     },
+                    Among::Levels(c) if withholds_levels(known, s) => format!(
+                        "{} is not one of the {} of {}",
+                        string_literal(s, name),
+                        pluralize(*total as u64, "level", "levels"),
+                        s.name(c)
+                    ),
                     Among::Levels(c) => format!(
                         "{} is not a level of {}, whose levels are {}",
                         string_literal(s, name),
@@ -864,6 +889,10 @@ impl Fault {
                     Among::Functions => "a registered typed function".to_string(),
                     Among::Parameters(q) => format!("a parameter of `{}`", s.function(q)),
                     Among::Operators => "an operator of R8 rules".to_string(),
+                    Among::Levels(c) if withholds_levels(known, s) => {
+                        let levels = pluralize(*total as u64, "level", "levels");
+                        return format!("one of the {levels} of {}", s.name(c));
+                    }
                     Among::Levels(c) => format!("a level of {}", s.name(c)),
                 };
                 if known.is_empty() {
@@ -950,6 +979,13 @@ impl Fault {
             _ => None,
         }
     }
+}
+
+/// Whether a message gives the levels of a factor by their number: those of a sensitive
+/// column, of which the fault holds none, and all where `s` hides values, since the levels
+/// of a column may come from its data.
+fn withholds_levels(known: &[String], s: &dyn Syntax) -> bool {
+    known.is_empty() || crate::problem::hides_content(s)
 }
 
 /// The names `known` of `total` as Expected lists them: a level as a string,

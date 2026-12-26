@@ -14,7 +14,7 @@ use crate::layout::LayoutOptions;
 use crate::memory::MemoryLimit;
 use crate::metadata::TableMetadata;
 use crate::name::{Name, QualifiedName};
-use crate::problem::{R8Syntax, RSyntax, Syntax};
+use crate::problem::{R8Syntax, RSyntax, Syntax, ValuesHidden};
 use crate::r8d::{Reader, write};
 use crate::report::{Texts, check_rules, check_table};
 use crate::rules::NoLookup;
@@ -715,6 +715,36 @@ fn a_conversion_and_a_pivot_withhold_the_levels_of_a_raven() {
         let stated: String = texts.iter().map(|d| d.render(&RSyntax)).collect();
         for text in [stated, e.diagnostic(&RSyntax).render(&RSyntax)] {
             assert_eq!(text.contains("zq"), !sensitive, "{text}");
+        }
+    }
+}
+
+/// The levels of a sensitive factor are withheld where a condition or an expression
+/// compares it with a text that is none of them, and where the host hides values.
+#[test]
+fn a_comparison_withholds_the_levels_of_a_raven() {
+    let s = Settings::default();
+    for sensitive in [false, true] {
+        let x = arms(["zq1", "zq2"], sensitive);
+        for condition in [r#"arm == "b""#, r#""b" != arm"#, r#"arm in ["zq1", "b"]"#] {
+            let condition = expr(condition);
+            let refused = [
+                x.filter(&condition, &s).unwrap_err(),
+                x.assign(&[computed("is", &condition)], &[], &s)
+                    .unwrap_err(),
+            ];
+            for e in refused {
+                for syntax in [&R8Syntax as &dyn Syntax, &RSyntax] {
+                    let text = e.diagnostic(syntax).render(syntax);
+                    assert_eq!(text.contains("zq2"), !sensitive, "{text}");
+                    let hidden = &ValuesHidden {
+                        syntax,
+                        hidden: true,
+                    };
+                    let text = e.diagnostic(hidden).render(hidden);
+                    assert!(!text.contains("zq2") && text.contains("2 levels"), "{text}");
+                }
+            }
         }
     }
 }
