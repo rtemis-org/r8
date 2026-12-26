@@ -245,9 +245,13 @@ impl Refusal for ChartRefusal {
                     [one] => one.clone(),
                     some => format!("[{}]", some.join(", ")),
                 };
-                let value = s.name(value).replace('`', "");
+                // Code that holds a name in backticks stands without a pair around it.
+                let (value, mark) = match s.is_identifier(value) {
+                    true => (value.clone(), "`"),
+                    false => (s.name(value), ""),
+                };
                 return vec![Suggestion::words(format!(
-                    "calculate one value for each bar first, such as `summarize({{{value}: mean({value})}}, by = {by})`"
+                    "calculate one value for each bar first, such as {mark}summarize({{{value}: mean({value})}}, by = {by}){mark}"
                 ))];
             }
             Why::Groups {
