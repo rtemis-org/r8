@@ -2,6 +2,8 @@
 //! editor's own colors where it takes HTML inside Markdown, and in Markdown alone
 //! elsewhere.
 
+use rtemis_r8::ir::FieldDef;
+use rtemis_r8::script;
 use rtemis_r8_shell::{
     ArgumentHelp, FunctionHelp, HelpPart, Highlight, code_parts, highlight_tokens,
 };
@@ -299,6 +301,19 @@ pub fn function_in_markdown(help: &FunctionHelp) -> String {
 pub fn argument_in_markdown(a: &ArgumentHelp) -> String {
     let required = if a.is_required { ", required" } else { "" };
     format!("- `{}`{required}: {}\n", a.name, escaped(&a.line()))
+}
+
+/// The help of the block `metadata` in Markdown: what it holds, and each of its fields.
+pub fn metadata() -> String {
+    let fields = script::fields(&script::metadata_type());
+    let line = |f: &FieldDef| format!("- `{}`: {}\n", f.name, escaped(&f.description));
+    let lines: String = fields.iter().map(line).collect();
+    format!("What a script says of itself, at its top. Each field is optional.\n\n{lines}")
+}
+
+/// The help of a field of the block in Markdown.
+pub fn field(name: &str, about: &str) -> String {
+    format!("`{name}`: {}\n", escaped(about))
 }
 
 /// `text` with the marks of Markdown escaped outside the code between its backticks.

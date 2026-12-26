@@ -13,6 +13,7 @@ use rtemis_r8::problem::and_list;
 use rtemis_r8_lang::{SourceSpan, parse, shown};
 use rtemis_r8_parser::{Mode, Token, Tokens};
 
+use crate::block;
 use crate::files::{beside, expanded, nearest_file};
 use crate::log::{Entry, FileUse, Log, place_of};
 use crate::refusal::unknown_name;
@@ -49,12 +50,6 @@ struct Script {
     text: String,
     /// The number of paths written as seen from the directory of the save.
     moved: usize,
-}
-
-/// `title -> text`: what stands above the first cell of a script with this title, a comment
-/// on its first line.
-fn head(title: &str) -> String {
-    format!("# {title}\n\n")
 }
 
 impl Log {
@@ -254,9 +249,8 @@ impl Session {
         };
         let now = std::env::current_dir().unwrap_or_default();
         let mut script = log.script(&positions, &now)?;
-        script
-            .text
-            .insert_str(0, &self.title().map_or_else(String::new, head));
+        let head = block::text(self.block.as_ref(), self.title());
+        script.text.insert_str(0, &head);
         let place = place_of(&*expanded(&file));
         let is_ours = match self.saved.is_as_written(&place) {
             _ if place.symlink_metadata().is_err() => false,
@@ -317,6 +311,9 @@ impl Session {
         commented.dedup_by(|(_, a), (_, b)| a == b);
         for (_, of) in commented {
             message += &format!("\n  The comments of {} were left out.", shown(of));
+        }
+        if self.block.as_ref().is_some_and(|b| b.has_comments) {
+            message += "\n  The comments of the block `metadata` were left out.";
         }
         if commands > 0 {
             message += &format!(
@@ -495,8 +492,7 @@ impl Session {
 }
 
 /// Whether `text`, a script that ran, has a comment outside its statements that is no
-/// cell mark, which `:save` writes itself. A comment on the first line is the title of the
-/// file, and none of them.
+/// cell mark, which `:save` writes itself.
 fn has_comments(text: &str) -> bool {
     let Ok(script) = parse(text) else {
         return false;
@@ -508,8 +504,7 @@ fn has_comments(text: &str) -> bool {
         start = s.span().end as usize;
     }
     between.push(&text[start..]);
-    let lines = between.iter().flat_map(|t| t.lines()).map(str::trim);
-    let mut lines = lines.skip(usize::from(text.starts_with('#')));
+    let mut lines = between.iter().flat_map(|t| t.lines()).map(str::trim);
     lines.any(|l| l.starts_with('#') && !l.starts_with("# %%"))
 }
 
@@ -628,10 +623,9 @@ mod tests {
         assert!(session.reset(true).is_ok());
     }
 
-    /// A run of the file reads the title as no comment that is left out, and gives the
-    /// session none.
+    /// A run of the file gives the session nothing of its block.
     #[test]
-    fn a_title_is_the_first_line_of_a_saved_file() {
+    fn a_title_stands_in_the_block_of_a_saved_file() {
         let place = Directory::new("title");
         let mut session = Session::new();
         assert!(
@@ -640,24 +634,94 @@ mod tests {
                 .starts_with("The session has no title.")
         );
         let told = "The title of the session is `Labs, \"clean\"`.";
-        assert_eq!(session.set_title("%% Labs,\u{1b}\n \"clean\" "), told);
-        assert_eq!(session.set_title("Labs, \"clean\" ----"), told);
-        assert_eq!(session.set_title("----"), told);
+        assert_eq!(session.set_title(" Labs,\u{1b}\n \"clean\" "), told);
+        assert_eq!(session.set_title("\t"), told);
         run(&mut session, "a = 1\nb = 2");
         for (name, of) in [("all.r8", ""), ("b.r8", "b")] {
             let file = place.file(name);
             session.save(&format!("{file} {of}"), 0).expect("a file");
             let text = std::fs::read_to_string(&file).expect("the file");
-            assert!(text.starts_with("# Labs, \"clean\"\n\n# %% "), "{text}");
+            let head = "metadata {\n  title: \"Labs, \\\"clean\\\"\",\n}\n\n# %% ";
+            assert!(text.starts_with(head), "{text}");
             assert_eq!(rtemis_r8_lang::format(&text).as_deref(), Ok(&*text));
             let mut other = Session::new();
             other
                 .run_file(&file, &mut Transcript::default())
                 .expect("a run");
             assert_eq!(other.title(), None);
-            let told = other.save(&place.file(&format!("again-{name}")), 0);
-            assert!(!told.expect("a file").contains("comments"));
+            let again = place.file(&format!("again-{name}"));
+            other.save(&again, 0).expect("a file");
+            let text = std::fs::read_to_string(&again).expect("the file");
+            assert!(text.starts_with("# %% "), "{text}");
         }
+    }
+
+    /// The last block of a session is its metadata, `:title` sets the title of it, and a run
+    /// of the saved file reads the same fields.
+    #[test]
+    fn a_block_of_a_session_stands_in_its_file() {
+        let place = Directory::new("block");
+        let mut session = Session::new();
+        let fields = "data_sources: [{name: \"The \\\"lab\\\"\"}, {version: \"3.1\", name: \"b\"}], \
+                      custom: {`site code`: \"a\\\\b\", n: [1, 2.5, 1e30], on: true, `none`: []}";
+        run(&mut session, "metadata {goal: \"a\"}\na = 1");
+        run(
+            &mut session,
+            &format!("metadata {{question: \"b\", {fields}}}"),
+        );
+        assert_eq!(session.title(), None);
+        session.set_title("Labs");
+        let file = place.file("clean.r8");
+        for of in ["", " a"] {
+            let told = session.save(&format!("{file}{of}"), 0).expect("a file");
+            assert_eq!(told, format!("Wrote 1 statement to {file}."));
+            let text = std::fs::read_to_string(&file).expect("the file");
+            let block = format!("metadata {{title: \"Labs\", question: \"b\", {fields}}}\n");
+            let block = rtemis_r8_lang::format(&block).expect("a block");
+            assert_eq!(text, format!("{block}\n# %% a\na = 1\n"));
+        }
+        let ran = Session::new().run_file(&file, &mut Transcript::default());
+        assert!(ran.is_ok(), "{ran:?}");
+
+        // A title in its place, and the comments of a block.
+        let block = "metadata {\n  # why\n  goal: \"a # b\",\n  title: \"One\",\n}";
+        run(&mut session, block);
+        assert_eq!(session.title(), Some("One"));
+        session.set_title("Two");
+        let told = session.save(&file, 0).expect("a file");
+        let left = "\n  The comments of the block `metadata` were left out.";
+        assert!(told.ends_with(left), "{told}");
+        let text = std::fs::read_to_string(&file).expect("the file");
+        let head = "metadata {\n  goal: \"a # b\",\n  title: \"Two\",\n}\n\n# %% a\n";
+        assert!(text.starts_with(head), "{text}");
+        run(&mut session, "metadata {}");
+        assert_eq!(session.title(), None);
+        session.save(&file, 0).expect("a file");
+        let text = std::fs::read_to_string(&file).expect("the file");
+        assert_eq!(text, "metadata {}\n\n# %% a\na = 1\n");
+        session.reset(true).expect("a reset");
+        run(&mut session, "a = 1");
+        session.save(&place.file("new.r8"), 0).expect("a file");
+        let text = std::fs::read_to_string(place.file("new.r8")).expect("the file");
+        assert_eq!(text, "# %% a\na = 1\n");
+    }
+
+    /// A refused block stops the file before its first statement.
+    #[test]
+    fn a_run_checks_the_block_of_a_file() {
+        let place = Directory::new("metadata");
+        let file = place.file("clean.r8");
+        let mut session = Session::new();
+        let mut run = |block: &str| {
+            std::fs::write(&file, format!("metadata {{{block}}}\na = 1\n")).expect("a file");
+            session.run_file(&file, &mut Transcript::default())
+        };
+        let told = run("tilte: \"Labs\"").expect_err("a refusal");
+        assert!(told.contains("[unknown_field]"), "{told}");
+        assert!(told.contains("1 | metadata {tilte: \"Labs\"}"), "{told}");
+        let told = run("title: \"Labs\"").expect("a run");
+        assert_eq!(told, format!("Ran 1 statement of {file}.\n  New: `a`."));
+        assert_eq!((session.title(), session.log().entries().len()), (None, 1));
     }
 
     /// The file of a name holds what makes its value, and gives the same value.

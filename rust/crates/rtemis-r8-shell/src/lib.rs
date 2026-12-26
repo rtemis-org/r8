@@ -15,6 +15,7 @@
 //! assert_eq!(out.text(), "cutoff: 10\n10\n");
 //! ```
 
+mod block;
 mod calculation;
 mod call;
 mod columns;

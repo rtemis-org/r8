@@ -27,7 +27,7 @@ pub enum Highlight {
     Number,
     /// `true`, `false`, `missing`, or `nothing`.
     Constant,
-    /// A word of the grammar, such as `rule` or `if`.
+    /// A word of the grammar, such as `rule`, `if`, or `metadata`.
     Word,
     /// A comment, or the description of a declaration.
     Comment,
@@ -223,6 +223,7 @@ fn paint_tokens(mut tokens: Tokens, text: &str, from: usize, painted: &mut Paint
                 "true" | "false" | "missing" | "nothing" => Highlight::Constant,
                 "if" | "else" | "in" => Highlight::Word,
                 "rule" if next.is("{") => Highlight::Word,
+                "metadata" if next.is("{") && matches!(before, Token::LineEnd) => Highlight::Word,
                 "namespace" if matches!(next, Token::Name(_)) => Highlight::Word,
                 _ if before.is("|>") || next.is("(") && next_at.start as usize == at.end => {
                     Highlight::Function

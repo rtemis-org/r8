@@ -101,6 +101,8 @@ impl Drop for Running {
 /// A kernel that runs, with a front end, in a folder of its own.
 struct Kernel {
     running: Running,
+    /// The listener that keeps the kernel's ports from other tests.
+    _held: TcpListener,
     folder: PathBuf,
     writer: Writer,
     shell: Peer,
@@ -114,18 +116,24 @@ impl Drop for Kernel {
     }
 }
 
-/// A port that nothing listens at, another at each call. It lies below the ports that a
-/// system gives to the near end of a connection: one of those can be taken before the kernel
-/// listens at it, by a connection of another test or by the one that looks for the kernel.
-fn free_port() -> u16 {
+/// Five ports in a row that nothing listens at, and the listener at the port before them. The
+/// tests of every checkout of r8 take ports here, and none takes the five while that listener
+/// is open. They lie below the ports that a system gives to the near end of a connection: one
+/// of those can be taken before the kernel listens at it, by a connection of another test or
+/// by the one that looks for the kernel.
+fn free_ports() -> ([u16; 5], TcpListener) {
     static NEXT: AtomicU32 = AtomicU32::new(0);
+    let listen = |port| TcpListener::bind(("127.0.0.1", port));
     loop {
         let next = std::process::id()
-            .wrapping_mul(101)
+            .wrapping_mul(37)
             .wrapping_add(NEXT.fetch_add(1, Relaxed));
-        let port = 20_000 + (next % 10_000) as u16;
-        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
-            return port;
+        let first = 20_000 + 6 * (next % 1_600) as u16;
+        let ports = [1, 2, 3, 4, 5].map(|n| first + n);
+        if let Ok(held) = listen(first)
+            && ports.iter().all(|port| listen(*port).is_ok())
+        {
+            return (ports, held);
         }
     }
 }
@@ -138,7 +146,7 @@ impl Kernel {
         // a listener that another thread opens at that moment.
         static START: Mutex<()> = Mutex::new(());
         let start = START.lock().unwrap_or_else(PoisonError::into_inner);
-        let ports = [(); 5].map(|()| free_port());
+        let (ports, held) = free_ports();
         let file = json!({
             "shell_port": ports[0], "control_port": ports[1], "iopub_port": ports[2],
             "stdin_port": ports[3], "hb_port": ports[4], "ip": "127.0.0.1",
@@ -156,6 +164,7 @@ impl Kernel {
         iopub.send(&[vec![1]]);
         let mut kernel = Kernel {
             running,
+            _held: held,
             folder,
             writer: Writer::new(Key::new(KEY).expect("a key")),
             shell: Peer::new(ports[0], "DEALER"),
@@ -336,10 +345,14 @@ fn a_command_runs_as_a_cell() {
     let saved = std::fs::read_to_string(kernel.folder.join("b.r8")).expect("a file");
     assert_eq!(saved, "# %% a\na = 1\n\n# %% b\nb = a + 12\n");
     assert!(kernel.stream("?filter").1.contains("filter("));
+    kernel.run("metadata {title: \"Labs\", goal: \"a\"}");
     kernel.run(":title The labs");
     assert_eq!(kernel.stream(":save a.r8").0, "stdout");
     let saved = std::fs::read_to_string(kernel.folder.join("a.r8")).expect("a file");
-    assert!(saved.starts_with("# The labs\n") && saved.contains("a = 1"));
+    assert!(
+        saved.starts_with("metadata {\n  title: \"The labs\",\n  goal: \"a\",\n}\n\n# %% a\n")
+            && saved.contains("a = 1")
+    );
     for (code, told) in [
         (
             ":quit",

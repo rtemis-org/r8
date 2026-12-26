@@ -80,7 +80,7 @@ r8 starts in a trusted workspace alone. In any other one, its scripts have no co
 
 Statements run in a terminal named "r8", where their names stay for the statements after them. A line that is half typed there is cleared. While another program runs in that terminal, such as `less` after `;`, it reads what is sent.
 
-`:title Cleaning of the labs` in the terminal names it "r8: Cleaning of the labs", and `:save clean.r8` writes the title as the first line of the file. `:reset` removes every value and starts the session over, without its title.
+`:title Cleaning of the labs` in the terminal names it "r8: Cleaning of the labs", and `:save clean.r8` writes the title into the block `metadata` at the top of the file. A block that is sent from the script gives the session its title too, and `:save` writes all of its fields. `:reset` removes every value and starts the session over, without its title.
 
 After a statement or a cell runs, the cursor goes to the next one. After the last one it goes to an empty line at the end of the script, which is added where there is none.
 
@@ -134,7 +134,7 @@ When the file changes on the disk, the tab reads it again and keeps the filter a
 
 ## Charts
 
-Charts appear in the view Charts at the right of the window, below Help, in the colors of the editor. The two views share the height at first. Each collapses at its title and takes the height that its edge is dragged to, and one opens without closing the other. An editor that keeps that place for itself, such as Cursor, shows them in a tab beside the script. A saved chart has a white background.
+Charts appear in the view Charts at the right of the window, below Help, in the colors of the editor. The two views share the height at first. Each collapses at its title and takes the height that its edge is dragged to, and one opens without closing the other. An editor that keeps that place for itself, such as Cursor, shows them in a tab beside the script. A view that is moved elsewhere in the window stays there, and the command View: Reset View Locations puts it back. A saved chart has a white background.
 
 The view holds several charts at once: the split buttons divide the active pane, down to 200 × 150 pixels for each part, and the border between two panes moves by the pointer or by the arrow keys. A click makes a pane active, and its border shows it. A new chart goes to the active pane, or, where that pane is locked, to the unlocked one that was active last. Where every pane is locked, the active one is split. A statement of a script that runs again draws in the pane that shows its chart, also in a locked one. The charts of a file that `:run` reads, and those of a statement typed in the terminal, go to the active pane each time.
 

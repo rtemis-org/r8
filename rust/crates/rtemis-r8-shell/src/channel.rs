@@ -1430,7 +1430,8 @@ mod tests {
         {
             seen.push(next(&mut told));
         }
-        for text in [":title The labs", ":title", ":reset", ":reset"] {
+        let block = "metadata {title: \"Labs\"}";
+        for text in [":title The labs", ":title", block, ":reset", ":reset"] {
             editor.enter(text);
         }
         let mut titles = Vec::new();
@@ -1438,7 +1439,7 @@ mod tests {
             let (method, message) = next(&mut told);
             titles.extend((method == "r8/title").then(|| message["title"].clone()));
         }
-        assert_eq!(titles, [json!("The labs"), Json::Null]);
+        assert_eq!(titles, [json!("The labs"), json!("Labs"), Json::Null]);
         let resets: Vec<_> = seen.iter().filter(|(m, _)| m == "r8/reset").collect();
         assert_eq!(resets.len(), 1);
         assert_eq!(resets[0].1["input"], 4);
@@ -1550,6 +1551,7 @@ mod tests {
     /// A window that is loaded again closes the connection and listens at the address again.
     #[test]
     fn an_editor_that_comes_back_learns_the_next_statement() {
+        let _starts = crate::prompt::STARTS.lock();
         let mut editor = Editor::new("channel-again");
         close(editor.connection());
         editor.enter("a = 1");

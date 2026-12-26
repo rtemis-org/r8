@@ -5,9 +5,9 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use gen_lsp_types::{
-    CodeAction, CodeActionContext, InitializeParams, InitializeRequest, LanguageKind, Position,
-    Request as Requested, TextDocumentContentChangeWholeDocument, TextDocumentItem,
-    VersionedTextDocumentIdentifier,
+    CodeAction, CodeActionContext, CompletionItemKind, InitializeParams, InitializeRequest,
+    LanguageKind, Position, Request as Requested, TextDocumentContentChangeWholeDocument,
+    TextDocumentItem, VersionedTextDocumentIdentifier,
 };
 
 use super::*;
@@ -205,6 +205,8 @@ fn every_token_has_its_color_also_beside_an_error() {
         "0,5,4,5,1",  // true
     ];
     assert_eq!(of(text), format!("{{\"data\":[{}]}}", want.join(",")));
+    let block = of("metadata {title: 1}\nmetadata = 1");
+    assert_eq!(block, r#"{"data":[0,0,8,2,0,0,17,1,3,0,1,11,1,3,0]}"#);
     let called = of("labs |> head(5)");
     assert_eq!(called, r#"{"data":[0,8,4,1,0,0,5,1,3,0]}"#);
 }
@@ -344,6 +346,19 @@ fn the_outline_holds_the_sections_and_the_names_in_them() {
     assert_eq!(outline_of(text), want.map(|(n, c)| (n.to_string(), c)));
     let alone = outline_of("a = 1\nb = 2");
     assert_eq!(alone, ["a", "b"].map(|n| (n.to_string(), Vec::new())));
+    // The block of a script is no cell of it.
+    let block = "metadata {title: \"Labs\"}\n";
+    let first = outline_of(&[block, "# %%\na = 1"].concat());
+    let want = [("metadata", names(&[])), ("Cell 1", names(&["a"]))];
+    assert_eq!(first, want.map(|(n, c)| (n.to_string(), c)));
+    let beside = outline_of(&[block, "b = 1\n# %%\na = 1"].concat());
+    let want = [
+        ("Cell 1", names(&["metadata", "b"])),
+        ("Cell 2", names(&["a"])),
+    ];
+    assert_eq!(beside, want.map(|(n, c)| (n.to_string(), c)));
+    let alone = outline::outline(&Document::new(block.into(), 1, Session::following()));
+    assert_eq!(alone[0].detail.as_deref(), Some("Labs"));
     let told = asked::<DocumentSymbolRequest>(
         "\nab = 1",
         DocumentSymbolParams::new(document(), Default::default(), Default::default()),
@@ -447,6 +462,18 @@ fn a_completion_takes_the_names_that_the_file_binds_before() {
     ] {
         assert_eq!(completed(&[read, line].concat()), expected, "{line}");
     }
+    let block = "metadata {\n  title: \"Labs\",\n  da‸\n  date_started: \"2026-12-12\",\n}\n";
+    let (d, at) = marked(block);
+    let list = writing::completions(&d, at, true);
+    let items: Vec<_> = list.items.iter().map(|i| (&*i.label, i.kind)).collect();
+    let field = Some(CompletionItemKind::Property);
+    assert_eq!(
+        items,
+        [("date_updated: ", field), ("data_sources: ", field)]
+    );
+    let detail = list.items[0].detail.as_deref();
+    let about = "The date of the last change, such as \"2026-12-26\".";
+    assert_eq!(detail, Some(about));
     assert_eq!(completed("é = 1\n日😀 # \"\nlow = 1\nlo‸"), ["low"]);
 }
 
@@ -515,6 +542,29 @@ fn the_help_stands_beside_a_function_and_in_its_call() {
         "**mean** gives the mean of the numbers\n\n**Usage**\n\n```r8\nmean(x, skip_missing = ";
     assert!(help.starts_with(usage), "{help}");
     assert_eq!((start, end), (15, 19));
+    // The block `metadata` and its fields, also in one that r8 refuses.
+    let (help, start, end) = hover("meta‸data {}").expect("a help");
+    assert!(
+        help.contains("\n- `title`: The title of the script, a text.\n"),
+        "{help}"
+    );
+    assert_eq!((start, end), (0, 8));
+    for text in [
+        "metadata {\n  title: 1,\n  go‸al: \"a\",\n}",
+        "metadata {go‸al: 1}",
+    ] {
+        let (help, ..) = hover(text).expect("a help");
+        let about =
+            "`goal`: The goal of the script, a text. A block states a question or a goal.\n";
+        assert_eq!(help, about);
+    }
+    for text in [
+        "metadata {custom: {go‸al: 1}}",
+        "metadata {ago‸al: 1}",
+        "meta‸data = 1",
+    ] {
+        assert_eq!(hover(text), None, "{text}");
+    }
     let (d, at) = marked("labs |> sort(\"crp\", descending = ‸");
     let help = writing::call_help(&d, at).expect("a call");
     let of = &help.signatures[0];
@@ -831,6 +881,18 @@ fn the_cells_of_a_notebook_are_read_as_one_script() {
     let found = n.at("completion", "b", 0, 10);
     assert!(found.contains(r#""label":"cutoff""#), "{found}");
     assert!(!found.contains(r#""label":"limit""#), "{found}");
+
+    // The block `metadata` after a cell with a statement runs, and gets a warning.
+    let block = "# The labs\nmetadata {title: \"Labs\"}";
+    let first = Notebook::open(&[("a", ":values"), ("b", block), ("c", "x = 1")]);
+    assert_eq!(first.errors(3), "a, b, c");
+    let last = Notebook::open(&[("a", "x = 1"), ("b", block)]);
+    assert_eq!(last.errors(1), "a");
+    let told = last.0.errors();
+    assert!(
+        told.contains(r#""severity":2"#) && told.contains("metadata_not_first"),
+        "{told}"
+    );
 
     // A change of the text of one cell, in two parts, reads the others again.
     let part = |from: u32, to: u32, text: &str| {

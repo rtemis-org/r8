@@ -2,6 +2,7 @@
 //! count.
 
 use gen_lsp_types::{Position, Range, TextDocumentContentChangeEvent as Change};
+use rtemis_r8::diagnostic::Severity;
 use rtemis_r8_lang::{Section, SourceSpan, StatementText, sections, statements};
 use rtemis_r8_shell::{Command, Failure, Followed, Session};
 
@@ -20,6 +21,16 @@ pub struct Document {
     start: Session,
     /// Whether a cell before this one runs a file, whose names no text here binds.
     is_after_file: bool,
+}
+
+/// What the cells of a notebook before a place leave to those after it.
+pub struct CellsBefore {
+    /// The session, with the names that they bind.
+    pub session: Session,
+    /// Whether one of them runs a file.
+    pub runs_file: bool,
+    /// Whether one of them holds a statement, after which no block `metadata` stands.
+    pub has_statement: bool,
 }
 
 impl Document {
@@ -80,14 +91,47 @@ impl Document {
         session
     }
 
-    /// Follows the cell as [`Document::follow()`] does, after cells of which one runs a file
-    /// where `is_after_file`, and gives the same for the cell after it.
-    pub fn follow_cell(&mut self, session: Session, is_after_file: bool) -> (Session, bool) {
-        self.is_after_file = is_after_file;
+    /// Follows the cell as [`Document::follow()`] does, after the cells `before`, and gives
+    /// what it leaves with them to the cell after it. A block `metadata` after a cell with a
+    /// statement gets a warning: it runs, since the kernel reads each cell alone, and the
+    /// script that the notebook is begins with it.
+    pub fn follow_cell(&mut self, before: CellsBefore) -> CellsBefore {
+        self.is_after_file = before.runs_file;
         let runs_file = matches!(Command::of(&self.text), Some(Command::Run(_)));
-        let mut session = self.follow(session);
+        let mut session = self.follow(before.session);
         session.end_cell();
-        (session, is_after_file || runs_file)
+        if before.has_statement {
+            self.warn_of_block();
+        }
+        CellsBefore {
+            session,
+            runs_file: before.runs_file || runs_file,
+            has_statement: before.has_statement || !self.statements.is_empty(),
+        }
+    }
+
+    /// Gives the block `metadata` that begins the cell a warning in the words of the error that
+    /// a block after a statement of one text has.
+    fn warn_of_block(&mut self) {
+        const STATEMENT: &str = "0\n";
+        let Some(first) = self.statements.first().map(|s| s.span()) else {
+            return;
+        };
+        if !is_block(self.part(first)) {
+            return;
+        }
+        let text = [STATEMENT, self.part(first)].concat();
+        let failure = statements(&text)
+            .get(1)
+            .and_then(|s| Session::following().follow(s, &text).failure);
+        if let (Some(mut failure), Some(of)) = (failure, self.followed.first_mut()) {
+            let before = STATEMENT.len() as u32;
+            failure.at.start = failure.at.start - before + first.start;
+            failure.at.end = failure.at.end - before + first.start;
+            failure.correction = None;
+            failure.error.severity = Severity::Warning;
+            of.warnings.push(failure);
+        }
     }
 
     /// The session before the first statement.
@@ -138,6 +182,7 @@ impl Document {
 
     /// The statement that is written at the byte `offset`, up to the end of its line or
     /// of the statement, and what the statements before it give. A line that ends in `|>` goes on.
+    /// The block `metadata` is there whole, since a name after `offset` is one that it states.
     /// Between two statements it is the text of the line.
     pub fn written_at(&self, offset: u32) -> (SourceSpan, &[Followed]) {
         let line = |at: u32| self.text[at as usize..].find('\n');
@@ -158,7 +203,12 @@ impl Document {
                 (line.map_or(0, |n| n as u32 + 1), count)
             }
         };
-        let end = line_end;
+        let end = match self.statements.get(before) {
+            Some(s) if s.span().start == start && is_block(self.part(s.span())) => {
+                line_end.max(s.span().end)
+            }
+            _ => line_end,
+        };
         (SourceSpan { start, end }, &self.followed[..before])
     }
 
@@ -229,6 +279,12 @@ impl Document {
         });
         (start + before.map(char::len_utf8).sum::<usize>()) as u32
     }
+}
+
+/// Whether `statement` is a block `metadata`, also one that r8 refuses.
+fn is_block(statement: &str) -> bool {
+    let rest = statement.strip_prefix("metadata");
+    rest.is_some_and(|rest| rest.trim_start().starts_with('{'))
 }
 
 #[cfg(test)]

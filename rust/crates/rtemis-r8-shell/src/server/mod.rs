@@ -49,7 +49,7 @@ use rtemis_r8::diagnostic::Severity;
 use rtemis_r8_shell::{Failure, Session, message_text};
 use serde_json::json;
 
-use self::document::Document;
+use self::document::{CellsBefore, Document};
 use self::files::{Reads, path_of};
 use crate::fault_text;
 use crate::interrupt::{Ended, guarded};
@@ -184,10 +184,14 @@ impl Server {
     /// Follows the cells of `notebook` from the first to the last, so that each has the names
     /// of the cells before it, and sends their errors.
     fn follow_cells(&mut self, notebook: &Uri) {
-        let mut before = (self.session_beside(notebook), false);
+        let mut before = CellsBefore {
+            session: self.session_beside(notebook),
+            runs_file: false,
+            has_statement: false,
+        };
         for uri in self.notebooks.get(notebook).into_iter().flatten() {
             if let Some(cell) = self.documents.get_mut(uri) {
-                before = cell.follow_cell(before.0, before.1);
+                before = cell.follow_cell(before);
             }
             if let Some(cell) = self.documents.get(uri) {
                 self.publish_errors(uri, cell);
