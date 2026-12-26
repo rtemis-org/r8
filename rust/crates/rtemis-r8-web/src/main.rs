@@ -11,9 +11,11 @@ fn main() {}
 mod exports {
     use std::cell::RefCell;
 
-    use rtemis_r8_web::Host;
+    use rtemis_r8_web::{Host, with_host};
 
     unsafe extern "C" {
+        /// Gives the page a document. The page keeps it and calls no function of the module
+        /// before `r8_web_send()` returns: such a call gets an error message for an answer.
         fn r8_web_send(text: *const u8, length: usize);
     }
 
@@ -24,6 +26,11 @@ mod exports {
     fn send(document: &str) {
         // SAFETY: the pointer and the length are those of a text that lives through the call.
         unsafe { r8_web_send(document.as_ptr(), document.len()) }
+    }
+
+    /// Calls `call` with the host and what takes its documents.
+    fn with(call: impl FnOnce(&mut Host, &mut dyn FnMut(String))) {
+        HOST.with(|host| with_host(host, &mut |d| send(&d), call));
     }
 
     /// The text of `length` bytes at `text`, with U+FFFD in place of each byte that is no
@@ -50,7 +57,7 @@ mod exports {
     pub unsafe extern "C" fn r8_run(text: *const u8, length: usize) {
         // SAFETY: the caller states it.
         let text = unsafe { read(text, length) };
-        HOST.with_borrow_mut(|h| h.run(&text, &mut |d| send(&d)));
+        with(|h, send| h.run(&text, send));
     }
 
     /// Sends `rows` rows from `first_row` and `columns` columns from `first_column` of the
@@ -65,13 +72,13 @@ mod exports {
     ) {
         let rows = first_row..first_row.saturating_add(rows);
         let columns = first_column..first_column.saturating_add(columns);
-        send(&HOST.with_borrow(|h| h.page(output, rows, columns)));
+        with(|h, send| send(h.page(output, rows, columns)));
     }
 
     /// Lets the table of the output `output` go, whose place on the page is cleared.
     #[unsafe(no_mangle)]
     pub extern "C" fn r8_release(output: usize) {
-        HOST.with_borrow_mut(|h| h.release(output));
+        with(|h, _| h.release(output));
     }
 
     /// Sends the help of a topic, or of r8 for an empty text.
@@ -83,7 +90,7 @@ mod exports {
     pub unsafe extern "C" fn r8_help(topic: *const u8, length: usize) {
         // SAFETY: the caller states it.
         let topic = unsafe { read(topic, length) };
-        send(&HOST.with_borrow(|h| h.help(&topic)));
+        with(|h, send| send(h.help(&topic)));
     }
 
     /// Sends the completions of the text at a place, a line from 0 and the UTF-16 units
@@ -101,6 +108,6 @@ mod exports {
     ) {
         // SAFETY: the caller states it.
         let text = unsafe { read(text, length) };
-        send(&HOST.with_borrow(|h| h.complete(&text, line, character)));
+        with(|h, send| send(h.complete(&text, line, character)));
     }
 }

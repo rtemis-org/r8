@@ -3,6 +3,7 @@
 
 mod guard;
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ops::Range;
 
@@ -13,7 +14,7 @@ use rtemis_r8_lang::SourceSpan;
 use rtemis_r8_shell::document::{
     End, OutputDocument, completions_json, help_json, message_json, offset, page_json,
 };
-use rtemis_r8_shell::{Session, Sink, Table, Value};
+use rtemis_r8_shell::{Session, Sink, Table, Value, fault_text, stopped_text};
 
 use guard::{Ended, guarded};
 
@@ -25,6 +26,35 @@ const WIDTH: usize = 80;
 /// The answer for an output whose table the page let go.
 const GONE: &str = "This table was cleared, so that r8 cannot show more of it.\n  \
                     Suggestion: run its statement again";
+
+/// The answer to a call of the page while another call goes on.
+const BUSY: &str = "r8 still runs a statement.\n  \
+                    Suggestion: ask again once the statement has ended";
+
+/// `(host, send, call)`: gives `call` the host and `send`, which takes its documents. A
+/// call that `send` itself makes finds the host in use, and gets a message in place of
+/// its answer.
+pub fn with_host(
+    host: &RefCell<Host>,
+    send: &mut dyn FnMut(String),
+    call: impl FnOnce(&mut Host, &mut dyn FnMut(String)),
+) {
+    match host.try_borrow_mut() {
+        Ok(mut host) => call(&mut host, send),
+        Err(_) => send(message_json(BUSY, Severity::Error)),
+    }
+}
+
+/// `call -> document`: the answer of `call`, or the message of the stop or of the fault of
+/// r8 that ended it, after which the session goes on.
+fn answered(call: impl FnOnce() -> String) -> String {
+    let error = |text: &str| message_json(text, Severity::Error);
+    match guarded(call) {
+        Ended::Whole(document) => document,
+        Ended::Stopped => error(&stopped_text()),
+        Ended::Fault(place) => error(&fault_text(&place, false)),
+    }
+}
 
 /// A session, and the tables of the outputs that the page shows.
 #[derive(Default)]
@@ -64,10 +94,10 @@ impl Host {
     /// `(output, rows, columns) -> document`: another page of the table of an output, or a
     /// message for an output that holds none.
     pub fn page(&self, output: usize, rows: Range<usize>, columns: Range<usize>) -> String {
-        match self.tables.get(&output) {
+        answered(|| match self.tables.get(&output) {
             Some(t) => page_json(output, &t.page(rows, columns, &options())),
             None => message_json(GONE, Severity::Error),
-        }
+        })
     }
 
     /// Lets the table of an output go, whose place on the page is cleared.
@@ -77,10 +107,10 @@ impl Host {
 
     /// `topic -> document`: the help of `topic`, or of r8 for an empty one.
     pub fn help(&self, topic: &str) -> String {
-        match self.session.help(topic) {
+        answered(|| match self.session.help(topic) {
             Ok(help) => help_json(&help),
             Err(message) => message_json(&message, Severity::Error),
-        }
+        })
     }
 
     /// `(text, line, character) -> document`: the completions of `text` at a place, a line

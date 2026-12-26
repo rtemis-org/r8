@@ -88,12 +88,20 @@ pub fn message_text(m: &Diagnostic) -> String {
     text.replacen(&format!(" [{}]", m.code), "", 1)
 }
 
+/// What a statement that ends early leaves.
+const KEPT: &str = "gave no value, and each name keeps the one that it had.";
+
+/// The message of a statement that the user stopped.
+pub fn stopped_text() -> String {
+    format!("The statement was stopped. It {KEPT}")
+}
+
 /// The message of a fault of r8 itself at `place`, which the user can report;
 /// `keeps` where the prompt goes on with the values of the session.
 pub fn fault_text(place: &str, keeps: bool) -> String {
     let kept = match keeps {
-        true => " The statement gave no value, and each name keeps the one that it had.",
-        false => "",
+        true => format!(" The statement {KEPT}"),
+        false => String::new(),
     };
     format!(
         "r8 failed by a fault of its own, not of the statement.{kept}\n  \

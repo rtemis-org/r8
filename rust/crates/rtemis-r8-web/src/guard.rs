@@ -47,6 +47,12 @@ thread_local! {
     pub static STOP: Cell<bool> = const { Cell::new(false) };
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Whether the next run fails by a fault.
+    pub static FAULT: Cell<bool> = const { Cell::new(false) };
+}
+
 #[cfg(not(target_os = "emscripten"))]
 fn stop_asked() -> bool {
     STOP.take()
@@ -79,7 +85,11 @@ pub fn guarded<T>(run: impl FnOnce() -> T) -> Ended<T> {
             resume_unwind(Box::new(Stopped));
         }
     }));
-    let ran = catch_unwind(AssertUnwindSafe(run));
+    let ran = catch_unwind(AssertUnwindSafe(|| {
+        #[cfg(test)]
+        assert!(!FAULT.take(), "a fault that a test asks for");
+        run()
+    }));
     progress::set_hook(earlier);
     RUNS.set(false);
     match ran {

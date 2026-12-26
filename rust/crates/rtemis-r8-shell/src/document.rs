@@ -200,7 +200,7 @@ fn ended(end: &End) -> Json {
             "reads": entry.reads(),
         }),
         End::Failed => json!({"kind": "ended", "state": "failed"}),
-        End::Stopped => told("stopped", "The statement was stopped and bound no name."),
+        End::Stopped => told("stopped", &crate::stopped_text()),
         End::Fault(place) => told("fault", &crate::fault_text(place, true)),
     }
 }

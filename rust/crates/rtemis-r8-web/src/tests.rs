@@ -203,7 +203,9 @@ fn a_stop_and_a_fault_keep_the_session() {
         (&last["kind"], &last["state"]),
         (&json!("ended"), &json!("stopped"))
     );
-    assert_eq!(text(last), "The statement was stopped and bound no name.");
+    let stopped = "The statement was stopped. It gave no value, and each name keeps the one \
+                   that it had.";
+    assert_eq!(text(last), stopped);
     assert_eq!(run(&mut host, "labs")[0]["kind"], "error");
     assert_eq!(text(&run(&mut host, "@kept")[0]), "1");
 
@@ -215,6 +217,59 @@ fn a_stop_and_a_fault_keep_the_session() {
     let fault = read(&fault);
     assert_eq!(fault["state"], "fault");
     assert!(text(&fault).contains("`sort.rs:7`"), "{fault}");
+}
+
+/// Each function of the page answers a fault of r8 with its message, and a completion with
+/// none, and the session goes on.
+#[test]
+fn every_call_survives_a_fault() {
+    let labs = Labs::new("faults", 120);
+    let mut host = Host::default();
+    run(&mut host, &[&labs.read(), "\nlabs"].concat());
+    type Call = fn(&Host) -> String;
+    let calls: [(&str, Call); 2] = [
+        ("page", |h| h.page(1, 0..1, 0..1)),
+        ("help", |h| h.help("filter")),
+    ];
+    for (name, call) in calls {
+        guard::FAULT.set(true);
+        let failed = read(&call(&host));
+        assert_eq!(failed["kind"], "message", "{name}");
+        assert_eq!(failed["severity"], "error", "{name}");
+        let told = text(&failed);
+        assert!(
+            told.starts_with("r8 failed by a fault of its own"),
+            "{told}"
+        );
+        assert!(told.contains("`guard.rs:"), "{told}");
+        assert_eq!(
+            read(&call(&host))["kind"],
+            if name == "page" { "table" } else { name }
+        );
+    }
+    guard::FAULT.set(true);
+    assert_eq!(read(&host.complete("lab", 0, 3))["completions"], json!([]));
+    guard::FAULT.set(true);
+    let failed = run(&mut host, "x = 1");
+    assert_eq!((failed.len(), &failed[0]["state"]), (1, &json!("fault")));
+    assert_eq!(run(&mut host, "labs")[0]["kind"], "table");
+}
+
+/// A call that the page makes from its `send()` gets an error message, and the statement
+/// that runs goes on.
+#[test]
+fn a_call_from_send_gets_a_message() {
+    let host = RefCell::new(Host::default());
+    let (mut sent, mut answers) = (Vec::new(), Vec::new());
+    let mut send = |d: String| {
+        sent.push(read(&d));
+        let mut answer = |d: String| answers.push(read(&d));
+        with_host(&host, &mut answer, |h, send| send(h.page(1, 0..1, 0..1)));
+    };
+    with_host(&host, &mut send, |h, send| h.run("a = 1", send));
+    assert_eq!(kinds(&sent), [("binding", 0), ("ended", 0)]);
+    assert_eq!(answers.len(), 2);
+    assert!(answers.iter().all(|a| text(a) == BUSY), "{answers:?}");
 }
 
 #[test]
