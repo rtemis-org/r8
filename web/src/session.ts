@@ -76,8 +76,11 @@ type Removal = { removed: string };
 /** The removal of a file, which a statement before it can have read. */
 type FileRemoval = { removedFile: string };
 
+/** The command `:reset`, after which a session has no name and r8's log starts at 0. */
+type Reset = { isReset: true };
+
 /** What made the session, in its order. */
-type Step = File | Statement | Call | Removal | FileRemoval;
+type Step = File | Statement | Call | Removal | FileRemoval | Reset;
 
 type Reply = Exclude<Answer, { document: string }>;
 type Take = (document: OutputDocument, bytes?: ArrayBuffer) => void;
@@ -155,8 +158,7 @@ export class Session {
           outputs.push(this.#shown);
         } else if (document.kind === "ended") {
           if (document.state === "value" && document.at) {
-            // The log of r8 holds the statements of the journal, in its order.
-            const log = this.#journal.filter((s) => "text" in s);
+            const log = this.#log();
             const reads = (document.reads ?? []).flatMap((i) => log[i] ?? []);
             const { name = null } = document;
             this.#journal.push({ text: part(text, document.at), name, reads, outputs });
@@ -166,6 +168,10 @@ export class Session {
         }
         if (document.kind === "message" && document.severity !== "error") {
           if (/^\s*:distributions\s+\S/.test(text)) this.#plots = text;
+          if ("is_reset" in document) {
+            this.#journal.push({ isReset: true });
+            this.#plots = undefined;
+          }
         }
         take(document);
       });
@@ -488,6 +494,12 @@ export class Session {
     this.#journal.push({ file, content });
   }
 
+  /** The statements since the last `:reset`, which r8's log holds in the same order. */
+  #log(): Statement[] {
+    const from = this.#journal.findLastIndex((s) => "isReset" in s) + 1;
+    return this.#journal.slice(from).filter((s) => "text" in s);
+  }
+
   /** The call that made a table of the page. */
   #maker(table: Table): Call | undefined {
     return this.#journal.find((s): s is Call => "call" in s && s.table === table);
@@ -631,6 +643,9 @@ export class Session {
    * stop leaves out the statement that runs and those after it. A name whose latest value is
    * lost is removed, also where an earlier statement gave it a value. A call that made a table
    * of the page is taken again in its place among the statements.
+   *
+   * The statements before a `:reset` run again as well: they made the tables that the page
+   * still shows or holds, and the files that later statements read.
    */
   async #restart(): Promise<string[]> {
     this.#options.restoring?.();
@@ -676,16 +691,18 @@ export class Session {
         }
       }
     }
-    // The last statement that bound a name made its value.
-    const bound = new Map(this.#journal.flatMap((s) => ("text" in s && s.name ? [[s.name, s]] : [])));
-    const lost = [...bound].flatMap(([name, s]) => (dropped.has(s) ? [name] : []));
+    // The last statement that bound or removed a name decides what it holds.
+    const last = new Map<string, Statement>();
+    for (const s of this.#log()) for (const name of s.name ? [s.name] : removedBy(s)) last.set(name, s);
+    const absent = [...last].filter(([, s]) => dropped.has(s));
+    const lost = absent.flatMap(([name, s]) => (s.name ? [name] : []));
     this.#journal = this.#journal.filter((s) => !dropped.has(s));
     for (const [{ table }, number] of made) {
       if (held.has(table)) this.#tables.set(table, number);
       else await this.#ask({ ask: "call", name: "release", numbers: [number] });
     }
     this.#forget();
-    for (const removed of lost) {
+    for (const [removed] of absent) {
       await this.#ask({ ask: "call", name: "remove", text: removed });
       this.#journal.push({ removed });
     }
@@ -738,6 +755,14 @@ export class Session {
       const reply = await this.#ask({ ask: "remove", name: step.removedFile });
       return "lost" in reply ? "lost" : "done";
     }
+    if ("isReset" in step) {
+      // r8 refuses the first of two where a statement is not saved, and the second resets.
+      for (const text of [":reset", ":reset"]) {
+        const reply = await this.#ask({ ask: "call", name: "run", text });
+        if ("lost" in reply) return "lost";
+      }
+      return "done";
+    }
     let state = "failed";
     const given: number[] = [];
     const reply = await this.#running(step.text, (document) => {
@@ -758,6 +783,10 @@ export class Session {
 /** The text of the lines of a message. */
 const textOf = (lines: Span[][]) =>
   lines.map((line) => line.map(([text]) => text).join("")).join("\n");
+
+/** The names that a statement `remove(labs, high)` took out, which are those that it read. */
+const removedBy = ({ text, reads }: Statement) =>
+  /^\s*remove\s*\(/.test(text) ? reads.flatMap(({ name }) => name ?? []) : [];
 
 /** The part `at` of `text`. */
 function part(text: string, at: Range): string {
