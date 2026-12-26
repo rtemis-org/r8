@@ -328,8 +328,8 @@ messages! {
         example: String,
     }
     |m, _s| match m.key {
-        true => format!("`{}` must be a dictionary whose keys are names of columns, not of the class `{}`.", m.argument, m.given),
-        false => format!("`{}` must be a dictionary by the names of the columns, not an object of the class `{}`.", m.argument, m.given),
+        true => format!("The keys of `{}` must be names of columns, not an object of the class `{}`.", m.argument, m.given),
+        false => format!("`{}` must be a dictionary with the name of each column as its key, not an object of the class `{}`.", m.argument, m.given),
     },
     suggests [format!("write a call such as `{}`", m.example)];
 
@@ -341,7 +341,7 @@ messages! {
         item: bool,
     }
     |m, _s| match m.item {
-        true => format!("`tables` must be a list of tables alone, not with an object of the class `{}`.", m.given),
+        true => format!("`tables` must hold tables alone, not an object of the class `{}`.", m.given),
         false => format!("`tables` must be a list of tables, not an object of the class `{}`.", m.given),
     },
     suggests ["write the tables in brackets, such as `r8.bind([x, y])`".to_string()];

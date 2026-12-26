@@ -62,6 +62,7 @@ class TableMeta(_struct.DeclaredMeta):
         declaration = _core.declare_table(
             name, header, columns, *_struct.package_of(body["__module__"])
         )
+        body |= keys_of(declaration)
         body["__r8_declaration__"] = declaration
         made = super().__new__(meta, name, bases, body)
         _core.hold_class(made)
@@ -118,6 +119,12 @@ class Table(_core.TableValue, metaclass=TableMeta):
 
         visits = Visits(patient=["a", "b"], start=[0.0, 1.5], end=[2.0, 4.0])
         visits["start"][0]
+
+    `visits[Visits.start]` reads the column as well, and a type checker then knows the
+    type of its items. A column whose name is an attribute of every table, such as
+    `rows` or `filter`, is declared under another attribute, with its name in the call::
+
+        n_rows: r8.Vec[int] = r8.column(r8.type_integer(), name="rows")
 
     A method such as `filter()` makes a table of another and leaves its own as it is.
     An expression, such as the condition of `filter()`, is a text of r8, which names the
@@ -526,11 +533,17 @@ class Table(_core.TableValue, metaclass=TableMeta):
         return _core.table_verb(self, "rename", **names, verbosity=verbosity)
 
 
+def keys_of(declaration: _core.TableDeclaration) -> dict[str, Any]:
+    """The key of each column by its attribute. An attribute that `Table` has, such as
+    `filter`, stays that of `Table`."""
+    return {k: v for k, v in declaration.keys.items() if not hasattr(Table, k)}
+
+
 def class_of(declaration: _core.TableDeclaration) -> TableMeta:
     """The class of a table type that a file declares and no class statement of the
     session does."""
     namespace, _, name = declaration.name.partition("::")
-    body = {
+    body = keys_of(declaration) | {
         "__slots__": (),
         "__module__": namespace,
         "__r8_declaration__": declaration,

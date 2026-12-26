@@ -118,6 +118,18 @@ impl TableDeclaration {
         columns.map(pair).collect()
     }
 
+    /// The key of each column, by its attribute.
+    #[getter]
+    fn keys<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let keys = PyDict::new(py);
+        for (attribute, c) in self.attributes.iter().zip(self.columns()) {
+            let label = format!("{}.{}", self.of.name().name, attribute.bind(py));
+            let name = PyString::new(py, c.name.as_str()).unbind();
+            keys.set_item(attribute, Py::new(py, ColumnKey { label, name })?)?;
+        }
+        Ok(keys)
+    }
+
     /// The print of the type: its header, its columns, and its rules.
     fn text(&self) -> String {
         self.print().to_string()
@@ -136,6 +148,37 @@ impl TableDeclaration {
 
     fn __hash__(&self) -> u64 {
         first_bytes(&self.of.hash())
+    }
+}
+
+/// A column as an attribute of its class, `Visits.age`, by which brackets read it from a
+/// table: `visits[Visits.age]`.
+#[pyclass(frozen, module = "rtemis.r8._core")]
+pub struct ColumnKey {
+    /// The class and the attribute, `Visits.age`.
+    label: String,
+    /// The column's name.
+    name: Py<PyString>,
+}
+
+#[pymethods]
+impl ColumnKey {
+    /// The key itself, as an attribute of the class. A table has no such attribute, and
+    /// Python then asks [`TableValue::__getattr__`], which words the refusal.
+    fn __get__(
+        slf: Py<Self>,
+        table: &Bound<'_, PyAny>,
+        class: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Py<Self>> {
+        let _ = class;
+        match table.is_none() {
+            true => Ok(slf),
+            false => Err(PyAttributeError::new_err(())),
+        }
+    }
+
+    fn __repr__(&self) -> &str {
+        &self.label
     }
 }
 
@@ -386,10 +429,13 @@ impl TableValue {
         self.0.names().iter().collect()
     }
 
-    /// The column `name`, a `Vec` that shares the cells of the table. Raises
+    /// The column `name`, a name or the key of a column ([`ColumnKey`]), as a `Vec` that
+    /// shares the cells of the table. Raises
     /// `ColumnNotFoundError` for a name that no column has.
     fn __getitem__<'py>(&self, name: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
         let (py, x) = (name.py(), &*table_as_shown(&self.0));
+        let key = name.cast::<ColumnKey>().ok();
+        let name = key.map_or(name, |k| k.get().name.bind(py).as_any());
         if let Some((code, text)) = argument_problem("string", "name", name)? {
             return Err(exception::<PyTypeError>(py, &code, text));
         }

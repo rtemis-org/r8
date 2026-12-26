@@ -469,3 +469,27 @@ def test_convert_shows_no_sensitive_column() -> None:
         crp: r8.Vec[float] = r8.column(r8.type_double())
 
     raised(r8.ValidationError, r8.convert, labs().select(["id", "crp"]), Plain)
+
+
+def test_the_key_of_a_column_reads_it() -> None:
+    x = labs()
+    assert_type(x[Labs.age], r8.Vec[float])
+    assert x[Labs.age] == x["age"]
+    assert repr(Labs.age) == "Labs.age"
+    assert list(x.filter("age > 65")[Labs.id]) == ["b", "c"]
+    with pytest.raises(TypeError):
+        x[Labs.crp]
+    raised(r8.ColumnNotFoundError, lambda: x.select("id")[Labs.age])
+    raised(AttributeError, getattr, x, "age")
+
+
+def test_a_column_can_have_the_name_of_a_method() -> None:
+    class Counts(r8.Table, namespace="verbs_test"):
+        n_rows: r8.Vec[int] = r8.column(r8.type_integer(), name="rows")
+        filter: r8.Vec[str] = r8.column(r8.type_character())  # ty: ignore[incompatible-attribute-override]
+
+    make: Any = Counts
+    x: Any = make(n_rows=[4, 5], filter=["a", "b"])
+    assert x.rows == 2 and list(x["rows"]) == [4, 5]
+    assert list(x[Counts.n_rows]) == [4, 5]
+    assert list(x.filter("rows > 4")["filter"]) == ["b"]
