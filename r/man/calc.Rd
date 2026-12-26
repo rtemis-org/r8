@@ -48,12 +48,16 @@ selected column.
 \item An unnamed entry is named after its outermost function: \verb{<column>_<function>}
 for each column of its \code{\link[=each]{each()}}, or for the one column that it reads, such as
 \code{sbp_mean} for \code{calc(mean(sbp))}, and \verb{<function>} for an expression that
-reads no column, \code{n} for \code{calc(n())}. \code{.} in a function's name is written
-\verb{_}, and a typed function is named without its namespace.
+reads no column, \code{n} for \code{calc(n())}. A typed function is named without its
+namespace. The name of a column is the same in every language that runs R8,
+so five functions give another word than their own: \code{na_count()} gives
+\code{n_missing}, \code{var()} gives \code{variance}, \code{is.na()} gives \code{is_missing},
+\code{paste0()} gives \code{cat}, and \code{\%/\%} gives \code{floor_div}, as in \code{sbp_n_missing}
+for \code{calc(na_count(sbp))}.
 \item \code{names} gives the exact names of an unnamed entry's columns, one for each
 selected column in selection order:
 \code{calc(mean(each(xs)), names = paste0("avg_", xs))}.
-\item An unnamed entry whose outermost operation is an operator, or that reads
+\item An unnamed entry whose outermost operation is another operator, or that reads
 several columns without \code{\link[=each]{each()}}, is refused: name it.
 \item A name that repeats, or that is a key's, is refused.
 }

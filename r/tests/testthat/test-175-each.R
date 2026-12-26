@@ -159,11 +159,19 @@ test_that("an entry is named after its column and its outer function, or by its 
       "alpha_sd",
       "alpha_wmean",
       "beta_wmean",
-      "alpha_na_count",
+      "alpha_n_missing",
       "alpha_count"
     )
   )
   expect_identical(names(r8summarize(x, calcs(n()))), "n")
+  # A name is the same in every host, whatever word R has for the function.
+  expect_identical(
+    names(r8summarize(x, calcs(var(alpha), na_count(alpha)))),
+    c("alpha_variance", "alpha_n_missing")
+  )
+  floors <- r8summarize(x, calcs(sum(beds) %/% 2))
+  expect_identical(names(floors), "beds_floor_div")
+  expect_identical(floors$beds_floor_div, sum(x$beds) %/% 2)
   expect_identical(
     names(r8summarize(
       x,
@@ -198,6 +206,10 @@ test_that("a name that does not fit is refused", {
   )
   expect_identical(
     entry_code(r8summarize(x, calcs(mean(each(xs)), mean(each(xs))))),
+    "calc_name_repeated"
+  )
+  expect_identical(
+    entry_code(r8summarize(x, calcs(sum(beds) %/% 2, max(beds) %/% 2))),
     "calc_name_repeated"
   )
   expect_identical(

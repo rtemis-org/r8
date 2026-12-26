@@ -862,12 +862,16 @@ each_call <- function(s) {
 #' * An unnamed entry is named after its outermost function: `<column>_<function>`
 #'   for each column of its [each()], or for the one column that it reads, such as
 #'   `sbp_mean` for `calc(mean(sbp))`, and `<function>` for an expression that
-#'   reads no column, `n` for `calc(n())`. `.` in a function's name is written
-#'   `_`, and a typed function is named without its namespace.
+#'   reads no column, `n` for `calc(n())`. A typed function is named without its
+#'   namespace. The name of a column is the same in every language that runs R8,
+#'   so five functions give another word than their own: `na_count()` gives
+#'   `n_missing`, `var()` gives `variance`, `is.na()` gives `is_missing`,
+#'   `paste0()` gives `cat`, and `%/%` gives `floor_div`, as in `sbp_n_missing`
+#'   for `calc(na_count(sbp))`.
 #' * `names` gives the exact names of an unnamed entry's columns, one for each
 #'   selected column in selection order:
 #'   `calc(mean(each(xs)), names = paste0("avg_", xs))`.
-#' * An unnamed entry whose outermost operation is an operator, or that reads
+#' * An unnamed entry whose outermost operation is another operator, or that reads
 #'   several columns without [each()], is refused: name it.
 #' * A name that repeats, or that is a key's, is refused.
 #'
