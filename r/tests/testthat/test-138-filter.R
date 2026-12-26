@@ -99,6 +99,48 @@ test_that("a rule searches the strings of a text and of a factor column", {
   refuses(kept(x, rule(matches(code, "("))), "expression_problems")
 })
 
+test_that("parse_double() reads the numbers of a text and of a factor column", {
+  crp <- c("5.4", " 12 ", "NA", NA, "<0.3")
+  x <- Raven(crp = crp, dose = factor(c("2.5", "10", "10", NA, "2.5")))
+  z <- r8set(
+    x,
+    calcs(
+      level = if (crp %in% c("NA", "<0.3")) NA else parse_double(crp),
+      mg = parse_double(dose)
+    ),
+    verbosity = 0L
+  )
+  expect_identical(z$level, c(5.4, 12, NA, NA, NA))
+  expect_identical(z$mg, c(2.5, 10, 10, NA, 2.5))
+  # The refusal counts the rows, shows no string, and gives a call that runs.
+  e <- expect_error(
+    r8set(x, calcs(level = parse_double(crp))),
+    class = "r8_error_expression_no_value"
+  )
+  m <- conditionMessage(e)
+  expect_match(m, "`level` has no value in 2 rows.", fixed = TRUE)
+  expect_match(m, "a text that is not a number in row 3", fixed = TRUE)
+  expect_no_match(m, "12")
+  given <- 'if (matches(x, "^[-+0-9.eE ]+$")) parse_double(x) else NA'
+  expect_match(m, given, fixed = TRUE)
+  y <- r8set(
+    x,
+    list(
+      crp = calc(
+        if (matches(crp, "^[-+0-9.eE ]+$")) parse_double(crp) else NA,
+        type = type_double(na = TRUE)
+      )
+    ),
+    verbosity = 0L
+  )
+  expect_identical(y$crp, z$level)
+  # An empty string has a message of its own.
+  e <- expect_error(r8set(Raven(v = c("1", " ")), calcs(n = parse_double(v))))
+  expect_match(conditionMessage(e), "an empty text in row 2", fixed = TRUE)
+  expect_error(calc(as.numeric(crp)), "write `parse_double(crp)`", fixed = TRUE)
+  refuses(r8set(z, calcs(n = parse_double(level))), "expression_problems")
+})
+
 test_that("r8filter() keeps the rows where a rule is true", {
   x <- visits()
   expect_identical(kept(x, rule(age >= 18)), c(2L, 5L))

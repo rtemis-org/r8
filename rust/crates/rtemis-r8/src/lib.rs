@@ -110,6 +110,7 @@
 //! - [`equal`]: equality of two values by their normalized forms;
 //! - [`value_schema`]: the JSON Schema of a type's values;
 //! - [`civil`]: civil date-times, and their conversions to and from instants;
+//! - [`cell_text`]: the numbers and the dates that a text reads as;
 //! - [`zone`]: the names of time zones, from the IANA database bundled in the
 //!   crate;
 //! - [`tree`]: the compact tree of a document read;
@@ -183,6 +184,7 @@ pub mod arguments;
 pub mod call;
 pub mod callable;
 pub mod canonical;
+pub mod cell_text;
 pub mod civil;
 pub mod compiled;
 pub mod conform;

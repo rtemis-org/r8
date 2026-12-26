@@ -275,6 +275,8 @@ fn refused_again(typed: &str, at: SourceSpan, hint: &str, session: &Session) -> 
             format!("labs |> filter({piece})"),
             format!("{table} |> filter({piece})"),
             format!("labs |> summarize({{x: {piece}}})"),
+            // A calculation of the strings `x`, which write numbers here.
+            format!("labs |> set({{x: concat(crp)}}) |> set({{y: {piece}}})"),
         ];
         if !lines.iter().any(|l| l != typed && runs(l)) {
             out += &format!("  {typed}\n    {piece}\n");

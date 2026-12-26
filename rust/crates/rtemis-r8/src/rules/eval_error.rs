@@ -31,6 +31,10 @@ pub enum Undefined {
     IntegerOverflow,
     /// `as_integer` of a number that is not whole.
     NotWhole,
+    /// `parse_double` of a text that is not a number.
+    NotNumber,
+    /// A text to read that is empty or holds white space alone.
+    EmptyText,
 }
 
 impl Undefined {
@@ -43,6 +47,8 @@ impl Undefined {
             Undefined::NegativePower => "negative_power",
             Undefined::IntegerOverflow => "integer_overflow",
             Undefined::NotWhole => "not_whole",
+            Undefined::NotNumber => "not_number",
+            Undefined::EmptyText => "empty_text",
         }
     }
 
@@ -55,6 +61,8 @@ impl Undefined {
             Undefined::NegativePower,
             Undefined::IntegerOverflow,
             Undefined::NotWhole,
+            Undefined::NotNumber,
+            Undefined::EmptyText,
         ]
         .into_iter()
         .find(|u| u.name() == name)
@@ -72,6 +80,19 @@ impl Undefined {
                 "an integer outside the range from -2,147,483,647 to 2,147,483,647"
             }
             Undefined::NotWhole => "`as_integer` of a number that is not whole",
+            Undefined::NotNumber => "a text that is not a number",
+            Undefined::EmptyText => "an empty text",
+        }
+    }
+
+    /// What an expression of one value must have in place of a result with this error,
+    /// after "must have"; `None` where the error itself says what is wrong.
+    pub fn requirement(self) -> Option<&'static str> {
+        match self {
+            Undefined::DivisionByZero => Some("a finite result, and a division by zero has none"),
+            Undefined::NotNumber => Some("a text that is a number, such as \"5.4\""),
+            Undefined::EmptyText => Some("a text that is not empty"),
+            _ => None,
         }
     }
 }

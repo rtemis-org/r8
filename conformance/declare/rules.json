@@ -7859,6 +7859,58 @@
           }
         ]
       }
+    },
+    {
+      "id": "parse-double-in-a-rule-of-a-type",
+      "description": "A function that reads a number from a string stands in a filter and in a calculation alone.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "Site",
+            "version": 1,
+            "fields": [
+              {
+                "name": "code",
+                "type": {
+                  "kind": "character"
+                }
+              }
+            ],
+            "rules": [
+              {
+                "id": "R",
+                "invariant": {
+                  "===": [
+                    {
+                      "parse_double": [
+                        {
+                          "val": [
+                            "code"
+                          ]
+                        }
+                      ]
+                    },
+                    5
+                  ]
+                },
+                "description": "Message."
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_operator",
+            "path": "/types/0/rules/0/invariant/===/0/parse_double"
+          }
+        ]
+      }
     }
   ]
 }

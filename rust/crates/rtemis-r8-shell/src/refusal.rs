@@ -999,9 +999,9 @@ fn result(
 pub(crate) fn no_value(written: &str, cause: Undefined, at: SourceSpan) -> Refusal {
     let hint = "write a number with a point, such as `2.0`, to calculate in doubles";
     let hint = (cause == Undefined::IntegerOverflow).then_some(hint);
-    let (expected, found) = match cause {
-        Undefined::DivisionByZero => ("a finite result, and a division by zero has none", None),
-        _ => ("a value", Some(cause.text())),
+    let (expected, found) = match cause.requirement() {
+        Some(expected) => (expected, None),
+        None => ("a value", Some(cause.text())),
     };
     result(written, (expected, found), None, hint, at)
 }

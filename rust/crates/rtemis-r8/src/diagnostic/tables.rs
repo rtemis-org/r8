@@ -19,7 +19,7 @@ use super::{
 };
 use crate::index::IndexFault;
 use crate::ir::notation::notation;
-use crate::ir::{FieldType, RuleDef};
+use crate::ir::{FieldPath, FieldType, Logic, RuleDef};
 use crate::message::{group_digits, pluralize};
 use crate::name::QualifiedName;
 use crate::problem::{Lit, Neutral, Segment, Syntax};
@@ -335,6 +335,37 @@ impl ExpressionNoValue {
     }
 }
 
+/// The suggestions for a text that does not read for the reason `cause`: a calculation
+/// that gives a missing value for the texts that the user names, and one for every text
+/// that holds another character than those of a number.
+fn missing_for_unread(cause: Undefined, s: &dyn Syntax) -> Vec<Suggestion> {
+    use crate::ir::Operator as O;
+    use crate::ir::build::call;
+    let text = |t: &str| Logic::String(t.into());
+    let x = || Logic::Path(FieldPath::new(&["x"]).expect("a name"));
+    let read = || call(O::ParseDouble, vec![x()]);
+    let suggestion = |texts: &str, choice: Vec<Logic>| {
+        let choice = crate::rules::text::text_in(&call(O::If, choice), s);
+        let missing = "to give a missing value for";
+        Suggestion::words(format!("{missing} {texts}, write `{choice}`"))
+    };
+    if cause == Undefined::EmptyText {
+        let is_empty = call(O::StrictEq, vec![call(O::Trim, vec![x()]), text("")]);
+        let choice = vec![is_empty, Logic::Null, read()];
+        return vec![suggestion("an empty text", choice)];
+    }
+    let named = Logic::Array([text("NA"), text("<0.3")].into());
+    let is_named = call(O::In, vec![x(), named]);
+    let is_number = call(O::Matches, vec![x(), text("^[-+0-9.eE ]+$")]);
+    vec![
+        suggestion("texts that you name", vec![is_named, Logic::Null, read()]),
+        suggestion(
+            "every text with other characters than a number",
+            vec![is_number, read(), Logic::Null],
+        ),
+    ]
+}
+
 impl Refusal for ExpressionNoValue {
     fn code(&self) -> String {
         "expression_no_value".to_string()
@@ -402,6 +433,9 @@ impl Refusal for ExpressionNoValue {
             Undefined::NotWhole => out.push(Suggestion::words(
                 "round the number first, as in `as_integer(round(x))`",
             )),
+            Undefined::NotNumber | Undefined::EmptyText => {
+                out.extend(missing_for_unread(self.cause, s));
+            }
             _ => {}
         }
         out
@@ -3376,6 +3410,38 @@ mod tests {
             "`ratio` has no value in 5 rows. [expression_no_value]\n    \
              Expected: a value in every row\n    \
              Received: division by zero in row 3, and in 4 other rows"
+        );
+    }
+
+    /// The suggestions of a text that is no number, in the syntax of R and of r8, state
+    /// calculations that compile.
+    #[test]
+    fn a_text_that_does_not_read_suggests_a_missing_value() {
+        let record = |cause, s: &dyn Syntax| {
+            let r = ExpressionNoValue {
+                name: Some("crp".into()),
+                groups: false,
+                first: "3".into(),
+                count: 5,
+                cause,
+                no_rows: false,
+            };
+            Diagnostic::refusal(&r, s).render(s)
+        };
+        assert_eq!(
+            record(Undefined::NotNumber, &RSyntax),
+            "`crp` has no value in 5 rows. [expression_no_value]\n    \
+             Expected: a value in every row\n    \
+             Received: a text that is not a number in row 3, and in 4 other rows\n  \
+             Suggestion: to give a missing value for texts that you name, write `if (x %in% c(\"NA\", \"<0.3\")) NA else parse_double(x)`;\n              \
+             to give a missing value for every text with other characters than a number, write `if (matches(x, \"^[-+0-9.eE ]+$\")) parse_double(x) else NA`"
+        );
+        assert_eq!(
+            record(Undefined::EmptyText, &R8Syntax),
+            "`crp` has no value in 5 rows. [expression_no_value]\n    \
+             Expected: a value in every row\n    \
+             Received: an empty text in row 3, and in 4 other rows\n  \
+             Suggestion: to give a missing value for an empty text, write `if trim(x) == \"\" { missing } else { parse_double(x) }`"
         );
     }
 

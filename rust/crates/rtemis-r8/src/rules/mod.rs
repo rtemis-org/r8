@@ -49,6 +49,7 @@ pub(crate) mod parse;
 pub(crate) mod parse_fault;
 pub(crate) mod parsed;
 pub mod read;
+mod read_text;
 mod rewrite;
 mod rows;
 mod rows_missing;

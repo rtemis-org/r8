@@ -115,7 +115,7 @@ same as \code{&&} and \code{||}), \code{\%in\%}, \code{if}, \code{is.na()}, \cod
 \code{is.finite()}, \code{coalesce()}, \code{length()}, \code{nchar()} or \code{n_chars()},
 \code{contains()}, \code{starts_with()}, \code{ends_with()}, \code{matches()},
 \code{trim()}, \code{to_lowercase()}, \code{to_uppercase()}, \code{replace()}, \code{replace_matches()},
-\code{extract_match()}, \code{extract_part()}, \code{nrow()}, \code{ncol()},
+\code{extract_match()}, \code{extract_part()}, \code{parse_double()}, \code{nrow()}, \code{ncol()},
 \code{dim()}, \code{colnames()}, \code{rownames()}, \code{column_types()}, \code{levels()},
 \code{abs()}, \code{sign()}, \code{sqrt()}, \code{log()}, \code{log10()},
 \code{log2()}, \code{log1p()}, \code{exp()}, \code{floor()}, \code{ceiling()}, \code{trunc()}, \code{round()},
@@ -148,7 +148,12 @@ by name, and \verb{$$} for a dollar sign. \code{extract_match(x, pattern)} gives
 with \code{group = 1} a group of it, by its number or its name; a pattern with a group needs
 \code{group}, and 0 is the whole match. \code{extract_part(x, separator, position)} gives one of the
 parts between the separators, counted from 1. A string without a match, or with fewer parts,
-gives \code{NA}. These four stand in a filter and in \code{\link[=calc]{calc()}}, and a rule of a type refuses them.
+gives \code{NA}. \code{parse_double(x)} reads the number that each string writes, as a declared column of
+\code{\link[=r8read_table]{r8read_table()}} does: \code{"5.4"}, \code{"+5"}, \code{"007"}, and \code{"1e3"}, with or without spaces around it. A
+string that is not a number, such as \code{"<0.3"}, \code{"NA"}, \code{"1,5"}, or an empty one, is an error of
+its row, which counts the rows and shows no string; \code{if} gives such a string \code{NA}, as in
+\code{calc(if (crp == "NA") NA else parse_double(crp))}. These five stand in a filter and in
+\code{\link[=calc]{calc()}}, and a rule of a type refuses them.
 \code{paste0()}, or \code{concat()}, joins strings, numbers, and dates, without anything between them.
 
 Rules follow the strict semantics of R8's rule language, which is the

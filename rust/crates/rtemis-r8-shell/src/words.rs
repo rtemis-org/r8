@@ -294,7 +294,7 @@ const OF_MANY_ROWS: [Word; 14] = [
     .missing("If that value is missing, so is the result. `skip_missing = true` takes the last one that is not."),
 ];
 
-const OF_EACH_ROW: [Word; 34] = [
+const OF_EACH_ROW: [Word; 35] = [
     word(
         "is_missing",
         "whether the value is missing",
@@ -513,6 +513,12 @@ const OF_EACH_ROW: [Word; 34] = [
         ("separator", "the text between two parts, a string"),
         ("position", "a whole number, 1 for the first part"),
     ]),
+    word(
+        "parse_double",
+        "the number that the string writes, as a double",
+        "labs |> set({number: parse_double(extract_match(id, \"[0-9]+\"))})",
+    )
+    .note("A string that is not a number, such as `<0.3` or an empty one, is an error of its row."),
     word(
         "concat",
         "one string, made of strings, numbers, and dates",
@@ -763,6 +769,7 @@ replace 8 short character "nor" "sou" "nor" "east" "sou" "nor" "east" "sou"
 replace_matches 8 code character "1" "2" "3" "4" "5" "6" "7" "8"
 extract_match 8 number character "01" "02" "03" "04" "05" "06" "07" "08"
 extract_part 8 ending character "rth" "uth" "rth" missing "uth" "rth" missing "uth"
+parse_double 8 number double 1 2 3 4 5 6 7 8
 concat 8 key character "north-p01" "south-p02" "north-p03" "east-p04" ...
 as_integer 8 rounded integer 4 18 missing 27 10 33 6 13
 as_double 8 age_double double 41 63 58 70 missing 66 35 52
@@ -825,6 +832,7 @@ each 1 age_mean double 55
             ("is_missing(extract_match(site, \"[0-9]+\"))", "true"),
             ("is_missing(extract_part(site, \"o\", 3))", "true"),
             ("concat(visit) == \"2026-01-12\"", "true"),
+            ("parse_double(\" 1e3 \") == 1000", "true"),
             ("n_unique(crp, skip_missing = true)", "7"),
         ] {
             let text = printed(&format!(
@@ -853,6 +861,8 @@ each 1 age_mean double 55
             "extract_match(site, \"(o)\")",
             "extract_match(site, \"(o)\", 1)",
             "extract_part(site, \"o\", 0)",
+            "parse_double(site)",
+            "parse_double(crp)",
             "age * 2147483647",
             "contains(site, \"\")",
             "contains(crp, \"4\")",

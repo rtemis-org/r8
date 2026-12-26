@@ -152,16 +152,19 @@ pub enum ArgumentOrder {
     Other,
 }
 
-/// The functions of R, its packages, Python, and SQL that search, trim, replace, extract, or
-/// join strings, count their characters, or change their case, in code-point order, each with
+/// The functions of R, its packages, Python, and SQL that search, trim, replace, extract, read,
+/// or join strings, count their characters, or change their case, in code-point order, each with
 /// r8's function of the same task and the order of its arguments.
 const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
     use ArgumentOrder::{Other, Same, StringLast};
     use Operator as O;
     &[
+        ("as.double", O::ParseDouble, Same),
+        ("as.numeric", O::ParseDouble, Same),
         ("concat_ws", O::Cat, Other),
         ("endsWith", O::EndsWith, Same),
         ("endswith", O::EndsWith, Same),
+        ("float", O::ParseDouble, Same),
         ("grepl", O::Matches, StringLast),
         ("gsub", O::ReplaceMatches, StringLast),
         ("len_chars", O::Nchar, Same),
@@ -191,6 +194,7 @@ const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
         ("substr", O::ExtractMatch, Other),
         ("substring", O::ExtractMatch, Other),
         ("to_lower", O::ToLowercase, Same),
+        ("to_numeric", O::ParseDouble, Same),
         ("to_upper", O::ToUppercase, Same),
         ("tolower", O::ToLowercase, Same),
         ("toupper", O::ToUppercase, Same),
@@ -317,7 +321,8 @@ fn is_function(op: Operator) -> bool {
         | O::Replace
         | O::ReplaceMatches
         | O::ExtractMatch
-        | O::ExtractPart => true,
+        | O::ExtractPart
+        | O::ParseDouble => true,
         O::StrictEq
         | O::StrictNe
         | O::LooseEq

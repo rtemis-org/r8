@@ -73,7 +73,7 @@ A number's kind follows R's arithmetic and is known before the expression runs:
 \code{last()}, \code{pmin()}, \code{pmax()}, \code{if}, and \code{coalesce()}).
 \item Double: a double operand, a double constant (\code{1}), \code{/}, \code{^}, a root, a
 logarithm, \code{exp()}, the roundings, \code{mean()}, \code{median()}, \code{quantile()},
-\code{sd()}, \code{var()}, and \code{as_double()}.
+\code{sd()}, \code{var()}, \code{as_double()}, and \code{parse_double()}.
 \item An integer outside R's integers is an error of its row; \code{as_double(x) * y}
 computes in doubles.
 }

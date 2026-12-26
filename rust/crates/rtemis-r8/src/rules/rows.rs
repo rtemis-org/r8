@@ -82,7 +82,7 @@ const EXACT_STATES: usize = 1 << 16;
 pub(super) const MISSING: u8 = 1;
 /// The cause of each state of a cell without a value: none for a cell with a
 /// value and for a missing one, and the cause of each error.
-pub(super) const CAUSES: [Option<Undefined>; 8] = [
+pub(super) const CAUSES: [Option<Undefined>; 10] = [
     None,
     None,
     Some(Undefined::DivisionByZero),
@@ -91,6 +91,8 @@ pub(super) const CAUSES: [Option<Undefined>; 8] = [
     Some(Undefined::NegativePower),
     Some(Undefined::IntegerOverflow),
     Some(Undefined::NotWhole),
+    Some(Undefined::NotNumber),
+    Some(Undefined::EmptyText),
 ];
 const ZERO_STATE: u8 = 2;
 const ROOT_STATE: u8 = 3;
@@ -129,6 +131,12 @@ pub(super) fn nan_of(v: f64, a: f64, b: f64) -> f64 {
 /// The cause of the state `s` of a cell, one of [`CAUSES`]' errors.
 pub(super) fn cause_of_state(s: u8) -> Undefined {
     CAUSES[s as usize].unwrap_or(Undefined::NegativePower)
+}
+
+/// The state of a cell whose error is `cause`.
+fn state_of_cause(cause: Undefined) -> u8 {
+    let at = CAUSES.iter().position(|s| *s == Some(cause));
+    at.expect("each cause has a state") as u8
 }
 
 /// A row whose rule is an error.
@@ -1856,9 +1864,9 @@ pub(super) struct Eval<'a, A> {
     /// By the address of a comparison with literals, what it is for strings
     /// that it met, at a place that their key gives.
     met: RefCell<HashMap<usize, Vec<(usize, u8)>>>,
-    /// The number of characters of each level of a factor, by the place of the
-    /// call of `n_chars()` that reads it.
-    lengths: RefCell<HashMap<usize, Vec<f64>>>,
+    /// The number that a function of a string gives for each level of a factor, with its
+    /// state, by the place of the call.
+    numbers_of_levels: RefCell<HashMap<usize, Vec<(f64, u8)>>>,
     /// What a function of a string gives for each level of a factor, by the place of
     /// the call.
     changed: RefCell<HashMap<usize, Arc<ChangedLevels>>>,
@@ -1973,7 +1981,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             threads,
             levels: RefCell::default(),
             met: RefCell::default(),
-            lengths: RefCell::default(),
+            numbers_of_levels: RefCell::default(),
             changed: RefCell::default(),
         };
         let mut found: Vec<(usize, Found<'_>)> = Vec::with_capacity(of.aggregates);
@@ -3423,39 +3431,8 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     _ => Err(RowsNotEvaluated::Internal(OperandFault::MemberOperand)),
                 }
             }
-            Op::Nchar => {
-                let x = one(0)?;
-                let count = |t: &str| t.chars().count() as f64;
-                let mut out = vec![f64::NAN; n];
-                let mut states: States = None;
-                if let Block::Label(codes, levels) = &x {
-                    let mut held = self.lengths.borrow_mut();
-                    let of = match held.entry(std::ptr::from_ref(e) as usize) {
-                        Entry::Occupied(of) => of.into_mut(),
-                        Entry::Vacant(place) => place.insert(memory::try_collect(
-                            levels.iter().map(|l| count(l)),
-                            LEVELS,
-                        )?),
-                    };
-                    for (i, (o, &c)) in out.iter_mut().zip(codes.iter()).enumerate() {
-                        match usize::try_from(c)
-                            .ok()
-                            .and_then(|c| of.get(c.wrapping_sub(1)))
-                        {
-                            Some(&found) => *o = found,
-                            None => mark_missing(&mut states, n, i),
-                        }
-                    }
-                    return Ok(Block::Number(Numbers::Own(out), states));
-                }
-                for (i, o) in out.iter_mut().enumerate() {
-                    match x.text(i) {
-                        Ok(t) => *o = count(t),
-                        Err(s) => states.get_or_insert_with(|| vec![0; n])[i] = s,
-                    }
-                }
-                Ok(Block::Number(Numbers::Own(out), states))
-            }
+            Op::Nchar => self.number_of_text(e, &one(0)?, n, |t| Ok(t.chars().count() as f64)),
+            Op::ParseDouble => self.number_of_text(e, &one(0)?, n, super::read_text::double),
             Op::Trim | Op::ToLowercase | Op::ToUppercase => {
                 self.changed(e, Change::Of(op), one(0)?, None, n)
             }
@@ -3644,6 +3621,45 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             }
             _ => Err(RowsNotEvaluated::Internal(OperandFault::WholeField)),
         }
+    }
+
+    /// The number that `f` gives for each string of the block `x`, or its error. The
+    /// levels of a factor are read once for the evaluation.
+    fn number_of_text<'e>(
+        &'e self,
+        e: &Expr,
+        x: &Block<'e, 'a>,
+        n: usize,
+        f: impl Fn(&str) -> Result<f64, Undefined>,
+    ) -> Result<Block<'e, 'a>, RowsNotEvaluated> {
+        let of = |t: &str| f(t).map_or_else(|cause| (f64::NAN, state_of_cause(cause)), |v| (v, 0));
+        let mut out = vec![f64::NAN; n];
+        let mut states: States = None;
+        let mut put = |i: usize, (v, state): (f64, u8)| {
+            out[i] = v;
+            if state != 0 {
+                states.get_or_insert_with(|| vec![0; n])[i] = state;
+            }
+        };
+        if let Block::Label(codes, levels) = x {
+            let mut held = self.numbers_of_levels.borrow_mut();
+            let read = match held.entry(std::ptr::from_ref(e) as usize) {
+                Entry::Occupied(read) => read.into_mut(),
+                Entry::Vacant(place) => {
+                    place.insert(memory::try_collect(levels.iter().map(|l| of(l)), LEVELS)?)
+                }
+            };
+            for (i, &c) in codes.iter().enumerate() {
+                let level = usize::try_from(c).ok().and_then(|c| c.checked_sub(1));
+                let read = level.and_then(|k| read.get(k).copied());
+                put(i, read.unwrap_or((f64::NAN, MISSING)));
+            }
+        } else {
+            for i in 0..n {
+                put(i, x.text(i).map_or_else(|state| (f64::NAN, state), of));
+            }
+        }
+        Ok(Block::Number(Numbers::Own(out), states))
     }
 
     /// The strings that `change` gives for the block `x`, with the strings `to` of the
