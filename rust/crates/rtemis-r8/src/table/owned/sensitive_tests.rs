@@ -817,6 +817,18 @@ fn a_join_that_marks_a_declared_key_gives_a_raven() {
         let name = if declared { "t::Labs" } else { "R8::Raven" };
         assert_eq!(made.table_type().name().to_string(), name);
         assert_sensitive(&made, &["crp"]);
+        // A semi and an anti join hold no cell of `y`.
+        for how in [How::Semi, How::Anti] {
+            let call = Join {
+                how,
+                ..Join::default().by(&["crp"])
+            };
+            let (made, notes) = x.join(&y, &call, &s).unwrap();
+            let mut said = notes.diagnostics(&R8Syntax).into_iter();
+            assert!(!said.any(|d| d.code == "type_changed"), "{how:?}");
+            assert_eq!(made.table_type().name().to_string(), "t::Labs");
+            assert_eq!(sensitive(&made).is_empty(), !declared, "{how:?}");
+        }
     }
 }
 

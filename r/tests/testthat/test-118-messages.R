@@ -779,10 +779,14 @@ test_that("a key of a join is sensitive where it is in either table", {
       expect_identical(r8columns(j)$sensitive, c(TRUE, FALSE))
       expect_no_match(shown(j), "k-[123]")
     }
-    # A semi join holds the cells of `x` alone, and keeps its type.
-    s <- r8join(x, y, by = "mrn", how = "semi", verbosity = 0L)
-    expect_identical(class(s), class(x))
-    expect_match(shown(s), "k-2", fixed = TRUE)
+    # A semi and an anti join hold the cells of `x` alone, and keep its type.
+    kept <- c(semi = "k-2", anti = "k-1")
+    for (how in names(kept)) {
+      s <- r8join(x, y, by = "mrn", how = how, verbosity = 0L)
+      expect_identical(class(s), class(x))
+      expect_identical(r8columns(s)$sensitive, FALSE)
+      expect_match(shown(s), kept[[how]], fixed = TRUE)
+    }
   }
 })
 
@@ -817,7 +821,9 @@ test_that("a join says that a sensitive key of `y` makes its result a raven", {
     expect_match(m, why, fixed = TRUE)
     expect_s3_class(j, class(y)[[1L]])
   }
-  expect_null(said(r8join(x, y, by = "site", how = "semi")))
+  for (how in c("semi", "anti")) {
+    expect_null(said(r8join(x, y, by = "site", how = how)))
+  }
   expect_no_message(r8join(x, y, by = "site", how = "inner", verbosity = 0L))
   # The type that the call could not keep in any case is no loss to the mark.
   many <- function(how) {

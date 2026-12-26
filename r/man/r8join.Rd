@@ -52,9 +52,9 @@ number of threads.}
 
 \item{verbosity}{Integer [0, Inf): 0 writes no message and signals none,
 and 1 the messages of the keys taken by default (\code{join_by_default}), of
-the rules that the result keeps and leaves (\code{join_rules}), and of the
-column types that it changes (\code{join_types}), and of a key whose mark
-makes the result a raven (\code{type_changed}).}
+the rules that the result keeps and leaves (\code{join_rules}), of the column
+types that it changes (\code{join_types}), and of a key whose mark makes the
+result a raven (\code{type_changed}).}
 }
 \value{
 A value of the type of \code{x} or a \link{Raven} (see Result type).
@@ -140,12 +140,13 @@ least type that admits the cells of both keys. Each column keeps the unit
 and the description of its table, and a key those of \code{x}. A key that is
 sensitive in either table is sensitive in the result, which is a \link{Raven}
 where the type of \code{x} declares the key without the mark; a message names the
-key (\code{type_changed}, of the condition class \code{r8_types}). The types follow
-from the call and the two tables' types alone: a join whose rows all match
-changes them too. After a join that changes a column's type, one message
-lists each such column with its two types and counts the rows that match
-none (\code{join_types}, of the condition class \code{r8_types}); \code{must_match} and
-\code{how = "inner"} keep the types.
+key (\code{type_changed}, of the condition class \code{r8_types}). A semi and an anti
+join hold no cell of \code{y}, and each column keeps the mark that \code{x} gives it.
+The types follow from the call and the two tables' types alone: a join whose
+rows all match changes them too. After a join that changes a column's type,
+one message lists each such column with its two types and counts the rows
+that match none (\code{join_types}, of the condition class \code{r8_types});
+\code{must_match} and \code{how = "inner"} keep the types.
 }
 
 \section{Rules}{

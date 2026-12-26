@@ -1768,7 +1768,8 @@ read_delimited <- function(path, delimiter, encoding, declared, infer_types, na_
 #' @param columns List: The vectors, by name.
 #' @param declared,infer_types,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile,memory_limit,caller
 #'   As `read_delimited()` takes them.
-#' @param sensitive Character: The columns that the table marks as sensitive.
+#' @param sensitive Logical, or `NULL`: Whether the table marks each of `columns` as
+#'   sensitive.
 #' @return List: what was read, with `memory`, or `refused` and `record`. The columns are reserved for the rows, and R's vectors' need
 #'   is checked before they are built (`rtemis_r8_io::memory`).
 #' @keywords internal

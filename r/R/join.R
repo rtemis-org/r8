@@ -75,12 +75,13 @@
 #' and the description of its table, and a key those of `x`. A key that is
 #' sensitive in either table is sensitive in the result, which is a [Raven]
 #' where the type of `x` declares the key without the mark; a message names the
-#' key (`type_changed`, of the condition class `r8_types`). The types follow
-#' from the call and the two tables' types alone: a join whose rows all match
-#' changes them too. After a join that changes a column's type, one message
-#' lists each such column with its two types and counts the rows that match
-#' none (`join_types`, of the condition class `r8_types`); `must_match` and
-#' `how = "inner"` keep the types.
+#' key (`type_changed`, of the condition class `r8_types`). A semi and an anti
+#' join hold no cell of `y`, and each column keeps the mark that `x` gives it.
+#' The types follow from the call and the two tables' types alone: a join whose
+#' rows all match changes them too. After a join that changes a column's type,
+#' one message lists each such column with its two types and counts the rows
+#' that match none (`join_types`, of the condition class `r8_types`);
+#' `must_match` and `how = "inner"` keep the types.
 #'
 #' @section Rules:
 #' The result keeps, unchecked, the rules of each table whose rows it holds
@@ -139,9 +140,9 @@
 #'   number of threads.
 #' @param verbosity Integer [0, Inf): 0 writes no message and signals none,
 #'   and 1 the messages of the keys taken by default (`join_by_default`), of
-#'   the rules that the result keeps and leaves (`join_rules`), and of the
-#'   column types that it changes (`join_types`), and of a key whose mark
-#'   makes the result a raven (`type_changed`).
+#'   the rules that the result keeps and leaves (`join_rules`), of the column
+#'   types that it changes (`join_types`), and of a key whose mark makes the
+#'   result a raven (`type_changed`).
 #'
 #' @return A value of the type of `x` or a [Raven] (see Result type).
 #'
