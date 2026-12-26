@@ -456,7 +456,8 @@ fn the_help_stands_beside_a_function_and_in_its_call() {
     let hover = |text: &str| shown(text, false);
     let (help, start, end) = hover("a = 1\nlabs |> fil‸ter(crp > 1)").expect("a help");
     for part in [
-        "**filter** keeps the rows where a condition is true\n\n```r8\nfilter(labs, crp > 10)\n",
+        "**filter** keeps the rows where a condition is true\n\n**Usage**\n\n```r8\nfilter(x, rule, ",
+        "\n**Examples**\n\n```r8\nfilter(labs, crp > 10)\n",
         "\n- `x`, required: the table to work on: a table, which `|>` can give\n",
         "\nOnly by name:\n\n- `n_threads`: ",
     ] {
@@ -476,6 +477,10 @@ fn the_help_stands_beside_a_function_and_in_its_call() {
         "{help}"
     );
     assert!(help.contains("<td align=\"right\">"), "{help}");
+    // The usage at the pointer states the arguments that the list under it shows.
+    let usage = help.lines().find(|l| l.contains("Usage")).expect("a usage");
+    assert!(usage.contains("delimiter") && usage.ends_with("...)</code></p>"));
+    assert!(!usage.contains("time_zone"), "{usage}");
     for (text, function) in [
         ("labs |> fil‸ter(crp > 1)", Some("filter")),
         ("labs |> filter(crp ‸> 1)", Some("filter")),
