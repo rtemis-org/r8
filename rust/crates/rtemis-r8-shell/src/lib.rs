@@ -33,6 +33,8 @@ mod lint;
 mod log;
 mod methods;
 mod output;
+#[cfg(feature = "program")]
+mod page;
 mod possible;
 mod refusal;
 mod script;
@@ -60,6 +62,8 @@ pub use output::{
     Output, Sink, Transcript, call_fault_text, fault_text, message_text, restarted_text,
     stopped_text,
 };
+#[cfg(feature = "program")]
+pub use page::{chart_element, chart_page};
 pub use script::write_whole;
 pub use session::{Failure, Session};
 pub use value::{Table, Value};
