@@ -81,11 +81,11 @@ crates := justfile_directory() / "rust" / "crates"
 # Test the crates and build the binding with the minimum Rust version
 msrv: msrv-workspace msrv-bindings
 
-# The shell's crate states a later minimum version of its own.
+# The shell's and the browser's crates state a later minimum version of their own.
 [private]
 [working-directory: "rust"]
 msrv-workspace:
-    cargo +{{ msrv_version }} test --workspace --exclude rtemis-r8-shell --all-features --locked
+    cargo +{{ msrv_version }} test --workspace --exclude rtemis-r8-shell --exclude rtemis-r8-web --all-features --locked
 
 # The library build of the R package build, written to target/msrv, twice. The
 # build for x86_64 Linux, with the oracle as in CI, leaves out Parquet: a static
