@@ -191,16 +191,17 @@ impl Refusal for SensitiveExit {
             Exit::Column => "gives a table whose column can be read".to_string(),
             exit => format!("gives a table that can {} with every column", exit.can()),
         };
-        let calls: Vec<Suggestion> = kept
+        let declared_open = shown.is_none() && self.declared;
+        let mut calls: Vec<Suggestion> = kept
             .into_iter()
             .chain(shown.map(|call| (call, full)))
             .map(|(call, gives)| Suggestion::call(call, gives))
             .collect();
-        if calls.is_empty() && self.declared {
-            return vec![Suggestion::words(format!(
+        if declared_open {
+            calls.push(Suggestion::words(format!(
                 "declare the column without `{}` where code and prints may show its cells",
                 s.argument("sensitive", &CallExpr::from(true))
-            ))];
+            )));
         }
         calls
     }
@@ -242,14 +243,14 @@ mod tests {
         ));
         assert!(frame.contains("r8drop(x, columns = c(\"crp\", \"half\"))"));
         assert!(frame.contains("r8set(r8to_raven(x), sensitive = c("));
-        // A host without the functions has no call to give, and the declaration left.
+        // A host without `to_raven()` has the declaration beside the call that keeps the mark.
         let r = SensitiveExit::of(Exit::Column, vec![("crp".into(), true)], 2, || {
             Received::of(Object::Value)
         });
         let python = Diagnostic::refusal(&r.expect("a refusal"), &PythonSyntax);
-        assert!(
-            (python.render(&PythonSyntax)).contains("declare the column without `sensitive=True`")
-        );
+        let python = python.render(&PythonSyntax);
+        assert!(python.contains("x.select(columns=\"crp\")"));
+        assert!(python.contains("declare the column without `sensitive=True`"));
         // A table of no other column has nothing left to convert.
         assert!(!refusal(Exit::List, &[("crp", false)], 1).contains("r8drop"));
     }

@@ -387,7 +387,7 @@ def test_a_call_that_a_message_suggests_is_pythons() -> None:
     t = visits()
     with pytest.raises(R8Error) as e:
         t.join(t, by=["id"])
-    assert 'r8.join(x, y=y, by="id", suffix_y="_y")' in str(e.value)
+    assert 'x.join(y=y, by="id", suffix_y="_y")' in str(e.value)
     with pytest.raises(
         R8Error, match="`memory_limit` admits(.|\n)*raise `memory_limit`"
     ):
