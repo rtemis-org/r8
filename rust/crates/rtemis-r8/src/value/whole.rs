@@ -14,11 +14,13 @@ use crate::equal::equal_access;
 use crate::hash::{HashOptions, content_hash};
 use crate::identity::Digest;
 use crate::ir::{FieldDef, FieldType, TypeDef};
+use crate::layout::LayoutOptions;
 use crate::name::QualifiedName;
 use crate::problem::Syntax;
 use crate::r8d;
 use crate::rules::TypeLookup;
 use crate::table::owned::{Error, OwnedView, Settings};
+use crate::text::Text;
 use crate::update::OtherDeclaration;
 use crate::validate::{
     Change, Checked, Options, RuleCache, ValueError, check_access, check_change, check_construction,
@@ -327,6 +329,15 @@ impl OwnedValue {
             .chain(&within)
             .filter_map(line)
             .collect()
+    }
+
+    /// `(value, options) -> text`: the print of the value, its type and then a line for
+    /// each field, a nested value's fields under it. The content of a `sensitive` field
+    /// is withheld.
+    pub fn layout(&self, options: &LayoutOptions) -> Text {
+        let name = self.value_type().name();
+        let view = OwnedView::of_value(self);
+        crate::layout::layout(view, name, &self.definitions(), options)
     }
 
     /// `(value, settings) -> hash`: the content hash, `sha256:<hex>`, by the type and the

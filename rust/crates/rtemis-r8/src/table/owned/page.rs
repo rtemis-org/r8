@@ -15,6 +15,9 @@ use crate::metadata::declared_facts;
 use crate::problem::Syntax;
 use crate::text::{HtmlStyle, Line, Role, Span, Theme, span_html};
 
+/// The rows and the columns of a table that a notebook shows, from the first ones.
+const SHOWN: (usize, usize) = (20, 20);
+
 /// The settings of a page. A host builds it from `default()` and its setters.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
@@ -314,6 +317,17 @@ fn exact_texts(
     match exact.iter().any(Option::is_some) {
         true => exact,
         false => Vec::new(),
+    }
+}
+
+impl Table {
+    /// `(table, syntax) -> html`: the first 20 rows and columns of the table as a
+    /// notebook shows them ([`TablePage::html()`]), with the count of those left out. The
+    /// rows count from the base of `s`. Every host with notebooks sends it as `text/html`.
+    pub fn notebook_html(&self, s: &'static dyn Syntax) -> String {
+        let options = PageOptions::default().syntax(s).base(s.base());
+        let page = self.page(0..SHOWN.0, 0..SHOWN.1, &options);
+        page.html(&Theme::rtemis(), HtmlStyle::Inline)
     }
 }
 

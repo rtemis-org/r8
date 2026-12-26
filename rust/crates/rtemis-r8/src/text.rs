@@ -826,6 +826,13 @@ pub fn encode_html(text: &Text, theme: &Theme, mode: HtmlStyle) -> String {
     format!("{pre}{}</pre>", lines.join("\n"))
 }
 
+/// Text as the HTML that a notebook shows ([`encode_html()`]), in the colors of rtemis
+/// and with inline styles, since the page is the notebook's. Every host with notebooks
+/// sends it as `text/html`.
+pub fn notebook_html(text: &Text) -> String {
+    encode_html(text, &Theme::rtemis(), HtmlStyle::Inline)
+}
+
 /// The stylesheet of the html encoder's `classes` mode: the rule of the `pre`
 /// element, `pre.r8 { line-height:normal }`, then a rule per styled role of
 /// `theme`, then the rules of `light` that differ from it under

@@ -9,8 +9,8 @@ import datetime
 import inspect
 import keyword
 import sys
-from collections.abc import Sequence
-from types import NoneType, UnionType
+from collections.abc import Callable, Sequence
+from types import MethodType, NoneType, UnionType
 from typing import (
     Any,
     ClassVar,
@@ -174,6 +174,25 @@ def package_of(module: str) -> tuple[str | None, str]:
     return None, ""
 
 
+class DeclaredMeta(type):
+    """A class with an R8 declaration, whose print a notebook and IPython show in place
+    of the class's name. `repr()` stays Python's own."""
+
+    def _repr_pretty_(cls, printer: Any, cycle: bool) -> None:
+        own = cls.__dict__.get("__r8_declaration__")
+        # Within a list or another object, the class is named alone.
+        is_whole = own is not None and len(printer.stack) == 1
+        printer.text(own.text() if is_whole else repr(cls))
+
+    # A property, since the class's own attribute, by which a value shows itself,
+    # precedes a method of the metaclass.
+    @property
+    def _repr_html_(cls) -> Callable[[], str] | None:
+        own = cls.__dict__.get("__r8_declaration__")
+        # IPython calls a method of a class where it is one of Python.
+        return None if own is None else MethodType(lambda cls: own.html(), cls)
+
+
 @dataclass_transform(
     kw_only_default=True,
     frozen_default=True,
@@ -201,7 +220,7 @@ def package_of(module: str) -> tuple[str | None, str]:
         _types.type_vec,
     ),
 )
-class StructMeta(type):
+class StructMeta(DeclaredMeta):
     """The class of each struct, which declares it."""
 
     __r8_declaration__: _core.Declaration
