@@ -186,11 +186,18 @@ check-versions:
 open-version version:
     bash tools/open-version.sh {{ version }}
 
-# The versions, `rust-check`, `msrv`, a dry run of the publication, R CMD check
-# --as-cran against this checkout's crates, the load time of R8, and the tests
-# of protection under gctorture(TRUE).
+# Needs the network, and cargo-audit, npm, and uv. An accepted advisory stands in
+# tools/advisories-accepted.tsv with its date and reason.
+# Check every locked dependency against the security advisories
+audit:
+    python3 tools/test-audit.py
+    python3 tools/audit.py
+
+# The security advisories, the versions, `rust-check`, `msrv`, a dry run of the
+# publication, R CMD check --as-cran against this checkout's crates, the load
+# time of R8, and the tests of protection under gctorture(TRUE).
 # Run every check that a release passes before the crates are published
-release-check: check-versions _r-format rust-check msrv
+release-check: audit check-versions _r-format rust-check msrv
     just _publish --dry-run --allow-dirty
     cd r && R8_ORACLE= just check --as-cran
     cd r && just load-time

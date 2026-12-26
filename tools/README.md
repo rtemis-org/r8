@@ -9,6 +9,7 @@ The scripts behind the recipes of the root's [`justfile`](../justfile). Each scr
 | `just check-private-names` | `check-private-names.py` | No tracked file names a private document or a path under a home directory |
 | `just check-hosts` | `check-hosts.py` | The hosts pass the conformance corpus, and write the same `.r8d` file of each result table |
 | `just check-versions` | `check-versions.sh` | The crates and the R package share a major and minor version |
+| `just audit` | `audit.py` | No locked dependency has a published vulnerability, but for those that `advisories-accepted.tsv` lists |
 | `just open-version X.Y.Z` | `open-version.sh` | Writes the next version everywhere it is stated |
 
-`json-allow.tsv` and `host-wording-allow.tsv` hold the allowance of each file. The numbers only fall: after a change that lowers one, the recipe with `--lower` writes it. The `test-check-*.py` files test the three checks, and run before them.
+`json-allow.tsv` and `host-wording-allow.tsv` hold the allowance of each file. The numbers only fall: after a change that lowers one, the recipe with `--lower` writes it. The `test-*.py` files test the checks, and run before them.
