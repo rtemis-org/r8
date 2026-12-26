@@ -65,7 +65,7 @@ pub fn statements(text: &str) -> Vec<StatementText> {
         }
         let first = p.tokens.position();
         let start = p.tokens.peek().1.start;
-        match p.statement(found.is_empty()) {
+        match p.statement() {
             Ok(s) => found.push((s.span(), None)),
             Err(e) => {
                 p.tokens.set_position(first);

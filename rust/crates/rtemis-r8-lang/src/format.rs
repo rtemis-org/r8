@@ -101,10 +101,19 @@ fn parts(text: &str) -> Result<Vec<Part<'_>>, SyntaxError> {
     let script = parse(text)?;
     let mut takes_comma = HashSet::new();
     let mut firsts = HashSet::new();
+    // The start of the braces of the block `metadata`, which follow a name and hold entries.
+    let mut metadata = None;
     for s in script.statements() {
         firsts.insert(s.span().start);
-        if let StatementKind::Binding { value, .. } | StatementKind::Value(value) = s.kind() {
-            brackets_of(value, &mut takes_comma);
+        match s.kind() {
+            StatementKind::Binding { value, .. } | StatementKind::Value(value) => {
+                brackets_of(value, &mut takes_comma);
+            }
+            StatementKind::Metadata(record) => {
+                brackets_of(record, &mut takes_comma);
+                metadata = Some(record.span().start);
+            }
+            StatementKind::Namespace(_) => {}
         }
     }
     let mut tokens = Tokens::new(text, Mode::Statements)?;
@@ -156,8 +165,10 @@ fn parts(text: &str) -> Result<Vec<Part<'_>>, SyntaxError> {
         };
         if part.is_open() {
             let follows = |p: &Part| !p.comma && (p.ends_operand() || p.token.is("else"));
-            part.is_block =
-                part.token.is("{") && !part.is_first && parts.last().is_some_and(follows);
+            part.is_block = part.token.is("{")
+                && !part.is_first
+                && metadata != Some(at.start)
+                && parts.last().is_some_and(follows);
             open.push(count);
         } else if part.is_close() {
             let opening: usize = open.pop().expect("the brackets of a script match");

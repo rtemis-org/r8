@@ -227,6 +227,7 @@ pub mod resolution;
 pub mod resources;
 pub mod rules;
 pub mod rust_signature;
+pub mod script;
 pub mod semi_structured;
 pub mod settings;
 pub mod table;

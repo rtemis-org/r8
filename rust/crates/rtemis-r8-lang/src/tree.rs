@@ -3,7 +3,7 @@
 //! Only the parser builds a tree, so every tree holds its invariants: a name
 //! bound is an identifier, no call repeats an argument's name, no record
 //! repeats an entry's, an argument by position stands before those by name, and
-//! a namespace is the first statement.
+//! a namespace is the first statement, but for the block `metadata` before it.
 
 use rtemis_r8_parser::{ParsedExpr, SourceSpan};
 
@@ -43,9 +43,13 @@ impl Statement {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum StatementKind {
-    /// `namespace name`, the first statement of a text, whose declarations
-    /// belong to the namespace.
+    /// `namespace name`, the first statement of a text but for the block `metadata`,
+    /// whose declarations belong to the namespace.
     Namespace(Identifier),
+    /// `metadata {name: value}`, what a script says of itself: a record of constants that
+    /// `R8::ScriptMetadata` admits (`rtemis_r8::script`). It stands once, before every
+    /// other statement, and no statement reads it.
+    Metadata(Value),
     /// `name = value`, which binds the name in the session.
     Binding {
         /// The name.
