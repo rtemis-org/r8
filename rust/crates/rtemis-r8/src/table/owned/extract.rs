@@ -188,7 +188,7 @@ impl Table {
         let down = directions(by, descending).map_err(TableError::Refused)?;
         let keys = key_columns(OwnedView::new(self), self.def(), by);
         let keys = keys.map_err(|why| not_computed(&[], &[], why.into(), false))?;
-        let rows = order_rows(&keys, &down, settings.threads);
+        let rows = order_rows(&keys, &down, settings.threads)?;
         self.rows_of(Rows::Once(&rows), ExtractCall::Sort, settings)
     }
 

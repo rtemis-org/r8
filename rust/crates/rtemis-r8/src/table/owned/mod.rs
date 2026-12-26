@@ -38,6 +38,8 @@ mod extract;
 mod file;
 mod host;
 mod join;
+#[cfg(test)]
+mod memory_tests;
 mod names;
 mod page;
 mod pools;

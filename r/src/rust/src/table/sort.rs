@@ -6,6 +6,7 @@ use extendr_api::Result;
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::memory::CallMemory;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::key_cells::key_columns;
 use rtemis_r8::table::extract::{ExtractCall, Rows};
@@ -58,7 +59,8 @@ unsafe extern "C" fn sort_body(
 }
 
 /// The table value `x` sorted, or the refusal of `x`, of a column of `by` or of
-/// `descending` that it lacks, or of a column of `descending` outside `by`. It
+/// `descending` that it lacks, of a column of `descending` outside `by`, or of
+/// the memory of the order. It
 /// checks no values: a sort permutes rows that are valid, and a table type's
 /// rules over each row hold in any order. The core reads each key column by the
 /// kind of its type and orders the rows (`table::sort::order_rows()`).
@@ -89,7 +91,16 @@ fn sorted(x: SEXP, by: SEXP, descending: SEXP) -> Result<std::result::Result<Rob
         Ok(k) => k,
         Err(e) => return Ok(Err(not_computed_refusal(e.into(), &[], false, false))),
     };
-    let at = order_rows(&keys, &down, threads());
+    let at = match order_rows(&keys, &down, threads()) {
+        Ok(at) => at,
+        Err(memory) => {
+            let refused = CallMemory {
+                function: Some(SORT.name),
+                memory: &memory,
+            };
+            return Ok(Err(refusal(&Diagnostic::refusal(&refused, &RSyntax))));
+        }
+    };
     let cols: Vec<usize> = (0..xlen(h.names_of)).collect();
     // The sort's order holds each row once.
     let v = extracted_value(&h, &cols, Rows::Once(&at), ExtractCall::Sort)?;

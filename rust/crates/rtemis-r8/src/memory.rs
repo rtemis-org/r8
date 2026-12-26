@@ -419,8 +419,9 @@ pub(crate) fn refusal_of(function: &str) -> (&'static str, &'static str) {
 }
 
 /// The memory of the table that a call of `function` makes, which is refused.
+#[doc(hidden)]
 #[derive(Debug)]
-pub(crate) struct CallMemory<'a> {
+pub struct CallMemory<'a> {
     /// The qualified name of the function, `None` for a column made by itself.
     pub function: Option<&'a str>,
     /// The refusal, with the need by part.
@@ -908,6 +909,8 @@ impl Zero for usize {}
 impl Zero for i32 {}
 impl Zero for i64 {}
 impl Zero for f64 {}
+impl Zero for (u64, u32) {}
+impl Zero for (usize, u32) {}
 
 /// A vector of `len` zeros, allocated zeroed (`std::alloc::alloc_zeroed()`),
 /// as `vec![0; len]` allocates it, so that the pages that no one has written
@@ -946,7 +949,7 @@ pub fn try_zeros_with_room<T: Zero>(
     }
     // SAFETY: the global allocator allocated `at` with the layout of
     // `capacity` elements of `T`; each element's bytes are zero, which is a
-    // value of `T` (`Zero`: a type of numbers); and `len` is at most
+    // value of `T` (`Zero`: a number, or a pair of numbers); and `len` is at most
     // `capacity`.
     Ok(unsafe { Vec::from_raw_parts(at, len, capacity) })
 }

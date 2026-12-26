@@ -17,6 +17,24 @@ thread_local! {
     static HELD: Cell<isize> = const { Cell::new(0) };
     /// The most bytes that the thread held since the last mark.
     static PEAK: Cell<isize> = const { Cell::new(0) };
+    /// The least bytes of a large block, and the count of large blocks that
+    /// the thread still gets before one is refused ([`refusing()`]).
+    static REFUSE: Cell<(usize, usize)> = const { Cell::new((usize::MAX, 0)) };
+}
+
+/// Whether the allocator refuses the thread a block of `size` bytes
+/// ([`refusing()`]).
+fn refuses(size: usize) -> bool {
+    REFUSE
+        .try_with(|r| {
+            let (least, left) = r.get();
+            if size < least {
+                return false;
+            }
+            r.set((least, left.saturating_sub(1)));
+            left == 0
+        })
+        .unwrap_or(false)
 }
 
 /// Adds `bytes` to the thread's count and raises its peak. A thread whose
@@ -37,6 +55,9 @@ struct Counting;
 // nothing.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        if refuses(layout.size()) {
+            return std::ptr::null_mut();
+        }
         let p = unsafe { System.alloc(layout) };
         if !p.is_null() {
             count(layout.size() as isize);
@@ -45,6 +66,9 @@ unsafe impl GlobalAlloc for Counting {
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        if refuses(layout.size()) {
+            return std::ptr::null_mut();
+        }
         let p = unsafe { System.alloc_zeroed(layout) };
         if !p.is_null() {
             count(layout.size() as isize);
@@ -58,6 +82,9 @@ unsafe impl GlobalAlloc for Counting {
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        if refuses(new_size) {
+            return std::ptr::null_mut();
+        }
         let p = unsafe { System.realloc(ptr, layout, new_size) };
         if !p.is_null() {
             count(new_size as isize - layout.size() as isize);
@@ -68,6 +95,24 @@ unsafe impl GlobalAlloc for Counting {
 
 #[global_allocator]
 static COUNTING: Counting = Counting;
+
+/// The result of `f`, which runs on the calling thread, where the allocator
+/// gives the thread `given` blocks of at least `least` bytes and refuses every
+/// one after them. A block that `f` takes without a refusal of its own then
+/// ends the process, as it does where the memory of the machine is full, so
+/// that a test over each count of `given` finds it.
+pub(crate) fn refusing<T>(least: usize, given: usize, f: impl FnOnce() -> T) -> T {
+    /// Ends the refusals, also where `f` panics.
+    struct End;
+    impl Drop for End {
+        fn drop(&mut self) {
+            REFUSE.with(|r| r.set((usize::MAX, 0)));
+        }
+    }
+    REFUSE.with(|r| r.set((least, given)));
+    let _end = End;
+    f()
+}
 
 /// The result of `f` and the most bytes that the calling thread held while
 /// `f` ran beyond those that it held at its start.

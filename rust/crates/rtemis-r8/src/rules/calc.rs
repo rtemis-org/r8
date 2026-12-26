@@ -1072,7 +1072,7 @@ fn column_keys<'a, A: Access<'a>>(
     }
     if is_text {
         index.take(bytes(texts.len() as u64, TEXT_RANKS))?;
-        let (rank, _) = keys::text_ranks(&texts);
+        let (rank, _) = keys::text_ranks(&texts, GROUP_INDEX)?;
         for k in out.iter_mut().filter(|k| **k != MISSING_KEY) {
             *k = u64::from(rank[*k as usize]);
         }
@@ -1371,7 +1371,7 @@ fn dense_text_ranks<'a, A: Access<'a>>(
     // One text may have two keys, in two encodings: equal texts take one
     // rank.
     index.take(bytes(texts.len() as u64, TEXT_RANKS))?;
-    let (rank, distinct) = keys::text_ranks(&texts);
+    let (rank, distinct) = keys::text_ranks(&texts, GROUP_INDEX)?;
     for x in out.iter_mut().filter(|x| **x != u32::MAX) {
         *x = rank[*x as usize];
     }
@@ -1449,7 +1449,7 @@ fn parallel_text_ranks<'a, A: Access<'a>>(
     // One text may have two keys, in two encodings: equal texts take one
     // rank.
     index.take(bytes(texts.len() as u64, TEXT_RANKS))?;
-    let (rank, distinct) = keys::text_ranks(&texts);
+    let (rank, distinct) = keys::text_ranks(&texts, GROUP_INDEX)?;
     let mut out: Vec<u32> = try_with_capacity(rows, GROUPING)?;
     for ((local, _), global) in parts.iter().zip(&globals) {
         let mut ranked: Vec<u32> = try_with_capacity(global.len(), GROUP_INDEX)?;
