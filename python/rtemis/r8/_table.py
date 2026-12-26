@@ -144,9 +144,10 @@ class Table(_core.TableValue, metaclass=TableMeta):
 
             visits.filter('end - start > 2 && patient != "b"')
 
-        A row where the condition is missing is left out. A column whose name is no word
-        stands in backticks: ``"`mean sbp` > 140"``. A name that no column has raises
-        `ColumnNotFoundError`.
+        A row where the condition is missing is left out, and a message states how many;
+        ``"is_missing(age) || age > 65"`` keeps the rows without an age. A column whose
+        name is no word stands in backticks: ``"`mean sbp` > 140"``. A name that no column
+        has raises `ColumnNotFoundError`.
 
         `n_threads` is the number of threads that the work may use, by default a number
         that r8 chooses. The messages of the call go to the logger `rtemis.r8`, and are
@@ -173,9 +174,11 @@ class Table(_core.TableValue, metaclass=TableMeta):
 
         Each calculation reads the columns of the table that the method is called on. An
         aggregate in it, such as `mean(end)`, is over all rows, or over the rows of each
-        group by the columns `by`. A constant text stands in double quotes within the
-        string: `'"north"'`. A column that the class declares keeps its type, and its values are
-        checked; a table takes another column where its class is `open`.
+        group by the columns `by`. The texts of a column are a list, one for each row, and
+        one text for every row stands in double quotes within the string: `'"north"'`,
+        since `"north"` reads the column `north`. A column that the class declares keeps
+        its type, and its values are checked; a table takes another column where its class
+        is `open`.
 
         `n_threads` is the number of threads that the work may use, `memory_limit` the
         bytes that the call may take, and `verbosity=0` silences the messages.
