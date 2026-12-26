@@ -732,3 +732,54 @@ fn the_bracket_at_the_cursor_and_its_other_half_are_marked() {
     assert_eq!(marked(&mut screen, "("), "shell> (");
     assert_eq!(marked(&mut screen, ")"), "shell> ()");
 }
+
+/// The editor's address and secret reach r8 alone, and no program that it starts; and the
+/// editor learns that Ctrl-C stopped a statement.
+#[test]
+fn an_editor_is_told_and_its_secret_stays_in_r8() {
+    use lsp_server::Message;
+
+    let directory = std::env::temp_dir().join(format!("r8-editor-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let rows = (0..4_000).map(|i| format!("1,{i}\n"));
+    let text = std::iter::once("k,x\n".to_string()).chain(rows);
+    std::fs::write(directory.join("x.csv"), text.collect::<String>()).expect("a file");
+    let address = directory.join("socket");
+    let listener = std::os::unix::net::UnixListener::bind(&address).expect("a socket");
+    let first = format!(
+        "export R8_EDITOR_ADDRESS='{}' R8_EDITOR_SECRET=hidden; ",
+        address.display()
+    );
+    let mut screen = Screen::after(&first, "dumb", "-q", &directory, 200);
+    screen.wait_for("r8> ");
+    let (stream, _) = listener.accept().expect("a connection");
+    let mut stream = std::io::BufReader::new(stream);
+    let mut next = || match Message::read(&mut stream) {
+        Ok(Some(Message::Notification(n))) => (n.method, n.params),
+        other => panic!("a notification, not {other:?}"),
+    };
+    assert_eq!(next().1["secret"], "hidden");
+    screen.press("; env | grep -c R8_EDITOR\n");
+    screen.wait_for("\n0");
+    screen.wait_for("r8> ");
+    assert_eq!(next().0, "r8/ready");
+    screen.press("x = read_table(\"x.csv\")\n");
+    screen.wait_for("r8> ");
+    screen.press("x |> join(x, by = [\"k\"], relationship = \"many_to_many\", suffix_y = \"_y\") |> sort([\"x\"])\n");
+    let methods: Vec<_> = (0..4).map(|_| next().0).collect();
+    assert_eq!(
+        methods,
+        ["r8/input", "r8/statement", "r8/ready", "r8/input"]
+    );
+    std::thread::sleep(Duration::from_millis(300));
+    screen.press("\u{3}");
+    let (method, told) = next();
+    assert_eq!(
+        (&*method, &told["state"]),
+        ("r8/statement", &"stopped".into())
+    );
+    assert_eq!(told["lines"], serde_json::json!([0, 0]));
+    screen.press(":quit\n");
+    drop(screen);
+    std::fs::remove_dir_all(&directory).expect("the directory");
+}

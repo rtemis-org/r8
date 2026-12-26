@@ -153,7 +153,9 @@ impl Session {
             for f in &mut files {
                 (f.at.start, f.at.end) = (f.at.start - at.start, f.at.end - at.start);
             }
-            self.log.add(written, name, &run.reads, files);
+            let reads = run.reads;
+            self.log.add(written, name, &reads, files);
+            sink.ended(self, at);
         }
         Ok(())
     }

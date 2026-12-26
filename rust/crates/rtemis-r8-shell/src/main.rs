@@ -2,6 +2,7 @@
 //! [`Session`]; or the language server, `r8 lsp`.
 
 mod banner;
+mod channel;
 mod interrupt;
 mod menu;
 mod prompt;
@@ -17,7 +18,7 @@ use rtemis_r8::text::{
     ColorDepth, Facts, HostKind, OutputType, Text, Theme, determine, encode_ansi, encode_plain,
 };
 use rtemis_r8_lang::SourceSpan;
-use rtemis_r8_shell::{Session, Sink, Value, message_text};
+use rtemis_r8_shell::{Failure, Session, Sink, Value, message_text};
 use signal_hook::consts::{SIGINT, SIGTERM};
 
 use crate::interrupt::{Ended, guarded, listen};
@@ -196,7 +197,7 @@ fn main() -> ExitCode {
         true => Session::new(),
         false => Session::of_file(),
     };
-    match guarded(|| run(&mut session, text, false)) {
+    match guarded(|| run(&mut session, text, &mut Terminal { bindings: false }).is_ok()) {
         Ended::Whole(true) => ExitCode::SUCCESS,
         Ended::Whole(false) => ExitCode::FAILURE,
         Ended::Signal(signal) => ExitCode::from(128 + signal as u8),
@@ -207,14 +208,13 @@ fn main() -> ExitCode {
     }
 }
 
-/// Runs `text`, with the line of each binding where `bindings`, and gives
-/// whether every statement ran.
-fn run(session: &mut Session, text: &str, bindings: bool) -> bool {
-    let ran = session.run(text, &mut Terminal { bindings });
+/// Runs `text`, whose outputs `sink` takes, and prints the error that ends it.
+fn run(session: &mut Session, text: &str, sink: &mut dyn Sink) -> Result<(), Box<Failure>> {
+    let ran = session.run(text, sink);
     if let Err(failure) = &ran {
         print_message(message_text(&failure.error));
     }
-    ran.is_ok()
+    ran
 }
 
 /// The message of a fault of r8 itself at `place`, which the user can report;
