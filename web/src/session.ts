@@ -19,7 +19,7 @@ import type {
   ValuesDocument,
 } from "./documents.ts";
 import type { Answer, FunctionName, Question, StoredFile } from "./protocol.ts";
-import { type Asks, R8Error, Stopped, Table, arraysOf } from "./table.ts";
+import { type Asks, type ColumnArray, R8Error, Stopped, Table, arraysOf, placed } from "./table.ts";
 
 export {
   type ColumnArray,
@@ -51,6 +51,8 @@ type Statement = {
 type Call = {
   call: FunctionName;
   asked: string;
+  /** The arrays that the page gave, which a restart gives again. */
+  bytes?: Blob;
   table: Table;
   /** The call that made the table that it reads. */
   of?: Call;
@@ -356,35 +358,53 @@ export class Session {
     });
   }
 
+  /**
+   * The table of `columns`, in their order, whose cells r8 copies. It has no declared type
+   * and no rules. `Table.set()` checks arrays against the type of the table that it is called on.
+   *
+   * `Table.arrays()` gives the same form. The session keeps a copy of the arrays while the
+   * table, or one made from it, is held.
+   */
+  tableFromArrays(columns: ColumnArray[]): Promise<Table> {
+    return this.#queued(async () => {
+      const { places, bytes } = placed(columns);
+      const asked = JSON.stringify({ columns: places });
+      return this.#made({ call: "table_from_arrays", asked, bytes });
+    });
+  }
+
   /** What the tables of the page ask. No table has the number 0, which r8 refuses. */
   #asks: Asks = {
     columns: (table, { first, count }) =>
       this.#queued(async () => {
         const at = this.#tables.get(table) ?? 0;
-        return (await this.#answer<ColumnsDocument>("table_columns", undefined, at, first, count))
-          .document;
+        const numbers = [at, first, count];
+        return (await this.#answer<ColumnsDocument>({ name: "table_columns", numbers })).document;
       }),
     page: (table, rows, columns) =>
       this.#queued(async () => {
         const range = [rows.first, rows.count, columns.first, columns.count];
         const at = this.#tables.get(table);
         // The answer of `page` to a lost output names a statement, which a table has not.
-        if (at === undefined) await this.#answer("table_columns", undefined, 0, 0, 0);
-        return (await this.#answer<TableDocument>("page", undefined, at ?? 0, ...range)).document;
+        if (at === undefined) await this.#answer({ name: "table_columns", numbers: [0, 0, 0] });
+        const numbers = [at ?? 0, ...range];
+        return (await this.#answer<TableDocument>({ name: "page", numbers })).document;
       }),
-    make: (name, asked, table) =>
+    make: (name, asked, table, bytes) =>
       this.#queued(() => {
         const of = this.#journal.find((s) => "call" in s && s.table === table);
-        return this.#made({ call: name, asked: JSON.stringify(asked), of: of as Call }, table);
+        const step = { call: name, asked: JSON.stringify(asked), bytes, of: of as Call };
+        return this.#made(step, table);
       }),
     arrays: (names, table) =>
       this.#queued(async () => {
         const at = this.#tables.get(table) ?? 0;
-        const { document, bytes } = await this.#answer<ArraysDocument>(
-          "arrays",
-          JSON.stringify(names),
-          at,
-        );
+        const text = JSON.stringify(names);
+        const { document, bytes } = await this.#answer<ArraysDocument>({
+          name: "arrays",
+          text,
+          numbers: [at],
+        });
         return arraysOf(document.rows, document.columns, bytes ?? new ArrayBuffer(0));
       }),
     release: (table) =>
@@ -400,7 +420,8 @@ export class Session {
   /** The table that a call makes, of `from` where it reads one. */
   async #made(step: Omit<Call, "table">, from?: Table): Promise<Table> {
     const numbers = from ? [this.#tables.get(from) ?? 0] : [];
-    const { document } = await this.#answer<TableMadeDocument>(step.call, step.asked, ...numbers);
+    const { call: name, asked: text, bytes } = step;
+    const { document } = await this.#answer<TableMadeDocument>({ name, text, numbers, bytes });
     const table = new Table(this.#asks, document);
     this.#tables.set(table, document.table);
     this.#journal.push({ ...step, table });
@@ -423,13 +444,10 @@ export class Session {
    * does a stop. A call that ends r8 rejects once the session runs again, with its tables.
    */
   async #answer<T extends OutputDocument>(
-    name: FunctionName,
-    text?: string,
-    ...numbers: number[]
+    call: Omit<Question & { ask: "call" }, "ask">,
   ): Promise<{ document: T; bytes?: ArrayBuffer }> {
     let given: { document: OutputDocument; bytes?: ArrayBuffer } | undefined;
-    const question: Question = { ask: "call", name, text, numbers };
-    const reply = await this.#stoppable(question, (document, bytes) => {
+    const reply = await this.#stoppable({ ask: "call", ...call }, (document, bytes) => {
       given = { document, bytes };
     });
     if ("lost" in reply) {
@@ -441,7 +459,7 @@ export class Session {
         "r8 stopped during this call, which may need more memory than a web page has, and started again.";
       throw new Error(`${why}\n  Suggestion: ask for fewer columns or rows`, { cause: reply.lost });
     }
-    if (!given) throw new Error("failed" in reply ? reply.failed : `r8 gave no answer to ${name}`);
+    if (!given) throw new Error("failed" in reply ? reply.failed : `r8 gave no answer to ${call.name}`);
     const { document } = given;
     if (document.kind === "ended") throw new Stopped();
     if ("severity" in document && document.severity === "error") throw new R8Error(document);
@@ -596,10 +614,10 @@ export class Session {
 
   /** Makes the table of a call again, whose number `made` takes. */
   async #callAgain(step: Call, made: Map<Call, number>): Promise<"done" | "failed" | "lost"> {
-    const { call: name, asked: text, of } = step;
+    const { call: name, asked: text, bytes, of } = step;
     let number: number | undefined;
     const numbers = of ? [made.get(of) ?? 0] : [];
-    const reply = await this.#stoppable({ ask: "call", name, text, numbers }, (document) => {
+    const reply = await this.#stoppable({ ask: "call", name, text, numbers, bytes }, (document) => {
       if (document.kind === "table_made") number = document.table;
     });
     if ("lost" in reply) return "lost";

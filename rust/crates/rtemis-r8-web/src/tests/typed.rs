@@ -1,6 +1,9 @@
 //! The typed functions over tables, asked as the script of a page asks them.
 
-use rtemis_r8::table::owned::{ColumnNames, LogicalColumn};
+use rtemis_r8::table::facts::{Fact, Statement};
+use rtemis_r8::table::owned::{
+    Assignment, ColumnNames, DateTimeColumn, LogicalColumn, Settings, Values,
+};
 
 use super::*;
 
@@ -196,7 +199,7 @@ fn the_arrays_hold_each_kind_and_its_missing_cells() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|c| c["is_sensitive"].clone())
+        .map(|c| c["sensitive"].clone())
         .collect();
     assert_eq!(
         sensitive,
@@ -255,7 +258,7 @@ fn a_table_takes_columns_of_expressions_over_its_own_rows() {
     let asked =
         json!({"columns": [["above", above_mean], ["crp", {"*": [crp, 2]}]], "by": ["arm"]});
     let high = number(&read(&host.filter(&above("crp", 37.0).to_string(), labs)));
-    let made = read(&host.set(&asked.to_string(), high));
+    let made = read(&set(&mut host, high, &asked));
     assert_eq!((&made["rows"], &made["columns"]), (&json!(9), &json!(4)));
     let table = number(&made);
     let cells = arrays(&host, table, &["id", "above", "crp"]);
@@ -271,11 +274,149 @@ fn a_table_takes_columns_of_expressions_over_its_own_rows() {
 
     // The table that it was made from is as it was, and a refusal is that of the whole one.
     assert!(near(&arrays(&host, high, &["crp"])[0][0], 37.123456));
-    let unknown = json!({"columns": [["x", {"val": ["cpr"]}]], "by": []}).to_string();
+    let unknown = json!({"columns": [["x", {"val": ["cpr"]}]], "by": []});
+    let of_high = refusal(&set(&mut host, high, &unknown));
+    assert_eq!(of_high, refusal(&set(&mut host, labs, &unknown)));
+}
+
+/// The table `on` with the expressions of `asked`.
+fn set(host: &mut Host, on: usize, asked: &Json) -> String {
+    host.set(&asked.to_string(), on, &mut |_, _| panic!("no array"))
+}
+
+/// The arrays of `names` as the page gives them back: an object for each, and the bytes.
+fn given(host: &Host, table: usize, names: &[&str]) -> (Json, Vec<u8>) {
+    let mut bytes = Vec::new();
+    let mut take = |at: usize, part: &[u8], total: usize| {
+        bytes.resize(total, 0);
+        bytes[at..at + part.len()].copy_from_slice(part);
+    };
+    let mut made = read(&host.arrays(&json!(names).to_string(), table, &mut take));
+    let rows = made["rows"].clone();
+    for column in made["columns"].as_array_mut().expect("columns") {
+        column["rows"] = rows.clone();
+    }
+    (made["columns"].take(), bytes)
+}
+
+/// The answer of `call` with the text of `columns` and what gives their bytes.
+fn with_arrays(
+    columns: &Json,
+    bytes: &[u8],
+    call: impl FnOnce(&str, crate::GiveBytes) -> String,
+) -> Json {
+    let asked = json!({"columns": columns, "by": []}).to_string();
+    let mut give = |at: usize, to: &mut [u8]| to.copy_from_slice(&bytes[at..at + to.len()]);
+    read(&call(&asked, &mut give))
+}
+
+#[test]
+fn a_table_of_arrays_has_the_cells_of_the_table_that_gave_them() {
+    let levels = ["low", "high"].map(Box::from).into();
+    let ordered = FactorColumn::new(vec![1, 2, i32::MIN].into(), levels, true).unwrap();
+    let zone = Some("Europe/Athens".into());
+    let times = DateTimeColumn::new(vec![-1, i64::MIN, 7].into(), zone).unwrap();
+    let doubles = vec![
+        1.5,
+        f64::NAN,
+        f64::from_bits(rtemis_r8::abi::NA_DOUBLE_BITS),
+    ];
+    let more = [
+        ("crp", OwnedColumn::Double(doubles.into())),
+        ("n", OwnedColumn::Integer(vec![1, 2, i32::MIN].into())),
+        ("at", OwnedColumn::DateTime(times)),
+        ("clock", OwnedColumn::CivilDatetime(vec![0, 1, 2].into())),
+        ("grade", OwnedColumn::Factor(ordered)),
+    ];
+    let more: Vec<_> = (more.iter())
+        .map(|(column, cells)| Assignment {
+            column,
+            values: Values::Cells(cells),
+            ty: None,
+        })
+        .collect();
+    let facts = [(Fact::Unit, "mg/L"), (Fact::Description, "C-reactive")];
+    let facts = facts.map(|(fact, text)| Statement {
+        column: "crp".to_string(),
+        fact,
+        text: Some(text.to_string()),
+    });
+    let whole = kinds_table()
+        .assign_with_facts(&more, &facts, &[], &Settings::default())
+        .unwrap()
+        .0;
+    let mut host = Host::default();
+    let names = [
+        "day", "group", "text", "flag", "crp", "n", "at", "clock", "grade",
+    ];
+    for (whole_or_empty, rows) in [
+        (whole.clone(), 3),
+        (whole.take(&[], &Settings::default()).unwrap().0, 0),
+    ] {
+        host.tables.insert(90, Held::whole(whole_or_empty.clone()));
+        let (columns, bytes) = given(&host, 90, &names);
+        let made = with_arrays(&columns, &bytes, |a, give| host.table_from_arrays(a, give));
+        let table = number(&made);
+        assert_eq!((&made["rows"], &made["columns"]), (&json!(rows), &json!(9)));
+        assert_eq!(given(&host, table, &names), (columns, bytes));
+        let hash = |t: &rtemis_r8_shell::Table| {
+            let named = t.select(&names, &Settings::default()).unwrap().0;
+            named.content_hash(&Settings::default())
+        };
+        assert_eq!(hash(&host.tables[&table].table), hash(&whole_or_empty));
+    }
+}
+
+#[test]
+fn a_table_takes_columns_of_arrays_beside_expressions() {
+    let (_labs, mut host, labs) = opened("arrays", 9);
+    let high = number(&read(&host.filter(&above("crp", 5.0).to_string(), labs)));
+    let (mut columns, bytes) = given(&host, high, &["crp"]);
+    columns[0]["name"] = json!("dose");
+    columns[0]["unit"] = json!("mg");
+    columns[0]["sensitive"] = json!(true);
+    let double = json!(["twice", {"*": [{"val": ["crp"]}, 2]}]);
+    let both = json!([columns[0], double]);
+    let made = with_arrays(&both, &bytes, |a, give| host.set(a, high, give));
+    let table = number(&made);
+    assert_eq!(made["columns"], 5);
+    let of = read(&host.table_columns(table, 3, 1))["columns"][0].clone();
     assert_eq!(
-        refusal(&host.set(&unknown, high)),
-        refusal(&host.set(&unknown, labs))
+        (&of["unit"], &of["sensitive"]),
+        (&json!("mg"), &json!(true))
     );
+
+    // A column without the mark in place of a sensitive one keeps the mark.
+    columns[0]["sensitive"] = json!(false);
+    let made = with_arrays(&columns, &bytes, |a, give| host.set(a, table, give));
+    let of = read(&host.table_columns(number(&made), 3, 1))["columns"][0].clone();
+    assert_eq!(of["sensitive"], true);
+
+    // Another number of rows, a code without a level, and a repeated name are refused.
+    let refused = |host: &mut Host, on: usize, columns: Json| {
+        let made = with_arrays(&columns, &bytes, |a, give| host.set(a, on, give));
+        refusal(&made.to_string())
+    };
+    let one = columns[0].clone();
+    assert_eq!(refused(&mut host, labs, json!([one])), "value_problems");
+    let mut code = one.clone();
+    code["kind"] = json!("factor");
+    code["levels"] = json!(["a"]);
+    code["valid"] = Json::Null;
+    assert_eq!(refused(&mut host, high, json!([code])), "column_buffers");
+    let mut short = one.clone();
+    short["rows"] = json!(1);
+    short["name"] = json!("crp");
+    for (columns, expected) in [
+        (json!([one, short]), "Received: length 1"),
+        (json!([one, one]), "Two columns are named `dose`"),
+    ] {
+        let made = with_arrays(&columns, &bytes, |a, give| host.table_from_arrays(a, give));
+        assert_eq!(refusal(&made.to_string()), "value_problems");
+        assert!(text(&made).contains(expected), "{made}");
+    }
+    let none = with_arrays(&json!([]), &[], |a, give| host.table_from_arrays(a, give));
+    assert_eq!((&none["rows"], &none["columns"]), (&json!(0), &json!(0)));
 }
 
 /// A refusal is a document, which leaves the tables as they are.

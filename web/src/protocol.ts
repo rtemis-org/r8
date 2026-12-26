@@ -21,14 +21,18 @@ export type FunctionName =
   | "summarize"
   | "table"
   | "table_columns"
+  | "table_from_arrays"
   | "values";
 
 /** What a session asks of its worker, one question at a time. */
 export type Question =
   /** Loads the module. `flag` is shared memory whose first number asks to stop. */
   | { ask: "start"; flag: SharedArrayBuffer | null }
-  /** Calls an exported function, with a text before its numbers where it takes one. */
-  | { ask: "call"; name: FunctionName; text?: string; numbers?: number[] }
+  /**
+   * Calls an exported function, with a text before its numbers where it takes one. `bytes`
+   * holds the arrays that the text names.
+   */
+  | { ask: "call"; name: FunctionName; text?: string; numbers?: number[]; bytes?: Blob }
   | { ask: "write"; name: string; content: Blob }
   | { ask: "read"; name: string }
   | { ask: "remove"; name: string }

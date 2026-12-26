@@ -21,6 +21,10 @@ mod exports {
         /// Gives the page `length` bytes of the arrays of a call, which stand at `at` among
         /// the `total` bytes of all, and which the page copies before the function returns.
         fn r8_web_take(bytes: *const u8, length: usize, at: usize, total: usize);
+
+        /// Fills `length` bytes with those from `at` on of the arrays that the page gives a
+        /// call, which the page copies before the function returns.
+        fn r8_web_give(bytes: *mut u8, length: usize, at: usize);
     }
 
     thread_local! {
@@ -35,6 +39,12 @@ mod exports {
     fn take(at: usize, bytes: &[u8], total: usize) {
         // SAFETY: the pointer and the length are those of bytes that live through the call.
         unsafe { r8_web_take(bytes.as_ptr(), bytes.len(), at, total) }
+    }
+
+    fn give(at: usize, bytes: &mut [u8]) {
+        // SAFETY: the pointer and the length are those of bytes that live through the call,
+        // and that nothing else reads.
+        unsafe { r8_web_give(bytes.as_mut_ptr(), bytes.len(), at) }
     }
 
     /// Calls `call` with the host and what takes its documents.
@@ -289,7 +299,8 @@ mod exports {
         with(|h, send| send(h.sort(&asked, table)));
     }
 
-    /// Keeps the table `table` with columns computed from expressions, and sends its number.
+    /// Keeps the table `table` with columns computed from expressions, or of the arrays that
+    /// the page gives, and sends its number.
     ///
     /// # Safety
     ///
@@ -298,7 +309,19 @@ mod exports {
     pub unsafe extern "C" fn r8_set(asked: *const u8, length: usize, table: usize) {
         // SAFETY: the caller states it.
         let asked = unsafe { read(asked, length) };
-        with(|h, send| send(h.set(&asked, table)));
+        with(|h, send| send(h.set(&asked, table, &mut give)));
+    }
+
+    /// Keeps a table of the arrays that the page gives, and sends its number.
+    ///
+    /// # Safety
+    ///
+    /// `asked` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_table_from_arrays(asked: *const u8, length: usize) {
+        // SAFETY: the caller states it.
+        let asked = unsafe { read(asked, length) };
+        with(|h, send| send(h.table_from_arrays(&asked, &mut give)));
     }
 
     /// Keeps the summary of the table `table`, and sends its number.

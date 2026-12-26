@@ -114,7 +114,7 @@ export type SummaryColumn = {
   unit: string | null;
   description: string | null;
   /** Whether r8 withholds its cells; stated for a table that a page holds. */
-  is_sensitive?: boolean;
+  sensitive?: boolean;
 };
 
 export type ColumnsDocument = {

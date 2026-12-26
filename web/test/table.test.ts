@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Asks, Table, arraysOf, textsOf } from "../src/table.ts";
+import { type ArrayPlace, type Asks, type ColumnArray, Table, arraysOf, placed, textsOf } from "../src/table.ts";
 
 test("arrays share the bytes, each at its place and in its kind", () => {
   const bytes = new ArrayBuffer(72);
@@ -46,4 +46,72 @@ test("a value that JSON writes as null is refused before r8 is asked", async () 
   await assert.rejects(table.summarize({ high: above(Number.POSITIVE_INFINITY) }), {
     message: "Each number in the column `high` of `summarize()` must be finite, not Infinity.",
   });
+});
+
+const crp: ColumnArray = {
+  name: "crp",
+  kind: "double",
+  length: 3,
+  values: new Float64Array([9, 1.5, 0, Number.NaN]).subarray(1),
+  valid: new Uint8Array([0b101]),
+  unit: "mg/L",
+};
+const site: ColumnArray = {
+  name: "site",
+  kind: "character",
+  length: 3,
+  values: new TextEncoder().encode("éabc"),
+  offsets: new Int32Array([0, 2, 2, 5]),
+  valid: null,
+};
+
+test("arrays that a page gives are read back from their bytes", async () => {
+  const { places, bytes } = placed([crp, site]);
+  const read = arraysOf(3, places as ArrayPlace[], await bytes.arrayBuffer());
+  const [first, second] = read;
+  assert(second?.kind === "character");
+  assert.deepEqual(first, { ...crp, description: undefined });
+  assert.deepEqual(textsOf(second), ["é", "", "abc"]);
+  assert.deepEqual(
+    (places as ArrayPlace[]).flatMap((p) => [p.values[0] % 8, (p.offsets?.[0] ?? 0) % 8]),
+    [0, 0, 0, 0],
+  );
+});
+
+test("an array of another class than its kind has is refused", () => {
+  const given = (of: object) => () => placed([{ ...crp, ...of } as ColumnArray]);
+  const messages: [object, string][] = [
+    [{ values: [1, 2] }, "`values` of the column `crp` must be a Float64Array, not a value of the class Array."],
+    [{ kind: "date" }, "`values` of the column `crp` must be an Int32Array, not a value of the class Float64Array."],
+    [
+      { kind: "number" },
+      '`kind` of the column `crp` must be "logical", "integer", "double", "character", "date", "datetime", "civil_datetime", or "factor", not "number".',
+    ],
+    [{ length: 1.5 }, "`length` of the column `crp` must be a whole number of cells, not 1.5."],
+    [{ length: undefined }, "`length` of the column `crp` must be a whole number of cells, not undefined."],
+    [
+      { kind: "factor", values: new Int32Array(3), levels: ["a", 1] },
+      "`levels` of the column `crp` must be an array of strings.",
+    ],
+  ];
+  for (const [of, message] of messages) assert.throws(given(of), { message });
+});
+
+test("`set()` asks for arrays by their keys, in the place of each", async () => {
+  let asked: { columns: unknown[] } | undefined;
+  let size: number | undefined;
+  const asks = {
+    make: async (_name, given, table, bytes) => {
+      asked = given as typeof asked;
+      size = bytes?.size;
+      return table;
+    },
+  } as Partial<Asks> as Asks;
+  const table = new Table(asks, { rows: 3, columns: 0, messages: [] });
+  await table.set({ n: { n: [] }, dose: crp, m: { val: ["n"] } });
+  const names = asked?.columns.map((c) => (Array.isArray(c) ? c[0] : (c as ArrayPlace).name));
+  assert.deepEqual(names, ["n", "dose", "m"]);
+  assert.equal(size, 25);
+  await table.set({ n: { n: [] } });
+  assert.equal(size, undefined);
 });
