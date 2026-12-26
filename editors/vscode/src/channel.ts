@@ -2,6 +2,7 @@
 
 import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
+import type { MessageConnection } from "vscode-jsonrpc/node";
 import type { ShowChart } from "./chart/pane.ts";
 import { type Hello, Listener } from "./listener.ts";
 import { type Drawn, type Input, Inputs } from "./results.ts";
@@ -24,16 +25,24 @@ export function registerChannel(context: vscode.ExtensionContext, show: ShowChar
 export class Channel implements vscode.Disposable {
   readonly #context: vscode.ExtensionContext;
   readonly #show: ShowChart;
-  readonly #listener = new Listener((hello, method, message) => void this.#take(hello, method, message));
+  readonly #listener = new Listener(
+    (hello, method, message) => void this.#take(hello, method, message),
+    (hello, connection) => void this.#hold(hello, connection),
+  );
   readonly #inputs = new Map<vscode.Terminal, Inputs>();
   readonly #terminals = new WeakMap<Hello, Promise<vscode.Terminal | undefined>>();
   /** The secret of each terminal that spoke, which its options lack after a reload. */
   readonly #secrets = new WeakMap<vscode.Terminal, string>();
   readonly #changed = new vscode.EventEmitter<Change>();
+  /** The connection over which the r8 of each terminal answers, while it runs. */
+  readonly #answering = new Map<vscode.Terminal, MessageConnection>();
+  readonly #sessionsChanged = new vscode.EventEmitter<void>();
   readonly #closed: vscode.Disposable;
   #address: string | undefined;
 
   readonly onDidChange = this.#changed.event;
+  /** An r8 started or ended. */
+  readonly onDidChangeSessions = this.#sessionsChanged.event;
 
   constructor(context: vscode.ExtensionContext, show: ShowChart) {
     this.#context = context;
@@ -54,11 +63,27 @@ export class Channel implements vscode.Disposable {
     this.#listener.close();
     this.#closed.dispose();
     this.#changed.dispose();
+    this.#sessionsChanged.dispose();
   }
 
   /** The inputs that ran in `terminal`, oldest first. */
   inputsOf(terminal: vscode.Terminal): readonly Input[] {
     return this.#inputs.get(terminal)?.all ?? [];
+  }
+
+  /** The terminals whose r8 answers, in the order of the window's list. */
+  get sessions(): readonly vscode.Terminal[] {
+    return vscode.window.terminals.filter((t) => this.#answering.has(t));
+  }
+
+  /** What the r8 of `terminal` answers, or nothing where it has ended or does not know the
+   * question. */
+  async ask<T>(terminal: vscode.Terminal, method: string, params: object): Promise<T | undefined> {
+    try {
+      return (await this.#answering.get(terminal)?.sendRequest<T | null>(method, params)) ?? undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   /** The variables of a new terminal, by which its r8 finds the extension. */
@@ -100,7 +125,8 @@ export class Channel implements vscode.Disposable {
     await this.#context.secrets.store(await this.#place(), held);
   }
 
-  async #take(hello: Hello, method: string, message: { input: number }): Promise<void> {
+  /** The open terminal in which the r8 of `hello` runs. */
+  async #terminalOf(hello: Hello): Promise<vscode.Terminal | undefined> {
     let found = this.#terminals.get(hello);
     if (found === undefined) {
       found = terminalOf(hello.process);
@@ -108,9 +134,35 @@ export class Channel implements vscode.Disposable {
     }
     const terminal = await found;
     if (terminal === undefined || terminal.exitStatus !== undefined) {
-      return;
+      return undefined;
     }
     this.#secrets.set(terminal, hello.secret);
+    return terminal;
+  }
+
+  /** Keeps the connection over which an r8 answers, until r8 closes it. */
+  async #hold(hello: Hello, connection: MessageConnection): Promise<void> {
+    let isOpen = true;
+    let terminal: vscode.Terminal | undefined;
+    connection.onClose(() => {
+      isOpen = false;
+      if (terminal !== undefined && this.#answering.get(terminal) === connection) {
+        this.#answering.delete(terminal);
+        this.#sessionsChanged.fire();
+      }
+    });
+    terminal = await this.#terminalOf(hello);
+    if (terminal !== undefined && isOpen) {
+      this.#answering.set(terminal, connection);
+      this.#sessionsChanged.fire();
+    }
+  }
+
+  async #take(hello: Hello, method: string, message: { input: number }): Promise<void> {
+    const terminal = await this.#terminalOf(hello);
+    if (terminal === undefined) {
+      return;
+    }
     if (method === "r8/chart") {
       const { document, title, lines } = message as Drawn;
       await this.#show(document, { title, line: lines?.[0] });

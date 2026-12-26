@@ -184,6 +184,13 @@
       ]
     },
     "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "r8",
+          "title": "r8",
+          "icon": "icons/r8-dark.svg"
+        }
+      ],
       "secondarySidebar": [
         {
           "id": "r8-charts",
@@ -193,6 +200,12 @@
       ]
     },
     "views": {
+      "r8": [
+        {
+          "id": "r8.values",
+          "name": "Values"
+        }
+      ],
       "r8-charts": [
         {
           "id": "r8.charts",
@@ -202,6 +215,18 @@
         }
       ]
     },
+    "viewsWelcome": [
+      {
+        "view": "r8.values",
+        "contents": "r8 runs once VS Code trusts this folder.\n[Manage Workspace Trust](command:workbench.trust.manage)",
+        "when": "!isWorkspaceTrusted"
+      },
+      {
+        "view": "r8.values",
+        "contents": "No session of r8 runs in this window.\n[Start REPL](command:r8.startRepl)",
+        "when": "isWorkspaceTrusted && !r8.hasSession"
+      }
+    ],
     "configuration": {
       "title": "r8",
       "properties": {

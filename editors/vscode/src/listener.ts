@@ -4,10 +4,10 @@ import { lstatSync, mkdtempSync, unlinkSync } from "node:fs";
 import * as net from "node:net";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
-import { createMessageConnection, SocketMessageReader, SocketMessageWriter } from "vscode-jsonrpc/node";
+import { createMessageConnection, type MessageConnection, SocketMessageReader, SocketMessageWriter } from "vscode-jsonrpc/node";
 
-/** The first message of r8. */
-export type Hello = { secret: string; version: string; process: number };
+/** The first message of r8, which tells over one connection and `answers` over another. */
+export type Hello = { secret: string; version: string; process: number; answers?: boolean };
 
 /** How long a program that connects has for its first message, in milliseconds. */
 const FIRST_WAIT = 5000;
@@ -33,11 +33,18 @@ export class Listener {
   readonly #server = net.createServer((socket) => this.#connect(socket));
   readonly #sockets = new Set<net.Socket>();
   readonly #take: (hello: Hello, method: string, message: never) => void;
+  readonly #answer: (hello: Hello, connection: MessageConnection) => void;
   /** The secrets of the terminals. Any other connection is closed. */
   readonly secrets = new Set<string>();
 
-  constructor(take: (hello: Hello, method: string, message: never) => void) {
+  /** `take` gets each message that r8 tells, and `answer` each connection over which it
+   * answers. */
+  constructor(
+    take: (hello: Hello, method: string, message: never) => void,
+    answer: (hello: Hello, connection: MessageConnection) => void,
+  ) {
     this.#take = take;
+    this.#answer = answer;
   }
 
   /** Listens at `held`, the address of the window before it was loaded again, or at a new
@@ -94,6 +101,9 @@ export class Listener {
       clearTimeout(late);
       if (method === "r8/hello" && this.secrets.has((message as Hello).secret)) {
         hello = message as Hello;
+        if (hello.answers === true) {
+          this.#answer(hello, connection);
+        }
       } else {
         socket.destroy();
       }

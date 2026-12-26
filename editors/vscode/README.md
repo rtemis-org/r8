@@ -9,6 +9,7 @@ The r8 language reads, checks, changes, and summarizes tables, at a prompt or in
 - **The result of each statement**, beside its line, once it has run.
 - **Completion and help** for functions, arguments, saved values, columns, and files.
 - **Statements, cells, and files** that run in r8's terminal.
+- **The values of the session**, and the columns of its tables, in a tab of their own.
 
 ## An example
 
@@ -78,6 +79,10 @@ A result is out of date, and says so, where its statement was edited, or where i
 ## The columns of files
 
 A script that reads a table, `labs = read_table("labs.csv")`, is checked against the file's columns: `labs |> filter(crpp > 1)` is an error with a fix where the column is `crp`. r8 reads the names of the columns and their types, from the first 64 KB of a CSV or TSV file, and shows no value of a cell. A file whose content is only online, or that is on another computer (`\\server\labs.csv`), is not read. A network disk that is mounted as a folder is read like any other: where it does not answer, r8 gives up after 10 seconds, and the script is checked without the columns. The setting `r8.readColumns` turns this off.
+
+## The values of the session
+
+The tab r8 in the bar at the left lists the names of the session that runs in r8's terminal, each with its type and its size, or its value where it is a single one. A table opens to its columns with their types, 500 at a time, and the pointer on a column shows its unit and its description where the table states them. The tab shows no cell of a table. Where several terminals of r8 are open, it follows the one that was in front last.
 
 ## Charts
 

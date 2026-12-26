@@ -11,6 +11,7 @@ import { Results } from "./beside.ts";
 import { type Channel, registerChannel } from "./channel.ts";
 import { registerCharts } from "./chart/pane.ts";
 import { faultOfVersion, runnable, sent } from "./text.ts";
+import { registerValues } from "./values/view.ts";
 
 const LANGUAGE = "r8";
 
@@ -54,6 +55,7 @@ export function activate(context: vscode.ExtensionContext): void {
   channel = registerChannel(context, registerCharts(context));
   results = new Results(channel, () => running?.client);
   context.subscriptions.push(results);
+  registerValues(context, channel);
   // VS Code fills the extension's views once this function has returned.
   void start();
 }

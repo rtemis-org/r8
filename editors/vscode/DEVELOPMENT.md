@@ -36,3 +36,4 @@ c = $
 13. In a folder that is not trusted, no terminal opens and nothing is underlined.
 14. Show Charts opens the pane at the right, which says that no chart is shown yet.
 15. Run Cell in "Read" shows the counts of `labs` beside its line in place of its type. An edit in that line puts "out of date:" before them, and Undo removes it. `b = 9` typed in the terminal marks nothing. A statement that fails shows `failed:` in the color of errors, and one that Ctrl-C stops shows `stopped`. Clear Results, and the setting `r8.showResults`, take the results away, and the types come back.
+16. The tab r8 offers Start REPL where no r8 runs. After "Read" ran, it lists `labs`, which opens to its columns; a statement that adds a column to `labs` adds it there, and the table stays open. After Developer: Reload Window the names are there again, and after `:quit` the button.
