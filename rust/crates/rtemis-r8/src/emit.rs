@@ -444,6 +444,17 @@ impl Sink for SameSink<'_> {
 
 // ----------------------------------------------------------------- emitter
 
+/// The sensitive content that a value's form holds, which a JSON document withholds
+/// ([`crate::canonical::document_unless_sensitive()`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Sensitive {
+    /// The first sensitive field: the type of its value, by its qualified name, and its
+    /// variant after `@`; and the field's name. A field without content counts.
+    pub field: Option<(String, String)>,
+    /// The sensitive columns of the first table that has one.
+    pub columns: Vec<String>,
+}
+
 /// Writes a valid value's normalized form.
 pub struct Emitter<'l, S: Sink> {
     pub lookup: &'l dyn TypeLookup,
@@ -454,6 +465,8 @@ pub struct Emitter<'l, S: Sink> {
     /// ([`Access::is_omitted`]), in place of its default or `null`: the form
     /// of the arguments of a call document, whose reader gives the default.
     pub skip_omitted: bool,
+    /// The sensitive content of what is written.
+    pub sensitive: Sensitive,
 }
 
 fn unwrap_option(ft: &FieldType) -> &FieldType {
@@ -481,6 +494,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
             w: sink,
             contained: BTreeMap::new(),
             skip_omitted: false,
+            sensitive: Sensitive::default(),
         }
     }
 
@@ -933,8 +947,18 @@ impl<'l, S: Sink> Emitter<'l, S> {
             members.push(("$facts".into(), Member::Json(Value::Object(facts))));
         }
         // The table's own rules, in their IR's form.
-        let rules: Vec<Value> = v
-            .table_metadata(columns, &t)
+        let meta = v.table_metadata(columns, &t);
+        if self.sensitive.columns.is_empty()
+            && let Ok(meta) = &meta
+        {
+            let hidden = t.columns.iter().enumerate().filter(|(i, (name, _))| {
+                let at = index.find(name, |j| columns[j].field().name.as_str());
+                let declared = at.first().map(|j| columns[j].field());
+                crate::access::is_sensitive(declared, meta, *i)
+            });
+            self.sensitive.columns = hidden.map(|(_, (name, _))| name.to_string()).collect();
+        }
+        let rules: Vec<Value> = meta
             .map(|m| {
                 m.rules()
                     .iter()
@@ -986,7 +1010,9 @@ impl<'l, S: Sink> Emitter<'l, S> {
         self.contained.insert(name.to_string(), def.version());
         match def {
             TypeDef::Table(t) => self.named_table(t, v, extra),
-            TypeDef::Struct(s) => self.object(&s.fields, v, extra.into_iter().collect()),
+            TypeDef::Struct(s) => {
+                self.object((name, None), &s.fields, v, extra.into_iter().collect())
+            }
             TypeDef::Enum(e) => {
                 let variant = v
                     .variant(name, e)
@@ -1018,20 +1044,29 @@ impl<'l, S: Sink> Emitter<'l, S> {
                     self.contained.insert(of.to_string(), s.version);
                 }
                 let fields = held.map_or(&[][..], |h| h.fields);
+                let of = (name, Some(variant.clone()));
                 let mut extras: Vec<(String, String)> = vec![(e.tag.to_string(), variant)];
                 extras.extend(extra);
-                self.object(fields, v, extras);
+                self.object(of, fields, v, extras);
             }
         }
     }
 
-    /// The fields of a record, then string members `extras`.
+    /// The fields of a record of the type and the variant `of`, then string members
+    /// `extras`.
     fn object<'a, A: Access<'a>>(
         &mut self,
+        of: (&QualifiedName, Option<String>),
         fields: &[FieldDef],
         v: A,
         extras: Vec<(String, String)>,
     ) {
+        if self.sensitive.field.is_none()
+            && let Some(f) = fields.iter().find(|f| f.sensitive)
+        {
+            let variant = of.1.map(|v| format!("@{v}")).unwrap_or_default();
+            self.sensitive.field = Some((format!("{}{variant}", of.0), f.name.to_string()));
+        }
         let mut members: Vec<(&str, Option<usize>)> = fields
             .iter()
             .enumerate()

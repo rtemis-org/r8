@@ -592,6 +592,12 @@ pub fn json_schema(ty: &QualifiedName, lookup: &dyn TypeLookup) -> Value {
     json_schema_with(ty, lookup, false)
 }
 
+/// [`json_schema_with`] as indented text.
+pub fn json_schema_text(ty: &QualifiedName, lookup: &dyn TypeLookup, closed: bool) -> String {
+    let schema = json_schema_with(ty, lookup, closed);
+    serde_json::to_string_pretty(&schema).expect("a schema serializes")
+}
+
 /// [`json_schema`]; with `closed`, a `dyn(Trait)` field is the closed
 /// list (`anyOf`) of the trait's registered implementors, each with its type
 /// member as a constant, and a `subtype` field the struct and its

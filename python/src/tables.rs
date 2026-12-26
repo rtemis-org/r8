@@ -64,6 +64,16 @@ impl TableDeclaration {
         (self.of.name().clone(), self.of.hash())
     }
 
+    /// The name of the type.
+    pub fn type_name(&self) -> &QualifiedName {
+        self.of.name()
+    }
+
+    /// The type alone, as the class declares it.
+    pub fn docs(&self) -> &Snapshot {
+        &self.docs
+    }
+
     /// The hash of the type.
     pub fn hash(&self) -> Digest {
         self.of.hash()

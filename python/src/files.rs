@@ -37,25 +37,36 @@ use crate::{argument_problem, coded, exception};
 /// `record -> exception`: the refusal of the file `place`, of the class that the core
 /// states ([`FileException`]).
 fn refused(py: Python<'_>, d: &Diagnostic, place: &Path) -> PyErr {
-    static DOCUMENT: PyOnceLock<Py<PyType>> = PyOnceLock::new();
     static OTHER: PyOnceLock<Py<PyType>> = PyOnceLock::new();
     let (code, text) = (&*d.code, d.render(&PythonSyntax));
-    let own = |held: &'static PyOnceLock<Py<PyType>>, name| {
-        let class = held.import(py, "rtemis.r8._errors", name);
-        class.cloned()
-    };
-    let class = match FileException::of(d) {
+    match FileException::of(d) {
         FileException::NotFound if place.is_dir() => {
-            return exception::<PyIsADirectoryError>(py, code, text);
+            exception::<PyIsADirectoryError>(py, code, text)
         }
-        FileException::NotFound => return exception::<PyFileNotFoundError>(py, code, text),
-        FileException::Exists => return exception::<PyFileExistsError>(py, code, text),
-        FileException::System => return exception::<PyOSError>(py, code, text),
-        FileException::Document => own(&DOCUMENT, "DocumentError"),
-        FileException::Other => own(&OTHER, "Error"),
-    };
-    match class {
-        Ok(class) => coded(py, PyErr::from_type(class, text), code),
+        FileException::NotFound => exception::<PyFileNotFoundError>(py, code, text),
+        FileException::Exists => exception::<PyFileExistsError>(py, code, text),
+        FileException::System => exception::<PyOSError>(py, code, text),
+        FileException::Document => unread(py, code, text),
+        FileException::Other => own(py, &OTHER, "Error", code, text),
+    }
+}
+
+/// `(code, message) -> DocumentError`: the refusal of a file or a document.
+pub fn unread(py: Python<'_>, code: &str, text: String) -> PyErr {
+    static DOCUMENT: PyOnceLock<Py<PyType>> = PyOnceLock::new();
+    own(py, &DOCUMENT, "DocumentError", code, text)
+}
+
+/// The exception of the package's class `name`, which `held` keeps.
+fn own(
+    py: Python<'_>,
+    held: &'static PyOnceLock<Py<PyType>>,
+    name: &str,
+    code: &str,
+    text: String,
+) -> PyErr {
+    match held.import(py, "rtemis.r8._errors", name) {
+        Ok(class) => coded(py, PyErr::from_type(class.clone(), text), code),
         Err(failed) => failed,
     }
 }

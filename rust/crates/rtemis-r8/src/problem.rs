@@ -1175,6 +1175,7 @@ impl Syntax for ValuesHidden<'_> {
         missing_value() -> &'static str;
         missing_word() -> &'static str;
         logical_noun() -> &'static str;
+        argument(name: &str, value: &crate::diagnostic::call::CallExpr) -> String;
         call(e: &crate::diagnostic::call::CallExpr) -> String;
         call_line(e: &crate::diagnostic::call::CallExpr) -> String;
         function(qualified: &str) -> String;
@@ -1810,6 +1811,19 @@ impl Syntax for Neutral {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_syntax_that_hides_values_writes_an_argument_as_its_host() {
+        let value = crate::diagnostic::call::CallExpr::from("any");
+        for syntax in [&PythonSyntax as &dyn Syntax, &RSyntax, &Neutral] {
+            let hidden = ValuesHidden {
+                syntax,
+                hidden: true,
+            };
+            let written = hidden.argument("declaration", &value);
+            assert_eq!(written, syntax.argument("declaration", &value));
+        }
+    }
 
     #[test]
     fn names_join_by_their_conjunction() {

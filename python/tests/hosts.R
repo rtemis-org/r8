@@ -77,6 +77,20 @@ r8write(visits, path("r_visits.r8d"), verbosity = 0L)
 r8write(fit, path("r_fit.r8d"), verbosity = 0L)
 put("hashes.txt", c(r8hash(gbm), r8hash(visits), r8hash(fit)))
 
+json <- function(type, name, x) {
+  put(paste0("r_", name, ".json"), r8to_json(x))
+  put(paste0("r_", name, ".schema"), r8to_json_schema(type))
+  put(paste0("r_", name, ".ir"), r8to_json(type))
+  text <- readLines(path(paste0("python_", name, ".json")), encoding = "UTF-8")
+  identical(r8hash(r8from_json(type, text)), r8hash(x))
+}
+json_equal <- c(
+  json(GBM, "gbm", gbm),
+  json(Visits, "visits", visits),
+  json(Fit, "fit", fit)
+)
+put("json_equal.txt", as.character(json_equal))
+
 refused <- tryCatch(
   GBM(n_trees = 0L, learning_rate = 0.1, weights = 1),
   error = conditionMessage

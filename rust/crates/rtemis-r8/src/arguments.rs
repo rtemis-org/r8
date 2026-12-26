@@ -22,7 +22,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 /// The keys of the declared types, in the order of [`field_type`].
-pub const KEYS: [&str; 27] = [
+pub const KEYS: [&str; 28] = [
     "flag",
     "bound",
     "integer_bound",
@@ -43,6 +43,7 @@ pub const KEYS: [&str; 27] = [
     "levels",
     "compression",
     "declaration",
+    "json_sensitive",
     "output_type",
     "html_style",
     "role",
@@ -192,6 +193,7 @@ pub fn field_type(key: &str) -> Option<FieldType> {
         },
         "compression" => one_of(&["gzip", "none", "bzip2", "xz"]),
         "declaration" => one_of(&["registered", "any"]),
+        "json_sensitive" => one_of(&["refuse", "write"]),
         "output_type" => one_of(&["plain", "ansi", "html", "markdown"]),
         "html_style" => one_of(&["inline", "classes"]),
         "role" => {

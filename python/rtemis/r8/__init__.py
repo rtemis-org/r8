@@ -18,6 +18,7 @@ from rtemis.r8._errors import (
     ValidationError,
 )
 from rtemis.r8._files import read, write
+from rtemis.r8._json import from_json, to_json, to_json_schema
 from rtemis.r8._sensitive import expose
 from rtemis.r8._struct import Struct, rule
 from rtemis.r8._table import Table
@@ -62,9 +63,12 @@ __all__ = [
     "column",
     "expose",
     "field",
+    "from_json",
     "optional",
     "read",
     "rule",
+    "to_json",
+    "to_json_schema",
     "type_array",
     "type_btree_map",
     "type_character",
