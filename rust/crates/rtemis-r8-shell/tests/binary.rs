@@ -189,3 +189,60 @@ fn the_language_server_speaks_over_its_streams() {
     let cut = r8(&["lsp"], &frame(input[0]));
     assert_eq!((text(&cut.stderr), cut.status.code()), ("", Some(1)));
 }
+
+/// `r8 format` writes the files that change, and `--check` none.
+#[test]
+fn a_file_is_formatted_in_place() {
+    let place = std::env::temp_dir().join(format!("r8-format-{}", std::process::id()));
+    std::fs::create_dir_all(&place).expect("a directory");
+    let file = |name: &str, text: &str| {
+        let path = place.join(name).to_str().expect("a path").to_string();
+        std::fs::write(&path, text).expect("a file");
+        path
+    };
+    let typed = "\u{feff}a=1 # one\r\nb = 2\r\n";
+    let (long, spaced) = (file("a.r8", typed), file("b.r8", "a = 1\n\n\n"));
+    let (same, wrong) = (file("c.r8", "a = 1\n"), file("d.r8", "a=1\nb = = 2\n"));
+    let read = |path: &str| std::fs::read_to_string(path).expect("a file");
+
+    let out = r8(&["format", "--check", &long, &spaced, &same], "");
+    let told = format!(
+        "{long}: 1 statement would change\n{spaced}: the lines between the statements would \
+         change\n{same}: no change\n"
+    );
+    assert_eq!((text(&out.stdout), out.status.code()), (&*told, Some(1)));
+    assert_eq!(read(&long), typed);
+
+    let out = r8(&["format", &long, &wrong, &spaced], "");
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(
+        text(&out.stdout),
+        told.replace("would change", "changed")
+            .replace(&format!("{same}: no change\n"), "")
+    );
+    let sentence = format!("{wrong} was not formatted: r8 cannot read it.\nThe text must go on");
+    assert!(
+        text(&out.stderr).starts_with(&sentence),
+        "{}",
+        text(&out.stderr)
+    );
+    assert_eq!(read(&long), "\u{feff}a = 1  # one\r\nb = 2\r\n");
+    assert_eq!(
+        (read(&spaced), read(&wrong)),
+        ("a = 1\n".into(), "a=1\nb = = 2\n".into())
+    );
+
+    let out = r8(&["format", &long], "");
+    assert_eq!(
+        (text(&out.stdout), out.status.code()),
+        (&*format!("{long}: no change\n"), Some(0))
+    );
+    for wrong in [
+        &["format"][..],
+        &["format", "--check"],
+        &["format", "--all", &long],
+    ] {
+        assert_eq!(r8(wrong, "").status.code(), Some(2), "{wrong:?}");
+    }
+    std::fs::remove_dir_all(&place).expect("the directory");
+}

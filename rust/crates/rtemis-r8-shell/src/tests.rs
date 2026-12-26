@@ -11,14 +11,14 @@ use std::sync::Arc;
 
 use rtemis_r8::ir::ParamDef;
 use rtemis_r8::name::QualifiedName;
-use rtemis_r8_lang::SourceSpan;
+use rtemis_r8_lang::{SourceSpan, format};
 
 use crate::call::Takes;
 use crate::files::is_carried;
 use crate::help::examples;
 use crate::session::SYNTAX;
 use crate::{
-    FileColumns, FileRead, KnownFiles, Output, Session, Transcript, Value, files_beside,
+    FileColumns, FileRead, KnownFiles, Output, Session, Transcript, Value, editing, files_beside,
     message_text,
 };
 
@@ -315,4 +315,57 @@ fn a_replay_replaces_the_output_alone() {
     let found = replayed(text, &mut Session::new(), &mut (0, 0));
     let expected = "About.\n\nr8> a = [1,\n  > 2]\na: 2 values\nr8> a\n[1, 2]\nr8> # b\n";
     assert_eq!(found, expected);
+}
+
+/// The examples of the help, and the script of the extension's page, are laid out in
+/// r8's one style.
+#[test]
+fn the_examples_are_formatted() {
+    for example in examples() {
+        assert_eq!(format(example), Ok(format!("{example}\n")));
+    }
+    let page = include_str!("../../../../editors/vscode/README.md");
+    let mut scripts = page.split("```\n").filter(|t| t.starts_with("# %%"));
+    let script = scripts.next().expect("a script");
+    assert_eq!(format(script).as_deref(), Ok(script));
+}
+
+/// The key Enter and the closing brackets of the prompt indent as the formatter does.
+#[test]
+fn the_prompt_indents_as_the_formatter() {
+    let laid_out = "\
+high = labs |>
+  filter(
+    crp > @cutoff && age >= 18 && is_fasting && !is_missing(the_last_visit) ||
+      site == \"Oslo\",
+  ) |>
+  set(
+    {
+      group: if age >= 65 {
+        \"older\"
+      } else {
+        \"younger, or without a date of birth in the table of the visits\"
+      },
+      middle: mean(
+        crp_at_the_first_visit_of_the_patient,
+        crp_at_the_second_visit_of_the_patient
+      ),
+    },
+    unit = {crp: \"mg/L\"},
+  )
+is_high = crp_at_the_first_visit_of_the_patient > 10 &&
+  crp_at_the_second_visit_of_the_patient > 10
+";
+    assert_eq!(format(laid_out).as_deref(), Ok(laid_out));
+    let mut typed = String::new();
+    for line in laid_out.split_inclusive('\n') {
+        let words = line.trim();
+        if words.starts_with([')', ']', '}']) {
+            let step = editing::step_of_closer(&typed, typed.len());
+            typed.truncate(typed.len() - step);
+        }
+        typed += words;
+        typed += &editing::new_line(&typed, typed.len()).0;
+    }
+    assert_eq!(typed, laid_out);
 }

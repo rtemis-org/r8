@@ -27,7 +27,7 @@
 18	host:r/src:wording
 14	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-25: a position in a list, and a table given last
 1	host:rust/crates/rtemis-r8-shell/src:raises  # raised 2026-12-25: the language server
-631	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-25: the help in its layout, what each function returns, and the words of a calculation
+645	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-25: the command r8 format
 0	list:python/tests/conditions-without-code.tsv
 0	list:r/tests/testthat/conditions-without-code.tsv  # raised 2026-12-22: The write of one row and one column, the singular of a sentence listed; its code comes with the other messages of files
 1	python/src/lib.rs
@@ -127,11 +127,12 @@
 64	rust/crates/rtemis-r8-shell/src/call.rs  # raised 2026-12-25: a position in a list, and a table given last
 9	rust/crates/rtemis-r8-shell/src/complete.rs  # raised 2026-12-25: the facts of set()
 8	rust/crates/rtemis-r8-shell/src/files.rs  # raised 2026-12-25: the columns of files
+11	rust/crates/rtemis-r8-shell/src/format.rs  # raised 2026-12-25: the command r8 format
 10	rust/crates/rtemis-r8-shell/src/habits.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 126	rust/crates/rtemis-r8-shell/src/help.rs  # raised 2026-12-25: the help in its layout, and what each function returns
 1	rust/crates/rtemis-r8-shell/src/interrupt.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 2	rust/crates/rtemis-r8-shell/src/known.rs  # raised 2026-12-25: the columns of files
-29	rust/crates/rtemis-r8-shell/src/main.rs  # raised 2026-12-25: the language server
+32	rust/crates/rtemis-r8-shell/src/main.rs  # raised 2026-12-25: the command r8 format
 2	rust/crates/rtemis-r8-shell/src/methods.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 4	rust/crates/rtemis-r8-shell/src/output.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 18	rust/crates/rtemis-r8-shell/src/prompt.rs  # raised 2026-12-25: the help in its layout, and what each function returns

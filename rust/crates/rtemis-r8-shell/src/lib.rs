@@ -50,5 +50,6 @@ pub use highlight::{Highlight, highlight_tokens};
 pub use known::{FileColumns, FileRead, KnownFiles, files_beside};
 pub use log::{Entry, Log};
 pub use output::{Output, Sink, Transcript, message_text};
+pub use script::write_whole;
 pub use session::{Failure, Session};
 pub use value::{Table, Value};

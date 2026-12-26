@@ -739,3 +739,44 @@ fn a_uri_gives_a_path_of_this_machine_alone() {
         assert_eq!(path(uri), None, "{uri}");
     }
 }
+
+#[test]
+fn a_document_is_formatted_whole_or_at_a_selection() {
+    let whole = |text: &str| {
+        let params = DocumentFormattingParams {
+            text_document: document(),
+            options: Default::default(),
+            work_done_progress_params: Default::default(),
+        };
+        asked::<DocumentFormattingRequest>(text, params)
+    };
+    let edit = |end: &str, new: &str| {
+        format!(
+            "[{{\"range\":{{\"start\":{{\"line\":0,\"character\":0}},\"end\":{end}}},\"newText\":\"{new}\"}}]"
+        )
+    };
+    let end = r#"{"line":1,"character":0}"#;
+    assert_eq!(whole("a=\"😀\"\n"), edit(end, r#"a = \"😀\"\n"#));
+    assert_eq!([whole("a = 1\n"), whole("a=1\nb = = 2")], ["[]", "null"]);
+
+    // The statements that the selection touches, whole, also beside an error.
+    let text = "x = = 1\n  a=1 # one\nb=\n  2\nc=3\n";
+    let d = Document::new(text.into(), 1, Session::following());
+    let at = |from: &str, to: &str| {
+        let of = |mark: &str| text.find(mark).expect(mark) as u32;
+        let (start, end) = (of(from), of(to));
+        let edits = format::part(&d, d.range(rtemis_r8_lang::SourceSpan { start, end }))?;
+        let mut text = text.to_string();
+        for e in edits {
+            let at = d.offset(e.range.start) as usize..d.offset(e.range.end) as usize;
+            text.replace_range(at, &e.new_text);
+        }
+        Some(text)
+    };
+    assert_eq!(
+        at("a=", "2"),
+        Some("x = = 1\na = 1  # one\nb = 2\nc=3\n".into())
+    );
+    assert_eq!(at("one", "ne").as_deref(), Some(text));
+    assert_eq!(at("x", "a="), None);
+}
