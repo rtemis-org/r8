@@ -29,7 +29,7 @@ mod split;
 mod tree;
 
 pub use error::{ExpectedPart, SyntaxError, SyntaxErrorKind};
-pub use message::{corrected, marked, refusal, shown};
+pub use message::{Correction, corrected, marked, refusal, shown};
 pub use parse::parse;
 pub use rtemis_r8_parser::{ParseError, ParsedExpr, SourceSpan, TokenFound};
 pub use sections::{Section, SectionKind, sections};

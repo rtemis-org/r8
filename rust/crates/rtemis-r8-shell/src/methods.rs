@@ -2,14 +2,13 @@
 //! `labs.filter(crp > 10)`, and a name of R with a dot, `na.omit`: the refusal
 //! alone, with the line that r8 runs.
 
-use rtemis_r8::ir::Logic;
 use rtemis_r8::name::{QualifiedName, is_identifier};
 use rtemis_r8_lang::{Call, SourceSpan, StatementKind, ValueKind, corrected, parse};
 
+use crate::call::FUNCTIONS;
 use crate::complete::enclosing;
 use crate::refusal::{self as refuse, Refusal};
-use crate::session::Session;
-use crate::value::Value;
+use crate::session::{SYNTAX, Session};
 
 /// A chain of calls after a value: `labs.filter(crp > 10).sort("crp")`.
 struct Chain<'a> {
@@ -76,6 +75,21 @@ fn closed(text: &str) -> Option<usize> {
     None
 }
 
+/// What `read` gives for `text`, one call alone; `None` for another text.
+fn with_call<T>(text: &str, read: impl FnOnce(&Call) -> T) -> Option<T> {
+    let script = parse(text).ok()?;
+    let [s] = script.statements() else {
+        return None;
+    };
+    let StatementKind::Value(v) = s.kind() else {
+        return None;
+    };
+    match v.kind() {
+        ValueKind::Call(c) => Some(read(c)),
+        _ => None,
+    }
+}
+
 impl Session {
     /// The refusal of a function that `text` calls after a point, whose
     /// parenthesis at `open` the parser does not read; `None` for another text.
@@ -90,7 +104,7 @@ impl Session {
                 && is_identifier(name.trim())
                 && self.get(name.trim()).is_none()
             {
-                session.bind(name.trim(), Value::Constant(Logic::Null));
+                session.bind_unknown(name.trim());
             }
         }
         session.chained(&chain, text)
@@ -130,7 +144,7 @@ impl Session {
         let value = after.strip_prefix('=').filter(|v| !v.starts_with('='))?;
         let written = |of: &str| corrected(text, start..end, of);
         let own = name.trim_start_matches('.').replace('.', "_");
-        let line = match enclosing(&text[..start]) {
+        let correction = match enclosing(&text[..start]) {
             None => is_identifier(&own).then(|| written(&own)).flatten(),
             Some(_) if name == "na.rm" => {
                 let value = value.trim_start();
@@ -152,7 +166,28 @@ impl Session {
                 has.then(|| written(&own)).flatten()
             }
         };
-        Some(refuse::dotted_name(name, place(end), line))
+        Some(refuse::dotted_name(name, place(end), correction))
+    }
+
+    /// The refusal of `name`, which is no function of the shell, at `at` after `|>`
+    /// without parentheses.
+    pub(crate) fn unknown_after_pipe(&self, name: &str, at: SourceSpan) -> Refusal {
+        let call = [name, "()"].concat();
+        let script = parse(&call).ok();
+        let near = script.and_then(|s| match s.statements().first()?.kind() {
+            StatementKind::Value(v) => match v.kind() {
+                ValueKind::Call(c) => Some(self.near(c, true, &call)),
+                _ => None,
+            },
+            _ => None,
+        });
+        let near: Vec<_> = near.into_iter().flatten().map(|(f, _)| f).collect();
+        let names = if near.is_empty() {
+            &FUNCTIONS[..]
+        } else {
+            &near
+        };
+        refuse::unknown_function(name, at, refuse::write_any(names).text(SYNTAX))
     }
 
     fn chained(&self, chain: &Chain, text: &str) -> Option<Refusal> {
@@ -170,34 +205,21 @@ impl Session {
             ));
         }
         let calls: Option<Vec<_>> = chain.calls.iter().map(|c| self.piped(c)).collect();
-        let line = calls.and_then(|calls| {
-            let line = text[..chain.start].rfind('\n').map_or(0, |i| i + 1);
-            let end = text[chain.end..].find('\n');
-            let end = end.map_or(text.len(), |i| chain.end + i);
-            let (before, after) = (&text[line..chain.start], &text[chain.end..end]);
-            let written = format!("{before}{} |> {}{after}", chain.value, calls.join(" |> "));
-            self.runs(&written).then(|| written.trim().to_string())
+        let correction = calls.and_then(|calls| {
+            let new = format!("{} |> {}", chain.value, calls.join(" |> "));
+            let written = corrected(text, chain.start..chain.end, &new);
+            written.filter(|c| self.runs(&c.line))
         });
         let point = at(chain.start + chain.value.len(), 1);
-        Some(refuse::after_point(point, line))
+        Some(refuse::after_point(point, correction))
     }
 
     /// The call `text` of a function after a point as r8 writes it after `|>`.
     fn piped(&self, text: &str) -> Option<String> {
-        let script = parse(text).ok()?;
-        let [s] = script.statements() else {
-            return None;
-        };
-        let StatementKind::Value(v) = s.kind() else {
-            return None;
-        };
-        let ValueKind::Call(c) = v.kind() else {
-            return None;
-        };
-        match self.runs_after(text) {
+        with_call(text, |c| match self.runs_after(text) {
             true => Some(text.to_string()),
             false => self.counterpart(c, text),
-        }
+        })?
     }
 
     /// The call `c` of `text` after `|>`, as a call of what r8 has in place of its
@@ -224,6 +246,20 @@ mod tests {
             shown.ends_with("Suggestion: labs |> filter(crp > 10)"),
             "{shown}"
         );
+    }
+
+    /// With parentheses, `fliter` would be refused again.
+    #[test]
+    fn a_name_of_no_function_after_a_pipe_is_refused_as_one() {
+        for (name, ours) in [("fliter", "`filter`"), ("mutate", "`set`")] {
+            let text = format!("labs = 1\nlabs |> {name}");
+            let ran = Session::new().run(&text, &mut Transcript::default());
+            let shown = message_text(&ran.expect_err(&text).error);
+            let first = format!("The shell has no function `{name}`. [function_unknown]");
+            assert!(shown.starts_with(&first), "{shown}");
+            let last = format!("Suggestion: write {ours}");
+            assert!(shown.ends_with(&last), "{shown}");
+        }
     }
 
     #[test]

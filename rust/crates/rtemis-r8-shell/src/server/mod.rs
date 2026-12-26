@@ -7,6 +7,7 @@
 
 mod colors;
 mod document;
+mod fixes;
 mod outline;
 #[cfg(test)]
 mod tests;
@@ -15,7 +16,8 @@ use std::collections::HashMap;
 use std::io::{self, IsTerminal};
 
 use gen_lsp_types::{
-    Diagnostic, DiagnosticSeverity, DidChangeTextDocumentNotification, DidChangeTextDocumentParams,
+    CodeActionKind, CodeActionOptions, CodeActionParams, CodeActionRequest, Diagnostic,
+    DiagnosticSeverity, DidChangeTextDocumentNotification, DidChangeTextDocumentParams,
     DidCloseTextDocumentNotification, DidCloseTextDocumentParams, DidOpenTextDocumentNotification,
     DidOpenTextDocumentParams, DocumentSymbolParams, DocumentSymbolRequest, InitializeResult,
     Notification as _, PublishDiagnosticsNotification, PublishDiagnosticsParams, Request as _,
@@ -24,7 +26,7 @@ use gen_lsp_types::{
     TextDocumentContentChangeEvent as Change, TextDocumentIdentifier, TextDocumentSyncKind, Uri,
 };
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, RequestId, Response};
-use rtemis_r8_lang::SourceSpan;
+use rtemis_r8::name::is_identifier;
 use rtemis_r8_shell::{Failure, Session, message_text};
 
 use self::document::Document;
@@ -109,6 +111,7 @@ impl Server {
         const COLORS: &str = SemanticTokensRequest::METHOD.as_str();
         const OUTLINE: &str = DocumentSymbolRequest::METHOD.as_str();
         const AROUND: &str = SelectionRangeRequest::METHOD.as_str();
+        const FIXES: &str = CodeActionRequest::METHOD.as_str();
         let id = r.id.clone();
         let open = |d: TextDocumentIdentifier| self.documents.get(&d.uri);
         let answer = match r.method.as_str() {
@@ -130,6 +133,12 @@ impl Server {
                     places.map(|at| outline::around(d, *at)).collect()
                 };
                 Response::new_ok(id, open(p.text_document).map(around))
+            }),
+            FIXES => r.extract(FIXES).map(|(id, p): (_, CodeActionParams)| {
+                let uri = &p.text_document.uri;
+                let document = self.documents.get(uri);
+                let fixes = document.map(|d| fixes::fixes(d, self.failures(d), &p));
+                Response::new_ok(id, fixes)
             }),
             other => {
                 let told = format!("r8 answers no request `{other}`.");
@@ -173,7 +182,8 @@ impl Server {
     /// Keeps `text` as that of the document `uri`, and sends its errors.
     fn read(&mut self, uri: Uri, version: i32, text: String) {
         let document = Document::new(text);
-        let errors = self.errors(&document);
+        let errors = self.failures(&document);
+        let errors = errors.map(|f| diagnostic(&document, f)).collect();
         self.documents.insert(uri.clone(), document);
         self.publish(uri, Some(version), errors);
     }
@@ -188,27 +198,33 @@ impl Server {
         self.send(Notification::new(method, params));
     }
 
-    /// The error of each statement that r8 does not read.
-    fn errors(&self, document: &Document) -> Vec<Diagnostic> {
-        let statements = document.statements().iter();
-        let refused = statements.filter_map(|s| {
+    /// The error of each statement that r8 does not read, with its places in the
+    /// document. A statement can use the names that those before it bind, refused ones
+    /// among them.
+    fn failures<'a>(&'a self, document: &'a Document) -> impl Iterator<Item = Failure> + 'a {
+        let mut session = self.session.clone();
+        // A session looks through its names at each, so it takes them at an error alone.
+        let mut bound = Vec::new();
+        document.statements().iter().filter_map(move |s| {
             let start = s.span().start;
             let own = document.part(s.span());
-            let failure = self.session.syntax_failure(s.error()?, own);
-            let at = SourceSpan {
-                start: start + failure.at.start,
-                end: start + failure.at.end,
-            };
-            Some(Diagnostic {
-                range: document.range(at),
-                severity: Some(DiagnosticSeverity::Error),
-                code: Some(failure.error.code.as_str().into()),
-                source: Some("r8".into()),
-                message: told(failure).into(),
-                ..Diagnostic::default()
-            })
-        });
-        refused.collect()
+            let failure = s.error().map(|e| {
+                bound.drain(..).for_each(|n| session.bind_unknown(n));
+                session.syntax_failure(e, own)
+            });
+            if let Some((name, value)) = own.split_once('=')
+                && is_identifier(name.trim())
+                && !value.starts_with('=')
+            {
+                bound.push(name.trim());
+            }
+            let mut failure = failure?;
+            let corrects = failure.correction.as_mut().map(|c| &mut c.at);
+            for at in [Some(&mut failure.at), corrects].into_iter().flatten() {
+                (at.start, at.end) = (start + at.start, start + at.end);
+            }
+            Some(failure)
+        })
     }
 
     fn send(&self, message: impl Into<Message>) {
@@ -235,6 +251,13 @@ fn initialized() -> InitializeResult {
                 }
                 .into(),
             ),
+            code_action_provider: Some(
+                CodeActionOptions {
+                    code_action_kinds: Some(vec![CodeActionKind::QuickFix]),
+                    ..CodeActionOptions::default()
+                }
+                .into(),
+            ),
             document_symbol_provider: Some(true.into()),
             selection_range_provider: Some(true.into()),
             ..ServerCapabilities::default()
@@ -243,6 +266,18 @@ fn initialized() -> InitializeResult {
             name: "r8".into(),
             version: Some(env!("CARGO_PKG_VERSION").into()),
         }),
+    }
+}
+
+/// `failure` of `document` as the editor shows it.
+fn diagnostic(document: &Document, failure: Failure) -> Diagnostic {
+    Diagnostic {
+        range: document.range(failure.at),
+        severity: Some(DiagnosticSeverity::Error),
+        code: Some(failure.error.code.as_str().into()),
+        source: Some("r8".into()),
+        message: told(failure).into(),
+        ..Diagnostic::default()
     }
 }
 

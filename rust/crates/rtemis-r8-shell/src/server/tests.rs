@@ -5,8 +5,9 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use gen_lsp_types::{
-    InitializeParams, InitializeRequest, LanguageKind, Position, Request as Requested,
-    TextDocumentContentChangeWholeDocument, TextDocumentItem, VersionedTextDocumentIdentifier,
+    CodeAction, CodeActionContext, InitializeParams, InitializeRequest, LanguageKind, Position,
+    Request as Requested, TextDocumentContentChangeWholeDocument, TextDocumentItem,
+    VersionedTextDocumentIdentifier,
 };
 
 use super::*;
@@ -126,14 +127,14 @@ const NO_ERRORS: &str = r#"{"uri":"file:///a.r8","version":2,"diagnostics":[]}"#
 #[test]
 fn each_statement_has_its_error_until_it_is_corrected() {
     let editor = Editor::new();
-    let told = editor.open("é = 1\nb = \"日\" & c\nd = 2\nlabs |> head\n");
+    let told = editor.open("é = 1\nb = \"日\" & c\nd = 2\nlabs |> type_of\n");
     for part in [
         r#""uri":"file:///a.r8","version":1"#,
         r#""range":{"start":{"line":0,"character":0},"end":{"line":0,"character":1}},"severity":1"#,
         r#"{"start":{"line":1,"character":8},"end":{"line":1,"character":9}}"#,
         r#""code":"rule_syntax","source":"r8","message":"`&` must be written `&&`.\n  Suggestion: b = \"日\" && c""#,
-        r#"{"start":{"line":3,"character":8},"end":{"line":3,"character":12}}"#,
-        r#"Suggestion: labs |> head()""#,
+        r#"{"start":{"line":3,"character":8},"end":{"line":3,"character":15}}"#,
+        r#"Suggestion: write it as in `labs |> type_of()`""#,
     ] {
         assert!(told.contains(part), "{part}\n{told}");
     }
@@ -202,6 +203,119 @@ fn every_token_has_its_color_also_beside_an_error() {
     assert_eq!(of(text), format!("{{\"data\":[{}]}}", want.join(",")));
     let called = of("labs |> head(5)");
     assert_eq!(called, r#"{"data":[0,8,4,1,0,0,5,1,3,0]}"#);
+}
+
+/// The request for the fixes of `text` at `mark`, for `only` these kinds.
+fn at_mark(text: &str, mark: &str, only: Option<Vec<CodeActionKind>>) -> CodeActionParams {
+    let start = text.find(mark).expect("the mark") as u32;
+    let at = rtemis_r8_lang::SourceSpan { start, end: start };
+    let context = CodeActionContext {
+        only,
+        ..CodeActionContext::default()
+    };
+    CodeActionParams {
+        text_document: document(),
+        range: Document::new(text.into()).range(at),
+        context,
+        work_done_progress_params: Default::default(),
+        partial_result_params: Default::default(),
+    }
+}
+
+fn fixes_of(text: &str, mark: &str, only: Option<Vec<CodeActionKind>>) -> Vec<CodeAction> {
+    let server = Server::new(Connection::memory().0);
+    let d = Document::new(text.into());
+    fixes::fixes(&d, server.failures(&d), &at_mark(text, mark, only))
+}
+
+/// `text` as the fix at `mark` leaves it, below the title of the fix.
+fn fixed(text: &str, mark: &str) -> Option<String> {
+    let fix = fixes_of(text, mark, None).pop()?;
+    let (uris, edits): (Vec<_>, Vec<_>) = fix.edit?.changes?.into_iter().unzip();
+    assert_eq!(uris, [uri()]);
+    let [edit] = &edits[0][..] else {
+        panic!("{edits:?}");
+    };
+    let d = Document::new(text.into());
+    let mut text = text.to_string();
+    let at = d.offset(edit.range.start) as usize..d.offset(edit.range.end) as usize;
+    text.replace_range(at, &edit.new_text);
+    Some(format!("{}\n{text}", fix.title))
+}
+
+#[test]
+fn a_fix_writes_the_corrected_line_in_its_place() {
+    for (text, mark, title, after) in [
+        (
+            "é = 1\nb = \"日😀\" & c\nd = 2\n",
+            "&",
+            "b = \"日😀\" && c",
+            "é = 1\nb = \"日😀\" && c\nd = 2\n",
+        ),
+        (
+            "labs |> type_of\n",
+            "type_of",
+            "labs |> type_of()",
+            "labs |> type_of()\n",
+        ),
+        ("a <- 1", "<-", "a = 1", "a = 1"),
+        ("labs %>% nrow()", "%>%", "labs |> nrow()", "labs |> nrow()"),
+        // The operator that begins a line ends the one before.
+        (
+            "labs\n  |> nrow()\n",
+            "|>",
+            "labs |> nrow()",
+            "labs |>\n  nrow()\n",
+        ),
+        ("(labs |> nrow())", "|>", "labs |> nrow()", "labs |> nrow()"),
+        ("my.table = 5", "my.table", "my_table = 5", "my_table = 5"),
+        (
+            "labs = $\nlabs.drop(\"id\")",
+            "drop",
+            "labs |> drop(\"id\")",
+            "labs = $\nlabs |> drop(\"id\")",
+        ),
+        (
+            "filter(labs, col(\"crp\") > 10)",
+            "col",
+            "filter(labs, crp > 10)",
+            "filter(labs, crp > 10)",
+        ),
+    ] {
+        let told = fixed(text, mark);
+        assert_eq!(told, Some(format!("Write `{title}`\n{after}")), "{text}");
+    }
+}
+
+#[test]
+fn a_fix_is_offered_for_an_error_that_it_corrects_alone() {
+    for (text, mark) in [
+        // Another statement than the refused one.
+        ("a = 1\nb <- 2", "a"),
+        // A suggestion in words.
+        ("a = labs[1]", "["),
+        ("labs |> filter", "filter"),
+        // A function that r8 lacks.
+        ("labs |> head", "head"),
+        // An example on another table.
+        ("adult = rule { age >= 18 }", "rule"),
+        // A column of `missing` alone has no type.
+        ("set(labs, {crp: null})", "null"),
+        ("a = 1", "a"),
+    ] {
+        assert_eq!(fixed(text, mark), None, "{text}");
+    }
+    let of = |only| fixes_of("a <- 1", "<-", Some(vec![only])).len();
+    let kinds = [CodeActionKind::QuickFix, CodeActionKind::SourceFixAll];
+    assert_eq!(kinds.map(of), [1, 0]);
+    let told = asked::<CodeActionRequest>("a <- 1", at_mark("a <- 1", "<-", None));
+    for part in [
+        r#""title":"Write `a = 1`","kind":"quickfix","diagnostics":[{"range""#,
+        r#""isPreferred":true,"edit":{"changes":{"file:///a.r8":[{"range""#,
+        r#""newText":"=""#,
+    ] {
+        assert!(told.contains(part), "{part}\n{told}");
+    }
 }
 
 /// The names and the kinds of the outline of `text`, a name inside its section.

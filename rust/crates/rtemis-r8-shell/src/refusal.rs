@@ -7,7 +7,7 @@ use rtemis_r8::ir::{Logic, Operator};
 use rtemis_r8::name::nearest;
 use rtemis_r8::rules::fault::{self, code, phrase_of as phrase};
 use rtemis_r8::rules::{Fault, ParseFault, Part, Phrase, Shape, Undefined};
-use rtemis_r8_lang::{SourceSpan, marked, refusal};
+use rtemis_r8_lang::{Correction, SourceSpan, marked, refusal};
 
 use crate::session::{Failure, SYNTAX};
 
@@ -21,9 +21,25 @@ pub(crate) enum Refusal {
         error: Box<Diagnostic>,
         at: SourceSpan,
     },
+    /// A refusal of the text's form, with the edit that corrects it.
+    Corrected {
+        refusal: Box<Refusal>,
+        correction: Correction,
+    },
 }
 
 impl Refusal {
+    /// The refusal with the edit `correction`, where there is one.
+    pub fn corrected_by(self, correction: Option<Correction>) -> Refusal {
+        match correction {
+            Some(correction) => Refusal::Corrected {
+                refusal: Box::new(self),
+                correction,
+            },
+            None => self,
+        }
+    }
+
     /// The refusal as the error of `text`, whose lines after the headline begin
     /// with the marked place.
     pub fn failure(self, text: &str) -> Failure {
@@ -31,6 +47,14 @@ impl Refusal {
             Refusal::Fault(f) => Failure {
                 error: refusal(text, f.at, f.code, &f.fault, SYNTAX),
                 at: f.at,
+                correction: None,
+            },
+            Refusal::Corrected {
+                refusal,
+                correction,
+            } => Failure {
+                correction: Some(correction),
+                ..refusal.failure(text)
             },
             Refusal::Record { mut error, at } => {
                 let place = marked(text, at);
@@ -38,7 +62,11 @@ impl Refusal {
                     Some(d) => format!("{place}\n{d}"),
                     None => place,
                 });
-                Failure { error: *error, at }
+                Failure {
+                    error: *error,
+                    at,
+                    correction: None,
+                }
             }
         }
     }
@@ -314,17 +342,17 @@ pub(crate) fn no_calculation(name: &str, at: SourceSpan, held: bool) -> Refusal 
 }
 
 /// The name `name` with a dot, as R writes one, and the line with r8's name.
-pub(crate) fn dotted_name(name: &str, at: SourceSpan, line: Option<String>) -> Refusal {
+pub(crate) fn dotted_name(name: &str, at: SourceSpan, correction: Option<Correction>) -> Refusal {
     let refusal = must(ARGUMENT, at, "a name", "must hold", "no dot");
     let refusal = found_as(refusal, code(name));
-    match line {
-        Some(line) => hinted(refusal, write(&line)),
+    match &correction {
+        Some(c) => hinted(refusal, write(&c.line)).corrected_by(correction),
         None => refusal,
     }
 }
 
 /// R's `na.rm = FALSE`, and the line without it.
-pub(crate) fn keeps_missing(at: SourceSpan, line: Option<String>) -> Refusal {
+pub(crate) fn keeps_missing(at: SourceSpan, correction: Option<Correction>) -> Refusal {
     let refusal = must(
         ARGUMENT,
         at,
@@ -335,23 +363,22 @@ pub(crate) fn keeps_missing(at: SourceSpan, line: Option<String>) -> Refusal {
             Part::Token("skip_missing = true"),
         ]),
     );
-    match line {
-        Some(line) => hinted(refusal, write(&line)),
+    match &correction {
+        Some(c) => hinted(refusal, write(&c.line)).corrected_by(correction),
         None => refusal,
     }
 }
 
 /// A function that the text calls after the point `at`; `line` is the statement
 /// as r8 writes it.
-pub(crate) fn after_point(at: SourceSpan, line: Option<String>) -> Refusal {
+pub(crate) fn after_point(at: SourceSpan, correction: Option<Correction>) -> Refusal {
     let sentence = "A function must be called after `|>`, not after a dot.";
     let mut error = Diagnostic::new("token_unexpected", Kind::Syntax, Severity::Error, sentence);
     let example = || write_as_in("write it as in ", "labs |> filter(crp > 10)").text(SYNTAX);
+    let line = correction.as_ref().map(|c| c.line.clone());
     error.suggestions = vec![Suggestion::words(line.unwrap_or_else(example))];
-    Refusal::Record {
-        error: Box::new(error),
-        at,
-    }
+    let error = Box::new(error);
+    Refusal::Record { error, at }.corrected_by(correction)
 }
 
 /// A command of the prompt, `?filter` or `:help`, in a file or a text that is piped
