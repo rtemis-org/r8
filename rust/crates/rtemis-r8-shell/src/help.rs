@@ -966,7 +966,7 @@ mod tests {
                 "join" => 46,
                 "set" => 47,
                 "draw_scatter" => 115,
-                "" => 41,
+                "" => 42,
                 _ => 43,
             };
             assert!(
