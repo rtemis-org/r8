@@ -85,7 +85,7 @@ impl Session {
     /// each is written as its parameter takes it.
     pub(crate) fn is_enough(&self, placed: &Placed) -> bool {
         let takes = |p: &ParamDef, v: &Written| match (Takes::of(p), v.kind()) {
-            (Takes::Entries | Takes::Texts | Takes::Facts, kind) => {
+            (Takes::Entries | Takes::Texts | Takes::Facts | Takes::Marks, kind) => {
                 matches!(kind, ValueKind::Record(_))
             }
             (Takes::Strings { .. }, ValueKind::Expression(e)) => {

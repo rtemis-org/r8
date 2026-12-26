@@ -217,7 +217,8 @@ test_that("a type object prints its fields, defaults, and rules", {
       "  lo: double",
       "  hi: double",
       "  label: character",
-      "  rule ORDER: lo <= hi"
+      "  rule ORDER: lo <= hi",
+      "    lo is at most hi."
     )
   )
   expect_identical(

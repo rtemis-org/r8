@@ -187,8 +187,8 @@ dry_run_stop_from <- function(description, x) {
 #'   `each()` that leaves the column out, or `"key"` for a key of a grouped call,
 #'   missing for a column selected; `NULL` for a call without `each()`;
 #'   `facts`, a table of one row for each fact of a column that a call of
-#'   `r8set()` changes: `column`; `fact`, `"unit"`, `"description"`, `"of"`, or
-#'   `"source_name"` ([r8columns()]); and `from` and `to`, the fact before and
+#'   `r8set()` changes: `column`; `fact`, `"unit"`, `"description"`, `"of"`,
+#'   `"source_name"`, or `"sensitive"` ([r8columns()]); and `from` and `to`, the fact before and
 #'   after, missing for none; `NULL` where no fact changes, and for another
 #'   function; `filter`, a value of `R8::FilterChanges` for a call of `r8filter()`
 #'   whose rule is missing in some rows, `NULL` otherwise: `rows_missing`, the

@@ -74,6 +74,9 @@ pub enum IoRefusal {
         columns: Vec<String>,
         /// Whether the table has another column.
         others: bool,
+        /// Whether the table's type declares one of the columns, whose mark a raven of
+        /// the table can lose.
+        declared: bool,
         /// The table, as the host describes it.
         received: Received,
     },
@@ -238,15 +241,17 @@ impl IoRefusal {
     }
 
     /// `(sensitive, columns, table) -> refusal`: that of a write of a table of `columns`
-    /// columns, those of `sensitive` among them, `None` where none is sensitive.
+    /// columns, those of `sensitive` among them, each with whether the table's type
+    /// declares it; `None` where none is sensitive.
     pub fn of_sensitive(
-        sensitive: Vec<String>,
+        sensitive: Vec<(String, bool)>,
         columns: usize,
         table: impl FnOnce() -> Received,
     ) -> Option<IoRefusal> {
         (!sensitive.is_empty()).then(|| IoRefusal::ColumnsSensitive {
             others: sensitive.len() < columns,
-            columns: sensitive,
+            declared: sensitive.iter().any(|(_, declared)| *declared),
+            columns: sensitive.into_iter().map(|(name, _)| name).collect(),
             received: table(),
         })
     }
@@ -543,14 +548,30 @@ impl Refusal for IoRefusal {
         match self {
             IoRefusal::ColumnsSensitive {
                 columns,
-                others: true,
+                others,
+                declared,
                 ..
             } => {
                 use rtemis_r8::diagnostic::call::{call, reference};
+                let x = || ("x", reference("x"));
+                let marks = columns.iter().map(|c| (c.as_str(), CallExpr::from(false)));
+                let table = match declared {
+                    true => call("R8::to_raven", &[x()]),
+                    false => reference("x"),
+                };
+                let shown = Suggestion::call(
+                    call(
+                        "R8::set",
+                        &[("x", table), ("sensitive", CallExpr::record(marks))],
+                    ),
+                    "gives a table that can be written with every column",
+                );
                 let names: Vec<&str> = columns.iter().map(String::as_str).collect();
-                let x = ("x", reference("x"));
-                let left = call("R8::drop", &[x, ("columns", CallExpr::from(names))]);
-                vec![Suggestion::call(left, "gives a table that can be written")]
+                let left = others.then(|| {
+                    let left = call("R8::drop", &[x(), ("columns", CallExpr::from(names))]);
+                    Suggestion::call(left, "gives a table that can be written")
+                });
+                left.into_iter().chain([shown]).collect()
             }
             IoRefusal::RecodeMissing { column, text, .. } => vec![Suggestion::words(format!(
                 "make the cells missing with na_strings_in = {}",
@@ -1159,6 +1180,7 @@ mod tests {
             IoRefusal::ColumnsSensitive {
                 columns: vec!["a".into()],
                 others: true,
+                declared: false,
                 received: r(),
             },
             IoRefusal::ColumnNotVector {

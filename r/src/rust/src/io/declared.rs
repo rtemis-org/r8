@@ -104,8 +104,8 @@ pub(crate) fn columns_to_r(columns: &[DeclaredColumn<'_>]) -> List {
 ///
 /// @param type A registered R8 table type, or a `type_table()`.
 /// @return `list(columns, types, facts, open)`: `columns` a list of vectors of
-///   one length, `types` the field types by name, and `facts` the `unit` and the
-///   `description` of each column that states one, by name.
+///   one length, `types` the field types by name, and `facts` the `unit`, the
+///   `description`, and `sensitive`, `TRUE`, of each column that states one, by name.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -118,10 +118,13 @@ fn r8_table_type_columns(r#type: Robj) -> Result<List> {
     let facts: Vec<(&str, Robj)> = columns
         .iter()
         .filter_map(|c| {
-            let stated = [("unit", c.unit), ("description", c.description)];
-            let stated: Vec<(&str, Robj)> = stated
-                .into_iter()
-                .filter_map(|(k, v)| Some((k, Robj::from(v?))))
+            let stated = [
+                ("unit", c.unit.map(Robj::from)),
+                ("description", c.description.map(Robj::from)),
+                ("sensitive", c.sensitive.then(|| Robj::from(true))),
+            ];
+            let stated: Vec<(&str, Robj)> = (stated.into_iter())
+                .filter_map(|(k, v)| Some((k, v?)))
                 .collect();
             (!stated.is_empty()).then(|| (c.name, Robj::from(List::from_pairs(stated))))
         })

@@ -290,7 +290,8 @@ written_call <- function(call) {
 #' `join_rules`, of the class `r8_rules`), the column types that its result
 #' changes (such as `join_types` and `convert_replaced`, of the class
 #' `r8_types`), the units and the descriptions that a write of a whole column
-#' drops (`facts_dropped`, of the same class), and the costs and risks that the call meets, of the class
+#' drops (`facts_dropped`, of the same class), the columns of original texts that a
+#' mark `sensitive` extends to (`texts_sensitive`, of the same class), and the costs and risks that the call meets, of the class
 #' `r8_cost`: the calls of typed functions whose body is R code
 #' (`calls_in_host`), the memory of a call whose need is above half its limit
 #' (`memory_share`), and the rows of an interval of a missing endpoint, which

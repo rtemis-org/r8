@@ -204,18 +204,21 @@ impl Table {
         self.of.as_ref()
     }
 
-    /// `table -> names`: the names of the columns that are sensitive, by the table's type
-    /// or by the table's own mark ([`is_sensitive()`]), in order.
-    pub fn sensitive_columns(&self) -> Vec<String> {
+    /// `table -> columns`: the columns that are sensitive, in order, each its name and
+    /// whether the table's type declares it, or else the table itself marks it
+    /// ([`is_sensitive()`]).
+    pub fn sensitive_columns(&self) -> Vec<(String, bool)> {
         let declared = &self.def().columns;
         let index = NameIndex::new(declared.len());
-        let sensitive = |&(i, name): &(usize, &str)| {
+        let sensitive = |(i, name): (usize, &str)| {
             let own = find_at(&index, i, name, |j| declared[j].name.as_str());
             is_sensitive(own.map(|j| &declared[j].field), self.metadata(), i)
+                .then(|| (name.to_string(), own.is_some()))
         };
-        (self.names().iter().enumerate())
-            .filter(sensitive)
-            .map(|(_, name)| name.to_string())
+        self.names()
+            .iter()
+            .enumerate()
+            .filter_map(sensitive)
             .collect()
     }
 

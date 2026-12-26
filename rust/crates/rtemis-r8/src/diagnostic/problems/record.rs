@@ -898,25 +898,18 @@ fn column_closing(
 /// constraint reads. `None` for the kinds whose type states more, such as the levels of
 /// a factor or a zone, and where the problems do not tell the kind.
 fn type_of_values(errors: &[ValueError]) -> Option<FieldType> {
+    use crate::problem::{DATE_NOUN, INTEGER_NOUN, NUMBER_NOUN, STRING_NOUN};
     let kind = |e: &ValueError| match (&e.found, e.code) {
         (Some(Shown::Bool(_)), _) => Some(ColumnKind::Logical),
         (Some(Shown::String { .. }), _) => Some(ColumnKind::Character),
         (Some(Shown::Number(_)), "not_integer") => Some(ColumnKind::Double),
-        // A vector by its kind, as a host names it.
-        (Some(Shown::Kind(k)), _) => match k.trim_end_matches(" vector") {
-            "a logical" => Some(ColumnKind::Logical),
-            "an integer" => Some(ColumnKind::Integer),
-            "a double" | "a numeric" => Some(ColumnKind::Double),
-            "a character" => Some(ColumnKind::Character),
-            "a date" => Some(ColumnKind::Date),
-            _ => None,
-        },
+        (Some(Shown::Values(x)), _) => Some(x.0),
         (_, "type_mismatch" | "not_integer") => None,
         _ => match e.noun? {
-            "an integer" => Some(ColumnKind::Integer),
-            "a number" => Some(ColumnKind::Double),
-            "a string" => Some(ColumnKind::Character),
-            "a date" => Some(ColumnKind::Date),
+            INTEGER_NOUN => Some(ColumnKind::Integer),
+            NUMBER_NOUN => Some(ColumnKind::Double),
+            STRING_NOUN => Some(ColumnKind::Character),
+            DATE_NOUN => Some(ColumnKind::Date),
             _ => None,
         },
     };
@@ -1357,7 +1350,11 @@ mod tests {
                 Some("type_double()"),
             ),
             (
-                vec![e("type_mismatch", None, kind("a character vector"))],
+                vec![e(
+                    "type_mismatch",
+                    None,
+                    Shown::values(ColumnKind::Character, "words of a host"),
+                )],
                 Some("type_character()"),
             ),
             (

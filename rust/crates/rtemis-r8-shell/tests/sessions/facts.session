@@ -130,3 +130,80 @@ r8> read_table("labs.csv", na_strings_in = {site: north})
     read_table("labs.csv", na_strings_in = {site: north})
                                            ^^^^^^^^^^^^^
   Suggestion: write `na_strings_in = {site: "north"}`
+r8> kept = set(labs, sensitive = {crp: true}) |> set({crp: crp / 2, half: crp / 2})
+kept: 8 rows, 3 columns
+r8> kept |> filter(crp > 20)
+1 of 8 rows was left out because `crp` is missing in it.
+  Suggestion: keep it with the condition `crp > 20 || is_missing(crp)`;
+              leave it out without this message with the condition `crp > 20 && !is_missing(crp)`
+<raven table> 2 rows × 3 columns
+┌───┬───────────┬─────────────┬─────────────┐
+│   │ id        │         crp │        half │
+│   │ character │      double │      double │
+├───┼───────────┼─────────────┼─────────────┤
+│ 1 │ p04       │ <sensitive> │ <sensitive> │
+│ 2 │ p06       │ <sensitive> │ <sensitive> │
+└───┴───────────┴─────────────┴─────────────┘
+r8> set(kept, sensitive = {crp: false, half: false}) |> filter(crp > 20)
+1 of 8 rows was left out because `crp` is missing in it.
+  Suggestion: keep it with the condition `crp > 20 || is_missing(crp)`;
+              leave it out without this message with the condition `crp > 20 && !is_missing(crp)`
+<raven table> 2 rows × 3 columns
+┌───┬───────────┬────────┬────────┐
+│   │ id        │    crp │   half │
+│   │ character │ double │ double │
+├───┼───────────┼────────┼────────┤
+│ 1 │ p04       │   27.1 │   27.1 │
+│ 2 │ p06       │   33.4 │   33.4 │
+└───┴───────────┴────────┴────────┘
+r8> write_table(kept, "kept.csv")
+The sensitive columns `crp` and `half` must be left out of a file that other programs read. [columns_sensitive]
+    write_table(kept, "kept.csv")
+                ^^^^
+    Expected: a table without sensitive columns
+    Received: a raven of 8 rows and 3 columns
+  Suggestion: drop(kept, columns = ["crp", "half"]) gives a table that can be written;
+              set(kept, sensitive = {crp: false, half: false}) gives a table that can be written with every column
+r8> write_table(set(kept, sensitive = {crp: false, half: false}), "kept.csv")
+Wrote 8 rows x 3 columns to kept.csv (csv, 106 B).
+"kept.csv"
+r8> set(labs, sensitive = {crp: "yes"})
+`sensitive` must be names of columns, each with true or false, in braces. [argument_form]
+    set(labs, sensitive = {crp: "yes"})
+                          ^^^^^^^^^^^^
+  Suggestion: write it as in `sensitive = {crp: true}`
+r8> set(labs, sensitive = {cpr: true})
+`cpr` is not a column of the table. [unknown_column]
+    set(labs, sensitive = {cpr: true})
+    ^^^
+    Expected: one of the columns `id` or `crp`
+    Received: the text "cpr"
+  Suggestion: use the column `crp`, whose name is nearest
+r8> texts = set(labs, {crp_text: id}, of = {crp_text: "crp"})
+texts: 8 rows, 3 columns
+r8> hidden = set(texts, sensitive = {crp: true})
+`crp_text` is marked as sensitive together with `crp`, because it holds the original texts of `crp`. A print shows `<sensitive>` in place of its values.
+  Suggestion: set(texts, sensitive = {crp: true, crp_text: false}) shows the values of `crp_text`
+hidden: 8 rows, 3 columns
+r8> set(texts, sensitive = {crp: true, crp_text: false}) |> filter(crp > 30, verbosity = 0)
+<raven table> 3 rows × 3 columns
+┌───┬───────────┬─────────────┬───────────┐
+│   │ id        │         crp │ crp_text  │
+│   │ character │      double │ character │
+├───┼───────────┼─────────────┼───────────┤
+│ 1 │ p02       │ <sensitive> │ p02       │
+│ 2 │ p04       │ <sensitive> │ p04       │
+│ 3 │ p06       │ <sensitive> │ p06       │
+└───┴───────────┴─────────────┴───────────┘
+r8> set(hidden, sensitive = {crp: false}) |> filter(crp > 30, verbosity = 0)
+`crp` is not sensitive, but `crp_text`, which holds its original texts, still is.
+  Suggestion: set(hidden, sensitive = {crp: false, crp_text: false}) shows the values of `crp_text`
+<raven table> 3 rows × 3 columns
+┌───┬───────────┬────────┬─────────────┐
+│   │ id        │    crp │ crp_text    │
+│   │ character │ double │ character   │
+├───┼───────────┼────────┼─────────────┤
+│ 1 │ p02       │   37.0 │ <sensitive> │
+│ 2 │ p04       │   54.2 │ <sensitive> │
+│ 3 │ p06       │   66.8 │ <sensitive> │
+└───┴───────────┴────────┴─────────────┘

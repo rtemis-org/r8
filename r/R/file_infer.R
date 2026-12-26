@@ -214,8 +214,8 @@ r8infer <- function(
 #'   than half the setting `memory_limit` (section "Memory" of
 #'   [r8read_table()]).
 #'
-#' @return A [Raven], whose columns of `types` store their types and the unit
-#'   and the description that a `column()` of `types` states, and whose other
+#' @return A [Raven], whose columns of `types` store their types and the unit,
+#'   the description, and the mark `sensitive` that a `column()` of `types` states, and whose other
 #'   columns keep their types and their facts ([r8columns()]), with the rules of an
 #'   R8 table; raises `r8_value_error` where a text does not read, a column does
 #'   not satisfy its type, a row violates a rule, or a data frame has row names, and `r8_argument_error` for a factor of no

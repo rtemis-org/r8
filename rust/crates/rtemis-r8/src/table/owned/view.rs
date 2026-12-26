@@ -165,7 +165,16 @@ impl<'a> OwnedView<'a> {
 
     /// `type_mismatch`: the handle does not name what `want` states.
     fn mismatch(self, want: ValueKind) -> Form {
-        Form::mismatch(want, None, &self.found())
+        let kind = match self.0 {
+            At::Column(c) => Some(c.kind()),
+            At::Cell(c, ..) if !self.is_absent() => Some(c.kind()),
+            _ => None,
+        };
+        let found = match kind {
+            Some(kind) => Shown::values(kind, self.found()),
+            None => Shown::Kind(self.found()),
+        };
+        Form::mismatch_shown(want, None, found)
     }
 
     /// `type_mismatch`: the handle names no value of the type `name`.

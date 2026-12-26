@@ -652,7 +652,7 @@ test_that("a table type and a descriptor list the columns that a read takes", {
   expect_identical(k$sensitive, k$name == "arm")
   expect_identical(of$types$at, type_posixct(zone = "UTC", na = TRUE))
   expect_identical(names(of$types), k$name)
-  expect_identical(of$facts, stats::setNames(list(), character()))
+  expect_identical(of$facts, list(arm = list(sensitive = TRUE)))
   expect_true(of$open)
   expect_null(.table_type(type_double()))
   # A declared type gives the same columns as the type_table() of its columns.
@@ -678,15 +678,19 @@ test_that("a table type states its columns' facts, which .set_facts() gives a ta
   t <- type_table(
     columns = list(
       dose = column(type_double(), unit = "mg", description = "Dose."),
-      n = type_integer()
+      n = column(type_integer(), sensitive = TRUE)
     )
   )
-  declared <- list(dose = list(unit = "mg", description = "Dose."))
+  declared <- list(
+    dose = list(unit = "mg", description = "Dose."),
+    n = list(sensitive = TRUE)
+  )
   expect_identical(.table_type(t)$facts, declared)
   r <- .set_facts(Raven(dose = 1.5, n = 1L, s = "a"), declared)
   expect_identical(r8columns(r)$unit, c("mg", NA, NA))
   expect_identical(r8columns(r)$description, c("Dose.", NA, NA))
   expect_identical(.tabular_facts(r), declared)
+  expect_identical(r8columns(r)$sensitive, c(FALSE, TRUE, FALSE))
   # A column that `facts` does not name keeps its own.
   u <- .set_facts(
     r8set(Raven(dose = 1.5, n = 1L), unit = c(dose = "g", n = "count")),
@@ -695,7 +699,7 @@ test_that("a table type states its columns' facts, which .set_facts() gives a ta
   expect_identical(r8columns(u)$unit, c("mg", "count"))
   expect_identical(.tabular_facts(data.frame(a = 1)), list())
   # A table without facts gives an empty named list, and each column's facts
-  # are in the order unit, description, `of`, and `source_name`.
+  # are in the order unit, description, `of`, `source_name`, and `sensitive`.
   none <- stats::setNames(list(), character())
   expect_identical(.tabular_facts(Raven(a = 1)), none)
   expect_identical(.tabular_facts(Raven()), none)

@@ -8,7 +8,7 @@
 
 use crate::diagnostic::call::variable;
 use crate::ir::{
-    BaseShape, ColumnDef, FieldDef, FieldType, Literal, Logic, RuleDef, TypeDef, TypeRef,
+    BaseShape, ColumnDef, FieldDef, FieldType, Literal, Logic, Resolve, RuleDef, TypeDef, TypeRef,
     VariantKind,
 };
 use crate::name::QualifiedName;
@@ -172,9 +172,22 @@ fn kind_and_size(d: &Literal, s: &dyn Syntax) -> String {
 }
 
 /// `(indent, field, default, syntax) -> line`: the line of a field, `name:
-/// type [unit] = default`, and its description on the next line, indented
-/// by two more spaces.
+/// type [unit] = default`, then `sensitive` where it is; its description and how it is
+/// filled, `computed: expression` or `filled from the context`, are on the next lines,
+/// indented by two more spaces.
 pub fn field_line(indent: &str, f: &FieldDef, default: Option<String>, s: &dyn Syntax) -> String {
+    member_line(indent, f, default, &[], s)
+}
+
+/// The line of a field, or of a column whose own facts are `facts`, such as `unique`,
+/// before its mark `sensitive` ([`field_line()`]).
+fn member_line(
+    indent: &str,
+    f: &FieldDef,
+    default: Option<String>,
+    facts: &[&str],
+    s: &dyn Syntax,
+) -> String {
     let mut line = format!(
         "{indent}{}: {}",
         s.call(&variable(f.name.as_str())),
@@ -186,10 +199,28 @@ pub fn field_line(indent: &str, f: &FieldDef, default: Option<String>, s: &dyn S
     if let Some(d) = default {
         line.push_str(&format!(" = {d}"));
     }
+    for fact in facts.iter().chain(f.sensitive.then_some(&"sensitive")) {
+        line.push_str(&format!(", {fact}"));
+    }
     if !f.description.is_empty() {
         line.push_str(&format!("\n{indent}  {}", f.description));
     }
+    let fill = match &f.resolve {
+        Some(Resolve::Computed { expr }) => fill_text(Some(expr), s),
+        Some(Resolve::Context) => fill_text(None, s),
+        None => return line,
+    };
+    line.push_str(&format!("\n{indent}  {fill}"));
     line
+}
+
+/// How a field is filled where the caller gives no value: by the expression `computed`,
+/// or, for `None`, from the context of the call.
+fn fill_text(computed: Option<&Logic>, s: &dyn Syntax) -> String {
+    match computed {
+        Some(e) => format!("computed: {}", text_in(e, s)),
+        None => "filled from the context".to_string(),
+    }
 }
 
 /// The lines of fields.
@@ -206,13 +237,18 @@ fn field_lines<'f>(
 }
 
 /// `(indent, rule, syntax) -> line`: the line of a rule, `rule ID:
-/// invariant`, in the host's syntax.
+/// invariant`, in the host's syntax, and its description on the next line, indented
+/// by two more spaces.
 pub fn rule_line(indent: &str, r: &RuleDef, s: &dyn Syntax) -> String {
-    format!(
+    let mut line = format!(
         "{indent}rule{}: {}",
         r.id.as_ref().map(|id| format!(" {id}")).unwrap_or_default(),
         rule_text(r, s)
-    )
+    );
+    if let Some(d) = r.description.as_deref().filter(|d| !d.is_empty()) {
+        line.push_str(&format!("\n{indent}  {d}"));
+    }
+    line
 }
 
 /// The lines of a declaration's rules.
@@ -220,7 +256,8 @@ fn rule_lines(lines: &mut Vec<String>, rules: &[RuleDef], indent: &str, s: &dyn 
     lines.extend(rules.iter().map(|r| rule_line(indent, r, s)));
 }
 
-/// The lines of a table's columns, and `and other columns` where it is open; a
+/// The lines of a table's columns, each with `unique` where its values are and
+/// `may be absent` where a table may lack it, and `and other columns` where it is open; a
 /// table that declares no column has the line `any columns` where it is open,
 /// and `no columns` where it is closed.
 fn column_lines(
@@ -230,7 +267,13 @@ fn column_lines(
     lookup: &dyn TypeLookup,
     s: &dyn Syntax,
 ) {
-    field_lines(lines, columns.iter().map(|c| &c.field), "  ", lookup, s);
+    for c in columns {
+        let unique = c.unique.then_some("unique");
+        let absent = (!c.required).then_some("may be absent");
+        let facts: Vec<&str> = unique.into_iter().chain(absent).collect();
+        let default = default_text(&c.field, lookup, s);
+        lines.push(member_line("  ", &c.field, default, &facts, s));
+    }
     let rest = match (columns.is_empty(), open) {
         (true, true) => "  any columns",
         (true, false) => "  no columns",
@@ -607,13 +650,11 @@ pub fn object_lines(o: &DeclarationObject, s: &dyn Syntax) -> Vec<String> {
             if *sensitive {
                 lines.push("  sensitive".to_string());
             }
-            match fill {
-                Some(FieldFill::Computed(e)) => {
-                    lines.push(format!("  computed: {}", text_in(e, s)));
-                }
-                Some(FieldFill::Context) => lines.push("  filled from the context".to_string()),
-                None => {}
-            }
+            let fill = fill.as_ref().map(|fill| match fill {
+                FieldFill::Computed(e) => fill_text(Some(e), s),
+                FieldFill::Context => fill_text(None, s),
+            });
+            lines.extend(fill.map(|fill| format!("  {fill}")));
         }
         DeclarationObject::Rule(r) => {
             lines.push(format!(
@@ -654,7 +695,7 @@ pub fn object_lines(o: &DeclarationObject, s: &dyn Syntax) -> Vec<String> {
                 };
                 lines.push(format!("  {}: {text}", m.name.as_deref().unwrap_or("NA")));
             }
-            lines.extend(rules.iter().map(|r| rule_line("  ", r, s)));
+            rule_lines(&mut lines, rules, "  ", s);
         }
         DeclarationObject::Params(p) => {
             lines.push("<r8 params>".to_string());
@@ -705,7 +746,7 @@ pub fn object_lines(o: &DeclarationObject, s: &dyn Syntax) -> Vec<String> {
             system.to_uppercase()
         )),
     }
-    lines
+    split(lines)
 }
 
 #[cfg(test)]
@@ -782,6 +823,57 @@ mod tests {
             any_element_lines(BaseShape::Matrix),
             ["<r8 field type> matrix"]
         );
+    }
+
+    /// The print of a type states what its declaration states of each column, of each
+    /// field, and of each rule.
+    #[test]
+    fn a_type_prints_the_facts_of_its_columns_and_its_rules() {
+        let of = |v| crate::ir::json::test_support::from_value(v, &crate::rules::NoLookup);
+        let text = serde_json::json!({"kind": "character"});
+        let table: TypeDef = of(serde_json::json!({
+            "kind": "table", "name": "Labs", "version": 1, "open": false,
+            "columns": [
+                {"name": "id", "type": text, "unique": true, "description": "The patient."},
+                {"name": "mrn", "type": text, "unique": true, "required": false,
+                 "sensitive": true},
+                {"name": "crp", "type": {"kind": "double", "nan": false}, "unit": "mg/L",
+                 "sensitive": true}
+            ],
+            "rules": [
+                {"id": "LOW", "invariant": {"<": [{"val": ["crp"]}, 5.0]},
+                 "description": "CRP is low."},
+                {"invariant": {">": [{"val": ["crp"]}, 0.0]}}
+            ]
+        }))
+        .unwrap();
+        let lines = type_lines("ns::Labs", &table, &crate::rules::NoLookup, &RSyntax);
+        assert_eq!(
+            lines[1..],
+            [
+                "  id: character, unique",
+                "    The patient.",
+                "  mrn: character, unique, may be absent, sensitive",
+                "  crp: double [mg/L], sensitive",
+                "  rule LOW: crp < 5",
+                "    CRP is low.",
+                "  rule: crp > 0",
+            ]
+        );
+        let mut f = FieldDef::new(crate::name::Name::new("token").unwrap(), FieldType::Logical);
+        f.sensitive = true;
+        let line = field_line("  ", &f, Some("TRUE".into()), &RSyntax);
+        assert_eq!(line, "  token: logical = TRUE, sensitive");
+        f.description = "A token.".into();
+        let expr = Logic::Bool(true);
+        f.resolve = Some(Resolve::Computed { expr });
+        assert_eq!(
+            field_line("  ", &f, None, &RSyntax),
+            "  token: logical, sensitive\n    A token.\n    computed: TRUE"
+        );
+        f.resolve = Some(Resolve::Context);
+        let line = field_line("  ", &f, None, &RSyntax);
+        assert!(line.ends_with("\n    filled from the context"));
     }
 
     /// Each object that a declaration is written with prints its kind and
@@ -884,6 +976,7 @@ mod tests {
                     "  a: <r8 column> integer = 1L",
                     "  NA: integer",
                     "  rule ok: TRUE",
+                    "    Holds.",
                 ],
             ),
             (

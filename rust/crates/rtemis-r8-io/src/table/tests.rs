@@ -305,6 +305,9 @@ fn the_original_texts_of_a_column_stand_beside_it() {
             };
             let of = x.metadata().facts(k).and_then(|f| f.of.clone());
             assert_eq!(of.as_deref(), name.strip_suffix(".text"));
+            // The type marks `crp`, and the texts of its cells are withheld with it.
+            let is_marked = ty.is_some() && name == "crp.text";
+            assert_eq!(x.metadata().is_sensitive(k), is_marked, "{name}");
             (0..3)
                 .map(|i| c.get(i).map(str::to_string))
                 .collect::<Vec<_>>()

@@ -84,6 +84,8 @@ pub enum Takes {
     Calc,
     /// The facts of columns, by column.
     ColumnFacts,
+    /// Whether columns have a mark, by column.
+    ColumnMarks,
     /// A named list of the constant arguments of a map's calls.
     Args,
     /// A plain list of new values of fields.
@@ -207,7 +209,7 @@ pub fn implementor_expected(tr: &str) -> String {
 
 impl Takes {
     /// Every kind of argument, in the order of this enum.
-    pub const ALL: [Takes; 50] = [
+    pub const ALL: [Takes; 51] = [
         Takes::Type,
         Takes::StructType,
         Takes::StructTypeOrValue,
@@ -242,6 +244,7 @@ impl Takes {
         Takes::Calcs,
         Takes::Calc,
         Takes::ColumnFacts,
+        Takes::ColumnMarks,
         Takes::Args,
         Takes::PlainList,
         Takes::Limits,
@@ -303,6 +306,7 @@ impl Takes {
             Takes::Calcs => "calcs",
             Takes::Calc => "calc",
             Takes::ColumnFacts => "column_facts",
+            Takes::ColumnMarks => "column_marks",
             Takes::Args => "args",
             Takes::PlainList => "plain_list",
             Takes::Limits => "limits",
@@ -359,6 +363,7 @@ impl Takes {
             | Takes::Calcs
             | Takes::Calc
             | Takes::ColumnFacts
+            | Takes::ColumnMarks
             | Takes::Args
             | Takes::Limits
             | Takes::ByColumn
@@ -460,6 +465,9 @@ impl Takes {
             Takes::ColumnFacts => {
                 "a character vector named by columns, such as c(age = \"years\"), with NA to remove a fact"
             }
+            Takes::ColumnMarks => {
+                "a logical vector named by columns, such as c(name = TRUE), with FALSE to remove the mark"
+            }
             Takes::Args => {
                 "a named list of the constant arguments of every call, such as args = list(trim = 0.2)"
             }
@@ -541,6 +549,7 @@ impl Takes {
             Takes::Calcs => "a list of calc() values",
             Takes::Calc => "a calc() value",
             Takes::ColumnFacts => "a named character vector",
+            Takes::ColumnMarks => "a named logical vector",
             Takes::Args => "a named list of arguments",
             Takes::PlainList => "a plain list",
             Takes::Limits => "the result of limits()",

@@ -41,7 +41,7 @@ use rtemis_r8::table::assign::{AssignCall, GivenColumn, NotAssigned, Source, ass
 use rtemis_r8::table::bind::CombinedLevels;
 use rtemis_r8::table::columns::{COLUMN_NAMES, ColumnRow, columns};
 use rtemis_r8::table::extract::{ExtractCall, KeptColumn, Rows, extract, kept_columns};
-use rtemis_r8::table::facts::Facts;
+use rtemis_r8::table::facts::{Fact, Facts};
 use rtemis_r8::table::part::{
     Numbers, Part as CheckedPart, number_rules, sensitive_refusal, units_refusal,
 };
@@ -2972,8 +2972,9 @@ fn about_columns(h: &Held) -> Result<Vec<Robj>> {
         notations(rows.len(), types)?,
     ];
     out.extend((0..4).map(|k| text(&|i| rows[i].facts()[k].map_or(na, mkchar))));
-    let declared: Vec<bool> = rows.iter().map(|r| r.declared.is_some()).collect();
-    out.push(declared.into());
+    let flags = |f: &dyn Fn(&ColumnRow) -> bool| rows.iter().map(f).collect::<Vec<bool>>();
+    out.push(flags(&|r| r.is_sensitive()).into());
+    out.push(flags(&|r| r.declared.is_some()).into());
     Ok(out)
 }
 
@@ -3010,8 +3011,8 @@ fn type_notations(h: &Held) -> Result<Robj> {
 
 /// The facts of the columns of the table value `x`, for `.tabular_facts()`:
 /// for each column that has facts, by name, the list of its facts by name, in
-/// the order unit, description, `of`, and `source_name`, each one string
-/// (`rtemis_r8::table::columns::column_facts()`).
+/// the order unit, description, `of`, and `source_name`, each one string, and
+/// `sensitive`, `TRUE` (`rtemis_r8::table::columns::column_facts()`).
 ///
 /// @param x An R8 table.
 /// @return Named list.
@@ -3023,7 +3024,11 @@ fn r8_table_facts(x: Robj) -> Result<List> {
     let names = h.names.iter().map(|s| &**s);
     let all = rtemis_r8::table::columns::column_facts(h.def(), names, &h.meta);
     let facts = all.map(|(i, f)| {
-        let f: Vec<_> = f.into_iter().map(|(k, v)| (k, Robj::from(v))).collect();
+        let object = |k, text: &str| match k {
+            Fact::Sensitive => Robj::from(true),
+            _ => Robj::from(text),
+        };
+        let f: Vec<_> = f.iter().map(|&(k, v)| (k.name(), object(k, v))).collect();
         (&*h.names[i], List::from_pairs(f).into())
     });
     Ok(List::from_pairs(facts.collect::<Vec<_>>()))
@@ -3385,8 +3390,8 @@ pub(crate) fn duplicate(x: SEXP) -> SEXP {
 
 /// The type object of the columns of the table value `x`, as `r8schema()` gives
 /// it (`rtemis_r8::table::columns::schema()`): `type_table()` of each column with
-/// its exact type, unit, and description, closed, with the rules of the value's
-/// type. An extra column has the type that its vector holds as a column of a
+/// its exact type, unit, description, and mark `sensitive`, closed, with the rules
+/// of the value's type. An extra column has the type that its vector holds as a column of a
 /// raven.
 ///
 /// @param x An R8 table.
@@ -3423,11 +3428,13 @@ fn sensitive_at(h: &Held) -> impl Iterator<Item = usize> + '_ {
     (0..h.names.len()).filter(|&i| h.is_sensitive(i, &h.names[i]))
 }
 
-/// The names of the sensitive columns of the table value `x`, which no file that other
-/// programs read holds.
-pub(crate) fn sensitive_columns(x: &Robj) -> Result<Vec<String>> {
+/// The sensitive columns of the table value `x`, which no file that other programs read
+/// holds, each its name and whether the type of `x` declares it.
+pub(crate) fn sensitive_columns(x: &Robj) -> Result<Vec<(String, bool)>> {
     let h = Held::of(unsafe { x.get() }).map_err(fail)?;
-    Ok(sensitive_at(&h).map(|i| h.names[i].to_string()).collect())
+    // The table's own mark is that of a column that the type does not declare.
+    let of = |i: usize| (h.names[i].to_string(), !h.meta.is_sensitive(i));
+    Ok(sensitive_at(&h).map(of).collect())
 }
 
 /// The table value `x` in which each column that `facts` names has those facts
@@ -3435,7 +3442,8 @@ pub(crate) fn sensitive_columns(x: &Robj) -> Result<Vec<String>> {
 ///
 /// @param x An R8 table.
 /// @param facts Named list, or `NULL`: By column, a list of `unit`,
-///   `description`, `of`, and `source_name`, each a string.
+///   `description`, `of`, and `source_name`, each a string, and `sensitive`,
+///   `TRUE` or `FALSE`.
 /// @return The value, or an object of class `r8_refused`.
 /// @keywords internal
 /// @noRd
@@ -3449,7 +3457,8 @@ fn r8_table_set_facts(x: Robj, facts: Robj) -> Result<Robj> {
     if let Some(d) = all.columns_refusal(named, &h.def().columns, &h.q, &s) {
         return Ok(refusal(&d));
     }
-    all.replace(crate::rview::facts_by_name(unsafe { facts.get() }));
+    let given = crate::rview::facts_by_name(unsafe { facts.get() });
+    all.replace(given, &h.def().columns);
     if let Some(d) = all.refusal(|i| sexptype(h.column(i)) == SEXPTYPE::STRSXP, &s) {
         return Ok(refusal(&d));
     }

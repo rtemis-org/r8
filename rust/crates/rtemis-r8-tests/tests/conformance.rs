@@ -1270,6 +1270,17 @@ fn run_set_call(case: &Value) -> Option<String> {
             _ => StatementArg::Other,
         }
     }
+    fn marks(v: &Value) -> StatementArg<'_> {
+        match v {
+            Value::Null => StatementArg::Null,
+            Value::Array(a) => StatementArg::Marks(
+                a.iter()
+                    .map(|s| (s["column"].as_str(), s["sensitive"].as_bool()))
+                    .collect(),
+            ),
+            _ => StatementArg::Other,
+        }
+    }
     let types: Vec<(&str, TypeArg)> = input["types"]
         .as_array()
         .map(|a| {
@@ -1291,6 +1302,7 @@ fn run_set_call(case: &Value) -> Option<String> {
         units: statement(&input["units"]),
         descriptions: statement(&input["descriptions"]),
         of: statement(&input["of"]),
+        sensitive: marks(&input["sensitive"]),
     };
     let held: Vec<&str> = options["held"]
         .as_array()
@@ -1961,6 +1973,7 @@ fn columns_of<'a, A: rtemis_r8::access::Access<'a>>(
         for (k, v) in COLUMN_NAMES[3..7].iter().zip(row.facts()) {
             m.insert((*k).into(), v.map_or(Value::Null, Value::from));
         }
+        m.insert("sensitive".into(), row.is_sensitive().into());
         m.insert("declared".into(), row.declared.is_some().into());
         out.push(Value::Object(m));
     }

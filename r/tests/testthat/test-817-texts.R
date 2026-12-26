@@ -70,6 +70,89 @@ test_that("the 37 cells of <0.3 are found by their texts after a read", {
   expect_identical(r8drop(y, "crp.text")$crp, plain$crp)
 })
 
+test_that("the original texts of a sensitive column are withheld with it", {
+  f <- tempfile(fileext = ".csv")
+  on.exit(unlink(f))
+  writeLines(c("id,crp", "1,<0.3", "2,700.5"), f)
+  t <- type_table(
+    columns = list(
+      id = type_integer(),
+      crp = column(type_double(na = TRUE), sensitive = TRUE)
+    ),
+    open = TRUE
+  )
+  Labs <- declare_in("texts", new_table_type("Labs", like = t, open = TRUE))
+  marks <- c(id = FALSE, crp = TRUE, crp.text = TRUE)
+  for (type in list(t, Labs)) {
+    x <- r8read_table(
+      f,
+      type = type,
+      recode_in = list(crp = c("<0.3" = 0.15)),
+      keep_text_in = "crp",
+      verbosity = 0L
+    )
+    of <- r8columns(x)
+    expect_identical(of$sensitive[match(names(marks), of$name)], unname(marks))
+    expect_identical(x$crp.text, c("<0.3", NA))
+    shown <- format(x)
+    expect_false(any(grepl("<0.3|0.15|700", shown)))
+  }
+  # The same columns, read from the texts of a table.
+  raw <- data.frame(id = c("1", "2"), crp = c("<0.3", "700.5"))
+  y <- r8set_types(
+    raw,
+    types = list(crp = column(type_double(na = TRUE), sensitive = TRUE)),
+    recode_in = list(crp = c("<0.3" = 0.15)),
+    keep_text_in = "crp",
+    verbosity = 0L
+  )
+  expect_identical(r8columns(y)$sensitive, unname(marks))
+  expect_false(any(grepl("<0.3|0.15|700", format(y))))
+  # A column that `x` marks stays sensitive under a type that does not.
+  z <- r8set_types(
+    r8set(r8to_raven(raw), sensitive = c(crp = TRUE)),
+    types = list(crp = type_double(na = TRUE)),
+    na_strings_in = list(crp = "<0.3"),
+    verbosity = 0L
+  )
+  expect_identical(r8columns(z)$sensitive, c(FALSE, TRUE))
+})
+
+test_that("a mark of a column extends to the column of its original texts", {
+  x <- r8set(Raven(crp = 0.15, crp.text = "<0.3"), of = c(crp.text = "crp"))
+  marks <- function(x) r8columns(x)$sensitive
+  m <- expect_message(
+    y <- r8set(x, sensitive = c(crp = TRUE)),
+    class = "r8_info_texts_sensitive"
+  )
+  expect_match(
+    conditionMessage(m),
+    "`crp.text` is marked as sensitive together with `crp`",
+    fixed = TRUE
+  )
+  expect_identical(marks(y), c(TRUE, TRUE))
+  # A dry run lists both marks.
+  d <- r8dry_run(r8set(x, sensitive = c(crp = TRUE)))
+  expect_identical(d$facts$column, c("crp", "crp.text"))
+  expect_identical(d$facts$fact, c("sensitive", "sensitive"))
+  # A mark that the call states for the texts holds, without a message.
+  expect_no_message(z <- r8set(x, sensitive = c(crp = TRUE, crp.text = FALSE)))
+  expect_identical(marks(z), c(TRUE, FALSE))
+  # The mark of the texts stays where that of the column goes.
+  m <- expect_message(
+    z <- r8set(y, sensitive = c(crp = FALSE)),
+    class = "r8_info_texts_sensitive"
+  )
+  expect_match(
+    conditionMessage(m),
+    "`crp` is not sensitive, but `crp.text`",
+    fixed = TRUE
+  )
+  expect_identical(marks(z), c(FALSE, TRUE))
+  expect_no_message(z <- r8set(y, sensitive = c(crp = FALSE), verbosity = 0L))
+  expect_identical(marks(z), c(FALSE, TRUE))
+})
+
 test_that("keep_text_in names columns of the file", {
   f <- labs_limits()
   bad <- function(expr, text) refuses_file(expr, text, "r8_argument_error")

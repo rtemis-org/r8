@@ -10,9 +10,10 @@ use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::Name;
 use crate::name_index::NameIndex;
 use crate::rules::TableNotRead;
+use crate::table::facts::{Fact, MARKED};
 
 /// The names of the columns of `R8::Columns`, in their order.
-pub const COLUMN_NAMES: [&str; 8] = [
+pub const COLUMN_NAMES: [&str; 9] = [
     "name",
     "base_type",
     "type",
@@ -20,6 +21,7 @@ pub const COLUMN_NAMES: [&str; 8] = [
     "description",
     "of",
     "source_name",
+    "sensitive",
     "declared",
 ];
 
@@ -45,6 +47,21 @@ impl ColumnRow<'_> {
     pub fn facts(&self) -> [Option<&str>; 4] {
         facts_of(self.declared, self.facts)
     }
+
+    /// Whether the column is sensitive, by its declaration, or else by the table's
+    /// metadata.
+    pub fn is_sensitive(&self) -> bool {
+        is_sensitive(self.declared, self.facts)
+    }
+}
+
+/// Whether a column is sensitive, by its declaration `declared`, or else by the facts
+/// that the table's metadata holds of it.
+fn is_sensitive(declared: Option<&ColumnDef>, facts: Option<&ColumnFacts>) -> bool {
+    match declared {
+        Some(c) => c.sensitive,
+        None => facts.is_some_and(|f| f.sensitive),
+    }
 }
 
 /// The unit, description, `of`, and `source_name` of a column, in the order of
@@ -67,30 +84,23 @@ fn facts_of<'a>(
 
 /// Each column `names` of a table of the type `def`, whose metadata is `meta`,
 /// that has facts, in their order, after its position: each fact that the
-/// column has, after its name in `COLUMN_NAMES`, in the order of
-/// [`ColumnRow::facts()`], read without the column's type; a declared column is
-/// found by `NameIndex`.
+/// column has, before its text ([`Fact::of()`]), in the order of [`Fact::ALL`],
+/// read without the column's type; a declared column is found by `NameIndex`.
 pub fn column_facts<'m, 'n>(
     def: &'m TableDef,
     names: impl IntoIterator<Item = &'n str>,
     meta: &'m TableMetadata,
-) -> impl Iterator<Item = (usize, Vec<(&'static str, &'m str)>)> {
+) -> impl Iterator<Item = (usize, Vec<(Fact, &'m str)>)> {
     let index = NameIndex::new(def.columns.len());
     let facts = names.into_iter().enumerate().map(move |(i, name)| {
         let found = index.find(name, |j| def.columns[j].name.as_str()).first();
         let declared = found.map(|j| &def.columns[j]);
-        let facts = facts_of(
-            declared,
-            declared.is_none().then(|| meta.facts(i)).flatten(),
-        );
-        let names = COLUMN_NAMES[3..7].iter();
-        (
-            i,
-            names
-                .zip(facts)
-                .filter_map(|(k, v)| Some((*k, v?)))
-                .collect(),
-        )
+        let held = declared.is_none().then(|| meta.facts(i)).flatten();
+        let [unit, description, of, source_name] = facts_of(declared, held);
+        let mark = is_sensitive(declared, held).then_some(MARKED);
+        let texts = [unit, description, of, source_name, mark];
+        let facts = Fact::ALL.into_iter().zip(texts);
+        (i, facts.filter_map(|(k, v)| Some((k, v?))).collect())
     });
     facts.filter(|(_, f): &(usize, Vec<_>)| !f.is_empty())
 }
@@ -149,9 +159,9 @@ pub fn column_types<'m, 'n, 'a, A: Access<'a> + Copy>(
 /// columns `names` in their order, as `r8schema()` gives it: a closed table
 /// type with the rules of `def`, of each column's declaration where `def`
 /// declares it, and else of its effective type ([`column_types()`]) with the
-/// unit and the description of the metadata's facts. An error is a column
-/// whose type does not read, or whose name is no name of a column, which a
-/// table that R8 has checked never holds.
+/// unit, the description, and the mark `sensitive` of the metadata. An error is
+/// a column whose type does not read, or whose name is no name of a column,
+/// which a table that R8 has checked never holds.
 pub fn schema<'n, 'a, A: Access<'a> + Copy>(
     def: &TableDef,
     names: impl IntoIterator<Item = &'n str>,
@@ -173,6 +183,7 @@ pub fn schema<'n, 'a, A: Access<'a> + Copy>(
             Ok(ColumnDef::new(FieldDef {
                 description: text(|f| &f.description).unwrap_or_default().into(),
                 unit: text(|f| &f.unit).map(String::into_boxed_str),
+                sensitive: meta.is_sensitive(i),
                 ..FieldDef::new(column, ty.into_owned())
             }))
         })
@@ -231,8 +242,8 @@ mod tests {
         assert_eq!(rows[1].facts(), [Some("kg"), None, None, None]);
         // The facts alone read no cells, so the column `x` gives none.
         let facts: Vec<_> = column_facts(&def, ["id", "w", "x"], &meta).collect();
-        let id = vec![("unit", "1"), ("description", "The visit.")];
-        assert_eq!(facts, [(0, id), (1, vec![("unit", "kg")])]);
+        let id = vec![(Fact::Unit, "1"), (Fact::Description, "The visit.")];
+        assert_eq!(facts, [(0, id), (1, vec![(Fact::Unit, "kg")])]);
         // An extra column whose type the metadata does not store reads its
         // cells, which a literal does not hold.
         let unread: Result<Vec<_>, _> = columns(&def, ["id", "w", "x"], &meta, v, cells).collect();
@@ -254,6 +265,22 @@ mod tests {
             ..FieldDef::new(Name::column("w").expect("a name"), FieldType::Logical)
         });
         assert_eq!(got[1], w);
+        // A column that the metadata marks as sensitive is sensitive in the schema.
+        let marked = ColumnFacts {
+            sensitive: true,
+            ..ColumnFacts::default()
+        };
+        let mut b = TableMetadata::builder(2);
+        b.push(None, ColumnFacts::default());
+        b.push(Some(FieldType::Logical), marked);
+        let marked = b.finish();
+        let facts = column_facts(&def, ["id", "w"], &marked).nth(1);
+        assert_eq!(facts, Some((1, vec![(Fact::Sensitive, MARKED)])));
+        let of_marked = schema(&def, ["id", "w"], &marked, v, cells).expect("a schema");
+        let FieldType::Table { columns: got, .. } = of_marked else {
+            panic!("a table type");
+        };
+        assert_eq!([got[0].sensitive, got[1].sensitive], [false, true]);
         let unread = schema(&def, ["id", "w", "x"], &meta, v, cells);
         assert!(matches!(unread, Err(TableNotRead::Form(_))));
         let mut b = TableMetadata::builder(1);

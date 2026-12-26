@@ -21,6 +21,7 @@ use crate::rules::{RuleError, calls};
 use crate::table::assign::{AssignCall, Assigned, GivenColumn, NotAssigned, Source, assign};
 use crate::table::facts::{Facts, Statement, stated_unit_refusal};
 use crate::table::part::{Numbers, check_part, sensitive_refusal, units_refusal};
+use crate::table::text_marks::TextMarks;
 use crate::validate::Options;
 
 /// The qualified name of the function of an assignment.
@@ -164,8 +165,9 @@ impl Table {
 
     /// `(table, columns, facts) -> (table, notes)`: the table with the columns of
     /// `assignments`, as [`Table::assign()`] gives it, and with the facts that
-    /// `statements` states: the unit, the description, or the column whose original
-    /// texts the column holds. A statement without a text removes the fact. The
+    /// `statements` states: the unit, the description, the column whose original
+    /// texts the column holds, or that the column is sensitive. A statement without a
+    /// text removes the fact. The
     /// statements apply after the columns, so that one of them can name a column that
     /// the call adds, and in their order.
     ///
@@ -209,20 +211,22 @@ impl Table {
     }
 
     /// The facts of the columns of the result, in order, after the call gives the
-    /// columns `given` of `assignments` and states `statements`.
+    /// columns `given` of `assignments` and states `statements`, with the columns of
+    /// texts whose marks the statements decide.
     fn facts_after(
         &self,
         assignments: &[Assignment<'_>],
         given: &[GivenColumn<'_>],
         statements: &[Statement],
-    ) -> Result<Vec<ColumnFacts>, TableError> {
+    ) -> Result<(Vec<ColumnFacts>, TextMarks), TableError> {
         let refused = |r| TableError::Refused(Box::new(r));
         let (x, declared) = (self, &self.def().columns);
         let units = || given.iter().map(|g| (g.name, g.unit));
+        let cells = given.iter().map(|g| (g.name, g.unit, g.sensitive));
         let held = |i| x.metadata().facts(i).cloned().unwrap_or_default();
         let names: Vec<&str> = x.names().iter().collect();
         let mut facts = Facts::new(names, (0..x.columns().len()).map(held).collect());
-        facts.set_cells(units(), declared);
+        facts.set_cells(cells, declared);
         let stated = statements.iter().map(|s| s.column.as_str());
         if let Some(fault) = facts.columns_fault(stated, declared, x.type_name()) {
             return Err(fault.into());
@@ -230,7 +234,7 @@ impl Table {
         if let Some(r) = stated_unit_refusal(statements, units()) {
             return Err(refused(r));
         }
-        facts.state(statements);
+        facts.state(statements, declared);
         let index = NameIndex::new(given.len());
         let is_text = |i: usize| match index.find(facts.names()[i], |j| given[j].name).first() {
             Some(j) => match assignments[j].values {
@@ -245,7 +249,10 @@ impl Table {
         };
         match facts.fault(is_text) {
             Some(r) => Err(refused(r)),
-            None => Ok(facts.into_facts()),
+            None => {
+                let marks = facts.text_marks().clone();
+                Ok((facts.into_facts(), marks))
+            }
         }
     }
 
@@ -287,9 +294,12 @@ impl Table {
         if let Some(r) = sensitive_refusal(marks, &def.columns, name, |_| Taking::Computed) {
             return Err(TableError::Refused(Box::new(r)));
         }
-        let facts = match statements {
-            [] => None,
-            _ => Some(self.facts_after(assignments, &given, statements)?),
+        let (facts, text_marks) = match statements {
+            [] => (None, TextMarks::default()),
+            _ => {
+                let (facts, marks) = self.facts_after(assignments, &given, statements)?;
+                (Some(facts), marks)
+            }
         };
         let call = AssignCall::Set {
             facts: facts.as_deref(),
@@ -338,6 +348,7 @@ impl Table {
         let notes = Notes {
             changes,
             facts_dropped,
+            text_marks,
             memory_share: budget.share(),
             ..Notes::default()
         };

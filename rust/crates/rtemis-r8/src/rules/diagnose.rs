@@ -12,6 +12,7 @@ use crate::access::{Access, absent_at};
 use crate::ir::logic::RESULT;
 use crate::ir::{ColumnDef, FieldDef, FieldType, Logic, Operator, RuleDef, TypeDef};
 use crate::message::{group_digits, pluralize};
+use crate::metadata::ColumnKind;
 use crate::problem::{Position, Syntax};
 
 /// The number of characters of a string that a diagnosis shows.
@@ -62,6 +63,10 @@ pub enum Shown {
     Missing,
     /// A value of another kind than required, described: "a string".
     Kind(String),
+    /// Values of one kind of column where another is required, such as a vector:
+    /// the kind, and its words as the host names it, "a numeric vector". Boxed,
+    /// as [`Shown::Zones`] is.
+    Values(Box<(ColumnKind, String)>),
     /// A value described by a text that quotes its content, such as the one-line
     /// text of an R8 value, and the description without the content, which stands
     /// in its place where values are hidden: "a value of `demo::P`". Boxed, as
@@ -86,6 +91,12 @@ pub enum Shown {
 }
 
 impl Shown {
+    /// `(kind, words) -> Shown`: values of the kind `kind`, which the host names
+    /// `words` ([`Shown::Values`]).
+    pub fn values(kind: ColumnKind, words: impl Into<String>) -> Shown {
+        Shown::Values(Box::new((kind, words.into())))
+    }
+
     /// `(text, kind) -> Shown`: a value described by `text`, which quotes its
     /// content, and by `kind`, which does not ([`Shown::Content`]).
     pub fn content(text: String, kind: impl Into<String>) -> Shown {
@@ -100,6 +111,7 @@ impl Shown {
     pub fn is_description(&self) -> bool {
         match self {
             Shown::Kind(_)
+            | Shown::Values(_)
             | Shown::Content(_)
             | Shown::ColumnType(_)
             | Shown::Length(_)
@@ -147,6 +159,7 @@ impl Shown {
             | Shown::Absent
             | Shown::Missing
             | Shown::Kind(_)
+            | Shown::Values(_)
             | Shown::MissingName(_)
             | Shown::BitLength(_)
             | Shown::Class(_)

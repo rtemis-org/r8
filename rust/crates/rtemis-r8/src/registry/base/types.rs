@@ -327,6 +327,11 @@ fn columns(own: &mut Own) {
                 "The column's name before a cleaning of names.",
             ),
             described(
+                "sensitive",
+                logical(),
+                "Whether the column is sensitive, so that no print and no message shows its cells.",
+            ),
+            described(
                 "declared",
                 logical(),
                 "Whether the table's type declares the column.",
@@ -440,7 +445,10 @@ fn changes(own: &mut Own) {
         "The facts of columns that a call changes, each before and after.",
         vec![
             result("column", text()),
-            result("fact", one_of(["unit", "description", "of", "source_name"])),
+            result(
+                "fact",
+                one_of(["unit", "description", "of", "source_name", "sensitive"]),
+            ),
             result("from", na(text())),
             result("to", na(text())),
         ],

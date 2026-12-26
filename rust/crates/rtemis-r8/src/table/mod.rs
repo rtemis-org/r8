@@ -71,6 +71,7 @@ pub mod reshape;
 pub mod sets;
 pub mod sort;
 pub mod summary;
+pub mod text_marks;
 
 /// The position of no row: the partner of a row of a join that matches none,
 /// and the cell of a pivot that no row gives. A gather writes the column's

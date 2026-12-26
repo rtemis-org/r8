@@ -22,8 +22,8 @@ its facts, as \code{\link[=.set_facts]{.set_facts()}} takes them.
 \description{
 For packages built on R8 that make a table of the columns of another, such as
 \code{r8set_types()}: the facts of each column of an R8 table that has
-facts, its unit, description, \code{of}, and \code{source_name} (\code{\link[=r8columns]{r8columns()}}), declared
-or its own; a value of another class has none.
+facts, its unit, description, \code{of}, \code{source_name}, and \code{sensitive} (\code{\link[=r8columns]{r8columns()}}),
+declared or its own; a value of another class has none.
 }
 \examples{
 r <- r8set(Raven(age = c(40L, 52L), id = 1:2), unit = c(age = "year"))

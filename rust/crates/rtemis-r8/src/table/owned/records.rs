@@ -85,6 +85,7 @@ impl Notes {
             self.replaced.as_ref().and_then(|r| r.record(s)),
             self.type_changed.as_ref().map(|t| t.record(s)),
             self.facts_dropped.record(s),
+            self.text_marks.record(s),
             self.memory_share.as_ref().map(|m| m.record(s)),
         ]
         .into_iter()
