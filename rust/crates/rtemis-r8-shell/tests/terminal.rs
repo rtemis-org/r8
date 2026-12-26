@@ -412,7 +412,7 @@ fn a_question_mark_asks_for_help() {
     screen.press("\t");
     screen.wait_for("filter");
     screen.press("\r");
-    screen.wait_for("filter(labs, crp > 10)");
+    screen.wait_for("filter\u{1b}[0m(labs, crp > ");
     screen.wait_for("r8> ");
     // The question is a line of r8, and its topic one of help.
     screen.press("\u{1b}[A");
@@ -450,11 +450,10 @@ fn a_question_mark_asks_for_help() {
 
 /// Tab lists the functions that have help, also where it comes in one read with
 /// the key before it, and an answer without a completion draws nothing. The help
-/// has its headings in bold, but at a terminal that is `dumb`.
+/// has its names in bold, but at a terminal that is `dumb`.
 #[test]
-fn a_question_completes_and_its_help_has_bold_headings() {
+fn a_question_completes_and_its_help_has_bold_names() {
     let directory = std::env::temp_dir();
-    let heading = "Arguments, by position or by name:";
     let mut screen = Screen::of("xterm", "-q", &directory, 100);
     screen.wait_for("r8> ");
     screen.press("?\t");
@@ -471,11 +470,12 @@ fn a_question_completes_and_its_help_has_bold_headings() {
     screen.press("\t");
     screen.wait_for("filter");
     screen.press("\r");
-    screen.wait_for(&format!("\u{1b}[1m{heading}\u{1b}[0m"));
+    screen.wait_for("\u{1b}[1mReturns\u{1b}[0m");
+    screen.wait_for("rule\u{1b}[0m");
     let mut screen = Screen::new(&directory, 100);
     screen.wait_for("r8> ");
     screen.press("?filter\n");
-    let shown = screen.wait_for(heading);
+    let shown = screen.wait_for("Only by name");
     assert!(!shown.contains('\u{1b}'), "{shown}");
 }
 

@@ -10,6 +10,7 @@ import { LanguageClient } from "vscode-languageclient/node";
 import { Besides } from "./beside.ts";
 import { type Channel, registerChannel } from "./channel.ts";
 import { registerCharts } from "./chart/pane.ts";
+import { type Help, registerHelp } from "./help/view.ts";
 import { faultOfVersion, runnable, sent } from "./text.ts";
 import { registerValues } from "./values/view.ts";
 
@@ -23,6 +24,9 @@ let channel: Channel | undefined;
 
 /** Their results, and the types of the statements, beside the code. */
 let besides: Besides | undefined;
+
+/** The help of the functions. */
+let help: Help | undefined;
 
 /** The language server, and the program that it runs. */
 let running: { client: LanguageClient; program: string } | undefined;
@@ -56,6 +60,7 @@ export function activate(context: vscode.ExtensionContext): void {
   besides = new Besides(channel, () => running?.client);
   context.subscriptions.push(besides);
   registerValues(context, channel);
+  help = registerHelp(context, () => running?.client, start);
   // VS Code fills the extension's views once this function has returned.
   void start();
 }
@@ -96,7 +101,8 @@ async function startServer(): Promise<void> {
     { command: program, args: ["lsp"] },
     {
       documentSelector: [{ language: LANGUAGE }],
-      initializationOptions: { readColumns },
+      initializationOptions: { readColumns, takesHtml: true },
+      markdown: { supportHtml: true, isTrusted: { enabledCommands: ["r8.openHelp"] } },
       middleware: besides?.middleware ?? {},
     },
   );
@@ -104,6 +110,7 @@ async function startServer(): Promise<void> {
     await client.start();
     running = { client, program };
     besides?.follow(client);
+    help?.refresh();
   } catch {
     // The client has stated why.
   }

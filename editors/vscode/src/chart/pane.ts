@@ -3,13 +3,12 @@
 // draws, opens no connection, and takes each chart as a document.
 
 import * as vscode from "vscode";
+import { type Place, SidePage } from "../side.ts";
 import { type Chart, History } from "./history.ts";
 import type { Format, FromPage, ToPage } from "./messages.ts";
 
 /** The view's name, and the tab's. */
 const VIEW = "r8.charts";
-/** The command that an editor makes for a view container of an extension that it takes. */
-const OPEN_CONTAINER = "workbench.view.extension.r8-charts";
 
 /** Shows a chart by its document, the JSON text that `@rtemis/draw` takes, and leaves the
  * cursor where it is. */
@@ -30,28 +29,15 @@ export function registerCharts(context: vscode.ExtensionContext): ShowChart {
   return (document, from) => pane.add({ ...from, document });
 }
 
-class Pane implements vscode.WebviewViewProvider, vscode.Disposable {
+class Pane extends SidePage {
   readonly #folder: vscode.Uri;
   readonly #history = new History();
-  /** Whether the editor took the view container. */
-  readonly #hasView: Promise<boolean>;
-  #shown: vscode.WebviewView | vscode.WebviewPanel | undefined;
   /** Takes the page's answer to a request to save. */
   #saved: ((answer: FromPage | undefined) => void) | undefined;
 
   constructor(folder: vscode.Uri) {
+    super({ view: VIEW, container: "r8-charts", title: "Charts", context: "r8.hasChartView" });
     this.#folder = folder;
-    this.#hasView = Promise.resolve(vscode.commands.getCommands()).then(async (names) => {
-      const hasView = names.includes(OPEN_CONTAINER);
-      await vscode.commands.executeCommand("setContext", "r8.hasChartView", hasView);
-      return hasView;
-    });
-  }
-
-  dispose(): void {
-    if (this.#shown !== undefined && "reveal" in this.#shown) {
-      this.#shown.dispose();
-    }
   }
 
   async add(chart: Chart): Promise<void> {
@@ -65,25 +51,10 @@ class Pane implements vscode.WebviewViewProvider, vscode.Disposable {
     await this.#update();
   }
 
-  async open(preserveFocus: boolean): Promise<void> {
-    if (await this.#hasView) {
-      await vscode.commands.executeCommand(`${VIEW}.focus`, { preserveFocus });
-    } else if (this.#shown !== undefined && "reveal" in this.#shown) {
-      this.#shown.reveal(undefined, preserveFocus);
-    } else {
-      const place = { viewColumn: vscode.ViewColumn.Beside, preserveFocus };
-      this.#fill(vscode.window.createWebviewPanel(VIEW, "Charts", place), "editor");
-    }
-  }
-
-  resolveWebviewView(view: vscode.WebviewView): void {
-    this.#fill(view, "sideBar");
-  }
-
   /** Writes the shown chart into a file that the user names. */
   async save(): Promise<void> {
     const chart = this.#history.current;
-    const page = this.#shown?.webview;
+    const page = this.webview;
     if (chart === undefined || page === undefined) {
       return;
     }
@@ -113,10 +84,7 @@ class Pane implements vscode.WebviewViewProvider, vscode.Disposable {
     }
   }
 
-  /** Puts the page into `shown`, a new view or tab. */
-  #fill(shown: vscode.WebviewView | vscode.WebviewPanel, place: "sideBar" | "editor"): void {
-    this.#shown = shown;
-    const { webview } = shown;
+  protected fill(webview: vscode.Webview, place: Place): void {
     webview.options = { enableScripts: true, localResourceRoots: [this.#folder] };
     webview.onDidReceiveMessage((message: FromPage) => {
       if ("ready" in message) {
@@ -125,22 +93,20 @@ class Pane implements vscode.WebviewViewProvider, vscode.Disposable {
         this.#saved?.(message);
       }
     });
-    shown.onDidDispose(() => {
-      this.#saved?.(undefined);
-      if (this.#shown === shown) {
-        this.#shown = undefined;
-      }
-    });
     const script = webview.asWebviewUri(vscode.Uri.joinPath(this.#folder, "chart.js"));
     webview.html = html(script.toString(), webview.cspSource, place);
+  }
+
+  protected override closed(): void {
+    this.#saved?.(undefined);
   }
 
   /** Gives the page the chart to show, and the buttons their state. */
   async #update(): Promise<void> {
     const { current, hasPrevious, hasNext, place } = this.#history;
-    if (this.#shown !== undefined) {
+    if (this.webview !== undefined) {
       const show = current ? { document: current.document, title: current.title, place } : null;
-      void this.#shown.webview.postMessage({ show } satisfies ToPage);
+      void this.webview.postMessage({ show } satisfies ToPage);
     }
     const states = { hasChart: current !== undefined, hasPrevious, hasNext };
     for (const [name, state] of Object.entries(states)) {

@@ -444,24 +444,51 @@ fn a_completion_takes_the_names_that_the_file_binds_before() {
 
 #[test]
 fn the_help_stands_beside_a_function_and_in_its_call() {
-    let hover = |text: &str| {
+    let shown = |text: &str, takes_html: bool| {
         let (d, at) = marked(text);
-        let hover = writing::hover(&d, at)?;
+        let hover = writing::hover(&d, at, takes_html)?;
         let gen_lsp_types::Contents::MarkupContent(help) = hover.contents else {
             panic!("{text}");
         };
         let range = hover.range.expect("a range");
         Some((help.value, range.start.character, range.end.character))
     };
+    let hover = |text: &str| shown(text, false);
     let (help, start, end) = hover("a = 1\nlabs |> fil‸ter(crp > 1)").expect("a help");
     for part in [
-        "**filter** keeps the rows where a condition is true.\n\n```r8\nfilter(labs, crp > 10)\n",
-        "```\n\n**Arguments, by position or by name:**\n\n- `x`: a table, which `|>` can give\n",
+        "**filter** keeps the rows where a condition is true\n\n```r8\nfilter(labs, crp > 10)\n",
+        "\n- `x`, required: the table to work on: a table, which `|>` can give\n",
+        "\nOnly by name:\n\n- `n_threads`: ",
     ] {
         assert!(help.contains(part), "{help}");
     }
     assert_eq!((start, end), (8, 14));
+    let (help, start, end) = hover("labs |> sort(\"crp\", descen‸ding = \"crp\")").expect("a help");
+    assert_eq!(
+        help,
+        "- `descending`: the columns of `by` to order from high to low: \
+         a name of a column or a list of names\n"
+    );
+    assert_eq!((start, end), (20, 30));
+    let (help, ..) = shown("read_‸table(\"labs.csv\")", true).expect("a help");
+    assert!(
+        help.contains("[All 14 arguments](command:r8.openHelp?"),
+        "{help}"
+    );
+    assert!(help.contains("<td align=\"right\">"), "{help}");
+    for (text, function) in [
+        ("labs |> fil‸ter(crp > 1)", Some("filter")),
+        ("labs |> filter(crp ‸> 1)", Some("filter")),
+        ("filter‸", Some("filter")),
+        ("la‸bs", None),
+    ] {
+        let (d, at) = marked(text);
+        let help = writing::function_at(&d, at);
+        assert_eq!(help.map(|h| h.function), function, "{text}");
+    }
     for text in [
+        "la‸bs = 1",
+        "labs |> filter(c‸rp == 1)",
         "la‸bs |> filter(a)",
         "labs |> filter(me‸an(a) > 1)",
         "# fil‸ter()",

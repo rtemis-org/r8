@@ -502,6 +502,13 @@ mod tests {
         }
     }
 
+    /// Closes `stream`, also where a process that another test starts at the same time has
+    /// inherited it.
+    fn close(stream: BufReader<UnixStream>) {
+        let closed = stream.get_ref().shutdown(std::net::Shutdown::Both);
+        closed.expect("the connection closes");
+    }
+
     fn next(stream: &mut BufReader<UnixStream>) -> (String, Json) {
         match Message::read(stream) {
             Ok(Some(Message::Notification(n))) => (n.method, n.params),
@@ -770,14 +777,14 @@ mod tests {
     #[test]
     fn an_editor_that_comes_back_learns_the_next_statement() {
         let mut editor = Editor::new("channel-again");
-        drop(editor.connection());
+        close(editor.connection());
         editor.enter("a = 1");
         let mut stream = editor.connection();
         assert_eq!(statements(&mut stream, 1, "a = 1").len(), 1);
         editor.enter("@a");
         assert_eq!(statements(&mut stream, 2, "@a").len(), 1);
         // The questions come again too, without a statement.
-        drop(editor.connected(true));
+        close(editor.connected(true));
         let mut stream = editor.connected(true);
         let values = ask(&mut stream, "r8/values", json!({}));
         assert_eq!(values["values"][0]["name"], "a");

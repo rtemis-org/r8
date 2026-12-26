@@ -7,7 +7,7 @@ use rtemis_r8::name::is_identifier;
 use rtemis_r8_lang::{StatementKind, StatementText, parse, statements};
 
 use crate::Transcript;
-use crate::help::{purpose, takes};
+use crate::help::{argument_help, purpose};
 use crate::known::KnownFiles;
 use crate::refusal::{self as refuse, Refusal};
 use crate::session::{Failure, Run, Session};
@@ -23,7 +23,7 @@ pub struct CallHelp {
     /// true".
     pub about: &'static str,
     /// The arguments without the one that a pipeline gives: the name of each, and
-    /// what it takes.
+    /// its help in one line.
     pub arguments: Vec<(String, String)>,
     /// The place in `arguments` of the one at the cursor.
     pub active: Option<usize>,
@@ -164,7 +164,8 @@ impl Session {
         let read = self.arguments_read(&function)?;
         let read = read.filter(|p| !(is_piped && p.name() == "x"));
         let arguments: Vec<_> = read
-            .map(|p| (p.name().to_string(), takes(&function, p)))
+            .map(|p| argument_help(&function, p, false))
+            .map(|a| (a.name.clone(), a.line()))
             .collect();
         Some(CallHelp {
             about: purpose(&function),

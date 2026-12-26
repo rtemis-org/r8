@@ -88,6 +88,12 @@
         "category": "r8"
       },
       {
+        "command": "r8.openHelp",
+        "title": "Open Help",
+        "category": "r8",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
         "command": "r8.showCharts",
         "title": "Show Charts",
         "category": "r8"
@@ -196,6 +202,11 @@
           "id": "r8-charts",
           "title": "Charts",
           "icon": "$(graph)"
+        },
+        {
+          "id": "r8-help",
+          "title": "Help",
+          "icon": "$(question)"
         }
       ]
     },
@@ -204,6 +215,10 @@
         {
           "id": "r8.values",
           "name": "Values"
+        },
+        {
+          "id": "r8.functions",
+          "name": "Functions"
         }
       ],
       "r8-charts": [
@@ -213,9 +228,22 @@
           "type": "webview",
           "when": "r8.hasChartView"
         }
+      ],
+      "r8-help": [
+        {
+          "id": "r8.help",
+          "name": "Help",
+          "type": "webview",
+          "when": "r8.hasHelpView"
+        }
       ]
     },
     "viewsWelcome": [
+      {
+        "view": "r8.functions",
+        "contents": "The functions of r8 are listed once VS Code trusts this folder.",
+        "when": "!isWorkspaceTrusted"
+      },
       {
         "view": "r8.values",
         "contents": "r8 runs once VS Code trusts this folder.\n[Manage Workspace Trust](command:workbench.trust.manage)",

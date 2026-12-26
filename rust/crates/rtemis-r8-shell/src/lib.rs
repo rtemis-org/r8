@@ -45,7 +45,7 @@ mod words;
 pub use columns::{ColumnSummary, column_summaries};
 pub use complete::Completion;
 pub use follow::{CallHelp, Followed};
-pub use help::FunctionHelp;
+pub use help::{ArgumentHelp, FunctionHelp, HelpPart, HelpText, code_parts};
 pub use highlight::{Highlight, highlight_tokens};
 pub use known::{FileColumns, FileRead, KnownFiles, files_beside};
 pub use log::{Entry, Log};
