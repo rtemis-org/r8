@@ -19,16 +19,20 @@ test("a new chart is shown, and the ones before it stay behind it", () => {
   assert.deepEqual([history.current?.document, history.place], ["d", "4 of 4"]);
 });
 
-test("the oldest charts leave above 30 charts or 200 MB, and the newest stays", () => {
+test("the oldest chart leaves above 30 charts, and never the one that is shown", () => {
   const history = new History();
   for (let i = 0; i < 31; i += 1) {
     history.add({ document: String(i) });
   }
   assert.equal(history.place, "30 of 30");
-  const large = "x".repeat(150_000_000);
-  history.add({ document: large });
-  assert.equal(history.place, "30 of 30");
-  history.add({ document: large });
-  assert.deepEqual([history.place, history.hasPrevious], [undefined, false]);
-  assert.equal(history.current?.document.length, large.length);
+  for (let i = 0; i < 29; i += 1) {
+    history.move(-1);
+  }
+  assert.deepEqual([history.current?.document, history.drop(), history.current?.document], ["1", true, "1"]);
+  assert.equal(history.place, "1 of 29");
+  history.move(1);
+  assert.equal(history.current?.document, "3");
+  const single = new History();
+  single.add({ document: "a" });
+  assert.deepEqual([single.drop(), single.current?.document], [false, "a"]);
 });
