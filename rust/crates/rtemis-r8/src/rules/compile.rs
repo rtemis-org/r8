@@ -216,6 +216,8 @@ pub enum Op {
     ReplaceMatches,
     ExtractMatch,
     ExtractPart,
+    /// `parse_double(x)`: the number that the string `x` writes.
+    ParseDouble,
 }
 
 impl Op {
@@ -293,9 +295,17 @@ impl Op {
             Op::ReplaceMatches => O::ReplaceMatches,
             Op::ExtractMatch => O::ExtractMatch,
             Op::ExtractPart => O::ExtractPart,
+            Op::ParseDouble => O::ParseDouble,
         }
     }
 }
+
+/// The type of a number read from a string, which holds the double nearest to it.
+const PARSED: Ty = Ty::Number {
+    unit: None,
+    exact: true,
+    int: false,
+};
 
 /// Whether an expression is the missing constant, or arithmetic of constants of
 /// which one is missing, such as `-NA` and `NA + 1`.
@@ -928,6 +938,7 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         O::ReplaceMatches => (Op::ReplaceMatches, 3..=3),
         O::ExtractMatch => (Op::ExtractMatch, 2..=3),
         O::ExtractPart => (Op::ExtractPart, 3..=3),
+        O::ParseDouble => (Op::ParseDouble, 1..=1),
         O::IsNa
         | O::IsNan
         | O::LooseEq
@@ -2856,6 +2867,7 @@ impl Compiler<'_> {
             | Operator::ExtractPart => {
                 return self.rewrite(op, args, path);
             }
+            Operator::ParseDouble => return self.parse_text(op, args, path),
             Operator::InBounds => return self.in_bounds(args, path),
             Operator::Disjoint => return self.disjoint(args, path),
             Operator::If => {
@@ -3201,6 +3213,8 @@ impl Compiler<'_> {
             Op::In | Op::Contains | Op::StartsWith | Op::EndsWith | Op::Matches => Ty::Bool,
             // `rewrite()` checks the operands.
             Op::Replace | Op::ReplaceMatches | Op::ExtractMatch | Op::ExtractPart => Ty::String,
+            // `parse_text()` checks the operand.
+            Op::ParseDouble => PARSED,
             Op::Cat => {
                 for (i, x) in t.iter().enumerate() {
                     if !matches!(
@@ -3625,26 +3639,69 @@ impl Compiler<'_> {
         }
     }
 
+    /// Whether the expression is a rule of a type, which refuses `op`, a function that
+    /// changes a string or reads a value from it: a missing result would satisfy the
+    /// rule, and a changed one would hide what the value holds.
+    fn is_in_rule_of_type(&mut self, op: Operator, path: &str) -> bool {
+        if self.place != ExprPlace::Rule {
+            return false;
+        }
+        let place = "in a filter or in a calculation";
+        let fault = Fault::wrong(Shape::Place, op, "must stand", place);
+        let fault = fault
+            .found("in the rule of a type")
+            .hint(phrase![Operator::Matches, " tests what a string holds"]);
+        self.error("rule_operator", path, fault);
+        true
+    }
+
+    /// Whether `x`, the first operand of `op`, written as `written`, is a string; a
+    /// refusal where it is none. A number needs no reading by [`Compiler::parse_text()`].
+    fn is_string(
+        &mut self,
+        (x, t): (&Expr, &Ty),
+        op: Operator,
+        written: &Logic,
+        path: &str,
+    ) -> bool {
+        let is_missing = missing_constant(x);
+        if matches!(t, Ty::String | Ty::Any | Ty::SemiStructured) && !is_missing {
+            return true;
+        }
+        let fault = Fault::wrong(Shape::Operand, op, "must take", "a string");
+        let fault = match is_missing {
+            true => fault.found(expr(written)),
+            false => fault.found(t),
+        };
+        let is_number = op == Operator::ParseDouble && matches!(t, Ty::Number { .. });
+        let hint = is_number.then(|| {
+            let double = crate::ir::build::call(Operator::AsDouble, vec![written.clone()]);
+            phrase![expr(&double), " gives a number as a double"]
+        });
+        self.error("rule_type", &format!("{path}/0"), fault.hint_of(hint));
+        false
+    }
+
+    /// `parse_double()`, whose string is read at each row.
+    fn parse_text(&mut self, op: Operator, args: &[&Logic], path: &str) -> (Expr, Ty) {
+        let refused = (Expr::Lit(Scalar::Null), PARSED);
+        if !self.arity(op, args, path) || self.is_in_rule_of_type(op, path) {
+            return refused;
+        }
+        let before = self.errors.len();
+        let (x, t) = self.compile(args[0], &format!("{path}/0"));
+        if self.errors.len() > before || !self.is_string((&x, &t), op, args[0], path) {
+            return refused;
+        }
+        let (code, _) = eager_operator(op).expect("a function of a string");
+        (Expr::Op(code, vec![x]), PARSED)
+    }
+
     /// `replace()`, `replace_matches()`, `extract_match()`, and `extract_part()`, whose
     /// constants are checked and compiled ([`Rewrite`]).
     fn rewrite(&mut self, op: Operator, args: &[&Logic], path: &str) -> (Expr, Ty) {
         let refused = (Expr::Lit(Scalar::Null), Ty::String);
-        if !self.arity(op, args, path) {
-            return refused;
-        }
-        if self.place == ExprPlace::Rule {
-            // A missing result would satisfy a rule, and a replaced one would hide
-            // what the value holds.
-            let fault = Fault::wrong(
-                Shape::Place,
-                op,
-                "must stand",
-                "in a filter or in a calculation",
-            );
-            let fault = fault
-                .found("in the rule of a type")
-                .hint(phrase![Operator::Matches, " tests what a string holds"]);
-            self.error("rule_operator", path, fault);
+        if !self.arity(op, args, path) || self.is_in_rule_of_type(op, path) {
             return refused;
         }
         let before = self.errors.len();
@@ -3656,14 +3713,7 @@ impl Compiler<'_> {
         let Some((x, x_type)) = parts.pop() else {
             return refused;
         };
-        let is_string = |t: &Ty| matches!(t, Ty::String | Ty::Any | Ty::SemiStructured);
-        if !is_string(&x_type) || missing_constant(&x) {
-            let fault = Fault::wrong(Shape::Operand, op, "must take", "a string");
-            let fault = match missing_constant(&x) {
-                true => fault.found(expr(args[0])),
-                false => fault.found(&x_type),
-            };
-            self.error("rule_type", &format!("{path}/0"), fault);
+        if !self.is_string((&x, &x_type), op, args[0], path) {
             return refused;
         }
         let compiled = match op {

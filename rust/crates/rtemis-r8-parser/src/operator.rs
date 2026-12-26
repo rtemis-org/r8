@@ -238,4 +238,6 @@ operators! {
     /// `extract_part`: the part of a string at a position, counted from 1, between
     /// separators; missing past the last one.
     ExtractPart = "extract_part",
+    /// `parse_double`: the number that a string writes, a double.
+    ParseDouble = "parse_double",
 }

@@ -125,6 +125,51 @@ r8> labs |> set({z: extract_part(site, "o", 0)})
 `z` cannot be computed: `position` of `extract_part()` must be a whole number of at least 1, not `0`. [expression_problems]
     labs |> set({z: extract_part(site, "o", 0)})
                     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+r8> labs |> set({z: parse_double(site)})
+`z` has no value in 8 rows. [expression_no_value]
+    labs |> set({z: parse_double(site)})
+                    ^^^^^^^^^^^^^^^^^^
+    Expected: a value in every row
+    Received: a text that is not a number in row 1, and in 7 other rows
+  Suggestion: to give a missing value for texts that you name, write `if x in ["NA", "<0.3"] { missing } else { parse_double(x) }`;
+              to give a missing value for every text with other characters than a number, write `if matches(x, "^[-+0-9.eE ]+$") { parse_double(x) } else { missing }`
+r8> labs |> set({z: parse_double(replace_matches(site, "^n.*$", " "))})
+`z` has no value in 8 rows. [expression_no_value]
+    labs |> set({z: parse_double(replace_matches(site, "^n.*$", " "))})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    Expected: a value in every row
+    Received: an empty text in row 1, and in 7 other rows
+  Suggestion: to give a missing value for an empty text, write `if trim(x) == "" { missing } else { parse_double(x) }`
+r8> labs |> set({z: parse_double(crp)})
+`z` cannot be computed: `parse_double()` must take a string, not a number. [expression_problems]
+    labs |> set({z: parse_double(crp)})
+                    ^^^^^^^^^^^^^^^^^
+  Suggestion: `as_double(crp)` gives a number as a double
+r8> labs |> set({z: float(replace(id, "p", ""))})
+`float()` must be written `parse_double()`. [unknown_rule_function]
+    labs |> set({z: float(replace(id, "p", ""))})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `parse_double(replace(id, "p", ""))`
+r8> labs |> filter(parse_double(id) > 1)
+The rule has no value in 8 rows. [expression_no_value]
+    labs |> filter(parse_double(id) > 1)
+                   ^^^^^^^^^^^^^^^^^^^^
+    Expected: a value in every row
+    Received: a text that is not a number in row 1, and in 7 other rows
+  Suggestion: to give a missing value for texts that you name, write `if x in ["NA", "<0.3"] { missing } else { parse_double(x) }`;
+              to give a missing value for every text with other characters than a number, write `if matches(x, "^[-+0-9.eE ]+$") { parse_double(x) } else { missing }`
+r8> labs |> set({z: if site in ["north", "south", "east"] { missing } else { parse_double(site) }}) |> summarize({n: n_missing(z)})
+<raven table> 1 row × 1 column
+┌───┬─────────┐
+│   │       n │
+│   │ integer │
+├───┼─────────┤
+│ 1 │       8 │
+└───┴─────────┘
+r8> parse_double("<0.3")
+`parse_double("<0.3")` must have a text that is a number, such as "5.4". [expression_no_value]
+    parse_double("<0.3")
+    ^^^^^^^^^^^^^^^^^^^^
 r8> labs |> set({z: concat(site, crp > 10)})
 `z` cannot be computed: `concat()` must join strings, numbers, dates, and date-times, not a logical. [expression_problems]
     labs |> set({z: concat(site, crp > 10)})

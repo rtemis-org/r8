@@ -1,0 +1,589 @@
+{
+  "$corpus": 1,
+  "description": "Conditions that read a number or a date from the strings of a column.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "read_text",
+    "types": [
+      {
+        "kind": "table",
+        "name": "Results",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "text",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "dose",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "2.5",
+                "10",
+                "high"
+              ],
+              "missing": true
+            },
+            "description": ""
+          },
+          {
+            "name": "n",
+            "type": {
+              "kind": "double"
+            },
+            "description": ""
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "parse-double",
+      "description": "A missing text gives a missing number.",
+      "op": "filter",
+      "type": "read_text::Results",
+      "input": {
+        "$length": 4,
+        "text": [
+          "5.4",
+          null,
+          "12",
+          "0.3"
+        ],
+        "dose": [
+          null,
+          null,
+          null,
+          null
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0
+        ]
+      },
+      "options": {
+        "rule": {
+          ">": [
+            {
+              "parse_double": [
+                {
+                  "val": [
+                    "text"
+                  ]
+                }
+              ]
+            },
+            1
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0,
+          2
+        ]
+      }
+    },
+    {
+      "id": "parse-double-of-each-form",
+      "description": "A sign, zeros, an exponent, and spaces around a number are read.",
+      "op": "filter",
+      "type": "read_text::Results",
+      "input": {
+        "$length": 7,
+        "text": [
+          "+5",
+          "005",
+          " 5\t",
+          "5.",
+          "50e-1",
+          "-5",
+          "NaN"
+        ],
+        "dose": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0,
+          7.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "===": [
+            {
+              "parse_double": [
+                {
+                  "val": [
+                    "text"
+                  ]
+                }
+              ]
+            },
+            5
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ]
+      }
+    },
+    {
+      "id": "parse-double-of-an-infinite-value",
+      "description": "`Inf` and `-Infinity` are numbers.",
+      "op": "filter",
+      "type": "read_text::Results",
+      "input": {
+        "$length": 3,
+        "text": [
+          "Inf",
+          "-Infinity",
+          "1e3"
+        ],
+        "dose": [
+          null,
+          null,
+          null
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "is_finite": [
+            {
+              "parse_double": [
+                {
+                  "val": [
+                    "text"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          2
+        ]
+      }
+    },
+    {
+      "id": "parse-double-of-a-label",
+      "description": "A label that no row reads as a number is no error where no row holds it.",
+      "op": "filter",
+      "type": "read_text::Results",
+      "input": {
+        "$length": 4,
+        "text": [
+          "a",
+          "a",
+          "a",
+          "a"
+        ],
+        "dose": [
+          "2.5",
+          "10",
+          null,
+          "2.5"
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "<": [
+            {
+              "parse_double": [
+                {
+                  "val": [
+                    "dose"
+                  ]
+                }
+              ]
+            },
+            5
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0,
+          3
+        ]
+      }
+    },
+    {
+      "id": "parse-double-of-a-label-that-is-no-number",
+      "description": "A label that is no number is an error of each of its rows.",
+      "op": "filter",
+      "type": "read_text::Results",
+      "input": {
+        "$length": 4,
+        "text": [
+          "a",
+          "a",
+          "a",
+          "a"
+        ],
+        "dose": [
+          "2.5",
+          "high",
+          null,
+          "high"
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "<": [
+            {
+              "parse_double": [
+                {
+                  "val": [
+                    "dose"
+                  ]
+                }
+              ]
+            },
+            5
+          ]
+        }
+      },
+      "expect": {
+        "row_error": {
+          "row": 1,
+          "count": 2
+        }
+      }
+    },
+    {
+      "id": "parse-double-of-no-number",
+      "description": "A limit, a decimal comma, a unit, and digits of another script are no numbers.",
+      "op": "filter",
+      "type": "read_text::Results",
+      "input": {
+        "$length": 6,
+        "text": [
+          "5.4",
+          "<0.3",
+          "1,5",
+          null,
+          "5 mg",
+          "٣"
+        ],
+        "dose": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "options": {
+        "rule": {
+          ">": [
+            {
+              "parse_double": [
+                {
+                  "val": [
+                    "text"
+                  ]
+                }
+              ]
+            },
+            1
+          ]
+        }
+      },
+      "expect": {
+        "row_error": {
+          "row": 1,
+          "count": 4
+        }
+      }
+    },
+    {
+      "id": "parse-double-of-an-empty-text",
+      "description": "An empty text and a text of spaces are no missing values.",
+      "op": "filter",
+      "type": "read_text::Results",
+      "input": {
+        "$length": 4,
+        "text": [
+          "5.4",
+          "",
+          " ",
+          null
+        ],
+        "dose": [
+          null,
+          null,
+          null,
+          null
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0
+        ]
+      },
+      "options": {
+        "rule": {
+          ">": [
+            {
+              "parse_double": [
+                {
+                  "val": [
+                    "text"
+                  ]
+                }
+              ]
+            },
+            1
+          ]
+        }
+      },
+      "expect": {
+        "row_error": {
+          "row": 1,
+          "count": 2
+        }
+      }
+    },
+    {
+      "id": "parse-double-beyond-a-double",
+      "description": "A whole number that a double cannot hold is an error.",
+      "op": "filter",
+      "type": "read_text::Results",
+      "input": {
+        "$length": 2,
+        "text": [
+          "9007199254740992",
+          "9007199254740993"
+        ],
+        "dose": [
+          null,
+          null
+        ],
+        "n": [
+          1.0,
+          2.0
+        ]
+      },
+      "options": {
+        "rule": {
+          ">": [
+            {
+              "parse_double": [
+                {
+                  "val": [
+                    "text"
+                  ]
+                }
+              ]
+            },
+            1
+          ]
+        }
+      },
+      "expect": {
+        "row_error": {
+          "row": 1,
+          "count": 1
+        }
+      }
+    },
+    {
+      "id": "parse-double-of-chosen-rows",
+      "description": "The branch of `if` that a row does not take gives no error.",
+      "op": "filter",
+      "type": "read_text::Results",
+      "input": {
+        "$length": 4,
+        "text": [
+          "5.4",
+          "NA",
+          "<0.3",
+          "12"
+        ],
+        "dose": [
+          null,
+          null,
+          null,
+          null
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0
+        ]
+      },
+      "options": {
+        "rule": {
+          ">": [
+            {
+              "if": [
+                {
+                  "in": [
+                    {
+                      "val": [
+                        "text"
+                      ]
+                    },
+                    [
+                      "NA",
+                      "<0.3"
+                    ]
+                  ]
+                },
+                null,
+                {
+                  "parse_double": [
+                    {
+                      "val": [
+                        "text"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            1
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0,
+          3
+        ]
+      }
+    },
+    {
+      "id": "parse-double-in-no-rows",
+      "description": "A table without rows has no error.",
+      "op": "filter",
+      "type": "read_text::Results",
+      "input": {
+        "$length": 0,
+        "text": [],
+        "dose": [],
+        "n": []
+      },
+      "options": {
+        "rule": {
+          ">": [
+            {
+              "parse_double": [
+                {
+                  "val": [
+                    "text"
+                  ]
+                }
+              ]
+            },
+            1
+          ]
+        }
+      },
+      "expect": {
+        "rows": []
+      }
+    },
+    {
+      "id": "parse-double-of-a-number",
+      "description": "A number is no text to read.",
+      "op": "filter",
+      "type": "read_text::Results",
+      "input": {
+        "$length": 1,
+        "text": [
+          "5"
+        ],
+        "dose": [
+          null
+        ],
+        "n": [
+          1.0
+        ]
+      },
+      "options": {
+        "rule": {
+          ">": [
+            {
+              "parse_double": [
+                {
+                  "val": [
+                    "n"
+                  ]
+                }
+              ]
+            },
+            1
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/>/0/parse_double/0"
+          }
+        ]
+      }
+    }
+  ]
+}

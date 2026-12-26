@@ -2457,6 +2457,10 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, Failure> {
             Scalar::Str(s) => Ok(Scalar::Num(s.chars().count() as f64)),
             other => Err(operand_error(op.operator(), Takes::String, other)),
         },
+        Op::ParseDouble => match &a[0] {
+            Scalar::Str(s) => Ok(Scalar::Num(super::read_text::double(s)?)),
+            other => Err(operand_error(op.operator(), Takes::String, other)),
+        },
         Op::Trim | Op::ToLowercase | Op::ToUppercase => match &a[0] {
             Scalar::Str(s) => Ok(Scalar::Str(super::changed::changed(op, s))),
             other => Err(operand_error(op.operator(), Takes::String, other)),

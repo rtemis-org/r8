@@ -27,7 +27,7 @@
 18	host:r/src:wording
 19	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-26: a bare name is a saved value outside a calculation on a table
 1	host:rust/crates/rtemis-r8-shell/src:raises  # raised 2026-12-25: the language server
-1013	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-26: a bare name is a saved value outside a calculation on a table
+1014	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-26: the help of the functions of text
 0	host:rust/crates/rtemis-r8-web/src:codes
 0	host:rust/crates/rtemis-r8-web/src:descriptions
 0	host:rust/crates/rtemis-r8-web/src:raises
@@ -153,7 +153,7 @@
 23	rust/crates/rtemis-r8-shell/src/output.rs  # raised 2026-12-25: what is lost when r8 restarts on a page, and what to do
 12	rust/crates/rtemis-r8-shell/src/page.rs  # raised 2026-12-26: the chart in the browser and in a page
 19	rust/crates/rtemis-r8-shell/src/prompt.rs  # raised 2026-12-26: the commands :reset and :title
-165	rust/crates/rtemis-r8-shell/src/refusal.rs  # raised 2026-12-26: a bare name is a saved value outside a calculation on a table
+164	rust/crates/rtemis-r8-shell/src/refusal.rs  # raised 2026-12-26: a bare name is a saved value outside a calculation on a table
 13	rust/crates/rtemis-r8-shell/src/remove.rs  # raised 2026-12-26: remove()
 62	rust/crates/rtemis-r8-shell/src/script.rs  # raised 2026-12-26: the commands :reset and :title
 14	rust/crates/rtemis-r8-shell/src/scripts.rs  # raised 2026-12-25: the command r8 lint and its warnings
@@ -170,7 +170,7 @@
 1	rust/crates/rtemis-r8-shell/src/tables.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 14	rust/crates/rtemis-r8-shell/src/value.rs  # raised 2026-12-26: the function distribution(), and what a message calls its value and a chart
 34	rust/crates/rtemis-r8-shell/src/view.rs  # raised 2026-12-26: the table of a file in a tab
-141	rust/crates/rtemis-r8-shell/src/words.rs  # raised 2026-12-26: the help of the functions of text
+143	rust/crates/rtemis-r8-shell/src/words.rs  # raised 2026-12-26: the help of the functions of text
 2	rust/crates/rtemis-r8-web/src/guard.rs  # raised 2026-12-26: first count of the browser's crate
 12	rust/crates/rtemis-r8-web/src/levels.rs  # raised 2026-12-26: first count of the browser's crate
 5	rust/crates/rtemis-r8-web/src/lib.rs  # raised 2026-12-26: first count of the browser's crate

@@ -84,7 +84,7 @@
 #' `is.finite()`, `coalesce()`, `length()`, `nchar()` or `n_chars()`,
 #' `contains()`, `starts_with()`, `ends_with()`, `matches()`,
 #' `trim()`, `to_lowercase()`, `to_uppercase()`, `replace()`, `replace_matches()`,
-#' `extract_match()`, `extract_part()`, `nrow()`, `ncol()`,
+#' `extract_match()`, `extract_part()`, `parse_double()`, `nrow()`, `ncol()`,
 #' `dim()`, `colnames()`, `rownames()`, `column_types()`, `levels()`,
 #' `abs()`, `sign()`, `sqrt()`, `log()`, `log10()`,
 #' `log2()`, `log1p()`, `exp()`, `floor()`, `ceiling()`, `trunc()`, `round()`,
@@ -117,7 +117,12 @@
 #' with `group = 1` a group of it, by its number or its name; a pattern with a group needs
 #' `group`, and 0 is the whole match. `extract_part(x, separator, position)` gives one of the
 #' parts between the separators, counted from 1. A string without a match, or with fewer parts,
-#' gives `NA`. These four stand in a filter and in [calc()], and a rule of a type refuses them.
+#' gives `NA`. `parse_double(x)` reads the number that each string writes, as a declared column of
+#' [r8read_table()] does: `"5.4"`, `"+5"`, `"007"`, and `"1e3"`, with or without spaces around it. A
+#' string that is not a number, such as `"<0.3"`, `"NA"`, `"1,5"`, or an empty one, is an error of
+#' its row, which counts the rows and shows no string; `if` gives such a string `NA`, as in
+#' `calc(if (crp == "NA") NA else parse_double(crp))`. These five stand in a filter and in
+#' [calc()], and a rule of a type refuses them.
 #' `paste0()`, or `concat()`, joins strings, numbers, and dates, without anything between them.
 #'
 #' Rules follow the strict semantics of R8's rule language, which is the
@@ -919,7 +924,7 @@ each_call <- function(s) {
 #'   `last()`, `pmin()`, `pmax()`, `if`, and `coalesce()`).
 #' * Double: a double operand, a double constant (`1`), `/`, `^`, a root, a
 #'   logarithm, `exp()`, the roundings, `mean()`, `median()`, `quantile()`,
-#'   `sd()`, `var()`, and `as_double()`.
+#'   `sd()`, `var()`, `as_double()`, and `parse_double()`.
 #' * An integer outside R's integers is an error of its row; `as_double(x) * y`
 #'   computes in doubles.
 #'

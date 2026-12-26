@@ -439,6 +439,14 @@ fn a_function_of_strings_keeps_the_mark() {
         (r#"extract_match(hidden, "^l")"#, true),
         (r#"extract_part(hidden, "a", 1)"#, true),
         (r#"concat(shown, hidden)"#, true),
+        (
+            r#"parse_double(replace_matches(hidden, "^.+$", "1"))"#,
+            true,
+        ),
+        (
+            r#"parse_double(if shown == "late" { "1" } else { "2" })"#,
+            false,
+        ),
         (r#"extract_part(shown, "a", 1)"#, false),
         (r#"matches(shown, "^l")"#, false),
         ("n_chars(shown)", false),
