@@ -1188,13 +1188,7 @@ fn grid_column<'a, A: Access<'a>>(
         }
     }
     // The zone that the cells of a date-time are written in.
-    let zone: Option<String> = match ty {
-        FieldType::Posixct { zone, .. } => zone.as_deref().map(str::to_string),
-        FieldType::PosixctOpen { .. } => cells
-            .datetime_zone()
-            .and_then(|z| z.name().map(str::to_string)),
-        _ => None,
-    };
+    let zone = crate::table::distribution::zone_name(ty, cells);
     let text: Vec<Option<String>> = if sensitive {
         shown
             .iter()
