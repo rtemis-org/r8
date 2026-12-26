@@ -12,8 +12,8 @@ use rtemis_r8::problem::R8Syntax;
 use rtemis_r8::table::owned::PageOptions;
 use rtemis_r8_lang::SourceSpan;
 use rtemis_r8_shell::document::{
-    End, OutputDocument, call_help_json, columns_json, completions_json, help_json, log_json,
-    message_json, offset, page_json, values_json,
+    End, OutputDocument, call_help_json, columns_json, completions_json, help_json,
+    is_complete_json, log_json, message_json, offset, page_json, values_json,
 };
 use rtemis_r8_shell::{
     Command, HelpText, Session, Sink, Table, Value, call_fault_text, stopped_text,
@@ -160,6 +160,15 @@ impl Host {
             Ended::Whole(call) => call_help_json(call.as_ref()),
             _ => call_help_json(None),
         }
+    }
+
+    /// `text -> document`: whether `text` is a command, or statements that no further line
+    /// continues. A text with a mistake is complete, since its run states the mistake, and so
+    /// is one at which r8 itself fails.
+    pub fn is_complete(&self, text: &str) -> String {
+        let goes_on = || rtemis_r8_lang::parse(text).is_err_and(|e| e.is_incomplete());
+        let goes_on = Command::of(text).is_none() && matches!(guarded(goes_on), Ended::Whole(true));
+        is_complete_json(!goes_on)
     }
 
     /// `host -> document`: the names of the session, each with its value in a line.

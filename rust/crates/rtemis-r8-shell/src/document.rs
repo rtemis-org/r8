@@ -145,6 +145,11 @@ pub fn completions_json(text: &str, completions: &[Completion]) -> String {
     json!({"kind": "completions", "completions": of}).to_string()
 }
 
+/// `is_complete -> json`: whether a text runs as it stands, or goes on in a further line.
+pub fn is_complete_json(is_complete: bool) -> String {
+    json!({"kind": "is_complete", "is_complete": is_complete}).to_string()
+}
+
 /// `call -> json`: the function in whose parentheses a user writes, and its
 /// arguments, each with its help; without a function where the place is in no call.
 pub fn call_help_json(call: Option<&CallHelp>) -> String {

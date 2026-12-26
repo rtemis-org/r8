@@ -8,7 +8,7 @@ export type Part = { first: number; count: number };
 export type ViewOptions = {
   /**
    * Gives another page of the table of an output, as `Session.page()` does. A table has the
-   * buttons that turn its pages where this is given.
+   * buttons that turn its pages where this is given and the page leaves out a part of it.
    */
   turn?: (output: number, rows: Part, columns: Part) => Promise<TableDocument | TextDocument>;
   /** The rows of a turned page, 50 by default. */
@@ -96,11 +96,12 @@ function table(t: TableDocument, options: ViewOptions): Child[] {
     element("thead", "", element("tr", "", element("td", "r8-row"), ...heads)),
     element("tbody", "", ...body),
   );
+  const isWhole = count === t.rows && t.page.length === t.columns;
   return [
     element("div", "r8-header", ...spans(t.header)),
     element("div", "r8-scroll", drawn),
     ...(t.rules.length > 0 ? [lines(t.rules, false)] : []),
-    ...(options.turn ? [turns(t, count, options.turn, options)] : []),
+    ...(options.turn && !isWhole ? [turns(t, count, options.turn, options)] : []),
   ];
 }
 

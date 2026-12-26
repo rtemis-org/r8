@@ -160,6 +160,18 @@ mod exports {
         with(|h, send| send(h.call_help(&text, line, character)));
     }
 
+    /// Sends whether the text runs as it stands, or goes on in a further line.
+    ///
+    /// # Safety
+    ///
+    /// `text` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_is_complete(text: *const u8, length: usize) {
+        // SAFETY: the caller states it.
+        let text = unsafe { read(text, length) };
+        with(|h, send| send(h.is_complete(&text)));
+    }
+
     /// Sends the names of the session, each with its value in a line.
     #[unsafe(no_mangle)]
     pub extern "C" fn r8_values() {

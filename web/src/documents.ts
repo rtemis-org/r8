@@ -89,6 +89,12 @@ export type CallHelpDocument = {
   active?: number | null;
 };
 
+/** Whether a text is whole, or goes on in a further line. */
+export type IsCompleteDocument = {
+  kind: "is_complete";
+  is_complete: boolean;
+};
+
 export type ValuesDocument = {
   kind: "values";
   values: { name: string; line: string; columns: number | null }[];
@@ -113,6 +119,7 @@ export type OutputDocument =
   | EndedDocument
   | CompletionsDocument
   | CallHelpDocument
+  | IsCompleteDocument
   | ValuesDocument
   | ColumnsDocument
   | LogDocument;
