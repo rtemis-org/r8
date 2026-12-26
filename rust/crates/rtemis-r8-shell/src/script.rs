@@ -478,6 +478,7 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use super::{file_and_rest, seen_from};
+    use crate::tests::path_text;
     use crate::{Session, Transcript};
 
     fn run(session: &mut Session, text: &str) {
@@ -496,7 +497,7 @@ mod tests {
         }
 
         fn file(&self, name: &str) -> String {
-            crate::tests::path_text(self.0.join(name))
+            path_text(self.0.join(name))
         }
     }
 
@@ -676,7 +677,7 @@ mod tests {
         assert_eq!(session.get("cutoff").map(|v| v.text()), Some("10".into()));
         assert_eq!(session.log().entries().len(), 5);
         let refused = session.run_file(&place.file("claen.r8"), &mut out);
-        let refused = refused.expect_err("a refusal");
+        let refused = path_text(refused.expect_err("a refusal"));
         assert!(
             refused.ends_with(&format!("write `:run {file}`")),
             "{refused}"

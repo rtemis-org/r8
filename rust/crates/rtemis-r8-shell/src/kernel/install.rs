@@ -156,7 +156,7 @@ mod tests {
         assert_eq!(file["interrupt_mode"], "message");
         file["env"] = json!({"NO_COLOR": "1"});
         file["display_name"] = json!("r8 of the clinic");
-        let place = folder.0.join("kernels/r8/kernel.json");
+        let place = folder.0.join("kernels").join("r8").join("kernel.json");
         std::fs::write(&place, file.to_string()).expect("a file");
         install_in(&folder.0, Path::new("/new/r8")).expect("a message");
         let file = read();
