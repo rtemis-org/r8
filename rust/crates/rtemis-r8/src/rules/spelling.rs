@@ -5,7 +5,7 @@
 //! ([`crate::rules::text`]) and R's reader of rules (the binding's
 //! `fieldtype.rs`) read, so that an operator has one R spelling in every print,
 //! message, and reading. `&` and `|`, R's elementwise spellings of `and` and
-//! `or`, and `n_chars`, a second name of `nchar`, are read and not written. The
+//! `or`, and `n_chars` and `concat`, second names of `nchar` and `paste0`, are read and not written. The
 //! aggregates that take `na_rm` are [`is_na_rm_allowed`]'s. r8's spellings
 //! are `rtemis_r8_parser::r8_spelling`'s, which r8's parser reads.
 
@@ -70,6 +70,11 @@ pub const SPELLINGS: &[Spelling] = &[
     s(Operator::ToLowercase, "to_lowercase", Function),
     s(Operator::ToUppercase, "to_uppercase", Function),
     s(Operator::Cat, "paste0", Function),
+    s(Operator::Cat, "concat", Alias),
+    s(Operator::Replace, "replace", Function),
+    s(Operator::ReplaceMatches, "replace_matches", Function),
+    s(Operator::ExtractMatch, "extract_match", Function),
+    s(Operator::ExtractPart, "extract_part", Function),
     s(Operator::Nrow, "nrow", Function),
     s(Operator::Ncol, "ncol", Function),
     s(Operator::Dim, "dim", Function),
@@ -235,6 +240,7 @@ mod tests {
                 Operator::IsNull => Some("is_nothing"),
                 Operator::NaCount => Some("n_missing"),
                 Operator::Nchar => Some("n_chars"),
+                Operator::Cat => Some("concat"),
                 _ => None,
             };
             let want = variadic.or(own).or(named.then(|| op.as_str()));

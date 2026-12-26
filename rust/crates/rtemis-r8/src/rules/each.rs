@@ -1600,7 +1600,7 @@ mod tests {
         assert_eq!(
             differ,
             [
-                ("paste0", "cat"),
+                ("paste0", "concat"),
                 ("is_null", "is_nothing"),
                 ("nchar", "n_chars"),
                 ("is_na", "is_missing"),

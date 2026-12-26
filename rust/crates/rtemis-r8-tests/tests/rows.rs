@@ -5,7 +5,9 @@ mod common;
 
 use rtemis_r8::access::Json;
 use rtemis_r8::ir::{FieldDef, Logic, RuleDef};
-use rtemis_r8::rules::{Chosen, CompiledRule, DocumentSet, Outcome, RowRule};
+use rtemis_r8::rules::{
+    Chosen, CompiledRule, Computed, DocumentSet, Outcome, RowRule, Scalar, evaluate_computed_access,
+};
 use serde_json::{Value, json};
 
 const ROWS: usize = 1500;
@@ -111,13 +113,14 @@ fn text(r: &mut Random, depth: usize) -> Value {
         };
     }
     let d = depth - 1;
-    match r.next(6) {
+    match r.next(7) {
         0 => json!({"cat": [text(r, d), json!({"val": ["i"]})]}),
         1 => json!({"cat": [text(r, d), number(r, d), text(r, d)]}),
         2 => json!({"if": [logical(r, d), text(r, d), text(r, d)]}),
         3 => json!({*r.of(&["trim", "to_lowercase"]): [text(r, d)]}),
         // Joined to a text, since a comparison refuses a constant in lowercase
         // beside a text in uppercase.
+        5 => json!({"cat": [text(r, d), {"val": ["d"]}]}),
         4 => json!({"cat": [{"to_uppercase": [text(r, d)]}, " "]}),
         _ => text(r, 0),
     }
@@ -294,6 +297,83 @@ fn a_rule_over_rows_is_the_rule_over_each_row() {
         chosen > 5_000 && failing > 1_000 && errors > 5,
         "{chosen} {failing} {errors}"
     );
+}
+
+/// The functions that replace and extract, over a text, a factor, and each other's
+/// strings: a filter by column gives the rows where the computed field of the row,
+/// read as a value, is true.
+#[test]
+fn the_strings_of_a_block_are_those_of_each_row() {
+    fn of(r: &mut Random, depth: usize) -> Value {
+        if depth == 0 {
+            return json!({"val": [*r.of(&["s", "t", "f"])]});
+        }
+        let x = of(r, depth - 1);
+        match r.next(7) {
+            0 => json!({"replace": [x, *r.of(&["a", "b", "é"]), *r.of(&["", "ab", "$1"])]}),
+            1 => json!({"replace": [x, "a", {"val": [*r.of(&["s", "t", "f"])]}]}),
+            2 => json!({"replace_matches": [x, "(a)|b", *r.of(&["", "<$1>", "$0$$"])]}),
+            3 => json!({"extract_match": [x, "(a)?b", r.next(2)]}),
+            4 => json!({"extract_match": [x, "b|é"]}),
+            5 => json!({"extract_part": [x, "b", 1 + r.next(2)]}),
+            _ => json!({"cat": [x, {"val": [*r.of(&["i", "d", "t"])]}]}),
+        }
+    }
+    let field = |name: &str, ty: Value| -> FieldDef {
+        let option = json!({"kind": "option", "inner": ty});
+        common::from_value(
+            json!({"name": name, "type": option}),
+            &rtemis_r8::rules::NoLookup,
+        )
+        .unwrap()
+    };
+    let mut r = Random(0x9e37_79b9_7f4a_7c15);
+    let mut fields = fields();
+    fields.push(field(
+        "f",
+        json!({"kind": "factor", "levels": ["ab", "b", "aé"]}),
+    ));
+    let target = field("made", json!({"kind": "logical"}));
+    let docs = DocumentSet::from(Vec::new());
+    let mut table = table(&mut r);
+    let labels = [json!(null), json!("ab"), json!("b"), json!("aé")];
+    table["f"] = (0..ROWS).map(|_| r.of(&labels).clone()).collect();
+    let row = |i: usize| -> Value {
+        let cells = fields.iter().map(|f| f.name.as_str());
+        Value::Object(
+            cells
+                .map(|k| (k.to_string(), table[k][i].clone()))
+                .collect(),
+        )
+    };
+    let rows: Vec<Value> = (0..ROWS).map(row).collect();
+    // The row holds the label of the factor as a text.
+    let mut texts = fields.clone();
+    texts.pop();
+    texts.push(field("f", json!({"kind": "character"})));
+    let (mut chosen, mut missing) = (0, 0);
+    for _ in 0..150 {
+        let depth = 1 + r.next(3);
+        let made = of(&mut r, depth);
+        let conditions = [json!({"contains": [made, "b"]}), json!({"is_na": [made]})];
+        for (k, condition) in conditions.iter().enumerate() {
+            let logic = Logic::from_value(condition).unwrap();
+            let filter = RowRule::filter(&logic, &fields.as_slice(), &docs).unwrap();
+            let got = filter
+                .choose(Json::new(&table), ROWS, true)
+                .unwrap()
+                .unwrap();
+            let is_true = |row: &Value| {
+                let value = Json::new(row);
+                let made = evaluate_computed_access(&logic, &texts, &docs, &target, value);
+                matches!(made.unwrap(), Some(Computed::Scalar(Scalar::Bool(true))))
+            };
+            let want = (0..ROWS as u32).filter(|&i| is_true(&rows[i as usize]));
+            assert_eq!(got.rows, want.collect::<Vec<_>>(), "{condition}");
+            *[&mut chosen, &mut missing][k] += got.rows.len();
+        }
+    }
+    assert!(chosen > 10_000 && missing > 10_000, "{chosen} {missing}");
 }
 
 #[test]

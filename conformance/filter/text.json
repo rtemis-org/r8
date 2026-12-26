@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "Conditions that search the strings of a column or count their characters.",
+  "description": "Conditions that search, change, or extract the strings of a column, or count their characters.",
   "ir": {
     "$ir": 1,
     "namespace": "text_filter",
@@ -2103,6 +2103,1206 @@
           {
             "code": "rule_type",
             "path": "/===/0/trim/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "replace",
+      "description": "Every occurrence of a text as it is written.",
+      "op": "filter",
+      "type": "text_filter::Notes",
+      "input": {
+        "$length": 6,
+        "note": [
+          "Aspirin 1.5 mg",
+          null,
+          "",
+          "Straße",
+          "café",
+          "5 mg"
+        ],
+        "part": [
+          "1.5",
+          "a",
+          "",
+          "ss",
+          null,
+          "5"
+        ],
+        "arm": [
+          "alpha",
+          "beta",
+          null,
+          "beta",
+          "alpha",
+          "alpha"
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "===": [
+            {
+              "replace": [
+                {
+                  "val": [
+                    "note"
+                  ]
+                },
+                " mg",
+                ""
+              ]
+            },
+            "5"
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          5
+        ]
+      }
+    },
+    {
+      "id": "replace-by-the-text-of-a-column",
+      "description": "A row whose replacement is missing has no answer, also where nothing is replaced.",
+      "op": "filter",
+      "type": "text_filter::Notes",
+      "input": {
+        "$length": 6,
+        "note": [
+          "Aspirin 1.5 mg",
+          null,
+          "",
+          "Straße",
+          "café",
+          "5 mg"
+        ],
+        "part": [
+          "1.5",
+          "a",
+          "",
+          "ss",
+          null,
+          "5"
+        ],
+        "arm": [
+          "alpha",
+          "beta",
+          null,
+          "beta",
+          "alpha",
+          "alpha"
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "!==": [
+            {
+              "replace": [
+                {
+                  "val": [
+                    "note"
+                  ]
+                },
+                "5",
+                {
+                  "val": [
+                    "part"
+                  ]
+                }
+              ]
+            },
+            "x"
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0,
+          2,
+          3,
+          5
+        ]
+      }
+    },
+    {
+      "id": "replace-in-a-label",
+      "description": "Both occurrences in a level of a factor.",
+      "op": "filter",
+      "type": "text_filter::Notes",
+      "input": {
+        "$length": 6,
+        "note": [
+          "Aspirin 1.5 mg",
+          null,
+          "",
+          "Straße",
+          "café",
+          "5 mg"
+        ],
+        "part": [
+          "1.5",
+          "a",
+          "",
+          "ss",
+          null,
+          "5"
+        ],
+        "arm": [
+          "alpha",
+          "beta",
+          null,
+          "beta",
+          "alpha",
+          "alpha"
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "===": [
+            {
+              "replace": [
+                {
+                  "val": [
+                    "arm"
+                  ]
+                },
+                "a",
+                "A"
+              ]
+            },
+            "AlphA"
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0,
+          4,
+          5
+        ]
+      }
+    },
+    {
+      "id": "replace-matches",
+      "description": "A replacement takes groups by number, with braces before a digit, and `$$` is a dollar sign.",
+      "op": "filter",
+      "type": "text_filter::Notes",
+      "input": {
+        "$length": 6,
+        "note": [
+          "Aspirin 1.5 mg",
+          null,
+          "",
+          "Straße",
+          "café",
+          "5 mg"
+        ],
+        "part": [
+          "1.5",
+          "a",
+          "",
+          "ss",
+          null,
+          "5"
+        ],
+        "arm": [
+          "alpha",
+          "beta",
+          null,
+          "beta",
+          "alpha",
+          "alpha"
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "in": [
+            {
+              "replace_matches": [
+                {
+                  "val": [
+                    "note"
+                  ]
+                },
+                "([0-9.]+) (mg)",
+                "$2:${1}0$$"
+              ]
+            },
+            [
+              "Aspirin mg:1.50$",
+              "mg:50$"
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0,
+          5
+        ]
+      }
+    },
+    {
+      "id": "extract-match",
+      "description": "The first match, compared with the text of the row.",
+      "op": "filter",
+      "type": "text_filter::Notes",
+      "input": {
+        "$length": 6,
+        "note": [
+          "Aspirin 1.5 mg",
+          null,
+          "",
+          "Straße",
+          "café",
+          "5 mg"
+        ],
+        "part": [
+          "1.5",
+          "a",
+          "",
+          "ss",
+          null,
+          "5"
+        ],
+        "arm": [
+          "alpha",
+          "beta",
+          null,
+          "beta",
+          "alpha",
+          "alpha"
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "===": [
+            {
+              "extract_match": [
+                {
+                  "val": [
+                    "note"
+                  ]
+                },
+                "[0-9.]+"
+              ]
+            },
+            {
+              "val": [
+                "part"
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0,
+          5
+        ]
+      }
+    },
+    {
+      "id": "extract-match-of-none",
+      "description": "A text without a match, the empty one included, gives a missing answer.",
+      "op": "filter",
+      "type": "text_filter::Notes",
+      "input": {
+        "$length": 6,
+        "note": [
+          "Aspirin 1.5 mg",
+          null,
+          "",
+          "Straße",
+          "café",
+          "5 mg"
+        ],
+        "part": [
+          "1.5",
+          "a",
+          "",
+          "ss",
+          null,
+          "5"
+        ],
+        "arm": [
+          "alpha",
+          "beta",
+          null,
+          "beta",
+          "alpha",
+          "alpha"
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "is_na": [
+            {
+              "extract_match": [
+                {
+                  "val": [
+                    "note"
+                  ]
+                },
+                "[0-9]+"
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          1,
+          2,
+          3,
+          4
+        ]
+      }
+    },
+    {
+      "id": "extract-match-of-a-group-left-out",
+      "description": "A group that took no part in the match is missing.",
+      "op": "filter",
+      "type": "text_filter::Notes",
+      "input": {
+        "$length": 6,
+        "note": [
+          "Aspirin 1.5 mg",
+          null,
+          "",
+          "Straße",
+          "café",
+          "5 mg"
+        ],
+        "part": [
+          "1.5",
+          "a",
+          "",
+          "ss",
+          null,
+          "5"
+        ],
+        "arm": [
+          "alpha",
+          "beta",
+          null,
+          "beta",
+          "alpha",
+          "alpha"
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "is_na": [
+            {
+              "extract_match": [
+                {
+                  "val": [
+                    "note"
+                  ]
+                },
+                "(A)?[a-z]+",
+                1
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ]
+      }
+    },
+    {
+      "id": "extract-match-of-a-named-group",
+      "description": "A group by its name.",
+      "op": "filter",
+      "type": "text_filter::Notes",
+      "input": {
+        "$length": 6,
+        "note": [
+          "Aspirin 1.5 mg",
+          null,
+          "",
+          "Straße",
+          "café",
+          "5 mg"
+        ],
+        "part": [
+          "1.5",
+          "a",
+          "",
+          "ss",
+          null,
+          "5"
+        ],
+        "arm": [
+          "alpha",
+          "beta",
+          null,
+          "beta",
+          "alpha",
+          "alpha"
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "===": [
+            {
+              "extract_match": [
+                {
+                  "val": [
+                    "note"
+                  ]
+                },
+                "(?<dose>[0-9.]+) mg",
+                "dose"
+              ]
+            },
+            "1.5"
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0
+        ]
+      }
+    },
+    {
+      "id": "extract-part",
+      "description": "Positions count from 1.",
+      "op": "filter",
+      "type": "text_filter::Notes",
+      "input": {
+        "$length": 6,
+        "note": [
+          "Aspirin 1.5 mg",
+          null,
+          "",
+          "Straße",
+          "café",
+          "5 mg"
+        ],
+        "part": [
+          "1.5",
+          "a",
+          "",
+          "ss",
+          null,
+          "5"
+        ],
+        "arm": [
+          "alpha",
+          "beta",
+          null,
+          "beta",
+          "alpha",
+          "alpha"
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "in": [
+            {
+              "extract_part": [
+                {
+                  "val": [
+                    "note"
+                  ]
+                },
+                " ",
+                2
+              ]
+            },
+            [
+              "1.5",
+              "mg"
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0,
+          5
+        ]
+      }
+    },
+    {
+      "id": "extract-part-of-a-label",
+      "description": "A level with one part has no second.",
+      "op": "filter",
+      "type": "text_filter::Notes",
+      "input": {
+        "$length": 6,
+        "note": [
+          "Aspirin 1.5 mg",
+          null,
+          "",
+          "Straße",
+          "café",
+          "5 mg"
+        ],
+        "part": [
+          "1.5",
+          "a",
+          "",
+          "ss",
+          null,
+          "5"
+        ],
+        "arm": [
+          "alpha",
+          "beta",
+          null,
+          "beta",
+          "alpha",
+          "alpha"
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "is_na": [
+            {
+              "extract_part": [
+                {
+                  "val": [
+                    "arm"
+                  ]
+                },
+                "l",
+                2
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          1,
+          2,
+          3
+        ]
+      }
+    },
+    {
+      "id": "replace-an-empty-text",
+      "description": "An empty text is between every two characters.",
+      "op": "filter",
+      "type": "text_filter::Notes",
+      "input": {
+        "$length": 6,
+        "note": [
+          "Aspirin 1.5 mg",
+          null,
+          "",
+          "Straße",
+          "café",
+          "5 mg"
+        ],
+        "part": [
+          "1.5",
+          "a",
+          "",
+          "ss",
+          null,
+          "5"
+        ],
+        "arm": [
+          "alpha",
+          "beta",
+          null,
+          "beta",
+          "alpha",
+          "alpha"
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "===": [
+            {
+              "replace": [
+                {
+                  "val": [
+                    "note"
+                  ]
+                },
+                "",
+                "-"
+              ]
+            },
+            "a"
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/===/0/replace/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "replace-matches-without-the-group",
+      "description": "A reference to a group that the pattern lacks.",
+      "op": "filter",
+      "type": "text_filter::Notes",
+      "input": {
+        "$length": 6,
+        "note": [
+          "Aspirin 1.5 mg",
+          null,
+          "",
+          "Straße",
+          "café",
+          "5 mg"
+        ],
+        "part": [
+          "1.5",
+          "a",
+          "",
+          "ss",
+          null,
+          "5"
+        ],
+        "arm": [
+          "alpha",
+          "beta",
+          null,
+          "beta",
+          "alpha",
+          "alpha"
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "===": [
+            {
+              "replace_matches": [
+                {
+                  "val": [
+                    "note"
+                  ]
+                },
+                "[0-9]",
+                "$1"
+              ]
+            },
+            "a"
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_pattern",
+            "path": "/===/0/replace_matches/2"
+          }
+        ]
+      }
+    },
+    {
+      "id": "replace-matches-by-a-name-without-braces",
+      "description": "`$1a` could be the group `1` or the group `1a`.",
+      "op": "filter",
+      "type": "text_filter::Notes",
+      "input": {
+        "$length": 6,
+        "note": [
+          "Aspirin 1.5 mg",
+          null,
+          "",
+          "Straße",
+          "café",
+          "5 mg"
+        ],
+        "part": [
+          "1.5",
+          "a",
+          "",
+          "ss",
+          null,
+          "5"
+        ],
+        "arm": [
+          "alpha",
+          "beta",
+          null,
+          "beta",
+          "alpha",
+          "alpha"
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "===": [
+            {
+              "replace_matches": [
+                {
+                  "val": [
+                    "note"
+                  ]
+                },
+                "([0-9])",
+                "$1a"
+              ]
+            },
+            "a"
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_pattern",
+            "path": "/===/0/replace_matches/2"
+          }
+        ]
+      }
+    },
+    {
+      "id": "replace-matches-of-an-empty-text",
+      "description": "A pattern that matches no character.",
+      "op": "filter",
+      "type": "text_filter::Notes",
+      "input": {
+        "$length": 6,
+        "note": [
+          "Aspirin 1.5 mg",
+          null,
+          "",
+          "Straße",
+          "café",
+          "5 mg"
+        ],
+        "part": [
+          "1.5",
+          "a",
+          "",
+          "ss",
+          null,
+          "5"
+        ],
+        "arm": [
+          "alpha",
+          "beta",
+          null,
+          "beta",
+          "alpha",
+          "alpha"
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "===": [
+            {
+              "replace_matches": [
+                {
+                  "val": [
+                    "note"
+                  ]
+                },
+                "[0-9]*",
+                "-"
+              ]
+            },
+            "a"
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_pattern",
+            "path": "/===/0/replace_matches/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "extract-match-without-its-group",
+      "description": "A pattern with a group needs the group to take.",
+      "op": "filter",
+      "type": "text_filter::Notes",
+      "input": {
+        "$length": 6,
+        "note": [
+          "Aspirin 1.5 mg",
+          null,
+          "",
+          "Straße",
+          "café",
+          "5 mg"
+        ],
+        "part": [
+          "1.5",
+          "a",
+          "",
+          "ss",
+          null,
+          "5"
+        ],
+        "arm": [
+          "alpha",
+          "beta",
+          null,
+          "beta",
+          "alpha",
+          "alpha"
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "===": [
+            {
+              "extract_match": [
+                {
+                  "val": [
+                    "note"
+                  ]
+                },
+                "([0-9]+) mg"
+              ]
+            },
+            "5"
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_pattern",
+            "path": "/===/0/extract_match"
+          }
+        ]
+      }
+    },
+    {
+      "id": "extract-match-of-an-unknown-group",
+      "description": "The pattern has one group.",
+      "op": "filter",
+      "type": "text_filter::Notes",
+      "input": {
+        "$length": 6,
+        "note": [
+          "Aspirin 1.5 mg",
+          null,
+          "",
+          "Straße",
+          "café",
+          "5 mg"
+        ],
+        "part": [
+          "1.5",
+          "a",
+          "",
+          "ss",
+          null,
+          "5"
+        ],
+        "arm": [
+          "alpha",
+          "beta",
+          null,
+          "beta",
+          "alpha",
+          "alpha"
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "===": [
+            {
+              "extract_match": [
+                {
+                  "val": [
+                    "note"
+                  ]
+                },
+                "([0-9]+) mg",
+                2
+              ]
+            },
+            "5"
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/===/0/extract_match/2"
+          }
+        ]
+      }
+    },
+    {
+      "id": "extract-part-at-position-0",
+      "description": "The first part is at position 1.",
+      "op": "filter",
+      "type": "text_filter::Notes",
+      "input": {
+        "$length": 6,
+        "note": [
+          "Aspirin 1.5 mg",
+          null,
+          "",
+          "Straße",
+          "café",
+          "5 mg"
+        ],
+        "part": [
+          "1.5",
+          "a",
+          "",
+          "ss",
+          null,
+          "5"
+        ],
+        "arm": [
+          "alpha",
+          "beta",
+          null,
+          "beta",
+          "alpha",
+          "alpha"
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "===": [
+            {
+              "extract_part": [
+                {
+                  "val": [
+                    "note"
+                  ]
+                },
+                " ",
+                0
+              ]
+            },
+            "5"
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/===/0/extract_part/2"
+          }
+        ]
+      }
+    },
+    {
+      "id": "concat-a-logical",
+      "description": "A logical has no text.",
+      "op": "filter",
+      "type": "text_filter::Notes",
+      "input": {
+        "$length": 6,
+        "note": [
+          "Aspirin 1.5 mg",
+          null,
+          "",
+          "Straße",
+          "café",
+          "5 mg"
+        ],
+        "part": [
+          "1.5",
+          "a",
+          "",
+          "ss",
+          null,
+          "5"
+        ],
+        "arm": [
+          "alpha",
+          "beta",
+          null,
+          "beta",
+          "alpha",
+          "alpha"
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "===": [
+            {
+              "cat": [
+                {
+                  "val": [
+                    "note"
+                  ]
+                },
+                true
+              ]
+            },
+            "a"
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/===/0/cat/1"
           }
         ]
       }

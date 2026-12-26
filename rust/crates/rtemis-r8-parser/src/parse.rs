@@ -17,8 +17,8 @@ use crate::expr::{ParsedExpr, ParsedExprKind};
 use crate::lex::{Mode, Parse, SourceSpan, Token, lex};
 use crate::name::{check_name, is_column_name, is_foreign_missing, is_identifier};
 use crate::spelling::{
-    R8_COMPARISON, R8_INFIX, R8_PREFIX, foreign_function, is_na_rm_allowed, is_variadic,
-    r8_function, renamed_function,
+    ArgumentOrder, R8_COMPARISON, R8_INFIX, R8_PREFIX, foreign_function, foreign_replacement,
+    is_na_rm_allowed, is_variadic, named_argument, r8_function, renamed_function,
 };
 use crate::{INTEGER_MIN, MAX_EXPRESSION_DEPTH, Operator};
 
@@ -474,8 +474,8 @@ impl Tokens {
             let name = name.into();
             return Err(refuse(K::FunctionRenamed { name, op, args }, whole));
         }
-        if let Some((op, reversed)) = foreign_function(&name) {
-            let (op, args) = translated(op, reversed, args);
+        if let Some((op, order)) = foreign_function(&name) {
+            let (op, args) = translated(&name, op, order, args);
             let name = name.into();
             return Err(refuse(K::FunctionRenamed { name, op, args }, whole));
         }
@@ -485,6 +485,9 @@ impl Tokens {
         };
         let mut positional = Vec::new();
         let mut na_rm: Option<SourceSpan> = None;
+        if let Some(name) = named_argument(op) {
+            return self.function_with_name(op, name, args, whole);
+        }
         let mut args = args.into_iter();
         while let Some(a) = args.next() {
             let word = a.name.as_deref().and_then(na_rm_word);
@@ -530,7 +533,7 @@ impl Tokens {
                 },
                 Some(n) => {
                     let name = n.into();
-                    return Err(refuse(K::ArgumentNameNotAllowed { name }, a.at));
+                    return Err(refuse(K::ArgumentNameNotAllowed { name, only: None }, a.at));
                 }
             }
         }
@@ -549,6 +552,47 @@ impl Tokens {
         } else {
             self.node(op, positional, whole, whole)
         }
+    }
+
+    /// A call of `op`, whose argument `name` is written by its name, after the others.
+    fn function_with_name(
+        &mut self,
+        op: Operator,
+        name: &'static str,
+        args: Vec<Arg>,
+        whole: SourceSpan,
+    ) -> Parse<Built> {
+        let mut out: Vec<Built> = Vec::with_capacity(args.len());
+        let mut named: Option<Built> = None;
+        let mut wrong = false;
+        for a in args {
+            match a.name.as_deref() {
+                None => {
+                    wrong |= named.is_some();
+                    out.push(a.value);
+                }
+                Some(n) if n == name => match named {
+                    Some(_) => wrong = true,
+                    None => named = Some(a.value),
+                },
+                Some(n) => {
+                    if let Some(name) = na_rm_word(n) {
+                        return Err(refuse(K::NaRmNotAllowed { op, name }, a.at));
+                    }
+                    let only = Some(name);
+                    let name = n.into();
+                    return Err(refuse(K::ArgumentNameNotAllowed { name, only }, a.at));
+                }
+            }
+        }
+        // The string and the pattern have no name, and a third argument needs its own.
+        wrong |= named.is_none() && out.len() == 3;
+        out.extend(named);
+        if wrong {
+            let args = out.into_iter().map(|a| a.0).collect();
+            return Err(refuse(K::ArgumentNameRequired { op, name, args }, whole));
+        }
+        self.node(op, out, whole, whole)
     }
 
     /// `each(...)`: its names, then each named key in the IR's order with its
@@ -711,13 +755,18 @@ pub fn is_expression_function(name: &str) -> bool {
         || foreign_function(name).is_some()
 }
 
-/// `(r8's function, whether the other one takes its two arguments in the
-/// opposite order, the arguments of a call of the other one) -> r8's function
-/// and its arguments`: `matches` of `("a", x)` in the opposite order gives
-/// `matches` and `(x, "a")`, and `contains` where the call states
-/// `fixed = TRUE`. No arguments where another one has a name, which r8's
-/// function may lack.
-fn translated(op: Operator, reversed: bool, args: Vec<Arg>) -> (Operator, Vec<ParsedExpr>) {
+/// `(the name of a function of another language, r8's function, the order of the
+/// arguments, the arguments of a call of the other one) -> r8's function and its
+/// arguments`: `grepl` of `("a", x)` gives `matches` and `(x, "a")`, and `contains`
+/// where the call states `fixed = TRUE`. No arguments where another one has a name,
+/// which r8's function may lack, and where a replacement has no translation
+/// ([`foreign_replacement()`]).
+fn translated(
+    name: &str,
+    op: Operator,
+    order: ArgumentOrder,
+    args: Vec<Arg>,
+) -> (Operator, Vec<ParsedExpr>) {
     let is_true = |x: &ParsedExpr| match x.kind() {
         ParsedExprKind::Bool(x) => *x,
         ParsedExprKind::Path(names) => matches!(&names[..], [(n, _)] if &**n == "TRUE"),
@@ -731,11 +780,34 @@ fn translated(op: Operator, reversed: bool, args: Vec<Arg>) -> (Operator, Vec<Pa
             Some("fixed") if op == Operator::Matches && is_true(&a.value.0) => {
                 op = Operator::Contains;
             }
+            Some("fixed") if op == Operator::ReplaceMatches && is_true(&a.value.0) => {
+                op = Operator::Replace;
+            }
+            Some("group") if op == Operator::ExtractMatch && out.len() == 2 => {
+                out.push(a.value.0);
+            }
             Some(_) => return (op, Vec::new()),
         }
     }
-    if reversed && out.len() == 2 {
-        out.swap(0, 1);
+    match order {
+        ArgumentOrder::Same => {}
+        ArgumentOrder::StringLast if out.is_empty() => {}
+        ArgumentOrder::StringLast => out.rotate_right(1),
+        ArgumentOrder::Other => out.clear(),
+    }
+    if op == Operator::ReplaceMatches && out.len() == 3 {
+        let to = out.remove(2);
+        let written = match to.kind() {
+            ParsedExprKind::String(text) => foreign_replacement(name, text),
+            _ => None,
+        };
+        match written {
+            Some(text) => {
+                let span = to.span();
+                out.push(ParsedExpr::new(ParsedExprKind::String(text.into()), span));
+            }
+            None => out.clear(),
+        }
     }
     (op, out)
 }

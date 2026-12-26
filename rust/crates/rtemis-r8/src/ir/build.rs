@@ -599,7 +599,13 @@ impl Message for BuildError {
                 // it refuses; any other function takes no `na.rm`.
                 let na_rm_allowed = crate::rules::spelling::r_operator(function)
                     .is_some_and(crate::rules::spelling::is_na_rm_allowed);
-                if function == "quantile" {
+                let is_group = crate::rules::spelling::r_operator(function)
+                    .is_some_and(|op| is_named_argument(op, argument));
+                if is_group {
+                    format!(
+                        "`{argument}` of `{function}()` must be given by its name, once, as in `{function}(x, \"([0-9]+) mg\", {argument} = 1)`."
+                    )
+                } else if function == "quantile" {
                     format!(
                         "`{argument}` must be left out of `quantile()`, which takes `probs` and `na.rm` in a rule: one probability, by the linear interpolation of R's type 7."
                     )
@@ -1423,24 +1429,43 @@ pub fn na_rm_argument(
     })
 }
 
+/// Whether [`foreign_call()`] translates calls of the function `name` of another
+/// language: `gsub`, and not `sub`, which replaces the first match alone.
+pub fn has_counterpart(name: &str) -> bool {
+    use rtemis_r8_parser::ArgumentOrder;
+    rtemis_r8_parser::foreign_function(name).is_some_and(|(_, order)| order != ArgumentOrder::Other)
+}
+
 /// `(a function of R, its arguments with their names) -> the call of the dialect
 /// that does its task` ([`rtemis_r8_parser::foreign_function()`]): `grepl("a", x)`
 /// gives `matches(x, "a")`, and with `fixed = TRUE`, `contains(x, "a")`. `None`
 /// for another function, another count of arguments, and another argument that has
 /// a name.
-pub fn foreign_call(name: &str, args: Vec<(&str, Logic)>) -> Option<Logic> {
+pub fn foreign_call(of: &str, args: Vec<(&str, Logic)>) -> Option<Logic> {
+    use rtemis_r8_parser::ArgumentOrder;
+
     use super::Operator as O;
-    let (mut op, reversed) = rtemis_r8_parser::foreign_function(name)?;
+    let (mut op, order) = rtemis_r8_parser::foreign_function(of)?;
     let mut operands = Vec::with_capacity(args.len());
     for (name, x) in args {
         match (name, x) {
             ("", x) => operands.push(x),
             ("fixed", Logic::Bool(true)) if op == O::Matches => op = O::Contains,
+            ("fixed", Logic::Bool(true)) if op == O::ReplaceMatches => op = O::Replace,
+            ("group", x) if op == O::ExtractMatch && operands.len() == 2 => operands.push(x),
             _ => return None,
         }
     }
-    if reversed && operands.len() == 2 {
-        operands.swap(0, 1);
+    match order {
+        ArgumentOrder::Same => {}
+        ArgumentOrder::StringLast if !operands.is_empty() => operands.rotate_right(1),
+        ArgumentOrder::StringLast | ArgumentOrder::Other => return None,
+    }
+    if let (O::ReplaceMatches, Some(to)) = (op, operands.get_mut(2)) {
+        let Logic::String(text) = &*to else {
+            return None;
+        };
+        *to = Logic::String(rtemis_r8_parser::foreign_replacement(of, text)?.into());
     }
     let counts = crate::rules::operand_counts(op)?;
     counts.contains(&operands.len()).then(|| call(op, operands))
@@ -1462,12 +1487,39 @@ pub fn unknown_function(
             mistake: NaRmMistake::AsFunction,
         }
     } else {
+        // A function of another language is nearest to the one that does its task.
+        let counterpart = rtemis_r8_parser::foreign_function(&name).and_then(|(op, _)| {
+            use crate::rules::spelling::{Form, r_spelling};
+            r_spelling(op, Form::Function).map(str::to_string)
+        });
+        let nearest = counterpart.or(nearest);
         BuildError::UnknownFunction {
             name,
             nearest,
             written,
         }
     }
+}
+
+/// Whether every call of `op` writes its argument `name` by that name, after the
+/// others: `group` of `extract_match()`.
+pub fn is_named_argument(op: super::Operator, name: &str) -> bool {
+    rtemis_r8_parser::named_argument(op) == Some(name)
+}
+
+/// The refusal of an argument of the call `function` of `op`, given without the name
+/// that every call writes ([`is_named_argument()`]), or twice; `None` for another
+/// operator, and for a call whose first `unnamed` arguments need none.
+pub fn argument_without_name(
+    function: &str,
+    op: super::Operator,
+    unnamed: usize,
+) -> Option<BuildError> {
+    let argument = rtemis_r8_parser::named_argument(op).filter(|_| unnamed > 2)?;
+    Some(BuildError::RuleArgument {
+        rule_function: function.to_string(),
+        argument: argument.to_string(),
+    })
 }
 
 /// The call of the function `op` of the dialect on `operands`, as R's reader

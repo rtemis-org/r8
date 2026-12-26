@@ -578,6 +578,12 @@ impl Writer<'_> {
                         Some(n) => format!("-({n})"),
                         None => format!("-{}", self.operand(&args[0], *op, Form::Prefix, false)),
                     },
+                    // `group` has its name in every notation.
+                    (Operator::ExtractMatch, 3) => {
+                        let parts: Vec<String> = args.iter().map(|x| self.write(x)).collect();
+                        let name = self.s.spelling(*op, Form::Function).unwrap_or_default();
+                        format!("{name}({}, {}, group = {})", parts[0], parts[1], parts[2])
+                    }
                     // A typed function: its qualified name, then its arguments by
                     // name.
                     (Operator::Call, n) if n % 2 == 1 => {
@@ -1082,7 +1088,15 @@ mod tests {
             ("a % b", "a %% b"),
             ("floor_div(a, b)", "a %/% b"),
             ("is_nothing(a) || is_missing(b)", "is.null(a) || is.na(b)"),
-            ("cat(a, b) == \"ab\"", "paste0(a, b) == \"ab\""),
+            (
+                "extract_match(a, \"(b)\", group = 1) == \"b\"",
+                "extract_match(a, \"(b)\", group = 1L) == \"b\"",
+            ),
+            (
+                "replace_matches(a, \"b+\", \"$$\") == b",
+                "replace_matches(a, \"b+\", \"$$\") == b",
+            ),
+            ("concat(a, b) == \"ab\"", "paste0(a, b) == \"ab\""),
             ("variance(a) > 0.0", "var(a) > 0"),
             ("is_finite(a)", "is.finite(a)"),
             ("is_nan(a) && !is_missing(b)", "is.nan(a) && !is.na(b)"),

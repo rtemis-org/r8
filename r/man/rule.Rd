@@ -114,7 +114,8 @@ Comparisons (\code{==}, \code{!=}, \code{<}, \code{<=}, \code{>}, \code{>=}), ar
 same as \code{&&} and \code{||}), \code{\%in\%}, \code{if}, \code{is.na()}, \code{is.nan()}, \code{is.null()}, \code{is_variant()},
 \code{is.finite()}, \code{coalesce()}, \code{length()}, \code{nchar()} or \code{n_chars()},
 \code{contains()}, \code{starts_with()}, \code{ends_with()}, \code{matches()},
-\code{trim()}, \code{to_lowercase()}, \code{to_uppercase()}, \code{nrow()}, \code{ncol()},
+\code{trim()}, \code{to_lowercase()}, \code{to_uppercase()}, \code{replace()}, \code{replace_matches()},
+\code{extract_match()}, \code{extract_part()}, \code{nrow()}, \code{ncol()},
 \code{dim()}, \code{colnames()}, \code{rownames()}, \code{column_types()}, \code{levels()},
 \code{abs()}, \code{sign()}, \code{sqrt()}, \code{log()}, \code{log10()},
 \code{log2()}, \code{log1p()}, \code{exp()}, \code{floor()}, \code{ceiling()}, \code{trunc()}, \code{round()},
@@ -122,7 +123,8 @@ same as \code{&&} and \code{||}), \code{\%in\%}, \code{if}, \code{is.na()}, \cod
 \code{min()}, \code{max()}, \code{pmin()}, \code{pmax()}, \code{sum()}, \code{mean()}, \code{median()},
 \code{quantile()}, \code{sd()}, \code{var()}, \code{n()}, \code{count()}, \code{na_count()}, \code{n_unique()},
 \code{first()}, \code{last()}, \code{all()}, \code{any()}, \code{subset()}, \code{is_subsequence()},
-\code{disjoint()}, \code{in_bounds()}, \code{non_decreasing()}, \code{non_increasing()}, \code{paste0()}, \code{c()} of constants, \code{NA}, and \code{val()}; in an
+\code{disjoint()}, \code{in_bounds()}, \code{non_decreasing()}, \code{non_increasing()},
+\code{paste0()} or \code{concat()}, \code{c()} of constants, \code{NA}, and \code{val()}; in an
 expression of \code{\link[=calc]{calc()}}, \code{\link[=each]{each()}}. \code{na.rm = TRUE} in an aggregate other than \code{n()} and \code{na_count()}
 leaves out the missing cells of a table's column.
 
@@ -138,6 +140,16 @@ every string. Upper and lower case differ, and a missing string gives a missing 
 included, and \code{to_lowercase(x)} and \code{to_uppercase(x)} give them in one case, by Unicode's
 mapping without a locale. Each gives a text also for a factor. A constant that such a text can
 never hold, as in \code{contains(to_lowercase(x), "Aspirin")}, is refused.
+
+\code{replace(x, from, to)} replaces every occurrence of the text \code{from} as it is written; \code{to} is
+a string or a column. \code{replace_matches(x, pattern, to)} replaces every match of a regular
+expression, and its \code{to} takes the groups of the match: \verb{$1} or \verb{$\{1\}} by number, \verb{$\{name\}}
+by name, and \verb{$$} for a dollar sign. \code{extract_match(x, pattern)} gives the first match, or
+with \code{group = 1} a group of it, by its number or its name; a pattern with a group needs
+\code{group}, and 0 is the whole match. \code{extract_part(x, separator, position)} gives one of the
+parts between the separators, counted from 1. A string without a match, or with fewer parts,
+gives \code{NA}. These four stand in a filter and in \code{\link[=calc]{calc()}}, and a rule of a type refuses them.
+\code{paste0()}, or \code{concat()}, joins strings, numbers, and dates, without anything between them.
 
 Rules follow the strict semantics of R8's rule language, which is the
 same in every host: \code{==} is strict equality, so an integer never equals a

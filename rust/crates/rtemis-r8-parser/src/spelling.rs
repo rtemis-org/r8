@@ -121,53 +121,123 @@ const VARIADIC: &[(Operator, &str)] = &[
 
 /// The functions that r8's text names by other words than their keys in the
 /// IR, each with its name: the tests of a `missing` and of a `nothing` value,
-/// the count of the missing cells, and the count of the characters.
+/// the count of the missing cells, the count of the characters, and the join of
+/// strings.
 const R8_NAMES: &[(Operator, &str)] = &[
     (Operator::IsNa, "is_missing"),
     (Operator::IsNull, "is_nothing"),
     (Operator::NaCount, "n_missing"),
     (Operator::Nchar, "n_chars"),
+    (Operator::Cat, "concat"),
 ];
 
 /// The function of [`R8_NAMES`] whose key in the IR is `name`, which r8's text
-/// refuses under that name: `is_na`, `is_null`, `na_count`, and `nchar`.
+/// refuses under that name: `is_na`, `is_null`, `na_count`, `nchar`, and
+/// `cat`.
 pub(crate) fn renamed_function(name: &str) -> Option<Operator> {
     (R8_NAMES.iter().map(|v| v.0)).find(|op| op.as_str() == name)
 }
 
-/// The functions of R, its packages, Python, and SQL that search a string, count its
-/// characters, trim it, or change its case, in code-point order, each with r8's
-/// function of the same task and whether it takes the pattern before the string, as R's `grepl(pattern, x)`.
-const FOREIGN: &[(&str, Operator, bool)] = &[
-    ("endsWith", Operator::EndsWith, false),
-    ("endswith", Operator::EndsWith, false),
-    ("grepl", Operator::Matches, true),
-    ("len_chars", Operator::Nchar, false),
-    ("lower", Operator::ToLowercase, false),
-    ("regexp_matches", Operator::Matches, false),
-    ("startsWith", Operator::StartsWith, false),
-    ("startswith", Operator::StartsWith, false),
-    ("str_contains", Operator::Contains, false),
-    ("str_detect", Operator::Matches, false),
-    ("str_length", Operator::Nchar, false),
-    ("str_to_lower", Operator::ToLowercase, false),
-    ("str_to_upper", Operator::ToUppercase, false),
-    ("str_trim", Operator::Trim, false),
-    ("strip", Operator::Trim, false),
-    ("to_lower", Operator::ToLowercase, false),
-    ("to_upper", Operator::ToUppercase, false),
-    ("tolower", Operator::ToLowercase, false),
-    ("toupper", Operator::ToUppercase, false),
-    ("trimws", Operator::Trim, false),
-    ("upper", Operator::ToUppercase, false),
-];
+/// The order of the arguments of a function of another language beside those of r8's
+/// function of the same task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArgumentOrder {
+    /// The same order.
+    Same,
+    /// The string comes last, as in R's `grepl(pattern, x)` and
+    /// `gsub(pattern, replacement, x)`.
+    StringLast,
+    /// The arguments mean something else, as in `sub()`, which replaces the first
+    /// match alone, and `paste()`, which adds spaces.
+    Other,
+}
+
+/// The functions of R, its packages, Python, and SQL that search, trim, replace, extract, or
+/// join strings, count their characters, or change their case, in code-point order, each with
+/// r8's function of the same task and the order of its arguments.
+const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
+    use ArgumentOrder::{Other, Same, StringLast};
+    use Operator as O;
+    &[
+        ("concat_ws", O::Cat, Other),
+        ("endsWith", O::EndsWith, Same),
+        ("endswith", O::EndsWith, Same),
+        ("grepl", O::Matches, StringLast),
+        ("gsub", O::ReplaceMatches, StringLast),
+        ("len_chars", O::Nchar, Same),
+        ("lower", O::ToLowercase, Same),
+        ("paste", O::Cat, Other),
+        ("paste0", O::Cat, Same),
+        ("regexp_extract", O::ExtractMatch, Other),
+        ("regexp_matches", O::Matches, Same),
+        ("regexp_replace", O::ReplaceMatches, Other),
+        ("replace_all", O::ReplaceMatches, Same),
+        ("split_part", O::ExtractPart, Same),
+        ("startsWith", O::StartsWith, Same),
+        ("startswith", O::StartsWith, Same),
+        ("str_c", O::Cat, Same),
+        ("str_contains", O::Contains, Same),
+        ("str_detect", O::Matches, Same),
+        ("str_extract", O::ExtractMatch, Same),
+        ("str_length", O::Nchar, Same),
+        ("str_replace", O::ReplaceMatches, Other),
+        ("str_replace_all", O::ReplaceMatches, Same),
+        ("str_sub", O::ExtractMatch, Other),
+        ("str_to_lower", O::ToLowercase, Same),
+        ("str_to_upper", O::ToUppercase, Same),
+        ("str_trim", O::Trim, Same),
+        ("strip", O::Trim, Same),
+        ("sub", O::ReplaceMatches, Other),
+        ("substr", O::ExtractMatch, Other),
+        ("substring", O::ExtractMatch, Other),
+        ("to_lower", O::ToLowercase, Same),
+        ("to_upper", O::ToUppercase, Same),
+        ("tolower", O::ToLowercase, Same),
+        ("toupper", O::ToUppercase, Same),
+        ("trimws", O::Trim, Same),
+        ("upper", O::ToUppercase, Same),
+    ]
+};
 
 /// `the name of a function of another language -> the operator that does its
-/// task, and whether the other function takes its two arguments in the opposite
-/// order`: `grepl` gives `matches` and `true`.
-pub fn foreign_function(name: &str) -> Option<(Operator, bool)> {
+/// task, and the order of its arguments`: `grepl` gives `matches` and
+/// [`ArgumentOrder::StringLast`].
+pub fn foreign_function(name: &str) -> Option<(Operator, ArgumentOrder)> {
     let at = FOREIGN.binary_search_by_key(&name, |f| f.0).ok()?;
     Some((FOREIGN[at].1, FOREIGN[at].2))
+}
+
+/// `(the name of a function of another language, the replacement of its call) -> the
+/// replacement of the same meaning in r8's replace_matches()`: `\\1` of R's `gsub()`
+/// and of `str_replace_all()` is `$1`, and their `$` is `$$`. `None` for another
+/// backslash.
+pub fn foreign_replacement(name: &str, to: &str) -> Option<String> {
+    if !matches!(name, "gsub" | "str_replace_all") {
+        return Some(to.to_string());
+    }
+    let mut out = String::with_capacity(to.len());
+    let mut chars = to.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '$' => out.push_str("$$"),
+            '\\' => {
+                let group = chars.next().filter(char::is_ascii_digit)?;
+                let joined = |c: &char| c.is_alphanumeric() || *c == '_';
+                match chars.peek().is_some_and(joined) {
+                    true => out.extend(['$', '{', group, '}']),
+                    false => out.extend(['$', group]),
+                }
+            }
+            c => out.push(c),
+        }
+    }
+    Some(out)
+}
+
+/// The argument of `op` that every call writes by its name, after the others:
+/// `group` of `extract_match()`.
+pub fn named_argument(op: Operator) -> Option<&'static str> {
+    (op == Operator::ExtractMatch).then_some("group")
 }
 
 /// Whether `op` is one of [`VARIADIC`]: `and`, `or`, `+`, or `*`.
@@ -243,7 +313,11 @@ fn is_function(op: Operator) -> bool {
         | O::Matches
         | O::Trim
         | O::ToLowercase
-        | O::ToUppercase => true,
+        | O::ToUppercase
+        | O::Replace
+        | O::ReplaceMatches
+        | O::ExtractMatch
+        | O::ExtractPart => true,
         O::StrictEq
         | O::StrictNe
         | O::LooseEq
@@ -316,6 +390,20 @@ pub(crate) const R8_COMPARISON: u8 = 3;
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_replacement_of_r_takes_the_references_of_r8() {
+        let of = |to| foreign_replacement("gsub", to);
+        assert_eq!(of(r"\1 mg").as_deref(), Some("$1 mg"));
+        assert_eq!(of(r"\2x\1").as_deref(), Some("${2}x$1"));
+        assert_eq!(of("$5").as_deref(), Some("$$5"));
+        assert_eq!(of(r"\U").as_deref(), None);
+        assert_eq!(of(r"\").as_deref(), None);
+        assert_eq!(
+            foreign_replacement("replace_all", "$1").as_deref(),
+            Some("$1")
+        );
+    }
+
     /// Each name of a function reads back to its operator, and each infix
     /// symbol names one operator.
     #[test]
@@ -340,6 +428,7 @@ mod tests {
             (Operator::IsNull, "is_nothing", "is_null"),
             (Operator::NaCount, "n_missing", "na_count"),
             (Operator::Nchar, "n_chars", "nchar"),
+            (Operator::Cat, "concat", "cat"),
         ] {
             assert_eq!(r8_spelling(op, Form::Function), Some(name));
             assert_eq!((r8_function(key), renamed_function(key)), (None, Some(op)));
@@ -357,8 +446,8 @@ mod tests {
     #[test]
     fn each_foreign_function_has_its_counterpart() {
         assert!(FOREIGN.is_sorted_by(|a, b| a.0 < b.0));
-        for (name, op, reversed) in FOREIGN {
-            assert_eq!(foreign_function(name), Some((*op, *reversed)));
+        for (name, op, order) in FOREIGN {
+            assert_eq!(foreign_function(name), Some((*op, *order)));
             assert_eq!((r8_function(name), renamed_function(name)), (None, None));
             assert!(r8_spelling(*op, Form::Function).is_some(), "{name}");
         }

@@ -1503,6 +1503,13 @@ r8_logic <- function(expr) .Call(wrap__r8_logic, expr)
 #' @noRd
 r8_rule_words <- function() .Call(wrap__r8_rule_words)
 
+#' Whether `name` is a function of another language that r8's function of the same
+#' task replaces with the same arguments, such as `gsub` and `toupper`: the
+#' translation refuses its call with the call of r8's function.
+#' @keywords internal
+#' @noRd
+r8_has_counterpart <- function(name) .Call(wrap__r8_has_counterpart, name)
+
 #' `calc(expr)` without `type` and `names`, where R evaluates nothing: the
 #' `calc()` value of the expression `e`, `quote(e)` read as `e`, or `NULL`
 #' where R's path makes it (`calc_value()`).

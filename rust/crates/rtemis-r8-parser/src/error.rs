@@ -273,10 +273,22 @@ pub enum ParseErrorKind {
         /// value is `false`.
         operands: Vec<ParsedExpr>,
     },
-    /// An argument by name other than `skip_missing` in a call of the dialect.
+    /// An argument that has a name in every call, such as the `group` of
+    /// `extract_match()`, given without it, twice, or before another argument.
+    ArgumentNameRequired {
+        /// The function.
+        op: Operator,
+        /// The argument's name.
+        name: &'static str,
+        /// The arguments of the call to write, the one with a name last.
+        args: Vec<ParsedExpr>,
+    },
+    /// An argument by a name that the function does not take.
     ArgumentNameNotAllowed {
         /// The argument's name.
         name: Box<str>,
+        /// The argument of the function that has a name, `None` for `skip_missing`.
+        only: Option<&'static str>,
     },
     /// A variadic operator called as a function of two operands, which the
     /// text writes as infix: `and(a, b)`.
@@ -405,6 +417,7 @@ impl ParseErrorKind {
             | K::IfOperandUnparenthesized { .. }
             | K::PrefixPlus
             | K::ArgumentNameNotAllowed { .. }
+            | K::ArgumentNameRequired { .. }
             | K::InfixRequired { .. }
             | K::EachPositionalAfterKey
             | K::EachNameNotString
@@ -504,7 +517,15 @@ mod tests {
             ("sum(x, skip_missing = true, skip_missing = true)", |k| matches!(k, K::NaRmRepeated { op: Operator::Sum }), "sum(x, skip_missing = true)"),
             ("abs(x, skip_missing = true)", |k| matches!(k, K::NaRmNotAllowed { op: Operator::Abs, .. }), "abs(x)"),
             ("sum(x, skip_missing = false)", |k| matches!(k, K::NaRmNotTrue { op: Operator::Sum, operands, .. } if operands.len() == 1), "sum(x)"),
-            ("sum(x, y = 1)", |k| matches!(k, K::ArgumentNameNotAllowed { name } if &**name == "y"), "sum(x)"),
+            ("sum(x, y = 1)", |k| matches!(k, K::ArgumentNameNotAllowed { name, .. } if &**name == "y"), "sum(x)"),
+            ("extract_match(x, \"(a)\", 1)", |k| matches!(k, K::ArgumentNameRequired { args, .. } if args.len() == 3), "extract_match(x, \"(a)\", group = 1)"),
+            ("extract_match(x, group = 1, \"(a)\")", |k| matches!(k, K::ArgumentNameRequired { name: "group", .. }), "extract_match(x, \"(a)\", group = 1)"),
+            ("extract_match(x, \"(a)\", group = 1, group = 0)", |k| matches!(k, K::ArgumentNameRequired { args, .. } if args.len() == 3), "extract_match(x, \"(a)\", group = 1)"),
+            ("cat(x, \"a\")", |k| matches!(k, K::FunctionRenamed { op: Operator::Cat, args, .. } if args.len() == 2), "concat(x, \"a\")"),
+            ("gsub(\"a\", \"b\", x)", |k| matches!(k, K::FunctionRenamed { op: Operator::ReplaceMatches, args, .. } if args.len() == 3), "replace_matches(x, \"a\", \"b\")"),
+            ("gsub(\"(a)\", \"\\\\1x$\", x)", |k| matches!(k, K::FunctionRenamed { args, .. } if args.len() == 3), "replace_matches(x, \"(a)\", \"${1}x$$\")"),
+            ("gsub(\".\", \"$\", x, fixed = true)", |k| matches!(k, K::FunctionRenamed { op: Operator::Replace, .. }), "replace(x, \".\", \"$\")"),
+            ("sub(\"a\", \"b\", x)", |k| matches!(k, K::FunctionRenamed { op: Operator::ReplaceMatches, args, .. } if args.is_empty()), "replace_matches(x, \"a\", \"b\")"),
             ("and(a, b)", |k| matches!(k, K::InfixRequired { op: Operator::And, .. }), "a && b"),
             ("each(base_type = [\"x\"], \"a\")", |k| *k == K::EachPositionalAfterKey, "each(\"a\", base_type = [\"x\"])"),
             ("each(1)", |k| *k == K::EachNameNotString, "each(\"a\")"),

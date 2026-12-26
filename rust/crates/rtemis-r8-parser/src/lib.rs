@@ -33,7 +33,8 @@ pub use parse::{
     Tokens, infix_precedence, is_dotted_name, is_expression_function, is_infix, parse,
 };
 pub use spelling::{
-    Form, foreign_function, is_na_rm_allowed, is_r8_parentheses_required, r8_spelling,
+    ArgumentOrder, Form, foreign_function, foreign_replacement, is_na_rm_allowed,
+    is_r8_parentheses_required, named_argument, r8_spelling,
 };
 
 /// The levels that a rule's expression nests at most: a call, an array, and

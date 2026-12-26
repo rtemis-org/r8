@@ -38,6 +38,7 @@ use super::diagnose::shown_scalar;
 use super::eval_error::{Condition, EvalError, Misplaced, Takes, Undefined};
 use super::exact::ExactSum;
 use super::guarantee::Kept;
+use super::rewrite::Rewrite;
 use super::search::{Items, SCAN, Searches};
 use super::sought::Sought;
 use super::ty::{Ty, TypeLookup};
@@ -97,6 +98,9 @@ pub enum Scalar {
     /// The compiled constants of a function that searches a string, its second
     /// operand alone.
     Sought(Arc<Sought>),
+    /// The compiled constants of a function that rewrites a string, its second
+    /// operand alone.
+    Rewrite(Arc<Rewrite>),
 }
 
 /// The type of a column, as `column_types()` gives it. Two are equal where the
@@ -134,7 +138,7 @@ impl Scalar {
             Scalar::Array(_) => "an array".to_string(),
             Scalar::Types(_) => Ty::ColumnTypes.describe(),
             Scalar::Other(t) => t.describe(),
-            Scalar::Sought(_) => "a string".to_string(),
+            Scalar::Sought(_) | Scalar::Rewrite(_) => "a string".to_string(),
         }
     }
 
@@ -1131,6 +1135,9 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                     }
                     return apply(*op, &[self.scalar(v)?]).map(|v| Ok(Val::V(v)));
                 }
+                if let [x, Expr::Lit(Scalar::Rewrite(rewrite)), to @ ..] = args.as_slice() {
+                    return self.rewritten(*op, rewrite, x, to.first());
+                }
                 if let [x, y] = args.as_slice() {
                     return self.binary(*op, x, y);
                 }
@@ -1190,6 +1197,38 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
         })
         .ok()?;
         decided.then_some(apart)
+    }
+
+    /// What `rewrite`, the constants of `op`, gives for the string `x`, absent where it
+    /// gives none; `to` is the string that `replace()` takes from the row.
+    fn rewritten(
+        &self,
+        op: Op,
+        rewrite: &Rewrite,
+        x: &Expr,
+        to: Option<&Expr>,
+    ) -> Evaluated<'l, A> {
+        let x = self.eval(x)?;
+        let to = match to {
+            Some(to) => match self.eval(to)? {
+                Ok(to) => Some(self.scalar(to)?),
+                Err(Absent) => return Ok(Err(Absent)),
+            },
+            None => None,
+        };
+        let Ok(x) = x else { return Ok(Err(Absent)) };
+        let x = self.scalar(x)?;
+        let string = |x: &Scalar| match x {
+            Scalar::Str(text) => Ok(text.clone()),
+            other => Err(operand_error(op.operator(), Takes::String, other)),
+        };
+        let (x, to) = (string(&x)?, to.as_ref().map(string).transpose()?);
+        let mut out = String::new();
+        let given = rewrite.write(&x, to.as_deref(), &mut out);
+        match given.expect("the memory of one string") {
+            true => present(Scalar::Str(out)),
+            false => Ok(Err(Absent)),
+        }
     }
 
     /// An operation of two operands, as `Expr::Op` evaluates one of any number,
@@ -2431,6 +2470,10 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, Failure> {
                 Err(operand_error(op.operator(), Takes::String, other))
             }
         },
+        // `Evaluator::rewritten()` evaluates a call with its compiled constants.
+        Op::Replace | Op::ReplaceMatches | Op::ExtractMatch | Op::ExtractPart => {
+            Err(operand_error(op.operator(), Takes::String, &a[0]))
+        }
         Op::Add | Op::Mul | Op::Min | Op::Max => {
             let mut xs = Vec::with_capacity(a.len());
             for v in a {

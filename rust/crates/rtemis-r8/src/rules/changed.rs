@@ -1,13 +1,46 @@
-//! The strings that `trim()`, `to_lowercase()`, and `to_uppercase()` give, of one
-//! string and of a block of rows.
+//! The strings that `trim()`, the case functions, and the functions of a
+//! [`Rewrite`] give, of one string and of a block of rows.
 
 use std::borrow::Cow;
 
 use super::compile::{Expr, Op};
+use super::rewrite::{Rewrite, STRINGS, push};
 use crate::memory::{self, MemoryRefusal};
 
-/// The part of the memory that the strings of a block take.
-const STRINGS: &str = "the strings that a function writes";
+/// A function of a string that gives a string, with its constants.
+#[derive(Clone, Copy)]
+pub(super) enum Change<'r> {
+    /// `trim()` or a case function.
+    Of(Op),
+    By(&'r Rewrite),
+}
+
+impl Change<'_> {
+    /// The part of `text` that the function gives, `None` inside where it has none;
+    /// `None` for a function that writes another text.
+    fn part<'t>(&self, text: &'t str) -> Option<Option<&'t str>> {
+        match self {
+            Change::Of(Op::Trim) => Some(Some(text.trim())),
+            Change::Of(_) => None,
+            Change::By(rewrite) => rewrite.part(text),
+        }
+    }
+
+    /// Whether the function gives a part of its string.
+    pub fn gives_part(&self) -> bool {
+        self.part("").is_some()
+    }
+
+    /// Writes at the end of `out` what the function gives for `text`; `false`, with
+    /// nothing written, where it gives none. `to` is the string of the row that
+    /// `replace()` takes.
+    fn write(&self, text: &str, to: Option<&str>, out: &mut String) -> Result<bool, MemoryRefusal> {
+        match self {
+            Change::Of(op) => write(*op, text, out).map(|()| true),
+            Change::By(rewrite) => rewrite.write(text, to, out),
+        }
+    }
+}
 
 /// The string that `op` gives for `text`: `Trim` without the white space at both
 /// ends, by Unicode's property `White_Space`, the no-break space included;
@@ -52,31 +85,47 @@ fn write(op: Op, text: &str, out: &mut String) -> Result<(), MemoryRefusal> {
     Ok(())
 }
 
-/// [`changed()`] of `text`, a part of it where `op` is `Trim` and it is borrowed.
-pub(super) fn changed_cell<'a>(op: Op, text: Cow<'a, str>) -> Result<Cow<'a, str>, MemoryRefusal> {
-    match text {
-        Cow::Borrowed(text) if op == Op::Trim => Ok(Cow::Borrowed(text.trim())),
-        text => {
-            let mut out = String::new();
-            write(op, &text, &mut out)?;
-            Ok(Cow::Owned(out))
-        }
+/// What `change` gives for `text`, borrowed where it is a part of a borrowed text;
+/// `None` where it gives none.
+pub(super) fn changed_cell<'a>(
+    change: Change<'_>,
+    text: Cow<'a, str>,
+) -> Result<Option<Cow<'a, str>>, MemoryRefusal> {
+    if let Cow::Borrowed(text) = text
+        && let Some(part) = change.part(text)
+    {
+        return Ok(part.map(Cow::Borrowed));
     }
+    let mut out = String::new();
+    let given = change.write(&text, None, &mut out)?;
+    Ok(given.then_some(Cow::Owned(out)))
 }
 
-/// [`changed()`] of each of `texts`, the levels of a factor.
-pub(super) fn changed_levels(
-    op: Op,
-    texts: &[Cow<'_, str>],
-    part: &'static str,
-) -> Result<Vec<Cow<'static, str>>, MemoryRefusal> {
-    let mut out = memory::try_with_capacity(texts.len(), part)?;
-    for text in texts {
-        let mut to = String::new();
-        write(op, text, &mut to)?;
-        out.push(Cow::Owned(to));
+/// What a function gives for each level of a factor.
+pub(super) struct ChangedLevels {
+    /// The texts, of which two may be equal, empty where the function gives none.
+    pub texts: Vec<Cow<'static, str>>,
+    /// The levels for which the function gives none, in order.
+    pub none: Vec<usize>,
+}
+
+impl ChangedLevels {
+    pub fn new(
+        change: Change<'_>,
+        levels: &[Cow<'_, str>],
+        part: &'static str,
+    ) -> Result<ChangedLevels, MemoryRefusal> {
+        let mut texts = memory::try_with_capacity(levels.len(), part)?;
+        let mut none = Vec::new();
+        for (k, level) in levels.iter().enumerate() {
+            let mut out = String::new();
+            if !change.write(level, None, &mut out)? {
+                memory::try_push(&mut none, k, part)?;
+            }
+            texts.push(Cow::Owned(out));
+        }
+        Ok(ChangedLevels { texts, none })
     }
-    Ok(out)
 }
 
 /// The strings of a block that a function wrote, in one buffer.
@@ -95,15 +144,32 @@ impl Written {
         })
     }
 
-    /// Adds [`changed()`] of `text`, the string of the next row.
-    pub fn push(&mut self, op: Op, text: &str) -> Result<(), MemoryRefusal> {
-        write(op, text, &mut self.bytes)?;
-        self.push_empty()
+    /// Adds what `change` gives for `text` as the string of the next row, an empty one
+    /// where it gives none; whether it gives one.
+    pub fn push(
+        &mut self,
+        change: Change<'_>,
+        text: &str,
+        to: Option<&str>,
+    ) -> Result<bool, MemoryRefusal> {
+        let given = change.write(text, to, &mut self.bytes)?;
+        self.end_row().map(|()| given)
     }
 
-    /// Adds an empty string: a missing cell holds one, beside its state.
-    pub fn push_empty(&mut self) -> Result<(), MemoryRefusal> {
+    /// Adds `text` to the string of the row that [`Written::end_row()`] ends.
+    pub fn push_str(&mut self, text: &str) -> Result<(), MemoryRefusal> {
+        push(&mut self.bytes, text)
+    }
+
+    /// Ends the string of a row: an empty one for a missing cell, which its
+    /// state marks.
+    pub fn end_row(&mut self) -> Result<(), MemoryRefusal> {
         memory::try_push(&mut self.ends, self.bytes.len(), STRINGS)
+    }
+
+    /// Empties the string of the row that has not ended.
+    pub fn clear_row(&mut self) {
+        self.bytes.truncate(self.ends.last().copied().unwrap_or(0));
     }
 
     /// The string of row `i` of the block.
@@ -162,19 +228,24 @@ mod tests {
         for op in OPS {
             let mut block = Written::with_capacity(2).unwrap();
             for text in texts {
-                block.push(op, text).unwrap();
-                block.push_empty().unwrap();
+                assert!(block.push(Change::Of(op), text, None).unwrap());
+                block.push_str(text).unwrap();
+                block.clear_row();
+                block.end_row().unwrap();
             }
             let cells = texts.map(Cow::Borrowed);
-            let levels = changed_levels(op, &cells, STRINGS).unwrap();
+            let change = Change::Of(op);
+            let levels = ChangedLevels::new(change, &cells, STRINGS).unwrap();
+            assert!(levels.none.is_empty());
             for (i, text) in texts.iter().enumerate() {
                 let want = changed(op, text);
                 assert_eq!(block.get(2 * i), want, "{op:?} {text:?}");
                 assert_eq!(block.get(2 * i + 1), "");
-                assert_eq!(levels[i], want);
-                assert_eq!(changed_cell(op, cells[i].clone()).unwrap(), want);
-                let owned = Cow::Owned(text.to_string());
-                assert_eq!(changed_cell(op, owned).unwrap(), want);
+                assert_eq!(levels.texts[i], want);
+                for cell in [cells[i].clone(), Cow::Owned(text.to_string())] {
+                    let cell = changed_cell(change, cell).unwrap();
+                    assert_eq!(cell.as_deref(), Some(&*want));
+                }
             }
         }
         assert_eq!(changed(Op::Trim, "\u{a0} 5 mg\t\n"), "5 mg");
@@ -193,12 +264,17 @@ mod tests {
             let block = |given| {
                 refusing(4_096, given, || {
                     let mut block = Written::with_capacity(1_024)?;
-                    block.push(op, &long)
+                    block.push(Change::Of(op), &long, None)
                 })
             };
             assert!(block(0).is_err() && block(1).is_err(), "{op:?}");
             assert!(block(usize::MAX).is_ok(), "{op:?}");
-            let changed = |given| refusing(4_096, given, || changed_levels(op, &levels, STRINGS));
+            let change = Change::Of(op);
+            let changed = |given| {
+                refusing(4_096, given, || {
+                    ChangedLevels::new(change, &levels, STRINGS)
+                })
+            };
             assert!(changed(0).is_err() && changed(1).is_ok(), "{op:?}");
         }
     }
