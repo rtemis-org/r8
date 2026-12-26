@@ -27,7 +27,7 @@
 18	host:r/src:wording
 18	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-25: the command r8 lint and its warnings
 1	host:rust/crates/rtemis-r8-shell/src:raises  # raised 2026-12-25: the language server
-872	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-26: the help of the functions of text
+878	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-26: the help of the functions of a calculation
 0	host:rust/crates/rtemis-r8-web/src:codes
 0	host:rust/crates/rtemis-r8-web/src:descriptions
 0	host:rust/crates/rtemis-r8-web/src:raises
@@ -135,7 +135,7 @@
 8	rust/crates/rtemis-r8-shell/src/files.rs  # raised 2026-12-25: the columns of files
 1	rust/crates/rtemis-r8-shell/src/follow.rs  # raised 2026-12-26: the rows of a table of unknown columns
 12	rust/crates/rtemis-r8-shell/src/habits.rs  # raised 2026-12-26: the texts exit and quit
-138	rust/crates/rtemis-r8-shell/src/help.rs  # raised 2026-12-26: the help of draw_scatter()
+139	rust/crates/rtemis-r8-shell/src/help.rs  # raised 2026-12-26: the help of the functions of a calculation
 1	rust/crates/rtemis-r8-shell/src/interrupt.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 1	rust/crates/rtemis-r8-shell/src/kernel/cells.rs  # raised 2026-12-26: the kernel for Jupyter that `r8 kernel` starts
 13	rust/crates/rtemis-r8-shell/src/kernel/connection.rs  # raised 2026-12-25: the refusals of a Jupyter kernel's connection and messages
@@ -167,7 +167,7 @@
 1	rust/crates/rtemis-r8-shell/src/tables.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 14	rust/crates/rtemis-r8-shell/src/value.rs  # raised 2026-12-26: the function distribution(), and what a message calls its value and a chart
 34	rust/crates/rtemis-r8-shell/src/view.rs  # raised 2026-12-26: the table of a file in a tab
-114	rust/crates/rtemis-r8-shell/src/words.rs  # raised 2026-12-26: the help of the functions of text
+119	rust/crates/rtemis-r8-shell/src/words.rs  # raised 2026-12-26: the help of the functions of a calculation
 2	rust/crates/rtemis-r8-web/src/guard.rs  # raised 2026-12-26: first count of the browser's crate
 12	rust/crates/rtemis-r8-web/src/levels.rs  # raised 2026-12-26: first count of the browser's crate
 5	rust/crates/rtemis-r8-web/src/lib.rs  # raised 2026-12-26: first count of the browser's crate
