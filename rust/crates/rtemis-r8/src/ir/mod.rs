@@ -39,7 +39,7 @@ pub use check::{
     check_function, check_r_source, check_trait, check_type, check_workflow, is_column_type,
     problem_line, problem_lines, rule_set, trait_defaults,
 };
-pub(crate) use check::{Holder, names_in, problem_line_in};
+pub(crate) use check::{Holder, field_table_problems, names_in, problem_line_in};
 pub use check::{ambiguity_error, check_nesting};
 pub(crate) use decl::params_scope;
 pub use decl::{
