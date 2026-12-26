@@ -1,8 +1,9 @@
 """The check of the exceptions that R8's module raises during the tests.
 
 The Rust core words every refusal: an exception that a function or a method of
-`rtemis.r8._core` raises is an `R8Error` whose `code` is the core's code of
-the refusal, and whose text the core words. Python's monitoring of execution
+`rtemis.r8._core` raises is an `R8Error`, an `r8.Error`, or a
+`NotImplementedError` whose `code` is the core's code of the refusal, and whose text
+the core words. Python's monitoring of execution
 (`sys.monitoring`) watches each call of the module's functions, its type
 `Declarations`, and its methods, and the exception that such a call raises in
 the frame that made it; an exception that Python code raised inside the call,
@@ -29,8 +30,9 @@ from typing import Any
 
 import pytest
 
-from rtemis.r8 import _core
+from rtemis.r8 import Error, _core
 
+CODED = (_core.R8Error, Error, NotImplementedError)
 MODULE = "rtemis.r8._core"
 LISTED = Path(__file__).with_name("conditions-without-code.tsv")
 CODE = re.compile(r"[a-z][a-z0-9_]*")
@@ -99,7 +101,7 @@ def on_raise(code, offset, exception):
         if tb.tb_frame.f_code is not code:
             return
         tb = tb.tb_next
-    if isinstance(exception, _core.R8Error) and CODE.fullmatch(
+    if isinstance(exception, CODED) and CODE.fullmatch(
         str(getattr(exception, "code", ""))
     ):
         return

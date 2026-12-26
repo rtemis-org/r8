@@ -398,6 +398,20 @@ impl Takes {
                 s.call(&each)
             );
         }
+        if let Takes::FieldType = self {
+            return format!(
+                "a field type: a type_*() call, such as {}, or an R8 type object",
+                s.function("R8::double")
+            );
+        }
+        if let Takes::CharacterType = self {
+            let pattern = CallExpr::from("^[a-z]+$");
+            return format!(
+                "a character type, {}, such as {}",
+                s.function("R8::character"),
+                s.call(&call("R8::character", &[("pattern", pattern)]))
+            );
+        }
         match self {
             Takes::Type | Takes::MethodType => "an R8 type object",
             Takes::StructType | Takes::StructColumns => "an R8 struct type object",
@@ -407,7 +421,10 @@ impl Takes {
             Takes::Value => "an R8 value",
             Takes::TypedFunction => "a typed function of new_function()",
             Takes::TypedFunctions => "a list of typed functions of new_function()",
-            Takes::HostFunction | Takes::SelectItem => unreachable!("worded above"),
+            Takes::HostFunction
+            | Takes::SelectItem
+            | Takes::FieldType
+            | Takes::CharacterType => unreachable!("worded above"),
             Takes::Function => "a function",
             Takes::Trait => "a trait object of new_trait()",
             Takes::GenericOrTrait => "a generic of generic() or a trait object",
@@ -463,14 +480,8 @@ impl Takes {
             Takes::Types => {
                 "a named list of field types by column, such as r8infer() gives in `$types`"
             }
-            Takes::FieldType => {
-                "a field type: a type_*() call, such as type_double(), or an R8 type object"
-            }
             Takes::ColumnType => {
                 "a column type: an atomic type or a factor type, such as type_r_double() or type_factor(c(\"lo\", \"hi\"))"
-            }
-            Takes::CharacterType => {
-                "a character type, type_character(), such as type_character(pattern = \"^[a-z]+$\")"
             }
             Takes::Condition => {
                 "the condition of an R8 error or warning, such as tryCatch(f(), error = identity) gives"
@@ -619,6 +630,7 @@ impl Refusal for WrongKind {
             Object::Other | Object::Null | Object::Table | Object::Expression => {
                 self.received.words(s)
             }
+            Object::FieldType if self.received.text.is_some() => self.received.words(s),
             _ if noun == takes => self.received.words(s),
             // A list, where the function takes a list of another form.
             Object::List if takes.contains("list") => self.received.words(s),

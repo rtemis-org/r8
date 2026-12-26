@@ -581,7 +581,8 @@ pub struct Received {
     /// element of an argument, its literal as the host writes it; for an
     /// expression, its code; for a variant, its name; for an R8 value, its
     /// one-line text ([`crate::layout::layout_line`]) in [`RECEIVED_WIDTH`]
-    /// columns, which the Received line shows ([`Received::line`]); for
+    /// columns, which the Received line shows ([`Received::line`]); for a field
+    /// type, its code, where the host shows it; for a class of Python, its name; for
     /// another object without a class, its description in words.
     pub text: Option<String>,
     /// For one element of an argument, its position in the argument, from 0,
@@ -656,7 +657,10 @@ impl Received {
                 "the variant `{class}@{}`",
                 self.text.as_deref().unwrap_or_default()
             ),
-            Object::FieldType => "a field type".to_string(),
+            Object::FieldType => match &self.text {
+                Some(t) => format!("the type `{t}`"),
+                None => "a field type".to_string(),
+            },
             Object::TypedFunction => format!("the typed function `{class}`"),
             Object::Function => "a function".to_string(),
             Object::Table if class == "data.frame" => format!("a data frame{sizes}"),
@@ -703,6 +707,8 @@ fn own_object(class: &str, name: Option<&str>, s: &dyn Syntax) -> Option<String>
     let of = |what: &str, f: &str| Some(format!("{what} of {}", s.function(f)));
     match (class, name) {
         ("r8_trait" | "r8_from_trait", Some(n)) => Some(format!("the trait `{n}`")),
+        // Python's class of a class, whose name is that of the class given.
+        ("type", Some(n)) => Some(format!("the class `{n}`")),
         ("r8_generic", Some(n)) => Some(format!("the generic `{n}`")),
         ("r8_rule", _) => Some("a rule".to_string()),
         ("r8_calc", _) => Some(format!("a {} value", s.function("R8::calc"))),

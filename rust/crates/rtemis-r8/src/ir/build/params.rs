@@ -792,6 +792,25 @@ pub(super) enum Unheld {
     Unwritten(LiteralError),
 }
 
+/// `(value, type, lookup, path, name) -> default`: the default `value` that a
+/// declaration states at `path` for the field `name` of the type `ty`, as a literal of
+/// the type; `None` for the null of an option, which is no default
+/// ([`crate::ir::field_default`]). A value that the type refuses is the problem
+/// `default_invalid`.
+pub(super) fn field_constant<'a, V: Access<'a>>(
+    value: V,
+    ty: &FieldType,
+    lookup: &dyn TypeLookup,
+    path: &str,
+    name: &str,
+) -> Result<Option<Box<Literal>>, DeclError> {
+    match constant_value(value, ty, lookup) {
+        Ok((l, _)) => Ok(crate::ir::field_default(Some(Box::new(l)), ty)),
+        Err(Unheld::Refused(e)) => Err(DeclError::default_refused(path, name, *e)),
+        Err(Unheld::Unwritten(e)) => Err(DeclError::default_unwritten(path, name, e)),
+    }
+}
+
 /// `(value, type, lookup) -> (literal, changes)`: the constant `value` of a
 /// declaration, a default or a constant of a workflow, as the literal of the
 /// type `ty`, with the changes of storage that the literal makes; or why it is

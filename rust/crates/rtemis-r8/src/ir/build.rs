@@ -35,6 +35,7 @@ mod position;
 mod produced;
 mod refusal;
 mod steps;
+mod struct_def;
 mod trait_def;
 mod type_parts;
 mod workflow;
@@ -70,6 +71,7 @@ pub use produced::step_facts;
 pub(crate) use produced::{Facts, Produced, ResultRule};
 pub(crate) use refusal::ArgumentRefusal;
 pub(crate) use steps::check_steps;
+pub use struct_def::{FieldDefault, FieldSpec, StructSpec, struct_def};
 pub(crate) use trait_def::held_by_generic;
 pub use trait_def::{ExistingFunction, TraitMethodSpec, TraitSpec, check_trait, trait_def};
 pub use type_parts::{
@@ -442,6 +444,25 @@ impl Message for BuildError {
             BuildError::OptionAtomic { inner, admits } => {
                 use crate::diagnostic::call::{field_type, suggested};
                 let option = s.function("R8::option");
+                if !s.has("R8::double(na)") {
+                    use crate::diagnostic::call::type_text;
+                    let one = type_text(inner, s);
+                    let vector = FieldType::Vec {
+                        element: inner.clone(),
+                        min_length: None,
+                        max_length: None,
+                        unique: false,
+                    };
+                    let list = FieldType::Option {
+                        inner: Box::new(vector),
+                    };
+                    return format!(
+                        "`type` must be the type of a whole object, such as a list or a map, not of a single value, `{one}`. {} has no type yet for a single value that can be missing. Give a list that can be {} in its place: `{}`.",
+                        s.host(),
+                        s.call(&CallExpr::Nothing),
+                        type_text(&list, s)
+                    );
+                }
                 let admitting = with_na((**inner).clone(), true);
                 match field_type(&admitting).and_then(suggested) {
                     Some(c) if *admits => format!(

@@ -15,9 +15,11 @@
 
 use extendr_api::prelude::*;
 use extendr_ffi::{CAR, CDR, INTEGER, LOGICAL, PRINTNAME, R_CHAR, REAL, SEXP, SEXPTYPE, TAG};
+use rtemis_r8::diagnostic::{Received, messages};
 use rtemis_r8::ir::build::{self, BuildError, DoubleSpec};
 use rtemis_r8::ir::{FieldType, Logic, Operator};
 use rtemis_r8::name::QualifiedName;
+use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::spelling::{SPELLINGS, r_operator};
 
 use crate::rview::{attr_string, inherits, is_null, sexptype, string_elt, sym_r8_name, xlen};
@@ -158,7 +160,7 @@ pub(crate) fn field_type_list(t: &FieldType) -> Robj {
 /// @noRd
 #[extendr]
 fn r8_column_types_of_record(record: Raw) -> extendr_api::Result<Robj> {
-    use rtemis_r8::{diagnostic::records::RecordHolder::ColumnTypes, problem::RSyntax};
+    use rtemis_r8::diagnostic::records::RecordHolder::ColumnTypes;
     let columns = match rtemis_r8::record::decode_column_types(record.as_slice()) {
         Ok(columns) => columns,
         Err(e) => return Ok(crate::table::refusal(&ColumnTypes.record(&e, &RSyntax))),
@@ -198,10 +200,6 @@ pub(crate) struct Arg<'a> {
 /// (`pattern_invalid`), as `r8_refused`; otherwise the record of `e`
 /// ([`build_refusal()`]).
 pub(crate) fn constructor_refusal(function: &str, args: &[Arg], e: BuildError) -> Robj {
-    use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
-    use rtemis_r8::diagnostic::relations::Relation;
-    use rtemis_r8::diagnostic::{Cause, Diagnostic};
-    use rtemis_r8::problem::RSyntax;
     let docs = crate::declare::registry().snapshot();
     let mut errors = Vec::new();
     for a in args {
@@ -231,61 +229,33 @@ pub(crate) fn constructor_refusal(function: &str, args: &[Arg], e: BuildError) -
     if !errors.is_empty() {
         return crate::construct::problems(&errors).unwrap_or_else(|x| Robj::from(x.to_string()));
     }
-    let value = |name: &str| {
-        args.iter()
+    crate::table::refusal(&messages::build::refusal(
+        &e,
+        function,
+        &Given(args),
+        &RSyntax,
+    ))
+}
+
+/// The arguments of a constructor, as R describes them in a refusal.
+struct Given<'a>(&'a [Arg<'a>]);
+
+impl Given<'_> {
+    /// The argument `name`, `NULL` where the call has none.
+    fn value(&self, name: &str) -> SEXP {
+        (self.0.iter())
             .find(|a| a.name == name)
-            .map_or(unsafe { extendr_ffi::R_NilValue }, |a| unsafe {
-                a.value.get()
-            })
-    };
-    let d = match e {
-        BuildError::NotFieldType => WrongKind {
-            argument: "type".into(),
-            takes: Takes::FieldType,
-            received: crate::diagnostic::received_of(value("type")),
-        }
-        .record(&RSyntax),
-        BuildError::Keys => WrongKind {
-            argument: "keys".into(),
-            takes: Takes::CharacterType,
-            received: crate::diagnostic::received_of(value("keys")),
-        }
-        .record(&RSyntax),
-        BuildError::Zone { zone, nearest } => Diagnostic::refusal(
-            &Relation::ZoneUnknown {
-                function: function.to_string(),
-                argument: "zone".into(),
-                of_values: false,
-                zone,
-                nearest,
-                received: crate::diagnostic::received_of(value("zone")),
-            },
-            &RSyntax,
-        ),
-        BuildError::LevelsMissing => Diagnostic::refusal(
-            &Relation::FactorLevelsMissing {
-                received: crate::diagnostic::received_of(value("levels")),
-            },
-            &RSyntax,
-        ),
-        BuildError::Pattern { pattern, error } => {
-            let mut d = Diagnostic::refusal(
-                &Relation::PatternInvalid {
-                    argument: "pattern".into(),
-                    pattern,
-                    received: crate::diagnostic::received_of(value("pattern")),
-                },
-                &RSyntax,
-            );
-            d.cause = Some(Cause {
-                code: None,
-                headline: error,
-            });
-            d
-        }
-        other => return build_refusal_given(&other, value),
-    };
-    crate::table::refusal(&d)
+            .map_or(crate::rview::nil(), |a| unsafe { a.value.get() })
+    }
+}
+
+impl messages::build::Described for Given<'_> {
+    fn received(&self, name: &str) -> Received {
+        crate::diagnostic::received_of(self.value(name))
+    }
+    fn given(&self, name: &str) -> Received {
+        crate::diagnostic::given_of(self.value(name))
+    }
 }
 
 /// The record of `e`, worded by the core in R's syntax
@@ -300,9 +270,7 @@ pub(crate) fn build_refusal(e: &BuildError) -> Robj {
 fn build_refusal_given(e: &BuildError, value: impl Fn(&str) -> SEXP) -> Robj {
     let received = (e.argument()).map(|arg| crate::diagnostic::given_of(value(arg)));
     crate::table::refusal(&rtemis_r8::diagnostic::Diagnostic::message_given(
-        e,
-        received,
-        &rtemis_r8::problem::RSyntax,
+        e, received, &RSyntax,
     ))
 }
 
@@ -321,7 +289,7 @@ pub(crate) fn text_refusal(x: &Robj, arg: &str) -> Option<Robj> {
         crate::table::refusal(&rtemis_r8::diagnostic::Diagnostic::message_given(
             message,
             Some(crate::diagnostic::given_of(sexp)),
-            &rtemis_r8::problem::RSyntax,
+            &RSyntax,
         ))
     })
 }

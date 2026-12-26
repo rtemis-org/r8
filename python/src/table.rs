@@ -12,7 +12,7 @@ use std::ptr::null_mut;
 use pyo3::IntoPyObjectExt;
 use pyo3::ffi;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyMemoryView, PySlice, PyTzInfo};
+use pyo3::types::{PyDict, PyMemoryView, PySlice, PyType, PyTzInfo};
 use rtemis_r8::access::is_na_real;
 use rtemis_r8::diagnostic::tables::{IndexRefusal, Part};
 use rtemis_r8::diagnostic::{Object, Received};
@@ -45,6 +45,16 @@ pub struct Column(pub OwnedColumn);
 
 #[pymethods]
 impl Column {
+    /// `r8.Vec[float]`, the annotation of a field whose items are of the class `item`.
+    #[classmethod]
+    fn __class_getitem__<'py>(
+        cls: &Bound<'py, PyType>,
+        item: &Bound<'py, PyAny>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let alias = cls.py().import("types")?.getattr("GenericAlias")?;
+        alias.call1((cls, item))
+    }
+
     fn __len__(&self) -> usize {
         self.0.len()
     }
