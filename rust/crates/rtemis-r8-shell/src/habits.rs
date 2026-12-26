@@ -66,19 +66,22 @@ const TYPES: Habit = Habit::Function {
     argument: Some("head = 0"),
     example: "inspect(labs)",
 };
+const DISTRIBUTION: Habit = function("distribution", "distribution(labs, \"crp\")");
 const TYPE_OF: Habit = function("type_of", "type_of(labs)");
 /// Names of functions of R, dplyr, data.table, pandas, and polars that have a
 /// counterpart in r8, in code-point order. A name near a function of r8, such as
 /// `summarise`, or with a word of one, such as `read_csv`, needs no row.
-const HABITS: [(&str, Habit); 38] = [
+const HABITS: [(&str, Habit); 46] = [
     ("agg", SUMMARIZE),
     ("aggregate", SUMMARIZE),
     ("anti_join", join("how = \"anti\"")),
     ("arrange", SORT),
     ("assign", SET),
+    ("barplot", DISTRIBUTION),
     ("c", Habit::List),
     ("class", TYPE_OF),
     ("desc", SORT),
+    ("describe", DISTRIBUTION),
     ("dtypes", TYPES),
     ("exit", Habit::Quit),
     ("fread", READ),
@@ -86,6 +89,8 @@ const HABITS: [(&str, Habit); 38] = [
     ("fwrite", WRITE),
     ("group_by", Habit::Groups),
     ("groupby", Habit::Groups),
+    ("hist", DISTRIBUTION),
+    ("histogram", DISTRIBUTION),
     ("import", Habit::Loading),
     ("inner_join", join("how = \"inner\"")),
     ("left_join", LEFT_JOIN),
@@ -103,10 +108,14 @@ const HABITS: [(&str, Habit); 38] = [
     ("right_join", join("how = \"right\"")),
     ("semi_join", join("how = \"semi\"")),
     ("sort_values", SORT),
+    ("stem", DISTRIBUTION),
     ("subset", FILTER),
+    ("table", DISTRIBUTION),
+    ("tabulate", DISTRIBUTION),
     ("to_csv", WRITE),
     ("transform", SET),
     ("typeof", TYPE_OF),
+    ("value_counts", DISTRIBUTION),
     ("where", FILTER),
     ("with_columns", SET),
 ];

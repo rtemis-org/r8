@@ -106,6 +106,7 @@ impl Host {
             Command::Log => log_json(&self.session),
             Command::Save(_) => at_terminal(":save"),
             Command::Run(_) => at_terminal(":run"),
+            Command::Distributions(_) => at_terminal(":distributions"),
             Command::Quit => at_terminal(":quit"),
             _ => {
                 let help = command.help(&self.session);

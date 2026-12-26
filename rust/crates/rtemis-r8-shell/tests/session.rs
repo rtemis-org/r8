@@ -392,15 +392,15 @@ fn an_unknown_function_names_those_that_the_shell_has() {
         ),
         (
             "labs = 0\nlabs |> dropna()",
-            "write one of `drop`, `filter`,",
+            "write one of `distribution`, `drop`, `filter`,",
         ),
         (
-            "table(1)",
-            "write one of `drop`, `filter`, `inspect`, `join`,",
+            "frame(1)",
+            "write one of `distribution`, `drop`, `filter`, `inspect`, `join`,",
         ),
         (
             "stats::scaled(1)",
-            "write one of `drop`, `filter`, `inspect`, `join`,",
+            "write one of `distribution`, `drop`, `filter`, `inspect`, `join`,",
         ),
     ] {
         let ran = run(&mut Session::new(), text).1;

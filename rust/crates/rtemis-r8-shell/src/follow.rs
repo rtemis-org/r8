@@ -57,12 +57,13 @@ impl Followed {
     /// The type of the value as a line shows it before the statement runs: the words of
     /// `type_of()`, and a table's size with `?` for what only a run tells:
     /// `table, ? rows × 5 columns`, `list of character`. Empty for a value that only a
-    /// run gives, and for the answer of `inspect()`, which is a print.
+    /// run gives, and for the answers of `inspect()` and `distribution()`,
+    /// which are prints.
     pub fn type_line(&self) -> String {
         let (of, columns) = match &self.value {
             Value::Table(t) => (type_of(&self.value), columns_count(t)),
             Value::Unknown if self.is_table => ("table".into(), "? columns".into()),
-            Value::Structure(..) => return String::new(),
+            Value::Structure(..) | Value::Distributions(..) => return String::new(),
             value => return type_of(value),
         };
         let rows = self
