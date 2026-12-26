@@ -2,8 +2,9 @@ name: r8 in the browser
 
 # Builds the module of WebAssembly and the test page with the recipes of
 # web/justfile, and runs the page's tests in Chromium, Firefox, and WebKit. A
-# manual run, or a push to devel or landing that changes this file, the page, or the crate
-# of the browser's session, starts it.
+# manual run, or a push to devel or landing that changes what the module or the
+# page is built from, starts it: `paths` names each such file, so the last run
+# holds for every later commit that starts none.
 on:
   workflow_dispatch:
   push:
@@ -11,7 +12,10 @@ on:
     paths:
       - .github/workflows/web.yml
       - web/**
-      - rust/crates/rtemis-r8-web/**
+      - rust/crates/**
+      - rust/Cargo.toml
+      - rust/Cargo.lock
+      - rust/rust-toolchain.toml
 
 permissions:
   contents: read
