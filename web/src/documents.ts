@@ -1,0 +1,107 @@
+/** The documents that r8 gives a page. A reader skips a `kind` that it does not know. */
+
+/** A part of a line, and its role in it, such as `column_name`. */
+export type Span = [text: string, role: string];
+/** A line, from 0, and the UTF-16 units before a place there. */
+export type Place = { line: number; character: number };
+export type Range = { start: Place; end: Place };
+
+/** A column of a page of a table. */
+export type PageColumn = {
+  name: string;
+  type: string;
+  role: string;
+  qualifier: string | null;
+  description: string | null;
+  /** The missing cells of the whole column; `null` where r8 has not counted them. */
+  missing: number | null;
+  missing_text: string;
+  is_number: boolean;
+  /** The cells as r8 prints them, `null` for a missing one; none in a sensitive column. */
+  cells?: (string | null)[];
+  /** The whole value of a cell whose print rounds or escapes it. */
+  exact?: (string | null)[];
+  sensitive?: true;
+};
+
+/** A page of the table of an output. */
+export type TableDocument = {
+  kind: "table";
+  output: number;
+  statement?: number;
+  header: Span[];
+  rows: number;
+  columns: number;
+  first_row: number;
+  first_column: number;
+  /** The number of the first row of a table, which `first_row` counts from 0. */
+  first_number: number;
+  missing_word: string;
+  page: PageColumn[];
+  rules: Span[][];
+};
+
+/** A value, a binding, a message, an error, or a help, in its lines. */
+export type TextDocument = {
+  kind: "value" | "binding" | "message" | "error" | "help";
+  statement?: number;
+  severity?: "error" | "warning" | "info";
+  lines: Span[][];
+  /** The place of an error in the text that ran. */
+  at?: Range;
+  correction?: { at: Range; new: string } | null;
+};
+
+/** The end of a statement, the last document that it gives. */
+export type EndedDocument = {
+  kind: "ended";
+  statement: number;
+  /** `lost` where the statement ended r8 itself, which then started again. */
+  state: "value" | "failed" | "stopped" | "fault" | "lost";
+  lines?: Span[][];
+  at?: Range;
+  name?: string | null;
+  position?: number;
+  reads?: number[];
+};
+
+export type CompletionsDocument = {
+  kind: "completions";
+  completions: { text: string; at: Range; about: string }[];
+};
+
+export type CallHelpDocument = {
+  kind: "call_help";
+  function: string | null;
+  about?: string;
+  arguments?: { name: string; about: string }[];
+  active?: number | null;
+};
+
+export type ValuesDocument = {
+  kind: "values";
+  values: { name: string; line: string; columns: number | null }[];
+  message: string | null;
+};
+
+export type ColumnsDocument = {
+  kind: "columns";
+  count: number;
+  columns: { name: string; type: string; unit: string | null; description: string | null }[];
+};
+
+export type LogDocument = {
+  kind: "log";
+  entries: { text: string; name: string | null; reads: number[] }[];
+  message: string | null;
+};
+
+export type OutputDocument =
+  | TableDocument
+  | TextDocument
+  | EndedDocument
+  | CompletionsDocument
+  | CallHelpDocument
+  | ValuesDocument
+  | ColumnsDocument
+  | LogDocument;

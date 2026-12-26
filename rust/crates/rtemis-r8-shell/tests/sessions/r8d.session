@@ -163,7 +163,7 @@ r8> readRDS("labs.rds")
 The shell has no function `readRDS`. [function_unknown]
     readRDS("labs.rds")
     ^^^^^^^
-  Suggestion: write one of `drop`, `filter`, `inspect`, `join`, `read`, `read_table`, `rename`, `select`, `set`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
+  Suggestion: write one of `distribution`, `drop`, `filter`, `inspect`, `join`, `read`, `read_table`, `rename`, `select`, `set`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
 r8> read_csv("labs.r8d")
 The shell has no function `read_csv`. [function_unknown]
     read_csv("labs.r8d")
@@ -188,9 +188,9 @@ r8> head(labs)
 The shell has no function `head`. [function_unknown]
     head(labs)
     ^^^^
-  Suggestion: write one of `drop`, `filter`, `inspect`, `join`, `read`, `read_table`, `rename`, `select`, `set`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
+  Suggestion: write one of `distribution`, `drop`, `filter`, `inspect`, `join`, `read`, `read_table`, `rename`, `select`, `set`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
 r8> labs |> head()
 The shell has no function `head`. [function_unknown]
     labs |> head()
             ^^^^
-  Suggestion: write one of `drop`, `filter`, `inspect`, `join`, `read`, `read_table`, `rename`, `select`, `set`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
+  Suggestion: write one of `distribution`, `drop`, `filter`, `inspect`, `join`, `read`, `read_table`, `rename`, `select`, `set`, `sort`, `summarize`, `type_of`, `write`, or `write_table`

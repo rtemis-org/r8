@@ -140,6 +140,9 @@ pub struct Span {
     pub text: String,
     /// What the text is.
     pub role: Role,
+    /// The text is written fainter than its role's style, so that it stands behind the
+    /// text around it.
+    pub is_faint: bool,
 }
 
 impl Span {
@@ -148,6 +151,7 @@ impl Span {
         Span {
             text: text.into(),
             role,
+            is_faint: false,
         }
     }
 
@@ -696,11 +700,14 @@ pub fn encode_ansi(text: &Text, theme: &Theme, depth: ColorDepth) -> String {
         for span in &line.spans {
             let t = plain_text(&span.text);
             let style = theme.style(span.role);
-            if style.is_plain() || t.is_empty() {
+            if (style.is_plain() && !span.is_faint) || t.is_empty() {
                 l.push_str(&t);
                 continue;
             }
             let mut codes: Vec<String> = Vec::new();
+            if span.is_faint {
+                codes.push("2".into());
+            }
             if style.bold {
                 codes.push("1".into());
             }
@@ -776,6 +783,11 @@ pub(crate) fn span_html(span: &Span, theme: &Theme, mode: HtmlStyle) -> String {
     if span.role == Role::Plain {
         return t;
     }
+    // The page's rules style a role; its faintness is the span's own.
+    let t = match span.is_faint {
+        true => format!("<span style=\"opacity:0.6\">{t}</span>"),
+        false => t,
+    };
     let style = theme.style(span.role);
     let attr = match mode {
         HtmlStyle::Inline if !style.is_plain() => {

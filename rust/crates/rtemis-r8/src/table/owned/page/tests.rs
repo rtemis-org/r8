@@ -5,6 +5,7 @@ use super::super::{ColumnNames, FactorColumn};
 use super::*;
 use crate::access::ColumnFacts;
 use crate::ir::{ColumnDef, FieldDef, TableDef};
+use crate::layout::TableStyle;
 use crate::metadata::TableMetadata;
 use crate::name::Name;
 use crate::problem::{R8Syntax, RSyntax};
@@ -202,6 +203,135 @@ fn a_large_table_states_no_count_of_missing_cells() {
     let page = t.page(n - 1..n, 0..1, &options());
     assert_eq!((page.page[0].missing, shown(&page, 0)), (None, vec!["1"]));
     assert_eq!(page.first_number, n as u64);
+}
+
+/// The option counts the missing cells of the page's columns in a table of any size.
+#[test]
+fn an_option_counts_the_missing_cells_of_a_large_table() {
+    let n = COUNTED_CELLS as usize + 1;
+    let mut x = vec![Some("a"); n];
+    (x[0], x[n - 1]) = (None, None);
+    let mut y = vec![1; n];
+    y[7] = i32::MIN;
+    let y = OwnedColumn::Integer(y.into());
+    let t = raven(vec![("x", texts(&x)), ("y", y)], &["y"]);
+    let page = t.page(5..6, 0..2, &options().count_missing(true));
+    let missing: Vec<_> = page.page.iter().map(|c| c.missing).collect();
+    assert_eq!(missing, [Some(2), Some(1)]);
+}
+
+/// A sensitive column states the count of its missing cells that the print states, and
+/// neither says which cells are missing.
+#[test]
+fn a_sensitive_column_counts_its_missing_cells_as_the_print_does() {
+    let y = OwnedColumn::Integer(vec![1, i32::MIN, 3].into());
+    let t = raven(vec![("y", y)], &["y"]);
+    let print = t.layout(&LayoutOptions::default().syntax(&R8Syntax));
+    let print = print.to_string();
+    assert!(print.contains("1 missing"), "{print}");
+    assert_eq!(print.matches("<sensitive>").count(), 3, "{print}");
+    for count in [false, true] {
+        let page = t.page(0..3, 0..1, &options().count_missing(count));
+        assert_eq!(page.page[0].missing, Some(1));
+        assert_eq!(page.page[0].cells, Cells::Withheld);
+    }
+}
+
+/// The first page of a table and its print write the same rows with the same texts.
+#[test]
+fn a_first_page_writes_doubles_as_the_print() {
+    let double = |x: [f64; 4]| OwnedColumn::Double(x.to_vec().into());
+    let columns = vec![
+        ("same", double([12.5, 3.25, 0.1234, 7.0])),
+        ("large", double([12.5, 2e9, 0.1234, 7.0])),
+        ("small", double([12.5, 0.00001, 0.0, -7.0])),
+        ("whole", double([0.0, 1.0, -2.0, 1e8])),
+        ("other", double([f64::NAN, f64::INFINITY, 0.5, -0.25])),
+    ];
+    let t = raven(columns, &[]);
+    let print = LayoutOptions::default().syntax(&R8Syntax).base(1);
+    let print = print.width(1_000).table_style(TableStyle::Grid);
+    let print = t.layout(&print).to_string();
+    let page = t.page(0..4, 0..5, &options());
+    let lines: Vec<&str> = print.trim_end().lines().collect();
+    for (r, line) in lines[lines.len() - 4..].iter().enumerate() {
+        let printed: Vec<&str> = line.split_whitespace().skip(1).collect();
+        let on_page: Vec<&str> = (0..5).map(|i| shown(&page, i)[r]).collect();
+        assert_eq!(on_page, printed, "{print}");
+    }
+}
+
+/// Pages that each take the decimals of the page before keep them past a value of 1e9 or
+/// more, which takes its own digits.
+#[test]
+fn pages_keep_their_decimals_past_a_large_value() {
+    let x = vec![12.5, 3.25, 7.0, 2e9, 7.0, 1.5];
+    let t = raven(vec![("x", OwnedColumn::Double(x.into()))], &[]);
+    let mut held = None;
+    let mut pages = Vec::new();
+    for start in [0, 2, 4] {
+        let page = t.page(start..start + 2, 0..1, &options().decimals(vec![held]));
+        held = page.page[0].decimals;
+        assert_eq!(held, Some(Decimals::Same(2)));
+        pages.extend(shown(&page, 0).into_iter().map(str::to_string));
+    }
+    assert_eq!(pages[..3], ["12.50", "3.25", "7.00"]);
+    assert_eq!(pages[4..], ["7.00", "1.50"]);
+    let alone = t.page(3..4, 0..1, &options());
+    assert_eq!(pages[3], shown(&alone, 0)[0]);
+}
+
+/// A page writes the doubles by the decimals that it is given, and a cell that they would
+/// round below four significant digits by its own.
+#[test]
+fn a_page_keeps_the_decimals_of_another() {
+    let x = [
+        12.5,
+        3.25,
+        7.0,
+        0.1234,
+        0.00012,
+        2e9,
+        0.00001,
+        f64::INFINITY,
+    ];
+    let t = raven(vec![("x", OwnedColumn::Double(x.to_vec().into()))], &[]);
+    let first = t.page(0..2, 0..1, &options());
+    assert_eq!(shown(&first, 0), ["12.50", "3.25"]);
+    let held = first.page[0].decimals;
+    assert_eq!(held, Some(Decimals::Same(2)));
+    let next = t.page(1..8, 0..1, &options().decimals(vec![held]).exact(true));
+    let expected = [
+        "3.25",
+        "7.00",
+        "0.1234",
+        "0.00012",
+        "2000000000",
+        "1e-05",
+        "Inf",
+    ];
+    assert_eq!(shown(&next, 0), expected);
+    assert_eq!(next.page[0].decimals, held);
+
+    let each = t.page(5..7, 0..1, &options()).page[0].decimals;
+    assert_eq!(each, Some(Decimals::Each));
+    let back = t.page(0..3, 0..1, &options().decimals(vec![each]));
+    assert_eq!(shown(&back, 0), ["12.5", "3.25", "7"]);
+    // A column without decimals takes those of its cells.
+    let free = t.page(0..2, 0..1, &options().decimals(vec![None]));
+    assert_eq!(free, first);
+}
+
+#[test]
+fn a_column_that_is_no_double_or_is_sensitive_states_no_decimals() {
+    let x = || OwnedColumn::Double(vec![1.5].into());
+    let t = raven(
+        vec![("a", texts(&[Some("a")])), ("x", x()), ("s", x())],
+        &["s"],
+    );
+    let page = t.page(0..1, 0..3, &options());
+    let decimals: Vec<_> = page.page.iter().map(|c| c.decimals).collect();
+    assert_eq!(decimals, [None, Some(Decimals::Same(1)), None]);
 }
 
 /// The HTML escapes the texts of the data, aligns numbers at the right, and counts what

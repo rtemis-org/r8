@@ -1225,6 +1225,7 @@ mod tests {
 
     /// A record of another kind than its code's entry fails the check.
     #[test]
+    #[cfg(debug_assertions)]
     #[should_panic(expected = "where the catalog gives the kind `argument`")]
     fn a_record_of_another_kind_fails_the_check() {
         bare("column_exists", Kind::Type, Severity::Error).checked();
@@ -1233,6 +1234,7 @@ mod tests {
     /// A record of a code that the catalog does not hold at its severity
     /// fails the check.
     #[test]
+    #[cfg(debug_assertions)]
     #[should_panic(expected = "where the catalog gives no entry")]
     fn a_record_of_a_severity_without_an_entry_fails_the_check() {
         bare("column_exists", Kind::Argument, Severity::Warning).checked();

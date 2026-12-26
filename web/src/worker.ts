@@ -1,0 +1,87 @@
+/** The worker that holds the module of r8, and answers one question after another. */
+
+import type { Answer, Question, StoredFile } from "./protocol.ts";
+
+/** The module that Emscripten writes, as far as this worker uses it. */
+type Module = {
+  FS: {
+    mkdir(path: string): void;
+    chdir(path: string): void;
+    readdir(path: string): string[];
+    stat(path: string): { mode: number; size: number };
+    isFile(mode: number): boolean;
+    readFile(path: string): Uint8Array<ArrayBuffer>;
+    unlink(path: string): void;
+    writeFile(path: string, content: Uint8Array, options: { canOwn: boolean }): void;
+  };
+  lengthBytesUTF8(text: string): number;
+  stringToNewUTF8(text: string): number;
+  _free(pointer: number): void;
+  [exported: `_r8_${string}`]: (...numbers: number[]) => void;
+};
+
+/** The folder of the page's files, which a statement names without a folder. */
+const FOLDER = "/files";
+
+let module: Module;
+
+const tell = (answer: Answer) => postMessage(answer);
+
+async function start(flag: SharedArrayBuffer | null): Promise<void> {
+  const place = new URL("r8-web.mjs", import.meta.url).href;
+  const { default: create } = await import(place);
+  module = await create({
+    stop: flag && new Int32Array(flag),
+    send: (document: string) => tell({ document }),
+  });
+  module.FS.mkdir(FOLDER);
+  module.FS.chdir(FOLDER);
+}
+
+function call(name: string, text: string | undefined, numbers: number[]): void {
+  const run = module[`_r8_${name}`];
+  if (!run) throw new Error(`the module has no function ${name}`);
+  if (text === undefined) return run(...numbers);
+  const pointer = module.stringToNewUTF8(text);
+  run(pointer, module.lengthBytesUTF8(text), ...numbers);
+  module._free(pointer);
+}
+
+function files(): StoredFile[] {
+  const { FS } = module;
+  const all = FS.readdir(FOLDER).map((name) => ({ name, ...FS.stat(`${FOLDER}/${name}`) }));
+  return all.filter((f) => FS.isFile(f.mode)).map(({ name, size }) => ({ name, size }));
+}
+
+async function answer(question: Question): Promise<Blob | StoredFile[] | null> {
+  switch (question.ask) {
+    case "start":
+      await start(question.flag);
+      return null;
+    case "write": {
+      const content = new Uint8Array(await question.content.arrayBuffer());
+      module.FS.writeFile(`${FOLDER}/${question.name}`, content, { canOwn: true });
+      return null;
+    }
+    case "read":
+      return new Blob([module.FS.readFile(`${FOLDER}/${question.name}`)]);
+    case "remove":
+      module.FS.unlink(`${FOLDER}/${question.name}`);
+      return null;
+    case "files":
+      return files();
+    case "call":
+      call(question.name, question.text, question.numbers ?? []);
+      return null;
+  }
+}
+
+onmessage = async ({ data }: MessageEvent<Question>) => {
+  try {
+    tell({ done: await answer(data) });
+  } catch (error) {
+    // r8 catches its own faults, so an exception of a call is one of the module: its
+    // memory is full, or its stack.
+    tell(data.ask === "call" ? { lost: String(error) } : { failed: String(error) });
+  }
+};

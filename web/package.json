@@ -1,0 +1,19 @@
+{
+  "name": "r8-web",
+  "description": "r8 in the browser: a session in a worker, and its test page",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "BSD-3-Clause",
+  "engines": { "node": ">=23.6" },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "bundle": "esbuild src/worker.ts src/session.ts page/page.ts --bundle --platform=browser --target=es2023 --format=esm --entry-names=[name] --legal-comments=none"
+  },
+  "devDependencies": {
+    "@types/node": "20.19.0",
+    "esbuild": "0.28.2",
+    "playwright-core": "1.60.0",
+    "typescript": "7.1.2"
+  }
+}

@@ -1,0 +1,221 @@
+//! The commands beside the statements, such as `:help` and `:values`, which each host
+//! reads before it runs a text.
+
+use rtemis_r8::name::nearest;
+use rtemis_r8::problem::series;
+
+use crate::habits::{command, leaving};
+use crate::session::SYNTAX;
+use crate::{HelpText, Session};
+
+/// The commands that begin with `:`.
+const COMMANDS: [&str; 7] = [
+    ":help",
+    ":values",
+    ":log",
+    ":save",
+    ":run",
+    ":distributions",
+    ":quit",
+];
+
+/// A command, which is no statement.
+///
+/// The arguments of [`Command::Save`] and [`Command::Run`] are as the user wrote them,
+/// empty where there are none: [`Session::save()`] and [`Session::run_file()`] read them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Command<'a> {
+    /// `:help filter`, or `?filter` for short.
+    Help {
+        /// The topic, empty for `:help` and `?`.
+        topic: &'a str,
+        /// Whether the question is `?`.
+        by_mark: bool,
+    },
+    /// `help(filter)` or `help("filter")`, as R writes the question.
+    HelpOfR(&'a str),
+    /// `:values`: the names and their values.
+    Values,
+    /// `:log`: the statements that ran.
+    Log,
+    /// `:save clean.r8`: writes the statements to a file.
+    Save(&'a str),
+    /// `:run clean.r8`: runs the statements of a file.
+    Run(&'a str),
+    /// `:distributions on`: whether the header of a printed table holds a plot of each
+    /// column. The argument is as the user wrote it, and [`Session::set_plots()`] reads it.
+    Distributions(&'a str),
+    /// `:quit`: ends r8.
+    Quit,
+    /// A text that starts with `:` and names no command.
+    Unknown(&'a str),
+}
+
+impl<'a> Command<'a> {
+    /// `text -> command`: the command that `text` is; `None` for statements.
+    pub fn of(text: &'a str) -> Option<Command<'a>> {
+        let text = text.trim();
+        if let Some(topic) = text.strip_prefix('?') {
+            let topic = topic.trim_start_matches('?').trim();
+            return Some(Command::Help {
+                topic,
+                by_mark: true,
+            });
+        }
+        if !text.starts_with(':') {
+            return topic_of_r(text).map(Command::HelpOfR);
+        }
+        let (name, arguments) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
+        let arguments = arguments.trim();
+        Some(match name {
+            ":help" => Command::Help {
+                topic: arguments,
+                by_mark: false,
+            },
+            ":save" => Command::Save(arguments),
+            ":run" => Command::Run(arguments),
+            ":distributions" => Command::Distributions(arguments),
+            ":values" if arguments.is_empty() => Command::Values,
+            ":log" if arguments.is_empty() => Command::Log,
+            ":quit" if arguments.is_empty() => Command::Quit,
+            _ => Command::Unknown(text),
+        })
+    }
+
+    /// `(command, session) -> help`: the help that the command asks for, or the message
+    /// that corrects the command; `None` for a command that the host carries out.
+    pub fn help(&self, session: &Session) -> Option<Result<HelpText, String>> {
+        Some(match *self {
+            Command::Help { topic, by_mark } => session.help(topic).map_err(|text| match by_mark {
+                // The suggestion asks as the user did.
+                true => text.replace(":help ", "?").replace(":help", "?"),
+                false => text,
+            }),
+            Command::HelpOfR(topic) => {
+                let topic = session.help(topic).map_or("", |_| topic);
+                Err(format!(
+                    "The help must be asked for with `?`.\n  Suggestion: ?{topic}"
+                ))
+            }
+            Command::Unknown(text) => Err(unknown(text)),
+            _ => return None,
+        })
+    }
+}
+
+/// The message that corrects `text`, which starts with `:` and is no command.
+fn unknown(text: &str) -> String {
+    let (name, arguments) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
+    if COMMANDS.contains(&name) {
+        let given = arguments.trim();
+        return format!(
+            "`{name}` must stand alone, not before `{given}`.\n  Suggestion: write `{name}`"
+        );
+    }
+    let near = command(name).or_else(|| nearest(name, COMMANDS));
+    let suggestion = match near {
+        Some(":quit") => leaving(false).text(SYNTAX),
+        // The topic, the name of the file, or the state stands after these.
+        Some(near @ (":help" | ":run" | ":save" | ":distributions")) => {
+            format!("write `{}`", text.replacen(name, near, 1))
+        }
+        Some(near) => format!("write `{near}`"),
+        None => format!(
+            "write {}",
+            series(&COMMANDS.map(|c| format!("`{c}`")), "or")
+        ),
+    };
+    format!("r8 has no command `{name}`.\n  Suggestion: {suggestion}")
+}
+
+/// The topic of `help(filter)` or `help("filter")`.
+fn topic_of_r(text: &str) -> Option<&str> {
+    let topic = text.strip_prefix("help(")?.strip_suffix(')')?;
+    let topic = topic.trim().trim_matches(['"', '`']);
+    let is_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '.' | ':');
+    topic.chars().all(is_name).then_some(topic)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_text_is_a_command_or_statements() {
+        let mark = |topic| Command::Help {
+            topic,
+            by_mark: true,
+        };
+        let help = |topic| Command::Help {
+            topic,
+            by_mark: false,
+        };
+        for (text, command) in [
+            (":help", Some(help(""))),
+            (" :help  filter \n", Some(help("filter"))),
+            (":helpful", Some(Command::Unknown(":helpful"))),
+            ("?", Some(mark(""))),
+            ("? filter", Some(mark("filter"))),
+            ("??filter", Some(mark("filter"))),
+            ("filter?", None),
+            ("help(filter)", Some(Command::HelpOfR("filter"))),
+            ("help(\"filter\")", Some(Command::HelpOfR("filter"))),
+            ("help()", Some(Command::HelpOfR(""))),
+            ("help(a, b)", None),
+            ("help = 1", None),
+            (":values", Some(Command::Values)),
+            (":values a", Some(Command::Unknown(":values a"))),
+            (":log", Some(Command::Log)),
+            (":log 2", Some(Command::Unknown(":log 2"))),
+            (":save", Some(Command::Save(""))),
+            (":save a.r8 high", Some(Command::Save("a.r8 high"))),
+            (":run", Some(Command::Run(""))),
+            (":run\ta.r8", Some(Command::Run("a.r8"))),
+            (":distributions", Some(Command::Distributions(""))),
+            (":distributions on", Some(Command::Distributions("on"))),
+            (":quit", Some(Command::Quit)),
+            (":", Some(Command::Unknown(":"))),
+            (";ls", None),
+            ("a = 1", None),
+            ("", None),
+        ] {
+            assert_eq!(Command::of(text), command, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_question_without_help_is_corrected_in_its_own_form() {
+        for (text, expected) in [
+            ("?fitler", "write `?filter`"),
+            ("?plot", "write `?` for the functions that have one"),
+            (":help fitler", "write `:help filter`"),
+            ("help(filter)", "Suggestion: ?filter"),
+            ("help(plot)", "Suggestion: ?"),
+            (
+                ":qit",
+                "no command `:qit`.\n  Suggestion: leave r8 with `:quit`, or Ctrl-D",
+            ),
+            (":exit", "leave r8 with `:quit`, or Ctrl-D"),
+            (":ls", "write `:values`"),
+            (":?", "write `:help`"),
+            (":hlep filter", "write `:help filter`"),
+            (":distribution on", "write `:distributions on`"),
+            (":source clean.r8", "write `:run clean.r8`"),
+            (
+                ":values a",
+                "`:values` must stand alone, not before `a`.\n  Suggestion: write `:values`",
+            ),
+            (
+                ":plot",
+                "write `:help`, `:values`, `:log`, `:save`, `:run`, `:distributions`, or `:quit`",
+            ),
+        ] {
+            let command = Command::of(text).expect(text);
+            let answer = command.help(&Session::new()).expect(text);
+            let message = answer.expect_err(text);
+            assert!(message.ends_with(expected), "{message}");
+        }
+        assert!(Command::Values.help(&Session::new()).is_none());
+    }
+}

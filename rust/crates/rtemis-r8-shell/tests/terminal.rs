@@ -173,7 +173,7 @@ fn ctrl_c_ends_a_statement_and_no_session() {
     screen.wait_for("sort([\"x\"])");
     std::thread::sleep(Duration::from_millis(300));
     screen.press("\u{3}");
-    screen.wait_for("The statement was stopped by Ctrl-C and bound no name.");
+    screen.wait_for("The statement was stopped. It gave no value, and each name keeps");
     screen.wait_for("r8> ");
     screen.press("pairs\n");
     screen.wait_for("`pairs` must name a value that the session holds.");
@@ -546,6 +546,18 @@ fn a_typed_line_has_its_type_at_its_right_end() {
     assert_eq!(type_in(&screen_after(&mut screen, ":values")), None);
 }
 
+/// A file that the line names gives its columns before the line runs.
+#[test]
+fn a_typed_file_has_its_columns() {
+    let files = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions/files");
+    let mut screen = edited_in(files.as_ref());
+    screen_after(&mut screen, "read_table(\"labs.csv\"");
+    // A read that takes longer than a key waits is drawn at the next one.
+    let found = [")", " ", " "].map(|key| type_in(&screen_after(&mut screen, key)));
+    let of = Some("table, ? rows × 5 columns".to_string());
+    assert!(found.contains(&of), "{found:?}");
+}
+
 /// What the terminal draws after `keys`.
 fn screen_after(screen: &mut Screen, keys: &str) -> String {
     screen.press(keys);
@@ -812,17 +824,24 @@ fn an_editor_is_told_and_its_secret_stays_in_r8() {
         other => panic!("a notification, not {other:?}"),
     };
     assert_eq!(next().1["secret"], "hidden");
+    assert_eq!(next().0, "r8/prompt");
     screen.press("; env | grep -c R8_EDITOR\n");
     screen.wait_for("\n0");
     screen.wait_for("r8> ");
-    assert_eq!(next().0, "r8/ready");
+    assert_eq!([next().0, next().0], ["r8/ready", "r8/prompt"]);
     screen.press("x = read_table(\"x.csv\")\n");
     screen.wait_for("r8> ");
     screen.press("x |> join(x, by = [\"k\"], relationship = \"many_to_many\", suffix_y = \"_y\") |> sort([\"x\"])\n");
-    let methods: Vec<_> = (0..4).map(|_| next().0).collect();
+    let methods: Vec<_> = (0..5).map(|_| next().0).collect();
     assert_eq!(
         methods,
-        ["r8/input", "r8/statement", "r8/ready", "r8/input"]
+        [
+            "r8/input",
+            "r8/statement",
+            "r8/ready",
+            "r8/prompt",
+            "r8/input"
+        ]
     );
     std::thread::sleep(Duration::from_millis(300));
     screen.press("\u{3}");

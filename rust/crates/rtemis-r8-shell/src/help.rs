@@ -14,6 +14,14 @@ use crate::session::{SYNTAX, Session};
 /// The characters in a line of the help.
 const WIDTH: usize = 80;
 
+/// The width of the headings `Usage`, `Examples`, and `Returns`, beside which their texts
+/// stand.
+const HEADING: usize = 10;
+
+/// What stands for the value of an argument that a call may leave out and that has no
+/// default.
+const OPTIONAL: &str = "optional";
+
 /// The longest name that shares its line with its explanation.
 const NAME_WIDTH: usize = 16;
 
@@ -54,7 +62,7 @@ impl About {
 }
 
 /// The functions, in the order in which a session uses them.
-const HELP: [About; 14] = [
+const HELP: [About; 15] = [
     about(
         "read_table",
         "reads a CSV, TSV, or Parquet file",
@@ -185,8 +193,21 @@ const HELP: [About; 14] = [
     about(
         "inspect",
         "shows the type and the first values of each part of a value",
-        ["inspect(labs, head = 3)", "labs |> inspect(head = 3)"],
-        "What it prints: one line for each part of the value.",
+        ["inspect(labs)", "labs |> inspect(head = 3)"],
+        "The structure of the value, printed as one line for each part.",
+    ),
+    about(
+        crate::call::DISTRIBUTION,
+        "counts the values of a column, and draws them as bars",
+        [
+            "distribution(labs, \"crp\")",
+            "labs |> distribution(\"crp\")",
+        ],
+        "The counts of each column that `columns` names, printed as one chart for each: a column of numbers has a bar for each range, and one of categories a bar for each value. Above four columns, or without `columns`, each column prints as one line.",
+    )
+    .more(
+        "A column of categories has a bar for each value:",
+        &["distribution(labs, \"site\")"],
     ),
     about(
         "type_of",
@@ -343,33 +364,63 @@ impl ArgumentHelp {
 }
 
 impl FunctionHelp {
-    /// The help as the prompt prints it: the function, its examples, what it gives, and
-    /// its arguments in three columns: the name; what it means and, under that, what it
-    /// takes; and `required` or the default.
+    /// The call with every argument in the order of [`FunctionHelp::arguments`], as the
+    /// parameters state it: `inspect(x, head = 8)`. A required argument has its name
+    /// alone, every other its default after `=`, or the muted word `optional` where it has
+    /// none. The parts of each argument stand together, for a host that wraps the line.
+    /// `shown` names the arguments of a short form, which ends in `...`.
+    pub fn usage(&self, shown: Option<&[&str]>) -> Vec<Vec<(HelpPart, String)>> {
+        let plain = |text: &str| (HelpPart::Plain, text.to_string());
+        let mut out = vec![vec![(HelpPart::Function, self.function.into()), plain("(")]];
+        let is_shown = |a: &&ArgumentHelp| shown.is_none_or(|s| s.contains(&&*a.name));
+        for a in self.arguments.iter().filter(is_shown) {
+            let mut parts = vec![(HelpPart::Argument, a.name.clone())];
+            match &a.default {
+                Some(value) => parts.extend([vec![plain(" = ")], code(value)].concat()),
+                None if a.is_required => {}
+                None => parts.extend([plain(" = "), (HelpPart::Muted, OPTIONAL.into())]),
+            }
+            parts.push(plain(", "));
+            out.push(parts);
+        }
+        if shown.is_some() {
+            out.push(vec![plain("...)")]);
+        } else if let Some(last) = out.last_mut().and_then(|parts| parts.last_mut()) {
+            *last = plain(")");
+        }
+        out
+    }
+
+    /// The help as the prompt prints it: the function, its usage, its examples, what it
+    /// gives, and its arguments in three columns: the name; what it means and, under that,
+    /// what it takes; and `required`, the default, or `optional`.
     fn text(&self) -> HelpText {
         let mut out = HelpText::default();
         out.line(vec![
             (HelpPart::Function, self.function.into()),
             (HelpPart::Plain, format!("  {}", self.about)),
         ]);
+        let heading = |text: &str| {
+            let rest = HEADING.saturating_sub(text.len());
+            vec![(HelpPart::Strong, text.into()), space(rest)]
+        };
         out.blank();
-        out.code(self.examples);
+        out.usage(heading("Usage"), self.usage(None));
+        out.blank();
+        out.code(heading("Examples"), self.examples);
         if let Some((does, calls)) = self.more {
             out.blank();
-            out.paragraph(vec![], does);
-            out.code(calls);
+            out.paragraph(vec![space(HEADING)], does);
+            out.code(vec![space(HEADING)], calls);
         }
         out.blank();
-        out.paragraph(
-            vec![(HelpPart::Strong, "Returns".into()), space(2)],
-            self.returns,
-        );
+        out.paragraph(heading("Returns"), self.returns);
         let names = self.arguments.iter().map(|a| a.name.len());
         let widest = names.filter(|w| *w <= NAME_WIDTH).max().unwrap_or(0);
         let right = |a: &ArgumentHelp| match &a.default {
-            Some(value) => code(value),
+            Some(value) => [vec![(HelpPart::Muted, "default ".into())], code(value)].concat(),
             None if a.is_required => vec![(HelpPart::Muted, "required".into())],
-            None => vec![],
+            None => vec![(HelpPart::Muted, OPTIONAL.into())],
         };
         let rights = self.arguments.iter().map(|a| width(&right(a)));
         let middle = WIDTH - widest - 2 - rights.max().unwrap_or(0) - 2;
@@ -594,6 +645,7 @@ fn left_out(function: &str, name: &str) -> Option<&'static str> {
     Some(match (function, name) {
         ("join", "by") => "the names that both tables have",
         ("set" | "summarize", "by") => "all rows are one group",
+        (crate::call::DISTRIBUTION, "columns") => "the columns to count; every column if left out",
         ("read", "columns") => "every column",
         ("read_table", "categorical_text_max_levels" | "categorical_integer_max_levels") => {
             "no such column is read as a factor"
@@ -697,13 +749,17 @@ fn written(l: &Literal) -> String {
 }
 
 /// The commands and the keys of the prompt, each with what it does.
-const COMMANDS: [(&str, &str); 11] = [
+const COMMANDS: [(&str, &str); 12] = [
     (":values", "lists the names that hold a value"),
     (":log", "lists the statements that ran"),
     (":save", "writes them to a file, as in `:save clean.r8`"),
     (
         ":run",
         "runs the statements of a file, as in `:run clean.r8`",
+    ),
+    (
+        ":distributions",
+        "`on` plots each column in a table's header, and `off` ends it; a plot reads at most 10,000 rows",
     ),
     (":quit", "ends r8, as Ctrl-D does"),
     (
@@ -726,10 +782,13 @@ const COMMANDS: [(&str, &str); 11] = [
 fn overview() -> HelpText {
     let mut out = HelpText::default();
     out.heading("Read a table, then give it to a function with `|>`:");
-    out.code(&[
-        "labs = read_table(\"labs.csv\")",
-        "labs |> filter(crp > 10) |> sort(\"crp\")",
-    ]);
+    out.code(
+        vec![space(2)],
+        &[
+            "labs = read_table(\"labs.csv\")",
+            "labs |> filter(crp > 10) |> sort(\"crp\")",
+        ],
+    );
     out.blank();
     out.heading("Functions, of which `:help filter`, or `?filter` for short, explains one:");
     for a in &HELP {
@@ -745,7 +804,7 @@ fn overview() -> HelpText {
     out.blank();
     out.heading("Commands:");
     for (name, does) in COMMANDS {
-        out.entry((HelpPart::Strong, name), 12, does);
+        out.entry((HelpPart::Strong, name), 14, does);
     }
     out
 }
@@ -763,11 +822,28 @@ impl HelpText {
         self.line(vec![(HelpPart::Strong, text.into())]);
     }
 
-    /// Statements of r8, each on a line.
-    fn code(&mut self, statements: &[&str]) {
+    /// Statements of r8 after `lead`, each on a line.
+    fn code(&mut self, mut lead: HelpLine, statements: &[&str]) {
+        let indent = width(&lead);
         for s in statements {
-            self.line([vec![space(2)], code(s)].concat());
+            let lead = std::mem::replace(&mut lead, vec![space(indent)]);
+            self.line([lead, code(s)].concat());
         }
+    }
+
+    /// The parts of a usage after `lead`, a further line under the first argument.
+    fn usage(&mut self, lead: HelpLine, usage: Vec<HelpLine>) {
+        let indent = width(&lead) + usage.first().map_or(0, width);
+        let mut line = lead;
+        for parts in usage {
+            // The space after a comma can stand beyond the width.
+            let comma = usize::from(parts.last().is_some_and(|(_, text)| text.ends_with(' ')));
+            if width(&line) > indent && width(&line) + width(&parts) > WIDTH + comma {
+                self.line(std::mem::replace(&mut line, vec![space(indent)]));
+            }
+            line.extend(parts);
+        }
+        self.line(line);
     }
 
     /// `text` after `lead`, its further lines under its first word.
@@ -815,10 +891,10 @@ mod tests {
             // `join()` takes ten arguments, and `read_table()` fourteen; the overview
             // lists every function and command.
             let most = match *topic {
-                "read_table" => 56,
-                "join" => 40,
-                "" => 35,
-                _ => 37,
+                "read_table" => 65,
+                "join" => 46,
+                "" => 39,
+                _ => 43,
             };
             assert!(
                 text.lines().count() <= most,
@@ -842,16 +918,17 @@ mod tests {
         };
         let lines = [
             "filter  keeps the rows where a condition is true",
-            "  filter(labs, crp > 10)",
-            "  labs |> filter(crp > 10)",
-            "Returns  A table with the same columns and the rows where the condition is true,",
-            "x          the table to work on                                         required",
+            "Usage     filter(x, rule, n_threads = optional, verbosity = 1)",
+            "Examples  filter(labs, crp > 10)",
+            "          labs |> filter(crp > 10)",
+            "Returns   A table with the same columns and the rows where the condition is",
+            "x          the table to work on                                        required",
             "           a table, which `|>` can give",
-            "rule       the rows to keep                                             required",
+            "rule       the rows to keep                                            required",
             "Only by name",
-            "n_threads  the most threads that the work takes",
+            "n_threads  the most threads that the work takes                        optional",
             "           a whole number, 1 or more; by default, r8 chooses how many",
-            "verbosity  0 silences the messages                                      1",
+            "verbosity  0 silences the messages                                     default 1",
             "           a whole number, 0 or more",
         ];
         assert!(lines.map(place).is_sorted(), "{text}");
@@ -863,17 +940,56 @@ mod tests {
                 .filter(move |(part, _)| *part == of);
             parts.map(|(_, text)| &**text).collect::<Vec<_>>()
         };
-        assert_eq!(parts(HelpPart::Function), ["filter"]);
-        assert_eq!(parts(HelpPart::Strong), ["Returns"]);
+        assert_eq!(parts(HelpPart::Function), ["filter", "filter"]);
+        assert_eq!(parts(HelpPart::Strong), ["Usage", "Examples", "Returns"]);
         assert_eq!(
             parts(HelpPart::Argument),
-            ["x", "rule", "n_threads", "verbosity"]
+            ["x", "rule", "n_threads", "verbosity"].repeat(2)
         );
         assert_eq!(
             parts(HelpPart::Code(Highlight::Function)),
             ["filter", "filter"]
         );
         assert_eq!(session.help("\"filter\""), session.help("filter()"));
+    }
+
+    /// The usage states each parameter that the core declares and r8 reads, in the order
+    /// in which a call gives them, with the declared default.
+    #[test]
+    fn the_usage_of_each_function_is_its_declaration() {
+        let session = Session::new();
+        for f in FUNCTIONS {
+            let q = QualifiedName::parse(&format!("R8::{f}")).expect("a name");
+            let (params, positional, _) = session.declared(&q).expect("a function");
+            let (first, rest) = params.split_at(positional.unwrap_or(params.len()));
+            let read = |ps: &'static str, of: &[ParamDef]| -> Vec<String> {
+                let of = of.iter().filter(|p| is_read(f, p));
+                let of = of.filter(|p| (p.name() == "verbosity") == (ps == "last"));
+                let of = of.map(|p| {
+                    let default = match p {
+                        ParamDef::Full(d) => d.default.as_deref().filter(|l| **l != Literal::Null),
+                        ParamDef::Name(_) => None,
+                    };
+                    match (default, (f, p.name())) {
+                        (Some(l), _) => format!("{} = {}", p.name(), written(l)),
+                        (_, ("read_table", "encoding")) => "encoding = \"UTF-8\"".into(),
+                        (_, ("read_table", "descriptor")) => "descriptor = true".into(),
+                        _ if is_required(p) => p.name().into(),
+                        _ => format!("{} = optional", p.name()),
+                    }
+                });
+                of.collect()
+            };
+            let all = [read("", first), read("", rest), read("last", params)].concat();
+            let help = session.function_help(f).expect("a help");
+            let text = |shown| -> String {
+                let parts = help.usage(shown).into_iter().flatten();
+                parts.map(|(_, text)| text).collect()
+            };
+            assert_eq!(text(None), format!("{f}({})", all.join(", ")));
+            let short = format!("{f}({}, ...)", all[0]);
+            assert_eq!(text(Some(&[&help.arguments[0].name])), short);
+        }
     }
 
     #[test]
@@ -906,6 +1022,7 @@ mod tests {
             // The second call of a writer writes the file of the first again.
             let piped = match a.name {
                 "write" | "write_table" => piped.replace(')', ", overwrite = true)"),
+                "inspect" => piped.replace("()", "(head = 3)"),
                 _ => piped,
             };
             assert_eq!(pipeline, piped);

@@ -980,8 +980,9 @@ pub fn record_by_key(key: &str) -> Option<&'static Entry> {
 /// entry's, or, for an error of the family of refusals of an argument of the
 /// wrong kind of object, its [`Takes`]'s; `None` where the catalog holds no
 /// message of that code and severity. Read by the check of each record in a
-/// build with debug assertions (`Diagnostic::checked()`).
-#[cfg(debug_assertions)]
+/// build with debug assertions (`Diagnostic::checked()`), and by the crate's
+/// tests in every profile.
+#[cfg(any(debug_assertions, test))]
 pub(crate) fn kind_of(code: &str, severity: Severity) -> Option<Kind> {
     let entry = entries().find(|e| e.code == code && e.severity == severity);
     match entry {

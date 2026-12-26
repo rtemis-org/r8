@@ -10,6 +10,7 @@ use rtemis_r8::rules::text::text as rules_text;
 use rtemis_r8::rules::{Fault, ParseFault, Part, Phrase, Shape, Undefined};
 use rtemis_r8_lang::{Correction, SourceSpan, corrected, marked, refusal};
 
+use crate::habits::leaving;
 use crate::session::{Failure, SYNTAX, Session};
 
 /// The refusal of a part of a statement.
@@ -186,6 +187,7 @@ pub(crate) fn unknown_value(
     );
     match near {
         Some(near) => hinted(refusal, write(&near)).renamed(Some(near)),
+        None if ["exit", "quit"].contains(&written) => hinted(refusal, leaving(session.is_of_file)),
         None => hinted(refusal, "give the name a value on a line before this one"),
     }
 }
