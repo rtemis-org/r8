@@ -315,7 +315,7 @@ missing cells other than the empty one, such as \code{NA}, among the replaced te
 
 At \code{verbosity} 1, a read writes one message when it ends: the name of the file,
 the type of the value, its rows and columns, and the time of the read where it
-is 0.2 s or more, such as \verb{Read labs.csv as a raven: 200 rows x 4 columns.} With
+is 0.2 s or more, such as \verb{Read labs.csv as a raven: 200 rows × 4 columns.} With
 \code{infer_types = "smart"}, further lines state the types and the texts it decided.
 The message goes to the function \code{message} of the option \code{r8.progress} where it
 has one, and otherwise to \code{\link[=message]{message()}}, as a line that begins with the time and
@@ -356,7 +356,7 @@ the file of its name and \code{.r8h}. With \code{descriptor = TRUE}, a read take
 descriptor where the file has one, and reads the value that it describes: its type,
 facts, and rules, the levels of each column of \code{\link[=type_factor_open]{type_factor_open()}}, and the
 zone of each column of \code{\link[=type_posixct_open]{type_posixct_open()}}. The value is \code{identical()} to the
-value written. The message of the read names the descriptor: \verb{Read visits.csv as labkit::Visits with the column types of visits.csv.r8h: 3 rows x 4 columns.}
+value written. The message of the read names the descriptor: \verb{Read visits.csv as labkit::Visits with the column types of visits.csv.r8h: 3 rows × 4 columns.}
 \code{descriptor} may also be the path of a \code{.r8h} file elsewhere, which the read takes for a file of
 any format.
 

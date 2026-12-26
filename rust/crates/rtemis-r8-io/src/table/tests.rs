@@ -510,7 +510,7 @@ fn a_written_table_reads_back() {
         let said = notes.diagnostics(&Neutral);
         assert_eq!(said.len(), 1, "{name}");
         assert_eq!(said[0].code, "file_written");
-        assert!(said[0].headline.starts_with("Wrote 2 rows x 8 columns to "));
+        assert!(said[0].headline.starts_with("Wrote 2 rows × 8 columns to "));
         let (y, _) = read(&path, None, options()).unwrap();
         for k in [0, 1, 3, 4, 6] {
             assert_eq!(y.columns()[k], x.columns()[k], "{name}, column {k}");

@@ -26,7 +26,7 @@ pub use site::{
 use super::call::{call, reference};
 use crate::message::{group_digits, pluralize};
 use crate::problem::action::HostAction;
-use crate::problem::{Position, Problem, Segment, Syntax, and_list};
+use crate::problem::{Ordinal, Position, Problem, Segment, Syntax, and_list};
 use crate::rules::Shown;
 use crate::validate::ValueError;
 
@@ -357,7 +357,7 @@ impl Item {
             };
             item.subject = match (&e.rule, e.rule_index) {
                 (Some(id), _) => format!("{what} {}", s.name(id.as_str())),
-                (None, Some(i)) => format!("{what} {}", Position(i as u64).text(s)),
+                (None, Some(i)) => format!("{what} {}", Ordinal(i as u64 + 1)),
                 (None, None) => "a rule".to_string(),
             };
             // A check that the rule fails states the fault in its message.

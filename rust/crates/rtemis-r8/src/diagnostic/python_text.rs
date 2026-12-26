@@ -45,11 +45,11 @@ pub fn value_text(class: &str, fields: &[(String, Option<String>)]) -> String {
 }
 
 /// `(type, rows, columns) -> text`: a table within the text of a value, in a text that is
-/// no code: `<demo::Visits: 3 rows x 2 columns>`.
+/// no code: `<demo::Visits: 3 rows × 2 columns>`.
 pub fn table_text(name: &QualifiedName, rows: usize, columns: usize) -> String {
     format!(
         "<{name}: {}>",
-        shape_text(rows as u64, columns as u64, false)
+        shape_text(rows as u64, columns as u64, true)
     )
 }
 

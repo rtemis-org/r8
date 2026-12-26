@@ -1,14 +1,14 @@
 Each option of the functions that a study uses: the kinds of a join, groups, orders, and formats.
 
 r8> labs = read_table("labs.csv")
-labs: 8 rows, 5 columns
+labs: 8 rows × 5 columns
 r8> clinics = read_table("clinics.csv")
-clinics: 3 rows, 2 columns
+clinics: 3 rows × 2 columns
 r8> few = labs |> filter(age > 55) |> select(["id", "site", "crp"])
 1 of 8 rows was left out because `age` is missing in it.
   Suggestion: keep it with the condition `age > 55 || is_missing(age)`;
               leave it out without this message with the condition `age > 55 && !is_missing(age)`
-few: 4 rows, 3 columns
+few: 4 rows × 3 columns
 r8> few
 <raven table> 4 rows × 3 columns
 ┌───┬───────────┬───────────┬───────────┐
@@ -104,7 +104,7 @@ r8> few |> join(clinics, by = "site")
   Suggestion: name the key of `y` in `by_y`, where its name differs from the one in `by`
 r8> # Two tables with a column of one name beside the key.
 r8> later = few |> set({crp: crp / 2})
-later: 4 rows, 3 columns
+later: 4 rows × 3 columns
 r8> few |> join(later, by = ["id", "site"])
 `y`, the table that is joined, has 1 column besides its keys with a name that `x` also has. [join_names]
     few |> join(later, by = ["id", "site"])
@@ -153,7 +153,7 @@ r8> labs |> sort("site", descending = "age")
     labs |> sort("site", descending = "age")
                                       ^^^^^
     Expected: columns of `by`: `site`
-    Received: the text "age", at element 1
+    Received: the text "age"
 r8> labs |> sort([])
 <raven table> 8 rows × 5 columns
 ┌───┬───────────┬───────────┬────────────┬───────────┬───────────┐
@@ -293,7 +293,7 @@ r8> labs |> filter(crp > 10, n_threads = 0)
     Expected: an integer at least 1
     Received: 0
 r8> few |> write_table("few.tsv")
-Wrote 4 rows x 3 columns to few.tsv (tsv, 67 B).
+Wrote 4 rows × 3 columns to few.tsv (tsv, 67 B).
 "few.tsv"
 r8> read_table("few.tsv")
 <raven table> 4 rows × 3 columns
@@ -315,7 +315,7 @@ The name of `few.txt` must end in .csv, .tsv, or .parquet. [format_unknown]
     Received: the text "few.txt"
   Suggestion: give the format, such as format = "csv"
 r8> few |> write_table("few.txt", format = "tsv")
-Wrote 4 rows x 3 columns to few.txt (tsv, 67 B).
+Wrote 4 rows × 3 columns to few.txt (tsv, 67 B).
 "few.txt"
 r8> read_table("few.txt", format = "tsv") |> filter(site == "north")
 <raven table> 2 rows × 3 columns
@@ -328,7 +328,7 @@ r8> read_table("few.txt", format = "tsv") |> filter(site == "north")
 │ 2 │ p06       │ north     │      33.4 │
 └───┴───────────┴───────────┴───────────┘
 r8> few |> write_table("semicolons.csv", delimiter = ";")
-Wrote 4 rows x 3 columns to semicolons.csv (csv, 67 B).
+Wrote 4 rows × 3 columns to semicolons.csv (csv, 67 B).
 "semicolons.csv"
 r8> read_table("semicolons.csv", delimiter = ";") |> filter(site == "north")
 <raven table> 2 rows × 3 columns
@@ -344,7 +344,7 @@ r8> few |> filter(crp > 1000) |> write_table("none.csv")
 1 of 4 rows was left out because `crp` is missing in it.
   Suggestion: keep it with the condition `crp > 1000 || is_missing(crp)`;
               leave it out without this message with the condition `crp > 1000 && !is_missing(crp)`
-Wrote 0 rows x 3 columns to none.csv (csv, 12 B).
+Wrote 0 rows × 3 columns to none.csv (csv, 12 B).
 "none.csv"
 r8> read_table("none.csv")
 <raven table> 0 rows × 3 columns
@@ -377,7 +377,7 @@ r8> labs |> select("crpp")
     labs |> select("crpp")
                    ^^^^^^
     Expected: one of the columns `id`, `site`, `visit`, `crp`, or `age`
-    Received: the text "crpp", at element 1
+    Received: the text "crpp"
   Suggestion: use the column `crp`, whose name is nearest
 r8> labs |> filter(starts_with(id, "p0") && site != "north") |> select(["id", "site"])
 <raven table> 5 rows × 2 columns

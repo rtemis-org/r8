@@ -36,7 +36,7 @@ pub(super) fn columns_at(
             part: Part::Column,
             count: names.len() as u64,
             fault,
-            index: Received::of(Object::Text),
+            index: Received::elements(Object::Text, asked.len() as u64),
             names: names.iter().map(str::to_string).collect(),
             one: false,
         }))
@@ -260,7 +260,7 @@ impl Table {
             part: Part::Row,
             count: count as u64,
             fault,
-            index: Received::of(Object::Number),
+            index: Received::elements(Object::Number, rows.len() as u64),
             names: Vec::new(),
             one: false,
         })))

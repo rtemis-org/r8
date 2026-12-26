@@ -236,10 +236,10 @@ def test_an_open_table_takes_other_columns() -> None:
 def test_the_file_of_a_table(tmp_path: Path, messages: list[str]) -> None:
     file, x = tmp_path / "visits.r8d", visits()
     r8.write(x, file)
-    assert messages[0].startswith(f"Wrote 3 rows x 4 columns to {file} (r8d, ")
+    assert messages[0].startswith(f"Wrote 3 rows × 4 columns to {file} (r8d, ")
     y = r8.read(file)
     assert messages[1:] == [
-        f"Read {file} as tables_test::Visits: 3 rows x 4 columns. [file_read]"
+        f"Read {file} as tables_test::Visits: 3 rows × 4 columns. [file_read]"
     ]
     assert type(y) is Visits and y == x
     assert _core.content_hash(y) == _core.content_hash(x)

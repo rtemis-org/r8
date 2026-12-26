@@ -49,7 +49,7 @@ test_that("a smart read decides each column's type and writes a message", {
   expect_identical(seen[["caller"]], "R8::read_table")
   expect_match(
     untimed(seen[["text"]]),
-    "^Read [^ ]+ as a raven: 40 rows x 6 columns\\.\n  text: `id` and `sex`; integer: `age`"
+    "^Read [^ ]+ as a raven: 40 rows \u00d7 6 columns\\.\n  text: `id` and `sex`; integer: `age`"
   )
   expect_match(seen[["text"]], "\"pending\" \\(1 cell\\) as missing")
   # A read under "strict" writes the line of the read alone.
@@ -57,7 +57,7 @@ test_that("a smart read decides each column's type and writes a message", {
   m <- expect_message(r8read_table(f), "as a raven")
   expect_match(
     untimed(conditionMessage(m)),
-    "as a raven: 40 rows x 6 columns\\. \\[r8read_table\\]\n$"
+    "as a raven: 40 rows \u00d7 6 columns\\. \\[r8read_table\\]\n$"
   )
 })
 

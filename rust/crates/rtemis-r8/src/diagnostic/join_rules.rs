@@ -57,7 +57,7 @@ impl JoinRule {
             Some(id) => format!("rule {} of {table}", s.name(id)),
             None => format!(
                 "rule {} of {table}",
-                crate::problem::Position(self.position as u64).text(s)
+                crate::problem::Ordinal(self.position as u64 + 1)
             ),
         }
     }

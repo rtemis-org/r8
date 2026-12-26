@@ -1,7 +1,7 @@
 The types of values and of tables.
 
 r8> labs = read_table("labs.csv")
-labs: 8 rows, 5 columns
+labs: 8 rows × 5 columns
 r8> type_of(labs)
 table
 r8> labs |> filter(crp > 10) |> type_of()

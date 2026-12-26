@@ -268,7 +268,7 @@ impl Column {
                     part: Part::Item,
                     count: n as u64,
                     fault,
-                    index: Received::element(Object::Number, i.to_string(), 0),
+                    index: Received::elements(Object::Number, 1),
                     names: Vec::new(),
                     one: false,
                 };

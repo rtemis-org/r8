@@ -1,9 +1,9 @@
 What a user of R types first, and what r8 answers.
 
 r8> labs = read_table("labs.csv")
-labs: 8 rows, 5 columns
+labs: 8 rows × 5 columns
 r8> sites = read_table("sites.csv")
-sites: 3 rows, 3 columns
+sites: 3 rows × 3 columns
 r8> x <- 10
 `x` must be given its value with `=`, not `<-`. [binding_arrow]
     x <- 10
@@ -91,10 +91,10 @@ r8> labs |> filter(site %in% ["a"])
                         ^^^^
   Suggestion: labs |> filter(site in ["a"])
 r8> labs |> select(crp)
-`columns` must be a name of a column or a list of names. [argument_form]
+The column name `crp` must be in double quotes. [argument_form]
     labs |> select(crp)
                    ^^^
-  Suggestion: write `columns = "crp"`
+  Suggestion: write `"crp"`
 r8> labs |> mutate(double = crp * 2)
 The shell has no function `mutate`. [function_unknown]
     labs |> mutate(double = crp * 2)

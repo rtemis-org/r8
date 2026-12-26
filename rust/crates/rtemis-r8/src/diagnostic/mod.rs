@@ -607,6 +607,14 @@ impl Received {
         }
     }
 
+    /// The description of `length` elements of the kind `object`.
+    pub fn elements(object: Object, length: u64) -> Received {
+        Received {
+            length: Some(length),
+            ..Received::of(object)
+        }
+    }
+
     /// The element `literal` of an argument, of the kind `object`, at the
     /// position `at` from 0.
     pub fn element(object: Object, literal: impl Into<String>, at: u64) -> Received {

@@ -1364,10 +1364,10 @@ pub const TIMED: f64 = 0.2;
 /// rows and its columns, with the columns of the file, `of`, where the read
 /// selects some; the time of the read where it is [`TIMED`] or more; then
 /// `lines`, the record's detail: a line on each declaration that is not the
-/// registered one, or the lines of an inference: `Read visits.r8d as labkit::Visits: 1,204 rows x 12
-/// columns.`, `Read wide.r8d as a raven: 10,000 rows x 2 of 3,000 columns, in
+/// registered one, or the lines of an inference: `Read visits.r8d as labkit::Visits: 1,204 rows × 12
+/// columns.`, `Read wide.r8d as a raven: 10,000 rows × 2 of 3,000 columns, in
 /// 0.31 s.`, `Read fit.r8d as labkit::Fit.`, or `Read visits.csv
-/// with the column types of visits.csv.r8h: 3 rows x 3 columns.`
+/// with the column types of visits.csv.r8h: 3 rows × 3 columns.`
 #[allow(clippy::too_many_arguments)]
 pub fn read_message(
     label: &str,
@@ -1400,7 +1400,7 @@ pub fn read_message(
                 _ => pluralize(columns, "column", "columns"),
             };
             format!(
-                "Read {label} {what}: {} x {columns}{time}.",
+                "Read {label} {what}: {} × {columns}{time}.",
                 pluralize(rows, "row", "rows"),
             )
         }
@@ -1486,7 +1486,7 @@ mod tests {
                 &[]
             )
             .headline,
-            "Read v.r8d as labkit::Visits: 1,204 rows x 12 columns."
+            "Read v.r8d as labkit::Visits: 1,204 rows × 12 columns."
         );
         assert_eq!(
             read_message(
@@ -1499,7 +1499,7 @@ mod tests {
                 &[]
             )
             .headline,
-            "Read w.r8d as a raven: 10,000 rows x 2 of 3,000 columns, in 310 ms."
+            "Read w.r8d as a raven: 10,000 rows × 2 of 3,000 columns, in 310 ms."
         );
         let two = read_message(
             "w.r8d",
@@ -1510,7 +1510,7 @@ mod tests {
             0.0,
             &["A line.".to_string(), "Another.".to_string()],
         );
-        assert_eq!(two.headline, "Read w.r8d as a raven: 1 row x 1 column.");
+        assert_eq!(two.headline, "Read w.r8d as a raven: 1 row × 1 column.");
         assert_eq!(two.detail.as_deref(), Some("  A line.\n  Another."));
         assert_eq!(
             read_message("f.r8d", Some("labkit::Fit"), None, None, None, 0.0, &[]).headline,
@@ -1531,7 +1531,7 @@ mod tests {
                 &[]
             )
             .headline,
-            "Read v.csv with the column types of v.csv.r8h: 3 rows x 3 columns."
+            "Read v.csv with the column types of v.csv.r8h: 3 rows × 3 columns."
         );
         let by = Some("the column types in its key `r8`");
         assert_eq!(
@@ -1545,7 +1545,7 @@ mod tests {
                 &[]
             )
             .headline,
-            "Read v.parquet as t::Labs with the column types in its key `r8`: 3 rows x 3 columns."
+            "Read v.parquet as t::Labs with the column types in its key `r8`: 3 rows × 3 columns."
         );
     }
 

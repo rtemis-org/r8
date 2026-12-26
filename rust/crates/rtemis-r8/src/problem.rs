@@ -896,8 +896,8 @@ impl Position {
     }
 }
 
-/// An ordinal, from 1 in every host: an argument's place in a call, and a
-/// line of a file.
+/// An ordinal, from 1 in every host: an argument's place in a call, a line of a
+/// file, and a rule without an ID among its rules.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Ordinal(pub u64);
 

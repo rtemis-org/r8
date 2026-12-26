@@ -217,7 +217,7 @@ impl Table {
                         value: row as f64,
                         at: at as u64,
                     },
-                    index: Received::of(Object::Number),
+                    index: Received::elements(Object::Number, rows.len() as u64),
                     names: Vec::new(),
                     one: false,
                 };

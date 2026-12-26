@@ -258,7 +258,7 @@ pub fn rename<'n>(
                 TableRefusal::ColumnNameInvalid {
                     argument: "to".to_string(),
                     name: t.to_string(),
-                    at: i as u64,
+                    at: (to.len() > 1).then_some(i as u64),
                 },
             )));
         }

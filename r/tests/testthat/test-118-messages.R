@@ -1538,7 +1538,7 @@ test_that("an index, an expression, and an altered object name what is at fault"
     paste0(
       "`i` asks for row 3; the table has 2 rows. [index_out_of_range]\n",
       "    Expected: whole positions from 1 to 2, or from -2 to -1\n",
-      "    Received: 3, at element 1"
+      "    Received: 3"
     )
   )
   # A column asked for twice fails the declared type of `columns`, distinct

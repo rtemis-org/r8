@@ -43,7 +43,7 @@ value shows what \code{r8inspect()} shows.
 A list or a data frame shows the same way, with each element's type
 inferred from the R object: the header names the class and the number of
 elements, or the rows and columns in the notation of a table's header
-(\verb{<data.frame> 150 rows x 5 columns}), and each element or column follows
+(\verb{<data.frame> 150 rows × 5 columns}), and each element or column follows
 on its own line. A nested list shows as \code{list[3]} with its elements
 indented, to a depth of three and at most 32 of them; an element without a
 name shows its position, \verb{[[2]]}. An atomic vector shows as an element

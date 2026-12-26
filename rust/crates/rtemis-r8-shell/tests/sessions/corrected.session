@@ -1,9 +1,9 @@
 Refusals whose suggestion is a line that r8 runs, or names what the line must hold.
 
 r8> labs = read_table("labs.csv")
-labs: 8 rows, 5 columns
+labs: 8 rows × 5 columns
 r8> sites = read_table("sites.csv")
-sites: 3 rows, 3 columns
+sites: 3 rows × 3 columns
 r8> labs |> filter(6 <= crp <= 20)
 A comparison of a comparison must have parentheses. [rule_comparison_chained]
     labs |> filter(6 <= crp <= 20)
@@ -131,15 +131,15 @@ r8> labs |> set({z: concat(site, crp > 10)})
                     ^^^^^^^^^^^^^^^^^^^^^^
   Suggestion: give the text of each case, as in `if crp > 10 { "yes" } else { "no" }`
 r8> labs |> summarize({n: n()}, by = [site])
-`by` must be a name of a column or a list of names. [argument_form]
+The column name `site` must be in double quotes. [argument_form]
     labs |> summarize({n: n()}, by = [site])
                                      ^^^^^^
-  Suggestion: write `by = "site"`
+  Suggestion: write `"site"`
 r8> labs |> select([site, crp])
-`columns` must be a name of a column or a list of names. [argument_form]
+The column names `site` and `crp` must be in double quotes. [argument_form]
     labs |> select([site, crp])
                    ^^^^^^^^^^^
-  Suggestion: write `columns = ["site", "crp"]`
+  Suggestion: write `["site", "crp"]`
 r8> labs |> filter(col("crp") > 10)
 The shell has no function `col`. [function_unknown]
     labs |> filter(col("crp") > 10)

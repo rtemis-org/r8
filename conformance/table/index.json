@@ -1109,7 +1109,7 @@
           "code": "index_out_of_range",
           "headline": "`i` asks for row 5; the table has 3 rows.",
           "expected": "whole positions from 1 to 3, or from -3 to -1",
-          "received": "5, at element 1",
+          "received": "5",
           "suggestions": []
         }
       }
@@ -1154,7 +1154,7 @@
           "code": "index_out_of_range",
           "headline": "`i` asks for row 0; the table has 3 rows.",
           "expected": "whole positions from 1 to 3, or from -3 to -1",
-          "received": "0, at element 1",
+          "received": "0",
           "suggestions": []
         }
       }

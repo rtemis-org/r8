@@ -33,7 +33,7 @@ RDS_MAGIC <- as.raw(c(0x52, 0x38, 0x53, 0x00)) # "R8S\0"
 #' refuses is refused with `file_not_written` and the file system's reason. The
 #' write states the file as the call gave it, the rows and the columns of a
 #' table or the type of another object, the format, and the size, such as
-#' `Wrote 150 rows x 5 columns to data/visits.rds (rds, 7.07 KiB).`
+#' `Wrote 150 rows × 5 columns to data/visits.rds (rds, 7.07 KiB).`
 #'
 #' @param x An object: an R8 value, or any other.
 #' @param file Character: The path of the file.

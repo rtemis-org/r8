@@ -37,6 +37,7 @@ use crate::habits::{Habit, all_left_out, habit, is_descending, leaving};
 use crate::help::first_example;
 use crate::known::{FileRead, KnownFiles};
 use crate::log::{FileUse, place_of};
+use crate::output::message_text;
 use crate::refusal::{self as refuse, Refusal};
 use crate::select::with_each;
 use crate::session::{Run, SYNTAX, Session};
@@ -603,7 +604,7 @@ impl Session {
             if let Refusal::Record { error, at } = &mut refused {
                 let named = error.argument.as_deref().and_then(|p| arguments.place(p));
                 let of = match arguments.get("x") {
-                    Some(Given::Value(Value::Table(x))) => faulty(c, x, &arguments, &why),
+                    Some(Given::Value(Value::Table(x))) => faulty(c, x, &arguments, &why, error),
                     _ => None,
                 };
                 let rule = || arguments.place("rule");
@@ -1077,7 +1078,7 @@ impl Session {
             };
             arguments.push((p.name(), quoted, v, *at, columns_named(v, quoted)));
         }
-        let (argument, quoted, v, at, names) = arguments
+        let (_, quoted, v, at, names) = arguments
             .iter()
             .find(|(.., names)| names.iter().any(is_dotted))?;
         // A bare name in a list of strings lacks its quotes, with a dot or without.
@@ -1106,7 +1107,8 @@ impl Session {
             .flatten();
         let refusal = if *quoted {
             let list = with_names(v.span(), &edits_of(true, names), run.text);
-            refuse::names_without_quotes(argument, *at, &list)
+            let bare: Vec<&str> = names.iter().map(|(n, _)| &**n).collect();
+            refuse::names_without_quotes(&bare, *at, &list)
         } else {
             let (name, place) = names.iter().find(|n| is_dotted(n))?;
             refuse::name_without_backticks(name, *place, correction.as_ref())
@@ -1479,6 +1481,23 @@ impl Session {
         ))
     }
 
+    /// The refusal of the first bare name of `v`, a name of a column or a list of them,
+    /// that neither the session holds nor a column of the table of the call has. A call of
+    /// two tables gives none, since either can lack the name.
+    fn not_columns(&self, v: &Written, before: &[(String, Given, SourceSpan)]) -> Option<Refusal> {
+        let x = table(before)?;
+        let is_table = |(_, g, _): &(String, Given, _)| matches!(g, Given::Value(Value::Table(_)));
+        if before[1..].iter().any(is_table) {
+            return None;
+        }
+        let is_column = |n: &str| x.names().iter().any(|c| c == n);
+        let mut names = columns_named(v, true).into_iter();
+        let (name, at) = names.find(|(n, _)| self.get(n).is_none() && !is_column(n))?;
+        let error = x.select(&[&*name], &Settings::default()).err()?;
+        let near = nearest_column(&name, x.names().iter()).map(|n| SYNTAX.string(n));
+        Some(tables::refused(&error, at).renamed(near))
+    }
+
     /// The list of strings `v`, or of the one string `v`, for the parameter `name`.
     /// A bare name and another constant are refused with what the call means: the
     /// names that the call gives, those of a session's value, or,
@@ -1502,6 +1521,10 @@ impl Session {
             },
             _ => None,
         };
+        // A bare name that no column has lacks more than its quotes.
+        if columns && let Some(refusal) = self.not_columns(v, before) {
+            return Err(refusal);
+        }
         if let Some(bare) = &bare {
             let held = self.get(bare).is_some();
             return Err(refuse::bare_name(name, at, columns, bare, held));
@@ -1513,13 +1536,19 @@ impl Session {
                 .iter()
                 .any(|(n, is_name)| *is_name && self.get(n).is_none())
         {
-            let names: Vec<&str> = names.iter().map(|(n, _)| &**n).collect();
+            let list: Vec<&str> = names.iter().map(|(n, _)| &**n).collect();
+            if columns {
+                let bare = names.iter().filter(|(_, is_name)| *is_name);
+                let bare: Vec<&str> = bare.map(|(n, _)| &**n).collect();
+                let list = SYNTAX.call(&refuse::list(&list));
+                return Err(refuse::names_without_quotes(&bare, at, &list));
+            }
             return Err(refuse::not_a_list(
                 name,
                 at,
                 columns,
                 None,
-                refuse::list(&names),
+                refuse::list(&list),
             ));
         }
         if matches!(v.kind(), ValueKind::Call(c) if c.expression().is_some())
@@ -1678,17 +1707,33 @@ fn count_of_rows(c: &Call) -> Option<SourceSpan> {
     c.arguments().iter().find_map(|a| of_value(a.value()))
 }
 
-/// The place in `c` of what the refusal `error` of its operation on `x` is
-/// about: the first name that is no column, or the calculation that is refused.
-fn faulty(c: &Call, x: &Table, a: &Arguments, error: &Error) -> Option<SourceSpan> {
+/// The place in `c` of what the refusal `error` of its operation on `x`, whose record is
+/// `record`, is about: the name of `by` or the first other name that is no column and that
+/// the record names, or the calculation that is refused.
+fn faulty(
+    c: &Call,
+    x: &Table,
+    a: &Arguments,
+    error: &Error,
+    record: &Diagnostic,
+) -> Option<SourceSpan> {
     let (TableError::NotComputed { .. } | TableError::NotChosen(_)) = error.why() else {
         return None;
     };
+    if let TableError::NotComputed { why, .. } = error.why()
+        && let NotComputed::Key(_) = &**why
+    {
+        return key_place(c, a, record);
+    }
     let is_column = |n: &str| x.names().iter().any(|c| c == n);
     // `labs` of `filter(labs, crpp > 10)` names the table.
     let table = a.place("x");
     let mut names = names_in(c).into_iter();
-    if let Some((_, at)) = names.find(|(n, at)| !is_column(n) && Some(*at) != table) {
+    let text = message_text(record);
+    let is_named = |n: &str| text.split('`').any(|t| t == n);
+    let is_wrong =
+        |(n, at): &(String, SourceSpan)| !is_column(n) && is_named(n) && Some(*at) != table;
+    if let Some((_, at)) = names.find(is_wrong) {
         return Some(at);
     }
     let TableError::NotComputed { columns, why, .. } = error.why() else {
@@ -1713,6 +1758,22 @@ fn faulty(c: &Call, x: &Table, a: &Arguments, error: &Error) -> Option<SourceSpa
         name.as_ref() == column
     });
     of.next().map(|(e, _)| e.value().span())
+}
+
+/// The place in `c` of the key of its argument `by` that `record` received, and otherwise
+/// that of the argument.
+fn key_place(c: &Call, a: &Arguments, record: &Diagnostic) -> Option<SourceSpan> {
+    let by = a.place("by")?;
+    let received = record.received.as_ref().and_then(|r| r.text.as_deref());
+    let mut keys = c.arguments().iter().filter(|v| v.value().span() == by);
+    let ValueKind::List(items) = keys.next()?.value().kind() else {
+        return Some(by);
+    };
+    let is_received = |v: &&Written| {
+        matches!(v.kind(), ValueKind::Expression(e)
+            if matches!(e.kind(), ParsedExprKind::String(s) if Some(&**s) == received))
+    };
+    Some(items.iter().find(is_received).map_or(by, Written::span))
 }
 
 /// The names of `v` that stand for columns, each with its place: those of a condition

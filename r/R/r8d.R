@@ -44,7 +44,7 @@
 #' that of a page, is refused with `r8d_page`. The write
 #' states the file as the call gave it, the rows and the columns of a table or
 #' the type of another value, the format, and the size, such as `Wrote 150 rows
-#' x 5 columns to data/visits.r8d (r8d, 7.07 KiB).`
+#' × 5 columns to data/visits.r8d (r8d, 7.07 KiB).`
 #'
 #' @param x An R8 value: a raven, or a value of a struct, an enum, or a table
 #'   type.

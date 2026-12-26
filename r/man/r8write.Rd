@@ -75,7 +75,7 @@ name ends in \code{.csv}, \code{.tsv}, or \code{.parquet}, also before \code{.gz
 \code{r8d_table_file}: \code{\link[=r8write_table]{r8write_table()}} writes these. A name that ends in \code{.html},
 that of a page, is refused with \code{r8d_page}. The write
 states the file as the call gave it, the rows and the columns of a table or
-the type of another value, the format, and the size, such as \verb{Wrote 150 rows x 5 columns to data/visits.r8d (r8d, 7.07 KiB).}
+the type of another value, the format, and the size, such as \verb{Wrote 150 rows × 5 columns to data/visits.r8d (r8d, 7.07 KiB).}
 }
 \examples{
 x <- r8to_raven(data.frame(id = 1:3, dose = c(2.5, NA, 4)))

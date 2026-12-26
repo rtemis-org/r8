@@ -593,16 +593,16 @@ pub(crate) struct DefaultViolation {
 
 impl DefaultViolation {
     /// `syntax -> text`: the violation as the start of a sentence: "the
-    /// defaults violate rule 1 at n = 0" in R, with the rule's ID for its
+    /// defaults violate rule 1 at n = 0", with the rule's ID for its
     /// position and its description in parentheses, where it has them; or,
     /// where the evaluation fails, "rule 1 does not evaluate over the defaults
     /// at n = 0, since division by zero".
     pub fn text(&self, s: &dyn crate::problem::Syntax) -> String {
-        use crate::problem::Position;
+        use crate::problem::Ordinal;
         use crate::rules::Shown;
         let label = match &self.id {
             Some(id) => format!("`{id}`"),
-            None => Position(self.index as u64).text(s),
+            None => Ordinal(self.index as u64 + 1).to_string(),
         };
         let rule = match &self.description {
             Some(d) => format!("rule {label} ({d})"),

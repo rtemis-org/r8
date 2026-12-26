@@ -724,6 +724,9 @@ pub(crate) fn bare_name(
     held: bool,
 ) -> Refusal {
     let column = list(&[bare]);
+    if !held && columns {
+        return names_without_quotes(&[bare], at, &SYNTAX.call(&column));
+    }
     if !held {
         return not_a_list(name, at, columns, None, column);
     }
@@ -813,10 +816,19 @@ pub(crate) fn not_a_list(
     )
 }
 
-/// The argument `argument` that lists names of columns without quotes, a name with a dot
-/// among them; `list` is the list that the call means.
-pub(crate) fn names_without_quotes(argument: &str, at: SourceSpan, list: &str) -> Refusal {
-    not_a_list(argument, at, true, None, source(list))
+/// The names of columns `names`, at least one, which stand without quotes where a call
+/// takes strings; `write` is the string or the list that the call means.
+pub(crate) fn names_without_quotes(names: &[&str], at: SourceSpan, write: &str) -> Refusal {
+    let columns = match names {
+        [_] => "The column name ",
+        _ => "The column names ",
+    };
+    let subject = phrase([
+        Part::Words(columns),
+        fault::names(names.iter().copied(), "and"),
+    ]);
+    let refusal = must(ARGUMENT, at, subject, "must be", "in double quotes");
+    hinted(refusal, phrase([Part::Words("write "), code(write)]))
 }
 
 /// The column `name`, whose name has a dot and stands without backticks, and the corrected

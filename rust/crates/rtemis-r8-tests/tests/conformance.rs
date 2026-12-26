@@ -2318,7 +2318,7 @@ fn run_rename(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
                 part: IndexPart::Column,
                 count: names.len() as u64,
                 fault,
-                index: Received::of(Object::Text),
+                index: Received::elements(Object::Text, from.len() as u64),
                 names: names.iter().map(|n| n.to_string()).collect(),
                 one: false,
             }));

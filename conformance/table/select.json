@@ -2033,7 +2033,7 @@
           "code": "unknown_column",
           "headline": "`z` is not a column of the table.",
           "expected": "one of the columns `id`, `w`, or `g`",
-          "received": "the text \"z\", at element 1",
+          "received": "the text \"z\"",
           "suggestions": []
         }
       }

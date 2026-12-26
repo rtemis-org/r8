@@ -28,6 +28,6 @@ writeLines(c(
   "pre{overflow-x:auto}",
   "</style></head><body>",
   "<p><b>R8 Quick Look spike (M0)</b>: a fixed page. <span class=\"appearance\"></span></p>",
-  "<p>Read iris.r8d as a raven: 150 rows x 5 columns.</p>",
+  "<p>Read iris.r8d as a raven: 150 rows × 5 columns.</p>",
   html, "<p>A wide table, to scroll:</p>", html_w,
   "</body></html>"), file.path(out, "page.html"))

@@ -1,7 +1,7 @@
 R8 data files: a table written with its types and read back, and what each refusal says.
 
 r8> labs = read_table("labs.csv")
-labs: 8 rows, 5 columns
+labs: 8 rows × 5 columns
 r8> labs |> write("labs.r8d")
 "labs.r8d"
 r8> read("labs.r8d")
@@ -35,7 +35,7 @@ r8> read("labs.r8d", columns = ["crp", "id"]) |> filter(crp > 10)
 │ 4 │   12.7 │ p08       │
 └───┴────────┴───────────┘
 r8> x = read("labs.r8d", columns = "site", verbosity = 0)
-x: 8 rows, 1 column
+x: 8 rows × 1 column
 r8> write(labs, "labs.r8d")
 `labs.r8d` exists, and a write without `overwrite` leaves it as it is. [file_exists]
     write(labs, "labs.r8d")
@@ -87,13 +87,13 @@ r8> read("labs.r8d", columns = "crpp")
     read("labs.r8d", columns = "crpp")
                                ^^^^^^
     Expected: one of the columns `id`, `site`, `visit`, `crp`, or `age`
-    Received: the text "crpp", at element 1
+    Received: the text "crpp"
   Suggestion: use the column `crp`, whose name is nearest
 r8> read("labs.r8d", columns = [crp])
-`columns` must be a name of a column or a list of names. [argument_form]
+The column name `crp` must be in double quotes. [argument_form]
     read("labs.r8d", columns = [crp])
                                ^^^^^
-  Suggestion: write `columns = "crp"`
+  Suggestion: write `"crp"`
 r8> read("labs.r8d", columns = ["crp", "crp"])
 `columns` asks for column `crp` twice. [index_repeated]
     read("labs.r8d", columns = ["crp", "crp"])

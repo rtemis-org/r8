@@ -293,7 +293,7 @@ fn defaults_that_violate_a_rule_are_refused_at_the_declaration() {
             {"name": "x", "type": {"kind": "vec", "element": {"kind": "double"}}},
             {"name": "n", "type": {"kind": "integer"}, "default": 0}],
           "rules": [{"invariant": {">": [{"val": ["n"]}, 0]}}]}]}));
-    let message = "the defaults violate rule 0 at n = 0, so a call that omits `n` fails; give `n` a default that satisfies the rule";
+    let message = "the defaults violate rule 1 at n = 0, so a call that omits `n` fails; give `n` a default that satisfies the rule";
     assert_eq!(
         whole,
         [("/functions/0/rules/0".to_string(), message.to_string())]
@@ -333,7 +333,7 @@ fn a_struct_with_a_required_field_checks_its_other_rules_over_the_defaults() {
             {"name": "hi", "type": {"kind": "double"}, "default": 0}],
           "rules": [{"invariant": {">=": [{"val": ["x"]}, {"val": ["lo"]}]}},
             {"invariant": {"<=": [{"val": ["lo"]}, {"val": ["hi"]}]}}]}]}));
-    let message = "the defaults violate rule 1 at lo = 1, hi = 0, so a value that leaves `lo` and `hi` to the defaults fails; give `lo` and `hi` defaults that satisfy the rule";
+    let message = "the defaults violate rule 2 at lo = 1, hi = 0, so a value that leaves `lo` and `hi` to the defaults fails; give `lo` and `hi` defaults that satisfy the rule";
     assert_eq!(
         whole,
         [("/types/0/rules/1".to_string(), message.to_string())]

@@ -166,7 +166,7 @@ fn ctrl_c_ends_a_statement_and_no_session() {
     let mut screen = Screen::new(&directory, 80);
     screen.wait_for("r8> ");
     screen.press("x = read_table(\"x.csv\")\n");
-    screen.wait_for("x: 4,000 rows, 2 columns");
+    screen.wait_for("x: 4,000 rows × 2 columns");
     screen.wait_for("r8> ");
     // Every row with every row, 16 million, and then their order.
     screen.press("pairs = x |> join(x, by = [\"k\"], relationship = \"many_to_many\", suffix_y = \"_y\") |> sort([\"x\"])\n");
@@ -661,7 +661,7 @@ fn what_an_editor_sends_stops_no_statement() {
     std::fs::write(directory.join("x.csv"), text.collect::<String>()).expect("a file");
     let mut screen = edited_in(&directory);
     screen.press("x = read_table(\"x.csv\")\r");
-    screen.wait_for("x: 2,000 rows, 2 columns");
+    screen.wait_for("x: 2,000 rows × 2 columns");
     screen.wait_for("\u{1b}[?25h");
     screen.press(
         "\u{1b}[200~y = 1\npairs = x |> join(x, by = [\"k\"], relationship = \

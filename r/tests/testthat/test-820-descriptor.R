@@ -505,7 +505,7 @@ test_that("a write with a descriptor refuses a .r8h file that exists, and replac
   expect_match(
     conditionMessage(m),
     paste0(
-      "Wrote 3 rows x ",
+      "Wrote 3 rows \u00d7 ",
       ncol(x),
       " columns to ",
       f,

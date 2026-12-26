@@ -377,7 +377,7 @@ pub(crate) mod tests {
     #[test]
     fn a_name_that_holds_a_table_prints_its_extent() {
         let out = run(&mut session(), "high = labs |> filter(crp > 10)");
-        assert_eq!(out.unwrap(), "high: 2 rows, 3 columns\n");
+        assert_eq!(out.unwrap(), "high: 2 rows × 3 columns\n");
     }
 
     /// The refusal of an operation marks the argument that it names, or the call,
@@ -396,6 +396,16 @@ pub(crate) mod tests {
             ),
             ("labs |> summarize({a: mean(crpp)})", "crpp"),
             ("labs |> filter(labs > 1) |> drop([\"crpp\"])", "labs"),
+            // Of two wrong names, the one that the refusal names.
+            (
+                "labs |> summarize({a: mean(crpp)}, by = \"sites\")",
+                "\"sites\"",
+            ),
+            (
+                "labs |> summarize({a: mean(crpp)}, by = [\"site\", \"ages\"])",
+                "\"ages\"",
+            ),
+            ("labs |> set({a: site * 2, b: crpp})", "site * 2"),
         ] {
             let mut session = session();
             let text = format!("made = {text}");
@@ -404,6 +414,38 @@ pub(crate) mod tests {
             assert_eq!(&text[at], called, "{text}");
             assert!(!failure.error.headline.is_empty(), "{text}");
             assert!(session.get("made").is_none());
+        }
+    }
+
+    /// A name without quotes that no column has is refused as such, with the nearest
+    /// column in quotes, and a column without quotes for its quotes.
+    #[test]
+    fn a_bare_name_that_is_no_column_is_refused_as_one() {
+        for (text, called, sentence, right) in [
+            (
+                "labs |> select(age_years)",
+                "age_years",
+                "`age_years` is not a column of the table.",
+                "labs |> select(\"age\")",
+            ),
+            (
+                "labs |> select([\"site\", crpp])",
+                "crpp",
+                "`crpp` is not a column of the table.",
+                "labs |> select([\"site\", \"crp\"])",
+            ),
+            (
+                "labs |> sort(crp)",
+                "crp",
+                "The column name `crp` must be in double quotes.",
+                "",
+            ),
+        ] {
+            let failure = run(&mut session(), text).expect_err(text);
+            let at = failure.at.start as usize..failure.at.end as usize;
+            assert_eq!((&text[at], &*failure.error.headline), (called, sentence));
+            let made = failure.correction.map(|c| c.line);
+            assert_eq!(made.as_deref().unwrap_or_default(), right, "{text}");
         }
     }
 

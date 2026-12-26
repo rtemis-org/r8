@@ -1,9 +1,9 @@
 Dates, groups, missing values, and a join that finds several rows.
 
 r8> labs = read_table("labs.csv")
-labs: 8 rows, 5 columns
+labs: 8 rows × 5 columns
 r8> sites = read_table("sites.csv")
-sites: 3 rows, 3 columns
+sites: 3 rows × 3 columns
 r8> labs |> filter(visit >= "2026-01-16") |> select(["id", "visit"])
 <raven table> 4 rows × 2 columns
 ┌───┬───────────┬────────────┐
@@ -35,7 +35,7 @@ r8> labs |> filter(site in ["north", "east"] && !is_missing(crp)) |> summarize({
 └───┴────────┴────────┘
 r8> # Each value beside the mean of its site.
 r8> from_mean = labs |> set({diff: crp - mean(crp, skip_missing = true)}, by = "site")
-from_mean: 8 rows, 6 columns
+from_mean: 8 rows × 6 columns
 r8> from_mean |> select(["id", "diff"])
 <raven table> 8 rows × 2 columns
 ┌───┬───────────┬───────────┐
@@ -68,9 +68,9 @@ r8> sites |> join(labs, by = "site")
     Expected: each row of `x` matching at most one row of `y`, as `relationship` = "many_to_one" states
     Received: `site` = "north", first in row 1 of `x`, matches rows 1, 3, and 6 of `y`
   Suggestion: join(sites, y = labs, by = "site", relationship = "many_to_many") admits rows of `x` that match several rows of `y`;
-              add to `by` a column of both tables that tells the matches apart
+              add to `by` another column that both tables have, such as a date, so that each row matches only one
 r8> seen = sites |> join(labs, by = "site", how = "inner", relationship = "one_to_many")
-seen: 8 rows, 7 columns
+seen: 8 rows × 7 columns
 r8> seen |> select(["city", "id"]) |> sort("id")
 <raven table> 8 rows × 2 columns
 ┌───┬───────────┬───────────┐
