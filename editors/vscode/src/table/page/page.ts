@@ -1,14 +1,16 @@
 // The page of a table's tab: it draws the cells in sight, asks for the parts of the table
 // that it lacks, and moves by the scrollbar, the wheel, and the keys.
 
-import type { FromPage, Page, Shown, ToPage } from "../messages.ts";
-import { cell, headerOf, TILE, Tiles, Way, widest, Widths, within } from "./grid.ts";
+import type { Arranged, Arrangement, FromPage, Page, Shown, ToPage } from "../messages.ts";
+import { cell, headerOf, markOf, ordered, TILE, Tiles, Way, widest, Widths, within } from "./grid.ts";
 
 declare function acquireVsCodeApi(): { postMessage(message: FromPage): void };
 
 const editor = acquireVsCodeApi();
 const element = (id: string) => document.getElementById(id) as HTMLElement;
 const [title, note, grid] = [element("title"), element("note"), element("grid")];
+const [filter, write] = [element("filter") as HTMLInputElement, element("write") as HTMLButtonElement];
+const [count, message] = [element("count"), element("message")];
 const [space, sight, sample] = [element("space"), element("sight"), element("sample")];
 
 /** The characters of a column at most, and before its cells are known, and those beside its
@@ -20,7 +22,9 @@ const COUNTED = 50_000_000;
 const HEADER_LINES = 3;
 
 let shown: Shown | undefined;
+/** The rows shown, and those of the whole table. */
 let rows = 0;
+let total = 0;
 let columns = 0;
 /** The number that r8 gives the first row. */
 let first = 1;
@@ -39,11 +43,23 @@ let id = 0;
 /** Whether r8 answered the last question. */
 let isAnswered = true;
 
+const NONE: Arrangement = { condition: null, by: [] };
+const isNone = ({ condition, by }: Arrangement) => condition === null && by.length === 0;
+/** The arrangement of the rows shown, with its number, which the table as it is lacks. */
+let arranged: { of: Arrangement; request?: number } = { of: NONE };
+/** The arrangement that r8 has not answered. */
+let wanted: { of: Arrangement; request: number } | undefined;
+let request = 0;
+/** The condition that the user entered last. */
+let entered: string | null = null;
+/** The condition in the field, or `null` for none. */
+const written = () => filter.value.trim() || null;
+
 /** The size of a character and of a row, by the editor's font. */
 let unit = { width: 8, height: 22 };
 let isAsked = false;
 
-const numbers = () => (String(first + rows).length + 2) * unit.width;
+const numbers = () => (String(first + total).length + 2) * unit.width;
 const header = () => HEADER_LINES * unit.height;
 const start = (column: number) => widths.start(column) * unit.width;
 const width = (column: number) => widths.width(column) * unit.width;
@@ -64,11 +80,24 @@ function show(next: Shown): void {
   counted = new Set();
   waiting = undefined;
   isAnswered = true;
+  const last = (wanted ?? arranged).of;
+  wanted = undefined;
+  arranged = { of: NONE };
   if (isOther) {
-    [rows, columns] = [0, 0];
+    [rows, total, columns] = [0, 0, 0];
     chosen = { row: 0, column: 0 };
     [down.offset, across.offset] = [0, 0];
+    [filter.value, entered] = ["", null];
+  } else if (!isNone(last)) {
+    // The new table takes the arrangement of the last one before it is shown.
+    arrange(last);
+    return;
   }
+  tell("", null);
+  askFirst();
+}
+
+function askFirst(): void {
   ask({ rows: [0, TILE.rows], columns: [0, TILE.columns] }, false);
 }
 
@@ -82,6 +111,81 @@ function ask(part: { rows: [number, number]; columns: [number, number] }, counts
   }
 }
 
+/** Asks r8 for the rows of `of`. Those shown stay until it answers. */
+function arrange(of: Arrangement): void {
+  request += 1;
+  wanted = { of, request };
+  editor.postMessage({ arrange: { ...of, request } });
+  const asked = request;
+  setTimeout(() => {
+    if (wanted?.request === asked) {
+      count.textContent = "Filtering and sorting…";
+    }
+  }, 300);
+}
+
+/** Takes the rows that r8 arranged, or its refusal, which leaves those shown. */
+function takeRows(of: Arranged): void {
+  if (of.request !== wanted?.request) {
+    return;
+  }
+  const { of: last } = wanted;
+  wanted = undefined;
+  if (of.rows === null) {
+    // A new table that refuses the arrangement of the last one is shown as it is.
+    const isNew = tiles.isEmpty;
+    tell(of.message, isNew ? null : statement);
+    if (isNew) {
+      askFirst();
+    }
+    return;
+  }
+  arranged = isNone(last) ? { of: last } : { of: last, request: of.request };
+  ({ rows, total } = { rows: of.rows, total: of.total });
+  tiles.clear();
+  waiting = undefined;
+  isAnswered = true;
+  chosen = { row: 0, column: chosen.column };
+  down.offset = 0;
+  tell(of.message, of.statement);
+  if (columns === 0) {
+    askFirst();
+  }
+  draw();
+}
+
+let statement: string | null = null;
+
+/** Shows what r8 said of the rows shown, their number, and whether a statement gives them. */
+function tell(text: string, gives: string | null): void {
+  message.textContent = text;
+  statement = gives;
+  write.disabled = gives === null;
+  markField();
+  tellCount();
+}
+
+/** Marks the field where the rows shown are not those of the condition entered in it. */
+function markField(): void {
+  const isOther = entered !== arranged.of.condition && written() === entered;
+  filter.setAttribute("aria-invalid", String(isOther));
+}
+
+function tellCount(): void {
+  const [some, all] = [rows, total].map((n) => n.toLocaleString("en-US"));
+  count.textContent = arranged.of.condition === null ? "" : `${some} of ${all} rows`;
+}
+
+/** Sorts by the column at `column`, whose order goes on by one, beside the others where
+ * the user `adds` it. */
+function sort(column: number, adds: boolean): void {
+  const name = tiles.header(column)?.name;
+  if (name !== undefined) {
+    const { condition, by } = (wanted ?? arranged).of;
+    arrange({ condition, by: ordered(by, name, adds) });
+  }
+}
+
 function take(page: Page | null): void {
   const counts = waiting?.counts === true;
   waiting = undefined;
@@ -92,6 +196,9 @@ function take(page: Page | null): void {
   }
   if (counts) {
     tiles.count(page);
+  } else if (page.request !== arranged.request) {
+    // The rows changed meanwhile. Those of a later arrangement come once r8 told of it.
+    isAnswered = (page.request ?? 0) <= (arranged.request ?? 0) || wanted === undefined;
   } else {
     tiles.add(page);
     if (page.rows !== rows || page.columns !== columns) {
@@ -101,7 +208,10 @@ function take(page: Page | null): void {
       ({ rows, columns } = page);
       chosen = { row: within(chosen.row, 0, rows - 1), column: within(chosen.column, 0, columns - 1) };
     }
-    first = page.first_number - page.first_row;
+    if (page.request === undefined) {
+      first = page.first_number - page.first_row;
+      total = rows;
+    }
     title.textContent = `${shown?.text ?? ""}   ${page.header.map(([text]) => text).join("")}`;
     fit(page);
   }
@@ -168,18 +278,20 @@ function paint(): void {
   sight.replaceChildren(...lines);
 
   if (waiting === undefined && isAnswered) {
-    const next = rows === 0 ? undefined : tiles.next(inRows, inColumns);
+    // The columns of a table without a row have their headers.
+    const some: [number, number] = [inRows[0], Math.max(inRows[1], 1)];
+    const next = columns === 0 ? undefined : tiles.next(some, inColumns);
     if (next !== undefined) {
       ask(next, false);
     } else {
-      count(inColumns);
+      askCounts(inColumns);
     }
   }
 }
 
 /** Asks for the missing cells of the columns in sight, once for each column. */
-function count(inSight: [number, number]): void {
-  if (rows * TILE.columns > COUNTED && rows * columns > COUNTED) {
+function askCounts(inSight: [number, number]): void {
+  if (total * TILE.columns > COUNTED && total * columns > COUNTED) {
     return;
   }
   for (let i = inSight[0]; i < inSight[1]; i++) {
@@ -209,16 +321,22 @@ function headerLine(row: number, [from, to]: [number, number]): HTMLElement {
   for (let i = from; i < to; i++) {
     const at = box("cell", numbers() + start(i) - across.offset, width(i), "columnheader");
     at.setAttribute("aria-colindex", String(i + 1));
-    const found = tiles.at(row, i)?.column;
+    at.dataset["sorts"] = String(i);
+    const found = tiles.at(row, i)?.column ?? tiles.header(i);
     if (found !== undefined) {
       const texts = headerOf(found, tiles.missing(i));
       at.classList.toggle("number", found.is_number);
+      const { by } = arranged.of;
+      const order = by.find((o) => o.name === found.name);
+      if (order !== undefined) {
+        at.setAttribute("aria-sort", order.descending ? "descending" : "ascending");
+      }
       at.title = [texts[0], texts[1], found.description].filter(Boolean).join("\n");
       at.append(
         ...texts.map((text, place) => {
           const part = document.createElement("div");
           part.className = place === 0 ? "name" : "muted";
-          part.textContent = text;
+          part.textContent = place === 0 ? markOf(by, found.name) + text : text;
           return part;
         }),
       );
@@ -233,12 +351,14 @@ function line(row: number, [from, to]: [number, number]): HTMLElement {
   const made = box("line", 0, sight.clientWidth, "row");
   made.style.top = `${header() + row * unit.height - down.offset}px`;
   made.setAttribute("aria-rowindex", String(row + 2));
+  let known = arranged.request === undefined ? first + row : undefined;
   for (let i = from; i < to; i++) {
     const at = box("cell", numbers() + start(i) - across.offset, width(i), "gridcell");
     at.setAttribute("aria-colindex", String(i + 1));
     at.dataset["column"] = String(i);
     const found = tiles.at(row, i);
     if (found !== undefined) {
+      known ??= found.number;
       const { text, isMuted } = cell(found.column, found.at);
       at.textContent = text;
       at.classList.toggle("muted", isMuted);
@@ -251,7 +371,7 @@ function line(row: number, [from, to]: [number, number]): HTMLElement {
     made.append(at);
   }
   const number = box("row-number", 0, numbers(), "rowheader");
-  number.textContent = String(first + row);
+  number.textContent = known === undefined ? "" : String(known);
   made.dataset["row"] = String(row);
   made.append(number);
   return made;
@@ -284,10 +404,39 @@ grid.addEventListener("keydown", (e) => {
   if (to !== undefined && !e.altKey) {
     e.preventDefault();
     choose(...to);
+  } else if (e.key === "Enter" && !isFar && !e.altKey) {
+    e.preventDefault();
+    sort(column, e.shiftKey);
+  }
+});
+
+filter.addEventListener("keydown", (e) => {
+  // The Enter that ends the input of a character by several keys is no order.
+  if (e.key === "Enter" && !e.isComposing) {
+    entered = written();
+    arrange({ condition: entered, by: (wanted ?? arranged).of.by });
+  } else if (e.key === "Escape") {
+    grid.focus();
+  }
+});
+
+filter.addEventListener("input", markField);
+
+write.addEventListener("click", () => {
+  if (statement !== null) {
+    editor.postMessage({ write: statement });
   }
 });
 
 sight.addEventListener("mousedown", (e) => {
+  const header = (e.target as HTMLElement).closest<HTMLElement>("[data-sorts]");
+  if (header !== null && e.button === 0) {
+    // Shift would select text up to the header.
+    e.preventDefault();
+    grid.focus();
+    sort(Number(header.dataset["sorts"]), e.shiftKey);
+    return;
+  }
   const at = (e.target as HTMLElement).closest<HTMLElement>("[data-column]");
   const row = at?.parentElement?.dataset["row"];
   if (at !== null && row !== undefined) {
@@ -297,7 +446,8 @@ sight.addEventListener("mousedown", (e) => {
 
 document.addEventListener("copy", (e) => {
   const found = tiles.at(chosen.row, chosen.column);
-  if (found !== undefined && document.getSelection()?.toString() === "") {
+  const isOfGrid = document.activeElement === grid;
+  if (found !== undefined && isOfGrid && document.getSelection()?.toString() === "") {
     e.clipboardData?.setData("text/plain", cell(found.column, found.at).copy);
     e.preventDefault();
   }
@@ -331,14 +481,21 @@ new ResizeObserver(() => {
   measure();
   draw();
 }).observe(sample);
-// The keys of the editor bring the focus to the page, which gives it to the table.
-window.addEventListener("focus", () => grid.focus());
+// The keys of the editor bring the focus to the page, which gives it to the table where the
+// filter does not hold it.
+window.addEventListener("focus", () => {
+  if (document.activeElement === document.body) {
+    grid.focus();
+  }
+});
 
 window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
   if ("show" in data) {
     show(data.show);
   } else if ("note" in data) {
     note.textContent = data.note;
+  } else if ("arranged" in data) {
+    takeRows(data.arranged);
   } else if (data.id === waiting?.id) {
     take(data.page);
   }

@@ -1,7 +1,7 @@
 // The places of a table's cells on the page: what is in sight, and which parts of the table
 // to ask r8 for. Nothing here draws.
 
-import type { Column, Decimals, Page, Range } from "../messages.ts";
+import type { Column, Decimals, Order, Page, Range } from "../messages.ts";
 
 /** The longest side of an element, in pixels, which every browser of VS Code draws. */
 const LONGEST = 15_000_000;
@@ -122,6 +122,7 @@ export class Tiles {
   /** Each page by its place, the one that was in sight last at the end. */
   readonly #pages = new Map<string, Page>();
   readonly #decimals = new Map<number, Decimals>();
+  readonly #columns = new Map<number, Column>();
   readonly #missing = new Map<number, number>();
 
   /** The part to ask r8 for next to show `rows` and `columns`; nothing where r8 gave it. */
@@ -150,7 +151,9 @@ export class Tiles {
   add(page: Page): void {
     this.#pages.set(key(page.first_row, page.first_column), page);
     this.count(page);
-    page.page.forEach(({ decimals }, i) => {
+    page.page.forEach((column, i) => {
+      const { decimals } = column;
+      this.#columns.set(page.first_column + i, column);
       if (decimals !== undefined) {
         this.#decimals.set(page.first_column + i, decimals);
       }
@@ -161,6 +164,21 @@ export class Tiles {
       }
       this.#pages.delete(oldest);
     }
+  }
+
+  /** Leaves out the cells, for other rows of the same table. */
+  clear(): void {
+    this.#pages.clear();
+  }
+
+  /** Whether r8 gave no column yet. */
+  get isEmpty(): boolean {
+    return this.#columns.size === 0;
+  }
+
+  /** The column at the position `column` for its header, also while its cells are asked for. */
+  header(column: number): Column | undefined {
+    return this.#columns.get(column);
   }
 
   /** Keeps the counts of missing cells that `page` states. */
@@ -177,13 +195,14 @@ export class Tiles {
     return this.#missing.get(column);
   }
 
-  /** The column at the position `column` with the cells of a page that holds `row`, and the
-   * place of the row among them. */
-  at(row: number, column: number): { column: Column; at: number } | undefined {
+  /** The column at the position `column` with the cells of a page that holds `row`, the
+   * place of the row among them, and the row's number in the table. */
+  at(row: number, column: number): { column: Column; at: number; number: number } | undefined {
     const first = row - (row % TILE.rows);
     const page = this.#pages.get(key(first, column - (column % TILE.columns)));
     const found = page?.page[column % TILE.columns];
-    return found && { column: found, at: row - first };
+    const at = row - first;
+    return found && { column: found, at, number: page.numbers?.[at] ?? page.first_number + at };
   }
 
   #touch(row: number, column: number): boolean {
@@ -221,6 +240,24 @@ export function cell(column: Column, at: number): { text: string; copy: string; 
 export function headerOf(column: Column, missing: number | undefined): string[] {
   const type = [column.type, column.qualifier].filter(Boolean).join(" ");
   return [column.name, type, missing ? `${missing.toLocaleString("en-US")} missing` : ""];
+}
+
+/** The columns to sort by after a click on the header of `name`: it goes from none to
+ * ascending, to descending, and to none. The others stay where the click `adds`. */
+export function ordered(by: readonly Order[], name: string, adds: boolean): Order[] {
+  const last = by.find((o) => o.name === name);
+  const next = last?.descending ? [] : [{ name, descending: last !== undefined }];
+  if (!adds) {
+    return next;
+  }
+  return last === undefined ? [...by, ...next] : by.flatMap((o) => (o === last ? next : [o]));
+}
+
+/** The mark of the order of the column `name`, with its place where there are several. */
+export function markOf(by: readonly Order[], name: string): string {
+  const at = by.findIndex((o) => o.name === name);
+  const place = by.length > 1 ? String(at + 1) : "";
+  return at < 0 ? "" : `${by[at]?.descending ? "▼" : "▲"}${place} `;
 }
 
 /** The characters of the widest text of a column, its header among them. */

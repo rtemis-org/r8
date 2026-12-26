@@ -34,11 +34,8 @@ pub(crate) fn run(name: &str, a: &Arguments) -> Option<Made> {
         "write_table" => return Some(files::write_cells(a)),
         "filter" => {
             let (rule, written) = a.condition("rule");
-            x().filter(rule, &settings(a)).map(|(t, mut notes)| {
-                notes.rows_missing = (notes.rows_missing.take())
-                    .map(|n| n.with_written(written.map(str::to_string)));
-                (t, notes)
-            })
+            let made = x().filter(rule, &settings(a));
+            made.map(|(t, notes)| (t, as_written(notes, written)))
         }
         "set" => set(x(), a),
         "sort" => x().sort(&a.strings("by"), &a.strings("descending"), &settings(a)),
@@ -59,6 +56,35 @@ pub(crate) fn run(name: &str, a: &Arguments) -> Option<Made> {
         _ => return None,
     };
     Some(made.map(|(t, notes)| (Value::Table(t), notes)))
+}
+
+/// `(name, arguments, found) -> value`: the table that a `filter()` or a `sort()` takes,
+/// with the messages and the refusals of the call, whose rows go into `found` as positions;
+/// `None` for another function.
+pub(crate) fn positions(name: &str, a: &Arguments, found: &mut Vec<u32>) -> Option<Made> {
+    let (x, settings) = (a.table("x"), settings(a));
+    let made = match name {
+        "filter" => {
+            let (rule, written) = a.condition("rule");
+            let made = x.rows_where(rule, &settings);
+            made.map(|(rows, notes)| (rows, as_written(notes, written)))
+        }
+        "sort" => x
+            .row_order(&a.strings("by"), &a.strings("descending"), &settings)
+            .map(|rows| (rows, Notes::default())),
+        _ => return None,
+    };
+    Some(made.map(|(rows, notes)| {
+        *found = rows;
+        (Value::Table(x.clone()), notes)
+    }))
+}
+
+/// `notes` with the condition as the call wrote it.
+fn as_written(mut notes: Notes, written: Option<&str>) -> Notes {
+    let missing = notes.rows_missing.take();
+    notes.rows_missing = missing.map(|n| n.with_written(written.map(str::to_string)));
+    notes
 }
 
 /// The join of `x` and the call's `y`. The declaration has checked each word.

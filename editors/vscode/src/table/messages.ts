@@ -44,12 +44,42 @@ export type Page = {
   first_column: number;
   /** The number of the first row of the page, as r8 prints it. */
   first_number: number;
+  /** Of an arranged table: the number of its arrangement, whose rows `rows` counts, and
+   * the number of each row of the page in the table. */
+  request?: number;
+  numbers?: number[];
   page: Column[];
 };
 
 /** A table to show, and a sentence on it, such as that its name has a new one. */
 export type Shown = { output: number; text: string; note: string };
 
-export type ToPage = { show: Shown } | { note: string } | { page: Page | null; id: number };
+/** A column that the rows are sorted by. */
+export type Order = { name: string; descending: boolean };
 
-export type FromPage = { ready: true } | { ask: Question; id: number };
+/** The rows that a tab shows of its table: those of `condition`, sorted by `by`. */
+export type Arrangement = { condition: string | null; by: Order[] };
+
+/** What the arrangement of the number `request` gave. */
+export type Arranged = {
+  request: number;
+  /** The number of its rows, or `null` where r8 refused it, as `message` states. */
+  rows: number | null;
+  /** The number of the table's rows. */
+  total: number;
+  message: string;
+  /** The statement that gives these rows in a script. */
+  statement: string | null;
+};
+
+export type ToPage =
+  | { show: Shown }
+  | { note: string }
+  | { page: Page | null; id: number }
+  | { arranged: Arranged };
+
+export type FromPage =
+  | { ready: true }
+  | { ask: Question; id: number }
+  | { arrange: Arrangement & { request: number } }
+  | { write: string };

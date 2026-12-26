@@ -108,28 +108,55 @@ impl Table {
 
     /// The result of [`Table::filter()`].
     fn filtered(&self, rule: &Logic, settings: &Settings) -> Result<(Table, Notes), TableError> {
-        let x = self;
+        let (rows, chosen) = self.rows_chosen(rule, settings)?;
+        let rows = match rows.len() == self.rows() {
+            true => Rows::Every,
+            false => Rows::Once(&rows),
+        };
+        let (made, notes) = self.rows_of(rows, ExtractCall::Filter, settings)?;
+        let notes = Notes {
+            rows_missing: chosen.rows_missing,
+            ..notes
+        };
+        Ok((made, notes))
+    }
+
+    /// `(table, rule) -> (positions, notes)`: the positions, from 0 and in order, of the
+    /// rows that [`Table::filter()`] keeps, with its notes and its refusals. No cell is
+    /// copied.
+    pub fn rows_where(
+        &self,
+        rule: &Logic,
+        settings: &Settings,
+    ) -> Result<(Vec<u32>, Notes), Error> {
+        self.done(
+            ExtractCall::Filter.function(),
+            self.rows_chosen(rule, settings),
+        )
+    }
+
+    /// The result of [`Table::rows_where()`].
+    fn rows_chosen(
+        &self,
+        rule: &Logic,
+        settings: &Settings,
+    ) -> Result<(Vec<u32>, Notes), TableError> {
         let chosen = choose_rows(
-            OwnedView::new(x),
+            OwnedView::new(self),
             self.def(),
             rule,
             self.table_type(),
             settings.verbosity > 0,
         )
         .map_err(|why| TableError::NotChosen(Box::new(why)))?;
-        let call = ExtractCall::Filter;
+        let function = ExtractCall::Filter.function();
         let (rows, rows_missing) =
-            chosen.into_parts(call.function(), rule, ChosenFor::Result, x.rows() as u64);
-        let rows = match rows.len() == x.rows() {
-            true => Rows::Every,
-            false => Rows::Once(&rows),
-        };
-        let (made, notes) = self.rows_of(rows, call, settings)?;
+            chosen.into_parts(function, rule, ChosenFor::Result, self.rows() as u64);
         let notes = Notes {
             rows_missing,
-            ..notes
+            ..Notes::default()
         };
-        Ok((made, notes))
+        Ok((rows, notes))
     }
 
     /// `(table, columns) -> (table, notes)`: the columns named, which the result
@@ -186,13 +213,35 @@ impl Table {
         descending: &[&str],
         settings: &Settings,
     ) -> Result<(Table, Notes), TableError> {
+        let rows = self.rows_ordered(by, descending, settings)?;
+        self.rows_of(Rows::Once(&rows), ExtractCall::Sort, settings)
+    }
+
+    /// `(table, by, descending) -> positions`: the positions, from 0, of the rows in the
+    /// order that [`Table::sort()`] gives them, with its refusals. No cell is copied.
+    pub fn row_order(
+        &self,
+        by: &[&str],
+        descending: &[&str],
+        settings: &Settings,
+    ) -> Result<Vec<u32>, Error> {
+        let rows = self.rows_ordered(by, descending, settings);
+        rows.map_err(|why| why.of_call(ExtractCall::Sort.function(), self))
+    }
+
+    /// The result of [`Table::row_order()`].
+    fn rows_ordered(
+        &self,
+        by: &[&str],
+        descending: &[&str],
+        settings: &Settings,
+    ) -> Result<Vec<u32>, TableError> {
         self.columns_at(by, "by")?;
         self.columns_at(descending, "descending")?;
         let down = directions(by, descending).map_err(TableError::Refused)?;
         let keys = key_columns(OwnedView::new(self), self.def(), by);
         let keys = keys.map_err(|why| not_computed(&[], &[], why.into(), false))?;
-        let rows = order_rows(&keys, &down, settings.threads)?;
-        self.rows_of(Rows::Once(&rows), ExtractCall::Sort, settings)
+        Ok(order_rows(&keys, &down, settings.threads)?)
     }
 
     /// The refusal of the first of `rows` that the table lacks.
