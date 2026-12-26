@@ -44,6 +44,12 @@ export function runnable(text: string): string | { fault?: string } {
   return lines;
 }
 
+/** The places of the cells among the parts of a script, whose first lines are `lines`. The
+ * others are sections, and the statements before the first mark. */
+export function cellsAmong(lines: readonly string[]): number[] {
+  return lines.flatMap((line, place) => (/^\s*# %%(\s|$)/.test(line) ? [place] : []));
+}
+
 /** `text` marked as one paste, between the key that clears the line and Enter. */
 export function sent(text: string): string {
   return `${CLEAR}\x1b[200~${text}\x1b[201~\r`;

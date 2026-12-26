@@ -30,7 +30,7 @@ use rtemis_r8_parser::{ParsedExpr, ParsedExprKind, is_expression_function};
 use crate::calculation::{bare_names, over_rows, with_names};
 use crate::complete::bare;
 use crate::files;
-use crate::habits::{Habit, all_left_out, habit, is_descending};
+use crate::habits::{Habit, all_left_out, habit, is_descending, leaving};
 use crate::help::first_example;
 use crate::known::{FileRead, KnownFiles};
 use crate::log::{FileUse, place_of};
@@ -102,6 +102,9 @@ pub(crate) const FUNCTIONS: [&str; 14] = [
     "write",
     "write_table",
 ];
+
+/// The functions whose table has the rows of `x`.
+const KEEP_ROWS: [&str; 5] = ["drop", "rename", "select", "set", "sort"];
 
 /// The parameters of `inspect()`, of which `type_of()` takes the first, functions of
 /// the shell alone: any value, and the number of its values that a line shows.
@@ -406,15 +409,19 @@ impl Session {
         piped: Option<(Value, SourceSpan)>,
         run: &mut Run<'_>,
     ) -> Result<(Value, Vec<Diagnostic>), Refusal> {
-        let by_type = self.follows && selects_by_type(c, run.text);
-        let arguments = self
-            .arguments(c, piped, run)
-            .map_err(|refused| if by_type { Refusal::NotKnown } else { refused })?;
+        let arguments = self.arguments(c, piped, run);
+        if !KEEP_ROWS.contains(&c.name().name()) {
+            run.rows = None;
+        }
+        // Types that the first cells of a file gave select other columns than a run.
+        let by_guess = self.follows && !run.guessed.is_empty() && selects_by_type(c, run.text);
+        let arguments =
+            arguments.map_err(|refused| if by_guess { Refusal::NotKnown } else { refused })?;
         let mut given = arguments.given.iter();
         let is_unknown = given.any(|(_, g, _)| matches!(g, Given::Value(Value::Unknown)));
         if let Some(Given::Value(x)) = arguments.get("x") {
             let value = match c.name().name() {
-                "type_of" | "inspect" if is_unknown => Some(Value::Unknown),
+                "inspect" if is_unknown => Some(Value::Unknown),
                 "type_of" => Some(Value::Type(type_of(x))),
                 "inspect" => {
                     let head = arguments.integer("head").unwrap_or_default();
@@ -440,7 +447,8 @@ impl Session {
                 ));
             }
         }
-        if is_unknown || by_type {
+        if is_unknown || by_guess {
+            run.is_table = (run.is_table || by_guess) && !c.name().name().starts_with("write");
             return Ok((Value::Unknown, Vec::new()));
         }
         // A text that is followed reads and writes no file.
@@ -701,6 +709,7 @@ impl Session {
                 None => refuse::write_as_in("write a list in brackets, as in ", "[1, 2]"),
             },
             Habit::Values => refuse::write_as_in("list the names at the prompt with ", ":values"),
+            Habit::Quit => leaving(self.is_of_file),
             Habit::Loading => "leave this line out, since r8's functions need no loading".into(),
         };
         phrase.text(SYNTAX)

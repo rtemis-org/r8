@@ -42,7 +42,7 @@ export class Channel implements vscode.Disposable {
   #address: string | undefined;
 
   readonly onDidChange = this.#changed.event;
-  /** The first prompt of a terminal stands. */
+  /** The prompt of a terminal stands, and reads what the terminal gets. */
   readonly onDidStand = this.#standing.event;
   /** An r8 started or ended. */
   readonly onDidChangeSessions = this.#sessionsChanged.event;

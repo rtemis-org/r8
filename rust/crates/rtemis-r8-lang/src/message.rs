@@ -17,7 +17,7 @@ use rtemis_r8_parser::{
 };
 
 use crate::error::{ExpectedPart, SyntaxError, SyntaxErrorKind as K};
-use crate::habits::habit;
+use crate::habits::{after_if, habit};
 use crate::line_column;
 use crate::parse::parse;
 use crate::tree::{Call, StatementKind, ValueKind};
@@ -59,11 +59,18 @@ impl SyntaxError {
             self.kind(),
             K::EntryRepeated { .. } | K::ArgumentRepeated { .. }
         ) || matches!(self.kind(), K::Expression(e) if matches!(e.kind(), P::InfixRequired { .. }));
-        if let Some(h) = habit(text, start).filter(|_| !is_read) {
+        let lacks_else =
+            matches!(self.kind(), K::Expression(e) if matches!(e.kind(), P::IfWithoutElse { .. }));
+        let word = lacks_else.then(|| after_if(text, span.end as usize));
+        if let Some(h) = word
+            .unwrap_or_else(|| habit(text, start))
+            .filter(|_| !is_read)
+        {
             let corrected = h.new.and_then(|new| corrected(text, h.at.clone(), &new));
+            let marked = h.mark.unwrap_or(h.at);
             let at = SourceSpan {
-                start: h.at.start as u32,
-                end: h.at.end as u32,
+                start: marked.start as u32,
+                end: marked.end as u32,
             };
             return (at, code, h.fault, corrected);
         }

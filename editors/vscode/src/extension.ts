@@ -8,10 +8,11 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import { LanguageClient } from "vscode-languageclient/node";
 import { Besides } from "./beside.ts";
+import { Cells } from "./cells.ts";
 import { type Channel, registerChannel } from "./channel.ts";
 import { registerCharts } from "./chart/pane.ts";
 import { type Help, registerHelp } from "./help/view.ts";
-import { Queue } from "./queue.ts";
+import { LONGEST, Queue } from "./queue.ts";
 import { faultOfVersion, runnable, sent } from "./text.ts";
 import { registerValues } from "./values/view.ts";
 
@@ -29,7 +30,10 @@ let besides: Besides | undefined;
 /** The help of the functions. */
 let help: Help | undefined;
 
-/** The texts for the terminals whose r8 starts. */
+/** The buttons over the cells. */
+let cells: Cells | undefined;
+
+/** The texts for the terminals whose r8 starts, or runs a statement. */
 const queue = new Queue<vscode.Terminal>((terminal, text) => terminal.sendText(text, false));
 
 /** The language server, and the program that it runs. */
@@ -39,18 +43,24 @@ let running: { client: LanguageClient; program: string } | undefined;
 let starting: Promise<void> | undefined;
 
 export function activate(context: vscode.ExtensionContext): void {
-  const run = (name: string, command: (editor: vscode.TextEditor) => Promise<void>) =>
-    vscode.commands.registerCommand(name, async () => {
-      const editor = vscode.window.activeTextEditor;
-      if (editor?.document.languageId === LANGUAGE && vscode.workspace.isTrusted) {
-        await start();
-        await command(editor);
-      }
-    });
+  const run = (command: (editor: vscode.TextEditor) => Promise<void>) => async () => {
+    const editor = vscode.window.activeTextEditor;
+    if (editor?.document.languageId === LANGUAGE && vscode.workspace.isTrusted) {
+      await start();
+      await command(editor);
+    }
+  };
+  const runCellAtCursor = run(runCell);
+  cells = new Cells(partsOf);
   context.subscriptions.push(
-    run("r8.runStatement", runStatement),
-    run("r8.runCell", runCell),
-    run("r8.runFile", runFile),
+    cells,
+    vscode.languages.registerCodeLensProvider({ language: LANGUAGE }, cells),
+    vscode.commands.registerCommand("r8.runStatement", run(runStatement)),
+    vscode.commands.registerCommand("r8.runCell", (part?: unknown, document?: vscode.TextDocument) =>
+      part instanceof vscode.Range ? runPart(part, document) : runCellAtCursor(),
+    ),
+    vscode.commands.registerCommand("r8.runAbove", runPart),
+    vscode.commands.registerCommand("r8.runFile", run(runFile)),
     vscode.commands.registerCommand("r8.startRepl", startRepl),
     vscode.workspace.onDidGrantWorkspaceTrust(start),
     vscode.workspace.onDidChangeConfiguration(async (e) => {
@@ -63,6 +73,12 @@ export function activate(context: vscode.ExtensionContext): void {
   channel = registerChannel(context, registerCharts(context));
   context.subscriptions.push(
     channel.onDidStand((terminal) => queue.release(terminal)),
+    channel.onDidChange(({ terminal, input }) => {
+      if (!input.hasEnded && input.statements.at(-1)?.state === "stopped") {
+        dropWaiting(terminal);
+      }
+      queue.hold(terminal, input.hasEnded ? LONGEST.sign : LONGEST.run);
+    }),
     vscode.window.onDidCloseTerminal((terminal) => queue.drop(terminal)),
   );
   besides = new Besides(channel, () => running?.client);
@@ -118,6 +134,7 @@ async function startServer(): Promise<void> {
     await client.start();
     running = { client, program };
     besides?.follow(client);
+    cells?.refresh();
     help?.refresh();
   } catch {
     // The client has stated why.
@@ -196,20 +213,33 @@ async function runStatement(editor: vscode.TextEditor): Promise<void> {
  * after which the cursor goes to the next one. */
 async function runCell(editor: vscode.TextEditor): Promise<void> {
   const { document, selection } = editor;
-  const client = running?.client;
-  if (client === undefined) {
+  if (running === undefined) {
     return;
   }
-  const found = await client.sendRequest<Marked[] | null>("textDocument/documentSymbol", {
-    textDocument: { uri: client.code2ProtocolConverter.asUri(document.uri) },
-  });
-  const cells = (found ?? []).filter((s) => s.kind === MODULE).map(rangeOf);
+  const parts = await partsOf(document);
   // Text before the first mark that binds nothing is no cell.
-  const cell = cells.findLast((c) => !c.start.isAfter(selection.active)) ?? cells[0];
+  const cell = parts.findLast((c) => !c.start.isAfter(selection.active)) ?? parts[0];
   if (send(document, cell) && cell !== undefined) {
     // A cell ends where the next one starts, and the last one after its last line's text.
     await moveTo(editor, cell.end.character === 0 ? cell.end.line : cell.end.line + 1);
   }
+}
+
+/** Runs `part` of `document`, that of a button, and leaves the cursor where it is. */
+async function runPart(part: vscode.Range, document?: vscode.TextDocument): Promise<void> {
+  if (document !== undefined && vscode.workspace.isTrusted) {
+    await start();
+    send(document, part);
+  }
+}
+
+/** The cells and the sections of `document`, in their order. */
+async function partsOf(document: vscode.TextDocument): Promise<vscode.Range[]> {
+  const client = running?.client;
+  const found = await client?.sendRequest<Marked[] | null>("textDocument/documentSymbol", {
+    textDocument: { uri: client.code2ProtocolConverter.asUri(document.uri) },
+  });
+  return (found ?? []).filter((s) => s.kind === MODULE).map(rangeOf);
 }
 
 /** Shows r8's terminal, with the cursor in it, and opens one where none runs. */
@@ -287,6 +317,17 @@ function send(document: vscode.TextDocument, range?: vscode.Range): boolean {
   return true;
 }
 
+/** Leaves out what waits for the statement that Ctrl-C stopped, and says so. */
+function dropWaiting(terminal: vscode.Terminal): void {
+  const count = queue.drop(terminal).length;
+  if (count > 0) {
+    besides?.dropped(terminal);
+    const waited = count === 1 ? "The text that waited" : `The ${count} texts that waited`;
+    const were = count === 1 ? "was" : "were";
+    vscode.window.setStatusBarMessage(`r8: ${waited} for the stopped statement ${were} not run.`, 10_000);
+  }
+}
+
 /** The program of each terminal that this window opened. */
 const opened = new WeakMap<vscode.Terminal, string>();
 
@@ -311,7 +352,7 @@ function terminalOf(program: string, document?: vscode.TextDocument): vscode.Ter
   opened.set(terminal, program);
   // Without an address, no r8 tells that its prompt stands.
   if (Object.keys(env).length > 0) {
-    queue.hold(terminal);
+    queue.hold(terminal, LONGEST.start);
   }
   return terminal;
 }
