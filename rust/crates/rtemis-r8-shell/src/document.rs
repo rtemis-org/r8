@@ -152,6 +152,62 @@ pub fn completions_json(text: &str, completions: &[Completion]) -> String {
     json!({"kind": "completions", "completions": of}).to_string()
 }
 
+/// The completions of a condition at most. The list narrows with each character.
+const MOST_COMPLETIONS: usize = 100;
+
+/// `(session, call, condition, cursor) -> document`: what a field needs while a user writes
+/// `condition` in it, with the cursor at a byte of it. `session` and `call` are those of
+/// [`Session::at_condition()`], so that the field does what the prompt does inside
+/// `labs |> filter()`: the `parts` of the text, each with what it is; the `completions`, each
+/// with the UTF-16 units `at` that it replaces and the `closing` half after the cursor; the
+/// opening halves that take along their closing half at the cursor, in `opens`; those that,
+/// typed at the cursor, move `over` the same character; and whether Backspace removes a pair.
+pub fn condition(session: &Session, call: &str, condition: &str, cursor: usize) -> Json {
+    let text = [call, condition, ")"].concat();
+    let (from, at) = (call.len(), call.len() + cursor);
+    let mut end = 0;
+    let mut parts = Vec::new();
+    for (part, of) in session.highlight(&text, Some(at)) {
+        let start = end.max(from);
+        end += of.len();
+        let of = text.get(start..end.min(from + condition.len()));
+        if let Some(of) = of.filter(|t| !t.is_empty()) {
+            parts.push(json!([of, part_name(HelpPart::Code(part))]));
+        }
+    }
+    let units = |byte: u32| place(condition, byte as usize - from).1;
+    let completions = session.completions(&text, at).into_iter().filter_map(|c| {
+        // `filter()` has arguments that are no part of a condition.
+        if c.text.ends_with(" = ") {
+            return None;
+        }
+        let (at, closing) = editing::completion_place(&text, &c);
+        let closing = closing.map(String::from).unwrap_or_default();
+        let at = [units(at.start), units(at.end)];
+        Some(json!({"text": c.text, "at": at, "closing": closing, "about": c.about}))
+    });
+    let completions: Json = completions.take(MOST_COMPLETIONS).collect();
+    let takes = editing::takes_closing_half(&text, at);
+    let opens = editing::PAIRS.iter().filter(|_| takes);
+    let opens: serde_json::Map<_, _> = opens
+        .map(|(open, close)| (open.to_string(), json!(close)))
+        .collect();
+    let [before, after] = [
+        condition[..cursor].chars().last(),
+        condition[cursor..].chars().next(),
+    ];
+    let over = after.filter(|c| {
+        editing::PAIRS.iter().any(|(_, close)| close == c) && editing::is_typed_over(&text, at, *c)
+    });
+    let is_pair = editing::PAIRS
+        .iter()
+        .any(|(o, c)| Some(*o) == before && Some(*c) == after);
+    json!({
+        "parts": parts, "completions": completions, "opens": opens, "over": over,
+        "is_pair": is_pair && editing::is_removed_as_pair(&text, at),
+    })
+}
+
 /// `is_complete -> json`: whether a text runs as it stands, or goes on in a further line.
 pub fn is_complete_json(is_complete: bool) -> String {
     json!({"kind": "is_complete", "is_complete": is_complete}).to_string()
@@ -476,5 +532,89 @@ mod tests {
         assert_eq!(offset(text, 9, 0), text.len());
         // A place within a character of two units is the start of the character.
         assert_eq!(offset(text, 1, 3), text.find('😀').expect("the character"));
+    }
+
+    /// A session, and the text before a condition on a table of it with the columns `id`,
+    /// `my dose`, and `other_1` to `other_4998`.
+    fn at_condition(columns: usize) -> (Session, String) {
+        let name = format!("r8-condition-{}-{columns}.csv", std::process::id());
+        let file = std::env::temp_dir().join(name);
+        let others = |of: fn(usize) -> String| (1..columns - 1).map(of).collect::<String>();
+        let names = others(|n| format!(",other_{n}"));
+        std::fs::write(
+            &file,
+            format!("id,my dose{names}\na,1.5{}\n", others(|_| ",2".into())),
+        )
+        .expect("a file");
+        let mut session = Session::new();
+        let path = crate::tests::path_text(&file);
+        let read = format!("labs = read_table(\"{path}\")\ncutoff = 1");
+        let mut said = crate::Transcript::default();
+        session.run(&read, &mut said).expect("a table");
+        std::fs::remove_file(&file).expect("the file");
+        let Some(Value::Table(table)) = session.get("labs").cloned() else {
+            panic!("a table");
+        };
+        session.at_condition(table, "labs")
+    }
+
+    #[test]
+    fn a_condition_has_the_colors_the_completions_and_the_pairs_of_the_prompt() {
+        let (session, call) = at_condition(4);
+        // The text before `|` and the one after it, with the cursor between them.
+        let of = |text: &str| {
+            let cursor = text.find('|').expect("a cursor");
+            condition(&session, &call, &text.replacen('|', "", 1), cursor)
+        };
+        let words = |of: &Json| -> Vec<String> {
+            let all = of["completions"].as_array().expect("completions");
+            let word = |c: &Json| c["text"].as_str().expect("a text").to_string();
+            all.iter().map(word).collect()
+        };
+        let whole = of("`my dose` > mean(other_1, skip_missing = true)|");
+        assert_eq!(
+            whole["parts"],
+            json!([
+                ["`my dose` > ", "plain"],
+                ["mean", "function"],
+                ["(other_1, skip_missing = ", "plain"],
+                ["true", "constant"],
+                [")", "plain"],
+            ])
+        );
+        assert_eq!(
+            of("@nowhere > 1|")["parts"][0],
+            json!(["@nowhere", "unknown"])
+        );
+
+        // A column, in backticks where its name needs them, and a function with both brackets.
+        assert_eq!(words(&of("oth|")), ["other_1", "other_2"]);
+        let dose = of("id == \"é\" && my|");
+        assert_eq!(dose["completions"][0]["text"], "`my dose`");
+        assert_eq!(dose["completions"][0]["at"], json!([13, 15]));
+        let mean = &of("mea|")["completions"][0];
+        assert_eq!(
+            (&mean["text"], &mean["closing"]),
+            (&json!("mean("), &json!(")"))
+        );
+        assert_eq!(words(&of("@cut|")), ["cutoff"]);
+        assert_eq!(words(&of("mean(other_1, |)"))[0], "skip_missing = true");
+        // The arguments of `filter()` are no part of the condition.
+        assert!(
+            !words(&of("|")).iter().any(|w| w.contains("verbosity")),
+            "{:?}",
+            words(&of("|"))
+        );
+
+        let keys = |text: &str| {
+            let of = of(text);
+            let opens = of["opens"].as_object().expect("pairs").len();
+            (opens, of["over"].clone(), of["is_pair"] == true)
+        };
+        assert_eq!(keys("mean(|)"), (5, json!(")"), true));
+        assert_eq!(keys("mean(other_1|"), (5, Json::Null, false));
+        assert_eq!(keys("(mean(id|)"), (5, Json::Null, false));
+        assert_eq!(keys("id == \"|\""), (0, json!("\""), true));
+        assert_eq!(keys("|id"), (0, Json::Null, false));
     }
 }

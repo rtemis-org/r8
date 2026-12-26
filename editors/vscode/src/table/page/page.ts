@@ -2,6 +2,7 @@
 // that it lacks, and moves by the scrollbar, the wheel, and the keys.
 
 import type { Arranged, Arrangement, FromPage, Page, Shown, ToPage } from "../messages.ts";
+import { Field } from "./field.ts";
 import { cell, headerOf, markOf, ordered, sheetOf, TILE, Tiles, Way, widest, Widths, within } from "./grid.ts";
 
 declare function acquireVsCodeApi(): { postMessage(message: FromPage): void };
@@ -101,7 +102,7 @@ function show(next: Shown): void {
     [rows, total, columns] = [0, 0, 0];
     chosen = { row: 0, column: 0 };
     [down.offset, across.offset] = [0, 0];
-    filter.value = "";
+    field.clear();
   } else if (!isNone(last)) {
     // The new table takes the arrangement of the last one before it is shown.
     arrange(last, true);
@@ -456,15 +457,15 @@ grid.addEventListener("keydown", (e) => {
   }
 });
 
-filter.addEventListener("keydown", (e) => {
-  // The Enter that ends the input of a character by several keys is no order.
-  if (e.key === "Enter" && !e.isComposing) {
+const field = new Field(
+  [filter, element("colors"), element("completions")],
+  (text, cursor, number) => editor.postMessage({ condition: { text, cursor }, number }),
+  () => {
     entered = written();
     arrange({ condition: entered, by: (wanted ?? arranged).of.by });
-  } else if (e.key === "Escape") {
-    grid.focus();
-  }
-});
+  },
+  () => grid.focus(),
+);
 
 filter.addEventListener("input", markField);
 
@@ -545,6 +546,8 @@ window.addEventListener("message", ({ data }: MessageEvent<ToPage>) => {
     tellLines(note, data.note);
   } else if ("arranged" in data) {
     takeRows(data.arranged);
+  } else if ("condition" in data) {
+    field.take(data.condition, data.number);
   } else if ("styles" in data) {
     hasStyles = true;
     element("roles").textContent = sheetOf(data.styles);

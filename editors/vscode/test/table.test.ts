@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { Column, Page } from "../src/table/messages.ts";
+import type { Column, Condition, Page } from "../src/table/messages.ts";
+import { completionEdit, keysAfter, pairEdit, recolored } from "../src/table/page/edits.ts";
 import { cell, headerOf, markOf, ordered, sheetOf, Tiles, Way, widest, Widths } from "../src/table/page/grid.ts";
 import { nameAt, nameOf } from "../src/text.ts";
 
@@ -152,4 +153,28 @@ test("a page of arranged rows has their numbers in the table, and other rows kee
   assert.ok(!held.isEmpty);
   held.add(page(200, 0));
   assert.equal(held.at(201, 0)?.number, 202);
+});
+
+test("a text that changed keeps the colors around the change until r8 answers", () => {
+  const parts: Condition["parts"] = [["crp > ", "plain"], ["10", "number"], [" && ", "plain"], ["mean", "function"]];
+  assert.deepEqual(recolored(parts, "crp > 1x0 && mean"), [["crp > ", "plain"], ["1", "number"], ["x", "plain"], ["0", "number"], [" && ", "plain"], ["mean", "function"]]);
+  assert.deepEqual(recolored(parts, "crp"), [["crp", "plain"]]);
+  assert.deepEqual(recolored([], "a"), [["a", "plain"]]);
+  assert.deepEqual(recolored([["aa", "string"]], "aaa"), [["aa", "string"], ["a", "plain"]]);
+  assert.deepEqual(recolored(parts, ""), []);
+});
+
+test("a bracket takes its closing half along, and a function from the list has the cursor between both", () => {
+  const of: Condition = { parts: [], completions: [], opens: { "(": ")" }, over: ")", is_pair: true };
+  assert.deepEqual(pairEdit(of, 4, "insertText", "("), { from: 4, to: 4, text: "()", cursor: 5 });
+  assert.deepEqual(pairEdit(of, 4, "insertText", ")"), { from: 4, to: 4, text: "", cursor: 5 });
+  assert.deepEqual(pairEdit(of, 4, "deleteContentBackward", null), { from: 3, to: 5, text: "", cursor: 3 });
+  assert.equal(pairEdit(of, 4, "insertText", "a"), undefined);
+  assert.deepEqual(keysAfter({ ...of, over: null }, "(", ")"), { opens: of.opens, over: ")", is_pair: true });
+  assert.deepEqual(keysAfter(of, ",", ")"), { opens: of.opens, over: ")", is_pair: false });
+  assert.deepEqual(["]", "\"", "#", null].map((key) => keysAfter(of, key, "")), [undefined, undefined, undefined, undefined]);
+  assert.deepEqual([")", "", "a"].map((next) => keysAfter(of, ")", next)?.over), [")", null, undefined]);
+  assert.equal(pairEdit({ ...of, is_pair: false }, 4, "deleteContentBackward", null), undefined);
+  const mean = { text: "mean(", at: [2, 5] as [number, number], closing: ")", about: "" };
+  assert.deepEqual(completionEdit(mean), { from: 2, to: 5, text: "mean()", cursor: 7 });
 });
