@@ -1,6 +1,14 @@
-//! The text of Python's objects of R8, as `repr()` gives it.
+//! The text of Python's objects of R8, as `repr()` gives it, and the class of the
+//! exception that a refused file raises.
 
+use crate::diagnostic::call::type_text;
+use crate::diagnostic::{Diagnostic, Kind};
+use crate::ir::FieldType;
 use crate::message::more_items;
+use crate::problem::PythonSyntax;
+
+/// The text of a missing value.
+pub const MISSING: &str = "missing";
 
 /// The items that a longer vector shows.
 const SHOWN: usize = 6;
@@ -36,4 +44,50 @@ pub fn value_text(class: &str, fields: &[(String, Option<String>)]) -> String {
 /// `(class, attribute) -> text`: the attribute by which a class reads a field.
 pub fn member_text(class: &str, attribute: &str) -> String {
     format!("<field {class}.{attribute}>")
+}
+
+/// The text of a value of the type `ty`, which Python does not build, in a text that is
+/// no code: `<r8.type_factor(["a", "b"])>`.
+pub fn unbuilt_text(ty: &FieldType) -> String {
+    format!("<{}>", type_text(ty, &PythonSyntax))
+}
+
+/// The text of a value of the enum `name`, which Python does not build:
+/// `<demo::Kernel>`.
+pub fn enum_text(name: &str) -> String {
+    format!("<{name}>")
+}
+
+/// `name -> attribute`: the attribute of the field `name`, which ends in an underscore
+/// where `is_keyword`, the name being a keyword of Python: `lambda_`.
+pub fn attribute(name: &str, is_keyword: bool) -> String {
+    format!("{name}{}", if is_keyword { "_" } else { "" })
+}
+
+/// The class of the exception that a refused file raises in Python.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileException {
+    /// `FileNotFoundError`, or `IsADirectoryError` where the path is a directory.
+    NotFound,
+    /// `FileExistsError`.
+    Exists,
+    /// `OSError`, a refusal of the file system.
+    System,
+    /// `r8.DocumentError`, a file that R8 does not read.
+    Document,
+    /// `r8.Error`, such as the refusal of the memory of a column.
+    Other,
+}
+
+impl FileException {
+    /// `record -> class`: the class for the refusal `d` of a read or a write.
+    pub fn of(d: &Diagnostic) -> FileException {
+        match &*d.code {
+            "r8d_not_file" => FileException::NotFound,
+            "file_exists" => FileException::Exists,
+            "file_not_written" | "r8d_io" => FileException::System,
+            _ if d.kind == Kind::File => FileException::Document,
+            _ => FileException::Other,
+        }
+    }
 }

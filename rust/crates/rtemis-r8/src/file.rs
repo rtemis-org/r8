@@ -425,8 +425,11 @@ pub fn exists_headline(named: &[String]) -> String {
 /// `compression`.
 pub fn overwrite_suggestion(n: usize, s: &dyn Syntax) -> Suggestion {
     Suggestion::words(format!(
-        "repeat the call with `overwrite = {}` to replace the {}",
-        s.call(&crate::diagnostic::call::CallExpr::Logical(true)),
+        "repeat the call with `{}` to replace the {}",
+        s.argument(
+            "overwrite",
+            &crate::diagnostic::call::CallExpr::Logical(true)
+        ),
         if n == 1 { "file" } else { "files" }
     ))
 }

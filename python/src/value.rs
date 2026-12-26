@@ -21,7 +21,9 @@ use rtemis_r8::diagnostic::messages::class_statement::{
     FieldsUnnamed, StructUndeclared, Unbuilt, ValueImmutable,
 };
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, value_refusal};
-use rtemis_r8::diagnostic::python_text::{member_text, value_text};
+use rtemis_r8::diagnostic::python_text::{
+    MISSING, enum_text, member_text, unbuilt_text, value_text,
+};
 use rtemis_r8::identity::Digest;
 use rtemis_r8::ir::{FieldDef, FieldType};
 use rtemis_r8::name::QualifiedName;
@@ -30,14 +32,14 @@ use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::validate::{
     Change, Options, RuleCache, ValueError, check_change, check_construction,
 };
-use rtemis_r8::value::{Cell, OwnedValue, Refused as Unmade, Within};
+use rtemis_r8::value::{Cell, OwnedValue, Refused as Unmade, ValueType, Within};
 
 use crate::capture::{Node, Refused, capture_held};
 use crate::declare::{Declaration, declaration_of, registry, unbuilt_error};
 use crate::given::{Arg, Call, Slot};
 use crate::objects::{date, datetime, instant};
 use crate::table::{Column, Items};
-use crate::{changes_list, coded, problem};
+use crate::{changes_list, coded, exception, problem};
 
 /// A value of a struct, the base of `r8.Struct`.
 ///
@@ -54,12 +56,11 @@ struct Made(OwnedValue);
 /// `message -> exception`: the refusal of `m`, an exception of the class `E`.
 pub fn raised<E: PyTypeInfo>(py: Python<'_>, m: &dyn Message) -> PyErr {
     let d = Diagnostic::message(m, &PythonSyntax);
-    let e = PyErr::from_type(py.get_type::<E>(), d.render(&PythonSyntax));
-    coded(py, e, &d.code)
+    exception::<E>(py, &d.code, d.render(&PythonSyntax))
 }
 
 /// `(code, message, problems) -> ValidationError`.
-fn invalid(py: Python<'_>, code: &str, message: String, errors: &[ValueError]) -> PyErr {
+pub fn invalid(py: Python<'_>, code: &str, message: String, errors: &[ValueError]) -> PyErr {
     static CLASS: PyOnceLock<Py<PyType>> = PyOnceLock::new();
     let made = || -> PyResult<PyErr> {
         let class = CLASS.import(py, "rtemis.r8._errors", "ValidationError")?;
@@ -121,7 +122,7 @@ fn call_of<'c>(d: &'c Declaration, members: Option<&Bound<'_, PyDict>>) -> PyRes
     };
     let py = members.py();
     let mut keys = Vec::with_capacity(defs.len());
-    for (f, attribute) in defs.iter().zip(&d.attributes) {
+    for (i, (f, attribute)) in defs.iter().zip(&d.attributes).enumerate() {
         let mut key = attribute.bind(py).clone();
         let mut x = members.get_item(&key)?;
         if x.is_none() && key.to_cow()? != f.name.as_str() {
@@ -131,6 +132,10 @@ fn call_of<'c>(d: &'c Declaration, members: Option<&Bound<'_, PyDict>>) -> PyRes
         call.slots.push(match x {
             Some(x) => {
                 keys.push(key);
+                if !d.builds[i] && !x.is_none() {
+                    let (name, ty) = (f.name.as_str(), &f.ty);
+                    return Err(unbuilt_error(py, Unbuilt::Read { name, ty }));
+                }
                 Slot::Given(captured(d, f.name.as_str(), &x)?)
             }
             None => Slot::Omitted,
@@ -320,15 +325,25 @@ fn instance<'py>(py: Python<'py>, x: &OwnedValue) -> PyResult<Bound<'py, PyAny>>
     drop(classes);
     match class {
         Some(class) => class.bind(py).call1((Made(x.clone()),)),
-        None => {
+        None if x.variant().is_some() => {
             let name = &key.0.to_string();
-            Err(unbuilt_error(py, Unbuilt::Class { name }))
+            Err(unbuilt_error(py, Unbuilt::Enum { name }))
         }
+        None => class_of(py, x.value_type())?.call1((Made(x.clone()),)),
     }
 }
 
+/// The class of the struct `ty`, which no class statement of the session declares, as a
+/// file does.
+fn class_of<'py>(py: Python<'py>, ty: &ValueType) -> PyResult<Bound<'py, PyAny>> {
+    static MAKES: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+    let makes = MAKES.import(py, "rtemis.r8._struct", "class_of")?;
+    makes.call1((Declaration::of_type(py, ty.clone())?,))
+}
+
 /// The Python object of the cell of a field: `None` for an absent one, a `Vec` for a
-/// vector, and an object of its class for a value of a struct.
+/// vector, and an object of its class for a value of a struct. The caller refuses a
+/// missing value, and a field of a type that Python does not build.
 pub fn object<'py>(py: Python<'py>, x: &Cell) -> PyResult<Bound<'py, PyAny>> {
     match x {
         Cell::Omitted | Cell::Absent | Cell::Missing => Ok(py.None().into_bound(py)),
@@ -343,14 +358,25 @@ pub fn object<'py>(py: Python<'py>, x: &Cell) -> PyResult<Bound<'py, PyAny>> {
         }
         Cell::Text(x) => x.into_bound_py_any(py),
         Cell::Raw(x) => Ok(PyBytes::new(py, x).into_any()),
-        Cell::Column(x) => Column(Items::Column((**x).clone())).into_bound_py_any(py),
+        Cell::Column(x) => Column::of_field(Items::Column((**x).clone())).into_bound_py_any(py),
         Cell::List(x) => {
             let all = 0..x.items().len();
-            Column(Items::List(x.clone(), all)).into_bound_py_any(py)
+            Column::of_field(Items::List(x.clone(), all)).into_bound_py_any(py)
         }
         Cell::Value(x) => instance(py, x),
-        // A class declares no field of another type.
         _ => unreachable!(),
+    }
+}
+
+/// The text of the cell of a field, as `repr()` shows it: that of its object, or for a
+/// value that Python does not build a text that is no code.
+pub fn shown(py: Python<'_>, x: &Cell) -> PyResult<String> {
+    match x {
+        Cell::Missing => Ok(MISSING.to_string()),
+        Cell::Value(x) if x.variant().is_some() => {
+            Ok(enum_text(&x.value_type().name().to_string()))
+        }
+        x => Ok(object(py, x)?.repr()?.to_string()),
     }
 }
 
@@ -397,14 +423,17 @@ impl Value {
     fn __repr__(slf: &Bound<'_, Self>) -> PyResult<String> {
         let (py, d) = (slf.py(), Value::declaration(slf)?);
         let cells = slf.get().0.field_defs().iter().zip(slf.get().0.cells());
-        let field = |((f, x), attribute): ((&FieldDef, &Cell), &Py<PyString>)| {
-            let text = match f.sensitive {
-                true => None,
-                false => Some(object(py, x)?.repr()?.to_string()),
+        let builds = d.get().builds.iter();
+        let field =
+            |(((f, x), attribute), builds): (((&FieldDef, &Cell), &Py<PyString>), &bool)| {
+                let text = match f.sensitive {
+                    true => None,
+                    false if !builds && !matches!(x, Cell::Absent) => Some(unbuilt_text(&f.ty)),
+                    false => Some(shown(py, x)?),
+                };
+                Ok((attribute.bind(py).to_string(), text))
             };
-            Ok((attribute.bind(py).to_string(), text))
-        };
-        let fields = cells.zip(&d.get().attributes).map(field);
+        let fields = cells.zip(&d.get().attributes).zip(builds).map(field);
         let fields: Vec<_> = fields.collect::<PyResult<_>>()?;
         let class = slf.get_type().name()?;
         Ok(value_text(&class.to_cow()?, &fields))
@@ -449,6 +478,10 @@ pub struct Member {
     attribute: Py<PyString>,
     /// The place of the field.
     at: usize,
+    /// The type of the class's values.
+    ty: ValueType,
+    /// Whether Python builds the values of the field's type.
+    builds: bool,
 }
 
 /// The attribute of each field of the class of `declaration`, by its name.
@@ -464,6 +497,8 @@ pub fn members<'py>(
             class: d.name.name.as_str().into(),
             attribute: attribute.clone_ref(py),
             at,
+            ty: d.ty.clone(),
+            builds: d.builds[at],
         };
         out.set_item(attribute, Bound::new(py, member)?)?;
     }
@@ -493,16 +528,20 @@ impl Member {
         if instance.is_none() {
             return Ok(slf.clone().into_any());
         }
-        let (py, at) = (slf.py(), slf.get().at);
+        let (py, this) = (slf.py(), slf.get());
         let x = &instance.cast::<Value>()?.get().0;
-        match (x.field_defs().get(at), x.cells().get(at)) {
-            (Some(f), Some(_)) if f.sensitive => {
-                let name = f.name.as_str();
-                Err(unbuilt_error(py, Unbuilt::Sensitive { name }))
-            }
-            (Some(_), Some(x)) => object(py, x),
-            // A value of another class, which has fewer fields.
-            _ => Err(instance.cast::<Member>().map(drop).unwrap_err().into()),
+        // The attribute reads the values of its own class alone.
+        if !x.value_type().is_same(&this.ty) {
+            return Err(instance.cast::<Member>().map(drop).unwrap_err().into());
+        }
+        let (f, x) = (&x.field_defs()[this.at], &x.cells()[this.at]);
+        let name = f.name.as_str();
+        match x {
+            _ if f.sensitive => Err(unbuilt_error(py, Unbuilt::Sensitive { name })),
+            Cell::Missing => Err(unbuilt_error(py, Unbuilt::MissingField { name })),
+            Cell::Absent => object(py, x),
+            _ if !this.builds => Err(unbuilt_error(py, Unbuilt::Read { name, ty: &f.ty })),
+            _ => object(py, x),
         }
     }
 

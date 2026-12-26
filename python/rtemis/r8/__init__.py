@@ -7,7 +7,8 @@ operations of the core over Python's objects.
 """
 
 from rtemis.r8._core import FieldType, Rule, Vec
-from rtemis.r8._errors import DeclarationError, Error, ValidationError
+from rtemis.r8._errors import DeclarationError, DocumentError, Error, ValidationError
+from rtemis.r8._files import read, write
 from rtemis.r8._struct import Struct, rule
 from rtemis.r8._types import (
     field,
@@ -35,6 +36,7 @@ from rtemis.r8._types import (
 
 __all__ = [
     "DeclarationError",
+    "DocumentError",
     "Error",
     "FieldType",
     "Rule",
@@ -43,6 +45,7 @@ __all__ = [
     "Vec",
     "field",
     "optional",
+    "read",
     "rule",
     "type_array",
     "type_btree_map",
@@ -63,4 +66,5 @@ __all__ = [
     "type_semi_structured",
     "type_sparse_matrix",
     "type_vec",
+    "write",
 ]

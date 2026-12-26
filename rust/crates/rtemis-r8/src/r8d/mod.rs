@@ -470,6 +470,16 @@ impl<'a> FileRefused<'a> {
         }
     }
 
+    /// `(error, path) -> FileRefused`: the refusal by `error` of the file that the call
+    /// names `path`.
+    pub fn at(error: &'a R8dError, path: &str) -> FileRefused<'a> {
+        FileRefused {
+            error,
+            file: format!("`{path}`"),
+            descriptor: false,
+        }
+    }
+
     /// The calls that read or write the refused file by its name, that of a table
     /// file such as `labs.csv`, where the error is about the kind of the file.
     fn of_table_file(&self) -> Option<Vec<crate::diagnostic::Suggestion>> {

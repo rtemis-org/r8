@@ -22,8 +22,8 @@ use pyo3::types::{
     PyDict, PyFloat, PyInt, PyList, PyMemoryView, PySlice, PyTuple, PyType, PyTzInfo,
 };
 use rtemis_r8::access::is_na_real;
-use rtemis_r8::diagnostic::messages::class_statement::{VecEquality, VecOperator};
-use rtemis_r8::diagnostic::python_text::{items_shown, vec_text};
+use rtemis_r8::diagnostic::messages::class_statement::{Unbuilt, VecEquality, VecOperator};
+use rtemis_r8::diagnostic::python_text::{MISSING, items_shown, vec_text};
 use rtemis_r8::diagnostic::tables::{IndexRefusal, Part};
 use rtemis_r8::diagnostic::{Object, Received};
 use rtemis_r8::index::IndexFault;
@@ -31,9 +31,9 @@ use rtemis_r8::problem::PythonSyntax;
 use rtemis_r8::table::owned::{self, ArrayCells, OwnedColumn};
 use rtemis_r8::value::{Cell, OwnedList, equal_cells, hash_cells, hash_column};
 
+use crate::declare::unbuilt_error;
 use crate::objects::{date, datetime, instant};
-use crate::value::object;
-use crate::value::raised;
+use crate::value::{object, raised, shown};
 use crate::{Declarations, buffer_refusal, index_refusal, refused};
 
 /// Python's call that reads a column as a list, which the refusal of its buffer
@@ -70,13 +70,6 @@ impl Items {
         match self {
             Items::Column(x) => Items::Column(x.slice(at)),
             Items::List(x, of) => Items::List(x.clone(), of.start + at.start..of.start + at.end),
-        }
-    }
-
-    fn item<'py>(&self, py: Python<'py>, i: usize) -> PyResult<Bound<'py, PyAny>> {
-        match self {
-            Items::Column(x) => cell(py, x, i),
-            Items::List(x, at) => object(py, &x.items()[at.start + i]),
         }
     }
 
@@ -134,21 +127,61 @@ impl Items {
     }
 }
 
-/// The items of a column or of a vector field: an immutable sequence, whose missing
-/// items read `None`. A slice shares the cells. `numpy` and the other readers of a
+/// The items of a column or of a vector field: an immutable sequence. A slice shares the cells. `numpy` and the other readers of a
 /// buffer read logicals, integers, and doubles without a copy, where none is missing: an
 /// array of integers holds 32 bits a number, so that a product beyond 2,147,483,647 wraps.
 ///
 /// It has no arithmetic: `np.asarray(x) * 2` computes with an array.
 #[pyclass(frozen, name = "Vec", module = "rtemis.r8")]
-pub struct Column(pub Items);
+pub struct Column {
+    pub items: Items,
+    /// Whether a missing item reads `None`, as in the probe's table. The item of a
+    /// field's vector is refused, until Python has a missing value.
+    pub none: bool,
+}
 
 impl Column {
+    /// The `Vec` of the vector of a field.
+    pub fn of_field(items: Items) -> Column {
+        Column { items, none: false }
+    }
+
+    /// The items `items` of this one.
+    fn part(&self, items: Items) -> Column {
+        Column {
+            items,
+            none: self.none,
+        }
+    }
+
+    /// The item at `i`, `None` for a missing one.
+    fn item<'py>(&self, py: Python<'py>, i: usize) -> PyResult<Option<Bound<'py, PyAny>>> {
+        match &self.items {
+            Items::Column(x) => cell(py, x, i),
+            Items::List(x, at) => match &x.items()[at.start + i] {
+                Cell::Missing => Ok(None),
+                x => object(py, x).map(Some),
+            },
+        }
+    }
+
+    /// The text of the item at `i`.
+    fn text(&self, py: Python<'_>, i: usize) -> PyResult<String> {
+        if let Items::List(x, at) = &self.items {
+            return shown(py, &x.items()[at.start + i]);
+        }
+        Ok(match self.item(py, i)? {
+            Some(x) => x.repr()?.to_string(),
+            None if self.none => "None".to_string(),
+            None => MISSING.to_string(),
+        })
+    }
+
     fn operator_refusal(&self, py: Python<'_>, operator: &str, right: bool) -> PyErr {
         let m = VecOperator {
             operator: operator.to_string(),
             right,
-            numbers: self.0.are_numbers(),
+            numbers: self.items.are_numbers(),
         };
         raised::<PyTypeError>(py, &m)
     }
@@ -172,14 +205,14 @@ impl Column {
     }
 
     fn __len__(&self) -> usize {
-        self.0.len()
+        self.items.len()
     }
 
     /// `Vec([1.0, 2.0])`. A longer one shows its first items and the count of the
     /// others, in a text that is no code.
     fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
-        let n = self.0.len();
-        let text = |i| Ok(self.0.item(py, i)?.repr()?.to_string());
+        let n = self.items.len();
+        let text = |i| self.text(py, i);
         let items: Vec<String> = (0..items_shown(n)).map(text).collect::<PyResult<_>>()?;
         Ok(vec_text(&items, n))
     }
@@ -199,18 +232,19 @@ impl Column {
         py: Python<'py>,
         index: &Bound<'py, PyAny>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let n = self.0.len();
+        let n = self.items.len();
         if let Ok(s) = index.cast::<PySlice>() {
             let s = s.indices(isize::try_from(n)?)?;
             if s.step != 1 {
                 let at = (0..s.slicelength).map(|k| (s.start + k as isize * s.step) as u32);
-                let items = self.0.taken(&at.collect::<Vec<_>>());
-                return Column(items.map_err(|e| refused(py, &e))?).into_bound_py_any(py);
+                let items = self.items.taken(&at.collect::<Vec<_>>());
+                let items = items.map_err(|e| refused(py, &e))?;
+                return self.part(items).into_bound_py_any(py);
             }
             // The bounds of a slice of step 1 are not negative.
             let start = s.start.unsigned_abs();
-            let items = self.0.slice(start..start + s.slicelength);
-            return Column(items).into_bound_py_any(py);
+            let items = self.items.slice(start..start + s.slicelength);
+            return self.part(items).into_bound_py_any(py);
         }
         let i: isize = index.extract()?;
         let from_start = if i < 0 {
@@ -219,7 +253,11 @@ impl Column {
             Some(i)
         };
         match from_start.and_then(|i| usize::try_from(i).ok()) {
-            Some(i) if i < n => self.0.item(py, i),
+            Some(i) if i < n => match self.item(py, i)? {
+                Some(x) => Ok(x),
+                None if self.none => Ok(py.None().into_bound(py)),
+                None => Err(unbuilt_error(py, Unbuilt::MissingItem { index: i })),
+            },
             _ => {
                 let fault = IndexFault::OutOfRange {
                     value: i as f64,
@@ -253,7 +291,7 @@ impl Column {
             CompareOp::Ge => return Err(self.operator_refusal(py, ">=", false)),
         };
         if let Ok(x) = other.cast::<Column>() {
-            return (self.0.is_equal(&x.get().0) == is_equal).into_py_any(py);
+            return (self.items.is_equal(&x.get().items) == is_equal).into_py_any(py);
         }
         let list = other.is_instance_of::<PyList>() || other.is_instance_of::<PyTuple>();
         let number = other.is_instance_of::<PyInt>() || other.is_instance_of::<PyFloat>();
@@ -277,7 +315,7 @@ impl Column {
     /// A hash that equal vectors share, in one process.
     fn __hash__(&self) -> u64 {
         let mut h = DefaultHasher::new();
-        match &self.0 {
+        match &self.items {
             Items::Column(x) => hash_column(x, &mut h),
             Items::List(x, at) => hash_cells(&x.items()[at.clone()], &mut h),
         }
@@ -382,9 +420,9 @@ impl Column {
 
     /// The items from the last to the first.
     fn __reversed__<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-        let at: Vec<u32> = (0..self.0.len() as u32).rev().collect();
-        let items = self.0.taken(&at).map_err(|e| refused(py, &e))?;
-        Column(items)
+        let at: Vec<u32> = (0..self.items.len() as u32).rev().collect();
+        let items = self.items.taken(&at).map_err(|e| refused(py, &e))?;
+        self.part(items)
             .into_bound_py_any(py)?
             .call_method0("__iter__")
     }
@@ -399,7 +437,7 @@ impl Column {
         dtype: Option<Bound<'py, PyAny>>,
         copy: Option<bool>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        slf.get().0.array()?;
+        slf.get().items.array()?;
         let (py, view) = (slf.py(), PyMemoryView::from(slf)?);
         let options = PyDict::new(py);
         options.set_item("dtype", dtype)?;
@@ -420,7 +458,7 @@ impl Column {
         view: *mut ffi::Py_buffer,
         flags: c_int,
     ) -> PyResult<()> {
-        let cells = slf.get().0.array()?;
+        let cells = slf.get().items.array()?;
         let (start, n, format, size, stride): (*const u8, usize, &CStr, usize, usize) = match cells
         {
             ArrayCells::Logical(x) => {
@@ -492,7 +530,11 @@ impl Column {
 
 /// The Python object of the cell `i` of `column`, `None` for a missing one, in the
 /// forms that [`crate::capture`] reads; the cell of a factor is its level.
-fn cell<'py>(py: Python<'py>, column: &OwnedColumn, i: usize) -> PyResult<Bound<'py, PyAny>> {
+fn cell<'py>(
+    py: Python<'py>,
+    column: &OwnedColumn,
+    i: usize,
+) -> PyResult<Option<Bound<'py, PyAny>>> {
     let whole = |x: i32| (x != i32::MIN).then_some(x);
     let micros = |x: i64| (x != i64::MIN).then_some(x);
     let object = match column {
@@ -515,5 +557,5 @@ fn cell<'py>(py: Python<'py>, column: &OwnedColumn, i: usize) -> PyResult<Bound<
         }),
         _ => unreachable!(),
     };
-    object.unwrap_or_else(|| Ok(py.None().into_bound(py)))
+    object.transpose()
 }

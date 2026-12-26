@@ -291,6 +291,21 @@ class Struct(_core.Value, metaclass=StructMeta):
     """
 
 
+def class_of(declaration: _core.Declaration) -> StructMeta:
+    """The class of a struct that a file declares and no class statement of the session
+    does."""
+    namespace, _, name = declaration.name.partition("::")
+    body = {
+        "__slots__": (),
+        "__module__": namespace,
+        **_core.members(declaration),
+        "__r8_declaration__": declaration,
+    }
+    made = type.__new__(StructMeta, name, (Struct,), body)
+    _core.hold_class(made)
+    return made
+
+
 # `isinstance(x, Sequence)` holds, and a match statement takes `[first, *rest]`.
 Sequence.register(Vec)
 

@@ -24,6 +24,14 @@ class ValidationError(Error, ValueError):
     problems: list[dict[str, Any]]
 
 
+class DocumentError(Error, ValueError):
+    """A file that R8 does not read: a damaged one, one of another format, or one that a
+    later version wrote.
+
+    A path of no file raises `FileNotFoundError`.
+    """
+
+
 # A traceback names each class by the module that exports it.
-for _class in (Error, DeclarationError, ValidationError):
+for _class in (Error, DeclarationError, DocumentError, ValidationError):
     _class.__module__ = "rtemis.r8"

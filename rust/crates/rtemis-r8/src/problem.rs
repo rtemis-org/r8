@@ -996,6 +996,12 @@ pub trait Syntax: std::fmt::Debug {
     /// The number from which the host counts positions: 1 in R, 0 in Python
     /// and in the host-neutral syntax.
     fn base(&self) -> u64;
+    /// The argument `name = value` of a call, outside it: `name` as the host writes a
+    /// name of its code, and `value` as it writes a call.
+    fn argument(&self, name: &str, value: &crate::diagnostic::call::CallExpr) -> String {
+        let name = crate::diagnostic::call::variable(name);
+        format!("{} = {}", self.call(&name), self.call(value))
+    }
     /// A call, or a value of one, as the host writes it in code
     /// ([`crate::diagnostic::call`]).
     fn call(&self, e: &crate::diagnostic::call::CallExpr) -> String;

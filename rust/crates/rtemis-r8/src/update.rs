@@ -10,9 +10,8 @@
 //! the meaning: the registered type validates the value.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::ops::Deref;
 
-use crate::compiled::Snapshot;
 use crate::identity::Digest;
 use crate::ir::notation::notation;
 use crate::ir::{
@@ -84,11 +83,11 @@ impl OtherDeclaration {
     /// type closed for the value and open where it is registered. `made` is called only where the
     /// ancestors or the hashes differ, and types are written in the notation of
     /// `s`.
-    pub fn of(
+    pub fn of<M: Deref<Target: TypeLookup + Sized>>(
         name: &QualifiedName,
         ancestors: &[String],
         hash: Digest,
-        made: impl FnOnce() -> Option<Arc<Snapshot>>,
+        made: impl FnOnce() -> Option<M>,
         registered: &dyn TypeLookup,
         registered_hash: Digest,
         s: &dyn Syntax,

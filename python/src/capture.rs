@@ -353,7 +353,7 @@ fn held_cell(x: &Bound<'_, PyAny>) -> Option<Cell> {
     if let Ok(v) = x.cast::<Value>() {
         return Some(Cell::Value(v.get().0.clone()));
     }
-    x.cast::<Column>().ok()?.get().0.cell()
+    x.cast::<Column>().ok()?.get().items.cell()
 }
 
 /// The number `x`, whose `NaN` is the one `NaN` that is no missing value.

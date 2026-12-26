@@ -9,6 +9,7 @@
 use std::cell::OnceCell;
 use std::sync::OnceLock;
 
+use pyo3::IntoPyObjectExt;
 use pyo3::PyClass;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyEllipsis, PyList, PyString, PyTuple};
@@ -20,6 +21,7 @@ use rtemis_r8::diagnostic::messages::class_statement::{
     AnnotationUndefined, ClassNamespaceMissing, ClassOutdated, ClassRules, FieldAnnotation,
     FieldAnnotationMissing, FieldTypeMissing, Unbuilt, rule_text, unbuilt as unbuilt_part,
 };
+use rtemis_r8::diagnostic::python_text::{MISSING, attribute as attribute_text, unbuilt_text};
 use rtemis_r8::identity::{Digest, rule_digest};
 use rtemis_r8::ir::build::{self, BuildError, FieldDefault, FieldSpec, StructSpec};
 use rtemis_r8::ir::{self, RuleDef, TypeDef};
@@ -198,6 +200,34 @@ pub struct Declaration {
     pub(crate) ty: ValueType,
     /// The attribute of each field in order, `lambda_` for the field `lambda`.
     pub(crate) attributes: Box<[Py<PyString>]>,
+    /// Whether Python builds the values of the type of each field. A class statement
+    /// declares no other field, and a file can.
+    pub(crate) builds: Box<[bool]>,
+}
+
+impl Declaration {
+    fn new(ty: ValueType, attributes: Box<[Py<PyString>]>) -> Declaration {
+        let builds = ty.fields(0).iter().map(|f| annotation(&f.ty).is_some());
+        Declaration {
+            name: ty.name().clone(),
+            builds: builds.collect(),
+            ty,
+            attributes,
+        }
+    }
+
+    /// The declaration of the struct `ty` that a file holds, whose attributes are named
+    /// as a class statement names them.
+    pub(crate) fn of_type(py: Python<'_>, ty: ValueType) -> PyResult<Declaration> {
+        let is_keyword = py.import("keyword")?.getattr("iskeyword")?;
+        let attribute = |f: &ir::FieldDef| {
+            let name = f.name.as_str();
+            let is_keyword = is_keyword.call1((name,))?.is_truthy()?;
+            Ok(PyString::intern(py, &attribute_text(name, is_keyword)).unbind())
+        };
+        let attributes: PyResult<_> = ty.fields(0).iter().map(attribute).collect();
+        Ok(Declaration::new(ty, attributes?))
+    }
 }
 
 #[pymethods]
@@ -219,6 +249,8 @@ impl Declaration {
         let fields = self.ty.fields(0).iter().zip(&self.attributes).enumerate();
         let pair = |(i, (f, a)): (usize, (&ir::FieldDef, &Py<PyString>))| {
             let x = match self.ty.default_of(0, i, &docs) {
+                Some(_) if !self.builds[i] => unbuilt_text(&f.ty).into_bound_py_any(py)?,
+                Some(Cell::Missing) => MISSING.into_bound_py_any(py)?,
                 Some(x) => object(py, &x)?,
                 None if matches!(f.ty, ir::FieldType::Option { .. }) => object(py, &Cell::Absent)?,
                 None => PyEllipsis::get(py).to_owned().into_any(),
@@ -453,11 +485,7 @@ pub fn declare_struct(
     }
     let ty = registry().snapshot().value_type(&name).expect("declared");
     let attributes = fields.iter().map(|f| f.attribute.clone_ref(py));
-    Ok(Declaration {
-        name,
-        ty,
-        attributes: attributes.collect(),
-    })
+    Ok(Declaration::new(ty, attributes.collect()))
 }
 
 /// The qualified name of the declared class `declaration`, which an annotation holds.

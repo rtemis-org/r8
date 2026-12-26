@@ -23,7 +23,7 @@ use std::fmt;
 
 use super::tables::{Check, Internal};
 use super::{Diagnostic, Kind, Received, Severity, Suggestion, catalog, one_line};
-use crate::diagnostic::call::{CallExpr, variable};
+use crate::diagnostic::call::CallExpr;
 use crate::problem::Syntax;
 
 pub mod api;
@@ -272,10 +272,9 @@ pub(crate) fn string_literal(s: &dyn Syntax, text: &str) -> String {
     s.lit(&crate::problem::Lit::Str(text.to_string()))
 }
 
-/// The argument `name = value` of an example, outside its call: `name` as the
-/// host writes a name of its code, and `value` as it writes a call.
+/// The argument `name = value` of an example ([`Syntax::argument()`]).
 pub(crate) fn named_argument(s: &dyn Syntax, name: &str, value: &CallExpr) -> String {
-    format!("{} = {}", s.call(&variable(name)), s.call(value))
+    s.argument(name, value)
 }
 
 /// A fact that a host does not give as its message declares it.
@@ -1139,7 +1138,7 @@ mod tests {
                 "`{key}` is not a record of the catalog"
             );
         }
-        assert_eq!(seen.len(), 302);
+        assert_eq!(seen.len(), 308);
     }
 
     /// A document's unregistered types are worded by namespace, each in one

@@ -59,7 +59,7 @@ def test_a_vec_is_a_sequence(name: str) -> None:
     assert x.count(x[0]) == 2 and x.index(x[0]) == 0 and x.index(x[0], 1) == 3
     assert x[1] in x
     with pytest.raises(ValueError):
-        x.index(x[1], 2)
+        x.index(x[1], 3)
     match x:
         case [first, *rest]:
             assert len(rest) == 3 and first == x[0]

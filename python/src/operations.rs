@@ -290,7 +290,8 @@ impl Table {
     fn column(&self, py: Python<'_>, name: &str) -> PyResult<Column> {
         let names = self.cells.names();
         if let Some(i) = names.find(name).first() {
-            return Ok(Column(Items::Column(self.cells.columns()[i].clone())));
+            let items = Items::Column(self.cells.columns()[i].clone());
+            return Ok(Column { items, none: true });
         }
         let fault = IndexFault::Unknown {
             name: name.to_string(),
@@ -429,7 +430,7 @@ impl Table {
                 .columns
                 .iter()
                 .find(|c| c.name.as_str() == name);
-            let shared = value.cast::<Column>().ok().map(|c| &c.get().0);
+            let shared = value.cast::<Column>().ok().map(|c| &c.get().items);
             let value = if let Some(Items::Column(x)) = shared {
                 Given::Cells(x.clone())
             } else if value.is_instance_of::<PyDict>() {

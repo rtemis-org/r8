@@ -263,9 +263,32 @@ pub enum Unbuilt<'a> {
         /// The field's name.
         name: &'a str,
     },
-    /// A value of the type `name`, which no class of the session declares.
-    Class {
-        /// The type's qualified name.
+    /// The field `name` of a value read from a file, of the type `ty`, whose values have
+    /// no Python type yet.
+    Read {
+        /// The field's name.
+        name: &'a str,
+        /// Its type.
+        ty: &'a FieldType,
+    },
+    /// The missing value of the field `name`.
+    MissingField {
+        /// The field's name.
+        name: &'a str,
+    },
+    /// The missing item of a vector at `index`, from 0.
+    MissingItem {
+        /// The position.
+        index: usize,
+    },
+    /// The table that the file `file` holds.
+    Table {
+        /// The file, as the call names it.
+        file: &'a str,
+    },
+    /// A value of the enum `name`.
+    Enum {
+        /// The enum's qualified name.
         name: &'a str,
     },
     /// The value `@name` in the text of a rule.
@@ -278,6 +301,7 @@ pub enum Unbuilt<'a> {
 /// `(part, syntax) -> record`: the refusal `python_unbuilt` of a part of the class
 /// statement.
 pub fn unbuilt(part: Unbuilt<'_>, s: &dyn Syntax) -> Diagnostic {
+    let in_r = || Some("read the value in R until then".to_string());
     let (text, instead) = match part {
         Unbuilt::Field { name, ty } => (
             format!(
@@ -305,11 +329,34 @@ pub fn unbuilt(part: Unbuilt<'_>, s: &dyn Syntax) -> Diagnostic {
                     .to_string(),
             ),
         ),
-        Unbuilt::Class { name } => (
+        Unbuilt::Read { name, ty } => (
             format!(
-                "The value is of the type `{name}`, which no class of the session declares, and Python does not make such a class yet."
+                "The field {} is of the type `{}`, whose values Python does not build yet.",
+                s.name(name),
+                type_text(ty, s)
             ),
-            Some("run the class statement that declares it first".to_string()),
+            in_r(),
+        ),
+        Unbuilt::MissingField { name } => (
+            format!(
+                "The field {} holds a missing value, which Python does not build yet.",
+                s.name(name)
+            ),
+            in_r(),
+        ),
+        Unbuilt::MissingItem { index } => (
+            format!(
+                "The item at index {index} is a missing value, which Python does not build yet."
+            ),
+            in_r(),
+        ),
+        Unbuilt::Table { file } => (
+            format!("The file `{file}` holds a table, which Python does not read yet."),
+            Some("read the file in R until then".to_string()),
+        ),
+        Unbuilt::Enum { name } => (
+            format!("The value is of the enum `{name}`, which Python does not build yet."),
+            in_r(),
         ),
         Unbuilt::Outside { name } => (
             format!(
