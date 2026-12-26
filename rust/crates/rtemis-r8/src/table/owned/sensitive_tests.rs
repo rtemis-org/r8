@@ -8,6 +8,7 @@ use super::{Aggregate, Assignment, ColumnNames, ConvertOptions, Notes, OwnedColu
 use super::{Error, FactorColumn, Settings, Table, Values};
 use crate::access::ColumnFacts;
 use crate::compiled::Snapshot;
+use crate::hash::SensitiveMode;
 use crate::ir::build;
 use crate::ir::{ColumnDef, FieldDef, FieldType, Logic, TableDef};
 use crate::layout::LayoutOptions;
@@ -195,7 +196,7 @@ fn a_mark_is_kept_by_a_write_a_summary_and_a_reshape() {
 }
 
 /// The file of a raven keeps its marks, and the mark changes neither the equality of two
-/// tables nor their hash.
+/// tables nor the hash that includes the cells. Without the mode, a marked table has none.
 #[test]
 fn a_file_keeps_the_marks_and_a_hash_leaves_them_out() {
     let docs = labs(true);
@@ -208,7 +209,14 @@ fn a_file_keeps_the_marks_and_a_hash_leaves_them_out() {
     assert!(!plain.has_sensitive());
     assert!(x == plain);
     let settings = Settings::default();
-    assert_eq!(x.content_hash(&settings), plain.content_hash(&settings));
+    let hash = |x: &Table| x.content_hash(SensitiveMode::Include, &settings).unwrap();
+    assert_eq!(hash(&x), hash(&plain));
+    let refuse = |x: &Table| x.content_hash(SensitiveMode::Refuse, &settings);
+    assert_eq!(refuse(&plain), Ok(hash(&plain)));
+    assert_eq!(refuse(&x).unwrap_err().columns, ["crp"]);
+    // The refusal reads no cell, so that a table without rows has it too.
+    let (none, _) = x.take(&[], &settings).unwrap();
+    assert_eq!(refuse(&none).unwrap_err().columns, ["crp"]);
 }
 
 /// The sensitive columns of the summary of `x` by `by` that one expression computes.

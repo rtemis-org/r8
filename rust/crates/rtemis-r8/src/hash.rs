@@ -75,6 +75,7 @@ use sha2::{Digest, Sha256};
 use crate::access::{
     Access, Codes, Dimnames, Positions, SemiNode, Table, is_na_real, micros_nearest,
 };
+use crate::emit::Sensitive;
 use crate::ir::{Column, FieldDef, FieldType, TypeDef};
 use crate::metadata::TableMetadata;
 use crate::name::QualifiedName;
@@ -112,6 +113,24 @@ const CONCRETE: u8 = 19;
 const CIVIL_DATETIME: u8 = 20;
 const POSITION: u8 = 21;
 
+/// What a content hash does with the content of a sensitive field or column.
+///
+/// The hash gives away content of few possible values: who holds it computes the hash of
+/// each and compares.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SensitiveMode {
+    /// A value that reaches a sensitive field or column has no hash, and the call gives
+    /// their names. The declarations of the types that the value holds state the marks:
+    /// for a `dyn()` or `type_subtype()` field, that of the concrete type. A marked field
+    /// or column counts whether or not it holds anything, so that the refusal does not
+    /// tell that it is absent or has no cells. An absent value of a struct, which holds
+    /// no field, and an empty vector or map of structs reach none of their marks.
+    #[default]
+    Refuse,
+    /// The hash reads the content as it reads any other.
+    Include,
+}
+
 /// What a content hash takes beside the value.
 pub struct HashOptions<'h> {
     /// The threads that digest the blocks of runs.
@@ -122,6 +141,8 @@ pub struct HashOptions<'h> {
     /// The JSON Pointers of the host-only fields that hold a value in the host,
     /// for a host form that cannot hold them, such as JSON.
     pub host_only: &'h [String],
+    /// What the hash does with sensitive content.
+    pub sensitive: SensitiveMode,
 }
 
 impl Default for HashOptions<'_> {
@@ -130,33 +151,30 @@ impl Default for HashOptions<'_> {
             threads: 1,
             declaration_hash: None,
             host_only: &[],
+            sensitive: SensitiveMode::Refuse,
         }
     }
 }
 
-/// The content hash of a valid value of the named type `ty`, `sha256:<hex>`.
+/// The content hash of a valid value of the named type `ty`, `sha256:<hex>`, or the
+/// sensitive content for which it is refused ([`SensitiveMode`]): the first field, or the
+/// columns of the first table that has one.
 pub fn content_hash<'a, A: Access<'a>>(
     value: A,
     ty: &QualifiedName,
     lookup: &dyn TypeLookup,
     options: &HashOptions<'_>,
-) -> String {
-    let mut w = V2 {
-        lookup,
-        s: Stream::new(),
-        threads: options.threads.max(1),
-        declared: options.declaration_hash,
-        hashes: HashMap::new(),
-        host_only: options.host_only,
-        path: String::new(),
-        numbers: false,
-    };
+) -> Result<String, Sensitive> {
+    let mut w = V2::new(lookup, options);
     w.s.put(b"R8V2");
     w.s.str(&ty.to_string());
     let d = w.declaration(ty);
     w.s.put(&d);
     w.named_type(ty, value);
-    crate::identity::Digest(w.s.finish()).to_string()
+    match w.sensitive.is_empty() {
+        true => Ok(crate::identity::Digest(w.s.finish()).to_string()),
+        false => Err(w.sensitive),
+    }
 }
 
 // ------------------------------------------------------------------ stream
@@ -943,6 +961,8 @@ impl<'l> Digests<'l> {
             host_only: &[],
             path: String::new(),
             numbers: self.numbers,
+            refuses: false,
+            sensitive: Sensitive::default(),
         };
         w.value(ft, v);
         self.hashes = std::mem::take(&mut w.hashes);
@@ -964,6 +984,27 @@ struct V2<'l, 'h> {
     path: String,
     /// Whether an integer enters as the double of its value ([`Digests::numeric`]).
     numbers: bool,
+    /// Whether sensitive content ends the walk ([`SensitiveMode::Refuse`]).
+    refuses: bool,
+    /// The sensitive content that ended the walk.
+    sensitive: Sensitive,
+}
+
+impl<'l, 'h> V2<'l, 'h> {
+    fn new(lookup: &'l dyn TypeLookup, options: &HashOptions<'h>) -> Self {
+        V2 {
+            lookup,
+            s: Stream::new(),
+            threads: options.threads.max(1),
+            declared: options.declaration_hash,
+            hashes: HashMap::new(),
+            host_only: options.host_only,
+            path: String::new(),
+            numbers: false,
+            refuses: options.sensitive == SensitiveMode::Refuse,
+            sensitive: Sensitive::default(),
+        }
+    }
 }
 
 impl V2<'_, '_> {
@@ -1046,6 +1087,9 @@ impl V2<'_, '_> {
 
     fn value<'a, A: Access<'a>>(&mut self, ft: &FieldType, v: A) {
         crate::progress::tick();
+        if !self.sensitive.is_empty() {
+            return;
+        }
         if let FieldType::HostClass { .. } = unwrap_option(ft) {
             let held = !v.is_absent() || self.host_only.contains(&self.path);
             return self.s.u8(if held { HOST } else { ABSENT });
@@ -1152,10 +1196,17 @@ impl V2<'_, '_> {
                 self.s.put(&d);
             }
             FieldType::MatrixOf { of } => {
-                let element = match lookup.find(of) {
-                    Some(TypeDef::Struct(s)) => s.fields.first().map(|f| f.ty.clone()),
-                    _ => None,
+                let fields = match lookup.find(of) {
+                    Some(TypeDef::Struct(s)) => &s.fields[..],
+                    _ => &[],
                 };
+                if self.refuses {
+                    self.sensitive.add_field((of, None), fields);
+                    if !self.sensitive.is_empty() {
+                        return;
+                    }
+                }
+                let element = fields.first().map(|f| f.ty.clone());
                 self.s.u8(ARRAY);
                 let d = dense_digest(&element.unwrap_or(FieldType::Logical), v, self.threads);
                 self.s.put(&d);
@@ -1196,7 +1247,7 @@ impl V2<'_, '_> {
             TypeDef::Table(t) => self.table(&t.columns, t.open, v, true),
             TypeDef::Struct(s) => {
                 self.s.u8(STRUCT);
-                self.fields(&s.fields, v);
+                self.fields((name, None), &s.fields, v);
             }
             TypeDef::Enum(e) => {
                 let variant = v.variant(name, e).unwrap_or_default();
@@ -1209,13 +1260,26 @@ impl V2<'_, '_> {
                 self.s.u32(position);
                 let held = e.variants.get(position);
                 let held = held.and_then(|x| x.content(lookup).ok());
-                self.fields(held.map_or(&[], |h| h.fields), v);
+                let fields = held.map_or(&[][..], |h| h.fields);
+                self.fields((name, Some(&variant)), fields, v);
             }
         }
     }
 
-    /// The count of `fields`, then each field's value in declared order.
-    fn fields<'a, A: Access<'a>>(&mut self, fields: &[FieldDef], v: A) {
+    /// The count of `fields`, those of the type and the variant `of`, then each field's
+    /// value in declared order.
+    fn fields<'a, A: Access<'a>>(
+        &mut self,
+        of: (&QualifiedName, Option<&str>),
+        fields: &[FieldDef],
+        v: A,
+    ) {
+        if self.refuses {
+            self.sensitive.add_field(of, fields);
+            if !self.sensitive.is_empty() {
+                return;
+            }
+        }
         self.s.u32(fields.len());
         for (i, f) in fields.iter().enumerate() {
             let x = v.member_at(i, f.name.as_str());
@@ -1244,16 +1308,22 @@ impl V2<'_, '_> {
             return;
         };
         let meta = v.table_metadata(columns, &t).ok();
+        if self.refuses
+            && let Some(meta) = &meta
+        {
+            self.sensitive.add_columns(columns, &t, meta);
+            if !self.sensitive.is_empty() {
+                return;
+            }
+        }
         let d = table_digest(columns, &t, meta.as_deref(), v, self.threads);
         self.s.put(&d);
         let mut order: Vec<&str> = Vec::new();
         let mut units: Vec<(&str, &str)> = Vec::new();
         let mut types: Vec<(&str, crate::identity::Digest)> = Vec::new();
+        let index = NameIndex::new(columns.len());
         for (i, (k, _)) in t.columns.iter().enumerate() {
-            if columns
-                .iter()
-                .any(|c| c.field().name.as_str() == k.as_ref())
-            {
+            if declared_at(&index, columns, i, k).is_some() {
                 continue;
             }
             order.push(k.as_ref());
@@ -1307,6 +1377,13 @@ mod tests {
             let t = x.table(columns, false).unwrap();
             let meta = x.table_metadata(columns, &t).unwrap();
             table_digest(columns, &t, Some(&meta), x, 1);
+        });
+        // The walk of a value, which looks for sensitive columns and for the columns that
+        // no declaration holds.
+        crate::wide::assert_linear(|columns, x| {
+            let mut w = V2::new(&crate::rules::NoLookup, &HashOptions::default());
+            w.table(columns, false, x, true);
+            assert!(w.sensitive.is_empty());
         });
     }
 

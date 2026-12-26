@@ -75,7 +75,7 @@ export type Asks = {
   ): Promise<Table>;
   slice(rows: Part, table: Table): Promise<Table>;
   bindRows(below: Table, table: Table): Promise<Table>;
-  hash(table: Table): Promise<string>;
+  hash(table: Table, include: boolean): Promise<string>;
   arrays(names: string[], table: Table): Promise<ColumnArray[]>;
   write(name: "write" | "write_table", asked: Target, table: Table): Promise<Diagnosis[]>;
   release(table: Table): Promise<void>;
@@ -203,10 +203,12 @@ export class Table {
   /**
    * The hash of the table's type, cells, units, descriptions, and rules, `sha256:` and 64 digits,
    * which r8 in R and in Python give an equal table. A filtered or a sorted table has the hash
-   * of a table of its rows in their order.
+   * of a table of its rows in their order. A table with a sensitive column is refused, since
+   * a guess of a cell can be checked against the hash; `sensitive: "include"` gives its hash,
+   * which reads those cells as it reads any other.
    */
-  hash(): Promise<string> {
-    return this.#asks.hash(this);
+  hash({ sensitive = "refuse" }: { sensitive?: "refuse" | "include" } = {}): Promise<string> {
+    return this.#asks.hash(this, sensitive === "include");
   }
 
   /** The table without the columns `names`. */

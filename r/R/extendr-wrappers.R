@@ -3511,6 +3511,24 @@ r8_value_variants <- function(x) .Call(wrap__r8_value_variants, x)
 #' @noRd
 r8_sha256 <- function(x, n) .Call(wrap__r8_sha256, x, n)
 
+#' The lines of `all.equal()` for the sensitive fields or columns `names`, in quotes,
+#' whose content differs (`rtemis_r8::diagnostic::messages::sensitive::differs_line()`).
+#'
+#' @param names Character.
+#' @return Character: One line for each name.
+#' @keywords internal
+#' @noRd
+r8_sensitive_differs <- function(names) .Call(wrap__r8_sensitive_differs, names)
+
+#' The text that stands for sensitive content in a comparison
+#' (`rtemis_r8::diagnostic::messages::sensitive::compared_mark()`).
+#'
+#' @param x Raw: The content.
+#' @return Character: One string.
+#' @keywords internal
+#' @noRd
+r8_sensitive_mark <- function(x) .Call(wrap__r8_sensitive_mark, x)
+
 #' Why a value is not used: what differs between the declaration that it was
 #' made under and the registered one, or the refusal of a codec on which it
 #' depends, which checks it here at its first use (`admit()`).

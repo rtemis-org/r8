@@ -435,9 +435,9 @@ export class Session {
         const [of, under] = [this.#maker(table), this.#maker(below)];
         return this.#made({ call: "bind_rows", of, below: under }, table, below);
       }),
-    hash: (table) =>
+    hash: (table, include) =>
       this.#queued(async () => {
-        const numbers = [this.#tables.get(table) ?? 0];
+        const numbers = [this.#tables.get(table) ?? 0, include ? 1 : 0];
         return (await this.#answer<HashDocument>({ name: "hash", numbers })).document.hash;
       }),
     arrays: (names, table) =>

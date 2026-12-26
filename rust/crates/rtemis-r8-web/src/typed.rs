@@ -9,7 +9,9 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use rtemis_r8::diagnostic::messages::sensitive::hash_refusal;
 use rtemis_r8::diagnostic::{Diagnostic, Severity};
+use rtemis_r8::hash::SensitiveMode;
 use rtemis_r8::ir::Logic;
 use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::problem::{R8Syntax, Syntax};
@@ -580,13 +582,18 @@ impl Host {
         self.keep_of(number, |x| Ok((x.slice(rows), Notes::default())))
     }
 
-    /// `number -> document`: the hash of the table's type, cells, facts, and rules, which each
-    /// host of r8 gives an equal table.
-    pub fn hash(&self, number: usize) -> String {
+    /// `(number, include) -> document`: the hash of the table's type, cells, facts, and rules, which each
+    /// host of r8 gives an equal table. A table with a sensitive column is refused, unless
+    /// `include` states that the hash reads the column's cells.
+    pub fn hash(&self, number: usize, include: bool) -> String {
+        let mode = match include {
+            true => SensitiveMode::Include,
+            false => SensitiveMode::Refuse,
+        };
         self.over(number, |x| {
-            Ok(hash_json(
-                &x.whole_table()?.content_hash(&Settings::default()),
-            ))
+            let hash = x.whole_table()?.content_hash(mode, &Settings::default());
+            let refused = |found| Refusal::Core(Box::new(hash_refusal(&found, &R8Syntax)));
+            Ok(hash_json(&hash.map_err(refused)?))
         })
     }
 

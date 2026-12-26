@@ -1,7 +1,8 @@
 //! The messages of a read of a `sensitive` field, and what decides them; those of a
 //! sensitive column are in `diagnostic::exits`. A sensitive field is read by `R8::expose()`
 //! alone, and the cells of a sensitive column by no call. A JSON document, which is plain text, holds neither, unless the call states
-//! that it takes the content of the fields.
+//! that it takes the content of the fields, and a content hash reads neither, unless the
+//! call includes them.
 
 use super::messages;
 use crate::diagnostic::call::{CallExpr, call, variable};
@@ -104,6 +105,63 @@ messages! {
             )
         }
     }];
+
+    /// `R8::hash()` is given a value that holds a sensitive field, at any depth, without
+    /// what it does with the field.
+    HashFieldSensitive = "hash_field_sensitive" {
+        /// The type of the value, by its qualified name, and its variant after `@`.
+        type_name: String,
+        /// The field's name.
+        name: String,
+    }
+    |m, s| format!(
+        "{} must have no sensitive field to be hashed, since a guess of the field can be \
+         checked against the hash, and {} of `{}` is sensitive.",
+        s.name("x"), s.name(&m.name), m.type_name
+    ),
+    suggests [include_suggestion("fields", s)];
+
+    /// `R8::hash()` is given a table that has a sensitive column, or a value that holds
+    /// one, without what it does with the column.
+    HashColumnsSensitive = "hash_columns_sensitive" {
+        /// The names of the columns.
+        columns: Vec<String>,
+    }
+    |m, s| format!(
+        "{} must have no sensitive column to be hashed, since a guess of its values can be \
+         checked against the hash, and {} {} sensitive.",
+        s.name("x"),
+        and_list(&listed_names(&m.columns, s)),
+        if m.columns.len() == 1 { "is" } else { "are" }
+    ),
+    suggests [include_suggestion("columns", s)];
+}
+
+/// The suggestion of a refused hash of a value with sensitive `content`, its fields or
+/// its columns.
+fn include_suggestion(content: &str, s: &dyn Syntax) -> String {
+    let include = CallExpr::Text("include".to_string());
+    let of = [("", variable("x")), ("sensitive", include)];
+    format!(
+        "write `{}` to hash it with its sensitive {content}, and share the hash only with \
+         those who may see them",
+        s.call(&call("R8::hash", &of))
+    )
+}
+
+/// `(content, syntax) -> refusal`: why a value with the sensitive content `x` is not hashed
+/// ([`crate::hash::SensitiveMode::Refuse`]).
+pub fn hash_refusal(x: &Sensitive, s: &dyn Syntax) -> Diagnostic {
+    match &x.field {
+        Some((type_name, name)) if x.columns.is_empty() => {
+            let (type_name, name) = (type_name.clone(), name.clone());
+            Diagnostic::message(&HashFieldSensitive { type_name, name }, s)
+        }
+        _ => {
+            let columns = x.columns.clone();
+            Diagnostic::message(&HashColumnsSensitive { columns }, s)
+        }
+    }
 }
 
 /// `(content, call, syntax) -> refusal`: why a value with the sensitive content `x` is not
@@ -132,6 +190,28 @@ pub fn json_refusal(x: &Sensitive, of_call: Option<(&str, &str)>, s: &dyn Syntax
             Diagnostic::message(&m, s)
         }
     }
+}
+
+/// `quoted name -> line`: that the sensitive content under a name of two values differs, in
+/// the form of a line of R's `all.equal()`, and nothing about how much. The name has the
+/// quotes that R writes under its settings.
+pub fn differs_line(quoted: &str) -> String {
+    format!("Component {quoted}: The sensitive values differ")
+}
+
+/// `bytes -> mark`: the text that stands for sensitive content in a comparison of two
+/// values: `<sensitive>` and an identifier of the content, 8 hexadecimal digits. The
+/// identifier depends on a number that each process draws, so that it does not give away
+/// content of few possible values.
+pub fn compared_mark(bytes: &[u8]) -> String {
+    use std::hash::{BuildHasher, RandomState};
+    static KEYS: std::sync::OnceLock<[u64; 4]> = std::sync::OnceLock::new();
+    let keys = KEYS.get_or_init(|| [(); 4].map(|()| RandomState::new().hash_one(0)));
+    let mut keyed: Vec<u8> = keys.iter().flat_map(|k| k.to_le_bytes()).collect();
+    keyed.extend_from_slice(bytes);
+    let id = crate::canonical::sha256(&keyed);
+    let digits: String = id[..4].iter().map(|b| format!("{b:02x}")).collect();
+    format!("<sensitive> {digits}")
 }
 
 /// `(type, field, syntax) -> refusal`: why a read of the field `field` of a value of
@@ -215,6 +295,22 @@ mod tests {
     }
 
     #[test]
+    fn a_comparison_says_that_sensitive_content_differs_and_no_more() {
+        assert_eq!(
+            differs_line("\u{201c}crp\u{201d}"),
+            "Component \u{201c}crp\u{201d}: The sensitive values differ"
+        );
+        let mark = compared_mark(b"4.5");
+        assert_eq!(mark, compared_mark(b"4.5"));
+        assert_ne!(mark, compared_mark(b"4.6"));
+        assert_eq!(mark.len(), "<sensitive> 01234567".len());
+        // The identifier is no digest that another program can compute.
+        let plain = crate::canonical::sha256(b"4.5");
+        let digits: String = plain[..4].iter().map(|b| format!("{b:02x}")).collect();
+        assert_ne!(mark, format!("<sensitive> {digits}"));
+    }
+
+    #[test]
     fn the_call_takes_a_sensitive_field_alone() {
         let fields = fields();
         let at = |name: &str, s: &dyn Syntax| {
@@ -233,6 +329,31 @@ mod tests {
         assert!(
             unknown.contains("[unknown_field]") && unknown.contains("use `token`"),
             "{unknown}"
+        );
+    }
+
+    #[test]
+    fn a_hash_withholds_sensitive_content() {
+        let mut x = Sensitive {
+            field: Some(("demo::Login".to_string(), "token".to_string())),
+            columns: Vec::new(),
+        };
+        assert_eq!(
+            hash_refusal(&x, &RSyntax).render(&RSyntax),
+            "`x` must have no sensitive field to be hashed, since a guess of the field can be \
+             checked against the hash, and `token` of `demo::Login` is sensitive. \
+             [hash_field_sensitive]\n  Suggestion: write `r8hash(x, sensitive = \"include\")` \
+             to hash it with its sensitive fields, and share the hash only with those who may \
+             see them"
+        );
+        x.columns = vec!["mrn".to_string(), "dob".to_string()];
+        assert_eq!(
+            hash_refusal(&x, &PythonSyntax).render(&PythonSyntax),
+            "`x` must have no sensitive column to be hashed, since a guess of its values can be \
+             checked against the hash, and `mrn` and `dob` are sensitive. \
+             [hash_columns_sensitive]\n  Suggestion: write `r8.hash(x, sensitive=\"include\")` \
+             to hash it with its sensitive columns, and share the hash only with those who may \
+             see them"
         );
     }
 

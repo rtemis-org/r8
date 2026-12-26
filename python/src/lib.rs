@@ -23,7 +23,7 @@ use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, value_refusal};
 use rtemis_r8::diagnostic::relations::{LookupKind, Relation};
-use rtemis_r8::hash::{HashOptions, content_hash};
+use rtemis_r8::hash::{HashOptions, SensitiveMode, content_hash};
 use rtemis_r8::ir::{DeclError, IrDocument, check_document, problem_lines};
 use rtemis_r8::math::{MathLibrary, library, set_library};
 use rtemis_r8::name::QualifiedName;
@@ -528,10 +528,15 @@ impl Declarations {
         Ok(self.with(|l| viewed!(&n, |v| document_access(v, &q, l))))
     }
 
-    /// The content hash of a valid value, `sha256:<hex>`.
+    /// The content hash of a valid value, `sha256:<hex>`, its sensitive content included.
     fn hash(&self, r#type: &str, value: &Bound<'_, PyAny>) -> PyResult<String> {
         let (q, n) = self.valid(r#type, value)?;
-        Ok(self.with(|l| viewed!(&n, |v| content_hash(v, &q, l, &HashOptions::default()))))
+        let options = HashOptions {
+            sensitive: SensitiveMode::Include,
+            ..HashOptions::default()
+        };
+        let hash = self.with(|l| viewed!(&n, |v| content_hash(v, &q, l, &options)));
+        Ok(hash.unwrap_or_else(|_| unreachable!()))
     }
 
     /// The bytes of the `.r8d` file of a valid value.

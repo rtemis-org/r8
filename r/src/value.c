@@ -710,6 +710,20 @@ void r8_check_read(SEXP x, R_xlen_t at) {
   }
 }
 
+// The positions, from 1, of the sensitive fields of the value `x`, or of the sensitive
+// columns of a table; none for any other object.
+SEXP r8_c_sensitive(SEXP x) {
+  SEXP id = r8_value_id(x);
+  SEXP held = id == R_NilValue ? R_NilValue : sensitive_of(id);
+  const R_xlen_t n = held == R_NilValue ? 0 : XLENGTH(held) - 1;
+  SEXP out = PROTECT(Rf_allocVector(INTSXP, n));
+  for (R_xlen_t i = 0; i < n; i++) {
+    INTEGER(out)[i] = (int) REAL_RO(held)[i + 1] + 1;
+  }
+  UNPROTECT(1);
+  return out;
+}
+
 // Refuses the table `x` with a sensitive column, whose cells a call gives out of R8
 // in the form `exit`, a string (`Exit::name()`); NULL for any other object.
 SEXP r8_c_exit(SEXP x, SEXP exit) {

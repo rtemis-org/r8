@@ -1145,7 +1145,7 @@ mod tests {
                 "`{key}` is not a record of the catalog"
             );
         }
-        assert_eq!(seen.len(), 317);
+        assert_eq!(seen.len(), 319);
     }
 
     /// A document's unregistered types are worded by namespace, each in one

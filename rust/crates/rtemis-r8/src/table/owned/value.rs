@@ -4,8 +4,9 @@ use std::path::Path;
 
 use super::{Error, OwnedView, Settings, Table, Worded};
 use crate::compiled::Snapshot;
+use crate::emit::Sensitive;
 use crate::equal::equal_access;
-use crate::hash::{HashOptions, content_hash};
+use crate::hash::{HashOptions, SensitiveMode, content_hash};
 use crate::problem::Syntax;
 use crate::r8d::{self, FileRefused, R8dError};
 use crate::update::OtherDeclaration;
@@ -24,14 +25,21 @@ impl PartialEq for Table {
 }
 
 impl Table {
-    /// `(table, settings) -> hash`: the content hash of the table, `sha256:<hex>`, by
+    /// `(table, sensitive, settings) -> hash`: the content hash of the table, `sha256:<hex>`, by
     /// its type, its cells, its facts, and its rules, which every host gives an equal
     /// value ([`content_hash()`]). It reads the threads of `settings`.
-    pub fn content_hash(&self, settings: &Settings) -> String {
+    /// The hash of a table with a sensitive column is refused, with the columns' names,
+    /// unless `sensitive` includes them.
+    pub fn content_hash(
+        &self,
+        sensitive: SensitiveMode,
+        settings: &Settings,
+    ) -> Result<String, Sensitive> {
         let ty = self.table_type();
         let options = HashOptions {
             threads: settings.threads,
             declaration_hash: Some(&|_| ty.hash()),
+            sensitive,
             ..HashOptions::default()
         };
         content_hash(OwnedView::new(self), ty.name(), ty, &options)

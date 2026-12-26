@@ -246,6 +246,7 @@ impl Plan {
             ..HashOptions::default()
         };
         content_hash(View::Struct(fields), &self.name, &self.docs, &options)
+            .expect("a hash of no sensitive content")
     }
 }
 

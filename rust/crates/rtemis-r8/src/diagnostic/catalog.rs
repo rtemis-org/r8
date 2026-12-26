@@ -558,6 +558,8 @@ pub static ENTRIES: &[Entry] = &[
     record("columns_sensitive", Argument, Severity::Error),
     record("field_not_sensitive", Value, Severity::Error),
     record("field_sensitive", Value, Severity::Error),
+    record("hash_columns_sensitive", Value, Severity::Error),
+    record("hash_field_sensitive", Value, Severity::Error),
     record("json_columns_sensitive", Value, Severity::Error),
     record("json_field_sensitive", Value, Severity::Error),
     record("enum_called", Value, Severity::Error),

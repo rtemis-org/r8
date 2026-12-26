@@ -72,6 +72,7 @@ impl Cell {
 mod tests {
     use super::*;
     use crate::access::Json;
+    use crate::hash::{HashOptions, content_hash};
     use crate::ir::IrDocument;
     use crate::rules::NoLookup;
 
@@ -105,6 +106,21 @@ mod tests {
         assert!(problems.is_empty(), "{problems:?}");
         let hash = |q: &QualifiedName| value_declaration_hash(q, &docs);
         let of = Json::new(value);
+        // A hash is withheld with the document, and names the first content alone.
+        let hashed = content_hash(of, &name, &docs, &HashOptions::default()).err();
+        let found = document_unless_sensitive(of, &name, &docs, (false, false), &hash).err();
+        assert_eq!(hashed.is_some(), found.is_some());
+        if let (Some(hashed), Some(found)) = (hashed, found) {
+            let first = Sensitive {
+                field: found.field.clone(),
+                ..Sensitive::default()
+            };
+            let columns = Sensitive {
+                field: None,
+                ..found
+            };
+            assert!(hashed == first || hashed == columns, "{hashed:?}");
+        }
         document_unless_sensitive(of, &name, &docs, (false, sensitive), &hash).err()
     }
 
@@ -137,5 +153,37 @@ mod tests {
         for sensitive in [false, true] {
             assert_eq!(withheld(&x, sensitive).unwrap().columns, ["mrn"]);
         }
+    }
+
+    /// A matrix and a data frame of the fields of a struct whose field a later declaration
+    /// marks.
+    #[test]
+    fn a_matrix_and_a_data_frame_of_a_struct_reach_its_marks() {
+        let of = |kind: &str| {
+            let types = format!(
+                r#"{{"$ir": 1, "namespace": "t", "types": [
+                {{"kind": "struct", "name": "Dose", "description": "", "version": 1, "fields": [
+                    {{"name": "mg", "type": {{"kind": "double"}}, "sensitive": true,
+                     "description": ""}}]}},
+                {{"kind": "struct", "name": "Trial", "description": "", "version": 1, "fields": [
+                    {{"name": "doses", "type": {{"kind": "{kind}", "of": "t::Dose"}},
+                     "description": ""}}]}}]}}"#
+            );
+            IrDocument::from_json(&types, &NoLookup).unwrap()
+        };
+        let name = QualifiedName::parse("t::Trial").unwrap();
+        let withheld = |kind: &str, doses: serde_json::Value| {
+            let (docs, x) = (of(kind), serde_json::json!({ "doses": doses }));
+            let of = Json::new(&x);
+            let hash = |q: &QualifiedName| value_declaration_hash(q, &docs);
+            let written = document_unless_sensitive(of, &name, &docs, (false, false), &hash);
+            let hashed = content_hash(of, &name, &docs, &HashOptions::default());
+            assert_eq!(written.as_ref().err(), hashed.as_ref().err());
+            hashed.unwrap_err()
+        };
+        let matrix = serde_json::json!({"shape": [1, 1], "data": [2.5]});
+        assert_eq!(withheld("matrix_of", matrix).field, field("t::Dose", "mg"));
+        let table = serde_json::json!({"$length": 1, "mg": [2.5]});
+        assert_eq!(withheld("table_of", table).columns, ["mg"]);
     }
 }

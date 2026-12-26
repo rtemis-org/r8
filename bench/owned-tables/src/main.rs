@@ -129,6 +129,7 @@ fn main() {
             ..HashOptions::default()
         };
         content_hash(OwnedView::new(x), ty, &inputs.t.docs, &options)
+            .expect("a hash of no sensitive content")
     };
     let stated = std::fs::read_to_string(dir.join("hashes.tsv")).expect("hashes.tsv");
     let stated: Vec<Vec<&str>> = stated.lines().map(|l| l.split('\t').collect()).collect();

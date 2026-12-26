@@ -211,7 +211,8 @@ fn refused_again(typed: &str, at: SourceSpan, hint: &str, session: &Session) -> 
         session.run(line, &mut Transcript::default()).is_ok()
     };
     // Words, such as "write `filter`", have their code in backticks.
-    let pieces: Vec<&str> = match hint.contains(" `") {
+    let pieces: Vec<&str> = match hint.contains(" `") || hint.contains("(`") || hint.contains("{`")
+    {
         // Code that holds a name in backticks stands without a pair around it.
         true if hint.contains(" the condition `") => {
             let code = hint.split_once(" the condition ").map(|(_, c)| c);
@@ -222,6 +223,11 @@ fn refused_again(typed: &str, at: SourceSpan, hint: &str, session: &Session) -> 
             .into_iter()
             .collect()
         }
+        true if hint.contains(", such as summarize(") => hint
+            .split_once(", such as ")
+            .map(|(_, c)| c)
+            .into_iter()
+            .collect(),
         true => hint.split('`').skip(1).step_by(2).collect(),
         false if rtemis_r8_lang::parse(hint).is_ok() => vec![hint],
         false => Vec::new(),

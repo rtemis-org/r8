@@ -10,8 +10,9 @@ use super::parts::depth_over;
 use super::{Cell, ValueType, Within};
 use crate::access::Form;
 use crate::compiled::{CompiledType, Snapshot};
+use crate::emit::Sensitive;
 use crate::equal::equal_access;
-use crate::hash::{HashOptions, content_hash};
+use crate::hash::{HashOptions, SensitiveMode, content_hash};
 use crate::identity::Digest;
 use crate::ir::{FieldDef, FieldType, TypeDef};
 use crate::layout::LayoutOptions;
@@ -362,14 +363,20 @@ impl OwnedValue {
         crate::layout::layout(view, name, &self.definitions(), options)
     }
 
-    /// `(value, settings) -> hash`: the content hash, `sha256:<hex>`, by the type and the
+    /// `(value, sensitive, settings) -> hash`: the content hash, `sha256:<hex>`, by the type and the
     /// fields, which every host gives an equal value ([`content_hash()`]). It reads the
-    /// threads of `settings`.
-    pub fn content_hash(&self, settings: &Settings) -> String {
+    /// threads of `settings`. The hash of a value that holds a sensitive field or column is
+    /// refused, with its name, unless `sensitive` includes it.
+    pub fn content_hash(
+        &self,
+        sensitive: SensitiveMode,
+        settings: &Settings,
+    ) -> Result<String, Sensitive> {
         let docs = &self.definitions();
         let options = HashOptions {
             threads: settings.threads,
             declaration_hash: Some(&|q| docs.hash(q)),
+            sensitive,
             ..HashOptions::default()
         };
         let name = self.value_type().name();

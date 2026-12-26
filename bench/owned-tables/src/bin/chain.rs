@@ -100,7 +100,7 @@ fn main() {
     COUNTING.store(false, Relaxed);
     let hash = [&bound, &summary].map(|t| {
         let (v, options) = (OwnedView::new(t), HashOptions::default());
-        content_hash(v, &x.ty, &x.docs, &options)
+        content_hash(v, &x.ty, &x.docs, &options).expect("a hash of no sensitive content")
     });
     let rounds = rounds.parse::<usize>().expect("the rounds");
     let mut ms: Vec<f64> = (0..rounds)

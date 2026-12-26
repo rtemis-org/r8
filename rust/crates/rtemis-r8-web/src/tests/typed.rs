@@ -1,5 +1,6 @@
 //! The typed functions over tables, asked as the script of a page asks them.
 
+use rtemis_r8::hash::SensitiveMode;
 use rtemis_r8::table::facts::{Fact, Statement};
 use rtemis_r8::table::owned::{
     Assignment, ColumnNames, DateTimeColumn, LogicalColumn, Settings, Values,
@@ -361,7 +362,9 @@ fn a_table_of_arrays_has_the_cells_of_the_table_that_gave_them() {
         assert_eq!(given(&host, table, &names), (columns, bytes));
         let hash = |t: &rtemis_r8_shell::Table| {
             let named = t.select(&names, &Settings::default()).unwrap().0;
-            named.content_hash(&Settings::default())
+            named
+                .content_hash(SensitiveMode::Include, &Settings::default())
+                .unwrap()
         };
         assert_eq!(hash(&host.tables[&table].table), hash(&whole_or_empty));
     }
@@ -461,7 +464,7 @@ fn a_slice_and_a_hash_read_the_rows_in_their_order() {
         }
     }
     // The rows at positions have the hash of a table that holds them alone.
-    let hash = |host: &Host, on: usize| read(&host.hash(on))["hash"].clone();
+    let hash = |host: &Host, on: usize| read(&host.hash(on, false))["hash"].clone();
     let (columns, bytes) = given(&host, first, &["id", "crp", "arm"]);
     let same = with_arrays(&columns, &bytes, |a, give| host.table_from_arrays(a, give));
     let whole = number(&same);
@@ -500,6 +503,15 @@ fn rows_are_bound_below_those_of_a_filter() {
                 .contains("no longer holds this table")
         );
     }
+}
+
+#[test]
+fn a_table_with_a_sensitive_column_gives_its_hash_where_the_call_includes_it() {
+    let mut host = Host::default();
+    host.tables.insert(7, Held::whole(kinds_table()));
+    assert_eq!(refusal(&host.hash(7, false)), "hash_columns_sensitive");
+    let hash = read(&host.hash(7, true))["hash"].clone();
+    assert!(hash.as_str().unwrap().starts_with("sha256:"));
 }
 
 #[test]

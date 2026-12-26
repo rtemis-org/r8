@@ -37,7 +37,7 @@
 #'   [r8expose()],
 #'   [guards of a value][r8_value_guards],
 #'   [comparison of values][Ops.r8_value], [r8validate()], [r8hash()],
-#'   [r8equal()], [r8size()], [r8inspect()], [r8is_variant()],
+#'   [r8equal()], [r8_differences], [r8size()], [r8inspect()], [r8is_variant()],
 #'   [r8variant_name()], [r8ancestors()], [r8upcast()], [r8resolve()],
 #'   [r8rules()], [r8schema()].
 #' - Convert values: [r8conform()], [r8convert()], [r8converter()],

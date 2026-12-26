@@ -40,7 +40,7 @@ with other host languages.
 \code{\link[=r8expose]{r8expose()}},
 \link[=r8_value_guards]{guards of a value},
 \link[=Ops.r8_value]{comparison of values}, \code{\link[=r8validate]{r8validate()}}, \code{\link[=r8hash]{r8hash()}},
-\code{\link[=r8equal]{r8equal()}}, \code{\link[=r8size]{r8size()}}, \code{\link[=r8inspect]{r8inspect()}}, \code{\link[=r8is_variant]{r8is_variant()}},
+\code{\link[=r8equal]{r8equal()}}, \link{r8_differences}, \code{\link[=r8size]{r8size()}}, \code{\link[=r8inspect]{r8inspect()}}, \code{\link[=r8is_variant]{r8is_variant()}},
 \code{\link[=r8variant_name]{r8variant_name()}}, \code{\link[=r8ancestors]{r8ancestors()}}, \code{\link[=r8upcast]{r8upcast()}}, \code{\link[=r8resolve]{r8resolve()}},
 \code{\link[=r8rules]{r8rules()}}, \code{\link[=r8schema]{r8schema()}}.
 \item Convert values: \code{\link[=r8conform]{r8conform()}}, \code{\link[=r8convert]{r8convert()}}, \code{\link[=r8converter]{r8converter()}},

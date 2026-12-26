@@ -37,7 +37,8 @@ fn defined(name: &str, max: f64) -> Table {
 
 /// The hash of `x` by one thread.
 fn hash(x: &Table) -> String {
-    x.content_hash(&Settings::default().with_threads(1))
+    x.content_hash(SensitiveMode::Include, &Settings::default().with_threads(1))
+        .unwrap()
 }
 
 /// Tables of the same cells are equal and have one hash, by any number of threads, in
@@ -50,7 +51,10 @@ fn equal_tables_have_one_hash() {
         assert_eq!(x, y.to_codes().unwrap());
         for threads in [1, 4] {
             let settings = Settings::default().with_threads(threads);
-            assert_eq!(hash(&x), y.content_hash(&settings));
+            assert_eq!(
+                hash(&x),
+                y.content_hash(SensitiveMode::Include, &settings).unwrap()
+            );
         }
         let other = every_kind(rows + 1);
         assert_ne!(x, other);
