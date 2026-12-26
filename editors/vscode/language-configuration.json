@@ -20,5 +20,31 @@
     ["(", ")"],
     ["\"", "\""],
     ["`", "`"]
+  ],
+  "onEnterRules": [
+    {
+      "previousLineText": "(\\|>\\s*(#.*)?$)|(^\\s+#)",
+      "beforeText": "\\|>\\s*(#.*)?$",
+      "action": { "indent": "none" }
+    },
+    {
+      "beforeText": "^\\s+[)\\]}].*\\|>\\s*(#.*)?$",
+      "action": { "indent": "none" }
+    },
+    {
+      "beforeText": "^[^#]*\\|>\\s*(#.*)?$",
+      "action": { "indent": "indent" }
+    },
+    {
+      "previousLineText": "\\|>\\s*(#.*)?$",
+      "beforeText": "^\\s+[^#\\s].*\\),?\\s*(#.*)?$",
+      "afterText": "^\\s*$",
+      "action": { "indent": "outdent" }
+    },
+    {
+      "beforeText": "^\\s+[)\\]}]*\\)\\s*(#.*)?$",
+      "afterText": "^\\s*$",
+      "action": { "indent": "outdent" }
+    }
   ]
 }
