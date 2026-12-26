@@ -50,7 +50,7 @@ export class PaneView {
     this.#text.setAttribute("role", "status");
     this.#surface = made("div", "chart", this.#root);
     this.#surface.setAttribute("role", "img");
-    // A button acts on its own pane, active or not.
+    // A button acts on its own pane, which need not be the active one.
     const activate = ({ target }: Event) => {
       if (!(target instanceof Element && target.closest("button"))) {
         tell({ activate: pane });

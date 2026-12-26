@@ -68,8 +68,8 @@ export class Panes {
 
   /** Shows `chart`, and gives the number of its pane: the one that shows an earlier run of the
    * same statement, which its lock does not keep from it. Else it is the active one, or the
-   * unlocked one that was active last. Where every pane is locked, it splits the active one, and gives nothing where
-   * no split fits. */
+   * unlocked one that was active last. Where every pane is locked, it splits the active one,
+   * and gives nothing where no split fits. */
   add(chart: Chart): number | undefined {
     const latest = [...this.#panes].reverse();
     const isOwn = ([, { history }]: [number, Pane]) =>
