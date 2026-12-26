@@ -54,29 +54,41 @@ fn text(k: usize) -> String {
 }
 
 /// The core's table and polars' frame of one set of cells: `s`, a text for each
-/// row, and `f`, a factor of [`LEVELS`] levels.
+/// row, `f`, a factor of [`LEVELS`] levels, and `d`, the text of a date.
 fn inputs(rows: usize) -> (Table, DataFrame) {
     let mut texts = TextBuilder::default();
     (0..rows).for_each(|i| texts.push(&text(i)));
     let texts = texts.finish().expect("the memory of the texts");
+    let mut dates = TextBuilder::default();
+    (0..rows).for_each(|i| {
+        let k = i.wrapping_mul(7_919);
+        dates.push(&format!("{}-{:02}-{:02}", 1950 + k % 76, 1 + k % 12, 1 + k % 28));
+    });
+    let dates = dates.finish().expect("the memory of the dates");
     let levels: Arc<[Box<str>]> = (0..LEVELS).map(|k| text(k).into_boxed_str()).collect();
     let code = |i: usize| (i.wrapping_mul(7_919) % LEVELS) as i32 + 1;
     let codes: Vec<i32> = (0..rows).map(code).collect();
 
     let s = StringChunked::from_iter_options("s".into(), texts.iter()).into_column();
+    let d = StringChunked::from_iter_options("d".into(), dates.iter()).into_column();
     let labels = codes.iter().map(|&c| Some(&*levels[c as usize - 1]));
     let labels = StringChunked::from_iter_options("f".into(), labels).into_column();
     let of = FrozenCategories::new(levels.iter().map(|l| &**l)).expect("distinct levels");
     let f = labels.cast(&DataType::from_frozen_categories(of));
-    let frame = DataFrame::new(rows, vec![s, f.expect("texts of the levels")]);
+    let frame = DataFrame::new(rows, vec![s, f.expect("texts of the levels"), d]);
 
     let of = factor_of(levels.to_vec().into(), false, false).expect("a factor's type");
-    let mut metadata = TableMetadata::builder(2);
+    let mut metadata = TableMetadata::builder(3);
     metadata.push(None, ColumnFacts::default());
     metadata.push(Some(of), ColumnFacts::default());
+    metadata.push(None, ColumnFacts::default());
     let factor = FactorColumn::new(codes.into(), levels, false).expect("a factor");
-    let columns = vec![OwnedColumn::Character(texts), OwnedColumn::Factor(factor)];
-    let names = Arc::new(ColumnNames::from_iter(["s", "f"]));
+    let columns = vec![
+        OwnedColumn::Character(texts),
+        OwnedColumn::Factor(factor),
+        OwnedColumn::Character(dates),
+    ];
+    let names = Arc::new(ColumnNames::from_iter(["s", "f", "d"]));
     let table = Table::new(rows, names, columns, Arc::new(metadata.finish()));
     (table.expect("a table"), frame.expect("columns of one length"))
 }
@@ -129,6 +141,18 @@ fn operations(c: &str) -> Vec<(String, Expr)> {
     ]
 }
 
+/// The conditions on the dates that the texts of the column `d` write, without a format
+/// and by one.
+fn dates() -> Vec<(String, Expr)> {
+    let of = StrptimeOptions { format: Some("%Y-%m-%d".into()), ..Default::default() };
+    let first = lit("2000-01-01").str().to_date(of.clone());
+    let peer = col("d").str().to_date(of).gt_eq(first);
+    vec![
+        ("parse_date(d) >= \"2000-01-01\"".into(), peer.clone()),
+        ("parse_date(d, date_format = \"%Y-%m-%d\") >= \"2000-01-01\"".into(), peer),
+    ]
+}
+
 /// `(call) -> (milliseconds, value)`: one run, without the drop of its result.
 fn timed(f: impl FnOnce() -> f64) -> (f64, f64) {
     let start = Instant::now();
@@ -146,8 +170,9 @@ fn main() {
     };
     let (table, frame) = inputs(rows);
     let settings = Settings::default().with_threads(threads);
-    for (c, column) in [("s", "text"), ("f", "factor")] {
-        for (call, peer) in operations(c) {
+    for (c, column) in [("s", "text"), ("f", "factor"), ("d", "date")] {
+        let calls = if c == "d" { dates() } else { operations(c) };
+        for (call, peer) in calls {
             let is_number = call.starts_with("n_chars") || call.starts_with("parse_double");
             let aggregate = if is_number { "mean" } else { "count" };
             let text = format!("{aggregate}({call})");
