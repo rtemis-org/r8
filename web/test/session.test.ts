@@ -481,6 +481,68 @@ for (const name of names) {
         assert.deepEqual(got.after, got.on);
       });
 
+      test("a session that started over keeps its tables, and a restart restores no name from before", async () => {
+        await open(page, served.address, "/lost.js");
+        const got = await page.evaluate(async () => {
+          const { session } = r8;
+          await session.addFile("labs.csv", new Blob(["id,crp\na,1\nb,2\n"]));
+          await r8.run('labs = read_table("labs.csv")\nn = 1\nlabs\nlabs |> write_table("copy.csv")');
+          const held = await session.table("labs");
+          await r8.run(":distributions on");
+          const refused = await r8.run(":reset");
+          const reset = (await r8.run(":reset"))[0];
+          await session.addFile("labs.csv", new Blob(["id,crp\nc,7\n"]));
+          await r8.run('high = read_table("copy.csv")\nlabs = read_table("labs.csv")\nlabs\nm = 2');
+          const state = async () => {
+            const cells = [];
+            for (const output of [1, 2]) {
+              const one = await session.page(output, { first: 0, count: 5 }, { first: 0, count: 2 });
+              if (one.kind !== "table") throw new Error(r8.told(one));
+              cells.push(one.page.map((c) => [c.cells, c.plot]));
+            }
+            const { values } = await session.values();
+            return { cells, values, held: (await held.columns()).length };
+          };
+          const before = await state();
+          const end = (await r8.run("x = 1 # lost")).at(-1);
+          return { refused, reset, before, after: await state(), told: r8.told(end), dropped: r8.dropped };
+        });
+        assert.equal(got.refused[0]?.kind === "message" && got.refused[0].severity, "error");
+        assert.equal(got.reset?.kind === "message" && got.reset.is_reset, true);
+        assert.deepEqual(got.before.values.map((v) => v.name).sort(), ["high", "labs", "m"]);
+        assert.deepEqual(got.before.cells.map(([id]) => id), [[["a", "b"], undefined], [["c"], undefined]]);
+        assert.equal(got.before.held, 2);
+        assert.deepEqual(got.after, got.before);
+        assert.match(got.told, /each name keeps its value/);
+        assert.deepEqual(got.dropped, [[]]);
+      });
+
+      test("a removed name stays removed after a restart, also where its value is lost", async () => {
+        await open(page, served.address, "/lost.js");
+        const got = await page.evaluate(async () => {
+          const { session } = r8;
+          const gone = new Blob(["crp\n9.25\n"]);
+          const names = async () => (await session.values()).values.map((v) => v.name).sort();
+          await r8.run("a = 1\nb = 2\nremove(a)");
+          await r8.run("x = 1 # lost");
+          const whole = await names();
+          await session.addFile("a.csv", gone);
+          await r8.run('labs = read_table("a.csv")\nhigh = 1\nremove(labs, high)\nb = 3');
+          const post = Worker.prototype.postMessage;
+          Worker.prototype.postMessage = function (question) {
+            const isGone = question.content?.size === gone.size;
+            post.call(this, isGone ? { ...question, content: null } : question);
+          };
+          const end = (await r8.run("x = 1 # lost")).at(-1);
+          Worker.prototype.postMessage = post;
+          const once = await names();
+          await r8.run("x = 1 # lost");
+          return { whole, once, again: await names(), told: r8.told(end) };
+        });
+        assert.deepEqual([got.whole, got.once, got.again], [["b"], ["b"], ["b"]]);
+        assert.doesNotMatch(got.told, /labs|high/);
+      });
+
       test("a removed file leaves its table, which a restart reads again", async () => {
         await open(page, served.address, "/lost.js");
         const got = await page.evaluate(async () => {

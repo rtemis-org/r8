@@ -63,6 +63,8 @@ export type TextDocument = {
   /** The place of an error in the text that ran. */
   at?: Range;
   correction?: { at: Range; new: string } | null;
+  /** The session started over, by `:reset`: `reads` counts the statements after it from 0. */
+  is_reset?: true;
 };
 
 /** The end of a statement, the last document that it gives. */
