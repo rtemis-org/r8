@@ -100,6 +100,9 @@ pub struct Session {
     rows: Vec<(Box<str>, usize)>,
     /// Whether every value comes from the lines of one file, as messages then say.
     pub(crate) is_of_file: bool,
+    /// Whether the header of a table that the prompt prints holds a plot of each column
+    /// ([`Session::plots()`]).
+    plots: bool,
 }
 
 impl Default for Session {
@@ -122,7 +125,35 @@ impl Session {
             guessed: Vec::new(),
             rows: Vec::new(),
             is_of_file: false,
+            plots: false,
         }
+    }
+
+    /// Whether a table prints with a plot of the distribution of each column in its
+    /// header, which the command `:distributions` states.
+    pub fn plots(&self) -> bool {
+        self.plots
+    }
+
+    /// `argument -> message`: the command `:distributions`, which `on` and `off` set and
+    /// no argument asks.
+    pub fn set_plots(&mut self, argument: &str) -> String {
+        match argument {
+            "on" => self.plots = true,
+            "off" => self.plots = false,
+            "" => {}
+            other => {
+                return format!(
+                    "`:distributions` must be followed by `on` or `off`, not `{other}`.\n  \
+                     Suggestion: :distributions on"
+                );
+            }
+        }
+        match self.plots {
+            true => "Tables print with a plot of each column.",
+            false => "Tables print without plots.",
+        }
+        .to_string()
     }
 
     /// A session that holds no value and runs the text of one file. Its messages name

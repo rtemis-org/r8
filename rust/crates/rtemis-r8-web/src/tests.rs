@@ -401,6 +401,10 @@ fn a_command_gives_its_answer() {
             "`:run` must be run in r8 at a terminal, not on a page.",
         ),
         (
+            ":distributions on",
+            "`:distributions` must be run in r8 at a terminal, not on a page.",
+        ),
+        (
             ":quit",
             "`:quit` must be run in r8 at a terminal, not on a page.",
         ),

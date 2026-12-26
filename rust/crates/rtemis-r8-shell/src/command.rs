@@ -9,8 +9,15 @@ use crate::session::SYNTAX;
 use crate::{HelpText, Session};
 
 /// The commands that begin with `:`.
-const COMMANDS: [&str; 7] = [
-    ":help", ":values", ":view", ":log", ":save", ":run", ":quit",
+const COMMANDS: [&str; 8] = [
+    ":help",
+    ":values",
+    ":view",
+    ":log",
+    ":save",
+    ":run",
+    ":distributions",
+    ":quit",
 ];
 
 /// A command, which is no statement.
@@ -40,6 +47,9 @@ pub enum Command<'a> {
     Save(&'a str),
     /// `:run clean.r8`: runs the statements of a file.
     Run(&'a str),
+    /// `:distributions on`: whether the header of a printed table holds a plot of each
+    /// column. The argument is as the user wrote it, and [`Session::set_plots()`] reads it.
+    Distributions(&'a str),
     /// `:quit`: ends r8.
     Quit,
     /// A text that starts with `:` and names no command.
@@ -70,6 +80,7 @@ impl<'a> Command<'a> {
             ":view" => Command::View(arguments),
             ":save" => Command::Save(arguments),
             ":run" => Command::Run(arguments),
+            ":distributions" => Command::Distributions(arguments),
             ":values" if arguments.is_empty() => Command::Values,
             ":log" if arguments.is_empty() => Command::Log,
             ":quit" if arguments.is_empty() => Command::Quit,
@@ -110,8 +121,8 @@ fn unknown(text: &str) -> String {
     let near = command(name).or_else(|| nearest(name, COMMANDS));
     let suggestion = match near {
         Some(":quit") => leaving(false).text(SYNTAX),
-        // The topic, the table, or the name of the file stands after these.
-        Some(near @ (":help" | ":run" | ":save" | ":view")) => {
+        // The topic, the table, the name of the file, or the state stands after these.
+        Some(near @ (":help" | ":run" | ":save" | ":view" | ":distributions")) => {
             format!("write `{}`", text.replacen(name, near, 1))
         }
         Some(near) => format!("write `{near}`"),
@@ -168,6 +179,8 @@ mod tests {
             (":save a.r8 high", Some(Command::Save("a.r8 high"))),
             (":run", Some(Command::Run(""))),
             (":run\ta.r8", Some(Command::Run("a.r8"))),
+            (":distributions", Some(Command::Distributions(""))),
+            (":distributions on", Some(Command::Distributions("on"))),
             (":quit", Some(Command::Quit)),
             (":", Some(Command::Unknown(":"))),
             (";ls", None),
@@ -194,6 +207,7 @@ mod tests {
             (":ls", "write `:values`"),
             (":?", "write `:help`"),
             (":hlep filter", "write `:help filter`"),
+            (":distribution on", "write `:distributions on`"),
             (":source clean.r8", "write `:run clean.r8`"),
             (":veiw labs", "write `:view labs`"),
             (
@@ -202,7 +216,7 @@ mod tests {
             ),
             (
                 ":plot",
-                "write `:help`, `:values`, `:view`, `:log`, `:save`, `:run`, or `:quit`",
+                "write `:help`, `:values`, `:view`, `:log`, `:save`, `:run`, `:distributions`, or `:quit`",
             ),
         ] {
             let command = Command::of(text).expect(text);

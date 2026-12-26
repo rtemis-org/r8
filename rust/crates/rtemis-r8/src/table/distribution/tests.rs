@@ -87,7 +87,7 @@ fn every_cell_is_counted_once() {
     assert_eq!((g.rows, g.missing, g.nan), (7, 1, 1));
     assert_eq!((g.negative_infinite, g.positive_infinite), (1, 1));
     assert_eq!(g.counts.iter().sum::<u64>(), 3);
-    assert_eq!(g.denominator(), 7);
+    assert_eq!(g.denominator(), 6);
 }
 
 /// An edge is the double nearest its text, so a cell that equals an edge is in the

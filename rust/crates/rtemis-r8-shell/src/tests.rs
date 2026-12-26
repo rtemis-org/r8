@@ -387,3 +387,20 @@ is_high = crp_at_the_first_visit_of_the_patient > 10 &&
     }
     assert_eq!(typed, laid_out);
 }
+
+#[test]
+fn a_table_prints_with_plots_where_the_command_says_so() {
+    let mut session = Session::new();
+    let off = "Tables print without plots.";
+    assert_eq!(
+        (session.set_plots("").as_str(), session.plots()),
+        (off, false)
+    );
+    let on = session.set_plots("on");
+    assert_eq!((session.set_plots(""), session.plots()), (on, true));
+    assert!(session.set_plots("yes").contains("not `yes`") && session.plots());
+    assert_eq!(
+        (session.set_plots("off").as_str(), session.plots()),
+        (off, false)
+    );
+}

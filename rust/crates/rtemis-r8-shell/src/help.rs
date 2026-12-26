@@ -62,7 +62,7 @@ impl About {
 }
 
 /// The functions, in the order in which a session uses them.
-const HELP: [About; 14] = [
+const HELP: [About; 15] = [
     about(
         "read_table",
         "reads a CSV, TSV, or Parquet file",
@@ -195,6 +195,19 @@ const HELP: [About; 14] = [
         "shows the type and the first values of each part of a value",
         ["inspect(labs)", "labs |> inspect(head = 3)"],
         "The structure of the value, printed as one line for each part.",
+    ),
+    about(
+        crate::call::DISTRIBUTION,
+        "counts the values of a column, and draws them as bars",
+        [
+            "distribution(labs, \"crp\")",
+            "labs |> distribution(\"crp\")",
+        ],
+        "The counts of each column that `columns` names, printed as one chart for each: a column of numbers has a bar for each range, and one of categories a bar for each value. Above four columns, or without `columns`, each column prints as one line.",
+    )
+    .more(
+        "A column of categories has a bar for each value:",
+        &["distribution(labs, \"site\")"],
     ),
     about(
         "type_of",
@@ -632,6 +645,7 @@ fn left_out(function: &str, name: &str) -> Option<&'static str> {
     Some(match (function, name) {
         ("join", "by") => "the names that both tables have",
         ("set" | "summarize", "by") => "all rows are one group",
+        (crate::call::DISTRIBUTION, "columns") => "the columns to count; every column if left out",
         ("read", "columns") => "every column",
         ("read_table", "categorical_text_max_levels" | "categorical_integer_max_levels") => {
             "no such column is read as a factor"
@@ -735,7 +749,7 @@ fn written(l: &Literal) -> String {
 }
 
 /// The commands and the keys of the prompt, each with what it does.
-const COMMANDS: [(&str, &str); 12] = [
+const COMMANDS: [(&str, &str); 13] = [
     (":values", "lists the names that hold a value"),
     (
         ":view",
@@ -746,6 +760,10 @@ const COMMANDS: [(&str, &str); 12] = [
     (
         ":run",
         "runs the statements of a file, as in `:run clean.r8`",
+    ),
+    (
+        ":distributions",
+        "`on` plots each column in a table's header, and `off` ends it; a plot reads at most 10,000 rows",
     ),
     (":quit", "ends r8, as Ctrl-D does"),
     (
@@ -790,7 +808,7 @@ fn overview() -> HelpText {
     out.blank();
     out.heading("Commands:");
     for (name, does) in COMMANDS {
-        out.entry((HelpPart::Strong, name), 12, does);
+        out.entry((HelpPart::Strong, name), 14, does);
     }
     out
 }
@@ -879,7 +897,7 @@ mod tests {
             let most = match *topic {
                 "read_table" => 65,
                 "join" => 46,
-                "" => 36,
+                "" => 40,
                 _ => 43,
             };
             assert!(

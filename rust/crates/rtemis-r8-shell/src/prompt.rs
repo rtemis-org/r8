@@ -40,13 +40,14 @@ const SHELL: &str = "shell> ";
 /// What stands before a question for help.
 const HELP: &str = "help> ";
 /// The commands of the prompt, each with what it does.
-const COMMANDS: [(&str, &str); 7] = [
+const COMMANDS: [(&str, &str); 8] = [
     (":help", "explains the functions"),
     (":values", "lists the names and their values"),
     (":view", "shows a table in a tab of VS Code"),
     (":log", "lists the statements that ran"),
     (":save", "writes the statements to a file"),
     (":run", "runs the statements of a file"),
+    (":distributions", "plots each column in a table's header"),
     (":quit", "ends r8"),
 ];
 /// The name of the menu of completions, which the key Tab opens.
@@ -424,15 +425,22 @@ fn answer(session: &mut Session, system: &mut System, channel: &mut Channel, tex
             Ok(message) | Err(message) => print_message(message),
         },
         Some(Command::Run(file)) => {
-            let mut sink = Terminal { bindings: false };
+            let mut sink = Terminal {
+                bindings: false,
+                plots: session.plots(),
+            };
             let ran = session.log().entries().len();
             match within_terminal(|| session.run_file(file, &mut sink)) {
                 Ok(message) | Err(message) => print_message(message),
             }
             channel.gained(session, ran);
         }
+        Some(Command::Distributions(argument)) => print_message(session.set_plots(argument)),
         _ => {
-            let terminal = Terminal { bindings: true };
+            let terminal = Terminal {
+                bindings: true,
+                plots: session.plots(),
+            };
             let mut sink = Told {
                 terminal,
                 channel,
@@ -448,7 +456,15 @@ fn answer(session: &mut Session, system: &mut System, channel: &mut Channel, tex
 /// Shows the table that `text` gives in a tab of the editor.
 fn view(session: &Session, channel: &mut Channel, text: &str) {
     // Without a table there is a mistake to correct first, also at a terminal of no editor.
-    let table = within_terminal(|| session.view(text, &mut Terminal { bindings: false }));
+    let table = within_terminal(|| {
+        session.view(
+            text,
+            &mut Terminal {
+                bindings: false,
+                plots: false,
+            },
+        )
+    });
     match table {
         Ok(_) if !channel.is_open() => print_message(no_editor_text(text)),
         Ok(table) => channel.view(text, table),
@@ -552,6 +568,18 @@ fn suggestions(session: &Session, text: &str, cursor: usize) -> Vec<Suggestion> 
         let (before, after) = text.split_at_checked(cursor).unwrap_or_default();
         let start = before.len() - before.trim_start().len();
         let typed = &before[start..];
+        if let Some(Command::Distributions(argument)) = Command::of(typed)
+            && after.is_empty()
+        {
+            let states = ["on", "off"].into_iter();
+            let state = |state: &str| Suggestion {
+                span: Span::new(cursor - argument.len(), cursor),
+                value: state.to_string(),
+                ..Suggestion::default()
+            };
+            let fits = |s: &&str| typed.contains(' ') && s.starts_with(argument);
+            return states.filter(fits).map(state).collect();
+        }
         if typed.starts_with(':') && !typed.contains(' ') && after.is_empty() {
             let command = |(command, about): (&str, &str)| Suggestion {
                 span: Span::new(start, cursor),
@@ -991,6 +1019,17 @@ mod tests {
         assert!(!mode.has_completion(Some('é')));
     }
 
+    #[test]
+    fn the_command_of_plots_completes_its_name_and_its_states() {
+        let values = |text: &str| -> Vec<String> {
+            let found = suggestions(&Session::new(), text, text.len());
+            found.into_iter().map(|s| s.value).collect()
+        };
+        assert_eq!(values(":dis"), [":distributions"]);
+        assert_eq!(values(":distributions "), ["on", "off"]);
+        assert_eq!(values(":distributions of"), ["off"]);
+    }
+
     /// Each form of a question for help completes alike, and a name that is whole
     /// has nothing to go on with.
     #[test]
@@ -1004,7 +1043,7 @@ mod tests {
             found.into_iter().map(line).collect()
         };
         for text in ["?", "? ", "??", ":help", ":help ", "help(", "help(\""] {
-            assert_eq!(lines(text).len(), 14, "{text}");
+            assert_eq!(lines(text).len(), 15, "{text}");
         }
         for (text, expected) in [
             ("?fil", "?filter"),
@@ -1020,7 +1059,14 @@ mod tests {
         assert_eq!(
             lines(":"),
             [
-                ":help", ":values", ":view", ":log", ":save", ":run", ":quit"
+                ":help",
+                ":values",
+                ":view",
+                ":log",
+                ":save",
+                ":run",
+                ":distributions",
+                ":quit"
             ]
         );
         assert_eq!(lines(" :q"), [" :quit"]);

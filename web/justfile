@@ -14,8 +14,8 @@ check:
     npm ci --ignore-scripts --no-audit --no-fund
     npm run --silent check
 
-# Needs Emscripten 7.0.0 on the path, and takes about 20 minutes: the whole of r8 is
-# optimized as one unit.
+# Needs Emscripten 7.0.0 on the path. On an Apple M5 with three jobs, the first build takes
+# about 23 minutes, and one after a change of r8's own code about 2.
 # Build the module of WebAssembly into target/web
 module:
     emcc --version | grep -qF ' 7.0.0 '

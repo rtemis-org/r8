@@ -8,7 +8,10 @@
 
 pub mod declaration;
 pub mod declaration_line;
+pub(crate) mod plots;
 mod structure;
+
+pub(crate) use plots::bar_line;
 
 use std::borrow::Cow;
 
@@ -68,6 +71,11 @@ pub struct LayoutOptions {
     /// brackets the whole line, as pillar's `obj_sum()` does in R. The header
     /// of a nested value keeps its brackets.
     pub header_brackets: bool,
+    /// The header of a table ends with a plot of the distribution of each column, as wide
+    /// as the column: two lines of block characters, and one of ASCII where `unicode`
+    /// does not hold. A plot of more than 10,000 rows is drawn from 10,000 of them,
+    /// spread over the table. A sensitive column shows `<sensitive>`, and is not read.
+    pub distributions: bool,
 }
 
 /// The style of the print of a table.
@@ -143,6 +151,12 @@ impl LayoutOptions {
     /// With whether a table shows its structure in place of its grid.
     pub fn inspect(mut self, inspect: bool) -> Self {
         self.inspect = inspect;
+        self
+    }
+
+    /// With whether the header of a table ends with a plot of each column.
+    pub fn distributions(mut self, distributions: bool) -> Self {
+        self.distributions = distributions;
         self
     }
 
@@ -233,6 +247,7 @@ impl Default for LayoutOptions {
             syntax: &crate::problem::Neutral,
             inspect: false,
             header_brackets: true,
+            distributions: false,
         }
     }
 }
@@ -758,6 +773,8 @@ fn table_grid<'a, A: Access<'a>>(
     let words = Words::of(options.syntax);
     let mut room = options.width.saturating_sub(lead);
     let mut columns: Vec<GridColumn> = Vec::new();
+    // The type of each column shown, without its option, and whether it is sensitive.
+    let mut types: Vec<(FieldType, bool)> = Vec::new();
     for (i, (name, cells)) in t.columns.iter().enumerate() {
         let declared = def
             .columns
@@ -791,6 +808,7 @@ fn table_grid<'a, A: Access<'a>>(
         }
         room = room.saturating_sub(c.floor + gap);
         columns.push(c);
+        types.push((inner.clone(), sensitive));
     }
     let widths = narrow_widths(&columns, options.width.saturating_sub(lead), gap);
     for (c, w) in columns.iter_mut().zip(widths) {
@@ -808,6 +826,7 @@ fn table_grid<'a, A: Access<'a>>(
             None => (c.missing_text.to_string(), Role::Missing),
         }
     };
+    let mut plot_lines = 0;
     let header_rows: Vec<Vec<(String, Role)>> = {
         let mut rows = vec![
             columns
@@ -839,8 +858,25 @@ fn table_grid<'a, A: Access<'a>>(
                     .collect(),
             );
         }
+        if options.distributions && n > 0 {
+            let read = plots::sampled(n);
+            let mut plots: Vec<Vec<String>> = (columns.iter().zip(&types).zip(&t.columns))
+                .map(|((c, (ty, sensitive)), (_, cells))| match sensitive {
+                    true => plots::withheld(options.unicode),
+                    false => plots::plot(ty, *cells, &read, c.width, c.right, options.unicode),
+                })
+                .collect();
+            plot_lines = plots[0].len();
+            for line in 0..plot_lines {
+                let of = |(p, c): (&mut Vec<String>, &GridColumn)| {
+                    (std::mem::take(&mut p[line]), c.role)
+                };
+                rows.push(plots.iter_mut().zip(&columns).map(of).collect());
+            }
+        }
         rows
     };
+    let header_end = lines.len() + usize::from(boxed) + header_rows.len();
     if boxed {
         box_lines(
             &mut lines,
@@ -868,6 +904,9 @@ fn table_grid<'a, A: Access<'a>>(
             options.base,
             &cell_of,
         );
+    }
+    for span in (lines[header_end - plot_lines..header_end].iter_mut()).flat_map(|l| &mut l.spans) {
+        span.is_faint = span.role != Role::Plain && span.role != Role::Muted;
     }
     let hidden = k - columns.len();
     if hidden > 0 {
@@ -1129,6 +1168,11 @@ pub(crate) fn plain_lines(
                 break;
             }
             let (pad, s) = aligned(s, c, Some(i) == end);
+            let s = match Some(i) == end {
+                // A plot ends with the blanks of its last bins.
+                true => s.trim_end().to_string(),
+                false => s,
+            };
             line.push(Span::new(pad, Role::Plain));
             line.push(Span::new(s, *role));
         }

@@ -27,7 +27,7 @@
 18	host:r/src:wording
 18	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-25: the command r8 lint and its warnings
 1	host:rust/crates/rtemis-r8-shell/src:raises  # raised 2026-12-25: the language server
-695	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-26: the usage in the help, unknown commands, and what a restart on a page loses
+725	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-26: a Jupyter kernel's refusals, the command :distributions, and distribution()
 0	list:python/tests/conditions-without-code.tsv
 0	list:r/tests/testthat/conditions-without-code.tsv  # raised 2026-12-22: The write of one row and one column, the singular of a sentence listed; its code comes with the other messages of files
 1	python/src/lib.rs
@@ -124,20 +124,22 @@
 12	r/src/view.c
 13	rust/crates/rtemis-r8-shell/src/banner.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 6	rust/crates/rtemis-r8-shell/src/calculation.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
-64	rust/crates/rtemis-r8-shell/src/call.rs  # raised 2026-12-25: a position in a list, and a table given last
+66	rust/crates/rtemis-r8-shell/src/call.rs  # raised 2026-12-26: the function distribution() and what a message calls its value
 9	rust/crates/rtemis-r8-shell/src/command.rs  # raised 2026-12-26: unknown commands with their suggestions
 9	rust/crates/rtemis-r8-shell/src/complete.rs  # raised 2026-12-25: the facts of set()
 8	rust/crates/rtemis-r8-shell/src/files.rs  # raised 2026-12-25: the columns of files
 1	rust/crates/rtemis-r8-shell/src/follow.rs  # raised 2026-12-26: the rows of a table of unknown columns
 12	rust/crates/rtemis-r8-shell/src/habits.rs  # raised 2026-12-26: the texts exit and quit
-126	rust/crates/rtemis-r8-shell/src/help.rs  # raised 2026-12-25: the help in its layout, and what each function returns
+131	rust/crates/rtemis-r8-shell/src/help.rs  # raised 2026-12-26: the function distribution() and what a message calls its value
 1	rust/crates/rtemis-r8-shell/src/interrupt.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
+13	rust/crates/rtemis-r8-shell/src/kernel/connection.rs  # raised 2026-12-25: the refusals of a Jupyter kernel's connection and messages
+3	rust/crates/rtemis-r8-shell/src/kernel/message.rs  # raised 2026-12-25: the refusals of a Jupyter kernel's connection and messages
 2	rust/crates/rtemis-r8-shell/src/known.rs  # raised 2026-12-25: the columns of files
 17	rust/crates/rtemis-r8-shell/src/lint.rs  # raised 2026-12-25: the command r8 lint and its warnings
 31	rust/crates/rtemis-r8-shell/src/main.rs  # raised 2026-12-25: the command r8 lint and its warnings
 2	rust/crates/rtemis-r8-shell/src/methods.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 23	rust/crates/rtemis-r8-shell/src/output.rs  # raised 2026-12-25: what is lost when r8 restarts on a page, and what to do
-13	rust/crates/rtemis-r8-shell/src/prompt.rs  # raised 2026-12-25: the help in its layout, and what each function returns
+14	rust/crates/rtemis-r8-shell/src/prompt.rs  # raised 2026-12-25: the command :distributions
 133	rust/crates/rtemis-r8-shell/src/refusal.rs  # raised 2026-12-25: a position in a list, and a table given last
 53	rust/crates/rtemis-r8-shell/src/script.rs  # raised 2026-12-25: a name that a script cannot read
 14	rust/crates/rtemis-r8-shell/src/scripts.rs  # raised 2026-12-25: the command r8 lint and its warnings
@@ -148,9 +150,9 @@
 8	rust/crates/rtemis-r8-shell/src/server/mod.rs  # raised 2026-12-25: the language server
 2	rust/crates/rtemis-r8-shell/src/server/outline.rs  # raised 2026-12-25: the language server
 4	rust/crates/rtemis-r8-shell/src/server/writing.rs  # raised 2026-12-25: completion, hover, and the help of a call
-2	rust/crates/rtemis-r8-shell/src/session.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
+7	rust/crates/rtemis-r8-shell/src/session.rs  # raised 2026-12-25: the command :distributions
 1	rust/crates/rtemis-r8-shell/src/suggest.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 6	rust/crates/rtemis-r8-shell/src/system.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 1	rust/crates/rtemis-r8-shell/src/tables.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
-12	rust/crates/rtemis-r8-shell/src/value.rs  # raised 2026-12-25: the types beside the lines
+13	rust/crates/rtemis-r8-shell/src/value.rs  # raised 2026-12-26: the function distribution() and what a message calls its value
 91	rust/crates/rtemis-r8-shell/src/words.rs  # raised 2026-12-25: the help of the words of a calculation
