@@ -40,6 +40,9 @@ type Session = {
   source?: Sent;
 };
 
+/** A statement that drew a chart, in the text `uri`, which the number `id` tells from others. */
+type Drawer = { uri: string; first: number; last: number; id: number };
+
 /** What stands at the end of the line `line`. */
 export type Shown = {
   line: number;
@@ -58,6 +61,9 @@ const MOST_RUNS = 5000;
 /** The results of every terminal, of which each is known by a `T`. */
 export class Marks<T> {
   readonly #sessions = new Map<T, Session>();
+  /** The statements that drew charts, in any terminal. */
+  #drawers: Drawer[] = [];
+  #drawerCount = 0;
 
   /** Keeps a text that was sent to `terminal`, whose lines are those of `uri` from `line`
    * on. A part of a line has no `line`, and its results stand nowhere. */
@@ -96,8 +102,31 @@ export class Marks<T> {
     }
   }
 
+  /** What tells the statement that draws a chart from others: the one at the lines `lines` of
+   * the text that `terminal` runs. It is the same for each run of the statement, in any
+   * terminal, after edits of the text and after a reset. A statement has none where it was
+   * typed in the terminal. */
+  drawer(terminal: T, lines: Statement["lines"]): string | undefined {
+    const { source } = this.#sessionOf(terminal);
+    const [first, last] = lines?.map((line) => source?.at[line]) ?? [];
+    if (source === undefined || first === undefined || last === undefined) {
+      return undefined;
+    }
+    const { uri } = source;
+    let found = this.#drawers.find((d) => d.uri === uri && d.first <= last && first <= d.last);
+    if (found === undefined) {
+      found = { uri, first, last, id: ++this.#drawerCount };
+      this.#drawers.push(found);
+    }
+    Object.assign(found, { first, last });
+    return String(found.id);
+  }
+
   /** Moves what stands in `uri` through its edits, after which it has these lines. */
   edit(uri: string, edits: readonly Edit[], lines: string[]): void {
+    const isLeft = (d: Drawer) =>
+      edits.every((e) => moveLines(d, e)) && lines.slice(d.first, d.last + 1).some((l) => l.trim() !== "");
+    this.#drawers = this.#drawers.filter((d) => d.uri !== uri || isLeft(d));
     for (const { sent, source, runs } of this.#sessions.values()) {
       for (const s of [...sent, ...(source ? [source] : [])]) {
         if (s.uri === uri) {
@@ -107,13 +136,7 @@ export class Marks<T> {
       for (const { mark } of runs) {
         if (mark?.uri === uri) {
           for (const e of edits) {
-            const { line, character } = e.range.start;
-            const first = moved(mark.first, e);
-            const last = moved(mark.last, e);
-            mark.isGone ||= first === undefined && last === undefined;
-            mark.first = first ?? line;
-            // The line before a deleted one is the last that is left.
-            mark.last = Math.max(mark.first, last ?? (character === 0 ? line - 1 : line));
+            mark.isGone = !moveLines(mark, e) || mark.isGone;
           }
           compare(mark, lines);
         }
@@ -222,6 +245,16 @@ function compare(mark: Mark, lines: string[] | undefined): void {
     mark.isEdited = text !== mark.ran.trim();
     mark.isGone = text === "";
   }
+}
+
+/** Moves the lines of `part` through `edit`, and gives whether one of them is left. */
+function moveLines(part: { first: number; last: number }, edit: Edit): boolean {
+  const { line, character } = edit.range.start;
+  const [first, last] = [moved(part.first, edit), moved(part.last, edit)];
+  part.first = first ?? line;
+  // The line before a deleted one is the last that is left.
+  part.last = Math.max(part.first, last ?? (character === 0 ? line - 1 : line));
+  return first !== undefined || last !== undefined;
 }
 
 /** The line at which the line `line` stands after `edit`, or nothing where the edit

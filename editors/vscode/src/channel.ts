@@ -3,7 +3,6 @@
 import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
 import type { MessageConnection } from "vscode-jsonrpc/node";
-import type { ShowChart } from "./chart/pane.ts";
 import { type Hello, Listener } from "./listener.ts";
 import { type Drawn, type Input, Inputs } from "./results.ts";
 import type { Arranged } from "./table/messages.ts";
@@ -22,8 +21,11 @@ export type View = { terminal: vscode.Terminal; output: number; text: string };
 /** What an arrangement of the rows of the table `output` gave. */
 export type OfTable = { terminal: vscode.Terminal; output: number; arranged: Arranged };
 
+/** Shows a chart that a statement in `terminal` drew. */
+export type ShowDrawn = (terminal: vscode.Terminal, drawn: Drawn) => Promise<void>;
+
 /** Opens the channel, whose charts `show` takes. */
-export function registerChannel(context: vscode.ExtensionContext, show: ShowChart): Channel {
+export function registerChannel(context: vscode.ExtensionContext, show: ShowDrawn): Channel {
   const channel = new Channel(context, show);
   context.subscriptions.push(channel);
   return channel;
@@ -34,7 +36,7 @@ export type Titled = { terminal: vscode.Terminal; title: string | null };
 
 export class Channel implements vscode.Disposable {
   readonly #context: vscode.ExtensionContext;
-  readonly #show: ShowChart;
+  readonly #show: ShowDrawn;
   readonly #listener = new Listener(
     (hello, method, message) => void this.#take(hello, method, message),
     (hello, connection) => void this.#hold(hello, connection),
@@ -72,7 +74,7 @@ export class Channel implements vscode.Disposable {
   /** An r8 started or ended. */
   readonly onDidChangeSessions = this.#sessionsChanged.event;
 
-  constructor(context: vscode.ExtensionContext, show: ShowChart) {
+  constructor(context: vscode.ExtensionContext, show: ShowDrawn) {
     this.#context = context;
     this.#show = show;
     this.#closed = vscode.window.onDidCloseTerminal((terminal) => {
@@ -210,8 +212,7 @@ export class Channel implements vscode.Disposable {
       return;
     }
     if (method === "r8/chart") {
-      const { document, title, lines } = message as Drawn;
-      await this.#show(document, { title, line: lines?.[0] });
+      await this.#show(terminal, message as Drawn);
       return;
     }
     if (method === "r8/help") {
