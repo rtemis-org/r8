@@ -41,7 +41,7 @@ export type TableDocument = {
   columns: number;
   first_row: number;
   first_column: number;
-  /** The number of the first row of a table, which `first_row` counts from 0. */
+  /** The number that r8 prints for the page's first row, which `first_row` counts from 0. */
   first_number: number;
   missing_word: string;
   page: PageColumn[];

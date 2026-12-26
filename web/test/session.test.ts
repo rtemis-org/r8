@@ -194,6 +194,37 @@ for (const name of names) {
         assert.deepEqual(got.files, []);
       });
 
+      test("a drawn table numbers the rows of each page as r8 does", async () => {
+        await open(page, served.address, "/worker.js");
+        const got = await page.evaluate(async () => {
+          const { session } = r8;
+          const script = "/view.js";
+          const { drawDocument } = (await import(script)) as typeof import("../src/view.ts");
+          const rows = Array.from({ length: 120 }, (_, i) => i + 1);
+          await session.addFile("n.csv", new Blob([`n\n${rows.join("\n")}\n`]));
+          const given = await r8.run('read_table("n.csv")');
+          const table = given.find((d) => d.kind === "table");
+          const drawn = table && drawDocument(table, { turn: (...of) => session.page(...of) });
+          if (!drawn) return [];
+          document.body.append(drawn);
+          const first = () => {
+            const row = [...(drawn.querySelector("tbody tr")?.children ?? [])];
+            return row.map((c) => c.textContent);
+          };
+          const firsts = [first()];
+          for (const label of ["Rows after", "Rows after", "Rows before"]) {
+            const before = String(first());
+            const buttons = [...drawn.querySelectorAll("button")];
+            buttons.find((b) => b.textContent === label)?.click();
+            while (String(first()) === before) await new Promise((done) => setTimeout(done, 5));
+            firsts.push(first());
+          }
+          drawn.remove();
+          return firsts;
+        });
+        assert.deepEqual(got, [["1", "1"], ["51", "51"], ["101", "101"], ["51", "51"]]);
+      });
+
       test("a table has plots after the command, which a restart keeps", async () => {
         await open(page, served.address, "/lost.js");
         const got = await page.evaluate(async () => {
