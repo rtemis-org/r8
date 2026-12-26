@@ -530,6 +530,7 @@ pub fn answer(asked: &Request, held: &Held) -> Option<Json> {
             of["input"] = json!(input);
             Some(of)
         }
+        "r8/role_styles" => Some(document::role_styles()),
         // The table that a name holds, for a tab of its own; no number for another value.
         "r8/open" => {
             let mut held = self::held(held);
@@ -553,7 +554,9 @@ pub fn answer(asked: &Request, held: &Held) -> Option<Json> {
                 let view = held.view(output)?;
                 (view.table.clone(), view.rows.clone())
             };
-            page(&table, rows, output, of)
+            let mut page = page(&table, rows, output, of)?;
+            page["line"] = json!(Value::Table(table).line());
+            Some(page)
         }
         "r8/arrange" => {
             arrange(held, number("output"), of)?;
@@ -655,7 +658,8 @@ fn arrange(held: &Held, output: usize, of: &Json) -> Option<()> {
 /// earlier page gave each of these columns, or `null`; and whether to `count_missing`, over
 /// every row of the table. Where the tab shows an arrangement, `rows` are positions in it,
 /// `request` is its number, and `numbers` are those of its rows in the table, from 1.
-/// A cell of a table leaves r8 here alone, and none of a sensitive column does.
+/// The answer has in `line` the type and the size of the whole table, as [`Value::line()`]
+/// words them. A cell of a table leaves r8 here alone, and none of a sensitive column does.
 fn page(
     table: &Table,
     arranged: Option<(u64, Arc<Vec<u32>>)>,
@@ -1189,11 +1193,17 @@ mod tests {
         let asked = json!({"output": 1, "rows": [0, 1000], "columns": [0, 90]});
         let page = ask(&mut stream, "r8/page", asked);
         assert_eq!((&page["rows"], &page["output"]), (&json!(100), &json!(1)));
+        let line = page["line"].as_str().expect("a line");
+        assert!(line.starts_with("table, 100 rows × "), "{line}");
         assert_eq!(page["page"][0]["cells"][0], "p200");
         assert_eq!(page["page"][1]["decimals"], 1);
         // The name's own table, whose page has 200 rows and keeps the decimals it is given.
         let open = ask(&mut stream, "r8/open", json!({"name": "labs"}));
         assert_eq!(open, json!({"input": 5, "output": 2}));
+        // The colors of a tab, by the role that each column of a page states.
+        let styles = ask(&mut stream, "r8/role_styles", json!({}));
+        let role = page["page"][1]["role"].as_str().expect("a role");
+        assert_eq!(styles[role]["light"], "color:#006BB9", "{role}");
         let decimals = json!([null, 3]);
         let asked = json!({
             "output": 2, "rows": [50, 1000], "columns": [0, 2], "decimals": decimals,
