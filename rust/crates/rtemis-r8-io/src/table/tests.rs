@@ -662,6 +662,28 @@ fn a_descriptor_without_its_place_is_stated_with_what_stands_beside_the_cells() 
     );
 }
 
+/// A write over a table file that its owner alone reads gives its new descriptor, which
+/// holds the levels of its factors, no other reader.
+#[cfg(unix)]
+#[test]
+fn a_new_descriptor_admits_the_readers_of_its_table_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = Dir::new("readers");
+    let path = dir.file("x.csv", "");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let mode = |p: &str| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    write_table(
+        &every_kind(),
+        &path,
+        &WriteTableOptions::default()
+            .overwrite(true)
+            .descriptor(true),
+    )
+    .unwrap();
+    let path = path.to_str().unwrap();
+    assert_eq!((mode(path), mode(&path_beside(path))), (0o600, 0o600));
+}
+
 /// A file that exists stays unless the call replaces it, and a descriptor of an
 /// earlier write that stays beside the file is stated.
 #[test]

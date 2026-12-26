@@ -75,7 +75,7 @@ impl<'a> OwnedView<'a> {
     }
 
     /// The handle of the cells of `column`.
-    pub(super) fn of_column(column: &'a OwnedColumn) -> Self {
+    pub(crate) fn of_column(column: &'a OwnedColumn) -> Self {
         OwnedView(At::Column(column))
     }
 

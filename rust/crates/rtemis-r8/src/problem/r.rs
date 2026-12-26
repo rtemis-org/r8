@@ -686,7 +686,7 @@ fn short_decimal(a: f64) -> Option<String> {
 /// `(digits, exponent) -> decimal`: the number whose first digit stands at
 /// `10^k`, fixed for `k` from -6 to 14 and otherwise scientific with a signed
 /// exponent.
-fn decimal(digits: &str, k: i32) -> String {
+pub(crate) fn decimal(digits: &str, k: i32) -> String {
     let zeros = |n: i32| "0".repeat(usize::try_from(n).unwrap_or(0));
     let n = i32::try_from(digits.len()).unwrap_or(i32::MAX);
     if (-6..15).contains(&k) {
