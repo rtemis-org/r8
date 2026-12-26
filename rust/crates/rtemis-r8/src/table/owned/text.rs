@@ -2,6 +2,7 @@
 //! the bytes, or the validity bits stands in this file, so that the rest of the
 //! crate and every host read a column through its cells.
 
+use std::borrow::Cow;
 use std::fmt;
 use std::ops::Range;
 use std::ptr;
@@ -42,6 +43,9 @@ pub struct TextColumn {
 /// its pool: a code takes 4 bytes beside an offset's 8, and an operation reads a
 /// repeated text once.
 pub(super) const REPEATED: usize = 2;
+
+/// The offsets, the bytes, and the validity bitmap of [`TextColumn::arrow_parts()`].
+type ArrowParts<'a> = (Cow<'a, [u64]>, Cow<'a, [u8]>, Option<Vec<u8>>);
 
 /// The texts of a pool that a column needs: the new code of each old one, 0 for a
 /// text of no cell, their number, and the bytes of a pool of them alone.
@@ -579,6 +583,50 @@ impl TextColumn {
         }
     }
 
+    /// The first `n` bytes of the bits of the cells of a column of offsets, the first
+    /// cell at the lowest bit of the first byte. A bit past the last cell may be 0 or 1.
+    fn window_bits(&self, n: usize) -> impl ExactSizeIterator<Item = u8> {
+        // Each byte of the bits takes the end of one byte of the storage and,
+        // where the window starts within a byte, the start of the next.
+        let (at, shift) = (self.start / 8, self.start % 8);
+        let validity = &self.owner.validity;
+        let bits = move |i: usize| u16::from(validity.get(i).copied().unwrap_or(u8::MAX));
+        (0..n).map(move |i| ((bits(at + i) | (bits(at + i + 1) << 8)) >> shift) as u8)
+    }
+
+    /// The validity bitmap of the cells of a column of offsets, whose bits past the
+    /// last cell are 0; `None` where no cell is missing.
+    fn arrow_validity(&self, part: &'static str) -> Result<Option<Vec<u8>>, MemoryRefusal> {
+        let n_bits = self.compact_bits();
+        if n_bits == 0 {
+            return Ok(None);
+        }
+        let mut bits = try_collect(self.window_bits(n_bits), part)?;
+        if !self.len.is_multiple_of(8) {
+            bits[n_bits - 1] &= (1 << (self.len % 8)) - 1;
+        }
+        Ok(Some(bits))
+    }
+
+    /// The offsets, the bytes, and the validity bitmap of the cells, as
+    /// [`super::ArrowBuffers`] states them: the storage of a column of offsets,
+    /// borrowed, or the texts of a column of codes written out in the memory of `part`.
+    pub(super) fn arrow_parts(&self, part: &'static str) -> Result<ArrowParts<'_>, MemoryRefusal> {
+        if self.codes.is_none() {
+            let offsets = &self.owner.offsets[self.start..=self.start + self.len];
+            let bytes = self.owner.bytes.as_bytes();
+            return Ok((offsets.into(), bytes.into(), self.arrow_validity(part)?));
+        }
+        let made = self.expanded(part)?;
+        let validity = made.arrow_validity(part)?;
+        let owner = Arc::into_inner(made.owner).expect("a storage that no other column shares");
+        Ok((
+            owner.offsets.into(),
+            owner.bytes.into_bytes().into(),
+            validity,
+        ))
+    }
+
     /// The cells in a storage of their own, without spare capacity, or the
     /// refusal [`MemoryRefusal::Failed`] of `part`. Codes of their own share the
     /// pool, or hold a smaller one ([`TextColumn::with_codes()`]).
@@ -610,12 +658,7 @@ impl TextColumn {
         let texts = &x.bytes[first as usize..last as usize];
         made.bytes.try_reserve_exact(texts.len()).map_err(failed)?;
         made.bytes.push_str(texts);
-        // Each byte of the bits takes the end of one byte of the storage and,
-        // where the window starts within a byte, the start of the next.
-        let (at, shift) = (self.start / 8, self.start % 8);
-        let bits = |i: usize| u16::from(x.validity.get(i).copied().unwrap_or(u8::MAX));
-        let bits = |i: usize| ((bits(at + i) | (bits(at + i + 1) << 8)) >> shift) as u8;
-        made.validity.extend((0..n_bits).map(bits));
+        made.validity.extend(self.window_bits(n_bits));
         made.finish()
     }
 }

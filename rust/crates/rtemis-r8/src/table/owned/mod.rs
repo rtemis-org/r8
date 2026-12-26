@@ -18,12 +18,14 @@
 //!   by cell;
 //! - [`ArcSlice`]: a range of the cells of a vector that several columns share,
 //!   which no code writes;
+//! - [`ArrowBuffers`]: the cells of a column in the layout of Apache Arrow;
 //! - [`TextColumn`]: the texts of a column, which [`TextBuilder`] makes;
 //! - [`OwnedView`]: the table as every reader of the core reads a host's value
 //!   ([`crate::access::Access`]).
 
 mod access;
 mod arc_slice;
+mod arrow;
 mod assign;
 mod bind;
 mod builder;
@@ -70,6 +72,7 @@ mod worded;
 mod write;
 
 pub use arc_slice::ArcSlice;
+pub use arrow::{ArrowBuffers, ArrowValues};
 pub use assign::{Assignment, Values};
 pub use builder::ColumnBuilder;
 pub use call::{Notes, Settings};
