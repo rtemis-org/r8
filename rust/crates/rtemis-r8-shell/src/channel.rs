@@ -603,7 +603,7 @@ fn end_if_late() {
 /// the columns that order the rows, `{"name": "crp", "descending": true}` each. A table that
 /// `is_new` takes what it can of them, those of the table before it in the tab. The
 /// notification `r8/arranged` then gives the number of the rows, or `null` where the
-/// condition is refused and the pages keep the rows that they had; the `condition` and the
+/// condition is refused: r8 then filtered nothing, and the pages keep the rows that they had; the `condition` and the
 /// order `by` that gave them; the `total` of the table's rows; what r8 says; and the
 /// `statement` that gives the rows in a script. A question that a later one follows gets
 /// none. Without a condition and a column, the pages are those of the table as it is.
@@ -1303,7 +1303,16 @@ mod tests {
         assert_eq!((&of["request"], &of["rows"]), (&json!(2), &Json::Null));
         assert_eq!(of["statement"], Json::Null);
         assert_eq!(ask(&mut stream, "r8/page", page.clone()), shown);
-        let asked = json!({"output": 1, "request": 3, "condition": null, "by": []});
+        // A condition that works follows the refused one.
+        let asked = json!({"output": 1, "request": 3, "condition": "crp < 5", "by": []});
+        ask(&mut stream, "r8/arrange", asked);
+        assert_eq!(arranged(&mut told)["rows"], 1);
+        let next = ask(&mut stream, "r8/page", page.clone());
+        assert_eq!(
+            (&next["request"], &next["numbers"]),
+            (&json!(3), &json!([1]))
+        );
+        let asked = json!({"output": 1, "request": 4, "condition": null, "by": []});
         ask(&mut stream, "r8/arrange", asked);
         assert_eq!(arranged(&mut told)["rows"], 4);
         let shown = ask(&mut stream, "r8/page", page.clone());
@@ -1316,7 +1325,7 @@ mod tests {
         let own = json!({"output": 2, "rows": [0, 9], "columns": [0, 2]});
         assert_eq!(ask(&mut stream, "r8/page", own)["numbers"], Json::Null);
         ask(&mut stream, "r8/close", json!({"output": 1}));
-        let asked = json!({"output": 1, "request": 4, "by": []});
+        let asked = json!({"output": 1, "request": 5, "by": []});
         assert_eq!(ask(&mut stream, "r8/arrange", asked), Json::Null);
     }
 

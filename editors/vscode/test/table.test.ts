@@ -172,9 +172,31 @@ test("a bracket takes its closing half along, and a function from the list has t
   assert.equal(pairEdit(of, 4, "insertText", "a"), undefined);
   assert.deepEqual(keysAfter({ ...of, over: null }, "(", ")"), { opens: of.opens, over: ")", is_pair: true });
   assert.deepEqual(keysAfter(of, ",", ")"), { opens: of.opens, over: ")", is_pair: false });
-  assert.deepEqual(["]", "\"", "#", null].map((key) => keysAfter(of, key, "")), [undefined, undefined, undefined, undefined]);
+  assert.deepEqual(["]", "`", "#", null].map((key) => keysAfter(of, key, "")), [undefined, undefined, undefined, undefined]);
   assert.deepEqual([")", "", "a"].map((next) => keysAfter(of, ")", next)?.over), [")", null, undefined]);
   assert.equal(pairEdit({ ...of, is_pair: false }, 4, "deleteContentBackward", null), undefined);
   const mean = { text: "mean(", at: [2, 5] as [number, number], closing: ")", about: "" };
   assert.deepEqual(completionEdit(mean), { from: 2, to: 5, text: "mean()", cursor: 7 });
+});
+
+/** The text and the cursor after `typed`, key by key, where r8 answers `first` alone. */
+function typedFast(first: Condition, typed: string): string {
+  let [text, cursor]: [string, number] = ["", 0];
+  let keys: ReturnType<typeof keysAfter> = first;
+  for (const key of typed) {
+    const own = { from: cursor, to: cursor, text: key, cursor: cursor + 1 };
+    const edit = (keys && pairEdit(keys, cursor, "insertText", key)) ?? own;
+    text = text.slice(0, edit.from) + edit.text + text.slice(edit.to);
+    cursor = edit.cursor;
+    keys = keys && keysAfter(keys, key, text.charAt(cursor));
+  }
+  return `${text.slice(0, cursor)}|${text.slice(cursor)}`;
+}
+
+test("keys typed before r8 answers leave no closing half behind", () => {
+  const opens = { "(": ")", "[": "]", '"': '"', "`": "`" };
+  const first: Condition = { parts: [], completions: [], opens, over: null, is_pair: false };
+  for (const text of ['site == "north"', 'starts_with(site, "a (b #1)") && x > 1', "`Sepal.Length` > 7", 'site in ["a", "b"]']) {
+    assert.equal(typedFast(first, text), `${text}|`);
+  }
 });

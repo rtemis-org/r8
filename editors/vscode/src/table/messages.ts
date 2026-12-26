@@ -88,7 +88,8 @@ export type Arrangement = { condition: string | null; by: Order[] };
 /** The arrangement of the number `request`, and what it gave. */
 export type Arranged = Arrangement & {
   request: number;
-  /** The number of its rows, or `null` where r8 refused it, as `message` states. */
+  /** The number of its rows, or `null` where r8 refused it, as `message` states: r8 then
+   * filtered nothing, and the rows before it stay. */
   rows: number | null;
   /** The number of the table's rows. */
   total: number;
