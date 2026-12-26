@@ -1,0 +1,59 @@
+/* The style of the elements of view.ts. A page states its colors by `--r8-muted`, `--r8-line`,
+   `--r8-error`, `--r8-accent`, and `--r8-background`. */
+.r8-lines,
+.r8-header,
+.r8-table {
+  font: 13px/1.5 ui-monospace, monospace;
+}
+.r8-lines {
+  margin: 0.3rem 0;
+  white-space: pre-wrap;
+}
+.r8-scroll {
+  overflow: auto;
+  max-height: 24rem;
+}
+.r8-table {
+  border-collapse: collapse;
+}
+.r8-table :is(th, td) {
+  padding: 0.1rem 0.6rem;
+  text-align: left;
+  white-space: pre;
+}
+.r8-table thead {
+  position: sticky;
+  top: 0;
+  background: var(--r8-background, Canvas);
+  box-shadow: 0 1px var(--r8-line, light-dark(#ddd, #444));
+}
+.r8-table .r8-row,
+.r8-about {
+  font-weight: normal;
+}
+.r8-about {
+  display: block;
+}
+.r8-turns {
+  display: flex;
+  gap: 0.3rem;
+  margin-top: 0.3rem;
+}
+.r8-table .r8-number {
+  text-align: right;
+}
+.r8-missing,
+.r8-row,
+.r8-about,
+[class^="r8-role-type"],
+.r8-role-muted {
+  color: var(--r8-muted, light-dark(#666, #999));
+}
+.r8-error {
+  color: var(--r8-error, light-dark(#b00020, #ff8a80));
+}
+.r8-role-name,
+.r8-role-column_name,
+.r8-role-function {
+  color: var(--r8-accent, light-dark(#00627a, #6cc6dd));
+}

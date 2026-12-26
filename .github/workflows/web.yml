@@ -12,6 +12,10 @@ on:
     paths:
       - .github/workflows/web.yml
       - web/**
+      - editors/vscode/src/chart/**
+      - editors/vscode/notebook.ts
+      - editors/vscode/notices.ts
+      - editors/vscode/package-lock.json
       - rust/crates/**
       - rust/Cargo.toml
       - rust/Cargo.lock
@@ -47,6 +51,11 @@ jobs:
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm run --silent check
+      - name: Check that the kernel holds the script of a notebook's charts
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node notebook.ts --check
+        working-directory: editors/vscode
       - name: Install the toolchain of rust-toolchain.toml
         run: rustup toolchain install
         working-directory: rust
@@ -68,3 +77,12 @@ jobs:
       - name: Install the browsers of Playwright
         run: npx --no-install playwright-core install --with-deps chromium firefox webkit
       - run: just test chromium,firefox,webkit
+      # The page without its tests' script, and the licenses of what the module holds. A
+      # step after a failed one does not run, so a kept page has passed every test.
+      - name: Keep the page and the module
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: r8-web-${{ github.sha }}
+          path: target/web
+          if-no-files-found: error
+          retention-days: 14

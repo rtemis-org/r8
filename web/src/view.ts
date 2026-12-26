@@ -1,0 +1,163 @@
+/** Draws the documents of a session as elements of a page. */
+
+import type { OutputDocument, PageColumn, Span, TableDocument, TextDocument } from "./documents.ts";
+
+/** `count` rows or columns from the first one, which counts from 0. */
+export type Part = { first: number; count: number };
+
+export type ViewOptions = {
+  /**
+   * Gives another page of the table of an output, as `Session.page()` does. A table has the
+   * buttons that turn its pages where this is given.
+   */
+  turn?: (output: number, rows: Part, columns: Part) => Promise<TableDocument | TextDocument>;
+  /** The rows of a turned page, 50 by default. */
+  rows?: number;
+  /** The columns of a turned page, 20 by default. */
+  columns?: number;
+};
+
+/**
+ * The element of a document, or `null` for one that shows nothing: the end of a statement
+ * that gave a value, an answer to an editor, and a `kind` that this function does not know.
+ *
+ * A turned page replaces the content of the element. The caller lets the table go by
+ * `Session.release()` once the element leaves the page. Every text enters as a text node.
+ *
+ * The element has the class `r8-document`. Within it, `r8-scroll` holds the `r8-table`,
+ * whose cells and heads have `r8-number` in a column of numbers, `r8-missing` for a missing
+ * cell, and `r8-row` for the number of a row; `r8-about` is the type of a column under its
+ * name, and `r8-turns` holds the buttons, `r8-turn`. `r8-lines` holds lines of text, with
+ * `r8-error` for an error. A part of a line has the class of its role, such as
+ * `r8-role-column_name`.
+ */
+export function drawDocument(given: OutputDocument, options: ViewOptions = {}): HTMLElement | null {
+  const content = contentOf(given, options);
+  return content && element("div", "r8-document", ...content);
+}
+
+type Child = Node | string;
+
+function contentOf(given: OutputDocument, options: ViewOptions): Child[] | null {
+  switch (given.kind) {
+    case "table":
+      return table(given, options);
+    case "value":
+    case "binding":
+    case "message":
+    case "error":
+    case "help":
+      return [lines(given.lines, given.kind === "error" || given.severity === "error")];
+    case "ended":
+      return given.lines ? [lines(given.lines, true)] : null;
+    case "values":
+      return [plain(given.message, given.values.map((v) => `${v.name}: ${v.line}`))];
+    case "log":
+      return [plain(given.message, given.entries.map((e) => e.text))];
+    default:
+      return null;
+  }
+}
+
+function element(name: string, className: string, ...children: Child[]): HTMLElement {
+  const made = document.createElement(name);
+  if (className) made.className = className;
+  made.append(...children);
+  return made;
+}
+
+const spans = (line: Span[]) =>
+  line.map(([text, role]) => element("span", `r8-role-${role}`, text));
+
+function lines(of: Span[][], isError: boolean): HTMLElement {
+  const children = of.flatMap((line, i) => (i === 0 ? spans(line) : ["\n", ...spans(line)]));
+  return element("pre", isError ? "r8-lines r8-error" : "r8-lines", ...children);
+}
+
+/** The message of an answer without an entry, or its entries. */
+const plain = (message: string | null, entries: string[]) =>
+  element("pre", "r8-lines", message ?? entries.join("\n"));
+
+/** The header of a table, its page, its rules, and the buttons that turn it. */
+function table(t: TableDocument, options: ViewOptions): Child[] {
+  const { rows = 50 } = options;
+  const heads = t.page.map((c) => head(c, t.missing_word));
+  // A page of sensitive columns alone holds no cells, and its rows have their numbers.
+  const cells = t.page.find((c) => c.cells)?.cells;
+  const count = cells?.length ?? Math.max(0, Math.min(rows, t.rows - t.first_row));
+  const body = Array.from({ length: count }, (_, i) => {
+    const number = element("th", "r8-row", `${t.first_number + t.first_row + i}`);
+    number.setAttribute("scope", "row");
+    return element("tr", "", number, ...t.page.map((c) => cell(c, i)));
+  });
+  const drawn = element(
+    "table",
+    "r8-table",
+    element("thead", "", element("tr", "", element("td", "r8-row"), ...heads)),
+    element("tbody", "", ...body),
+  );
+  return [
+    element("div", "r8-header", ...spans(t.header)),
+    element("div", "r8-scroll", drawn),
+    ...(t.rules.length > 0 ? [lines(t.rules, false)] : []),
+    ...(options.turn ? [turns(t, count, options.turn, options)] : []),
+  ];
+}
+
+function head(c: PageColumn, missingWord: string): HTMLElement {
+  const about = [c.type, c.qualifier, c.missing ? `${c.missing} ${missingWord}` : null];
+  const made = element("th", c.is_number ? "r8-number" : "", c.name);
+  made.setAttribute("scope", "col");
+  made.append(element("small", "r8-about", about.filter(Boolean).join(", ")));
+  if (c.description) made.title = c.description;
+  return made;
+}
+
+function cell(c: PageColumn, i: number): HTMLElement {
+  const text = c.cells?.[i];
+  const names = [c.is_number ? "r8-number" : "", text === null ? "r8-missing" : ""];
+  const made = element("td", names.join(" ").trim(), text === null ? c.missing_text : (text ?? ""));
+  const exact = c.exact?.[i];
+  if (exact) made.title = exact;
+  return made;
+}
+
+/** The buttons that turn the table `t`, whose page shows `shown` rows. */
+function turns(
+  t: TableDocument,
+  shown: number,
+  turn: NonNullable<ViewOptions["turn"]>,
+  options: ViewOptions,
+): HTMLElement {
+  const { rows = 50, columns = 20 } = options;
+  const { first_row: row, first_column: column } = t;
+  const made = element("div", "r8-turns");
+  const button = (label: string, isOff: boolean, firstRow: number, firstColumn: number) => {
+    const one = element("button", "r8-turn", label) as HTMLButtonElement;
+    one.type = "button";
+    one.disabled = isOff;
+    one.onclick = async () => {
+      const on = [...made.querySelectorAll("button")].filter((b) => !b.disabled);
+      for (const b of on) b.disabled = true;
+      try {
+        const next = await turn(
+          t.output,
+          { first: Math.max(0, firstRow), count: rows },
+          { first: Math.max(0, firstColumn), count: columns },
+        );
+        made.parentElement?.replaceChildren(...(contentOf(next, options) ?? []));
+      } finally {
+        for (const b of on) b.disabled = false;
+      }
+    };
+    return one;
+  };
+  const [nextRow, nextColumn] = [row + shown, column + t.page.length];
+  made.append(
+    button("Rows before", row === 0, row - rows, column),
+    button("Rows after", nextRow >= t.rows, nextRow, column),
+    button("Columns before", column === 0, row, column - columns),
+    button("Columns after", nextColumn >= t.columns, row, nextColumn),
+  );
+  return made;
+}

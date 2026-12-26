@@ -8,7 +8,8 @@ use super::table::inner;
 use super::{OwnedColumn, Table};
 use crate::access::{
     self, Access, Codes, ColumnsByName, Dense, Dimnames, Factor, Form, HostZone, Indices,
-    MISSING_CODE, Names, Read, SemiNode, Sparse, Storage, Unnamed, integer_of_double, is_na_real,
+    MISSING_CODE, Names, Read, SemiNode, Sparse, Storage, Unnamed, count_where, integer_of_double,
+    is_na_real,
 };
 use crate::ir::{Column, EnumDef, FieldDef, FieldType, Literal};
 use crate::metadata::{ColumnKind, TableMetadata};
@@ -875,6 +876,23 @@ impl<'a> Access<'a> for OwnedView<'a> {
             OwnedColumn::CivilDatetime(x) => i64s(x),
             OwnedColumn::Factor(x) => i32s(x.codes()),
         })
+    }
+
+    fn count_absent(self, n: usize) -> usize {
+        let Some(c) = self.column_at().filter(|c| c.len() == n) else {
+            return (0..n).filter(|&i| self.item(i).is_absent()).count();
+        };
+        let i32s = |x: &[i32]| count_where(x, |c| c == i32::MIN);
+        let i64s = |x: &[i64]| count_where(x, |c| c == i64::MIN);
+        match c {
+            OwnedColumn::Logical(x) => i32s(x.cells()),
+            OwnedColumn::Integer(x) | OwnedColumn::Date(x) => i32s(x),
+            OwnedColumn::Double(x) => count_where(x, is_na_real),
+            OwnedColumn::Character(x) => x.count_missing(),
+            OwnedColumn::DateTime(x) => i64s(x.cells()),
+            OwnedColumn::CivilDatetime(x) => i64s(x),
+            OwnedColumn::Factor(x) => i32s(x.codes()),
+        }
     }
 
     fn row(self, i: usize) -> Self {

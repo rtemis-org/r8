@@ -25,6 +25,7 @@
     "extension.cjs",
     "icons",
     "chart.js",
+    "notebook.js",
     "table.js",
     "NOTICES.txt",
     "language-configuration.json",
@@ -41,6 +42,14 @@
     }
   },
   "contributes": {
+    "notebookRenderer": [
+      {
+        "id": "r8-chart",
+        "displayName": "Chart of r8",
+        "mimeTypes": ["application/vnd.r8.chart+json"],
+        "entrypoint": "./notebook.js"
+      }
+    ],
     "languages": [
       {
         "id": "r8",
@@ -319,7 +328,7 @@
     }
   },
   "scripts": {
-    "check": "tsc --noEmit && tsc --noEmit -p src/chart/page && tsc --noEmit -p src/table/page",
+    "check": "tsc --noEmit && tsc --noEmit -p src/chart/page && tsc --noEmit -p src/chart/notebook && tsc --noEmit -p src/table/page",
     "bundle": "esbuild src/extension.ts --bundle --platform=node --target=node20 --format=cjs --external:vscode",
     "bundle-page": "esbuild --bundle --platform=browser --target=chrome140 --format=iife --legal-comments=none"
   },

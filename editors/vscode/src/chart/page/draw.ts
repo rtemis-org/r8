@@ -32,13 +32,12 @@ export type Size = { width: number; height: number };
 /** Types whose layout, or whose library, a page needs code of its own for. */
 const UNDRAWN = ["a3", "confusion", "scatter3d"];
 
-/** The document in `text`, or an error that says what the reader can do. */
-export function requestOf(text: string): Request {
+/** The document in `text`, or an error whose text `unknown` gives for a type that the page
+ * cannot draw, with what the reader can do there. */
+export function requestOf(text: string, unknown: (type: string) => string): Request {
   const request = JSON.parse(text) as Request;
   if (!Object.hasOwn(builders, request.type) || UNDRAWN.includes(request.type)) {
-    throw new Error(
-      `This version of r8's extension for the editor cannot draw a chart of the type "${request.type}". Update the extension.`,
-    );
+    throw new Error(unknown(request.type));
   }
   return request;
 }

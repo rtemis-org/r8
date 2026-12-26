@@ -1234,21 +1234,15 @@ pub(crate) fn grid_column<'a, A: Access<'a>>(
     words: Words,
 ) -> GridColumn {
     let numeric = matches!(ty, FieldType::Double(_) | FieldType::Integer(_));
-    let mut missing = 0u64;
     let factor = match ty.factor_parts() {
         Some((levels, ordered)) => cells.factor(levels, ordered).ok(),
         None => None,
     };
-    if counted {
-        match &factor {
-            Some(f) => f.codes.each_in(0, n, |_, c| {
-                missing += u64::from(c == crate::access::MISSING_CODE);
-            }),
-            None => {
-                missing = (0..n).filter(|&i| cells.item(i).is_absent()).count() as u64;
-            }
-        }
-    }
+    let missing = match &factor {
+        _ if !counted => 0,
+        Some(f) => f.codes.count_missing() as u64,
+        None => cells.count_absent(n) as u64,
+    };
     // The zone that the cells of a date-time are written in.
     let zone = zone_name(ty, cells);
     let mut decimals = None;

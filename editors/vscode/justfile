@@ -21,6 +21,12 @@ check:
     npm run --silent check
     node --test test/*.test.ts
 
+# Needs the packages that `just check` installs. With `--check`, the recipe writes nothing, and
+# fails where the kernel holds another script than the sources give.
+# Build the script of a notebook's charts for the kernel
+notebook *args:
+    node notebook.ts {{args}}
+
 # `vsce` is fetched for the packaging alone, at one version.
 # Build target/vscode/r8.vsix
 build: check
@@ -28,6 +34,7 @@ build: check
     mkdir -p "{{out}}/extension"
     npm run --silent bundle -- --minify --outfile="{{out}}/extension/extension.cjs" --log-level=warning
     npm run --silent bundle-page -- src/chart/page/page.ts --minify --outfile="{{out}}/extension/chart.js" --log-level=warning
+    npm run --silent bundle-page -- src/chart/notebook/renderer.ts --format=esm --minify --outfile="{{out}}/extension/notebook.js" --log-level=warning
     npm run --silent bundle-page -- src/table/page/page.ts --minify --outfile="{{out}}/extension/table.js" --log-level=warning
     node notices.ts > "{{out}}/extension/NOTICES.txt"
     cp README.md package.json language-configuration.json "{{out}}/extension/"
