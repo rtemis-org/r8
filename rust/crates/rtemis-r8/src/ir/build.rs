@@ -35,6 +35,7 @@ mod position;
 mod produced;
 mod refusal;
 mod steps;
+mod struct_def;
 mod trait_def;
 mod type_parts;
 mod workflow;
@@ -70,6 +71,7 @@ pub use produced::step_facts;
 pub(crate) use produced::{Facts, Produced, ResultRule};
 pub(crate) use refusal::ArgumentRefusal;
 pub(crate) use steps::check_steps;
+pub use struct_def::{FieldDefault, FieldSpec, StructSpec, struct_def};
 pub(crate) use trait_def::held_by_generic;
 pub use trait_def::{ExistingFunction, TraitMethodSpec, TraitSpec, check_trait, trait_def};
 pub use type_parts::{

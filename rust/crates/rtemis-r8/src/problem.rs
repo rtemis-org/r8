@@ -29,7 +29,7 @@ pub fn function_as(qualified: &str, host: &str) -> String {
         .map_or(qualified, |(_, name)| name)
         .to_string()
 }
-pub use python::PythonSyntax;
+pub use python::{Annotation, PythonSyntax, annotation};
 pub use r::RSyntax;
 pub use r8::R8Syntax;
 

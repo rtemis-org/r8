@@ -14,6 +14,24 @@ use crate::diagnostic::facts::entry_of;
 use crate::diagnostic::{Diagnostic, Suggestion, one_line};
 use crate::problem::{Syntax, and_list, listed_names};
 
+/// What a rule that reads `name`, which is no field, writes in its place in the syntax
+/// `s`: a variable of R through `val()`, a word of Python as r8 writes it, and a
+/// variable of Python by its value.
+fn variable_hint(name: &str, s: &dyn Syntax) -> String {
+    match (s.host(), name) {
+        ("Python", "True") => "; r8 writes `true`".to_string(),
+        ("Python", "False") => "; r8 writes `false`".to_string(),
+        ("Python", "None") => "; `is_missing(x)` tests whether `x` is missing".to_string(),
+        ("Python", _) => {
+            format!("; if `{name}` is a variable of Python, write its value in the rule")
+        }
+        _ => format!(
+            "; if `{name}` is an R variable, write `{}`",
+            s.call(&call("R8::val", &[("", variable(name))]))
+        ),
+    }
+}
+
 messages! {
     /// The method given for a generic is not a function.
     MethodNotFunction = "method_not_function" {
@@ -1511,10 +1529,7 @@ messages! {
                     );
                 }
                 if !name.is_empty() {
-                    text.push_str(&format!(
-                        "; if `{name}` is an R variable, write `{}`",
-                        s.call(&call("R8::val", &[("", variable(name))]))
-                    ));
+                    text.push_str(&variable_hint(name, s));
                 }
                 let mut line = one_line(format!("- {}", crate::ir::problem_line_in(&text, code, path, s)));
                 if !w.is_empty() {

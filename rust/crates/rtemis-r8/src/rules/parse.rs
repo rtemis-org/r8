@@ -3,7 +3,7 @@
 //! (`rules::parsed`), and words a refusal (`rules::parse_fault`).
 
 use crate::ir::Logic;
-use crate::rules::fault::ExprPlace;
+use crate::rules::fault::{ExprPlace, Part, Phrase, phrase};
 use crate::rules::parse_fault::ParseFault;
 use crate::rules::parsed::from_parsed;
 use crate::rules::session::SessionValues;
@@ -18,8 +18,52 @@ pub fn parse(
     place: ExprPlace,
     values: &dyn SessionValues,
 ) -> Result<Logic, Box<ParseFault>> {
-    let expr = rtemis_r8_parser::parse(text).map_err(|e| ParseFault::of(&e, place))?;
+    let expr = rtemis_r8_parser::parse(text).map_err(|e| {
+        let mut refused = ParseFault::of(&e, place);
+        use rtemis_r8_parser::ParseErrorKind as K;
+        // Another refusal states its own correction.
+        if matches!(e.kind(), K::Unexpected { .. } | K::CharacterUnexpected) {
+            let hint = other_spelling(text, e.span().start as usize);
+            *refused.fault = refused.fault.hint_of(hint);
+        }
+        refused
+    })?;
     from_parsed(&expr, place, values)
+}
+
+/// `(text, at) -> hint`: how r8 writes what stands in `text` at the byte `at`, where
+/// the parser stopped, for an operator, a conditional, or a string of Python or SQL;
+/// `None` for another text. `not a` stops after the word, at `a`.
+fn other_spelling(text: &str, at: usize) -> Option<Phrase> {
+    let (before, rest) = text.split_at_checked(at)?;
+    let word = |t: &str| t.split(|c: char| !(c.is_alphanumeric() || c == '_')).next() == Some("");
+    let starts = |w: &str| rest.strip_prefix(w).is_some_and(word);
+    let previous = before
+        .trim_end()
+        .rsplit(|c: char| !(c.is_alphanumeric() || c == '_'));
+    let previous = previous.into_iter().next().unwrap_or_default();
+    let write = |code: &'static str| Some(phrase!["write ", Part::Token(code)]);
+    if rest.starts_with('\'') {
+        Some("write a string in double quotes".into())
+    } else if rest.starts_with('*') && before.ends_with('*') {
+        write("a ^ b")
+    } else if rest.starts_with(',') && before.contains(" in (") {
+        write("a in [b, c]")
+    } else if starts("and") || starts("AND") {
+        write("a && b")
+    } else if starts("or") || starts("OR") {
+        write("a || b")
+    } else if starts("is") || starts("IS") {
+        write("is_missing(a)")
+    } else if starts("if") {
+        write("if b { a } else { c }")
+    } else if starts("not") || starts("NOT") {
+        write("!(a in b)")
+    } else if previous == "not" || previous == "NOT" {
+        write("!a")
+    } else {
+        None
+    }
 }
 
 #[cfg(test)]
@@ -36,6 +80,32 @@ mod tests {
     /// and of the corpus's `parse` cases.
     fn parse(text: &str) -> Result<Logic, Box<ParseFault>> {
         super::parse(text, ExprPlace::Rule, &NoSession)
+    }
+
+    /// An operator or a string as Python or SQL writes it names r8's spelling, and a
+    /// field whose name begins as a word of Python does not.
+    #[test]
+    fn a_spelling_of_another_language_names_that_of_r8() {
+        for (text, hint) in [
+            ("a and b", Some("`a && b`")),
+            ("a > 1 or b", Some("`a || b`")),
+            ("not a", Some("`!a`")),
+            ("a not in b", Some("`!(a in b)`")),
+            ("a is None", Some("`is_missing(a)`")),
+            ("a if b else c", Some("`if b { a } else { c }`")),
+            ("a ** 2 > 1", Some("`a ^ b`")),
+            ("a == 'x'", Some("double quotes")),
+            (r#"a in ("x", "y")"#, Some("`a in [b, c]`")),
+            ("a android", None),
+            ("knot a", None),
+            ("a <", None),
+        ] {
+            let said = parse(text).unwrap_err().to_string();
+            match hint {
+                Some(h) => assert!(said.contains(h), "{text}: {said}"),
+                None => assert!(!said.contains("write"), "{text}: {said}"),
+            }
+        }
     }
 
     /// The session of a `parse` case: `input.values`.

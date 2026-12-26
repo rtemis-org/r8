@@ -6,7 +6,7 @@ use super::kind::{ValueKind, dims_noun};
 use super::{Lit, Neutral, Notation, Segment, Syntax, action, found_phrase};
 use crate::diagnostic::call::{CallExpr, Writer, listed};
 use crate::duration::DurationUnit;
-use crate::ir::{Logic, Operator};
+use crate::ir::{FieldType, Logic, Operator};
 use crate::rules::Shown;
 use crate::rules::spelling::Form;
 use std::borrow::Cow;
@@ -183,6 +183,95 @@ impl Syntax for PythonSyntax {
             | A::ColumnNamesAt { .. } => None,
         }
     }
+}
+
+/// The annotation of a field in Python.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Annotation {
+    /// A class by its name: `int`, `datetime.date`, `None`, or, for a declared type,
+    /// its qualified name.
+    Class(String),
+    /// `r8.Vec[T]` of one annotation, or of another number, which no type reads as.
+    Vec(Vec<Annotation>),
+    /// `A | B`, without an order.
+    Union(Vec<Annotation>),
+    /// A name that is not defined.
+    Undefined(String),
+}
+
+impl Annotation {
+    /// The first name within the annotation that is not defined.
+    pub fn undefined(&self) -> Option<&str> {
+        match self {
+            Annotation::Class(_) => None,
+            Annotation::Undefined(name) => Some(name),
+            Annotation::Vec(parts) | Annotation::Union(parts) => {
+                parts.iter().find_map(Annotation::undefined)
+            }
+        }
+    }
+
+    /// Whether the two annotations state one type: equal ones, whatever the order of
+    /// the parts of a union.
+    pub fn states(&self, other: &Annotation) -> bool {
+        let each = |a: &[Annotation], b: &[Annotation]| {
+            a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.states(y))
+        };
+        match (self, other) {
+            (Annotation::Vec(a), Annotation::Vec(b)) => each(a, b),
+            (Annotation::Union(a), Annotation::Union(b)) => {
+                a.len() == b.len() && a.iter().all(|x| b.iter().any(|y| x.states(y)))
+            }
+            _ => self == other,
+        }
+    }
+}
+
+/// The annotation as Python writes it, `None` last in a union.
+impl std::fmt::Display for Annotation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let texts = |parts: &[Annotation]| parts.iter().map(ToString::to_string).collect();
+        match self {
+            Annotation::Class(name) | Annotation::Undefined(name) => f.write_str(name),
+            Annotation::Vec(parts) => {
+                let parts: Vec<String> = texts(parts);
+                write!(f, "r8.Vec[{}]", parts.join(", "))
+            }
+            Annotation::Union(parts) => {
+                let mut parts: Vec<String> = texts(parts);
+                parts.sort_by_key(|t| t == "None");
+                f.write_str(&parts.join(" | "))
+            }
+        }
+    }
+}
+
+/// `type -> annotation`: the Python type as which a value of the field type `ty`
+/// reads, as the annotation of its field states it: `int`, `r8.Vec[float]`, or
+/// `demo::Kernel | None`. `None` for a type whose values have no Python type yet: a
+/// factor, a map, a matrix, an array, a table, and a semi-structured value.
+pub fn annotation(ty: &FieldType) -> Option<Annotation> {
+    let name = match ty {
+        FieldType::Logical => "bool",
+        FieldType::Integer(_) | FieldType::Position => "int",
+        FieldType::Double(_) => "float",
+        FieldType::Character(_) => "str",
+        FieldType::Raw => "bytes",
+        FieldType::Date => "datetime.date",
+        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } | FieldType::CivilDatetime => {
+            "datetime.datetime"
+        }
+        FieldType::Vec { element, .. } => {
+            return Some(Annotation::Vec(vec![annotation(element)?]));
+        }
+        FieldType::Option { inner } => {
+            let none = Annotation::Class("None".to_string());
+            return Some(Annotation::Union(vec![annotation(inner)?, none]));
+        }
+        FieldType::Named { name } => return Some(Annotation::Class(name.to_string())),
+        _ => return None,
+    };
+    Some(Annotation::Class(name.to_string()))
 }
 
 /// `e` with each function that holds an expression in R's code in Python's form:

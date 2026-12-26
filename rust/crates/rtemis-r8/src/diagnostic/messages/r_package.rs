@@ -653,13 +653,17 @@ messages! {
         package: Option<String>,
     }
     |m, s| format!(
-        "The R8 namespace `{}` belongs to the package '{}'{}. Declare into another namespace (`Config/R8/namespace` or the option `r8.namespace`).",
+        "The R8 namespace `{}` belongs to the package '{}'{}. Declare into another namespace ({}).",
         m.namespace,
         m.owner,
         m.package
             .as_ref()
             .map(|p| format!("; package '{p}' declares into it"))
-            .unwrap_or_default()
+            .unwrap_or_default(),
+        match s.host() {
+            "Python" => "`namespace=` in the class statement",
+            _ => "`Config/R8/namespace` or the option `r8.namespace`",
+        }
     );
 
     /// The codec of a Rust-stored type is not registered.

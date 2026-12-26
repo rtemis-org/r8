@@ -10,7 +10,7 @@
 //! another type is a [`FactError`], which names the message and the fact.
 //!
 //! The modules hold the messages by their subject: [`api`] the errors of
-//! `rtemis-r8-api`, [`declaration`] the
+//! `rtemis-r8-api`, [`class_statement`] the class statement of Python, [`declaration`] the
 //! declarations of types, traits, generics, and impls, [`params`] the
 //! parameters of `params()` and `arg()`, [`rules`] the expressions of rules
 //! and of `calc()`, [`r_package`] the packaging of R, [`services`] the
@@ -28,6 +28,7 @@ use crate::problem::Syntax;
 
 pub mod api;
 pub mod build;
+pub mod class_statement;
 pub mod declaration;
 pub mod dispatch;
 pub mod document;
@@ -947,9 +948,10 @@ pub(crate) use {fact_name, messages};
 type FromFacts = fn(&str, &dyn FactSource, &dyn Syntax) -> Option<Result<Diagnostic, FactError>>;
 
 /// Each module of messages: its keys and its arm of [`from_facts()`].
-const MODULES: [(&[&str], FromFacts); 11] = [
+const MODULES: [(&[&str], FromFacts); 12] = [
     (api::KEYS, api::from_facts),
     (build::KEYS, build::from_facts),
+    (class_statement::KEYS, class_statement::from_facts),
     (declaration::KEYS, declaration::from_facts),
     (dispatch::KEYS, dispatch::from_facts),
     (document::KEYS, document::from_facts),
@@ -1137,7 +1139,7 @@ mod tests {
                 "`{key}` is not a record of the catalog"
             );
         }
-        assert_eq!(seen.len(), 296);
+        assert_eq!(seen.len(), 302);
     }
 
     /// A document's unregistered types are worded by namespace, each in one
