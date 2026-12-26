@@ -15,7 +15,7 @@ use reedline::{
     default_emacs_keybindings,
 };
 use rtemis_r8::text::escape_controls;
-use rtemis_r8_shell::{Highlight, Session, editing};
+use rtemis_r8_shell::{HelpPart, HelpText, Highlight, Session, editing};
 use signal_hook::consts::SIGINT;
 
 use crate::channel::{Channel, Told};
@@ -327,11 +327,55 @@ pub fn enter(
     true
 }
 
+/// The color of a part of r8's text, one of the terminal's own sixteen, which its theme
+/// makes legible.
+fn color_of(part: Highlight) -> Color {
+    match part {
+        Highlight::String => Color::Green,
+        Highlight::Number | Highlight::Constant => Color::Cyan,
+        Highlight::Word => Color::Purple,
+        Highlight::Function => Color::Blue,
+        Highlight::SessionValue => Color::Yellow,
+        Highlight::Unknown | Highlight::Error => Color::Red,
+        _ => Color::Default,
+    }
+}
+
+/// `help` in its colors and weights at a terminal, the weights alone where `NO_COLOR`
+/// asks for no color, and plain at `TERM=dumb` and where the output is no terminal.
+fn painted(help: &HelpText) -> String {
+    if !io::stdout().is_terminal() || std::env::var_os("TERM").is_some_and(|t| t == "dumb") {
+        return help.to_string();
+    }
+    let has_colors = crate::colors().is_some();
+    let paint = |(part, text): &(HelpPart, String)| {
+        let color = match part {
+            HelpPart::Function => color_of(Highlight::Function),
+            // An argument has the color of a name that holds a value.
+            HelpPart::Argument => color_of(Highlight::SessionValue),
+            HelpPart::Code(part) => color_of(*part),
+            _ => Color::Default,
+        };
+        let mut style = match part {
+            HelpPart::Strong | HelpPart::Argument => color.bold(),
+            // A terminal can draw a bold blue as its bright blue, a gray in some themes.
+            HelpPart::Function if !has_colors => color.bold(),
+            HelpPart::Muted => color.dimmed(),
+            _ => color.normal(),
+        };
+        style.foreground = Some(color).filter(|c| has_colors && *c != Color::Default);
+        style.paint(text).to_string()
+    };
+    let lines = help.lines.iter();
+    let lines = lines.map(|line| line.iter().map(paint).collect::<String>());
+    lines.collect::<Vec<_>>().join("\n")
+}
+
 /// Runs `text` as [`enter()`] does, and prints what it gives.
 fn answer(session: &mut Session, system: &mut System, channel: &mut Channel, text: &str) {
     match text.trim() {
         command if let Some(topic) = help_topic(command) => match session.help(topic) {
-            Ok(text) => print_line(crate::emphasized(&text)),
+            Ok(text) => print_line(painted(&text)),
             Err(text) => print_message(as_asked(command, text)),
         },
         command if let Some(topic) = help_of_r(command) => {
@@ -766,17 +810,10 @@ impl Highlighter for Colors {
         let marked = marked.map_or(Vec::new(), |(open, close)| vec![open, close]);
         let mut start = 0;
         for (part, text) in parts {
-            // The terminal's own sixteen colors, which its theme makes legible.
             let style = match part {
-                Highlight::String => Color::Green.normal(),
-                Highlight::Number | Highlight::Constant => Color::Cyan.normal(),
-                Highlight::Word => Color::Purple.normal(),
-                Highlight::Function => Color::Blue.normal(),
-                Highlight::SessionValue => Color::Yellow.normal(),
                 Highlight::Comment => Color::Default.dimmed(),
-                Highlight::Unknown => Color::Red.normal(),
-                Highlight::Error => Color::Red.underline(),
-                _ => Color::Default.normal(),
+                Highlight::Error => color_of(part).underline(),
+                _ => color_of(part).normal(),
             };
             // The bracket at the cursor and its other half, in the terminal's own color.
             let mut rest = text;

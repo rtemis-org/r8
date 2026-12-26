@@ -4,11 +4,11 @@
 use rtemis_r8::ir::{FieldType, Literal, Logic, ParamDef};
 use rtemis_r8::name::{QualifiedName, nearest, sharing_word};
 use rtemis_r8::problem::series;
-use rtemis_r8::text::{Role, Span, Text};
 
 use crate::call::{FUNCTIONS, Takes, is_required};
 use crate::files;
 use crate::habits::{Habit, habit};
+use crate::highlight::{Highlight, highlight_tokens};
 use crate::session::{SYNTAX, Session};
 
 /// The characters in a line of the help.
@@ -23,15 +23,23 @@ struct About {
     name: &'static str,
     does: &'static str,
     examples: [&'static str; 2],
+    /// What the function gives, in sentences.
+    returns: &'static str,
     /// Another form of the call: a sentence on it, and its calls.
     more: Option<(&'static str, &'static [&'static str])>,
 }
 
-const fn about(name: &'static str, does: &'static str, examples: [&'static str; 2]) -> About {
+const fn about(
+    name: &'static str,
+    does: &'static str,
+    examples: [&'static str; 2],
+    returns: &'static str,
+) -> About {
     About {
         name,
         does,
         examples,
+        returns,
         more: None,
     }
 }
@@ -54,6 +62,7 @@ const HELP: [About; 14] = [
             "labs = read_table(\"labs.csv\")",
             "read_table(\"labs.csv\", na_strings = [\"\", \"NA\", \"unknown\"])",
         ],
+        "A table with the rows and the columns of the file. Each column has the type that all its cells fit, unless `infer_types` says otherwise.",
     ),
     about(
         "write_table",
@@ -62,6 +71,7 @@ const HELP: [About; 14] = [
             "write_table(labs, \"copy.csv\")",
             "labs |> write_table(\"copy.csv\", overwrite = true)",
         ],
+        "The path of the file, as a string.",
     ),
     about(
         "write",
@@ -70,6 +80,7 @@ const HELP: [About; 14] = [
             "write(labs, \"labs.r8d\")",
             "labs |> write(\"labs.r8d\", overwrite = true)",
         ],
+        "The path of the file, as a string.",
     ),
     about(
         "read",
@@ -78,11 +89,13 @@ const HELP: [About; 14] = [
             "labs = read(\"labs.r8d\")",
             "read(\"labs.r8d\", columns = [\"id\", \"crp\"])",
         ],
+        "The table that `write()` wrote, with its types, units, and descriptions.",
     ),
     about(
         "filter",
         "keeps the rows where a condition is true",
         ["filter(labs, crp > 10)", "labs |> filter(crp > 10)"],
+        "A table with the same columns and the rows where the condition is true, in their order. A row where the condition is missing is left out, with a message.",
     ),
     about(
         "select",
@@ -91,6 +104,7 @@ const HELP: [About; 14] = [
             "select(labs, [\"id\", \"crp\"])",
             "labs |> select([\"id\", \"crp\"])",
         ],
+        "A table with the same rows and the named columns, in the order of the list.",
     )
     .more(
         "`each()` selects columns by their type or their name:",
@@ -103,6 +117,7 @@ const HELP: [About; 14] = [
             "drop(labs, [\"age\", \"visit\"])",
             "labs |> drop([\"age\", \"visit\"])",
         ],
+        "A table with the same rows and the other columns.",
     )
     .more(
         "`each()` selects columns by their type or their name:",
@@ -115,6 +130,7 @@ const HELP: [About; 14] = [
             "rename(labs, [\"id\", \"crp\"], [\"patient\", \"crp_mg_l\"])",
             "labs |> rename([\"id\", \"crp\"], [\"patient\", \"crp_mg_l\"])",
         ],
+        "A table with the same rows and columns, under the new names.",
     ),
     about(
         "set",
@@ -123,6 +139,7 @@ const HELP: [About; 14] = [
             "set(labs, {log_crp: log(crp), is_high: crp > 10})",
             "labs |> set({log_crp: log(crp), is_high: crp > 10})",
         ],
+        "A table with the same rows. A new column stands after the others, and one that is replaced keeps its place.",
     )
     .more(
         "A calculation without a name gives `crp_log`, and `missing` removes a unit:",
@@ -138,6 +155,7 @@ const HELP: [About; 14] = [
             "sort(labs, [\"site\", \"crp\"], descending = \"crp\")",
             "labs |> sort([\"site\", \"crp\"], descending = \"crp\")",
         ],
+        "A table with the same columns and rows, in the new order. Rows with equal values keep their order, and those with a missing value come last.",
     ),
     about(
         "summarize",
@@ -146,6 +164,7 @@ const HELP: [About; 14] = [
             "summarize(labs, {n: n(), mean_age: mean(age)}, by = \"site\")",
             "labs |> summarize({n: n(), mean_age: mean(age)}, by = \"site\")",
         ],
+        "A table with one row for each group: the columns of `by`, then the calculations. The rows are sorted by the groups, a missing one last. Without `by` it has one row.",
     )
     .more(
         "Without names, `mean(age)` gives the column `age_mean`, and `n()` gives `n`:",
@@ -161,16 +180,19 @@ const HELP: [About; 14] = [
             "join(labs, sites, by = \"site\")",
             "labs |> join(sites, by = \"site\")",
         ],
+        "A table with the columns of `x`, then those of `y`. The keys, the columns of `by`, stand once. With `how = \"left\"` it has every row of `x` in its order, and `missing` where `y` has no match.",
     ),
     about(
         "inspect",
         "shows the type and the first values of each part of a value",
         ["inspect(labs, head = 3)", "labs |> inspect(head = 3)"],
+        "What it prints: one line for each part of the value.",
     ),
     about(
         "type_of",
         "gives the type of a value in one line",
         ["type_of(labs)", "labs |> type_of()"],
+        "The type of the value, such as `table` or `double`.",
     ),
 ];
 
@@ -199,10 +221,9 @@ pub(crate) fn example(function: &str) -> Option<String> {
 
 impl Session {
     /// The help of the function `topic`, or that of the prompt where `topic` is
-    /// empty, its headings and the names that it explains in the role
-    /// [`Role::Strong`]; the error is the sentence of a topic without help and its
-    /// suggestion.
-    pub fn help(&self, topic: &str) -> Result<Text, String> {
+    /// empty, laid out for a terminal; the error is the sentence of a topic without
+    /// help and its suggestion.
+    pub fn help(&self, topic: &str) -> Result<HelpText, String> {
         // `:help filter()` and `:help "filter"` ask for `filter`.
         let topic = topic.trim().trim_end_matches("()");
         let topic = topic.trim_matches(['"', '`']);
@@ -239,31 +260,39 @@ impl Session {
         Some(params.iter().filter(move |p| is_read(function, p)))
     }
 
-    /// `function -> help`: what the function of the shell does, its examples, and its
-    /// arguments, for a program that lays them out; `None` for no function of it.
+    /// The help of each function of the shell, in the order of `:help`.
+    pub fn function_helps(&self) -> impl Iterator<Item = FunctionHelp> {
+        HELP.iter().filter_map(|a| self.function_help(a.name))
+    }
+
+    /// `function -> help`: what the function of the shell does and gives, its examples, and
+    /// its arguments, for a program that lays them out; `None` for no function of it.
     pub fn function_help(&self, function: &str) -> Option<FunctionHelp> {
         let about = HELP.iter().find(|a| a.name == function)?;
         let q = QualifiedName::parse(&format!("R8::{function}")).ok()?;
         let (params, positional, _) = self.declared(&q)?;
-        let (first, rest) = params.split_at(positional.unwrap_or(params.len()));
-        let read = |params: &[ParamDef]| {
-            let read = params.iter().filter(|p| is_read(function, p));
-            read.map(|p| (p.name().to_string(), takes(function, p)))
-                .collect()
-        };
+        let first = positional.unwrap_or(params.len());
+        let read = params
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| is_read(function, p));
+        let mut arguments: Vec<_> = read
+            .map(|(i, p)| argument_help(function, p, i >= first))
+            .collect();
+        arguments.sort_by_key(|a| a.name == "verbosity");
         Some(FunctionHelp {
             function: about.name,
             about: about.does,
             examples: &about.examples,
             more: about.more,
-            by_position: read(first),
-            by_name: read(rest),
+            returns: about.returns,
+            arguments,
         })
     }
 }
 
 /// The help of a function of the shell, in its parts. A text holds code between
-/// backticks.
+/// backticks ([`code_parts()`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct FunctionHelp {
@@ -276,53 +305,222 @@ pub struct FunctionHelp {
     pub examples: &'static [&'static str],
     /// Another form of the call: a sentence on it, and its calls.
     pub more: Option<(&'static str, &'static [&'static str])>,
-    /// The arguments that a call gives by position or by name: the name of each, and
-    /// what it takes.
-    pub by_position: Vec<(String, String)>,
-    /// The arguments that a call gives by name alone.
-    pub by_name: Vec<(String, String)>,
+    /// What the function gives, in sentences.
+    pub returns: &'static str,
+    /// The arguments: those that a call gives by position or by name, then those by name
+    /// alone, `verbosity` last.
+    pub arguments: Vec<ArgumentHelp>,
+}
+
+/// The help of an argument, in its parts, whose texts hold code between backticks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ArgumentHelp {
+    /// The name of the argument.
+    pub name: String,
+    /// What the argument means: "the table to match with".
+    pub meaning: String,
+    /// What the argument takes: "a name of a column or a list of names".
+    pub takes: String,
+    /// The value that stands for the argument where a call leaves it out, as r8 writes it.
+    pub default: Option<String>,
+    /// Whether each call gives the argument.
+    pub is_required: bool,
+    /// Whether a call gives the argument by its name alone.
+    pub is_by_name_alone: bool,
+}
+
+impl ArgumentHelp {
+    /// The help in one line: "the most threads that the work takes: a whole number, 1 or
+    /// more".
+    pub fn line(&self) -> String {
+        let ArgumentHelp { meaning, takes, .. } = self;
+        match &self.default {
+            Some(value) => format!("{meaning}: {takes}; default `{value}`"),
+            None => format!("{meaning}: {takes}"),
+        }
+    }
 }
 
 impl FunctionHelp {
-    /// The heading of each group of arguments that has one, and the group.
-    pub fn arguments(&self) -> impl Iterator<Item = (&'static str, &[(String, String)])> {
-        let groups = [
-            ("Arguments, by position or by name:", &self.by_position[..]),
-            ("Arguments, by name alone:", &self.by_name),
-        ];
-        groups.into_iter().filter(|(_, of)| !of.is_empty())
-    }
-
-    /// The help as the prompt prints it.
-    fn text(&self) -> Text {
-        let arguments = self.by_position.iter().chain(&self.by_name);
-        let widths = arguments.map(|(name, _)| name.len());
-        let widest = widths.filter(|w| *w <= NAME_WIDTH).max().unwrap_or(0);
-        let mut out = Page::default();
+    /// The help as the prompt prints it: the function, its examples, what it gives, and
+    /// its arguments in three columns: the name; what it means and, under that, what it
+    /// takes; and `required` or the default.
+    fn text(&self) -> HelpText {
+        let mut out = HelpText::default();
         out.line(vec![
-            Span::new(self.function, Role::Strong),
-            Span::new(format!(" {}.", self.about), Role::Plain),
+            (HelpPart::Function, self.function.into()),
+            (HelpPart::Plain, format!("  {}", self.about)),
         ]);
-        out.plain("");
-        for e in self.examples {
-            out.plain(&format!("  {e}"));
-        }
+        out.blank();
+        out.code(self.examples);
         if let Some((does, calls)) = self.more {
-            out.plain("");
-            out.plain(does);
-            for e in calls {
-                out.plain(&format!("  {e}"));
+            out.blank();
+            out.paragraph(vec![], does);
+            out.code(calls);
+        }
+        out.blank();
+        out.paragraph(
+            vec![(HelpPart::Strong, "Returns".into()), space(2)],
+            self.returns,
+        );
+        let names = self.arguments.iter().map(|a| a.name.len());
+        let widest = names.filter(|w| *w <= NAME_WIDTH).max().unwrap_or(0);
+        let right = |a: &ArgumentHelp| match &a.default {
+            Some(value) => code(value),
+            None if a.is_required => vec![(HelpPart::Muted, "required".into())],
+            None => vec![],
+        };
+        let rights = self.arguments.iter().map(|a| width(&right(a)));
+        let middle = WIDTH - widest - 2 - rights.max().unwrap_or(0) - 2;
+        let mut is_by_name = false;
+        out.blank();
+        for a in &self.arguments {
+            if a.is_by_name_alone && !is_by_name {
+                is_by_name = true;
+                out.blank();
+                out.line(vec![(HelpPart::Muted, "Only by name".into())]);
+            }
+            let name = (HelpPart::Argument, a.name.clone());
+            let mut lead = vec![name, space((widest + 2).saturating_sub(a.name.len()))];
+            if a.name.len() > widest {
+                lead.truncate(1);
+                out.line(std::mem::replace(&mut lead, vec![space(widest + 2)]));
+            }
+            let mut right = right(a);
+            for (part, text) in [(HelpPart::Plain, &a.meaning), (HelpPart::Muted, &a.takes)] {
+                for words in wrapped(part, text, middle) {
+                    let mut line = std::mem::replace(&mut lead, vec![space(widest + 2)]);
+                    let rest = middle - width(&words);
+                    line.extend(words);
+                    if !right.is_empty() {
+                        line.push(space(rest + 2));
+                        line.append(&mut right);
+                    }
+                    out.line(line);
+                }
             }
         }
-        for (heading, of) in self.arguments() {
-            out.plain("");
-            out.heading(heading);
-            for (name, takes) in of {
-                out.entry(name, widest, takes);
-            }
-        }
-        out.0
+        out
     }
+}
+
+/// What a part of a help is, by which a host draws it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum HelpPart {
+    /// Text.
+    Plain,
+    /// A heading, or a command or a key of the prompt.
+    Strong,
+    /// Secondary text, such as what an argument takes.
+    Muted,
+    /// The name of the function that the help explains, or of one in the list.
+    Function,
+    /// The name of an argument.
+    Argument,
+    /// Code: a value, or a part of an example.
+    Code(Highlight),
+}
+
+/// A help laid out for a terminal; its [`Display`](std::fmt::Display) is its plain text.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct HelpText {
+    /// The lines, each in its parts.
+    pub lines: Vec<HelpLine>,
+}
+
+/// The parts of a line, in order.
+type HelpLine = Vec<(HelpPart, String)>;
+
+impl std::fmt::Display for HelpText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for (i, line) in self.lines.iter().enumerate() {
+            let line: String = line.iter().map(|(_, text)| &**text).collect();
+            write!(f, "{}{}", if i > 0 { "\n" } else { "" }, line.trim_end())?;
+        }
+        Ok(())
+    }
+}
+
+/// `text -> parts`: the parts of `text`, each with whether it is code, which stands
+/// between backticks.
+pub fn code_parts(text: &str) -> impl Iterator<Item = (bool, &str)> {
+    let parts = text.split('`').enumerate();
+    parts
+        .map(|(i, part)| (i % 2 == 1, part))
+        .filter(|(_, part)| !part.is_empty())
+}
+
+fn space(count: usize) -> (HelpPart, String) {
+    (HelpPart::Plain, " ".repeat(count))
+}
+
+/// `text`, a piece of r8, in its colors.
+fn code(text: &str) -> HelpLine {
+    let parts = highlight_tokens(text).into_iter();
+    parts
+        .map(|(h, text)| (HelpPart::Code(h), text.to_string()))
+        .collect()
+}
+
+fn width(line: &HelpLine) -> usize {
+    line.iter().map(|(_, text)| text.chars().count()).sum()
+}
+
+/// `text` as `part`, in lines of at most `width` characters. Code is one word; a value in
+/// it, `"strict"` or `true`, is told by its form and loses its backticks, and a name keeps
+/// them.
+fn wrapped(part: HelpPart, text: &str, width: usize) -> Vec<HelpLine> {
+    let is_value = |h: &Highlight| {
+        matches!(
+            h,
+            Highlight::String | Highlight::Number | Highlight::Constant
+        )
+    };
+    // The words, each in its parts, such as the code `by` and the comma after it.
+    let mut words: Vec<HelpLine> = vec![vec![]];
+    for (is_code, piece) in code_parts(text) {
+        let tokens = highlight_tokens(piece);
+        if !is_code {
+            for (i, word) in piece.split(' ').enumerate() {
+                if i > 0 {
+                    words.push(vec![]);
+                }
+                if let (Some(last), false) = (words.last_mut(), word.is_empty()) {
+                    last.push((part, word.to_string()));
+                }
+            }
+        } else if let Some(last) = words.last_mut() {
+            match tokens.iter().all(|(h, _)| is_value(h)) {
+                true => last.extend(code(piece)),
+                false => last.push((part, format!("`{piece}`"))),
+            }
+        }
+    }
+    let mut lines: Vec<HelpLine> = vec![vec![]];
+    for word in words {
+        let line = lines.last_mut().expect("a line");
+        let used = self::width(line);
+        if used > 0 && used + 1 + self::width(&word) > width {
+            lines.push(word);
+        } else {
+            let mut word = word.into_iter();
+            // One part goes on through the spaces between its words.
+            match (line.last_mut(), word.next()) {
+                (Some((part, text)), Some((next, word))) if *part == next => {
+                    *text += &format!(" {word}");
+                }
+                (last, next) => {
+                    let space = last.map(|_| space(1));
+                    line.extend(space.into_iter().chain(next));
+                }
+            }
+            line.extend(word);
+        }
+    }
+    lines
 }
 
 /// Whether the shell reads the parameter `p` of `function`.
@@ -330,26 +528,30 @@ fn is_read(function: &str, p: &ParamDef) -> bool {
     files::is_carried(function, p) && !matches!(Takes::of(p), Takes::Unread)
 }
 
-/// What the parameter `p` takes, and what stands for it where a call leaves it
-/// out.
-pub(crate) fn takes(function: &str, p: &ParamDef) -> String {
+/// The help of the parameter `p` of `function`, one that a call gives by its name alone
+/// where `is_by_name_alone`.
+pub(crate) fn argument_help(function: &str, p: &ParamDef, is_by_name_alone: bool) -> ArgumentHelp {
     let takes = Takes::of(p);
-    let (ty, default, is_optional) = match p {
-        ParamDef::Full(p) => (p.ty.as_ref(), p.default.as_deref(), p.decided_default),
-        ParamDef::Name(_) => (None, None, false),
+    let (ty, default) = match p {
+        ParamDef::Full(p) => (p.ty.as_ref(), p.default.as_deref()),
+        ParamDef::Name(_) => (None, None),
     };
-    let own = match (&takes, ty) {
+    let mut form = match (&takes, ty) {
+        _ if (function, p.name()) == ("read_table", "descriptor") => {
+            "`true`, `false`, or the path of a file, in double quotes".to_string()
+        }
         (Takes::Table, _) if p.name() == "x" => "a table, which `|>` can give".to_string(),
         (Takes::Table, _) => "a table".to_string(),
         (Takes::Strings { columns: true }, None) => {
-            "a name of a column, an `each()`, or a list of them".to_string()
+            "a name of a column, an `each()` such as `each(base_type = \"double\")`, or a list of them".to_string()
         }
         (Takes::Strings { columns: true }, _) => {
             "a name of a column or a list of names".to_string()
         }
         (Takes::Strings { .. }, _) => "a string or a list of strings".to_string(),
         (_, Some(FieldType::Character(t))) if t.values.is_some() => {
-            let values = t.values.iter().flatten().map(|v| SYNTAX.string(v));
+            let values = t.values.iter().flatten();
+            let values = values.map(|v| format!("`{}`", SYNTAX.string(v)));
             series(&values.collect::<Vec<_>>(), "or")
         }
         (_, Some(FieldType::Integer(t))) => match t.min {
@@ -362,25 +564,48 @@ pub(crate) fn takes(function: &str, p: &ParamDef) -> String {
             None => "`true` or `false`".to_string(),
         },
     };
-    let is_optional = is_optional || !is_required(p);
-    let own = match meaning(function, p.name()) {
-        Some(meaning) => format!("{own}: {meaning}"),
-        // A number does not say what it counts, which the core's declaration does.
-        None => match (ty, p) {
-            (Some(FieldType::Integer(_)), ParamDef::Full(p)) => [
-                &own,
-                ": ",
-                &first_lower(p.description.trim_end_matches('.')),
-            ]
-            .concat(),
-            _ => own,
-        },
-    };
-    match default.filter(|l| **l != Literal::Null) {
-        Some(l) => format!("{own}; {} if left out", written(l)),
-        None if is_optional && !own.ends_with("if left out") => format!("{own}; optional"),
-        _ => own,
+    if let Some(stands) = left_out(function, p.name()) {
+        form += &format!("; by default, {stands}");
     }
+    let meaning = meaning(function, p.name()).map(str::to_string);
+    let declared = || match p {
+        ParamDef::Full(p) => first_lower(p.description.trim_end_matches('.')),
+        ParamDef::Name(_) => String::new(),
+    };
+    let default = match (function, p.name()) {
+        // What the reader takes where the declaration states no value.
+        ("read_table", "encoding") => Some("\"UTF-8\"".to_string()),
+        ("read_table", "descriptor") => Some("true".to_string()),
+        _ => default.filter(|l| **l != Literal::Null).map(written),
+    };
+    ArgumentHelp {
+        name: p.name().to_string(),
+        meaning: meaning.unwrap_or_else(declared),
+        takes: form,
+        default,
+        is_required: is_required(p),
+        is_by_name_alone,
+    }
+}
+
+/// What stands for the argument `name` of `function` where a call leaves it out and no
+/// one value does.
+fn left_out(function: &str, name: &str) -> Option<&'static str> {
+    Some(match (function, name) {
+        ("join", "by") => "the names that both tables have",
+        ("set" | "summarize", "by") => "all rows are one group",
+        ("read", "columns") => "every column",
+        ("read_table", "categorical_text_max_levels" | "categorical_integer_max_levels") => {
+            "no such column is read as a factor"
+        }
+        ("read_table", "keep_text_in") => "none are kept",
+        ("read_table", "time_zone") => "such times have no zone",
+        ("join", "suffix_y") => "a join with such a column is refused",
+        (_, "delimiter") => "that of the format",
+        (_, "n_threads") => "r8 chooses how many",
+        (_, "format") => "that of the file's name",
+        _ => return None,
+    })
 }
 
 /// `text` with its first letter in lower case, as it goes on after a colon.
@@ -390,50 +615,68 @@ fn first_lower(text: &str) -> String {
     first.into_iter().chain(rest).collect()
 }
 
-/// What the argument `name` of `function` does, where its name and its form do
-/// not say so.
+/// What the argument `name` of `function` means; `None` for one that the core's
+/// declaration describes in the shell's words.
 fn meaning(function: &str, name: &str) -> Option<&'static str> {
     Some(match (function, name) {
-        ("join", "by") => "the keys; the names that both tables have if left out",
-        ("join", "by_y") => "the keys of `y`, where they have other names than in `by`",
-        ("join", "relationship") => "how many rows of the other table a row may match",
-        ("join", "must_match") => "the tables whose rows must all match, or the join is refused",
-        ("join", "suffix_y") => "the end of the new name of a column of `y` whose name `x` has too",
-        ("sort", "descending") => "those of `by` that go from high to low",
-        ("set" | "summarize", "by") => "the groups; all rows are one group if left out",
+        ("inspect" | "type_of", "x") => "the value to look at",
+        (_, "x") => "the table to work on",
+        ("read" | "read_table", "file") => "the file to read",
+        (_, "file") => "the file to write",
+        ("filter", "rule") => "the rows to keep",
+        ("select", "columns") => "the columns to keep",
+        ("drop", "columns") => "the columns to leave out",
+        ("read", "columns") => "the columns to read",
+        ("rename", "from") => "the columns to rename",
+        ("rename", "to") => "their new names, in the same order",
+        ("set", "values") => "the columns to add or to replace",
+        ("set" | "summarize", "by") => "the groups",
         ("set", "unit") => "the units of columns; `unit = {crp: missing}` removes one",
         ("set", "description") => "what columns hold; `description = {crp: missing}` removes it",
         ("set", "of") => {
-            "for a column of texts as they were in the file, the column that holds their values"
+            "the column whose original strings a column holds, as in `{crp_text: \"crp\"}`"
         }
+        ("sort", "by") => "the columns to order by, the most important first",
+        ("sort", "descending") => "the columns of `by` to order from high to low",
+        ("summarize", "aggregates") => "the columns to compute",
+        ("join", "y") => "the table to match with",
+        ("join", "by") => "the keys",
+        ("join", "by_y") => "the keys of `y`, where they have other names than in `by`",
+        ("join", "how") => {
+            "which rows stay; `\"semi\"` and `\"anti\"` keep the rows of `x` that have a match, or have none, and add no column"
+        }
+        ("join", "relationship") => "how many rows of the other table a row may match",
+        ("join", "must_match") => "the tables whose rows must all match, or the join is refused",
+        ("join", "suffix_y") => "the end of the new name of a column of `y` whose name `x` has too",
         ("write_table", "descriptor") => {
-            "whether the column types are written too, which `read_table()` then uses"
+            "whether the column types are written too, into a `.r8h` file beside a CSV or TSV file; `read_table()` then uses them"
         }
-        ("read", "columns") => "the columns to read; every column if left out",
         ("write" | "write_table", "overwrite") => "whether a file of that name is replaced",
-        ("inspect", "head") => "how many values a line shows; 0 shows the types alone",
+        ("inspect", "head") => "how many values a line shows; `0` shows the types alone",
         ("read_table", "infer_types") => {
-            "a column has the type that all its cells fit, that most fit, or is text"
+            "how the type of a column is found: from all of its cells, from most of them, or not at all, so that it stays text"
         }
-        ("read_table", "na_strings") => "the texts of missing cells",
-        ("read_table", "na_strings_in") => "more texts of missing cells, as in {age: \"-99\"}",
+        ("read_table", "na_strings") => "the strings that are read as missing",
+        ("read_table", "na_strings_in") => {
+            "more strings that are read as missing, for single columns, as in `{age: \"-99\"}`"
+        }
         ("read_table", "na_quoted") => {
-            "whether a cell in double quotes, such as \"NA\", is read as missing too"
+            "whether a cell in double quotes, such as `\"NA\"`, is read as missing too"
         }
         ("read_table", "keep_text_in") => {
-            "the columns whose original texts are kept, those of `crp` in a second column `crp.text`"
+            "the columns whose original strings are kept, those of `crp` in a second column `crp.text`"
         }
         ("read_table", "time_zone") => {
-            "the zone of the times that state none, such as \"Europe/Oslo\""
+            "the time zone of the times that are written without one, such as `\"Europe/Oslo\"`"
         }
         ("read_table", "descriptor") => {
             "whether the column types of the `.r8h` file beside the file are used, or the path of another `.r8h` file"
         }
-        ("read_table", "encoding") => "that of the file; UTF-8 if left out",
-        (_, "delimiter") => "the character between two cells; that of the format if left out",
-        (_, "format") => "that of the file's name if left out",
+        ("read_table", "encoding") => "the encoding of the file",
+        (_, "format") => "the format of the file",
+        (_, "delimiter") => "the character between two cells",
         (_, "n_threads") => "the most threads that the work takes",
-        (_, "verbosity") => "0 silences the messages",
+        (_, "verbosity") => "`0` silences the messages",
         _ => return None,
     })
 }
@@ -451,24 +694,6 @@ fn written(l: &Literal) -> String {
         }
     }
     rtemis_r8::rules::text::text(&logic(l))
-}
-
-/// `lead` and the words `text`, in lines of at most [`WIDTH`] characters, of
-/// which each but the first begins under the first word.
-fn wrapped(lead: &str, text: &str) -> String {
-    let mut out = lead.to_string();
-    let mut width = lead.len();
-    for word in text.split(' ') {
-        if width + word.chars().count() > WIDTH && width > lead.len() {
-            out.truncate(out.trim_end().len());
-            out += &format!("\n{}", " ".repeat(lead.len()));
-            width = lead.len();
-        }
-        out += word;
-        out.push(' ');
-        width += word.chars().count() + 1;
-    }
-    out.trim_end().to_string()
 }
 
 /// The commands and the keys of the prompt, each with what it does.
@@ -498,66 +723,66 @@ const COMMANDS: [(&str, &str); 11] = [
     ),
 ];
 
-fn overview() -> Text {
-    let mut out = Page::default();
+fn overview() -> HelpText {
+    let mut out = HelpText::default();
     out.heading("Read a table, then give it to a function with `|>`:");
-    out.plain("  labs = read_table(\"labs.csv\")");
-    out.plain("  labs |> filter(crp > 10) |> sort(\"crp\")");
-    out.plain("");
+    out.code(&[
+        "labs = read_table(\"labs.csv\")",
+        "labs |> filter(crp > 10) |> sort(\"crp\")",
+    ]);
+    out.blank();
     out.heading("Functions, of which `:help filter`, or `?filter` for short, explains one:");
     for a in &HELP {
-        out.entry(a.name, 11, a.does);
+        out.entry((HelpPart::Function, a.name), 11, a.does);
     }
-    out.plain("");
-    out.plain("In a calculation, `crp` is a column, and `@limit` is your value named `limit`.");
-    out.plain("A cell without a value is `missing`, and `is_missing(crp)` tests for it.");
-    out.plain("");
+    out.blank();
+    for text in [
+        "In a calculation, `crp` is a column, and `@limit` is your value named `limit`.",
+        "A cell without a value is `missing`, and `is_missing(crp)` tests for it.",
+    ] {
+        out.line(vec![(HelpPart::Plain, text.into())]);
+    }
+    out.blank();
     out.heading("Commands:");
     for (name, does) in COMMANDS {
-        out.entry(name, 12, does);
+        out.entry((HelpPart::Strong, name), 12, does);
     }
-    out.0
+    out
 }
 
-/// The lines of a help, whose headings and names a terminal shows in bold
-/// ([`Role::Strong`]).
-#[derive(Default)]
-struct Page(Text);
-
-impl Page {
-    fn line(&mut self, spans: Vec<Span>) {
-        self.0.lines.push(spans.into());
+impl HelpText {
+    fn line(&mut self, line: HelpLine) {
+        self.lines.push(line);
     }
 
-    fn plain(&mut self, text: &str) {
-        self.line(vec![Span::new(text, Role::Plain)]);
+    fn blank(&mut self) {
+        self.line(vec![]);
     }
 
     fn heading(&mut self, text: &str) {
-        self.line(vec![Span::new(text, Role::Strong)]);
+        self.line(vec![(HelpPart::Strong, text.into())]);
     }
 
-    /// `name` in a column of `widest` characters, and the words `text` after it, below
-    /// a longer name.
-    fn entry(&mut self, name: &str, widest: usize, text: &str) {
-        let is_apart = name.len() > widest;
-        if is_apart {
-            let name = Span::new(name, Role::Strong);
-            self.line(vec![Span::new("  ", Role::Plain), name]);
+    /// Statements of r8, each on a line.
+    fn code(&mut self, statements: &[&str]) {
+        for s in statements {
+            self.line([vec![space(2)], code(s)].concat());
         }
-        let shown = if is_apart { "" } else { name };
-        let lead = format!("  {shown:widest$}  ");
-        let text = wrapped(&lead, text);
-        for (i, line) in text.lines().enumerate() {
-            match line.strip_prefix("  ").and_then(|l| l.strip_prefix(name)) {
-                Some(rest) if i == 0 && !is_apart => self.line(vec![
-                    Span::new("  ", Role::Plain),
-                    Span::new(name, Role::Strong),
-                    Span::new(rest, Role::Plain),
-                ]),
-                _ => self.plain(line),
-            }
+    }
+
+    /// `text` after `lead`, its further lines under its first word.
+    fn paragraph(&mut self, mut lead: HelpLine, text: &str) {
+        let indent = width(&lead);
+        for words in wrapped(HelpPart::Plain, text, WIDTH - indent) {
+            let lead = std::mem::replace(&mut lead, vec![space(indent)]);
+            self.line([lead, words].concat());
         }
+    }
+
+    /// A name in a column of `widest` characters, and what it does.
+    fn entry(&mut self, (part, name): (HelpPart, &str), widest: usize, does: &str) {
+        let name = (part, format!("{name:widest$}"));
+        self.paragraph(vec![space(2), name, space(2)], does);
     }
 }
 
@@ -587,13 +812,13 @@ mod tests {
         let session = Session::new();
         for topic in FUNCTIONS.iter().chain(&[""]) {
             let text = session.help(topic).expect("a help").to_string();
-            // `join()` takes ten arguments, and `read_table()` thirteen; the overview
+            // `join()` takes ten arguments, and `read_table()` fourteen; the overview
             // lists every function and command.
             let most = match *topic {
-                "read_table" => 39,
-                "join" => 36,
+                "read_table" => 56,
+                "join" => 40,
                 "" => 35,
-                _ => 30,
+                _ => 37,
             };
             assert!(
                 text.lines().count() <= most,
@@ -611,32 +836,65 @@ mod tests {
         let session = Session::new();
         let help = session.help("filter").expect("a help");
         let text = help.to_string();
-        for line in [
-            "filter keeps the rows where a condition is true.",
+        let place = |line: &str| {
+            let found = text.lines().position(|l| l == line);
+            found.unwrap_or_else(|| panic!("{line}\n{text}"))
+        };
+        let lines = [
+            "filter  keeps the rows where a condition is true",
             "  filter(labs, crp > 10)",
             "  labs |> filter(crp > 10)",
-            "  x          a table, which `|>` can give",
-            "  rule       a condition on the columns",
-            "  n_threads  a whole number, 1 or more: the most threads that the work takes;",
-            "  verbosity  a whole number, 0 or more: 0 silences the messages; 1 if left out",
-        ] {
-            assert!(text.lines().any(|l| l == line), "{line}\n{text}");
-        }
-        let strong = help.lines.iter().flat_map(|l| &l.spans);
-        let strong = strong.filter(|s| s.role == Role::Strong).map(|s| &*s.text);
+            "Returns  A table with the same columns and the rows where the condition is true,",
+            "x          the table to work on                                         required",
+            "           a table, which `|>` can give",
+            "rule       the rows to keep                                             required",
+            "Only by name",
+            "n_threads  the most threads that the work takes",
+            "           a whole number, 1 or more; by default, r8 chooses how many",
+            "verbosity  0 silences the messages                                      1",
+            "           a whole number, 0 or more",
+        ];
+        assert!(lines.map(place).is_sorted(), "{text}");
+        let parts = |of: HelpPart| {
+            let parts = help
+                .lines
+                .iter()
+                .flatten()
+                .filter(move |(part, _)| *part == of);
+            parts.map(|(_, text)| &**text).collect::<Vec<_>>()
+        };
+        assert_eq!(parts(HelpPart::Function), ["filter"]);
+        assert_eq!(parts(HelpPart::Strong), ["Returns"]);
         assert_eq!(
-            strong.collect::<Vec<_>>(),
-            [
-                "filter",
-                "Arguments, by position or by name:",
-                "x",
-                "rule",
-                "Arguments, by name alone:",
-                "n_threads",
-                "verbosity"
-            ]
+            parts(HelpPart::Argument),
+            ["x", "rule", "n_threads", "verbosity"]
+        );
+        assert_eq!(
+            parts(HelpPart::Code(Highlight::Function)),
+            ["filter", "filter"]
         );
         assert_eq!(session.help("\"filter\""), session.help("filter()"));
+    }
+
+    #[test]
+    fn a_value_in_a_text_of_the_help_stands_between_backticks() {
+        for help in Session::new().function_helps() {
+            let arguments = help.arguments.iter();
+            let arguments = arguments.flat_map(|a| [&*a.meaning, &*a.takes]);
+            for text in arguments.chain([help.about, help.returns]) {
+                assert_eq!(text.matches('`').count() % 2, 0, "{text}");
+                for (_, part) in code_parts(text).filter(|(is_code, _)| !is_code) {
+                    let mut words = part.split(|c: char| !(c.is_alphanumeric() || c == '_'));
+                    let is_name = |w: &str| help.arguments.iter().any(|a| a.name == w);
+                    let is_code = |w: &str| w.contains('_') && is_name(w);
+                    let is_text = !part.contains('"') && !words.any(is_code);
+                    assert!(is_text, "{}: {text}", help.function);
+                }
+            }
+            assert!(help.arguments.iter().all(|a| !a.meaning.is_empty()));
+            let last = help.arguments.iter().position(|a| a.name == "verbosity");
+            assert!(last.is_none_or(|i| i + 1 == help.arguments.len()));
+        }
     }
 
     #[test]

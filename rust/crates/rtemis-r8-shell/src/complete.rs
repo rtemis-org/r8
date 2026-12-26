@@ -261,7 +261,9 @@ impl Session {
             let named = |(_, p): (usize, &ParamDef)| {
                 (
                     argument(p.name()),
-                    help::takes(&call.function, p).replace('`', ""),
+                    help::argument_help(&call.function, p, false)
+                        .line()
+                        .replace('`', ""),
                 )
             };
             found.extend(names.map(named));
@@ -983,7 +985,7 @@ mod tests {
             }
             let help = session.help(function).expect("a help").to_string();
             for p in &names {
-                let mut entries = help.lines().filter_map(|l| l.strip_prefix("  "));
+                let mut entries = help.lines();
                 let is_listed = entries.any(|l| l.split(' ').next() == Some(p));
                 if is_listed == is_left_out(p) {
                     wrong.push(format!("help of {function}: {p}"));
