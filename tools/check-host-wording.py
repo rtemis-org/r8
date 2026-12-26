@@ -2,9 +2,10 @@
 """Checks that the hosts of R8's core word nothing and decide nothing new.
 
 The Rust core infers, counts, validates, applies rules, and words every message
-and error; R, Python, and the shell capture arguments, convert host objects,
-dispatch on the host's classes, and print what the core worded. This check counts, in each
-source file of a host, the lines of host code that hold wording:
+and error; R, Python, the shell, and the browser capture arguments, convert host
+objects, dispatch on the host's classes, and print what the core worded. This
+check counts, in each source file of a host, the lines of host code that hold
+wording:
 
 - a formatter call, such as `format!`, `.join(`, `paste0(`, or an f-string;
 - a string literal of two or more words, the second in lowercase;
@@ -83,6 +84,7 @@ HOSTS = [
     Host("python/rtemis", "**/*.py", "python", None),
     Host("r/src", "*.c", "c", None),
     Host("rust/crates/rtemis-r8-shell/src", "**/*.rs", "rust", None),
+    Host("rust/crates/rtemis-r8-web/src", "**/*.rs", "rust", None),
 ]
 
 FORMATTER = {
