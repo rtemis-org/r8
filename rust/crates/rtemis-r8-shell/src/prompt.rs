@@ -1040,7 +1040,7 @@ mod tests {
             found.into_iter().map(line).collect()
         };
         for text in ["?", "? ", "??", ":help", ":help ", "help(", "help(\""] {
-            assert_eq!(lines(text).len(), 16, "{text}");
+            assert_eq!(lines(text).len(), 17, "{text}");
         }
         for (text, expected) in [
             ("?fil", "?filter"),

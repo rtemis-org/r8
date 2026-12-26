@@ -420,7 +420,10 @@ fn a_completion_takes_the_names_that_the_file_binds_before() {
         ("filter(l‸)", &["filter(labs)", "filter(low)"]),
         ("labs |> fil‸", &["labs |> filter($0)"]),
         ("labs |> fil‸(crp > 1)", &["labs |> filter(crp > 1)"]),
-        ("labs |>\n  dr‸", &["  draw_scatter($0)", "  drop($0)"]),
+        (
+            "labs |>\n  dr‸",
+            &["  draw_histogram($0)", "  draw_scatter($0)", "  drop($0)"],
+        ),
         (
             "labs |> join(low, how = \"in‸\")",
             &["labs |> join(low, how = \"inner\")"],

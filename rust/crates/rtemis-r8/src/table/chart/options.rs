@@ -7,7 +7,7 @@
 
 use std::sync::LazyLock;
 
-use crate::ir::build::{DoubleSpec, character, double, logical, vec};
+use crate::ir::build::{DoubleSpec, character, double, integer, logical, vec};
 use crate::ir::{FieldType, Literal, Param, ParamDef};
 
 /// The options of a fitted line in `@rtemis/draw`, which no function draws. A host that is
@@ -63,9 +63,81 @@ pub(super) static SCATTER: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
     of
 });
 
+/// The parameters of `draw_histogram()`.
+pub(super) static HISTOGRAM: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
+    let mut of = vec![
+        parameter("data", None, "The table whose column the chart draws."),
+        column("x", "The column of numbers whose values the bars count."),
+        optional(column(
+            "group",
+            "A column whose values give the rows their groups, each with bars of its own color.",
+        )),
+        option(
+            "bins",
+            // Values on both sides of 0 take two bins or more, since 0 is always an edge.
+            Some(integer(Some(2.0), Some(1000.0), None, true).expect("the type of a count")),
+            "The most bars of a group, from 2 to 1000; 5 to 20 if left out, more for more values. Each bar is 1, 2, or 5 times a power of ten wide, so that a chart has at most so many, and often fewer.",
+        ),
+        option(
+            "normalization",
+            Some(choice(&["count", "probability", "percent", "density"])),
+            "What the height of a bar is: `\"count\"`, the choice if left out, how many values it holds; `\"probability\"` or `\"percent\"`, their part of the values of the group; or `\"density\"`, that part divided by the width of the bar.",
+        ),
+        option(
+            "bar_mode",
+            Some(choice(&["overlay", "group", "stack"])),
+            "Where the bars of several groups stand: `\"overlay\"`, the choice if left out, one in front of another; `\"group\"`, side by side; or `\"stack\"`, one on top of another.",
+        ),
+        palette(),
+        option(
+            "fill_alpha",
+            Some(number(Some(0.0), None, Some(1.0))),
+            "The opacity of the bars, from 0 to 1; 0.75 if left out, and 0.5 where bars stand in front of others.",
+        ),
+        option(
+            "border_alpha",
+            Some(number(Some(0.0), None, Some(1.0))),
+            "The opacity of the borders of the bars, from 0 to 1; 1 if left out.",
+        ),
+    ];
+    of.extend(labels("what `normalization` states"));
+    of.push(zoom());
+    of.extend(legend());
+    of
+});
+
+/// The labels of the axes, that of the vertical one `y` if left out, and the title.
+fn labels(y: &str) -> [ParamDef; 3] {
+    let ylab = format!("The label of the vertical axis; {y} if left out.");
+    [
+        option(
+            "xlab",
+            Some(text()),
+            "The label of the horizontal axis; the column's description or name, with its unit, if left out.",
+        ),
+        option("ylab", Some(text()), &ylab),
+        option("title", Some(text()), "The title of the chart."),
+    ]
+}
+
+fn palette() -> ParamDef {
+    option(
+        "palette",
+        Some(list(text(), 1)),
+        "The colors of the groups, such as `[\"#16A0AC\", \"orange\"]`.",
+    )
+}
+
+fn zoom() -> ParamDef {
+    flag(
+        "zoom",
+        "Whether the pointer zooms and moves the chart: Shift and the wheel, or a drag.",
+    )
+}
+
 /// The options of two axes of numbers.
 fn axes() -> Vec<ParamDef> {
-    vec![
+    let mut of = vec![
         flag("square", "Whether the plot is as high as it is wide."),
         flag(
             "equal_axes",
@@ -87,18 +159,9 @@ fn axes() -> Vec<ParamDef> {
             Some(number(Some(0.0), None, None)),
             "The part of the range of the data that each axis adds at both ends; 0.04 if left out.",
         ),
-        option(
-            "xlab",
-            Some(text()),
-            "The label of the horizontal axis; the column's description or name, with its unit, if left out.",
-        ),
-        option(
-            "ylab",
-            Some(text()),
-            "The label of the vertical axis; the column's description or name, with its unit, if left out.",
-        ),
-        option("title", Some(text()), "The title of the chart."),
-    ]
+    ];
+    of.extend(labels("the column's description or name, with its unit,"));
+    of
 }
 
 /// The options of points.
@@ -114,11 +177,7 @@ fn points() -> Vec<ParamDef> {
             Some(number(Some(0.0), None, Some(1.0))),
             "The opacity of the points, from 0 to 1; lower for more points if left out.",
         ),
-        option(
-            "palette",
-            Some(list(text(), 1)),
-            "The colors of the groups, such as `[\"#16A0AC\", \"orange\"]`.",
-        ),
+        palette(),
         option(
             "color_scale",
             Some(choice(&["sequential", "diverging"])),
@@ -149,10 +208,7 @@ fn points() -> Vec<ParamDef> {
             Some(text()),
             "The color of that line; gray if left out.",
         ),
-        flag(
-            "zoom",
-            "Whether the pointer zooms and moves the chart: Shift and the wheel, or a drag.",
-        ),
+        zoom(),
     ]
 }
 

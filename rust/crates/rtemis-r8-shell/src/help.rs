@@ -66,7 +66,7 @@ impl About {
 }
 
 /// The functions, in the order in which a session uses them.
-const HELP: [About; 16] = [
+const HELP: [About; 17] = [
     about(
         "read_table",
         "reads a CSV, TSV, or Parquet file",
@@ -216,6 +216,19 @@ const HELP: [About; 16] = [
     .more(
         "A column of categories has a bar for each value:",
         &["distribution(labs, \"site\")"],
+    ),
+    about(
+        ChartKind::Histogram.function(),
+        "draws the counts of the values of a column as bars",
+        [
+            "draw_histogram(crp, data = labs)",
+            "labs |> draw_histogram(crp)",
+        ],
+        "A chart, which the prompt shows in VS Code beside the script, and elsewhere in your browser. A bar holds the values from its lower edge up to its upper one, which the next bar holds. A row without a value is left out, with a message.",
+    )
+    .more(
+        "Bars for each value of a column, and more of them:",
+        &["labs |> draw_histogram(crp, group = site, bins = 40)"],
     ),
     about(
         ChartKind::Scatter.function(),
@@ -972,14 +985,15 @@ mod tests {
         let words = words::words().map(|w| w.name);
         for topic in FUNCTIONS.into_iter().chain([""]).chain(words) {
             let text = session.help(topic).expect("a help").to_string();
-            // `set()` takes nine arguments, `join()` ten, `read_table()` fourteen, and
-            // `draw_scatter()` twenty-eight; the overview lists every function and command.
+            // `set()` takes nine arguments, `join()` ten, `read_table()` fourteen,
+            // `draw_histogram()` sixteen, and `draw_scatter()` twenty-eight; the overview
+            // lists every function and command.
             let most = match topic {
                 "read_table" => 65,
                 "join" => 46,
                 "set" => 47,
                 "draw_scatter" => 115,
-                "" => 42,
+                "draw_histogram" => 80,
                 _ => 43,
             };
             assert!(

@@ -10,10 +10,10 @@ use crate::metadata::TableMetadata;
 use crate::problem::Neutral;
 use crate::table::chart::{Chart, ChartKind, MOST_GROUPS, MOST_POINTS};
 
-const NONE: i32 = i32::MIN;
+pub(super) const NONE: i32 = i32::MIN;
 
 /// The table of `columns`, each with its name, with the facts `facts` of the first ones.
-fn table(columns: Vec<(&str, OwnedColumn)>, facts: Vec<ColumnFacts>) -> Table {
+pub(super) fn table(columns: Vec<(&str, OwnedColumn)>, facts: Vec<ColumnFacts>) -> Table {
     let rows = columns[0].1.len();
     let names = Arc::new(columns.iter().map(|(n, _)| *n).collect::<ColumnNames>());
     let count = columns.len();
@@ -33,25 +33,25 @@ fn table(columns: Vec<(&str, OwnedColumn)>, facts: Vec<ColumnFacts>) -> Table {
     Table::new(rows, names, columns, Arc::new(metadata.finish())).expect("a table")
 }
 
-fn texts(of: &[Option<&str>]) -> OwnedColumn {
+pub(super) fn texts(of: &[Option<&str>]) -> OwnedColumn {
     OwnedColumn::Character(of.iter().copied().collect())
 }
 
-fn integers(of: &[i32]) -> OwnedColumn {
+pub(super) fn integers(of: &[i32]) -> OwnedColumn {
     OwnedColumn::Integer(of.to_vec().into())
 }
 
-fn doubles(of: &[f64]) -> OwnedColumn {
+pub(super) fn doubles(of: &[f64]) -> OwnedColumn {
     OwnedColumn::Double(of.to_vec().into())
 }
 
-fn factor(codes: &[i32], levels: &[&str]) -> OwnedColumn {
+pub(super) fn factor(codes: &[i32], levels: &[&str]) -> OwnedColumn {
     let levels = levels.iter().map(|l| Box::from(*l)).collect();
     let made = FactorColumn::new(codes.to_vec().into(), levels, false);
     OwnedColumn::Factor(made.expect("a factor"))
 }
 
-fn labs() -> Table {
+pub(super) fn labs() -> Table {
     let unit = ColumnFacts {
         unit: Some("mg/L".into()),
         description: Some("C-reactive protein.".into()),
@@ -68,7 +68,7 @@ fn labs() -> Table {
     )
 }
 
-fn text(s: &str) -> Literal {
+pub(super) fn text(s: &str) -> Literal {
     Literal::Character(s.into())
 }
 
@@ -96,13 +96,13 @@ fn refused(of: &Table, x: &str, y: &[&str], options: &[(&str, Literal)]) -> (Str
 }
 
 /// The first line of a refusal, without its code.
-fn first_line(e: &Error) -> String {
+pub(super) fn first_line(e: &Error) -> String {
     let line = e.to_string();
     let code = format!(" [{}]", e.code());
     line.strip_suffix(&code).unwrap_or(&line).into()
 }
 
-fn said(notes: &Notes) -> Vec<String> {
+pub(super) fn said(notes: &Notes) -> Vec<String> {
     let of = notes.diagnostics(&Neutral);
     of.into_iter().map(|d| d.headline).collect()
 }

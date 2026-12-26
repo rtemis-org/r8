@@ -143,6 +143,7 @@ impl Syntax for PythonSyntax {
             qualified,
             "R8::calc"
                 | "R8::calcs"
+                | "R8::distribution"
                 | "R8::double(na)"
                 | "R8::new_function"
                 | "R8::schema"

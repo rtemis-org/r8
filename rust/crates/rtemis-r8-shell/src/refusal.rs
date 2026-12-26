@@ -412,7 +412,7 @@ pub(crate) fn argument(
     name: &str,
     at: SourceSpan,
     expected: &'static str,
-    example: &'static str,
+    example: &str,
 ) -> Refusal {
     let refusal = must(
         ARGUMENT,
@@ -423,7 +423,7 @@ pub(crate) fn argument(
     );
     hinted(
         refusal,
-        phrase([Part::Words("write it as in "), Part::Token(example)]),
+        phrase([Part::Words("write it as in "), code(example)]),
     )
 }
 

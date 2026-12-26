@@ -331,15 +331,51 @@ fn range(values: &[f64]) -> Option<(f64, f64)> {
     Some((values.iter()).fold((first, first), |(lo, hi), &x| (lo.min(x), hi.max(x))))
 }
 
-/// The bins of the edges `edges`, in ascending order, with the counts of `values`,
-/// which all lie between the first edge and the last. A value is placed by
-/// comparison with the edges: a division would put 0.3 below the edge 0.3.
-fn counted(edges: Vec<Edge>, labels: Vec<String>, values: &[f64]) -> Counted {
-    let mut count = vec![0u64; labels.len()];
+/// `(edges, values) -> counts`: how many of `values`, which all lie between the first edge
+/// and the last, each bin holds, from its lower edge to below its upper one. The last bin
+/// holds its upper edge too. A value is placed by comparison with the edges: a division
+/// would put 0.3 below the edge 0.3.
+pub(crate) fn counts(edges: &[f64], values: &[f64]) -> Vec<u64> {
+    let mut count = vec![0u64; edges.len() - 1];
     for x in values {
-        let at = edges.partition_point(|e| e.value <= *x);
-        count[at.clamp(1, labels.len()) - 1] += 1;
+        let at = edges.partition_point(|e| e <= x);
+        count[at.clamp(1, edges.len() - 1) - 1] += 1;
     }
+    count
+}
+
+/// `(values, are they whole, most) -> edges`: the edges of the bins of a drawn histogram,
+/// those of [`Distribution`], or of at most `most` bins, 2 or more; none where there are no
+/// values. Doubles that all equal one number take the bin of its power of ten, 5 to 6 for
+/// 5.3, since a bar has a width.
+pub(crate) fn drawn_edges(values: &[f64], is_whole: bool, most: Option<usize>) -> Vec<f64> {
+    let Some((lo, hi)) = range(values) else {
+        return Vec::new();
+    };
+    let edges = if lo == hi && !is_whole {
+        let (digits, exponent) = decimal(lo);
+        let places = digits.unsigned_abs().to_string().len() as i32;
+        let exponent = match digits {
+            0 => 0,
+            // The text of 1e-324 reads as 0, which is no width.
+            _ => (exponent + places - 1).max(-323),
+        };
+        let width = Width { digit: 1, exponent };
+        let k = width.below(lo);
+        vec![width.edge(k), width.edge(k + 1)]
+    } else {
+        let most = most.unwrap_or_else(|| most_bins(values.len()));
+        number_edges(lo, hi, is_whole, most)
+    };
+    // An edge past the largest double stands at it.
+    let within = |e: Edge| e.value.clamp(f64::MIN, f64::MAX);
+    edges.into_iter().map(within).collect()
+}
+
+/// The bins of the edges `edges`, in ascending order, with the counts of `values`,
+/// which all lie between the first edge and the last.
+fn counted(edges: Vec<Edge>, labels: Vec<String>, values: &[f64]) -> Counted {
+    let count = counts(&edges.iter().map(|e| e.value).collect::<Vec<_>>(), values);
     let ends = edges.iter().zip(&edges[1..]);
     let bin = |((lower, upper), label): ((&Edge, &Edge), String)| Bin {
         lower: lower.clone(),
@@ -406,15 +442,7 @@ fn number_bins(values: &[f64], is_whole: bool) -> Counted {
         let label = edge.text.clone();
         return counted(vec![edge.clone(), edge], vec![label], values);
     }
-    let least = if is_whole { 0 } else { -324 };
-    let most = most_bins(values.len());
-    // A power of ten below the width that divides the range into the most bins.
-    let start = (hi / most as f64 - lo / most as f64).log10().floor() - 1.0;
-    let start = (start as i32).max(least);
-    let edges = (start..)
-        .flat_map(|exponent| [1, 2, 5].map(|digit| Width { digit, exponent }))
-        .find_map(|width| width.edges(lo, hi, most))
-        .expect("a width as large as the range gives two bins at most");
+    let edges = number_edges(lo, hi, is_whole, most_bins(values.len()));
     let labels = (edges.iter().zip(&edges[1..]))
         .map(|(a, b)| match is_whole {
             true if b.value - a.value == 1.0 => a.text.clone(),
@@ -423,6 +451,19 @@ fn number_bins(values: &[f64], is_whole: bool) -> Counted {
         })
         .collect();
     counted(edges, labels, values)
+}
+
+/// The edges of the bins of numbers from `lo` to `hi`, at most `most` bins, which is 2 or
+/// more: numbers on both sides of 0 have an edge between them at every width.
+fn number_edges(lo: f64, hi: f64, is_whole: bool, most: usize) -> Vec<Edge> {
+    let least = if is_whole { 0 } else { -324 };
+    // A power of ten below the width that divides the range into the most bins.
+    let start = (hi / most as f64 - lo / most as f64).log10().floor() - 1.0;
+    let start = (start as i32).max(least);
+    (start..)
+        .flat_map(|exponent| [1, 2, 5].map(|digit| Width { digit, exponent }))
+        .find_map(|width| width.edges(lo, hi, most))
+        .expect("a width as large as the range gives two bins at most")
 }
 
 /// The digits and the power of ten of the shortest decimal that reads back as `x`.
