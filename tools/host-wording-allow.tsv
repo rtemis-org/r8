@@ -26,7 +26,7 @@
 0	host:r/src:raises
 18	host:r/src:wording
 11	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
-430	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-25: the command :run
+441	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-25: the facts of set()
 0	list:python/tests/conditions-without-code.tsv
 0	list:r/tests/testthat/conditions-without-code.tsv  # raised 2026-12-22: The write of one row and one column, the singular of a sentence listed; its code comes with the other messages of files
 1	python/src/lib.rs
@@ -123,18 +123,18 @@
 12	r/src/view.c
 13	rust/crates/rtemis-r8-shell/src/banner.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 6	rust/crates/rtemis-r8-shell/src/calculation.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
-55	rust/crates/rtemis-r8-shell/src/call.rs  # raised 2026-12-25: the command :values
-8	rust/crates/rtemis-r8-shell/src/complete.rs  # raised 2026-12-25: each() in select() and drop(), its help and its completion
+60	rust/crates/rtemis-r8-shell/src/call.rs  # raised 2026-12-25: the facts of set()
+9	rust/crates/rtemis-r8-shell/src/complete.rs  # raised 2026-12-25: the facts of set()
 7	rust/crates/rtemis-r8-shell/src/files.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 10	rust/crates/rtemis-r8-shell/src/habits.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
-83	rust/crates/rtemis-r8-shell/src/help.rs  # raised 2026-12-25: the command :run
+86	rust/crates/rtemis-r8-shell/src/help.rs  # raised 2026-12-25: the facts of set()
 1	rust/crates/rtemis-r8-shell/src/interrupt.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 28	rust/crates/rtemis-r8-shell/src/main.rs  # raised 2026-12-25: the command :run
 2	rust/crates/rtemis-r8-shell/src/methods.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 4	rust/crates/rtemis-r8-shell/src/output.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 17	rust/crates/rtemis-r8-shell/src/prompt.rs  # raised 2026-12-25: the command :run
-124	rust/crates/rtemis-r8-shell/src/refusal.rs  # raised 2026-12-25: read() and write(), and their help
-52	rust/crates/rtemis-r8-shell/src/script.rs  # raised 2026-12-25: the command :run
+125	rust/crates/rtemis-r8-shell/src/refusal.rs  # raised 2026-12-25: the facts of set()
+53	rust/crates/rtemis-r8-shell/src/script.rs  # raised 2026-12-25: a name that a script cannot read
 2	rust/crates/rtemis-r8-shell/src/select.rs  # raised 2026-12-25: each() in select() and drop(), its help and its completion
 2	rust/crates/rtemis-r8-shell/src/session.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 1	rust/crates/rtemis-r8-shell/src/suggest.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count

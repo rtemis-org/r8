@@ -76,17 +76,17 @@ r8> labs |> set(unit = {cpr: "mg/L"})
     Received: the text "cpr"
   Suggestion: use the column `crp`, whose name is nearest
 r8> labs |> set(of = {crp: "id"})
-The `of` of column `crp` does not hold. [column_of]
+`of` must be given for a column of text, not for `crp`. [column_of]
     labs |> set(of = {crp: "id"})
             ^^^
     Expected: a column of text
-    Received: `of` must be given to a column of text, and `crp` holds no text
+    Received: the column `crp`, which holds no text
 r8> labs |> set(of = {id: "cpr"})
-The `of` of column `id` does not hold. [column_of]
+`of` must name another column of the table, not `cpr`. [column_of]
     labs |> set(of = {id: "cpr"})
             ^^^
     Expected: another column of the table
-    Received: `of` must name another column of the table, and `cpr` is not a column
+    Received: `cpr`, which is not a column
 r8> labs |> set(unit = {crp: mg})
 `unit` must be names of columns, each with a string in double quotes, in braces. [argument_form]
     labs |> set(unit = {crp: mg})
@@ -120,11 +120,11 @@ r8> labs |> set(unit = "mg/L")
                        ^^^^^^
   Suggestion: write it as in `unit = {crp: "mg/L"}`
 r8> labs |> set({id: crp}, of = {id: "crp"})
-The `of` of column `id` does not hold. [column_of]
+`of` must be given for a column of text, not for `id`. [column_of]
     labs |> set({id: crp}, of = {id: "crp"})
             ^^^
     Expected: a column of text
-    Received: `of` must be given to a column of text, and `id` holds no text
+    Received: the column `id`, which holds no text
 r8> read_table("labs.csv", na_strings_in = {site: north})
 `na_strings_in` must be names of columns, each with a string in double quotes, in braces. [argument_form]
     read_table("labs.csv", na_strings_in = {site: north})
