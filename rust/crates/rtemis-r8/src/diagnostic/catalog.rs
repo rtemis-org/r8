@@ -603,6 +603,7 @@ pub static ENTRIES: &[Entry] = &[
     record("bind_column", Value, Severity::Error),
     record("bind_rules", Value, Severity::Error),
     record("row_limit", Value, Severity::Error),
+    record("column_buffers", Argument, Severity::Error),
     record("rename_count", Argument, Severity::Error),
     record("rename_declared", Argument, Severity::Error),
     record("column_name_invalid", Argument, Severity::Error),

@@ -8,6 +8,10 @@ use super::OwnedColumn;
 use crate::access::{count_where, is_na_real};
 use crate::memory::{MemoryRefusal, try_collect};
 
+mod given;
+
+pub use given::{GivenBuffers, GivenValues};
+
 /// The part of a call's memory that the buffers take, which a refusal names.
 const PART: &str = "the arrays";
 
