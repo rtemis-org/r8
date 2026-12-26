@@ -775,6 +775,8 @@ fn table_grid<'a, A: Access<'a>>(
     let mut columns: Vec<GridColumn> = Vec::new();
     // The type of each column shown, without its option, and whether it is sensitive.
     let mut types: Vec<(FieldType, bool)> = Vec::new();
+    // The first sensitive column shown, and whether the table's type declares it.
+    let mut withheld: Option<(String, bool)> = None;
     for (i, (name, cells)) in t.columns.iter().enumerate() {
         let declared = def
             .columns
@@ -807,6 +809,9 @@ fn table_grid<'a, A: Access<'a>>(
             break;
         }
         room = room.saturating_sub(c.floor + gap);
+        if sensitive && withheld.is_none() {
+            withheld = Some((c.name.clone(), declared.is_some()));
+        }
         columns.push(c);
         types.push((inner.clone(), sensitive));
     }
@@ -938,8 +943,30 @@ fn table_grid<'a, A: Access<'a>>(
         );
         lines.push(Line::new(0, vec![Span::new(line, Role::Muted)]));
     }
+    if let Some((name, declared)) = withheld {
+        withheld_lines(&mut lines, &name, declared, options);
+    }
     rule_lines(&mut lines, meta.rules(), options, SHOWN_RULES);
     Some(lines)
+}
+
+/// The line that gives the call which shows the values of the sensitive column `name`,
+/// the first of the grid; the call has a line of its own where both do not fit in the
+/// width, and is never cut. No line in a host without that call.
+fn withheld_lines(lines: &mut Vec<Line>, name: &str, declared: bool, options: &LayoutOptions) {
+    let s = options.syntax;
+    let Some(call) = crate::diagnostic::exits::unmark([name], declared, s) else {
+        return;
+    };
+    let call = s.call(&call);
+    let gives = format!("shows the values of {}", s.name(name));
+    let one = format!("{call} {gives}");
+    let texts = match display_width(&one) <= options.width {
+        true => vec![one],
+        false => vec![call, gives],
+    };
+    let muted = |t: String| Line::new(0, vec![Span::new(t, Role::Muted)]);
+    lines.extend(texts.into_iter().map(muted));
 }
 
 /// The shape of a table, `5 rows × 2 columns` (U+00D7), with `x` in place of `×`

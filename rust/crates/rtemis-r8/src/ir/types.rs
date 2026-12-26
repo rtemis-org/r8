@@ -745,11 +745,12 @@ impl FieldType {
     }
 
     /// The first sensitive column of a table or a matrix that a value of this
-    /// type holds as an object of the host, which keeps no mark. The
-    /// value is the table or the matrix, or holds it in an option, a vector, or
-    /// a map. The column is one of `type_table(columns = )`, or a field of the struct of `type_table(of = )` or `type_matrix(of = )`,
-    /// which is given with it. `None` where `lookup` does not hold that struct,
-    /// and for a table type with a name, whose value holds its marks.
+    /// type holds as an object of the host, which keeps no mark. The value is
+    /// the table or the matrix, or holds it in an option, a vector, or a map.
+    /// The column is one of `type_table(columns = )`, or a field of the struct
+    /// of `type_table(of = )` or `type_matrix(of = )`, which is given with it.
+    /// `None` where `lookup` does not hold that struct, and for a table type
+    /// with a name, whose value holds its marks.
     pub(crate) fn unmarked_sensitive_column<'t>(
         &'t self,
         lookup: &'t dyn crate::rules::TypeLookup,

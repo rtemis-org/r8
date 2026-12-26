@@ -1,10 +1,10 @@
-//! The messages of a read of a `sensitive` field or column, and what decides them. A
-//! sensitive field is read by `R8::expose()` alone, and the cells of a sensitive column
-//! by no call. A JSON document, which is plain text, holds neither, unless the call states
+//! The messages of a read of a `sensitive` field, and what decides them; those of a
+//! sensitive column are in `diagnostic::exits`. A sensitive field is read by `R8::expose()`
+//! alone, and the cells of a sensitive column by no call. A JSON document, which is plain text, holds neither, unless the call states
 //! that it takes the content of the fields.
 
 use super::messages;
-use crate::diagnostic::call::{CallExpr, call, logical, variable};
+use crate::diagnostic::call::{CallExpr, call, variable};
 use crate::diagnostic::relations::Relation;
 use crate::diagnostic::{Diagnostic, Object, Received};
 use crate::emit::Sensitive;
@@ -43,17 +43,6 @@ messages! {
         let read = [Segment::Field("x".into()), Segment::Field(m.name.as_str().into())];
         format!("write {}", s.path(&read))
     }];
-
-    /// The cells of a sensitive column are read.
-    ColumnSensitive = "column_sensitive" {
-        /// The column's name.
-        name: String,
-    }
-    |m, s| format!("The column {} is sensitive, and its cells are withheld.", s.name(&m.name)),
-    suggests [format!(
-        "declare the column without `{}` where code and prints may show its cells",
-        s.argument("sensitive", &logical(true))
-    )];
 
     /// `R8::to_json()` is given a value that holds a sensitive field, at any depth, or
     /// `R8::call_to_json()` an argument that holds one.

@@ -93,7 +93,9 @@ test_that("the original texts of a sensitive column are withheld with it", {
     )
     of <- r8columns(x)
     expect_identical(of$sensitive[match(names(marks), of$name)], unname(marks))
-    expect_identical(x$crp.text, c("<0.3", NA))
+    marked <- c(crp = FALSE, crp.text = FALSE)
+    texts <- r8set(r8to_raven(x), sensitive = marked)$crp.text
+    expect_identical(texts, c("<0.3", NA))
     shown <- format(x)
     expect_false(any(grepl("<0.3|0.15|700", shown)))
   }

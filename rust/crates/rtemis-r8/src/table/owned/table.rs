@@ -8,6 +8,8 @@ use super::results::limits;
 use super::{ColumnNames, Error, FactorColumn, OwnedColumn, OwnedView, TableError};
 use crate::access::is_sensitive;
 use crate::compiled::Snapshot;
+use crate::diagnostic::exits::{Exit, SensitiveExit};
+use crate::diagnostic::{Object, Received};
 use crate::ir::{ColumnDef, FieldType, TableDef};
 use crate::memory::MemoryRefusal;
 use crate::message::group_digits;
@@ -220,6 +222,37 @@ impl Table {
             .enumerate()
             .filter_map(sensitive)
             .collect()
+    }
+
+    /// `(table, exit) -> refusal`: that of a call that gives the cells of the table out
+    /// of R8 as `exit`; `None` where no column is sensitive.
+    pub fn exit_refusal(&self, exit: Exit) -> Option<SensitiveExit> {
+        let columns = self.columns().len();
+        SensitiveExit::of(exit, self.sensitive_columns(), columns, || self.received())
+    }
+
+    /// `(table, i) -> refusal`: that of a read of column `i` alone; `None` where the
+    /// column is not sensitive.
+    pub fn read_refusal(&self, i: usize) -> Option<SensitiveExit> {
+        let name = self.names().get(i);
+        let declared = &self.def().columns;
+        let index = NameIndex::new(declared.len());
+        let own = find_at(&index, i, name, |j| declared[j].name.as_str());
+        if !is_sensitive(own.map(|j| &declared[j].field), self.metadata(), i) {
+            return None;
+        }
+        let read = vec![(name.to_string(), own.is_some())];
+        SensitiveExit::of(Exit::Column, read, self.columns().len(), || self.received())
+    }
+
+    /// The table as a refusal describes what it received.
+    pub fn received(&self) -> Received {
+        Received {
+            rows: Some(self.rows() as u64),
+            columns: Some(self.columns().len() as u64),
+            class: Some(self.type_name().to_string()),
+            ..Received::of(Object::Value)
+        }
     }
 
     /// Whether a column is sensitive, so that no message shows a cell

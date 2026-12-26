@@ -1221,20 +1221,17 @@ fn a_refused_field_names_the_forms_that_hold_the_mark() {
         .unwrap();
         check_document(&doc)[0].message_in(&RSyntax)
     };
-    let forms = "since `labs` stores a data frame, which prints every value, those of a sensitive column too; give the table type a name with new_table_type() and declare the field with it, or mark the whole field, `field(type_table(...), sensitive = TRUE)`";
     assert_eq!(
         texts(labs()),
-        format!("the column `crp` of the field `labs` must not be sensitive, {forms}")
+        "the column `crp` of the field `labs` must not be sensitive, since `labs` stores a data frame, which prints every value, those of a sensitive column too; give the table type a name with new_table_type() and declare the field with it, or mark the whole field, `field(type_table(...), sensitive = TRUE)`"
     );
     assert_eq!(
         texts(json!({"kind": "table_of", "of": "ns::Patient"})),
-        format!(
-            "the field `labs` holds a table of `ns::Patient`, whose field `crp` must not be sensitive, {forms}"
-        )
+        "the field `labs` must be sensitive as a whole, since it stores a table of `ns::Patient`, whose field `crp` is sensitive, and a data frame prints every value; write `field(type_table(...), sensitive = TRUE)`, or declare the field with a table type of new_table_type()"
     );
     assert_eq!(
         texts(json!({"kind": "matrix_of", "of": "ns::Patient"})),
-        "the field `labs` holds a matrix of `ns::Patient`, whose field `crp` must not be sensitive, since `labs` stores a matrix, which prints every value, those of a sensitive column too; mark the whole field, `field(type_matrix(...), sensitive = TRUE)`"
+        "the field `labs` must be sensitive as a whole, since it stores a matrix of `ns::Patient`, whose field `crp` is sensitive, and a matrix prints every value; write `field(type_matrix(...), sensitive = TRUE)`"
     );
 }
 
@@ -1297,8 +1294,7 @@ fn a_struct_of_another_namespace_with_a_sensitive_field_is_found() {
     );
     let message = &found[0].message;
     assert!(
-        message
-            .contains("`base::Patient` was declared again, and its field `crp` is now sensitive"),
+        message.contains("whose field `crp` is sensitive since `base::Patient` was declared again"),
         "{message}"
     );
     assert!(!message.contains("7319"));

@@ -2056,7 +2056,7 @@ test_that("a table type made from the schema of a raven keeps its sensitive colu
     Labs <- new_table_type("Labs", like = s)
     y <- r8convert(x, Labs)
     expect_identical(r8columns(y)$sensitive, c(FALSE, TRUE))
-    expect_identical(y$crp, d$crp)
+    expect_error(y$crp, class = "r8_error_column_sensitive")
     shown <- format(y)
     expect_true(any(grepl("<sensitive>", shown, fixed = TRUE)))
     expect_false(any(grepl("700|800", shown)))

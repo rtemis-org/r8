@@ -5,12 +5,13 @@
 //! write does not write is a record of R8's ([`rtemis_r8::file::NotWritten`]).
 
 use rtemis_r8::diagnostic::call::CallExpr;
+use rtemis_r8::diagnostic::exits::{Exit, SensitiveExit};
 use rtemis_r8::diagnostic::messages::{FactError, FactProblem, FactSource, MessageRefusal};
 use rtemis_r8::diagnostic::{
     Condition, Diagnostic, Object, PairKind, Received, Refusal, Severity, StateKind, Suggestion,
 };
 use rtemis_r8::message::pluralize;
-use rtemis_r8::problem::{Lit, Syntax, action::HostAction, and_list, listed_names, series};
+use rtemis_r8::problem::{Lit, Syntax, action::HostAction, series};
 use rtemis_r8::r8d::descriptor_words;
 
 use crate::format::Format;
@@ -69,17 +70,7 @@ pub enum IoRefusal {
     },
     /// A write of cells of columns that a type marks `sensitive`, which leave R8 in
     /// its binary records alone.
-    ColumnsSensitive {
-        /// The columns.
-        columns: Vec<String>,
-        /// Whether the table has another column.
-        others: bool,
-        /// Whether the table's type declares one of the columns, whose mark a raven of
-        /// the table can lose.
-        declared: bool,
-        /// The table, as the host describes it.
-        received: Received,
-    },
+    ColumnsSensitive(SensitiveExit),
     /// A column that is no vector of one element for each row.
     ColumnNotVector {
         /// The column.
@@ -248,12 +239,7 @@ impl IoRefusal {
         columns: usize,
         table: impl FnOnce() -> Received,
     ) -> Option<IoRefusal> {
-        (!sensitive.is_empty()).then(|| IoRefusal::ColumnsSensitive {
-            others: sensitive.len() < columns,
-            declared: sensitive.iter().any(|(_, declared)| *declared),
-            columns: sensitive.into_iter().map(|(name, _)| name).collect(),
-            received: table(),
-        })
+        SensitiveExit::of(Exit::File, sensitive, columns, table).map(IoRefusal::ColumnsSensitive)
     }
 }
 
@@ -266,14 +252,14 @@ impl Refusal for IoRefusal {
                 Some("delimiter")
             }
             IoRefusal::TimeZoneUnknown { .. } => Some("time_zone"),
-            IoRefusal::NoColumns { .. } | IoRefusal::ColumnsSensitive { .. } => Some("x"),
+            IoRefusal::NoColumns { .. } | IoRefusal::ColumnsSensitive(_) => Some("x"),
             _ => None,
         }
     }
     fn code(&self) -> String {
         match self {
             IoRefusal::NoColumns { .. } => "no_columns",
-            IoRefusal::ColumnsSensitive { .. } => "columns_sensitive",
+            IoRefusal::ColumnsSensitive(r) => return r.code(),
             IoRefusal::ColumnNotVector { .. } => "column_not_vector",
             IoRefusal::RecodeMissing { .. } => "recode_missing",
             IoRefusal::RecodeNotAdmitted { .. } => "recode_not_admitted",
@@ -313,11 +299,7 @@ impl Refusal for IoRefusal {
     fn headline(&self, s: &dyn Syntax) -> String {
         match self {
             IoRefusal::NoColumns { .. } => "`x` has no column.".to_string(),
-            IoRefusal::ColumnsSensitive { columns, .. } => format!(
-                "The sensitive {} {} must be left out of a file that other programs read.",
-                if columns.len() == 1 { "column" } else { "columns" },
-                and_list(&listed_names(columns, s))
-            ),
+            IoRefusal::ColumnsSensitive(r) => r.headline(s),
             IoRefusal::ColumnNotVector { column, .. } => format!(
                 "The column {} of `x` is not a vector of one element for each row.",
                 s.name(column)
@@ -419,7 +401,7 @@ impl Refusal for IoRefusal {
     fn expected(&self, s: &dyn Syntax) -> String {
         match self {
             IoRefusal::NoColumns { .. } => "a table of one column or more".to_string(),
-            IoRefusal::ColumnsSensitive { .. } => "a table without sensitive columns".to_string(),
+            IoRefusal::ColumnsSensitive(r) => r.expected(s),
             IoRefusal::ColumnNotVector { .. } => "a vector of one element for each row".to_string(),
             IoRefusal::RecodeMissing { .. } => {
                 "a value for each text; `na_strings_in` makes a text missing".to_string()
@@ -519,10 +501,10 @@ impl Refusal for IoRefusal {
         }
     }
 
-    fn received(&self, _s: &dyn Syntax) -> Received {
+    fn received(&self, s: &dyn Syntax) -> Received {
         match self {
+            IoRefusal::ColumnsSensitive(r) => r.received(s),
             IoRefusal::NoColumns { received }
-            | IoRefusal::ColumnsSensitive { received, .. }
             | IoRefusal::ColumnNotVector { received, .. }
             | IoRefusal::RecodeMissing { received, .. }
             | IoRefusal::RecodeNotAdmitted { received, .. }
@@ -546,33 +528,7 @@ impl Refusal for IoRefusal {
 
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
         match self {
-            IoRefusal::ColumnsSensitive {
-                columns,
-                others,
-                declared,
-                ..
-            } => {
-                use rtemis_r8::diagnostic::call::{call, reference};
-                let x = || ("x", reference("x"));
-                let marks = columns.iter().map(|c| (c.as_str(), CallExpr::from(false)));
-                let table = match declared {
-                    true => call("R8::to_raven", &[x()]),
-                    false => reference("x"),
-                };
-                let shown = Suggestion::call(
-                    call(
-                        "R8::set",
-                        &[("x", table), ("sensitive", CallExpr::record(marks))],
-                    ),
-                    "gives a table that can be written with every column",
-                );
-                let names: Vec<&str> = columns.iter().map(String::as_str).collect();
-                let left = others.then(|| {
-                    let left = call("R8::drop", &[x(), ("columns", CallExpr::from(names))]);
-                    Suggestion::call(left, "gives a table that can be written")
-                });
-                left.into_iter().chain([shown]).collect()
-            }
+            IoRefusal::ColumnsSensitive(r) => r.suggestions(s),
             IoRefusal::RecodeMissing { column, text, .. } => vec![Suggestion::words(format!(
                 "make the cells missing with na_strings_in = {}",
                 s.call(&rtemis_r8::diagnostic::call::call(
@@ -1177,12 +1133,7 @@ mod tests {
         let r = || text("x");
         let refusals = vec![
             IoRefusal::NoColumns { received: r() },
-            IoRefusal::ColumnsSensitive {
-                columns: vec!["a".into()],
-                others: true,
-                declared: false,
-                received: r(),
-            },
+            IoRefusal::of_sensitive(vec![("a".into(), false)], 2, r).unwrap(),
             IoRefusal::ColumnNotVector {
                 column: "a".into(),
                 received: r(),
@@ -1304,7 +1255,7 @@ mod tests {
         for x in &refusals {
             match x {
                 IoRefusal::NoColumns { .. }
-                | IoRefusal::ColumnsSensitive { .. }
+                | IoRefusal::ColumnsSensitive(_)
                 | IoRefusal::ColumnNotVector { .. }
                 | IoRefusal::RecodeMissing { .. }
                 | IoRefusal::RecodeNotAdmitted { .. }

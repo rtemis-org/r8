@@ -37,9 +37,10 @@
 //                type that each column stores and the facts of each column
 //                (`rtemis_r8::metadata::TableMetadata`), which its finalizer
 //                frees; NULL where no column stores a type or a fact
-//   sensitive    the fields that `r8expose()` alone reads, numbers: the generation
-//                of the registry at which they were found, then their positions
-//                from 0 in increasing order; NULL before the first read of a field
+//   sensitive    the fields that `r8expose()` alone reads, or the columns of a table
+//                whose cells no read gives, numbers: the generation of the registry
+//                at which they were found, then their positions from 0 in increasing
+//                order; NULL before the first read
 //
 // A value of a table has its own columns, so its identity is its own: it holds
 // the names of its columns, takes the other parts from the identity of its type,
@@ -651,32 +652,69 @@ SEXP r8_c_names(SEXP x) {
 }
 
 // The generation of the registry; the sensitive fields of the values of the identity
-// `id`, as ID_SENSITIVE holds them; and the core's record of the refusal of a read of
-// the field `at` of `x`, from 0 (value.rs).
+// `id`, and the sensitive columns of a table's, as ID_SENSITIVE holds them; and the
+// core's records of two refusals: of a read of the field `at` of `x`, from 0, and of the
+// table `x`, of its column `at` alone or, where `at` is negative, of the whole in the
+// form `exit`, a string (value.rs).
 double r8_registry_generation(void);
-SEXP r8_sensitive_fields(SEXP id);
+SEXP r8_sensitive_positions(SEXP id);
 SEXP r8_read_refused(SEXP x, R_xlen_t at);
+SEXP r8_exit_refused(SEXP x, R_xlen_t at, SEXP exit);
 
 void r8_raise_record(SEXP record);
 
-// Refuses a read of the element `at` of `x`, from 0, where it is a sensitive field: a
-// comparison of two numbers for a type without one. The identity holds the fields for a
-// generation of the registry, since the mark is no part of the declaration that an
-// identity is of.
-void r8_check_read(SEXP x, R_xlen_t at) {
-  SEXP id = r8_value_id(x);
-  if (id == R_NilValue || VECTOR_ELT(id, ID_BASE) != R_NilValue) {
-    return;
-  }
+// The sensitive fields or columns of the identity `id`, found once for a generation of
+// the registry, since the mark is no part of the declaration that an identity is of.
+static SEXP sensitive_of(SEXP id) {
   SEXP held = VECTOR_ELT(id, ID_SENSITIVE);
   if (held == R_NilValue || REAL_RO(held)[0] != r8_registry_generation()) {
-    held = r8_sensitive_fields(id);
+    held = r8_sensitive_positions(id);
     SET_VECTOR_ELT(id, ID_SENSITIVE, held);
   }
+  return held;
+}
+
+// Whether `x` is a table with a sensitive column. The class tells a table from another
+// value, since a table with the columns of its type alone has the identity of the type.
+int r8_has_sensitive_column(SEXP x) {
+  SEXP id = r8_value_id(x);
+  return id != R_NilValue && XLENGTH(sensitive_of(id)) > 1 && Rf_inherits(x, "r8_table");
+}
+
+// Refuses a read of the element `at` of `x`, from 0, where it is a sensitive field or a
+// sensitive column: a comparison of two numbers for a type without one, and a binary
+// search among the others.
+void r8_check_read(SEXP x, R_xlen_t at) {
+  SEXP id = r8_value_id(x);
+  if (id == R_NilValue) {
+    return;
+  }
+  SEXP held = sensitive_of(id);
+  const R_xlen_t n = XLENGTH(held);
+  if (n == 1) {
+    return;
+  }
   const double *p = REAL_RO(held);
-  for (R_xlen_t i = 1; i < XLENGTH(held); i++) {
-    if (p[i] == (double) at) {
-      r8_raise_record(r8_read_refused(x, at));
+  R_xlen_t low = 1, high = n;
+  while (low < high) {
+    R_xlen_t mid = low + (high - low) / 2;
+    if (p[mid] < (double) at) {
+      low = mid + 1;
+    } else {
+      high = mid;
     }
   }
+  if (low < n && p[low] == (double) at) {
+    r8_raise_record(Rf_inherits(x, "r8_table") ? r8_exit_refused(x, at, R_NilValue)
+                                               : r8_read_refused(x, at));
+  }
+}
+
+// Refuses the table `x` with a sensitive column, whose cells a call gives out of R8
+// in the form `exit`, a string (`Exit::name()`); NULL for any other object.
+SEXP r8_c_exit(SEXP x, SEXP exit) {
+  if (r8_has_sensitive_column(x)) {
+    r8_raise_record(r8_exit_refused(x, -1, exit));
+  }
+  return R_NilValue;
 }

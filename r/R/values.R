@@ -27,6 +27,7 @@
 .r8_c_get <- NULL
 .r8_c_fields <- NULL
 .r8_c_expose <- NULL
+.r8_c_exit <- NULL
 .r8_c_set <- NULL
 .r8_c_set_cells <- NULL
 .r8_c_get_cells <- NULL
@@ -1005,6 +1006,13 @@ new_dgc <- function(i, p, x, dim, dimnames = NULL) {
 #' `as.numeric()`, `rapply()`, and `dput()`, gives the content, and so does
 #' compiled code.
 #'
+#' A sensitive column of a table ([column()]) is refused in the same way:
+#' `x$crp` and `x[["crp"]]` refuse the column (`column_sensitive`), and
+#' `as.list(x)` and `with(x, expr)` refuse the table (`columns_sensitive`).
+#' `x[, "crp"]` gives a table of the column, which keeps the mark.
+#' `r8set(x, sensitive = c(crp = FALSE))` removes the mark from a column that no
+#' type declares, and from a declared one after [r8to_raven()].
+#'
 #' @section Tables:
 #' `x[[i]]` of a table also reads a column by its position, one whole number
 #' from 1 to the number of columns: `x[[1]]` is the first column, as a plain
@@ -1108,6 +1116,7 @@ new_dgc <- function(i, p, x, dim, dimnames = NULL) {
 #' @rdname r8_value_fields
 #' @export
 as.list.r8_value <- function(x, ...) {
+  .Call(.r8_c_exit, x, "list")
   .Call(.r8_c_fields, x, NULL)
 } # /R8::as.list.r8_value
 

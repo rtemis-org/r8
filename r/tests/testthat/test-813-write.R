@@ -320,7 +320,7 @@ test_that("a sensitive column enters no file that other programs read", {
     way <- 'r8set(r8to_raven(x), sensitive = c("crp" = FALSE))'
     expect_match(text, way, fixed = TRUE)
     r8write_table(eval(str2lang(way)), f, verbosity = 0L)
-    expect_identical(r8read_table(f, verbosity = 0L)$crp, x$crp)
+    expect_identical(r8read_table(f, verbosity = 0L)$crp, c(7007.25, 7008.25))
     unlink(f)
   }
 })

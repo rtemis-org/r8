@@ -89,6 +89,13 @@ who means to read it. The refusals are methods of the class of \code{x}: a funct
 list under a value, such as \code{unclass()}, \code{do.call()}, \code{eval()}, \code{list2env()},
 \code{as.numeric()}, \code{rapply()}, and \code{dput()}, gives the content, and so does
 compiled code.
+
+A sensitive column of a table (\code{\link[=column]{column()}}) is refused in the same way:
+\code{x$crp} and \code{x[["crp"]]} refuse the column (\code{column_sensitive}), and
+\code{as.list(x)} and \code{with(x, expr)} refuse the table (\code{columns_sensitive}).
+\code{x[, "crp"]} gives a table of the column, which keeps the mark.
+\code{r8set(x, sensitive = c(crp = FALSE))} removes the mark from a column that no
+type declares, and from a declared one after \code{\link[=r8to_raven]{r8to_raven()}}.
 }
 
 \section{Tables}{

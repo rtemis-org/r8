@@ -554,7 +554,8 @@ pub static ENTRIES: &[Entry] = &[
     record("values_names", Value, Severity::Error),
     record("class_undeclared", Value, Severity::Error),
     record("column_attribute", Value, Severity::Error),
-    record("column_sensitive", Value, Severity::Error),
+    record("column_sensitive", Argument, Severity::Error),
+    record("columns_sensitive", Argument, Severity::Error),
     record("field_not_sensitive", Value, Severity::Error),
     record("field_sensitive", Value, Severity::Error),
     record("json_columns_sensitive", Value, Severity::Error),
@@ -882,7 +883,6 @@ pub static RECORD_KEYS: &[(&str, &[&str])] = &[
 /// record that `rtemis-r8-io` builds; [`entries()`] gives them after [`ENTRIES`].
 pub static IO_ENTRIES: &[Entry] = &[
     record("no_columns", Argument, Severity::Error),
-    record("columns_sensitive", Argument, Severity::Error),
     record("column_not_vector", Argument, Severity::Error),
     record("factor_no_levels", Argument, Severity::Error),
     record("recode_missing", Argument, Severity::Error),

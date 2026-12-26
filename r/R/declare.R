@@ -162,8 +162,10 @@ calc_call <- function(e, env, arg) {
 #' @param description Character: What the column holds.
 #' @param sensitive Logical: Withhold the value in prints, in messages, and in
 #'   the problems of a refusal or a report, which show `<sensitive>` in its
-#'   place. The cells stay readable: `x$name` and a file of R8 give them.
-#'   [r8to_json()] refuses a table with a sensitive column.
+#'   place. `x$name` refuses the column, and a call that gives the cells of the
+#'   table out of R8 refuses the table: [r8to_data_frame()], `as.list()`,
+#'   `as.matrix()`, `with()`, [r8to_json()], and [r8write_table()]. An `.r8d`
+#'   file and an RDS file hold the cells and the mark.
 #'   A result keeps the mark, also a [Raven], as that of `r8to_raven()`, and a
 #'   column that an expression computes from a sensitive one takes it. [r8set()]
 #'   removes the mark from a column that no type declares.

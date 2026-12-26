@@ -261,7 +261,8 @@ test_that("a table's sensitive column is withheld in a join, a pivot, a group, a
   }
   # A summary keeps the heading, and the other columns as for a data frame.
   s <- summary(x)
-  plain <- summary(r8to_data_frame(x))
+  shown <- r8set(r8to_raven(x), sensitive = c(mrn = FALSE))
+  plain <- summary(r8to_data_frame(shown))
   expect_identical(trimws(colnames(s)), trimws(colnames(plain)))
   expect_identical(unname(s[, 1L]), c("<sensitive>", rep(NA, nrow(s) - 1L)))
   expect_identical(s[, 3L], plain[, 3L])
@@ -744,7 +745,7 @@ test_that("a column computed from a sensitive column is refused where the type s
   )
   y <- r8set(r8to_raven(x), list(dose = calc(crp * 2)))
   z <- r8convert(r8set(y, sensitive = c(dose = FALSE)), Labs)
-  expect_identical(z$dose, 2 * x$crp)
+  expect_identical(z$dose, 2 * c(7007.25, 7008.25))
   expect_true(inherits(z, "marklost::Labs"))
   # Cells that the call gives are the user's own.
   expect_identical(r8set(x, list(dose = c(3, 4)))$dose, c(3, 4))
@@ -1267,7 +1268,10 @@ test_that("a call that a program builds shows no data object that it holds", {
       ))),
       extra = message(do.call(r8join, list(x, x, right, by = "k"))),
       nested = message(eval(bquote(r8join(.(x), .(x), r8sort(.(right), "w"))))),
-      frame = message(do.call(r8sort, list(x, "v", as.data.frame(right))))
+      frame = message(do.call(
+        r8sort,
+        list(x, "v", data.frame(k = "zq1", w = 1))
+      ))
     )
     for (n in names(built)) {
       expect_no_match(built[[n]], "structure(", fixed = TRUE, info = n)

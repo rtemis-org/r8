@@ -673,9 +673,9 @@ fn field_table_problem(f: &FieldDef, path: &str, lookup: &dyn TypeLookup) -> Opt
     Some(DeclError::of_kind(format!("{path}/type"), kind))
 }
 
-/// The problems [`field_table_problem`] of the fields of the type `def` at `path`, over the
-/// structs of `lookup`: the check of a declaration reads those of its own
-/// document alone.
+/// The problems [`field_table_problem`] of the fields of the type `def` at
+/// `path`, over the structs of `lookup`: the check of a declaration reads
+/// those of its own document alone.
 pub(crate) fn field_table_problems(
     def: &TypeDef,
     path: &str,

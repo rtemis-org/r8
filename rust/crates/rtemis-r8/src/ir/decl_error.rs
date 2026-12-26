@@ -858,21 +858,6 @@ impl DeclErrorKind {
                 } else {
                     ("table", "data frame", "R8::table")
                 };
-                let column = match of {
-                    None => format!("the column `{column}` of the field `{field}`"),
-                    Some(of) => format!(
-                        "the field `{field}` holds a {noun} of `{of}`, whose field `{column}`"
-                    ),
-                };
-                // A matrix type has no name of its own, and no other form.
-                let named = if *matrix {
-                    String::new()
-                } else {
-                    format!(
-                        "give the table type a name with {} and declare the field with it, or ",
-                        s.function("R8::new_table_type")
-                    )
-                };
                 let whole = call::call(
                     "R8::field",
                     &[
@@ -880,10 +865,22 @@ impl DeclErrorKind {
                         ("sensitive", call::logical(true)),
                     ],
                 );
-                format!(
-                    "{column} must not be sensitive, since `{field}` stores a {stored}, which prints every value, those of a sensitive column too; {named}mark the whole field, `{}`",
-                    s.call(&whole)
-                )
+                let whole = s.call(&whole);
+                let new_table_type = s.function("R8::new_table_type");
+                match of {
+                    None => format!(
+                        "the column `{column}` of the field `{field}` must not be sensitive, since `{field}` stores a {stored}, which prints every value, those of a sensitive column too; give the table type a name with {new_table_type} and declare the field with it, or mark the whole field, `{whole}`"
+                    ),
+                    // A matrix type has no name of its own, and no other form.
+                    Some(of) => format!(
+                        "the field `{field}` must be sensitive as a whole, since it stores a {noun} of `{of}`, whose field `{column}` is sensitive, and a {stored} prints every value; write `{whole}`{}",
+                        if *matrix {
+                            String::new()
+                        } else {
+                            format!(", or declare the field with a table type of {new_table_type}")
+                        }
+                    ),
+                }
             }
             K::OptionOption => {
                 let option = s.function("R8::option");

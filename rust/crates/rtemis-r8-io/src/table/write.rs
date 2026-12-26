@@ -7,7 +7,7 @@ use rtemis_r8::Error;
 #[cfg(feature = "parquet")]
 use rtemis_r8::access::base64_encode;
 use rtemis_r8::canonical::{date_text, datetime_text};
-use rtemis_r8::diagnostic::{Object, Received};
+use rtemis_r8::diagnostic::exits::Exit;
 use rtemis_r8::file::{
     DescriptorWritten, NotWritten, Replacement, WriteError, check, write_message,
 };
@@ -111,15 +111,9 @@ fn written(
     };
     let form =
         file_form(label, Access::Write, given, &received).map_err(|r| Worded::refusal(*r))?;
-    let of_table = || Received {
-        rows: Some(x.rows() as u64),
-        columns: Some(x.columns().len() as u64),
-        class: Some(x.type_name().to_string()),
-        ..Received::of(Object::Value)
-    };
     let columns = x.columns().len();
-    let refusal = IoRefusal::of_columns(columns, of_table)
-        .or_else(|| IoRefusal::of_sensitive(x.sensitive_columns(), columns, of_table));
+    let refusal = IoRefusal::of_columns(columns, || x.received())
+        .or_else(|| x.exit_refusal(Exit::File).map(IoRefusal::ColumnsSensitive));
     if let Some(r) = refusal {
         return Err(Worded::refusal(r));
     }
@@ -191,7 +185,7 @@ fn written(
     {
         notes.worded.push(Worded::new(move |_| large.clone()));
     }
-    let what = of_table();
+    let what = x.received();
     let (file, r8h, has_key) = (label.to_string(), path_beside(label), described.is_some());
     notes.worded.push(Worded::new(move |s| {
         let descriptor = match descriptor_size {
