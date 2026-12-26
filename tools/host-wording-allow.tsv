@@ -27,7 +27,7 @@
 18	host:r/src:wording
 18	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-25: the command r8 lint and its warnings
 1	host:rust/crates/rtemis-r8-shell/src:raises  # raised 2026-12-25: the language server
-763	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-26: the kernel for Jupyter, and the refusal of each command that a terminal carries out
+792	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-26: `r8 kernel install`, and completions and help in a notebook
 0	list:python/tests/conditions-without-code.tsv
 0	list:r/tests/testthat/conditions-without-code.tsv  # raised 2026-12-22: The write of one row and one column, the singular of a sentence listed; its code comes with the other messages of files
 1	python/src/lib.rs
@@ -135,11 +135,13 @@
 1	rust/crates/rtemis-r8-shell/src/kernel/cells.rs  # raised 2026-12-26: the kernel for Jupyter that `r8 kernel` starts
 13	rust/crates/rtemis-r8-shell/src/kernel/connection.rs  # raised 2026-12-25: the refusals of a Jupyter kernel's connection and messages
 1	rust/crates/rtemis-r8-shell/src/kernel/front.rs  # raised 2026-12-26: the kernel for Jupyter that `r8 kernel` starts
+2	rust/crates/rtemis-r8-shell/src/kernel/help.rs  # raised 2026-12-26: `r8 kernel install`, and completions and help in a notebook
+23	rust/crates/rtemis-r8-shell/src/kernel/install.rs  # raised 2026-12-26: `r8 kernel install`, and completions and help in a notebook
 3	rust/crates/rtemis-r8-shell/src/kernel/message.rs  # raised 2026-12-25: the refusals of a Jupyter kernel's connection and messages
 6	rust/crates/rtemis-r8-shell/src/kernel/mod.rs  # raised 2026-12-26: the kernel for Jupyter that `r8 kernel` starts
 2	rust/crates/rtemis-r8-shell/src/known.rs  # raised 2026-12-25: the columns of files
 17	rust/crates/rtemis-r8-shell/src/lint.rs  # raised 2026-12-25: the command r8 lint and its warnings
-32	rust/crates/rtemis-r8-shell/src/main.rs  # raised 2026-12-26: the command :view
+36	rust/crates/rtemis-r8-shell/src/main.rs  # raised 2026-12-26: `r8 kernel install`, and completions and help in a notebook
 2	rust/crates/rtemis-r8-shell/src/methods.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 23	rust/crates/rtemis-r8-shell/src/output.rs  # raised 2026-12-25: what is lost when r8 restarts on a page, and what to do
 15	rust/crates/rtemis-r8-shell/src/prompt.rs  # raised 2026-12-26: the command :view
