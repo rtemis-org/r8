@@ -12,10 +12,12 @@ use crate::ir::{Double, FieldDef, Literal, LiteralRef};
 use crate::name_index::{NameIndex, find_at};
 use crate::table::chart::refusal::{ChartRefusal, Excluded, PointsMissing, Why};
 use crate::table::chart::{
-    Chart, ChartColumn, ChartKind, MOST_GROUPS, MOST_POINTS, Parts, Role, is_number, is_time,
+    Chart, ChartColumn, ChartKind, Data, MOST_GROUPS, MOST_POINTS, Parts, Role, is_number, is_time,
     milliseconds, text,
 };
 use crate::validate::{Options, RuleCache, check_argument_access};
+
+mod histogram;
 
 /// The most characters of a description that labels an axis. A longer one leaves the label
 /// to the column's name.
@@ -38,70 +40,28 @@ impl Table {
         kind: ChartKind,
         arguments: &[(&str, Literal)],
     ) -> Result<(Chart, Notes), Error> {
-        self.drawn(kind, arguments)
-            .map_err(|why| why.of_call(kind.qualified(), self))
+        let call = Call {
+            table: self,
+            kind,
+            arguments,
+        };
+        let drawn = self
+            .check_options(kind, arguments)
+            .and_then(|()| match kind {
+                ChartKind::Scatter => self.scatter(&call),
+                ChartKind::Histogram => self.histogram(&call),
+            });
+        drawn.map_err(|why| why.of_call(kind.qualified(), self))
     }
 
-    /// The result of [`Table::draw()`].
-    fn drawn(
-        &self,
-        kind: ChartKind,
-        arguments: &[(&str, Literal)],
-    ) -> Result<(Chart, Notes), TableError> {
-        self.check_options(kind, arguments)?;
-        let refused = |argument, why| {
-            TableError::Worded(Worded::refusal(ChartRefusal {
-                kind,
-                argument,
-                why,
-            }))
-        };
-        let given = |name: &str| {
-            let of = arguments.iter().find(|(n, _)| *n == name);
-            of.map(|(_, l)| l).filter(|l| **l != Literal::Null)
-        };
-        // The columns that `name` names, by their positions.
-        let bound = |name: &'static str| -> Result<Vec<usize>, TableError> {
-            let names: Vec<&str> = match given(name) {
-                Some(Literal::Character(one)) => vec![one],
-                Some(Literal::List(items)) => items.iter().filter_map(as_text).collect(),
-                _ => return Ok(Vec::new()),
-            };
-            let at = columns_at(self.names(), &names, name).map_err(|mut why| {
-                // One name has no position among others.
-                if let (TableError::Index(why), [_]) = (&mut why, &names[..]) {
-                    why.one = true;
-                }
-                why
-            })?;
-            let hidden = at.iter().find(|&&i| self.hides(i));
-            match hidden {
-                Some(&i) => Err(refused(
-                    name,
-                    Why::Sensitive {
-                        column: self.names().get(i).to_string(),
-                    },
-                )),
-                None => Ok(at),
-            }
-        };
+    /// The chart of points that `call` states.
+    fn scatter(&self, call: &Call) -> Result<(Chart, Notes), TableError> {
+        let kind = call.kind;
+        let given = |name: &str| call.given(name);
+        let refused = |argument, why| call.refused(argument, why);
+        let bound = |name| call.bound(name);
         let name = |i: usize| self.names().get(i).to_string();
         let cells = |i: usize| &self.columns()[i];
-        let numbers = |argument, at: &[usize], takes_times| {
-            let is_taken = |i: &&usize| is_number(cells(**i)) || takes_times && is_time(cells(**i));
-            match at.iter().find(|i| !is_taken(i)) {
-                Some(&i) => Err(refused(
-                    argument,
-                    Why::Kind {
-                        column: name(i),
-                        held: cells(i).kind(),
-                        takes_times,
-                    },
-                )),
-                None => Ok(()),
-            }
-        };
-
         let (x, y) = (bound("x")?, bound("y")?);
         let (size, group) = (bound("size")?, bound("group")?);
         let (color, hover) = (bound("color")?, bound("hover")?);
@@ -112,10 +72,10 @@ impl Table {
             );
             return Err(TableError::Parts(why));
         };
-        numbers("x", &[x], true)?;
-        numbers("y", &y, false)?;
-        numbers("size", &size, false)?;
-        numbers("color", &color, false)?;
+        call.numbers("x", &[x], true)?;
+        call.numbers("y", &y, false)?;
+        call.numbers("size", &size, false)?;
+        call.numbers("color", &color, false)?;
         let exclusions = [
             ("color", !group.is_empty(), Excluded::Group),
             ("color", y.len() > 1, Excluded::SeveralY),
@@ -174,21 +134,9 @@ impl Table {
             return Err(refused("data", Why::Points { points, of_rows }));
         }
         if points == 0 {
-            let mut columns = Vec::new();
-            for &i in shared.iter().chain(&y) {
-                if !columns.contains(&name(i)) {
-                    columns.push(name(i));
-                }
-            }
-            let rows = self.rows() as u64;
-            return Err(refused("data", Why::NoPoints { rows, columns }));
+            return Err(call.without_points(shared.iter().chain(&y)));
         }
-        if let [i] = group[..]
-            && has_many_groups(cells(i), &is_complete)
-        {
-            let (column, is_number) = (name(i), is_number(cells(i)));
-            return Err(refused("group", Why::Groups { column, is_number }));
-        }
+        call.check_groups(&group, &is_complete)?;
 
         let names = |at: &[usize]| at.iter().map(|&i| name(i)).collect::<Vec<_>>();
         let mut columns: Vec<ChartColumn> = Vec::new();
@@ -201,7 +149,6 @@ impl Table {
                 });
             }
         }
-        let text_of = |s: String| Literal::Character(s.into());
         let mut config = vec![
             ("x", text_of(name(x))),
             (
@@ -242,12 +189,7 @@ impl Table {
             }
         }
         config.extend(limited);
-        for p in kind.parameters() {
-            let is_set = |n: &str| config.iter().any(|(c, _)| *c == n);
-            if let Some(l) = given(p.name()).filter(|_| !is_set(p.name())) {
-                config.push((p.name(), l.clone()));
-            }
-        }
+        call.add_options(&mut config);
         if is_drawn.contains(&false) {
             let rows = (0..).zip(&is_drawn).filter(|(_, d)| **d);
             let rows: Vec<u32> = rows.map(|(i, _)| i).collect();
@@ -258,24 +200,14 @@ impl Table {
         }
         let chart = Chart(Arc::new(Parts {
             kind,
-            x: name(x),
-            y: names(&y),
-            columns,
+            of: names(&y),
+            by: Some(name(x)),
+            data: Data::Columns(columns),
             config,
             points,
         }));
         let of = self.rows() as u64 * y.len() as u64;
-        let mut notes = Notes::default();
-        if points < of {
-            let missing = PointsMissing {
-                kind,
-                left_out: of - points,
-                of,
-                columns: names(&lacking),
-                is_infinite,
-            };
-            notes.worded.push(Worded::new(move |s| missing.record(s)));
-        }
+        let notes = call.left_out(of - points, of, names(&lacking), is_infinite);
         Ok((chart, notes))
     }
 
@@ -344,6 +276,134 @@ impl Table {
             None => label.to_string(),
         }
     }
+}
+
+/// A call that draws a chart of a table.
+struct Call<'a> {
+    table: &'a Table,
+    kind: ChartKind,
+    arguments: &'a [(&'a str, Literal)],
+}
+
+impl Call<'_> {
+    /// The value that the call gives for `name`.
+    fn given(&self, name: &str) -> Option<&Literal> {
+        let of = self.arguments.iter().find(|(n, _)| *n == name);
+        of.map(|(_, l)| l).filter(|l| **l != Literal::Null)
+    }
+
+    fn refused(&self, argument: &'static str, why: Why) -> TableError {
+        TableError::Worded(Worded::refusal(ChartRefusal {
+            kind: self.kind,
+            argument,
+            why,
+        }))
+    }
+
+    fn name(&self, i: usize) -> String {
+        self.table.names().get(i).to_string()
+    }
+
+    /// The columns that `name` names, by their positions, none of which is sensitive.
+    fn bound(&self, name: &'static str) -> Result<Vec<usize>, TableError> {
+        let names: Vec<&str> = match self.given(name) {
+            Some(Literal::Character(one)) => vec![one],
+            Some(Literal::List(items)) => items.iter().filter_map(as_text).collect(),
+            _ => return Ok(Vec::new()),
+        };
+        let at = columns_at(self.table.names(), &names, name).map_err(|mut why| {
+            // One name has no position among others.
+            if let (TableError::Index(why), [_]) = (&mut why, &names[..]) {
+                why.one = true;
+            }
+            why
+        })?;
+        match at.iter().find(|&&i| self.table.hides(i)) {
+            Some(&i) => {
+                let column = self.name(i);
+                Err(self.refused(name, Why::Sensitive { column }))
+            }
+            None => Ok(at),
+        }
+    }
+
+    /// Refuses a column at `at` that holds no numbers, nor times where `takes_times`.
+    fn numbers(
+        &self,
+        argument: &'static str,
+        at: &[usize],
+        takes_times: bool,
+    ) -> Result<(), TableError> {
+        let cells = |i: usize| &self.table.columns()[i];
+        let is_taken = |i: &&usize| is_number(cells(**i)) || takes_times && is_time(cells(**i));
+        match at.iter().find(|i| !is_taken(i)) {
+            Some(&i) => {
+                let why = Why::Kind {
+                    column: self.name(i),
+                    held: cells(i).kind(),
+                    takes_times,
+                };
+                Err(self.refused(argument, why))
+            }
+            None => Ok(()),
+        }
+    }
+
+    /// The refusal of a table without a row that has a value in each column at `at`.
+    fn without_points<'i>(&self, at: impl Iterator<Item = &'i usize>) -> TableError {
+        let mut columns = Vec::new();
+        for &i in at {
+            if !columns.contains(&self.name(i)) {
+                columns.push(self.name(i));
+            }
+        }
+        let rows = self.table.rows() as u64;
+        self.refused("data", Why::NoPoints { rows, columns })
+    }
+
+    /// Refuses more groups in the rows of `is_complete` than a chart has.
+    fn check_groups(&self, group: &[usize], is_complete: &[bool]) -> Result<(), TableError> {
+        let Some(&i) = group.first() else {
+            return Ok(());
+        };
+        let cells = &self.table.columns()[i];
+        if !has_many_groups(cells, is_complete) {
+            return Ok(());
+        }
+        let (column, is_number) = (self.name(i), is_number(cells));
+        Err(self.refused("group", Why::Groups { column, is_number }))
+    }
+
+    /// Adds each option that the call gives and `config` does not hold.
+    fn add_options(&self, config: &mut Vec<(&'static str, Literal)>) {
+        for p in self.kind.parameters() {
+            let is_set = config.iter().any(|(c, _)| *c == p.name());
+            if let Some(l) = self.given(p.name()).filter(|_| !is_set) {
+                config.push((p.name(), l.clone()));
+            }
+        }
+    }
+
+    /// The note of the `left_out` points or rows of `of`, which lack a value in one of
+    /// `columns`; none where the chart leaves out none.
+    fn left_out(&self, left_out: u64, of: u64, columns: Vec<String>, is_infinite: bool) -> Notes {
+        let mut notes = Notes::default();
+        if left_out > 0 {
+            let missing = PointsMissing {
+                kind: self.kind,
+                left_out,
+                of,
+                columns,
+                is_infinite,
+            };
+            notes.worded.push(Worded::new(move |s| missing.record(s)));
+        }
+        notes
+    }
+}
+
+fn text_of(s: impl Into<Box<str>>) -> Literal {
+    Literal::Character(s.into())
 }
 
 fn as_text(l: &Literal) -> Option<&str> {

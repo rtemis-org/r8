@@ -104,6 +104,11 @@ fn chart(kind: ChartKind, a: &Arguments) -> tables::Made {
     Ok((Value::Chart(made), notes))
 }
 
+/// The example of the help of `function`, where it draws a chart.
+fn chart_example(function: &str) -> Option<String> {
+    ChartKind::of_function(function).and_then(|_| crate::help::example(function))
+}
+
 /// The parameter that takes the table of a chart, by `|>` or by its name.
 pub(crate) const DATA: &str = "data";
 
@@ -125,8 +130,9 @@ fn selects_by_type(c: &Call, text: &str) -> bool {
 pub(crate) const DISTRIBUTION: &str = "distribution";
 
 /// r8's functions that the shell has, in code-point order.
-pub(crate) const FUNCTIONS: [&str; 16] = [
+pub(crate) const FUNCTIONS: [&str; 17] = [
     DISTRIBUTION,
+    ChartKind::Histogram.function(),
     ChartKind::Scatter.function(),
     "drop",
     "filter",
@@ -933,12 +939,14 @@ impl Session {
         let qualified = QualifiedName::parse(&format!("R8::{function}")).expect("a name");
         let (params, positional, method) = self.declared(&qualified).expect("a declaration");
         let is_piped = piped.is_some();
-        if ChartKind::of_function(function).is_some() {
+        if let Some(kind) = ChartKind::of_function(function) {
             let named = |name: &str| {
                 let mut names = c.arguments().iter().filter_map(|a| a.name());
                 names.find(|n| n.name() == name)
             };
-            if let Some(n) = FIT_OPTIONS.iter().find_map(|name| named(name)) {
+            if kind == ChartKind::Scatter
+                && let Some(n) = FIT_OPTIONS.iter().find_map(|name| named(name))
+            {
                 return Err(refuse::no_fitted_line(n.name(), n.span(), function));
             }
             if !is_piped && named(DATA).is_none() {
@@ -1011,8 +1019,8 @@ impl Session {
                 if let Some((expected, example)) = Takes::of(p).form(p.name()) {
                     error.expected = Some(expected.to_string());
                     let example = match p.name() {
-                        "file" => first_example(function).unwrap_or(example),
-                        _ => example,
+                        "file" => first_example(function).unwrap_or(example).to_string(),
+                        _ => chart_example(function).unwrap_or_else(|| example.to_string()),
                     };
                     let example = format!("write it as in `{example}`");
                     error.suggestions = vec![Suggestion::words(example)];
@@ -1049,6 +1057,7 @@ impl Session {
     /// or as a string, or a list of them where `many`.
     fn column_names(
         &self,
+        function: &str,
         name: &str,
         v: &Written,
         at: SourceSpan,
@@ -1065,7 +1074,8 @@ impl Session {
         };
         let form = || {
             let (expected, example) = Takes::Column { many }.form(name).expect("a form");
-            refuse::argument(name, at, expected, example)
+            let of_chart = chart_example(function);
+            refuse::argument(name, at, expected, of_chart.as_deref().unwrap_or(example))
         };
         let given = match v.kind() {
             _ if bare(v).is_some() => bare(v).expect("a name"),
@@ -1284,7 +1294,7 @@ impl Session {
                 }
             }
             (Takes::Column { many }, Source::Written(v)) => {
-                self.column_names(name, v, at, *many, run)?
+                self.column_names(function, name, v, at, *many, run)?
             }
             (Takes::Strings { columns }, Source::Written(v)) => {
                 // `select()` and `drop()`, whose declaration leaves the type open.

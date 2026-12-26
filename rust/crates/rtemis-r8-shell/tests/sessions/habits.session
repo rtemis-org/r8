@@ -143,7 +143,7 @@ r8> head(labs)
 The shell has no function `head`. [function_unknown]
     head(labs)
     ^^^^
-  Suggestion: write one of `distribution`, `draw_scatter`, `drop`, `filter`, `inspect`, `join`, `read`, `read_table`, `rename`, `select`, `set`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
+  Suggestion: write one of `distribution`, `draw_histogram`, `draw_scatter`, `drop`, `filter`, `inspect`, `join`, `read`, `read_table`, `rename`, `select`, `set`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
 r8> ls()
 The shell has no function `ls`. [function_unknown]
     ls()

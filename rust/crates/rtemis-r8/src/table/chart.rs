@@ -6,7 +6,7 @@
 //! text.
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::sync::Arc;
 
@@ -39,11 +39,13 @@ const DAY: f64 = 86_400_000.0;
 pub enum ChartKind {
     /// Points at the values of two columns.
     Scatter,
+    /// Bars of the counts of a column of numbers, by ranges of its values.
+    Histogram,
 }
 
 impl ChartKind {
     /// Every kind.
-    pub const ALL: [ChartKind; 1] = [ChartKind::Scatter];
+    pub const ALL: [ChartKind; 2] = [ChartKind::Scatter, ChartKind::Histogram];
 
     /// The kind that the function `name` draws.
     pub fn of_function(name: &str) -> Option<ChartKind> {
@@ -54,6 +56,7 @@ impl ChartKind {
     pub const fn function(self) -> &'static str {
         match self {
             ChartKind::Scatter => "draw_scatter",
+            ChartKind::Histogram => "draw_histogram",
         }
     }
 
@@ -61,6 +64,7 @@ impl ChartKind {
     pub(crate) fn qualified(self) -> &'static str {
         match self {
             ChartKind::Scatter => "R8::draw_scatter",
+            ChartKind::Histogram => "R8::draw_histogram",
         }
     }
 
@@ -68,6 +72,15 @@ impl ChartKind {
     fn name(self) -> &'static str {
         match self {
             ChartKind::Scatter => "scatter",
+            ChartKind::Histogram => "histogram",
+        }
+    }
+
+    /// What a chart draws, in the singular and in the plural.
+    fn drawn(self) -> (&'static str, &'static str) {
+        match self {
+            ChartKind::Scatter => ("point", "points"),
+            ChartKind::Histogram => ("value", "values"),
         }
     }
 
@@ -76,6 +89,7 @@ impl ChartKind {
     pub fn parameters(self) -> &'static [ParamDef] {
         match self {
             ChartKind::Scatter => &options::SCATTER,
+            ChartKind::Histogram => &options::HISTOGRAM,
         }
     }
 
@@ -83,6 +97,7 @@ impl ChartKind {
     pub fn positional(self) -> usize {
         match self {
             ChartKind::Scatter => 3,
+            ChartKind::Histogram => 2,
         }
     }
 }
@@ -90,7 +105,8 @@ impl ChartKind {
 /// A chart of columns of a table, which [`Table::draw()`] gives. A clone shares the
 /// columns.
 ///
-/// `{}` writes one line, such as `scatter of crp by age, 1,204 points`.
+/// `{}` writes one line, such as `scatter of crp by age, 1,204 points` or
+/// `histogram of crp by site, 1,204 values`.
 ///
 /// [`Table::draw()`]: crate::table::owned::Table::draw
 #[derive(Debug, Clone)]
@@ -100,14 +116,36 @@ pub struct Chart(pub(crate) Arc<Parts>);
 #[derive(Debug)]
 pub(crate) struct Parts {
     pub kind: ChartKind,
-    /// The column along the horizontal axis.
-    pub x: String,
-    /// The columns along the vertical axis.
-    pub y: Vec<String>,
-    pub columns: Vec<ChartColumn>,
+    /// The columns whose values the chart draws.
+    pub of: Vec<String>,
+    /// The column that they are drawn by: that of the horizontal axis of a scatter, and
+    /// that of the groups of a histogram.
+    pub by: Option<String>,
+    pub data: Data,
     /// The options with a value, by their names in a document.
     pub config: Vec<(&'static str, Literal)>,
+    /// How many points it draws, or how many values its bars count.
     pub points: u64,
+}
+
+/// The data that a page draws.
+#[derive(Debug)]
+pub(crate) enum Data {
+    /// Columns with a cell for each row.
+    Columns(Vec<ChartColumn>),
+    /// The counts of the values between two edges, for each group of rows.
+    Bins {
+        /// The edges, ascending. A bin holds its lower one.
+        edges: Vec<f64>,
+        samples: Vec<Sample>,
+    },
+}
+
+/// The counts of a group of rows, or of every row, which has no name.
+#[derive(Debug)]
+pub(crate) struct Sample {
+    pub name: Option<String>,
+    pub counts: Vec<u64>,
 }
 
 /// A column of a chart, by its name in the document.
@@ -130,13 +168,15 @@ pub(crate) enum Role {
 }
 
 impl Chart {
-    /// `chart -> number`: the points that it draws.
+    /// `chart -> number`: the points that it draws, or the values that its bars count.
     pub fn points(&self) -> u64 {
         self.0.points
     }
 
     /// `chart -> text`: the document that a page draws, as JSON:
-    /// `{"type", "data": {"columns", "levels", "types"}, "config"}`.
+    /// `{"type", "data", "config"}`. The data of a scatter are
+    /// `{"columns", "levels", "types"}`, and those of a histogram
+    /// `{"edges", "samples": [{"name", "n", "counts"}]}`.
     ///
     /// A number is its shortest text that reads back the same, and `null` where it is
     /// missing, `NaN`, or infinite. A date and a date-time are the milliseconds from 1970 to
@@ -151,51 +191,10 @@ impl Chart {
         w.key("type");
         w.string(chart.kind.name());
         w.key("data");
-        w.begin_object();
-        w.key("columns");
-        w.begin_object();
-        for c in &chart.columns {
-            w.key(&c.name);
-            w.begin_array();
-            match c.role {
-                Role::Values => cells(&c.cells, &mut w),
-                Role::Label | Role::Group => {
-                    let label = label(&c.cells);
-                    for i in 0..c.cells.len() {
-                        w.string(label(i).as_deref().unwrap_or("missing"));
-                    }
-                }
-            }
-            w.end_array();
+        match &chart.data {
+            Data::Columns(columns) => columns_of(columns, &mut w),
+            Data::Bins { edges, samples } => bins(edges, samples, &mut w),
         }
-        w.end_object();
-        w.key("levels");
-        w.begin_object();
-        for c in chart.columns.iter().filter(|c| c.role == Role::Group) {
-            w.key(&c.name);
-            w.begin_array();
-            let label = label(&c.cells);
-            let mut texts: Vec<Cow<'_, str>> = Vec::new();
-            for text in groups(&c.cells).into_iter().filter_map(&label) {
-                // Two instants of a clock set back have one reading.
-                if !texts.contains(&text) {
-                    texts.push(text);
-                }
-            }
-            texts.iter().for_each(|t| w.string(t));
-            w.end_array();
-        }
-        w.end_object();
-        w.key("types");
-        w.begin_object();
-        for c in &chart.columns {
-            if c.role == Role::Values && is_time(&c.cells) {
-                w.key(&c.name);
-                w.string("time");
-            }
-        }
-        w.end_object();
-        w.end_object();
         w.key("config");
         w.begin_object();
         for (name, value) in &chart.config {
@@ -208,6 +207,87 @@ impl Chart {
     }
 }
 
+/// `column -> texts`: the texts of the groups of `column`, each once, in the order of the groups.
+fn group_texts(column: &OwnedColumn) -> Vec<Cow<'_, str>> {
+    let label = label(column);
+    let mut texts: Vec<Cow<'_, str>> = Vec::new();
+    for text in groups(column).into_iter().filter_map(&label) {
+        // Two instants of a clock set back have one reading.
+        if !texts.contains(&text) {
+            texts.push(text);
+        }
+    }
+    texts
+}
+
+/// Writes the cells of `columns`, the order of their groups, and which hold times.
+fn columns_of(columns: &[ChartColumn], w: &mut Writer<String>) {
+    w.begin_object();
+    w.key("columns");
+    w.begin_object();
+    for c in columns {
+        w.key(&c.name);
+        w.begin_array();
+        match c.role {
+            Role::Values => cells(&c.cells, w),
+            Role::Label | Role::Group => {
+                let label = label(&c.cells);
+                for i in 0..c.cells.len() {
+                    w.string(label(i).as_deref().unwrap_or("missing"));
+                }
+            }
+        }
+        w.end_array();
+    }
+    w.end_object();
+    w.key("levels");
+    w.begin_object();
+    for c in columns.iter().filter(|c| c.role == Role::Group) {
+        w.key(&c.name);
+        w.begin_array();
+        group_texts(&c.cells).iter().for_each(|t| w.string(t));
+        w.end_array();
+    }
+    w.end_object();
+    w.key("types");
+    w.begin_object();
+    for c in columns {
+        if c.role == Role::Values && is_time(&c.cells) {
+            w.key(&c.name);
+            w.string("time");
+        }
+    }
+    w.end_object();
+    w.end_object();
+}
+
+/// Writes the edges of the bins, and the counts of each group.
+fn bins(edges: &[f64], samples: &[Sample], w: &mut Writer<String>) {
+    w.begin_object();
+    w.key("edges");
+    w.begin_array();
+    edges.iter().for_each(|&e| w.number(e));
+    w.end_array();
+    w.key("samples");
+    w.begin_array();
+    for s in samples {
+        w.begin_object();
+        if let Some(name) = &s.name {
+            w.key("name");
+            w.string(name);
+        }
+        w.key("n");
+        w.number(s.counts.iter().sum::<u64>() as f64);
+        w.key("counts");
+        w.begin_array();
+        s.counts.iter().for_each(|&c| w.number(c as f64));
+        w.end_array();
+        w.end_object();
+    }
+    w.end_array();
+    w.end_object();
+}
+
 impl fmt::Display for Chart {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let chart = &*self.0;
@@ -216,15 +296,13 @@ impl fmt::Display for Chart {
             true => n.clone(),
             false => Neutral.name(n),
         };
-        let y: Vec<String> = chart.y.iter().map(name).collect();
-        write!(
-            f,
-            "{} of {} by {}, {}",
-            chart.kind.name(),
-            and_list(&y),
-            name(&chart.x),
-            pluralize(chart.points, "point", "points")
-        )
+        let of: Vec<String> = chart.of.iter().map(name).collect();
+        write!(f, "{} of {}", chart.kind.name(), and_list(&of))?;
+        if let Some(by) = &chart.by {
+            write!(f, " by {}", name(by))?;
+        }
+        let (one, several) = chart.kind.drawn();
+        write!(f, ", {}", pluralize(chart.points, one, several))
     }
 }
 
@@ -304,6 +382,17 @@ pub(crate) fn text(column: &OwnedColumn, i: usize) -> Option<&str> {
         },
         _ => None,
     }
+}
+
+/// `column -> (names, positions)`: the texts of the groups of `column`, in the order of the
+/// groups, and the position among them of the group of each row. No cell is missing.
+pub(crate) fn grouped(column: &OwnedColumn) -> (Vec<String>, Vec<usize>) {
+    let texts = group_texts(column);
+    let at: HashMap<&str, usize> = texts.iter().enumerate().map(|(i, t)| (&**t, i)).collect();
+    let label = label(column);
+    let of_row = |i| at[&*label(i).expect("the text of a group")];
+    let rows = (0..column.len()).map(of_row).collect();
+    (texts.iter().map(|t| t.to_string()).collect(), rows)
 }
 
 /// `column -> function`: the text of a cell of the column, by its row; `None` for a missing

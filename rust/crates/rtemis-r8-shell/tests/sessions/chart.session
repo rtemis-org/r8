@@ -128,3 +128,73 @@ The value before `|>` must be a table, not a chart. [argument_form]
     crp_by_age |> write_table("crp.csv")
     ^^^^^^^^^^
   Suggestion: give a table, such as `labs`
+r8> labs |> draw_histogram(crp)
+The chart leaves out 1 of 8 rows, whose value of `crp` is missing.
+histogram of crp, 7 values
+r8> crp_by_site = labs |> draw_histogram(crp, group = site, bins = 40, normalization = "percent")
+The chart leaves out 1 of 8 rows, whose value of `crp` is missing.
+crp_by_site: histogram of crp by site, 7 values
+r8> crp_by_site
+histogram of crp by site, 7 values
+r8> labs |> draw_histogram(site)
+`x` must be a column of numbers, not `site`, a character column. [chart_column_type]
+    labs |> draw_histogram(site)
+                           ^^^^
+    Expected: a column of numbers
+    Received: `site`, a character column
+  Suggestion: count the values of `site` with `distribution()`
+r8> labs |> draw_histogram()
+`x` is not given, and `draw_histogram()` takes no default for it. [call_argument_missing]
+    labs |> draw_histogram()
+            ^^^^^^^^^^^^^^
+    Expected: a name of a column
+    Received: none
+  Suggestion: write it as in `labs |> draw_histogram(crp)`
+r8> draw_histogram(labs, crp)
+The table of `draw_histogram()` must be given before `|>`, or by its name `data`. [argument_form]
+    draw_histogram(labs, crp)
+    ^^^^^^^^^^^^^^
+  Suggestion: write `labs |> draw_histogram(crp)`
+r8> labs |> draw_histogram(crp, bins = 1)
+`bins` must be an integer at least 2, not 1. [value_problems_argument]
+    labs |> draw_histogram(crp, bins = 1)
+                                       ^
+  `bins` [below_min]
+    Expected: an integer at least 2
+    Received: 1
+r8> labs |> draw_histogram(crp, bins = "sturges")
+`bins` must be an integer, not a string. [value_problems_argument]
+    labs |> draw_histogram(crp, bins = "sturges")
+                                       ^^^^^^^^^
+  `bins` [type_mismatch]
+    Expected: an integer
+    Received: a string
+r8> labs |> draw_histogram(crp, fit = "gam")
+`fit` is not a parameter of `draw_histogram()`. [call_arguments_unmatched]
+    labs |> draw_histogram(crp, fit = "gam")
+                                ^^^^^^^^^^^
+    Expected: arguments of `data` and `x` by position or by name, and of `group`, `bins`, `normalization`, `bar_mode`, `palette`, `fill_alpha`, `border_alpha`, `xlab`, `ylab`, `title`, `zoom`, `legend_position`, `legend_placement`, and `legend_title` by their full names
+    Received: the argument `fit = "gam"`
+  Suggestion: write it as in `labs |> draw_histogram(crp)`; `:help draw_histogram` at the prompt explains each argument
+r8> hidden |> draw_histogram(crp)
+`x` must be a column that is not sensitive, not `crp`, which the table marks as sensitive. [chart_column_sensitive]
+    hidden |> draw_histogram(crp)
+                             ^^^
+    Expected: a column that is not sensitive
+    Received: `crp`, which the table marks as sensitive
+  Suggestion: name another column, since a chart shows each value
+r8> labs |> hist(crp)
+The shell has no function `hist`. [function_unknown]
+    labs |> hist(crp)
+            ^^^^
+  Suggestion: labs |> draw_histogram(crp)
+r8> labs |> histplot(crp)
+The shell has no function `histplot`. [function_unknown]
+    labs |> histplot(crp)
+            ^^^^^^^^
+  Suggestion: labs |> draw_histogram(crp)
+r8> labs |> geom_histogram(crp)
+The shell has no function `geom_histogram`. [function_unknown]
+    labs |> geom_histogram(crp)
+            ^^^^^^^^^^^^^^
+  Suggestion: labs |> draw_histogram(crp)

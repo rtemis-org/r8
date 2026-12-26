@@ -781,8 +781,11 @@ mod tests {
         assert_eq!(at("la‸"), ["labs"]);
         assert_eq!(at("x = r‸"), ["read(", "read_table(", "rename("]);
         assert_eq!(at("labs |> s‸"), ["select(", "set(", "sort(", "summarize("]);
-        assert_eq!(at("labs |>\n  dr‸"), ["draw_scatter(", "drop("]);
-        assert_eq!(at("labs |> ‸").len(), 14);
+        assert_eq!(
+            at("labs |>\n  dr‸"),
+            ["draw_histogram(", "draw_scatter(", "drop("]
+        );
+        assert_eq!(at("labs |> ‸").len(), 15);
         assert_eq!(at("labs ‸"), [""; 0]);
         assert_eq!(at("labs |> filter(crp > 1‸"), [""; 0]);
         assert_eq!(at("labs # l‸"), [""; 0]);

@@ -1,0 +1,32 @@
+# The bins of numbers, computed with exact fractions: the name of the case, whether its values are
+# whole, how often each value occurs, the values, the edges, and the counts of the bins.
+a value that equals an edge	false	100	0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9	0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1 1.1 1.2 1.3 1.4 1.5 1.6 1.7 1.8 1.9 2	100 100 100 100 100 100 100 100 100 100 100 100 100 100 100 100 100 100 100 100
+the largest value on an edge opens a bin	false	100	0 100	0 10 20 30 40 50 60 70 80 90 100 110	100 0 0 0 0 0 0 0 0 0 100
+the largest value below an edge	false	100	0 99	0 5 10 15 20 25 30 35 40 45 50 55 60 65 70 75 80 85 90 95 100	100 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 100
+negative and positive numbers	false	100	-3 4	-3 -2.5 -2 -1.5 -1 -0.5 0 0.5 1 1.5 2 2.5 3 3.5 4 4.5	100 0 0 0 0 0 0 0 0 0 0 0 0 0 100
+few values, at most 5 bins	false	1	1 2 3 9	0 2 4 6 8 10	1 2 0 0 1
+9 values, at most 6 bins	false	1	0 1 2 3 4 5 6 7 8.5	0 2 4 6 8 10	2 2 2 2 1
+99 values, at most 19 bins	false	33	0 4.75 9.75	0 1 2 3 4 5 6 7 8 9 10	33 0 0 0 33 0 0 0 0 33
+100 values, at most 20 bins	false	25	0 4.75 8 9.75	0 0.5 1 1.5 2 2.5 3 3.5 4 4.5 5 5.5 6 6.5 7 7.5 8 8.5 9 9.5 10	25 0 0 0 0 0 0 0 0 25 0 0 0 0 0 0 25 0 0 25
+whole numbers of 0 to 10	true	10	0 1 2 3 4 5 6 7 8 9 10	0 1 2 3 4 5 6 7 8 9 10 11	10 10 10 10 10 10 10 10 10 10 10
+whole numbers in a narrow range	true	1	1 3 3 4	1 2 3 4 5	1 0 2 1
+whole numbers with a width of 5	true	100	20 24 25 79	20 25 30 35 40 45 50 55 60 65 70 75 80	200 100 0 0 0 0 0 0 0 0 0 100
+negative whole numbers	true	100	-7 40	-10 -5 0 5 10 15 20 25 30 35 40 45	100 0 0 0 0 0 0 0 0 0 100
+whole numbers of the 32-bit range	true	1	-2147483647 2147483647	-4000000000 -2000000000 0 2000000000 4000000000	1 0 0 1
+one whole number	true	3	7	7 8	3
+one whole number, 0	true	3	0	0 1	3
+one number	false	3	5.3	5 6	3
+one number below 1	false	3	0.034	0.03 0.04	3
+one number above 100	false	3	120	100 200	3
+one negative number	false	3	-5.3	-6 -5	3
+one number, 0	false	3	0	0 1	3
+one number that is a power of ten	false	3	0.1	0.1 0.2	3
+one negative number that is a power of ten	false	3	-10	-10 0	3
+one number, the smallest double	false	3	5e-324	0 1e-323	3
+small numbers	false	1	1e-10 3e-10	1e-10 1.5e-10 2e-10 2.5e-10 3e-10 3.5e-10	1 0 0 0 1
+the smallest doubles	false	1	-5e-324 5e-324	-5e-324 0 5e-324 1e-323	1 0 1
+two neighboring doubles	false	1	1000000000000000.0 1000000000000000.1	1000000000000000.0 1000000000000000.1 1000000000000000.2	1 1
+two neighboring doubles above 1	false	1	1 1.0000000000000002	1 1.0000000000000002 1.0000000000000004	1 1
+a narrow range far from 0	false	1	1000000000 1000000000.000001	1000000000 1000000000.0000005 1000000000.000001 1000000000.0000015	1 0 1
+numbers of unlike size	false	1	-1e300 1	-1e300 -5e299 0 5e299	1 0 1
+decimals with a width of 0.02	false	20	0.06 0.14 0.28 0.3 0.42	0.06 0.08 0.1 0.12 0.14 0.16 0.18 0.2 0.22 0.24 0.26 0.28 0.3 0.32 0.34 0.36 0.38 0.4 0.42 0.44	20 0 0 0 20 0 0 0 0 0 0 20 20 0 0 0 0 0 20

@@ -184,11 +184,19 @@ impl Refusal for ChartRefusal {
         }
     }
 
-    fn suggestions(&self, _: &dyn Syntax) -> Vec<Suggestion> {
+    fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
         let words = match &self.why {
             Why::Sensitive { .. } => "name another column, since a chart shows each value",
             Why::Kind { .. } if self.argument == "color" => {
                 "write `group` in place of `color` for a column that is not of numbers"
+            }
+            // A distribution has bins of dates, and a bar for each category.
+            Why::Kind { column, .. }
+                if self.kind == ChartKind::Histogram && s.has("R8::distribution") =>
+            {
+                let name = s.name(column);
+                let words = format!("count the values of {name} with `distribution()`");
+                return vec![Suggestion::words(words)];
             }
             Why::Kind { .. } | Why::Negative { .. } => return Vec::new(),
             Why::Groups {
@@ -227,7 +235,7 @@ impl Refusal for ChartRefusal {
 pub(crate) struct PointsMissing {
     pub kind: ChartKind,
     pub left_out: u64,
-    /// The points of the chart with those left out.
+    /// The points of the chart with those left out, or the rows of a histogram.
     pub of: u64,
     /// The columns in which a value is missing.
     pub columns: Vec<String>,
@@ -238,10 +246,15 @@ pub(crate) struct PointsMissing {
 impl PointsMissing {
     /// The message, for information.
     pub fn record(&self, s: &dyn Syntax) -> Diagnostic {
+        let (one, several) = match self.kind {
+            ChartKind::Scatter => ("point", "points"),
+            // "Of 8 values, whose value" would name two things by one word.
+            ChartKind::Histogram => ("row", "rows"),
+        };
         let headline = format!(
             "The chart leaves out {} of {}, whose value of {} is {}.",
             group_digits(self.left_out),
-            pluralize(self.of, "point", "points"),
+            pluralize(self.of, one, several),
             or_list(&listed_names(&self.columns, s)),
             match self.is_infinite {
                 true => "missing or infinite",

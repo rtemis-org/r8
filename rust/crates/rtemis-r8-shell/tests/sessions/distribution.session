@@ -77,12 +77,12 @@ r8> hist(labs, "crp")
 The shell has no function `hist`. [function_unknown]
     hist(labs, "crp")
     ^^^^
-  Suggestion: distribution(labs, "crp")
+  Suggestion: write it as in `labs |> draw_histogram(crp)`
 r8> labs |> histogram("crp")
 The shell has no function `histogram`. [function_unknown]
     labs |> histogram("crp")
             ^^^^^^^^^
-  Suggestion: labs |> distribution("crp")
+  Suggestion: labs |> draw_histogram("crp")
 r8> barplot(labs, "site")
 The shell has no function `barplot`. [function_unknown]
     barplot(labs, "site")
