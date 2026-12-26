@@ -88,7 +88,30 @@ for (const name of names) {
         await page.click("#run");
         await page.locator(".r8-error").first().waitFor();
         assert.equal(await page.locator("tbody tr").count(), 50);
-        assert.equal(await page.locator("td.r8-missing").count(), 1);
+        assert.equal(await page.locator("td.r8-role-missing").count(), 1);
+        for (const colorScheme of ["light", "dark"] as const) {
+          await page.emulateMedia({ colorScheme });
+          const [drawn, stated] = await page.evaluate(async (scheme) => {
+            const script = "/session.js";
+            const { Session: Opened } = (await import(script)) as { Session: typeof Session };
+            const other = await Opened.start();
+            const { styles } = await other.roleStyles();
+            other.close();
+            const colorOf = (e: Element | null) => e && getComputedStyle(e).color;
+            const probe = document.body.appendChild(document.createElement("i"));
+            const roles = ["type_string", "type_number", "missing"];
+            const stated = roles.map((role) => {
+              probe.style.cssText = styles[role]?.[scheme] ?? "";
+              return colorOf(probe);
+            });
+            probe.remove();
+            const parts = roles.map((role) => document.querySelector(`thead .r8-role-${role}`));
+            const cell = document.querySelector("td.r8-role-missing");
+            return [[...parts, cell].map(colorOf), [...stated, stated[2]]];
+          }, colorScheme);
+          assert.deepEqual(drawn, stated, colorScheme);
+          assert.equal(new Set(drawn).size, 3);
+        }
         await page.getByRole("button", { name: "Rows after" }).click();
         await page.getByRole("cell", { name: "p99", exact: true }).waitFor();
         assert.match((await page.textContent("#values")) ?? "", /labs: table, 120 rows/);
@@ -459,7 +482,7 @@ for (const name of names) {
           const [ids] = await labs.arrays(["id"]);
           return { told, cells: [...(ids?.values ?? [])].map(String), restarts: r8.dropped.length };
         });
-        const expected = ["Stopped", "The call was stopped before it ended, and gave no answer."];
+        const expected = ["Stopped", "This call was stopped before it gave an answer.\n  Suggestion: make the call again"];
         assert.deepEqual(got.told, expected);
         assert.deepEqual(got.cells, ["97", "98"]);
         assert.equal(got.restarts, isShared ? 0 : 1);

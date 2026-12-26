@@ -11,6 +11,7 @@ import type {
   OutputDocument,
   Place,
   Range,
+  RoleStylesDocument,
   Span,
   TableDocument,
   TableMadeDocument,
@@ -311,6 +312,11 @@ export class Session {
     return this.#queued(async () => {
       return (await this.#document<IsCompleteDocument>("is_complete", text)).is_complete;
     });
+  }
+
+  /** The styles of the roles in documents, which `styleRoles()` gives a page. */
+  roleStyles(): Promise<RoleStylesDocument> {
+    return this.#queued(() => this.#document("role_styles"));
   }
 
   values(): Promise<ValuesDocument> {

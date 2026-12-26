@@ -144,6 +144,12 @@ export type LevelsDocument = {
   columns: { name: string; levels: string[]; is_ordered: boolean }[];
 };
 
+/** The CSS declarations of a style on a light and on a dark page, such as `color:#006BB9`. */
+export type RoleStyle = { light: string; dark: string };
+
+/** The style of each role that has one, by the names that spans and columns state. */
+export type RoleStylesDocument = { kind: "role_styles"; styles: Record<string, RoleStyle> };
+
 export type LogDocument = {
   kind: "log";
   entries: { text: string; name: string | null; reads: number[] }[];
@@ -162,4 +168,5 @@ export type OutputDocument =
   | LevelsDocument
   | TableMadeDocument
   | ArraysDocument
+  | RoleStylesDocument
   | LogDocument;
