@@ -10,6 +10,7 @@ use rtemis_r8::rules::SessionValue;
 use rtemis_r8::rules::text::text;
 use rtemis_r8::text::{Role, Text, encode_plain, span_text};
 
+use crate::complete::{bare, columns_of};
 use crate::session::{SYNTAX, Session};
 
 /// The rows up to which a print shows a table whole.
@@ -80,6 +81,34 @@ impl Value {
             Value::Structure(..) => "structure".to_string(),
             _ => self.text(),
         }
+    }
+
+    /// The type of the value as a line shows it before the statement runs: the words of
+    /// `type_of()`, and the number of a table's columns: `table, 5 columns`,
+    /// `list of character`. Empty for a value that only a run gives.
+    pub fn type_line(&self) -> String {
+        match self {
+            Value::Table(t) => [type_of(self), columns_count(t)].join(", "),
+            _ => type_of(self),
+        }
+    }
+
+    /// `count -> text`: the first `count` columns of a table, a line for each with its
+    /// type, `crp: double`, and the number of the others; `None` for another value.
+    pub fn columns_text(&self, count: usize) -> Option<String> {
+        let Value::Table(t) = self else {
+            return None;
+        };
+        let lines = columns_of(t).take(count);
+        let lines = lines.map(|(name, ty)| format!("{}: {ty}", bare(&name)));
+        let mut lines: Vec<String> = lines.collect();
+        if let Some(others @ 1..) = t.columns().len().checked_sub(count) {
+            lines.push(format!(
+                "and {}",
+                pluralize(others as u64, "more column", "more columns")
+            ));
+        }
+        Some(lines.join("\n"))
     }
 
     /// The type of the value, then the size of a table or a list, or the value itself:
@@ -207,8 +236,12 @@ fn structure(x: &Value, head: usize, width: usize) -> Text {
 /// The rows and the columns of `t`: `212 rows, 9 columns`.
 fn extent(t: &Table) -> String {
     let rows = pluralize(t.rows() as u64, "row", "rows");
-    let columns = pluralize(t.columns().len() as u64, "column", "columns");
-    format!("{rows}, {columns}")
+    format!("{rows}, {}", columns_count(t))
+}
+
+/// The number of the columns of `t`: `9 columns`.
+fn columns_count(t: &Table) -> String {
+    pluralize(t.columns().len() as u64, "column", "columns")
 }
 
 /// Whether `l` is one constant, no list.

@@ -448,8 +448,13 @@ impl Session {
             let read = |k: &Arc<dyn KnownFiles>| {
                 k.columns(&FileRead::of(c.name().name(), &arguments, k.folder())?)
             };
-            let table = self.known.as_ref().and_then(read);
-            return Ok((table.map_or(Value::Unknown, Value::Table), Vec::new()));
+            let Some(found) = self.known.as_ref().and_then(read) else {
+                return Ok((Value::Unknown, Vec::new()));
+            };
+            if found.is_guessed {
+                run.guessed.extend(arguments.string("file").map(Into::into));
+            }
+            return Ok((Value::Table(found.table), Vec::new()));
         }
         let at = c.name().span();
         let Some(made) = tables::run(c.name().name(), &arguments) else {

@@ -58,6 +58,10 @@ enum Reads {
     Shell,
 }
 
+/// The columns up to which a table is known while a line is typed: each key follows the
+/// line again.
+const WIDEST: usize = 10_000;
+
 /// What the parts of the editor share: what the line is, and what the key Tab
 /// completes.
 #[derive(Default)]
@@ -71,6 +75,10 @@ struct Mode {
     menu: AtomicBool,
     /// Whether the keys go to the search of the session's lines by Ctrl-R.
     search: AtomicBool,
+    /// Whether the last key was Enter, after which the line's type vanishes.
+    entered: AtomicBool,
+    /// The session that follows the line that is typed.
+    typed: Mutex<Session>,
     /// The session, and the line and its cursor as they were last drawn.
     line: Mutex<(Session, String, usize)>,
 }
@@ -98,6 +106,22 @@ impl Mode {
             }
             Reads::Shell => Vec::new(),
         }
+    }
+
+    fn typed(&self) -> std::sync::MutexGuard<'_, Session> {
+        self.typed.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The type of what the line as it was last drawn gives, and nothing for a command.
+    fn type_of_line(&self) -> String {
+        if self.reads() != Reads::R8 || self.entered.load(Relaxed) || self.search.load(Relaxed) {
+            return String::new();
+        }
+        let text = self.line().1.clone();
+        if is_command(text.trim()) {
+            return String::new();
+        }
+        or_else(String::new(), || self.typed().type_of_text(&text))
     }
 
     fn line(&self) -> std::sync::MutexGuard<'_, (Session, String, usize)> {
@@ -227,6 +251,7 @@ fn read_edited(channel: &mut Channel) -> io::Result<()> {
         editor = editor.with_highlighter(Box::new(Colors(session.clone(), mode.clone())));
         editor = editor.with_completer(Box::new(Names(session.clone(), mode.clone())));
         mode.line().0 = session.clone();
+        *mode.typed() = session.without_rows(WIDEST);
         match editor.read_line(&Marks(mode.clone()))? {
             Signal::Success(text) if mode.reads() == Reads::Shell => system.run(&text),
             Signal::Success(text) if mode.reads() == Reads::Help => {
@@ -556,6 +581,8 @@ impl EditMode for Keys {
             let clear = ReedlineEvent::Edit(vec![EditCommand::Clear]);
             return ReedlineEvent::Multiple(vec![ReedlineEvent::Esc, clear]);
         }
+        let is_enter = matches!(&event, Event::Key(k) if k.code == KeyCode::Enter);
+        self.mode.entered.store(is_enter, Relaxed);
         let is_first = self.mode.keys.fetch_add(1, Relaxed) == 0;
         let was_empty = self.mode.empty.swap(false, Relaxed);
         let was_drawn = is_first && !self.mode.search.load(Relaxed);
@@ -798,8 +825,14 @@ impl reedline::Prompt for Marks {
         "".into()
     }
 
+    /// The type of the line, at the right end of the terminal, where no key takes it as a
+    /// text to accept. The editor leaves it out where the line reaches it.
     fn render_prompt_right(&self) -> Cow<'_, str> {
-        "".into()
+        self.0.type_of_line().into()
+    }
+
+    fn get_prompt_right_color(&self) -> Color {
+        Color::DarkGray
     }
 
     fn render_prompt_indicator(&self, _: PromptEditMode) -> Cow<'_, str> {

@@ -22,8 +22,8 @@ struct Written<'a> {
 fn written(document: &Document, position: Position, mut session: Session) -> Written<'_> {
     let offset = document.offset(position);
     let (at, before) = document.written_at(offset);
-    for s in before {
-        session.follow(s, document.text());
+    for followed in before {
+        session.hold(followed);
     }
     Written {
         at,

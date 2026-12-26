@@ -111,9 +111,29 @@ impl Screen {
     }
 }
 
-/// `text` without its escape sequences.
+/// The type of the line in the drawing `drawn`, which stands at the right end, between
+/// the marks that keep the place of the cursor.
+fn type_in(drawn: &str) -> Option<String> {
+    Some(plain(&drawn[type_at(drawn)?]).trim().to_string())
+}
+
+fn type_at(drawn: &str) -> Option<std::ops::Range<usize>> {
+    let mut kept = drawn.match_indices("\u{1b}7");
+    // The text after the cursor is drawn between the same marks, without a move first.
+    kept.find_map(|(i, mark)| {
+        let start = i + mark.len();
+        let place = drawn[start..].strip_prefix("\u{1b}[")?;
+        let place = place.trim_start_matches(|c: char| c.is_ascii_digit() || c == ';');
+        let end = drawn[start..].find("\u{1b}8")?;
+        place.starts_with('H').then_some(start..start + end)
+    })
+}
+
+/// `text` without its escape sequences and without the type of the line.
 fn plain(text: &str) -> String {
     let mut out = String::new();
+    let rest = type_at(text).map(|at| [&text[..at.start], &text[at.end..]].concat());
+    let text = rest.as_deref().unwrap_or(text);
     let mut chars = text.chars();
     while let Some(c) = chars.next() {
         match c {
@@ -499,6 +519,29 @@ fn a_bracket_and_a_quote_come_with_their_closing_half() {
     assert_eq!(screen.type_keys(&["5", "\u{1b}[D", "("]), "r8> (5");
     screen.enters("\u{3}", "");
     assert_eq!(screen.type_text(";("), "shell> (");
+}
+
+/// The type of the line stands at its right end while it is typed, and is gone from the
+/// line that has run. A command of the shell has none.
+#[test]
+fn a_typed_line_has_its_type_at_its_right_end() {
+    let mut screen = edited();
+    for (keys, expected) in [("a = 7 / 2", "double"), (" +", ""), (" 1", "double")] {
+        let found = type_in(&screen_after(&mut screen, keys)).unwrap_or_default();
+        assert_eq!(found, expected, "{keys}");
+    }
+    screen.press("\r");
+    let ran = screen.wait_for("a: 4.5");
+    let last = ran.rsplit("r8> ").next().expect("the line");
+    assert!(!last.contains("double"), "{ran:?}");
+    screen.wait_for("\u{1b}[?25h");
+    assert_eq!(type_in(&screen_after(&mut screen, ":values")), None);
+}
+
+/// What the terminal draws after `keys`.
+fn screen_after(screen: &mut Screen, keys: &str) -> String {
+    screen.press(keys);
+    screen.wait_for("\u{1b}[?25h")
 }
 
 /// Enter indents the line that it starts, a bracket that closes one steps back, and

@@ -51,6 +51,12 @@ pub(crate) struct Run<'a> {
     pub reads: Vec<Box<str>>,
     /// The files that it read and wrote.
     pub files: Vec<FileUse>,
+    /// The files whose first cells alone gave a type that it reads, in a session that
+    /// follows a text.
+    pub guessed: Vec<Box<str>>,
+    /// What the parts of the statement's own pipeline gave, but for the last one, each
+    /// with its place, in such a session.
+    pub steps: Vec<(Value, SourceSpan)>,
 }
 
 impl<'a> Run<'a> {
@@ -62,6 +68,8 @@ impl<'a> Run<'a> {
             sink,
             reads: Vec::new(),
             files: Vec::new(),
+            guessed: Vec::new(),
+            steps: Vec::new(),
         }
     }
 }
@@ -82,6 +90,9 @@ pub struct Session {
     pub(crate) follows: bool,
     /// The files that a text that the session follows names, where it knows them.
     pub(crate) known: Option<Arc<dyn KnownFiles>>,
+    /// The names whose value has a type that the first cells of files gave, with those
+    /// files.
+    guessed: Vec<(Box<str>, Vec<Box<str>>)>,
     /// Whether every value comes from the lines of one file, as messages then say.
     pub(crate) is_of_file: bool,
 }
@@ -103,6 +114,7 @@ impl Session {
             declarations: Registry::new().snapshot(),
             follows: false,
             known: None,
+            guessed: Vec::new(),
             is_of_file: false,
         }
     }
@@ -231,6 +243,20 @@ impl Session {
         }
     }
 
+    /// The files whose first cells gave a type of the value of `name`.
+    fn guessed_of(&self, name: &str) -> &[Box<str>] {
+        let of = self.guessed.iter().find(|(n, _)| **n == *name);
+        of.map_or(&[], |(_, files)| files)
+    }
+
+    /// Gives `name` the files whose first cells gave a type of its value.
+    pub(crate) fn guess(&mut self, name: &str, files: &[Box<str>]) {
+        self.guessed.retain(|(n, _)| **n != *name);
+        if !files.is_empty() {
+            self.guessed.push((name.into(), files.to_vec()));
+        }
+    }
+
     /// The value of `v`, a part of the text that stands in a list or as an argument
     /// that takes a constant.
     pub(crate) fn value(
@@ -271,7 +297,12 @@ impl Session {
             ValueKind::Call(c) => self.call(c, None, run),
             ValueKind::Pipeline { input, calls } => {
                 let mut value = (self.any_value(input, run)?, input.span());
+                // A pipeline in an argument ends before the statement does.
+                let is_own = self.follows && v.span().end == run.at.end;
                 for c in calls {
+                    if is_own {
+                        run.steps.push(value.clone());
+                    }
                     value = (self.call(c, Some(value), run)?, c.span());
                 }
                 Ok(value.0)
@@ -290,6 +321,7 @@ impl Session {
             && let [(name, _)] = &**names
         {
             let held = self.get(name).cloned();
+            run.guessed.extend_from_slice(self.guessed_of(name));
             let marked = matches!(e.kind(), ParsedExprKind::SessionValue(_));
             if !marked {
                 run.reads.push(name.clone());

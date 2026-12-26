@@ -18,7 +18,8 @@ use crate::files::is_carried;
 use crate::help::examples;
 use crate::session::SYNTAX;
 use crate::{
-    FileRead, KnownFiles, Output, Session, Table, Transcript, Value, files_beside, message_text,
+    FileColumns, FileRead, KnownFiles, Output, Session, Transcript, Value, files_beside,
+    message_text,
 };
 
 /// The files of the current directory, which a followed text knows at once.
@@ -30,7 +31,7 @@ impl KnownFiles for Files {
         Path::new("")
     }
 
-    fn columns(&self, read: &FileRead) -> Option<Table> {
+    fn columns(&self, read: &FileRead) -> Option<FileColumns> {
         read.columns(64 * 1024)
     }
 
