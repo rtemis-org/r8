@@ -81,6 +81,18 @@ mod exports {
         with(|h, _| h.release(output));
     }
 
+    /// Removes a name of the session, whose latest value the page could not restore.
+    ///
+    /// # Safety
+    ///
+    /// `name` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_remove(name: *const u8, length: usize) {
+        // SAFETY: the caller states it.
+        let name = unsafe { read(name, length) };
+        with(|h, _| h.remove(&name));
+    }
+
     /// Sends the end of the statement `statement` of a text, from 0, with which the worker
     /// before this one ended: the user stopped it (`is_stopped` 1), or it ended r8 (0). The
     /// text holds the names, each on a line, whose values the page could not restore.

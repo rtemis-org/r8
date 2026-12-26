@@ -128,6 +128,12 @@ impl Host {
         self.tables.remove(&output);
     }
 
+    /// Removes a name whose latest value a page could not restore, and with it an earlier
+    /// value that a statement would read in its place.
+    pub fn remove(&mut self, name: &str) {
+        self.session.remove(name);
+    }
+
     /// `topic -> document`: the help of `topic`, or of r8 for an empty one.
     pub fn help(&self, topic: &str) -> String {
         answered(|| help_or_message(self.session.help(topic)))

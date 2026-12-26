@@ -141,6 +141,12 @@ impl Session {
         self.bindings.iter().map(|(n, v)| (&**n, v))
     }
 
+    /// `name -> nothing`: removes `name` and its value, which statements then cannot read.
+    /// The log keeps the statement that bound it.
+    pub fn remove(&mut self, name: &str) {
+        self.bindings.retain(|(n, _)| **n != *name);
+    }
+
     /// The statements that ran, each with those whose values it read.
     pub fn log(&self) -> &Log {
         &self.log

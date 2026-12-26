@@ -165,7 +165,7 @@ for (const name of names) {
         const got = await page.evaluate(async () => {
           const { session } = r8;
           // A file that the page can read once, as one that the user deletes afterwards.
-          const gone = new Blob(["id,crp\nz,9\n"]);
+          const gone = new Blob(["id,crp\nz,9.25\n"]);
           await session.addFile("a.csv", new Blob(["id,crp\na,1\n"]));
           await r8.run('labs = read_table("a.csv")\nkept = labs\nn = 1');
           await session.addFile("a.csv", gone);
@@ -180,10 +180,17 @@ for (const name of names) {
           Worker.prototype.postMessage = whole;
           const { values } = await session.values();
           const files = (await session.files()).map((f) => f.name);
-          return { told: r8.told(given.at(-1)), values: values.map((v) => v.name), files };
+          // The next restart restores no earlier value of the name either.
+          await r8.run("x = 1 # lost");
+          const again = (await session.values()).values.map((v) => v.name);
+          const read = r8.told((await r8.run("labs")).find((d) => d.kind === "error"));
+          const told = r8.told(given.at(-1));
+          return { told, values: values.map((v) => v.name), files, again, read };
         });
         assert.match(got.told, /The values of `labs` and `copy` were lost\.\n/);
-        assert.deepEqual(got.values.sort(), ["kept", "labs", "n"]);
+        assert.deepEqual(got.values.sort(), ["kept", "n"]);
+        assert.deepEqual(got.again.sort(), ["kept", "n"]);
+        assert.match(got.read, /`labs`/);
         assert.deepEqual(got.files, []);
       });
 

@@ -412,3 +412,22 @@ fn a_command_gives_its_answer() {
         assert_eq!(text(&answer(&mut host, command)), message);
     }
 }
+
+/// A removed name has no value, and its statements stay in the log.
+#[test]
+fn a_removed_name_is_unknown_to_statements() {
+    let mut host = Host::default();
+    run(&mut host, "a = 1\nb = a\na = 2");
+    host.remove("a");
+    host.remove("none");
+    let values = read(&host.values());
+    let names: Vec<&Json> = values["values"].as_array().unwrap().iter().collect();
+    assert_eq!(names.len(), 1, "{values}");
+    assert_eq!(names[0]["name"], "b");
+    let sent = run(&mut host, "c = a");
+    assert_eq!(sent[0]["kind"], "error");
+    assert!(text(&sent[0]).contains("`a`"), "{}", sent[0]);
+    let sent = run(&mut host, "a = 3\nc = a");
+    assert_eq!(sent.last().unwrap()["state"], "value");
+    assert_eq!(sent.last().unwrap()["reads"], json!([3]));
+}

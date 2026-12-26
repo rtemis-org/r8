@@ -28,8 +28,11 @@ type Statement = {
   outputs: number[];
 };
 
+/** The removal of a name whose latest value is lost. */
+type Removal = { removed: string };
+
 /** What made the session, in its order. */
-type Step = File | Statement;
+type Step = File | Statement | Removal;
 
 type Reply = Exclude<Answer, { document: string }>;
 type Take = (document: OutputDocument) => void;
@@ -41,7 +44,8 @@ export type Options = {
   restoring?: () => void;
   /**
    * Called when r8 has started again, with the statements and the files that it could not
-   * restore.
+   * restore. Where one of the statements writes a file that an earlier one wrote as well,
+   * the file holds what the earlier one wrote.
    */
   restarted?: (dropped: string[]) => void;
 };
@@ -285,7 +289,8 @@ export class Session {
    * and the same statements write the same bytes. A step that fails leaves the journal
    * with every statement that read what it made, which would otherwise read an earlier
    * value of the name. One that ends r8 again leaves it before r8 starts once more, and a
-   * stop leaves out the statement that runs and those after it.
+   * stop leaves out the statement that runs and those after it. A name whose latest value is
+   * lost is removed, also where an earlier statement gave it a value.
    */
   async #restart(): Promise<string[]> {
     this.#options.restoring?.();
@@ -318,9 +323,16 @@ export class Session {
     }
     // The last statement that bound a name made its value.
     const bound = new Map(this.#journal.flatMap((s) => ("text" in s && s.name ? [[s.name, s]] : [])));
+    const lost = [...bound].flatMap(([name, s]) => (dropped.has(s) ? [name] : []));
     this.#journal = this.#journal.filter((s) => !dropped.has(s));
-    this.#options.restarted?.([...dropped].map((s) => ("text" in s ? s.text : s.file)));
-    return [...bound].flatMap(([name, s]) => (dropped.has(s) ? [name] : []));
+    for (const removed of lost) {
+      await this.#ask({ ask: "call", name: "remove", text: removed });
+      this.#journal.push({ removed });
+    }
+    this.#options.restarted?.(
+      [...dropped].flatMap((s) => ("text" in s ? [s.text] : "file" in s ? [s.file] : [])),
+    );
+    return lost;
   }
 
   /** Takes a step again. The outputs of a statement keep their numbers. */
@@ -331,6 +343,10 @@ export class Session {
       // An earlier file of the name would be read in place of this one.
       await this.#ask({ ask: "remove", name: step.file });
       return "failed";
+    }
+    if ("removed" in step) {
+      const reply = await this.#ask({ ask: "call", name: "remove", text: step.removed });
+      return "lost" in reply ? "lost" : "done";
     }
     let state = "failed";
     const given: number[] = [];
