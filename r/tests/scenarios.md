@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 115 files of 1557 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 115 files of 1559 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -48,7 +48,7 @@ What each feature does, in 115 files of 1557 tests. The runtime has its own test
 | `test-138-filter.R` | Rules that choose the rows of tables: what is kept, what is refused, and rules as values. The conformance corpus has the semantics of each operator. | 21 |
 | `test-138-rules-against-r.R` | Each operator and function that rules and calc() share with R gives what R gives, over a fixed set of values; a line of `differs()` states each difference with its reason. | 6 |
 | `test-139-columns.R` | The functions on tables that change columns and order rows: r8set(), r8drop(), r8rename(), and r8sort(). | 32 |
-| `test-140-check.R` | Checks: r8check() holds a table against a type, rules, or both and reports what it finds, and r8validate() requires. | 15 |
+| `test-140-check.R` | Checks: r8check() holds a table against a type, rules, or both and reports what it finds, and r8validate() requires. | 16 |
 | `test-141-generate.R` | The R declarations that R8 writes for types declared in Rust. | 16 |
 | `test-142-public.R` | The examples of the help pages and the test packages use R8's functions, and none of its internals. | 2 |
 | `test-143-version.R` | The version of the runtime that the package is built with. | 2 |
@@ -112,7 +112,7 @@ What each feature does, in 115 files of 1557 tests. The runtime has its own test
 | `test-198-value-guards.R` | A value's attributes, and the base functions that take a value apart. | 10 |
 | `test-199-ordered-joins.R` | r8join_asof() and r8join_overlap(): the rows of two tables paired by their keys and an ordered match. The core decides the matches, the refusals, and the messages (`rtemis_r8::table::join`); the conformance corpus (`conformance/join/ordered.json`), which `test-181-join.R` runs, has the semantics of each match. These tests hold what R adds: dates, date-times, and `difftime` values as R gives them, the messages and their condition classes, the dry run, and the plan. | 12 |
 | `test-811-read.R` | r8read_table(): what is read, what is inferred, and what is refused. The tests of the crate rtemis-r8-io have the texts of each type. | 23 |
-| `test-812-check.R` | r8check_file(): the report of a file. | 6 |
+| `test-812-check.R` | r8check_file(): the report of a file. | 7 |
 | `test-813-write.R` | r8write_table(): what is written reads back. | 7 |
 | `test-814-parquet.R` | Parquet files: those of other writers, typed values under a declared type, and clock readings of a time zone. | 8 |
 | `test-815-smart.R` | `"smart"`: types decided from samples, the texts that do not fit, limits, and categorical columns; the types of a table in memory and their conversion. | 24 |
