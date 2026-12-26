@@ -88,8 +88,9 @@ struct Mode {
     menu: AtomicBool,
     /// Whether the keys go to the search of the session's lines by Ctrl-R.
     search: AtomicBool,
-    /// Whether the last key was Enter, after which the line's type vanishes.
-    entered: AtomicBool,
+    /// Whether the last key was Enter or Ctrl-C, whose drawing stays above the next prompt,
+    /// without the line's type and without the marks of two brackets.
+    is_left: AtomicBool,
     /// The session that follows the line that is typed.
     typed: Mutex<Session>,
     /// The columns of the files that the lines name.
@@ -129,7 +130,7 @@ impl Mode {
 
     /// The type of what the line as it was last drawn gives, and nothing for a command.
     fn type_of_line(&self) -> String {
-        if self.reads() != Reads::R8 || self.entered.load(Relaxed) || self.search.load(Relaxed) {
+        if self.reads() != Reads::R8 || self.is_left.load(Relaxed) || self.search.load(Relaxed) {
             return String::new();
         }
         let text = self.line().1.clone();
@@ -707,9 +708,9 @@ impl EditMode for Keys {
             return ReedlineEvent::Multiple(vec![ReedlineEvent::Esc, clear]);
         }
         // Enter that is pressed while r8 starts arrives as Ctrl-J.
-        let is_enter = matches!(&event, Event::Key(k) if k.code == KeyCode::Enter
-            || k.code == KeyCode::Char('j') && k.modifiers == KeyModifiers::CONTROL);
-        self.mode.entered.store(is_enter, Relaxed);
+        let leaves = matches!(&event, Event::Key(k) if k.code == KeyCode::Enter
+            || matches!(k.code, KeyCode::Char('j' | 'c')) && k.modifiers == KeyModifiers::CONTROL);
+        self.mode.is_left.store(leaves, Relaxed);
         let is_first = self.mode.keys.fetch_add(1, Relaxed) == 0;
         let was_empty = self.mode.empty.swap(false, Relaxed);
         let was_drawn = is_first && !self.mode.search.load(Relaxed);
@@ -895,6 +896,7 @@ impl Highlighter for Colors {
         };
         let marked = match self.1.reads() {
             Reads::Help | Reads::Shell => None,
+            Reads::R8 if self.1.is_left.load(Relaxed) => None,
             Reads::R8 => or_else(None, || editing::matching_bracket(text, cursor)),
         };
         let marked = marked.map_or(Vec::new(), |(open, close)| vec![open, close]);

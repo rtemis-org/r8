@@ -69,7 +69,7 @@ r8 starts in a trusted workspace alone. In any other one, its scripts have no co
 | Clear Results | | removes the results beside the lines |
 | Open Help | Shift+F1 | opens the help of the function at the cursor |
 | View Table | | shows the table whose name is at the cursor in a tab |
-| Show Charts | | opens the pane of charts |
+| Show Charts | | opens the view of charts |
 | Previous Chart, Next Chart | the arrows of the pane | shows the chart before or after the shown one |
 | Save Chart | the save button of the pane | writes the shown chart as an SVG or a PNG image |
 
@@ -113,7 +113,7 @@ The tab r8 in the bar at the left lists the names of the session that runs in r8
 
 ## The help of the functions
 
-The pointer on the name of a function shows what it does, examples, and its arguments: what each one means, what it takes, and its default. The pointer on the name of an argument in a call shows that argument alone. The tab r8 lists the functions under "Functions". A click there, the link in the pointer's text, or the command Open Help at the cursor opens the whole help in a pane at the right of the window, which also states what the function returns and stays open beside the script. `?filter` in r8's terminal opens the same page. All Functions, at the foot of a page, lists every function, those of a calculation such as `mean()` too.
+The pointer on the name of a function shows what it does, examples, and its arguments: what each one means, what it takes, and its default. The pointer on the name of an argument in a call shows that argument alone. The tab r8 lists the functions under "Functions". A click there, the link in the pointer's text, or the command Open Help at the cursor opens the whole help in the view Help at the right of the window, which also states what the function returns and stays open beside the script. `?filter` in r8's terminal opens the same page. All Functions, at the foot of a page, lists every function, those of a calculation such as `mean()` too.
 
 ## Tables
 
@@ -131,7 +131,7 @@ When the file changes on the disk, the tab reads it again and keeps the filter a
 
 ## Charts
 
-Charts appear in a pane at the right of the window, in the colors of the editor. An editor that keeps that place for itself, such as Cursor, shows them in a tab beside the script. The pane keeps the last 30 charts of the window, or fewer where their data exceed 200 MB. A saved chart has a white background.
+Charts appear in the view Charts at the right of the window, below Help, in the colors of the editor. Each of the two views collapses at its title and takes the height that its edge is dragged to, and one opens without closing the other. An editor that keeps that place for itself, such as Cursor, shows them in a tab beside the script. The view keeps the last 30 charts of the window, or fewer where their data exceed 200 MB. A saved chart has a white background.
 
 ## Notebooks
 

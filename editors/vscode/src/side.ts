@@ -12,26 +12,31 @@ type Shown = vscode.WebviewView | vscode.WebviewPanel;
 export type PageNames = {
   /** Its view, and the kind of its tab. */
   view: string;
-  /** The container of its view, whose command an editor makes when it takes the container. */
-  container: string;
   /** The title of its tab. */
   title: string;
-  /** The context that holds whether the editor took the container. */
-  context: string;
 };
+
+let hasPanes: Promise<boolean> | undefined;
+
+/** Whether the editor took the container of the views, `r8-panes`, whose command it then has. The
+ * views show where the context `r8.hasPanes` holds, or where the container is the open one at the
+ * right: a reloaded window draws it before r8 starts, and draws no view that comes later. */
+function takesPanes(): Promise<boolean> {
+  hasPanes ??= Promise.resolve(vscode.commands.getCommands()).then(async (all) => {
+    const has = all.includes("workbench.view.extension.r8-panes");
+    await vscode.commands.executeCommand("setContext", "r8.hasPanes", has);
+    return has;
+  });
+  return hasPanes;
+}
 
 export abstract class SidePage implements vscode.WebviewViewProvider, vscode.Disposable {
   readonly #names: PageNames;
-  readonly #hasView: Promise<boolean>;
   #shown: Shown | undefined;
 
   constructor(names: PageNames) {
     this.#names = names;
-    this.#hasView = Promise.resolve(vscode.commands.getCommands()).then(async (all) => {
-      const hasView = all.includes(`workbench.view.extension.${names.container}`);
-      await vscode.commands.executeCommand("setContext", names.context, hasView);
-      return hasView;
-    });
+    void takesPanes();
   }
 
   /** The page, where it is open. */
@@ -53,7 +58,8 @@ export abstract class SidePage implements vscode.WebviewViewProvider, vscode.Dis
 
   async open(preserveFocus: boolean): Promise<void> {
     const { view, title } = this.#names;
-    if (await this.#hasView) {
+    if (await takesPanes()) {
+      // The focus of a view opens it, and leaves the other views of the container as they are.
       await vscode.commands.executeCommand(`${view}.focus`, { preserveFocus });
     } else if (this.#shown !== undefined && "reveal" in this.#shown) {
       this.#shown.reveal(undefined, preserveFocus);

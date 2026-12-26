@@ -36,7 +36,7 @@ class Pane extends SidePage {
   #saved: ((answer: FromPage | undefined) => void) | undefined;
 
   constructor(folder: vscode.Uri) {
-    super({ view: VIEW, container: "r8-charts", title: "Charts", context: "r8.hasChartView" });
+    super({ view: VIEW, title: "Charts" });
     this.#folder = folder;
   }
 
