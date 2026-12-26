@@ -1,7 +1,15 @@
 //! The commands beside the statements, such as `:help` and `:values`, which each host
 //! reads before it runs a text.
 
+use rtemis_r8::name::nearest;
+use rtemis_r8::problem::series;
+
+use crate::habits::{command, leaving};
+use crate::session::SYNTAX;
 use crate::{HelpText, Session};
+
+/// The commands that begin with `:`.
+const COMMANDS: [&str; 6] = [":help", ":values", ":log", ":save", ":run", ":quit"];
 
 /// A command, which is no statement.
 ///
@@ -78,12 +86,33 @@ impl<'a> Command<'a> {
                     "The help must be asked for with `?`.\n  Suggestion: ?{topic}"
                 ))
             }
-            Command::Unknown(text) => Err(format!(
-                "`{text}` must be a command of the shell, such as `:help` or `:save`."
-            )),
+            Command::Unknown(text) => Err(unknown(text)),
             _ => return None,
         })
     }
+}
+
+/// The message that corrects `text`, which starts with `:` and is no command.
+fn unknown(text: &str) -> String {
+    let (name, arguments) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
+    if COMMANDS.contains(&name) {
+        let given = arguments.trim();
+        return format!(
+            "`{name}` must stand alone, not before `{given}`.\n  Suggestion: write `{name}`"
+        );
+    }
+    let near = command(name).or_else(|| nearest(name, COMMANDS));
+    let suggestion = match near {
+        Some(":quit") => leaving(false).text(SYNTAX),
+        // The name of the file stands after both.
+        Some(near @ (":run" | ":save")) => format!("write `{}`", text.replacen(name, near, 1)),
+        Some(near) => format!("write `{near}`"),
+        None => format!(
+            "write {}",
+            series(&COMMANDS.map(|c| format!("`{c}`")), "or")
+        ),
+    };
+    format!("r8 has no command `{name}`.\n  Suggestion: {suggestion}")
 }
 
 /// The topic of `help(filter)` or `help("filter")`.
@@ -147,7 +176,23 @@ mod tests {
             (":help fitler", "write `:help filter`"),
             ("help(filter)", "Suggestion: ?filter"),
             ("help(plot)", "Suggestion: ?"),
-            (":qit", "such as `:help` or `:save`."),
+            (
+                ":qit",
+                "no command `:qit`.\n  Suggestion: leave r8 with `:quit`, or Ctrl-D",
+            ),
+            (":exit", "leave r8 with `:quit`, or Ctrl-D"),
+            (":ls", "write `:values`"),
+            (":?", "write `:help`"),
+            (":hlep filter", "write `:help`"),
+            (":source clean.r8", "write `:run clean.r8`"),
+            (
+                ":values a",
+                "`:values` must stand alone, not before `a`.\n  Suggestion: write `:values`",
+            ),
+            (
+                ":plot",
+                "write `:help`, `:values`, `:log`, `:save`, `:run`, or `:quit`",
+            ),
         ] {
             let command = Command::of(text).expect(text);
             let answer = command.help(&Session::new()).expect(text);

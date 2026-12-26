@@ -30,7 +30,7 @@ use rtemis_r8_parser::{ParsedExpr, ParsedExprKind, is_expression_function};
 use crate::calculation::{bare_names, over_rows, with_names};
 use crate::complete::bare;
 use crate::files;
-use crate::habits::{Habit, all_left_out, habit, is_descending};
+use crate::habits::{Habit, all_left_out, habit, is_descending, leaving};
 use crate::help::first_example;
 use crate::known::{FileRead, KnownFiles};
 use crate::log::{FileUse, place_of};
@@ -709,6 +709,7 @@ impl Session {
                 None => refuse::write_as_in("write a list in brackets, as in ", "[1, 2]"),
             },
             Habit::Values => refuse::write_as_in("list the names at the prompt with ", ":values"),
+            Habit::Quit => leaving(self.is_of_file),
             Habit::Loading => "leave this line out, since r8's functions need no loading".into(),
         };
         phrase.text(SYNTAX)
