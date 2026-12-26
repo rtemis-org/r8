@@ -1001,6 +1001,12 @@ impl reedline::Prompt for Marks {
     }
 }
 
+/// Held by a test that starts a program, and by one whose connection has to end when it is
+/// closed: on macOS, a program that starts as a connection opens can inherit it, and what is
+/// written to the connection is then lost without an error.
+#[cfg(test)]
+pub static STARTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1025,6 +1031,7 @@ mod tests {
 
     #[test]
     fn a_command_ends_the_prompt_and_an_error_does_not() {
+        let _starts = STARTS.lock();
         let mut session = Session::new();
         let mut system = System::default();
         let mut channel = Channel::to(None);

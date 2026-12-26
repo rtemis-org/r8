@@ -1551,6 +1551,7 @@ mod tests {
     /// A window that is loaded again closes the connection and listens at the address again.
     #[test]
     fn an_editor_that_comes_back_learns_the_next_statement() {
+        let _starts = crate::prompt::STARTS.lock();
         let mut editor = Editor::new("channel-again");
         close(editor.connection());
         editor.enter("a = 1");
