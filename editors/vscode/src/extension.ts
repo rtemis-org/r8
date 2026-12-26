@@ -43,8 +43,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       }
     }),
   );
-  registerCharts(context);
-  channel = registerChannel(context);
+  channel = registerChannel(context, registerCharts(context));
   await start();
 }
 

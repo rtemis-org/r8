@@ -18,6 +18,14 @@ export type Statement = {
   reads: number[];
 };
 
+/** A chart that a statement drew: the document as JSON text, which the page alone reads. */
+export type Drawn = {
+  input: number;
+  lines: [number, number] | null;
+  title?: string;
+  document: string;
+};
+
 /** A text that the prompt ran. */
 export type Input = {
   /** From 1, in the order in which the texts ran. */

@@ -2,8 +2,9 @@
 
 import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
+import type { ShowChart } from "./chart/pane.ts";
 import { type Hello, Listener } from "./listener.ts";
-import { type Input, Inputs } from "./results.ts";
+import { type Drawn, type Input, Inputs } from "./results.ts";
 
 const KEY = "r8.channel";
 const SECRET = "R8_EDITOR_SECRET";
@@ -13,14 +14,16 @@ const MOST_SECRETS = 20;
 /** An input that began, gave the result of a statement, or ended. */
 export type Change = { terminal: vscode.Terminal; input: Input };
 
-export function registerChannel(context: vscode.ExtensionContext): Channel {
-  const channel = new Channel(context);
+/** Opens the channel, whose charts `show` takes. */
+export function registerChannel(context: vscode.ExtensionContext, show: ShowChart): Channel {
+  const channel = new Channel(context, show);
   context.subscriptions.push(channel);
   return channel;
 }
 
 export class Channel implements vscode.Disposable {
   readonly #context: vscode.ExtensionContext;
+  readonly #show: ShowChart;
   readonly #listener = new Listener((hello, method, message) => void this.#take(hello, method, message));
   readonly #inputs = new Map<vscode.Terminal, Inputs>();
   readonly #terminals = new WeakMap<Hello, Promise<vscode.Terminal | undefined>>();
@@ -32,8 +35,9 @@ export class Channel implements vscode.Disposable {
 
   readonly onDidChange = this.#changed.event;
 
-  constructor(context: vscode.ExtensionContext) {
+  constructor(context: vscode.ExtensionContext, show: ShowChart) {
     this.#context = context;
+    this.#show = show;
     this.#closed = vscode.window.onDidCloseTerminal((terminal) => {
       this.#inputs.delete(terminal);
       const { env } = terminal.creationOptions as vscode.TerminalOptions;
@@ -107,6 +111,11 @@ export class Channel implements vscode.Disposable {
       return;
     }
     this.#secrets.set(terminal, hello.secret);
+    if (method === "r8/chart") {
+      const { document, title, lines } = message as Drawn;
+      await this.#show(document, { title, line: lines?.[0] });
+      return;
+    }
     const inputs = this.#inputs.get(terminal) ?? new Inputs();
     this.#inputs.set(terminal, inputs);
     const input = inputs.take(method, message);
