@@ -1,0 +1,235 @@
+// The extension of r8's scripts: it starts the language server `r8 lsp`, and sends
+// statements to r8 in a terminal. Nothing starts in a workspace that the user has not
+// trusted.
+
+import { execFile } from "node:child_process";
+import { accessSync, constants, statSync } from "node:fs";
+import * as path from "node:path";
+import * as vscode from "vscode";
+import { LanguageClient } from "vscode-languageclient/node";
+import { faultOfVersion, runnable, sent } from "./text.ts";
+
+const LANGUAGE = "r8";
+
+/** The language server, and the program that it runs. */
+let running: { client: LanguageClient; program: string } | undefined;
+
+export async function activate(context: vscode.ExtensionContext): Promise<void> {
+  const run = (name: string, command: (editor: vscode.TextEditor) => Promise<void>) =>
+    vscode.commands.registerCommand(name, async () => {
+      const editor = vscode.window.activeTextEditor;
+      if (editor?.document.languageId === LANGUAGE && vscode.workspace.isTrusted) {
+        await command(editor);
+      }
+    });
+  context.subscriptions.push(
+    run("r8.runStatement", runStatement),
+    run("r8.runCell", runCell),
+    run("r8.runFile", runFile),
+    vscode.workspace.onDidGrantWorkspaceTrust(start),
+    vscode.workspace.onDidChangeConfiguration(async (e) => {
+      if (e.affectsConfiguration("r8.path")) {
+        await deactivate();
+        await start();
+      }
+    }),
+  );
+  await start();
+}
+
+export async function deactivate(): Promise<void> {
+  const client = running?.client;
+  running = undefined;
+  await client?.dispose();
+}
+
+/** Starts the server in a trusted workspace, or states why r8 cannot start. */
+async function start(): Promise<void> {
+  if (!vscode.workspace.isTrusted || running) {
+    return;
+  }
+  const program = findProgram();
+  const fault = program === undefined ? MISSING : await faultOf(program);
+  if (program === undefined || fault !== undefined) {
+    const settings = "Open Settings";
+    void vscode.window.showErrorMessage(fault ?? MISSING, settings).then((chosen) => {
+      if (chosen === settings) {
+        void vscode.commands.executeCommand("workbench.action.openSettings", "r8.path");
+      }
+    });
+    return;
+  }
+  const client = new LanguageClient(
+    LANGUAGE,
+    "r8",
+    { command: program, args: ["lsp"] },
+    { documentSelector: [{ language: LANGUAGE }] },
+  );
+  // The client states a failed start itself.
+  await client.start();
+  running = { client, program };
+}
+
+const MISSING =
+  "r8 was not found on the PATH. Install r8, or write the full path of the program in the setting `r8.path`.";
+
+/** The program of the setting `r8.path`, or else the first `r8` on the `PATH`, whose
+ * folders inside the workspace are left out, so that no workspace gives a program. */
+function findProgram(): string | undefined {
+  const stated = vscode.workspace.getConfiguration("r8").get<string>("path", "").trim();
+  if (stated !== "") {
+    return stated;
+  }
+  const folders = (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath);
+  const isInside = (directory: string, folder: string) => {
+    const way = path.relative(folder, directory);
+    return !way.startsWith("..") && !path.isAbsolute(way);
+  };
+  const name = process.platform === "win32" ? "r8.exe" : "r8";
+  return (process.env["PATH"] ?? "")
+    .split(path.delimiter)
+    .filter((d) => path.isAbsolute(d) && !folders.some((f) => isInside(d, f)))
+    .map((d) => path.join(d, name))
+    .find(isProgram);
+}
+
+function isProgram(file: string): boolean {
+  try {
+    accessSync(file, constants.X_OK);
+    return statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** Why the extension cannot run `program`. */
+async function faultOf(program: string): Promise<string | undefined> {
+  if (!path.isAbsolute(program)) {
+    return `The setting \`r8.path\` must be a full path, such as /usr/local/bin/r8, not \`${program}\`.`;
+  }
+  if (!isProgram(program)) {
+    return `The setting \`r8.path\` must name a program that exists. No program was found at \`${program}\`.`;
+  }
+  const told = await new Promise<string>((resolve) => {
+    execFile(program, ["--version"], { timeout: 10_000 }, (_, out) => resolve(out));
+  });
+  return faultOfVersion(program, told);
+}
+
+/** Runs the selection, or the statement at the cursor or the next one, after which the
+ * cursor goes to the statement that follows. */
+async function runStatement(editor: vscode.TextEditor): Promise<void> {
+  const { document, selection } = editor;
+  if (!selection.isEmpty) {
+    send(document, document.getText(selection));
+    return;
+  }
+  const client = running?.client;
+  if (client === undefined) {
+    return start();
+  }
+  const answer = await client.sendRequest<Around[] | null>("textDocument/selectionRange", {
+    textDocument: { uri: client.code2ProtocolConverter.asUri(document.uri) },
+    positions: [selection.active],
+  });
+  const found = answer?.[0];
+  if (found !== undefined && send(document, document.getText(rangeOf(found)))) {
+    moveTo(editor, found.range.end.line + 1);
+  }
+}
+
+/** Runs the cell or the section at the cursor, or the whole text where none is marked,
+ * after which the cursor goes to the next one. */
+async function runCell(editor: vscode.TextEditor): Promise<void> {
+  const { document, selection } = editor;
+  const client = running?.client;
+  if (client === undefined) {
+    return start();
+  }
+  const found = await client.sendRequest<Marked[] | null>("textDocument/documentSymbol", {
+    textDocument: { uri: client.code2ProtocolConverter.asUri(document.uri) },
+  });
+  const cells = (found ?? []).filter((s) => s.kind === MODULE).map(rangeOf);
+  // Text before the first mark that binds nothing is no cell.
+  const cell = cells.findLast((c) => !c.start.isAfter(selection.active)) ?? cells[0];
+  if (send(document, document.getText(cell)) && cell !== undefined) {
+    moveTo(editor, cell.end.line);
+  }
+}
+
+/** Saves the document, and runs its file by `r8 <file>`, whose output stays shown. */
+async function runFile(editor: vscode.TextEditor): Promise<void> {
+  const { document } = editor;
+  if (!(await document.save()) || running === undefined) {
+    return;
+  }
+  const file = document.uri.fsPath;
+  const task = new vscode.Task(
+    { type: LANGUAGE },
+    vscode.TaskScope.Workspace,
+    path.basename(file),
+    LANGUAGE,
+    new vscode.ProcessExecution(running.program, [file], { cwd: folderOf(document) }),
+  );
+  task.presentationOptions = { clear: true, focus: false };
+  await vscode.tasks.executeTask(task);
+}
+
+/** The protocol's kind of a section or a cell. */
+const MODULE = 2;
+
+type Place = { line: number; character: number };
+type Around = { range: { start: Place; end: Place } };
+type Marked = Around & { kind: number };
+
+/** The editor's range of an answer: both count lines and UTF-16 units from 0. */
+function rangeOf({ range: { start, end } }: Around): vscode.Range {
+  return new vscode.Range(start.line, start.character, end.line, end.character);
+}
+
+/** Moves the cursor to the first line from `line` on that holds more than a comment. */
+function moveTo(editor: vscode.TextEditor, line: number): void {
+  const { document } = editor;
+  let next = line;
+  while (next < document.lineCount && /^\s*(#(?!\s*%%).*)?$/.test(document.lineAt(next).text)) {
+    next += 1;
+  }
+  const last = document.lineAt(document.lineCount - 1).range.end;
+  const at = next < document.lineCount ? new vscode.Position(next, 0) : last;
+  editor.selection = new vscode.Selection(at, at);
+  editor.revealRange(new vscode.Range(at, at));
+}
+
+/** Runs `text` in r8's terminal, and gives whether it was sent. */
+function send(document: vscode.TextDocument, text: string): boolean {
+  const checked = runnable(text);
+  if (typeof checked !== "string") {
+    if (checked.fault !== undefined) {
+      void vscode.window.showErrorMessage(checked.fault);
+    }
+    return false;
+  }
+  if (running === undefined) {
+    void start();
+    return false;
+  }
+  const { program } = running;
+  const isOpen = (t: vscode.Terminal) =>
+    t.exitStatus === undefined &&
+    "shellPath" in t.creationOptions &&
+    t.creationOptions.shellPath === program;
+  const terminal =
+    vscode.window.terminals.find(isOpen) ??
+    vscode.window.createTerminal({ name: "r8", shellPath: program, cwd: folderOf(document) });
+  terminal.show(true);
+  terminal.sendText(sent(checked), false);
+  return true;
+}
+
+/** The folder of the workspace that holds `document`, from which its paths are read. */
+function folderOf(document: vscode.TextDocument): string | undefined {
+  const folder = vscode.workspace.getWorkspaceFolder(document.uri);
+  const first = vscode.workspace.workspaceFolders?.[0];
+  const own = document.uri.scheme === "file" ? path.dirname(document.uri.fsPath) : undefined;
+  return folder?.uri.fsPath ?? first?.uri.fsPath ?? own;
+}

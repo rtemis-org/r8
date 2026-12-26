@@ -1,0 +1,29 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { faultOfVersion, runnable, sent } from "../src/text.ts";
+
+test("statements are sent as one paste after the key that clears the line", () => {
+  assert.equal(runnable("\n# one\r\na = [\n\t1]\n\n"), "# one\na = [\n\t1]");
+  assert.equal(sent("a\nb"), "\x1b[57383u\x1b[200~a\nb\x1b[201~\r");
+});
+
+test("a command of the prompt, a control character, and an empty text are not sent", () => {
+  for (const text of [";rm a", "  :quit", "?filter"]) {
+    const checked = runnable(text);
+    assert.ok(typeof checked !== "string" && checked.fault?.includes(`\`${text.trim()[0]}\``));
+  }
+  for (const text of ["\na\x1b[201~\r;rm a", 'b\r\na = "\x00"', "\na\x9b201~"]) {
+    const checked = runnable(text);
+    assert.ok(typeof checked !== "string" && checked.fault?.startsWith("Line 2 of the text holds"));
+  }
+  assert.deepEqual(runnable(" \n"), {});
+});
+
+test("only an r8 that knows the key takes statements", () => {
+  assert.equal(faultOfVersion("/bin/r8", "r8 0.8.0\n"), undefined);
+  assert.equal(faultOfVersion("/bin/r8", "r8 1.0.0\n"), undefined);
+  assert.match(faultOfVersion("/bin/r8", "r8 0.7.2\n") ?? "", /0\.8\.0 or later, not 0\.7\.2\./);
+  for (const told of ["R8 8.2.33 (build 1)", ""]) {
+    assert.match(faultOfVersion("/bin/r8", told) ?? "", /another program than r8/);
+  }
+});

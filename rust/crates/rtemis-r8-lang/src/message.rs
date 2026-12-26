@@ -28,6 +28,29 @@ impl SyntaxError {
     /// with a mark under the place; and a suggestion, the corrected line where
     /// one edit corrects the text.
     pub fn record(&self, text: &str, s: &dyn Syntax) -> Diagnostic {
+        let (at, code, fault, correction) = self.read(text);
+        worded(text, at, code, &fault, correction.map(|c| c.line), s)
+    }
+
+    /// The edit of `text`, the text that was read, that gives the corrected line of
+    /// [`SyntaxError::record`]. `None` where no one edit corrects the text, and for a
+    /// rule with a name, whose corrected line is an example on a table `labs`.
+    pub fn correction(&self, text: &str) -> Option<Correction> {
+        match self.kind() {
+            K::RuleBound { .. } => None,
+            _ => self.read(text).3,
+        }
+    }
+
+    /// The part of `text`, the text that was read, that [`SyntaxError::record`] marks:
+    /// `%>%` as a whole, where [`SyntaxError::span`] is the place inside it at which
+    /// the parser stops.
+    pub fn place(&self, text: &str) -> SourceSpan {
+        self.read(text).0
+    }
+
+    /// The place, the code, the sentence's parts, and the correction.
+    fn read(&self, text: &str) -> (SourceSpan, &'static str, Fault, Option<Correction>) {
         let (code, fault) = self.fault(text);
         let span = self.span();
         let start = span.start as usize;
@@ -42,11 +65,11 @@ impl SyntaxError {
                 start: h.at.start as u32,
                 end: h.at.end as u32,
             };
-            return worded(text, at, code, &h.fault, corrected, s);
+            return (at, code, h.fault, corrected);
         }
         let edit = edit(self, text, start..span.end as usize);
         let corrected = edit.and_then(|(at, new)| corrected(text, at, &new));
-        worded(text, span, code, &fault, corrected, s)
+        (span, code, fault, corrected)
     }
 
     /// The code and the sentence's parts. An expression is worded as a
@@ -200,9 +223,22 @@ pub fn marked(text: &str, at: SourceSpan) -> String {
     format!("    {label}{line}\n    {under}{pad}{mark}")
 }
 
-/// The lines of `text` that one edit corrects, corrected, where the parser
-/// then reads past the edit; `None` for a refusal that no one edit corrects.
-pub fn corrected(text: &str, at: Range<usize>, new: &str) -> Option<String> {
+/// One edit that corrects a refused text.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct Correction {
+    /// The part of the text that the edit replaces.
+    pub at: SourceSpan,
+    /// The text in its place.
+    pub new: String,
+    /// The lines that the edit changes, corrected, as a message shows them
+    /// ([`shown()`]).
+    pub line: String,
+}
+
+/// The edit of `text` that puts `new` in the place of `at`, where the parser then
+/// reads past it; `None` for an edit that does not correct the text.
+pub fn corrected(text: &str, at: Range<usize>, new: &str) -> Option<Correction> {
     let whole = [&text[..at.start], new, &text[at.end..]].concat();
     let end = at.start + new.len();
     if parse(&whole).is_err_and(|again| (again.span().start as usize) < end) {
@@ -210,7 +246,14 @@ pub fn corrected(text: &str, at: Range<usize>, new: &str) -> Option<String> {
     }
     let first = whole[..at.start].rfind('\n').map_or(0, |i| i + 1);
     let last = whole[end..].find('\n').map_or(whole.len(), |i| end + i);
-    Some(shown(whole[first..last].trim()))
+    Some(Correction {
+        at: SourceSpan {
+            start: at.start as u32,
+            end: at.end as u32,
+        },
+        new: new.to_string(),
+        line: shown(whole[first..last].trim()),
+    })
 }
 
 /// The names that R, pandas, and polars give the argument `skip_missing`, and one near

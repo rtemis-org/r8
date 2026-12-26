@@ -501,7 +501,10 @@ fn help_topics(text: &str, cursor: usize) -> Option<Vec<Suggestion>> {
 
 /// The keys of the editor, of which `;` at an empty line of r8 goes to the
 /// system's shell and `?` to a question for help, and Backspace at an empty line
-/// there goes back. Of the keys that
+/// there goes back. F20, which an editor sends before each text for r8, clears the
+/// line in any of the three and goes back to r8: without it, the statements of a script
+/// would run in the system's shell. It stops no statement that runs, as Ctrl-C would,
+/// and it acts in the read that brings the text itself. Of the keys that
 /// come in one read, those after the first act by the editor's own bindings alone,
 /// since the line that they stand in is not drawn yet.
 struct Keys {
@@ -514,6 +517,11 @@ struct Keys {
 impl EditMode for Keys {
     fn parse_event(&mut self, event: ReedlineRawEvent) -> ReedlineEvent {
         let event = Event::from(event);
+        if matches!(&event, Event::Key(k) if k.code == KeyCode::F(20)) {
+            self.mode.read(Reads::R8);
+            let clear = ReedlineEvent::Edit(vec![EditCommand::Clear]);
+            return ReedlineEvent::Multiple(vec![ReedlineEvent::Esc, clear]);
+        }
         let is_first = self.mode.keys.fetch_add(1, Relaxed) == 0;
         let was_empty = self.mode.empty.swap(false, Relaxed);
         let was_drawn = is_first && !self.mode.search.load(Relaxed);

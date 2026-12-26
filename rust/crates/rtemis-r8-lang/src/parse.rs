@@ -34,10 +34,7 @@ pub fn parse(text: &str) -> Result<Script, SyntaxError> {
 }
 
 fn read(text: &str) -> Parse<Script> {
-    let mut p = Parser {
-        tokens: Tokens::new(text, Mode::Statements)?,
-        depth: 0,
-    };
+    let mut p = Parser::new(Tokens::new(text, Mode::Statements)?);
     let mut statements = Vec::new();
     loop {
         match p.tokens.peek().0 {
@@ -50,9 +47,9 @@ fn read(text: &str) -> Parse<Script> {
     }
 }
 
-struct Parser {
-    tokens: Tokens,
-    depth: u32,
+pub(crate) struct Parser {
+    pub(crate) tokens: Tokens,
+    pub(crate) depth: u32,
 }
 
 fn refuse(kind: K, at: SourceSpan) -> SyntaxError {
@@ -67,6 +64,11 @@ fn join(a: SourceSpan, b: SourceSpan) -> SourceSpan {
 }
 
 impl Parser {
+    /// A parser at the position of `tokens`, outside every bracket.
+    pub(crate) fn new(tokens: Tokens) -> Parser {
+        Parser { tokens, depth: 0 }
+    }
+
     /// The refusal of the token at the position, where the grammar takes
     /// `expected`.
     fn unexpected(&self, expected: ExpectedPart) -> SyntaxError {
@@ -94,7 +96,7 @@ impl Parser {
     }
 
     /// The statement at the position, `alone` where none stands before it.
-    fn statement(&mut self, alone: bool) -> Parse<Statement> {
+    pub(crate) fn statement(&mut self, alone: bool) -> Parse<Statement> {
         let (first, start) = self.tokens.peek();
         // `in = 1` gives a name a value, and `in` is no name.
         let is_bound = matches!(first, Token::Name(_)) && self.tokens.peek_nth(1).0.is("=");

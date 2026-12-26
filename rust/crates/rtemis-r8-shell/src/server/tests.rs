@@ -1,0 +1,404 @@
+//! The server's messages, from an editor in memory. Each is compared as the text
+//! that the editor reads.
+
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use gen_lsp_types::{
+    CodeAction, CodeActionContext, InitializeParams, InitializeRequest, LanguageKind, Position,
+    Request as Requested, TextDocumentContentChangeWholeDocument, TextDocumentItem,
+    VersionedTextDocumentIdentifier,
+};
+
+use super::*;
+
+/// An editor of the document `a.r8`.
+struct Editor {
+    connection: Connection,
+    server: JoinHandle<bool>,
+}
+
+fn uri() -> Uri {
+    Uri("file:///a.r8".into())
+}
+
+impl Editor {
+    /// An editor whose server has sent nothing.
+    fn silent() -> Editor {
+        let (connection, other) = Connection::memory();
+        let server = std::thread::spawn(|| Server::new(other).run());
+        Editor { connection, server }
+    }
+
+    fn new() -> Editor {
+        let editor = Editor::silent();
+        let told = editor.ask::<InitializeRequest>(InitializeParams::default());
+        assert!(
+            told.contains(r#""serverInfo":{"name":"r8","version":""#),
+            "{told}"
+        );
+        editor
+    }
+
+    fn send(&self, message: impl Into<Message>) {
+        let sent = self.connection.sender.send(message.into());
+        sent.expect("the server");
+    }
+
+    fn receive(&self) -> Message {
+        let received = self
+            .connection
+            .receiver
+            .recv_timeout(Duration::from_secs(20));
+        received.expect("a message of the server")
+    }
+
+    /// The answer to `request`, or the code and the words of its refusal.
+    fn answer(&self, request: Request) -> String {
+        let (id, method) = (request.id.clone(), request.method.clone());
+        self.send(request);
+        let Message::Response(r) = self.receive() else {
+            panic!("no answer to `{method}`");
+        };
+        assert_eq!(r.id, id);
+        match r.response_result {
+            Ok(answer) => answer.to_string(),
+            Err(e) => format!("{}: {}", e.code, e.message),
+        }
+    }
+
+    fn ask<R: Requested>(&self, params: R::Params) -> String {
+        let method = R::METHOD.as_str().to_string();
+        self.answer(Request::new(RequestId::from(1), method, params))
+    }
+
+    /// The answer to the request `method` without parameters.
+    fn ask_by_name(&self, method: &str) -> String {
+        self.answer(Request::new(RequestId::from(2), method.into(), ()))
+    }
+
+    fn tell<N: gen_lsp_types::Notification>(&self, params: N::Params) {
+        self.send(Notification::new(N::METHOD.as_str().to_string(), params));
+    }
+
+    /// The errors that the server sends.
+    fn errors(&self) -> String {
+        let Message::Notification(n) = self.receive() else {
+            panic!("no notification");
+        };
+        assert_eq!(n.method, "textDocument/publishDiagnostics");
+        n.params.to_string()
+    }
+
+    fn open(&self, text: &str) -> String {
+        self.tell::<DidOpenTextDocumentNotification>(DidOpenTextDocumentParams {
+            text_document: TextDocumentItem {
+                uri: uri(),
+                language_id: LanguageKind::from("r8"),
+                version: 1,
+                text: text.into(),
+            },
+        });
+        self.errors()
+    }
+
+    fn change(&self, version: i32, text: &str) -> String {
+        let whole = TextDocumentContentChangeWholeDocument { text: text.into() };
+        self.tell::<DidChangeTextDocumentNotification>(DidChangeTextDocumentParams {
+            text_document: VersionedTextDocumentIdentifier {
+                version,
+                text_document_identifier: TextDocumentIdentifier { uri: uri() },
+            },
+            content_changes: vec![Change::TextDocumentContentChangeWholeDocument(whole)],
+        });
+        self.errors()
+    }
+
+    /// Ends the server, which gives whether it ended as the protocol states.
+    fn end(self) -> bool {
+        assert_eq!(self.ask_by_name("shutdown"), "null");
+        self.send(Notification::new("exit".into(), ()));
+        self.server.join().expect("the server")
+    }
+}
+
+const NO_ERRORS: &str = r#"{"uri":"file:///a.r8","version":2,"diagnostics":[]}"#;
+
+#[test]
+fn each_statement_has_its_error_until_it_is_corrected() {
+    let editor = Editor::new();
+    let told = editor.open("é = 1\nb = \"日\" & c\nd = 2\nlabs |> type_of\n");
+    for part in [
+        r#""uri":"file:///a.r8","version":1"#,
+        r#""range":{"start":{"line":0,"character":0},"end":{"line":0,"character":1}},"severity":1"#,
+        r#"{"start":{"line":1,"character":8},"end":{"line":1,"character":9}}"#,
+        r#""code":"rule_syntax","source":"r8","message":"`&` must be written `&&`.\n  Suggestion: b = \"日\" && c""#,
+        r#"{"start":{"line":3,"character":8},"end":{"line":3,"character":15}}"#,
+        r#"Suggestion: write it as in `labs |> type_of()`""#,
+    ] {
+        assert!(told.contains(part), "{part}\n{told}");
+    }
+    assert_eq!(told.matches(r#""severity""#).count(), 3, "{told}");
+    assert_eq!(editor.change(2, "b = 1\n"), NO_ERRORS);
+    // A document that is closed has no errors to show.
+    editor.change(3, "b = $\n");
+    editor.tell::<DidCloseTextDocumentNotification>(DidCloseTextDocumentParams {
+        text_document: TextDocumentIdentifier { uri: uri() },
+    });
+    assert_eq!(
+        editor.errors(),
+        r#"{"uri":"file:///a.r8","diagnostics":[]}"#
+    );
+    assert!(editor.end());
+}
+
+#[test]
+fn a_message_that_the_server_does_not_know_ends_nothing() {
+    let editor = Editor::silent();
+    let refused = editor.ask_by_name("textDocument/hover");
+    assert_eq!(refused, "-32002: The first request must be `initialize`.");
+    editor.ask::<InitializeRequest>(InitializeParams::default());
+    let refused = editor.ask_by_name("r8/none");
+    assert_eq!(refused, "-32601: r8 answers no request `r8/none`.");
+    editor.send(Notification::new("r8/none".into(), ()));
+    // A message of another form than the protocol's.
+    editor.send(Notification::new("textDocument/didOpen".into(), 1));
+    editor.open("a = 1");
+    assert_eq!(editor.change(2, ""), NO_ERRORS);
+    assert!(editor.end());
+}
+
+/// `answer` of an editor of `text`, without what each test leaves out.
+fn asked<R: Requested>(text: &str, params: R::Params) -> String {
+    let editor = Editor::new();
+    editor.open(text);
+    editor.ask::<R>(params)
+}
+
+fn document() -> TextDocumentIdentifier {
+    TextDocumentIdentifier { uri: uri() }
+}
+
+#[test]
+fn every_token_has_its_color_also_beside_an_error() {
+    let of = |text: &str| {
+        let params = SemanticTokensParams::new(document(), Default::default(), Default::default());
+        asked::<SemanticTokensRequest>(text, params)
+    };
+    // The line and the unit after those of the token before, the length, the kind, and
+    // whether the token is a constant.
+    let text = "# é\n# b\r\n\na = f(\"😀\", @cutoff) # c\nb = \"open\nc = rule { crp > 1 || true }";
+    let want = [
+        "0,0,3,0,0",  // # é
+        "1,0,3,0,0",  // # b
+        "2,4,1,1,0",  // f
+        "0,2,4,4,0",  // "😀"
+        "0,6,7,5,0",  // @cutoff
+        "0,9,3,0,0",  // # c
+        "1,4,5,4,0",  // "open
+        "1,4,4,2,0",  // rule
+        "0,13,1,3,0", // 1
+        "0,5,4,5,1",  // true
+    ];
+    assert_eq!(of(text), format!("{{\"data\":[{}]}}", want.join(",")));
+    let called = of("labs |> head(5)");
+    assert_eq!(called, r#"{"data":[0,8,4,1,0,0,5,1,3,0]}"#);
+}
+
+/// The request for the fixes of `text` at `mark`, for `only` these kinds.
+fn at_mark(text: &str, mark: &str, only: Option<Vec<CodeActionKind>>) -> CodeActionParams {
+    let start = text.find(mark).expect("the mark") as u32;
+    let at = rtemis_r8_lang::SourceSpan { start, end: start };
+    let context = CodeActionContext {
+        only,
+        ..CodeActionContext::default()
+    };
+    CodeActionParams {
+        text_document: document(),
+        range: Document::new(text.into()).range(at),
+        context,
+        work_done_progress_params: Default::default(),
+        partial_result_params: Default::default(),
+    }
+}
+
+fn fixes_of(text: &str, mark: &str, only: Option<Vec<CodeActionKind>>) -> Vec<CodeAction> {
+    let server = Server::new(Connection::memory().0);
+    let d = Document::new(text.into());
+    fixes::fixes(&d, server.failures(&d), &at_mark(text, mark, only))
+}
+
+/// `text` as the fix at `mark` leaves it, below the title of the fix.
+fn fixed(text: &str, mark: &str) -> Option<String> {
+    let fix = fixes_of(text, mark, None).pop()?;
+    let (uris, edits): (Vec<_>, Vec<_>) = fix.edit?.changes?.into_iter().unzip();
+    assert_eq!(uris, [uri()]);
+    let [edit] = &edits[0][..] else {
+        panic!("{edits:?}");
+    };
+    let d = Document::new(text.into());
+    let mut text = text.to_string();
+    let at = d.offset(edit.range.start) as usize..d.offset(edit.range.end) as usize;
+    text.replace_range(at, &edit.new_text);
+    Some(format!("{}\n{text}", fix.title))
+}
+
+#[test]
+fn a_fix_writes_the_corrected_line_in_its_place() {
+    for (text, mark, title, after) in [
+        (
+            "é = 1\nb = \"日😀\" & c\nd = 2\n",
+            "&",
+            "b = \"日😀\" && c",
+            "é = 1\nb = \"日😀\" && c\nd = 2\n",
+        ),
+        (
+            "labs |> type_of\n",
+            "type_of",
+            "labs |> type_of()",
+            "labs |> type_of()\n",
+        ),
+        ("a <- 1", "<-", "a = 1", "a = 1"),
+        ("labs %>% nrow()", "%>%", "labs |> nrow()", "labs |> nrow()"),
+        // The operator that begins a line ends the one before.
+        (
+            "labs\n  |> nrow()\n",
+            "|>",
+            "labs |> nrow()",
+            "labs |>\n  nrow()\n",
+        ),
+        ("(labs |> nrow())", "|>", "labs |> nrow()", "labs |> nrow()"),
+        ("my.table = 5", "my.table", "my_table = 5", "my_table = 5"),
+        (
+            "labs = $\nlabs.drop(\"id\")",
+            "drop",
+            "labs |> drop(\"id\")",
+            "labs = $\nlabs |> drop(\"id\")",
+        ),
+        (
+            "filter(labs, col(\"crp\") > 10)",
+            "col",
+            "filter(labs, crp > 10)",
+            "filter(labs, crp > 10)",
+        ),
+    ] {
+        let told = fixed(text, mark);
+        assert_eq!(told, Some(format!("Write `{title}`\n{after}")), "{text}");
+    }
+}
+
+#[test]
+fn a_fix_is_offered_for_an_error_that_it_corrects_alone() {
+    for (text, mark) in [
+        // Another statement than the refused one.
+        ("a = 1\nb <- 2", "a"),
+        // A suggestion in words.
+        ("a = labs[1]", "["),
+        ("labs |> filter", "filter"),
+        // A function that r8 lacks.
+        ("labs |> head", "head"),
+        // An example on another table.
+        ("adult = rule { age >= 18 }", "rule"),
+        // A column of `missing` alone has no type.
+        ("set(labs, {crp: null})", "null"),
+        ("a = 1", "a"),
+    ] {
+        assert_eq!(fixed(text, mark), None, "{text}");
+    }
+    let of = |only| fixes_of("a <- 1", "<-", Some(vec![only])).len();
+    let kinds = [CodeActionKind::QuickFix, CodeActionKind::SourceFixAll];
+    assert_eq!(kinds.map(of), [1, 0]);
+    let told = asked::<CodeActionRequest>("a <- 1", at_mark("a <- 1", "<-", None));
+    for part in [
+        r#""title":"Write `a = 1`","kind":"quickfix","diagnostics":[{"range""#,
+        r#""isPreferred":true,"edit":{"changes":{"file:///a.r8":[{"range""#,
+        r#""newText":"=""#,
+    ] {
+        assert!(told.contains(part), "{part}\n{told}");
+    }
+}
+
+/// The names and the kinds of the outline of `text`, a name inside its section.
+fn outline_of(text: &str) -> Vec<(String, Vec<String>)> {
+    let found = outline::outline(&Document::new(text.into()));
+    let of = |s: &gen_lsp_types::DocumentSymbol| {
+        let children = s.children.iter().flatten().map(|c| c.name.clone());
+        (s.name.clone(), children.collect())
+    };
+    found.iter().map(of).collect()
+}
+
+#[test]
+fn the_outline_holds_the_sections_and_the_names_in_them() {
+    let names = |n: &[&str]| n.iter().map(ToString::to_string).collect::<Vec<_>>();
+    let text = "a = 1\n# Read ----\nb = 2\nb\nc = $\n# %%\n# %% high\nd = [\n1]\n";
+    let want = [
+        ("Cell 1", names(&["a"])),
+        ("Read", names(&["b"])),
+        ("Cell 3", names(&[])),
+        ("high", names(&["d"])),
+    ];
+    assert_eq!(outline_of(text), want.map(|(n, c)| (n.to_string(), c)));
+    let alone = outline_of("a = 1\nb = 2");
+    assert_eq!(alone, ["a", "b"].map(|n| (n.to_string(), Vec::new())));
+    let told = asked::<DocumentSymbolRequest>(
+        "\nab = 1",
+        DocumentSymbolParams::new(document(), Default::default(), Default::default()),
+    );
+    let want = r#"[{"name":"ab","kind":13,"range":{"start":{"line":1,"character":0},"end":{"line":1,"character":6}},"selectionRange":{"start":{"line":1,"character":0},"end":{"line":1,"character":2}}}]"#;
+    assert_eq!(told, want);
+}
+
+#[test]
+fn a_place_gives_its_statement_its_cell_and_the_text() {
+    let text = "a = 1 # one\n\n# %% two\nb = [\n  2]\n  c\n\n";
+    let d = Document::new(text.into());
+    let around = |line, character| {
+        let mut found = Vec::new();
+        let mut next = Some(Box::new(outline::around(&d, Position { line, character })));
+        while let Some(s) = next {
+            let (start, end) = (d.offset(s.range.start), d.offset(s.range.end));
+            found.push(&text[start as usize..end as usize]);
+            next = s.parent;
+        }
+        found
+    };
+    let (one, two) = text.split_at(13);
+    assert_eq!(around(0, 2), ["a = 1", one, text]);
+    assert_eq!(around(0, 7), ["a = 1 #", one, text]);
+    assert_eq!(around(4, 0), ["b = [\n  2]", two, text]);
+    // A comment and an empty line before a statement go to it, also from another cell.
+    assert_eq!(around(2, 0), ["# %% two\nb = [\n  2]", two, text]);
+    assert_eq!(around(1, 0), ["\n# %% two\nb = [\n  2]", text]);
+    assert_eq!(around(5, 0), ["  c", two, text]);
+    assert_eq!(around(6, 0), ["", two, text]);
+    let told = asked::<SelectionRangeRequest>(
+        "a",
+        SelectionRangeParams::new(
+            document(),
+            vec![Position::default()],
+            Default::default(),
+            Default::default(),
+        ),
+    );
+    assert!(told.starts_with(r#"[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":1}},"parent":"#), "{told}");
+}
+
+#[test]
+fn a_document_that_is_not_open_has_no_answer() {
+    let editor = Editor::new();
+    let params = DocumentSymbolParams::new(document(), Default::default(), Default::default());
+    assert_eq!(editor.ask::<DocumentSymbolRequest>(params), "null");
+    let refused = editor.ask_by_name("textDocument/documentSymbol");
+    assert!(refused.starts_with("-32602: "), "{refused}");
+}
+
+#[test]
+fn an_editor_that_goes_without_a_word_ends_the_server() {
+    let editor = Editor::new();
+    editor.send(Notification::new("exit".into(), ()));
+    assert!(!editor.server.join().expect("the server"));
+    let Editor { connection, server } = Editor::new();
+    drop(connection);
+    assert!(!server.join().expect("the server"));
+}

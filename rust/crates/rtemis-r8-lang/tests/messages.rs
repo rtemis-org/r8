@@ -100,6 +100,28 @@ fn a_corrected_line_reads() {
     assert_eq!(corrected, 12);
 }
 
+/// The edit of a refusal gives the corrected line of its message. That of a rule with
+/// a name is an example, and no edit.
+#[test]
+fn an_edit_gives_the_corrected_line() {
+    let mut edits = 0;
+    for text in REFUSED {
+        let error = parse(text).expect_err(text);
+        let Some(c) = error.correction(text) else {
+            continue;
+        };
+        let mut edited = text.to_string();
+        edited.replace_range(c.at.start as usize..c.at.end as usize, &c.new);
+        assert_eq!(c.line, edited.trim());
+        assert_eq!(record(text).suggestions[0].gloss, c.line);
+        edits += 1;
+    }
+    assert_eq!(edits, 11);
+    let rule = "adult = rule { age >= 18 }";
+    let error = parse(rule).expect_err(rule);
+    assert_eq!(error.correction(rule), None);
+}
+
 #[test]
 fn a_message_marks_the_place_and_corrects_the_line() {
     prints(

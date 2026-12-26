@@ -1,0 +1,32 @@
+# r8 for VS Code: the extension of `.r8` files. `just` lists the recipes.
+
+out := justfile_directory() / "../../target/vscode"
+
+# The version of the workspace, which the extension takes.
+
+version := `sed -n 's/^version = "\(.*\)"$/\1/p' ../../rust/Cargo.toml | head -n 1`
+
+# List available recipes
+default:
+    @just --list --unsorted
+
+# Needs Node 23.6 or later, and no package's install script runs.
+# Check the types and run the tests
+check:
+    npm ci --ignore-scripts --no-audit --no-fund
+    npx --no-install tsc
+    node --test test/*.test.ts
+
+# `vsce` is fetched for the packaging alone, at one version.
+# Build target/vscode/r8.vsix
+build: check
+    rm -rf "{{out}}"
+    mkdir -p "{{out}}/extension"
+    npm run --silent bundle -- --minify --outfile="{{out}}/extension/extension.cjs" --log-level=warning
+    cp README.md package.json language-configuration.json "{{out}}/extension/"
+    cp ../../LICENSE.md "{{out}}/extension/LICENSE.md"
+    cd "{{out}}/extension" && npm exec --yes --ignore-scripts --package=@vscode/vsce@4.1.1 -- vsce package "{{version}}" --no-update-package-json --no-dependencies --out ../r8.vsix
+
+# Install the built extension in VS Code
+install: build
+    code --install-extension "{{out}}/r8.vsix"

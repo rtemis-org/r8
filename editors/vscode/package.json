@@ -1,0 +1,137 @@
+{
+  "name": "r8",
+  "displayName": "r8",
+  "description": "Errors, colors, and the outline of r8's scripts, and their statements run in a terminal",
+  "version": "0.0.0",
+  "publisher": "rtemis-org",
+  "license": "BSD-3-Clause",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/rtemis-org/r8.git",
+    "directory": "editors/vscode"
+  },
+  "homepage": "https://www.rtemis.org",
+  "engines": {
+    "vscode": "^1.91.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Data Science"
+  ],
+  "type": "module",
+  "main": "./extension.cjs",
+  "files": [
+    "extension.cjs",
+    "language-configuration.json",
+    "LICENSE.md"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "The program r8 starts once you trust the workspace."
+    },
+    "virtualWorkspaces": {
+      "supported": "limited",
+      "description": "r8 runs in a terminal of your computer, which holds no file of a virtual workspace."
+    }
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "r8",
+        "aliases": [
+          "r8"
+        ],
+        "extensions": [
+          ".r8"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "r8.runStatement",
+        "title": "Run Statement or Selection",
+        "category": "r8",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "r8.runCell",
+        "title": "Run Cell",
+        "category": "r8",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "r8.runFile",
+        "title": "Run File",
+        "category": "r8",
+        "icon": "$(play)",
+        "enablement": "isWorkspaceTrusted"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "r8.runStatement",
+        "key": "ctrl+enter",
+        "mac": "cmd+enter",
+        "when": "editorTextFocus && editorLangId == r8 && isWorkspaceTrusted"
+      },
+      {
+        "command": "r8.runCell",
+        "key": "shift+enter",
+        "when": "editorTextFocus && editorLangId == r8 && isWorkspaceTrusted"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "r8.runStatement",
+          "when": "editorLangId == r8"
+        },
+        {
+          "command": "r8.runCell",
+          "when": "editorLangId == r8"
+        },
+        {
+          "command": "r8.runFile",
+          "when": "editorLangId == r8"
+        }
+      ],
+      "editor/title/run": [
+        {
+          "command": "r8.runFile",
+          "when": "resourceLangId == r8 && isWorkspaceTrusted"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "r8",
+      "properties": {
+        "r8.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "The full path of the program r8, such as `/usr/local/bin/r8`. If empty, r8 is looked up on the `PATH`."
+        }
+      }
+    },
+    "configurationDefaults": {
+      "[r8]": {
+        "editor.semanticHighlighting.enabled": true
+      }
+    }
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "bundle": "esbuild src/extension.ts --bundle --platform=node --target=node20 --format=cjs --external:vscode"
+  },
+  "dependencies": {
+    "vscode-languageclient": "12.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "20.19.0",
+    "@types/vscode": "1.91.0",
+    "esbuild": "0.28.2",
+    "typescript": "7.1.2"
+  }
+}

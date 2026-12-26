@@ -11,8 +11,8 @@ use rtemis_r8::problem::{R8Syntax, Syntax};
 use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::{ExprPlace, SessionValue, SessionValues, from_parsed};
 use rtemis_r8_lang::{
-    ParsedExpr, SourceSpan, Statement, StatementKind, SyntaxError, SyntaxErrorKind, ValueKind,
-    parse,
+    Correction, ParsedExpr, SourceSpan, Statement, StatementKind, SyntaxError, SyntaxErrorKind,
+    ValueKind, corrected, parse,
 };
 use rtemis_r8_parser::{Form, Operator, ParsedExprKind, r8_spelling};
 
@@ -35,6 +35,9 @@ pub struct Failure {
     pub error: Diagnostic,
     /// The part of the text that failed.
     pub at: SourceSpan,
+    /// The edit that corrects the text, where one does. The error of a statement
+    /// whose form is right has none.
+    pub correction: Option<Correction>,
 }
 
 /// The text that a session runs, the place of the statement that runs, and what
@@ -116,7 +119,7 @@ impl Session {
     /// so a text with a syntax error runs none. A statement that fails binds no
     /// name and ends the run; the statements before it stay as they ran.
     pub fn run(&mut self, text: &str, sink: &mut dyn Sink) -> Result<(), Box<Failure>> {
-        let script = parse(text).map_err(|e| Box::new(self.unread(&e, text)))?;
+        let script = parse(text).map_err(|e| Box::new(self.syntax_failure(&e, text)))?;
         for s in script.statements() {
             let at = s.span();
             let mut run = Run::new(text, at, sink);
@@ -165,6 +168,12 @@ impl Session {
     /// The names and their values.
     pub(crate) fn into_bindings(self) -> Vec<(Box<str>, Value)> {
         self.bindings
+    }
+
+    /// Holds `name` as one with a value that is not known: that of a statement which
+    /// has not run, for an error of a statement after it.
+    pub fn bind_unknown(&mut self, name: &str) {
+        self.bind(name, Value::Constant(Logic::Null));
     }
 
     /// Gives `name` the value `value`, in place of the one that it holds.
@@ -242,8 +251,9 @@ impl Session {
 }
 
 impl Session {
-    /// The failure of `text`, which the parser refuses for `e`.
-    fn unread(&self, e: &SyntaxError, text: &str) -> Failure {
+    /// `error, text -> failure`: the failure of `text`, which the parser refuses for
+    /// `e`, as [`Session::run()`] gives it.
+    pub fn syntax_failure(&self, e: &SyntaxError, text: &str) -> Failure {
         let at = e.span();
         let line = text[..at.start as usize].rsplit('\n').next();
         if line.is_some_and(|l| l.trim().is_empty()) {
@@ -257,6 +267,7 @@ impl Session {
             return refused.failure(text);
         }
         let mut error = e.record(text, SYNTAX);
+        let mut correction = e.correction(text);
         // `set({crp: null})`: a column of `missing` alone has no type, so the
         // corrected line would be refused.
         let (before, after) = (&text[..at.start as usize], &text[at.end as usize..]);
@@ -265,11 +276,17 @@ impl Session {
             && after.trim_start().starts_with([',', '}'])
         {
             error.suggestions.clear();
+            correction = None;
         }
-        // Most functions of the shell need an argument beside the piped one.
-        if let SyntaxErrorKind::PipedNameWithoutCall { name } = e.kind()
-            && let Some(example) = crate::help::example(name)
-        {
+        // Most functions of the shell need an argument beside the piped one. With
+        // parentheses, a name of no function would be refused.
+        if let SyntaxErrorKind::PipedNameWithoutCall { name } = e.kind() {
+            let Some(example) = crate::help::example(name) else {
+                return self.unknown_after_pipe(name, at).failure(text);
+            };
+            if !example.ends_with(&[&**name, "()"].concat()) {
+                correction = None;
+            }
             let example = format!("write it as in `{example}`");
             error.suggestions = vec![Suggestion::words(example)];
         }
@@ -294,9 +311,16 @@ impl Session {
                 start: at.start,
                 end: at.start + name.len() as u32,
             };
-            return refuse::unknown_operand(name, name_at, column).failure(text);
+            let refused = refuse::unknown_operand(name, name_at, column);
+            let place = at.start as usize..at.end as usize;
+            let bare = column.and_then(|c| corrected(text, place, c));
+            return refused.corrected_by(bare).failure(text);
         }
-        Failure { error, at }
+        Failure {
+            error,
+            at: e.place(text),
+            correction,
+        }
     }
 }
 

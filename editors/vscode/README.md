@@ -1,0 +1,44 @@
+# r8 for VS Code
+
+Errors, colors, and the outline of r8's scripts, `.r8` files, and commands that run their statements in a terminal.
+
+The extension needs the program `r8` on the `PATH`, or its full path in the setting `r8.path`.
+
+| Command | Key | What it runs |
+|---|---|---|
+| Run Statement or Selection | Cmd+Enter, Ctrl+Enter | the selection, or the statement at the cursor or after it |
+| Run Cell | Shift+Enter | the cell at the cursor, or the whole script where it has no marks |
+| Run File | the play button | the saved file, by `r8 <file>` |
+
+A cell begins at a comment `# %%`, or `# %% Read the data`, and a section at `# Read the data ----`. Both end at the next mark.
+
+Statements run in a terminal named "r8", where their names stay for the statements after them. A line that is half typed there is cleared. While another program runs in that terminal, such as `less` after `;`, it reads what is sent.
+
+In a workspace without trust, r8 does not start, and its scripts have no colors.
+
+## Build
+
+`just install` builds `target/vscode/r8.vsix` and installs it. It needs Node 23.6 or later and VS Code's command `code`.
+
+## Trial by hand
+
+After a change, in a trusted folder with a file `labs.csv` and this script, `trial.r8`:
+
+```
+# %% Read
+labs = read_table("labs.csv")
+
+# %% Fit
+b = [
+  1, 2
+]
+c = $
+```
+
+1. `$` is underlined, and its message names it. The outline shows "Read" with `labs`, and "Fit" with `b`.
+2. Shift+Enter in "Read" opens the terminal and prints the line of `labs`; the cursor goes to "Fit".
+3. Cmd+Enter in the list prints the line of `b`; the cursor goes to `c`.
+4. In the terminal, type `;`. Cmd+Enter on `labs` prints its line at `r8>`, not at `shell>`.
+5. A selected line `:quit` is refused, and the terminal stays.
+6. Run File prints the error of `c` and keeps its output.
+7. In a folder that is not trusted, no terminal opens and nothing is underlined.
