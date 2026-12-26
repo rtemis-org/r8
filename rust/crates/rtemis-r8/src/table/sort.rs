@@ -33,7 +33,7 @@ use crate::rules::parallel::{over_parts, over_rows, threads_for};
 /// are in. `keys(j)` gives the keys of column `j`, which the order takes from
 /// the last column to the first, each over the order by the columns after it.
 /// The order uses up to `threads` threads, and is the same for any number.
-/// Every allocation that grows with the rows is reserved, here and in the
+/// Every allocation that grows with the rows is reserved, in this function and in the
 /// functions of the keys, and one that the allocator refuses is
 /// [`MemoryRefusal::Failed`] of [`ORDER`].
 pub fn order(

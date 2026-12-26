@@ -248,7 +248,7 @@ impl PointsMissing {
     pub fn record(&self, s: &dyn Syntax) -> Diagnostic {
         let (one, several) = match self.kind {
             ChartKind::Scatter => ("point", "points"),
-            // "Of 8 values, whose value" would name two things by one word.
+            // "Of 8 values, whose value" would give one word two meanings.
             ChartKind::Histogram => ("row", "rows"),
         };
         let headline = format!(

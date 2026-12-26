@@ -345,7 +345,7 @@ pub(crate) fn counts(edges: &[f64], values: &[f64]) -> Vec<u64> {
 }
 
 /// `(values, are they whole, most) -> edges`: the edges of the bins of a drawn histogram,
-/// those of [`Distribution`], or of at most `most` bins, 2 or more; none where there are no
+/// those of [`Distribution`], or of at most `most` bins, at least 2; none where there are no
 /// values. Doubles that all equal one number take the bin of its power of ten, 5 to 6 for
 /// 5.3, since a bar has a width.
 pub(crate) fn drawn_edges(values: &[f64], is_whole: bool, most: Option<usize>) -> Vec<f64> {
