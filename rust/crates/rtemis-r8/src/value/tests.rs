@@ -382,6 +382,60 @@ fn a_host_s_value_becomes_cells() {
     assert_eq!(x, fit(&docs));
 }
 
+/// `t::Shape`, of a unit variant, a variant with a field, and one that holds a `t::Box`.
+fn shapes() -> Snapshot {
+    let types = serde_json::json!([
+        {"kind": "struct", "name": "Box", "version": 1, "fields": [
+            {"name": "size", "type": {"kind": "integer"}},
+        ]},
+        {"kind": "enum", "name": "Shape", "version": 1, "tag": "type", "variants": [
+            {"kind": "unit", "name": "Point"},
+            {"kind": "struct", "name": "Round", "fields": [{"name": "r", "type": {"kind": "double", "min": 0}}]},
+            {"kind": "newtype", "name": "Held", "of": "t::Box"},
+        ]},
+        {"kind": "struct", "name": "Drawn", "version": 1, "fields": [
+            {"name": "shape", "type": {"kind": "named", "name": "t::Shape"}},
+        ]},
+    ]);
+    let text = serde_json::json!({"$ir": 1, "namespace": "t", "types": types});
+    let set = DocumentSet::from_json(&[text.to_string()], &NoLookup).unwrap();
+    Snapshot::new(Arc::new(set))
+}
+
+#[test]
+fn a_value_of_an_enum_names_its_variant() {
+    let docs = shapes();
+    let shape = ty("t::Shape", &docs);
+    let make = |variant, cells| {
+        OwnedValue::construct(&shape, variant, cells, &docs, Options::default()).map(|made| made.0)
+    };
+    let round = make(1, vec![Cell::double(2.0)]).unwrap();
+    assert_eq!((round.variant(), round.variant_index()), (Some("Round"), 1));
+    assert!(round.newtype_content().is_none());
+    assert!(make(1, vec![Cell::double(-1.0)]).is_err());
+    assert_eq!(make(0, vec![]).unwrap().variant(), Some("Point"));
+    assert_eq!(shape.variants(), 3);
+    assert!(shape.newtype(0).is_none() && shape.newtype(3).is_none());
+    assert_eq!(shape.newtype(2).unwrap().name(), ty("t::Box", &docs).name());
+}
+
+#[test]
+fn a_value_of_a_struct_is_one_of_the_newtype_variant_that_holds_it() {
+    let docs = shapes();
+    let held = boxed(3, &docs);
+    let (drawn, _) = make("t::Drawn", vec![held.clone()], &docs).unwrap();
+    let (_, back) = file(&drawn, &docs);
+    assert_eq!(back, drawn);
+    let Some(Cell::Value(shape)) = back.cells().first() else {
+        panic!("a value")
+    };
+    let content = shape.newtype_content();
+    let Cell::Value(held) = held else {
+        panic!("a value")
+    };
+    assert_eq!(content.as_ref().unwrap_or(shape), &held);
+}
+
 fn _is_shared_between_threads(x: OwnedValue) -> impl Send + Sync {
     x
 }

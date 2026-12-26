@@ -306,6 +306,27 @@ pub fn type_text(name: &str, def: &TypeDef, lookup: &dyn TypeLookup, s: &dyn Syn
     span_text(&type_lines(name, def, lookup, s).join("\n"), Role::Plain)
 }
 
+/// `(name, variant) -> label`: a declared type in a message, `demo::GBM`, or
+/// `demo::Kernel@Rbf` for a variant of an enum.
+pub fn type_label(name: &QualifiedName, variant: Option<&str>) -> String {
+    match variant {
+        Some(v) => format!("{name}@{v}"),
+        None => name.to_string(),
+    }
+}
+
+/// `(name, variant, lookup, syntax) -> text`: the lines of [`variant_lines()`] as text;
+/// the error is the name that `lookup` lacks.
+pub fn variant_text(
+    name: &QualifiedName,
+    variant: &str,
+    lookup: &dyn TypeLookup,
+    s: &dyn Syntax,
+) -> Result<Text, String> {
+    let lines = variant_lines(name, variant, lookup, s)?;
+    Ok(span_text(&lines.join("\n"), Role::Plain))
+}
+
 /// `(name, variant, of) -> header`: `<r8 variant enum@Variant>`, with the
 /// struct `of` that a newtype variant holds.
 pub(super) fn variant_header(

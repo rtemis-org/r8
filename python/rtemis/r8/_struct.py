@@ -67,9 +67,14 @@ def _resolved(annotation: Any, module: str) -> Any:
             return _resolved(annotation.evaluate(), module)
     except NameError as e:
         return _Undefined(e.name or str(e))
-    if isinstance(annotation, TypeAliasType):
+    if isinstance(annotation, TypeAliasType) and annotation not in ENUMS:
         return _resolved(annotation.__value__, module)
     return annotation
+
+
+# The enum of each alias `Value`, by which an annotation names the type of the enum's
+# values.
+ENUMS: dict[TypeAliasType, Any] = {}
 
 
 def _tree(annotation: Any, module: str) -> tuple[str, Any]:
@@ -80,6 +85,9 @@ def _tree(annotation: Any, module: str) -> tuple[str, Any]:
         return "undefined", a.name
     if a is None or a is NoneType:
         return "class", "None"
+    if isinstance(a, TypeAliasType):
+        enum = _core.annotated_class(ENUMS[a].__r8_declaration__)
+        return "class", enum + ".Value"
     origin = get_origin(a)
     if origin in (Union, UnionType):
         return "union", [_tree(x, module) for x in get_args(a)]
@@ -87,23 +95,33 @@ def _tree(annotation: Any, module: str) -> tuple[str, Any]:
         return "vec", [_tree(x, module) for x in get_args(a)]
     if not isinstance(a, type) or origin is not None:
         return "class", repr(a)
-    if isinstance(a, StructMeta) and a is not Struct:
-        return "class", _core.annotated_class(a.__r8_declaration__)
+    if isinstance(a, DeclaredMeta):
+        own = getattr(a, "__r8_declaration__", None)
+        if isinstance(own, _core.Declaration):
+            return "class", _core.annotated_class(own)
     if a.__module__ == "builtins":
         return "class", a.__name__
     return "class", _NAMES.get(a, a.__module__ + "." + a.__qualname__)
 
 
 def _named(annotation: Any, module: str) -> Any:
-    """The type that an annotation declares without a call: a declared class, or an
-    option of one. `None` for another annotation. The core refuses the class of a
-    table."""
+    """The type that an annotation declares without a call: a declared class, the enum
+    of an alias `Value`, or an option of one. `None` for another annotation. The core
+    refuses the class of a table, and names `Value` where the annotation is the enum
+    itself, a variant, or a union of variants."""
     a = _resolved(annotation, module)
+    if isinstance(a, TypeAliasType):
+        return ENUMS[a]
     if get_origin(a) in (Union, UnionType):
         parts = [x for x in get_args(a) if x is not NoneType]
+        enums = {getattr(x, "__r8_enum__", None) for x in parts}
+        if len(parts) > 1 and len(enums) == 1:
+            return enums.pop()
         inner = _named(parts[0], module) if len(parts) == 1 else None
         return None if inner is None else _types.optional(inner)
     is_class = isinstance(a, type) and a is not Struct
+    if is_class and hasattr(a, "__r8_enum__"):
+        return a.__r8_enum__
     return a if is_class and hasattr(a, "__r8_declaration__") else None
 
 

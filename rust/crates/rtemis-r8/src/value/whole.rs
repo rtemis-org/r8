@@ -226,6 +226,18 @@ impl OwnedValue {
         }
     }
 
+    /// The place of the variant in its enum, 0 for a struct.
+    pub fn variant_index(&self) -> usize {
+        self.0.variant as usize
+    }
+
+    /// The value of the struct that a newtype variant holds, with the same fields;
+    /// `None` for a value of another variant and of a struct.
+    pub fn newtype_content(&self) -> Option<OwnedValue> {
+        let ty = self.0.ty.newtype(self.variant_index())?;
+        OwnedValue::checked(ty, 0, self.0.cells.to_vec()).ok()
+    }
+
     /// The declarations of the fields, in order.
     pub fn field_defs(&self) -> &[FieldDef] {
         self.0.ty.fields(self.0.variant as usize)

@@ -38,6 +38,8 @@ pub enum Slot {
 /// members that name no field.
 #[derive(Debug)]
 pub struct Call<'c> {
+    /// The name of the variant whose class is called; `None` for a struct.
+    pub variant: Option<&'c str>,
     /// The declarations of the fields.
     pub defs: &'c [FieldDef],
     /// The fields.
@@ -413,7 +415,12 @@ impl<'a> Access<'a> for Arg<'a> {
     }
 
     fn variant(self, name: &QualifiedName, def: &EnumDef) -> Read<Cow<'a, str>> {
-        read!(self, |v| v.variant(name, def))
+        match self {
+            Arg::Call(Call {
+                variant: Some(v), ..
+            }) => Ok(Cow::Borrowed(v)),
+            other => read!(other, |v| v.variant(name, def)),
+        }
     }
 
     fn implementor(

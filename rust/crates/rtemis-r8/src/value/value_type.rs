@@ -6,7 +6,7 @@ use std::sync::{Arc, OnceLock};
 use super::Cell;
 use crate::compiled::{CompiledType, Snapshot};
 use crate::identity::{Digest, declaration_hash};
-use crate::ir::{FieldDef, LiteralRef, Reference, TypeDef};
+use crate::ir::{FieldDef, LiteralRef, Reference, TypeDef, VariantKind};
 use crate::name::QualifiedName;
 use crate::rules::TypeLookup;
 
@@ -168,8 +168,20 @@ impl ValueType {
         }
     }
 
+    /// The type of the struct that the newtype variant at `variant` holds; `None` for
+    /// another variant and for a struct.
+    pub fn newtype(&self, variant: usize) -> Option<ValueType> {
+        match self.def() {
+            TypeDef::Enum(e) => match &e.variants.get(variant)?.kind {
+                VariantKind::Newtype { of } => self.part(of),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     /// The number of variants, 1 for a struct.
-    pub(super) fn variants(&self) -> usize {
+    pub fn variants(&self) -> usize {
         match self.def() {
             TypeDef::Enum(e) => e.variants.len(),
             _ => 1,
@@ -205,7 +217,6 @@ impl ValueType {
 
 /// The fields that a definition itself declares.
 fn fields_of(def: &TypeDef) -> Vec<&FieldDef> {
-    use crate::ir::VariantKind;
     match def {
         TypeDef::Struct(s) => s.fields.iter().collect(),
         TypeDef::Enum(e) => {

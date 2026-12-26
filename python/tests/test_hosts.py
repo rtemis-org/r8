@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
+from typing import final
 
 import pytest
 
@@ -41,6 +42,22 @@ class Visits(
     )
 
 
+class Kernel(r8.Enum, namespace="hosts_test"):
+    @final
+    class Linear(r8.Variant): ...
+
+    @final
+    class Rbf(r8.Variant):
+        gamma: float = r8.type_double(exclusive_min=0)
+
+    Held = GBM
+    type Value = Linear | Rbf | GBM
+
+
+class Fit(r8.Struct, namespace="hosts_test"):
+    kernels: r8.Vec[Kernel.Value] = r8.type_vec(Kernel)
+
+
 def problem(text: str) -> tuple[list[str], list[str]]:
     """The codes of the message `text`, and what each problem expected."""
     return re.findall(r"\[(\w+)\]", text), re.findall(r"Expected: (.*)", text)
@@ -55,8 +72,10 @@ def test_both_hosts_hold_one_declaration(tmp_path: Path) -> None:
     visits = Visits(
         patient=["a", "b"], start=[0.0, 1.5], end=[2.0, 4.0], mean_sbp=[120, 130]
     )
+    fit = Fit(kernels=[Kernel.Linear(), Kernel.Rbf(gamma=0.5), gbm])
     r8.write(gbm, tmp_path / "python_gbm.r8d")
     r8.write(visits, tmp_path / "python_visits.r8d")
+    r8.write(fit, tmp_path / "python_fit.r8d")
     script = Path(__file__).with_name("hosts.R")
     run = subprocess.run(
         ["Rscript", "--vanilla", str(script), str(tmp_path)],
@@ -71,16 +90,18 @@ def test_both_hosts_hold_one_declaration(tmp_path: Path) -> None:
     def lines(name: str) -> list[str]:
         return (tmp_path / name).read_text(encoding="utf-8").splitlines()
 
-    assert lines("equal.txt") == ["TRUE", "TRUE"]
+    assert lines("equal.txt") == ["TRUE", "TRUE", "TRUE"]
     said = "\n".join(lines("messages.txt"))
     assert "not registered" not in said and "another declaration" not in said
-    hashes = [_core.content_hash(gbm), _core.content_hash(visits)]
+    hashes = [_core.content_hash(x) for x in (gbm, visits, fit)]
     assert lines("hashes.txt") == hashes
 
     # A value is of a class of this module where R declared the type alike.
     x, y = r8.read(tmp_path / "r_gbm.r8d"), r8.read(tmp_path / "r_visits.r8d")
     assert type(x) is GBM and x == gbm
     assert type(y) is Visits and y == visits
+    z = r8.read(tmp_path / "r_fit.r8d")
+    assert type(z) is Fit and z == fit
 
     with pytest.raises(r8.ValidationError) as e:
         GBM(n_trees=0, learning_rate=0.1, weights=[1.0])

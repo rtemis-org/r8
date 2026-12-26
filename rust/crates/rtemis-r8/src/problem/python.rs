@@ -6,9 +6,9 @@ use super::kind::{ValueKind, dims_noun};
 use super::{Lit, Neutral, Notation, Segment, Syntax, action, found_phrase};
 use crate::diagnostic::call::{CallExpr, Writer, listed};
 use crate::duration::DurationUnit;
-use crate::ir::{FieldType, Logic, Operator};
-use crate::rules::Shown;
+use crate::ir::{FieldType, Logic, Operator, TypeDef};
 use crate::rules::spelling::Form;
+use crate::rules::{Shown, TypeLookup};
 use std::borrow::Cow;
 
 /// The syntax of Python: a path as Python reads the value, `weights[1]`, with
@@ -249,11 +249,21 @@ impl std::fmt::Display for Annotation {
     }
 }
 
+/// `(name, variant) -> name`: the class of the declared type `name` as code names it,
+/// `GBM`, or `Kernel.Rbf` for a variant of an enum.
+pub fn class_name(name: &dyn std::fmt::Display, variant: Option<&str>) -> String {
+    match variant {
+        Some(v) => format!("{name}.{v}"),
+        None => name.to_string(),
+    }
+}
+
 /// `type -> annotation`: the Python type as which a value of the field type `ty`
-/// reads, as the annotation of its field states it: `int`, `r8.Vec[float]`, or
-/// `demo::Kernel | None`. `None` for a type whose values have no Python type yet: a
+/// reads, as the annotation of its field states it: `int`, `r8.Vec[float]`,
+/// `demo::Interval | None`, or `demo::Kernel.Value` for an enum of `lookup`, the union of
+/// the classes of its variants. `None` for a type whose values have no Python type yet: a
 /// factor, a map, a matrix, an array, a table, and a semi-structured value.
-pub fn annotation(ty: &FieldType) -> Option<Annotation> {
+pub fn annotation(ty: &FieldType, lookup: &dyn TypeLookup) -> Option<Annotation> {
     let name = match ty {
         FieldType::Logical => "bool",
         FieldType::Integer(_) | FieldType::Position => "int",
@@ -265,13 +275,19 @@ pub fn annotation(ty: &FieldType) -> Option<Annotation> {
             "datetime.datetime"
         }
         FieldType::Vec { element, .. } => {
-            return Some(Annotation::Vec(vec![annotation(element)?]));
+            return Some(Annotation::Vec(vec![annotation(element, lookup)?]));
         }
         FieldType::Option { inner } => {
             let none = Annotation::Class("None".to_string());
-            return Some(Annotation::Union(vec![annotation(inner)?, none]));
+            return Some(Annotation::Union(vec![annotation(inner, lookup)?, none]));
         }
-        FieldType::Named { name } => return Some(Annotation::Class(name.to_string())),
+        FieldType::Named { name } => {
+            let value = match lookup.find(name) {
+                Some(TypeDef::Enum(_)) => ".Value",
+                _ => "",
+            };
+            return Some(Annotation::Class(format!("{name}{value}")));
+        }
         _ => return None,
     };
     Some(Annotation::Class(name.to_string()))

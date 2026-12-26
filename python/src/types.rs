@@ -86,7 +86,7 @@ fn key(function: &str, argument: &str) -> Option<&'static str> {
         (_, "dim") => "lengths",
         (_, "levels") => "levels",
         (_, "name" | "pattern" | "zone" | "invariant" | "when" | "id") => "string",
-        (_, "description" | "unit" | "namespace") => "string",
+        (_, "description" | "unit" | "namespace" | "tag") => "string",
         (_, "version") => "count",
         (_, "type" | "keys" | "default" | "rules") => return None,
         _ => "flag",
@@ -270,12 +270,14 @@ fn read(function: &str, given: &Bound<'_, PyDict>) -> Result<Read, Unread> {
     }
 }
 
-/// `object -> type`: the field type that `x` gives, itself one or a declared class;
-/// `None` for another object.
+/// `object -> type`: the field type that `x` gives, itself one or the class of a struct
+/// or of an enum; `None` for another object, the class of a variant among them.
 pub(crate) fn declared_type(x: &Bound<'_, PyAny>) -> Option<ir::FieldType> {
     match x.cast::<FieldType>() {
         Ok(t) => Some(t.get().0.clone()),
-        Err(_) => declaration_of(x).map(|d| build::named_type(d.get().name.clone())),
+        Err(_) => declaration_of(x)
+            .filter(|d| d.get().variant().is_none())
+            .map(|d| build::named_type(d.get().name.clone())),
     }
 }
 

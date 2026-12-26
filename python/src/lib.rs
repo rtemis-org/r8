@@ -578,10 +578,11 @@ mod _core {
     use super::{
         Column, Declarations, R8Error, Table, check_declarations, declare::ColumnCall,
         declare::Declaration, declare::Field, declare::Rule, declare::annotated_class,
-        declare::column, declare::declare_struct, declare::declare_table, declare::field,
-        declare::refuse_subclass, declare::rule, files::content_hash, files::declaration_hash,
-        files::read, files::write, ir_same, math_library, read_r8d, tables::TableDeclaration,
-        tables::TableValue, types::FieldType, types::field_type, value::Member, value::Value,
-        value::hold_class, value::members,
+        declare::column, declare::declare_enum, declare::declare_struct, declare::declare_table,
+        declare::field, declare::refuse_enum_call, declare::refuse_extension,
+        declare::refuse_subclass, declare::refuse_variant, declare::rule, files::content_hash,
+        files::declaration_hash, files::read, files::write, ir_same, math_library, read_r8d,
+        tables::TableDeclaration, tables::TableValue, types::FieldType, types::field_type,
+        value::Member, value::Value, value::hold_class, value::members,
     };
 }

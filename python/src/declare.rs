@@ -1,7 +1,7 @@
-//! The class statement of a struct and of a table: [`Rule`], [`Field`], and
-//! [`declare_struct`] and [`declare_table`], by which the metaclasses of `r8.Struct` and
-//! `r8.Table` (`rtemis/r8/_struct.py` and `_table.py`) declare a class in the registry
-//! of the process.
+//! The class statement of a struct, of an enum, and of a table: [`Rule`], [`Field`], and
+//! [`declare_struct`], [`declare_enum`], and [`declare_table`], by which the metaclasses
+//! of `r8.Struct`, `r8.Enum`, and `r8.Table` (`rtemis/r8/_struct.py`, `_enum.py`, and
+//! `_table.py`) declare a class in the registry of the process.
 //!
 //! The package reads the statement, its annotations among it; the core states the
 //! Python type as which each field reads ([`annotation`]), checks the declaration,
@@ -12,6 +12,7 @@ use std::sync::{Arc, OnceLock};
 
 use pyo3::IntoPyObjectExt;
 use pyo3::PyClass;
+use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyEllipsis, PyList, PyString, PyTuple};
 use rtemis_r8::diagnostic::Diagnostic;
@@ -19,19 +20,20 @@ use rtemis_r8::diagnostic::call::{CallExpr, call, expression, type_text};
 use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::diagnostic::messages::build::refusal as build_refusal;
 use rtemis_r8::diagnostic::messages::class_statement::{
-    AnnotationUndefined, ClassNamespaceMissing, ClassOutdated, ClassRules, Declares,
-    FieldAnnotation, FieldAnnotationMissing, FieldTypeMissing, Unbuilt, rule_text,
-    unbuilt as unbuilt_part,
+    AnnotationUndefined, ClassNamespaceMissing, ClassOutdated, ClassRules, Declares, EnumCalled,
+    EnumExtended, EnumUnion, FieldAnnotation, FieldAnnotationMissing, FieldTypeMissing, Unbuilt,
+    VariantOutside, rule_text, unbuilt as unbuilt_part,
 };
 use rtemis_r8::diagnostic::python_text::{MISSING, attribute as attribute_text, unbuilt_text};
 use rtemis_r8::identity::{Digest, rule_digest};
 use rtemis_r8::ir::build::{
-    self, BuildError, ColumnSpec, FieldDefault, FieldSpec, StructSpec, TableSpec,
+    self, BuildError, ColumnSpec, EnumSpec, FieldDefault, FieldSpec, StructSpec, TableSpec,
+    VariantSpec,
 };
 use rtemis_r8::ir::{self, RuleDef, TypeDef};
-use rtemis_r8::layout::declaration::type_text as declared_text;
+use rtemis_r8::layout::declaration::{type_label, type_text as declared_text, variant_text};
 use rtemis_r8::name::{Name, QualifiedName};
-use rtemis_r8::problem::{Annotation, PythonSyntax, annotation};
+use rtemis_r8::problem::{Annotation, PythonSyntax, annotation, class_name};
 use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::{ExprPlace, SessionValue, SessionValues, parse};
 use rtemis_r8::text::{Text, notebook_html};
@@ -40,10 +42,10 @@ use rtemis_r8::value::{Cell, ValueType};
 
 use crate::capture::{Node, Refused, capture_held};
 use crate::given::Arg;
-use crate::tables::{TableDeclaration, refuse_table_field};
+use crate::tables::{TableDeclaration, refuse_table_field, table_declaration_of};
 use crate::types::{Given, Read, arguments_of, declared_type, declined, received_of};
 use crate::unbuilt;
-use crate::value::object;
+use crate::value::{object, raised, undeclared};
 
 /// The registry of the process, whose first declarations are those of the
 /// namespace `R8`.
@@ -235,13 +237,17 @@ pub fn field(py: Python<'_>, arguments: &Bound<'_, PyDict>) -> PyResult<Field> {
     })
 }
 
-/// The declaration of a class: its qualified name, the type of its values, and the
-/// attribute that reads each field. Two declarations are equal where the names and the
-/// hashes of what they declare are, with every type that they reach.
+/// The declaration of a class of a struct, of an enum, or of a variant: its qualified
+/// name, the type of its values, and the attribute that reads each field. Two
+/// declarations are equal where the names and the hashes of what they declare are, with
+/// every type that they reach, and a variant's where it is the same one.
 #[pyclass(frozen, module = "rtemis.r8._core")]
 pub struct Declaration {
     pub(crate) name: QualifiedName,
     pub(crate) ty: ValueType,
+    /// The place of the variant, 0 for a struct; `None` for an enum, which has no fields
+    /// of its own.
+    pub(crate) at: Option<usize>,
     /// The attribute of each field in order, `lambda_` for the field `lambda`.
     pub(crate) attributes: Box<[Py<PyString>]>,
     /// Whether Python builds the values of the type of each field. A class statement
@@ -250,26 +256,71 @@ pub struct Declaration {
 }
 
 impl Declaration {
-    fn new(ty: ValueType, attributes: Box<[Py<PyString>]>) -> Declaration {
-        let builds = ty.fields(0).iter().map(|f| annotation(&f.ty).is_some());
+    fn new(ty: ValueType, at: Option<usize>, attributes: Box<[Py<PyString>]>) -> Declaration {
+        let fields = at.map_or(&[][..], |at| ty.fields(at));
+        let builds = fields.iter().map(|f| annotation(&f.ty, &ty).is_some());
         Declaration {
             name: ty.name().clone(),
             builds: builds.collect(),
             ty,
+            at,
             attributes,
         }
     }
 
-    /// The declaration of the struct `ty` that a file holds, whose attributes are named
-    /// as a class statement names them.
-    pub(crate) fn of_type(py: Python<'_>, ty: ValueType) -> PyResult<Declaration> {
-        let names = ty.fields(0).iter().map(|f| f.name.as_str());
+    /// The declaration of the struct `ty` that a file holds, or of the variant of the
+    /// enum `ty` at `at`, whose attributes are named as a class statement names them.
+    pub(crate) fn of_type(py: Python<'_>, ty: ValueType, at: usize) -> PyResult<Declaration> {
+        let names = ty.fields(at).iter().map(|f| f.name.as_str());
         let attributes = attributes_of(py, names)?;
-        Ok(Declaration::new(ty, attributes))
+        Ok(Declaration::new(ty, Some(at), attributes))
+    }
+
+    /// The declaration of the enum `ty`.
+    pub(crate) fn of_enum(ty: ValueType) -> Declaration {
+        Declaration::new(ty, None, Box::default())
+    }
+
+    /// The fields of the class's values.
+    pub(crate) fn fields(&self) -> &[ir::FieldDef] {
+        self.at.map_or(&[], |at| self.ty.fields(at))
+    }
+
+    /// The name of the variant that the class declares; `None` for a struct and for an
+    /// enum.
+    pub(crate) fn variant(&self) -> Option<&str> {
+        match self.ty.def() {
+            TypeDef::Enum(e) => Some(e.variants[self.at?].name.as_str()),
+            _ => None,
+        }
+    }
+
+    /// What the class declares.
+    pub(crate) fn of(&self) -> Declares {
+        match (self.ty.def(), self.at) {
+            (TypeDef::Enum(_), None) => Declares::Enum,
+            (TypeDef::Enum(_), Some(_)) => Declares::Variant,
+            _ => Declares::Struct,
+        }
+    }
+
+    /// The class as code names it: `GBM`, or `Kernel.Rbf`.
+    pub(crate) fn class(&self) -> String {
+        class_name(&self.name.name, self.variant())
+    }
+
+    /// The class in a message: `demo::GBM`, or `demo::Kernel@Rbf`.
+    pub(crate) fn label(&self) -> String {
+        type_label(&self.name, self.variant())
     }
 
     fn print(&self) -> Text {
-        declared_text(&self.name(), self.ty.def(), &self.ty, &PythonSyntax)
+        let of_variant =
+            |v: &str| variant_text(&self.name, v, &self.ty, &PythonSyntax).expect("variant");
+        match self.variant() {
+            Some(v) => of_variant(v),
+            None => declared_text(&self.name(), self.ty.def(), &self.ty, &PythonSyntax),
+        }
     }
 }
 
@@ -295,6 +346,12 @@ impl Declaration {
         self.name.to_string()
     }
 
+    /// The class as code names it: `GBM`, or `Kernel.Rbf`.
+    #[getter]
+    fn qualname(&self) -> String {
+        self.class()
+    }
+
     /// The attribute of each field with the value that a call without it gives, and
     /// `...` for a required field.
     #[getter]
@@ -303,9 +360,10 @@ impl Declaration {
         py: Python<'py>,
     ) -> PyResult<Vec<(Bound<'py, PyString>, Bound<'py, PyAny>)>> {
         let docs = registry().snapshot();
-        let fields = self.ty.fields(0).iter().zip(&self.attributes).enumerate();
+        let fields = self.fields().iter().zip(&self.attributes).enumerate();
         let pair = |(i, (f, a)): (usize, (&ir::FieldDef, &Py<PyString>))| {
-            let x = match self.ty.default_of(0, i, &docs) {
+            let at = self.at.unwrap_or_default();
+            let x = match self.ty.default_of(at, i, &docs) {
                 Some(_) if !self.builds[i] => unbuilt_text(&f.ty).into_bound_py_any(py)?,
                 Some(Cell::Missing) => MISSING.into_bound_py_any(py)?,
                 Some(x) => object(py, &x)?,
@@ -329,8 +387,18 @@ impl Declaration {
 
     fn __eq__(&self, other: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         equality(other, |o: &Bound<'_, Declaration>| {
-            self.ty.is_same(&o.get().ty)
+            self.at == o.get().at && self.ty.is_same(&o.get().ty)
         })
+    }
+
+    /// Whether each value of the class of `other` is a value of this one: of the same
+    /// class, or for an enum of one of its variants or of a struct that a variant holds.
+    fn holds(&self, other: &Declaration) -> bool {
+        if other.at.is_some() && self.of() == Declares::Enum {
+            let newtype = |i| self.ty.newtype(i).is_some_and(|t| t.is_same(&other.ty));
+            return self.ty.is_same(&other.ty) || (0..self.ty.variants()).any(newtype);
+        }
+        self.at == other.at && self.ty.is_same(&other.ty)
     }
 
     fn __hash__(&self) -> u64 {
@@ -338,7 +406,8 @@ impl Declaration {
     }
 }
 
-/// `class -> declaration`: that of a class of `r8.Struct`; `None` for another object.
+/// `class -> declaration`: that of a class of `r8.Struct`, `r8.Enum`, or `r8.Variant`;
+/// `None` for another object.
 pub(crate) fn declaration_of<'py>(x: &Bound<'py, PyAny>) -> Option<Bound<'py, Declaration>> {
     if !x.is_instance_of::<pyo3::types::PyType>() {
         return None;
@@ -408,8 +477,8 @@ fn type_of(
 ) -> PyResult<ir::FieldType> {
     // The name that the class writes, where a column has another.
     let name = match of {
-        Declares::Struct => &f.name,
         Declares::Table => &f.attribute.bind(py).to_string(),
+        _ => &f.name,
     };
     let given_annotation = f.annotation.as_ref().map(|t| &t.0);
     if let Some(undefined) = given_annotation.and_then(Annotation::undefined) {
@@ -451,12 +520,12 @@ fn type_of(
             },
         ));
     };
-    let Some(expected) = annotation(&ty) else {
+    let Some(expected) = annotation(&ty, &*registry().snapshot()) else {
         return Err(unbuilt_error(py, Unbuilt::Field { name, ty: &ty, of }));
     };
     let expected = match of {
-        Declares::Struct => expected,
         Declares::Table => Annotation::Vec(vec![expected]),
+        _ => expected,
     };
     match given_annotation {
         Some(a) if a.states(&expected) => Ok(ty),
@@ -548,6 +617,56 @@ fn register(py: Python<'_>, name: &QualifiedName, package: &str, def: TypeDef) -
     }
 }
 
+/// A field of a class statement with its type and its default, as the core's builder
+/// takes it.
+struct ReadField<'a> {
+    name: &'a str,
+    given: Option<&'a Field>,
+    ty: ir::FieldType,
+    default: Option<Result<Option<Node>, ValueError>>,
+}
+
+/// The fields `fields` of a class that declares `of`.
+fn read_fields<'a>(
+    py: Python<'_>,
+    fields: &'a [Stated<'_>],
+    of: Declares,
+) -> PyResult<Vec<ReadField<'a>>> {
+    let read = |f: &'a Stated<'_>| {
+        let given = f.value.as_ref().and_then(|v| v.cast::<Field>().ok());
+        let given = given.map(|g| g.get());
+        let default = given.and_then(|g| g.default.as_ref());
+        let call = Call {
+            more: given.is_some(),
+            ty: given.and_then(|g| g.ty.clone()),
+            default,
+        };
+        Ok(ReadField {
+            name: &f.name,
+            given,
+            ty: type_of(py, f, call, of)?,
+            default: default.map(|d| default_of(d.bind(py))).transpose()?,
+        })
+    };
+    fields.iter().map(read).collect()
+}
+
+fn field_specs<'a>(fields: &'a [ReadField<'_>]) -> Vec<FieldSpec<Arg<'a>>> {
+    let spec = |f: &'a ReadField<'_>| FieldSpec {
+        name: f.name.to_string(),
+        ty: f.ty.clone(),
+        default: f.default.as_ref().map(|d| match d {
+            Ok(Some(node)) => FieldDefault::Value(Arg::new(node)),
+            Ok(None) => FieldDefault::Null,
+            Err(e) => FieldDefault::Unread(Box::new(e.clone())),
+        }),
+        description: f.given.map(|g| g.description.clone()).unwrap_or_default(),
+        unit: f.given.and_then(|g| g.unit.clone()),
+        sensitive: f.given.is_some_and(|g| g.sensitive),
+    };
+    fields.iter().map(spec).collect()
+}
+
 /// Declares the struct of the class statement `name`: its header (`description`,
 /// `rules`, `namespace`, and `version`), and its fields. `namespace` is that of the
 /// package where the header states none, and `package` the package that declares,
@@ -565,38 +684,13 @@ pub fn declare_struct(
     let x = arguments_of(py, "R8::new_struct", header)?;
     let rules = rules_of(py, header)?;
     let namespace = namespace_of(py, &x, namespace, name, Declares::Struct)?;
-    let mut read = Vec::with_capacity(fields.len());
-    for f in &fields {
-        let given = f.value.as_ref().and_then(|v| v.cast::<Field>().ok());
-        let given = given.map(|g| g.get());
-        let default = given.and_then(|g| g.default.as_ref());
-        let call = Call {
-            more: given.is_some(),
-            ty: given.and_then(|g| g.ty.clone()),
-            default,
-        };
-        let ty = type_of(py, f, call, Declares::Struct)?;
-        let default = default.map(|d| default_of(d.bind(py))).transpose()?;
-        read.push((f.name.clone(), given, ty, default));
-    }
-    let specs = read.iter().map(|(name, given, ty, default)| FieldSpec {
-        name: name.clone(),
-        ty: ty.clone(),
-        default: default.as_ref().map(|d| match d {
-            Ok(Some(node)) => FieldDefault::Value(Arg::new(node)),
-            Ok(None) => FieldDefault::Null,
-            Err(e) => FieldDefault::Unread(Box::new(e.clone())),
-        }),
-        description: given.map(|g| g.description.clone()).unwrap_or_default(),
-        unit: given.and_then(|g| g.unit.clone()),
-        sensitive: given.is_some_and(|g| g.sensitive),
-    });
+    let read = read_fields(py, &fields, Declares::Struct)?;
     let spec = StructSpec {
         namespace,
         name,
         description: x.text("description").unwrap_or_default(),
         version: x.number("version").map(|v| v as u32),
-        fields: specs.collect(),
+        fields: field_specs(&read),
         rules,
     };
     let built = build::struct_def(spec, &*registry().snapshot(), &PythonSyntax);
@@ -604,7 +698,137 @@ pub fn declare_struct(
     register(py, &name, package, TypeDef::Struct(def))?;
     let ty = registry().snapshot().value_type(&name).expect("declared");
     let attributes = fields.iter().map(|f| f.attribute.clone_ref(py));
-    Ok(Declaration::new(ty, attributes.collect()))
+    Ok(Declaration::new(ty, Some(0), attributes.collect()))
+}
+
+/// A variant of the class statement of an enum as the package reads it.
+#[derive(FromPyObject)]
+pub struct StatedVariant<'py> {
+    /// The name of the class, or of the attribute that holds a struct.
+    #[pyo3(item)]
+    name: String,
+    /// The keywords of the class: `description` and `rules`.
+    #[pyo3(item)]
+    header: Bound<'py, PyDict>,
+    /// The fields.
+    #[pyo3(item)]
+    fields: Vec<Stated<'py>>,
+    /// The declared class that a newtype variant holds.
+    #[pyo3(item)]
+    of: Option<Bound<'py, PyAny>>,
+}
+
+/// Declares the enum of the class statement `name`: its header (`description`,
+/// `namespace`, `version`, and `tag`), and its variants. Gives the declaration of the enum
+/// and that of each variant in order, `None` for a newtype variant. `value` states
+/// whether the class's `Value` is the union of the variants, `None` for a class without
+/// one. The other arguments and the refusals are those of [`declare_struct()`].
+#[pyfunction]
+pub fn declare_enum(
+    py: Python<'_>,
+    name: &str,
+    header: &Bound<'_, PyDict>,
+    variants: Vec<StatedVariant<'_>>,
+    value: Option<bool>,
+    namespace: Option<&str>,
+    package: &str,
+) -> PyResult<(Declaration, Vec<Option<Declaration>>)> {
+    let x = arguments_of(py, "R8::new_enum", header)?;
+    let namespace = namespace_of(py, &x, namespace, name, Declares::Enum)?;
+    let mut read = Vec::with_capacity(variants.len());
+    for v in &variants {
+        let description = arguments_of(py, "R8::variant", &v.header)?;
+        let description = description.text("description").unwrap_or_default();
+        let of = v.of.as_ref().and_then(declared_name);
+        read.push((
+            description.to_string(),
+            rules_of(py, &v.header)?,
+            read_fields(py, &v.fields, Declares::Variant)?,
+            of,
+        ));
+    }
+    let specs = variants.iter().zip(&read);
+    let specs = specs.map(|(v, (description, rules, fields, of))| VariantSpec {
+        name: &v.name,
+        description,
+        fields: field_specs(fields),
+        rules: rules.clone(),
+        of: of.clone(),
+    });
+    let spec = EnumSpec {
+        namespace,
+        name,
+        description: x.text("description").unwrap_or_default(),
+        version: x.number("version").map(|v| v as u32),
+        tag: x.text("tag").unwrap_or("type"),
+        variants: specs.collect(),
+    };
+    let built = build::enum_def(spec, &*registry().snapshot(), &PythonSyntax);
+    let (q, def) = built.map_err(|d| declined_record(py, &d))?;
+    // The registry refuses an enum without variants, and a variant named `Value`.
+    let is_refused = variants.is_empty() || variants.iter().any(|v| v.name == "Value");
+    if !is_refused && value != Some(true) {
+        let m = EnumUnion {
+            name: name.to_string(),
+            variants: variants.iter().map(|v| v.name.clone()).collect(),
+            given: value.is_some(),
+        };
+        return Err(declined_message(py, &m));
+    }
+    register(py, &q, package, TypeDef::Enum(def))?;
+    let ty = registry().snapshot().value_type(&q).expect("declared");
+    let own = variants.iter().enumerate().map(|(i, v)| {
+        let attributes = v.fields.iter().map(|f| f.attribute.clone_ref(py));
+        let own = || Declaration::new(ty.clone(), Some(i), attributes.collect());
+        v.of.is_none().then(own)
+    });
+    let own = own.collect();
+    Ok((Declaration::of_enum(ty), own))
+}
+
+/// The qualified name of the type that the class `x` declares.
+fn declared_name(x: &Bound<'_, PyAny>) -> Option<QualifiedName> {
+    let own = declaration_of(x).map(|d| d.get().name.clone());
+    own.or_else(|| table_declaration_of(x).map(|d| d.get().key().0))
+}
+
+/// Refuses the call of the enum of `declaration`, or of `r8.Enum` itself.
+#[pyfunction]
+#[pyo3(signature = (declaration=None))]
+pub fn refuse_enum_call(
+    py: Python<'_>,
+    declaration: Option<&Bound<'_, Declaration>>,
+) -> PyResult<()> {
+    let first = declaration.and_then(|d| match d.get().ty.def() {
+        TypeDef::Enum(e) => Some((e.name.to_string(), e.variants[0].name.to_string())),
+        _ => None,
+    });
+    Err(match first {
+        Some((name, variant)) => raised::<PyTypeError>(py, &EnumCalled { name, variant }),
+        None => undeclared(py, Declares::Enum),
+    })
+}
+
+/// Refuses the class `name` of `r8.Variant`, which no class of `r8.Enum` holds.
+#[pyfunction]
+pub fn refuse_variant(py: Python<'_>, name: String) -> PyResult<()> {
+    Err(declined_message(py, &VariantOutside { name }))
+}
+
+/// Refuses the class `name`, which extends the enum or, where `variant`, the variant
+/// `parent`.
+#[pyfunction]
+pub fn refuse_extension(
+    py: Python<'_>,
+    name: String,
+    parent: String,
+    variant: bool,
+) -> PyResult<()> {
+    let of = match variant {
+        true => Declares::Variant,
+        false => Declares::Enum,
+    };
+    Err(declined_message(py, &EnumExtended { name, parent, of }))
 }
 
 /// Declares the table type of the class statement `name`: its header (`description`,
@@ -667,7 +891,7 @@ pub fn annotated_class(py: Python<'_>, declaration: &Bound<'_, Declaration>) -> 
     let d = declaration.get();
     let last = registry().snapshot().value_type(&d.name);
     match last.is_some_and(|t| t.is_same(&d.ty)) {
-        true => Ok(d.name.to_string()),
+        true => Ok(class_name(&d.name, d.variant())),
         false => Err(declined_message(
             py,
             &ClassOutdated {

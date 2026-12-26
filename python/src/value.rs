@@ -1,4 +1,5 @@
-//! A value of a struct as Python's object: [`Value`], the base of `r8.Struct`, and
+//! A value of a struct or of an enum as Python's object: [`Value`], the base of
+//! `r8.Struct` and of `r8.Variant`, and
 //! [`Member`], the attribute by which a class reads one of its fields.
 //!
 //! A value holds one pointer to the core's own ([`OwnedValue`]), and never changes. A
@@ -13,7 +14,7 @@ use pyo3::exceptions::{PyAttributeError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::type_object::PyTypeInfo;
-use pyo3::types::{PyBytes, PyDict, PyString, PyTuple, PyType, PyTzInfo};
+use pyo3::types::{PyBytes, PyDict, PyList, PyString, PyTuple, PyType, PyTzInfo};
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::conversions::{Conversions, Named, Subject, Throttle};
 use rtemis_r8::diagnostic::messages::Message;
@@ -21,11 +22,9 @@ use rtemis_r8::diagnostic::messages::class_statement::{
     ClassUndeclared, Declares, FieldsUnnamed, Unbuilt, ValueImmutable,
 };
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, value_refusal};
-use rtemis_r8::diagnostic::python_text::{
-    MISSING, enum_text, member_text, unbuilt_text, value_text,
-};
+use rtemis_r8::diagnostic::python_text::{MISSING, member_text, unbuilt_text, value_text};
 use rtemis_r8::identity::Digest;
-use rtemis_r8::ir::{FieldDef, FieldType};
+use rtemis_r8::ir::{FieldDef, FieldType, TypeDef};
 use rtemis_r8::layout::LayoutOptions;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::{PythonSyntax, Segment};
@@ -44,7 +43,8 @@ use crate::table::{Column, Items};
 use crate::tables::table_declaration_of;
 use crate::{changes_list, coded, exception, problem};
 
-/// A value of a struct, the base of `r8.Struct`.
+/// A value of a struct or of a variant of an enum, the base of `r8.Struct` and of
+/// `r8.Variant`.
 ///
 /// Two values are equal where their classes declare the same and their fields are
 /// equal. A value has no hash.
@@ -87,7 +87,7 @@ fn refused_value(
     errors: &[ValueError],
     l: &dyn TypeLookup,
 ) -> PyErr {
-    let context = Context::of(Site::Value, &d.name.to_string());
+    let context = Context::of(Site::Value, &d.label());
     let (code, text) = value_refusal(errors, &context, &NoObjects, l, &PythonSyntax);
     invalid(py, &code, text, errors)
 }
@@ -118,8 +118,9 @@ fn captured(d: &Declaration, name: &str, x: &Bound<'_, PyAny>) -> PyResult<Node>
 /// field named by a keyword of Python is given as its attribute, `lambda_`, or by its
 /// name, `**{"lambda": 1}`.
 fn call_of<'c>(d: &'c Declaration, members: Option<&Bound<'_, PyDict>>) -> PyResult<Call<'c>> {
-    let defs = d.ty.fields(0);
+    let defs = d.fields();
     let mut call = Call {
+        variant: d.variant(),
         defs,
         slots: Vec::with_capacity(defs.len()),
         unknown: Vec::new(),
@@ -141,7 +142,7 @@ fn call_of<'c>(d: &'c Declaration, members: Option<&Bound<'_, PyDict>>) -> PyRes
             Some(x) => {
                 keys.push(key);
                 if !d.builds[i] && !x.is_none() {
-                    let (name, ty, of) = (f.name.as_str(), &f.ty, Declares::Struct);
+                    let (name, ty, of) = (f.name.as_str(), &f.ty, d.of());
                     return Err(unbuilt_error(py, Unbuilt::Read { name, ty, of }));
                 }
                 Slot::Given(captured(d, f.name.as_str(), &x)?)
@@ -204,13 +205,14 @@ fn made(
     let docs = &*registry().snapshot();
     let options = Options::default();
     let (defs, ty) = (call.defs, base.map_or(&d.ty, OwnedValue::value_type));
+    let variant = d.at.unwrap_or_default();
     // The value of the cells of the fields given, by place.
     let value = |cells: Vec<(usize, Cell)>| match base {
         Some(x) => x.with_fields(cells, docs, options),
         None => {
             let mut all = vec![Cell::Omitted; defs.len()];
             cells.into_iter().for_each(|(i, x)| all[i] = x);
-            OwnedValue::construct(ty, 0, all, docs, options)
+            OwnedValue::construct(ty, variant, all, docs, options)
         }
     };
     let given = |call: &Call<'_>, of: &dyn Fn(usize, &Slot) -> Option<Cell>| {
@@ -241,7 +243,7 @@ fn made(
         }
         let held = match base {
             Some(x) => Some(x.cells()[i].clone()),
-            None => ty.default_of(0, i, docs),
+            None => ty.default_of(variant, i, docs),
         };
         *s = match held {
             Some(x) => Slot::Held(x),
@@ -304,8 +306,12 @@ pub fn report(py: Python<'_>, name: &QualifiedName, changes: Vec<Change>) -> PyR
     Ok(())
 }
 
-/// The classes by the name and the hash of the declaration of each.
-type Classes = HashMap<(QualifiedName, Digest), Py<PyType>>;
+/// The name and the hash of the declaration of a class, with the place of a variant, 0
+/// for a struct and for a table.
+type Key = (QualifiedName, Digest, usize);
+
+/// The classes by the declaration of each.
+type Classes = HashMap<Key, Py<PyType>>;
 
 /// The class of each declaration, by which a value read becomes an object. A class
 /// lives as long as the process, since a value of it can be held by the core alone.
@@ -314,9 +320,12 @@ static CLASSES: Mutex<Option<Classes>> = Mutex::new(None);
 /// Makes `class` the class of the values of its declaration.
 #[pyfunction]
 pub fn hold_class(class: &Bound<'_, PyType>) {
-    let table = || table_declaration_of(class.as_any()).map(|d| d.get().key());
+    let table = || {
+        let (name, hash) = table_declaration_of(class.as_any())?.get().key();
+        Some((name, hash, 0))
+    };
     let own = declaration_of(class.as_any());
-    let own = own.map(|d| (d.get().name.clone(), d.get().ty.hash()));
+    let own = own.and_then(|d| Some((d.get().name.clone(), d.get().ty.hash(), d.get().at?)));
     let Some(key) = own.or_else(table) else {
         return;
     };
@@ -330,35 +339,55 @@ pub fn hold_class(class: &Bound<'_, PyType>) {
 }
 
 /// The class that [`hold_class()`] holds of the declaration `key`.
-pub fn held_class(py: Python<'_>, key: &(QualifiedName, Digest)) -> Option<Py<PyType>> {
+pub fn held_class(py: Python<'_>, key: &Key) -> Option<Py<PyType>> {
     let classes = CLASSES.lock().unwrap_or_else(PoisonError::into_inner);
     let class = classes.as_ref().and_then(|c| c.get(key));
     class.map(|c| c.clone_ref(py))
 }
 
-/// The object of the value `x`, of the class that declares its type.
-fn instance<'py>(py: Python<'py>, x: &OwnedValue) -> PyResult<Bound<'py, PyAny>> {
-    let key = (x.value_type().name().clone(), x.value_type().hash());
-    match held_class(py, &key) {
-        Some(class) => class.bind(py).call1((Made(x.clone()),)),
-        None if x.variant().is_some() => {
-            let name = &key.0.to_string();
-            Err(unbuilt_error(py, Unbuilt::Enum { name }))
-        }
-        None => class_of(py, x.value_type())?.call1((Made(x.clone()),)),
+/// The object of the value `x`, of the class that declares its type: that of its
+/// variant, or of the struct that a newtype variant holds.
+pub(crate) fn instance<'py>(py: Python<'py>, x: &OwnedValue) -> PyResult<Bound<'py, PyAny>> {
+    if let Some(content) = x.newtype_content() {
+        return instance(py, &content);
     }
+    let class = class_of(py, x.value_type(), x.variant_index())?;
+    class.bind(py).call1((Made(x.clone()),))
 }
 
-/// The class of the struct `ty`, which no class statement of the session declares, as a
-/// file does.
-fn class_of<'py>(py: Python<'py>, ty: &ValueType) -> PyResult<Bound<'py, PyAny>> {
+/// The class of the struct `ty`, or of the variant of the enum `ty` at `at`. The package
+/// makes and holds the class of a type that no class statement of the session declares, as
+/// a file does.
+fn class_of(py: Python<'_>, ty: &ValueType, at: usize) -> PyResult<Py<PyType>> {
+    let key = (ty.name().clone(), ty.hash(), at);
+    if let Some(class) = held_class(py, &key) {
+        return Ok(class);
+    }
+    if !matches!(ty.def(), TypeDef::Enum(_)) {
+        static MAKES: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
+        let makes = MAKES.import(py, "rtemis.r8._struct", "class_of")?;
+        let made = makes.call1((Declaration::of_type(py, ty.clone(), 0)?,))?;
+        return Ok(made.cast_into::<PyType>()?.unbind());
+    }
     static MAKES: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
-    let makes = MAKES.import(py, "rtemis.r8._struct", "class_of")?;
-    makes.call1((Declaration::of_type(py, ty.clone())?,))
+    let makes = MAKES.import(py, "rtemis.r8._enum", "class_of")?;
+    let variants = PyList::empty(py);
+    for i in 0..ty.variants() {
+        variants.append(match ty.newtype(i) {
+            Some(of) => class_of(py, &of, 0)?.into_any(),
+            None => Py::new(py, Declaration::of_type(py, ty.clone(), i)?)?.into_any(),
+        })?;
+    }
+    let names: Vec<&str> = match ty.def() {
+        TypeDef::Enum(e) => e.variants.iter().map(|v| v.name.as_str()).collect(),
+        _ => Vec::new(),
+    };
+    makes.call1((Declaration::of_enum(ty.clone()), names, variants))?;
+    Ok(held_class(py, &key).expect("held"))
 }
 
 /// The Python object of the cell of a field: `None` for an absent one, a `Vec` for a
-/// vector, and an object of its class for a value of a struct. The caller refuses a
+/// vector, and an object of its class for a value of a struct or of an enum. The caller refuses a
 /// missing value, and a field of a type that Python does not build.
 pub fn object<'py>(py: Python<'py>, x: &Cell) -> PyResult<Bound<'py, PyAny>> {
     match x {
@@ -389,9 +418,6 @@ pub fn object<'py>(py: Python<'py>, x: &Cell) -> PyResult<Bound<'py, PyAny>> {
 pub fn shown(py: Python<'_>, x: &Cell) -> PyResult<String> {
     match x {
         Cell::Missing => Ok(MISSING.to_string()),
-        Cell::Value(x) if x.variant().is_some() => {
-            Ok(enum_text(&x.value_type().name().to_string()))
-        }
         x => Ok(object(py, x)?.repr()?.to_string()),
     }
 }
@@ -417,7 +443,12 @@ impl Value {
     ) -> PyResult<Self> {
         let py = cls.py();
         let Some(d) = declaration_of(cls.as_any()) else {
-            return Err(undeclared(py, Declares::Struct));
+            // A class of `r8.Variant` before its enum declares it, or that class itself.
+            let of = match cls.hasattr("__r8_variant__")? {
+                true => Declares::Variant,
+                false => Declares::Struct,
+            };
+            return Err(undeclared(py, of));
         };
         let d = d.get();
         if let Ok(first) = args.get_item(0) {
@@ -426,9 +457,9 @@ impl Value {
             }
             let fields = d.attributes.iter().map(|a| a.bind(py).to_string());
             let m = FieldsUnnamed {
-                name: d.name.name.to_string(),
+                name: d.class(),
                 fields: fields.collect(),
-                of: Declares::Struct,
+                of: d.of(),
             };
             return Err(raised::<PyTypeError>(py, &m));
         }
@@ -452,8 +483,7 @@ impl Value {
             };
         let fields = cells.zip(&d.get().attributes).zip(builds).map(field);
         let fields: Vec<_> = fields.collect::<PyResult<_>>()?;
-        let class = slf.get_type().name()?;
-        Ok(value_text(&class.to_cow()?, &fields))
+        Ok(value_text(&d.get().class(), &fields))
     }
 
     /// The type and a line for each field, which Jupyter shows. The content of a
@@ -505,8 +535,9 @@ pub struct Member {
     attribute: Py<PyString>,
     /// The place of the field.
     at: usize,
-    /// The type of the class's values.
+    /// The type of the class's values, and the place of their variant.
     ty: ValueType,
+    variant: usize,
     /// Whether Python builds the values of the field's type.
     builds: bool,
 }
@@ -521,10 +552,11 @@ pub fn members<'py>(
     let out = PyDict::new(py);
     for (at, attribute) in d.attributes.iter().enumerate() {
         let member = Member {
-            class: d.name.name.as_str().into(),
+            class: d.class().into(),
             attribute: attribute.clone_ref(py),
             at,
             ty: d.ty.clone(),
+            variant: d.at.unwrap_or_default(),
             builds: d.builds[at],
         };
         out.set_item(attribute, Bound::new(py, member)?)?;
@@ -558,7 +590,7 @@ impl Member {
         let (py, this) = (slf.py(), slf.get());
         let x = &instance.cast::<Value>()?.get().0;
         // The attribute reads the values of its own class alone.
-        if !x.value_type().is_same(&this.ty) {
+        if x.variant_index() != this.variant || !x.value_type().is_same(&this.ty) {
             return Err(instance.cast::<Member>().map(drop).unwrap_err().into());
         }
         let (f, x) = (&x.field_defs()[this.at], &x.cells()[this.at]);
