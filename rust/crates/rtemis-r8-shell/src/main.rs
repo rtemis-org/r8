@@ -5,6 +5,10 @@
 mod banner;
 mod channel;
 mod interrupt;
+// The statements of a front end run over it, and its tests alone use it.
+#[cfg(feature = "kernel")]
+#[expect(dead_code)]
+mod kernel;
 mod menu;
 mod prompt;
 mod scripts;
