@@ -564,3 +564,39 @@ fn a_column_with_a_dot_is_refused_with_its_right_form() {
         .expect_err("no column");
     assert_eq!((failure.at.start, failure.at.end), (13, 17));
 }
+
+/// `count()` of no column means the rows, and a longer name of a column that column.
+#[test]
+fn a_count_of_rows_and_a_longer_name_have_their_edits() {
+    let files = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions/files");
+    let mut session = Session::new();
+    let read = format!(
+        "labs = read_table({:?}) |> rename(\"crp\", \"bill_len\")",
+        format!("{files}/labs.csv")
+    );
+    run(&mut session, &read).1.expect("a table");
+    for (text, right) in [
+        (
+            "labs |> summarize({n: count()})",
+            "labs |> summarize({n: n()})",
+        ),
+        (
+            "labs |> summarize({n: count() + 1}, by = \"site\")",
+            "labs |> summarize({n: n() + 1}, by = \"site\")",
+        ),
+        (
+            "labs |> filter(bill_length > 5)",
+            "labs |> filter(bill_len > 5)",
+        ),
+        (
+            "labs |> select(\"bill_length\")",
+            "labs |> select(\"bill_len\")",
+        ),
+    ] {
+        let failure = run(&mut session, text).1.expect_err(text);
+        let c = failure.correction.as_ref().expect(text);
+        let (from, to) = (c.at.start as usize, c.at.end as usize);
+        assert_eq!([&text[..from], &c.new, &text[to..]].concat(), right);
+        run(&mut session, right).1.expect(right);
+    }
+}

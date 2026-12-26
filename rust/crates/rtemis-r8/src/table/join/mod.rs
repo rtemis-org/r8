@@ -1519,7 +1519,7 @@ fn unread_keys_refusal(e: KeysNotRead, table: Side, argument: &str) -> JoinRefus
         KeysNotRead::Key(KeyError::Unknown { name, columns }) => JoinRefusal::KeyUnknown {
             table,
             argument: argument.to_string(),
-            nearest: crate::name::nearest(&name, columns.iter().map(String::as_str))
+            nearest: crate::name::nearest_column(&name, columns.iter().map(String::as_str))
                 .map(str::to_string),
             name,
         },

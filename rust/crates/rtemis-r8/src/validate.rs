@@ -85,7 +85,7 @@ fn unknown_column<C: crate::ir::Column>(name: &str, columns: &[C]) -> (Problem, 
         true => declared().map(str::to_string).collect(),
         false => Vec::new(),
     };
-    let nearest = crate::name::nearest(name, declared()).map(str::to_string);
+    let nearest = crate::name::nearest_column(name, declared()).map(str::to_string);
     (Problem::UnknownColumn { names }, nearest)
 }
 

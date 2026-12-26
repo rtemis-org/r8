@@ -1092,6 +1092,17 @@ impl Compiler<'_> {
                 hint.0.extend(to.0);
                 hint
             }),
+            (Operator::Count, []) => {
+                let rows = Logic::Call {
+                    op: Operator::N,
+                    args: [].into(),
+                };
+                Some(phrase![
+                    "write ",
+                    Part::Expr(Box::new(rows)),
+                    " for the number of rows"
+                ])
+            }
             _ => None,
         };
         self.error(

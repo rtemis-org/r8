@@ -15,7 +15,9 @@ use rtemis_r8::diagnostic::relations::{Relation, Unmatched, unmatched_received};
 use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
 use rtemis_r8::ir::build::integer;
 use rtemis_r8::ir::{Double, FieldType, Literal, LiteralRef, Logic, Operator, Param, ParamDef};
-use rtemis_r8::name::{QualifiedName, is_identifier, is_one_edit, nearest, sharing_word};
+use rtemis_r8::name::{
+    QualifiedName, is_identifier, is_one_edit, nearest, nearest_column, sharing_word,
+};
 use rtemis_r8::name_index::Found;
 use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::calc::NotComputed;
@@ -28,7 +30,7 @@ use rtemis_r8::validate::{Options, RuleCache, check_argument_access};
 use rtemis_r8_lang::{Call, SourceSpan, Statement, Value as Written, ValueKind, corrected};
 use rtemis_r8_parser::{ParsedExpr, ParsedExprKind, is_expression_function};
 
-use crate::calculation::{bare_names, over_rows, with_names};
+use crate::calculation::{bare_names, operands, over_rows, with_names};
 use crate::complete::bare;
 use crate::files;
 use crate::habits::{Habit, all_left_out, habit, is_descending, leaving};
@@ -69,7 +71,7 @@ fn near_column(error: &Diagnostic, a: &Arguments, at: SourceSpan, text: &str) ->
         let Some(Given::Value(Value::Table(t))) = a.get(table) else {
             return None;
         };
-        let near = nearest(name, t.names().iter())?;
+        let near = nearest_column(name, t.names().iter())?;
         let is_told = |s: &Suggestion| s.text(SYNTAX).contains(&format!("`{near}`"));
         (is_of_names(error) && error.suggestions.iter().any(is_told)).then_some(near)
     })?;
@@ -664,7 +666,13 @@ impl Session {
                 }
                 Refusal::Record { error, at } => {
                     let near = near_column(&error, &arguments, at, run.text);
-                    Refusal::Record { error, at }.renamed(near)
+                    let of_rows = count_of_rows(c).filter(|_| near.is_none());
+                    let of_rows = of_rows.and_then(|at| {
+                        corrected(run.text, at.start as usize..at.end as usize, "n()")
+                    });
+                    Refusal::Record { error, at }
+                        .renamed(near)
+                        .corrected_by(of_rows)
                 }
                 refused => refused,
             }
@@ -1645,6 +1653,24 @@ fn names_of_value(v: &Written, out: &mut Vec<(String, SourceSpan)>) {
         ValueKind::Record(entries) => entries.iter().for_each(|e| names_of_value(e.value(), out)),
         _ => {}
     }
+}
+
+/// The place of the first `count()` of `c` without an argument, for which `n()` stands.
+fn count_of_rows(c: &Call) -> Option<SourceSpan> {
+    fn of(e: &ParsedExpr) -> Option<SourceSpan> {
+        let is_empty = matches!(e.kind(), ParsedExprKind::Call { op: Operator::Count, args } if args.is_empty());
+        let inside = || operands(e).iter().find_map(of);
+        is_empty.then(|| e.span()).or_else(inside)
+    }
+    fn of_value(v: &Written) -> Option<SourceSpan> {
+        match v.kind() {
+            ValueKind::Expression(e) | ValueKind::Rule(e) => of(e),
+            ValueKind::Call(c) => c.expression().as_ref().and_then(|e| of(e)),
+            ValueKind::Record(entries) => entries.iter().find_map(|e| of_value(e.value())),
+            _ => None,
+        }
+    }
+    c.arguments().iter().find_map(|a| of_value(a.value()))
 }
 
 /// The place in `c` of what the refusal `error` of its operation on `x` is
