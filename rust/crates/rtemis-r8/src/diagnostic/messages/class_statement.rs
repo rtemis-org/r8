@@ -417,11 +417,6 @@ pub enum Unbuilt<'a> {
         /// What the class declares.
         of: Declares,
     },
-    /// The table type `name` as the type of a field.
-    TableField {
-        /// Its qualified name.
-        name: &'a str,
-    },
     /// The class `name`, a subclass of the declared class `parent`.
     Subclass {
         /// The class's name.
@@ -479,10 +474,6 @@ pub fn unbuilt(part: Unbuilt<'_>, s: &dyn Syntax) -> Diagnostic {
                 of.kind(),
                 of.member()
             )),
-        ),
-        Unbuilt::TableField { name } => (
-            format!("A field cannot hold a table of `{name}` yet in Python."),
-            Some("declare the struct in R, or leave the field out until then".to_string()),
         ),
         Unbuilt::Subclass { name, parent, of } => (
             format!(

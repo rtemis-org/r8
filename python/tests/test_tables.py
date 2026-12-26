@@ -400,12 +400,13 @@ def test_what_is_not_built_says_so(script: dict[str, Any]) -> None:
         "a: r8.Vec[Visits] = r8.type_vec(Visits)",
     ],
 )
-def test_a_field_of_a_table_is_not_built(script: dict[str, Any], field: str) -> None:
+def test_a_field_takes_a_class_of_a_table(script: dict[str, Any], field: str) -> None:
     code = f'class A(r8.Struct, namespace="demo"):\n    {field}'
-    with pytest.raises(NotImplementedError) as e:
-        exec(code, script | {"Visits": Visits})  # noqa: S102
-    assert "a table of `tables_test::Visits`" in str(e.value)
-    assert getattr(e.value, "code", None) == "python_unbuilt"
+    held: dict[str, Any] = script | {"Visits": Visits}
+    exec(code, held)  # noqa: S102
+    given = [visits()] if "Vec" in field else visits()
+    a = held["A"](a=given).a
+    assert (a[0] if "Vec" in field else a) == visits()
 
 
 def test_a_range_is_a_sequence_of_integers() -> None:

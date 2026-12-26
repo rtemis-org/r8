@@ -171,10 +171,13 @@ impl OtherDeclaration {
     }
 
     /// What differs, and whether `update` converts the value, named in the
-    /// syntax `s`, as a sentence goes on after "the value was".
+    /// syntax `s`, as a sentence goes on after "the value was". A host without
+    /// `update` is told to make the value again.
     pub fn message(&self, s: &dyn crate::problem::Syntax) -> String {
         let update = s.function("R8::update");
-        if self.keeps_meaning() {
+        if !s.has("R8::update") {
+            format!("{}; make it again from its data", self.what())
+        } else if self.keeps_meaning() {
             format!(
                 "{}; {update} converts it to the declaration in this session",
                 self.what()

@@ -147,6 +147,7 @@ impl Syntax for PythonSyntax {
                 | "R8::new_function"
                 | "R8::schema"
                 | "R8::to_raven"
+                | "R8::update"
                 | "R8::read_table(recode_in)"
                 | "R8::setting"
         )
@@ -265,7 +266,8 @@ pub fn class_name(name: &dyn std::fmt::Display, variant: Option<&str>) -> String
 /// reads, as the annotation of its field states it: `int`, `r8.Vec[float]`,
 /// `demo::Interval | None`, or `demo::Kernel.Value` for an enum of `lookup`, the union of
 /// the classes of its variants. `None` for a type whose values have no Python type yet: a
-/// factor, a map, a matrix, an array, a table, and a semi-structured value.
+/// factor, a map, a matrix, an array, a table without a type name, and a semi-structured
+/// value.
 pub fn annotation(ty: &FieldType, lookup: &dyn TypeLookup) -> Option<Annotation> {
     let name = match ty {
         FieldType::Logical => "bool",

@@ -321,13 +321,16 @@ impl<'a> Access<'a> for Arg<'a> {
         })
     }
 
-    /// A call stores the type of each column that the class does not declare, such as
-    /// the zone of its date-times.
+    /// A table keeps the types and the facts of its columns. A call stores the type of
+    /// each column that the class does not declare, such as the zone of its date-times.
     fn table_metadata<C: Column>(
         self,
         columns: &[C],
         table: &Table<'a, Self>,
     ) -> Read<Cow<'a, TableMetadata>> {
+        if let Held(v) = self {
+            return v.table_metadata(columns, &v.table(columns, true)?);
+        }
         let mut out = TableMetadata::builder(table.columns.len());
         for (name, cells) in &table.columns {
             let declared = columns.iter().any(|c| c.field().name.as_str() == &**name);

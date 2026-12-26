@@ -42,7 +42,7 @@ use rtemis_r8::value::{Cell, ValueType};
 
 use crate::capture::{Node, Refused, capture_held};
 use crate::given::Arg;
-use crate::tables::{TableDeclaration, refuse_table_field, table_declaration_of};
+use crate::tables::{TableDeclaration, table_declaration_of};
 use crate::types::{Given, Read, arguments_of, declared_type, declined, received_of};
 use crate::unbuilt;
 use crate::value::{object, raised, undeclared};
@@ -182,7 +182,6 @@ fn type_argument(function: &str, arguments: &Bound<'_, PyDict>) -> PyResult<Opti
     let Some(t) = arguments.get_item("type")?.filter(|t| !t.is_none()) else {
         return Ok(None);
     };
-    refuse_table_field(&t)?;
     let ty = declared_type(&t).ok_or_else(|| {
         let e = BuildError::NotFieldType;
         let d = build_refusal(&e, function, &Given(arguments), &PythonSyntax);
@@ -490,9 +489,6 @@ fn type_of(
                 undefined: undefined.to_string(),
             },
         ));
-    }
-    for x in [&f.value, &f.named].into_iter().flatten() {
-        refuse_table_field(x)?;
     }
     let stated = match given.more {
         true => given.ty.clone(),
@@ -900,15 +896,26 @@ pub fn declare_table(
 /// Raises `DeclarationError` for a class whose name a later statement declares with
 /// other fields: a field names its type, so it would hold values of the later class.
 #[pyfunction]
-pub fn annotated_class(py: Python<'_>, declaration: &Bound<'_, Declaration>) -> PyResult<String> {
-    let d = declaration.get();
-    let last = registry().snapshot().value_type(&d.name);
-    match last.is_some_and(|t| t.is_same(&d.ty)) {
-        true => Ok(class_name(&d.name, d.variant())),
+pub fn annotated_class(declaration: &Bound<'_, PyAny>) -> PyResult<String> {
+    let (py, docs) = (declaration.py(), registry().snapshot());
+    let (name, variant, is_last) = match declaration.cast::<TableDeclaration>() {
+        Ok(d) => {
+            let (d, name) = (d.get(), d.get().type_name());
+            let last = docs.table_type(name).ok();
+            (name, None, last.is_some_and(|t| t.hash() == d.hash()))
+        }
+        Err(_) => {
+            let d = declaration.cast::<Declaration>()?.get();
+            let last = docs.value_type(&d.name);
+            (&d.name, d.variant(), last.is_some_and(|t| t.is_same(&d.ty)))
+        }
+    };
+    match is_last {
+        true => Ok(class_name(name, variant)),
         false => Err(declined_message(
             py,
             &ClassOutdated {
-                name: d.name.to_string(),
+                name: name.to_string(),
             },
         )),
     }

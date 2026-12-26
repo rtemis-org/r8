@@ -24,7 +24,9 @@ use rtemis_r8::diagnostic::messages::class_statement::{
 };
 use rtemis_r8::diagnostic::messages::sensitive::{exposed_field, read_refusal};
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, value_refusal};
-use rtemis_r8::diagnostic::python_text::{MISSING, member_text, unbuilt_text, value_text};
+use rtemis_r8::diagnostic::python_text::{
+    MISSING, member_text, table_text, unbuilt_text, value_text,
+};
 use rtemis_r8::identity::Digest;
 use rtemis_r8::ir::{FieldDef, FieldType, TypeDef};
 use rtemis_r8::layout::LayoutOptions;
@@ -42,7 +44,7 @@ use crate::declare::{Declaration, declaration_of, registry, unbuilt_error};
 use crate::given::{Arg, Call, Slot};
 use crate::objects::{date, datetime, instant};
 use crate::table::{Column, Items};
-use crate::tables::{TableValue, table_declaration_of};
+use crate::tables::{TableValue, table_declaration_of, table_instance};
 use crate::types::received_of;
 use crate::{argument_problem, changes_list, coded, exception, problem};
 
@@ -390,8 +392,9 @@ fn class_of(py: Python<'_>, ty: &ValueType, at: usize) -> PyResult<Py<PyType>> {
 }
 
 /// The Python object of the cell of a field: `None` for an absent one, a `Vec` for a
-/// vector, and an object of its class for a value of a struct or of an enum. The caller refuses a
-/// missing value, and a field of a type that Python does not build.
+/// vector, and an object of its class for a value of a struct or of an enum and for a
+/// table. The caller refuses a missing value, and a field of a type that Python does not
+/// build.
 pub fn object<'py>(py: Python<'py>, x: &Cell) -> PyResult<Bound<'py, PyAny>> {
     match x {
         Cell::Omitted | Cell::Absent | Cell::Missing => Ok(py.None().into_bound(py)),
@@ -412,15 +415,18 @@ pub fn object<'py>(py: Python<'py>, x: &Cell) -> PyResult<Bound<'py, PyAny>> {
             Column::of_field(Items::List(x.clone(), all)).into_bound_py_any(py)
         }
         Cell::Value(x) => instance(py, x),
+        Cell::Table(x) => table_instance(py, (**x).clone()),
         _ => unreachable!(),
     }
 }
 
 /// The text of the cell of a field, as `repr()` shows it: that of its object, or for a
-/// value that Python does not build a text that is no code.
+/// table its name and its shape, and for a value that Python does not build a text that is
+/// no code.
 pub fn shown(py: Python<'_>, x: &Cell) -> PyResult<String> {
     match x {
         Cell::Missing => Ok(MISSING.to_string()),
+        Cell::Table(x) => Ok(table_text(x.table_type().name(), x.rows(), x.names().len())),
         x => Ok(object(py, x)?.repr()?.to_string()),
     }
 }

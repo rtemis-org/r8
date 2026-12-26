@@ -44,6 +44,15 @@ Kernel <- new_enum(
 
 Fit <- new_struct("Fit", fields = list(kernels = type_vec(Kernel)))
 
+Study <- new_struct(
+  "Study",
+  fields = list(
+    visits = Visits,
+    earlier = optional(Visits),
+    parts = type_vec(Visits)
+  )
+)
+
 gbm <- GBM(n_trees = 500L, learning_rate = 0.1, weights = c(0.5, 1))
 visits <- Visits(
   patient = c("a", "b"),
@@ -54,6 +63,8 @@ visits <- Visits(
 
 held <- Kernel@Held(n_trees = 500L, learning_rate = 0.1, weights = c(0.5, 1))
 fit <- Fit(kernels = list(Kernel@Linear, Kernel@Rbf(gamma = 0.5), held))
+
+study <- Study(visits = visits, parts = list(visits, visits))
 
 messages <- character()
 read <- function(file) {
@@ -68,7 +79,8 @@ read <- function(file) {
 equal <- c(
   identical(r8hash(read("python_gbm.r8d")), r8hash(gbm)),
   identical(r8hash(read("python_visits.r8d")), r8hash(visits)),
-  identical(r8hash(read("python_fit.r8d")), r8hash(fit))
+  identical(r8hash(read("python_fit.r8d")), r8hash(fit)),
+  identical(r8hash(read("python_study.r8d")), r8hash(study))
 )
 put("equal.txt", as.character(equal))
 put("messages.txt", messages)
@@ -76,7 +88,8 @@ put("messages.txt", messages)
 r8write(gbm, path("r_gbm.r8d"), verbosity = 0L)
 r8write(visits, path("r_visits.r8d"), verbosity = 0L)
 r8write(fit, path("r_fit.r8d"), verbosity = 0L)
-put("hashes.txt", c(r8hash(gbm), r8hash(visits), r8hash(fit)))
+r8write(study, path("r_study.r8d"), verbosity = 0L)
+put("hashes.txt", c(r8hash(gbm), r8hash(visits), r8hash(fit), r8hash(study)))
 
 json <- function(type, name, x) {
   put(paste0("r_", name, ".json"), r8to_json(x))
@@ -88,7 +101,8 @@ json <- function(type, name, x) {
 json_equal <- c(
   json(GBM, "gbm", gbm),
   json(Visits, "visits", visits),
-  json(Fit, "fit", fit)
+  json(Fit, "fit", fit),
+  json(Study, "study", study)
 )
 put("json_equal.txt", as.character(json_equal))
 

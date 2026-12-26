@@ -216,6 +216,23 @@ impl Form {
         }
     }
 
+    /// `(difference, form) -> Form`: `declaration_changed`, the refusal of a value or a
+    /// table made under another declaration than the registered one, where a field takes
+    /// one of the registered. `form` is the host's form of a value of the type.
+    pub fn other_declaration(
+        difference: crate::update::OtherDeclaration,
+        form: Option<crate::problem::ValueForm>,
+    ) -> Self {
+        let expected = crate::problem::Problem::ValueOf {
+            of: difference.name.clone(),
+            form,
+            relation: Some(crate::problem::ValueRelation::OtherDeclaration(Box::new(
+                difference,
+            ))),
+        };
+        Form::problem("declaration_changed", expected, None)
+    }
+
     /// `number -> Form`: `not_exact`, a host's whole number that a double does
     /// not hold exactly, written in digits or by its size.
     pub fn not_exact(number: &str) -> Self {

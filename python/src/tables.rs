@@ -136,17 +136,6 @@ pub fn table_declaration_of<'py>(x: &Bound<'py, PyAny>) -> Option<Bound<'py, Tab
     held.cast_into().ok()
 }
 
-/// Refuses `x`, given as the type of a field, where it is a class of `r8.Table`.
-pub fn refuse_table_field(x: &Bound<'_, PyAny>) -> PyResult<()> {
-    match table_declaration_of(x) {
-        None => Ok(()),
-        Some(d) => {
-            let name = &d.get().name();
-            Err(unbuilt_error(x.py(), Unbuilt::TableField { name }))
-        }
-    }
-}
-
 /// A table of a declared type, the base of `r8.Table`.
 ///
 /// Two tables are equal where their classes declare the same and their columns are

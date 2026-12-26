@@ -13,6 +13,7 @@
 //! own objects.
 
 use std::ffi::CStr;
+use std::sync::Arc;
 
 use pyo3::buffer::{Element, ElementType, PyBuffer, PyUntypedBuffer};
 use pyo3::exceptions::{PyBufferError, PyValueError};
@@ -25,12 +26,15 @@ use pyo3::types::{
 };
 use rtemis_r8::access::{Form, is_na_real, too_deep};
 use rtemis_r8::canonical::days_from_civil;
-use rtemis_r8::problem::{Held, Segment, ValueForm, ValueKind};
+use rtemis_r8::problem::{Held, PythonSyntax, Segment, ValueForm, ValueKind};
 use rtemis_r8::rules::Shown;
+use rtemis_r8::table::owned::{Table, TableError};
 use rtemis_r8::validate::MAX_NESTING;
-use rtemis_r8::value::Cell;
+use rtemis_r8::value::{Cell, OwnedList};
 
+use crate::declare::registry;
 use crate::table::Column;
+use crate::tables::TableValue;
 use crate::value::Value;
 
 /// The zone of an aware `datetime`.
@@ -352,7 +356,7 @@ fn node(x: &Bound<'_, PyAny>, depth: u32, held: bool) -> Result<Node, Refused> {
             .map(Node::Dict);
     }
     if held && let Some(cell) = held_cell(x) {
-        return Ok(Node::Held(cell));
+        return as_registered(cell).map(Node::Held);
     }
     if let Some(n) = array(x, depth)? {
         return Ok(n);
@@ -365,7 +369,48 @@ fn held_cell(x: &Bound<'_, PyAny>) -> Option<Cell> {
     if let Ok(v) = x.cast::<Value>() {
         return Some(Cell::Value(v.get().0.clone()));
     }
+    if let Ok(t) = x.cast::<TableValue>() {
+        return Some(Cell::Table(Arc::new(t.get().0.clone())));
+    }
     x.cast::<Column>().ok()?.get().items.cell()
+}
+
+/// The cell `x`, a table of it under the registered declaration of its type. A table made
+/// under a declaration that differs in what a value holds is refused
+/// (`declaration_changed`), as R refuses it.
+fn as_registered(x: Cell) -> Result<Cell, Refused> {
+    let docs = registry().snapshot();
+    let registered = |x: &Table| {
+        x.with_registered_type(&docs).map_err(|e| {
+            let TableError::Other(o) = e.why() else {
+                unreachable!()
+            };
+            let differs = o.difference(&PythonSyntax);
+            let form = Form::other_declaration(differs, Some(ValueForm::Python));
+            Refused::Form(form, Vec::new())
+        })
+    };
+    match &x {
+        Cell::Table(t) => Ok(Cell::Table(Arc::new(registered(t)?))),
+        Cell::List(items) => {
+            if !items.items().iter().any(|x| matches!(x, Cell::Table(_))) {
+                return Ok(x);
+            }
+            let item = |(i, item): (usize, &Cell)| match item {
+                Cell::Table(t) => {
+                    let at = || Segment::Element(i as u64, Held::Boxed);
+                    let t = registered(t).map_err(|r| r.under(at))?;
+                    Ok(Cell::Table(Arc::new(t)))
+                }
+                item => Ok(item.clone()),
+            };
+            let items: Result<Vec<_>, Refused> =
+                items.items().iter().enumerate().map(item).collect();
+            let items = OwnedList::new(items?).expect("items");
+            Ok(Cell::List(Arc::new(items)))
+        }
+        _ => Ok(x),
+    }
 }
 
 /// The number `x`, whose `NaN` is the one `NaN` that is no missing value.
