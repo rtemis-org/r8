@@ -173,6 +173,31 @@ fn columns_written_in_place_equal_the_columns_the_core_holds() {
     same(&summaries, &[], true);
 }
 
+/// A missing cell leaves the third and the fourth power of the other cells of
+/// its block as they are.
+#[test]
+fn a_third_and_a_fourth_power_beside_missing_cells_are_the_products() {
+    let h = json!({"val": ["h"]});
+    let powers = [json!({"^": [h, 3]}), json!({"^": [h, 4]})];
+    let cells = input()["h"].as_array().unwrap().clone();
+    let expected = |power: fn(f64) -> f64| -> Vec<u64> {
+        cells
+            .iter()
+            .map(|x| {
+                x.as_f64()
+                    .map_or(rtemis_r8::abi::NA_DOUBLE_BITS, |x| power(x).to_bits())
+            })
+            .collect()
+    };
+    let expected = [
+        expected(rtemis_r8::math::cube),
+        expected(rtemis_r8::math::fourth_power),
+    ];
+    for into in [false, true] {
+        assert_eq!(run(&powers, &[], false, into).unwrap(), expected);
+    }
+}
+
 #[test]
 fn a_zero_divisor_is_the_same_error_in_place() {
     let exprs = [json!({"/": [{"val": ["w"]}, {"val": ["d"]}]})];

@@ -9,7 +9,7 @@ use rtemis_r8::diagnostic::tables::{Altered, Internal, ObjectAltered};
 use rtemis_r8::ir::{ColumnDef, FieldType, RuleDef, TypeDef};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::{RSyntax, ValuesHidden};
-use rtemis_r8::report::{Line, ProblemText, Texts, check_rules, check_table};
+use rtemis_r8::report::{Line, ProblemText, ProblemsAt, Texts, check_rules, check_table};
 use rtemis_r8::rules::TypeLookup;
 
 use crate::declare::registry;
@@ -179,8 +179,8 @@ fn r8_report(columns: Robj, value: Robj, rules: Robj, r#type: Robj, limit: i32) 
 
 /// The lines of a value of `R8::Report`, `x` (`rtemis_r8::report::summary_lines()`),
 /// from its fields `rows` and `type` and its tables `rules` and `problems`, with
-/// at most `most` rules.
-pub(crate) fn report_lines(x: SEXP, most: usize) -> Vec<String> {
+/// at most `most` rules and the problems found `at` a place.
+pub(crate) fn report_lines(x: SEXP, most: usize, at: ProblemsAt) -> Vec<String> {
     use crate::rview::{int_elt, list_member, number_elt, strings};
     use rtemis_r8::report::{Count, Listed, summary_lines};
     let text = |t: SEXP, name: &str| -> Vec<String> {
@@ -239,7 +239,7 @@ pub(crate) fn report_lines(x: SEXP, most: usize) -> Vec<String> {
         .filter(|v| !is_null(*v))
         .and_then(crate::rview::first_string)
         .map(|s| s.into_owned());
-    summary_lines(rows, of.as_deref(), &rules, &problems, most)
+    summary_lines(rows, of.as_deref(), &rules, &problems, most, at, &RSyntax)
 }
 
 /// The text of a value of `R8::Report` (`rtemis_r8::report::summary_text()`).
@@ -250,7 +250,7 @@ pub(crate) fn report_lines(x: SEXP, most: usize) -> Vec<String> {
 /// @noRd
 #[extendr]
 fn r8_report_text(x: Robj) -> List {
-    let lines = report_lines(unsafe { x.get() }, 20);
+    let lines = report_lines(unsafe { x.get() }, 20, ProblemsAt::Report);
     crate::text::text_to_r(&rtemis_r8::report::summary_text(&lines))
 }
 

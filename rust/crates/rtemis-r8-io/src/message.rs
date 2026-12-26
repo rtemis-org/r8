@@ -6,6 +6,8 @@ use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
 use rtemis_r8::ir::FieldType;
 use rtemis_r8::ir::Logic;
 use rtemis_r8::message::pluralize;
+use rtemis_r8::problem::Syntax;
+use rtemis_r8::report::field_of_report;
 use rtemis_r8::rules::Shown;
 use rtemis_r8::text::escape_controls;
 
@@ -590,24 +592,28 @@ fn replaced_lines(replaced: &[ReplacedRow]) -> Vec<String> {
 
 /// The lines that a report of a file adds to those of its check: the lines of
 /// another width left out, the texts that do not read, the inferred columns with
-/// the residues and limits of `"smart"`, and the texts of `recode_in`.
+/// the residues and limits of `"smart"`, and the texts of `recode_in`, each with
+/// the field of the report that holds them, as the syntax `s` writes it.
 pub fn file_report(
     other_lines: u64,
     unread: &[UnreadRow],
     columns: &[ColumnRow],
     replaced: &[ReplacedRow],
     recoded: &[RecodedRow],
+    s: &dyn Syntax,
 ) -> Vec<String> {
+    let field = |name: &str| field_of_report(name, s);
     let mut out = Vec::new();
     if other_lines > 0 {
         out.push(format!(
-            "{} with another number of cells than the header {} left out ($lines)",
+            "{} with another number of cells than the header {} left out ({})",
             pluralize(other_lines, "line", "lines"),
-            if other_lines == 1 { "is" } else { "are" }
+            if other_lines == 1 { "is" } else { "are" },
+            field("lines")
         ));
     }
     if !unread.is_empty() {
-        out.push("Texts that do not read ($unread)".to_string());
+        out.push(format!("Texts that do not read ({})", field("unread")));
         out.extend(unread_lines(unread));
         out.extend(negative_limit_reason(unread).map(|r| format!("  {r}")));
     }
@@ -616,7 +622,7 @@ pub fn file_report(
         .filter(|c| c.type_basis != "declared")
         .collect();
     if inferred.iter().any(|c| c.type_basis != "kept") {
-        out.push("Inferred columns ($columns)".to_string());
+        out.push(format!("Inferred columns ({})", field("columns")));
         let names = pad_to_widest(
             &inferred
                 .iter()
@@ -633,12 +639,18 @@ pub fn file_report(
             .cloned()
             .collect();
         if !decided.is_empty() {
-            out.push("Texts read as missing or as limits ($replaced)".to_string());
+            out.push(format!(
+                "Texts read as missing or as limits ({})",
+                field("replaced")
+            ));
             out.extend(replaced_lines(&decided));
         }
     }
     if !recoded.is_empty() {
-        out.push("Texts that read as given values ($recoded)".to_string());
+        out.push(format!(
+            "Texts that read as given values ({})",
+            field("recoded")
+        ));
         let columns = pad_to_widest(&recoded.iter().map(|r| r.column.clone()).collect::<Vec<_>>());
         let became = pad_to_widest(
             &recoded
@@ -661,13 +673,16 @@ pub fn file_report(
 /// The lines of the report of an inference: its rows and columns, a table of each
 /// column's type, how it was reached, its missing cells, the share that fits, and
 /// its distinct values; the texts read as missing or as values; and the texts that
-/// do not read.
+/// do not read; the texts with the field of the report that holds them, as the
+/// syntax `s` writes it.
 pub fn inference_report(
     rows: u64,
     columns: &[ColumnRow],
     replaced: &[ReplacedRow],
     unread: &[UnreadRow],
+    s: &dyn Syntax,
 ) -> Vec<String> {
+    let field = |name: &str| field_of_report(name, s);
     let mut out = vec![format!(
         "<R8::InferenceReport> {}, {}",
         pluralize(rows, "row", "rows"),
@@ -719,11 +734,18 @@ pub fn inference_report(
         .cloned()
         .collect();
     if !shown.is_empty() {
-        out.push("Texts read as missing or as values ($replaced)".to_string());
+        out.push(format!(
+            "Texts read as missing or as values ({})",
+            field("replaced")
+        ));
         out.extend(replaced_lines(&shown));
     }
     if !unread.is_empty() {
-        out.push("Texts that do not read, which stop r8set_types() ($unread)".to_string());
+        out.push(format!(
+            "Texts that do not read, which stop {} ({})",
+            s.function("R8::set_types"),
+            field("unread")
+        ));
         out.extend(unread_lines(unread));
         out.extend(negative_limit_reason(unread).map(|r| format!("  {r}")));
     }
@@ -893,6 +915,7 @@ pub fn recode_of_another_type(text: &str, column: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtemis_r8::problem::{R8Syntax, RSyntax};
 
     /// `R8`'s own table type `name` has the columns `expected`, in any order.
     fn holds(name: &str, mut expected: Vec<&str>) {
@@ -1190,10 +1213,15 @@ mod tests {
         );
         assert!(m.lines().any(|l| l == reason), "{m}");
         assert!(!m.contains("`limits` reads a limit"), "{m}");
-        let report = file_report(0, &[unread("<-5")], &[], &[], &[]);
+        let report = file_report(0, &[unread("<-5")], &[], &[], &[], &R8Syntax);
         assert_eq!(report.last().unwrap(), &format!("  {reason}"));
-        let inferred = inference_report(3, &[], &[], &[unread("> -1")]);
+        assert_eq!(report[0], "Texts that do not read (.unread)");
+        let inferred = inference_report(3, &[], &[], &[unread("> -1")], &RSyntax);
         assert_eq!(inferred.last().unwrap(), &format!("  {reason}"));
+        assert_eq!(
+            inferred[2],
+            "Texts that do not read, which stop r8set_types() ($unread)"
+        );
         let other = unread_error(
             "f.csv",
             None,

@@ -95,6 +95,19 @@ test_that("a cell that does not read has no answer in a rule", {
   )
 })
 
+test_that("a cell that does not read is of its column, not of a rule of its name", {
+  Type <- new_table_type(
+    "N",
+    columns = list(a = type_double(na = TRUE), b = type_double()),
+    rules = list(a = rule(b > 1))
+  )
+  r <- r8check_file(file_of("a,b", "1,2", "x,3", "5,1"), Type)
+  expect_identical(r$rules$rule, c("a", "b", "a"))
+  expect_identical(r$rules$failed, c(1L, 0L, 1L))
+  expect_identical(r$problems$row, c(2L, 3L))
+  expect_identical(r$problems$code, c("unread", "rule_violation"))
+})
+
 test_that("problems are limited, and counts are not", {
   Type <- new_table_type(
     "L",

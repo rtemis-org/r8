@@ -572,6 +572,7 @@ fn file_report_lines(
         &column_rows(&columns),
         &replaced_rows(&replaced),
         &recoded,
+        &rtemis_r8::problem::RSyntax,
     )
 }
 
@@ -667,6 +668,7 @@ fn inference_report_lines(rows: f64, columns: List, replaced: List, unread: List
         &column_rows(&columns),
         &replaced_rows(&replaced),
         &unread_rows(&unread),
+        &rtemis_r8::problem::RSyntax,
     )
 }
 

@@ -582,15 +582,27 @@ pub struct Listed {
     pub row: Option<u64>,
 }
 
-/// Words `lines`, the lines of a report ([`summary_lines`]), for the message of
-/// an error whose field `report` is the report: the line of the problems names
-/// them by their path in the error.
-pub fn of_error(lines: &mut [String]) {
-    for l in lines {
-        if let Some(of) = l.strip_prefix("  $problems ") {
-            *l = format!("  the error's `report$problems` {of}");
-        }
-    }
+/// Where a reader finds the problems of a report that [`summary_lines`] words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProblemsAt {
+    /// In the report, which the lines print: `$problems` in R.
+    Report,
+    /// In the field `report` of an error, whose message the lines are:
+    /// ``the error's `report$problems` `` in R.
+    Error,
+}
+
+/// The field `field` of the report that a text describes, as the syntax `s`
+/// reads it of a value: `$unread` in R, `.unread` in r8.
+pub fn field_of_report(field: &str, s: &dyn Syntax) -> String {
+    let path = path_in_report(field, s);
+    path.strip_prefix("report").unwrap_or(&path).to_string()
+}
+
+/// The path of the field `name` of the field `report`, `report$unread` in R.
+fn path_in_report(name: &str, s: &dyn Syntax) -> String {
+    let field = |n: &str| Segment::Field(n.to_string());
+    code_path(&[field("report"), field(name)], s)
 }
 
 /// The lines of a report of `rows` rows, the counts `rules`, and the problems
@@ -599,13 +611,17 @@ pub fn of_error(lines: &mut [String]) {
 /// checked: 1 of 3 rules holds`; a line for each rule, those that do not hold
 /// first where there are more than `most`, with the rows where it fails or
 /// errs and their first rows, then the rows where it has no answer; the number
-/// of the others; and the number of the problems listed.
+/// of the others; and the number of the problems listed, which the reader finds
+/// `at` a place that the syntax `s` writes. A rule over whole columns is checked
+/// once, for the table, so its line states no row, and its first problem.
 pub fn summary_lines(
     rows: u64,
     of: Option<&str>,
     rules: &[Count],
     problems: &[Listed],
     most: usize,
+    at: ProblemsAt,
+    s: &dyn Syntax,
 ) -> Vec<String> {
     let n = rules.len();
     let unread: Vec<bool> = rules
@@ -677,6 +693,21 @@ pub fn summary_lines(
         if whole[k] {
             return format!("does not hold: {first}");
         }
+        // A rule over whole columns, which a table of one row shows by its
+        // problem alone.
+        if r.checked == 1 && (rows > 1 || (!at.is_empty() && at.iter().all(|p| p.row.is_none()))) {
+            let status = match r {
+                Count { failed: 1.., .. } => "does not hold",
+                Count { errors: 1.., .. } => "has an error",
+                Count { missing: 1.., .. } => "holds, without an answer",
+                _ => "holds",
+            };
+            return if first.is_empty() {
+                status.to_string()
+            } else {
+                format!("{status}: {first}")
+            };
+        }
         let mut parts = Vec::new();
         if r.failed > 0 {
             parts.push(format!(
@@ -741,8 +772,12 @@ pub fn summary_lines(
     let listed = problems.len() as u64;
     let total: u64 = rules.iter().map(|r| r.failed + r.errors).sum();
     if listed > 0 {
+        let place = match at {
+            ProblemsAt::Report => field_of_report("problems", s),
+            ProblemsAt::Error => format!("the error's `{}`", path_in_report("problems", s)),
+        };
         lines.push(format!(
-            "  $problems lists {}{}",
+            "  {place} lists {}{}",
             if listed < total {
                 format!("{} of {}", group_digits(listed), group_digits(total))
             } else {
@@ -788,6 +823,7 @@ pub fn summary_text(lines: &[String]) -> crate::text::Text {
 #[cfg(test)]
 mod summary_tests {
     use super::*;
+    use crate::problem::{R8Syntax, RSyntax};
 
     fn count(rule: &str, failed: u64) -> Count {
         Count {
@@ -798,36 +834,83 @@ mod summary_tests {
         }
     }
 
-    /// A report names the rules that hold and those that do not, with their
-    /// first rows, and counts the problems that it lists.
-    #[test]
-    fn a_report_of_an_error_names_its_problems_by_their_path_in_the_error() {
-        let mut lines = [
-            "8 rows checked".to_string(),
-            "  $problems lists 2 problems".into(),
-        ];
-        of_error(&mut lines);
-        assert_eq!(lines[0], "8 rows checked");
-        assert_eq!(lines[1], "  the error's `report$problems` lists 2 problems");
+    fn listed(rule: &str, message: &str, row: Option<u64>) -> Listed {
+        Listed {
+            rule: rule.into(),
+            message: message.into(),
+            row,
+        }
     }
 
+    fn printed(rows: u64, of: Option<&str>, rules: &[Count], problems: &[Listed]) -> Vec<String> {
+        summary_lines(rows, of, rules, problems, 20, ProblemsAt::Report, &RSyntax)
+    }
+
+    /// The problems are named by their path in the report, or in the error, as
+    /// the host writes it.
+    #[test]
+    fn a_report_names_its_problems_as_the_host_does() {
+        let rules = [count("a", 1)];
+        let problems = [listed("a", "", Some(2))];
+        let last = |at, s: &dyn Syntax| {
+            summary_lines(8, None, &rules, &problems, 20, at, s)
+                .pop()
+                .unwrap()
+        };
+        for (at, s, place) in [
+            (ProblemsAt::Report, &RSyntax as &dyn Syntax, "$problems"),
+            (ProblemsAt::Report, &R8Syntax, ".problems"),
+            (ProblemsAt::Error, &RSyntax, "the error's `report$problems`"),
+            (
+                ProblemsAt::Error,
+                &R8Syntax,
+                "the error's `report.problems`",
+            ),
+        ] {
+            assert_eq!(last(at, s), format!("  {place} lists 1 problem"));
+        }
+    }
+
+    /// A rule over whole columns is checked once, so its line states no row.
+    #[test]
+    fn a_rule_over_whole_columns_states_no_row() {
+        let line = |rows, [failed, errors, missing]: [u64; 3], problem: Option<Listed>| {
+            let rule = Count {
+                rule: "m".into(),
+                checked: 1,
+                failed,
+                errors,
+                missing,
+            };
+            printed(rows, None, &[rule], problem.as_slice()).swap_remove(1)
+        };
+        let broken = || Some(listed("m", "mean(x) < 80", None));
+        for rows in [5, 1] {
+            assert_eq!(
+                line(rows, [1, 0, 0], broken()),
+                "  m  does not hold: mean(x) < 80"
+            );
+        }
+        assert_eq!(line(5, [1, 0, 0], None), "  m  does not hold");
+        assert_eq!(line(5, [0, 1, 0], None), "  m  has an error");
+        assert_eq!(line(5, [0, 0, 1], None), "  m  holds, without an answer");
+        assert_eq!(line(5, [0, 0, 0], None), "  m  holds");
+        // The one row of a table, where a rule of rows fails.
+        let row = Some(listed("m", "x < 80", Some(1)));
+        assert_eq!(line(1, [1, 0, 0], row), "  m  1 row fails (row 1)");
+    }
+
+    /// A report names the rules that hold and those that do not, with their
+    /// first rows, and counts the problems that it lists.
     #[test]
     fn a_report_counts_what_holds() {
         let rules = [count("pos", 0), count("bounded", 2)];
         let problems = [
-            Listed {
-                rule: "bounded".into(),
-                message: String::new(),
-                row: Some(3),
-            },
-            Listed {
-                rule: "bounded".into(),
-                message: String::new(),
-                row: Some(1500),
-            },
+            listed("bounded", "", Some(3)),
+            listed("bounded", "", Some(1500)),
         ];
         assert_eq!(
-            summary_lines(10, None, &rules, &problems, 20),
+            printed(10, None, &rules, &problems),
             vec![
                 "10 rows checked: 1 of 2 rules holds",
                 "  pos      holds",
@@ -836,11 +919,11 @@ mod summary_tests {
             ]
         );
         assert_eq!(
-            summary_lines(1_234_567, Some("demo::T"), &rules[..1], &[], 20),
+            printed(1_234_567, Some("demo::T"), &rules[..1], &[]),
             vec!["1,234,567 rows checked: the check holds", "  pos  holds"]
         );
         assert_eq!(
-            summary_lines(10, None, &[count("a", 0), count("b", 0)], &[], 20)[0],
+            printed(10, None, &[count("a", 0), count("b", 0)], &[])[0],
             "10 rows checked: both rules hold"
         );
     }
@@ -853,13 +936,9 @@ mod summary_tests {
             missing: 2,
             ..count("bp", 2)
         }];
-        let at = |row| Listed {
-            rule: "bp".into(),
-            message: String::new(),
-            row: Some(row),
-        };
+        let at = |row| listed("bp", "", Some(row));
         assert_eq!(
-            summary_lines(8, None, &rules, &[at(5), at(7)], 20),
+            printed(8, None, &rules, &[at(5), at(7)]),
             vec![
                 "8 rows checked: the rule does not hold",
                 "  bp  2 rows fail (rows 5, 7), 2 rows without an answer",
@@ -872,7 +951,7 @@ mod summary_tests {
             ..count("bp", 1)
         }];
         assert_eq!(
-            summary_lines(8, None, &erring, &[at(5), at(7)], 20)[1],
+            printed(8, None, &erring, &[at(5), at(7)])[1],
             "  bp  1 row fails, 1 row with an error (rows 5, 7), 1 row without an answer"
         );
         let unanswered = [Count {
@@ -880,7 +959,7 @@ mod summary_tests {
             ..count("bp", 0)
         }];
         assert_eq!(
-            summary_lines(8, None, &unanswered, &[], 20),
+            printed(8, None, &unanswered, &[]),
             vec![
                 "8 rows checked: the rule holds",
                 "  bp  holds, 3 rows without an answer",
