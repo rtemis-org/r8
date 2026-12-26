@@ -274,8 +274,22 @@ fn write(stream: &mut impl Write, message: Notification) -> io::Result<()> {
     }
 }
 
+/// Connects where the socket's folder is the user's alone. In any other folder, another
+/// user could listen in the editor's place.
 #[cfg(unix)]
 fn connect(address: &str) -> io::Result<impl Read + Write + use<>> {
+    use std::os::unix::fs::MetadataExt;
+
+    unsafe extern "C" {
+        safe fn geteuid() -> u32;
+    }
+    let folder = std::path::Path::new(address).parent();
+    let folder = folder
+        .ok_or(io::ErrorKind::InvalidInput)?
+        .symlink_metadata()?;
+    if !folder.is_dir() || folder.uid() != geteuid() || folder.mode() & 0o077 != 0 {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
     std::os::unix::net::UnixStream::connect(address)
 }
 
@@ -291,6 +305,7 @@ fn connect(address: &str) -> io::Result<impl Read + Write + use<>> {
 #[cfg(test)]
 mod tests {
     use std::io::BufReader;
+    use std::os::unix::fs::PermissionsExt;
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::path::PathBuf;
     use std::sync::Arc;
@@ -320,6 +335,8 @@ mod tests {
             let folder = std::env::temp_dir().join(format!("r8-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&folder);
             std::fs::create_dir_all(&folder).expect("a folder");
+            let own = std::fs::Permissions::from_mode(0o700);
+            std::fs::set_permissions(&folder, own).expect("the folder's mode");
             let address = folder.join("r8");
             let listener = UnixListener::bind(&address).expect("a socket");
             let address = address.display().to_string();
@@ -506,6 +523,24 @@ mod tests {
         assert_eq!(statements(&mut stream, 1, "a = 1").len(), 1);
         editor.enter("@a");
         assert_eq!(statements(&mut stream, 2, "@a").len(), 1);
+    }
+
+    /// A folder that another user can enter, or a link to one, holds no editor of the user.
+    #[test]
+    fn a_folder_that_others_enter_has_no_channel() {
+        let editor = Editor::new("channel-open");
+        let address = |folder: &std::path::Path| folder.join("r8").display().to_string();
+        assert!(connect(&address(&editor.folder)).is_ok());
+        let link = editor.folder.join("link");
+        std::os::unix::fs::symlink(&editor.folder, &link).expect("a link");
+        assert!(connect(&address(&link)).is_err());
+        for mode in [0o777, 0o711, 0o770] {
+            let open = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(&editor.folder, open).expect("the folder's mode");
+            let refused = connect(&address(&editor.folder)).err().map(|e| e.kind());
+            assert_eq!(refused, Some(io::ErrorKind::PermissionDenied), "{mode:o}");
+        }
+        assert!(connect("/tmp/r8-of-none").is_err());
     }
 
     /// Statements run on where the editor takes no message, and r8 ends within its wait.

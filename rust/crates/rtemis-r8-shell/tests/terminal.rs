@@ -744,6 +744,8 @@ fn an_editor_is_told_and_its_secret_stays_in_r8() {
     let rows = (0..4_000).map(|i| format!("1,{i}\n"));
     let text = std::iter::once("k,x\n".to_string()).chain(rows);
     std::fs::write(directory.join("x.csv"), text.collect::<String>()).expect("a file");
+    let own = std::os::unix::fs::PermissionsExt::from_mode(0o700);
+    std::fs::set_permissions(&directory, own).expect("the directory's mode");
     let address = directory.join("socket");
     let listener = std::os::unix::net::UnixListener::bind(&address).expect("a socket");
     let first = format!(

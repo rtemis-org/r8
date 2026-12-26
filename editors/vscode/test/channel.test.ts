@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { rmSync, statSync } from "node:fs";
+import { chmodSync, rmSync, statSync } from "node:fs";
 import * as net from "node:net";
 import * as path from "node:path";
 import { test } from "node:test";
@@ -58,6 +58,15 @@ test("a program with a secret is heard, and any other one is closed", { timeout:
   assert.notEqual(another, address);
   again.close();
   other.close();
+  // A folder that others enter is left, since one of them could listen there.
+  if (process.platform !== "win32") {
+    chmodSync(path.dirname(address), 0o777);
+    const third = new Listener(() => {});
+    const own = await third.listen(address);
+    assert.notEqual(own, address);
+    third.close();
+    rmSync(path.dirname(own), { recursive: true });
+  }
   for (const each of process.platform === "win32" ? [] : [address, another]) {
     rmSync(path.dirname(each), { recursive: true });
   }
