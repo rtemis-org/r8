@@ -120,12 +120,15 @@ fn usage(help: &FunctionHelp, shown: Option<&[&str]>) -> String {
     format!("<p><strong>Usage</strong>&nbsp; {call}</p>")
 }
 
-/// The whole call as the formatter lays it out: on one line of 80 characters, or with each
-/// argument on a line of its own.
+/// The most characters of a usage on one line of the page, which stands in a narrow pane.
+const USAGE_WIDTH: usize = 40;
+
+/// The whole call as the formatter lays it out, in the width of the page: on one line, or with
+/// each argument on a line of its own.
 fn laid_out_usage(help: &FunctionHelp) -> String {
     let parts = help.usage(None);
     let texts = parts.iter().flatten().map(|(_, text)| text.chars().count());
-    let is_wide = texts.sum::<usize>() > 80;
+    let is_wide = texts.sum::<usize>() > USAGE_WIDTH;
     let count = parts.len();
     let mut out = String::new();
     for (i, mut argument) in parts.into_iter().enumerate() {
@@ -144,7 +147,7 @@ fn laid_out_usage(help: &FunctionHelp) -> String {
             out += if i + 1 < count { "," } else { "\n)" };
         }
     }
-    format!("<pre>{out}</pre>")
+    lines_of(out.split('\n'))
 }
 
 fn usage_part((part, text): (HelpPart, String)) -> String {
@@ -219,7 +222,14 @@ fn code(html: &str) -> String {
 /// Statements of r8 in their colors, each on a line.
 fn block(statements: &[&str]) -> String {
     let lines: Vec<_> = statements.iter().map(|s| r8(s)).collect();
-    format!("<pre>{}</pre>", lines.join("\n"))
+    lines_of(lines.iter().map(String::as_str))
+}
+
+/// Lines of code, each an element of its own, which a page can wrap with an indent. A text copied
+/// from them has the lines without the wraps.
+fn lines_of<'a>(lines: impl Iterator<Item = &'a str>) -> String {
+    let lines: String = lines.map(|l| format!("<div>{l}</div>")).collect();
+    format!("<pre>{lines}</pre>")
 }
 
 /// `text`, a piece of r8, in its colors.
@@ -396,9 +406,18 @@ mod tests {
             let call = usage.replace("...", "rest");
             let call = call.replace("skip_missing = optional", "skip_missing = true");
             let formatted = rtemis_r8_lang::format(&call).expect("a call");
-            // A call of the shell takes a comma after its last argument too.
-            let formatted = formatted.trim_end().replace(",\n)", "\n)");
-            assert_eq!(formatted, call, "{}", help.function);
+            // The formatter's lines are longer than those of the page, and a call of the shell
+            // takes a comma after its last argument too.
+            let joined = |text: &str| text.split_whitespace().collect::<String>();
+            let formatted = joined(&formatted).replace(",)", ")");
+            assert_eq!(formatted, joined(&call), "{}", help.function);
+            let html = laid_out_usage(&help);
+            let is_one = html.matches("<div>").count() == 1;
+            assert_eq!(
+                is_one,
+                plain(&html).chars().count() <= USAGE_WIDTH,
+                "{html}"
+            );
         }
         let list = list(session.function_helps());
         assert_eq!(list.matches("<h2>").count(), 4, "{list}");

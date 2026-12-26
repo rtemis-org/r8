@@ -22,7 +22,9 @@ a { color: var(--vscode-textLink-foreground); text-decoration: none; }
 a:hover { text-decoration: underline; }
 p { margin: 0 0 12px; }
 /* The usage and the examples, which a reader looks for first. */
-pre { margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; overflow-x: auto; }
+pre { margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; }
+/* A long line wraps under its start, four characters in. */
+pre div { padding-left: 4ch; text-indent: -4ch; white-space: pre-wrap; overflow-wrap: anywhere; }
 pre, code { background: none; color: inherit; font-family: var(--vscode-editor-font-family); font-size: var(--vscode-editor-font-size); font-variant-ligatures: none; }
 table { border-collapse: collapse; width: 100%; }
 td { padding: 0 0 6px; vertical-align: top; }
