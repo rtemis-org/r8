@@ -16,9 +16,10 @@ use rtemis_r8_parser::{Form, Mode, Operator, Token, Tokens, is_na_rm_allowed, r8
 
 use crate::Transcript;
 use crate::call::{DATA, FUNCTIONS, Takes, first_position};
+use crate::help::FunctionHelp;
 use crate::session::{Run, SYNTAX, Session};
 use crate::value::{Table, Value};
-use crate::{editing, files, help};
+use crate::{editing, files, help, words};
 
 /// A text that the statement at the cursor can go on with.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -532,7 +533,7 @@ impl Session {
 /// Whether the completion `text` begins with `typed`, but for a bracket and a quote
 /// before its name: `true`, or `false` where it does so without the underscores of
 /// both; `None` for another text.
-fn begins_as(text: &str, typed: &str) -> Option<bool> {
+pub(crate) fn begins_as(text: &str, typed: &str) -> Option<bool> {
     let name = text.trim_start_matches(['[', '"', '`']);
     if name.starts_with(typed) {
         return Some(true);
@@ -705,12 +706,35 @@ fn function(name: &str) -> (String, String) {
 /// The function that selects columns.
 const EACH: &str = "each";
 
+/// The function of a calculation in whose parentheses `text` ends, with no call of the
+/// shell's functions between, and the place of the argument there.
+pub(crate) fn open_word(text: &str) -> Option<(FunctionHelp, Option<usize>)> {
+    let (open, _) = opened(text)?;
+    for o in open.iter().rev() {
+        let (name, operands, named) = match &o.of {
+            Within::Call(c) if c.function == EACH => (EACH, c.before.len(), c.name.as_deref()),
+            Within::Call(_) => return None,
+            Within::Function(f) => {
+                let named = f.is_named.then_some("skip_missing");
+                (&*f.name, f.operands, named)
+            }
+            _ => continue,
+        };
+        if let Some(help) = words::help_of(name) {
+            let active = words::argument_at(&help, operands, named);
+            return Some((help, active));
+        }
+    }
+    None
+}
+
 /// The functions of a calculation, and `each()`.
 fn functions() -> Found {
     let names = Operator::ALL.iter();
     let names = names.filter_map(|op| r8_spelling(*op, Form::Function));
     let names = names.chain([EACH]);
-    let mut names: Vec<_> = names.map(|f| (format!("{f}("), String::new())).collect();
+    let about = |f| words::word_of(f).map_or(String::new(), |(_, w)| w.gives.replace('`', ""));
+    let mut names: Vec<_> = names.map(|f| (format!("{f}("), about(f))).collect();
     names.sort();
     names.dedup();
     names

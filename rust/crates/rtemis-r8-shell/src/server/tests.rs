@@ -485,6 +485,8 @@ fn the_help_stands_beside_a_function_and_in_its_call() {
         ("labs |> fil‸ter(crp > 1)", Some("filter")),
         ("labs |> filter(crp ‸> 1)", Some("filter")),
         ("filter‸", Some("filter")),
+        ("labs |> filter(me‸an(crp) > 1)", Some("mean")),
+        ("labs |> filter(mean(cr‸p) > 1)", Some("mean")),
         ("la‸bs", None),
     ] {
         let (d, at) = marked(text);
@@ -495,12 +497,16 @@ fn the_help_stands_beside_a_function_and_in_its_call() {
         "la‸bs = 1",
         "labs |> filter(c‸rp == 1)",
         "la‸bs |> filter(a)",
-        "labs |> filter(me‸an(a) > 1)",
         "# fil‸ter()",
         "‸",
     ] {
         assert_eq!(hover(text), None, "{text}");
     }
+    let (help, start, end) = hover("labs |> filter(me‸an(a) > 1)").expect("a help");
+    let usage =
+        "**mean** gives the mean of the numbers\n\n**Usage**\n\n```r8\nmean(x, skip_missing = ";
+    assert!(help.starts_with(usage), "{help}");
+    assert_eq!((start, end), (15, 19));
     let (d, at) = marked("labs |> sort(\"crp\", descending = ‸");
     let help = writing::call_help(&d, at).expect("a call");
     let of = &help.signatures[0];

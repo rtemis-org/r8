@@ -61,7 +61,7 @@ pub fn page(help: &FunctionHelp) -> String {
         head(help),
         usage(help, None),
         examples(help),
-        text(help.returns),
+        text(&help.returns),
         table(help.arguments.iter(), ""),
     )
 }
@@ -69,7 +69,7 @@ pub fn page(help: &FunctionHelp) -> String {
 /// The function and what it does.
 fn head(help: &FunctionHelp) -> String {
     let name = colored(FUNCTION, help.function);
-    format!("<strong>{name}</strong>&nbsp; {}", text(help.about))
+    format!("<strong>{name}</strong>&nbsp; {}", text(&help.about))
 }
 
 /// The call with its arguments and their defaults, those of `shown` alone where it is
@@ -128,7 +128,10 @@ fn table<'a>(arguments: impl Iterator<Item = &'a ArgumentHelp>, indent: &str) ->
             "<tr><td><strong>{}</strong>&nbsp;&nbsp;<br>&nbsp;</td><td>{}<br>{}</td><td align=\"right\">&nbsp;&nbsp;{right}<br>&nbsp;</td></tr>",
             code(&colored(ARGUMENT, &a.name)),
             text(&a.meaning),
-            colored(MUTED, &text(&a.takes)),
+            match a.takes.is_empty() {
+                true => "&nbsp;".to_string(),
+                false => colored(MUTED, &text(&a.takes)),
+            },
         );
     }
     out + "</tbody></table>"
@@ -185,7 +188,11 @@ fn html(text: &str) -> String {
 /// `help` in Markdown: its usage and its examples in blocks of code, and its arguments in lists.
 pub fn function_in_markdown(help: &FunctionHelp) -> String {
     let block = |calls: &[&str]| format!("```r8\n{}\n```\n", calls.join("\n"));
-    let mut out = format!("**{}** {}\n\n", escaped(help.function), escaped(help.about));
+    let mut out = format!(
+        "**{}** {}\n\n",
+        escaped(help.function),
+        escaped(&help.about)
+    );
     let usage = help.usage(None).into_iter().flatten();
     let usage: String = usage.map(|(_, text)| text).collect();
     out += &format!("**Usage**\n\n{}\n", block(&[&usage]));
@@ -193,7 +200,7 @@ pub fn function_in_markdown(help: &FunctionHelp) -> String {
     if let Some((does, calls)) = help.more {
         out += &format!("\n{}\n\n{}", escaped(does), block(calls));
     }
-    out += &format!("\n**Returns** {}\n\n", escaped(help.returns));
+    out += &format!("\n**Returns** {}\n\n", escaped(&help.returns));
     let (by_name, first): (Vec<_>, Vec<_>) =
         help.arguments.iter().partition(|a| a.is_by_name_alone);
     for (heading, arguments) in [("", first), ("\nOnly by name:\n\n", by_name)] {
@@ -272,10 +279,13 @@ mod tests {
             let html = function_in_html(&help);
             let first = html.lines().next().expect("a line");
             assert!(
-                first.contains(help.about) && first.ends_with(')'),
+                first.contains(&text(&help.about)) && first.ends_with(')'),
                 "{first}"
             );
-            assert!(!help.about.contains(['*', '_', '[', '`', '<']), "{first}");
+            let plain = code_parts(&help.about).filter(|(is_code, _)| !is_code);
+            for (_, part) in plain {
+                assert!(!part.contains(['*', '_', '[', '<']), "{first}");
+            }
             assert!(page(&help).contains("<strong>Returns</strong>"));
         }
     }

@@ -4,6 +4,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Output, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -113,18 +114,31 @@ impl Drop for Kernel {
     }
 }
 
+/// A port that nothing listens at, another at each call. It lies below the ports that a
+/// system gives to the near end of a connection: one of those can be taken before the kernel
+/// listens at it, by a connection of another test or by the one that looks for the kernel.
+fn free_port() -> u16 {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    loop {
+        let next = std::process::id()
+            .wrapping_mul(101)
+            .wrapping_add(NEXT.fetch_add(1, Relaxed));
+        let port = 20_000 + (next % 10_000) as u16;
+        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
+}
+
 impl Kernel {
     fn new(name: &str) -> Kernel {
-        // One test at a time looks for free ports, until its kernel listens at them: another
-        // would find the same ones free.
-        static PORTS: Mutex<()> = Mutex::new(());
-        let _ports = PORTS.lock().unwrap_or_else(PoisonError::into_inner);
         let folder = std::env::temp_dir().join(format!("r8-kernel-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&folder).expect("a folder");
-        let free = || TcpListener::bind("127.0.0.1:0").expect("a port");
-        let free = [free(), free(), free(), free(), free()];
-        let ports = free.each_ref().map(|l| l.local_addr().unwrap().port());
-        drop(free);
+        // One test at a time looks for ports and starts its kernel, which on macOS can inherit
+        // a listener that another thread opens at that moment.
+        static START: Mutex<()> = Mutex::new(());
+        let start = START.lock().unwrap_or_else(PoisonError::into_inner);
+        let ports = [(); 5].map(|()| free_port());
         let file = json!({
             "shell_port": ports[0], "control_port": ports[1], "iopub_port": ports[2],
             "stdin_port": ports[3], "hb_port": ports[4], "ip": "127.0.0.1",
@@ -137,6 +151,7 @@ impl Kernel {
             .current_dir(&folder)
             .spawn();
         let running = Running(child.expect("the binary"));
+        drop(start);
         let mut iopub = Peer::new(ports[2], "SUB");
         iopub.send(&[vec![1]]);
         let mut kernel = Kernel {

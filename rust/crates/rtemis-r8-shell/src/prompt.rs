@@ -166,11 +166,10 @@ impl Mode {
     }
 
     /// What the key `code` does to a line of r8 beyond the editor's own keys: Enter
-    /// indents the line that it starts, a closing bracket and Backspace step back in
-    /// the leading spaces, and Tab closes the bracket of the one completion.
-    /// `None` leaves the key to the editor.
+    /// indents the line that it starts, and a closing bracket and Backspace step back in
+    /// the leading spaces. `None` leaves the key to the editor.
     fn edits(&self, code: KeyCode, modifiers: KeyModifiers) -> Option<Vec<EditCommand>> {
-        let (session, text, cursor) = &*self.line();
+        let (_, text, cursor) = &*self.line();
         let cursor = *cursor;
         let removed = |n| vec![EditCommand::Backspace; n];
         let is_plain = modifiers == KeyModifiers::NONE;
@@ -200,17 +199,6 @@ impl Mode {
                 let mut edits = removed(step);
                 edits.push(EditCommand::InsertChar(c));
                 (step > 0).then_some(edits)
-            }
-            KeyCode::Tab if is_plain && editing::takes_closing_half(text, cursor) => {
-                let found = suggestions(session, text, cursor);
-                let [one] = &*found else { return None };
-                if !one.value.ends_with('(') {
-                    return None;
-                }
-                let mut edits = removed(text[one.span.start..cursor].chars().count());
-                edits.push(EditCommand::InsertString(one.value.clone() + ")"));
-                edits.push(EditCommand::MoveLeft { select: false });
-                Some(edits)
             }
             _ => None,
         }
@@ -637,16 +625,14 @@ fn help_topics(text: &str, cursor: usize) -> Option<Vec<Suggestion>> {
     if !typed.chars().all(is_word) {
         return Some(Vec::new());
     }
-    // A session without names has the functions alone.
-    let functions = Session::new().completions(typed, typed.len()).into_iter();
-    let found = functions.filter_map(|f| {
-        let name = f.text.trim_end_matches('(');
+    let topics = Session::new().help_topics(typed).into_iter();
+    let found = topics.filter_map(|(name, about)| {
         let value = format!("{lead}{name}{end}");
         (value != typed).then(|| Suggestion {
             span: Span::new(cursor - typed.len(), cursor),
             display_override: Some(name.to_string()),
             value,
-            description: Some(f.about),
+            description: Some(about),
             ..Suggestion::default()
         })
     });

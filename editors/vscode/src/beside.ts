@@ -4,7 +4,7 @@
 import * as vscode from "vscode";
 import { InlayHintRefreshRequest, type LanguageClient, type Middleware } from "vscode-languageclient/node";
 import type { Channel } from "./channel.ts";
-import { besideOf, type Beside, labelOf, Marks, type Shown } from "./marks.ts";
+import { besideOf, labelOf, Marks, type Shown } from "./marks.ts";
 
 /** The type of what a statement gives, beside its last line. */
 type Typed = { line: number; label: string; columns?: string };
@@ -14,10 +14,13 @@ type Hint = { position: { line: number }; label: string; tooltip?: string };
 
 export class Besides implements vscode.Disposable {
   readonly #marks = new Marks<vscode.Terminal>();
-  readonly #beside = vscode.window.createTextEditorDecorationType({
-    before: { margin: "0 0 0 2em", fontWeight: "100", color: new vscode.ThemeColor("r8.typeForeground") },
-    after: { margin: "0 0 0 2em" },
+  // Both stand after the end of the line, the type first, since VS Code draws the texts at one
+  // place in the order in which their decorations were made. A text before that end would lie
+  // inside the box of a bracket there and inside a selection, and move the cursor behind it.
+  readonly #type = vscode.window.createTextEditorDecorationType({
+    after: { margin: "0 0 0 2em", fontWeight: "100", color: new vscode.ThemeColor("r8.typeForeground") },
   });
+  readonly #result = vscode.window.createTextEditorDecorationType({ after: { margin: "0 0 0 2em" } });
   readonly #all: vscode.Disposable[];
   /** The types of each document, as its server gave them last. */
   readonly #types = new WeakMap<vscode.TextDocument, Typed[]>();
@@ -26,7 +29,8 @@ export class Besides implements vscode.Disposable {
   constructor(channel: Channel, client: () => LanguageClient | undefined) {
     this.#client = client;
     this.#all = [
-      this.#beside,
+      this.#type,
+      this.#result,
       channel.onDidChange(({ terminal, input }) => {
         const open = new Map(vscode.workspace.textDocuments.map((d) => [d.uri.toString(), d]));
         this.#marks.take(terminal, input, (uri) => linesOf(open.get(uri)));
@@ -124,27 +128,43 @@ export class Besides implements vscode.Disposable {
       const results = isOn("showResults") ? this.#marks.shown(document.uri.toString()) : [];
       const beside = besideOf(this.#types.get(document) ?? [], results);
       const inside = beside.filter((b) => b.line < document.lineCount);
-      editor.setDecorations(this.#beside, inside.map((b) => decorationOf(b, document)));
+      const typed = inside.flatMap(({ line, type }) => (type === undefined ? [] : [typeAt(line, type, document)]));
+      editor.setDecorations(this.#type, typed);
+      const ran = inside.flatMap(({ line, result }) => (result === undefined ? [] : [resultAt(line, result, document)]));
+      editor.setDecorations(this.#result, ran);
     }
   }
 }
 
 const isOn = (setting: string) => vscode.workspace.getConfiguration("r8").get(setting, true);
 
-function decorationOf({ line, type, result }: Beside<Typed>, document: vscode.TextDocument): vscode.DecorationOptions {
+function typeAt(line: number, { label, columns }: Typed, document: vscode.TextDocument): vscode.DecorationOptions {
+  return decorationAt(line, document, { contentText: label }, columns === undefined ? [] : [columns]);
+}
+
+function resultAt(line: number, result: Shown, document: vscode.TextDocument): vscode.DecorationOptions {
+  const text = { contentText: labelOf(result), color: new vscode.ThemeColor(colorOf(result)) };
+  return decorationAt(line, document, text, result.messages, result.cause);
+}
+
+/** `after` behind the end of `line`, with `cause` and then the texts `told` at the pointer. */
+function decorationAt(
+  line: number,
+  document: vscode.TextDocument,
+  after: vscode.ThemableDecorationAttachmentRenderOptions,
+  told: readonly string[],
+  cause = "",
+): vscode.DecorationOptions {
   const { end } = document.lineAt(line).range;
   // A code block shows the messages as they are, without links and commands.
-  const hover = new vscode.MarkdownString().appendText(result?.cause ?? "");
-  for (const text of [...(result?.messages ?? []), ...(type?.columns === undefined ? [] : [type.columns])]) {
+  const hover = new vscode.MarkdownString().appendText(cause);
+  for (const text of told) {
     hover.appendCodeblock(text, "text");
   }
   return {
     range: new vscode.Range(end, end),
     hoverMessage: hover.value === "" ? undefined : hover,
-    renderOptions: {
-      before: type && { contentText: type.label },
-      after: result && { contentText: labelOf(result), color: new vscode.ThemeColor(colorOf(result)) },
-    },
+    renderOptions: { after },
   };
 }
 
