@@ -1,6 +1,6 @@
 //! The messages of the class statement by which Python declares a struct
 //! (`class GBM(r8.Struct, namespace="demo")`): the annotation of a field, its type,
-//! and the header of the class.
+//! and the header of the class; and those of the class's calls and of its values.
 
 use super::{ReceivedClause, Requirement, messages};
 use crate::diagnostic::call::type_text;
@@ -104,6 +104,87 @@ messages! {
             ..Requirement::must_be(s, "", "a rule of `r8.rule()`")
         },
     };
+
+    /// An annotation holds a class whose name a later class declares with other fields.
+    ClassOutdated = "class_outdated" {
+        /// The qualified name of both.
+        name: String,
+    }
+    |m, _s| format!(
+        "The annotation must use the latest class `{}`, not the class of an earlier class statement of that name.",
+        m.name
+    ),
+    suggests ["use the class that the last statement made, or give one of the two classes another name".to_string()];
+
+    /// `r8.Struct` is called, which declares no fields.
+    StructUndeclared = "struct_undeclared" {}
+    |_m, _s| "`r8.Struct` must be the base of a class, whose calls then make values.".to_string(),
+    suggests ["write `class A(r8.Struct, namespace=\"demo\")` with its fields, and call `A(...)`".to_string()];
+
+    /// A class is called with values that no name gives to a field.
+    FieldsUnnamed = "fields_unnamed" {
+        /// The class's name.
+        name: String,
+        /// The names of the class's fields, as the call writes them.
+        fields: Vec<String>,
+    }
+    |m, _s| format!("The fields of `{}` must be given by name.", m.name),
+    suggests [{
+        let mut shown: Vec<String> = m.fields.iter().take(3).map(|f| format!("{f}=...")).collect();
+        if m.fields.len() > shown.len() {
+            shown.push("...".to_string());
+        }
+        format!("write `{}({})`", m.name, shown.join(", "))
+    }];
+
+    /// A field of a value is assigned or deleted.
+    ValueImmutable = "value_immutable" {
+        /// The class's name.
+        name: String,
+        /// The field, as Python writes its attribute.
+        field: String,
+        /// The field is deleted, not assigned.
+        deleted: bool,
+    }
+    |m, _s| format!(
+        "The field `{}` of a value of `{}` cannot be {}.",
+        m.field, m.name, if m.deleted { "deleted" } else { "assigned" }
+    ),
+    suggests [format!("make a changed copy: `copy.replace(x, {}=...)`", m.field)];
+
+    /// A `Vec` is compared by `==` with a list, a tuple, an array, or a number.
+    VecEquality = "vec_equality" {
+        /// The class of the other object.
+        class: String,
+        /// The other object is an array or a number, not a list or a tuple.
+        array: bool,
+    }
+    |m, _s| format!("`==` must compare a `Vec` with a `Vec`, not with an object of the class `{}`.", m.class),
+    suggests [match m.array {
+        true => "compare an array item by item: `np.asarray(x) == ...`".to_string(),
+        false => format!("compare one class: `{}(x) == ...`", m.class),
+    }];
+
+    /// An operator is applied to a `Vec`.
+    VecOperator = "vec_operator" {
+        /// The operator.
+        operator: String,
+        /// The `Vec` stands on the right of the operator.
+        right: bool,
+        /// The items are numbers, which an array holds.
+        numbers: bool,
+    }
+    |m, _s| format!("The operator `{}` does not apply to a `Vec`.", m.operator),
+    suggests [{
+        let (make, noun) = match m.numbers {
+            true => ("np.asarray(x)", "an array"),
+            false => ("list(x)", "a list"),
+        };
+        match m.right {
+            true => format!("compute with {noun}: `... {} {make}`", m.operator),
+            false => format!("compute with {noun}: `{make} {} ...`", m.operator),
+        }
+    }];
 }
 
 /// Two annotations as a message shows them: each class of R8 by its name, and by its
@@ -177,9 +258,14 @@ pub enum Unbuilt<'a> {
         /// The struct's name.
         parent: &'a str,
     },
-    /// A value of the class `name`.
-    Value {
-        /// The class's name.
+    /// The content of the field `name`, which is `sensitive`.
+    Sensitive {
+        /// The field's name.
+        name: &'a str,
+    },
+    /// A value of the type `name`, which no class of the session declares.
+    Class {
+        /// The type's qualified name.
         name: &'a str,
     },
     /// The value `@name` in the text of a rule.
@@ -209,9 +295,21 @@ pub fn unbuilt(part: Unbuilt<'_>, s: &dyn Syntax) -> Diagnostic {
                 "write `class {name}(r8.Struct)` with each of its fields"
             )),
         ),
-        Unbuilt::Value { name } => (
-            format!("Python does not build values of the class `{name}` yet."),
-            Some("build the value in R until then".to_string()),
+        Unbuilt::Sensitive { name } => (
+            format!(
+                "The field {} is declared with `sensitive=True`, which withholds its content, and Python does not read such a field yet.",
+                s.name(name)
+            ),
+            Some(
+                "declare the field without `sensitive=True` where prints may show its content"
+                    .to_string(),
+            ),
+        ),
+        Unbuilt::Class { name } => (
+            format!(
+                "The value is of the type `{name}`, which no class of the session declares, and Python does not make such a class yet."
+            ),
+            Some("run the class statement that declares it first".to_string()),
         ),
         Unbuilt::Outside { name } => (
             format!(

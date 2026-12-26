@@ -26,13 +26,15 @@ use crate::problem::{Lit, Neutral, Segment, Syntax};
 use crate::rules::each::{SelectItem, SelectItemsFault};
 use crate::rules::{Fault, OperandFault, RowsNotEvaluated, RuleError, TableNotRead, Undefined};
 
-/// The parts of a table that an index asks for.
+/// The parts of a table, or of a vector, that an index asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
     /// Rows.
     Row,
     /// Columns.
     Column,
+    /// The items of a vector, which no table holds.
+    Item,
 }
 
 impl Part {
@@ -40,6 +42,7 @@ impl Part {
         match self {
             Part::Row => "row",
             Part::Column => "column",
+            Part::Item => "item",
         }
     }
 
@@ -47,6 +50,15 @@ impl Part {
         match self {
             Part::Row => "rows",
             Part::Column => "columns",
+            Part::Item => "items",
+        }
+    }
+
+    /// What holds the parts.
+    fn whole(self) -> &'static str {
+        match self {
+            Part::Item => "vector",
+            Part::Row | Part::Column => "table",
         }
     }
 }
@@ -122,7 +134,11 @@ impl IndexRefusal {
     /// The admissible positions, in the host's convention.
     fn positions(&self, s: &dyn Syntax) -> String {
         match self.count {
-            0 => format!("no position: the table has no {}", self.part.many()),
+            0 => format!(
+                "no position: the {} has no {}",
+                self.part.whole(),
+                self.part.many()
+            ),
             n if self.one => format!(
                 "the name of a {} or its whole position from {} to {}",
                 self.part.one(),
@@ -157,8 +173,9 @@ impl Refusal for IndexRefusal {
                 number(*value)
             ),
             IndexFault::OutOfRange { value, .. } => format!(
-                "{a} asks for {part} {}; the table has {}.",
+                "{a} asks for {part} {}; the {} has {}.",
                 number(*value),
+                self.part.whole(),
                 pluralize(self.count, part, self.part.many())
             ),
             IndexFault::MixedSigns { .. } => {
@@ -187,7 +204,7 @@ impl Refusal for IndexRefusal {
     }
     fn expected(&self, s: &dyn Syntax) -> String {
         match (&self.fault, self.part) {
-            (IndexFault::Na { .. }, Part::Row) => {
+            (IndexFault::Na { .. }, Part::Row | Part::Item) => {
                 "positions or logical values, without NA".to_string()
             }
             (IndexFault::Na { .. }, Part::Column) if self.one => {

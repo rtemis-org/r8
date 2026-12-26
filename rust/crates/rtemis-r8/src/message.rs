@@ -376,6 +376,11 @@ pub(crate) fn in_backticks(code: &str) -> String {
     }
 }
 
+/// `count -> text`: the count of the items that a list leaves out, `994 more`.
+pub fn more_items(n: u64) -> String {
+    format!("{} more", group_digits(n))
+}
+
 /// The digits of `n` in groups of three, separated by commas.
 pub fn group_digits(n: u64) -> String {
     let digits = n.to_string();

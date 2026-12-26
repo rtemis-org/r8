@@ -80,6 +80,7 @@ pub mod join_rules;
 pub mod messages;
 pub mod problems;
 pub mod progress;
+pub mod python_text;
 pub mod records;
 pub mod relations;
 pub mod rules_dropped;
