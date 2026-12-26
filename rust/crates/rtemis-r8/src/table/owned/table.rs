@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use super::results::limits;
 use super::{ColumnNames, Error, FactorColumn, OwnedColumn, OwnedView, TableError};
+use crate::access::is_sensitive;
 use crate::compiled::Snapshot;
 use crate::ir::{ColumnDef, FieldType, TableDef};
 use crate::memory::MemoryRefusal;
@@ -203,10 +204,25 @@ impl Table {
         self.of.as_ref()
     }
 
-    /// Whether the type marks a column `sensitive`, so that no message shows a cell
+    /// `table -> names`: the names of the columns that are sensitive, by the table's type
+    /// or by the table's own mark ([`is_sensitive()`]), in order.
+    pub fn sensitive_columns(&self) -> Vec<String> {
+        let declared = &self.def().columns;
+        let index = NameIndex::new(declared.len());
+        let sensitive = |&(i, name): &(usize, &str)| {
+            let own = find_at(&index, i, name, |j| declared[j].name.as_str());
+            is_sensitive(own.map(|j| &declared[j].field), self.metadata(), i)
+        };
+        (self.names().iter().enumerate())
+            .filter(sensitive)
+            .map(|(_, name)| name.to_string())
+            .collect()
+    }
+
+    /// Whether a column is sensitive, so that no message shows a cell
     /// computed from the table.
     pub(super) fn has_sensitive(&self) -> bool {
-        self.def().columns.iter().any(|c| c.sensitive)
+        self.def().columns.iter().any(|c| c.sensitive) || self.metadata().has_sensitive()
     }
 
     /// `(table, declarations) -> table`: the table under the registered definition

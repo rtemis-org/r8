@@ -396,7 +396,11 @@ pub fn assign<'m, 'n>(
             }
             return facts;
         }
-        let mut facts = ColumnFacts::default();
+        // New cells of a sensitive column are sensitive.
+        let mut facts = ColumnFacts {
+            sensitive: k < width && !declared(given[j].name) && meta.is_sensitive(k),
+            ..ColumnFacts::default()
+        };
         if matches!(mode, Mode::Set(_)) && !declared(given[j].name) {
             facts.unit = given[j].unit.map(str::to_string);
         }
@@ -474,7 +478,11 @@ pub fn assign<'m, 'n>(
             meta.compose(columns.iter().enumerate().map(part).collect())
         };
         let composed = match stated {
-            Some(facts) => composed.map_facts(|k, _| facts.get(k).cloned().unwrap_or_default()),
+            // The statements are texts, and the mark is that of the cells.
+            Some(facts) => composed.map_facts(|k, held| ColumnFacts {
+                sensitive: held.is_some_and(|f| f.sensitive),
+                ..facts.get(k).cloned().unwrap_or_default()
+            }),
             None if cells => composed,
             None => retarget_facts(composed, &|t| (!changed.contains(t)).then(|| t.to_string())),
         };

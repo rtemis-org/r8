@@ -1470,7 +1470,7 @@ fn check<'a, A: Access<'a>>(
         Values::Aggregates(entries) => entries.iter().map(|a| counts(a.expr)).collect(),
     };
     for (name, v, j) in &new_names {
-        let (ty, kind, unit, description, source) = match values {
+        let (ty, kind, unit, description, sensitive, source) = match values {
             Values::Columns(_) => {
                 let key = &cols.keys[1 + v];
                 let (ty, facts) = input.column_named(key.at, &key.name);
@@ -1479,6 +1479,7 @@ fn check<'a, A: Access<'a>>(
                     ColumnKind::of(&key.ty),
                     facts.unit,
                     facts.description,
+                    facts.sensitive,
                     Source::Value {
                         column: key.at,
                         name: *j,
@@ -1492,6 +1493,7 @@ fn check<'a, A: Access<'a>>(
                     ColumnKind::of(ty),
                     unit.clone(),
                     None,
+                    false,
                     Source::Aggregate {
                         entry: *v,
                         name: *j,
@@ -1557,6 +1559,7 @@ fn check<'a, A: Access<'a>>(
                 )),
                 of: None,
                 source_name: None,
+                sensitive,
             },
         );
         columns.push(PivotedColumn {

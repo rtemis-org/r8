@@ -176,6 +176,7 @@ fn key_column<'t, 'a, A: Access<'t>>(
             facts: ColumnFacts {
                 unit: non_empty(c.unit.as_deref().map(str::to_string)),
                 description: non_empty(Some(c.description.to_string())),
+                sensitive: c.sensitive,
                 ..ColumnFacts::default()
             },
         };
@@ -203,6 +204,7 @@ fn key_column<'t, 'a, A: Access<'t>>(
             description: non_empty(f.description),
             of: non_empty(f.of).filter(|o| is_key(o)),
             source_name: non_empty(f.source_name),
+            sensitive: f.sensitive,
         },
     }
 }

@@ -1487,7 +1487,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                                 .expect("a column of a kind states a type")
                         })?,
                     };
-                    let sensitive = declared.is_some_and(|f| f.sensitive);
+                    let sensitive = crate::access::is_sensitive(declared, &meta, i);
                     Ok(ColumnType {
                         name: Box::from(&**name),
                         ty,

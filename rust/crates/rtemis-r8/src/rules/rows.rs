@@ -575,7 +575,7 @@ pub(crate) fn typed_column<'a, A: Access<'a>, C: crate::ir::Column>(
             let cell = Cell {
                 name: name.into(),
                 ty: ty.into_owned(),
-                sensitive: false,
+                sensitive: meta.is_sensitive(i),
             };
             let unit = meta.facts(i).and_then(|f| f.unit.clone());
             Ok((cell, unit))
