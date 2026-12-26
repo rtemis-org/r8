@@ -55,11 +55,12 @@ impl Cells {
             plots: self.session.plots(),
             charts: &mut self.charts,
         };
+        // A front end can ask for a stop as soon as it reads that the cell runs.
+        front.begin();
         outputs.publish(
             "execute_input",
             json!({"code": code, "execution_count": self.count}),
         );
-        front.begin();
         let ended = guarded(|| {
             // The guard forgets a stop that came before it.
             if front.is_stopped() {
