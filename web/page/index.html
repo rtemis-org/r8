@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <!-- The page contacts no other server, so that no data leaves the computer. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self'; form-action 'none'; base-uri 'none'"
+    />
+    <title>r8</title>
+    <link rel="stylesheet" href="page.css" />
+    <script type="module" src="page.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>r8</h1>
+      <p>Your files stay on this computer: r8 runs on this page.</p>
+      <p>
+        <label>Open files <input id="open" type="file" multiple disabled /></label>
+        <span id="files"></span>
+      </p>
+      <textarea id="text" rows="5" spellcheck="false" autocapitalize="off" aria-label="Statements"></textarea>
+      <p>
+        <button id="run" disabled>Run</button>
+        <button id="stop" disabled>Stop</button>
+        <button id="clear">Clear</button>
+        <span id="state" role="status">Loading r8</span>
+      </p>
+      <section id="outputs" aria-label="Outputs"></section>
+    </main>
+    <aside>
+      <h2>Values</h2>
+      <div id="values"></div>
+    </aside>
+  </body>
+</html>

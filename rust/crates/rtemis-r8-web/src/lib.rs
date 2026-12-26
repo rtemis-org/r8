@@ -128,6 +128,12 @@ impl Host {
         self.tables.remove(&output);
     }
 
+    /// Removes a name whose latest value a page could not restore, and with it an earlier
+    /// value that a statement would read in its place.
+    pub fn remove(&mut self, name: &str) {
+        self.session.remove(name);
+    }
+
     /// `topic -> document`: the help of `topic`, or of r8 for an empty one.
     pub fn help(&self, topic: &str) -> String {
         answered(|| help_or_message(self.session.help(topic)))
@@ -163,6 +169,18 @@ impl Host {
     pub fn columns(&self, name: &str, from: usize, count: usize) -> String {
         answered(|| columns_json(&self.session, name, from, count))
     }
+}
+
+/// `(lost, statement, is_stopped) -> document`: the end of the statement `statement` of a
+/// text, from 0, with which the worker before this one ended. `lost` holds the names, each
+/// on a line, whose values the page could not restore.
+pub fn restarted(lost: &str, statement: usize, is_stopped: bool) -> String {
+    let lost: Vec<&str> = lost.lines().collect();
+    let end = End::Restarted {
+        is_stopped,
+        lost: &lost,
+    };
+    OutputDocument::Ended(end).json(statement)
 }
 
 fn help_or_message(help: Result<HelpText, String>) -> String {

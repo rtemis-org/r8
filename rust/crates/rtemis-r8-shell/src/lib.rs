@@ -56,7 +56,8 @@ pub use highlight::{Highlight, highlight_tokens};
 pub use known::{FileColumns, FileRead, KnownFiles, files_beside};
 pub use log::{Entry, Log};
 pub use output::{
-    Output, Sink, Transcript, call_fault_text, fault_text, message_text, stopped_text,
+    Output, Sink, Transcript, call_fault_text, fault_text, message_text, restarted_text,
+    stopped_text,
 };
 pub use script::write_whole;
 pub use session::{Failure, Session};

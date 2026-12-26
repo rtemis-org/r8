@@ -219,6 +219,23 @@ fn a_stop_and_a_fault_keep_the_session() {
     assert!(text(&fault).contains("`sort.rs:7`"), "{fault}");
 }
 
+/// The module that a page starts again words the end of the statement that the one before
+/// it ran.
+#[test]
+fn a_statement_ends_in_another_worker() {
+    let lost = read(&restarted("", 2, false));
+    assert_eq!(
+        (&lost["kind"], &lost["state"], &lost["statement"]),
+        (&json!("ended"), &json!("lost"), &json!(2))
+    );
+    assert!(text(&lost).contains("no value, and each name keeps its value.\n"));
+    let stopped = read(&restarted("a\nb\nc", 0, true));
+    assert_eq!(stopped["state"], "stopped");
+    let expected = "The statement was stopped. It gave no value. The values of `a`, `b`, and `c` \
+                    were lost.\n  Suggestion: run the statements that make them again";
+    assert_eq!(text(&stopped), expected);
+}
+
 /// Each function of the page answers a fault of r8 with its message, and a completion with
 /// none, and the session goes on.
 #[test]
@@ -240,7 +257,7 @@ fn every_call_survives_a_fault() {
         assert_eq!(failed["severity"], "error", "{name}");
         let told = text(&failed);
         assert!(
-            told.starts_with("r8 failed by a fault of its own.\n"),
+            told.starts_with("r8 failed by a fault of its own and gave no answer."),
             "{told}"
         );
         assert!(told.contains("`guard.rs:"), "{told}");
@@ -394,4 +411,23 @@ fn a_command_gives_its_answer() {
     ] {
         assert_eq!(text(&answer(&mut host, command)), message);
     }
+}
+
+/// A removed name has no value, and its statements stay in the log.
+#[test]
+fn a_removed_name_is_unknown_to_statements() {
+    let mut host = Host::default();
+    run(&mut host, "a = 1\nb = a\na = 2");
+    host.remove("a");
+    host.remove("none");
+    let values = read(&host.values());
+    let names: Vec<&Json> = values["values"].as_array().unwrap().iter().collect();
+    assert_eq!(names.len(), 1, "{values}");
+    assert_eq!(names[0]["name"], "b");
+    let sent = run(&mut host, "c = a");
+    assert_eq!(sent[0]["kind"], "error");
+    assert!(text(&sent[0]).contains("`a`"), "{}", sent[0]);
+    let sent = run(&mut host, "a = 3\nc = a");
+    assert_eq!(sent.last().unwrap()["state"], "value");
+    assert_eq!(sent.last().unwrap()["reads"], json!([3]));
 }

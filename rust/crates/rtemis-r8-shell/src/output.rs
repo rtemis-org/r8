@@ -2,7 +2,7 @@
 
 use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::diagnostic::{Diagnostic, Severity};
-use rtemis_r8::problem::Syntax;
+use rtemis_r8::problem::{Syntax, and_list};
 use rtemis_r8_lang::{SourceSpan, shown};
 
 use crate::session::{SYNTAX, Session};
@@ -96,6 +96,35 @@ pub fn stopped_text() -> String {
     format!("The statement was stopped. It {KEPT}")
 }
 
+/// The message of a statement with which r8 itself ended on a page, which started it again:
+/// the user stopped the statement, or it ended r8. `lost` are the names whose values the
+/// page could not restore.
+pub fn restarted_text(is_stopped: bool, lost: &[&str]) -> String {
+    let names: Vec<String> = lost.iter().map(|n| format!("`{n}`")).collect();
+    let (kept, again) = match lost {
+        [] => (", and each name keeps its value.".to_string(), None),
+        _ => (
+            format!(". The values of {} were lost.", and_list(&names)),
+            Some("run the statements that make them again"),
+        ),
+    };
+    let smaller = (!is_stopped)
+        .then_some("select fewer columns or rows first, or run the statement in r8 at a terminal");
+    let what = match is_stopped {
+        true => "The statement was stopped. It",
+        false => {
+            "r8 stopped during this statement, which may need more memory than a web page has, and \
+             started again. The statement"
+        }
+    };
+    let actions: Vec<&str> = again.into_iter().chain(smaller).collect();
+    let suggestion = match &actions[..] {
+        [] => String::new(),
+        actions => format!("\n  Suggestion: {}", actions.join("; ")),
+    };
+    format!("{what} gave no value{kept}{suggestion}")
+}
+
 /// The message of a fault of r8 itself at `place`, which the user can report;
 /// `keeps` where the prompt goes on with the values of the session.
 pub fn fault_text(place: &str, keeps: bool) -> String {
@@ -104,19 +133,23 @@ pub fn fault_text(place: &str, keeps: bool) -> String {
         false => String::new(),
     };
     let more = format!(", not of the statement.{kept}");
-    faulted(&more, "the statement and ", place)
+    faulted(&more, "report the statement and ", place)
 }
 
 /// The message of a fault of r8 itself at `place` where no statement ran, such as one of a
 /// help that a page asks for.
 pub fn call_fault_text(place: &str) -> String {
-    faulted(".", "", place)
+    faulted(
+        " and gave no answer. Each name keeps its value.",
+        "ask again, and report ",
+        place,
+    )
 }
 
-/// The message of a fault, whose suggestion reports `what` and the place.
+/// The message of a fault, whose suggestion is `what` and the place.
 fn faulted(more: &str, what: &str, place: &str) -> String {
-    let issues = concat!(env!("CARGO_PKG_REPOSITORY"), "/issues");
-    let report = format!("report {what}`{place}`, where r8's code failed, at {issues}");
+    let repository = env!("CARGO_PKG_REPOSITORY");
+    let report = format!("{what}`{place}`, where r8's code failed, at {repository}/issues");
     format!("r8 failed by a fault of its own{more}\n  Suggestion: {report}")
 }
 

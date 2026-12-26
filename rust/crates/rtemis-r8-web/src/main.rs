@@ -11,7 +11,7 @@ fn main() {}
 mod exports {
     use std::cell::RefCell;
 
-    use rtemis_r8_web::{Host, with_host};
+    use rtemis_r8_web::{Host, restarted, with_host};
 
     unsafe extern "C" {
         /// Gives the page a document. The page keeps it and calls no function of the module
@@ -79,6 +79,37 @@ mod exports {
     #[unsafe(no_mangle)]
     pub extern "C" fn r8_release(output: usize) {
         with(|h, _| h.release(output));
+    }
+
+    /// Removes a name of the session, whose latest value the page could not restore.
+    ///
+    /// # Safety
+    ///
+    /// `name` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_remove(name: *const u8, length: usize) {
+        // SAFETY: the caller states it.
+        let name = unsafe { read(name, length) };
+        with(|h, _| h.remove(&name));
+    }
+
+    /// Sends the end of the statement `statement` of a text, from 0, with which the worker
+    /// before this one ended: the user stopped it (`is_stopped` 1), or it ended r8 (0). The
+    /// text holds the names, each on a line, whose values the page could not restore.
+    ///
+    /// # Safety
+    ///
+    /// `lost` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_restarted(
+        lost: *const u8,
+        length: usize,
+        statement: usize,
+        is_stopped: i32,
+    ) {
+        // SAFETY: the caller states it.
+        let lost = unsafe { read(lost, length) };
+        send(&restarted(&lost, statement, is_stopped != 0));
     }
 
     /// Sends the help of a topic, or of r8 for an empty text.
