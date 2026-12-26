@@ -4,18 +4,18 @@ from typing import Any
 
 
 class Error(Exception):
-    """An error of R8, with its stable code in `code`."""
+    """An error of r8, with its stable code in `code`."""
 
     code: str
 
 
 class DeclarationError(Error, TypeError):
-    """A declaration that R8 refuses, such as a type of a pattern that does not
+    """A declaration that r8 refuses, such as a type of a pattern that does not
     compile."""
 
 
 class ValidationError(Error, ValueError):
-    """A value that R8 refuses, such as a field outside the bounds of its type.
+    """A value that r8 refuses, such as a field outside the bounds of its type.
 
     `problems` lists each problem as a dictionary: its `code`, its `path` as a JSON
     Pointer, its `message`, and its `suggestion` where there is one.

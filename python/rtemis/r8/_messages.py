@@ -3,7 +3,7 @@ array of integers that a field stores as doubles.
 
 Each call gives one record of level `INFO` to the logger `rtemis.r8`, whose
 `r8_changes` lists the changes, each its `code`, its `path`, and its `count`. Where the
-application has configured no handler, R8 prints the message to the standard error,
+application has configured no handler, r8 prints the message to the standard error,
 once for each type and kind of change in a run. A level above `INFO` of the logger turns
 the messages off.
 """
@@ -16,7 +16,7 @@ _logger = logging.getLogger("rtemis.r8")
 
 
 def run_that_prints() -> int | None:
-    """The run whose messages R8 prints itself: the count of a cell of IPython, and 0 in
+    """The run whose messages r8 prints itself: the count of a cell of IPython, and 0 in
     a script. `None` where the logger has a handler or its level is above `INFO`."""
     if _logger.hasHandlers() or _logger.level > logging.INFO:
         return None
