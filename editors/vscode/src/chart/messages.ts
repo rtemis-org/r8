@@ -1,11 +1,34 @@
-// What the extension and the page of a chart tell each other.
+// What the extension and the page of the charts tell each other.
+
+import type { Layout, Size } from "./panes.ts";
 
 /** The formats of a saved chart. */
 export type Format = "svg" | "png";
 
-/** The chart to show, or none, with its place among the charts, such as `2 of 5`; or the format in which to give the shown one. */
-export type ToPage = { show: { document: string; title?: string; place?: string } | null } | { save: Format };
+/** A pane as the page shows it, with the place of its chart among the pane's charts, such as
+ * `2 of 5`. */
+export type Shown = {
+  pane: number;
+  title?: string;
+  place?: string;
+  isLocked: boolean;
+  /** The chart to draw, or `null` for none. A message lacks it where the page draws it already. */
+  document?: string | null;
+};
 
-/** The page listens; or the shown chart in the format asked for, `png` in base64, or why
- * it has none. */
-export type FromPage = { ready: true } | { saved: string } | { fault: string };
+/** The panes to show, the active one, and what the page says over them. */
+export type State = { layout: Layout; active: number; panes: Shown[]; note?: string };
+
+/** The panes to show, or the pane whose chart to give in a format. */
+export type ToPage = State | { save: Format; pane: number };
+
+/** What the user did to a pane or to the border of a split. */
+export type Act =
+  | { activate: number }
+  | { lock: number; isLocked: boolean }
+  | { close: number }
+  | { move: number; share: number };
+
+/** The page listens; or the size of its view; or an act of the user; or the chart in the format
+ * asked for, `png` in base64, or why it has none. */
+export type FromPage = { ready: true } | { size: Size } | Act | { saved: string } | { fault: string };

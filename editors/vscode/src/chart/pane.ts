@@ -1,37 +1,43 @@
-// The pane of charts: a view at the right of the window, or a tab beside the script in an
+// The view of charts: a view at the right of the window, or a tab beside the script in an
 // editor that keeps that place for itself, as Cursor does. Its page holds the library that
-// draws, opens no connection, and takes each chart as a document.
+// draws, opens no connection, shows every pane, and takes each chart as a document.
 
 import * as vscode from "vscode";
 import { type Place, SidePage } from "../side.ts";
-import { type Chart, History } from "./history.ts";
-import type { Format, FromPage, ToPage } from "./messages.ts";
+import type { Chart } from "./history.ts";
+import type { Act, Format, FromPage, Shown, ToPage } from "./messages.ts";
+import { Panes } from "./panes.ts";
 
 /** The view's name, and the tab's. */
 const VIEW = "r8.charts";
+
+const FULL =
+  "The chart is not drawn, since every pane is locked and none has room for another one. Unlock or close a pane, and run the statement again.";
 
 /** Shows a chart by its document, the JSON text that `@rtemis/draw` takes, and leaves the
  * cursor where it is. */
 export type ShowChart = (document: string, from?: Omit<Chart, "document">) => Promise<void>;
 
 export function registerCharts(context: vscode.ExtensionContext): ShowChart {
-  const pane = new Pane(context.extensionUri);
+  const page = new ChartsPage(context.extensionUri);
   const command = (name: string, run: () => unknown) =>
     vscode.commands.registerCommand(name, run);
   context.subscriptions.push(
-    pane,
-    vscode.window.registerWebviewViewProvider(VIEW, pane),
-    command("r8.showCharts", () => pane.open(false)),
-    command("r8.previousChart", () => pane.move(-1)),
-    command("r8.nextChart", () => pane.move(1)),
-    command("r8.saveChart", () => pane.save()),
+    page,
+    vscode.window.registerWebviewViewProvider(VIEW, page),
+    command("r8.showCharts", () => page.open(false)),
+    command("r8.previousChart", () => page.move(-1)),
+    command("r8.nextChart", () => page.move(1)),
+    command("r8.saveChart", () => page.save()),
   );
-  return (document, from) => pane.add({ ...from, document });
+  return (document, from) => page.add({ ...from, document });
 }
 
-class Pane extends SidePage {
+class ChartsPage extends SidePage {
   readonly #folder: vscode.Uri;
-  readonly #history = new History();
+  readonly #panes = new Panes();
+  /** The chart that the page draws in each pane. */
+  #drawn = new Map<number, Chart | undefined>();
   /** Takes the page's answer to a request to save. */
   #saved: ((answer: FromPage | undefined) => void) | undefined;
 
@@ -41,19 +47,20 @@ class Pane extends SidePage {
   }
 
   async add(chart: Chart): Promise<void> {
-    this.#history.add(chart);
-    await this.#update();
+    const isTaken = this.#panes.add(chart) !== undefined;
+    await this.#update(isTaken ? undefined : FULL);
     await this.open(true);
   }
 
   async move(step: -1 | 1): Promise<void> {
-    this.#history.move(step);
+    this.#panes.history.move(step);
     await this.#update();
   }
 
-  /** Writes the shown chart into a file that the user names. */
+  /** Writes the chart of the active pane into a file that the user names. */
   async save(): Promise<void> {
-    const chart = this.#history.current;
+    const { active: pane, history } = this.#panes;
+    const chart = history.current;
     const page = this.webview;
     if (chart === undefined || page === undefined) {
       return;
@@ -74,7 +81,7 @@ class Pane extends SidePage {
     this.#saved?.(undefined);
     const answer = await new Promise<FromPage | undefined>((resolve) => {
       this.#saved = resolve;
-      void page.postMessage({ save: format } satisfies ToPage);
+      void page.postMessage({ save: format, pane } satisfies ToPage);
     });
     if (answer !== undefined && "saved" in answer) {
       const bytes = Buffer.from(answer.saved, format === "png" ? "base64" : "utf8");
@@ -87,10 +94,10 @@ class Pane extends SidePage {
   protected fill(webview: vscode.Webview, place: Place): void {
     webview.options = { enableScripts: true, localResourceRoots: [this.#folder] };
     webview.onDidReceiveMessage((message: FromPage) => {
-      if ("ready" in message) {
-        void this.#update();
-      } else {
+      if ("saved" in message || "fault" in message) {
         this.#saved?.(message);
+      } else {
+        this.#take(message);
       }
     });
     const script = webview.asWebviewUri(vscode.Uri.joinPath(this.#folder, "chart.js"));
@@ -101,13 +108,45 @@ class Pane extends SidePage {
     this.#saved?.(undefined);
   }
 
-  /** Gives the page the chart to show, and the buttons their state. */
-  async #update(): Promise<void> {
-    const { current, hasPrevious, hasNext, place } = this.#history;
-    if (this.webview !== undefined) {
-      const show = current ? { document: current.document, title: current.title, place } : null;
-      void this.webview.postMessage({ show } satisfies ToPage);
+  #take(message: Exclude<FromPage, { saved: string } | { fault: string }>): void {
+    if ("ready" in message) {
+      this.#drawn.clear();
+    } else if ("size" in message) {
+      this.#panes.size = message.size;
+    } else {
+      this.#act(message);
     }
+    void this.#update();
+  }
+
+  #act(act: Act): void {
+    const panes = this.#panes;
+    if ("move" in act) {
+      panes.move(act.move, act.share);
+    } else if ("activate" in act) {
+      panes.activate(act.activate);
+    } else if ("lock" in act) {
+      panes.activate(act.lock);
+      panes.lock(act.isLocked);
+    } else {
+      panes.activate(act.close);
+      panes.close();
+    }
+  }
+
+  /** Gives the page the panes to show with `note` over them, and the buttons their state. */
+  async #update(note?: string): Promise<void> {
+    const { layout, active, all, history } = this.#panes;
+    if (this.webview !== undefined) {
+      const panes = all.map(({ pane, history: { current, place }, isLocked }): Shown => {
+        const isDrawn = this.#drawn.has(pane) && this.#drawn.get(pane) === current;
+        const shown = { pane, title: current?.title, place, isLocked };
+        return isDrawn ? shown : { ...shown, document: current?.document ?? null };
+      });
+      this.#drawn = new Map(all.map(({ pane, history: { current } }) => [pane, current]));
+      void this.webview.postMessage({ layout, active, panes, note } satisfies ToPage);
+    }
+    const { current, hasPrevious, hasNext } = history;
     const states = { hasChart: current !== undefined, hasPrevious, hasNext };
     for (const [name, state] of Object.entries(states)) {
       await vscode.commands.executeCommand("setContext", `r8.${name}`, state);
@@ -126,18 +165,31 @@ function html(script: string, source: string, place: string): string {
 <title>Charts</title>
 <style>
 html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
-body { display: flex; flex-direction: column; background: var(--vscode-${place}-background); }
-#title { padding: 4px 12px; color: var(--vscode-descriptionForeground); font: 12px var(--vscode-editor-font-family); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#text { padding: 8px 12px; overflow-wrap: anywhere; }
+body { background: var(--vscode-${place}-background); }
+#panes { position: relative; height: 100%; }
+.pane { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; border: 1px solid transparent; outline: none; overflow: hidden; }
+.pane.active { border-color: var(--vscode-focusBorder); }
+.pane:focus-visible { border-color: var(--vscode-focusBorder); }
+header { display: flex; align-items: center; min-height: 24px; padding: 0 4px 0 11px; color: var(--vscode-descriptionForeground); }
+.title { flex: 1; min-width: 0; font: 12px var(--vscode-editor-font-family); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button { padding: 2px; border: 0; border-radius: 4px; color: var(--vscode-icon-foreground); background: none; cursor: pointer; }
+button:hover { background: var(--vscode-toolbar-hoverBackground); }
+button:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.1; }
+.text { padding: 8px 11px; overflow-wrap: anywhere; }
 .empty { color: var(--vscode-descriptionForeground); }
-#chart { flex: 1; min-height: 0; }
+.chart { flex: 1; min-height: 0; }
+.border { position: absolute; background: var(--vscode-widget-border, var(--vscode-editorGroup-border, transparent)) content-box; box-sizing: border-box; outline: none; touch-action: none; }
+.border.right { padding: 0 2px; cursor: ew-resize; }
+.border.below { padding: 2px 0; cursor: ns-resize; }
+.border:hover, .border:focus-visible { background-color: var(--vscode-sash-hoverBorder, var(--vscode-focusBorder)); }
+#note { position: absolute; inset: auto 0 0 0; padding: 8px 12px; color: var(--vscode-notifications-foreground); background: var(--vscode-notifications-background); border-top: 1px solid var(--vscode-focusBorder); }
 [hidden] { display: none; }
 </style>
 </head>
 <body data-place="${place}">
-<div id="title" hidden></div>
-<div id="text" role="status"></div>
-<div id="chart" role="img" aria-label="Chart" hidden></div>
+<div id="panes"></div>
+<div id="note" role="status" hidden></div>
 <script src="${script}"></script>
 </body>
 </html>`;
