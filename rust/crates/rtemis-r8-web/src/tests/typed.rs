@@ -256,3 +256,22 @@ fn a_table_of_the_session_stays_with_the_page() {
     run(&mut host, "labs = 1");
     assert_eq!(arrays(&host, table, &["id"])[0][8], "p8");
 }
+
+/// A stop and a fault end a call over a table, whose tables stay as they were.
+#[test]
+fn a_call_that_ends_early_keeps_no_table() {
+    let (_labs, mut host, table) = opened("ends", 120);
+    let asked = above("crp", 1.0).to_string();
+    guard::FAULT.set(true);
+    assert!(refusal(&host.filter(&asked, table)).starts_with("r8 failed by a fault of its own"));
+    let long = Labs::new("ends-long", 200_000);
+    let file = json!({"file": long.0.join("labs.csv")}).to_string();
+    guard::STOP.set(true);
+    let stopped = read(&host.open(&file));
+    assert_eq!(
+        (&stopped["kind"], &stopped["state"]),
+        (&json!("ended"), &json!("stopped"))
+    );
+    assert_eq!(host.tables.len(), 1);
+    assert_eq!(number(&read(&host.filter(&asked, table))), 2);
+}

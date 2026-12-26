@@ -18,14 +18,15 @@ use rtemis_r8::table::owned::{
 };
 use rtemis_r8::text::format_size;
 use rtemis_r8_io::{ReadTableOptions, read_table};
-use rtemis_r8_shell::document::message_json;
 use rtemis_r8_shell::document::typed::{
     ArrayPlace, FileAsked, SummaryAsked, arrays_json, condition_asked, file_asked, names_asked,
     refusal_json, summary_asked, table_columns_json, table_json,
 };
-use rtemis_r8_shell::{Table, Value};
+use rtemis_r8_shell::document::{End, OutputDocument, message_json};
+use rtemis_r8_shell::{Table, Value, call_fault_text};
 
-use crate::{Host, answered};
+use crate::Host;
+use crate::guard::{Ended, guarded};
 
 /// The answer for a number under which the host keeps no table.
 pub(crate) const RELEASED: &str = "r8 no longer holds this table: it was released, or r8 started again \
@@ -284,10 +285,21 @@ fn bytes_of<T: Number>(cells: &[T]) -> Cow<'_, [u8]> {
     Cow::Borrowed(bytes)
 }
 
+/// `call -> document`: the answer of `call`, or the message of the fault of r8 that ended it.
+/// A stop gives the document of a stopped statement, by which the script of the page tells it
+/// from a refusal.
+fn told(call: impl FnOnce() -> String) -> String {
+    match guarded(call) {
+        Ended::Whole(document) => document,
+        Ended::Stopped => OutputDocument::Ended(End::Stopped).json(0),
+        Ended::Fault(place) => message_json(&call_fault_text(&place), Severity::Error),
+    }
+}
+
 impl Host {
     /// `(number, call) -> document`: the answer of `call` over the table under `number`.
     fn over(&self, number: usize, call: impl FnOnce(&Held) -> Result<String, Refusal>) -> String {
-        answered(|| match self.tables.get(&number) {
+        told(|| match self.tables.get(&number) {
             Some(held) => call(held).unwrap_or_else(|refusal| refusal.json()),
             None => message_json(RELEASED, Severity::Error),
         })
@@ -295,7 +307,7 @@ impl Host {
 
     /// Keeps the table that `call` makes, whose document has its number, or gives the refusal.
     fn keep(&mut self, call: impl FnOnce(&Host) -> Result<(Held, Notes), Refusal>) -> String {
-        answered(|| match call(self) {
+        told(|| match call(self) {
             Err(refusal) => refusal.json(),
             Ok((held, notes)) => {
                 self.shown += 1;

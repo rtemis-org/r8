@@ -11,6 +11,7 @@ import type {
   OutputDocument,
   Place,
   Range,
+  RoleStylesDocument,
   Span,
   TableDocument,
   TableMadeDocument,
@@ -18,9 +19,16 @@ import type {
   ValuesDocument,
 } from "./documents.ts";
 import type { Answer, Question, StoredFile } from "./protocol.ts";
-import { type Asks, R8Error, Table, arraysOf } from "./table.ts";
+import { type Asks, R8Error, Stopped, Table, arraysOf } from "./table.ts";
 
-export { type ColumnArray, type Expression, R8Error, type Table, textsOf } from "./table.ts";
+export {
+  type ColumnArray,
+  type Expression,
+  R8Error,
+  Stopped,
+  type Table,
+  textsOf,
+} from "./table.ts";
 
 /** The levels of a factor, in order. */
 export type FactorLevels = { levels: string[]; is_ordered?: boolean };
@@ -39,6 +47,17 @@ type Statement = {
   outputs: number[];
 };
 
+/** A call that made a table of the page. */
+type Call = {
+  call: string;
+  asked: string;
+  table: Table;
+  /** The call that made the table that it reads. */
+  of?: Call;
+  /** The statement that gave its table a name. */
+  reads?: Statement;
+};
+
 /** The removal of a name whose latest value is lost. */
 type Removal = { removed: string };
 
@@ -46,7 +65,7 @@ type Removal = { removed: string };
 type FileRemoval = { removedFile: string };
 
 /** What made the session, in its order. */
-type Step = File | Statement | Removal | FileRemoval;
+type Step = File | Statement | Call | Removal | FileRemoval;
 
 type Reply = Exclude<Answer, { document: string }>;
 type Take = (document: OutputDocument, bytes?: ArrayBuffer) => void;
@@ -88,7 +107,7 @@ export class Session {
   #tables = new Map<Table, number>();
   /** The last command that set whether tables have plots, which a restart gives again. */
   #plots: string | undefined;
-  /** Whether statements run, which a stop then ends. */
+  /** Whether statements or a call over a table run, which a stop then ends. */
   #isRunning = false;
   #isStopped = false;
   #isClosed = false;
@@ -146,7 +165,10 @@ export class Session {
     });
   }
 
-  /** Stops the statement that runs, whose names keep their values. */
+  /**
+   * Stops the statement that runs, whose names keep their values, or the call over a table,
+   * which rejects with `Stopped`.
+   */
   stop(): void {
     if (!this.#isRunning) return;
     this.#isStopped = true;
@@ -292,6 +314,11 @@ export class Session {
     });
   }
 
+  /** The styles of the roles in documents, which `styleRoles()` gives a page. */
+  roleStyles(): Promise<RoleStylesDocument> {
+    return this.#queued(() => this.#document("role_styles"));
+  }
+
   values(): Promise<ValuesDocument> {
     return this.#queued(() => this.#document("values"));
   }
@@ -317,12 +344,16 @@ export class Session {
    * beside it, or by `descriptor`, the name of another.
    */
   open(file: string, { descriptor }: { descriptor?: string } = {}): Promise<Table> {
-    return this.#queued(() => this.#made("open", JSON.stringify({ file, descriptor })));
+    const asked = JSON.stringify({ file, descriptor });
+    return this.#queued(() => this.#made({ call: "open", asked }));
   }
 
   /** The table that `name` holds, which stays with the page when the name takes another value. */
   table(name: string): Promise<Table> {
-    return this.#queued(() => this.#made("table", name));
+    return this.#queued(() => {
+      const reads = this.#journal.findLast((s) => "text" in s && s.name === name);
+      return this.#made({ call: "table", asked: name, reads: reads as Statement | undefined });
+    });
   }
 
   /** What the tables of the page ask. No table has the number 0, which r8 refuses. */
@@ -342,7 +373,10 @@ export class Session {
         return (await this.#answer<TableDocument>("page", undefined, at ?? 0, ...range)).document;
       }),
     make: (name, asked, table) =>
-      this.#queued(() => this.#made(name, JSON.stringify(asked), this.#tables.get(table) ?? 0)),
+      this.#queued(() => {
+        const of = this.#journal.find((s) => "call" in s && s.table === table);
+        return this.#made({ call: name, asked: JSON.stringify(asked), of: of as Call }, table);
+      }),
     arrays: (names, table) =>
       this.#queued(async () => {
         const at = this.#tables.get(table) ?? 0;
@@ -358,21 +392,35 @@ export class Session {
         const number = this.#tables.get(table);
         if (number === undefined) return;
         this.#tables.delete(table);
+        this.#forget();
         await this.#asked({ ask: "call", name: "release", numbers: [number] });
       }),
   };
 
-  /** The table that the exported function `name` makes. */
-  async #made(name: string, text: string, ...numbers: number[]): Promise<Table> {
-    const { document } = await this.#answer<TableMadeDocument>(name, text, ...numbers);
+  /** The table that a call makes, of `from` where it reads one. */
+  async #made(step: Omit<Call, "table">, from?: Table): Promise<Table> {
+    const numbers = from ? [this.#tables.get(from) ?? 0] : [];
+    const { document } = await this.#answer<TableMadeDocument>(step.call, step.asked, ...numbers);
     const table = new Table(this.#asks, document);
     this.#tables.set(table, document.table);
+    this.#journal.push({ ...step, table });
     return table;
   }
 
+  /** Takes out of the journal each call whose table is released, and which made no table that stays. */
+  #forget(): void {
+    const kept = new Set<Step>();
+    for (const step of this.#journal.toReversed()) {
+      if ("call" in step && !this.#tables.has(step.table) && !kept.has(step)) continue;
+      kept.add(step);
+      if ("call" in step && step.of) kept.add(step.of);
+    }
+    this.#journal = this.#journal.filter((s) => kept.has(s));
+  }
+
   /**
-   * The document of a typed function, with the bytes beside it. A refusal rejects. A call that
-   * ends r8 rejects as well, once the session runs again.
+   * The document of a call over a table, with the bytes beside it. A refusal rejects, and so
+   * does a stop. A call that ends r8 rejects once the session runs again, with its tables.
    */
   async #answer<T extends OutputDocument>(
     name: string,
@@ -381,13 +429,21 @@ export class Session {
   ): Promise<{ document: T; bytes?: ArrayBuffer }> {
     let given: { document: OutputDocument; bytes?: ArrayBuffer } | undefined;
     const question: Question = { ask: "call", name, text, numbers };
-    const reply = await this.#ask(question, (document, bytes) => (given = { document, bytes }));
+    const reply = await this.#stoppable(question, (document, bytes) => {
+      given = { document, bytes };
+    });
     if ("lost" in reply) {
-      if (!this.#isClosed) await this.#restart();
-      throw new Error(reply.lost);
+      if (this.#isClosed) throw new Error(reply.lost);
+      const isStopped = this.#isStopped;
+      await this.#restart();
+      if (isStopped) throw new Stopped();
+      const why =
+        "r8 stopped during this call, which may need more memory than a web page has, and started again.";
+      throw new Error(`${why}\n  Suggestion: ask for fewer columns or rows`, { cause: reply.lost });
     }
     if (!given) throw new Error("failed" in reply ? reply.failed : `r8 gave no answer to ${name}`);
     const { document } = given;
+    if (document.kind === "ended") throw new Stopped();
     if ("severity" in document && document.severity === "error") throw new R8Error(document);
     return given as { document: T; bytes?: ArrayBuffer };
   }
@@ -456,10 +512,15 @@ export class Session {
     throw new Error("lost" in reply ? reply.lost : `r8 gave no document for ${name}`);
   }
 
-  async #running(text: string, take: Take): Promise<Reply> {
+  #running(text: string, take: Take): Promise<Reply> {
+    return this.#stoppable({ ask: "call", name: "run", text }, take);
+  }
+
+  /** The answer to a question that `stop()` ends. */
+  async #stoppable(question: Question, take: Take): Promise<Reply> {
     this.#isStopped = false;
     this.#isRunning = true;
-    const reply = await this.#ask({ ask: "call", name: "run", text }, take);
+    const reply = await this.#ask(question, take);
     this.#isRunning = false;
     return reply;
   }
@@ -473,11 +534,15 @@ export class Session {
    * with every statement that read what it made, which would otherwise read an earlier
    * value of the name. One that ends r8 again leaves it before r8 starts once more, and a
    * stop leaves out the statement that runs and those after it. A name whose latest value is
-   * lost is removed, also where an earlier statement gave it a value.
+   * lost is removed, also where an earlier statement gave it a value. A call that made a table
+   * of the page is taken again in its place among the statements.
    */
   async #restart(): Promise<string[]> {
     this.#options.restoring?.();
     const shown = new Set(this.#outputs.keys());
+    const held = new Set(this.#tables.keys());
+    // The worker's number of the table of each call.
+    const made = new Map<Call, number>();
     const dropped = new Set<Step>();
     let isWhole = false;
     while (!isWhole) {
@@ -485,19 +550,23 @@ export class Session {
       this.#worker?.terminate();
       this.#outputs.clear();
       this.#tables.clear();
+      made.clear();
       await this.#open();
       for (const step of this.#journal) {
         if (dropped.has(step)) continue;
-        if ("text" in step && step.reads.some((s) => dropped.has(s))) {
+        const reads = "text" in step ? step.reads : "call" in step ? [step.of, step.reads] : [];
+        if (reads.some((s) => s && dropped.has(s))) {
           dropped.add(step);
           continue;
         }
-        const state = await this.#again(step, shown);
+        const state = await ("call" in step
+          ? this.#callAgain(step, made)
+          : this.#again(step, shown));
         if (state === "done") continue;
         dropped.add(step);
-        if ("text" in step && this.#isStopped) {
+        if (("text" in step || "call" in step) && this.#isStopped) {
           const after = this.#journal.slice(this.#journal.indexOf(step));
-          for (const s of after) if ("text" in s) dropped.add(s);
+          for (const s of after) if ("text" in s || "call" in s) dropped.add(s);
         }
         if (state === "lost") {
           isWhole = false;
@@ -509,6 +578,11 @@ export class Session {
     const bound = new Map(this.#journal.flatMap((s) => ("text" in s && s.name ? [[s.name, s]] : [])));
     const lost = [...bound].flatMap(([name, s]) => (dropped.has(s) ? [name] : []));
     this.#journal = this.#journal.filter((s) => !dropped.has(s));
+    for (const [{ table }, number] of made) {
+      if (held.has(table)) this.#tables.set(table, number);
+      else await this.#ask({ ask: "call", name: "release", numbers: [number] });
+    }
+    this.#forget();
     for (const removed of lost) {
       await this.#ask({ ask: "call", name: "remove", text: removed });
       this.#journal.push({ removed });
@@ -520,8 +594,22 @@ export class Session {
     return lost;
   }
 
+  /** Makes the table of a call again, whose number `made` takes. */
+  async #callAgain(step: Call, made: Map<Call, number>): Promise<"done" | "failed" | "lost"> {
+    const { call: name, asked: text, of } = step;
+    let number: number | undefined;
+    const numbers = of ? [made.get(of) ?? 0] : [];
+    const reply = await this.#stoppable({ ask: "call", name, text, numbers }, (document) => {
+      if (document.kind === "table_made") number = document.table;
+    });
+    if ("lost" in reply) return "lost";
+    if (number === undefined) return "failed";
+    made.set(step, number);
+    return "done";
+  }
+
   /** Takes a step again. The outputs of a statement keep their numbers. */
-  async #again(step: Step, shown: Set<number>): Promise<"done" | "failed" | "lost"> {
+  async #again(step: Exclude<Step, Call>, shown: Set<number>): Promise<"done" | "failed" | "lost"> {
     if ("file" in step) {
       const refused = await this.#write(step);
       if (!refused) return "done";

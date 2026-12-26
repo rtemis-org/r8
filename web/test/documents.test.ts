@@ -42,11 +42,12 @@ test("each document of a session has the type that documents.ts states", async (
       given.push(await session.page(1, part, part), await session.help("filter"));
       given.push(await session.complete("labs |> filt", at), await session.callHelp("filter(labs, ", at));
       given.push(await session.columns("labs", 0, 5), await session.values());
+      given.push(await session.roleStyles());
       return given;
     }, STATEMENTS);
     const kinds = [...new Set(given.map((d) => d.kind))].sort();
     const all = ["binding", "call_help", "columns", "completions", "ended", "error", "help"];
-    assert.deepEqual(kinds, [...all, "log", "message", "table", "value", "values"]);
+    assert.deepEqual(kinds, [...all, "log", "message", "role_styles", "table", "value", "values"]);
     const literals = given.map((d) => `(${JSON.stringify(d)}) satisfies OutputDocument;\n`);
     writeFileSync(LITERALS, `import type { OutputDocument } from "../src/documents.ts";\n${literals.join("")}`);
     const tsc = resolve(import.meta.dirname, "../node_modules/.bin/tsc");

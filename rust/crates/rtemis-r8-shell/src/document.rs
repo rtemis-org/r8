@@ -283,6 +283,11 @@ pub fn role_styles() -> Json {
     Json::Object(text::role_styles().map(of).collect())
 }
 
+/// The document of [`role_styles()`], for a page that draws the other documents.
+pub fn role_styles_json() -> String {
+    of_kind("role_styles", json!({"styles": role_styles()})).to_string()
+}
+
 fn table(page: &TablePage) -> Json {
     let columns: Json = page.page.iter().map(column).collect();
     json!({

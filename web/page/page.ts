@@ -2,7 +2,7 @@
 
 import type { OutputDocument } from "../src/documents.ts";
 import { Session } from "../src/session.ts";
-import { drawDocument } from "../src/view.ts";
+import { drawDocument, styleRoles } from "../src/view.ts";
 
 const at = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const [open, text] = [at<HTMLInputElement>("open"), at<HTMLTextAreaElement>("text")];
@@ -57,7 +57,7 @@ async function update(session: Session): Promise<void> {
 
 function show(error: unknown): void {
   state.textContent = String(error);
-  state.className = "r8-error";
+  state.className = "r8-error r8-role-error_code";
 }
 
 const session = await Session.start({
@@ -109,4 +109,4 @@ at("clear").onclick = () => {
   outputs.replaceChildren();
   for (const output of tables.splice(0)) void session.release(output);
 };
-await busy("Loading r8", async () => {});
+await busy("Loading r8", async () => styleRoles(await session.roleStyles()));

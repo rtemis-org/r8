@@ -51,7 +51,8 @@ export type Asks = {
 
 /**
  * A table of r8, which stays in the memory of the worker until `release()` or the end of the
- * session. A call that r8 refuses rejects with an `R8Error`.
+ * session. A call that r8 refuses rejects with an `R8Error`, and one that `Session.stop()` stops
+ * with `Stopped`. Where r8 starts again, the session makes the table again.
  */
 export class Table {
   readonly rows: number;
@@ -201,5 +202,13 @@ export class R8Error extends Error {
     super(document.lines.map((line) => line.map(([text]) => text).join("")).join("\n"));
     this.name = "R8Error";
     this.document = document;
+  }
+}
+
+/** The end of a call over a table that `Session.stop()` stopped. */
+export class Stopped extends Error {
+  constructor() {
+    super("This call was stopped before it gave an answer.\n  Suggestion: make the call again");
+    this.name = "Stopped";
   }
 }

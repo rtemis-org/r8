@@ -11,7 +11,7 @@ fn main() {}
 mod exports {
     use std::cell::RefCell;
 
-    use rtemis_r8_web::{Host, describe, restarted, with_host};
+    use rtemis_r8_web::{Host, describe, restarted, role_styles_json, with_host};
 
     unsafe extern "C" {
         /// Gives the page a document. The page keeps it and calls no function of the module
@@ -179,6 +179,12 @@ mod exports {
         // SAFETY: the caller states it.
         let text = unsafe { read(text, length) };
         with(|h, send| send(h.is_complete(&text)));
+    }
+
+    /// Sends the style of each role on a light and on a dark page.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn r8_role_styles() {
+        send(&role_styles_json());
     }
 
     /// Sends the names of the session, each with its value in a line.
