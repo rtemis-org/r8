@@ -27,7 +27,7 @@
 18	host:r/src:wording
 18	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-25: the command r8 lint and its warnings
 1	host:rust/crates/rtemis-r8-shell/src:raises  # raised 2026-12-25: the language server
-878	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-26: the help of the functions of a calculation
+911	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-26: the chart in the browser and in a page
 0	host:rust/crates/rtemis-r8-web/src:codes
 0	host:rust/crates/rtemis-r8-web/src:descriptions
 0	host:rust/crates/rtemis-r8-web/src:raises
@@ -127,15 +127,16 @@
 3	r/src/value.c
 12	r/src/view.c
 13	rust/crates/rtemis-r8-shell/src/banner.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
+17	rust/crates/rtemis-r8-shell/src/browser.rs  # raised 2026-12-26: the chart in the browser and in a page
 6	rust/crates/rtemis-r8-shell/src/calculation.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 77	rust/crates/rtemis-r8-shell/src/call.rs  # raised 2026-12-26: the arguments of draw_scatter()
-4	rust/crates/rtemis-r8-shell/src/channel.rs  # raised 2026-12-26: why no editor draws a chart
+2	rust/crates/rtemis-r8-shell/src/channel.rs  # raised 2026-12-26: why no editor draws a chart
 13	rust/crates/rtemis-r8-shell/src/command.rs  # raised 2026-12-26: the refusal of each command that a terminal carries out
 9	rust/crates/rtemis-r8-shell/src/complete.rs  # raised 2026-12-25: the facts of set()
 8	rust/crates/rtemis-r8-shell/src/files.rs  # raised 2026-12-25: the columns of files
 1	rust/crates/rtemis-r8-shell/src/follow.rs  # raised 2026-12-26: the rows of a table of unknown columns
 12	rust/crates/rtemis-r8-shell/src/habits.rs  # raised 2026-12-26: the texts exit and quit
-139	rust/crates/rtemis-r8-shell/src/help.rs  # raised 2026-12-26: the help of the functions of a calculation
+141	rust/crates/rtemis-r8-shell/src/help.rs  # raised 2026-12-26: the chart in the browser and in a page
 1	rust/crates/rtemis-r8-shell/src/interrupt.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 1	rust/crates/rtemis-r8-shell/src/kernel/cells.rs  # raised 2026-12-26: the kernel for Jupyter that `r8 kernel` starts
 13	rust/crates/rtemis-r8-shell/src/kernel/connection.rs  # raised 2026-12-25: the refusals of a Jupyter kernel's connection and messages
@@ -149,8 +150,9 @@
 44	rust/crates/rtemis-r8-shell/src/main.rs  # raised 2026-12-26: the help text of r8 kernel
 2	rust/crates/rtemis-r8-shell/src/methods.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 23	rust/crates/rtemis-r8-shell/src/output.rs  # raised 2026-12-25: what is lost when r8 restarts on a page, and what to do
+12	rust/crates/rtemis-r8-shell/src/page.rs  # raised 2026-12-26: the chart in the browser and in a page
 15	rust/crates/rtemis-r8-shell/src/prompt.rs  # raised 2026-12-26: the command :view
-144	rust/crates/rtemis-r8-shell/src/refusal.rs  # raised 2026-12-26: what draw_scatter() refuses of a statement
+148	rust/crates/rtemis-r8-shell/src/refusal.rs  # raised 2026-12-26: the chart in the browser and in a page
 53	rust/crates/rtemis-r8-shell/src/script.rs  # raised 2026-12-25: a name that a script cannot read
 14	rust/crates/rtemis-r8-shell/src/scripts.rs  # raised 2026-12-25: the command r8 lint and its warnings
 2	rust/crates/rtemis-r8-shell/src/select.rs  # raised 2026-12-25: each() in select() and drop(), its help and its completion
