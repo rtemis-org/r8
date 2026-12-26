@@ -769,6 +769,23 @@ fn css_declarations(role: Role, style: Style) -> String {
 /// for `pre`, such as Bootstrap's 1.5, leaves a gap between them.
 const PRE_DECLARATION: &str = "line-height:normal";
 
+/// A span as HTML: its text escaped, in a `span` element of class `r8-<role>` where
+/// its role has a style.
+pub(crate) fn span_html(span: &Span, theme: &Theme, mode: HtmlStyle) -> String {
+    let t = escape_html(&plain_text(&span.text));
+    if span.role == Role::Plain {
+        return t;
+    }
+    let style = theme.style(span.role);
+    let attr = match mode {
+        HtmlStyle::Inline if !style.is_plain() => {
+            format!(" style=\"{}\"", css_declarations(span.role, style))
+        }
+        _ => String::new(),
+    };
+    format!("<span class=\"r8-{}\"{attr}>{t}</span>", span.role.name())
+}
+
 /// Text as HTML: a `pre` element of class `r8` holding a `span` element of
 /// class `r8-line` per line, whose attribute `data-depth` is the line's
 /// depth, and whose styled spans are `span` elements of class `r8-<role>`,
@@ -785,22 +802,7 @@ pub fn encode_html(text: &Text, theme: &Theme, mode: HtmlStyle) -> String {
             line.indent()
         );
         for span in &line.spans {
-            let t = escape_html(&plain_text(&span.text));
-            if span.role == Role::Plain {
-                l.push_str(&t);
-                continue;
-            }
-            let style = theme.style(span.role);
-            let attr = match mode {
-                HtmlStyle::Inline if !style.is_plain() => {
-                    format!(" style=\"{}\"", css_declarations(span.role, style))
-                }
-                _ => String::new(),
-            };
-            l.push_str(&format!(
-                "<span class=\"r8-{}\"{attr}>{t}</span>",
-                span.role.name()
-            ));
+            l.push_str(&span_html(span, theme, mode));
         }
         l.push_str("</span>");
         lines.push(l);

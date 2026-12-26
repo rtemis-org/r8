@@ -682,11 +682,11 @@ fn nested_name<'a, A: Access<'a>>(
 pub(crate) const END_ROWS: usize = 5;
 pub(crate) const ALL_ROWS: usize = 12;
 /// The cells up to which a grid counts the missing ones.
-const COUNTED_CELLS: u64 = 250_000;
+pub(crate) const COUNTED_CELLS: u64 = 250_000;
 /// The display width below which a narrowed column of text is not cut.
 pub(crate) const CUT_FLOOR: usize = 8;
 /// The rules of a table that its print shows.
-const SHOWN_RULES: usize = 3;
+pub(crate) const SHOWN_RULES: usize = 3;
 
 /// A column of a table's grid: its header, its cells, and their widths.
 pub(crate) struct GridColumn {
@@ -919,7 +919,12 @@ pub fn shape_text(rows: u64, columns: u64, unicode: bool) -> String {
 /// The header of a table's print: `<raven table>` for `R8::Raven` and
 /// `<ns::Type table>` for another table type, then its `n` rows and `k`
 /// columns ([`shape_text`]).
-fn table_header(ty: &QualifiedName, n: usize, k: usize, options: &LayoutOptions) -> Line {
+pub(crate) fn table_header(
+    ty: &QualifiedName,
+    n: usize,
+    k: usize,
+    options: &LayoutOptions,
+) -> Line {
     let mut header = type_label(ty);
     header.push(Span::new(
         format!(" {}", shape_text(n as u64, k as u64, options.unicode)),
@@ -968,7 +973,7 @@ fn table_structure<'a, A: Access<'a>>(
 /// count of the others. The grid shows a table's own rules, the first
 /// [`SHOWN_RULES`]; the rules of a named table type belong to the type, whose
 /// print shows them.
-fn rule_lines(
+pub(crate) fn rule_lines(
     lines: &mut Vec<Line>,
     rules: &[crate::ir::RuleDef],
     options: &LayoutOptions,
@@ -1170,7 +1175,7 @@ pub(crate) fn zone_name<'a, A: Access<'a>>(ty: &FieldType, cells: A) -> Option<S
 /// zone that the column states, or, for an open column, in the zone that its
 /// host form holds.
 #[allow(clippy::too_many_arguments)]
-fn grid_column<'a, A: Access<'a>>(
+pub(crate) fn grid_column<'a, A: Access<'a>>(
     name: &str,
     ty: &FieldType,
     unit: Option<String>,
