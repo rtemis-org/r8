@@ -351,32 +351,17 @@ fn decimal(x: f64) -> (i128, i32) {
     (digits, exponent - places as i32)
 }
 
-/// The exact text of `digits` times ten to the power `exponent`, without trailing
-/// zeros after its point: in scientific form below 1e-4 and from 1e15.
+/// The exact text of `digits` times ten to the power `exponent`, as a message writes
+/// a number: in scientific form below 1e-6 and from 1e15.
 fn decimal_text(digits: i128, exponent: i32) -> String {
     if digits == 0 {
         return "0".to_string();
     }
     let sign = if digits < 0 { "-" } else { "" };
     let all = digits.unsigned_abs().to_string();
-    let kept = all.trim_end_matches('0');
-    // The power of ten of the first digit.
     let first = exponent + all.len() as i32 - 1;
-    if !(-4..15).contains(&first) {
-        let (head, tail) = kept.split_at(1);
-        let point = if tail.is_empty() { "" } else { "." };
-        let mark = if first < 0 { '-' } else { '+' };
-        return format!("{sign}{head}{point}{tail}e{mark}{:02}", first.abs());
-    }
-    if first < 0 {
-        return format!("{sign}0.{}{kept}", "0".repeat((-first - 1) as usize));
-    }
-    let whole = first as usize + 1;
-    if kept.len() <= whole {
-        return format!("{sign}{kept:0<whole$}");
-    }
-    let (head, tail) = kept.split_at(whole);
-    format!("{sign}{head}.{tail}")
+    let text = crate::problem::r::decimal(all.trim_end_matches('0'), first);
+    format!("{sign}{text}")
 }
 
 /// A bin width of the calendar.

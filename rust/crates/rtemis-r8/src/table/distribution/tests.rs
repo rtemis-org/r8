@@ -177,7 +177,8 @@ fn an_edge_s_text_is_its_exact_decimal() {
     assert_eq!(text(-5, -3), "-0.005");
     assert_eq!(text(20, -1), "2");
     assert_eq!(text(12, 3), "12000");
-    assert_eq!(text(5, -5), "5e-05");
+    assert_eq!(text(5, -5), "0.00005");
+    assert_eq!(text(-5, -7), "-5e-7");
     assert_eq!(text(-125, 14), "-1.25e+16");
     assert_eq!(text(0, 7), "0");
     for x in [0.1, -2.5e-7, 1e22, 123456.789, f64::MAX, f64::from_bits(1)] {
