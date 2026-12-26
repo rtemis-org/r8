@@ -232,7 +232,7 @@ impl Table {
         if let Some(r) = stated_unit_refusal(statements, units()) {
             return Err(refused(r));
         }
-        facts.state(statements);
+        facts.state(statements, declared);
         let index = NameIndex::new(given.len());
         let is_text = |i: usize| match index.find(facts.names()[i], |j| given[j].name).first() {
             Some(j) => match assignments[j].values {

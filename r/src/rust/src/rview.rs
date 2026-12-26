@@ -3261,8 +3261,8 @@ pub(crate) fn build_metadata<'n, C: rtemis_r8::ir::Column>(
 }
 
 /// The facts in `facts`, a named list by column of lists of `unit`,
-/// `description`, `of`, and `source_name`, each a string, or `NULL`, by the
-/// name of their column.
+/// `description`, `of`, and `source_name`, each a string, or `NULL`, and of
+/// `sensitive`, `TRUE` for a sensitive column, by the name of their column.
 pub(crate) fn facts_by_name(
     facts: SEXP,
 ) -> std::collections::HashMap<String, rtemis_r8::access::ColumnFacts> {
@@ -3286,6 +3286,11 @@ pub(crate) fn facts_by_name(
         f.description = text("description");
         f.of = text("of");
         f.source_name = text("source_name");
+        f.sensitive = list_member(of, "sensitive").is_some_and(|s| {
+            sexptype(s) == SEXPTYPE::LGLSXP
+                && xlen(s) == 1
+                && unsafe { extendr_ffi::LOGICAL_ELT(s, 0) } == 1
+        });
         out.insert(name.into_owned(), f);
     }
     out

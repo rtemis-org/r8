@@ -86,8 +86,8 @@
 #' is `of` `crp`, and [r8filter()] finds the cells by their texts:
 #' `r8filter(x, rule(crp.text == "<0.3"))`. A column `crp.text` of the file is an
 #' error, as is a closed type, which holds no column that it does not declare.
-#' `crp.text` is no column of the type, and holds no mark `sensitive`: a print shows
-#' the original texts of a column that the type marks.
+#' `crp.text` is no column of the type. It is sensitive where the type marks `crp`
+#' `sensitive`, so that a print withholds the original texts too.
 #'
 #' @section Values withheld:
 #' A column that the type marks `sensitive` ([column()]), and every column under

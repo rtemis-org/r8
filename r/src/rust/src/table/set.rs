@@ -328,7 +328,7 @@ impl Call {
         facts.set_cells(cells, &self.h.def().columns);
         let converted = columns.iter().filter(|c| c.converts);
         facts.convert(converted.map(|c| (c.name, c.text)));
-        facts.state(&self.stated);
+        facts.state(&self.stated, &self.h.def().columns);
         let given = NameIndex::new(columns.len());
         let text = |i: usize| {
             let at = given.find(facts.names()[i], |j| columns[j].name);

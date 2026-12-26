@@ -432,8 +432,8 @@ report_text <- function(x) {
 #'   date-time column: its stated zone, or `""` for an unset or an open zone, and
 #'   `sensitive`, whether the type withholds the column's values;
 #'   `types`, the field types by name; `facts`, the facts that the type states of
-#'   its columns, by name, each a list of `unit` and `description` where the
-#'   column states them, as [.tabular_facts()] gives a table's; and `open`,
+#'   its columns, by name, each a list of `unit`, `description`, and `sensitive`,
+#'   `TRUE`, where the column states them, as [.tabular_facts()] gives a table's; and `open`,
 #'   whether a table has other columns.
 #'   `NULL` for an object that is no table type.
 #'

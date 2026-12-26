@@ -407,8 +407,8 @@ tabular_impl <- function(x) {
 #'
 #' For packages built on R8 that make a table of the columns of another, such as
 #' `r8set_types()`: the facts of each column of an R8 table that has
-#' facts, its unit, description, `of`, and `source_name` ([r8columns()]), declared
-#' or its own; a value of another class has none.
+#' facts, its unit, description, `of`, `source_name`, and `sensitive` ([r8columns()]),
+#' declared or its own; a value of another class has none.
 #'
 #' @param x A value of `type_dyn(Tabular)`.
 #' @param ... Must be empty. Marks the end of the positional parameters:
@@ -444,12 +444,13 @@ tabular_impl <- function(x) {
 #'
 #' For packages built on R8 that make a table of data of another form, such as
 #' `r8read_table()`: the table `x` in which each column that `facts` names has
-#' those facts in place of its own, and every other column keeps its own.
+#' those facts in place of its own, and every other column keeps its own. A
+#' sensitive column stays sensitive, and a column `of` a sensitive one is sensitive.
 #'
 #' @param x An R8 table.
 #' @param facts Named list: For each column, by name, a named list of its facts,
-#'   `unit`, `description`, `of`, and `source_name`, each one string, as
-#'   [.tabular_facts()] and [.table_type()] give them.
+#'   `unit`, `description`, `of`, and `source_name`, each one string, and
+#'   `sensitive`, `TRUE`, as [.tabular_facts()] and [.table_type()] give them.
 #'
 #' @return A value of the type of `x`; a column that `x` lacks, or a fact of a
 #'   column that its type declares, raises the error of [r8set()].
@@ -2260,7 +2261,8 @@ subset.r8_table <- function(x, ...) {
 #' @section Sensitive columns:
 #' `r8set(x, sensitive = c(crp = TRUE))` marks a column whose values a print shows as
 #' `<sensitive>`. A column that an expression computes from a sensitive one is sensitive
-#' too, also where it is a mean or a count. The mark stays with the column when the call
+#' too, also where it is a mean or a count, and so is a column that `of` states to hold
+#' the original texts of a sensitive one. The mark stays with the column when the call
 #' gives it other values, and `sensitive = c(crp = FALSE)` removes it. The
 #' mark of a column that the type of `x` declares is that of its declaration, and
 #' [r8to_raven()] gives a table whose mark `r8set()` can remove.

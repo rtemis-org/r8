@@ -176,7 +176,8 @@ impl ReadTableOptions {
 
     /// With the columns whose original texts the table holds: beside `crp` a column
     /// `crp.text`, whose fact `of` names `crp`, with the text of each cell that did not
-    /// read as written, such as `-99` where it is missing. It holds no mark `sensitive`.
+    /// read as written, such as `-99` where it is missing. It is sensitive where the
+    /// type of the read marks `crp` so.
     pub fn keep_text_in<T: Into<String>>(mut self, columns: impl IntoIterator<Item = T>) -> Self {
         self.keep_text_in = columns.into_iter().map(Into::into).collect();
         self
@@ -807,6 +808,8 @@ impl Call<'_> {
         // Both lists are in the order of the header, as the columns placed are.
         for (_, place) in &placed {
             let mut facts = ColumnFacts::default();
+            let (Placed::Texts(k) | Placed::Column(k)) = place;
+            facts.sensitive = specs[*k].sensitive;
             let column = match place {
                 Placed::Texts(k) => {
                     facts.of = Some(header[*k].clone());

@@ -70,6 +70,54 @@ test_that("the 37 cells of <0.3 are found by their texts after a read", {
   expect_identical(r8drop(y, "crp.text")$crp, plain$crp)
 })
 
+test_that("the original texts of a sensitive column are withheld with it", {
+  f <- tempfile(fileext = ".csv")
+  on.exit(unlink(f))
+  writeLines(c("id,crp", "1,<0.3", "2,700.5"), f)
+  t <- type_table(
+    columns = list(
+      id = type_integer(),
+      crp = column(type_double(na = TRUE), sensitive = TRUE)
+    ),
+    open = TRUE
+  )
+  Labs <- declare_in("texts", new_table_type("Labs", like = t))
+  marks <- c(id = FALSE, crp = TRUE, crp.text = TRUE)
+  for (type in list(t, Labs)) {
+    x <- r8read_table(
+      f,
+      type = type,
+      recode_in = list(crp = c("<0.3" = 0.15)),
+      keep_text_in = "crp",
+      verbosity = 0L
+    )
+    of <- r8columns(x)
+    expect_identical(of$sensitive[match(names(marks), of$name)], unname(marks))
+    expect_identical(x$crp.text, c("<0.3", NA))
+    shown <- format(x)
+    expect_false(any(grepl("<0.3|0.15|700", shown)))
+  }
+  # The same columns, read from the texts of a table.
+  raw <- data.frame(id = c("1", "2"), crp = c("<0.3", "700.5"))
+  y <- r8set_types(
+    raw,
+    types = list(crp = column(type_double(na = TRUE), sensitive = TRUE)),
+    recode_in = list(crp = c("<0.3" = 0.15)),
+    keep_text_in = "crp",
+    verbosity = 0L
+  )
+  expect_identical(r8columns(y)$sensitive, unname(marks))
+  expect_false(any(grepl("<0.3|0.15|700", format(y))))
+  # A column that `x` marks stays sensitive under a type that does not.
+  z <- r8set_types(
+    r8set(r8to_raven(raw), sensitive = c(crp = TRUE)),
+    types = list(crp = type_double(na = TRUE)),
+    na_strings_in = list(crp = "<0.3"),
+    verbosity = 0L
+  )
+  expect_identical(r8columns(z)$sensitive, c(FALSE, TRUE))
+})
+
 test_that("keep_text_in names columns of the file", {
   f <- labs_limits()
   bad <- function(expr, text) refuses_file(expr, text, "r8_argument_error")
