@@ -404,13 +404,19 @@ fn an_option_gives_the_plot_of_each_column() {
             .all(|c| c.plot.is_none())
     );
     let html = t.notebook_html(&R8Syntax, true);
-    assert!(html.contains("white-space:pre"), "{html}");
-    assert!(
-        html.contains(">██            ▆▆</span></div></th>"),
-        "{html}"
+    assert!(html.contains("line-height:1"), "{html}");
+    // Each line is an element, whose spaces a program that writes the page anew keeps.
+    let space = "\u{a0}".repeat(12);
+    let (first, last) = (
+        format!(
+            "<div><span class=\"r8-type_integer\" style=\"color:var(--r8-type_integer,#008C92)\">██{space}\u{a0}\u{a0}</span></div>"
+        ),
+        format!(">██{space}▆▆</span></div></div></th>"),
     );
+    assert!(html.contains(&first) && html.contains(&last), "{html}");
+    assert!(html.contains(">\u{a0}</span></div><div>"), "{html}");
     let html = t.notebook_html(&R8Syntax, false);
-    assert!(!html.contains("white-space:pre"), "{html}");
+    assert!(!html.contains("line-height:1"), "{html}");
     let empty = raven(vec![("n", OwnedColumn::Integer(Vec::new().into()))], &[]);
     assert_eq!(empty.page(0..5, 0..1, &on).page[0].plot, None);
 }

@@ -21,9 +21,8 @@ const SHOWN: (usize, usize) = (20, 20);
 /// column.
 const PLOT_WIDTH: usize = 16;
 
-/// The style of a plot in either form of the HTML: its characters have one width, and its
-/// two lines touch.
-const PLOT_STYLE: &str = "style=\"font-family:monospace;line-height:1;white-space:pre\"";
+/// The style of a plot: its characters have one width, and its two lines touch.
+const PLOT_STYLE: &str = "style=\"font-family:monospace;line-height:1\"";
 
 /// The settings of a page. A host builds it from `default()` and its setters.
 #[derive(Debug, Clone)]
@@ -411,12 +410,16 @@ impl TablePage {
             if self.page.iter().any(|c| c.plot.is_some()) {
                 let cells = self.page.iter().map(|c| {
                     let lines = c.plot.iter().flatten();
-                    let lines: Vec<_> = lines.map(|l| span(l.clone(), c.role)).collect();
-                    cell(
-                        c,
-                        "th",
-                        &format!("<div {PLOT_STYLE}>{}</div>", lines.join("\n")),
-                    )
+                    // Quarto writes the table anew, with one space for a line's end and
+                    // for spaces in a row: a line is an element, and its spaces keep
+                    // their number. An empty line keeps its height.
+                    let line = |l: &String| {
+                        let text = if l.is_empty() { " " } else { l };
+                        span(text.replace(' ', "\u{a0}"), c.role)
+                    };
+                    let lines = lines.map(|l| format!("<div>{}</div>", line(l)));
+                    let lines: String = lines.collect();
+                    cell(c, "th", &format!("<div {PLOT_STYLE}>{lines}</div>"))
                 });
                 out.push_str(&format!("<tr><th></th>{}</tr>", cells.collect::<String>()));
             }
