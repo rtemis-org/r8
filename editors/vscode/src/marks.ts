@@ -311,7 +311,7 @@ const AGAIN = "Run this statement again.";
 
 const position = (run: Run) => run.statement.position ?? 0;
 
-/** The words that stand beside a line, such as `out of date: 3 rows, 6 columns`. */
+/** The words that stand beside a line, such as `out of date: table, 3 rows × 6 columns`. */
 export function labelOf({ state, cause, text, messages }: Shown): string {
   const cut = text.length > WIDEST ? `${[...text].slice(0, WIDEST - 1).join("")}…` : text;
   const line = { running: state, stopped: state, value: cut, failed: `failed: ${cut}` }[state];
