@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -581,3 +582,17 @@ fn the_levels_of_a_sensitive_column_are_left_out() {
 }
 
 mod typed;
+
+/// The script of a page asks for the functions that the module exports, by `FunctionName`.
+#[test]
+fn the_script_of_a_page_names_the_functions_of_the_module() {
+    let protocol = include_str!("../../../../web/src/protocol.ts");
+    let (_, union) = protocol
+        .split_once("type FunctionName =")
+        .expect("the type");
+    let (union, _) = union.split_once(';').expect("its end");
+    let asked: BTreeSet<&str> = union.split('"').skip(1).step_by(2).collect();
+    let defined = include_str!("main.rs").split("extern \"C\" fn r8_").skip(1);
+    let defined: BTreeSet<&str> = defined.filter_map(|f| f.split('(').next()).collect();
+    assert_eq!(asked, defined);
+}
