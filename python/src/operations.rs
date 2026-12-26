@@ -61,7 +61,7 @@ struct JoinOptions<'a, 'py> {
 }
 
 /// The texts of `names`, as the core takes them.
-fn texts(names: &[String]) -> Vec<&str> {
+pub(crate) fn texts(names: &[String]) -> Vec<&str> {
     names.iter().map(String::as_str).collect()
 }
 

@@ -7,7 +7,7 @@ header from the class's keywords, and each column from its annotation and the ca
 
 import inspect
 from collections.abc import Sequence
-from typing import Any, dataclass_transform
+from typing import Any, Self, dataclass_transform
 
 from rtemis.r8 import _core, _struct, _types
 from rtemis.r8._core import Rule
@@ -114,12 +114,102 @@ class Table(_core.TableValue, metaclass=TableMeta):
         visits = Visits(patient=["a", "b"], start=[0.0, 1.5], end=[2.0, 4.0])
         visits["start"][0]
 
+    A method such as `filter()` makes a table of another and leaves its own as it is.
+    An expression, such as the condition of `filter()`, is a text of r8, which names the
+    columns.
+
     A call that gives a table outside the declaration raises `ValidationError`, which
     names each problem.
     """
 
     # A table has columns and rows, and is no sequence of either.
     __iter__ = None
+
+    def filter(
+        self, rule: str, *, n_threads: int | None = None, verbosity: int = 1
+    ) -> Self:
+        """The rows where the condition `rule` is true::
+
+            visits.filter('end - start > 2 && patient != "b"')
+
+        A row where the condition is missing is left out. A column whose name is no word
+        stands in backticks: ``"`mean sbp` > 140"``. A name that no column has raises
+        `ColumnNotFoundError`.
+
+        `n_threads` is the number of threads that the work may use, by default a number
+        that r8 chooses. The messages of the call go to the logger `rtemis.r8`, and are
+        printed where the application has configured no handler; with `verbosity=0` there
+        are none.
+        """
+        return _core.table_verb(
+            self, "filter", rule=rule, n_threads=n_threads, verbosity=verbosity
+        )
+
+    def select(self, columns: str | Sequence[str], *, verbosity: int = 1) -> "Table":
+        """The columns named, those that the class declares first::
+
+            visits.select(["patient", "start"])
+
+        Without a column that the class requires, the result is of the type `R8::Raven`,
+        which takes any columns. A rule that reads a column left out does not hold for
+        it, which a message says; with `verbosity=0` there is none.
+        """
+        return _core.table_verb(self, "select", columns=columns, verbosity=verbosity)
+
+    def drop(self, columns: str | Sequence[str], *, verbosity: int = 1) -> "Table":
+        """The table without the columns named::
+
+            visits.drop("end")
+
+        Its type and its messages are those of `select()`.
+        """
+        return _core.table_verb(self, "drop", columns=columns, verbosity=verbosity)
+
+    def sort(
+        self,
+        by: str | Sequence[str],
+        *,
+        descending: str | Sequence[str] | None = None,
+        n_threads: int | None = None,
+        verbosity: int = 1,
+    ) -> Self:
+        """The rows in the order of the columns `by`; the first decides, and each next
+        one orders the rows that tie::
+
+            visits.sort(["start", "patient"], descending="start")
+
+        `descending` names the columns of `by` that descend. Rows that tie in every
+        column keep their order, and missing values come last. `n_threads` is the number
+        of threads that the work may use, and `verbosity=0` silences the messages.
+        """
+        return _core.table_verb(
+            self,
+            "sort",
+            by=by,
+            descending=descending,
+            n_threads=n_threads,
+            verbosity=verbosity,
+        )
+
+    def rename(
+        self,
+        from_: str | Sequence[str],
+        to: str | Sequence[str] = (),
+        /,
+        *,
+        verbosity: int = 1,
+    ) -> Self:
+        """The table whose column `from_` has the name `to`; two lists rename several
+        columns, pair by pair::
+
+            visits.rename("comment", "note")
+
+        A column that the class requires keeps its name. A column that takes a declared
+        name takes the declared type, and its values are checked. `verbosity=0` silences
+        the messages.
+        """
+        names: dict[str, Any] = {"from": from_, "to": to}
+        return _core.table_verb(self, "rename", **names, verbosity=verbosity)
 
 
 def class_of(declaration: _core.TableDeclaration) -> TableMeta:

@@ -169,8 +169,8 @@ impl Syntax for PythonSyntax {
                 | "R8::setting"
         )
     }
-    /// The module converts no table by `to_raven()`, and `set()` takes the values of
-    /// columns, and no fact of one.
+    /// The module converts no table by `to_raven()`, its expressions read no value from
+    /// outside, and `set()` takes the values of columns, and no fact of one.
     fn runs(&self, call: &CallExpr) -> bool {
         const FACTS: [&str; 5] = ["description", "of", "sensitive", "types", "unit"];
         let each = |m: &[(String, CallExpr)]| m.iter().all(|(_, e)| self.runs(e));
@@ -180,7 +180,9 @@ impl Syntax for PythonSyntax {
                 arguments: a,
             } => {
                 let is_fact = |(k, _): &(String, CallExpr)| FACTS.contains(&k.as_str());
-                f != "R8::to_raven" && !(f == "R8::set" && a.iter().any(is_fact)) && each(a)
+                !matches!(&**f, "R8::to_raven" | "R8::val")
+                    && !(f == "R8::set" && a.iter().any(is_fact))
+                    && each(a)
             }
             CallExpr::Record { members, .. } => each(members),
             CallExpr::Vector(items) => items.iter().all(|e| self.runs(e)),

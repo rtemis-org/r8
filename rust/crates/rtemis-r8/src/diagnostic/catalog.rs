@@ -554,6 +554,7 @@ pub static ENTRIES: &[Entry] = &[
     record("values_names", Value, Severity::Error),
     record("class_undeclared", Value, Severity::Error),
     record("column_attribute", Value, Severity::Error),
+    record("rename_pairs", Value, Severity::Error),
     record("column_sensitive", Argument, Severity::Error),
     record("columns_sensitive", Argument, Severity::Error),
     record("field_not_sensitive", Value, Severity::Error),

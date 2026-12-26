@@ -106,7 +106,7 @@ fn path_of(x: &Bound<'_, PyAny>) -> PyResult<(PathBuf, String)> {
 
 /// Gives the message `d` of a read or a write to the logger `rtemis.r8`, or prints it
 /// where the application has set no handler.
-fn report(py: Python<'_>, d: &Diagnostic) -> PyResult<()> {
+pub fn report(py: Python<'_>, d: &Diagnostic) -> PyResult<()> {
     let messages = py.import("rtemis.r8._messages")?;
     let run = messages.call_method0("run_that_prints")?;
     let changes = PyList::empty(py);

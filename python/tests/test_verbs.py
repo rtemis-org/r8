@@ -1,0 +1,174 @@
+"""The methods of a table that make a table of another."""
+
+import logging
+from collections.abc import Iterator
+from typing import Any, assert_type
+
+import pytest
+
+from rtemis import r8
+
+
+class Labs(
+    r8.Table, namespace="verbs_test", open=True, rules=r8.rule("age > 0", id="AGE")
+):
+    id: r8.Vec[str] = r8.column(r8.type_character())
+    age: r8.Vec[float] = r8.column(r8.type_double(), unit="years")
+    crp: r8.Vec[float] = r8.column(r8.type_double(), sensitive=True)
+
+
+def labs() -> Labs:
+    make: Any = Labs
+    return make(
+        id=["a", "b", "c"],
+        age=[40.0, 71.5, 66.0],
+        crp=[1.0, 8.5, 3.0],
+        bmi=[22.5, None, 31.0],
+    )
+
+
+@pytest.fixture
+def messages() -> Iterator[list[str]]:
+    """The messages that the logger of r8 receives."""
+    out: list[str] = []
+
+    class Handler(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            assert record.levelno == logging.INFO
+            out.append(record.getMessage())
+
+    logger, handler = logging.getLogger("rtemis.r8"), Handler()
+    logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
+    yield out
+    logger.removeHandler(handler)
+    logger.setLevel(logging.NOTSET)
+
+
+def raised(kind: type[BaseException], call: Any, *args: Any, **named: Any) -> str:
+    with pytest.raises(kind) as e:
+        call(*args, **named)
+    assert type(e.value) is kind
+    assert getattr(e.value, "code", None)
+    return str(e.value)
+
+
+def test_filter_keeps_the_rows_where_the_condition_is_true() -> None:
+    x = labs()
+    kept = x.filter("age > 65")
+    assert_type(kept, Labs)
+    assert type(kept) is Labs
+    assert list(kept["id"]) == ["b", "c"]
+    assert x.rows == 3
+    assert list(x.filter("crp > 2", n_threads=1)["id"]) == ["b", "c"]
+
+
+def test_the_missing_rows_of_a_filter_are_a_message(messages: list[str]) -> None:
+    x = labs()
+    assert list(x.filter("bmi > 0")["id"]) == ["a", "c"]
+    (message,) = messages
+    assert message.startswith("1 of 3 rows was left out because `bmi` is missing")
+    assert "`bmi > 0 || is_missing(bmi)`" in message
+    x.filter("bmi > 0", verbosity=0)
+    assert len(messages) == 1
+
+
+def test_a_message_prints_once_in_a_run(capfd: pytest.CaptureFixture[str]) -> None:
+    logger = logging.getLogger("rtemis.r8")
+    propagates, logger.propagate = logger.propagate, False
+    try:
+        for _ in range(2):
+            labs().filter("bmi > 1000")
+    finally:
+        logger.propagate = propagates
+    out, err = capfd.readouterr()
+    assert out == "" and err.count("left out because") == 1
+
+
+def test_select_and_drop_name_columns(messages: list[str]) -> None:
+    x = labs()
+    two = x.select(["age", "id"])
+    assert_type(two, r8.Table)
+    assert isinstance(two, r8.Table) and not isinstance(two, Labs)
+    assert two.names == ["age", "id"]
+    assert "crp" in messages[0]
+    assert x.select("age").names == ["age"]
+    messages.clear()
+    fewer = x.drop("bmi")
+    assert_type(fewer, r8.Table)
+    assert isinstance(fewer, Labs) and fewer.names == ["id", "age", "crp"]
+    assert messages == []
+
+
+def test_sort_orders_the_rows() -> None:
+    x = labs()
+    assert_type(x.sort("age"), Labs)
+    assert list(x.sort("age")["id"]) == ["a", "c", "b"]
+    assert list(x.sort("age", descending="age")["id"]) == ["b", "c", "a"]
+    assert list(x.sort(["bmi", "id"], n_threads=2)["id"]) == ["a", "c", "b"]
+
+
+def test_rename_takes_one_name_or_lists() -> None:
+    x = labs()
+    assert_type(x.rename("bmi", "body mass"), Labs)
+    assert x.rename("bmi", "body mass").names[-1] == "body mass"
+    assert x.rename(["bmi"], ["b"]).names[-1] == "b"
+    pairs: Any = {"bmi": "b"}
+    assert 'x.rename("bmi", "b")' in raised(TypeError, x.rename, pairs)
+    raised(r8.ValidationError, x.rename, "age", "years")
+    raised(r8.ValidationError, x.rename, "bmi")
+
+
+def test_a_result_keeps_the_marks_of_sensitive_columns() -> None:
+    x = labs()
+    for made in (x.filter("age > 0"), x.sort("age"), x.select(["id", "crp"])):
+        assert "8.5" not in repr(made)
+        with pytest.raises(TypeError):
+            made["crp"]
+
+
+def test_a_name_of_no_column_is_not_found() -> None:
+    x = labs()
+    for call in (
+        lambda: x.filter("agee > 1"),
+        lambda: x.select(["id", "agee"]),
+        lambda: x.drop("agee"),
+        lambda: x.sort("agee"),
+        lambda: x.rename("agee", "b"),
+    ):
+        text = raised(r8.ColumnNotFoundError, call)
+        assert "agee" in text and "@" not in text
+
+
+def test_an_expression_is_refused_by_its_fault() -> None:
+    x = labs()
+    text = raised(r8.ValidationError, x.filter, "age >")
+    assert text.startswith("`rule` must be an expression of r8;")
+    raised(r8.ValidationError, x.filter, "age + 1")
+    text = raised(NotImplementedError, x.filter, "age > @limit")
+    assert "`@limit`" in text and "write the value itself" in text
+
+
+def test_an_argument_is_refused_by_its_kind_and_its_value() -> None:
+    x = labs()
+    for given in (None, 3, r8.rule("age > 1")):
+        raised(TypeError, x.filter, given)
+    raised(TypeError, x.filter, "age > 1", verbosity=True)
+    raised(TypeError, x.select, {"id"})
+    raised(ValueError, x.filter, "age > 1", n_threads=0)
+    raised(ValueError, x.filter, "age > 1", verbosity=-1)
+    raised(ValueError, x.select, [1])
+
+
+def test_a_table_of_an_earlier_declaration_is_refused() -> None:
+    def declare(least: float) -> Any:
+        class Doses(r8.Table, namespace="verbs_test"):
+            dose: r8.Vec[float] = r8.column(r8.type_double(min=least))
+
+        return Doses
+
+    x = declare(0)(dose=[1.0])
+    assert x.sort("dose").rows == 1
+    declare(1)
+    text = raised(r8.ValidationError, x.sort, "dose")
+    assert "another declaration" in text

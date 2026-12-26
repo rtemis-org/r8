@@ -315,6 +315,16 @@ messages! {
     ),
     suggests [format!("write `x[\"{}\"]`", m.name)];
 
+    /// `rename()` is called with a dictionary.
+    RenamePairs = "rename_pairs" {
+        /// The first name to change.
+        from: String,
+        /// The new name of that column.
+        to: String,
+    }
+    |m, _s| "`rename()` must have the old names and the new names as two arguments, not as one dictionary.".to_string(),
+    suggests [format!("write `x.rename(\"{}\", \"{}\")`, or two lists of names", m.from, m.to)];
+
     /// A class is called with values that no name gives to a field.
     FieldsUnnamed = "fields_unnamed" {
         /// The class's name.
@@ -480,7 +490,7 @@ pub enum Unbuilt<'a> {
         /// The position.
         index: usize,
     },
-    /// The value `@name` in the text of a rule.
+    /// The value `@name` in the text of an expression.
     Outside {
         /// The name.
         name: &'a str,
@@ -544,9 +554,9 @@ pub fn unbuilt(part: Unbuilt<'_>, s: &dyn Syntax) -> Diagnostic {
         ),
         Unbuilt::Outside { name } => (
             format!(
-                "The rule reads `@{name}`, a value from outside the rule, which Python does not build yet."
+                "The expression reads `@{name}`, a value from outside it, which Python does not build yet."
             ),
-            Some("write the value itself in the rule".to_string()),
+            Some("write the value itself in the expression".to_string()),
         ),
     };
     let mut d = Diagnostic::new(
