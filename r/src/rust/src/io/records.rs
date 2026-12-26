@@ -580,7 +580,7 @@ fn file_report_lines(
 /// (`rtemis_r8_io::report::merge_unread()`).
 ///
 /// @param rules Character: The rules of the check.
-/// @param problems List: `rule`, `columns`, and `row` of its problems.
+/// @param problems List: `rule`, `columns`, `code`, and `row` of its problems.
 /// @param read List: What the read gives, with `unread` and `cells`.
 /// @param declared List: What R's `declared_columns()` gives.
 /// @param limit Integer: The problems listed for each rule.
@@ -591,6 +591,7 @@ fn file_report_lines(
 /// @noRd
 #[extendr]
 fn unread_merged(rules: Utf8s, problems: List, read: List, declared: List, limit: i32) -> List {
+    use rtemis_r8::report::is_of_rule;
     use rtemis_r8_io::report::{CheckedProblem, UnreadCells, merge_unread, unread_message};
     let part = |name: &str| rview_element(&read, name).as_list().unwrap_or_default();
     let (unread, cells) = (part("unread"), part("cells"));
@@ -613,15 +614,16 @@ fn unread_merged(rules: Utf8s, problems: List, read: List, declared: List, limit
             }),
         }
     }
-    let (rule, of) = (
-        column_texts(&problems, "rule"),
-        column_texts(&problems, "columns"),
-    );
-    let checked: Vec<CheckedProblem<'_>> = (rule.iter().zip(&of))
+    let texts = |name: &str| column_texts(&problems, name);
+    let (rule, of, codes) = (texts("rule"), texts("columns"), texts("code"));
+    let checked: Vec<CheckedProblem<'_>> = (rule.iter().zip(of.iter().zip(&codes)))
         .zip(column_numbers(&problems, "row"))
-        .map(|((rule, columns), row)| CheckedProblem {
+        .map(|((rule, (columns, code)), row)| CheckedProblem {
             rule: rule.as_deref().unwrap_or_default(),
-            columns: columns.as_deref().unwrap_or_default(),
+            of_rule: is_of_rule(
+                columns.as_deref().unwrap_or_default(),
+                code.as_deref().unwrap_or_default(),
+            ),
             row: (!row.is_nan()).then_some(row as u64),
         })
         .collect();

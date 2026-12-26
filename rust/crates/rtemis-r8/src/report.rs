@@ -5,7 +5,7 @@
 //! against rules, and [`check_table`] against the columns and the rules of a
 //! type; a rule is read where the columns it names read, whatever their cells.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::access::{Access, Form};
 use crate::ir::notation::notation;
@@ -561,6 +561,8 @@ fn rule_line<'a, A: Access<'a>>(
 pub struct Count {
     /// The rule's ID, or the column.
     pub rule: String,
+    /// What it requires ([`LineText::requirement`]).
+    pub requirement: String,
     /// The rows read: 0 where it was not read.
     pub checked: u64,
     /// The rows that do not satisfy it.
@@ -576,10 +578,47 @@ pub struct Count {
 pub struct Listed {
     /// The rule's ID, or the column.
     pub rule: String,
+    /// The columns read ([`ProblemText::columns`]).
+    pub columns: String,
+    /// The code ([`ProblemText::code`]).
+    pub code: String,
     /// What was found.
     pub message: String,
     /// The row, from 1.
     pub row: Option<u64>,
+}
+
+/// Whether a problem of the columns `columns` and the code `code`, as a report
+/// holds them ([`ProblemText`]), is a rule's, not a column's: a problem of a
+/// column names it, and one of a rule has a code of its own or, where the rule
+/// was not read, names no column.
+pub fn is_of_rule(columns: &str, code: &str) -> bool {
+    columns.is_empty() || matches!(code, "rule_violation" | "rule_error")
+}
+
+/// The problems of each line of `rules`, in the order of `problems`. A rule may
+/// have the name of a column: its line follows the column's and has a
+/// requirement. Several columns of one name are columns that the type does not
+/// declare, whose lines have none.
+fn problems_of<'p>(rules: &[Count], problems: &'p [Listed]) -> Vec<Vec<&'p Listed>> {
+    let mut named: HashMap<&str, Vec<&'p Listed>> = HashMap::new();
+    for p in problems {
+        named.entry(&p.rule).or_default().push(p);
+    }
+    let mut lines: HashMap<&str, usize> = HashMap::new();
+    for r in rules {
+        *lines.entry(&r.rule).or_default() += 1;
+    }
+    let mut met: HashSet<&str> = HashSet::new();
+    let of = |r: &Count, follows: bool| {
+        let mut own = named.get(r.rule.as_str()).cloned().unwrap_or_default();
+        if lines[r.rule.as_str()] > 1 {
+            let is_rule = follows && !r.requirement.is_empty();
+            own.retain(|p| is_of_rule(&p.columns, &p.code) == is_rule);
+        }
+        own
+    };
+    rules.iter().map(|r| of(r, !met.insert(&r.rule))).collect()
 }
 
 /// Where a reader finds the problems of a report that [`summary_lines`] words.
@@ -624,18 +663,18 @@ pub fn summary_lines(
     s: &dyn Syntax,
 ) -> Vec<String> {
     let n = rules.len();
+    let own = problems_of(rules, problems);
     let unread: Vec<bool> = rules
         .iter()
-        .map(|r| r.checked == 0 && problems.iter().any(|p| p.rule == r.rule))
+        .zip(&own)
+        .map(|(r, own)| r.checked == 0 && !own.is_empty())
         .collect();
     // A problem of the column as a whole, such as its unit, beside cells that
     // each hold.
     let whole: Vec<bool> = rules
         .iter()
-        .map(|r| {
-            (r.checked > 0 && r.failed == 0 && r.errors == 0)
-                && problems.iter().any(|p| p.rule == r.rule)
-        })
+        .zip(&own)
+        .map(|(r, own)| r.checked > 0 && r.failed == 0 && r.errors == 0 && !own.is_empty())
         .collect();
     let holds: Vec<bool> = rules
         .iter()
@@ -685,7 +724,7 @@ pub fn summary_lines(
     };
     let status = |k: usize| -> String {
         let r = &rules[k];
-        let at: Vec<&Listed> = problems.iter().filter(|p| p.rule == r.rule).collect();
+        let at = &own[k];
         let first = at.first().map_or("", |p| p.message.as_str());
         if unread[k] {
             return format!("is not checked: {first}");
@@ -839,6 +878,7 @@ mod summary_tests {
             rule: rule.into(),
             message: message.into(),
             row,
+            ..Listed::default()
         }
     }
 
@@ -871,6 +911,55 @@ mod summary_tests {
         }
     }
 
+    /// A rule that has the name of a column has its own problems and status.
+    #[test]
+    fn a_rule_named_as_a_column_has_its_own_problems() {
+        let rule = |checked, failed| Count {
+            requirement: "z > 1".into(),
+            checked,
+            ..count("z", failed)
+        };
+        let of = |columns: &str, code: &str, row| Listed {
+            columns: columns.into(),
+            code: code.into(),
+            ..listed("z", code, row)
+        };
+        let lines = |rules: &[Count], problems: &[Listed]| {
+            printed(10, Some("T"), rules, problems)[1..=rules.len()].join("\n")
+        };
+        let high = || of("z", "above_max", Some(1));
+        assert_eq!(
+            lines(&[rule(10, 1), rule(10, 0)], &[high()]),
+            "  z  1 row fails (row 1)\n  z  holds"
+        );
+        assert_eq!(
+            lines(
+                &[rule(10, 1), rule(10, 1)],
+                &[high(), of("z", "rule_violation", Some(4))]
+            ),
+            "  z  1 row fails (row 1)\n  z  1 row fails (row 4)"
+        );
+        // `column_type` is a code of a column, and of a rule that reads one
+        // whose cells do not read, which names no column.
+        assert_eq!(
+            lines(
+                &[rule(0, 0), rule(0, 0)],
+                &[of("z", "type_mismatch", None), of("", "column_type", None)]
+            ),
+            "  z  is not checked: type_mismatch\n  z  is not checked: column_type"
+        );
+        // Two columns `z` that the type does not declare, and the rule.
+        let column = || Count {
+            requirement: String::new(),
+            ..rule(0, 0)
+        };
+        let unknown = || of("z", "unknown_column", None);
+        assert_eq!(
+            lines(&[column(), column(), rule(10, 0)], &[unknown(), unknown()]),
+            "  z  is not checked: unknown_column\n  z  is not checked: unknown_column\n  z  holds"
+        );
+    }
+
     /// A rule over whole columns is checked once, so its line states no row.
     #[test]
     fn a_rule_over_whole_columns_states_no_row() {
@@ -881,6 +970,7 @@ mod summary_tests {
                 failed,
                 errors,
                 missing,
+                ..Count::default()
             };
             printed(rows, None, &[rule], problem.as_slice()).swap_remove(1)
         };

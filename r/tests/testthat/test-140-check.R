@@ -539,3 +539,23 @@ test_that("r8to_data_frame(copy = TRUE) gives columns of their own", {
   expect_identical(r$d, c(1.5, NA, 3, 4))
   expect_identical(r$s, c("a", NA, "c", "d"))
 })
+
+test_that("the report prints a rule named as a column with its own problems", {
+  Type <- declare_in("chk_named", {
+    new_table_type("Ages", columns = list(age = type_double(max = 120)))
+  })
+  printed <- function(age, rule) {
+    x <- data.frame(age = 1:2)
+    x$age <- age
+    r <- r8check(x, type = Type, rules = list(age = rule))
+    format(r)[2:3]
+  }
+  expect_identical(
+    printed(c(40, 152), rule(age >= 18)),
+    c("  age  1 row fails (row 2)", "  age  holds")
+  )
+  # The column's cells do not read, so the rule is not checked for that reason.
+  lines <- printed(c(1i, 2i), rule(age >= 18))
+  expect_match(lines[[1L]], "must be a numeric vector", fixed = TRUE)
+  expect_match(lines[[2L]], "whose cells do not read", fixed = TRUE)
+})

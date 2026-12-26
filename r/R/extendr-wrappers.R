@@ -1903,7 +1903,7 @@ file_report_lines <- function(other_lines, unread, columns, replaced, recoded) .
 #' (`rtemis_r8_io::report::merge_unread()`).
 #'
 #' @param rules Character: The rules of the check.
-#' @param problems List: `rule`, `columns`, and `row` of its problems.
+#' @param problems List: `rule`, `columns`, `code`, and `row` of its problems.
 #' @param read List: What the read gives, with `unread` and `cells`.
 #' @param declared List: What R's `declared_columns()` gives.
 #' @param limit Integer: The problems listed for each rule.
