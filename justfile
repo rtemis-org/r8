@@ -37,7 +37,7 @@ rust-check: prune check-json check-host-wording check-private-names && ci-wasm32
 # test packages
 [private]
 build-dirs:
-    @find . -name .rustc_info.json -not -path '*/node_modules/*' -not -path './.git/*' -exec dirname {} \; 2>/dev/null | sort
+    @find "$PWD" -name .rustc_info.json -not -path '*/node_modules/*' -not -path "$PWD/.git/*" -exec dirname {} \; 2>/dev/null | sort
 
 # List the size of each build directory
 target-size:
