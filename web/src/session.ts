@@ -6,17 +6,22 @@ import type {
   CompletionsDocument,
   EndedDocument,
   IsCompleteDocument,
+  LevelsDocument,
   OutputDocument,
   Place,
   Range,
+  Span,
   TableDocument,
   TextDocument,
   ValuesDocument,
 } from "./documents.ts";
 import type { Answer, Question, StoredFile } from "./protocol.ts";
 
-/** A file that the page wrote. */
-type File = { file: string; content: Blob };
+/** The levels of a factor, in order. */
+export type FactorLevels = { levels: string[]; is_ordered?: boolean };
+
+/** A file that the page wrote, and the levels of its factors by the names of their columns. */
+type File = { file: string; content: Blob; levels?: Record<string, FactorLevels> };
 
 /** A statement that ended with a value. */
 type Statement = {
@@ -148,12 +153,56 @@ export class Session {
     this.#end("the session is closed");
   }
 
-  /** Writes a file, which statements read by its name. */
-  addFile(name: string, content: Blob): Promise<void> {
+  /**
+   * Writes a file, which statements read by its name.
+   *
+   * With `levels`, for a Parquet file whose factors are stored as texts, the session writes
+   * `<name>.r8h` beside it, by which a statement reads the factors with these levels in their
+   * order: `read_table("labs.parquet", descriptor = "labs.parquet.r8h")`. Where a column holds
+   * a text that is none of its levels, the promise rejects with a message that names both,
+   * and no file is written.
+   */
+  addFile(
+    name: string,
+    content: Blob,
+    { levels }: { levels?: Record<string, FactorLevels> } = {},
+  ): Promise<void> {
     return this.#queued(async () => {
-      await this.#asked({ ask: "write", name, content });
-      this.#journal.push({ file: name, content });
+      const file = { file: name, content, levels };
+      const refused = await this.#write(file);
+      if (refused) throw new Error("lost" in refused ? refused.lost : refused.failed);
+      this.#journal.push(file);
     });
+  }
+
+  /** Writes a file, with the descriptor of its levels, or gives why it is not written. */
+  async #write({ file, content, levels }: File): Promise<Exclude<Reply, { done: unknown }> | null> {
+    const ask = async (question: Question) => {
+      let told: OutputDocument | undefined;
+      const reply = await this.#ask(question, (document) => (told = document));
+      if (!("done" in reply)) return reply;
+      return told && "lines" in told ? { failed: textOf(told.lines ?? []) } : null;
+    };
+    if (!levels || Object.keys(levels).length === 0) {
+      return ask({ ask: "write", name: file, content });
+    }
+    // The files take their names once the levels fit the cells.
+    const draft = `${file}.new.parquet`;
+    const fields = Object.entries(levels).flatMap(([column, of]) => {
+      return [column, of.is_ordered ? "1" : "0", `${of.levels.length}`, ...of.levels];
+    });
+    const text = [draft, file, ...fields].map((field) => `${field}\0`).join("");
+    const refused =
+      (await ask({ ask: "write", name: draft, content })) ??
+      (await ask({ ask: "call", name: "describe", text }));
+    if (refused) {
+      await this.#ask({ ask: "remove", name: draft });
+      return refused;
+    }
+    return (
+      (await ask({ ask: "rename", from: draft, to: file })) ??
+      (await ask({ ask: "rename", from: `${draft}.r8h`, to: `${file}.r8h` }))
+    );
   }
 
   /**
@@ -164,6 +213,11 @@ export class Session {
     return this.#queued(async () => {
       await this.#asked({ ask: "remove", name });
       this.#journal.push({ removedFile: name });
+      const added = this.#journal.findLast((step) => "file" in step && step.file === name);
+      if (added && "levels" in added && added.levels) {
+        await this.#ask({ ask: "remove", name: `${name}.r8h` });
+        this.#journal.push({ removedFile: `${name}.r8h` });
+      }
     });
   }
 
@@ -238,6 +292,17 @@ export class Session {
   /** `count` columns of the table that `name` holds, from the column `first`. */
   columns(name: string, first: number, count: number): Promise<ColumnsDocument> {
     return this.#queued(() => this.#document("columns", name, first, count));
+  }
+
+  /**
+   * The levels of each factor of the table that `name` holds, by the names of the columns, in
+   * the form that `addFile()` takes. A sensitive column is left out.
+   */
+  levels(name: string): Promise<Record<string, Required<FactorLevels>>> {
+    return this.#queued(async () => {
+      const { columns } = await this.#document<LevelsDocument>("levels", name);
+      return Object.fromEntries(columns.map(({ name, ...levels }) => [name, levels]));
+    });
   }
 
   #queued<T>(work: () => Promise<T>): Promise<T> {
@@ -370,8 +435,9 @@ export class Session {
   /** Takes a step again. The outputs of a statement keep their numbers. */
   async #again(step: Step, shown: Set<number>): Promise<"done" | "failed" | "lost"> {
     if ("file" in step) {
-      const reply = await this.#ask({ ask: "write", name: step.file, content: step.content });
-      if ("done" in reply) return "done";
+      const refused = await this.#write(step);
+      if (!refused) return "done";
+      if ("lost" in refused) return "lost";
       // An earlier file of the name would be read in place of this one.
       await this.#ask({ ask: "remove", name: step.file });
       return "failed";
@@ -400,6 +466,10 @@ export class Session {
     return "done";
   }
 }
+
+/** The text of the lines of a message. */
+const textOf = (lines: Span[][]) =>
+  lines.map((line) => line.map(([text]) => text).join("")).join("\n");
 
 /** The part `at` of `text`. */
 function part(text: string, at: Range): string {
