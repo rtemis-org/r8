@@ -483,6 +483,8 @@ mod tests {
             ("is_na(x)", |k| matches!(k, K::FunctionRenamed { op: Operator::IsNa, args, .. } if args.len() == 1), "is_missing(x)"),
             ("is_null(x)", |k| matches!(k, K::FunctionRenamed { op: Operator::IsNull, .. }), "is_nothing(x)"),
             ("nchar(x)", |k| matches!(k, K::FunctionRenamed { op: Operator::Nchar, args, .. } if args.len() == 1), "n_chars(x)"),
+            ("trimws(x, which = \"left\")", |k| matches!(k, K::FunctionRenamed { op: Operator::Trim, args, .. } if args.is_empty()), "trim(x)"),
+            ("toupper(x)", |k| matches!(k, K::FunctionRenamed { op: Operator::ToUppercase, args, .. } if args.len() == 1), "to_uppercase(x)"),
             ("grepl(\"a\", x)", |k| matches!(k, K::FunctionRenamed { op: Operator::Matches, args, .. } if args.len() == 2), "matches(x, \"a\")"),
             ("grepl(\"a\", x, fixed = true)", |k| matches!(k, K::FunctionRenamed { op: Operator::Contains, args, .. } if args.len() == 2), "contains(x, \"a\")"),
             ("grepl(\"a\", x, perl = true)", |k| matches!(k, K::FunctionRenamed { op: Operator::Matches, args, .. } if args.is_empty()), "matches(x, \"a\")"),

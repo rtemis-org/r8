@@ -82,7 +82,8 @@
 #' `*`, `/`, `%/%`, `%%`, `^`), logical operators (`&&`, `||`, `!`; `&` and `|` are the
 #' same as `&&` and `||`), `%in%`, `if`, `is.na()`, `is.nan()`, `is.null()`, `is_variant()`,
 #' `is.finite()`, `coalesce()`, `length()`, `nchar()` or `n_chars()`,
-#' `contains()`, `starts_with()`, `ends_with()`, `matches()`, `nrow()`, `ncol()`,
+#' `contains()`, `starts_with()`, `ends_with()`, `matches()`,
+#' `trim()`, `to_lowercase()`, `to_uppercase()`, `nrow()`, `ncol()`,
 #' `dim()`, `colnames()`, `rownames()`, `column_types()`, `levels()`,
 #' `abs()`, `sign()`, `sqrt()`, `log()`, `log10()`,
 #' `log2()`, `log1p()`, `exp()`, `floor()`, `ceiling()`, `trunc()`, `round()`,
@@ -101,6 +102,11 @@
 #' several, of which one is enough, or, but for `matches()`, a column, whose empty cell is in
 #' every string. Upper and lower case differ, and a missing string gives a missing answer.
 #' `nchar()`, or `n_chars()`, counts the Unicode code points of a string.
+#'
+#' `trim(x)` gives the strings of `x` without the white space at both ends, the no-break space
+#' included, and `to_lowercase(x)` and `to_uppercase(x)` give them in one case, by Unicode's
+#' mapping without a locale. Each gives a text also for a factor. A constant that such a text can
+#' never hold, as in `contains(to_lowercase(x), "Aspirin")`, is refused.
 #'
 #' Rules follow the strict semantics of R8's rule language, which is the
 #' same in every host: `==` is strict equality, so an integer never equals a

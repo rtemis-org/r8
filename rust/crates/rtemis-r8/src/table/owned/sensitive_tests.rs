@@ -422,6 +422,9 @@ fn a_function_of_strings_keeps_the_mark() {
         (r#"ends_with(hidden, ["y", "z"])"#, true),
         (r#"matches(hidden, "^l")"#, true),
         ("n_chars(hidden)", true),
+        ("trim(hidden)", true),
+        ("to_uppercase(hidden)", true),
+        ("to_uppercase(shown)", false),
         (r#"matches(shown, "^l")"#, false),
         ("n_chars(shown)", false),
     ] {

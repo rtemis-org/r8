@@ -112,7 +112,9 @@ constant, as a value of \code{if}; a comparison with \code{NA} is an error that 
 Comparisons (\code{==}, \code{!=}, \code{<}, \code{<=}, \code{>}, \code{>=}), arithmetic (\code{+}, \code{-},
 \code{*}, \code{/}, \code{\%/\%}, \code{\%\%}, \code{^}), logical operators (\code{&&}, \code{||}, \code{!}; \code{&} and \code{|} are the
 same as \code{&&} and \code{||}), \code{\%in\%}, \code{if}, \code{is.na()}, \code{is.nan()}, \code{is.null()}, \code{is_variant()},
-\code{is.finite()}, \code{coalesce()}, \code{length()}, \code{nchar()}, \code{nrow()}, \code{ncol()},
+\code{is.finite()}, \code{coalesce()}, \code{length()}, \code{nchar()} or \code{n_chars()},
+\code{contains()}, \code{starts_with()}, \code{ends_with()}, \code{matches()},
+\code{trim()}, \code{to_lowercase()}, \code{to_uppercase()}, \code{nrow()}, \code{ncol()},
 \code{dim()}, \code{colnames()}, \code{rownames()}, \code{column_types()}, \code{levels()},
 \code{abs()}, \code{sign()}, \code{sqrt()}, \code{log()}, \code{log10()},
 \code{log2()}, \code{log1p()}, \code{exp()}, \code{floor()}, \code{ceiling()}, \code{trunc()}, \code{round()},
@@ -123,6 +125,19 @@ same as \code{&&} and \code{||}), \code{\%in\%}, \code{if}, \code{is.na()}, \cod
 \code{disjoint()}, \code{in_bounds()}, \code{non_decreasing()}, \code{non_increasing()}, \code{paste0()}, \code{c()} of constants, \code{NA}, and \code{val()}; in an
 expression of \code{\link[=calc]{calc()}}, \code{\link[=each]{each()}}. \code{na.rm = TRUE} in an aggregate other than \code{n()} and \code{na_count()}
 leaves out the missing cells of a table's column.
+
+\code{contains(x, part)}, \code{starts_with(x, prefix)}, and \code{ends_with(x, suffix)} search the strings
+of \code{x} for a text as it is written, and \code{matches(x, pattern)} for a regular
+expression, in the syntax of the Rust crate \code{regex}, which matches anywhere in the string
+unless \code{^} and \code{$} hold it to the whole. The second argument is one string or \code{c()} of
+several, of which one is enough, or, but for \code{matches()}, a column, whose empty cell is in
+every string. Upper and lower case differ, and a missing string gives a missing answer.
+\code{nchar()}, or \code{n_chars()}, counts the Unicode code points of a string.
+
+\code{trim(x)} gives the strings of \code{x} without the white space at both ends, the no-break space
+included, and \code{to_lowercase(x)} and \code{to_uppercase(x)} give them in one case, by Unicode's
+mapping without a locale. Each gives a text also for a factor. A constant that such a text can
+never hold, as in \code{contains(to_lowercase(x), "Aspirin")}, is refused.
 
 Rules follow the strict semantics of R8's rule language, which is the
 same in every host: \code{==} is strict equality, so an integer never equals a

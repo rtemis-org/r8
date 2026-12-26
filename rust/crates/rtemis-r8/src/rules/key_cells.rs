@@ -285,7 +285,8 @@ impl<'a, A: Access<'a>> KeyColumns<'a, A> {
                     .collect(),
             ),
             Block::Label(codes, _) => KeyCells::Codes(codes),
-            Block::Nothing(_) | Block::One(_) => KeyCells::Missing,
+            // The cells of a column are no strings that a function wrote.
+            Block::Nothing(_) | Block::One(_) | Block::Written(..) => KeyCells::Missing,
         }
     }
 

@@ -357,6 +357,7 @@ fn no_part_of_an_error_holds_a_sensitive_value() {
         json!({">": [x, 9999]}),
         json!({"starts_with": [x, "z"]}),
         json!({"matches": [x, "^z"]}),
+        json!({"===": [{"to_lowercase": [x]}, "z"]}),
     ];
     for kind in ["struct", "table", "enum", "map"] {
         let mut shown = 0;

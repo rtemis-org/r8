@@ -31,6 +31,7 @@
 
 mod aggregate_na;
 pub mod calc;
+mod changed;
 mod compile;
 mod declared;
 mod diagnose;

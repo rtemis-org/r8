@@ -111,10 +111,14 @@ fn text(r: &mut Random, depth: usize) -> Value {
         };
     }
     let d = depth - 1;
-    match r.next(4) {
+    match r.next(6) {
         0 => json!({"cat": [text(r, d), json!({"val": ["i"]})]}),
         1 => json!({"cat": [text(r, d), number(r, d), text(r, d)]}),
         2 => json!({"if": [logical(r, d), text(r, d), text(r, d)]}),
+        3 => json!({*r.of(&["trim", "to_lowercase"]): [text(r, d)]}),
+        // Joined to a text, since a comparison refuses a constant in lowercase
+        // beside a text in uppercase.
+        4 => json!({"cat": [{"to_uppercase": [text(r, d)]}, " "]}),
         _ => text(r, 0),
     }
 }

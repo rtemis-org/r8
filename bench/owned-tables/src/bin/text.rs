@@ -6,7 +6,8 @@
 //! states the threads of polars. The means of the two systems agree, or the program
 //! stops.
 //!
-//! Each run is a mean over the answers for every row, which writes no text.
+//! Each run is a mean over the answers for every row, which writes no column of
+//! texts: `trim()` and the case functions run within `n_chars()`.
 //! `==` stands beside the functions as the comparison that reads the same cells.
 //! The core's mean is exact, and that of polars is a sum in the order of its
 //! threads. The factor is an `Enum` in polars, whose functions of text take it
@@ -29,7 +30,7 @@ const WORDS: [&str; 12] = [
 ];
 const LEVELS: usize = 1_000;
 
-/// A text of 4 to 9 words and the number `k`, the same for equal `k`.
+/// A text of 4 to 9 words and the number `k`, some with a space at the end, the same for equal `k`.
 fn text(k: usize) -> String {
     let mut state = (k as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
     let mut next = |n: u64| {
@@ -43,7 +44,9 @@ fn text(k: usize) -> String {
         out.push_str(WORDS[next(WORDS.len() as u64) as usize]);
         out.push(' ');
     }
-    out + &k.to_string()
+    // Every fourth text ends with a space, which `trim()` leaves out.
+    let end = if k.is_multiple_of(4) { " " } else { "" };
+    format!("{out}{k}{end}")
 }
 
 /// The core's table and polars' frame of one set of cells: `s`, a text for each
@@ -88,6 +91,9 @@ fn operations(c: &str) -> Vec<(String, Expr)> {
             s().contains(lit("pain.*(aspirin|dose)"), true),
         ),
         (format!("n_chars({c})"), s().len_chars()),
+        (format!("n_chars(trim({c}))"), s().strip_chars(lit(NULL)).str().len_chars()),
+        (format!("n_chars(to_lowercase({c}))"), s().to_lowercase().str().len_chars()),
+        (format!("n_chars(to_uppercase({c}))"), s().to_uppercase().str().len_chars()),
     ]
 }
 

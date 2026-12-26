@@ -198,6 +198,11 @@ pub enum Op {
     StartsWith,
     EndsWith,
     Matches,
+    /// `trim(x)`: `x` without the white space at both ends.
+    Trim,
+    /// `to_lowercase(x)` and `to_uppercase(x)`: `x` in one case.
+    ToLowercase,
+    ToUppercase,
 }
 
 impl Op {
@@ -268,6 +273,9 @@ impl Op {
             Op::StartsWith => O::StartsWith,
             Op::EndsWith => O::EndsWith,
             Op::Matches => O::Matches,
+            Op::Trim => O::Trim,
+            Op::ToLowercase => O::ToLowercase,
+            Op::ToUppercase => O::ToUppercase,
         }
     }
 }
@@ -679,6 +687,25 @@ fn items_of(e: &Expr, t: &Ty) -> Option<Vec<(Option<usize>, Ty)>> {
     }
 }
 
+/// The fault of the constant `text`, an item of a list where `is_list`, which
+/// `subject` names, where no string of `of` holds it, since a case function gives
+/// `of` and `text` is in another case; `None` elsewhere.
+fn case_fault(of: &Expr, text: &str, is_list: bool, subject: Phrase) -> Option<Fault> {
+    let (op, fixed) = super::changed::in_its_case(of, text)?;
+    let expected = match op {
+        Op::ToLowercase => "in lowercase, as ",
+        _ => "in uppercase, as ",
+    };
+    let expected = phrase![expected, op.operator(), " gives it"];
+    let text = Part::Str(text.to_string());
+    let fault = Fault::wrong(Shape::Operand, subject, "must be", expected);
+    let fault = fault.found(match is_list {
+        true => phrase![text, " in the list"],
+        false => phrase![text],
+    });
+    Some(fault.hint(phrase!["write ", Part::Str(fixed)]))
+}
+
 /// The hint of a comparison of an array: `all()` tests a condition on each
 /// element, and a table's row rules compare paired columns.
 fn elementwise_hint(a: &Ty, b: &Ty) -> Option<Phrase> {
@@ -877,6 +904,9 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         O::StartsWith => (Op::StartsWith, 2..=2),
         O::EndsWith => (Op::EndsWith, 2..=2),
         O::Matches => (Op::Matches, 2..=2),
+        O::Trim => (Op::Trim, 1..=1),
+        O::ToLowercase => (Op::ToLowercase, 1..=1),
+        O::ToUppercase => (Op::ToUppercase, 1..=1),
         O::IsNa
         | O::IsNan
         | O::LooseEq
@@ -1327,6 +1357,34 @@ impl Compiler<'_> {
             return;
         }
         self.one_type(Operator::In, &[(None, xt.clone())], &items, path);
+    }
+
+    /// Refuses a constant of `==`, `!=`, or `in` that no string of the other operand is,
+    /// since a case function gives that operand and the constant is in another case.
+    fn cases(&mut self, parts: &[(Expr, Ty)], path: &str, args: &[&Logic]) {
+        let [(x, _), (y, _)] = parts else { return };
+        for (i, of, sought) in [(1, x, y), (0, y, x)] {
+            let (items, is_list) = match sought {
+                Expr::Lit(text @ Scalar::Str(_)) => (std::slice::from_ref(text), false),
+                Expr::Lit(Scalar::Array(items)) => (&items[..], true),
+                _ => continue,
+            };
+            let texts = items.iter().enumerate().filter_map(|(k, x)| match x {
+                Scalar::Str(text) => Some((k, text)),
+                _ => None,
+            });
+            for (k, text) in texts {
+                let subject = phrase!["a text compared with ", expr(args[1 - i])];
+                if let Some(fault) = case_fault(of, text, is_list, subject) {
+                    let at = match is_list {
+                        true => format!("{path}/{i}/{k}"),
+                        false => format!("{path}/{i}"),
+                    };
+                    self.error("rule_type", &at, fault);
+                    return;
+                }
+            }
+        }
     }
 
     /// Refuses the first pair of items of the two operands of `op`, `a` and `b`,
@@ -2888,6 +2946,9 @@ impl Compiler<'_> {
         if code == Op::In {
             self.membership(&parts, path, args);
         }
+        if matches!(code, Op::Eq | Op::Ne | Op::In) {
+            self.cases(&parts, path, args);
+        }
         if code == Op::Subset
             && let [(a, at), (b, bt)] = &parts[..]
             && let (Some(a), Some(b)) = (items_of(a, at), items_of(b, bt))
@@ -3084,20 +3145,22 @@ impl Compiler<'_> {
                     num
                 }
             },
-            // The number of characters, an integer, as R's nchar().
-            Op::Nchar => {
+            // The number of characters is an integer, as R's nchar() gives it.
+            Op::Nchar | Op::Trim | Op::ToLowercase | Op::ToUppercase => {
                 if !matches!(t[0], Ty::String | Ty::Any | Ty::SemiStructured) {
                     self.error(
                         "rule_type",
                         &format!("{path}/0"),
-                        Fault::wrong(Shape::Operand, Operator::Nchar, "must take", "a string")
-                            .found(&t[0]),
+                        Fault::wrong(Shape::Operand, op, "must take", "a string").found(&t[0]),
                     );
                 }
-                Ty::Number {
-                    unit: None,
-                    exact: true,
-                    int: true,
+                match code {
+                    Op::Nchar => Ty::Number {
+                        unit: None,
+                        exact: true,
+                        int: true,
+                    },
+                    _ => Ty::String,
                 }
             }
             // `membership()` and `search()` check the operands.
@@ -3454,6 +3517,12 @@ impl Compiler<'_> {
                     false => phrase![Part::Str(String::new())],
                 })
                 .hint(phrase!["to test for an empty string, write ", expr(&empty)]);
+                self.error("rule_type", &place(i), fault);
+                return refused;
+            }
+            if op != Operator::Matches
+                && let Some(fault) = case_fault(&x, text, is_list, subject())
+            {
                 self.error("rule_type", &place(i), fault);
                 return refused;
             }

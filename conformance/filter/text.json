@@ -1367,6 +1367,745 @@
           }
         ]
       }
+    },
+    {
+      "id": "trim",
+      "description": "White space at both ends is left out, the no-break space included; a text of white space alone is empty, and a missing one is missing.",
+      "op": "filter",
+      "type": "text_filter::Notes",
+      "input": {
+        "$length": 6,
+        "note": [
+          "  mg ",
+          " mg\t",
+          "m g",
+          null,
+          "  \n",
+          "mg"
+        ],
+        "part": [
+          "1.5",
+          "a",
+          "",
+          "ss",
+          null,
+          "5"
+        ],
+        "arm": [
+          "alpha",
+          "beta",
+          null,
+          "beta",
+          "alpha",
+          "alpha"
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "in": [
+            {
+              "trim": [
+                {
+                  "val": [
+                    "note"
+                  ]
+                }
+              ]
+            },
+            [
+              "mg",
+              ""
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0,
+          1,
+          4,
+          5
+        ]
+      }
+    },
+    {
+      "id": "to-lowercase",
+      "description": "Unicode's full mapping: a sigma at the end of a word is final, and é in two code points stays so.",
+      "op": "filter",
+      "type": "text_filter::Notes",
+      "input": {
+        "$length": 6,
+        "note": [
+          "ASPIRIN",
+          "ΟΔΟΣ",
+          "É",
+          "É",
+          null,
+          "aspirín"
+        ],
+        "part": [
+          "1.5",
+          "a",
+          "",
+          "ss",
+          null,
+          "5"
+        ],
+        "arm": [
+          "alpha",
+          "beta",
+          null,
+          "beta",
+          "alpha",
+          "alpha"
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "in": [
+            {
+              "to_lowercase": [
+                {
+                  "val": [
+                    "note"
+                  ]
+                }
+              ]
+            },
+            [
+              "aspirin",
+              "οδος",
+              "é"
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0,
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "id": "to-uppercase",
+      "description": "A letter may become two: ß is SS.",
+      "op": "filter",
+      "type": "text_filter::Notes",
+      "input": {
+        "$length": 6,
+        "note": [
+          "Straße",
+          "strasse",
+          "ı",
+          "ﬁ",
+          null,
+          "x"
+        ],
+        "part": [
+          "1.5",
+          "a",
+          "",
+          "ss",
+          null,
+          "5"
+        ],
+        "arm": [
+          "alpha",
+          "beta",
+          null,
+          "beta",
+          "alpha",
+          "alpha"
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "in": [
+            {
+              "to_uppercase": [
+                {
+                  "val": [
+                    "note"
+                  ]
+                }
+              ]
+            },
+            [
+              "STRASSE",
+              "I",
+              "FI"
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0,
+          1,
+          2,
+          3
+        ]
+      }
+    },
+    {
+      "id": "to-uppercase-of-a-label",
+      "description": "The levels of a factor change, and a missing cell stays missing.",
+      "op": "filter",
+      "type": "text_filter::Notes",
+      "input": {
+        "$length": 6,
+        "note": [
+          "Aspirin 1.5 mg",
+          null,
+          "",
+          "Straße",
+          "café",
+          "5 mg"
+        ],
+        "part": [
+          "1.5",
+          "a",
+          "",
+          "ss",
+          null,
+          "5"
+        ],
+        "arm": [
+          "alpha",
+          "beta",
+          null,
+          "beta",
+          "alpha",
+          "alpha"
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "!==": [
+            {
+              "to_uppercase": [
+                {
+                  "val": [
+                    "arm"
+                  ]
+                }
+              ]
+            },
+            "ALPHA"
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          1,
+          3
+        ]
+      }
+    },
+    {
+      "id": "trim-within-a-search",
+      "description": "A function takes what another gives, beside the text of the row.",
+      "op": "filter",
+      "type": "text_filter::Notes",
+      "input": {
+        "$length": 6,
+        "note": [
+          " Aspirin",
+          "Aspirin",
+          "",
+          "ASPIRIN",
+          null,
+          "x"
+        ],
+        "part": [
+          "asp",
+          "Asp",
+          "",
+          null,
+          "a",
+          "y"
+        ],
+        "arm": [
+          "alpha",
+          "beta",
+          null,
+          "beta",
+          "alpha",
+          "alpha"
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "starts_with": [
+            {
+              "to_lowercase": [
+                {
+                  "trim": [
+                    {
+                      "val": [
+                        "note"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "val": [
+                "part"
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0,
+          2
+        ]
+      }
+    },
+    {
+      "id": "contains-another-case",
+      "description": "A constant that no text in lowercase holds is refused.",
+      "op": "filter",
+      "type": "text_filter::Notes",
+      "input": {
+        "$length": 6,
+        "note": [
+          "Aspirin 1.5 mg",
+          null,
+          "",
+          "Straße",
+          "café",
+          "5 mg"
+        ],
+        "part": [
+          "1.5",
+          "a",
+          "",
+          "ss",
+          null,
+          "5"
+        ],
+        "arm": [
+          "alpha",
+          "beta",
+          null,
+          "beta",
+          "alpha",
+          "alpha"
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "contains": [
+            {
+              "to_lowercase": [
+                {
+                  "val": [
+                    "note"
+                  ]
+                }
+              ]
+            },
+            "Aspirin"
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/contains/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "contains-another-case-in-a-list",
+      "description": "The item in another case is refused at its place, through `trim` too.",
+      "op": "filter",
+      "type": "text_filter::Notes",
+      "input": {
+        "$length": 6,
+        "note": [
+          "Aspirin 1.5 mg",
+          null,
+          "",
+          "Straße",
+          "café",
+          "5 mg"
+        ],
+        "part": [
+          "1.5",
+          "a",
+          "",
+          "ss",
+          null,
+          "5"
+        ],
+        "arm": [
+          "alpha",
+          "beta",
+          null,
+          "beta",
+          "alpha",
+          "alpha"
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "contains": [
+            {
+              "trim": [
+                {
+                  "to_lowercase": [
+                    {
+                      "val": [
+                        "note"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            [
+              "ß 5",
+              "Aspirin"
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/contains/1/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "equal-to-another-case",
+      "description": "A constant on either side of `==`.",
+      "op": "filter",
+      "type": "text_filter::Notes",
+      "input": {
+        "$length": 6,
+        "note": [
+          "Aspirin 1.5 mg",
+          null,
+          "",
+          "Straße",
+          "café",
+          "5 mg"
+        ],
+        "part": [
+          "1.5",
+          "a",
+          "",
+          "ss",
+          null,
+          "5"
+        ],
+        "arm": [
+          "alpha",
+          "beta",
+          null,
+          "beta",
+          "alpha",
+          "alpha"
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "===": [
+            "strasse",
+            {
+              "to_uppercase": [
+                {
+                  "val": [
+                    "note"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/===/0"
+          }
+        ]
+      }
+    },
+    {
+      "id": "unequal-to-another-case",
+      "description": "A constant that every text differs from.",
+      "op": "filter",
+      "type": "text_filter::Notes",
+      "input": {
+        "$length": 6,
+        "note": [
+          "Aspirin 1.5 mg",
+          null,
+          "",
+          "Straße",
+          "café",
+          "5 mg"
+        ],
+        "part": [
+          "1.5",
+          "a",
+          "",
+          "ss",
+          null,
+          "5"
+        ],
+        "arm": [
+          "alpha",
+          "beta",
+          null,
+          "beta",
+          "alpha",
+          "alpha"
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "!==": [
+            {
+              "to_lowercase": [
+                {
+                  "val": [
+                    "note"
+                  ]
+                }
+              ]
+            },
+            "Aspirin"
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/!==/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "in-another-case",
+      "description": "The item of the list of `in`.",
+      "op": "filter",
+      "type": "text_filter::Notes",
+      "input": {
+        "$length": 6,
+        "note": [
+          "Aspirin 1.5 mg",
+          null,
+          "",
+          "Straße",
+          "café",
+          "5 mg"
+        ],
+        "part": [
+          "1.5",
+          "a",
+          "",
+          "ss",
+          null,
+          "5"
+        ],
+        "arm": [
+          "alpha",
+          "beta",
+          null,
+          "beta",
+          "alpha",
+          "alpha"
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "in": [
+            {
+              "to_uppercase": [
+                {
+                  "val": [
+                    "arm"
+                  ]
+                }
+              ]
+            },
+            [
+              "ALPHA",
+              "Beta"
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/in/1/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "trim-a-number",
+      "description": "A number is no text.",
+      "op": "filter",
+      "type": "text_filter::Notes",
+      "input": {
+        "$length": 6,
+        "note": [
+          "Aspirin 1.5 mg",
+          null,
+          "",
+          "Straße",
+          "café",
+          "5 mg"
+        ],
+        "part": [
+          "1.5",
+          "a",
+          "",
+          "ss",
+          null,
+          "5"
+        ],
+        "arm": [
+          "alpha",
+          "beta",
+          null,
+          "beta",
+          "alpha",
+          "alpha"
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "===": [
+            {
+              "trim": [
+                {
+                  "val": [
+                    "n"
+                  ]
+                }
+              ]
+            },
+            "1"
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/===/0/trim/0"
+          }
+        ]
+      }
     }
   ]
 }

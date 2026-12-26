@@ -191,7 +191,7 @@ const OF_MANY_ROWS: [Word; 14] = [
     .missing("If that value is missing, so is the result. `skip_missing = true` takes the last one that is not."),
 ];
 
-const OF_EACH_ROW: [Word; 27] = [
+const OF_EACH_ROW: [Word; 30] = [
     word(
         "is_missing",
         "whether the value is missing",
@@ -346,6 +346,24 @@ const OF_EACH_ROW: [Word; 27] = [
         "labs |> set({letters: n_chars(site)})",
     )
     .note("It counts code points of Unicode, so an accent written apart counts too."),
+    word(
+        "trim",
+        "the string without the white space at both ends",
+        "labs |> set({site: trim(site)})",
+    )
+    .note("White space inside the string stays. A factor gives strings."),
+    word(
+        "to_lowercase",
+        "the string in lowercase",
+        "labs |> filter(contains(to_lowercase(site), \"nor\"))",
+    )
+    .note("The mapping is Unicode's, the same in every language. A factor gives strings."),
+    word(
+        "to_uppercase",
+        "the string in uppercase",
+        "labs |> set({code: to_uppercase(site)})",
+    )
+    .note("The mapping is Unicode's: `ß` becomes `SS`. A factor gives strings."),
     word(
         "cat",
         "one string, made of strings and numbers",
@@ -548,6 +566,9 @@ starts_with 6 age integer 41 63 58 missing 66 52
 ends_with 6 age integer 41 63 58 missing 66 52
 matches 3 age integer 41 63 58
 n_chars 8 letters integer 5 5 5 4 5 5 4 5
+trim 8 age integer 41 63 58 70 missing 66 35 52
+to_lowercase 3 age integer 41 58 66
+to_uppercase 8 code character "NORTH" "SOUTH" "NORTH" "EAST" "SOUTH" "NORTH" "EAST" ...
 cat 8 key character "north-p01" "south-p02" "north-p03" "east-p04" ...
 as_integer 8 rounded integer 4 18 missing 27 10 33 6 13
 as_double 8 age_double double 41 63 58 70 missing 66 35 52
@@ -598,6 +619,8 @@ each 3 age_mean double 52.5 55 57.5
             ("contains(site, if crp > 0 { \"\" } else { site })", "true"),
             ("contains(site, site)", "true"),
             ("n_chars(\"e\\u{301}\")", "2"),
+            ("trim(\"\\u{a0} 5 mg \") == \"5 mg\"", "true"),
+            ("to_uppercase(\"Straße\") == \"STRASSE\"", "true"),
             ("n_unique(crp, skip_missing = true)", "7"),
         ] {
             let text = printed(&format!(
@@ -625,6 +648,8 @@ each 3 age_mean double 52.5 55 57.5
             "contains(site, \"\")",
             "contains(crp, \"4\")",
             "matches(site, id)",
+            "trim(crp)",
+            "to_lowercase(site) == \"North\"",
             "matches(site, \"(\")",
             "n(skip_missing = true)",
             "n_missing(crp, skip_missing = true)",

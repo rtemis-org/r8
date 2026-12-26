@@ -50,7 +50,7 @@ test_that("a rule searches the strings of a text and of a factor column", {
   expect_identical(kept(x, rule(nchar(site) == 4)), 5L)
   codes <- c("E11", "I10")
   expect_identical(kept(x, rule(contains(code, val(codes)))), 2L)
-  y <- r8set(x, found = calc(starts_with(code, "I")), verbosity = 0L)
+  y <- r8set(x, list(found = calc(starts_with(code, "I"))), verbosity = 0L)
   expect_identical(y$found, c(TRUE, FALSE, NA, FALSE, FALSE))
   # A function of R has another order of arguments or another syntax of patterns.
   for (call in list(
@@ -65,6 +65,11 @@ test_that("a rule searches the strings of a text and of a factor column", {
     fixed = TRUE
   )
   refuses(kept(x, rule(contains(code, ""))), "expression_problems")
+  expect_identical(kept(x, rule(starts_with(to_lowercase(code), "i"))), 1L)
+  z <- r8set(x, list(to = calc(to_uppercase(trim(site)))), verbosity = 0L)
+  expect_identical(z$to, c("NORTH", "SOUTH", "NORTH", NA, "EAST"))
+  refuses(kept(x, rule(to_lowercase(code) == "E11")), "expression_problems")
+  refuses(rule(toupper(code) == "E11"), "unknown_rule_function")
   refuses(kept(x, rule(matches(code, "("))), "expression_problems")
 })
 

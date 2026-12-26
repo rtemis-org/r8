@@ -222,4 +222,10 @@ operators! {
     /// `matches`: a regular expression, or one of a list, matches anywhere in a
     /// string.
     Matches = "matches",
+    /// `trim`: a string without the white space at both ends.
+    Trim = "trim",
+    /// `to_lowercase`: a string in lowercase, by Unicode's full case mapping.
+    ToLowercase = "to_lowercase",
+    /// `to_uppercase`: a string in uppercase, by Unicode's full case mapping.
+    ToUppercase = "to_uppercase",
 }

@@ -135,20 +135,31 @@ pub(crate) fn renamed_function(name: &str) -> Option<Operator> {
     (R8_NAMES.iter().map(|v| v.0)).find(|op| op.as_str() == name)
 }
 
-/// The functions of R, its packages, Python, and SQL that search a string or count its
-/// characters, in code-point order, each with r8's function of the same task and
-/// whether it takes the pattern before the string, as R's `grepl(pattern, x)`.
+/// The functions of R, its packages, Python, and SQL that search a string, count its
+/// characters, trim it, or change its case, in code-point order, each with r8's
+/// function of the same task and whether it takes the pattern before the string, as R's `grepl(pattern, x)`.
 const FOREIGN: &[(&str, Operator, bool)] = &[
     ("endsWith", Operator::EndsWith, false),
     ("endswith", Operator::EndsWith, false),
     ("grepl", Operator::Matches, true),
     ("len_chars", Operator::Nchar, false),
+    ("lower", Operator::ToLowercase, false),
     ("regexp_matches", Operator::Matches, false),
     ("startsWith", Operator::StartsWith, false),
     ("startswith", Operator::StartsWith, false),
     ("str_contains", Operator::Contains, false),
     ("str_detect", Operator::Matches, false),
     ("str_length", Operator::Nchar, false),
+    ("str_to_lower", Operator::ToLowercase, false),
+    ("str_to_upper", Operator::ToUppercase, false),
+    ("str_trim", Operator::Trim, false),
+    ("strip", Operator::Trim, false),
+    ("to_lower", Operator::ToLowercase, false),
+    ("to_upper", Operator::ToUppercase, false),
+    ("tolower", Operator::ToLowercase, false),
+    ("toupper", Operator::ToUppercase, false),
+    ("trimws", Operator::Trim, false),
+    ("upper", Operator::ToUppercase, false),
 ];
 
 /// `the name of a function of another language -> the operator that does its
@@ -229,7 +240,10 @@ fn is_function(op: Operator) -> bool {
         | O::Contains
         | O::StartsWith
         | O::EndsWith
-        | O::Matches => true,
+        | O::Matches
+        | O::Trim
+        | O::ToLowercase
+        | O::ToUppercase => true,
         O::StrictEq
         | O::StrictNe
         | O::LooseEq
