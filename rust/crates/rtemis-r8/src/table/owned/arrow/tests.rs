@@ -99,7 +99,7 @@ fn texts(x: &OwnedColumn) -> &TextColumn {
 
 #[test]
 fn the_buffers_of_each_kind_hold_its_cells() {
-    // Lengths on both sides of a byte of the bitmap, with and without a missing cell.
+    // Lengths on both sides of a byte of the bitmap; from 7 a cell is missing.
     for n in [0, 1, 6, 7, 8, 9, 16, 50] {
         let x = every_kind(n);
         assert_eq!(x.columns().len(), 9);
