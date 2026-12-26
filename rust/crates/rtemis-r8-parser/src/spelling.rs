@@ -18,7 +18,7 @@ pub enum Form {
     /// A call of its operands: `nchar(s)`.
     Function,
     /// A second spelling that R's reader reads and the writer does not write:
-    /// `&` and `|`.
+    /// `&`, `|`, and `n_chars`.
     Alias,
 }
 
@@ -121,17 +121,42 @@ const VARIADIC: &[(Operator, &str)] = &[
 
 /// The functions that r8's text names by other words than their keys in the
 /// IR, each with its name: the tests of a `missing` and of a `nothing` value,
-/// and the count of the missing cells.
+/// the count of the missing cells, and the count of the characters.
 const R8_NAMES: &[(Operator, &str)] = &[
     (Operator::IsNa, "is_missing"),
     (Operator::IsNull, "is_nothing"),
     (Operator::NaCount, "n_missing"),
+    (Operator::Nchar, "n_chars"),
 ];
 
 /// The function of [`R8_NAMES`] whose key in the IR is `name`, which r8's text
-/// refuses under that name: `is_na`, `is_null`, and `na_count`.
+/// refuses under that name: `is_na`, `is_null`, `na_count`, and `nchar`.
 pub(crate) fn renamed_function(name: &str) -> Option<Operator> {
     (R8_NAMES.iter().map(|v| v.0)).find(|op| op.as_str() == name)
+}
+
+/// The functions of R, its packages, Python, and SQL that search a string or count its
+/// characters, in code-point order, each with r8's function of the same task and
+/// whether it takes the pattern before the string, as R's `grepl(pattern, x)`.
+const FOREIGN: &[(&str, Operator, bool)] = &[
+    ("endsWith", Operator::EndsWith, false),
+    ("endswith", Operator::EndsWith, false),
+    ("grepl", Operator::Matches, true),
+    ("len_chars", Operator::Nchar, false),
+    ("regexp_matches", Operator::Matches, false),
+    ("startsWith", Operator::StartsWith, false),
+    ("startswith", Operator::StartsWith, false),
+    ("str_contains", Operator::Contains, false),
+    ("str_detect", Operator::Matches, false),
+    ("str_length", Operator::Nchar, false),
+];
+
+/// `the name of a function of another language -> the operator that does its
+/// task, and whether the other function takes its two arguments in the opposite
+/// order`: `grepl` gives `matches` and `true`.
+pub fn foreign_function(name: &str) -> Option<(Operator, bool)> {
+    let at = FOREIGN.binary_search_by_key(&name, |f| f.0).ok()?;
+    Some((FOREIGN[at].1, FOREIGN[at].2))
 }
 
 /// Whether `op` is one of [`VARIADIC`]: `and`, `or`, `+`, or `*`.
@@ -200,7 +225,11 @@ fn is_function(op: Operator) -> bool {
         | O::Colnames
         | O::Rownames
         | O::ColumnTypes
-        | O::IsSubsequence => true,
+        | O::IsSubsequence
+        | O::Contains
+        | O::StartsWith
+        | O::EndsWith
+        | O::Matches => true,
         O::StrictEq
         | O::StrictNe
         | O::LooseEq
@@ -296,6 +325,7 @@ mod tests {
             (Operator::IsNa, "is_missing", "is_na"),
             (Operator::IsNull, "is_nothing", "is_null"),
             (Operator::NaCount, "n_missing", "na_count"),
+            (Operator::Nchar, "n_chars", "nchar"),
         ] {
             assert_eq!(r8_spelling(op, Form::Function), Some(name));
             assert_eq!((r8_function(key), renamed_function(key)), (None, Some(op)));
@@ -306,6 +336,19 @@ mod tests {
         assert!(is_na_rm_allowed(Operator::Quantile));
         assert!(!is_na_rm_allowed(Operator::N));
         assert!(!is_na_rm_allowed(Operator::NaCount));
+    }
+
+    /// A name of another language is in order, is none of r8's, and gives a
+    /// function that r8's text writes.
+    #[test]
+    fn each_foreign_function_has_its_counterpart() {
+        assert!(FOREIGN.is_sorted_by(|a, b| a.0 < b.0));
+        for (name, op, reversed) in FOREIGN {
+            assert_eq!(foreign_function(name), Some((*op, *reversed)));
+            assert_eq!((r8_function(name), renamed_function(name)), (None, None));
+            assert!(r8_spelling(*op, Form::Function).is_some(), "{name}");
+        }
+        assert_eq!(foreign_function("matches"), None);
     }
 
     /// An operator in r8's text: its operator, its form, and its spelling.

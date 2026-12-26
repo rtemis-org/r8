@@ -19,6 +19,36 @@ r8> labs |> filter(is_null(crp))
     labs |> filter(is_null(crp))
                    ^^^^^^^^^^^^
   Suggestion: write `is_missing(crp)`
+r8> labs |> filter(grepl("^nor", site))
+`grepl()` must be written `matches()`. [unknown_rule_function]
+    labs |> filter(grepl("^nor", site))
+                   ^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `matches(site, "^nor")`
+r8> labs |> filter(nchar(site) == 5)
+`nchar()` must be written `n_chars()`. [unknown_rule_function]
+    labs |> filter(nchar(site) == 5)
+                   ^^^^^^^^^^^
+  Suggestion: write `n_chars(site)`
+r8> labs |> filter(startswith(site, "n"))
+`startswith()` must be written `starts_with()`. [unknown_rule_function]
+    labs |> filter(startswith(site, "n"))
+                   ^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `starts_with(site, "n")`
+r8> labs |> filter(contains("north", site))
+The first argument of `contains()` must be the text that is searched, not `"north"`. [expression_problems]
+    labs |> filter(contains("north", site))
+                   ^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `contains(site, "north")`
+r8> labs |> filter(matches(site, "nor("))
+`pattern` of `matches()` must be a valid regular expression, not `"nor("`. [expression_problems]
+    labs |> filter(matches(site, "nor("))
+                   ^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: to search for this text as it is written, write `contains(site, "nor(")`
+r8> labs |> filter(contains(site, ""))
+`part` of `contains()` must hold at least one character, not "". [expression_problems]
+    labs |> filter(contains(site, ""))
+                   ^^^^^^^^^^^^^^^^^^
+  Suggestion: to test for an empty string, write `site == ""`
 r8> labs |> summarize({n: n()}, by = [site])
 `by` must be a name of a column or a list of names. [argument_form]
     labs |> summarize({n: n()}, by = [site])

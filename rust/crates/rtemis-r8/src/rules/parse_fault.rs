@@ -6,7 +6,7 @@ use crate::ir::build::call;
 use crate::ir::{FieldPath, Logic, Operator};
 use crate::name::nearest;
 use crate::rules::fault::{
-    Among, ExprPlace, Fault, Part, Phrase, Shape, if_without_else, must, phrase,
+    Among, ExprPlace, Fault, Part, Phrase, Shape, code, if_without_else, must, phrase,
 };
 use crate::rules::parsed::logic;
 use crate::rules::read::{PathFound, ReadFault};
@@ -328,26 +328,26 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
         )
         .found(Part::Token("val()")),
         K::FunctionUnknown { name } => unknown_function(name, place),
-        K::FunctionRenamed { op, args } => {
-            let (given, written) = match op {
-                Operator::IsNa => ("is_na()", "is_missing()"),
-                Operator::NaCount => ("na_count()", "n_missing()"),
-                // A cell is missing, where a field of a value can be left out.
-                _ if place != ExprPlace::Rule => ("is_null()", "is_missing()"),
-                _ => ("is_null()", "is_nothing()"),
+        K::FunctionRenamed { name, op, args } => {
+            // A cell is missing, where a field of a value can be left out.
+            let op = match op {
+                Operator::IsNull if place != ExprPlace::Rule => Operator::IsNa,
+                op => *op,
             };
-            let written_op = match written {
-                "is_missing()" => Operator::IsNa,
-                _ => *op,
+            let hint = match args.is_empty() {
+                true => None,
+                false => Some(phrase![
+                    "write ",
+                    Part::Expr(Box::new(call(op, logics(args, place)?)))
+                ]),
             };
-            let example = call(written_op, logics(args, place)?);
             Fault::required(
                 Shape::Form,
-                Part::Token(given),
+                code(&format!("{name}()")),
                 "must be",
-                phrase!["written ", Part::Token(written)],
+                phrase!["written ", op],
             )
-            .hint(phrase!["write ", Part::Expr(Box::new(example))])
+            .hint_of(hint)
         }
         K::NothingAsOperand => Fault::required(
             Shape::Form,

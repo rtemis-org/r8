@@ -191,6 +191,13 @@ pub enum Op {
     /// `as_double(x)`: `x` as a double; compiled as `x` itself, of the type
     /// of a double.
     AsDouble,
+    /// `contains(x, part)`, `starts_with(x, prefix)`, `ends_with(x, suffix)`,
+    /// and `matches(x, pattern)`: the second operand is a string of the row, or
+    /// the constants, compiled ([`Scalar::Sought`]).
+    Contains,
+    StartsWith,
+    EndsWith,
+    Matches,
 }
 
 impl Op {
@@ -257,6 +264,10 @@ impl Op {
             Op::InBounds => O::InBounds,
             Op::AsInteger => O::AsInteger,
             Op::AsDouble => O::AsDouble,
+            Op::Contains => O::Contains,
+            Op::StartsWith => O::StartsWith,
+            Op::EndsWith => O::EndsWith,
+            Op::Matches => O::Matches,
         }
     }
 }
@@ -640,6 +651,7 @@ fn type_of_constant(x: &Scalar) -> Ty {
         Scalar::Array(xs) => Ty::Array(Box::new(xs.first().map_or(Ty::Any, type_of_constant))),
         Scalar::Types(_) => Ty::ColumnTypes,
         Scalar::Other(t) => t.clone(),
+        Scalar::Sought(_) => Ty::String,
     }
 }
 
@@ -861,6 +873,10 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         O::Trunc => (Op::Trunc, 1..=1),
         O::AsInteger => (Op::AsInteger, 1..=1),
         O::AsDouble => (Op::AsDouble, 1..=1),
+        O::Contains => (Op::Contains, 2..=2),
+        O::StartsWith => (Op::StartsWith, 2..=2),
+        O::EndsWith => (Op::EndsWith, 2..=2),
+        O::Matches => (Op::Matches, 2..=2),
         O::IsNa
         | O::IsNan
         | O::LooseEq
@@ -2745,6 +2761,9 @@ impl Compiler<'_> {
             Operator::All | Operator::Any => {
                 return self.quantifier(operator == Operator::All, args, path);
             }
+            Operator::Contains | Operator::StartsWith | Operator::EndsWith | Operator::Matches => {
+                return self.search(op, args, path);
+            }
             Operator::InBounds => return self.in_bounds(args, path),
             Operator::Disjoint => return self.disjoint(args, path),
             Operator::If => {
@@ -3081,8 +3100,8 @@ impl Compiler<'_> {
                     int: true,
                 }
             }
-            // `membership()` checks the operands.
-            Op::In => Ty::Bool,
+            // `membership()` and `search()` check the operands.
+            Op::In | Op::Contains | Op::StartsWith | Op::EndsWith | Op::Matches => Ty::Bool,
             Op::Cat => {
                 for (i, x) in t.iter().enumerate() {
                     if !matches!(
@@ -3309,6 +3328,176 @@ impl Compiler<'_> {
                     );
                 }
                 Ty::Array(Box::new(num))
+            }
+        }
+    }
+
+    /// `contains(x, part)`, `starts_with(x, prefix)`, `ends_with(x, suffix)`, and
+    /// `matches(x, pattern)`: `x` is a string, and the second operand a string,
+    /// a list of strings of which one is enough, or, but for `matches()`, a
+    /// string of the row. The constants are compiled here, once. An empty one is
+    /// refused, since every string holds it.
+    fn search(&mut self, op: Operator, args: &[&Logic], path: &str) -> (Expr, Ty) {
+        let refused = (Expr::Lit(Scalar::Null), Ty::Bool);
+        if !self.arity(op, args, path) {
+            return refused;
+        }
+        let before = self.errors.len();
+        let mut parts = self.operands(args, path);
+        let (Some((sought, sought_type)), Some((x, x_type))) = (parts.pop(), parts.pop()) else {
+            return refused;
+        };
+        if self.errors.len() > before {
+            return refused;
+        }
+        let written =
+            |x: &Logic, y: &Logic| expr(&crate::ir::build::call(op, vec![x.clone(), y.clone()]));
+        let is_string = |t: &Ty| matches!(t, Ty::String | Ty::Any | Ty::SemiStructured);
+        let is_constant = |e: &Expr| matches!(e, Expr::Lit(_));
+        if is_constant(&x) && !is_constant(&sought) {
+            let fault = Fault::wrong(
+                Shape::Operand,
+                phrase!["the first argument of ", op],
+                "must be",
+                "the text that is searched",
+            );
+            let hint = phrase!["write ", written(args[1], args[0])];
+            let fault = fault.found(expr(args[0])).hint(hint);
+            self.error("rule_type", &format!("{path}/0"), fault);
+            return refused;
+        }
+        if !is_string(&x_type) || missing_constant(&x) {
+            let fault = Fault::wrong(Shape::Operand, op, "must take", "a string");
+            let fault = match missing_constant(&x) {
+                true => fault.found(expr(args[0])),
+                false => fault.found(&x_type),
+            };
+            let hint = matches!(x_type, Ty::Array(_)).then(|| {
+                let test = crate::ir::build::call(op, vec![var(".x"), args[1].clone()]);
+                let test = crate::ir::build::call(Operator::All, vec![args[0].clone(), test]);
+                phrase!["to test each element, write ", expr(&test)]
+            });
+            self.error("rule_type", &format!("{path}/0"), fault.hint_of(hint));
+            return refused;
+        }
+        let at = format!("{path}/1");
+        let argument = super::sought::sought_name(op).expect("a function that searches");
+        let subject = || phrase![name(argument), " of ", op];
+        let items = match &sought {
+            Expr::Lit(x @ Scalar::Str(_)) => std::slice::from_ref(x),
+            Expr::Lit(Scalar::Array(xs)) => &xs[..],
+            _ if is_constant(&sought) || !is_string(&sought_type) => {
+                let fault = Fault::wrong(
+                    Shape::Operand,
+                    subject(),
+                    "must be",
+                    "a string or a list of strings",
+                );
+                let fault = match missing_constant(&sought) {
+                    true => fault.found(expr(args[1])),
+                    false => fault.found(&sought_type),
+                };
+                self.error("rule_type", &at, fault);
+                return refused;
+            }
+            _ if op == Operator::Matches => {
+                let fault = Fault::wrong(
+                    Shape::Operand,
+                    subject(),
+                    "must be",
+                    "the same string or list of strings for every row",
+                );
+                let other = crate::ir::build::call(
+                    Operator::Contains,
+                    vec![args[0].clone(), args[1].clone()],
+                );
+                let fault = fault.found(expr(args[1])).hint(phrase![
+                    "to search for the text of ",
+                    expr(args[1]),
+                    " in each row, write ",
+                    expr(&other),
+                ]);
+                self.error("rule_type", &at, fault);
+                return refused;
+            }
+            _ => {
+                let (code, _) = eager_operator(op).expect("a function that searches");
+                return (Expr::Op(code, vec![x, sought]), Ty::Bool);
+            }
+        };
+        let is_list = matches!(sought_type, Ty::Array(_));
+        let place = |i: usize| match is_list {
+            true => format!("{at}/{i}"),
+            false => at.clone(),
+        };
+        let mut texts: Vec<Box<str>> = Vec::with_capacity(items.len());
+        for (i, item) in items.iter().enumerate() {
+            let Scalar::Str(text) = item else {
+                let fault = Fault::wrong(Shape::Operand, subject(), "must hold", "strings alone")
+                    .found(phrase![&type_of_constant(item), " in the list"]);
+                self.error("rule_type", &place(i), fault);
+                return refused;
+            };
+            if text.is_empty() {
+                let empty = crate::ir::build::call(
+                    Operator::StrictEq,
+                    vec![args[0].clone(), Logic::String("".into())],
+                );
+                let fault = Fault::wrong(
+                    Shape::Operand,
+                    subject(),
+                    "must hold",
+                    "at least one character",
+                )
+                .found(match is_list {
+                    true => phrase![Part::Str(String::new()), " in the list"],
+                    false => phrase![Part::Str(String::new())],
+                })
+                .hint(phrase!["to test for an empty string, write ", expr(&empty)]);
+                self.error("rule_type", &place(i), fault);
+                return refused;
+            }
+            texts.push(text.as_str().into());
+        }
+        if texts.is_empty() {
+            let fault = Fault::wrong(
+                Shape::Operand,
+                subject(),
+                "must hold",
+                "at least one string",
+            )
+            .found("an empty list");
+            self.error("rule_type", &at, fault);
+            return refused;
+        }
+        match super::sought::Sought::new(op, texts) {
+            Ok(sought) => {
+                let (code, _) = eager_operator(op).expect("a function that searches");
+                let sought = Expr::Lit(Scalar::Sought(Arc::new(sought)));
+                (Expr::Op(code, vec![x, sought]), Ty::Bool)
+            }
+            Err(i) => {
+                let wrong = match args[1] {
+                    Logic::Array(xs) => &xs[i],
+                    x => x,
+                };
+                let literal = crate::ir::build::call(
+                    Operator::Contains,
+                    vec![args[0].clone(), wrong.clone()],
+                );
+                let fault = Fault::wrong(
+                    Shape::Operand,
+                    subject(),
+                    "must be",
+                    "a valid regular expression",
+                )
+                .found(expr(wrong))
+                .hint(phrase![
+                    "to search for this text as it is written, write ",
+                    expr(&literal)
+                ]);
+                self.error("rule_pattern", &place(i), fault);
+                refused
             }
         }
     }

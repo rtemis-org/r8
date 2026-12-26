@@ -213,4 +213,13 @@ operators! {
     /// `is_subsequence`: the first vector is the second with elements left out
     /// and the order kept.
     IsSubsequence = "is_subsequence",
+    /// `contains`: a string holds a text, or one of a list of texts.
+    Contains = "contains",
+    /// `starts_with`: a string begins with a text, or with one of a list.
+    StartsWith = "starts_with",
+    /// `ends_with`: a string ends with a text, or with one of a list.
+    EndsWith = "ends_with",
+    /// `matches`: a regular expression, or one of a list, matches anywhere in a
+    /// string.
+    Matches = "matches",
 }

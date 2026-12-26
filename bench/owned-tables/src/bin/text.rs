@@ -1,0 +1,147 @@
+//! The functions of text over a column of texts and over a factor of the same
+//! rows, in the core and in polars.
+//!
+//! `text <rows> <rounds> <threads>` prints the milliseconds of each round, one
+//! line for each function, column, and system, separated by tabs. `POLARS_MAX_THREADS`
+//! states the threads of polars. The means of the two systems agree, or the program
+//! stops.
+//!
+//! Each run is a mean over the answers for every row, which writes no text.
+//! `==` stands beside the functions as the comparison that reads the same cells.
+//! The core's mean is exact, and that of polars is a sum in the order of its
+//! threads. The factor is an `Enum` in polars, whose functions of text take it
+//! after a cast to texts.
+
+use std::hint::black_box;
+use std::sync::Arc;
+use std::time::Instant;
+
+use polars::prelude::*;
+use rtemis_r8::metadata::TableMetadata;
+use rtemis_r8::rules::{ExprPlace, NoSession, parse};
+use rtemis_r8::table::owned::{
+    Aggregate, ColumnNames, FactorColumn, OwnedColumn, Settings, Table, TextBuilder,
+};
+
+const WORDS: [&str; 12] = [
+    "patient", "reports", "mild", "chest", "pain", "after", "exercise", "naïve", "dose", "of",
+    "aspirin", "daily",
+];
+const LEVELS: usize = 1_000;
+
+/// A text of 4 to 9 words and the number `k`, the same for equal `k`.
+fn text(k: usize) -> String {
+    let mut state = (k as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    let mut next = |n: u64| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state % n
+    };
+    let mut out = String::new();
+    for _ in 0..4 + next(6) {
+        out.push_str(WORDS[next(WORDS.len() as u64) as usize]);
+        out.push(' ');
+    }
+    out + &k.to_string()
+}
+
+/// The core's table and polars' frame of one set of cells: `s`, a text for each
+/// row, and `f`, a factor of [`LEVELS`] levels.
+fn inputs(rows: usize) -> (Table, DataFrame) {
+    let mut texts = TextBuilder::default();
+    (0..rows).for_each(|i| texts.push(&text(i)));
+    let texts = texts.finish().expect("the memory of the texts");
+    let levels: Arc<[Box<str>]> = (0..LEVELS).map(|k| text(k).into_boxed_str()).collect();
+    let code = |i: usize| (i.wrapping_mul(7_919) % LEVELS) as i32 + 1;
+    let codes: Vec<i32> = (0..rows).map(code).collect();
+
+    let s = StringChunked::from_iter_options("s".into(), texts.iter()).into_column();
+    let labels = codes.iter().map(|&c| Some(&*levels[c as usize - 1]));
+    let labels = StringChunked::from_iter_options("f".into(), labels).into_column();
+    let of = FrozenCategories::new(levels.iter().map(|l| &**l)).expect("distinct levels");
+    let f = labels.cast(&DataType::from_frozen_categories(of));
+    let frame = DataFrame::new(rows, vec![s, f.expect("texts of the levels")]);
+
+    let factor = FactorColumn::new(codes.into(), levels, false).expect("a factor");
+    let columns = vec![OwnedColumn::Character(texts), OwnedColumn::Factor(factor)];
+    let names = Arc::new(ColumnNames::from_iter(["s", "f"]));
+    let table = Table::new(rows, names, columns, Arc::new(TableMetadata::empty(2)));
+    (table.expect("a table"), frame.expect("columns of one length"))
+}
+
+/// The call in the core over the column `c`, and in polars over its texts.
+fn operations(c: &str) -> Vec<(String, Expr)> {
+    let equal = text(17);
+    let x = || match c {
+        "f" => col(c).cast(DataType::String),
+        _ => col(c),
+    };
+    let s = || x().str();
+    vec![
+        (format!("{c} == \"{equal}\""), col(c).eq(lit(equal))),
+        (format!("contains({c}, \"chest pain\")"), s().contains_literal(lit("chest pain"))),
+        (format!("starts_with({c}, \"patient\")"), s().starts_with(lit("patient"))),
+        (format!("ends_with({c}, \"99\")"), s().ends_with(lit("99"))),
+        (
+            format!("matches({c}, \"pain.*(aspirin|dose)\")"),
+            s().contains(lit("pain.*(aspirin|dose)"), true),
+        ),
+        (format!("n_chars({c})"), s().len_chars()),
+    ]
+}
+
+/// `(call) -> (milliseconds, mean)`: one run, without the drop of its result.
+fn timed(f: impl FnOnce() -> f64) -> (f64, f64) {
+    let start = Instant::now();
+    let mean = black_box(f());
+    (start.elapsed().as_secs_f64() * 1e3, mean)
+}
+
+fn main() {
+    let args: Vec<usize> = std::env::args()
+        .skip(1)
+        .map(|a| a.parse().expect("a whole number"))
+        .collect();
+    let [rows, rounds, threads] = args[..] else {
+        panic!("the rows, the rounds, and the threads");
+    };
+    let (table, frame) = inputs(rows);
+    let settings = Settings::default().with_threads(threads);
+    for (c, column) in [("s", "text"), ("f", "factor")] {
+        for (call, peer) in operations(c) {
+            let expr = parse(&format!("mean({call})"), ExprPlace::Calculation, &NoSession);
+            let expr = expr.expect("an expression");
+            let core = || {
+                let entry = Aggregate { name: "m", expr: &expr, ty: None };
+                let made = table.summarize(&[entry], &[], &settings).expect("a mean").0;
+                match &made.columns()[0] {
+                    OwnedColumn::Double(m) => m[0],
+                    other => panic!("a mean of the kind {:?}", other.kind()),
+                }
+            };
+            let peer = peer.mean();
+            let polars = || {
+                let made = frame.clone().lazy().select([peer.clone().alias("m")]).collect();
+                let made = made.expect("polars runs");
+                let m = made.column("m").and_then(|m| m.f64()).expect("a mean");
+                m.get(0).expect("a value")
+            };
+            // The first round warms the caches and is not printed.
+            let mut times = [Vec::new(), Vec::new()];
+            for round in 0..=rounds {
+                let runs = [timed(core), timed(polars)];
+                let [a, b] = [runs[0].1, runs[1].1];
+                let near = (a - b).abs() <= 1e-9 * b.abs().max(1.0);
+                assert!(near, "{call}: {a} in the core, and {b} in polars");
+                if round > 0 {
+                    let put = |(to, (ms, _)): (&mut Vec<String>, _)| to.push(format!("{ms:.3}"));
+                    times.iter_mut().zip(runs).for_each(put);
+                }
+            }
+            for (system, ms) in ["core", "polars"].iter().zip(&times) {
+                println!("{call}\t{column}\t{system}\t{}", ms.join("\t"));
+            }
+        }
+    }
+}

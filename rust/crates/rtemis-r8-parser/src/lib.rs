@@ -32,7 +32,9 @@ pub use operator::Operator;
 pub use parse::{
     Tokens, infix_precedence, is_dotted_name, is_expression_function, is_infix, parse,
 };
-pub use spelling::{Form, is_na_rm_allowed, is_r8_parentheses_required, r8_spelling};
+pub use spelling::{
+    Form, foreign_function, is_na_rm_allowed, is_r8_parentheses_required, r8_spelling,
+};
 
 /// The levels that a rule's expression nests at most: a call, an array, and
 /// a leaf are one level each. In JSON a level takes at most two containers

@@ -121,6 +121,7 @@ fn read(key: &str, src: &dyn FactSource) -> Result<BuildError, FactError> {
         "unknown_rule_function" => BuildError::UnknownFunction {
             name: text("name")?,
             nearest: Option::<String>::read(src, "nearest")?,
+            written: None,
         },
         "rule_compares_na" => BuildError::MissingComparison {
             expr: text("expr")?,

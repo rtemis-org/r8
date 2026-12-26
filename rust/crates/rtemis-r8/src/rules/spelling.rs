@@ -4,8 +4,8 @@
 //! One table, [`SPELLINGS`], which the writer of rule text
 //! ([`crate::rules::text`]) and R's reader of rules (the binding's
 //! `fieldtype.rs`) read, so that an operator has one R spelling in every print,
-//! message, and reading. `&` and `|` are R's elementwise spellings of `and`
-//! and `or`, which R's reader reads and the writer does not write. The
+//! message, and reading. `&` and `|`, R's elementwise spellings of `and` and
+//! `or`, and `n_chars`, a second name of `nchar`, are read and not written. The
 //! aggregates that take `na_rm` are [`is_na_rm_allowed`]'s. r8's spellings
 //! are `rtemis_r8_parser::r8_spelling`'s, which r8's parser reads.
 
@@ -61,6 +61,11 @@ pub const SPELLINGS: &[Spelling] = &[
     s(Operator::IsVariant, "is_variant", Function),
     s(Operator::Length, "length", Function),
     s(Operator::Nchar, "nchar", Function),
+    s(Operator::Nchar, "n_chars", Alias),
+    s(Operator::Contains, "contains", Function),
+    s(Operator::StartsWith, "starts_with", Function),
+    s(Operator::EndsWith, "ends_with", Function),
+    s(Operator::Matches, "matches", Function),
     s(Operator::Cat, "paste0", Function),
     s(Operator::Nrow, "nrow", Function),
     s(Operator::Ncol, "ncol", Function),
@@ -220,12 +225,13 @@ mod tests {
                 || SPELLINGS
                     .iter()
                     .any(|x| x.op == op && x.form == Form::Function);
-            // The tests of a missing and of an absent value and the count of the
-            // missing cells take r8's words.
+            // The tests of a missing and of an absent value and the counts of the
+            // missing cells and of the characters take r8's words.
             let own = match op {
                 Operator::IsNa => Some("is_missing"),
                 Operator::IsNull => Some("is_nothing"),
                 Operator::NaCount => Some("n_missing"),
+                Operator::Nchar => Some("n_chars"),
                 _ => None,
             };
             let want = variadic.or(own).or(named.then(|| op.as_str()));

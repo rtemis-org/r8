@@ -806,7 +806,7 @@ mod tests {
                 json!({"<": [{"pmin": [v("x"), 1]}, 2]}),
             ),
             ("!is_missing(x)", json!({"!": [{"is_na": [v("x")]}]})),
-            ("nchar(s) < 10.0", json!({"<": [{"nchar": [v("s")]}, 10]})),
+            ("n_chars(s) < 10.0", json!({"<": [{"nchar": [v("s")]}, 10]})),
             (
                 "mean(v) < sum(v)",
                 json!({"<": [{"mean": [v("v")]}, {"sum": [v("v")]}]}),

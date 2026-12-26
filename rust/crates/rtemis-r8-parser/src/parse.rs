@@ -17,8 +17,8 @@ use crate::expr::{ParsedExpr, ParsedExprKind};
 use crate::lex::{Mode, Parse, SourceSpan, Token, lex};
 use crate::name::{check_name, is_column_name, is_foreign_missing, is_identifier};
 use crate::spelling::{
-    R8_COMPARISON, R8_INFIX, R8_PREFIX, is_na_rm_allowed, is_variadic, r8_function,
-    renamed_function,
+    R8_COMPARISON, R8_INFIX, R8_PREFIX, foreign_function, is_na_rm_allowed, is_variadic,
+    r8_function, renamed_function,
 };
 use crate::{INTEGER_MIN, MAX_EXPRESSION_DEPTH, Operator};
 
@@ -471,7 +471,13 @@ impl Tokens {
         }
         if let Some(op) = renamed_function(&name) {
             let args = args.into_iter().map(|a| a.value.0).collect();
-            return Err(refuse(K::FunctionRenamed { op, args }, whole));
+            let name = name.into();
+            return Err(refuse(K::FunctionRenamed { name, op, args }, whole));
+        }
+        if let Some((op, reversed)) = foreign_function(&name) {
+            let (op, args) = translated(op, reversed, args);
+            let name = name.into();
+            return Err(refuse(K::FunctionRenamed { name, op, args }, whole));
         }
         let Some(op) = r8_function(&name) else {
             let name = name.into();
@@ -702,6 +708,36 @@ pub fn is_expression_function(name: &str) -> bool {
         || na_rm_word(name).is_some()
         || r8_function(name).is_some()
         || renamed_function(name).is_some()
+        || foreign_function(name).is_some()
+}
+
+/// `(r8's function, whether the other one takes its two arguments in the
+/// opposite order, the arguments of a call of the other one) -> r8's function
+/// and its arguments`: `matches` of `("a", x)` in the opposite order gives
+/// `matches` and `(x, "a")`, and `contains` where the call states
+/// `fixed = TRUE`. No arguments where another one has a name, which r8's
+/// function may lack.
+fn translated(op: Operator, reversed: bool, args: Vec<Arg>) -> (Operator, Vec<ParsedExpr>) {
+    let is_true = |x: &ParsedExpr| match x.kind() {
+        ParsedExprKind::Bool(x) => *x,
+        ParsedExprKind::Path(names) => matches!(&names[..], [(n, _)] if &**n == "TRUE"),
+        _ => false,
+    };
+    let mut op = op;
+    let mut out = Vec::with_capacity(args.len());
+    for a in args {
+        match a.name.as_deref() {
+            None => out.push(a.value.0),
+            Some("fixed") if op == Operator::Matches && is_true(&a.value.0) => {
+                op = Operator::Contains;
+            }
+            Some(_) => return (op, Vec::new()),
+        }
+    }
+    if reversed && out.len() == 2 {
+        out.swap(0, 1);
+    }
+    (op, out)
 }
 
 /// Whether `name`, the first name of a path, is one that r8's text writes bare

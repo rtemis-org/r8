@@ -276,6 +276,10 @@ pub enum BuildError {
         /// The function of the dialect nearest to `name`, as the host
         /// writes it, if one is near.
         nearest: Option<String>,
+        /// The call of the dialect that does the task of the call of `name`, a
+        /// function of R or of a package of R: `matches(x, "a")` for
+        /// `grepl("a", x)`.
+        written: Option<Logic>,
     },
     /// `all()` or `any()` of one operand, which takes a vector and a
     /// condition on each of its elements, `.x`.
@@ -520,7 +524,15 @@ impl Message for BuildError {
                 "`{{` in a rule must hold one expression, not {}; join conditions with `&&`, or write a rule for each.",
                 crate::message::group_digits(*count as u64)
             ),
-            BuildError::UnknownFunction { name, nearest } => {
+            BuildError::UnknownFunction {
+                name,
+                written: Some(call),
+                ..
+            } => format!(
+                "`{name}()` is not a function of R8 rules; write {}.",
+                crate::message::in_backticks(&crate::rules::text::text_in(call, s))
+            ),
+            BuildError::UnknownFunction { name, nearest, .. } => {
                 let nearest = nearest
                     .as_ref()
                     .map_or_else(String::new, |n| format!("; the nearest is `{n}()`"));
@@ -1411,18 +1423,50 @@ pub fn na_rm_argument(
     })
 }
 
+/// `(a function of R, its arguments with their names) -> the call of the dialect
+/// that does its task` ([`rtemis_r8_parser::foreign_function()`]): `grepl("a", x)`
+/// gives `matches(x, "a")`, and with `fixed = TRUE`, `contains(x, "a")`. `None`
+/// for another function, another count of arguments, and another argument that has
+/// a name.
+pub fn foreign_call(name: &str, args: Vec<(&str, Logic)>) -> Option<Logic> {
+    use super::Operator as O;
+    let (mut op, reversed) = rtemis_r8_parser::foreign_function(name)?;
+    let mut operands = Vec::with_capacity(args.len());
+    for (name, x) in args {
+        match (name, x) {
+            ("", x) => operands.push(x),
+            ("fixed", Logic::Bool(true)) if op == O::Matches => op = O::Contains,
+            _ => return None,
+        }
+    }
+    if reversed && operands.len() == 2 {
+        operands.swap(0, 1);
+    }
+    let counts = crate::rules::operand_counts(op)?;
+    counts.contains(&operands.len()).then(|| call(op, operands))
+}
+
 /// The refusal of R's call of `name`, no function of the dialect, with the
-/// function `nearest` to it: `na_rm()` is the mistake of an `na.rm`
+/// function `nearest` to it and the call `written` that does its task
+/// ([`foreign_call()`]): `na_rm()` is the mistake of an `na.rm`
 /// (`rule_na_rm`), and another name an unknown function
 /// (`unknown_rule_function`).
-pub fn unknown_function(name: String, nearest: Option<String>) -> BuildError {
+pub fn unknown_function(
+    name: String,
+    nearest: Option<String>,
+    written: Option<Logic>,
+) -> BuildError {
     if name == "na_rm" {
         BuildError::NaRm {
             rule_function: name,
             mistake: NaRmMistake::AsFunction,
         }
     } else {
-        BuildError::UnknownFunction { name, nearest }
+        BuildError::UnknownFunction {
+            name,
+            nearest,
+            written,
+        }
     }
 }
 
@@ -1611,6 +1655,7 @@ mod tests {
             BuildError::UnknownFunction {
                 name: text(),
                 nearest: None,
+                written: None,
             },
             BuildError::ElementwiseConditionMissing {
                 op: crate::ir::Operator::All,

@@ -13,6 +13,7 @@ The benchmarks of R8, with the reports that the guide publishes: [values and typ
 | `sh bench/text-layouts.sh` | `text-layouts/` | Layouts of a column of texts in Rust under the core's table operations, and a chain of them |
 | `sh bench/owned-tables.sh <library>` | `owned-tables/`, `owned-tables.R` | The table that the core owns beside R8 in R and polars, on the data and the operations of `tables/` |
 | `sh bench/owned-chain.sh <library>` | `owned-tables/src/bin/chain.rs`, `owned-chain.R` | A chain of operations over the table that the core owns, from `.r8d` files to one, with its peak of memory |
+| `bench/owned-tables/src/bin/text.rs`, whose header states its arguments | `owned-tables/` | The functions of text over a column of texts and over a factor, in the core and polars |
 | `sh bench/owned-values.sh` | `owned-values/` | The values of a struct that the core owns: time, memory, file, and the stack that the deepest one needs |
 
 `just --usage <recipe>` lists the options of a recipe, such as the library or the tier.

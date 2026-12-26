@@ -767,6 +767,49 @@
       }
     },
     {
+      "id": "functions-of-strings",
+      "description": "The searches of a string, and `n_chars()`, whose key is `nchar`.",
+      "op": "parse",
+      "input": {
+        "text": "contains(x, [\"a\", \"b\"]) || matches(x, \"^c\") || n_chars(x) > 2.0"
+      },
+      "expect": {
+        "ir": {
+          "or": [
+            {"or": [
+              {"contains": [{"val": ["x"]}, ["a", "b"]]},
+              {"matches": [{"val": ["x"]}, "^c"]}
+            ]},
+            {">": [{"nchar": [{"val": ["x"]}]}, 2.0]}
+          ]
+        }
+      }
+    },
+    {
+      "id": "nchar-under-its-key",
+      "description": "`nchar()`, the key of the IR and R's word, is refused for `n_chars()`.",
+      "op": "parse",
+      "input": {
+        "text": "nchar(x) > 2"
+      },
+      "expect": {
+        "code": "unknown_rule_function",
+        "at": [0, 8]
+      }
+    },
+    {
+      "id": "grepl-of-r",
+      "description": "A function of another language is refused for r8's own: `matches(x, \"a\")`.",
+      "op": "parse",
+      "input": {
+        "text": "!grepl(\"a\", x)"
+      },
+      "expect": {
+        "code": "unknown_rule_function",
+        "at": [1, 14]
+      }
+    },
+    {
       "id": "renamed-is-na",
       "description": "`is_na()` is refused: r8 writes `is_missing()`.",
       "op": "parse",
