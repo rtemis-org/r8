@@ -126,6 +126,19 @@ The table has no column `cutoff`. [expression_problems]
     Expected: a column of the table: `id`, `site`, `visit`, `crp`, `age`
     Received: `cutoff`
   Suggestion: write `filter(crp > @cutoff)` for the value that you named `cutoff`
+r8> labs |> filter(cutoff > cutoff)
+The rule does not fit the table's columns. [expression_problems]
+    labs |> filter(cutoff > cutoff)
+                   ^^^^^^
+  the rule [rule_field]
+    Expected: a column of the table: `id`, `site`, `visit`, `crp`, `age`
+    Received: `cutoff` (2)
+r8> labs |> filter(cutoff > @cutoff)
+The table has no column `cutoff`. [expression_problems]
+    labs |> filter(cutoff > @cutoff)
+                   ^^^^^^
+    Expected: a column of the table: `id`, `site`, `visit`, `crp`, `age`
+    Received: `cutoff`
 r8> head(labs)
 The shell has no function `head`. [function_unknown]
     head(labs)

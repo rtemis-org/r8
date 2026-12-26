@@ -38,11 +38,12 @@ that an editor starts; a file of that name is written `./lsp`.
 
 `r8 format` lays out each FILE in r8's one style, in place, and changes no
 value, name, or comment. With `--check` it writes nothing and says which files
-would change; a program that runs it reads the exit code 1 where one would.
+would change. The exit code is then 1 where a file would change.
 
 `r8 lint` looks for mistakes in each FILE and runs none of it. It prints errors,
 such as a name that has no value, and warnings for code that runs and is a
-mistake, such as `age > age`. It ends with exit code 1 where it finds one.
+mistake, such as `age > age`. The exit code is 1 where it prints an error or a
+warning.
 
 At the prompt:
   :help      explains the functions, and `:help filter` one of them
