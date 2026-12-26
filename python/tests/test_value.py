@@ -225,7 +225,7 @@ def test_a_call_that_names_no_field() -> None:
     with pytest.raises(TypeError, match=r"write `GBM\(n_trees=\.\.\., ") as e:
         gbm(3, 0.1)
     assert getattr(e.value, "code", None) == "fields_unnamed"
-    with pytest.raises(TypeError, match="struct_undeclared"):
+    with pytest.raises(TypeError, match="class_undeclared"):
         r8.Struct()
 
 

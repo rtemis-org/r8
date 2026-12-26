@@ -1,16 +1,25 @@
 """Python binding of the R8 type system.
 
-A class of `Struct` declares a type, whose fields take their types from `type_double()`
-and the other functions of types, and a call of the class makes a value. The Rust core
-checks each declaration and each value. The module `rtemis.r8._core` holds the
+A class of `Struct` declares a type of values, and a class of `Table` a type of tables.
+Their fields and columns take their types from `type_double()` and the other functions of
+types, and a call of the class makes a value or a table. The Rust core checks each
+declaration, each value, and each table. The module `rtemis.r8._core` holds the
 operations of the core over Python's objects.
 """
 
 from rtemis.r8._core import FieldType, Rule, Vec
-from rtemis.r8._errors import DeclarationError, DocumentError, Error, ValidationError
+from rtemis.r8._errors import (
+    ColumnNotFoundError,
+    DeclarationError,
+    DocumentError,
+    Error,
+    ValidationError,
+)
 from rtemis.r8._files import read, write
 from rtemis.r8._struct import Struct, rule
+from rtemis.r8._table import Table
 from rtemis.r8._types import (
+    column,
     field,
     optional,
     type_array,
@@ -35,14 +44,17 @@ from rtemis.r8._types import (
 )
 
 __all__ = [
+    "ColumnNotFoundError",
     "DeclarationError",
     "DocumentError",
     "Error",
     "FieldType",
     "Rule",
     "Struct",
+    "Table",
     "ValidationError",
     "Vec",
+    "column",
     "field",
     "optional",
     "read",

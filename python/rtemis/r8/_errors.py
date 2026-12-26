@@ -32,6 +32,19 @@ class DocumentError(Error, ValueError):
     """
 
 
+class ColumnNotFoundError(Error, KeyError):
+    """A name that no column of a table has."""
+
+    # `KeyError` shows its message as a quoted string.
+    __str__ = Exception.__str__
+
+
 # A traceback names each class by the module that exports it.
-for _class in (Error, DeclarationError, DocumentError, ValidationError):
+for _class in (
+    Error,
+    ColumnNotFoundError,
+    DeclarationError,
+    DocumentError,
+    ValidationError,
+):
     _class.__module__ = "rtemis.r8"

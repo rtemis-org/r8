@@ -1108,8 +1108,9 @@ mod tests {
     }
 
     /// No text of a fact begins a line of a message, but the text of a
-    /// package's own error. The messages of `refused` read a value of a list
-    /// or the IR of an expression, where any other text is refused.
+    /// package's own error. The messages of `refused` read a value of a list,
+    /// a kind of class, or the IR of an expression, where any other text is
+    /// refused.
     #[test]
     fn a_line_break_in_a_fact_begins_no_line() {
         let (mut forged, mut refused) = (Vec::new(), 0);
@@ -1121,7 +1122,7 @@ mod tests {
             }
         }
         forged.sort_unstable();
-        assert_eq!((forged, refused), (PACKAGE_TEXTS.to_vec(), 18));
+        assert_eq!((forged, refused), (PACKAGE_TEXTS.to_vec(), 23));
         assert_eq!(Neutral.name("a\nb"), r"`a\nb`");
         assert_eq!(crate::problem::r::r_name("a\u{1}\n`\\"), r"`a\001\n\`\\`");
     }
@@ -1138,7 +1139,7 @@ mod tests {
                 "`{key}` is not a record of the catalog"
             );
         }
-        assert_eq!(seen.len(), 308);
+        assert_eq!(seen.len(), 309);
     }
 
     /// A document's unregistered types are worded by namespace, each in one

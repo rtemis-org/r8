@@ -279,7 +279,12 @@ def test_a_missing_value_is_not_read_as_none(tmp_path: Path) -> None:
     assert x == r8.read(tmp_path / "gaps.r8d")
 
 
-def test_an_enum_and_a_table_are_refused(tmp_path: Path) -> None:
+def test_what_is_no_value_is_not_written(tmp_path: Path) -> None:
+    text = raised(TypeError, "not_value", r8.write, [1], tmp_path / "x.r8d")
+    assert "a table type or a struct" in text and "raven" not in text
+
+
+def test_an_enum_is_refused_and_a_table_is_read(tmp_path: Path) -> None:
     table = {
         "kind": "table",
         "name": "Doses",
@@ -302,4 +307,6 @@ def test_an_enum_and_a_table_are_refused(tmp_path: Path) -> None:
     file = far_file(
         tmp_path / "doses.r8d", "far::Doses", {"$length": 1, "dose": [1.0]}, declared
     )
-    raised(NotImplementedError, "python_unbuilt", r8.read, file)
+    doses = r8.read(file)
+    assert isinstance(doses, r8.Table) and type(doses).__module__ == "far"
+    assert list(doses["dose"]) == [1.0]

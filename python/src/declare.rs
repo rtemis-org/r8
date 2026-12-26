@@ -1,13 +1,14 @@
-//! The class statement of a struct: [`Rule`], [`Field`], and [`declare_struct`],
-//! by which the metaclass of `r8.Struct` (`rtemis/r8/_struct.py`) declares a class
-//! in the registry of the process.
+//! The class statement of a struct and of a table: [`Rule`], [`Field`], and
+//! [`declare_struct`] and [`declare_table`], by which the metaclasses of `r8.Struct` and
+//! `r8.Table` (`rtemis/r8/_struct.py` and `_table.py`) declare a class in the registry
+//! of the process.
 //!
 //! The package reads the statement, its annotations among it; the core states the
 //! Python type as which each field reads ([`annotation`]), checks the declaration,
 //! and words each refusal, which is a `DeclarationError`.
 
 use std::cell::OnceCell;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use pyo3::IntoPyObjectExt;
 use pyo3::PyClass;
@@ -18,12 +19,15 @@ use rtemis_r8::diagnostic::call::{CallExpr, call, expression, type_text};
 use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::diagnostic::messages::build::refusal as build_refusal;
 use rtemis_r8::diagnostic::messages::class_statement::{
-    AnnotationUndefined, ClassNamespaceMissing, ClassOutdated, ClassRules, FieldAnnotation,
-    FieldAnnotationMissing, FieldTypeMissing, Unbuilt, rule_text, unbuilt as unbuilt_part,
+    AnnotationUndefined, ClassNamespaceMissing, ClassOutdated, ClassRules, Declares,
+    FieldAnnotation, FieldAnnotationMissing, FieldTypeMissing, Unbuilt, rule_text,
+    unbuilt as unbuilt_part,
 };
 use rtemis_r8::diagnostic::python_text::{MISSING, attribute as attribute_text, unbuilt_text};
 use rtemis_r8::identity::{Digest, rule_digest};
-use rtemis_r8::ir::build::{self, BuildError, FieldDefault, FieldSpec, StructSpec};
+use rtemis_r8::ir::build::{
+    self, BuildError, ColumnSpec, FieldDefault, FieldSpec, StructSpec, TableSpec,
+};
 use rtemis_r8::ir::{self, RuleDef, TypeDef};
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::problem::{Annotation, PythonSyntax, annotation};
@@ -34,7 +38,8 @@ use rtemis_r8::value::{Cell, ValueType};
 
 use crate::capture::{Node, Refused, capture_held};
 use crate::given::Arg;
-use crate::types::{Given, arguments_of, declared_type, declined, received_of};
+use crate::tables::{TableDeclaration, refuse_table_field};
+use crate::types::{Given, Read, arguments_of, declared_type, declined, received_of};
 use crate::unbuilt;
 use crate::value::object;
 
@@ -104,7 +109,7 @@ pub(crate) fn equality<T: PyClass>(
 }
 
 /// The hash of an object by its digest.
-fn first_bytes(d: &Digest) -> u64 {
+pub(crate) fn first_bytes(d: &Digest) -> u64 {
     u64::from_le_bytes(*d.0.first_chunk().expect("digest"))
 }
 
@@ -167,19 +172,56 @@ pub struct Field {
     sensitive: bool,
 }
 
+/// The type that the argument `type` of the call of `function` gives, `None` where the
+/// call leaves it out.
+fn type_argument(function: &str, arguments: &Bound<'_, PyDict>) -> PyResult<Option<ir::FieldType>> {
+    let Some(t) = arguments.get_item("type")?.filter(|t| !t.is_none()) else {
+        return Ok(None);
+    };
+    refuse_table_field(&t)?;
+    let ty = declared_type(&t).ok_or_else(|| {
+        let e = BuildError::NotFieldType;
+        let d = build_refusal(&e, function, &Given(arguments), &PythonSyntax);
+        declined_record(arguments.py(), &d)
+    });
+    ty.map(Some)
+}
+
+/// What `r8.column()` states of a column: the type of its cells, its name where the
+/// attribute is another, its description, its unit, and whether it is sensitive, holds
+/// each value once, and is in every table.
+#[pyclass(frozen, name = "Column", module = "rtemis.r8._core")]
+pub struct ColumnCall {
+    ty: Option<ir::FieldType>,
+    name: Option<Box<str>>,
+    description: Box<str>,
+    unit: Option<Box<str>>,
+    sensitive: bool,
+    unique: bool,
+    required: bool,
+}
+
+/// The column of the arguments of `r8.column()`, by name.
+#[pyfunction]
+pub fn column(py: Python<'_>, arguments: &Bound<'_, PyDict>) -> PyResult<ColumnCall> {
+    let x = arguments_of(py, "R8::column", arguments)?;
+    Ok(ColumnCall {
+        ty: type_argument("R8::column", arguments)?,
+        name: x.text("name").map(Into::into),
+        description: x.text("description").unwrap_or_default().into(),
+        unit: x.text("unit").map(Into::into),
+        sensitive: x.flag("sensitive"),
+        unique: x.flag("unique"),
+        required: x.flag("required"),
+    })
+}
+
 /// The field of the arguments of `r8.field()`, by name. A default of `...` is none.
 #[pyfunction]
 pub fn field(py: Python<'_>, arguments: &Bound<'_, PyDict>) -> PyResult<Field> {
     let x = arguments_of(py, "R8::field", arguments)?;
     let argument = |name: &str| arguments.get_item(name).ok().flatten();
-    let ty = match argument("type").filter(|t| !t.is_none()) {
-        None => None,
-        Some(t) => Some(declared_type(&t).ok_or_else(|| {
-            let e = BuildError::NotFieldType;
-            let d = build_refusal(&e, "R8::field", &Given(arguments), &PythonSyntax);
-            declined_record(py, &d)
-        })?),
-    };
+    let ty = type_argument("R8::field", arguments)?;
     Ok(Field {
         ty,
         default: argument("default")
@@ -219,15 +261,24 @@ impl Declaration {
     /// The declaration of the struct `ty` that a file holds, whose attributes are named
     /// as a class statement names them.
     pub(crate) fn of_type(py: Python<'_>, ty: ValueType) -> PyResult<Declaration> {
-        let is_keyword = py.import("keyword")?.getattr("iskeyword")?;
-        let attribute = |f: &ir::FieldDef| {
-            let name = f.name.as_str();
-            let is_keyword = is_keyword.call1((name,))?.is_truthy()?;
-            Ok(PyString::intern(py, &attribute_text(name, is_keyword)).unbind())
-        };
-        let attributes: PyResult<_> = ty.fields(0).iter().map(attribute).collect();
-        Ok(Declaration::new(ty, attributes?))
+        let names = ty.fields(0).iter().map(|f| f.name.as_str());
+        let attributes = attributes_of(py, names)?;
+        Ok(Declaration::new(ty, attributes))
     }
+}
+
+/// `names -> attributes`: the attribute by which a class statement writes each field or
+/// column, `lambda_` for `lambda`.
+pub(crate) fn attributes_of<'a>(
+    py: Python<'_>,
+    names: impl Iterator<Item = &'a str>,
+) -> PyResult<Box<[Py<PyString>]>> {
+    let is_keyword = py.import("keyword")?.getattr("iskeyword")?;
+    let attribute = |name: &str| {
+        let is_keyword = is_keyword.call1((name,))?.is_truthy()?;
+        Ok(PyString::intern(py, &attribute_text(name, is_keyword)).unbind())
+    };
+    names.map(attribute).collect()
 }
 
 #[pymethods]
@@ -322,9 +373,28 @@ impl<'py> FromPyObject<'_, 'py> for Tree {
     }
 }
 
-/// The type of the field `f`, whose annotation is the one as which it reads.
-fn type_of(py: Python<'_>, f: &Stated<'_>, given: Option<&Field>) -> PyResult<ir::FieldType> {
-    let name = &f.name;
+/// What the call after `=` states of a field or a column: whether it is `r8.field()` or
+/// `r8.column()`, its type, and its default.
+struct Call<'a> {
+    more: bool,
+    ty: Option<ir::FieldType>,
+    default: Option<&'a Py<PyAny>>,
+}
+
+/// The type of the field or the column `f` of a class that declares `of`, whose
+/// annotation is the one as which it reads: for a column, a `Vec` of the reading of its
+/// type.
+fn type_of(
+    py: Python<'_>,
+    f: &Stated<'_>,
+    given: Call<'_>,
+    of: Declares,
+) -> PyResult<ir::FieldType> {
+    // The name that the class writes, where a column has another.
+    let name = match of {
+        Declares::Struct => &f.name,
+        Declares::Table => &f.attribute.bind(py).to_string(),
+    };
     let given_annotation = f.annotation.as_ref().map(|t| &t.0);
     if let Some(undefined) = given_annotation.and_then(Annotation::undefined) {
         return Err(declined_message(
@@ -335,19 +405,22 @@ fn type_of(py: Python<'_>, f: &Stated<'_>, given: Option<&Field>) -> PyResult<ir
             },
         ));
     }
-    let stated = match given {
-        Some(g) => g.ty.clone(),
-        None => f.value.as_ref().and_then(|v| declared_type(v)),
+    for x in [&f.value, &f.named].into_iter().flatten() {
+        refuse_table_field(x)?;
+    }
+    let stated = match given.more {
+        true => given.ty.clone(),
+        false => f.value.as_ref().and_then(|v| declared_type(v)),
     };
     // A class or a default in place of a type is no type of the field.
-    let named = || match (&f.value, given) {
-        (Some(_), None) => None,
+    let named = || match (&f.value, given.more, of) {
+        (Some(_), false, _) | (_, _, Declares::Table) => None,
         _ => f.named.as_ref().and_then(declared_type),
     };
     let Some(ty) = stated.or_else(named) else {
-        let value = match given {
-            Some(g) => g.default.as_ref().map(|d| d.bind(py)),
-            None => f.value.as_ref(),
+        let value = match given.more {
+            true => given.default.map(|d| d.bind(py)),
+            false => f.value.as_ref(),
         };
         let shown = value.and_then(|v| v.repr().ok()).map(|t| t.to_string());
         return Err(declined_message(
@@ -358,11 +431,16 @@ fn type_of(py: Python<'_>, f: &Stated<'_>, given: Option<&Field>) -> PyResult<ir
                     .map(ToString::to_string)
                     .unwrap_or_default(),
                 value: shown.filter(|t| t.len() <= 40 && !t.starts_with('<')),
+                of,
             },
         ));
     };
     let Some(expected) = annotation(&ty) else {
-        return Err(unbuilt_error(py, Unbuilt::Field { name, ty: &ty }));
+        return Err(unbuilt_error(py, Unbuilt::Field { name, ty: &ty, of }));
+    };
+    let expected = match of {
+        Declares::Struct => expected,
+        Declares::Table => Annotation::Vec(vec![expected]),
     };
     match given_annotation {
         Some(a) if a.states(&expected) => Ok(ty),
@@ -380,7 +458,8 @@ fn type_of(py: Python<'_>, f: &Stated<'_>, given: Option<&Field>) -> PyResult<ir
                 name: name.clone(),
                 expected: expected.to_string(),
                 code: type_text(&ty, &PythonSyntax),
-                of_field: given.is_some(),
+                more: given.more,
+                of,
             },
         )),
     }
@@ -426,6 +505,33 @@ fn rules_of(py: Python<'_>, header: &Bound<'_, PyDict>) -> PyResult<Vec<RuleDef>
     Ok(rules)
 }
 
+/// The namespace of the class `name`: that of its header, or `namespace`, its package's.
+fn namespace_of<'a>(
+    py: Python<'_>,
+    header: &'a Read,
+    namespace: Option<&'a str>,
+    name: &str,
+    of: Declares,
+) -> PyResult<&'a str> {
+    header.text("namespace").or(namespace).ok_or_else(|| {
+        let name = name.to_string();
+        declined_message(py, &ClassNamespaceMissing { name, of })
+    })
+}
+
+/// Registers the declaration `def` of the type `name` for the package `package`. Raises
+/// `DeclarationError` for one that the core refuses, which leaves the registry
+/// unchanged.
+fn register(py: Python<'_>, name: &QualifiedName, package: &str, def: TypeDef) -> PyResult<()> {
+    let out = registry()
+        .declare_type_for(&name.namespace, package, def)
+        .map_err(|e| declined_record(py, &e.record(&PythonSyntax)))?;
+    match out.refusal(&PythonSyntax) {
+        Some(d) => Err(declined_record(py, &d)),
+        None => Ok(()),
+    }
+}
+
 /// Declares the struct of the class statement `name`: its header (`description`,
 /// `rules`, `namespace`, and `version`), and its fields. `namespace` is that of the
 /// package where the header states none, and `package` the package that declares,
@@ -442,16 +548,18 @@ pub fn declare_struct(
 ) -> PyResult<Declaration> {
     let x = arguments_of(py, "R8::new_struct", header)?;
     let rules = rules_of(py, header)?;
-    let Some(namespace) = x.text("namespace").or(namespace) else {
-        let name = name.to_string();
-        return Err(declined_message(py, &ClassNamespaceMissing { name }));
-    };
+    let namespace = namespace_of(py, &x, namespace, name, Declares::Struct)?;
     let mut read = Vec::with_capacity(fields.len());
     for f in &fields {
         let given = f.value.as_ref().and_then(|v| v.cast::<Field>().ok());
         let given = given.map(|g| g.get());
-        let ty = type_of(py, f, given)?;
         let default = given.and_then(|g| g.default.as_ref());
+        let call = Call {
+            more: given.is_some(),
+            ty: given.and_then(|g| g.ty.clone()),
+            default,
+        };
+        let ty = type_of(py, f, call, Declares::Struct)?;
         let default = default.map(|d| default_of(d.bind(py))).transpose()?;
         read.push((f.name.clone(), given, ty, default));
     }
@@ -477,15 +585,62 @@ pub fn declare_struct(
     };
     let built = build::struct_def(spec, &*registry().snapshot(), &PythonSyntax);
     let (name, def) = built.map_err(|d| declined_record(py, &d))?;
-    let out = registry()
-        .declare_type_for(&name.namespace, package, TypeDef::Struct(def))
-        .map_err(|e| declined_record(py, &e.record(&PythonSyntax)))?;
-    if let Some(d) = out.refusal(&PythonSyntax) {
-        return Err(declined_record(py, &d));
-    }
+    register(py, &name, package, TypeDef::Struct(def))?;
     let ty = registry().snapshot().value_type(&name).expect("declared");
     let attributes = fields.iter().map(|f| f.attribute.clone_ref(py));
     Ok(Declaration::new(ty, attributes.collect()))
+}
+
+/// Declares the table type of the class statement `name`: its header (`description`,
+/// `rules`, `namespace`, `version`, and `open`), and its columns. The other arguments and
+/// the refusals are those of [`declare_struct()`].
+#[pyfunction]
+pub fn declare_table(
+    py: Python<'_>,
+    name: &str,
+    header: &Bound<'_, PyDict>,
+    columns: Vec<Stated<'_>>,
+    namespace: Option<&str>,
+    package: &str,
+) -> PyResult<TableDeclaration> {
+    let x = arguments_of(py, "R8::new_table_type", header)?;
+    let rules = rules_of(py, header)?;
+    let namespace = namespace_of(py, &x, namespace, name, Declares::Table)?;
+    let mut specs = Vec::with_capacity(columns.len());
+    for c in &columns {
+        let given = c.value.as_ref().and_then(|v| v.cast::<ColumnCall>().ok());
+        let given = given.map(|g| g.get());
+        let call = Call {
+            more: given.is_some(),
+            ty: given.and_then(|g| g.ty.clone()),
+            default: None,
+        };
+        let name = given.and_then(|g| g.name.as_deref());
+        specs.push(ColumnSpec {
+            name: name.unwrap_or(&c.name).to_string(),
+            ty: type_of(py, c, call, Declares::Table)?,
+            description: given.map(|g| g.description.clone()).unwrap_or_default(),
+            unit: given.and_then(|g| g.unit.clone()),
+            sensitive: given.is_some_and(|g| g.sensitive),
+            unique: given.is_some_and(|g| g.unique),
+            required: given.is_none_or(|g| g.required),
+        });
+    }
+    let spec = TableSpec {
+        namespace,
+        name,
+        description: x.text("description").unwrap_or_default(),
+        version: x.number("version").map(|v| v as u32),
+        columns: specs,
+        open: x.flag("open"),
+        rules,
+    };
+    let built = build::table_def(spec, &PythonSyntax);
+    let (name, def) = built.map_err(|d| declined_record(py, &d))?;
+    register(py, &name, package, TypeDef::Table(Arc::new(def)))?;
+    let of = registry().snapshot().table_type(&name).expect("declared");
+    let attributes = columns.iter().map(|c| c.attribute.clone_ref(py));
+    Ok(TableDeclaration::new(of, attributes.collect()))
 }
 
 /// The qualified name of the declared class `declaration`, which an annotation holds.
@@ -506,8 +661,13 @@ pub fn annotated_class(py: Python<'_>, declaration: &Bound<'_, Declaration>) -> 
     }
 }
 
-/// Refuses the class `name`, a subclass of the declared struct `parent`.
+/// Refuses the class `name`, a subclass of the declared class `parent`, that of a table
+/// where `table`.
 #[pyfunction]
-pub fn refuse_subclass(py: Python<'_>, name: &str, parent: &str) -> PyResult<()> {
-    Err(unbuilt_error(py, Unbuilt::Subclass { name, parent }))
+pub fn refuse_subclass(py: Python<'_>, name: &str, parent: &str, table: bool) -> PyResult<()> {
+    let of = match table {
+        true => Declares::Table,
+        false => Declares::Struct,
+    };
+    Err(unbuilt_error(py, Unbuilt::Subclass { name, parent, of }))
 }

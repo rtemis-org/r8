@@ -1,17 +1,18 @@
-"""The `.r8d` files of values, which R and the r8 shell read and write as well."""
+"""The `.r8d` files of values and tables, which R and the r8 shell read and write as well."""
 
 import os
 from typing import Any
 
 from rtemis.r8 import _core
 from rtemis.r8._struct import Struct
+from rtemis.r8._table import Table
 
 
 def read(file: str | os.PathLike[str]) -> Any:
-    """The value of the `.r8d` file `file`, checked whole.
+    """The value or the table of the `.r8d` file `file`, checked whole.
 
-    The value is of the class that declares its type as the file does. Where no class
-    statement of the session does, it is of a class that `read()` makes from the
+    It is of the class that declares its type as the file does. Where no class
+    statement of the session does, the class is one that `read()` makes from the
     declaration in the file, and the message of the read says so::
 
         gbm = r8.read("model.r8d")
@@ -23,12 +24,14 @@ def read(file: str | os.PathLike[str]) -> Any:
     return _core.read(file)
 
 
-def write(x: Struct, file: str | os.PathLike[str], *, overwrite: bool = False) -> None:
-    """Writes the value `x` with its declaration as the `.r8d` file `file`.
+def write(
+    x: Struct | Table, file: str | os.PathLike[str], *, overwrite: bool = False
+) -> None:
+    """Writes the value or the table `x` with its declaration as the `.r8d` file `file`.
 
     A file at that path stays as it is, and `FileExistsError` is raised, unless
     `overwrite` is true. The file is written whole or not at all. The content of a
-    `sensitive` field is in the file::
+    `sensitive` field or column is in the file::
 
         r8.write(gbm, "model.r8d")
     """

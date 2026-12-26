@@ -7,12 +7,12 @@ use crate::diagnostic::call::{call, reference};
 use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
 use crate::identity::{Digest, declaration_hash};
 use crate::ir::dispatch::RAVEN;
-use crate::ir::{TableDef, TypeDef};
+use crate::ir::{IR_VERSION, IrDocument, TableDef, TypeDef};
 use crate::message::group_digits;
 use crate::name::QualifiedName;
 use crate::name_index::NameIndex;
 use crate::problem::{Neutral, Syntax};
-use crate::rules::TypeLookup;
+use crate::rules::{DocumentSet, TypeLookup};
 use crate::update::{Change, Effect, IN_SESSION, OtherDeclaration, changes, changes_to};
 
 /// A table type with its whole definition, which every table of the type and the
@@ -81,6 +81,21 @@ impl TableType {
     pub fn hash(&self) -> Digest {
         let hash = || declaration_hash(self.name(), self);
         *self.0.hash.get_or_init(hash)
+    }
+
+    /// `type -> declarations`: the type alone, by which a host makes a table of it after
+    /// a session declares its name otherwise, or of a type that a file alone declares.
+    pub fn snapshot(&self) -> Snapshot {
+        let document = IrDocument {
+            ir_version: IR_VERSION,
+            namespace: self.name().namespace.clone(),
+            types: vec![self.0.def.clone()],
+            traits: Vec::new(),
+            impls: Vec::new(),
+            functions: Vec::new(),
+            workflows: Vec::new(),
+        };
+        Snapshot::new(Arc::new(DocumentSet::from(vec![document])))
     }
 
     /// The index of the names of the declared columns, which every table of the type

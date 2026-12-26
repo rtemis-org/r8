@@ -41,6 +41,7 @@ mod given;
 mod objects;
 mod operations;
 mod table;
+mod tables;
 mod types;
 mod value;
 mod view;
@@ -575,11 +576,12 @@ fn read_r8d<'py>(
 mod _core {
     #[pymodule_export]
     use super::{
-        Column, Declarations, R8Error, Table, check_declarations, declare::Declaration,
-        declare::Field, declare::Rule, declare::annotated_class, declare::declare_struct,
-        declare::field, declare::refuse_subclass, declare::rule, files::content_hash,
-        files::declaration_hash, files::read, files::write, ir_same, math_library, read_r8d,
-        types::FieldType, types::field_type, value::Member, value::Value, value::hold_class,
-        value::members,
+        Column, Declarations, R8Error, Table, check_declarations, declare::ColumnCall,
+        declare::Declaration, declare::Field, declare::Rule, declare::annotated_class,
+        declare::column, declare::declare_struct, declare::declare_table, declare::field,
+        declare::refuse_subclass, declare::rule, files::content_hash, files::declaration_hash,
+        files::read, files::write, ir_same, math_library, read_r8d, tables::TableDeclaration,
+        tables::TableValue, types::FieldType, types::field_type, value::Member, value::Value,
+        value::hold_class, value::members,
     };
 }

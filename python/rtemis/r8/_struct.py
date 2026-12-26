@@ -96,13 +96,15 @@ def _tree(annotation: Any, module: str) -> tuple[str, Any]:
 
 def _named(annotation: Any, module: str) -> Any:
     """The type that an annotation declares without a call: a declared class, or an
-    option of one. `None` for another annotation."""
+    option of one. `None` for another annotation. The core refuses the class of a
+    table."""
     a = _resolved(annotation, module)
     if get_origin(a) in (Union, UnionType):
         parts = [x for x in get_args(a) if x is not NoneType]
         inner = _named(parts[0], module) if len(parts) == 1 else None
         return None if inner is None else _types.optional(inner)
-    return a if isinstance(a, StructMeta) and a is not Struct else None
+    is_class = isinstance(a, type) and a is not Struct
+    return a if is_class and hasattr(a, "__r8_declaration__") else None
 
 
 def _annotations(namespace: dict[str, Any]) -> dict[str, Any]:
@@ -127,9 +129,9 @@ def _is_class_variable(annotation: Any) -> bool:
     return annotation is ClassVar or get_origin(annotation) is ClassVar
 
 
-def _fields(namespace: dict[str, Any]) -> list[dict[str, Any]]:
-    """The fields of a class body, which leave `namespace`: each annotation, and each
-    type without one."""
+def members_of(namespace: dict[str, Any], call: type) -> list[dict[str, Any]]:
+    """The fields or the columns of a class body, which leave `namespace`: each
+    annotation, and each type or result of `call` without one."""
     module = namespace["__module__"]
     fields = []
     for name, annotation in _annotations(namespace).items():
@@ -139,7 +141,7 @@ def _fields(namespace: dict[str, Any]) -> list[dict[str, Any]]:
         field["annotation"] = _tree(annotation, module)
         field["named"] = _named(annotation, module)
         fields.append(field)
-    typed = (_core.FieldType, _core.Field)
+    typed = (_core.FieldType, call)
     fields += [_field(k, v) for k, v in namespace.items() if isinstance(v, typed)]
     return fields
 
@@ -158,7 +160,7 @@ def _field(name: str, value: Any) -> dict[str, Any]:
     }
 
 
-def _package(module: str) -> tuple[str | None, str]:
+def package_of(module: str) -> tuple[str | None, str]:
     """The namespace that the package of `module` gives, and that package: the first
     regular package on the module's path, which gives a namespace where it is the
     top-level one. A namespace package, which several distributions share, a script,
@@ -222,13 +224,13 @@ class StructMeta(type):
             return super().__new__(meta, name, bases, body)
         for base in bases:
             if isinstance(base, StructMeta) and base is not Struct:
-                _core.refuse_subclass(name, base.__name__)
+                _core.refuse_subclass(name, base.__name__, False)
         header = {"description": description, "rules": rules, "version": version}
         if namespace is not None:
             header["namespace"] = namespace
-        fields = _fields(body)
+        fields = members_of(body, _core.Field)
         declaration = _core.declare_struct(
-            name, header, fields, *_package(body["__module__"])
+            name, header, fields, *package_of(body["__module__"])
         )
         body["__r8_declaration__"] = declaration
         body.update(_core.members(declaration))

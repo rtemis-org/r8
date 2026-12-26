@@ -18,7 +18,7 @@ use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::conversions::{Conversions, Named, Subject, Throttle};
 use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::diagnostic::messages::class_statement::{
-    FieldsUnnamed, StructUndeclared, Unbuilt, ValueImmutable,
+    ClassUndeclared, Declares, FieldsUnnamed, Unbuilt, ValueImmutable,
 };
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, value_refusal};
 use rtemis_r8::diagnostic::python_text::{
@@ -39,6 +39,7 @@ use crate::declare::{Declaration, declaration_of, registry, unbuilt_error};
 use crate::given::{Arg, Call, Slot};
 use crate::objects::{date, datetime, instant};
 use crate::table::{Column, Items};
+use crate::tables::table_declaration_of;
 use crate::{changes_list, coded, exception, problem};
 
 /// A value of a struct, the base of `r8.Struct`.
@@ -57,6 +58,11 @@ struct Made(OwnedValue);
 pub fn raised<E: PyTypeInfo>(py: Python<'_>, m: &dyn Message) -> PyErr {
     let d = Diagnostic::message(m, &PythonSyntax);
     exception::<E>(py, &d.code, d.render(&PythonSyntax))
+}
+
+/// The refusal of a call of `r8.Struct` or of `r8.Table`, which declares nothing.
+pub fn undeclared(py: Python<'_>, of: Declares) -> PyErr {
+    raised::<PyTypeError>(py, &ClassUndeclared { of })
 }
 
 /// `(code, message, problems) -> ValidationError`.
@@ -133,8 +139,8 @@ fn call_of<'c>(d: &'c Declaration, members: Option<&Bound<'_, PyDict>>) -> PyRes
             Some(x) => {
                 keys.push(key);
                 if !d.builds[i] && !x.is_none() {
-                    let (name, ty) = (f.name.as_str(), &f.ty);
-                    return Err(unbuilt_error(py, Unbuilt::Read { name, ty }));
+                    let (name, ty, of) = (f.name.as_str(), &f.ty, Declares::Struct);
+                    return Err(unbuilt_error(py, Unbuilt::Read { name, ty, of }));
                 }
                 Slot::Given(captured(d, f.name.as_str(), &x)?)
             }
@@ -264,7 +270,7 @@ fn made(
 /// message to the logger `rtemis.r8`. Where the application has set no handler, the
 /// message is printed, once for each type and kind of change in a run of a script or of
 /// a cell of a notebook.
-fn report(py: Python<'_>, name: &QualifiedName, changes: Vec<Change>) -> PyResult<()> {
+pub fn report(py: Python<'_>, name: &QualifiedName, changes: Vec<Change>) -> PyResult<()> {
     static PRINTED: Mutex<(i64, Option<Throttle>)> = Mutex::new((0, None));
     if changes.is_empty() {
         return Ok(());
@@ -303,10 +309,12 @@ static CLASSES: Mutex<Option<HashMap<(QualifiedName, Digest), Py<PyType>>>> = Mu
 /// Makes `class` the class of the values of its declaration.
 #[pyfunction]
 pub fn hold_class(class: &Bound<'_, PyType>) {
-    let Some(d) = declaration_of(class.as_any()) else {
+    let table = || table_declaration_of(class.as_any()).map(|d| d.get().key());
+    let own = declaration_of(class.as_any());
+    let own = own.map(|d| (d.get().name.clone(), d.get().ty.hash()));
+    let Some(key) = own.or_else(table) else {
         return;
     };
-    let key = (d.get().name.clone(), d.get().ty.hash());
     let mut classes = CLASSES.lock().unwrap_or_else(PoisonError::into_inner);
     let earlier = classes
         .get_or_insert_default()
@@ -316,14 +324,17 @@ pub fn hold_class(class: &Bound<'_, PyType>) {
     drop(earlier);
 }
 
+/// The class that [`hold_class()`] holds of the declaration `key`.
+pub fn held_class(py: Python<'_>, key: &(QualifiedName, Digest)) -> Option<Py<PyType>> {
+    let classes = CLASSES.lock().unwrap_or_else(PoisonError::into_inner);
+    let class = classes.as_ref().and_then(|c| c.get(key));
+    class.map(|c| c.clone_ref(py))
+}
+
 /// The object of the value `x`, of the class that declares its type.
 fn instance<'py>(py: Python<'py>, x: &OwnedValue) -> PyResult<Bound<'py, PyAny>> {
     let key = (x.value_type().name().clone(), x.value_type().hash());
-    let classes = CLASSES.lock().unwrap_or_else(PoisonError::into_inner);
-    let class = classes.as_ref().and_then(|c| c.get(&key));
-    let class = class.map(|c| c.clone_ref(py));
-    drop(classes);
-    match class {
+    match held_class(py, &key) {
         Some(class) => class.bind(py).call1((Made(x.clone()),)),
         None if x.variant().is_some() => {
             let name = &key.0.to_string();
@@ -384,7 +395,7 @@ impl Value {
     /// The declaration of the class of `slf`.
     fn declaration<'py>(slf: &Bound<'py, Self>) -> PyResult<Bound<'py, Declaration>> {
         declaration_of(slf.get_type().as_any())
-            .ok_or_else(|| raised::<PyTypeError>(slf.py(), &StructUndeclared {}))
+            .ok_or_else(|| undeclared(slf.py(), Declares::Struct))
     }
 }
 
@@ -401,7 +412,7 @@ impl Value {
     ) -> PyResult<Self> {
         let py = cls.py();
         let Some(d) = declaration_of(cls.as_any()) else {
-            return Err(raised::<PyTypeError>(py, &StructUndeclared {}));
+            return Err(undeclared(py, Declares::Struct));
         };
         let d = d.get();
         if let Ok(first) = args.get_item(0) {
@@ -412,6 +423,7 @@ impl Value {
             let m = FieldsUnnamed {
                 name: d.name.name.to_string(),
                 fields: fields.collect(),
+                of: Declares::Struct,
             };
             return Err(raised::<PyTypeError>(py, &m));
         }
@@ -535,12 +547,19 @@ impl Member {
             return Err(instance.cast::<Member>().map(drop).unwrap_err().into());
         }
         let (f, x) = (&x.field_defs()[this.at], &x.cells()[this.at]);
-        let name = f.name.as_str();
+        let (name, of) = (f.name.as_str(), Declares::Struct);
         match x {
-            _ if f.sensitive => Err(unbuilt_error(py, Unbuilt::Sensitive { name })),
+            _ if f.sensitive => Err(unbuilt_error(py, Unbuilt::Sensitive { name, of })),
             Cell::Missing => Err(unbuilt_error(py, Unbuilt::MissingField { name })),
             Cell::Absent => object(py, x),
-            _ if !this.builds => Err(unbuilt_error(py, Unbuilt::Read { name, ty: &f.ty })),
+            _ if !this.builds => Err(unbuilt_error(
+                py,
+                Unbuilt::Read {
+                    name,
+                    ty: &f.ty,
+                    of,
+                },
+            )),
             _ => object(py, x),
         }
     }

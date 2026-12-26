@@ -1,18 +1,19 @@
-//! The members of a call that makes a value of a struct, read through the
+//! The members of a call that makes a value of a struct or a table, read through the
 //! value-access trait before the core stores them.
 //!
-//! [`Arg`] is one handle over three forms: the call itself, whose members are the
-//! fields of its class; an object of Python ([`PyView`]); and a value that the core
-//! holds already ([`OwnedView`]), such as a struct within a struct or a default.
+//! [`Arg`] is one handle over the call itself, whose members are the fields or the
+//! columns of its class; an object of Python ([`PyView`]); and a value that the core
+//! holds already ([`OwnedView`]), such as a struct within a struct, a default, or a
+//! `Vec`.
 
 use std::borrow::Cow;
 
 use rtemis_r8::access::{
-    Access, Codes, Dense, Dimnames, Factor, HostZone, Indices, Names, Read, SemiNode, Sparse,
-    Storage, Table, Unnamed,
+    Access, Codes, ColumnFacts, Dense, Dimnames, Factor, HostZone, Indices, Names, Read, SemiNode,
+    Sparse, Storage, Table, Unnamed, infer_column_type,
 };
 use rtemis_r8::ir::{Column, EnumDef, FieldDef, FieldType};
-use rtemis_r8::metadata::ColumnKind;
+use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::table::owned::OwnedView;
@@ -45,11 +46,24 @@ pub struct Call<'c> {
     pub unknown: Vec<(String, Node)>,
 }
 
+/// The columns of a call that makes a table.
+#[derive(Debug)]
+pub struct Columns {
+    /// The number of rows, that of the first column with a length.
+    pub rows: u64,
+    /// The name and the cells of each column that the call gives, in its order.
+    pub columns: Vec<(String, Node)>,
+}
+
 /// A handle to a call, an object, or a value of the core.
 #[derive(Debug, Clone, Copy)]
 pub enum Arg<'a> {
-    /// The call.
+    /// The call that makes a value of a struct.
     Call(&'a Call<'a>),
+    /// The call that makes a table.
+    Table(&'a Columns),
+    /// A row of its columns, from 0.
+    Row(&'a Columns, usize),
     /// An object of Python, or a member that is left out.
     Object(PyView<'a>),
     /// A value of the core.
@@ -83,12 +97,17 @@ impl<'a> Arg<'a> {
         }
     }
 
-    /// The handle of what is no call; a call has the reads of a record alone.
+    /// The handle of what is no call; a call has the reads of a record or of a table
+    /// alone.
     fn leaf(self) -> Self {
         match self {
-            Arg::Call(_) => Held(OwnedView::of(&OMITTED)),
+            Arg::Call(_) | Arg::Table(_) | Arg::Row(..) => Held(OwnedView::of(&OMITTED)),
             other => other,
         }
+    }
+
+    fn is_call(self) -> bool {
+        matches!(self, Arg::Call(_) | Arg::Table(_) | Arg::Row(..))
     }
 }
 
@@ -98,7 +117,7 @@ macro_rules! read {
         match $arg.leaf() {
             Object($v) => $body,
             Held($v) => $body,
-            Arg::Call(_) => unreachable!(),
+            _ => unreachable!(),
         }
     };
 }
@@ -115,7 +134,7 @@ macro_rules! read_parts {
                 let $of = Held;
                 $body
             }
-            Arg::Call(_) => unreachable!(),
+            _ => unreachable!(),
         }
     };
 }
@@ -141,10 +160,10 @@ impl<'a> Access<'a> for Arg<'a> {
     const POSITION_BASE: i64 = 0;
 
     fn is_absent(self) -> bool {
-        !matches!(self, Arg::Call(_)) && read!(self, |v| v.is_absent())
+        !self.is_call() && read!(self, |v| v.is_absent())
     }
     fn is_omitted(self) -> bool {
-        !matches!(self, Arg::Call(_)) && read!(self, |v| v.is_omitted())
+        !self.is_call() && read!(self, |v| v.is_omitted())
     }
     fn all_missing(self) -> bool {
         read!(self, |v| v.all_missing())
@@ -229,7 +248,7 @@ impl<'a> Access<'a> for Arg<'a> {
         match self.leaf() {
             Object(v) => v.storage_of_objects(),
             Held(v) => v.storage(),
-            Arg::Call(_) => None,
+            _ => None,
         }
     }
 
@@ -288,11 +307,35 @@ impl<'a> Access<'a> for Arg<'a> {
     }
 
     fn table<C: Column>(self, columns: &[C], open: bool) -> Read<Table<'a, Self>> {
+        if let Arg::Table(t) = self {
+            let column = |(k, n): &'a (String, Node)| (Cow::Borrowed(&**k), Arg::new(n));
+            let columns = t.columns.iter().map(column).collect();
+            return Ok(Table::new(t.rows, columns, Vec::new()));
+        }
         read_parts!(self, |v, of| {
             let t = v.table(columns, open)?;
             let columns = t.columns.into_iter().map(|(k, x)| (k, of(x)));
             Ok(Table::new(t.rows, columns.collect(), t.problems))
         })
+    }
+
+    /// A call stores the type of each column that the class does not declare, such as
+    /// the zone of its date-times.
+    fn table_metadata<C: Column>(
+        self,
+        columns: &[C],
+        table: &Table<'a, Self>,
+    ) -> Read<Cow<'a, TableMetadata>> {
+        let mut out = TableMetadata::builder(table.columns.len());
+        for (name, cells) in &table.columns {
+            let declared = columns.iter().any(|c| c.field().name.as_str() == &**name);
+            let ty = match declared {
+                true => None,
+                false => infer_column_type(self, name, *cells),
+            };
+            out.push(ty, ColumnFacts::default());
+        }
+        Ok(Cow::Owned(out.finish()))
     }
 
     fn column_kind(self, name: &str, cells: Self) -> Read<ColumnKind> {
@@ -303,27 +346,36 @@ impl<'a> Access<'a> for Arg<'a> {
     }
 
     fn row(self, i: usize) -> Self {
+        if let Arg::Table(t) = self {
+            return Arg::Row(t, i);
+        }
         read_parts!(self, |v, of| of(v.row(i)))
     }
 
     /// A field of a struct takes a value of its class, and refuses a dictionary.
     fn record(self, name: &QualifiedName) -> Read<()> {
         match self {
-            Arg::Call(_) => Ok(()),
             Object(v) => Err(v.not_value_of(name)),
             Held(v) => v.record(name),
+            _ => Ok(()),
         }
     }
 
     fn member(self, name: &str) -> Self {
-        let Arg::Call(c) = self else {
-            return read_parts!(self, |v, of| of(v.member(name)));
+        let column = |t: &'a Columns| t.columns.iter().find(|(k, _)| k == name);
+        let column = |t| column(t).map(|(_, n)| Arg::new(n));
+        let omitted = Held(OwnedView::of(&OMITTED));
+        let c = match self {
+            Arg::Call(c) => c,
+            Arg::Table(t) => return column(t).unwrap_or(omitted),
+            Arg::Row(t, i) => return column(t).map_or(omitted, |x| x.item(i)),
+            _ => return read_parts!(self, |v, of| of(v.member(name))),
         };
         let at = c.defs.iter().position(|f| f.name.as_str() == name);
         let unknown = || c.unknown.iter().find(|(k, _)| k == name);
         match at {
             Some(i) => Arg::of_slot(&c.slots[i]),
-            None => unknown().map_or(Held(OwnedView::of(&OMITTED)), |(_, n)| Arg::new(n)),
+            None => unknown().map_or(omitted, |(_, n)| Arg::new(n)),
         }
     }
 
@@ -332,14 +384,19 @@ impl<'a> Access<'a> for Arg<'a> {
             Arg::Call(c) if c.defs.get(index).is_some_and(|f| f.name.as_str() == name) => {
                 Arg::of_slot(&c.slots[index])
             }
-            Arg::Call(_) => self.member(name),
+            call if call.is_call() => self.member(name),
             other => read_parts!(other, |v, of| of(v.member_at(index, name))),
         }
     }
 
     fn members(self) -> Vec<Cow<'a, str>> {
-        let Arg::Call(c) = self else {
-            return read!(self, |v| v.members());
+        let c = match self {
+            Arg::Call(c) => c,
+            Arg::Table(t) | Arg::Row(t, _) => {
+                let names = t.columns.iter().map(|(k, _)| Cow::Borrowed(&**k));
+                return names.collect();
+            }
+            _ => return read!(self, |v| v.members()),
         };
         let given = c.defs.iter().zip(&c.slots);
         let given = given.filter(|(_, s)| !matches!(s, Slot::Omitted));
@@ -381,6 +438,8 @@ impl<'a> Access<'a> for Arg<'a> {
     fn same(self, other: Self) -> bool {
         match (self, other) {
             (Arg::Call(a), Arg::Call(b)) => std::ptr::eq(a, b),
+            (Arg::Table(a), Arg::Table(b)) => std::ptr::eq(a, b),
+            (Arg::Row(a, i), Arg::Row(b, j)) => std::ptr::eq(a, b) && i == j,
             (Object(a), Object(b)) => a.same(b),
             (Held(a), Held(b)) => a.same(b),
             _ => false,

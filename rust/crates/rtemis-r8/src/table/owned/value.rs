@@ -3,9 +3,12 @@
 use std::path::Path;
 
 use super::{Error, OwnedView, Settings, Table, Worded};
+use crate::compiled::Snapshot;
 use crate::equal::equal_access;
 use crate::hash::{HashOptions, content_hash};
+use crate::problem::Syntax;
 use crate::r8d::{self, FileRefused, R8dError};
+use crate::update::OtherDeclaration;
 
 /// Two tables are equal where they are of one type, declared alike, and hold equal
 /// cells, facts, and rules, as every host compares two values: a missing cell equals a
@@ -47,6 +50,25 @@ impl Table {
         let ty = self.table_type();
         r8d::write_file(path, OwnedView::new(self), ty.name(), ty, overwrite)
             .map_err(|e| Error::not_written(e, path))
+    }
+}
+
+impl Table {
+    /// `(table, declarations, syntax) -> lines`: the line on the table's type where `docs`
+    /// declares it otherwise, or not at all, as the message of a read states it. A raven
+    /// has none.
+    pub fn declaration_lines(&self, docs: &Snapshot, s: &dyn Syntax) -> Vec<String> {
+        let (ty, name) = (self.table_type(), self.type_name());
+        if ty.is_raven() {
+            return Vec::new();
+        }
+        let Some(registered) = docs.find_table_type(name) else {
+            return vec![r8d::unregistered_line(name)];
+        };
+        let (hash, made) = (registered.hash(), || Some(ty));
+        let other = OtherDeclaration::of(name, &[], ty.hash(), made, docs, hash, s);
+        let line = |other: OtherDeclaration| format!("The table was {}.", other.what());
+        other.map(line).into_iter().collect()
     }
 }
 

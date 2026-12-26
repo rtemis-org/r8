@@ -108,3 +108,25 @@ def field(
     unit: str | None = None,
     sensitive: bool = False,
 ) -> Any: ...
+@overload
+def column[T](
+    type: type[T],
+    *,
+    name: str | None = None,
+    description: str = "",
+    unit: str | None = None,
+    sensitive: bool = False,
+    unique: bool = False,
+    required: bool = True,
+) -> Vec[T]: ...
+@overload
+def column[T](
+    type: T,
+    *,
+    name: str | None = None,
+    description: str = "",
+    unit: str | None = None,
+    sensitive: bool = False,
+    unique: bool = False,
+    required: bool = True,
+) -> Vec[T]: ...
