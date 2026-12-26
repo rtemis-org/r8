@@ -5,6 +5,7 @@
 The r8 language reads, checks, changes, and summarizes tables, at a prompt or in scripts, `.r8` files. This extension brings the language to VS Code:
 
 - **Errors while a script is written**, with their fixes, for the language and for the columns of the files that a script reads.
+- **Warnings** for code that runs and is a mistake, such as `age > age`.
 - **The type of each statement**, beside its line, before it runs.
 - **The result of each statement**, beside its line, once it has run.
 - **Completion and help** for functions, arguments, saved values, columns, and files.
@@ -71,6 +72,10 @@ A cell begins at a comment `# %%`, or `# %% Read the data`, and a section at `# 
 ## The layout of a script
 
 VS Code's commands Format Document and Format Selection lay a script out in r8's one style, which has no settings: what fits in 80 characters stands on one line, and what does not takes one line for each part. Values, names, and the text of comments stay as they are. A selection formats the statements that it touches. A script with an error keeps its layout until the error is corrected. In a terminal, `r8 format clean.r8` does the same to a file, and `r8 format --check clean.r8` says whether it would change.
+
+## Errors and warnings
+
+An error, underlined in red, stops a script. A warning, in yellow, marks code that runs and is a mistake: a column that is compared with itself, `filter(age > age)`; a value that a list holds more than once, `site in ["A", "A"]`; a condition that no row can match, `filter(age > 65 && age < 18)`; and a branch of an `if` that no row reaches, since an earlier one takes each row that matches it. Where one edit corrects it, the light bulb offers the edit. In a terminal, `r8 lint clean.r8` prints both, and runs nothing.
 
 ## The types beside the lines
 

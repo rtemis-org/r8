@@ -47,10 +47,17 @@ impl Document {
         &self.followed
     }
 
-    /// The error of each statement that has one: that of a run of the document's file,
-    /// which holds no name of the prompt.
+    /// The error of each statement that has one, that of a run of the document's file,
+    /// which holds no name of the prompt; and the warnings of the others.
     pub fn failures(&self) -> impl Iterator<Item = Failure> {
-        self.followed.iter().filter_map(|f| f.failure.clone())
+        let of = |f: &Followed| {
+            f.failure
+                .iter()
+                .chain(&f.warnings)
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        self.followed.iter().flat_map(of)
     }
 
     pub fn version(&self) -> i32 {

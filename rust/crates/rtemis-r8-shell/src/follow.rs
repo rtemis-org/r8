@@ -37,6 +37,9 @@ pub struct Followed {
     pub value: Value,
     /// Why the statement fails.
     pub failure: Option<Failure>,
+    /// The mistakes in a statement that does not fail: code that runs, and that no reader
+    /// means as it stands.
+    pub warnings: Vec<Failure>,
     /// The name that the statement binds.
     pub name: Option<Box<str>>,
     /// The files, as the statements name them, whose first cells gave the types of the
@@ -82,12 +85,13 @@ impl Session {
         let mut followed = read.unwrap_or_else(|failure| Followed {
             value: Value::Unknown,
             failure,
+            warnings: Vec::new(),
             name: None,
             guessed: Vec::new(),
         });
         followed.name = bound(own).map(Into::into);
         self.hold(&followed);
-        if let Some(f) = &mut followed.failure {
+        for f in followed.failure.iter_mut().chain(&mut followed.warnings) {
             let corrects = f.correction.as_mut().map(|c| &mut c.at);
             for at in [Some(&mut f.at), corrects].into_iter().flatten() {
                 (at.start, at.end) = (start + at.start, start + at.end);
@@ -152,6 +156,7 @@ impl Session {
         Ok(Followed {
             value,
             failure: None,
+            warnings: self.warnings(s, text),
             name: None,
             guessed,
         })

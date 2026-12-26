@@ -40,6 +40,7 @@ use gen_lsp_types::{
     WorkspaceFolders,
 };
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, RequestId, Response};
+use rtemis_r8::diagnostic::Severity;
 use rtemis_r8_shell::{Failure, Session, message_text};
 use serde_json::json;
 
@@ -440,7 +441,10 @@ fn initialized() -> InitializeResult {
 fn diagnostic(document: &Document, failure: Failure) -> Diagnostic {
     Diagnostic {
         range: document.range(failure.at),
-        severity: Some(DiagnosticSeverity::Error),
+        severity: Some(match failure.error.severity {
+            Severity::Error => DiagnosticSeverity::Error,
+            _ => DiagnosticSeverity::Warning,
+        }),
         code: Some(failure.error.code.as_str().into()),
         source: Some("r8".into()),
         message: told(failure).into(),

@@ -246,3 +246,36 @@ fn a_file_is_formatted_in_place() {
     }
     std::fs::remove_dir_all(&place).expect("the directory");
 }
+
+/// `r8 lint` prints the errors and the warnings at the lines of the file.
+#[test]
+fn a_file_is_checked_without_a_run() {
+    let place = std::env::temp_dir().join(format!("r8-lint-{}", std::process::id()));
+    std::fs::create_dir_all(&place).expect("a directory");
+    let file = |name: &str, text: &str| {
+        let path = place.join(name).to_str().expect("a path").to_string();
+        std::fs::write(&path, text).expect("a file");
+        path
+    };
+    let script =
+        "\u{feff}labs = read_table(\"no.csv\")\nage = 65\nlabs |>\n  filter(age > age)\ncutof\n";
+    let (wrong, right) = (file("a.r8", script), file("b.r8", "a = 1\na\n"));
+    let out = r8(&["lint", &wrong, &right], "");
+    let told = format!(
+        "{wrong}: 1 error and 1 warning\n\
+         `age > age` compares `age` with itself. [operands_equal]\n    \
+         4 |   filter(age > age)\n      \
+         |          ^^^^^^^^^\n  \
+         Suggestion: filter(age > @age)\n\
+         `cutof` must name a value that the file defines above this line. [session_value_unknown]\n    \
+         5 | cutof\n      \
+         | ^^^^^\n"
+    );
+    let (found, end) = text(&out.stdout).split_at(told.len());
+    assert_eq!((found, out.status.code()), (&*told, Some(1)));
+    assert!(end.ends_with(&format!("{right}: no warning\n")), "{end}");
+    assert_eq!(r8(&["lint", &right], "").status.code(), Some(0));
+    assert_eq!(r8(&["lint", "no-such-file.r8"], "").status.code(), Some(2));
+    assert_eq!(r8(&["lint"], "").status.code(), Some(2));
+    std::fs::remove_dir_all(&place).expect("the directory");
+}
