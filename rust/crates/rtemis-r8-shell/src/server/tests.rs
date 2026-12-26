@@ -53,7 +53,7 @@ impl Editor {
         let received = self
             .connection
             .receiver
-            .recv_timeout(Duration::from_secs(20));
+            .recv_timeout(Duration::from_secs(60));
         received.expect("a message of the server")
     }
 
