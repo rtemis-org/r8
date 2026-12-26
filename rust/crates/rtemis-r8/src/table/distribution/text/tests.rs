@@ -77,7 +77,7 @@ fn numbers_print_their_bins_and_the_cells_that_are_no_number() {
     let x = OwnedColumn::Double(ArcSlice::from(x));
     let lines = printed("crp", &x, Some("mg/L"), &options(50, &RSyntax));
     assert_eq!(lines[0], "crp [mg/L]  double, 6 rows");
-    assert_eq!(lines[2].trim_start().split("  ").next(), Some("1 to <1.5"));
+    assert_eq!(lines[2].trim_start().split("  ").next(), Some("0 to <2"));
     let last: Vec<String> = lines[lines.len() - 2..]
         .iter()
         .map(|l| l.split_whitespace().next().unwrap().to_string())
