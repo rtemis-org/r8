@@ -76,6 +76,10 @@ def test_both_hosts_hold_one_declaration(tmp_path: Path) -> None:
     r8.write(gbm, tmp_path / "python_gbm.r8d")
     r8.write(visits, tmp_path / "python_visits.r8d")
     r8.write(fit, tmp_path / "python_fit.r8d")
+    kinds = {"gbm": (GBM, gbm), "visits": (Visits, visits), "fit": (Fit, fit)}
+    for name, (_, x) in kinds.items():
+        text = r8.to_json(x, declarations=True)
+        (tmp_path / f"python_{name}.json").write_text(text, encoding="utf-8")
     script = Path(__file__).with_name("hosts.R")
     run = subprocess.run(
         ["Rscript", "--vanilla", str(script), str(tmp_path)],
@@ -102,6 +106,15 @@ def test_both_hosts_hold_one_declaration(tmp_path: Path) -> None:
     assert type(y) is Visits and y == visits
     z = r8.read(tmp_path / "r_fit.r8d")
     assert type(z) is Fit and z == fit
+
+    # Each host reads the documents of the other, and writes the same text.
+    assert lines("json_equal.txt") == ["TRUE", "TRUE", "TRUE"]
+    for name, (of, x) in kinds.items():
+        (text,) = lines(f"r_{name}.json")
+        assert text == r8.to_json(x) and r8.from_json(of, text) == x
+        (schema, declared) = (tmp_path / f"r_{name}{end}" for end in (".schema", ".ir"))
+        assert schema.read_text(encoding="utf-8").strip() == r8.to_json_schema(of)
+        assert declared.read_text(encoding="utf-8").strip() == r8.to_json(of)
 
     with pytest.raises(r8.ValidationError) as e:
         GBM(n_trees=0, learning_rate=0.1, weights=[1.0])

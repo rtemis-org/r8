@@ -20,7 +20,7 @@ use sha2::{Digest, Sha256};
 
 use crate::access::{Access, JsonOf, Node};
 use crate::diagnostic::facts::type_words;
-use crate::emit::{Emitter, SameSink, Writer};
+use crate::emit::{Emitter, SameSink, Sensitive, Writer};
 
 pub use crate::emit::{facts_object, host_only_paths};
 
@@ -384,10 +384,38 @@ pub fn document_with<'a, A: Access<'a>>(
     declarations: bool,
     hash: HashOf<'_>,
 ) -> String {
+    written_document(value, ty, lookup, declarations, hash).0
+}
+
+/// [`document_with`], or the sensitive content that a document withholds: that of a
+/// `sensitive` field at any depth, unless `sensitive` allows it, and the cells of a
+/// sensitive column always, which leave R8 in its binary records alone.
+pub fn document_unless_sensitive<'a, A: Access<'a>>(
+    value: A,
+    ty: &QualifiedName,
+    lookup: &dyn TypeLookup,
+    (declarations, sensitive): (bool, bool),
+    hash: HashOf<'_>,
+) -> Result<String, Sensitive> {
+    let (text, found) = written_document(value, ty, lookup, declarations, hash);
+    match found.columns.is_empty() && (sensitive || found.field.is_none()) {
+        true => Ok(text),
+        false => Err(found),
+    }
+}
+
+/// The document of a value, and the sensitive content that it holds.
+fn written_document<'a, A: Access<'a>>(
+    value: A,
+    ty: &QualifiedName,
+    lookup: &dyn TypeLookup,
+    declarations: bool,
+    hash: HashOf<'_>,
+) -> (String, Sensitive) {
     // The body first, which collects the contained types.
     let mut e = Emitter::new(lookup, String::new(), false);
     e.named_type(ty, value, None);
-    let body = e.w.out;
+    let (body, sensitive) = (e.w.out, e.sensitive);
     let mut w = Writer::new(String::new(), false);
     w.begin_object();
     w.key("$type");
@@ -436,7 +464,25 @@ pub fn document_with<'a, A: Access<'a>>(
         out.push_str(&body);
     }
     out.push('}');
-    out
+    (out, sensitive)
+}
+
+/// `(type, declarations) -> document`: the IR document of the type `ty` alone, its
+/// namespace and its declaration, as JSON text; `None` for a type that `lookup` does not
+/// declare.
+pub fn type_document(ty: &QualifiedName, lookup: &dyn TypeLookup) -> Option<String> {
+    let document = crate::ir::IrDocument {
+        ir_version: crate::ir::IR_VERSION,
+        namespace: ty.namespace.clone(),
+        types: vec![lookup.find(ty)?.clone()],
+        traits: Vec::new(),
+        impls: Vec::new(),
+        functions: Vec::new(),
+        workflows: Vec::new(),
+    };
+    let form = crate::ir::json::lenient_writer(lookup).document(&document);
+    let form = form.expect("the lenient writer writes every default");
+    Some(serde_json::to_string(&form).expect("a form serializes"))
 }
 
 /// The IR documents of `names` and of the types that they reach, one per

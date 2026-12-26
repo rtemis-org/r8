@@ -19,13 +19,15 @@ use rtemis_r8::diagnostic::{Object, Received};
 use rtemis_r8::identity::type_digest;
 use rtemis_r8::ir::build::{self, BuildError, DoubleSpec};
 use rtemis_r8::ir::{self, Literal, LiteralRef};
+use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::{PythonSyntax, Segment};
 use rtemis_r8::rules::NoLookup;
 use rtemis_r8::validate::{ErrorList, ValueError};
 
 use crate::capture::{Node, Refused, capture};
 use crate::declare::declaration_of;
-use crate::tables::refuse_table_field;
+use crate::tables::{refuse_table_field, table_declaration_of};
+use crate::value::Value;
 use crate::view::PyView;
 use crate::{coded, unbuilt, worded};
 
@@ -112,8 +114,25 @@ pub(crate) fn received_of(x: &Bound<'_, PyAny>) -> Received {
         length: x.len().ok().map(|n| n as u64),
         ..Received::of(object)
     };
+    let typed = |object, name: &QualifiedName| Received {
+        class: Some(name.to_string()),
+        ..Received::of(object)
+    };
     if x.is_none() {
         Received::of(Object::Null)
+    } else if let Ok(v) = x.cast::<Value>() {
+        typed(Object::Value, v.get().0.value_type().name())
+    } else if let Some(d) = declaration_of(x) {
+        let d = d.get();
+        match d.variant() {
+            Some(v) => Received {
+                text: Some(v.to_string()),
+                ..typed(Object::Variant, d.ty.name())
+            },
+            None => typed(Object::Type, d.ty.name()),
+        }
+    } else if let Some(d) = table_declaration_of(x) {
+        typed(Object::Type, d.get().type_name())
     } else if let Ok(t) = x.cast::<FieldType>() {
         Received {
             text: Some(t.get().__repr__()),

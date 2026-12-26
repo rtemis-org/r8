@@ -25,8 +25,9 @@ class ValidationError(Error, ValueError):
 
 
 class DocumentError(Error, ValueError):
-    """A file that R8 does not read: a damaged one, one of another format, or one that a
-    later version wrote.
+    """A file or a JSON document that r8 does not read: a damaged one, one of another
+    format or type, or one that a later version wrote. A document written under another
+    declaration raises it as well.
 
     A path of no file raises `FileNotFoundError`.
     """

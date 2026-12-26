@@ -6,6 +6,7 @@ use crate::diagnostic::{Diagnostic, Kind};
 use crate::ir::FieldType;
 use crate::message::more_items;
 use crate::problem::PythonSyntax;
+use crate::validate::ValueError;
 
 /// The text of a missing value.
 pub const MISSING: &str = "missing";
@@ -56,6 +57,18 @@ pub fn unbuilt_text(ty: &FieldType) -> String {
 /// where `is_keyword`, the name being a keyword of Python: `lambda_`.
 pub fn attribute(name: &str, is_keyword: bool) -> String {
     format!("{name}{}", if is_keyword { "_" } else { "" })
+}
+
+/// `problems -> bool`: whether a JSON document is refused for itself, which raises
+/// `r8.DocumentError`: a text that is no document, or a problem of its members `"$type"`,
+/// `"$types"`, `"$declarations"`, and `"$ir"`, such as another declaration. The problems
+/// of the value that a document holds raise `r8.ValidationError`.
+pub fn is_document_refused(errors: &[ValueError]) -> bool {
+    errors.iter().any(|e| {
+        let member = e.path.split('/').nth(1).unwrap_or_default();
+        e.code.starts_with("document_")
+            || matches!(member, "$type" | "$types" | "$declarations" | "$ir")
+    })
 }
 
 /// The class of the exception that a refused file raises in Python.

@@ -36,6 +36,7 @@ use rtemis_r8::validate::{Change, Checked, Options, RuleCache, ValueError, check
 
 mod capture;
 mod declare;
+mod documents;
 mod files;
 mod given;
 mod objects;
@@ -580,7 +581,8 @@ mod _core {
         declare::Declaration, declare::Field, declare::Rule, declare::annotated_class,
         declare::column, declare::declare_enum, declare::declare_struct, declare::declare_table,
         declare::field, declare::refuse_enum_call, declare::refuse_extension,
-        declare::refuse_subclass, declare::refuse_variant, declare::rule, files::content_hash,
+        declare::refuse_subclass, declare::refuse_variant, declare::rule, documents::read_document,
+        documents::type_schema, documents::write_document, files::content_hash,
         files::declaration_hash, files::read, files::write, ir_same, math_library, read_r8d,
         tables::TableDeclaration, tables::TableValue, types::FieldType, types::field_type,
         value::Member, value::Value, value::expose, value::hold_class, value::members,

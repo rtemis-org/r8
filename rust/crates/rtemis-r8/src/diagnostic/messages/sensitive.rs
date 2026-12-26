@@ -1,13 +1,15 @@
 //! The messages of a read of a `sensitive` field or column, and what decides them. A
 //! sensitive field is read by `R8::expose()` alone, and the cells of a sensitive column
-//! by no call.
+//! by no call. A JSON document, which is plain text, holds neither, unless the call states
+//! that it takes the content of the fields.
 
 use super::messages;
 use crate::diagnostic::call::{CallExpr, call, logical, variable};
 use crate::diagnostic::relations::Relation;
 use crate::diagnostic::{Diagnostic, Object, Received};
+use crate::emit::Sensitive;
 use crate::ir::FieldDef;
-use crate::problem::{Segment, Syntax};
+use crate::problem::{Segment, Syntax, and_list, listed_names};
 
 messages! {
     /// A sensitive field is read as every other field is.
@@ -52,6 +54,61 @@ messages! {
         "declare the column without `{}` where code and prints may show its cells",
         s.argument("sensitive", &logical(true))
     )];
+
+    /// `R8::to_json()` is given a value that holds a sensitive field, at any depth.
+    JsonFieldSensitive = "json_field_sensitive" {
+        /// The type of the value, by its qualified name, and its variant after `@`.
+        type_name: String,
+        /// The field's name.
+        name: String,
+    }
+    |m, s| format!(
+        "`x` must have no sensitive field to be written as JSON, which is plain text, and {} \
+         of `{}` is sensitive.",
+        s.name(&m.name), m.type_name
+    ),
+    suggests [{
+        let sensitive = ("sensitive", CallExpr::Text("write".to_string()));
+        format!(
+            "write `{}` to put the content of its sensitive fields into the JSON",
+            s.call(&call("R8::to_json", &[("", variable("x")), sensitive]))
+        )
+    }];
+
+    /// `R8::to_json()` is given a table that has a sensitive column, or a value that holds
+    /// one.
+    JsonColumnsSensitive = "json_columns_sensitive" {
+        /// The names of the columns.
+        columns: Vec<String>,
+    }
+    |m, s| format!(
+        "`x` must have no sensitive column to be written as JSON, which is plain text, and {} {} \
+         sensitive.",
+        and_list(&listed_names(&m.columns, s)),
+        if m.columns.len() == 1 { "is" } else { "are" }
+    ),
+    suggests [{
+        let file = CallExpr::Text("x.r8d".to_string());
+        format!(
+            "write `{}` to save the cells and their mark in a `.r8d` file",
+            s.call(&call("R8::write", &[("", variable("x")), ("", file)]))
+        )
+    }];
+}
+
+/// `(content, syntax) -> refusal`: why a value with the sensitive content `x` is not
+/// written as JSON.
+pub fn json_refusal(x: &Sensitive, s: &dyn Syntax) -> Diagnostic {
+    match &x.field {
+        Some((type_name, name)) if x.columns.is_empty() => {
+            let (type_name, name) = (type_name.clone(), name.clone());
+            Diagnostic::message(&JsonFieldSensitive { type_name, name }, s)
+        }
+        _ => {
+            let columns = x.columns.clone();
+            Diagnostic::message(&JsonColumnsSensitive { columns }, s)
+        }
+    }
 }
 
 /// `(type, field, syntax) -> refusal`: why a read of the field `field` of a value of
@@ -153,6 +210,28 @@ mod tests {
         assert!(
             unknown.contains("[unknown_field]") && unknown.contains("use `token`"),
             "{unknown}"
+        );
+    }
+
+    #[test]
+    fn json_withholds_sensitive_content() {
+        let mut x = Sensitive {
+            field: Some(("demo::Login".to_string(), "token".to_string())),
+            columns: Vec::new(),
+        };
+        assert_eq!(
+            json_refusal(&x, &RSyntax).render(&RSyntax),
+            "`x` must have no sensitive field to be written as JSON, which is plain text, and \
+             `token` of `demo::Login` is sensitive. [json_field_sensitive]\n  Suggestion: write \
+             `r8to_json(x, sensitive = \"write\")` to put the content of its sensitive fields \
+             into the JSON"
+        );
+        x.columns = vec!["mrn".to_string(), "dob".to_string()];
+        assert_eq!(
+            json_refusal(&x, &PythonSyntax).render(&PythonSyntax),
+            "`x` must have no sensitive column to be written as JSON, which is plain text, and \
+             `mrn` and `dob` are sensitive. [json_columns_sensitive]\n  Suggestion: write \
+             `r8.write(x, \"x.r8d\")` to save the cells and their mark in a `.r8d` file"
         );
     }
 }

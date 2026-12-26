@@ -5,7 +5,7 @@
 //!   [`OwnedValue::with_fields()`], and checked whole each time;
 //! - [`Cell`]: the value of a field, in the one form in which the core stores each type.
 //!   [`Cell::of()`] makes it of any host's value, and [`Cell::from_file()`] reads it from
-//!   a `.r8d` file;
+//!   a `.r8d` file, and [`Cell::from_document()`] from a JSON document;
 //! - [`OwnedList`], [`OwnedMap`], [`OwnedDense`], [`OwnedSparse`], and [`OwnedTree`]: the
 //!   cells that hold others, each made by a constructor that checks its parts and the
 //!   levels that they nest;
@@ -22,6 +22,7 @@
 
 mod alike;
 mod cell;
+mod document;
 mod file;
 mod of;
 mod parts;
@@ -31,6 +32,7 @@ mod whole;
 
 pub use alike::{equal_cells, hash_cells, hash_column};
 pub use cell::{Cell, Instant};
+pub use document::JsonContent;
 pub use parts::{OwnedDense, OwnedList, OwnedMap, OwnedSparse, OwnedTree, check_length};
 pub use value_type::{ValueType, Within};
 pub use whole::{OwnedValue, Reached, Refused};

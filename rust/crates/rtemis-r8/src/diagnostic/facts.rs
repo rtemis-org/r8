@@ -412,6 +412,14 @@ impl Takes {
                 s.call(&call("R8::character", &[("pattern", pattern)]))
             );
         }
+        // A host without type objects of its own declares a type by a class.
+        if !s.has("R8::schema") && matches!(self, Takes::Type | Takes::Json) {
+            let class = "a class of `r8.Struct`, `r8.Enum`, or `r8.Table`".to_string();
+            return match self {
+                Takes::Json => format!("a value, a table, or {class}"),
+                _ => class,
+            };
+        }
         match self {
             Takes::Type | Takes::MethodType => "an R8 type object",
             Takes::StructType | Takes::StructColumns => "an R8 struct type object",
@@ -505,6 +513,9 @@ impl Takes {
     pub fn noun(self, s: &dyn Syntax) -> String {
         if let Takes::HostFunction = self {
             return format!("a function written in {}", s.host());
+        }
+        if matches!(self, Takes::Json) && !s.has("R8::schema") {
+            return "a value or a class of r8".to_string();
         }
         match self {
             Takes::Type | Takes::MethodType => "a type",
@@ -670,6 +681,9 @@ impl Refusal for WrongKind {
                 call("R8::to_raven", &[("x", x())]),
                 "gives a raven of the table's columns",
             ),
+            T::Type if object == Object::Value && !s.has("R8::schema") => {
+                vec![Suggestion::words(format!("give its class, `{short}`"))]
+            }
             T::Type | T::StructType | T::StructTypeOrValue | T::MethodType | T::StructColumns
                 if object == Object::Value =>
             {
