@@ -27,7 +27,7 @@ use super::compile::{
 };
 use super::diagnose::{Diagnosis, ValueRead, is_comparison, reads_any, shown_scalar};
 use super::eval::{
-    INTEGER_MAX, Scalar, extreme, floor_div, floored_mod, median, one_where_nan, power_of,
+    INTEGER_MAX, Scalar, extreme, floor_div, floored_mod, median, one_or, power_of,
     power_undefined, quantile7, unwrap_option, variance,
 };
 use super::eval_error::Undefined;
@@ -1146,11 +1146,11 @@ fn power_into(
         // power without a test of its own.
         (Operand::One(_), false) => x.fill(y, out, |x, y| power.of(x, y)),
         (_, false) => x.fill(y, out, |x, y| power_of(power, x, y)),
-        (Operand::One(_), true) => x.fill(y, out, |x, y| {
-            nan_of(one_where_nan(power.of(x, y), x, y), x, y)
-        }),
+        (Operand::One(_), true) => {
+            x.fill(y, out, |x, y| nan_of(one_or(x, y, || power.of(x, y)), x, y))
+        }
         (_, true) => x.fill(y, out, |x, y| {
-            nan_of(one_where_nan(power_of(power, x, y), x, y), x, y)
+            nan_of(one_or(x, y, || power_of(power, x, y)), x, y)
         }),
     }
     if let Some(failed) = failed.filter(|f| f.iter().any(|&f| f != 0)) {
