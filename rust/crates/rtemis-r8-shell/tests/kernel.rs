@@ -384,6 +384,14 @@ fn a_stop_ends_the_cell_that_runs() {
         from.elapsed()
     );
     assert_eq!(kernel.run("a").0[0].1["data"]["text/plain"], "1");
+    // The notebooks of VS Code send the stop to the socket of the cells.
+    let id = kernel.cell(&reads);
+    while kernel.iopub.message().0.kind != "execute_input" {}
+    kernel.ask("interrupt_request", json!({}));
+    let replies = [(); 2].map(|()| kernel.shell.message());
+    let of = |cell: bool| replies.iter().find(|r| (r.1["msg_id"] == id) == cell);
+    assert_eq!(of(false).expect("a reply").0.content["status"], "ok");
+    assert_eq!(of(true).expect("a reply").0.content["ename"], "stopped");
 }
 
 #[test]

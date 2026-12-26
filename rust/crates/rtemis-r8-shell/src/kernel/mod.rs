@@ -2,8 +2,8 @@
 //! the cells of a notebook in one session, and sends what they give.
 //!
 //! The thread that starts the kernel answers the requests of the shell socket, the cells
-//! among them, one after another. The requests of the control socket, such as a stop, are
-//! answered on the threads of their connections, while a cell runs.
+//! among them, one after another. The requests of the control socket, and a stop on either
+//! socket, are answered on the threads of their connections, while a cell runs.
 
 mod cells;
 mod connection;
@@ -78,11 +78,20 @@ pub fn serve(file: &Path) -> Result<Infallible, String> {
             }
         })?
     };
-    let _shell = socket(shell, Kind::Router, move |peer, frames| {
-        if let Some(asked) = asked(peer, frames) {
+    let _shell = {
+        let front = Arc::clone(&front);
+        socket(shell, Kind::Router, move |peer, frames| {
+            let Some(asked) = asked(peer, frames) else {
+                return;
+            };
+            // The notebooks of VS Code ask for a stop here, where it would wait for the end
+            // of the cell that it is to stop.
+            if asked.request.kind == "interrupt_request" {
+                return front.during(&asked, || front.answer(&asked));
+            }
             let _ = sender.send(asked);
-        }
-    })?;
+        })?
+    };
     let mut cells = Cells::default();
     let mut next: VecDeque<Asked> = VecDeque::new();
     loop {
