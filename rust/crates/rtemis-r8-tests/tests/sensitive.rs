@@ -605,35 +605,37 @@ fn the_name_that_a_pivot_makes_from_a_cell_is_withheld_with_it() {
     let secret = || "SECRET-10".to_string();
     let levels = json!({"kind": "factor", "levels": [secret()]});
     for (sensitive, hidden) in [(false, false), (false, true), (true, false)] {
+        // A sensitive column gives no names, so no mark reaches these refusals.
         let name = |why| PivotRefusal::Name {
             name: secret(),
             value: None,
             label: secret(),
             why,
             names_from: "test".to_string(),
-            sensitive,
         };
         let refusals = [
-            name(NameProblem::Invalid),
-            name(NameProblem::InBy),
-            name(NameProblem::Repeated),
-            PivotRefusal::Fill {
-                column: secret(),
-                ty: Box::new(serde_json::from_value(levels.clone()).unwrap()),
-                why: secret(),
-                found: Some(Shown::String {
-                    text: secret(),
-                    cut: false,
-                }),
-                sensitive,
-            },
+            (name(NameProblem::Invalid), !hidden),
+            (name(NameProblem::InBy), !hidden),
+            (name(NameProblem::Repeated), !hidden),
+            (
+                PivotRefusal::Fill {
+                    column: secret(),
+                    ty: Box::new(serde_json::from_value(levels.clone()).unwrap()),
+                    why: secret(),
+                    found: Some(Shown::String {
+                        text: secret(),
+                        cut: false,
+                    }),
+                    sensitive,
+                },
+                !(sensitive || hidden),
+            ),
         ];
         let syntax = &RSyntax;
         let syntax = ValuesHidden { syntax, hidden };
-        for r in &refusals {
+        for (r, shown) in &refusals {
             let text = Diagnostic::refusal(r as &dyn Refusal, &syntax).render(&syntax);
-            let shown = !(sensitive || hidden);
-            assert_eq!(text.contains("SECRET"), shown, "{text}");
+            assert_eq!(text.contains("SECRET"), *shown, "{text}");
         }
     }
 }

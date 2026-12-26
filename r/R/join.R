@@ -72,7 +72,10 @@
 #' `type_double(min = 0, na = TRUE)`, unless `must_match` requires the
 #' other table's rows to match. The key of a right and a full join stores the
 #' least type that admits the cells of both keys. Each column keeps the unit
-#' and the description of its table, and a key those of `x`. The types follow
+#' and the description of its table, and a key those of `x`. A key that is
+#' sensitive in either table is sensitive in the result, which is a [Raven]
+#' where the type of `x` declares the key without the mark; a message names the
+#' key (`type_changed`, of the condition class `r8_types`). The types follow
 #' from the call and the two tables' types alone: a join whose rows all match
 #' changes them too. After a join that changes a column's type, one message
 #' lists each such column with its two types and counts the rows that match
@@ -137,7 +140,8 @@
 #' @param verbosity Integer [0, Inf): 0 writes no message and signals none,
 #'   and 1 the messages of the keys taken by default (`join_by_default`), of
 #'   the rules that the result keeps and leaves (`join_rules`), and of the
-#'   column types that it changes (`join_types`).
+#'   column types that it changes (`join_types`), and of a key whose mark
+#'   makes the result a raven (`type_changed`).
 #'
 #' @return A value of the type of `x` or a [Raven] (see Result type).
 #'

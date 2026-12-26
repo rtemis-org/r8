@@ -23,7 +23,7 @@ use crate::rules::parse::parse;
 use crate::rules::session::NoSession;
 use crate::table::columns::schema;
 use crate::table::facts::{Fact, MARKED, Statement};
-use crate::table::join::{Join, Relationship};
+use crate::table::join::{How, Join, Relationship};
 use crate::table::reshape::pivot::{MAX_COLUMNS, Pivot};
 use crate::table::reshape::unpivot::Unpivot;
 use crate::table::reshape::{Columns, RowOrder};
@@ -691,14 +691,22 @@ fn a_conversion_and_a_pivot_withhold_the_levels_of_a_raven() {
         FieldType::Integer(Default::default()),
     );
     let arm = FieldDef::new(Name::new("arm").unwrap(), ty);
-    let columns = vec![ColumnDef::new(id), ColumnDef::new(arm)];
-    let docs = snapshot([TableDef::new(Name::new("Arms").unwrap(), columns)]);
-    let to = docs.table_type(&QualifiedName::parse("t::Arms").unwrap());
-    let to = to.unwrap();
+    let to = |sensitive: bool| {
+        let arm = FieldDef {
+            sensitive,
+            ..arm.clone()
+        };
+        let columns = vec![ColumnDef::new(id.clone()), ColumnDef::new(arm)];
+        let docs = snapshot([TableDef::new(Name::new("Arms").unwrap(), columns)]);
+        let to = docs.table_type(&QualifiedName::parse("t::Arms").unwrap());
+        to.unwrap()
+    };
     let fill = OwnedColumn::Double(vec![1.5].into());
     for sensitive in [false, true] {
         let x = arms(["zq1", "zq2"], sensitive);
-        let (_, notes) = x.convert(&to, &ConvertOptions::default(), &s).unwrap();
+        let (_, notes) = x
+            .convert(&to(sensitive), &ConvertOptions::default(), &s)
+            .unwrap();
         let wide = of(x.assign(&[computed("name", &expr(r#""a""#))], &[], &s));
         let call = Pivot {
             names_from: "name",
@@ -750,4 +758,133 @@ fn a_comparison_withholds_the_levels_of_a_raven() {
             }
         }
     }
+}
+
+/// A key is sensitive in the result where it is in either table, with the column of its
+/// original texts; a semi and an anti join hold no cell of `y` and leave the marks of `x`.
+#[test]
+fn a_key_is_sensitive_where_it_is_in_either_table() {
+    let s = Settings::default();
+    let plain = of(raven(&labs(false)).select(&["id", "crp"], &s));
+    let secret = marked(&plain, &[("id", true)]).unwrap();
+    let secret = of(secret.select(&["id"], &s));
+    for how in How::ALL {
+        for (x, y) in [(&plain, &secret), (&secret, &plain)] {
+            let call = Join {
+                how,
+                ..Join::default().by(&["id"])
+            };
+            let made = of(x.join(y, &call, &s));
+            let is_marked = !how.filters() || std::ptr::eq(x, &secret);
+            let marks: &[&str] = if is_marked { &["id"] } else { &[] };
+            assert_eq!(sensitive(&made), marks, "{how:?}");
+            let none = of(made.filter(&expr("id > 5"), &s));
+            assert_eq!(sensitive(&none), marks, "no rows, {how:?}");
+        }
+    }
+    // The column of the original texts of the key.
+    let id = expr(r#""a""#);
+    let of_id = Statement {
+        column: "id_text".to_string(),
+        fact: Fact::Of,
+        text: Some("id".to_string()),
+    };
+    let texts = of(plain.assign_with_facts(&[computed("id_text", &id)], &[of_id], &[], &s));
+    let made = of(texts.join(&secret, &Join::default().by(&["id"]), &s));
+    assert_eq!(sensitive(&made), ["id", "id_text"]);
+}
+
+/// A type that declares the key without the mark cannot state it, so the result is a
+/// raven; a type that declares it sensitive is kept.
+#[test]
+fn a_join_that_marks_a_declared_key_gives_a_raven() {
+    let s = Settings::default();
+    for declared in [false, true] {
+        let x = table(&labs(declared));
+        let y = of(raven(&labs(true)).select(&["crp"], &s));
+        let call = Join {
+            how: How::Inner,
+            relationship: Relationship::OneToOne,
+            ..Join::default().by(&["crp"])
+        };
+        let (made, notes) = x.join(&y, &call, &s).unwrap();
+        let said: Vec<String> = (notes.diagnostics(&R8Syntax).iter())
+            .filter(|d| d.code == "type_changed")
+            .map(|d| d.headline.clone())
+            .collect();
+        let why = "The result is a raven: the key `crp` is sensitive in `y`, and `t::Labs` does not declare it as sensitive.";
+        assert_eq!(said, if declared { vec![] } else { vec![why] });
+        let name = if declared { "t::Labs" } else { "R8::Raven" };
+        assert_eq!(made.table_type().name().to_string(), name);
+        assert_sensitive(&made, &["crp"]);
+    }
+}
+
+/// A conversion refuses a sensitive column that the type declares without the mark, and
+/// the call that its suggestion gives makes the value; a type that declares the mark
+/// takes the column with the mark and without it.
+#[test]
+fn a_conversion_refuses_a_sensitive_column_declared_without_the_mark() {
+    let s = Settings::default();
+    let options = ConvertOptions::default();
+    let to = |docs: &Snapshot| {
+        docs.table_type(&QualifiedName::parse("t::Labs").unwrap())
+            .unwrap()
+    };
+    let (plain, secret) = (labs(false), labs(true));
+    let x = raven(&secret);
+    let e = x.convert(&to(&plain), &options, &s).unwrap_err();
+    assert_eq!(e.code(), "sensitive_undeclared");
+    assert_eq!(
+        e.diagnostic(&R8Syntax).render(&R8Syntax),
+        "`crp` is sensitive, and `t::Labs` does not declare it as sensitive. [sensitive_undeclared]\n    \
+         Expected: a column that is not sensitive\n    \
+         Received: a sensitive column\n  \
+         Suggestion: declare `crp` in `t::Labs` as `field(double(), sensitive = true)`;\n              \
+         convert(set(x, sensitive = {crp: false}), type = Labs) gives a `t::Labs` that shows the values of `crp`"
+    );
+    let text = e.diagnostic(&RSyntax).render(&RSyntax);
+    let way = r#"r8convert(r8set(x, sensitive = c("crp" = FALSE)), type = Labs)"#;
+    assert!(text.contains(way), "{text}");
+    let shown = marked(&x, &[("crp", false)]).unwrap();
+    assert_eq!(
+        sensitive(&of(shown.convert(&to(&plain), &options, &s))),
+        [""; 0]
+    );
+    for x in [&x, &shown] {
+        assert_sensitive(&of(x.convert(&to(&secret), &options, &s)), &["crp"]);
+    }
+    // No row is left to show, and the mark is refused as it is with rows.
+    let none = of(x.filter(&expr("id > 5"), &s));
+    assert!(none.convert(&to(&plain), &options, &s).is_err());
+}
+
+/// A pivot refuses a sensitive names column, whose cells would be names, and the call that
+/// its suggestion gives makes the table to pivot.
+#[test]
+fn a_pivot_refuses_names_from_a_sensitive_column() {
+    let s = Settings::default();
+    let call = Pivot {
+        names_from: "arm",
+        values_from: Some(&["id"]),
+        aggregates: None,
+        by: Some(&[]),
+        separator: "_",
+        max_columns: MAX_COLUMNS,
+        memory_limit: MemoryLimit::Available,
+        threads: 1,
+    };
+    let x = arms(["zq1", "zq2"], true);
+    let e = x.pivot(&call, None, &s).unwrap_err();
+    assert_eq!(e.code(), "pivot_names_sensitive");
+    assert_eq!(
+        e.diagnostic(&R8Syntax).render(&R8Syntax),
+        "The names column `arm` is sensitive, and the pivot would show its values as the names of columns. [pivot_names_sensitive]\n    \
+         Expected: a names column that is not sensitive\n    \
+         Received: a sensitive column\n  \
+         Suggestion: take the names from a column of codes in place of `arm`;\n              \
+         set(x, sensitive = {arm: false}) gives a table to pivot that shows the values of `arm`"
+    );
+    let shown = marked(&x, &[("arm", false)]).unwrap();
+    assert!(shown.pivot(&call, None, &s).is_ok());
 }

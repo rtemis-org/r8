@@ -396,9 +396,10 @@ fn with_tables(
 /// identity of `x`. The keys that the call takes by default, the intervals of
 /// a missing endpoint, the sorts of an ordered join that memory refused, the
 /// rules that the result keeps and leaves,
-/// and the column types that it changes are noted for the call's messages
-/// (`join_by_default`, `join_endpoints_missing`, `join_sort_memory`,
-/// `join_rules`, `join_types`).
+/// the column types that it changes, and the type that a sensitive key of `y` makes the
+/// result leave are noted for the call's messages (`join_by_default`,
+/// `join_endpoints_missing`, `join_sort_memory`, `join_rules`, `join_types`,
+/// `type_changed`).
 /// The value, or an object of class `r8_refused`.
 fn r8_table_join(c: OwnCall) -> Result<Robj> {
     let OwnCall {
@@ -743,7 +744,7 @@ fn table_join(x: SEXP, y: SEXP, function: &str, args: Args) -> Result<Robj> {
         Ok(j) => j,
         Err(e) => return Ok(join_refused(&e, function)),
     };
-    join_value(&hx, &hy, args.how, joined)
+    join_value(&hx, &hy, args.how, function, joined)
 }
 
 /// [`table_join`] of a call that `r8bench()` watches, which started at
@@ -779,7 +780,7 @@ fn traced_join(
     match traced.result {
         Ok((joined, mut plan)) => {
             let core_end = stamp_core(&mut plan, &traced.stamps, before);
-            let value = join_value(hx, hy, args.how, joined);
+            let value = join_value(hx, hy, args.how, function, joined);
             let gathered = crate::bench::clock() - start;
             stamp(&mut plan, "gather", core_end, gathered);
             crate::bench::ran(plan, gathered);
@@ -798,11 +799,11 @@ fn traced_join(
 }
 
 /// The value of the join `joined` of the tables `hx` and `hy` of the kind
-/// `how`, with the notes of its messages.
-fn join_value(hx: &Held, hy: &Held, how: How, joined: Joined) -> Result<Robj> {
+/// `how` by `function`, with the notes of its messages.
+fn join_value(hx: &Held, hy: &Held, how: How, function: &str, joined: Joined) -> Result<Robj> {
     // The core gives the messages that the call raises; the notes raise them
     // in the order of `JoinMessages::codes()`.
-    crate::conversion::note_join(joined.messages(how));
+    crate::conversion::note_join(joined.messages(how), function, &hx.q.to_string());
     if how.filters() {
         return rows_of_x(hx, &joined);
     }

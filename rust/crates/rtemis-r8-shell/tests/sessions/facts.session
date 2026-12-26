@@ -210,3 +210,16 @@ r8> set(hidden, sensitive = {crp: false}) |> filter(crp > 30, verbosity = 0)
 │ 3 │ p06       │   66.8 │ <sensitive> │
 └───┴───────────┴────────┴─────────────┘
 set(x, sensitive = {crp_text: false}) shows the values of `crp_text`
+r8> secret = set(labs, sensitive = {id: true}) |> select("id")
+secret: 8 rows × 1 column
+r8> labs |> join(secret, by = "id", how = "inner") |> filter(crp > 30, verbosity = 0)
+<raven table> 3 rows × 2 columns
+┌───┬─────────────┬────────┐
+│   │ id          │    crp │
+│   │ character   │ double │
+├───┼─────────────┼────────┤
+│ 1 │ <sensitive> │   37.0 │
+│ 2 │ <sensitive> │   54.2 │
+│ 3 │ <sensitive> │   66.8 │
+└───┴─────────────┴────────┘
+set(x, sensitive = {id: false}) shows the values of `id`

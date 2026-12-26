@@ -323,6 +323,7 @@ pub fn dry_run<'a, A: Access<'a>, S: AsRef<str>>(
 mod tests {
     use super::*;
     use crate::diagnostic::rules_dropped::{DroppedRule, Lacking};
+    use crate::diagnostic::types::TypeLoss;
     use crate::ir::{
         ColumnDef, DoubleType, FieldDef, FieldPath, FieldType, Logic, Operator, RuleDef,
     };
@@ -531,6 +532,14 @@ mod tests {
         assert_eq!(e.type_changed, None);
     }
 
+    /// The required columns that a selection lacks, by which its result changes its type.
+    fn lacks(changed: TypeChanged) -> Vec<String> {
+        match changed.why {
+            TypeLoss::Lacking(columns) => columns,
+            why => panic!("{why:?}"),
+        }
+    }
+
     #[test]
     fn a_required_column_left_makes_a_raven_that_leaves_the_rules_it_cannot_read() {
         let (q, def) = visits();
@@ -552,7 +561,7 @@ mod tests {
         let changed = e.type_changed.expect("a change of type");
         assert_eq!(changed.function, "base::[");
         assert_eq!(changed.type_name, "pkg::Visits");
-        assert_eq!(changed.lacking, ["dbp"]);
+        assert_eq!(lacks(changed), ["dbp"]);
         // `BP` reads `dbp`, which the call left; `AGE` reads `age`, which the
         // table lacks.
         let dropped = e.rules_dropped.expect("rules left");
@@ -583,7 +592,7 @@ mod tests {
         assert!(!e.keeps_type && e.columns.is_empty());
         let changed = e.type_changed.expect("a change of type");
         assert_eq!(changed.function, "R8::drop");
-        assert_eq!(changed.lacking, ["sbp", "dbp"]);
+        assert_eq!(lacks(changed), ["sbp", "dbp"]);
     }
 
     #[test]
@@ -639,7 +648,7 @@ mod tests {
         let e = e.unwrap();
         assert!(!e.keeps_type);
         assert_eq!(e.columns, [1, 2]);
-        assert_eq!(e.type_changed.expect("a change of type").lacking, ["dbp"]);
+        assert_eq!(lacks(e.type_changed.expect("a change of type")), ["dbp"]);
         // The raven stores the declared type of `sbp`, and none for `note`.
         let double = FieldType::Double(DoubleType::default());
         assert_eq!(e.meta.stored_type(0), Some(&double));
@@ -667,7 +676,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(e.columns, at);
-        let lacking = e.type_changed.expect("a change of type").lacking;
+        let lacking = lacks(e.type_changed.expect("a change of type"));
         assert_eq!(lacking.len(), 5_000);
         assert_eq!(lacking[0], "c0");
     }

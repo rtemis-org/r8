@@ -433,7 +433,8 @@ pub struct Joined {
 /// in place taken in their place (`join_sort_memory`), the rules of the two
 /// tables that the result keeps and leaves where either carries one and the
 /// join is neither a semi nor an anti join (`join_rules`), the columns whose
-/// types the result changes (`join_types`), and the memory of a call that
+/// types the result changes (`join_types`), the type that a sensitive key of `y` makes
+/// the result leave (`type_changed`), and the memory of a call that
 /// needs more than half its limit (`memory_share`). A host raises them in the order of
 /// [`JoinMessages::codes()`].
 #[derive(Debug, Clone, Copy)]
@@ -448,6 +449,9 @@ pub struct JoinMessages<'a> {
     pub rules: Option<&'a crate::diagnostic::join_rules::JoinRules>,
     /// The types that the result changes.
     pub types: Option<&'a types::JoinTypes>,
+    /// The keys whose mark makes the result a raven, from which a host that holds the
+    /// type of `x` makes the message (`TypeChanged::of_join()`).
+    pub remarked: &'a [crate::diagnostic::types::SensitiveKey],
     /// The memory of the call.
     pub memory: Option<&'a crate::memory::MemoryShare>,
 }
@@ -461,6 +465,7 @@ impl JoinMessages<'_> {
             self.sort_memory.map(|_| ordered::SortMemory::CODE),
             self.rules.map(|_| "join_rules"),
             self.types.map(|_| "join_types"),
+            (!self.remarked.is_empty()).then_some("type_changed"),
             self.memory.map(|_| "memory_share"),
         ]
         .into_iter()
@@ -532,6 +537,7 @@ impl Joined {
                 .then_some(&self.table.rules)
                 .filter(|r| !r.is_empty()),
             types: Some(&self.table.types).filter(|t| !t.is_empty()),
+            remarked: &self.table.remarked,
             memory: self.memory.as_ref(),
         }
     }
@@ -3450,6 +3456,7 @@ mod tests {
             sort_memory: Some(&sort),
             rules: None,
             types: None,
+            remarked: &[],
             memory: Some(&share),
         };
         assert_eq!(messages.codes(), ["join_sort_memory", "memory_share"]);

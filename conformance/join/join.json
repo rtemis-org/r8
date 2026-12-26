@@ -551,6 +551,26 @@
       },
       {
         "kind": "table",
+        "name": "MarkedKey",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "k",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "a",
+                "b"
+              ]
+            },
+            "description": "",
+            "sensitive": true
+          }
+        ]
+      },
+      {
+        "kind": "table",
         "name": "Open",
         "description": "",
         "version": 1,
@@ -5157,6 +5177,56 @@
       },
       "expect": {
         "refused": "join_memory"
+      }
+    },
+    {
+      "id": "a-key-sensitive-in-y-alone-makes-a-raven",
+      "description": "The type of `x` declares the key without the mark, so the result, which it would admit, is a raven, and a message names the key.",
+      "op": "join",
+      "type": "jn::MarkedX",
+      "input": {
+        "x": {
+          "$length": 2,
+          "k": [
+            "a",
+            "b"
+          ],
+          "site": [
+            "n",
+            "s"
+          ]
+        },
+        "y": {
+          "$length": 1,
+          "k": [
+            "a"
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::MarkedKey",
+        "by": [
+          "k"
+        ],
+        "how": "inner"
+      },
+      "expect": {
+        "columns": {
+          "k": [
+            "a"
+          ],
+          "site": [
+            "n"
+          ]
+        },
+        "types": {
+          "k": "factor {\"a\", \"b\"}",
+          "site": "factor {\"n\", \"s\"}"
+        },
+        "keeps_type": false,
+        "messages": [
+          "type_changed"
+        ]
       }
     },
     {

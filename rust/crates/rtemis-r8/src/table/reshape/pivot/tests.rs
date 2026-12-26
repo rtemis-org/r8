@@ -751,7 +751,6 @@ fn each_refusal_has_a_code_of_the_catalog_and_suggestions_in_their_form() {
             label: String::new(),
             why: NameProblem::Invalid,
             names_from: "test".into(),
-            sensitive: false,
         },
         PivotRefusal::Name {
             name: "id".into(),
@@ -759,7 +758,6 @@ fn each_refusal_has_a_code_of_the_catalog_and_suggestions_in_their_form() {
             label: "id".into(),
             why: NameProblem::InBy,
             names_from: "test".into(),
-            sensitive: false,
         },
         PivotRefusal::CellsRepeated {
             cells: 1,

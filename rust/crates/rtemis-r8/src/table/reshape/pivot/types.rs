@@ -63,9 +63,6 @@ pub struct PivotTypes {
     /// Whether the new columns hold aggregates, whose cells that no row gives
     /// take the aggregate of no rows.
     pub aggregates: bool,
-    /// Whether the table's type marks the names column `sensitive`, whose cells
-    /// name the new columns.
-    pub names_sensitive: bool,
     /// Whether the table's type marks a column `sensitive`, which an entry of
     /// aggregates may read.
     pub sensitive: bool,
@@ -113,7 +110,7 @@ impl PivotTypes {
         let mut detail: Vec<String> = lines
             .iter()
             .map(|(v, from, to, columns)| {
-                let columns = if self.names_sensitive || hides_content(s) {
+                let columns = if hides_content(s) {
                     pluralize(columns.len() as u64, "new column", "new columns")
                 } else {
                     listed(columns)

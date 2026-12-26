@@ -140,6 +140,7 @@ r8infer <- function(
     time_zone,
     "x",
     profile = TRUE,
+    sensitive = marked_columns(x),
     caller = "R8::infer",
     verbosity = verbosity
   )
@@ -289,6 +290,7 @@ r8set_types <- function(
     time_zone,
     label,
     keep_text_in = keep_text_in,
+    sensitive = marked_columns(x),
     caller = "R8::set_types",
     verbosity = verbosity
   )
@@ -421,6 +423,22 @@ file_input_columns <- function(x) {
 } # /file_input_columns
 
 
+# %% marked_columns ----
+#' The names of the sensitive columns of a table
+#'
+#' @param x A value of `type_dyn(Tabular)`; only an R8 table marks a column.
+#'
+#' @return Character, or `NULL`.
+#'
+#' @keywords internal
+#' @noRd
+marked_columns <- function(x) {
+  if (is_value(x) && inherits(x, "r8_table")) {
+    names(x)[r8_table_sensitive(x)]
+  }
+} # /marked_columns
+
+
 # %% check_file_types ----
 #' Check the types of columns
 #'
@@ -531,6 +549,8 @@ rounds_to_microsecond <- function(type) {
 #' @param label Character: The name of the table in messages.
 #' @param profile Logical: Whether the read describes each column for a report.
 #' @param keep_text_in Optional character: The columns whose original texts are kept.
+#' @param sensitive Optional character: The columns that the table marks as
+#'   sensitive, whose texts no message states.
 #' @param caller Character: The qualified name of the function that reads, which
 #'   the messages of its memory name.
 #' @param verbosity Integer: 0 writes no message; 1 the message of the memory of
@@ -555,6 +575,7 @@ read_columns <- function(
   label,
   profile = FALSE,
   keep_text_in = NULL,
+  sensitive = NULL,
   caller = "R8::infer",
   verbosity = 1L
 ) {
@@ -580,6 +601,7 @@ read_columns <- function(
     cell[["limits"]],
     cell[["limits_in"]],
     keep_text_in,
+    sensitive,
     TRUE,
     cell[["categoricals"]],
     1000L,

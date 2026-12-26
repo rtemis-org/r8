@@ -58,6 +58,32 @@
         },
         {
           "kind": "table",
+          "name": "Private",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "w",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "double"
+                }
+              },
+              "description": "",
+              "sensitive": true
+            }
+          ]
+        },
+        {
+          "kind": "table",
           "name": "Keyed",
           "description": "",
           "version": 1,
@@ -574,6 +600,44 @@
             "suggestions": []
           }
         ]
+      }
+    },
+    {
+      "id": "a-sensitive-column-declared-without-the-mark",
+      "description": "The type would show the cells of a column that the value withholds.",
+      "op": "convert",
+      "type": "tab::Private",
+      "input": {
+        "$length": 2,
+        "id": [
+          1,
+          2
+        ],
+        "w": [
+          1.5,
+          2.5
+        ]
+      },
+      "options": {
+        "to": "tab::Open",
+        "syntax": "R",
+        "function": "R8::convert",
+        "arguments": {
+          "x": "x",
+          "to": "to"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "sensitive_undeclared",
+          "headline": "`w` is sensitive, and `tab::Open` does not declare it as sensitive.",
+          "expected": "a column that is not sensitive",
+          "received": "a sensitive column",
+          "suggestions": [
+            "declare `w` in `tab::Open` as `field(type_double(na = TRUE), sensitive = TRUE)`",
+            "r8convert(r8set(r8to_raven(x), sensitive = c(\"w\" = FALSE)), type = Open) gives a `tab::Open` that shows the values of `w`"
+          ]
+        }
       }
     },
     {

@@ -1768,11 +1768,12 @@ read_delimited <- function(path, delimiter, encoding, declared, infer_types, na_
 #' @param columns List: The vectors, by name.
 #' @param declared,infer_types,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile,memory_limit,caller
 #'   As `read_delimited()` takes them.
+#' @param sensitive Character: The columns that the table marks as sensitive.
 #' @return List: what was read, with `memory`, or `refused` and `record`. The columns are reserved for the rows, and R's vectors' need
 #'   is checked before they are built (`rtemis_r8_io::memory`).
 #' @keywords internal
 #' @noRd
-read_vectors <- function(columns, declared, infer_types, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, memory_limit, caller) .Call(wrap__read_vectors, columns, declared, infer_types, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, memory_limit, caller)
+read_vectors <- function(columns, declared, infer_types, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, sensitive, open, categoricals, limit, time_zone, label, profile, memory_limit, caller) .Call(wrap__read_vectors, columns, declared, infer_types, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, sensitive, open, categoricals, limit, time_zone, label, profile, memory_limit, caller)
 
 #' The columns of a table that `r8set_types()` reads
 #' (`rtemis_r8_io::arguments::is_read()`).

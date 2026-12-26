@@ -1923,6 +1923,7 @@
                           "join_sort_memory",
                           "join_rules",
                           "join_types",
+                          "type_changed",
                           "memory_share"
                         ]
                       }

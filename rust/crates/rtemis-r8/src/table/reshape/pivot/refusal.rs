@@ -95,6 +95,15 @@ pub enum PivotRefusal {
         /// Its type.
         ty: Box<FieldType>,
     },
+    /// A names column that is sensitive, whose values a print would show as the names of
+    /// columns.
+    NamesSensitive {
+        /// The column.
+        name: String,
+        /// Whether the type of the table declares the column, whose mark a raven of the
+        /// table can lose.
+        declared: bool,
+    },
     /// More new columns than the setting `pivot_max_columns`.
     Columns {
         /// The new columns.
@@ -119,8 +128,6 @@ pub enum PivotRefusal {
         why: NameProblem,
         /// The names column, whose value the name holds.
         names_from: String,
-        /// The type of the table marks the names column `sensitive`.
-        sensitive: bool,
     },
     /// Cells that two rows or more give, with `values_from`.
     CellsRepeated {
@@ -229,6 +236,7 @@ impl Refusal for PivotRefusal {
             PivotRefusal::ColumnUnread { .. } => "pivot_column_unread",
             PivotRefusal::TableUnread { .. } => "pivot_table_unread",
             PivotRefusal::NamesType { .. } => "pivot_names_type",
+            PivotRefusal::NamesSensitive { .. } => "pivot_names_sensitive",
             PivotRefusal::NamesMissing { .. } => "pivot_names_missing",
             PivotRefusal::ValueType { .. } => "pivot_value_type",
             PivotRefusal::Columns { .. } => "pivot_columns",
@@ -302,6 +310,10 @@ impl Refusal for PivotRefusal {
                 s.name(name),
                 kind_text(*kind)
             ),
+            PivotRefusal::NamesSensitive { name, .. } => format!(
+                "The names column {} is sensitive, and the pivot would show its values as the names of columns.",
+                s.name(name)
+            ),
             PivotRefusal::NamesMissing { name, count, .. } => format!(
                 "The names column {} is missing in {}.",
                 s.name(name),
@@ -325,11 +337,8 @@ impl Refusal for PivotRefusal {
             // The name holds a cell, so that the column of the cell stands for it
             // where values are withheld.
             PivotRefusal::Name {
-                why,
-                names_from,
-                sensitive,
-                ..
-            } if *sensitive || hides_content(s) => {
+                why, names_from, ..
+            } if hides_content(s) => {
                 let from = format!("made from a value of {}", s.name(names_from));
                 match why {
                     NameProblem::Invalid => {
@@ -398,6 +407,7 @@ impl Refusal for PivotRefusal {
             PivotRefusal::NamesType { .. } => {
                 "a names column of texts, integers, dates, or a factor".to_string()
             }
+            PivotRefusal::NamesSensitive { .. } => "a names column that is not sensitive".to_string(),
             PivotRefusal::NamesMissing { .. } => "a name in every row".to_string(),
             PivotRefusal::ValueType { .. } => {
                 "value columns of logicals, numbers, texts, a factor, dates, date-times, or civil date-times"
@@ -443,6 +453,7 @@ impl Refusal for PivotRefusal {
             PivotRefusal::NamesType { ty, .. } | PivotRefusal::ValueType { ty, .. } => {
                 text(crate::ir::notation::notation(ty, s))
             }
+            PivotRefusal::NamesSensitive { .. } => text("a sensitive column".to_string()),
             PivotRefusal::NamesMissing { count, rows, .. } => text(format!(
                 "{} missing of {}",
                 group_digits(*count),
@@ -451,11 +462,7 @@ impl Refusal for PivotRefusal {
             PivotRefusal::Columns { columns, .. } => {
                 text(pluralize(*columns, "new column", "new columns"))
             }
-            PivotRefusal::Name {
-                names_from,
-                sensitive,
-                ..
-            } if *sensitive || hides_content(s) => text(format!(
+            PivotRefusal::Name { names_from, .. } if hides_content(s) => text(format!(
                 "a name made from a value of {}",
                 syntax.name(names_from)
             )),
@@ -599,6 +606,24 @@ impl Refusal for PivotRefusal {
                 s.call(&call("R8::to_raven", &[])),
                 s.call(&call("R8::set", &[]))
             ))],
+            PivotRefusal::NamesSensitive { name, declared } => {
+                let raven = || call("R8::to_raven", &[("x", reference("x"))]);
+                let table = declared.then(raven).unwrap_or_else(|| reference("x"));
+                let marks = CallExpr::record([(name.as_str(), CallExpr::from(false))]);
+                vec![
+                    Suggestion::words(format!(
+                        "take the names from a column of codes in place of {}",
+                        s.name(name)
+                    )),
+                    Suggestion::call(
+                        call("R8::set", &[("x", table), ("sensitive", marks)]),
+                        format!(
+                            "gives a table to pivot that shows the values of {}",
+                            s.name(name)
+                        ),
+                    ),
+                ]
+            }
             PivotRefusal::NamesMissing { name, .. } => vec![Suggestion::words(format!(
                 "keep the rows whose {} is not missing with {} before the pivot",
                 s.name(name),
@@ -703,9 +728,9 @@ impl Refusal for PivotRefusal {
             PivotRefusal::ColumnRepeated { arguments, .. } => Some(&arguments.1),
             PivotRefusal::ValuesNone { .. } => Some("values_from"),
             PivotRefusal::ValuesBoth => Some("aggregates"),
-            PivotRefusal::NamesType { .. } | PivotRefusal::NamesMissing { .. } => {
-                Some("names_from")
-            }
+            PivotRefusal::NamesType { .. }
+            | PivotRefusal::NamesSensitive { .. }
+            | PivotRefusal::NamesMissing { .. } => Some("names_from"),
             PivotRefusal::Fill { .. } => Some("fill"),
             _ => None,
         }

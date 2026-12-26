@@ -3,11 +3,12 @@
 use super::results::{converted_as, part_table, store_checked};
 use super::{Error, Notes, OwnedView, Settings, Table, TableError};
 use crate::access::column_type;
+use crate::access::is_sensitive;
 use crate::diagnostic::tables::Taking;
 use crate::metadata::unit_at;
 use crate::name_index::NameIndex;
 use crate::table::convert::convert;
-use crate::table::part::{check_part, units_refusal};
+use crate::table::part::{check_part, sensitive_refusal, units_refusal};
 use crate::table_type::{Beside, TableType};
 use crate::validate::{Options, RuleCache, check_table_access};
 
@@ -74,7 +75,8 @@ impl Table {
     /// (`declaration_changed`), the problems of the columns and the rules, a
     /// required column that the table lacks, and one that a closed type does not
     /// admit among them (`value_problems`); a column in another unit than its
-    /// declaration's; and the memory of a column in a new storage.
+    /// declaration's; a sensitive column that the type declares without `sensitive`,
+    /// whose cells the result would show; and the memory of a column in a new storage.
     pub fn convert(
         &self,
         to: &TableType,
@@ -108,7 +110,16 @@ impl Table {
         let taking = |i: usize| Taking::Converted {
             declared: declared(i).is_some(),
         };
-        if let Some(r) = units_refusal((0..names.len()).map(unit), &def.columns, to.name(), taking)
+        let mark = |i: usize| {
+            (
+                names[i],
+                is_sensitive(declared(i).map(|c| &c.field), meta, i),
+            )
+        };
+        let units = (0..names.len()).map(unit);
+        let marks = (0..names.len()).map(mark);
+        if let Some(r) = units_refusal(units, &def.columns, to.name(), taking)
+            .or_else(|| sensitive_refusal(marks, &def.columns, to.name(), taking))
         {
             return Err(TableError::Refused(Box::new(r)));
         }

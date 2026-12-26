@@ -427,6 +427,7 @@ fn read_delimited(
 /// @param columns List: The vectors, by name.
 /// @param declared,infer_types,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile,memory_limit,caller
 ///   As `read_delimited()` takes them.
+/// @param sensitive Character: The columns that the table marks as sensitive.
 /// @return List: what was read, with `memory`, or `refused` and `record`. The columns are reserved for the rows, and R's vectors' need
 ///   is checked before they are built (`rtemis_r8_io::memory`).
 /// @keywords internal
@@ -443,6 +444,7 @@ fn read_vectors(
     limits: Robj,
     limits_in: Robj,
     keep_text_in: Robj,
+    sensitive: Robj,
     open: bool,
     categoricals: Robj,
     limit: i32,
@@ -494,6 +496,11 @@ fn read_vectors(
             &keep_text_in,
             open
         ));
+        // A column that the table marks is withheld as one that a type marks.
+        let marked = non_na_strings(&sensitive);
+        for (spec, name) in specs.iter_mut().zip(&header) {
+            spec.sensitive |= marked.contains(name);
+        }
         // Every column of date-times keeps its zone: a declared
         // type of another zone refuses it (`zone_mismatch`), an open one takes
         // its zone, and a date is its midnight there. A factor that no type

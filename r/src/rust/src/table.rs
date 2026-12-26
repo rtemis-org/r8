@@ -1142,9 +1142,16 @@ fn table_convert(h: &Held, q: &QualifiedName) -> Result<Robj> {
             .map(|j| &from.columns[j])
     };
     let units = (0..names.len()).map(|i| (names[i], unit_at(from, &index, &h.meta, names[i], i)));
-    if let Some(r) = units_refusal(units, &def.columns, q, |i| Taking::Converted {
+    let marks = (0..names.len()).map(|i| {
+        let of = declared(i).map(|c| &c.field);
+        (names[i], rtemis_r8::access::is_sensitive(of, &h.meta, i))
+    });
+    let taking = |i: usize| Taking::Converted {
         declared: declared(i).is_some(),
-    }) {
+    };
+    if let Some(r) = units_refusal(units, &def.columns, q, taking)
+        .or_else(|| sensitive_refusal(marks, &def.columns, q, taking))
+    {
         return Ok(refusal(&Diagnostic::refusal(&r, &RSyntax)));
     }
     let ty = |i: usize| {

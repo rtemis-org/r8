@@ -228,7 +228,8 @@ error, as is a closed type, which holds no column that it does not declare.
 
 \section{Values withheld}{
 
-A column that the type marks \code{sensitive} (\code{\link[=column]{column()}}), and every column under
+A column that the type marks \code{sensitive} (\code{\link[=column]{column()}}), one that the R8 table
+given to \code{\link[=r8infer]{r8infer()}} or \code{\link[=r8set_types]{r8set_types()}} marks so, and every column under
 \code{options(r8.show_values = FALSE)}, states none of its texts in a message, in the
 error of a read, and in the reports of \code{\link[=r8check_file]{r8check_file()}} and \code{\link[=r8infer]{r8infer()}}. The texts
 of such a column that do not read are one row of \code{unread}, whose \code{text} is missing,
