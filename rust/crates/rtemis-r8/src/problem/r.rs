@@ -647,6 +647,23 @@ pub fn r_double(x: f64) -> String {
     }
 }
 
+/// `double -> text`: `x` as a message writes it, the text of [`r_double`]
+/// where that is a decimal, and otherwise `x` rounded to 15 significant
+/// digits, as R's `format(x, digits = 15)` rounds it: `0.3` for `0.1 + 0.2`
+/// and `0.333333333333333` for `1 / 3`.
+pub fn r_double_shown(x: f64) -> String {
+    let a = x.abs();
+    if a == 0.0 || !a.is_finite() || short_decimal(a).is_some() {
+        return r_double(x);
+    }
+    let rounded = format!("{a:.14e}");
+    let (m, e) = rounded.split_once('e').unwrap_or((&rounded, "0"));
+    let digits = m.replace('.', "");
+    let sign = if x.is_sign_negative() { "-" } else { "" };
+    let text = decimal(digits.trim_end_matches('0'), e.parse().unwrap_or(0));
+    format!("{sign}{text}")
+}
+
 /// `positive finite double -> decimal`: the shortest decimal of at most 15
 /// significant digits that reads back to `a`, in [`r_double`]'s form; `None`
 /// where it needs more digits or its exponent, applied to its digits as a
@@ -661,16 +678,24 @@ fn short_decimal(a: f64) -> Option<String> {
         Some((m.replace('.', ""), e.parse::<i32>().ok()?))
     })?;
     let n = i32::try_from(digits.len()).ok()?;
-    if !(-22..=22).contains(&(k - (n - 1))) {
-        return None;
-    }
-    Some(if (-6..15).contains(&k) {
+    (-22..=22)
+        .contains(&(k - (n - 1)))
+        .then(|| decimal(&digits, k))
+}
+
+/// `(digits, exponent) -> decimal`: the number whose first digit stands at
+/// `10^k`, fixed for `k` from -6 to 14 and otherwise scientific with a signed
+/// exponent.
+fn decimal(digits: &str, k: i32) -> String {
+    let zeros = |n: i32| "0".repeat(usize::try_from(n).unwrap_or(0));
+    let n = i32::try_from(digits.len()).unwrap_or(i32::MAX);
+    if (-6..15).contains(&k) {
         if k < 0 {
-            format!("0.{}{digits}", "0".repeat(usize::try_from(-k - 1).ok()?))
+            format!("0.{}{digits}", zeros(-k - 1))
         } else if k + 1 >= n {
-            format!("{digits}{}", "0".repeat(usize::try_from(k + 1 - n).ok()?))
+            format!("{digits}{}", zeros(k + 1 - n))
         } else {
-            let (whole, frac) = digits.split_at(usize::try_from(k + 1).ok()?);
+            let (whole, frac) = digits.split_at(usize::try_from(k + 1).unwrap_or(0));
             format!("{whole}.{frac}")
         }
     } else {
@@ -678,7 +703,7 @@ fn short_decimal(a: f64) -> Option<String> {
         let dot = if rest.is_empty() { "" } else { "." };
         let esign = if k < 0 { '-' } else { '+' };
         format!("{first}{dot}{rest}e{esign}{}", k.unsigned_abs())
-    })
+    }
 }
 
 /// `positive finite double -> hexadecimal`: `a` in R's hexadecimal form, the
@@ -1142,6 +1167,9 @@ impl Syntax for RSyntax {
         format!("{i}L")
     }
     fn double(&self, x: f64) -> String {
+        r_double_shown(x)
+    }
+    fn source_double(&self, x: f64) -> String {
         r_double(x)
     }
     fn string(&self, s: &str) -> String {
@@ -2004,6 +2032,25 @@ mod tests {
         }
         for i in [1.0, 0.5, 3.25, 12.0, 1e-3, 65_536.0] {
             assert!(!r_double(i).contains("0x"), "{i}");
+        }
+    }
+
+    #[test]
+    fn a_message_writes_a_double_at_15_digits() {
+        for (x, text) in [
+            (0.1 + 0.2, "0.3"),
+            (0.7 / 3.0, "0.233333333333333"),
+            (-1.0 / 3.0, "-0.333333333333333"),
+            (200.0 / 3.0, "66.6666666666667"),
+            (1.0 / 3e9, "3.33333333333333e-10"),
+            (9_007_199_254_740_991.0, "9.00719925474099e+15"),
+            (1e300, "1e+300"),
+            (f64::from_bits(1), "4.94065645841247e-324"),
+            (100.0, "100"),
+            (-0.0, "-0"),
+            (f64::INFINITY, "Inf"),
+        ] {
+            assert_eq!(r_double_shown(x), text, "{x:e}");
         }
     }
 

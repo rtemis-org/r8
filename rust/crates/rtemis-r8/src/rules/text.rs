@@ -55,6 +55,17 @@ pub fn text_in(e: &Logic, s: &dyn Syntax) -> String {
     Writer::new(s, false).write(e)
 }
 
+/// [`text_in`] with `written`, the text of `condition` as its user wrote it,
+/// in the place of each part of `e` that equals `condition`, in parentheses
+/// where the operator around it takes them.
+pub(crate) fn text_with(e: &Logic, condition: &Logic, written: &str, s: &dyn Syntax) -> String {
+    Writer {
+        written: Some((condition, written)),
+        ..Writer::new(s, false)
+    }
+    .write(e)
+}
+
 /// `(expression, syntax) -> source`: the source of `e` in a file that the
 /// host's reader runs, such as R's generated declarations: the text of
 /// [`text_in`] with each branch of each `if` in braces, `if (a) { 1 } else
@@ -164,6 +175,8 @@ struct Writer<'s> {
     notation: Notation,
     source: bool,
     refused: std::cell::Cell<Option<(*const Logic, Unwritable)>>,
+    /// An expression and its text as its user wrote it ([`text_with`]).
+    written: Option<(&'s Logic, &'s str)>,
 }
 
 /// The precedence of R's comparisons, which take no comparison as an operand
@@ -327,12 +340,13 @@ pub(crate) fn string(s: &str) -> String {
 }
 
 impl Writer<'_> {
-    fn new(s: &dyn Syntax, source: bool) -> Writer<'_> {
+    fn new<'a>(s: &'a dyn Syntax, source: bool) -> Writer<'a> {
         Writer {
             s,
             notation: s.notation(),
             source,
             refused: std::cell::Cell::new(None),
+            written: None,
         }
     }
 
@@ -428,12 +442,16 @@ impl Writer<'_> {
     }
 
     /// The text of a numeric constant: an integer literal in the host's
-    /// syntax, a double in its shortest exact form; `None` for another
-    /// expression.
+    /// syntax, a double as the host's source writes it in the source and as
+    /// its messages do in the text; `None` for another expression.
     fn number(&self, e: &Logic) -> Option<String> {
         match e {
             Logic::Integer(i) => Some(self.s.integer(*i)),
-            Logic::Double(d) => Some(self.s.double(d.get())),
+            Logic::Double(d) => Some(if self.source {
+                self.s.source_double(d.get())
+            } else {
+                self.s.double(d.get())
+            }),
             _ => None,
         }
     }
@@ -482,6 +500,11 @@ impl Writer<'_> {
     }
 
     fn write(&self, e: &Logic) -> String {
+        if let Some((condition, text)) = self.written
+            && e == condition
+        {
+            return text.to_string();
+        }
         match e {
             Logic::Null => match self.notation {
                 Notation::R8 => "missing",
@@ -902,7 +925,8 @@ mod tests {
             (3e9, "3e9", "3000000000"),
             (-1.5e10, "-1.5e10", "-15000000000"),
             (1e21, "1e21", "1e+21"),
-            (1e300, "1e300", "0x1.7e43c8800759cp+996"),
+            (1e300, "1e300", "1e+300"),
+            (0.1 + 0.2, "0.30000000000000004", "0.3"),
             (0.05, "0.05", "0.05"),
             (1.5e-7, "1.5e-7", "1.5e-7"),
         ] {

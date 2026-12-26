@@ -182,6 +182,36 @@ pub(crate) fn argument_code(parameter: &str) -> String {
         .map_or_else(|| parameter.to_string(), |e| RSyntax.call_line(&e))
 }
 
+/// The code of the condition that the user's call of `function` writes in a
+/// `rule()`: `d1 > val(lo)` in `r8filter(x, rule(d1 > val(lo)))` and in
+/// `x[rule(d1 > val(lo)), ]`. `None` for a rule that the call names, for one of
+/// several expressions, of a data object, or in `quote()`, and for code of more
+/// than one line.
+pub(crate) fn condition(function: &str) -> Option<String> {
+    let parameter = if function == "R8::filter" {
+        "rule"
+    } else {
+        "i"
+    };
+    let rule = language(parameter, &User::default())?;
+    let rule = unsafe { rule.get() };
+    if sexptype(rule) != SEXPTYPE::LANGSXP || !names_one(unsafe { CAR(rule) }, &["rule"]) {
+        return None;
+    }
+    let mut arguments = crate::params::pairs(unsafe { CDR(rule) }).into_iter();
+    let (_, mut e) = arguments.find(|(k, _)| k.is_empty() || k == "invariant")?;
+    // The message sets the parentheses that the condition takes.
+    while sexptype(e) == SEXPTYPE::LANGSXP && is_symbol(unsafe { CAR(e) }, "(") {
+        e = unsafe { CAR(CDR(e)) };
+    }
+    let is_refused = match sexptype(e) {
+        SEXPTYPE::LANGSXP => is_symbol(unsafe { CAR(e) }, "quote") || holds_data(e),
+        SEXPTYPE::SYMSXP => false,
+        _ => true,
+    };
+    if is_refused { None } else { one_line(e) }
+}
+
 /// Whether the value `x` of an expression is a data object, which its text
 /// leaves out: any value but an atomic vector without a class, and under
 /// `options(r8.show_values = FALSE)` a vector that no literal of R's code

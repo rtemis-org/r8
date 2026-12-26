@@ -110,8 +110,9 @@ fn parameter(name: &str, description: &str) -> Param {
 pub(crate) enum Given {
     /// A value of the session or of a call, for a parameter that takes a table.
     Value(Value),
-    /// A condition on the rows.
-    Condition(Logic),
+    /// A condition on the rows, and its text where the call writes it on one
+    /// line.
+    Condition(Logic, Option<Box<str>>),
     /// The entries of a record: the name of each, where it has one, and its
     /// calculation, its strings, or its string, `Logic::Null` for `missing`.
     Entries(Vec<(Option<Box<str>>, Logic)>),
@@ -160,9 +161,10 @@ impl Arguments {
         }
     }
 
-    pub fn condition(&self, name: &str) -> &Logic {
+    /// The condition of the parameter `name`, and its text in the call.
+    pub fn condition(&self, name: &str) -> (&Logic, Option<&str>) {
         match self.get(name) {
-            Some(Given::Condition(l)) => l,
+            Some(Given::Condition(l, text)) => (l, text.as_deref()),
             other => unreachable!("`{name}` is a condition, not {other:?}"),
         }
     }
@@ -855,7 +857,13 @@ impl Session {
                     ValueKind::Rule(e) => Some(from_parsed(e, ExprPlace::Filter, self)),
                     _ => expression(v, ExprPlace::Filter),
                 };
-                return Ok(Given::Condition(read.ok_or_else(form)??));
+                let at = match v.kind() {
+                    ValueKind::Rule(e) => e.span(),
+                    _ => v.span(),
+                };
+                let text = &run.text[at.start as usize..at.end as usize];
+                let text = (!text.contains('\n')).then(|| text.into());
+                return Ok(Given::Condition(read.ok_or_else(form)??, text));
             }
             (Takes::Condition | Takes::Entries | Takes::Texts | Takes::Facts, Source::Piped(_)) => {
                 return Err(form());
@@ -1550,7 +1558,7 @@ mod tests {
         let written = |(name, given, _): (String, Given, _)| {
             let value = match given {
                 Given::Value(v) => v.text(),
-                Given::Condition(l) => rule_text(&l),
+                Given::Condition(l, _) => rule_text(&l),
                 Given::Entries(items) => {
                     let items = items.iter().map(|(n, l)| {
                         let name = n.as_ref().map(|n| format!("{n}: "));

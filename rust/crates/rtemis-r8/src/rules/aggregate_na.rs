@@ -69,6 +69,7 @@ impl Chosen {
                     function: function(),
                     chosen_for,
                     condition: condition.clone(),
+                    written: None,
                     missing,
                     rows,
                 })
@@ -95,6 +96,15 @@ pub enum RowsNote {
 }
 
 impl RowsNote {
+    /// The note with `written`, the text of the condition as its user wrote it
+    /// ([`RowsMissing::written`]).
+    pub fn with_written(mut self, written: Option<String>) -> RowsNote {
+        if let RowsNote::Missing(m) = &mut self {
+            m.written = written;
+        }
+        self
+    }
+
     /// The message.
     pub fn record(&self, s: &dyn Syntax) -> Diagnostic {
         match self {

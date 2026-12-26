@@ -61,7 +61,7 @@ use rtemis_r8::diagnostic::rules_dropped::RulesDropped;
 use rtemis_r8::diagnostic::{Diagnostic, Kind, Severity, summary_key};
 use rtemis_r8::memory::MemoryShare;
 use rtemis_r8::problem::{RSyntax, positioned};
-use rtemis_r8::rules::RowsNote;
+use rtemis_r8::rules::{RowsMissing, RowsNote};
 use rtemis_r8::table::convert::Replaced;
 use rtemis_r8::table::facts_dropped::FactsDropped;
 use rtemis_r8::table::join::types::JoinTypes;
@@ -283,6 +283,10 @@ struct Notes {
     memory: Option<MemoryShare>,
     /// The messages of the notes above, built by [`Notes::build()`].
     built: Vec<Diagnostic>,
+    /// The position in `built` of the message of `rows_missing`, and its facts,
+    /// from which [`Notes::take_written()`] words it with the condition as the
+    /// user's call writes it.
+    rows: Option<(usize, RowsNote)>,
 }
 
 impl Notes {
@@ -313,12 +317,13 @@ impl Notes {
     /// The messages, in the order in which they are raised, built once from
     /// the notes.
     fn build(&mut self) -> &[Diagnostic] {
+        let rows_missing = self.rows_missing.take();
         let records = [
             self.names
                 .take()
                 .and_then(|c| c.record("R8::clean_names", &RSyntax)),
             self.default_keys.take().map(|d| d.record()),
-            self.rows_missing.take().map(|m| m.record(&RSyntax)),
+            rows_missing.as_ref().map(|m| m.record(&RSyntax)),
             self.endpoints.take().map(|m| m.record(&RSyntax)),
             self.sort_memory.take().map(|m| m.record(&RSyntax)),
             self.rules.take().and_then(|r| r.record()),
@@ -326,8 +331,29 @@ impl Notes {
             self.host_calls.take().and_then(|c| c.record(&RSyntax)),
             self.memory.take().map(|m| m.record(&RSyntax)),
         ];
+        let start = self.built.len();
         self.built.extend(records.into_iter().flatten());
+        if let Some(note @ RowsNote::Missing(_)) = rows_missing {
+            let at = self.built[start..]
+                .iter()
+                .position(|d| d.code == RowsMissing::CODE);
+            self.rows = at.map(|at| (start + at, note));
+        }
         &self.built
+    }
+
+    /// [`Notes::take()`] for messages that R signals: the condition of the
+    /// rows left out as the user's call writes it, `d1 > val(lo)`, where the
+    /// call holds its `rule()`. It evaluates R code.
+    fn take_written(mut self) -> Vec<Diagnostic> {
+        self.build();
+        if let Some((at, RowsNote::Missing(mut m))) = self.rows.take()
+            && let Some(written) = crate::caller::condition(&m.function)
+        {
+            m.written = Some(written);
+            self.built[at] = m.record(&RSyntax);
+        }
+        self.built
     }
 
     /// The messages, in the order in which they are raised; the notes start
@@ -932,7 +958,9 @@ fn r8_conversion_drop() {
 /// @noRd
 #[extendr]
 fn r8_notes_take() -> List {
-    let records = OWN.with(|p| p.borrow_mut().notes.take());
+    // The text of the user's call is read by R code, which may call R8.
+    let notes = OWN.with(|p| std::mem::take(&mut p.borrow_mut().notes));
+    let records = notes.take_written();
     List::from_values(
         records
             .iter()

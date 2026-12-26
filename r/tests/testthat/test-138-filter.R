@@ -552,6 +552,49 @@ test_that("the rows left out for a missing cell are counted, with the columns", 
   expect_match(conditionMessage(m), "`b` is missing in 2 of them", fixed = TRUE)
 })
 
+test_that("the message repeats the condition as the call writes it", {
+  x <- Raven(d1 = c(0.1, 0.5, NA), d2 = c(1, 2, 3))
+  lo <- mean(c(0.1, 0.2, 0.4))
+  said <- function(expr) {
+    m <- NULL
+    withCallingHandlers(expr, r8_info_rule_rows_missing = function(c) {
+      m <<- conditionMessage(c)
+      invokeRestart("muffleMessage")
+    })
+    m
+  }
+  named <- "with the condition `d1 > val(lo) || is.na(d1)`"
+  expect_match(said(r8filter(x, rule(d1 > val(lo)))), named, fixed = TRUE)
+  expect_match(said(x[rule(d1 > val(lo)), ]), named, fixed = TRUE)
+  expect_match(said(x |> r8filter(rule((d1 > val(lo))))), named, fixed = TRUE)
+  expect_match(
+    said({
+      y <- x
+      y[rule(d1 > val(lo)), "d2"] <- 0
+    }),
+    named,
+    fixed = TRUE
+  )
+  expect_identical(nrow(r8filter(x, rule(d1 > val(lo) || is.na(d1)))), 2L)
+  # The parentheses follow the operator that the message adds.
+  m <- said(r8filter(x, rule(d1 > val(lo) | d2 > 9)))
+  expect_match(
+    m,
+    "`(d1 > val(lo) | d2 > 9) && !is.na(d1 > val(lo) | d2 > 9)`",
+    fixed = TRUE
+  )
+  # A rule that the call names gives its numbers at 15 digits.
+  low <- rule(d1 > val(lo))
+  number <- "`d1 > 0.233333333333333 || is.na(d1)`"
+  expect_match(said(r8filter(x, low)), number, fixed = TRUE)
+  expect_match(said(r8filter(x, !low)), "0.233333333333333", fixed = TRUE)
+  within <- function(d, r) r8filter(d, r)
+  expect_match(said(within(x, rule(d1 > val(lo)))), number, fixed = TRUE)
+  # A rule holds the value alone, and its code gives the value back.
+  expect_identical(rule(d1 > val(lo)), rule(d1 > val(mean(c(0.1, 0.2, 0.4)))))
+  expect_identical(names(attributes(low)), c("names", "class"))
+})
+
 test_that("a rule that is missing in every row, or in one, counts its rows", {
   none <- Raven(a = c(NA_real_, NA_real_))
   m <- expect_message(

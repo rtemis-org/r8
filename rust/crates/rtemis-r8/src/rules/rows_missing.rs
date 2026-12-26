@@ -6,7 +6,7 @@ use crate::diagnostic::{Diagnostic, Kind, MISSING_VALUES, Severity, Suggestion};
 use crate::ir::{Logic, Operator};
 use crate::message::{group_digits, in_backticks, pluralize};
 use crate::problem::{Syntax, listed_names, or_list};
-use crate::rules::text::text_in;
+use crate::rules::text::{text_in, text_with};
 
 /// The rows where a condition is missing: their number, and each column that is
 /// missing in one of them, with the number of those rows. The columns are those
@@ -65,6 +65,10 @@ pub struct RowsMissing {
     pub chosen_for: ChosenFor,
     /// The condition.
     pub condition: Logic,
+    /// The text of the condition as its user wrote it in the host's syntax,
+    /// where that names a value, `crp > val(cutoff)`: the message repeats it,
+    /// since [`RowsMissing::condition`] holds the value alone.
+    pub written: Option<String>,
     /// The rows where it is missing.
     pub missing: MissingRows,
     /// The rows of the table.
@@ -95,11 +99,15 @@ impl RowsMissing {
                 ),
             ),
         };
+        let text = |e: &Logic| match &self.written {
+            Some(written) => text_with(e, &self.condition, written, s),
+            None => text_in(e, s),
+        };
         // No cell explains the missing condition, so the message shows it.
         let because = if columns.is_empty() {
             format!(
                 "because the condition {} is missing in {them}, though every cell that it reads has a value",
-                in_backticks(&text_in(&self.condition, s))
+                in_backticks(&text(&self.condition))
             )
         } else {
             self.missing.because(s)
@@ -124,7 +132,7 @@ impl RowsMissing {
         let present = call(Operator::Not, std::slice::from_ref(&is_missing));
         let suggest = |what: &str, op, other: Logic| {
             let with = call(op, &[self.condition.clone(), other]);
-            let with = in_backticks(&text_in(&with, s));
+            let with = in_backticks(&text(&with));
             Suggestion::words(format!("{what} with the condition {with}"))
         };
         Diagnostic {
@@ -191,6 +199,7 @@ mod tests {
             function: "R8::filter".into(),
             chosen_for: to,
             condition: Logic::from_value(&condition).unwrap(),
+            written: None,
             missing: MissingRows {
                 count,
                 columns: columns.iter().map(|(c, n)| (c.to_string(), *n)).collect(),
@@ -240,6 +249,31 @@ mod tests {
              Suggestion: keep them with the condition `bill_len > 40 && sex == \"female\" || is.na(bill_len > 40 && sex == \"female\")`;\n              \
              leave them out without this message with the condition `bill_len > 40 && sex == \"female\" && !is.na(bill_len > 40 && sex == \"female\")`"
         );
+    }
+
+    #[test]
+    fn the_condition_is_repeated_as_its_user_wrote_it() {
+        let above = json!({">": [{"val": ["d1"]}, 0.1 + 0.2]});
+        let given = |condition, written: Option<&str>| RowsMissing {
+            written: written.map(str::to_string),
+            ..message(condition, 2, &[("d1", 2)], ChosenFor::Result)
+        };
+        let text = given(above.clone(), Some("d1 > val(lo)"))
+            .record(&RSyntax)
+            .render(&RSyntax);
+        assert!(text.contains("`d1 > val(lo) || is.na(d1)`"), "{text}");
+        assert!(text.contains("`d1 > val(lo) && !is.na(d1)`"), "{text}");
+        // The operator around the text decides its parentheses.
+        let either = json!({"or": [above.clone(), long()]});
+        let text = given(either, Some("d1 > val(lo) | bill_len > 40"))
+            .record(&RSyntax)
+            .render(&RSyntax);
+        let kept = "`d1 > val(lo) | bill_len > 40 || is.na(d1 > val(lo) | bill_len > 40)`";
+        let left = "`(d1 > val(lo) | bill_len > 40) && !is.na(d1 > val(lo) | bill_len > 40)`";
+        assert!(text.contains(kept) && text.contains(left), "{text}");
+        // Without the text, the number has 15 digits.
+        let text = given(above, None).record(&RSyntax).render(&RSyntax);
+        assert!(text.contains("`d1 > 0.3 || is.na(d1)`"), "{text}");
     }
 
     #[test]

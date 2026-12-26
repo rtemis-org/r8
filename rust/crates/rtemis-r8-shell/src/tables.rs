@@ -32,7 +32,14 @@ pub(crate) fn run(name: &str, a: &Arguments) -> Option<Made> {
         "write" => return Some(files::write(a)),
         "read_table" => return Some(files::read_cells(a)),
         "write_table" => return Some(files::write_cells(a)),
-        "filter" => x().filter(a.condition("rule"), &settings(a)),
+        "filter" => {
+            let (rule, written) = a.condition("rule");
+            x().filter(rule, &settings(a)).map(|(t, mut notes)| {
+                notes.rows_missing = (notes.rows_missing.take())
+                    .map(|n| n.with_written(written.map(str::to_string)));
+                (t, notes)
+            })
+        }
         "set" => set(x(), a),
         "sort" => x().sort(&a.strings("by"), &a.strings("descending"), &settings(a)),
         "summarize" => named(x(), a, "aggregates", "R8::summarize").and_then(|entries| {
