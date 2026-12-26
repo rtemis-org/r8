@@ -52,6 +52,11 @@ refused (\code{table_field_metadata}), and so is a value of a table type that
 its columns. A document's table field holds no \code{"$rules"} (\code{table_form}).
 A field of \code{optional(host_class("data.table"))} holds the object as
 given, unchecked (\code{\link[=host_class]{host_class()}}).
+
+A data frame keeps no mark of a sensitive column, so a field of a type with
+one is refused (\code{field_table_sensitive}). A table type of
+\code{\link[=new_table_type]{new_table_type()}} keeps the mark, and so does the whole field,
+\code{field(type_table(...), sensitive = TRUE)}.
 }
 \examples{
 type_table(

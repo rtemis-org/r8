@@ -293,7 +293,7 @@ is_table_type <- function(type) {
 #' @noRd
 table_columns_and_value <- function(x) {
   if (inherits(x, "r8_table") && is_value(x)) {
-    return(list(columns = as.list(x), value = x))
+    return(list(columns = exposed_columns(x), value = x))
   }
   list(columns = tabular_value(x)[["columns"]], value = NULL)
 } # /R8::table_columns_and_value

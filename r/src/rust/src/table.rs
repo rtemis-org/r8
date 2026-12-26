@@ -3428,15 +3428,6 @@ fn sensitive_at(h: &Held) -> impl Iterator<Item = usize> + '_ {
     (0..h.names.len()).filter(|&i| h.is_sensitive(i, &h.names[i]))
 }
 
-/// The sensitive columns of the table value `x`, which no file that other programs read
-/// holds, each its name and whether the type of `x` declares it.
-pub(crate) fn sensitive_columns(x: &Robj) -> Result<Vec<(String, bool)>> {
-    let h = Held::of(unsafe { x.get() }).map_err(fail)?;
-    // The table's own mark is that of a column that the type does not declare.
-    let of = |i: usize| (h.names[i].to_string(), !h.meta.is_sensitive(i));
-    Ok(sensitive_at(&h).map(of).collect())
-}
-
 /// The table value `x` in which each column that `facts` names has those facts
 /// in place of its own.
 ///

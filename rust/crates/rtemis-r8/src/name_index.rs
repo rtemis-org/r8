@@ -163,7 +163,7 @@ fn scan<'n>(len: usize, name: &str, name_at: &impl Fn(usize) -> &'n str) -> Foun
 /// there is `name`, by one comparison, and otherwise by one lookup. A declared
 /// column of a value of a table type is at its declared position, so a column
 /// of the value and its declaration find each other without an index.
-pub(crate) fn find_at<'n>(
+pub fn find_at<'n>(
     index: &NameIndex,
     at: usize,
     name: &str,

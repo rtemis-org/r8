@@ -13,8 +13,10 @@ use extendr_ffi::{
 };
 use std::sync::Arc;
 
+use rtemis_r8::access::is_sensitive;
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::diagnostic::exits::{Exit, SensitiveExit};
 use rtemis_r8::diagnostic::messages::declaration::refused_at_dispatch;
 use rtemis_r8::diagnostic::messages::sensitive::{exposed_field, read_refusal};
 use rtemis_r8::diagnostic::problems::FactsLeft;
@@ -24,7 +26,7 @@ use rtemis_r8::identity::Digest;
 use rtemis_r8::ir::{FieldDef, FieldType, TypeDef};
 use rtemis_r8::metadata::{ColumnDifference, TableMetadata, column_difference};
 use rtemis_r8::name::QualifiedName;
-use rtemis_r8::name_index::NameIndex;
+use rtemis_r8::name_index::{NameIndex, find_at};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::update::{Effect, OtherDeclaration};
@@ -62,7 +64,7 @@ const ID_RECORD: isize = 4;
 const ID_STAMP: isize = 5;
 const ID_BASE: isize = 6;
 const ID_METADATA: isize = 7;
-// Element 8, the sensitive fields, is of value.c alone.
+// Element 8, the sensitive fields or columns, is of value.c alone.
 
 /// Receives the functions of `value.c` from `R_init_R8()`.
 ///
@@ -667,6 +669,107 @@ pub(crate) fn table_metadata<'a>(x: SEXP) -> Option<&'a TableMetadata> {
 /// [`table_metadata`] of the table values of the identity `id`.
 pub(crate) fn table_metadata_of<'a>(id: SEXP) -> Option<&'a TableMetadata> {
     metadata_at(unsafe { VECTOR_ELT(id, ID_METADATA) })
+}
+
+/// The sensitive columns of the table values of the identity `id`, each its position
+/// and whether the table's type declares it, by the registered declaration of their
+/// type, or by their own where it is another; none for a value of another kind.
+fn sensitive_columns_of(id: SEXP) -> Vec<(usize, bool)> {
+    let name = string_elt(unsafe { VECTOR_ELT(id, ID_TYPE) }, 0).unwrap_or_default();
+    let Ok(q) = QualifiedName::parse(&name) else {
+        return Vec::new();
+    };
+    let docs = match standing(id) {
+        Standing::Other => value_declarations(id),
+        _ => Some(crate::declare::registry().snapshot()),
+    };
+    let empty = TableMetadata::empty(0);
+    let meta = table_metadata_of(id).unwrap_or(&empty);
+    let columns = match docs.as_deref().and_then(|d| d.find(&q)) {
+        Some(TypeDef::Table(def)) => def.columns.as_slice(),
+        _ => &[],
+    };
+    if !meta.has_sensitive() && !columns.iter().any(|c| c.sensitive) {
+        return Vec::new();
+    }
+    let index = NameIndex::new(columns.len());
+    let names = names_of(id);
+    (0..crate::rview::xlen(names))
+        .filter_map(|i| {
+            let name = string_elt(names, i)?;
+            let own = find_at(&index, i, &name, |j| columns[j].name.as_str());
+            is_sensitive(own.map(|j| &columns[j].field), meta, i).then_some((i, own.is_some()))
+        })
+        .collect()
+}
+
+/// The sensitive fields of the values of the identity `id`, or the sensitive columns of a
+/// table's, for `value.c`: the generation of the registry, then their positions from 0;
+/// unprotected.
+///
+/// # Safety
+///
+/// `id` is an identity; called on R's main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn r8_sensitive_positions(id: SEXP) -> SEXP {
+    let mut out = vec![r8_registry_generation()];
+    let fields = with_fields(id, |_, fields| {
+        let marked = fields.iter().enumerate().filter(|(_, f)| f.sensitive);
+        marked.map(|(i, _)| i as f64).collect::<Vec<_>>()
+    });
+    // A type of tables has no fields.
+    out.extend(fields.unwrap_or_else(|| {
+        let columns = sensitive_columns_of(id).into_iter();
+        columns.map(|(i, _)| i as f64).collect()
+    }));
+    unsafe {
+        let x = Rf_allocVector(SEXPTYPE::REALSXP, out.len() as isize);
+        std::ptr::copy_nonoverlapping(out.as_ptr(), extendr_ffi::REAL(x), out.len());
+        x
+    }
+}
+
+/// The sensitive columns of the table value `x`, in order, each its name and whether
+/// the type of `x` declares it.
+pub(crate) fn sensitive_columns(x: SEXP) -> Vec<(String, bool)> {
+    let Some(id) = id(x) else {
+        return Vec::new();
+    };
+    let names = names_of(id);
+    let name = |i: usize| string_elt(names, i).unwrap_or_default().into_owned();
+    let at = sensitive_columns_of(id).into_iter();
+    at.map(|(i, declared)| (name(i), declared)).collect()
+}
+
+/// The record of the refusal of a call that gives cells of the table value `x` out of
+/// R8, which `value.c` raises: of its column `at`, from 0, or, where `at` is negative,
+/// of the table in the form `exit`, a string ([`Exit::name()`]); unprotected.
+///
+/// # Safety
+///
+/// `x` is a table value with a sensitive column, which column `at` is; called on R's
+/// main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn r8_exit_refused(x: SEXP, at: isize, exit: SEXP) -> SEXP {
+    let mut sensitive = sensitive_columns(x);
+    let mut form = exit_of(exit).unwrap_or(Exit::Column);
+    if at >= 0 {
+        form = Exit::Column;
+        let read = id(x).and_then(|id| string_elt(names_of(id), at as usize));
+        sensitive.retain(|(name, _)| Some(name.as_str()) == read.as_deref());
+    }
+    let received = || crate::diagnostic::received_of(x);
+    let columns = crate::rview::xlen(x);
+    let refusal = SensitiveExit::of(form, sensitive, columns, received).expect("sensitive");
+    unsafe { crate::diagnostic::record_r(&Diagnostic::refusal(&refusal, &RSyntax)).get() }
+}
+
+/// The form that the string `exit` names.
+fn exit_of(exit: SEXP) -> Option<Exit> {
+    if unsafe { extendr_ffi::TYPEOF(exit) } != SEXPTYPE::STRSXP {
+        return None;
+    }
+    Exit::of(&string_elt(exit, 0)?)
 }
 
 /// Whether `columns` are the columns that the type of the table value `x`
@@ -1709,26 +1812,6 @@ fn with_fields<T>(id: SEXP, f: impl FnOnce(&str, &[FieldDef]) -> T) -> Option<T>
     let fields = lookup.find(&q)?.fields(variant.as_deref(), lookup)?;
     // The first class of a value is its type, with its variant.
     Some(f(class(&q, variant.as_deref(), lookup).first()?, fields))
-}
-
-/// The sensitive fields of the values of the identity `id`, for `value.c`: the generation of
-/// the registry, then their positions from 0; unprotected.
-///
-/// # Safety
-///
-/// `id` is an identity; called on R's main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn r8_sensitive_fields(id: SEXP) -> SEXP {
-    let mut out = vec![r8_registry_generation()];
-    with_fields(id, |_, fields| {
-        let marked = fields.iter().enumerate().filter(|(_, f)| f.sensitive);
-        out.extend(marked.map(|(i, _)| i as f64));
-    });
-    unsafe {
-        let x = Rf_allocVector(SEXPTYPE::REALSXP, out.len() as isize);
-        std::ptr::copy_nonoverlapping(out.as_ptr(), extendr_ffi::REAL(x), out.len());
-        x
-    }
 }
 
 /// The record of the refusal of a read of the field `at` of the value `x`, from 0, which

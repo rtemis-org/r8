@@ -976,7 +976,9 @@ type_index_map <- function(type, ..., keys = NULL) {
 #' @param nrow Optional Integer: The number of rows; `NULL` for any number.
 #' @param ncol Optional Integer: The number of columns; `NULL` for any number.
 #' @param of Optional R8 struct type: The struct whose fields are the
-#'   columns, in place of `type`, `nrow`, and `ncol`.
+#'   columns, in place of `type`, `nrow`, and `ncol`. A matrix keeps no mark, so
+#'   a field of a struct with a sensitive field is refused
+#'   (`field_matrix_sensitive`), unless the whole field is `sensitive`.
 #'
 #' @return An `r8_field_type`.
 #'
@@ -1142,6 +1144,11 @@ type_sparse_matrix <- function(
 #' its columns. A document's table field holds no `"$rules"` (`table_form`).
 #' A field of `optional(host_class("data.table"))` holds the object as
 #' given, unchecked ([host_class()]).
+#'
+#' A data frame keeps no mark of a sensitive column, so a field of a type with
+#' one is refused (`field_table_sensitive`). A table type of
+#' [new_table_type()] keeps the mark, and so does the whole field,
+#' `field(type_table(...), sensitive = TRUE)`.
 #'
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is

@@ -9,7 +9,6 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use rtemis_r8::diagnostic::messages::sensitive::ColumnSensitive;
 use rtemis_r8::diagnostic::{Diagnostic, Severity};
 use rtemis_r8::ir::Logic;
 use rtemis_r8::metadata::TableMetadata;
@@ -314,10 +313,11 @@ impl Held {
 
     /// The cells of the columns `names`, given to `take`, and the document of their places.
     fn arrays(&self, names: &[String], take: TakeBytes) -> Result<String, Refusal> {
-        let sensitive = self.table.sensitive_columns();
-        if let Some((name, _)) = sensitive.iter().find(|(s, _)| names.contains(s)) {
-            let name = name.clone();
-            let refused = Diagnostic::message(&ColumnSensitive { name }, &R8Syntax);
+        let at = names
+            .iter()
+            .filter_map(|n| self.table.names().find(n).first());
+        if let Some(refused) = at.into_iter().find_map(|i| self.table.read_refusal(i)) {
+            let refused = Diagnostic::refusal(&refused, &R8Syntax);
             return Err(Refusal::Core(Box::new(refused)));
         }
         let asked = strs(names);

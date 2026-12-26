@@ -609,6 +609,7 @@ SEXP r8_c_names(SEXP x);
 SEXP r8_c_get(SEXP x, SEXP name);
 SEXP r8_c_fields(SEXP x, SEXP at);
 SEXP r8_c_expose(SEXP x, SEXP at);
+SEXP r8_c_exit(SEXP x, SEXP exit);
 
 // The identity of a value, or R_NilValue (value.c), and whether the values of an
 // identity are of the registered declaration and checked under the codecs on
@@ -2977,12 +2978,12 @@ static void own_words_of(SEXP frame, SEXP key) {
 // require, get, fields, check, native, value, heard, enter, leave, inform,
 // companion, set, set_cells, get_cells, namespace, frame_pass, key,
 // current, generation, store, keep, ensured,
-// is_own, own_words, expose).
+// is_own, own_words, expose, exit).
 // R8's `.Call` routines are the Rust code's, registered by extendr; these
 // continue a jump, call R_GetCCallable(), evaluate R code, or read the fields
 // of Rust-stored values from C frames.
 SEXP r8_native_symbols(void) {
-  SEXP out = PROTECT(Rf_allocVector(VECSXP, 41));
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 42));
   SET_VECTOR_ELT(out, 0, native_symbol((DL_FUNC) r8_invoke));
   SET_VECTOR_ELT(out, 1, native_symbol((DL_FUNC) r8_package_exports));
   SET_VECTOR_ELT(out, 2, native_symbol((DL_FUNC) r8_construct_frame));
@@ -3024,7 +3025,8 @@ SEXP r8_native_symbols(void) {
   SET_VECTOR_ELT(out, 38, native_symbol((DL_FUNC) r8_c_is_own));
   SET_VECTOR_ELT(out, 39, native_symbol((DL_FUNC) r8_own_words));
   SET_VECTOR_ELT(out, 40, native_symbol((DL_FUNC) r8_c_expose));
-  SEXP names = PROTECT(Rf_allocVector(STRSXP, 41));
+  SET_VECTOR_ELT(out, 41, native_symbol((DL_FUNC) r8_c_exit));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 42));
   SET_STRING_ELT(names, 0, Rf_mkChar("invoke"));
   SET_STRING_ELT(names, 1, Rf_mkChar("exports"));
   SET_STRING_ELT(names, 2, Rf_mkChar("construct"));
@@ -3066,6 +3068,7 @@ SEXP r8_native_symbols(void) {
   SET_STRING_ELT(names, 38, Rf_mkChar("is_own"));
   SET_STRING_ELT(names, 39, Rf_mkChar("own_words"));
   SET_STRING_ELT(names, 40, Rf_mkChar("expose"));
+  SET_STRING_ELT(names, 41, Rf_mkChar("exit"));
   Rf_setAttrib(out, R_NamesSymbol, names);
   UNPROTECT(2);
   return out;

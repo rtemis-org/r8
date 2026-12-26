@@ -302,10 +302,14 @@ impl Table {
     }
 
     /// The column `name`, which shares the cells of the table. Raises `R8Error`
-    /// (`unknown_column`) for a name of no column.
+    /// (`unknown_column`) for a name of no column, and (`column_sensitive`) for a
+    /// sensitive column.
     fn column(&self, py: Python<'_>, name: &str) -> PyResult<Column> {
         let names = self.cells.names();
         if let Some(i) = names.find(name).first() {
+            if let Some(refused) = self.cells.read_refusal(i) {
+                return Err(recorded(py, &Diagnostic::refusal(&refused, &PythonSyntax)));
+            }
             let items = Items::Column(self.cells.columns()[i].clone());
             return Ok(Column { items, none: true });
         }

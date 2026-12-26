@@ -94,7 +94,7 @@ fn write_table_check(
     overwrite: bool,
 ) -> Result<Robj> {
     let received = || crate::diagnostic::received_of(unsafe { x.get() });
-    let sensitive = crate::table::sensitive_columns(&x)?;
+    let sensitive = crate::value::sensitive_columns(unsafe { x.get() });
     let n = columns as usize;
     let refusal = IoRefusal::of_columns(n, received)
         .or_else(|| IoRefusal::of_sensitive(sensitive, n, received));

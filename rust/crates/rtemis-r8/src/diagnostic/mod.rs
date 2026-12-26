@@ -73,6 +73,7 @@ pub mod call;
 pub mod catalog;
 pub mod conversions;
 pub mod dispatch;
+pub mod exits;
 pub mod facts;
 pub mod given;
 pub mod host_calls;

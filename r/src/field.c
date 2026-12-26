@@ -279,12 +279,14 @@ SEXP r8_field_viewed(SEXP x) {
   return x;
 }
 
-// Refuses a read of the element `at` of `x`, from 0, where it is a sensitive field
-// (value.c).
+// Refuses a read of the element `at` of `x`, from 0, where it is a sensitive field, or a
+// sensitive column of a table (value.c).
 void r8_check_read(SEXP x, R_xlen_t at);
 
+int r8_has_sensitive_column(SEXP x);
+
 // The field `name` of the value `x`, NULL for an absent one and for another name; a
-// sensitive field is refused.
+// sensitive field is refused, and a sensitive column of a table.
 SEXP r8_c_get(SEXP x, SEXP name) {
   SEXP names = Rf_getAttrib(x, R_NamesSymbol);
   if (TYPEOF(x) != VECSXP || TYPEOF(names) != STRSXP || TYPEOF(name) != STRSXP ||
@@ -303,13 +305,16 @@ SEXP r8_c_get(SEXP x, SEXP name) {
 }
 
 // The fields of the value `x` at the positions `at`, or all of them for NULL, as a
-// named list; a sensitive field among them is refused.
+// named list; a sensitive field among them is refused. The columns of a table are given
+// with the sensitive ones among them: a function that gives them to the user calls
+// `r8_c_exit()` first.
 SEXP r8_c_fields(SEXP x, SEXP at) {
   SEXP names = Rf_getAttrib(x, R_NamesSymbol);
   if (TYPEOF(x) != VECSXP || (at != R_NilValue && TYPEOF(at) != INTSXP)) {
     r8_fail_arguments(__func__);
   }
   R_xlen_t n = at == R_NilValue ? XLENGTH(x) : XLENGTH(at);
+  const int is_marked_table = r8_has_sensitive_column(x);
   SEXP out = PROTECT(Rf_allocVector(VECSXP, n));
   SEXP to = PROTECT(Rf_allocVector(STRSXP, n));
   for (R_xlen_t i = 0; i < n; i++) {
@@ -317,7 +322,9 @@ SEXP r8_c_fields(SEXP x, SEXP at) {
     if (k < 0 || k >= XLENGTH(x)) {
       r8_fail_arguments(__func__);
     }
-    r8_check_read(x, k);
+    if (!is_marked_table) {
+      r8_check_read(x, k);
+    }
     SET_VECTOR_ELT(out, i, r8_field_out(VECTOR_ELT(x, k)));
     if (TYPEOF(names) == STRSXP && k < XLENGTH(names)) {
       SET_STRING_ELT(to, i, STRING_ELT(names, k));

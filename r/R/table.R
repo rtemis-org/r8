@@ -284,7 +284,13 @@ table_new <- function(
       res,
       qname,
       "",
-      inputs = if (is.null(from)) given[["columns"]] else as.list(from),
+      inputs = if (is.null(from)) {
+        given[["columns"]]
+      } else if (inherits(from, "r8_table")) {
+        exposed_columns(from)
+      } else {
+        as.list(from)
+      },
       table = TRUE,
       fun = qname,
       converts_zones = converts_zones,
@@ -485,7 +491,7 @@ tabular_impl <- function(x) {
 tabular_value <- function(x, arg = "x") {
   if (is_value(x) && inherits(x, "r8_table")) {
     require_current(x)
-    columns <- as.list(x)
+    columns <- exposed_columns(x)
     # A table of no columns gives its row count.
     if (length(columns) == 0L) {
       attr(columns, "row.names") <- .set_row_names(nrow(x))
@@ -703,7 +709,7 @@ raven_from <- function(
       if (
         (!is.null(types) || !is.null(rules)) && inherits(res, "r8_problems")
       ) {
-        raven_error(res, as.list(x))
+        raven_error(res, exposed_columns(x))
       }
       # Before the calls of R8's functions below, each of which raises its own.
       .Call(.r8_c_inform, verbosity)
@@ -2009,15 +2015,45 @@ dimnames.r8_table <- function(x) {
 } # /R8::dimnames.r8_table
 
 
-# %% as.data.frame.r8_table ----
-#' @export
-as.data.frame.r8_table <- function(x, row.names = NULL, optional = FALSE, ...) {
-  out <- as.list(x)
+# %% exposed_columns ----
+#' The columns of a table for a function of R8, the sensitive ones among them
+#'
+#' @param x An R8 table.
+#'
+#' @return Named list.
+#'
+#' @keywords internal
+#' @noRd
+exposed_columns <- function(x) {
+  .Call(.r8_c_fields, x, NULL)
+} # /R8::exposed_columns
+
+
+# %% table_frame ----
+#' A table as a data frame for a function of R8 that shows no sensitive cell
+#'
+#' @param x An R8 table.
+#'
+#' @return A data frame.
+#'
+#' @keywords internal
+#' @noRd
+table_frame <- function(x) {
+  out <- exposed_columns(x)
   attributes(out) <- list(
     names = names(out),
     class = "data.frame",
     row.names = .set_row_names(nrow(x))
   )
+  out
+} # /R8::table_frame
+
+
+# %% as.data.frame.r8_table ----
+#' @export
+as.data.frame.r8_table <- function(x, row.names = NULL, optional = FALSE, ...) {
+  .Call(.r8_c_exit, x, "data_frame")
+  out <- table_frame(x)
   if (!is.null(row.names)) {
     attr(out, "row.names") <- row.names
   }
@@ -2041,6 +2077,11 @@ as.data.frame.r8_table <- function(x, row.names = NULL, optional = FALSE, ...) {
 #' time, the copy included. A copy takes the memory of the columns it holds, so a
 #' fit selects its columns first.
 #'
+#' A data frame carries no mark of a sensitive column, so a table with one is refused
+#' with `columns_sensitive`, here and wherever R converts a table: `as.data.frame()`,
+#' `as.list()`, `as.matrix()`, `with()`, and the `data` of `lm()`. `r8drop()` leaves the
+#' column out, and `r8set(x, sensitive = c(crp = FALSE))` removes the mark.
+#'
 #' @param x An R8 table.
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
@@ -2062,8 +2103,9 @@ r8to_data_frame <- function(x, ..., copy = FALSE) {
   }
   check_table(x)
   check_flag(copy, "copy")
+  .Call(.r8_c_exit, x, "data_frame")
   if (!copy) {
-    return(as.data.frame(x))
+    return(table_frame(x))
   }
   out <- table_result(r8_table_copy(x), x)
   attributes(out) <- list(
@@ -2112,22 +2154,34 @@ rbind.r8_table <- function(..., deparse.level = 1) {
 
 
 # %% base functions ----
-# The functions of R that read a data frame read the columns of a table as one.
+# The functions of R that read a data frame read the columns of a table as one. One
+# whose result shows cells, or which of them are missing, refuses a sensitive column.
 
 #' @export
-as.matrix.r8_table <- function(x, ...) as.matrix(as.data.frame(x), ...)
+as.matrix.r8_table <- function(x, ...) {
+  .Call(.r8_c_exit, x, "matrix")
+  as.matrix(table_frame(x), ...)
+}
 
 #' @export
 t.r8_table <- function(x) t(as.matrix(x))
 
 #' @export
-is.na.r8_table <- function(x) is.na(as.data.frame(x))
+is.na.r8_table <- function(x) {
+  .Call(.r8_c_exit, x, "matrix")
+  is.na(table_frame(x))
+}
+
+#' @export
+with.r8_table <- function(data, expr, ...) {
+  eval(substitute(expr), as.data.frame(data), enclos = parent.frame())
+}
 
 # The summary of a data frame, in which a column that the type marks `sensitive`
 # keeps its heading over `<sensitive>`.
 #' @export
 summary.r8_table <- function(object, ...) {
-  x <- as.data.frame(object)
+  x <- table_frame(object)
   sensitive <- r8_table_sensitive(object)
   if (length(sensitive) == 0L) {
     return(summary(x, ...))
@@ -2141,12 +2195,12 @@ summary.r8_table <- function(object, ...) {
 
 #' @export
 duplicated.r8_table <- function(x, incomparables = FALSE, ...) {
-  duplicated(as.data.frame(x), incomparables = incomparables, ...)
+  duplicated(table_frame(x), incomparables = incomparables, ...)
 }
 
 #' @export
 anyDuplicated.r8_table <- function(x, incomparables = FALSE, ...) {
-  anyDuplicated(as.data.frame(x), incomparables = incomparables, ...)
+  anyDuplicated(table_frame(x), incomparables = incomparables, ...)
 }
 
 #' @exportS3Method stats::model.frame
@@ -2163,12 +2217,19 @@ unique.r8_table <- function(x, incomparables = FALSE, ...) {
 
 #' @export
 split.r8_table <- function(x, f, drop = FALSE, ...) {
+  # The values of the columns of a formula become names, which hold no mark, so each
+  # is read as `x[[name]]` reads it.
+  if (inherits(f, "formula")) {
+    for (name in intersect(all.vars(f), names(x))) {
+      x[[name]]
+    }
+  }
   split.data.frame(x, f, drop = drop, ...)
 }
 
 #' @exportS3Method stats::na.omit
 na.omit.r8_table <- function(object, ...) {
-  x <- as.data.frame(object)
+  x <- table_frame(object)
   object[if (length(x) > 0L) stats::complete.cases(x) else logical(), ]
 }
 

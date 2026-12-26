@@ -144,6 +144,7 @@ r8> kept |> filter(crp > 20)
 │ 1 │ p04       │ <sensitive> │ <sensitive> │
 │ 2 │ p06       │ <sensitive> │ <sensitive> │
 └───┴───────────┴─────────────┴─────────────┘
+set(x, sensitive = {crp: false}) shows the values of `crp`
 r8> set(kept, sensitive = {crp: false, half: false}) |> filter(crp > 20)
 1 of 8 rows was left out because `crp` is missing in it.
   Suggestion: keep it with the condition `crp > 20 || is_missing(crp)`;
@@ -195,6 +196,7 @@ r8> set(texts, sensitive = {crp: true, crp_text: false}) |> filter(crp > 30, ver
 │ 2 │ p04       │ <sensitive> │ p04       │
 │ 3 │ p06       │ <sensitive> │ p06       │
 └───┴───────────┴─────────────┴───────────┘
+set(x, sensitive = {crp: false}) shows the values of `crp`
 r8> set(hidden, sensitive = {crp: false}) |> filter(crp > 30, verbosity = 0)
 `crp` is not sensitive, but `crp_text`, which holds its original texts, still is.
   Suggestion: set(hidden, sensitive = {crp: false, crp_text: false}) shows the values of `crp_text`
@@ -207,3 +209,4 @@ r8> set(hidden, sensitive = {crp: false}) |> filter(crp > 30, verbosity = 0)
 │ 2 │ p04       │   54.2 │ <sensitive> │
 │ 3 │ p06       │   66.8 │ <sensitive> │
 └───┴───────────┴────────┴─────────────┘
+set(x, sensitive = {crp_text: false}) shows the values of `crp_text`

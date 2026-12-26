@@ -4346,18 +4346,17 @@ impl<'l> Validator<'l, '_> {
             return;
         };
         let Some(field) = path.field() else { return };
-        let (noun, stored, named) = if matrix {
-            ("matrix", "matrix", String::new())
+        let (noun, stored) = if matrix {
+            ("matrix", "matrix")
         } else {
-            let named = format!("with a table type that has its own name for `{field}`, or ");
-            ("table", "data frame", named)
+            ("table", "data frame")
         };
         let fact = format!(
-            "`{of}` was declared again, and its field `{}` is now sensitive; `{field}` must not store such a {noun}, since it keeps a {stored}, whose print shows every value",
+            "`{field}` stores a {noun} of `{of}`, whose field `{}` is sensitive since `{of}` was declared again, and a {stored} prints every value",
             column.name
         );
         let repair = format!(
-            "declare the type that has the field `{field}` again, {named}with the whole field sensitive"
+            "declare the type that has the field `{field}` again, with the whole field `{field}` sensitive"
         );
         self.report_with(
             "declaration_changed",

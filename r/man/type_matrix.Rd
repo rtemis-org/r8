@@ -19,7 +19,9 @@ missing cells; \code{NULL} for any element, in a dispatched position.}
 \item{ncol}{Optional Integer: The number of columns; \code{NULL} for any number.}
 
 \item{of}{Optional R8 struct type: The struct whose fields are the
-columns, in place of \code{type}, \code{nrow}, and \code{ncol}.}
+columns, in place of \code{type}, \code{nrow}, and \code{ncol}. A matrix keeps no mark, so
+a field of a struct with a sensitive field is refused
+(\code{field_matrix_sensitive}), unless the whole field is \code{sensitive}.}
 }
 \value{
 An \code{r8_field_type}.

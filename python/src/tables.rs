@@ -9,13 +9,11 @@ use pyo3::exceptions::{PyAttributeError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyString, PyTuple, PyType};
-use rtemis_r8::access::is_sensitive;
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::messages::class_statement::{
     ColumnAttribute, Declares, FieldsUnnamed, Unbuilt, class_changed,
 };
-use rtemis_r8::diagnostic::messages::sensitive::ColumnSensitive;
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, value_refusal};
 use rtemis_r8::identity::Digest;
 use rtemis_r8::ir::build::with_na;
@@ -354,9 +352,13 @@ impl TableValue {
         let of = Declares::Table;
         let defs = &x.table_type().def().columns;
         let def = defs.iter().find(|c| c.name.as_str() == name);
-        if is_sensitive(def.map(|c| &c.field), x.metadata(), i) {
-            let name = name.to_string();
-            return Err(raised::<PyTypeError>(py, &ColumnSensitive { name }));
+        if let Some(refused) = x.read_refusal(i) {
+            let d = Diagnostic::refusal(&refused, &PythonSyntax);
+            return Err(exception::<PyTypeError>(
+                py,
+                &d.code,
+                d.render(&PythonSyntax),
+            ));
         }
         let cells = &x.columns()[i];
         if let OwnedColumn::Factor(_) = cells {

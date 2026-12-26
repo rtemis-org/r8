@@ -408,7 +408,7 @@ r8read_table <- function(
   }
   if (!is.null(type) && !nominal) {
     # The table of the read has no name in the user's code.
-    res <- r8_check_object(out, as.list(out), type, "")
+    res <- r8_check_object(out, exposed_columns(out), type, "")
     if (!is.null(res)) {
       raven_error(res, read[["columns"]], file)
     }

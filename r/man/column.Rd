@@ -30,8 +30,10 @@ refused, naming the parameter to use.}
 
 \item{sensitive}{Logical: Withhold the value in prints, in messages, and in
 the problems of a refusal or a report, which show \verb{<sensitive>} in its
-place. The cells stay readable: \code{x$name} and a file of R8 give them.
-\code{\link[=r8to_json]{r8to_json()}} refuses a table with a sensitive column.
+place. \code{x$name} refuses the column, and a call that gives the cells of the
+table out of R8 refuses the table: \code{\link[=r8to_data_frame]{r8to_data_frame()}}, \code{as.list()},
+\code{as.matrix()}, \code{with()}, \code{\link[=r8to_json]{r8to_json()}}, and \code{\link[=r8write_table]{r8write_table()}}. An \code{.r8d}
+file and an RDS file hold the cells and the mark.
 A result keeps the mark, also a \link{Raven}, as that of \code{r8to_raven()}, and a
 column that an expression computes from a sensitive one takes it. \code{\link[=r8set]{r8set()}}
 removes the mark from a column that no type declares.}

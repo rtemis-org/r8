@@ -363,7 +363,7 @@ r8set_types <- function(
 retyped_table <- function(x, columns, read, types, verbosity) {
   out <- r8to_raven(x, verbosity = verbosity)
   # Only a column read can differ from that of `x`.
-  held <- as.list(out)[match(read, names(out))]
+  held <- exposed_columns(out)[match(read, names(out))]
   same <- vapply(
     seq_along(read),
     function(i) {

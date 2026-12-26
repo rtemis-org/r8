@@ -33,6 +33,11 @@ Base R's loops over elements, such as those of \code{is.na()} and of comparisons
 directly: \code{lm()} of 10^6 rows on a copy of its columns takes about a sixth less
 time, the copy included. A copy takes the memory of the columns it holds, so a
 fit selects its columns first.
+
+A data frame carries no mark of a sensitive column, so a table with one is refused
+with \code{columns_sensitive}, here and wherever R converts a table: \code{as.data.frame()},
+\code{as.list()}, \code{as.matrix()}, \code{with()}, and the \code{data} of \code{lm()}. \code{r8drop()} leaves the
+column out, and \code{r8set(x, sensitive = c(crp = FALSE))} removes the mark.
 }
 \examples{
 r8to_data_frame(Raven(a = 1:3))

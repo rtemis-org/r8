@@ -134,7 +134,7 @@ impl Syntax for PythonSyntax {
         Notation::R8
     }
     /// The text of r8 writes an expression where R calls `calc()`; the module
-    /// converts no table by `to_raven()`, reads no text file, declares no
+    /// converts no table by `to_raven()`, has no operation of a table, reads no text file, declares no
     /// typed function, and has no function of the settings, each of which is an argument
     /// of a call. A class declares each type, and is the type of its values. A `type_*()` function
     /// has no argument that admits a missing value.
@@ -149,6 +149,9 @@ impl Syntax for PythonSyntax {
                 | "R8::schema"
                 | "R8::to_raven"
                 | "R8::update"
+                | "R8::select"
+                | "R8::drop"
+                | "R8::set"
                 | "R8::read_table(recode_in)"
                 | "R8::setting"
         )
