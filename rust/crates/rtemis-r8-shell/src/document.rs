@@ -18,7 +18,7 @@ use serde_json::{Value as Json, json};
 use crate::help::{HelpPart, HelpText};
 use crate::highlight::Highlight;
 use crate::{
-    CallHelp, ColumnSummary, Completion, Entry, Failure, Session, Value, column_summaries,
+    CallHelp, ColumnSummary, Completion, Entry, Failure, Session, Value, column_summaries, editing,
     message_text,
 };
 
@@ -138,9 +138,14 @@ pub fn message_json(text: &str, severity: Severity) -> String {
 }
 
 /// `(text, completions) -> json`: the completions of `text`, each with the part of it that
-/// it replaces.
+/// it replaces, and the closing half of a bracket or a quote that it opens, which follows the
+/// cursor; `""` for none.
 pub fn completions_json(text: &str, completions: &[Completion]) -> String {
-    let of = |c: &Completion| json!({"text": c.text, "at": range(text, c.at), "about": c.about});
+    let of = |c: &Completion| {
+        let (at, closing) = editing::completion_place(text, c);
+        let closing = closing.map(String::from).unwrap_or_default();
+        json!({"text": c.text, "at": range(text, at), "closing": closing, "about": c.about})
+    };
     let of: Json = completions.iter().map(of).collect();
     json!({"kind": "completions", "completions": of}).to_string()
 }

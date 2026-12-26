@@ -78,7 +78,11 @@ export type EndedDocument = {
 
 export type CompletionsDocument = {
   kind: "completions";
-  completions: { text: string; at: Range; about: string }[];
+  /**
+   * `text` takes the place `at`, with the cursor after it, and then comes `closing`: the closing
+   * half of a bracket or a quote that `text` opens, or an empty text.
+   */
+  completions: { text: string; at: Range; closing: string; about: string }[];
 };
 
 export type CallHelpDocument = {
