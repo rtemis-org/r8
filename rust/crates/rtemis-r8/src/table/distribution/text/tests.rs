@@ -15,7 +15,7 @@ fn printed(
     let cells = OwnedView::of_column(column);
     let d = Distribution::of(&ty, cells, column.len(), false).unwrap();
     let lines = distribution_lines(name, &ty, unit, cells, &d, options);
-    let lines: Vec<String> = Text { lines }.plain_lines();
+    let lines: Vec<String> = crate::text::Text { lines }.plain_lines();
     for l in &lines[1..] {
         assert!(display_width(l) <= options.width, "{l}");
     }

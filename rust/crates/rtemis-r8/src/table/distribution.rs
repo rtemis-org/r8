@@ -1,6 +1,6 @@
 //! The distribution of one column: the counts of its cells in bins of numbers,
 //! dates, and date-times, or by level. Every row is counted, and every level is
-//! kept. [`crate::layout`] writes it as lines of bars, and merges levels there.
+//! kept. The module `text` writes it as lines of bars, and merges levels there.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -9,6 +9,11 @@ use crate::access::{Access, MISSING_CODE, is_na_real};
 use crate::canonical::{civil_from_days, days_from_civil};
 use crate::civil::Zone;
 use crate::ir::FieldType;
+use crate::layout::zone_name;
+
+// The lines are complete, and their tests alone read them.
+#[cfg_attr(not(test), expect(dead_code))]
+pub(crate) mod text;
 
 /// The most bins.
 const MOST_BINS: usize = 20;
@@ -179,19 +184,6 @@ impl Group {
     /// included. Each percentage of a distribution takes it from here.
     pub fn denominator(&self) -> u64 {
         self.rows
-    }
-}
-
-/// The zone of the date-times `cells` of the type `ty`: that of the type, or of an
-/// open type the one that the cells state. `None` where it is unset.
-pub(crate) fn zone_name<'a, A: Access<'a>>(ty: &FieldType, cells: A) -> Option<String> {
-    match ty {
-        FieldType::Option { inner, .. } => zone_name(inner, cells),
-        FieldType::Posixct { zone, .. } => zone.as_deref().map(str::to_string),
-        FieldType::PosixctOpen { .. } => {
-            (cells.datetime_zone()).and_then(|z| z.name().map(str::to_string))
-        }
-        _ => None,
     }
 }
 

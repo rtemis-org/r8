@@ -1,8 +1,15 @@
 //! The distribution of a column as lines: a heading, then for each bin or level its
 //! label, its bar, its count, and its percentage.
 
-use super::*;
-use crate::table::distribution::{Classes, Distribution, Group, zone_name};
+use super::{Classes, Distribution, Group};
+use crate::access::Access;
+use crate::ir::FieldType;
+use crate::layout::{
+    CUT_FLOOR, LayoutOptions, Words, column_label, cut, display_width, escaped_line, number,
+    qualifier, type_role, zone_name,
+};
+use crate::message::group_digits;
+use crate::text::{Line, Role, Span};
 
 /// The most levels that have a line of their own.
 const MOST_LEVELS: usize = 20;

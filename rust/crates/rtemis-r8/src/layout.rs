@@ -8,9 +8,6 @@
 
 pub mod declaration;
 pub mod declaration_line;
-// The lines are complete, and their tests alone read them.
-#[cfg_attr(not(test), expect(dead_code))]
-pub(crate) mod distribution;
 mod structure;
 
 use std::borrow::Cow;
@@ -172,16 +169,16 @@ pub fn display_width(s: &str) -> usize {
 /// The words of a value in a print, in the notation of the host's syntax: R's
 /// `NA`, `TRUE`, and `FALSE`, and `missing`, `true`, and `false` of r8's text.
 #[derive(Clone, Copy)]
-struct Words {
-    notation: Notation,
+pub(crate) struct Words {
+    pub(crate) notation: Notation,
     /// The missing value.
-    missing: &'static str,
+    pub(crate) missing: &'static str,
     /// The missing cell of a column of text or of a factor in a table's grid.
     missing_text: &'static str,
 }
 
 impl Words {
-    fn of(syntax: &dyn crate::problem::Syntax) -> Words {
+    pub(crate) fn of(syntax: &dyn crate::problem::Syntax) -> Words {
         let (notation, missing) = (syntax.notation(), syntax.missing_value());
         let missing_text = match notation {
             Notation::R => "<NA>",
@@ -194,7 +191,7 @@ impl Words {
         }
     }
 
-    fn logical(self, b: bool) -> &'static str {
+    pub(crate) fn logical(self, b: bool) -> &'static str {
         match (self.notation, b) {
             (Notation::R, true) => "TRUE",
             (Notation::R, false) => "FALSE",
@@ -205,7 +202,7 @@ impl Words {
 
     /// The text `s` of a cell that is printed without quotes. A text that would
     /// read as the missing cell takes double quotes: `"missing"` in r8.
-    fn cell(self, s: String) -> String {
+    pub(crate) fn cell(self, s: String) -> String {
         match self.notation {
             Notation::R8 if s.trim_matches('"') == self.missing => quote(&s),
             _ => s,
@@ -1151,6 +1148,19 @@ pub(crate) fn plain_lines(
     }
 }
 
+/// The zone of the date-times `cells` of the type `ty`: that of the type, or of an
+/// open type the one that the cells state. `None` where it is unset.
+pub(crate) fn zone_name<'a, A: Access<'a>>(ty: &FieldType, cells: A) -> Option<String> {
+    match ty {
+        FieldType::Option { inner, .. } => zone_name(inner, cells),
+        FieldType::Posixct { zone, .. } => zone.as_deref().map(str::to_string),
+        FieldType::PosixctOpen { .. } => {
+            (cells.datetime_zone()).and_then(|z| z.name().map(str::to_string))
+        }
+        _ => None,
+    }
+}
+
 /// A column of the table's grid, with its header and the cells of the rows
 /// `shown`: the header's type line, `ordered` for an ordered factor; its
 /// qualifier line, which holds the unit in brackets, the zone of a date-time
@@ -1188,7 +1198,7 @@ fn grid_column<'a, A: Access<'a>>(
         }
     }
     // The zone that the cells of a date-time are written in.
-    let zone = crate::table::distribution::zone_name(ty, cells);
+    let zone = zone_name(ty, cells);
     let text: Vec<Option<String>> = if sensitive {
         shown
             .iter()
@@ -1285,7 +1295,7 @@ fn grid_column<'a, A: Access<'a>>(
 /// The qualifier line of a column's header: the unit `unit` in brackets, then
 /// the zone of a date-time of the type `ty` or the count of a factor's levels;
 /// `None` where it has none of them. Brackets mark a unit alone.
-fn qualifier(unit: Option<&str>, ty: &FieldType) -> Option<String> {
+pub(crate) fn qualifier(unit: Option<&str>, ty: &FieldType) -> Option<String> {
     let of = match ty {
         FieldType::Posixct { zone, .. } => {
             Some(zone.as_deref().unwrap_or("zone unset").to_string())
@@ -1376,7 +1386,7 @@ pub(crate) fn cut(s: &str, width: usize, unicode: bool) -> String {
 /// A text in one line: each control character escaped, a line break as `\n`
 /// ([`crate::text::escape_controls`]), so that a width measured on it is the
 /// printed width.
-fn escaped_line(s: &str) -> String {
+pub(crate) fn escaped_line(s: &str) -> String {
     crate::text::escape_controls(s).into_owned()
 }
 
@@ -2185,7 +2195,7 @@ fn is_scalar(ft: &FieldType) -> bool {
 /// `type_boolean` for logical, `type_datetime` for a date, a date-time, or a
 /// civil date-time, and
 /// `type_other` for every other type.
-fn type_role(ft: &FieldType) -> Role {
+pub(crate) fn type_role(ft: &FieldType) -> Role {
     match ft {
         FieldType::Option { inner, .. } => type_role(inner),
         FieldType::Double(_) => Role::TypeNumber,
@@ -2204,7 +2214,7 @@ fn type_role(ft: &FieldType) -> Role {
 /// The base type's name of a column, as the header of a table's grid writes it
 /// in `notation`: [`element_label`], with `date` in r8's notation, the word of
 /// r8's types.
-fn column_label(ft: &FieldType, notation: Notation) -> String {
+pub(crate) fn column_label(ft: &FieldType, notation: Notation) -> String {
     match (ft, notation) {
         (FieldType::Option { inner, .. }, _) => column_label(inner, notation),
         (FieldType::Vec { element, .. }, _) => {
