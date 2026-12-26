@@ -200,3 +200,12 @@ test("keys typed before r8 answers leave no closing half behind", () => {
     assert.equal(typedFast(first, text), `${text}|`);
   }
 });
+
+test("the plots of the headers stay beside the missing cells, and for other rows", () => {
+  const tiles = new Tiles();
+  const plot: [string, string] = ["▁▂", "▃█"];
+  tiles.count(page(0, 0, { missing: 3, plot }));
+  tiles.count(page(0, 0));
+  tiles.clear();
+  assert.deepEqual([tiles.plot(0), tiles.missing(0), tiles.plot(50)], [plot, 3, undefined]);
+});

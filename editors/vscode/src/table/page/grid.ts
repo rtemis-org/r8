@@ -124,6 +124,7 @@ export class Tiles {
   readonly #decimals = new Map<number, Decimals>();
   readonly #columns = new Map<number, Column>();
   readonly #missing = new Map<number, number>();
+  readonly #plots = new Map<number, [string, string]>();
 
   /** The part to ask r8 for next to show `rows` and `columns`; nothing where r8 gave it. */
   next(rows: Range, columns: Range): { rows: Range; columns: Range } | undefined {
@@ -181,13 +182,21 @@ export class Tiles {
     return this.#columns.get(column);
   }
 
-  /** Keeps the counts of missing cells that `page` states. */
+  /** Keeps the counts of missing cells and the plots that `page` states. */
   count(page: Page): void {
-    page.page.forEach(({ missing }, i) => {
+    page.page.forEach(({ missing, plot }, i) => {
       if (missing !== null) {
         this.#missing.set(page.first_column + i, missing);
       }
+      if (plot !== undefined) {
+        this.#plots.set(page.first_column + i, plot);
+      }
     });
+  }
+
+  /** The plot of the column `column`, where r8 gave it. */
+  plot(column: number): [string, string] | undefined {
+    return this.#plots.get(column);
   }
 
   /** The missing cells of the whole column `column`, where they are counted. */
@@ -272,7 +281,7 @@ export function widest(column: Column): number {
 
 /** The rules of the page for the roles of r8's print, on the light and the dark themes of
  * VS Code. A theme of high contrast keeps its own color where that of the role has less than
- * 4.5 to 1 on its background, white or black. */
+ * 4.5 to 1 on a white or a black background. */
 export function sheetOf(styles: RoleStyles): string {
   const rules = Object.entries(styles).flatMap(([role, { light, dark }]) => [
     `.vscode-light .r8-role-${role} { ${light} }`,

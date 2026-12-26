@@ -672,7 +672,7 @@ fn arrange(held: &Held, output: usize, of: &Json) -> Option<()> {
 /// The page of `table` that the editor asks for by `of`: `rows` and `columns`, each a first
 /// position and one after the last, at most [`LARGEST_PAGE`]; `decimals`, those that an
 /// earlier page gave each of these columns, or `null`; and whether to `count_missing`, over
-/// every row of the table. Where the tab shows an arrangement, `rows` are positions in it,
+/// every row of the table, and to give the `distributions`, a `plot` of each whole column. Where the tab shows an arrangement, `rows` are positions in it,
 /// `request` is its number, and `numbers` are those of its rows in the table, from 1.
 /// The answer has in `line` the type and the size of the whole table, as [`Value::line()`]
 /// words them. A cell of a table leaves r8 here alone, and none of a sensitive column does.
@@ -697,7 +697,10 @@ fn page(
         .base(1)
         .exact(true)
         .decimals(given.unwrap_or_default());
-    let whole = options.clone().count_missing(of["count_missing"] == true);
+    let whole = options
+        .clone()
+        .count_missing(of["count_missing"] == true)
+        .distributions(of["distributions"] == true);
     let (rows, columns) = LARGEST_PAGE;
     let (rows, columns) = (range("rows", rows), range("columns", columns));
     let find = || {
@@ -1235,6 +1238,12 @@ mod tests {
         let page = ask(&mut stream, "r8/page", asked);
         assert_eq!(page["page"][0]["sensitive"], true);
         assert!(!page.to_string().contains("7007"), "{page}");
+        assert_eq!(page["page"][0]["plot"], Json::Null);
+        let asked = json!({
+            "output": open["output"], "rows": [0, 0], "columns": [0, 1], "distributions": true,
+        });
+        let plots = ask(&mut stream, "r8/page", asked);
+        assert_eq!(plots["page"][0]["plot"][1], "<sensitive>");
         // A field completes a sensitive column by its name, and shows no value of it.
         let asked = json!({"output": open["output"], "text": "do", "cursor": 2});
         let field = ask(&mut stream, "r8/condition", asked);
@@ -1294,6 +1303,10 @@ mod tests {
         assert_eq!((&shown["rows"], &shown["request"]), (&json!(2), &json!(1)));
         assert_eq!(shown["page"][0]["cells"], json!(["d", "c"]));
         assert_eq!(shown["page"][1]["missing"], 1);
+        let header = json!({
+            "output": 1, "rows": [0, 0], "columns": [0, 2], "distributions": true,
+        });
+        let filtered = ask(&mut stream, "r8/page", header.clone());
 
         // A refused condition leaves the rows, also once the name has another table.
         editor.enter("labs = labs |> filter(id == \"a\")");
@@ -1320,6 +1333,11 @@ mod tests {
             (&shown["request"], &shown["numbers"]),
             (&Json::Null, &Json::Null)
         );
+        // The plots beside a filter are those of the whole table.
+        let whole = ask(&mut stream, "r8/page", header);
+        assert_eq!(filtered["page"][1]["plot"], whole["page"][1]["plot"]);
+        let lowest = whole["page"][1]["plot"][1].as_str();
+        assert!(lowest.is_some_and(|line| !line.is_empty()), "{whole}");
         // Another tab, and one that has closed, have no arrangement.
         ask(&mut stream, "r8/open", json!({"name": "labs"}));
         let own = json!({"output": 2, "rows": [0, 9], "columns": [0, 2]});

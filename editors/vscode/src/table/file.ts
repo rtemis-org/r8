@@ -8,7 +8,7 @@ import { createMessageConnection, type MessageConnection, StreamMessageReader, S
 import type { Runnable } from "../extension.ts";
 import { pathInScript } from "../text.ts";
 import type { Arranged, FromPage, Shown, ToPage } from "./messages.ts";
-import { answer, html } from "./tabs.ts";
+import { answer, followSetting, html } from "./tabs.ts";
 
 /** The editors of files, one that VS Code offers beside its text editor, and one that it
  * opens for files that hold no text. */
@@ -78,6 +78,7 @@ class FileTab {
 
   async #take(message: FromPage): Promise<void> {
     if ("ready" in message) {
+      this.#held.push(followSetting(this.#page));
       await this.#start();
     } else if ("openText" in message) {
       await vscode.commands.executeCommand("vscode.openWith", this.#uri, "default");
