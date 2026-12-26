@@ -398,7 +398,7 @@ fn marked(text: &str) -> (Document, Position) {
 /// The first completions at the mark of `text`, each as the statement that it gives.
 fn completed(text: &str) -> Vec<String> {
     let (d, at) = marked(text);
-    let list = writing::completions(&d, at, Session::following(), true);
+    let list = writing::completions(&d, at, true);
     let given = list.items.into_iter().take(3).map(|item| {
         let Some(gen_lsp_types::CompletionItemTextEdit::TextEdit(edit)) = item.text_edit else {
             panic!("{}", item.label);
@@ -736,6 +736,152 @@ fn the_columns_of_a_file_arrive_beside_the_answers() {
     assert_eq!(editor.open(text), none(1));
     std::fs::remove_dir_all(&folder).expect("the folder");
     assert!(editor.end());
+}
+
+/// An editor of the notebook `n.ipynb`, whose cells have the URIs `cell:a`, `cell:b`, and on.
+struct Notebook(Editor);
+
+impl Notebook {
+    fn tell(&self, method: &str, params: serde_json::Value) {
+        let method = format!("notebookDocument/{method}");
+        self.0.send(Notification::new(method, params));
+    }
+
+    fn cell(name: &str) -> serde_json::Value {
+        json!({"kind": 2, "document": format!("cell:{name}")})
+    }
+
+    fn text(name: &str, text: &str) -> serde_json::Value {
+        json!({"uri": format!("cell:{name}"), "languageId": "r8", "version": 1, "text": text})
+    }
+
+    /// The cells `cells`, each with its name and text, in an open notebook.
+    fn open(cells: &[(&str, &str)]) -> Notebook {
+        let notebook = Notebook(Editor::new());
+        let of: Vec<_> = cells.iter().map(|(n, _)| Self::cell(n)).collect();
+        let texts: Vec<_> = cells.iter().map(|(n, t)| Self::text(n, t)).collect();
+        let document = json!({
+            "uri": "file:///n.ipynb", "notebookType": "jupyter-notebook", "version": 1, "cells": of,
+        });
+        notebook.tell(
+            "didOpen",
+            json!({"notebookDocument": document, "cellTextDocuments": texts}),
+        );
+        notebook
+    }
+
+    fn change(&self, cells: serde_json::Value) {
+        self.tell(
+            "didChange",
+            json!({
+                "notebookDocument": {"uri": "file:///n.ipynb", "version": 2},
+                "change": {"cells": cells},
+            }),
+        );
+    }
+
+    /// The errors of the next `count` cells: `b: session_value_unknown`, or `b` without one.
+    fn errors(&self, count: usize) -> String {
+        let of = |_| {
+            let told: serde_json::Value = serde_json::from_str(&self.0.errors()).expect("JSON");
+            let codes = told["diagnostics"].as_array().expect("a list").iter();
+            let codes = codes.map(|d| format!(": {}", d["code"].as_str().expect("a code")));
+            let name = told["uri"]
+                .as_str()
+                .expect("a URI")
+                .trim_start_matches("cell:");
+            [name.to_string(), codes.collect()].concat()
+        };
+        (0..count).map(of).collect::<Vec<_>>().join(", ")
+    }
+
+    /// What the server gives at `line` and `character` of the cell `name`.
+    fn at(&self, method: &str, name: &str, line: u32, character: u32) -> String {
+        let place = json!({"line": line, "character": character});
+        let params = json!({
+            "textDocument": {"uri": format!("cell:{name}")},
+            "position": place,
+            "range": {"start": {"line": 0, "character": 0}, "end": place},
+        });
+        let method = format!("textDocument/{method}");
+        self.0
+            .answer(Request::new(RequestId::from(3), method, params))
+    }
+}
+
+/// A cell has the names of the cells before it, in the order of the notebook.
+#[test]
+fn the_cells_of_a_notebook_are_read_as_one_script() {
+    let n = Notebook::open(&[
+        ("a", "cutoff = 5"),
+        ("b", "limit = @cutoff"),
+        ("c", ":values"),
+    ]);
+    assert_eq!(n.errors(3), "a, b, c");
+    let types = n.at("inlayHint", "b", 0, 15);
+    assert!(types.contains(r#""label":"integer""#), "{types}");
+    let found = n.at("completion", "b", 0, 10);
+    assert!(found.contains(r#""label":"cutoff""#), "{found}");
+    assert!(!found.contains(r#""label":"limit""#), "{found}");
+
+    // A change of the text of one cell, in two parts, reads the others again.
+    let part = |from: u32, to: u32, text: &str| {
+        json!({
+            "range": {"start": {"line": 0, "character": from}, "end": {"line": 0, "character": to}},
+            "text": text,
+        })
+    };
+    let document = json!({"uri": "cell:a", "version": 2});
+    let changes = json!([part(9, 10, "2.5"), part(0, 6, "cut")]);
+    n.change(json!({"textContent": [{"document": document, "changes": changes}]}));
+    assert_eq!(n.errors(3), "a, b: session_value_unknown, c");
+    let types = n.at("inlayHint", "a", 0, 9);
+    assert!(types.contains(r#""label":"double""#), "{types}");
+    assert!(types.contains(r#""character":9"#), "{types}");
+
+    // A cell that is added before `b` gives the name, and one that moves takes it away.
+    let array = json!({"start": 1, "deleteCount": 0, "cells": [Notebook::cell("d")]});
+    let opened = [Notebook::text("d", "cutoff = 1")];
+    n.change(json!({"structure": {"array": array, "didOpen": opened}}));
+    assert_eq!(n.errors(4), "a, d, b, c");
+    let array = json!({
+        "start": 1, "deleteCount": 2, "cells": [Notebook::cell("b"), Notebook::cell("d")],
+    });
+    n.change(json!({"structure": {"array": array}}));
+    assert_eq!(n.errors(4), "a, b: session_value_unknown, d, c");
+    // A removed cell loses its errors.
+    let array = json!({"start": 1, "deleteCount": 1});
+    let closed = json!([{"uri": "cell:b"}]);
+    n.change(json!({"structure": {"array": array, "didClose": closed}}));
+    assert_eq!(n.errors(4), "b, a, d, c");
+    // A run of a cell changes no text.
+    n.change(json!({"data": [Notebook::cell("a")]}));
+    let texts: Vec<_> = ["a", "d", "c"]
+        .map(|c| json!({"uri": format!("cell:{c}")}))
+        .into();
+    n.tell(
+        "didClose",
+        json!({"notebookDocument": {"uri": "file:///n.ipynb"}, "cellTextDocuments": texts}),
+    );
+    assert_eq!(n.errors(3), "a, d, c");
+    assert!(n.0.end());
+}
+
+/// A file that a cell runs can bind any name, and a mistake of another kind stays one.
+#[test]
+fn a_name_after_a_cell_that_runs_a_file_is_no_error() {
+    let cells = [
+        ("a", "x"),
+        ("b", ":run clean.r8"),
+        ("c", "x"),
+        ("d", "x = )"),
+    ];
+    let n = Notebook::open(&cells);
+    assert_eq!(
+        n.errors(4),
+        "a: session_value_unknown, b, c, d: rule_syntax"
+    );
+    assert!(n.0.end());
 }
 
 #[test]

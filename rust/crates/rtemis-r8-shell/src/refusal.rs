@@ -181,7 +181,7 @@ pub(crate) fn unknown_value(
         },
         "must name",
         match session.is_of_file {
-            true => "a value that the file defines above this line",
+            true => "a value that a line above defines",
             false => "a value that the session holds",
         },
     );

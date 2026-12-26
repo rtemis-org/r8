@@ -62,7 +62,7 @@ fn a_failure_ends_a_file_with_status_1() {
         std::fs::write(&file, format!("1\n{line}\n2\n")).expect("a file");
         let out = r8(&[file.to_str().expect("a path")], "");
         assert_eq!((text(&out.stdout), out.status.code()), ("1\n", Some(1)));
-        let told = format!("`{name}` must name a value that the file defines above this line.");
+        let told = format!("`{name}` must name a value that a line above defines.");
         assert!(
             text(&out.stderr).starts_with(&told),
             "{}",
@@ -362,7 +362,7 @@ fn a_file_is_checked_without_a_run() {
          4 |   filter(age > age)\n      \
          |          ^^^^^^^^^\n  \
          Suggestion: filter(age > @age)\n\
-         `cutof` must name a value that the file defines above this line. [session_value_unknown]\n    \
+         `cutof` must name a value that a line above defines. [session_value_unknown]\n    \
          5 | cutof\n      \
          | ^^^^^\n"
     );

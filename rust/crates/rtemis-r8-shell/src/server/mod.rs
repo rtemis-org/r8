@@ -1,7 +1,8 @@
 //! The language server of r8, `r8 lsp`: an editor starts it, and the two speak the
 //! Language Server Protocol over the standard input and output.
 //!
-//! The server knows the text of each open document. It runs no statement, writes no
+//! The server knows the text of each open document, and reads the cells of a notebook as one
+//! script, in their order there. It runs no statement, writes no
 //! file, and opens no connection. One thread answers in the order of the messages. Where
 //! the editor's option `readColumns` is true, the start of each table file that a script
 //! names is read in a thread beside it ([`files`]).
@@ -26,18 +27,22 @@ use std::time::Duration;
 use gen_lsp_types::{
     CodeActionKind, CodeActionOptions, CodeActionParams, CodeActionRequest, CompletionOptions,
     CompletionParams, CompletionRequest, Diagnostic, DiagnosticSeverity,
+    DidChangeNotebookDocumentNotification, DidChangeNotebookDocumentParams,
     DidChangeTextDocumentNotification, DidChangeTextDocumentParams,
-    DidCloseTextDocumentNotification, DidCloseTextDocumentParams, DidOpenTextDocumentNotification,
-    DidOpenTextDocumentParams, DocumentFormattingParams, DocumentFormattingRequest,
-    DocumentRangeFormattingParams, DocumentRangeFormattingRequest, DocumentSymbolParams,
-    DocumentSymbolRequest, HoverParams, HoverRequest, InitializeParams, InitializeResult,
-    InlayHintParams, InlayHintRefreshRequest, InlayHintRequest, Notification as _,
-    PublishDiagnosticsNotification, PublishDiagnosticsParams, Request as _, SelectionRangeParams,
-    SelectionRangeRequest, SemanticTokens, SemanticTokensOptions, SemanticTokensParams,
-    SemanticTokensRequest, ServerCapabilities, ServerInfo, SignatureHelpOptions,
-    SignatureHelpParams, SignatureHelpRequest, TextDocumentContentChangeEvent as Change,
-    TextDocumentIdentifier, TextDocumentPositionParams, TextDocumentSyncKind, Uri,
-    WorkspaceFolders,
+    DidCloseNotebookDocumentNotification, DidCloseNotebookDocumentParams,
+    DidCloseTextDocumentNotification, DidCloseTextDocumentParams,
+    DidOpenNotebookDocumentNotification, DidOpenNotebookDocumentParams,
+    DidOpenTextDocumentNotification, DidOpenTextDocumentParams, DocumentFormattingParams,
+    DocumentFormattingRequest, DocumentRangeFormattingParams, DocumentRangeFormattingRequest,
+    DocumentSymbolParams, DocumentSymbolRequest, HoverParams, HoverRequest, InitializeParams,
+    InitializeResult, InlayHintParams, InlayHintRefreshRequest, InlayHintRequest,
+    NotebookCellLanguage, NotebookDocumentCellChanges, NotebookDocumentFilterWithCells,
+    NotebookDocumentSyncOptions, Notification as _, PublishDiagnosticsNotification,
+    PublishDiagnosticsParams, Request as _, SelectionRangeParams, SelectionRangeRequest,
+    SemanticTokens, SemanticTokensOptions, SemanticTokensParams, SemanticTokensRequest,
+    ServerCapabilities, ServerInfo, SignatureHelpOptions, SignatureHelpParams,
+    SignatureHelpRequest, TextDocumentContentChangeEvent as Change, TextDocumentIdentifier,
+    TextDocumentItem, TextDocumentPositionParams, TextDocumentSyncKind, Uri, WorkspaceFolders,
 };
 use lsp_server::{Connection, ErrorCode, Message, Notification, Request, RequestId, Response};
 use rtemis_r8::diagnostic::Severity;
@@ -71,7 +76,10 @@ pub fn serve() -> Result<bool, String> {
 /// The open documents of one editor.
 struct Server {
     connection: Connection,
+    /// The scripts, and the cells of the notebooks.
     documents: HashMap<Uri, Document>,
+    /// The cells of each notebook, in its order.
+    notebooks: HashMap<Uri, Vec<Uri>>,
     /// The session that follows each text, without values. No statement runs in it.
     session: Session,
     /// The columns of the files that the scripts name; `None` where the editor reads none.
@@ -91,6 +99,7 @@ impl Server {
         Server {
             connection,
             documents: HashMap::new(),
+            notebooks: HashMap::new(),
             session: Session::following(),
             reads: None,
             folders: Vec::new(),
@@ -160,11 +169,34 @@ impl Server {
     /// sends its errors. An editor that shows the types asks for them again.
     fn follow_again(&mut self) {
         let mut documents = std::mem::take(&mut self.documents);
-        for (uri, d) in &mut documents {
+        let is_cell = |uri: &Uri| self.notebooks.values().any(|cells| cells.contains(uri));
+        for (uri, d) in documents.iter_mut().filter(|(uri, _)| !is_cell(uri)) {
             d.follow(self.session_of(uri));
             self.publish_errors(uri, d);
         }
         self.documents = documents;
+        for notebook in self.notebooks.keys().cloned().collect::<Vec<_>>() {
+            self.follow_cells(&notebook);
+        }
+        self.ask_for_types();
+    }
+
+    /// Follows the cells of `notebook` from the first to the last, so that each has the names
+    /// of the cells before it, and sends their errors.
+    fn follow_cells(&mut self, notebook: &Uri) {
+        let mut before = (self.session_beside(notebook), false);
+        for uri in self.notebooks.get(notebook).into_iter().flatten() {
+            if let Some(cell) = self.documents.get_mut(uri) {
+                before = cell.follow_cell(before.0, before.1);
+            }
+            if let Some(cell) = self.documents.get(uri) {
+                self.publish_errors(uri, cell);
+            }
+        }
+    }
+
+    /// Tells an editor that shows the types to ask for them again.
+    fn ask_for_types(&self) {
         if self.asks_again {
             let method = InlayHintRefreshRequest::METHOD.as_str().to_string();
             self.send(Request::new("types".to_string().into(), method, ()));
@@ -212,6 +244,17 @@ impl Server {
             .max_by_key(|f| f.as_os_str().len());
         let folder = folder.or(self.folders.first()).cloned();
         let folder = folder.or_else(|| Some(own.as_ref()?.parent()?.to_path_buf()));
+        self.session_in(session, folder)
+    }
+
+    /// The session that follows the cells of `notebook`: its paths begin beside the notebook,
+    /// where Jupyter starts the kernel.
+    fn session_beside(&self, notebook: &Uri) -> Session {
+        let own = path_of(notebook).and_then(|p| Some(p.parent()?.to_path_buf()));
+        self.session_in(self.session.clone(), own.or(self.folders.first().cloned()))
+    }
+
+    fn session_in(&self, session: Session, folder: Option<PathBuf>) -> Session {
         match (&self.reads, folder) {
             (Some(reads), Some(folder)) => session.with_files(reads.in_folder(folder)),
             _ => session,
@@ -259,9 +302,8 @@ impl Server {
                 .extract(COMPLETIONS)
                 .map(|(id, p): (_, CompletionParams)| {
                     let p = p.text_document_position_params;
-                    let session = self.session_of(&p.text_document.uri);
                     let found = open(p.text_document)
-                        .map(|d| writing::completions(d, p.position, session, self.takes_snippets));
+                        .map(|d| writing::completions(d, p.position, self.takes_snippets));
                     Response::new_ok(id, found)
                 }),
             HOVER => r.extract(HOVER).map(|(id, p): (_, HoverParams)| {
@@ -332,6 +374,9 @@ impl Server {
         const OPEN: &str = DidOpenTextDocumentNotification::METHOD.as_str();
         const CHANGE: &str = DidChangeTextDocumentNotification::METHOD.as_str();
         const CLOSE: &str = DidCloseTextDocumentNotification::METHOD.as_str();
+        const OPEN_CELLS: &str = DidOpenNotebookDocumentNotification::METHOD.as_str();
+        const CHANGE_CELLS: &str = DidChangeNotebookDocumentNotification::METHOD.as_str();
+        const CLOSE_CELLS: &str = DidCloseNotebookDocumentNotification::METHOD.as_str();
         let taken = match n.method.as_str() {
             OPEN => n.extract(OPEN).map(|p: DidOpenTextDocumentParams| {
                 let d = p.text_document;
@@ -347,14 +392,78 @@ impl Server {
             }),
             CLOSE => n.extract(CLOSE).map(|p: DidCloseTextDocumentParams| {
                 let uri = p.text_document.uri;
-                self.documents.remove(&uri);
-                self.publish(uri, None, Vec::new());
+                self.close(uri);
             }),
+            OPEN_CELLS => n
+                .extract(OPEN_CELLS)
+                .map(|p: DidOpenNotebookDocumentParams| {
+                    let d = p.notebook_document;
+                    let cells = d.cells.into_iter().map(|c| c.document).collect();
+                    self.notebooks.insert(d.uri.clone(), cells);
+                    self.open_cells(p.cell_text_documents);
+                    self.follow_cells(&d.uri);
+                    self.ask_for_types();
+                }),
+            CHANGE_CELLS => n
+                .extract(CHANGE_CELLS)
+                .map(|p: DidChangeNotebookDocumentParams| {
+                    if let Some(changes) = p.change.cells {
+                        self.change_cells(&p.notebook_document.uri, changes);
+                    }
+                }),
+            CLOSE_CELLS => n
+                .extract(CLOSE_CELLS)
+                .map(|p: DidCloseNotebookDocumentParams| {
+                    self.notebooks.remove(&p.notebook_document.uri);
+                    for cell in p.cell_text_documents {
+                        self.close(cell.uri);
+                    }
+                }),
             _ => return,
         };
         if let Err(e) = taken {
             eprintln!("r8 could not read a message of the editor: {e}");
         }
+    }
+
+    /// Forgets the document `uri`, and takes its errors away.
+    fn close(&mut self, uri: Uri) {
+        self.documents.remove(&uri);
+        self.publish(uri, None, Vec::new());
+    }
+
+    fn open_cells(&mut self, cells: Vec<TextDocumentItem>) {
+        let cells = cells.into_iter();
+        let cells = cells.map(|c| (c.uri, Document::cell(c.text, c.version)));
+        self.documents.extend(cells);
+    }
+
+    /// Takes the changes of the cells of `notebook`: those added, removed, or moved, and the
+    /// changes of their texts.
+    fn change_cells(&mut self, notebook: &Uri, changes: NotebookDocumentCellChanges) {
+        if changes.structure.is_none() && changes.text_content.is_none() {
+            return;
+        }
+        if let Some(s) = changes.structure {
+            if let Some(cells) = self.notebooks.get_mut(notebook) {
+                let from = (s.array.start as usize).min(cells.len());
+                let to = (from + s.array.delete_count as usize).min(cells.len());
+                let added = s.array.cells.unwrap_or_default();
+                cells.splice(from..to, added.into_iter().map(|c| c.document));
+            }
+            self.open_cells(s.did_open.unwrap_or_default());
+            for cell in s.did_close.unwrap_or_default() {
+                self.close(cell.uri);
+            }
+        }
+        for c in changes.text_content.unwrap_or_default() {
+            if let Some(cell) = (self.documents).get_mut(&c.document.text_document_identifier.uri) {
+                *cell = cell.changed(c.document.version, c.changes);
+            }
+        }
+        self.follow_cells(notebook);
+        // The types of the cells after the one that changed can be others.
+        self.ask_for_types();
     }
 
     /// Keeps `text` as that of the document `uri`, and sends its errors.
@@ -399,6 +508,21 @@ fn initialized() -> InitializeResult {
     InitializeResult {
         capabilities: ServerCapabilities {
             text_document_sync: Some(TextDocumentSyncKind::Full.into()),
+            notebook_document_sync: Some(
+                NotebookDocumentSyncOptions {
+                    notebook_selector: vec![
+                        NotebookDocumentFilterWithCells {
+                            notebook: None,
+                            cells: vec![NotebookCellLanguage {
+                                language: "r8".into(),
+                            }],
+                        }
+                        .into(),
+                    ],
+                    save: None,
+                }
+                .into(),
+            ),
             semantic_tokens_provider: Some(
                 SemanticTokensOptions {
                     legend: colors::legend(),

@@ -22,7 +22,8 @@ struct Written<'a> {
     session: Session,
 }
 
-fn written(document: &Document, position: Position, mut session: Session) -> Written<'_> {
+fn written(document: &Document, position: Position) -> Written<'_> {
+    let mut session = document.start().clone();
     let offset = document.offset(position);
     let (at, before) = document.written_at(offset);
     for followed in before {
@@ -43,10 +44,9 @@ fn written(document: &Document, position: Position, mut session: Session) -> Wri
 pub fn completions(
     document: &Document,
     position: Position,
-    session: Session,
     takes_snippets: bool,
 ) -> CompletionList {
-    let w = written(document, position, session);
+    let w = written(document, position);
     let found = w.session.completions(w.text, w.cursor);
     let items = found.into_iter().enumerate();
     let item = |(place, c): (usize, Completion)| {
