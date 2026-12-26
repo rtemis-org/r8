@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Column, Page } from "../src/table/messages.ts";
-import { cell, headerOf, Tiles, Way, widest, Widths } from "../src/table/page/grid.ts";
+import { cell, headerOf, markOf, ordered, Tiles, Way, widest, Widths } from "../src/table/page/grid.ts";
 import { nameAt, nameOf } from "../src/text.ts";
 
 const COLUMN: Column = {
@@ -110,4 +110,32 @@ test("the name at the cursor is that of a table, also in backticks", () => {
   const line = "high = `my labs` |> filter(crp > 1)";
   assert.deepEqual([0, 4, 5, 9, 15, 17].map((at) => nameAt(line, at)), ["high", "high", undefined, "my labs", "my labs", undefined]);
   assert.deepEqual(["labs", "`my labs`", "labs |> sort(\"id\")", ""].map(nameOf), ["labs", "my labs", undefined, undefined]);
+});
+
+test("a click on a header goes from ascending to descending to none, alone or beside others", () => {
+  const up = (name: string) => ({ name, descending: false });
+  const down = (name: string) => ({ name, descending: true });
+  assert.deepEqual(ordered([], "crp", false), [up("crp")]);
+  assert.deepEqual(ordered([up("crp")], "crp", false), [down("crp")]);
+  assert.deepEqual(ordered([down("crp")], "crp", false), []);
+  assert.deepEqual(ordered([up("site"), up("crp")], "crp", false), [down("crp")]);
+  assert.deepEqual(ordered([up("site")], "crp", true), [up("site"), up("crp")]);
+  assert.deepEqual(ordered([up("site"), up("crp")], "site", true), [down("site"), up("crp")]);
+  assert.deepEqual(ordered([down("site"), up("crp")], "site", true), [up("crp")]);
+  assert.equal(markOf([down("site")], "site"), "▼ ");
+  assert.equal(markOf([down("site"), up("crp")], "crp"), "▲2 ");
+  assert.equal(markOf([down("site")], "crp"), "");
+});
+
+test("a page of arranged rows has their numbers in the table, and other rows keep the headers", () => {
+  const held = new Tiles();
+  assert.ok(held.isEmpty);
+  held.add({ ...page(0, 0), rows: 2, request: 1, numbers: [40, 3] });
+  assert.deepEqual([held.at(0, 0)?.number, held.at(1, 0)?.number], [40, 3]);
+  held.clear();
+  assert.equal(held.at(0, 0), undefined);
+  assert.equal(held.header(0)?.name, "crp");
+  assert.ok(!held.isEmpty);
+  held.add(page(200, 0));
+  assert.equal(held.at(201, 0)?.number, 202);
 });

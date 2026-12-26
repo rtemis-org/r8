@@ -85,6 +85,8 @@ struct Holding {
 /// A table of a tab, with the rows that the tab shows of it.
 struct View {
     table: Table,
+    /// What gave the table, `labs |> filter(age >= 18)`.
+    text: String,
     /// What the messages call the table.
     name: String,
     /// The number of the arrangement that the tab asked for last, [`GONE`] once the tab has
@@ -111,6 +113,7 @@ impl Holding {
         let is_name = self.session.get(text).is_some();
         let view = View {
             table,
+            text: text.to_string(),
             name: if is_name { text } else { "table" }.to_string(),
             asked: Arc::default(),
             rows: None,
@@ -499,8 +502,10 @@ fn end_if_late() {
 /// a number above that of its last question; `condition`, a text of r8, or `null`; and `by`,
 /// the columns that order the rows, `{"name": "crp", "descending": true}` each. The
 /// notification `r8/arranged` then gives the number of the rows, or `null` where the
-/// condition is refused and the pages keep the rows that they had, and what r8 says of it. A
-/// question that a later one follows gets none.
+/// condition is refused and the pages keep the rows that they had; the `total` of the
+/// table's rows; what r8 says; and the `statement` that gives the rows in a script. A question
+/// that a later one follows gets none. Without a condition and a column, the pages are those
+/// of the table as it is.
 fn arrange(held: &Held, output: usize, of: &Json) -> Option<()> {
     let request = of["request"].as_u64().filter(|n| *n != GONE)?;
     let columns = of["by"].as_array().into_iter().flatten();
@@ -509,13 +514,14 @@ fn arrange(held: &Held, output: usize, of: &Json) -> Option<()> {
         condition: of["condition"].as_str().unwrap_or_default().to_string(),
         by: columns.map(column).collect::<Option<_>>()?,
     };
-    let (session, table, name, asked) = {
+    let (session, table, name, text, asked) = {
         let mut held = self::held(held);
         let session = held.session.clone();
         let view = held.view(output)?;
         view.asked.store(request, Relaxed);
         let asked = Arc::clone(&view.asked);
-        (session, view.table.clone(), view.name.clone(), asked)
+        let text = view.text.clone();
+        (session, view.table.clone(), view.name.clone(), text, asked)
     };
     let held = Arc::clone(held);
     std::thread::spawn(move || {
@@ -531,16 +537,19 @@ fn arrange(held: &Held, output: usize, of: &Json) -> Option<()> {
         if view.asked.load(Relaxed) != request {
             return;
         }
+        let is_as_it_is = arrangement == Arrangement::default();
         let (rows, message) = match found {
             Ok(Ok(rows)) => (Some(rows.len()), {
-                view.rows = Some((request, Arc::new(rows)));
+                view.rows = (!is_as_it_is).then(|| (request, Arc::new(rows)));
                 said.text()
             }),
             Ok(Err(message)) => (None, message),
             Err(_) => (None, call_fault_text("channel.rs:arrange")),
         };
         let told = json!({
-            "output": output, "request": request, "rows": rows, "message": message.trim_end(),
+            "output": output, "request": request, "rows": rows, "total": table.rows(),
+            "message": message.trim_end(),
+            "statement": rows.and_then(|_| arrangement.statement(&text)),
         });
         if let Some(queue) = &held.queue {
             let _ = queue.try_send(Notification::new("r8/arranged".to_string(), told));
@@ -1097,6 +1106,9 @@ mod tests {
         assert_eq!(answer, json!({"output": 1, "request": 1}));
         let of = arranged(&mut told);
         assert_eq!((&of["request"], &of["rows"]), (&json!(1), &json!(2)));
+        assert_eq!(of["total"], 4);
+        let statement = "labs |>\n  filter(crp > 5) |>\n  sort(\"crp\", descending = \"crp\")";
+        assert_eq!(of["statement"], statement);
         let message = of["message"].as_str().expect("a message");
         assert!(message.starts_with("1 of 4 rows was left out"), "{message}");
         let page = json!({
@@ -1114,10 +1126,16 @@ mod tests {
         ask(&mut stream, "r8/arrange", asked);
         let of = arranged(&mut told);
         assert_eq!((&of["request"], &of["rows"]), (&json!(2), &Json::Null));
+        assert_eq!(of["statement"], Json::Null);
         assert_eq!(ask(&mut stream, "r8/page", page.clone()), shown);
         let asked = json!({"output": 1, "request": 3, "condition": null, "by": []});
         ask(&mut stream, "r8/arrange", asked);
         assert_eq!(arranged(&mut told)["rows"], 4);
+        let shown = ask(&mut stream, "r8/page", page.clone());
+        assert_eq!(
+            (&shown["request"], &shown["numbers"]),
+            (&Json::Null, &Json::Null)
+        );
         // Another tab, and one that has closed, have no arrangement.
         ask(&mut stream, "r8/open", json!({"name": "labs"}));
         let own = json!({"output": 2, "rows": [0, 9], "columns": [0, 2]});

@@ -40,6 +40,9 @@ const queue = new Queue<vscode.Terminal>((terminal, text) => terminal.sendText(t
 /** The language server, and the program that it runs. */
 let running: { client: LanguageClient; program: string } | undefined;
 
+/** The script that the cursor was in last, which a table's tab writes to. */
+let script: vscode.TextDocument | undefined;
+
 /** The start that has not ended, which every command waits for. */
 let starting: Promise<void> | undefined;
 
@@ -85,7 +88,12 @@ export function activate(context: vscode.ExtensionContext): void {
   besides = new Besides(channel, () => running?.client);
   context.subscriptions.push(besides);
   registerValues(context, channel);
-  registerTables(context, channel);
+  registerTables(context, channel, writeStatement);
+  const follow = (editor?: vscode.TextEditor) => {
+    script = editor?.document.languageId === LANGUAGE ? editor.document : script;
+  };
+  follow(vscode.window.activeTextEditor);
+  context.subscriptions.push(vscode.window.onDidChangeActiveTextEditor(follow));
   help = registerHelp(context, () => running?.client, start);
   // VS Code fills the extension's views once this function has returned.
   void start();
@@ -197,18 +205,42 @@ async function runStatement(editor: vscode.TextEditor): Promise<void> {
     send(document, selection);
     return;
   }
-  const client = running?.client;
-  if (client === undefined) {
-    return;
+  const found = await statementAt(document, selection.active);
+  if (found !== undefined && send(document, found)) {
+    await moveTo(editor, found.end.line + 1);
   }
-  const answer = await client.sendRequest<Around[] | null>("textDocument/selectionRange", {
+}
+
+/** Writes `statement` into the script after the statement at the cursor, or into a new
+ * script where none is open, and puts the cursor on it. Nothing runs. */
+async function writeStatement(statement: string): Promise<void> {
+  const document =
+    script?.isClosed === false ? script : await vscode.workspace.openTextDocument({ language: LANGUAGE });
+  const shown = vscode.window.visibleTextEditors.find((e) => e.document === document);
+  const editor = await vscode.window.showTextDocument(document, { viewColumn: shown?.viewColumn });
+  const cursor = editor.selection.active;
+  const around = await statementAt(document, cursor);
+  const line = around?.contains(cursor) ? around.end.line : cursor.line;
+  const { isEmptyOrWhitespace: isBlank, range } = document.lineAt(line);
+  const isWritten = await editor.edit((e) =>
+    isBlank ? e.replace(range, statement) : e.insert(range.end, `\n${statement}`),
+  );
+  if (isWritten) {
+    const at = new vscode.Position(isBlank ? line : line + 1, 0);
+    editor.selection = new vscode.Selection(at, at);
+    editor.revealRange(new vscode.Range(at, at));
+  }
+}
+
+/** The statement at `place`, or else the next one. */
+async function statementAt(document: vscode.TextDocument, place: vscode.Position): Promise<vscode.Range | undefined> {
+  const client = running?.client;
+  const answer = await client?.sendRequest<Around[] | null>("textDocument/selectionRange", {
     textDocument: { uri: client.code2ProtocolConverter.asUri(document.uri) },
-    positions: [selection.active],
+    positions: [place],
   });
   const found = answer?.[0];
-  if (found !== undefined && send(document, rangeOf(found))) {
-    await moveTo(editor, found.range.end.line + 1);
-  }
+  return found && rangeOf(found);
 }
 
 /** Runs the cell or the section at the cursor, or the whole text where none is marked,

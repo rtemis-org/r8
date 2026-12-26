@@ -114,6 +114,8 @@ The pointer on the name of a function shows what it does, examples, and its argu
 
 `:view labs` in r8's terminal shows the table `labs` in a tab of the editor, and `:view labs |> filter(age >= 18)` shows what the statement gives without a name for it. A click on a table under Values does the same, and so does the command View Table with the cursor on a name in a script. The tab scrolls through every row and column, and each column's header states its type, its unit, and its missing cells. The arrow keys, Page Up, Page Down, Home, and End move the chosen cell, with Cmd on macOS or Ctrl elsewhere to the end of the table, and Copy copies the cell's whole value. When the name gets another table, the tab shows it. The cells of a sensitive column stay in r8.
 
+The field Filter takes a condition as `filter()` does, such as `age >= 18 && site == "Boston"`, and Enter applies it. A click on a column's header sorts the rows by it, first ascending, then descending, then in the table's own order, and Shift with the click sorts by several columns. On a chosen cell, Enter and Shift+Enter do the same for its column. Each row keeps its number in the table. The table of the session stays as it is: Write into Script writes the statement that gives the rows shown, `labs |> filter(…) |> sort(…)`, after the statement at the cursor of the script, and runs nothing.
+
 ## Charts
 
 Charts appear in a pane at the right of the window, in the colors of the editor. An editor that keeps that place for itself, such as Cursor, shows them in a tab beside the script. The pane keeps the last 30 charts of the window, or fewer where their data exceed 200 MB. A saved chart has a white background.

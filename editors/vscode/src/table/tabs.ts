@@ -8,8 +8,11 @@ import type { FromPage, Page, Shown, ToPage } from "./messages.ts";
 
 const VIEW = "r8.table";
 
-export function registerTables(context: vscode.ExtensionContext, channel: Channel): void {
-  const tables = new Tables(context.extensionUri, channel);
+/** Writes a statement into the script of the window. */
+export type Write = (statement: string) => Promise<void>;
+
+export function registerTables(context: vscode.ExtensionContext, channel: Channel, write: Write): void {
+  const tables = new Tables(context.extensionUri, channel, write);
   context.subscriptions.push(
     tables,
     vscode.commands.registerCommand("r8.viewTable", (name?: unknown, terminal?: vscode.Terminal) =>
@@ -18,19 +21,27 @@ export function registerTables(context: vscode.ExtensionContext, channel: Channe
   );
 }
 
+const ENDED = "The rows stay as they are, since the r8 of this table has ended.";
+
 type Tab = { panel: vscode.WebviewPanel; terminal: vscode.Terminal; shown: Shown };
 
 class Tables implements vscode.Disposable {
   readonly #folder: vscode.Uri;
   readonly #channel: Channel;
+  readonly #write: Write;
   readonly #tabs = new Set<Tab>();
   readonly #held: vscode.Disposable[];
 
-  constructor(folder: vscode.Uri, channel: Channel) {
+  constructor(folder: vscode.Uri, channel: Channel, write: Write) {
     this.#folder = folder;
     this.#channel = channel;
+    this.#write = write;
     this.#held = [
       channel.onDidView(({ terminal, output, text }) => this.#show(terminal, { output, text, note: "" })),
+      channel.onDidArrange(({ terminal, output, arranged }) => {
+        const tab = [...this.#tabs].find((t) => t.terminal === terminal && t.shown.output === output);
+        void tab?.panel.webview.postMessage({ arranged } satisfies ToPage);
+      }),
       channel.onDidChange(({ terminal, input }) => {
         if (input.hasEnded) {
           const names = new Set(input.statements.map((s) => s.name));
@@ -137,6 +148,20 @@ class Tables implements vscode.Disposable {
         void panel.webview.postMessage({ show: tab.shown } satisfies ToPage);
         return;
       }
+      if ("write" in message) {
+        await this.#write(message.write);
+        return;
+      }
+      if ("arrange" in message) {
+        const { request } = message.arrange;
+        const asked = { output: tab.shown.output, ...message.arrange };
+        // The rows come later, by `onDidArrange`.
+        if ((await this.#channel.ask(terminal, "r8/arrange", asked)) === undefined) {
+          const arranged = { request, rows: null, total: 0, message: ENDED, statement: null };
+          void panel.webview.postMessage({ arranged } satisfies ToPage);
+        }
+        return;
+      }
       const page = (await this.#channel.ask<Page>(terminal, "r8/page", message.ask)) ?? null;
       void panel.webview.postMessage({ page, id: message.id } satisfies ToPage);
     });
@@ -169,14 +194,26 @@ function html(script: string, source: string): string {
 html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
 body { display: flex; flex-direction: column; background: var(--vscode-editor-background); color: var(--vscode-editor-foreground); font: var(--vscode-editor-font-size) var(--vscode-editor-font-family); font-variant-ligatures: none; }
 #sample { position: absolute; visibility: hidden; }
-#title, #note { padding: 4px 12px; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+#title, #note, #message { padding: 4px 12px; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 #note { padding-top: 0; color: var(--vscode-descriptionForeground); }
-#note:empty { display: none; }
+#note:empty, #message:empty { display: none; }
+#bar { display: flex; align-items: center; gap: 1ch; padding: 2px 12px 4px; }
+#filter { flex: 0 1 50ch; min-width: 10ch; padding: 2px 6px; font: inherit; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); }
+#filter::placeholder { color: var(--vscode-input-placeholderForeground); }
+#write { padding: 2px 10px; font: inherit; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); border: 1px solid var(--vscode-button-border, transparent); }
+#write:enabled { cursor: pointer; }
+#write:enabled:hover { background: var(--vscode-button-secondaryHoverBackground); }
+#write:disabled { opacity: 0.5; }
+#filter:focus-visible, #write:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+#filter[aria-invalid="true"] { border-color: var(--vscode-errorForeground); outline-color: var(--vscode-errorForeground); }
+#count { white-space: pre; }
+#message { flex: none; max-height: 30%; overflow: auto; white-space: pre-wrap; }
 #grid { flex: 1; min-height: 0; overflow: auto; outline: none; }
 #sight { position: sticky; top: 0; left: 0; overflow: hidden; }
 .line, .cell, .corner, .row-number { position: absolute; top: 0; box-sizing: border-box; }
 .line { height: var(--row); line-height: var(--row); }
 .header, .corner { z-index: 1; background: var(--vscode-editor-background); }
+.header .cell { cursor: pointer; }
 .header { border-bottom: 1px solid var(--vscode-panel-border); }
 .cell { height: 100%; padding: 0 1ch; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 .cell > div { overflow: hidden; text-overflow: ellipsis; }
@@ -193,6 +230,13 @@ body { display: flex; flex-direction: column; background: var(--vscode-editor-ba
 <div id="sample" aria-hidden="true">${"0".repeat(100)}</div>
 <div id="title"></div>
 <div id="note" role="status"></div>
+<div id="bar">
+<label for="filter">Filter</label>
+<input id="filter" type="text" placeholder="age >= 18" spellcheck="false" autocomplete="off" aria-describedby="message">
+<button id="write" type="button" disabled title="Writes the statement that gives these rows after the statement at the cursor of the script, and does not run it.">Write into Script</button>
+<span id="count" role="status"></span>
+</div>
+<div id="message" role="status"></div>
 <div id="grid" role="grid" tabindex="0" aria-activedescendant="chosen"><div id="space"><div id="sight"></div></div></div>
 <script src="${script}"></script>
 </body>

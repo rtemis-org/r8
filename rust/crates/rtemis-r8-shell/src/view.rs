@@ -4,7 +4,7 @@
 use rtemis_r8::ir::Logic;
 use rtemis_r8::name::is_identifier;
 use rtemis_r8::table::owned::{OwnedColumn, Settings, Table};
-use rtemis_r8_lang::{Call, Statement, StatementKind, ValueKind, parse};
+use rtemis_r8_lang::{Call, Statement, StatementKind, ValueKind, format, parse};
 
 use crate::output::{Sink, message_text};
 use crate::session::{Failure, Run, SYNTAX, Session};
@@ -69,6 +69,44 @@ pub struct Arrangement {
     pub by: Vec<(String, bool)>,
 }
 
+impl Arrangement {
+    /// `"labs" -> "labs |>\n  filter(age >= 18)"`: the statement that gives these rows of the
+    /// table that `text` gives, as [`format`] lays it out. `None` where every row stands in
+    /// its order, and where `text` is no value on one line.
+    pub fn statement(&self, text: &str) -> Option<String> {
+        let calls = [self.filter_call(), self.sort_call()];
+        let calls: Vec<String> = calls.into_iter().flatten().collect();
+        let text = text.trim();
+        let script = parse(text).ok()?;
+        let [statement] = script.statements() else {
+            return None;
+        };
+        // A comment after the value would take in the calls.
+        let is_whole = statement.span().end as usize == text.len() && !text.contains('\n');
+        if calls.is_empty() || !is_whole || !matches!(statement.kind(), StatementKind::Value(_)) {
+            return None;
+        }
+        let made = format(&format!("{text} |> {}", calls.join(" |> "))).ok()?;
+        Some(made.trim_end().to_string())
+    }
+
+    fn filter_call(&self) -> Option<String> {
+        let condition = self.condition.trim();
+        (!condition.is_empty()).then(|| format!("filter({condition})"))
+    }
+
+    fn sort_call(&self) -> Option<String> {
+        let names = |by: Vec<&(String, bool)>| {
+            let names: Vec<&str> = by.iter().map(|(name, _)| &**name).collect();
+            (!names.is_empty()).then(|| names_text(&names))
+        };
+        let by = names(self.by.iter().collect())?;
+        let down = names(self.by.iter().filter(|(_, descends)| *descends).collect());
+        let down = down.map_or(String::new(), |d| format!(", descending = {d}"));
+        Some(format!("sort({by}{down})"))
+    }
+}
+
 impl Session {
     /// `(table, name, arrangement) -> positions`: the positions in `table` of the rows of
     /// `arrangement`, from 0 and in its order, as `filter()` and then `sort()` give them. The
@@ -84,29 +122,22 @@ impl Session {
     ) -> Result<Vec<u32>, String> {
         let condition = arrangement.condition.trim();
         let by: Vec<&str> = arrangement.by.iter().map(|(n, _)| &**n).collect();
-        let kept = match condition {
-            "" => None,
-            _ => {
+        let kept = match arrangement.filter_call() {
+            None => None,
+            Some(call) => {
                 is_one_condition(self, table, condition)?;
-                let call = format!("filter({condition})");
                 Some(self.positions(table.clone(), name, &call, sink)?)
             }
         };
-        if by.is_empty() {
+        let Some(call) = arrangement.sort_call() else {
             return Ok(kept.unwrap_or_else(|| (0..table.rows() as u32).collect()));
-        }
+        };
         let keys = match &kept {
             Some(rows) => table.index(rows, &by, &Settings::default()).map(|(t, _)| t),
             None => Ok(table.clone()),
         };
         let keys = keys.map_err(|e| message_text(&e.diagnostic(SYNTAX)))?;
-        let down = arrangement.by.iter().filter(|(_, descends)| *descends);
-        let down: Vec<&str> = down.map(|(n, _)| &**n).collect();
-        let mut call = format!("sort({}", names_text(&by));
-        if !down.is_empty() {
-            call += &format!(", descending = {}", names_text(&down));
-        }
-        let mut order = self.positions(keys, name, &(call + ")"), sink)?;
+        let mut order = self.positions(keys, name, &call, sink)?;
         if let Some(kept) = kept {
             order.iter_mut().for_each(|r| *r = kept[*r as usize]);
         }
@@ -239,6 +270,40 @@ mod tests {
         }
         assert_eq!(session.log().entries().len(), 2);
         std::fs::remove_dir_all(&folder).expect("the folder");
+    }
+
+    /// The statement of an arrangement is laid out as a script is, and is one alone.
+    #[test]
+    fn an_arrangement_has_the_statement_of_a_script() {
+        let arrangement = |condition: &str, by: &[(&str, bool)]| Arrangement {
+            condition: condition.to_string(),
+            by: by.iter().map(|(n, d)| (n.to_string(), *d)).collect(),
+        };
+        let both = arrangement(" crp>10 ", &[("site", false), ("c-rp", true)]);
+        for (of, text, expected) in [
+            (
+                arrangement("age>=18", &[]),
+                "labs",
+                "labs |>\n  filter(age >= 18)",
+            ),
+            (
+                arrangement("", &[("crp", false)]),
+                "labs",
+                "labs |>\n  sort(\"crp\")",
+            ),
+            (
+                both.clone(),
+                "labs|>select([\"site\", \"crp\"])",
+                "labs |>\n  select([\"site\", \"crp\"]) |>\n  filter(crp > 10) |>\n  \
+                 sort([\"site\", \"c-rp\"], descending = \"c-rp\")",
+            ),
+        ] {
+            assert_eq!(of.statement(text).as_deref(), Some(expected), "{text}");
+        }
+        assert_eq!(arrangement(" ", &[]).statement("labs"), None);
+        for text in ["labs  # all", "a = labs", "labs\nlabs", ""] {
+            assert_eq!(both.statement(text), None, "{text}");
+        }
     }
 
     /// An arrangement gives the rows, the messages, and the refusals of the prompt's own call.
