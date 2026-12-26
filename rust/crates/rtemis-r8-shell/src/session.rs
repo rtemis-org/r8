@@ -110,6 +110,8 @@ pub struct Session {
     /// Whether the header of a table that the prompt prints holds a plot of each column
     /// ([`Session::plots()`]).
     plots: bool,
+    /// Whether the last input was a `:reset` that the session refused.
+    pub(crate) is_reset_refused: bool,
 }
 
 impl Default for Session {
@@ -134,6 +136,7 @@ impl Session {
             removed: Vec::new(),
             is_of_file: false,
             plots: false,
+            is_reset_refused: false,
         }
     }
 

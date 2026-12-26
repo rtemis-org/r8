@@ -10,13 +10,14 @@ use crate::session::SYNTAX;
 use crate::{FunctionHelp, HelpText, Session};
 
 /// The commands that begin with `:`.
-const COMMANDS: [&str; 8] = [
+const COMMANDS: [&str; 9] = [
     ":help",
     ":values",
     ":view",
     ":log",
     ":save",
     ":run",
+    ":reset",
     ":distributions",
     ":quit",
 ];
@@ -48,6 +49,8 @@ pub enum Command<'a> {
     Save(&'a str),
     /// `:run clean.r8`: runs the statements of a file.
     Run(&'a str),
+    /// `:reset`: starts the session over, by [`Session::reset()`].
+    Reset,
     /// `:distributions on`: whether the header of a printed table holds a plot of each
     /// column. The argument is as the user wrote it, and [`Session::set_plots()`] reads it.
     Distributions(&'a str),
@@ -84,6 +87,7 @@ impl<'a> Command<'a> {
             ":distributions" => Command::Distributions(arguments),
             ":values" if arguments.is_empty() => Command::Values,
             ":log" if arguments.is_empty() => Command::Log,
+            ":reset" if arguments.is_empty() => Command::Reset,
             ":quit" if arguments.is_empty() => Command::Quit,
             _ => Command::Unknown(text),
         })
@@ -129,6 +133,13 @@ impl Command<'_> {
                 return format!(
                     "`:view` must be run in a terminal of VS Code, not {place}.\n  \
                      Suggestion: write `{table}` to show the table here"
+                );
+            }
+            // The program that shows a notebook starts its session over.
+            Command::Reset => {
+                return format!(
+                    "`:reset` must be run in r8 at a terminal, not {place}.\n  \
+                     Suggestion: choose Restart Kernel in the notebook, which starts r8 again"
                 );
             }
             Command::Help { .. } | Command::HelpOfR(_) => ":help",
@@ -212,6 +223,8 @@ mod tests {
             (":log 2", Some(Command::Unknown(":log 2"))),
             (":save", Some(Command::Save(""))),
             (":save a.r8 high", Some(Command::Save("a.r8 high"))),
+            (":reset", Some(Command::Reset)),
+            (":reset a", Some(Command::Unknown(":reset a"))),
             (":run", Some(Command::Run(""))),
             (":run\ta.r8", Some(Command::Run("a.r8"))),
             (":distributions", Some(Command::Distributions(""))),
@@ -245,6 +258,7 @@ mod tests {
             (":hlep filter", "write `:help filter`"),
             (":distribution on", "write `:distributions on`"),
             (":source clean.r8", "write `:run clean.r8`"),
+            (":restart", "write `:reset`"),
             (":veiw labs", "write `:view labs`"),
             (
                 ":values a",
@@ -252,7 +266,7 @@ mod tests {
             ),
             (
                 ":plot",
-                "write `:help`, `:values`, `:view`, `:log`, `:save`, `:run`, `:distributions`, or `:quit`",
+                "write `:help`, `:values`, `:view`, `:log`, `:save`, `:run`, `:reset`, `:distributions`, or `:quit`",
             ),
         ] {
             let command = Command::of(text).expect(text);

@@ -45,6 +45,7 @@ export class Channel implements vscode.Disposable {
   readonly #answering = new Map<vscode.Terminal, MessageConnection>();
   readonly #sessionsChanged = new vscode.EventEmitter<void>();
   readonly #standing = new vscode.EventEmitter<vscode.Terminal>();
+  readonly #resets = new vscode.EventEmitter<vscode.Terminal>();
   readonly #viewed = new vscode.EventEmitter<View>();
   readonly #arranged = new vscode.EventEmitter<OfTable>();
   readonly #askedHelp = new vscode.EventEmitter<string>();
@@ -54,6 +55,8 @@ export class Channel implements vscode.Disposable {
   readonly onDidChange = this.#changed.event;
   /** The prompt of a terminal stands, and reads what the terminal gets. */
   readonly onDidStand = this.#standing.event;
+  /** The session of a terminal started over, by `:reset`. */
+  readonly onDidReset = this.#resets.event;
   /** `:view` gave a table. */
   readonly onDidView = this.#viewed.event;
   /** The rows of a tab's table are arranged, or r8 refused to. */
@@ -83,6 +86,7 @@ export class Channel implements vscode.Disposable {
     this.#closed.dispose();
     this.#changed.dispose();
     this.#standing.dispose();
+    this.#resets.dispose();
     this.#viewed.dispose();
     this.#arranged.dispose();
     this.#askedHelp.dispose();
@@ -188,6 +192,10 @@ export class Channel implements vscode.Disposable {
     }
     if (method === "r8/prompt") {
       this.#standing.fire(terminal);
+      return;
+    }
+    if (method === "r8/reset") {
+      this.#resets.fire(terminal);
       return;
     }
     if (method === "r8/chart") {

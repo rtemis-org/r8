@@ -465,6 +465,28 @@ fn a_table_has_plots_after_the_command() {
     assert_eq!(plot(&run(&mut host, "labs")[0], 1), Json::Null);
 }
 
+/// The answer to the command says that the log is empty, and a page has no `:save` to name.
+#[test]
+fn a_reset_starts_the_session_of_a_page_over() {
+    let mut host = Host::default();
+    run(&mut host, "a = 1");
+    let refused = &run(&mut host, ":reset")[0];
+    assert_eq!(refused["severity"], "error");
+    assert!(!text(refused).contains(":save") && refused.get("is_reset").is_none());
+    run(&mut host, "b = 2");
+    assert_eq!(run(&mut host, ":reset")[0]["severity"], "error");
+    let done = &run(&mut host, ":reset")[0];
+    assert_eq!(
+        (&done["kind"], &done["is_reset"]),
+        (&json!("message"), &json!(true))
+    );
+    let ended = &run(&mut host, "c = 3")[1];
+    assert_eq!(
+        (&ended["state"], &ended["reads"]),
+        (&json!("value"), &json!([]))
+    );
+}
+
 /// Enter runs a complete text, and starts a line in any other.
 #[test]
 fn a_text_is_complete_where_no_line_continues_it() {

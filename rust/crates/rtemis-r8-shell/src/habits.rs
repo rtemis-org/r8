@@ -148,7 +148,7 @@ const HABITS: [(&str, Habit); 59] = [
 ];
 
 /// Commands of other programs, each with the one of r8's prompt that does the same.
-const COMMANDS: [(&str, &str); 11] = [
+const COMMANDS: [(&str, &str); 12] = [
     (":?", ":help"),
     (":bye", ":quit"),
     (":exit", ":quit"),
@@ -157,6 +157,7 @@ const COMMANDS: [(&str, &str); 11] = [
     (":load", ":run"),
     (":ls", ":values"),
     (":q", ":quit"),
+    (":restart", ":reset"),
     (":source", ":run"),
     (":vars", ":values"),
     (":who", ":values"),

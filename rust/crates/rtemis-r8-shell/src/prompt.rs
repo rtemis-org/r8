@@ -40,13 +40,14 @@ const SHELL: &str = "shell> ";
 /// What stands before a question for help.
 const HELP: &str = "help> ";
 /// The commands of the prompt, each with what it does.
-const COMMANDS: [(&str, &str); 8] = [
+const COMMANDS: [(&str, &str); 9] = [
     (":help", "explains the functions"),
     (":values", "lists the names and their values"),
     (":view", "shows a table in a tab of VS Code"),
     (":log", "lists the statements that ran"),
     (":save", "writes the statements to a file"),
     (":run", "runs the statements of a file"),
+    (":reset", "removes every value and starts over"),
     (":distributions", "plots each column in a table's header"),
     (":quit", "ends r8"),
 ];
@@ -329,6 +330,9 @@ pub fn enter(
     if Command::of(text) == Some(Command::Quit) {
         return false;
     }
+    if Command::of(text) != Some(Command::Reset) {
+        session.forget_reset();
+    }
     channel.begin(text);
     match guarded(|| answer(session, system, channel, text)) {
         Ended::Whole(()) => {}
@@ -432,6 +436,14 @@ fn answer(session: &mut Session, system: &mut System, channel: &mut Channel, tex
             }
             channel.gained(session, ran);
         }
+        Some(Command::Reset) => match session.reset(true) {
+            Ok(message) => {
+                system.commands = 0;
+                channel.reset();
+                print_message(message);
+            }
+            Err(message) => print_message(message),
+        },
         Some(Command::Distributions(argument)) => match session.set_plots(argument) {
             Ok(message) | Err(message) => print_message(message),
         },
@@ -1062,6 +1074,7 @@ mod tests {
                 ":log",
                 ":save",
                 ":run",
+                ":reset",
                 ":distributions",
                 ":quit"
             ]

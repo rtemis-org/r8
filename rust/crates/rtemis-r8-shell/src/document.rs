@@ -139,6 +139,14 @@ pub fn message_json(text: &str, severity: Severity) -> String {
     json!({"kind": "message", "severity": severity_name(severity), "lines": lines}).to_string()
 }
 
+/// `message -> json`: the message of a session that `:reset` started over, with
+/// `is_reset`: the positions of statements that `reads` names start at 0 again.
+pub fn reset_json(text: &str) -> String {
+    let lines = lines(&styled::message_text(text, Severity::Info).lines);
+    let severity = severity_name(Severity::Info);
+    json!({"kind": "message", "severity": severity, "lines": lines, "is_reset": true}).to_string()
+}
+
 /// `(text, completions) -> json`: the completions of `text`, each with the part of it that
 /// it replaces, and the closing half of a bracket or a quote that it opens, which follows the
 /// cursor; `""` for none.

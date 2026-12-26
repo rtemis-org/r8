@@ -851,7 +851,7 @@ fn written(l: &Literal) -> String {
 }
 
 /// The commands and the keys of the prompt, each with what it does.
-const COMMANDS: [(&str, &str); 13] = [
+const COMMANDS: [(&str, &str); 14] = [
     (":values", "lists the names that hold a value"),
     (
         ":view",
@@ -863,6 +863,7 @@ const COMMANDS: [(&str, &str); 13] = [
         ":run",
         "runs the statements of a file, as in `:run clean.r8`",
     ),
+    (":reset", "removes every value and starts the session over"),
     (
         ":distributions",
         "`on` plots each column in a table's header, and `off` ends it; a plot reads at most 10,000 rows",
@@ -1018,7 +1019,7 @@ mod tests {
             // `draw_histogram()` sixteen, `draw_bar()` seventeen, and `draw_scatter()`
             // twenty-eight; the overview lists every function and command.
             let most = match topic {
-                "" => 46,
+                "" => 47,
                 "read_table" => 65,
                 "join" => 46,
                 "set" => 47,

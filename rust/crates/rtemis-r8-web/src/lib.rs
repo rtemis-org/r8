@@ -16,7 +16,8 @@ use rtemis_r8::table::owned::PageOptions;
 use rtemis_r8_lang::SourceSpan;
 use rtemis_r8_shell::document::{
     End, OutputDocument, call_help_json, columns_json, completions_json, help_json,
-    is_complete_json, levels_json, log_json, message_json, offset, page_json, values_json,
+    is_complete_json, levels_json, log_json, message_json, offset, page_json, reset_json,
+    values_json,
 };
 use rtemis_r8_shell::{Command, HelpText, Session, Sink, Value, call_fault_text, stopped_text};
 
@@ -82,7 +83,11 @@ impl Host {
     /// text, and the session keeps the values of the statements before. A command, such as
     /// `:values`, gives one document of its answer, which names no statement.
     pub fn run(&mut self, text: &str, send: &mut dyn FnMut(String)) {
-        if let Some(command) = Command::of(text) {
+        let command = Command::of(text);
+        if command != Some(Command::Reset) {
+            self.session.forget_reset();
+        }
+        if let Some(command) = command {
             return send(self.command(command));
         }
         let options = options(&self.session);
@@ -113,6 +118,10 @@ impl Host {
             (Some(help), _) => help_or_message(help),
             (None, Command::Values) => values_json(&self.session, WIDTH),
             (None, Command::Log) => log_json(&self.session),
+            (None, Command::Reset) => match self.session.reset(false) {
+                Ok(message) => reset_json(&message),
+                Err(message) => message_json(&message, Severity::Error),
+            },
             (None, Command::Distributions(argument)) => match self.session.set_plots(argument) {
                 Ok(message) => message_json(&message, Severity::Info),
                 Err(message) => message_json(&message, Severity::Error),

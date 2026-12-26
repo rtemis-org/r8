@@ -215,6 +215,13 @@ impl Channel {
         self.send("r8/ready", || json!({"input": input}));
     }
 
+    /// Tells that the session started over: the positions in its log start at 0 again. The
+    /// tables of the open tabs stay.
+    pub fn reset(&mut self) {
+        let input = self.input;
+        self.send("r8/reset", || json!({"input": input}));
+    }
+
     /// Whether an editor takes the messages.
     pub fn is_open(&self) -> bool {
         self.queue.is_some()
@@ -1376,6 +1383,42 @@ mod tests {
         assert_ne!(page, Json::Null);
         ask(&mut stream, "r8/close", json!({"output": 1}));
         assert!(is_held.upgrade().is_none());
+    }
+
+    /// The statements after a reset have the positions of a new log, and the values are freed.
+    #[test]
+    fn a_reset_is_told_and_frees_the_values() {
+        let mut editor = Editor::new("channel-reset");
+        let (mut told, mut stream) = (editor.connection(), editor.connected(true));
+        let names = Arc::new(["a"].into_iter().collect());
+        let is_held = Arc::downgrade(&names);
+        let column = OwnedColumn::Double(ArcSlice::from(vec![1.5; 3]));
+        let meta = Arc::new(TableMetadata::empty(1));
+        let table = Table::new(3, names, vec![column], meta).expect("a table");
+        editor.session.give("labs", Value::Table(table));
+        editor.enter(":reset");
+        assert!(is_held.upgrade().is_some());
+        // Another input stands between the two.
+        for text in [":values", ":reset", ":reset"] {
+            editor.enter(text);
+        }
+        assert!(is_held.upgrade().is_none());
+        assert_eq!(
+            ask(&mut stream, "r8/values", json!({}))["values"],
+            json!([])
+        );
+        editor.enter("b = 1");
+        let mut seen = Vec::new();
+        while seen
+            .last()
+            .is_none_or(|(method, _)| method != "r8/statement")
+        {
+            seen.push(next(&mut told));
+        }
+        let resets: Vec<_> = seen.iter().filter(|(m, _)| m == "r8/reset").collect();
+        assert_eq!(resets.len(), 1);
+        assert_eq!(resets[0].1["input"], 4);
+        assert_eq!(seen.last().expect("a statement").1["position"], 0);
     }
 
     #[test]
