@@ -137,6 +137,20 @@ r8> labs |> set({log(crp)}) |> select(["id", "crp_log"])
 │ 7 │ p07       │     1.792 │
 │ 8 │ p08       │     2.542 │
 └───┴───────────┴───────────┘
+r8> labs |> summarize({n_missing(crp), variance(age), floor_div(max(age), 2)})
+<raven table> 1 row × 3 columns
+┌───┬───────────────┬──────────────┬───────────────┐
+│   │ crp_n_missing │ age_variance │ age_floor_div │
+│   │       integer │       double │       integer │
+│   │               │    1 missing │     1 missing │
+├───┼───────────────┼──────────────┼───────────────┤
+│ 1 │             1 │      missing │       missing │
+└───┴───────────────┴──────────────┴───────────────┘
+r8> labs |> summarize({floor_div(sum(age), 2), floor_div(max(age), 2)})
+`age_floor_div` cannot be computed: the name `age_floor_div` must name one column of the result, not `floor_div(sum(age), 2)` and `floor_div(max(age), 2)`. [expression_problems]
+    labs |> summarize({floor_div(sum(age), 2), floor_div(max(age), 2)})
+                                               ^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `new_name: floor_div(max(age), 2)`, with a name that says what it holds
 r8> labs |> summarize({n(), crp / 2})
 An entry without a name must be a call of one function, not `crp / 2`. [expression_problems]
     labs |> summarize({n(), crp / 2})

@@ -926,9 +926,12 @@ fn names_of(
 }
 
 /// The name of the outermost function of `e`, as a column's name writes it:
-/// the name that rules call the function of the dialect by, `.` written `_`,
-/// or a typed function's name without its namespace; `None` where the
-/// outermost operation is an operator, a condition, or no call.
+/// r8's word for a function of the dialect, in every host, so that one
+/// calculation gives one name: `n_missing` for R's `na_count()`, `variance` for
+/// `var()`, and `is_missing` for `is.na()`; or a typed function's name without
+/// its namespace. R's `%/%` is `floor_div`, a function in r8's text. `None`
+/// where the outermost operation is an operator in r8's text, a condition, or
+/// no call.
 pub(crate) fn outer_function(e: &Logic) -> Option<String> {
     let Logic::Call { op, args, .. } = e else {
         return None;
@@ -939,10 +942,11 @@ pub(crate) fn outer_function(e: &Logic) -> Option<String> {
             Some(q.rsplit("::").next().unwrap_or(q).to_string())
         }
         Operator::Each => None,
-        // R's spelling, whatever notation a writer of rule text takes, so that
-        // a column's name stays one name in every host.
-        op => super::spelling::r_spelling(*op, super::spelling::Form::Function)
-            .map(|f| f.replace('.', "_")),
+        op => {
+            use super::spelling::{Form, is_variadic};
+            let word = rtemis_r8_parser::r8_spelling(*op, Form::Function)?;
+            (!is_variadic(*op)).then(|| word.to_string())
+        }
     }
 }
 
@@ -1552,11 +1556,11 @@ mod tests {
         let f = |v| outer_function(&logic(v));
         assert_eq!(
             f(json!({"variance": [{"val": ["x"]}]})).as_deref(),
-            Some("var")
+            Some("variance")
         );
         assert_eq!(
             f(json!({"is_na": [{"val": ["x"]}]})).as_deref(),
-            Some("is_na")
+            Some("is_missing")
         );
         assert_eq!(
             f(json!({"is_finite": [{"val": ["x"]}]})).as_deref(),
@@ -1566,9 +1570,43 @@ mod tests {
             f(json!({"call": ["pkg::trimmed_mean", "x", {"val": ["x"]}]})).as_deref(),
             Some("trimmed_mean")
         );
+        assert_eq!(
+            f(json!({"floor_div": [{"val": ["x"]}, 2]})).as_deref(),
+            Some("floor_div")
+        );
         assert_eq!(f(json!({"/": [{"val": ["x"]}, 2]})), None);
+        assert_eq!(f(json!({"+": [{"val": ["x"]}, 1, 2]})), None);
         assert_eq!(f(json!({"each": []})), None);
         assert_eq!(f(json!({"val": ["x"]})), None);
+    }
+
+    /// A column's name takes R's word for every function but five, whose words
+    /// differ between R and r8.
+    #[test]
+    fn a_column_s_name_takes_r8_s_word() {
+        use super::super::spelling::{Form, r_spelling};
+        let differ: Vec<(String, String)> = Operator::ALL
+            .iter()
+            .filter_map(|op| {
+                let r = r_spelling(*op, Form::Function)?.replace('.', "_");
+                let name = outer_function(&crate::ir::build::call(*op, vec![])).unwrap();
+                (r != name).then_some((r, name))
+            })
+            .collect();
+        let differ: Vec<(&str, &str)> = differ
+            .iter()
+            .map(|(r, name)| (r.as_str(), name.as_str()))
+            .collect();
+        assert_eq!(
+            differ,
+            [
+                ("paste0", "cat"),
+                ("is_null", "is_nothing"),
+                ("is_na", "is_missing"),
+                ("var", "variance"),
+                ("na_count", "n_missing"),
+            ]
+        );
     }
 
     #[test]

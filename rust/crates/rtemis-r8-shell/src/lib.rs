@@ -38,6 +38,9 @@ mod tables;
 #[cfg(test)]
 mod tests;
 mod value;
+// The texts are complete, and their tests alone read them.
+#[expect(dead_code)]
+mod words;
 
 pub use columns::{ColumnSummary, column_summaries};
 pub use complete::Completion;
