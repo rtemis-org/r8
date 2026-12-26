@@ -36,7 +36,7 @@ use crate::interrupt::{Ended, guarded};
 pub fn serve() -> Result<bool, String> {
     if io::stdin().is_terminal() {
         return Err(
-            "`r8 lsp` must be started by an editor, not at a terminal.\n  \
+            "`r8 lsp` serves code editors and must be started by one, not at a terminal.\n  \
                     Suggestion: start r8's prompt with `r8`"
                 .into(),
         );

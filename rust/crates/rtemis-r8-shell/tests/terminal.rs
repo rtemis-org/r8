@@ -169,7 +169,7 @@ fn ctrl_c_ends_a_statement_and_no_session() {
 #[test]
 fn the_language_server_starts_at_no_terminal() {
     let mut screen = Screen::of("dumb", "lsp", &std::env::temp_dir(), 80);
-    screen.wait_for("`r8 lsp` must be started by an editor, not at a terminal.");
+    screen.wait_for("`r8 lsp` serves code editors and must be started by one, not at a terminal.");
     screen.wait_for("start r8's prompt with `r8`");
 }
 
