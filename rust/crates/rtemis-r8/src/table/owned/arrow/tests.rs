@@ -1,6 +1,7 @@
-use super::super::test_support::every_kind;
+use super::super::test_support::{assert_cells, every_kind};
 use super::super::{ArcSlice, Settings, TextColumn};
 use super::*;
+use crate::abi::NA_DOUBLE_BITS;
 use crate::metadata::ColumnKind;
 
 fn is_set(bits: &[u8], i: usize) -> bool {
@@ -165,4 +166,201 @@ fn a_date_time_without_a_zone_states_none() {
     let x = OwnedColumn::DateTime(super::super::DateTimeColumn::new(cells, None).unwrap());
     check(&x);
     assert_eq!(x.kind(), ColumnKind::DateTime);
+}
+
+/// `x` made again of its buffers, in chunks that end at `ends`, whose cells stand after
+/// `before` others in each buffer.
+fn again(x: &OwnedColumn, ends: &[usize], before: usize) -> OwnedColumn {
+    let at: Vec<usize> = (0..before).chain(0..x.len()).collect();
+    let made = x.arrow_buffers().unwrap();
+    // A bitmap states the cells before as missing.
+    let bits = |of: &[u8], n: usize| -> Vec<u8> {
+        let mut bits = vec![0; n.div_ceil(8)];
+        let set = (before..n).filter(|&i| is_set(of, i - before));
+        set.for_each(|i| bits[i / 8] |= 1 << (i % 8));
+        bits
+    };
+    fn shifted<T: Copy>(of: &[T], at: &[usize]) -> Vec<T> {
+        at.iter().map(|&i| of[i]).collect()
+    }
+    let validity = made.validity.as_ref().map(|v| bits(v, at.len()));
+    let (four, doubles, levels): (Vec<i32>, Vec<f64>, Vec<&str>);
+    let (eight, offsets): (Vec<i64>, Vec<i64>);
+    let flags;
+    let values = match &made.values {
+        ArrowValues::Logical(x) => {
+            flags = bits(x, at.len());
+            GivenValues::Logical(&flags)
+        }
+        ArrowValues::Integer(x) => {
+            four = shifted(x, &at);
+            GivenValues::Integer(&four)
+        }
+        ArrowValues::Date(x) => {
+            four = shifted(x, &at);
+            GivenValues::Date(&four)
+        }
+        ArrowValues::Double(x) => {
+            doubles = shifted(x, &at);
+            GivenValues::Double(&doubles)
+        }
+        ArrowValues::DateTime { cells, zone } => {
+            eight = shifted(cells, &at);
+            let zone = *zone;
+            GivenValues::DateTime {
+                cells: &eight,
+                zone,
+            }
+        }
+        ArrowValues::CivilDatetime(x) => {
+            eight = shifted(x, &at);
+            GivenValues::CivilDatetime(&eight)
+        }
+        ArrowValues::Factor {
+            codes,
+            levels: held,
+            ordered,
+        } => {
+            four = shifted(codes, &at);
+            levels = held.iter().map(|l| &**l).collect::<Vec<_>>();
+            GivenValues::Factor {
+                codes: &four,
+                levels: &levels,
+                ordered: *ordered,
+            }
+        }
+        ArrowValues::Character {
+            offsets: held,
+            bytes,
+        } => {
+            let first = std::iter::repeat_n(held[0], before);
+            offsets = first
+                .chain(held.iter().copied())
+                .map(|o| o as i64)
+                .collect::<Vec<_>>();
+            GivenValues::LargeCharacter {
+                offsets: &offsets,
+                bytes,
+            }
+        }
+    };
+    let starts = std::iter::once(0).chain(ends.iter().copied());
+    let chunk = |(from, &to): (usize, &usize)| GivenBuffers {
+        rows: to - from,
+        values: values.clone(),
+        validity: validity.as_deref(),
+        offset: before + from,
+    };
+    let chunks: Vec<GivenBuffers> = starts.zip(ends).map(chunk).collect();
+    OwnedColumn::from_arrow_buffers("x", &chunks).unwrap()
+}
+
+#[test]
+fn the_buffers_of_each_kind_make_the_column_again() {
+    for n in [0, 1, 7, 8, 9, 50] {
+        let rows: Vec<u32> = (0..n as u32).collect();
+        for x in every_kind(n).columns() {
+            for (ends, before) in [(vec![n], 0), (vec![n], 3), (vec![n / 3, n / 3, n], 11)] {
+                // The cells before the first are among the column's own.
+                let made = again(x, &ends, before.min(n));
+                assert_eq!(made.kind(), x.kind());
+                assert_cells(&made, x, &rows);
+            }
+        }
+    }
+}
+
+fn buffers<'a>(
+    rows: usize,
+    values: GivenValues<'a>,
+    validity: Option<&'a [u8]>,
+) -> GivenBuffers<'a> {
+    GivenBuffers {
+        rows,
+        values,
+        validity,
+        offset: 0,
+    }
+}
+
+#[test]
+fn a_nan_with_a_value_stays_and_what_stands_under_a_missing_cell_is_not_read() {
+    let na = f64::from_bits(NA_DOUBLE_BITS);
+    let doubles = [f64::NAN, na, 7.0];
+    let made = buffers(3, GivenValues::Double(&doubles), Some(&[0b011]));
+    let Ok(OwnedColumn::Double(x)) = OwnedColumn::from_arrow_buffers("x", &[made]) else {
+        panic!("doubles")
+    };
+    let missing: Vec<bool> = x.iter().map(|&x| is_na_real(x)).collect();
+    assert_eq!(missing, [false, false, true]);
+    assert!(x[1].is_nan());
+
+    let codes = GivenValues::Factor {
+        codes: &[99, 0],
+        levels: &["a"],
+        ordered: false,
+    };
+    let texts = GivenValues::Character {
+        offsets: &[5, 0, 1],
+        bytes: b"a\xff",
+    };
+    let flags = GivenValues::LogicalBytes(&[9, 1]);
+    let whole = GivenValues::Integer(&[i32::MIN, 1]);
+    for values in [codes, texts, flags, whole] {
+        let made = OwnedColumn::from_arrow_buffers("x", &[buffers(2, values, Some(&[0b10]))]);
+        assert_eq!(made.unwrap().arrow_buffers().unwrap().missing, 1);
+    }
+    // A chunk without a row has no buffer to read.
+    let none = GivenValues::Character {
+        offsets: &[],
+        bytes: &[],
+    };
+    let made = OwnedColumn::from_arrow_buffers("x", &[buffers(0, none, None)]);
+    assert_eq!(made.unwrap().len(), 0);
+}
+
+#[test]
+fn buffers_that_hold_no_column_are_refused_by_column_and_row() {
+    let refused = |chunks: &[GivenBuffers]| {
+        let e = OwnedColumn::from_arrow_buffers("arm", chunks).unwrap_err();
+        assert_eq!(e.code(), "column_buffers");
+        e.diagnostic(&crate::problem::R8Syntax).headline
+    };
+    let one = |rows, values| refused(&[buffers(rows, values, None)]);
+    let factor = |codes, levels| GivenValues::Factor {
+        codes,
+        levels,
+        ordered: false,
+    };
+    let texts = |offsets, bytes| GivenValues::Character { offsets, bytes };
+    let at = |zone| GivenValues::DateTime { cells: &[0], zone };
+    let both = |a, b| refused(&[buffers(1, a, None), buffers(1, b, None)]);
+    let found = [
+        refused(&[]),
+        one(3, GivenValues::Integer(&[1, 2])),
+        one(9, GivenValues::Logical(&[1])),
+        refused(&[buffers(9, GivenValues::Integer(&[0; 9]), Some(&[1]))]),
+        one(2, texts(&[0, 1], b"ab")),
+        one(3, GivenValues::LogicalBytes(&[0, 1, 7])),
+        one(2, factor(&[1, 2], &["low", "high"])),
+        one(1, factor(&[-1], &[])),
+        one(1, factor(&[0], &["low", "low"])),
+        one(1, factor(&[0], &["l\0w"])),
+        one(2, texts(&[0, 2, 1], b"ab")),
+        one(2, texts(&[0, 1, 9], b"ab")),
+        one(2, texts(&[0, 1, 2], b"a\xff")),
+        one(2, GivenValues::Integer(&[1, i32::MIN])),
+        one(1, GivenValues::CivilDatetime(&[i64::MIN])),
+        one(1, at(Some("Mars/Base"))),
+        one(usize::MAX, GivenValues::Integer(&[])),
+        both(GivenValues::Integer(&[1]), GivenValues::Double(&[1.0])),
+        both(at(Some("UTC")), at(None)),
+        both(factor(&[0], &["a", "b"]), factor(&[0], &["b", "a"])),
+        both(
+            GivenValues::LogicalBytes(&[1]),
+            GivenValues::LogicalBytes(&[3]),
+        ),
+    ];
+    let expected = include_str!("refused.txt").replace("{database}", &crate::zone::database_text());
+    assert_eq!(found.join("\n"), expected.trim_end());
 }

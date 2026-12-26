@@ -18,7 +18,7 @@ import type {
   TextDocument,
   ValuesDocument,
 } from "./documents.ts";
-import type { Answer, Question, StoredFile } from "./protocol.ts";
+import type { Answer, FunctionName, Question, StoredFile } from "./protocol.ts";
 import { type Asks, R8Error, Stopped, Table, arraysOf } from "./table.ts";
 
 export {
@@ -49,7 +49,7 @@ type Statement = {
 
 /** A call that made a table of the page. */
 type Call = {
-  call: string;
+  call: FunctionName;
   asked: string;
   table: Table;
   /** The call that made the table that it reads. */
@@ -423,7 +423,7 @@ export class Session {
    * does a stop. A call that ends r8 rejects once the session runs again, with its tables.
    */
   async #answer<T extends OutputDocument>(
-    name: string,
+    name: FunctionName,
     text?: string,
     ...numbers: number[]
   ): Promise<{ document: T; bytes?: ArrayBuffer }> {
@@ -497,7 +497,7 @@ export class Session {
 
   /** The one document that the exported function `name` gives. */
   async #document<T extends OutputDocument>(
-    name: string,
+    name: FunctionName,
     text?: string,
     ...numbers: number[]
   ): Promise<T> {

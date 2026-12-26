@@ -72,7 +72,7 @@ mod worded;
 mod write;
 
 pub use arc_slice::ArcSlice;
-pub use arrow::{ArrowBuffers, ArrowValues};
+pub use arrow::{ArrowBuffers, ArrowValues, GivenBuffers, GivenValues};
 pub use assign::{Assignment, Values};
 pub use builder::ColumnBuilder;
 pub use call::{Notes, Settings};

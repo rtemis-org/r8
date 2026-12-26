@@ -1,9 +1,34 @@
+/** The functions of the module, whose names there begin with `r8_`. */
+export type FunctionName =
+  | "arrays"
+  | "call_help"
+  | "columns"
+  | "complete"
+  | "describe"
+  | "filter"
+  | "help"
+  | "is_complete"
+  | "levels"
+  | "open"
+  | "page"
+  | "release"
+  | "remove"
+  | "restarted"
+  | "role_styles"
+  | "run"
+  | "set"
+  | "sort"
+  | "summarize"
+  | "table"
+  | "table_columns"
+  | "values";
+
 /** What a session asks of its worker, one question at a time. */
 export type Question =
   /** Loads the module. `flag` is shared memory whose first number asks to stop. */
   | { ask: "start"; flag: SharedArrayBuffer | null }
   /** Calls an exported function, with a text before its numbers where it takes one. */
-  | { ask: "call"; name: string; text?: string; numbers?: number[] }
+  | { ask: "call"; name: FunctionName; text?: string; numbers?: number[] }
   | { ask: "write"; name: string; content: Blob }
   | { ask: "read"; name: string }
   | { ask: "remove"; name: string }
