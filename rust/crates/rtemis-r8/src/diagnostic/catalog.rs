@@ -924,6 +924,8 @@ pub static LANG_ENTRIES: &[Entry] = &[
 /// last.
 pub static SHELL_ENTRIES: &[Entry] = &[
     record("argument_form", Syntax, Severity::Error),
+    record("branch_unreached", Syntax, Severity::Warning),
+    record("condition_impossible", Syntax, Severity::Warning),
     record("function_unknown", Syntax, Severity::Error),
     record("item_repeated", Syntax, Severity::Warning),
     record("operands_equal", Syntax, Severity::Warning),

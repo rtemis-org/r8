@@ -75,7 +75,7 @@ VS Code's commands Format Document and Format Selection lay a script out in r8's
 
 ## Errors and warnings
 
-An error, underlined in red, stops a script. A warning, in yellow, marks code that runs and is a mistake: a column that is compared with itself, `filter(age > age)`, and a value that a list holds more than once, `site in ["A", "A"]`. Where one edit corrects it, the light bulb offers the edit. In a terminal, `r8 lint clean.r8` prints both, and runs nothing.
+An error, underlined in red, stops a script. A warning, in yellow, marks code that runs and is a mistake: a column that is compared with itself, `filter(age > age)`; a value that a list holds more than once, `site in ["A", "A"]`; a condition that no row can match, `filter(age > 65 && age < 18)`; and a branch of an `if` that no row reaches, since an earlier one takes each row that matches it. Where one edit corrects it, the light bulb offers the edit. In a terminal, `r8 lint clean.r8` prints both, and runs nothing.
 
 ## The types beside the lines
 

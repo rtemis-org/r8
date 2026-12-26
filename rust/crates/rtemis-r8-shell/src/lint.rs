@@ -11,6 +11,7 @@ use rtemis_r8_lang::{
 use rtemis_r8_parser::ParsedExprKind;
 
 use crate::calculation::operands;
+use crate::possible::is_possible;
 use crate::session::{Failure, SYNTAX, Session};
 
 impl Session {
@@ -57,6 +58,24 @@ impl Session {
                         found.push(Warning::ItemRepeated { item }.record(items[i].span(), text));
                     }
                 }
+                _ if *op == Operator::And && !is_possible(&[(e, true)]) => {
+                    let condition = part(e);
+                    found.push(Warning::Impossible { condition }.record(e.span(), text));
+                    // A pair among several that is impossible is the same mistake.
+                    return parts_of(e, &mut |x| self.warnings_of(x, text, found));
+                }
+                branches if *op == Operator::If => {
+                    // Each condition stands before its value, and the last value alone.
+                    let mut earlier: Vec<(&ParsedExpr, bool)> = Vec::new();
+                    for [e, _] in branches.as_chunks().0 {
+                        let reached = [&earlier[..], &[(e, true)]].concat();
+                        if is_possible(&[(e, true)]) && !is_possible(&reached) {
+                            let condition = part(e);
+                            found.push(Warning::Unreached { condition }.record(e.span(), text));
+                        }
+                        earlier.push((e, false));
+                    }
+                }
                 _ => {}
             }
         }
@@ -99,7 +118,17 @@ fn range(at: SourceSpan) -> std::ops::Range<usize> {
     at.start as usize..at.end as usize
 }
 
-fn is_comparison(op: Operator) -> bool {
+/// Gives `take` each of the conditions that `&&` joins in `e`.
+fn parts_of(e: &ParsedExpr, take: &mut impl FnMut(&ParsedExpr)) {
+    match e.kind() {
+        ParsedExprKind::Call { op, args } if *op == Operator::And => {
+            args.iter().for_each(|x| parts_of(x, take));
+        }
+        _ => take(e),
+    }
+}
+
+pub(crate) fn is_comparison(op: Operator) -> bool {
     use Operator as O;
     matches!(
         op,
@@ -108,7 +137,7 @@ fn is_comparison(op: Operator) -> bool {
 }
 
 /// Whether `a` and `b` are one column, or one value of the session.
-fn is_same_name(a: &ParsedExpr, b: &ParsedExpr) -> bool {
+pub(crate) fn is_same_name(a: &ParsedExpr, b: &ParsedExpr) -> bool {
     use ParsedExprKind::{Path, SessionValue};
     match (a.kind(), b.kind()) {
         (Path(a), Path(b)) | (SessionValue(a), SessionValue(b)) => {
@@ -119,7 +148,7 @@ fn is_same_name(a: &ParsedExpr, b: &ParsedExpr) -> bool {
 }
 
 /// The number that `e` writes, an integer or a double.
-fn number(e: &ParsedExpr) -> Option<f64> {
+pub(crate) fn number(e: &ParsedExpr) -> Option<f64> {
     match e.kind() {
         ParsedExprKind::Integer(i) => Some(f64::from(*i)),
         ParsedExprKind::Double(x) => Some(*x),
@@ -143,6 +172,10 @@ enum Warning<'a> {
         name: &'a str,
         corrected: Option<&'a str>,
     },
+    /// `age > 65 && age < 18`.
+    Impossible { condition: &'a str },
+    /// `crp > 20` after the branch of `crp > 10`.
+    Unreached { condition: &'a str },
     /// `site in ["A", "A"]`.
     ItemRepeated { item: &'a str },
 }
@@ -164,6 +197,8 @@ impl Message for Warning<'_> {
     fn key(&self) -> &'static str {
         match self {
             Warning::OperandsEqual { .. } => "warn_operands_equal",
+            Warning::Impossible { .. } => "warn_condition_impossible",
+            Warning::Unreached { .. } => "warn_branch_unreached",
             Warning::ItemRepeated { .. } => "warn_item_repeated",
         }
     }
@@ -173,6 +208,11 @@ impl Message for Warning<'_> {
             Warning::OperandsEqual {
                 comparison, name, ..
             } => format!("`{comparison}` compares `{name}` with itself."),
+            Warning::Impossible { condition } => format!("No row can match `{condition}`."),
+            Warning::Unreached { condition } => format!(
+                "No row reaches the branch of `{condition}`: an earlier branch takes each row that \
+                 matches it."
+            ),
             Warning::ItemRepeated { item } => format!("The list holds `{item}` more than once."),
         }
     }
@@ -187,6 +227,12 @@ impl Message for Warning<'_> {
                 "compare `{name}` with another column or with a value; `is_missing({name})` is \
                  true where a cell is missing"
             ),
+            Warning::Impossible { .. } => {
+                "correct a value, or write `||` where one of the conditions is enough".to_string()
+            }
+            Warning::Unreached { .. } => {
+                "put the narrower condition first, or correct a value".to_string()
+            }
             Warning::ItemRepeated { .. } => {
                 "remove it, or write the value that is meant in its place".to_string()
             }
@@ -226,6 +272,34 @@ mod tests {
         for (text, expected) in [
             ("labs |> filter(age > age)", "operands_equal: age > age"),
             (
+                "labs |> filter(age > 65 && age < 18)",
+                "condition_impossible: age > 65 && age < 18",
+            ),
+            (
+                "labs |> filter(id == 1 && 5 < age && !(age > 5))",
+                "condition_impossible: id == 1 && 5 < age && !(age > 5)",
+            ),
+            (
+                "labs |> filter(age > 5 && age <= 5.0 || id == 1)",
+                "condition_impossible: age > 5 && age <= 5.0",
+            ),
+            (
+                "labs |> filter(site == \"A\" && site == \"B\")",
+                "condition_impossible: site == \"A\" && site == \"B\"",
+            ),
+            (
+                "labs |> filter(site in [\"A\", \"B\"] && site == \"C\")",
+                "condition_impossible: site in [\"A\", \"B\"] && site == \"C\"",
+            ),
+            (
+                "labs |> set({x: if age > 10 { 1 } else if age > 20 { 2 } else { 3 }})",
+                "branch_unreached: age > 20",
+            ),
+            (
+                "labs |> set({x: if age > 1 { 1 } else if age <= 0 { 2 } else if age < 0 && id == 1 { 3 } else { 4 }})",
+                "branch_unreached: age < 0 && id == 1",
+            ),
+            (
                 "labs |> filter(crp >= crp)",
                 "operands_equal: crp >= crp -> @crp",
             ),
@@ -261,6 +335,19 @@ mod tests {
             "labs |> filter(site in [\"A\", \"a\", \"1\"] || age in [1, -1])",
             "labs |> filter(site in [@crp, @crp])",
             "labs |> filter(all(doses, .x > 1))",
+            "labs |> filter(age > 18 && age < 65 && age != 40)",
+            "labs |> filter(65 < age && (id == 1 || 18 >= age && 5 < age))",
+            // A column of doubles holds a number between them.
+            "labs |> filter(age > 17 && age < 18)",
+            "labs |> filter(age > 65 && years < 18 && a.age < 1 && log(age) < 1)",
+            "labs |> filter(age > @crp && age < 1)",
+            // Two texts can write one time.
+            "labs |> filter(at == \"2026-01-01\" && at == \"2026-01-01T00:00:00\")",
+            // The order of texts depends on the type of the column.
+            "labs |> filter(site != \"A\" && site > \"C\" && site < \"B\")",
+            "labs |> set({x: if age > 20 { 1 } else if age > 10 { 2 } else { 3 }})",
+            "labs |> set({x: if age > 10 && id == 1 { 1 } else if age > 20 { 2 } else { 3 }})",
+            "labs |> set({x: if age > 10 { 1 } else if is_missing(age) || age > 20 { 2 } else { 3 }})",
             // An error is said alone.
             "labs |> filter(age > age, no = 1)",
         ] {

@@ -30,6 +30,7 @@ mod lint;
 mod log;
 mod methods;
 mod output;
+mod possible;
 mod refusal;
 mod script;
 mod select;
