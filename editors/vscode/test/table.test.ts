@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Column, Page } from "../src/table/messages.ts";
-import { cell, headerOf, markOf, ordered, Tiles, Way, widest, Widths } from "../src/table/page/grid.ts";
+import { cell, headerOf, markOf, ordered, sheetOf, Tiles, Way, widest, Widths } from "../src/table/page/grid.ts";
 import { nameAt, nameOf } from "../src/text.ts";
 
 const COLUMN: Column = {
@@ -12,6 +12,7 @@ const COLUMN: Column = {
   missing: null,
   missing_text: "missing",
   is_number: true,
+  role: "type_number",
   decimals: 2,
   cells: ["1.50", null, "2.00"],
   exact: ["1.504", null, null],
@@ -20,7 +21,7 @@ const COLUMN: Column = {
 function page(first_row: number, first_column: number, column: Partial<Column> = {}): Page {
   return {
     output: 1,
-    header: [],
+    line: "table, 1,000 rows × 200 columns",
     rows: 1000,
     columns: 200,
     first_row,
@@ -100,10 +101,23 @@ test("a cell is drawn as r8 prints it and copied whole, and a sensitive one is n
   const cells = [0, 1, 2].map((i) => cell(COLUMN, i));
   assert.deepEqual(cells.map((c) => [c.text, c.copy]), [["1.50", "1.504"], ["missing", "missing"], ["2.00", "2.00"]]);
   const { cells: _, exact: __, ...rest } = COLUMN;
-  assert.deepEqual(cell({ ...rest, sensitive: true }, 0), { text: "<sensitive>", copy: "", isMuted: true });
-  assert.deepEqual(headerOf(COLUMN, 1200), ["crp", "double [mg/L]", "1,200 missing"]);
+  assert.deepEqual(cell({ ...rest, sensitive: true }, 0), { text: "<sensitive>", copy: "", kind: "sensitive" });
+  assert.deepEqual(headerOf(COLUMN, 1200), ["crp", "double", "1,200 missing"]);
   assert.equal(headerOf(COLUMN, 0)[2], "");
   assert.equal(widest({ ...COLUMN, cells: ["x".repeat(20)] }), 20);
+});
+
+test("each role has the color of VS Code's theme, and one of high contrast only a color that is read", () => {
+  const sheet = sheetOf({
+    type_string: { light: "color:#A02040", dark: "color:#B94960" },
+    strong: { light: "font-weight:bold", dark: "font-weight:bold" },
+  });
+  assert.ok(sheet.includes(".vscode-light .r8-role-type_string { color:#A02040 }"));
+  assert.ok(sheet.includes(".vscode-dark .r8-role-type_string { color:#B94960 }"));
+  assert.ok(sheet.includes(".vscode-high-contrast-light .r8-role-type_string { color:#A02040 }"));
+  // On black, #B94960 has 4.2 to 1.
+  assert.ok(!sheet.includes(".vscode-high-contrast:not(.vscode-high-contrast-light) .r8-role-type_string"));
+  assert.ok(sheet.includes(".vscode-high-contrast:not(.vscode-high-contrast-light) .r8-role-strong { font-weight:bold }"));
 });
 
 test("the name at the cursor is that of a table, also in backticks", () => {
