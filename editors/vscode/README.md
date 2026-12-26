@@ -4,6 +4,10 @@
 
 The r8 language reads, checks, changes, and summarizes tables, at a prompt or in scripts, `.r8` files. This extension brings the language to VS Code:
 
+![A script of r8 as it is typed: the type of each statement appears beside its line, and its result takes the place of the type once the statement runs.](images/types.gif)
+
+The type of each statement stands in light letters beside it before anything runs, and the result takes its place after the run.
+
 - **Errors while a script is written**, with their fixes, for the language and for the columns of the files that a script reads.
 - **Warnings** for code that runs and is a mistake, such as `age > age`.
 - **The type of each statement**, beside its line, before it runs.
