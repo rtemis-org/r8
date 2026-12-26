@@ -110,4 +110,40 @@ mod exports {
         let text = unsafe { read(text, length) };
         with(|h, send| send(h.complete(&text, line, character)));
     }
+
+    /// Sends the function in whose parentheses a place of the text stands, a line from 0
+    /// and the UTF-16 units before it there, and its arguments.
+    ///
+    /// # Safety
+    ///
+    /// `text` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_call_help(
+        text: *const u8,
+        length: usize,
+        line: usize,
+        character: usize,
+    ) {
+        // SAFETY: the caller states it.
+        let text = unsafe { read(text, length) };
+        with(|h, send| send(h.call_help(&text, line, character)));
+    }
+
+    /// Sends the names of the session, each with its value in a line.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn r8_values() {
+        with(|h, send| send(h.values()));
+    }
+
+    /// Sends `count` columns from `from` of the table that a name holds, without a cell.
+    ///
+    /// # Safety
+    ///
+    /// `name` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_columns(name: *const u8, length: usize, from: usize, count: usize) {
+        // SAFETY: the caller states it.
+        let name = unsafe { read(name, length) };
+        with(|h, send| send(h.columns(&name, from, count)));
+    }
 }

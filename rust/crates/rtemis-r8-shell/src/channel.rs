@@ -16,9 +16,7 @@ use lsp_server::{Message, Notification, Request, Response};
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::message::cut_text;
 use rtemis_r8_lang::{SourceSpan, parse};
-use rtemis_r8_shell::{
-    ColumnSummary, Entry, Failure, Session, Sink, Value, column_summaries, message_text,
-};
+use rtemis_r8_shell::{Entry, Failure, Session, Sink, Value, document, message_text};
 use serde_json::{Value as Json, json};
 
 use crate::Terminal;
@@ -171,15 +169,11 @@ impl Channel {
     }
 
     fn told(&self, entry: &Entry, position: usize, line: &str) -> Json {
-        json!({
-            "input": self.input,
-            "state": "value",
-            "text": line,
-            "messages": self.messages,
-            "name": entry.name(),
-            "position": position,
-            "reads": entry.reads(),
-        })
+        let mut told = document::ran(entry, position);
+        told["input"] = json!(self.input);
+        told["text"] = json!(line);
+        told["messages"] = json!(self.messages);
+        told
     }
 
     /// Tells that the statement of `text` after those that ended gave no value: it `state`,
@@ -349,35 +343,16 @@ fn answer(asked: &Request, held: &Held) -> Option<Json> {
     let (input, session) = self::held(held).clone();
     match &*asked.method {
         "r8/values" => {
-            let value = |(name, value): (&str, &Value)| {
-                let columns = match value {
-                    Value::Table(t) => Some(t.columns().len()),
-                    _ => None,
-                };
-                json!({"name": name, "line": cut_text(&value.line(), WIDEST), "columns": columns})
-            };
-            let values: Vec<Json> = session.bindings().map(value).collect();
-            let none = values.is_empty().then(|| session.values(WIDEST));
-            Some(json!({"input": input, "values": values, "message": none}))
+            let mut of = document::values(&session, WIDEST);
+            of["input"] = json!(input);
+            Some(of)
         }
         "r8/columns" => {
             let from = asked.params["from"].as_u64().unwrap_or_default() as usize;
-            let (count, columns) = match session.get(asked.params["name"].as_str()?) {
-                Some(Value::Table(t)) => {
-                    (t.columns().len(), column_summaries(t, from, MOST_COLUMNS))
-                }
-                _ => (0, Vec::new()),
-            };
-            let column = |c: ColumnSummary| {
-                json!({
-                    "name": c.name,
-                    "type": c.ty,
-                    "unit": c.unit,
-                    "description": c.description,
-                })
-            };
-            let columns: Vec<Json> = columns.into_iter().map(column).collect();
-            Some(json!({"input": input, "count": count, "columns": columns}))
+            let name = asked.params["name"].as_str()?;
+            let mut of = document::columns(&session, name, from, MOST_COLUMNS);
+            of["input"] = json!(input);
+            Some(of)
         }
         _ => None,
     }
