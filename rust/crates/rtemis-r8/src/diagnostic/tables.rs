@@ -135,6 +135,15 @@ impl IndexRefusal {
         }
     }
 
+    /// The admissible positions of a call of the core, from 0 in every host.
+    fn positions_from_zero(&self) -> String {
+        match self.count {
+            0 => "no position".to_string(),
+            1 => "the position 0 alone".to_string(),
+            n => format!("positions from 0 to {}", group_digits(n - 1)),
+        }
+    }
+
     /// The admissible positions, in the host's convention.
     fn positions(&self, s: &dyn Syntax) -> String {
         match self.count {
@@ -182,6 +191,18 @@ impl Refusal for IndexRefusal {
                 self.part.whole(),
                 pluralize(self.count, part, self.part.many())
             ),
+            IndexFault::Absent { .. } if self.count == 0 => format!(
+                "{a} must be empty, since the {} has no {}.",
+                self.part.whole(),
+                self.part.many()
+            ),
+            IndexFault::Absent { position } => format!(
+                "{a} must hold {}, not {}, since the {} has {}.",
+                self.positions_from_zero(),
+                group_digits(*position),
+                self.part.whole(),
+                pluralize(self.count, part, self.part.many())
+            ),
             IndexFault::MixedSigns { .. } => {
                 format!("{a} holds positive and negative positions.")
             }
@@ -218,6 +239,7 @@ impl Refusal for IndexRefusal {
                 "names or positions of columns, without NA".to_string()
             }
             (IndexFault::NotWhole { .. } | IndexFault::OutOfRange { .. }, _) => self.positions(s),
+            (IndexFault::Absent { .. }, _) => self.positions_from_zero(),
             (IndexFault::MixedSigns { .. }, _) => format!(
                 "positions all positive, which keep their {}, or all negative, which drop them",
                 self.part.many()
@@ -241,6 +263,12 @@ impl Refusal for IndexRefusal {
             IndexFault::NotWhole { value, at } | IndexFault::OutOfRange { value, at } => {
                 Received::element(Object::Number, number(*value), *at)
             }
+            // Without its place, which a host that counts from 1 would write from 1
+            // beside a position from 0.
+            IndexFault::Absent { position } => Received {
+                at: None,
+                ..Received::element(Object::Number, position.to_string(), 0)
+            },
             IndexFault::MixedSigns { negative, .. } => {
                 Received::element(Object::Number, number(negative.0), negative.1)
             }
@@ -2971,6 +2999,7 @@ mod tests {
             IndexFault::Na { at: 1 },
             IndexFault::NotWhole { value: 1.5, at: 1 },
             IndexFault::OutOfRange { value: 9.0, at: 1 },
+            IndexFault::Absent { position: 9 },
             IndexFault::MixedSigns {
                 positive: (1.0, 1),
                 negative: (-1.0, 2),
@@ -3174,6 +3203,41 @@ mod tests {
              Expected: whole positions from 0 to 149, or from -150 to -1\n    \
              Received: 150, at element 0"
         );
+    }
+
+    /// A call of the core counts from 0 also in a host that counts from 1.
+    #[test]
+    fn a_position_of_a_call_of_the_core_counts_from_zero() {
+        let render = |count, position, s: &dyn Syntax| {
+            let r = IndexRefusal {
+                argument: "rows".into(),
+                part: Part::Row,
+                count,
+                fault: IndexFault::Absent { position },
+                index: Received::of(Object::Number),
+                names: Vec::new(),
+                one: false,
+            };
+            Diagnostic::refusal(&r, s).render(s)
+        };
+        for s in [&RSyntax as &dyn Syntax, &crate::problem::Neutral] {
+            assert_eq!(
+                render(1500, 1500, s),
+                "`rows` must hold positions from 0 to 1,499, not 1,500, since the table has \
+                 1,500 rows. [index_out_of_range]\n    \
+                 Expected: positions from 0 to 1,499\n    Received: 1500"
+            );
+            assert_eq!(
+                render(1, 1, s),
+                "`rows` must hold the position 0 alone, not 1, since the table has 1 row. \
+                 [index_out_of_range]\n    Expected: the position 0 alone\n    Received: 1"
+            );
+            assert_eq!(
+                render(0, 0, s),
+                "`rows` must be empty, since the table has no rows. [index_out_of_range]\n    \
+                 Expected: no position\n    Received: 0"
+            );
+        }
     }
 
     #[test]

@@ -9,6 +9,7 @@ use crate::access::Access;
 use crate::compiled::Snapshot;
 use crate::ir::json::test_support::from_value;
 use crate::metadata::TableMetadata;
+use crate::problem::RSyntax;
 use crate::rules::NoLookup;
 
 fn doubles(x: &[f64]) -> OwnedColumn {
@@ -121,4 +122,21 @@ fn what_a_write_of_cells_refuses() {
     assert_eq!(code(&[3], "low", &[1.0]), "index_out_of_range");
     assert_eq!(code(&[0], "new", &[1.0]), "column_added_by_write");
     assert_eq!(code(&[0], "low", &[1.0, 2.0]), "cells_value_length");
+    let cells = doubles(&[1.0, 2.0, 3.0]);
+    let headline = |rows: &[u32]| {
+        let refused = x.write_cells(rows, &[("low", &cells)], &Settings::default());
+        refused.unwrap_err().diagnostic(&RSyntax).headline
+    };
+    assert_eq!(
+        headline(&[3]),
+        "`rows` must hold positions from 0 to 2, not 3, since the table has 3 rows."
+    );
+    assert_eq!(
+        headline(&[0, 1]),
+        "The column `low` must be given one cell, or one for each of the 2 positions in `rows`, not 3 cells."
+    );
+    assert_eq!(
+        headline(&[0]),
+        "The column `low` must be given one cell, not 3 cells."
+    );
 }

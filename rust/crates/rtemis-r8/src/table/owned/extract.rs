@@ -252,12 +252,9 @@ impl Table {
         if rows.is_empty() || (last as usize) < count {
             return Ok(());
         }
-        let at = rows.iter().position(|&r| r as usize >= count);
-        let at = at.expect("a row that the table lacks");
-        let fault = IndexFault::OutOfRange {
-            value: f64::from(rows[at]),
-            at: at as u64,
-        };
+        let absent = rows.iter().find(|&&r| r as usize >= count);
+        let position = u64::from(*absent.expect("a row that the table lacks"));
+        let fault = IndexFault::Absent { position };
         Err(TableError::Index(Box::new(IndexRefusal {
             argument: "rows".to_string(),
             part: Part::Row,

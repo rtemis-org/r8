@@ -55,6 +55,12 @@ pub enum IndexFault {
         /// The element's place.
         at: u64,
     },
+    /// A position beyond the parts in a call of the core, whose positions count
+    /// from 0 in every host.
+    Absent {
+        /// The position, from 0.
+        position: u64,
+    },
     /// Positive and negative positions in one index.
     MixedSigns {
         /// The first positive position and its place.
@@ -103,7 +109,7 @@ impl IndexFault {
         match self {
             IndexFault::Na { .. } => "index_na",
             IndexFault::NotWhole { .. } => "index_not_whole",
-            IndexFault::OutOfRange { .. } => "index_out_of_range",
+            IndexFault::OutOfRange { .. } | IndexFault::Absent { .. } => "index_out_of_range",
             IndexFault::MixedSigns { .. } => "index_mixed_signs",
             IndexFault::Length { .. } => "index_length",
             IndexFault::Repeated { .. } => "index_repeated",

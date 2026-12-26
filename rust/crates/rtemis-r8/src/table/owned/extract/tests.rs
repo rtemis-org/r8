@@ -76,10 +76,10 @@ fn a_take_gives_the_rows_in_the_order_asked() {
     let rows: Vec<u32> = (0..40).map(|i| if i < 33 { 1 } else { i }).collect();
     match take(&rows).map_err(TableError::from) {
         Err(TableError::Index(r)) => {
-            let IndexFault::OutOfRange { value, at } = r.fault else {
-                panic!("{r:?}")
-            };
-            assert_eq!((value, at, r.count), (33.0, 33, 4));
+            assert_eq!(
+                (&r.fault, r.count),
+                (&IndexFault::Absent { position: 33 }, 4)
+            );
         }
         other => panic!("{other:?}"),
     }
