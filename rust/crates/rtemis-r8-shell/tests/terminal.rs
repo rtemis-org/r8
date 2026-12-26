@@ -698,6 +698,65 @@ fn tab_closes_a_function_and_a_search_takes_its_keys() {
     screen.wait_for("a: 2 values");
 }
 
+/// A function that completes has both brackets and the cursor between them, where a typed
+/// bracket has them, whether it is the one completion, which Tab takes, or an entry of the
+/// menu, which Enter takes. The character `,` shows where the cursor is.
+#[test]
+fn a_function_of_the_menu_closes_as_the_one_completion_does() {
+    let directory = std::env::temp_dir().join(format!("r8-menu-{}", std::process::id()));
+    std::fs::create_dir_all(directory.join("data")).expect("a directory");
+    let mut screen = edited_in(&directory);
+    let (back, home) = ("\u{7f}", "\u{1}");
+    // The first key of a line can come with the terminal's answer on the cursor, in one
+    // read, where a bracket takes no closing half: such a line begins with another key.
+    let cases = [
+        (vec!["filt", "\t", ","], "filter(,)"),
+        // The completion opens the string of a directory itself.
+        (
+            vec!["read_table(", "\t", "\r", ","],
+            "read_table(\"data/,\")",
+        ),
+        (vec!["r", "\t", "\r", ","], "read(,)"),
+        (vec!["r", "\t", "\t", "\r", ","], "read_table(,)"),
+        (vec!["r", "\t", "\r", ")", ","], "read(),"),
+        (vec!["r", "\t", "\r", back, ","], "read,"),
+        (
+            vec!["x |> filter(is_mis", "\t", ","],
+            "x |> filter(is_missing(,))",
+        ),
+        (
+            vec!["x |> filter(is_", "\t", "\r", ","],
+            "x |> filter(is_finite(,))",
+        ),
+        (
+            vec!["a", back, "(5", home, "r", "\t", "\r", ","],
+            "read(,5)",
+        ),
+        (vec!["a", back, "(5", home, "filt", "\t", ","], "filter(,5)"),
+        (vec!["a", home, "r", "\t", "\r", ","], "read(,a"),
+        (vec!["a", home, "filt", "\t", ","], "filter(,a"),
+        (vec![":help r", "\t", "\r", ","], ":help read,"),
+    ];
+    let mut wrong = Vec::new();
+    for (keys, line) in cases {
+        let mut drawn = String::new();
+        for part in &keys {
+            drawn = match part.len() > 1 {
+                true => screen.type_text(part),
+                false => screen.type_keys(&[part]),
+            };
+        }
+        let shown = drawn.lines().next().unwrap_or_default();
+        if shown != format!("r8> {line}") {
+            wrong.push((keys, shown.to_string(), line));
+        }
+        screen.enters("\u{3}", "");
+    }
+    drop(screen);
+    std::fs::remove_dir_all(&directory).expect("the directory");
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 /// Tab leaves one closing quote and the cursor after it, in a line with that quote and in
 /// one without it, and after a directory the cursor stays before it. The character `,`
 /// after the keys shows where the cursor is.

@@ -1,8 +1,9 @@
-//! The menu of completions, which leaves one closing quote where the line has one.
+//! The menu of completions, which gives a bracket and a quote that a completion opens its
+//! closing half, as the editor gives it to a typed one.
 
 use reedline::{
-    ColumnarMenu, Completer, Editor, Menu, MenuEvent, MenuSettings, Painter, Suggestion,
-    UndoBehavior,
+    ColumnarMenu, Completer, Editor, LineBuffer, Menu, MenuEvent, MenuSettings, Painter,
+    Suggestion, UndoBehavior,
 };
 use rtemis_r8_shell::editing;
 
@@ -69,17 +70,44 @@ impl Menu for Completions {
 
     /// Puts the chosen completion in the line. One that ends its string takes the place
     /// of the closing quote after the cursor, and a directory, whose path goes on, keeps
-    /// that quote after it.
+    /// that quote after it. The bracket of a function, and the quote that a directory opens,
+    /// take their closing half along where a typed one would, and a bracket that follows
+    /// the cursor is the one of the function.
     fn replace_in_buffer(&self, editor: &mut Editor) {
         let is_closed = |editor: &Editor| {
             let line = editor.line_buffer();
             editing::is_closed(line.get_buffer(), line.insertion_point())
         };
         let was_closed = is_closed(editor);
+        let line = editor.line_buffer();
+        let takes_half = editing::takes_closing_half(line.get_buffer(), line.insertion_point());
+        let old = line.get_buffer().to_string();
         self.0.replace_in_buffer(editor);
-        if was_closed && !is_closed(editor) {
-            // Undo goes back to the line before the completion.
+        let line = editor.line_buffer();
+        if line.get_buffer() == old {
+            return;
+        }
+        let (before, after) = line.get_buffer().split_at(line.insertion_point());
+        let is_function = before.ends_with('(');
+        let is_extra = was_closed && !is_closed(editor) || is_function && after.starts_with('(');
+        // The completion opened the string that the cursor stands in.
+        let is_in_string = !editing::takes_closing_half(before, before.len());
+        let half = match (is_function, is_in_string) {
+            _ if !takes_half || is_extra => None,
+            (true, _) => Some(')'),
+            (false, true) => Some('"'),
+            (false, false) => None,
+        };
+        // Undo goes back to the line before the completion.
+        if is_extra {
             editor.edit_buffer(|line| line.delete_right_grapheme(), UndoBehavior::NoOp);
+        }
+        if let Some(half) = half {
+            let add = |line: &mut LineBuffer| {
+                line.insert_char(half);
+                line.move_left();
+            };
+            editor.edit_buffer(add, UndoBehavior::NoOp);
         }
     }
 
