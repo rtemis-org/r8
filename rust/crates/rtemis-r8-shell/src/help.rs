@@ -91,6 +91,10 @@ const HELP: [About; 16] = [
             "labs |> write(\"labs.r8d\", overwrite = true)",
         ],
         "The path of the file, as a string.",
+    )
+    .more(
+        "A chart takes a page (.html), which any browser draws. The page holds the values of the chart, and so gives them to whoever has the file:",
+        &["labs |> draw_scatter(age, crp) |> write(\"crp.html\")"],
     ),
     about(
         "read",
@@ -218,7 +222,7 @@ const HELP: [About; 16] = [
             "draw_scatter(age, crp, data = labs)",
             "labs |> draw_scatter(age, crp)",
         ],
-        "A chart, which VS Code shows beside the script. A row without a value in one of its columns is left out, with a message.",
+        "A chart, which the prompt shows in VS Code beside the script, and elsewhere in your browser. A row without a value in one of its columns is left out, with a message.",
     )
     .more(
         "A color for each value of a column:",
@@ -690,6 +694,7 @@ fn first_lower(text: &str) -> String {
 fn meaning(function: &str, name: &str) -> Option<&'static str> {
     Some(match (function, name) {
         ("inspect" | "type_of", "x") => "the value to look at",
+        ("write", "x") => "the table or the chart to write",
         (f, "x") if ChartKind::of_function(f).is_none() => "the table to work on",
         ("read" | "read_table", "file") => "the file to read",
         (_, "file") => "the file to write",

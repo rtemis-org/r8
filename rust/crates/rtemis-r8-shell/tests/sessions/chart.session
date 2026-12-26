@@ -103,3 +103,28 @@ The shell has no function `geom_point`. [function_unknown]
     labs |> geom_point(age, crp)
             ^^^^^^^^^^
   Suggestion: write it as in `labs |> draw_scatter(age, crp)`
+r8> labs |> draw_scatter(age, crp) |> write("scatter.html")
+The chart leaves out 2 of 8 points, whose value of `age` or `crp` is missing.
+"scatter.html"
+r8> write(crp_by_age, "scatter.html")
+`scatter.html` exists, and a write without `overwrite` leaves it as it is. [file_exists]
+    write(crp_by_age, "scatter.html")
+                      ^^^^^^^^^^^^^^
+  Suggestion: repeat the call with `overwrite = true` to replace the file
+r8> crp_by_age |> write("page.HTML")
+"page.HTML"
+r8> crp_by_age |> write("crp.r8d")
+`file` must be the path of a page, which ends in `.html`, not `"crp.r8d"`. [argument_form]
+    crp_by_age |> write("crp.r8d")
+                        ^^^^^^^^^
+  Suggestion: write `"crp.html"`
+r8> write(crp_by_age, "")
+`file` must be the path of a page, which ends in `.html`, not `""`. [argument_form]
+    write(crp_by_age, "")
+                      ^^
+  Suggestion: write `"chart.html"`
+r8> crp_by_age |> write_table("crp.csv")
+The value before `|>` must be a table, not a chart. [argument_form]
+    crp_by_age |> write_table("crp.csv")
+    ^^^^^^^^^^
+  Suggestion: give a table, such as `labs`

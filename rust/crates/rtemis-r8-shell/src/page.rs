@@ -37,8 +37,9 @@ pub fn chart_element(id: &str, document: &str, undrawn: &str, with_script: bool)
     out
 }
 
-/// `chart -> HTML`: a page that draws `chart` at the size of its window, light or dark as the
-/// system is. It holds the values that it draws, and its policy lets it request nothing.
+/// `chart -> HTML`: a page that draws `chart` at the size of its window, in the light or
+/// the dark colors that the system prefers. It holds the values that it draws, and its
+/// policy lets it request nothing.
 pub fn chart_page(chart: &Chart) -> String {
     let undrawn = "This chart is not drawn. Open the page in a current browser that runs scripts.";
     format!(

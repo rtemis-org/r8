@@ -3,6 +3,7 @@
 //! tab, `r8 table-server`; or `r8 format` and `r8 lint`, which run no script.
 
 mod banner;
+mod browser;
 mod channel;
 mod interrupt;
 #[cfg(feature = "kernel")]

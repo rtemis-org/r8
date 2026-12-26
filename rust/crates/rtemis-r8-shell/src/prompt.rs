@@ -22,7 +22,7 @@ use rtemis_r8_shell::{
 };
 use signal_hook::consts::SIGINT;
 
-use crate::channel::{Channel, Told};
+use crate::channel::{Channel, Ran, Told};
 #[cfg(unix)]
 use crate::interrupt::end_with_terminal;
 use crate::interrupt::{Ended, guarded, listen, or_else, within_terminal};
@@ -425,9 +425,13 @@ fn answer(session: &mut Session, system: &mut System, channel: &mut Channel, tex
             Ok(message) | Err(message) => print_message(message),
         },
         Some(Command::Run(file)) => {
-            let mut sink = Terminal {
+            let terminal = Terminal {
                 bindings: false,
                 plots: session.plots(),
+            };
+            let mut sink = Ran {
+                terminal,
+                channel: &mut *channel,
             };
             let ran = session.log().entries().len();
             match within_terminal(|| session.run_file(file, &mut sink)) {

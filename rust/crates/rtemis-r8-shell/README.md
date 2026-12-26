@@ -9,6 +9,7 @@ The r8 shell: a session that runs r8's statements, and the binary `r8`, its prom
 - `:help` lists the functions and the commands of the prompt, and `:help filter` explains one function: its arguments, as the core declares them, and two examples that a test runs.
 - `;` at an empty line goes to the system's shell, whose commands have the terminal, and Backspace at an empty line goes back. `cd` there changes r8's own directory. A file and a pipe take no such line.
 - The prompt begins with r8's logo, the versions, and the system, on a terminal of at least 72 characters, and with the text alone on a narrower one. `r8 --quiet` leaves both out.
+- A chart, such as `labs |> draw_scatter(age, crp)`, is drawn by VS Code beside the script, and at the prompt of another terminal by the browser that the variable `BROWSER` names, or else the system's own. `chart |> write("crp.html")` writes it as a page, which holds its values and the script that draws them, and requests nothing.
 - `Session::highlight()` gives these parts of a text to any host.
 - The feature `program`, on by default, holds the binary and its editor, which needs Rust 1.95. The library builds without it, also for WebAssembly.
 - `tests/sessions` holds sessions as text, what is typed and what the prompt prints, and a test replays each in a directory with the files of `tests/sessions/files`. `R8_UPDATE_SESSIONS=1 cargo test -p rtemis-r8-shell sessions` writes the new output into them.
