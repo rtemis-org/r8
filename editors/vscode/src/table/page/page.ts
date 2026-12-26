@@ -18,7 +18,7 @@ const [space, sight, sample] = [element("space"), element("sight"), element("sam
  * texts. */
 const [WIDEST, FIRST, BESIDE] = [60, 14, 2];
 /** The cells of the columns of a page at most of which r8 counts the missing ones. */
-const COUNTED = 50_000_000;
+const COUNTED = 1_000_000_000;
 /** The lines of a column's header. */
 const HEADER_LINES = 3;
 
