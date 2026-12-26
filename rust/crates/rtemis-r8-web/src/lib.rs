@@ -165,6 +165,18 @@ impl Host {
     }
 }
 
+/// `(lost, statement, is_stopped) -> document`: the end of the statement `statement` of a
+/// text, from 0, with which the worker before this one ended. `lost` holds the names, each
+/// on a line, whose values the page could not restore.
+pub fn restarted(lost: &str, statement: usize, is_stopped: bool) -> String {
+    let lost: Vec<&str> = lost.lines().collect();
+    let end = End::Restarted {
+        is_stopped,
+        lost: &lost,
+    };
+    OutputDocument::Ended(end).json(statement)
+}
+
 fn help_or_message(help: Result<HelpText, String>) -> String {
     match help {
         Ok(help) => help_json(&help),

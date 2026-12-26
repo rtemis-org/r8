@@ -1,0 +1,72 @@
+:root {
+  color-scheme: light dark;
+  --muted: light-dark(#666, #999);
+  --line: light-dark(#ddd, #444);
+  --error: light-dark(#b00020, #ff8a80);
+  --accent: light-dark(#00627a, #6cc6dd);
+  font: 15px/1.5 system-ui, sans-serif;
+}
+body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 18rem;
+  gap: 2rem;
+  margin: 1.5rem;
+}
+textarea {
+  box-sizing: border-box;
+  width: 100%;
+}
+textarea,
+pre,
+table,
+#values {
+  font: 13px/1.5 ui-monospace, monospace;
+}
+pre {
+  margin: 0.3rem 0;
+  white-space: pre-wrap;
+}
+.output {
+  border-top: 1px solid var(--line);
+  padding: 0.5rem 0;
+}
+.scroll {
+  overflow: auto;
+  max-height: 24rem;
+}
+table {
+  border-collapse: collapse;
+}
+th,
+td {
+  padding: 0.1rem 0.6rem;
+  text-align: left;
+  white-space: pre;
+}
+thead {
+  position: sticky;
+  top: 0;
+  background: Canvas;
+}
+th small {
+  display: block;
+  font-weight: normal;
+}
+.number {
+  text-align: right;
+}
+.missing,
+.row,
+small,
+[class^="role-type"],
+.role-muted {
+  color: var(--muted);
+}
+.error {
+  color: var(--error);
+}
+.role-name,
+.role-column_name,
+.role-function {
+  color: var(--accent);
+}

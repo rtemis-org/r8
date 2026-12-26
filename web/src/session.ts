@@ -1,0 +1,357 @@
+/** A session of r8 in a worker of the page. */
+
+import type {
+  CallHelpDocument,
+  ColumnsDocument,
+  CompletionsDocument,
+  EndedDocument,
+  OutputDocument,
+  Place,
+  Range,
+  TableDocument,
+  TextDocument,
+  ValuesDocument,
+} from "./documents.ts";
+import type { Answer, Question, StoredFile } from "./protocol.ts";
+
+/** A file that the page wrote. */
+type File = { file: string; content: Blob };
+
+/** A statement that ended with a value. */
+type Statement = {
+  text: string;
+  /** The name that it bound. */
+  name: string | null;
+  /** The statements that made what it read: values, and files that they wrote. */
+  reads: Statement[];
+  /** The numbers of its tables on the page. */
+  outputs: number[];
+};
+
+/** What made the session, in its order. */
+type Step = File | Statement;
+
+type Reply = Exclude<Answer, { document: string }>;
+type Take = (document: OutputDocument) => void;
+
+export type Options = {
+  /** The script of the worker, with the module beside it. */
+  worker?: URL;
+  /** Called when r8 starts again, before it restores the session, which a stop ends. */
+  restoring?: () => void;
+  /**
+   * Called when r8 has started again, with the statements and the files that it could not
+   * restore.
+   */
+  restarted?: (dropped: string[]) => void;
+};
+
+/**
+ * A session of r8, which runs statements one after another.
+ *
+ * Where a statement ends r8 itself, as with a full memory, the session starts r8 in a new
+ * worker, writes its files and runs its statements there again, and goes on. An output
+ * keeps its number.
+ */
+export class Session {
+  #options: Options;
+  #worker: Worker | undefined;
+  #flag: Int32Array | null;
+  /** Ends the question that waits for the worker. */
+  #reply: ((reply: Reply) => void) | undefined;
+  #take: Take = () => {};
+  /** The last question, which the next one follows. */
+  #last: Promise<unknown> = Promise.resolve();
+  #journal: Step[] = [];
+  /** The worker's number of each output that the page shows. */
+  #outputs = new Map<number, number>();
+  #shown = 0;
+  /** Whether statements run, which a stop then ends. */
+  #isRunning = false;
+  #isStopped = false;
+  #isClosed = false;
+
+  private constructor(options: Options) {
+    this.#options = options;
+    this.#flag = globalThis.crossOriginIsolated ? new Int32Array(new SharedArrayBuffer(4)) : null;
+  }
+
+  static async start(options: Options = {}): Promise<Session> {
+    const session = new Session(options);
+    await session.#open();
+    return session;
+  }
+
+  /**
+   * Whether a stop keeps the worker. Without the two headers that isolate the page, a stop
+   * starts r8 again, which runs the statements before it again.
+   */
+  get stopsInPlace(): boolean {
+    return this.#flag !== null;
+  }
+
+  /** Runs the statements of `text`, and gives `take` each document as it comes. */
+  run(text: string, take: Take): Promise<void> {
+    return this.#queued(async () => {
+      let ended = 0;
+      let outputs: number[] = [];
+      const reply = await this.#running(text, (document) => {
+        if (document.kind === "table") {
+          this.#outputs.set(++this.#shown, document.output);
+          document.output = this.#shown;
+          outputs.push(this.#shown);
+        } else if (document.kind === "ended") {
+          if (document.state === "value" && document.at) {
+            // The log of r8 holds the statements of the journal, in its order.
+            const log = this.#journal.filter((s) => "text" in s);
+            const reads = (document.reads ?? []).flatMap((i) => log[i] ?? []);
+            const { name = null } = document;
+            this.#journal.push({ text: part(text, document.at), name, reads, outputs });
+          }
+          outputs = [];
+          ended += 1;
+        }
+        take(document);
+      });
+      if (!("lost" in reply)) return;
+      if (this.#isClosed) throw new Error(reply.lost);
+      const isStopped = this.#isStopped;
+      const lost = (await this.#restart()).join("\n");
+      take(await this.#document<EndedDocument>("restarted", lost, ended, +isStopped));
+    });
+  }
+
+  /** Stops the statement that runs, whose names keep their values. */
+  stop(): void {
+    if (!this.#isRunning) return;
+    this.#isStopped = true;
+    if (this.#flag) Atomics.store(this.#flag, 0, 1);
+    else this.#end("stopped");
+  }
+
+  /** Ends the worker, and with it the session. */
+  close(): void {
+    this.#isClosed = true;
+    this.#end("the session is closed");
+  }
+
+  /** Writes a file, which statements read by its name. */
+  addFile(name: string, content: Blob): Promise<void> {
+    return this.#queued(async () => {
+      await this.#asked({ ask: "write", name, content });
+      this.#journal.push({ file: name, content });
+    });
+  }
+
+  /** The files of the session, those that statements wrote among them. */
+  files(): Promise<StoredFile[]> {
+    return this.#queued(async () => (await this.#asked({ ask: "files" })) as StoredFile[]);
+  }
+
+  readFile(name: string): Promise<Blob> {
+    return this.#queued(async () => (await this.#asked({ ask: "read", name })) as Blob);
+  }
+
+  /** Another page of the table of an output: `count` rows and columns from the first ones. */
+  page(
+    output: number,
+    rows: { first: number; count: number },
+    columns: { first: number; count: number },
+  ): Promise<TableDocument | TextDocument> {
+    return this.#queued(async () => {
+      // No output has the number 0, for which r8 answers that the table is gone.
+      const number = this.#outputs.get(output) ?? 0;
+      const range = [rows.first, rows.count, columns.first, columns.count];
+      const page = await this.#document<TableDocument | TextDocument>(
+        "page",
+        undefined,
+        number,
+        ...range,
+      );
+      return page.kind === "table" ? { ...page, output } : page;
+    });
+  }
+
+  /** Lets the table of an output go, whose place on the page is cleared. */
+  release(output: number): Promise<void> {
+    return this.#queued(async () => {
+      const number = this.#outputs.get(output);
+      if (number === undefined) return;
+      this.#outputs.delete(output);
+      await this.#asked({ ask: "call", name: "release", numbers: [number] });
+    });
+  }
+
+  /** The help of a topic, or of r8 for an empty one. */
+  help(topic: string): Promise<TextDocument> {
+    return this.#queued(() => this.#document<TextDocument>("help", topic));
+  }
+
+  complete(text: string, at: Place): Promise<CompletionsDocument> {
+    return this.#queued(() => this.#document("complete", text, at.line, at.character));
+  }
+
+  /** The function in whose parentheses a place stands, and its arguments. */
+  callHelp(text: string, at: Place): Promise<CallHelpDocument> {
+    return this.#queued(() => this.#document("call_help", text, at.line, at.character));
+  }
+
+  values(): Promise<ValuesDocument> {
+    return this.#queued(() => this.#document("values"));
+  }
+
+  /** `count` columns of the table that `name` holds, from the column `first`. */
+  columns(name: string, first: number, count: number): Promise<ColumnsDocument> {
+    return this.#queued(() => this.#document("columns", name, first, count));
+  }
+
+  #queued<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.#last.then(work);
+    this.#last = next.catch(() => {});
+    return next;
+  }
+
+  async #open(): Promise<void> {
+    if (this.#isClosed) throw new Error("the session is closed");
+    const worker = this.#options.worker ?? new URL("worker.js", import.meta.url);
+    this.#worker = new Worker(worker, { type: "module" });
+    this.#worker.onmessage = ({ data }: MessageEvent<Answer>) => {
+      if ("document" in data) this.#take(JSON.parse(data.document));
+      else this.#reply?.(data);
+    };
+    this.#worker.onerror = (event) => this.#end(event.message || "the worker failed");
+    await this.#asked({ ask: "start", flag: (this.#flag?.buffer as SharedArrayBuffer) ?? null });
+  }
+
+  /** Ends the worker, whose question gets no answer. */
+  #end(reason: string): void {
+    this.#worker?.terminate();
+    this.#worker = undefined;
+    this.#reply?.({ lost: reason });
+  }
+
+  #ask(question: Question, take: Take = () => {}): Promise<Reply> {
+    const worker = this.#worker;
+    if (!worker) return Promise.resolve({ lost: "the worker has ended" });
+    if (this.#flag) Atomics.store(this.#flag, 0, 0);
+    this.#take = take;
+    return new Promise((resolve) => {
+      this.#reply = (reply) => {
+        this.#reply = undefined;
+        this.#take = () => {};
+        resolve(reply);
+      };
+      worker.postMessage(question);
+    });
+  }
+
+  /** The answer to a question that starts no statement. */
+  async #asked(question: Question): Promise<Blob | StoredFile[] | null> {
+    const reply = await this.#ask(question);
+    if ("done" in reply) return reply.done;
+    throw new Error("lost" in reply ? reply.lost : reply.failed);
+  }
+
+  /** The one document that the exported function `name` gives. */
+  async #document<T extends OutputDocument>(
+    name: string,
+    text?: string,
+    ...numbers: number[]
+  ): Promise<T> {
+    let given: OutputDocument | undefined;
+    const question: Question = { ask: "call", name, text, numbers };
+    let reply = await this.#ask(question, (document) => (given = document));
+    if ("lost" in reply && !this.#isClosed) {
+      await this.#restart();
+      reply = await this.#ask(question, (document) => (given = document));
+    }
+    if (given) return given as T;
+    throw new Error("lost" in reply ? reply.lost : `r8 gave no document for ${name}`);
+  }
+
+  async #running(text: string, take: Take): Promise<Reply> {
+    this.#isStopped = false;
+    this.#isRunning = true;
+    const reply = await this.#ask({ ask: "call", name: "run", text }, take);
+    this.#isRunning = false;
+    return reply;
+  }
+
+  /**
+   * Starts r8 in a new worker, takes the steps of the journal there again, and gives the
+   * names whose values are lost.
+   *
+   * A statement that writes a file runs again as well: the files of a worker end with it,
+   * and the same statements write the same bytes. A step that fails leaves the journal
+   * with every statement that read what it made, which would otherwise read an earlier
+   * value of the name. One that ends r8 again leaves it before r8 starts once more, and a
+   * stop leaves out the statement that runs and those after it.
+   */
+  async #restart(): Promise<string[]> {
+    this.#options.restoring?.();
+    const shown = new Set(this.#outputs.keys());
+    const dropped = new Set<Step>();
+    let isWhole = false;
+    while (!isWhole) {
+      isWhole = true;
+      this.#worker?.terminate();
+      this.#outputs.clear();
+      await this.#open();
+      for (const step of this.#journal) {
+        if (dropped.has(step)) continue;
+        if ("text" in step && step.reads.some((s) => dropped.has(s))) {
+          dropped.add(step);
+          continue;
+        }
+        const state = await this.#again(step, shown);
+        if (state === "done") continue;
+        dropped.add(step);
+        if ("text" in step && this.#isStopped) {
+          const after = this.#journal.slice(this.#journal.indexOf(step));
+          for (const s of after) if ("text" in s) dropped.add(s);
+        }
+        if (state === "lost") {
+          isWhole = false;
+          break;
+        }
+      }
+    }
+    // The last statement that bound a name made its value.
+    const bound = new Map(this.#journal.flatMap((s) => ("text" in s && s.name ? [[s.name, s]] : [])));
+    this.#journal = this.#journal.filter((s) => !dropped.has(s));
+    this.#options.restarted?.([...dropped].map((s) => ("text" in s ? s.text : s.file)));
+    return [...bound].flatMap(([name, s]) => (dropped.has(s) ? [name] : []));
+  }
+
+  /** Takes a step again. The outputs of a statement keep their numbers. */
+  async #again(step: Step, shown: Set<number>): Promise<"done" | "failed" | "lost"> {
+    if ("file" in step) {
+      const reply = await this.#ask({ ask: "write", name: step.file, content: step.content });
+      if ("done" in reply) return "done";
+      // An earlier file of the name would be read in place of this one.
+      await this.#ask({ ask: "remove", name: step.file });
+      return "failed";
+    }
+    let state = "failed";
+    const given: number[] = [];
+    const reply = await this.#running(step.text, (document) => {
+      if (document.kind === "table") given.push(document.output);
+      if (document.kind === "ended") state = document.state;
+    });
+    if ("lost" in reply) return "lost";
+    if (state !== "value") return "failed";
+    for (const [i, number] of given.entries()) {
+      const output = step.outputs[i];
+      if (output !== undefined && shown.has(output)) this.#outputs.set(output, number);
+      else await this.#ask({ ask: "call", name: "release", numbers: [number] });
+    }
+    return "done";
+  }
+}
+
+/** The part `at` of `text`. */
+function part(text: string, at: Range): string {
+  const starts = [0, ...Array.from(text.matchAll(/\r\n|\r|\n/g), (m) => m.index + m[0].length)];
+  const offset = (place: Place) => (starts[place.line] ?? text.length) + place.character;
+  return text.slice(offset(at.start), offset(at.end));
+}

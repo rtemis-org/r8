@@ -68,6 +68,14 @@ pub enum End<'a> {
     Failed,
     /// The user stopped it.
     Stopped,
+    /// r8 itself ended with it, and the page started r8 again.
+    Restarted {
+        /// Whether the user stopped the statement, which a page without shared memory does
+        /// by a new start. Otherwise the statement ended r8, as where the memory is full.
+        is_stopped: bool,
+        /// The names whose values the page could not restore.
+        lost: &'a [&'a str],
+    },
     /// A fault of r8 at this place ended it, `calculation.rs:47`.
     Fault(&'a str),
 }
@@ -297,6 +305,10 @@ fn ended(end: &End) -> Json {
         }
         End::Failed => json!({"kind": "ended", "state": "failed"}),
         End::Stopped => told("stopped", &crate::stopped_text()),
+        End::Restarted { is_stopped, lost } => {
+            let state = if *is_stopped { "stopped" } else { "lost" };
+            told(state, &crate::restarted_text(*is_stopped, lost))
+        }
         End::Fault(place) => told("fault", &crate::fault_text(place, true)),
     }
 }
