@@ -47,6 +47,12 @@
 #' describes. It prints at the first such write of a top-level command, and the
 #' others are counted into `descriptor_kept_repeated`.
 #'
+#' @section Sensitive columns:
+#' A table with a sensitive column ([column()]) is refused with
+#' `columns_sensitive`, before any file is touched: another program that reads the
+#' file would show the cells. The error names the columns, and [r8drop()] gives the
+#' table without them. [r8write()] writes them, since its file keeps the mark.
+#'
 #' @section Files that exist:
 #' A write without `overwrite` refuses a file that exists with `file_exists`,
 #' after the checks of the arguments and before it converts the table or

@@ -117,16 +117,11 @@ fn written(
         class: Some(x.type_name().to_string()),
         ..Received::of(Object::Value)
     };
-    if let Some(r) = IoRefusal::of_columns(x.columns().len(), of_table) {
+    let columns = x.columns().len();
+    let refusal = IoRefusal::of_columns(columns, of_table)
+        .or_else(|| IoRefusal::of_sensitive(x.sensitive_columns(), columns, of_table));
+    if let Some(r) = refusal {
         return Err(Worded::refusal(r));
-    }
-    let columns = x.sensitive_columns();
-    if !columns.is_empty() {
-        return Err(Worded::refusal(IoRefusal::ColumnsSensitive {
-            others: columns.len() < x.columns().len(),
-            columns,
-            received: of_table(),
-        }));
     }
     let refused = |e: WriteError| {
         let state = NotWritten::of(&e, |p| match p == path {
