@@ -10,13 +10,14 @@ use crate::session::SYNTAX;
 use crate::{FunctionHelp, HelpText, Session};
 
 /// The commands that begin with `:`.
-const COMMANDS: [&str; 10] = [
+const COMMANDS: [&str; 11] = [
     ":help",
     ":values",
     ":view",
     ":log",
     ":save",
     ":run",
+    ":hash",
     ":title",
     ":reset",
     ":distributions",
@@ -25,9 +26,10 @@ const COMMANDS: [&str; 10] = [
 
 /// A command, which is no statement.
 ///
-/// The arguments of [`Command::View`], [`Command::Save`], and [`Command::Run`] are as the
-/// user wrote them, empty where there are none: [`Session::view()`], [`Session::save()`],
-/// and [`Session::run_file()`] read them.
+/// The arguments of [`Command::View`], [`Command::Save`], [`Command::Run`], and
+/// [`Command::Hash`] are as the user wrote them, empty where there are none:
+/// [`Session::view()`], [`Session::save()`], [`Session::run_file()`], and
+/// [`Session::hash_file()`] read them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Command<'a> {
@@ -50,6 +52,8 @@ pub enum Command<'a> {
     Save(&'a str),
     /// `:run clean.r8`: runs the statements of a file.
     Run(&'a str),
+    /// `:hash clean.r8`: records a file as it is.
+    Hash(&'a str),
     /// `:title Cleaning of the labs`: the title of the session, which [`Session::set_title()`]
     /// reads.
     Title(&'a str),
@@ -88,6 +92,7 @@ impl<'a> Command<'a> {
             ":view" => Command::View(arguments),
             ":save" => Command::Save(arguments),
             ":run" => Command::Run(arguments),
+            ":hash" => Command::Hash(arguments),
             ":distributions" => Command::Distributions(arguments),
             ":title" => Command::Title(arguments),
             ":values" if arguments.is_empty() => Command::Values,
@@ -152,6 +157,7 @@ impl Command<'_> {
             Command::Log => ":log",
             Command::Save(_) => ":save",
             Command::Run(_) => ":run",
+            Command::Hash(_) => ":hash",
             Command::Title(_) => ":title",
             Command::Distributions(_) => ":distributions",
             Command::Quit => ":quit",
@@ -175,7 +181,9 @@ fn unknown(text: &str) -> String {
         Some(":quit") => leaving(false).text(SYNTAX),
         // The topic, the table, the name of the file, the title, or the state stands after
         // these.
-        Some(near @ (":help" | ":run" | ":save" | ":title" | ":view" | ":distributions")) => {
+        Some(
+            near @ (":help" | ":run" | ":hash" | ":save" | ":title" | ":view" | ":distributions"),
+        ) => {
             format!("write `{}`", text.replacen(name, near, 1))
         }
         Some(near) => format!("write `{near}`"),
@@ -236,6 +244,7 @@ mod tests {
             (":reset a", Some(Command::Unknown(":reset a"))),
             (":run", Some(Command::Run(""))),
             (":run\ta.r8", Some(Command::Run("a.r8"))),
+            (":hash a.r8", Some(Command::Hash("a.r8"))),
             (":distributions", Some(Command::Distributions(""))),
             (":distributions on", Some(Command::Distributions("on"))),
             (":quit", Some(Command::Quit)),
@@ -267,6 +276,7 @@ mod tests {
             (":hlep filter", "write `:help filter`"),
             (":distribution on", "write `:distributions on`"),
             (":source clean.r8", "write `:run clean.r8`"),
+            (":hahs clean.r8", "write `:hash clean.r8`"),
             (":restart", "write `:reset`"),
             (":tilte The labs", "write `:title The labs`"),
             (":veiw labs", "write `:view labs`"),
@@ -276,7 +286,7 @@ mod tests {
             ),
             (
                 ":plot",
-                "write `:help`, `:values`, `:view`, `:log`, `:save`, `:run`, `:title`, `:reset`, `:distributions`, or `:quit`",
+                "write `:help`, `:values`, `:view`, `:log`, `:save`, `:run`, `:hash`, `:title`, `:reset`, `:distributions`, or `:quit`",
             ),
         ] {
             let command = Command::of(text).expect(text);

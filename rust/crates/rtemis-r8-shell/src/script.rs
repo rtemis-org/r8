@@ -335,22 +335,7 @@ impl Session {
     /// states the names. The error is that of a file that is not read or of a statement
     /// that failed, after which this session is as it was.
     pub fn run_file(&mut self, arguments: &str, sink: &mut dyn Sink) -> Result<String, String> {
-        const FORM: &str = "Suggestion: write `:run clean.r8`, or `:run \"my script.r8\"`";
-        let file = file_and_rest(arguments).filter(|(_, rest)| rest.is_empty());
-        let (file, _) = file.ok_or_else(|| {
-            format!(
-                "`:run` must be given one file, in quotes where its path has a space.\n  {FORM}"
-            )
-        })?;
-        let label = shown(&file);
-        let text = std::fs::read_to_string(&*expanded(&file)).map_err(|e| {
-            let near =
-                nearest_file(&file).map(|n| format!("\n  Suggestion: write `:run {}`", quoted(&n)));
-            format!(
-                "r8 could not read {label}: {e}.{}",
-                near.unwrap_or_default()
-            )
-        })?;
+        let ScriptFile { label, text, .. } = ScriptFile::read(arguments, ":run")?;
         // Some editors write a byte-order mark before the text.
         let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
         let mut own = Session::of_file();
@@ -403,11 +388,13 @@ impl Session {
         Ok(message)
     }
 
-    /// What the text `before` the cursor, the command `:run` or `:save`, can go on with;
+    /// What the text `before` the cursor, the command `:run`, `:hash`, or `:save`, can go on with;
     /// `None` for another text.
     pub(crate) fn after_command(&self, before: &str) -> Option<Vec<Completion>> {
         let line = before.trim_start();
-        let (typed, texts) = if let Some(typed) = line.strip_prefix(":run ") {
+        let (typed, texts) = if let Some(typed) =
+            (line.strip_prefix(":run ")).or_else(|| line.strip_prefix(":hash "))
+        {
             let typed = typed.trim_start();
             let path = typed.strip_prefix('"').unwrap_or(typed);
             let files = beside(Path::new(""), path, ":run").filter(|f| f.starts_with(path));
@@ -508,6 +495,40 @@ fn has_comments(text: &str) -> bool {
     lines.any(|l| l.starts_with('#') && !l.starts_with("# %%"))
 }
 
+/// A script that a command reads.
+pub(crate) struct ScriptFile {
+    /// The path as a message shows it.
+    pub label: String,
+    pub place: PathBuf,
+    /// The text with the byte-order mark that some editors write before it.
+    pub text: String,
+}
+
+impl ScriptFile {
+    /// `("clean.r8", ":run") -> script`: the script that the user gives to `command`. The error
+    /// is that of the arguments or of a file that is not read.
+    pub fn read(arguments: &str, command: &str) -> Result<ScriptFile, String> {
+        let file = file_and_rest(arguments).filter(|(_, rest)| rest.is_empty());
+        let (file, _) = file.ok_or_else(|| {
+            format!(
+                "`{command}` must be given one file, in quotes where its path has a space.\n  \
+                 Suggestion: write `{command} clean.r8`, or `{command} \"my script.r8\"`"
+            )
+        })?;
+        let label = shown(&file);
+        let place = PathBuf::from(&*expanded(&file));
+        let text = std::fs::read_to_string(&place).map_err(|e| {
+            let near = nearest_file(&file)
+                .map(|n| format!("\n  Suggestion: write `{command} {}`", quoted(&n)));
+            format!(
+                "r8 could not read {label}: {e}.{}",
+                near.unwrap_or_default()
+            )
+        })?;
+        Ok(ScriptFile { label, place, text })
+    }
+}
+
 /// The path `file` as `:save` and `:run` read it.
 fn quoted(file: &str) -> String {
     match file.contains(char::is_whitespace) || file.starts_with('"') {
@@ -527,7 +548,7 @@ pub fn write_whole(place: &Path, text: &str, overwrite: bool) -> Result<(), Writ
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::path::{Path, PathBuf};
 
     use super::{file_and_rest, seen_from};
@@ -540,16 +561,16 @@ mod tests {
     }
 
     /// An empty directory of the test `of`, which a drop removes.
-    struct Directory(PathBuf);
+    pub(crate) struct Directory(PathBuf);
 
     impl Directory {
-        fn new(of: &str) -> Directory {
+        pub(crate) fn new(of: &str) -> Directory {
             let place = std::env::temp_dir().join(format!("r8-{of}-{}", std::process::id()));
             std::fs::create_dir_all(&place).expect("a directory");
             Directory(place)
         }
 
-        fn file(&self, name: &str) -> String {
+        pub(crate) fn file(&self, name: &str) -> String {
             path_text(self.0.join(name))
         }
     }
@@ -925,6 +946,7 @@ mod tests {
         );
         assert_eq!(after(&format!(":run \"{}", place.file("my"))), [script]);
         assert!(after(&format!(":run {clean}")).is_empty());
+        assert_eq!(after(&format!(":hash {}", place.file("cl"))), [clean]);
         assert_eq!(after(":save clean.r8 "), ["high", "hits"]);
         assert_eq!(after(":save \"my script.r8\" hig"), ["high"]);
         for text in [

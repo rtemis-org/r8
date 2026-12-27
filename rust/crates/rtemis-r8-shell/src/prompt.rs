@@ -40,13 +40,14 @@ const SHELL: &str = "shell> ";
 /// What stands before a question for help.
 const HELP: &str = "help> ";
 /// The commands of the prompt, each with what it does.
-const COMMANDS: [(&str, &str); 10] = [
+const COMMANDS: [(&str, &str); 11] = [
     (":help", "explains the functions"),
     (":values", "lists the names and their values"),
     (":view", "shows a table in a tab of VS Code"),
     (":log", "lists the statements that ran"),
     (":save", "writes the statements to a file"),
     (":run", "runs the statements of a file"),
+    (":hash", "records a file, to tell when it changes"),
     (":title", "gives the session a title"),
     (":reset", "removes every value and starts over"),
     (":distributions", "plots each column in a table's header"),
@@ -440,6 +441,9 @@ fn answer(session: &mut Session, system: &mut System, channel: &mut Channel, tex
             }
             channel.gained(session, ran);
         }
+        Some(Command::Hash(file)) => match session.hash_file(file) {
+            Ok(message) | Err(message) => print_message(message),
+        },
         Some(Command::Title(title)) => {
             print_message(session.set_title(title));
             show_title(channel, session.title());
@@ -1108,6 +1112,7 @@ mod tests {
                 ":log",
                 ":save",
                 ":run",
+                ":hash",
                 ":title",
                 ":reset",
                 ":distributions",

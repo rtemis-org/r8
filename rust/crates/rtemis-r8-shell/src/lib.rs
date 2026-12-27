@@ -40,6 +40,7 @@ mod output;
 #[cfg(feature = "program")]
 mod page;
 mod possible;
+mod records;
 mod refusal;
 mod remove;
 mod script;

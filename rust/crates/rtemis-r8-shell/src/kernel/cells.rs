@@ -126,6 +126,7 @@ fn cell(session: &mut Session, code: &str, outputs: &mut Outputs) -> Result<(), 
         Command::Distributions(argument) => session.set_plots(argument),
         Command::Title(title) => Ok(session.set_title(title)),
         Command::Run(file) => session.run_file(file, outputs),
+        Command::Hash(file) => session.hash_file(file),
         other => Err(other.at_terminal_text("in a notebook")),
     };
     // Front ends paint the standard error as a failure.
