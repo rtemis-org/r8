@@ -20,6 +20,8 @@ mod decode;
 pub mod descriptor;
 pub mod format;
 mod header;
+#[cfg_attr(not(any(feature = "parquet", test)), expect(dead_code))]
+mod kept;
 mod load;
 pub mod memory;
 pub mod message;

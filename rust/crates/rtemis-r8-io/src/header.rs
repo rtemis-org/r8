@@ -48,6 +48,42 @@ impl Header {
         self.chosen.is_some()
     }
 
+    /// `(header, columns, argument) -> ()`: a read also takes the columns of the file that
+    /// `columns` names, after the others, for the condition of the argument `argument`. A
+    /// name that no column has is left out, for the refusal of the condition that reads it.
+    /// The refusal is that of a name that two columns of the file have.
+    pub(crate) fn also(
+        &mut self,
+        columns: &[String],
+        argument: &str,
+    ) -> Result<(), Box<IndexRefusal>> {
+        let Some(chosen) = &mut self.chosen else {
+            return Ok(());
+        };
+        let more = columns.iter().filter(|c| !chosen.names.contains(c));
+        let more: Vec<String> = more.filter(|c| self.of_file.contains(c)).cloned().collect();
+        let mut others = Header::new(self.of_file.clone());
+        others.choose(&more).map_err(|mut refused| {
+            refused.argument = argument.to_string();
+            refused
+        })?;
+        let others = others.chosen.expect("the columns chosen");
+        chosen.places.extend(others.places);
+        chosen.names.extend(others.names);
+        Ok(())
+    }
+
+    /// The header of a read of the columns at `columns` of [`Header::names()`] alone.
+    pub(crate) fn only(&self, columns: &[usize]) -> Header {
+        Header {
+            of_file: self.of_file.clone(),
+            chosen: Some(Chosen {
+                places: columns.iter().map(|&k| self.place(k)).collect(),
+                names: columns.iter().map(|&k| self.names()[k].clone()).collect(),
+            }),
+        }
+    }
+
     /// `(header, columns) -> ()`: a read takes the columns that `columns` names, in the
     /// order given. The refusals: a name that no column has, with the names near it;
     /// a name that two columns of the file have; and a name given twice.

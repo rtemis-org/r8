@@ -13,32 +13,38 @@ use std::collections::HashSet;
 use std::fmt;
 use std::fs::File;
 use std::io::Write;
+use std::ops::Range;
 use std::sync::Arc;
 
 use parquet::basic::{
-    Compression, ConvertedType, LogicalType, Repetition, TimeUnit, TimestampType,
-    Type as PhysicalType,
+    ColumnOrder, Compression, ConvertedType, LogicalType, Repetition, SortOrder, TimeUnit,
+    TimestampType, Type as PhysicalType,
 };
 use parquet::column::reader::{ColumnReader, ColumnReaderImpl};
 use parquet::column::writer::ColumnWriter;
 use parquet::data_type::{ByteArray, DataType, FixedLenByteArray};
-use parquet::file::metadata::KeyValue;
+use parquet::file::metadata::{ColumnChunkMetaData, KeyValue};
 use parquet::file::properties::WriterProperties;
 use parquet::file::reader::{FileReader, SerializedFileReader};
+use parquet::file::statistics::Statistics;
 use parquet::file::writer::SerializedFileWriter;
 use parquet::schema::types::{ColumnDescriptor, Type};
 use rtemis_r8::diagnostic::tables::IndexRefusal;
 use rtemis_r8::memory::{MemoryLimit, MemoryRefusal, Need, bytes, try_reserve};
+use rtemis_r8::message::group_digits;
 use rtemis_r8::problem::ArrowType;
 use rtemis_r8::progress;
+use rtemis_r8::rules::{CellBounds, Scalar};
 
+use crate::kept::RowsKept;
 use crate::load::unread_text;
 use crate::memory::{self as need, MemoryRefused, ReadMemory, Source};
 use crate::read::{
     MISSING_DATETIME, MISSING_INTEGER, StoredColumn, read_stored, read_stored_columns,
 };
 use crate::{
-    ColumnSpec, ColumnsRead, Header, Kind, ReadError, ReadOptions, Stored, is_missing_double,
+    Categoricals, ColumnSpec, ColumnsRead, Header, Kind, ReadError, ReadOptions, Stored,
+    is_missing_double,
 };
 
 /// A file that does not read, or a column of it.
@@ -179,11 +185,14 @@ struct Stock {
     at: Vec<Option<u32>>,
     /// Whether the timestamps hold a fraction of a microsecond.
     sub_micros: bool,
+    /// The rows of the file whose cells these are, by row group, where the column is read
+    /// for some of its rows; `None` for every row.
+    part: Option<Vec<Range<u64>>>,
 }
 
 /// A Parquet file, and the columns that a read of it takes.
 pub struct Parquet {
-    reader: SerializedFileReader<File>,
+    reader: Arc<SerializedFileReader<File>>,
     header: Header,
     /// The column of the file's values of each column taken, which a nested column
     /// before it moves away from its place in the header.
@@ -205,6 +214,16 @@ impl Parquet {
     /// the names of those that read ([`ParquetError::Columns`]). A choice is refused as
     /// [`ParquetError::Choice`] states.
     pub fn open_columns(path: &str, columns: Option<&[String]>) -> Result<Parquet, ParquetError> {
+        Parquet::open_for(path, columns, &[])
+    }
+
+    /// [`Parquet::open_columns()`], with the columns that `filter` names after those of
+    /// `columns` ([`Header::also()`]).
+    pub(crate) fn open_for(
+        path: &str,
+        columns: Option<&[String]>,
+        filter: &[String],
+    ) -> Result<Parquet, ParquetError> {
         let file = File::open(path).map_err(|e| ParquetError::File(unread_text(&e)))?;
         let reader = SerializedFileReader::new(file)?;
         let schema = reader.metadata().file_metadata().schema_descr_ptr();
@@ -221,6 +240,9 @@ impl Parquet {
         let mut header = Header::new(names);
         if let Some(columns) = columns {
             header.choose(columns).map_err(ParquetError::Choice)?;
+            header
+                .also(filter, "filter")
+                .map_err(ParquetError::Choice)?;
         }
         let taken = header.names().len();
         let mut leaves = Vec::with_capacity(taken);
@@ -259,11 +281,21 @@ impl Parquet {
             }));
         }
         Ok(Parquet {
-            reader,
+            reader: Arc::new(reader),
             header,
             leaves,
             of: kinds,
         })
+    }
+
+    /// The file, of which a read takes the columns at `columns` of those of this one.
+    pub(crate) fn only(&self, columns: &[usize]) -> Parquet {
+        Parquet {
+            reader: self.reader.clone(),
+            header: self.header.only(columns),
+            leaves: columns.iter().map(|&k| self.leaves[k]).collect(),
+            of: columns.iter().map(|&k| self.of[k]).collect(),
+        }
     }
 
     /// The text of the key `key` of the file's key-value metadata, such as the
@@ -321,13 +353,199 @@ impl Parquet {
     /// place of each cell, 8 bytes a row; and the definition level of each, 2 bytes a row.
     pub fn stored_need(&self) -> Need {
         let columns = 0..self.leaves.len();
-        let most = columns.map(|k| self.stored_bytes(k)).max();
+        let most = columns.map(|k| self.stored_bytes(k, |_| true)).max();
         Need::default().part(need::STORED, most.unwrap_or(0))
     }
 
+    /// The rows of the file that each row group holds, in order.
+    pub(crate) fn groups(&self) -> Vec<Range<u64>> {
+        let mut start = 0u64;
+        let groups = self.reader.metadata().row_groups().iter();
+        groups
+            .map(|g| {
+                let rows = start..start.saturating_add(g.num_rows().max(0) as u64);
+                start = rows.end;
+                rows
+            })
+            .collect()
+    }
+
+    /// Whether the kind of the column `taken` that a read of a whole file as `spec` states
+    /// follows from its cells, so that a read of some rows reads the others too: a factor
+    /// of the texts that occur; texts that are read by their grammar, sampled, or read as
+    /// categorical where few are distinct; timestamps of nanoseconds, which are texts
+    /// where one holds a fraction of a microsecond; clock readings that a zone reads; and
+    /// whole numbers and timestamps whose range the statistics of the row groups leave
+    /// open ([`Parquet::is_within()`]). The kind of every other column is that of its
+    /// type.
+    pub(crate) fn reads_every_cell(
+        &self,
+        taken: usize,
+        spec: &ColumnSpec,
+        options: &ReadOptions,
+    ) -> bool {
+        let of = self.of[taken];
+        if let Of::Timestamp { per_second, .. } = of
+            && per_second > 1_000_000
+        {
+            return true;
+        }
+        let is_smart = match spec.kind {
+            Kind::FactorOpen { .. } => return true,
+            Kind::Infer => false,
+            Kind::Smart => true,
+            _ => return false,
+        };
+        let is_text = matches!(of, Of::Text | Of::Uuid);
+        if options.categoricals != Categoricals::default() && (is_text || spec.declared) {
+            return true;
+        }
+        match of {
+            Of::Text | Of::Uuid => is_smart || spec.infer_texts,
+            Of::Logical | Of::Float | Of::Double | Of::Date => false,
+            Of::Decimal { scale } => scale == 0,
+            Of::Int32 { signed: false } | Of::Int64 { signed: false } => true,
+            Of::Int32 { signed: true } | Of::Int64 { signed: true } => {
+                !self.is_within(taken, i64::from(i32::MAX))
+            }
+            Of::Timestamp { utc: false, .. } if options.zone.is_some() => true,
+            Of::Timestamp { per_second, .. } => {
+                let most = rtemis_r8::access::POSIXCT_MICROS;
+                !self.is_within(taken, most / (1_000_000 / per_second))
+            }
+        }
+    }
+
+    /// The statistics of `chunk`, a chunk of the file's column `k`; `None` where the file
+    /// states none, or an order of the column that the reader does not know.
+    fn statistics<'m>(&self, chunk: &'m ColumnChunkMetaData, k: usize) -> Option<&'m Statistics> {
+        let order = self.reader.metadata().file_metadata().column_order(k);
+        let known = !matches!(order, ColumnOrder::UNKNOWN);
+        chunk.statistics().filter(|_| known)
+    }
+
+    /// The bounds of the cells of the column `taken`, read as `spec` states, in the row
+    /// group `group`, from the statistics of the file, which a writer computes over the
+    /// values that it stores.
+    ///
+    /// The count of nulls is taken as stated. A least and a greatest value are taken
+    /// - of whole numbers, dates, and timestamps, whose deprecated bounds are in the order of
+    ///   signed numbers too;
+    /// - of logicals, of FLOAT, and of DOUBLE, from the bounds with an order alone, and none
+    ///   where one is `NaN`: the bounds leave the `NaN` values out, so that a group of
+    ///   numbers without a null can still hold missing cells;
+    /// - of texts, from bounds in the order of their bytes that the file marks as exact, and
+    ///   none of a text that can be cut short.
+    ///
+    /// Nothing is known of unsigned numbers, decimals, UUIDs, and timestamps of nanoseconds,
+    /// nor of a column whose texts `recode` reads as other values.
+    pub(crate) fn bounds(&self, group: usize, taken: usize, spec: &ColumnSpec) -> CellBounds {
+        let (k, of) = (self.leaves[taken], self.of[taken]);
+        let chunk = self.reader.metadata().row_group(group).column(k);
+        let Some(statistics) = self.statistics(chunk, k) else {
+            return CellBounds::default();
+        };
+        if !spec.recode.is_empty() {
+            return CellBounds::default();
+        }
+        let nulls = statistics.null_count_opt();
+        if nulls.is_some() && nulls == u64::try_from(chunk.num_values()).ok() {
+            return CellBounds::all_missing();
+        }
+        // The codes of a missing cell that every read takes are nulls in a Parquet file.
+        let mut codes = spec.missing.iter().chain(&spec.missing_here);
+        let no_codes = codes.all(|c| c.is_empty() || c == "NA");
+        let can_be_nan = matches!(of, Of::Float | Of::Double);
+        let has_missing = match nulls {
+            Some(n) if n > 0 => Some(true),
+            Some(_) if no_codes && !can_be_nan => Some(false),
+            _ => None,
+        };
+        let whole = || match statistics {
+            Statistics::Int32(s) => Some((i64::from(*s.min_opt()?), i64::from(*s.max_opt()?))),
+            Statistics::Int64(s) => Some((*s.min_opt()?, *s.max_opt()?)),
+            _ => None,
+        };
+        let is_ordered = !statistics.is_min_max_deprecated();
+        let ends = |x: Option<(i64, i64)>, of: &dyn Fn(i64) -> Option<Scalar>| {
+            let (least, greatest) = x?;
+            Some((of(least)?, of(greatest)?))
+        };
+        let number = |x: f64| (!x.is_nan()).then_some(Scalar::Num(x));
+        let text = |t: &ByteArray| Some(Scalar::Str(std::str::from_utf8(t.data()).ok()?.into()));
+        let order = self.reader.metadata().file_metadata().column_order(k);
+        let range = match (of, statistics) {
+            (Of::Int32 { signed: true } | Of::Int64 { signed: true }, _) => {
+                ends(whole(), &|v| Some(Scalar::Num(v as f64)))
+            }
+            (Of::Date, _) => ends(whole(), &|v| Some(Scalar::Date(v))),
+            (Of::Timestamp { per_second, utc }, _) if per_second <= 1_000_000 => {
+                let micros = |v: i64| v.checked_mul(1_000_000 / per_second);
+                let of = if utc { Scalar::DateTime } else { Scalar::Civil };
+                ends(whole(), &|v| micros(v).map(of))
+            }
+            (Of::Logical, Statistics::Boolean(s)) if is_ordered => {
+                let ends = s.min_opt().zip(s.max_opt());
+                ends.map(|(a, b)| (Scalar::Bool(*a), Scalar::Bool(*b)))
+            }
+            (Of::Float, Statistics::Float(s)) if is_ordered => {
+                let ends = s.min_opt().zip(s.max_opt());
+                ends.and_then(|(a, b)| Some((number(f64::from(*a))?, number(f64::from(*b))?)))
+            }
+            (Of::Double, Statistics::Double(s)) if is_ordered => {
+                let ends = s.min_opt().zip(s.max_opt());
+                ends.and_then(|(a, b)| Some((number(*a)?, number(*b)?)))
+            }
+            (Of::Text, Statistics::ByteArray(s))
+                if s.min_is_exact()
+                    && s.max_is_exact()
+                    && matches!(order, ColumnOrder::TYPE_DEFINED_ORDER(SortOrder::UNSIGNED)) =>
+            {
+                let ends = s.min_opt().zip(s.max_opt());
+                ends.and_then(|(a, b)| Some((text(a)?, text(b)?)))
+            }
+            _ => None,
+        };
+        match range {
+            Some((least, greatest)) => CellBounds::between(least, greatest).missing(has_missing),
+            None => CellBounds::default().missing(has_missing),
+        }
+    }
+
+    /// Whether the statistics of every row group put each value of the column `taken`, of
+    /// INT32 or INT64 in the order of signed numbers, from `-most` to `most`. A group
+    /// without a value is within it. A bound marked inexact still bounds the values, and
+    /// the deprecated bounds are in the order of signed numbers; a group that lacks a
+    /// bound leaves the range open.
+    fn is_within(&self, taken: usize, most: i64) -> bool {
+        let k = self.leaves[taken];
+        self.reader.metadata().row_groups().iter().all(|g| {
+            let chunk = g.column(k);
+            let Some(statistics) = self.statistics(chunk, k) else {
+                return false;
+            };
+            let bounds = match statistics {
+                Statistics::Int32(s) => {
+                    let of = |v: Option<&i32>| v.map(|v| i64::from(*v));
+                    (of(s.min_opt()), of(s.max_opt()))
+                }
+                Statistics::Int64(s) => (s.min_opt().copied(), s.max_opt().copied()),
+                _ => (None, None),
+            };
+            match bounds {
+                (Some(least), Some(greatest)) => -most <= least && greatest <= most,
+                _ => {
+                    let cells = u64::try_from(chunk.num_values()).ok();
+                    cells.is_some() && statistics.null_count_opt() == cells
+                }
+            }
+        })
+    }
+
     /// The bytes of the stored cells of the column `taken` of those that a read takes, as
-    /// [`Parquet::stored_need()`] counts them.
-    fn stored_bytes(&self, taken: usize) -> u64 {
+    /// [`Parquet::stored_need()`] counts them, in the row groups that `is_read` names by
+    /// their places.
+    fn stored_bytes(&self, taken: usize, is_read: impl Fn(usize) -> bool) -> u64 {
         let k = self.leaves[taken];
         let meta = self.reader.metadata();
         let column = meta.file_metadata().schema_descr().column(k);
@@ -337,8 +555,11 @@ impl Parquet {
             PhysicalType::BYTE_ARRAY | PhysicalType::FIXED_LEN_BYTE_ARRAY
         );
         let cell = if column.max_def_level() > 0 { 10 } else { 8 };
-        let chunks = meta.row_groups().iter().map(|g| g.column(k));
-        chunks.fold(bytes(self.rows(), cell), |total, c| {
+        let groups = meta.row_groups().iter().enumerate();
+        let groups = groups.filter(|(g, _)| is_read(*g)).map(|(_, group)| group);
+        groups.fold(0u64, |total, g| {
+            let c = g.column(k);
+            let total = total.saturating_add(bytes(g.num_rows().max(0) as u64, cell));
             let values = bytes(c.num_values().max(0) as u64, value_bytes(p));
             let pages = if holds_bytes {
                 c.uncompressed_size().max(0) as u64
@@ -370,36 +591,84 @@ impl Parquet {
         options: &ReadOptions,
         memory: &mut ReadMemory,
     ) -> Result<ColumnsRead, ReadError> {
+        self.read_rows_within(specs, options, memory, None)
+    }
+
+    /// [`Parquet::read_within()`] of the rows `kept` alone, where it is given: the result
+    /// is the whole read cut to those rows, with the kind, the levels, and the zone of
+    /// each column those of the whole column. Of a column whose kind follows from its type
+    /// or its statistics, the row groups that hold a row kept are read, and of another one
+    /// every row group ([`Parquet::reads_every_cell()`]). A cell of another row that does
+    /// not read refuses nothing. The rows of a message are those of the file.
+    pub(crate) fn read_rows_within(
+        &self,
+        specs: &[ColumnSpec],
+        options: &ReadOptions,
+        memory: &mut ReadMemory,
+        kept: Option<&RowsKept>,
+    ) -> Result<ColumnsRead, ReadError> {
         assert_eq!(specs.len(), self.of.len(), "one column for each name");
         let options = &options.clone().na_quoted(false);
-        let rows = self.rows();
+        let of_file = self.rows();
+        if let Some(kept) = kept {
+            assert_eq!(kept.of_file(), of_file, "the rows of the file");
+        }
+        let rows = kept.map_or(of_file, RowsKept::count);
+        // The rows kept, for each column that is read for them alone.
+        let parts: Vec<Option<&RowsKept>> = specs
+            .iter()
+            .enumerate()
+            .map(|(k, spec)| kept.filter(|_| !self.reads_every_cell(k, spec, options)))
+            .collect();
+        let groups = self.groups();
+        let stored_bytes = |k: usize| {
+            self.stored_bytes(k, |g| {
+                parts[k].is_none_or(|kept| kept.holds_any(groups[g].clone()))
+            })
+        };
+        // A column that reads every row of the file for some of them is built whole
+        // before it is cut.
+        let uncut = match kept {
+            None => 0,
+            Some(_) => {
+                let every = specs.iter().zip(&parts).filter(|(_, part)| part.is_none());
+                let bytes =
+                    every.map(|(s, _)| need::columns_bytes(std::slice::from_ref(s), of_file));
+                bytes.max().unwrap_or(0)
+            }
+        };
         let columns = self.of.len() as u64;
         let refused = |r| ReadError::Parquet(ParquetError::Memory(r));
         let columns_need = |stored: u64, texts: u64| {
             Need::default()
                 .part(need::STORED, stored)
-                .part(need::COLUMNS, need::columns_bytes(specs, rows))
+                .part(
+                    need::COLUMNS,
+                    need::columns_bytes(specs, rows).saturating_add(uncut),
+                )
                 .part(need::TEXTS, texts)
         };
-        let most = self.stored_need().total();
+        let most = (0..specs.len()).map(stored_bytes).max().unwrap_or(0);
         memory
             .admit(&columns_need(most, 0), rows, columns)
             .map_err(refused)?;
         let mut texts = 0u64;
         let column = |k: usize| {
-            let stock = self.stock(k, self.of[k]).map_err(|e| match e {
-                StockError::Parquet(e) => ReadError::Parquet(e),
-                StockError::Memory(e) => refused(Box::new(memory.refused(e, rows, columns))),
-            })?;
-            let of_column = stock.text_bytes(&specs[k], rows);
+            let stock = self
+                .stock(k, kept, parts[k].is_none())
+                .map_err(|e| match e {
+                    StockError::Parquet(e) => ReadError::Parquet(e),
+                    StockError::Memory(e) => refused(Box::new(memory.refused(e, rows, columns))),
+                })?;
+            let of_column = stock.text_bytes(&specs[k]);
             if of_column > 0 {
                 texts = texts.saturating_add(of_column);
-                let need = columns_need(self.stored_bytes(k), texts);
+                let need = columns_need(stored_bytes(k), texts);
                 memory.admit(&need, rows, columns).map_err(refused)?;
             }
             Ok(stock)
         };
-        read_stored_columns(specs, rows, column, options).map_err(|e| match e {
+        read_stored_columns(specs, of_file, kept, column, options).map_err(|e| match e {
             ReadError::Memory(m) => refused(Box::new(memory.refused(m, rows, columns))),
             e => e,
         })
@@ -423,12 +692,21 @@ impl Parquet {
         read_stored(specs, 0, |_| std::iter::empty(), kind, options)
     }
 
-    /// The cells of the column `taken` of a read in every row group, its values and its
-    /// definition levels reserved by `try_reserve_exact()` from the counts of
-    /// its column chunks.
-    fn stock(&self, taken: usize, of: Of) -> Result<Stock, StockError> {
-        let k = self.leaves[taken];
-        let groups = self.reader.metadata().num_row_groups();
+    /// The cells of the column `taken` of a read, in every row group where `is_every`, and
+    /// otherwise in those that hold a row of `kept`, its values and its definition levels
+    /// reserved by `try_reserve_exact()` from the counts of its column chunks.
+    fn stock(
+        &self,
+        taken: usize,
+        kept: Option<&RowsKept>,
+        is_every: bool,
+    ) -> Result<Stock, StockError> {
+        let (k, of) = (self.leaves[taken], self.of[taken]);
+        let mut groups: Vec<(usize, Range<u64>)> = self.groups().into_iter().enumerate().collect();
+        let part = kept.filter(|_| !is_every);
+        if let Some(kept) = part {
+            groups.retain(|(_, rows)| kept.holds_any(rows.clone()));
+        }
         let mut defs: Vec<i16> = Vec::new();
         let mut values = match self
             .reader
@@ -448,10 +726,9 @@ impl Parquet {
             PhysicalType::INT96 => unreachable!("INT96 is refused"),
         };
         let meta = self.reader.metadata();
-        let count: u64 = meta
-            .row_groups()
+        let count: u64 = groups
             .iter()
-            .map(|g| g.column(k).num_values().max(0) as u64)
+            .map(|(g, _)| meta.row_group(*g).column(k).num_values().max(0) as u64)
             .sum();
         let count = usize::try_from(count).unwrap_or(usize::MAX);
         values.reserve(count)?;
@@ -462,11 +739,15 @@ impl Parquet {
             .max_def_level()
             > 0
         {
-            let rows = usize::try_from(self.rows()).unwrap_or(usize::MAX);
+            let rows = groups
+                .iter()
+                .map(|(_, rows)| rows.end - rows.start)
+                .sum::<u64>();
+            let rows = usize::try_from(rows).unwrap_or(usize::MAX);
             try_reserve(&mut defs, rows, need::STORED)?;
         }
-        for g in 0..groups {
-            let group = self.reader.get_row_group(g)?;
+        for (g, _) in &groups {
+            let group = self.reader.get_row_group(*g)?;
             let n = group.metadata().num_rows().max(0) as usize;
             let column = group.get_column_reader(k)?;
             match (column, &mut values) {
@@ -509,16 +790,22 @@ impl Parquet {
         };
         if let Values::Bytes(v) = &values
             && matches!(of, Of::Text)
-            && let Some(k_bad) = v
-                .iter()
-                .position(|b| std::str::from_utf8(b.data()).is_err())
         {
-            return Err(ParquetError::File(format!(
-                "the column `{}` holds a text that is not UTF-8, its value {}",
-                self.header()[taken],
-                k_bad + 1
-            ))
-            .into());
+            let of_file = groups.iter().flat_map(|(_, rows)| rows.clone());
+            // The first row of the read whose text is not UTF-8. That of another row is
+            // read as an empty text.
+            let is_text = |at: &u32| std::str::from_utf8(v[*at as usize].data()).is_ok();
+            let bad = of_file.zip(&at).find(|(row, at)| {
+                at.is_some_and(|at| !is_text(&at)) && kept.is_none_or(|kept| kept.holds(*row))
+            });
+            if let Some((row, _)) = bad {
+                return Err(ParquetError::File(format!(
+                    "the column `{}` holds a text that is not UTF-8, in row {}",
+                    self.header()[taken],
+                    group_digits(row + 1)
+                ))
+                .into());
+            }
         }
         let sub_micros = match (of, &values) {
             (Of::Timestamp { per_second, .. }, Values::Int64(v)) if per_second > 1_000_000 => {
@@ -531,6 +818,7 @@ impl Parquet {
             values,
             at,
             sub_micros,
+            part: part.map(|_| groups.into_iter().map(|(_, rows)| rows).collect()),
         })
     }
 }
@@ -763,13 +1051,20 @@ impl StoredColumn for Stock {
     fn cells(&self) -> impl Iterator<Item = Stored<'_>> {
         self.at.iter().map(|at| self.cell(*at))
     }
+
+    fn rows(&self) -> (impl Iterator<Item = u64>, bool) {
+        let of_groups = self.part.as_deref().unwrap_or_default();
+        let every = self.part.is_none().then_some(0..u64::MAX);
+        let rows = of_groups.iter().cloned().chain(every);
+        (rows.flatten(), self.part.is_none())
+    }
 }
 
 impl Stock {
     /// The bytes of the texts that a read of the column as `spec` builds, 0 for a column
     /// that holds none: those of its values, or the most of each cell's text for values of
     /// another type.
-    fn text_bytes(&self, spec: &ColumnSpec, rows: u64) -> u64 {
+    fn text_bytes(&self, spec: &ColumnSpec) -> u64 {
         let reads_text = spec.keep_text
             || matches!(
                 spec.kind,
@@ -781,7 +1076,7 @@ impl Stock {
             Values::Bytes(v) if matches!(self.of, Of::Text) => {
                 v.iter().map(|b| b.len() as u64).sum()
             }
-            _ => bytes(rows, need::TYPED_TEXT),
+            _ => bytes(self.at.len() as u64, need::TYPED_TEXT),
         }
     }
 
@@ -926,6 +1221,18 @@ pub fn write_parquet<W: Write + Send>(
     rows: usize,
     keys: &[(&str, &str)],
 ) -> Result<(), ParquetError> {
+    write_groups(to, names, columns, rows, keys, GROUP)
+}
+
+/// [`write_parquet()`] in row groups of `of_group` rows.
+pub(crate) fn write_groups<W: Write + Send>(
+    to: W,
+    names: &[&str],
+    columns: &[Column<'_>],
+    rows: usize,
+    keys: &[(&str, &str)],
+    of_group: usize,
+) -> Result<(), ParquetError> {
     let fields = names
         .iter()
         .zip(columns)
@@ -936,7 +1243,7 @@ pub fn write_parquet<W: Write + Send>(
         .build()?;
     let props = WriterProperties::builder()
         .set_compression(Compression::SNAPPY)
-        .set_max_row_group_row_count(Some(GROUP))
+        .set_max_row_group_row_count(Some(of_group))
         .set_created_by(format!("rtemis-r8-io {}", env!("CARGO_PKG_VERSION")))
         .set_key_value_metadata((!keys.is_empty()).then(|| {
             keys.iter()
@@ -947,7 +1254,7 @@ pub fn write_parquet<W: Write + Send>(
     let mut writer = SerializedFileWriter::new(to, Arc::new(schema), Arc::new(props))?;
     let mut start = 0;
     loop {
-        let end = (start + GROUP).min(rows);
+        let end = (start + of_group).min(rows);
         let mut group = writer.next_row_group()?;
         let mut k = 0;
         while let Some(mut w) = group.next_column()? {
@@ -1067,3 +1374,6 @@ fn put(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

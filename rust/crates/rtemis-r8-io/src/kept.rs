@@ -1,0 +1,119 @@
+//! The rows of a file that a read keeps.
+
+use std::ops::Range;
+
+/// The rows of a file that a read keeps, by their places from 0, one bit a row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RowsKept {
+    /// The bit `r % 64` of the word `r / 64` is the row `r`.
+    words: Vec<u64>,
+    /// The rows of the file.
+    of_file: u64,
+    /// The rows kept.
+    count: u64,
+}
+
+impl RowsKept {
+    /// None of the `of_file` rows of a file.
+    pub(crate) fn none(of_file: u64) -> RowsKept {
+        let words = usize::try_from(of_file.div_ceil(64)).unwrap_or(usize::MAX);
+        RowsKept {
+            words: vec![0; words],
+            of_file,
+            count: 0,
+        }
+    }
+
+    /// The rows of `rows`, or every one of a file of `of_file` rows, at `places`, positions
+    /// among them from 0 and in order.
+    pub(crate) fn at(rows: Option<&RowsKept>, of_file: u64, places: &[u32]) -> RowsKept {
+        let mut kept = RowsKept::none(of_file);
+        let Some(rows) = rows else {
+            places.iter().for_each(|r| kept.keep(u64::from(*r)));
+            return kept;
+        };
+        let mut places = places.iter().peekable();
+        for (k, row) in rows.rows().enumerate() {
+            if places.next_if(|p| **p as usize == k).is_some() {
+                kept.keep(row);
+            }
+        }
+        kept
+    }
+
+    /// Keeps the row `row` of the file.
+    pub(crate) fn keep(&mut self, row: u64) {
+        assert!(row < self.of_file, "a row of the file");
+        let (word, bit) = ((row / 64) as usize, 1 << (row % 64));
+        self.count += u64::from(self.words[word] & bit == 0);
+        self.words[word] |= bit;
+    }
+
+    /// Keeps each row of `rows`.
+    pub(crate) fn keep_range(&mut self, rows: Range<u64>) {
+        rows.for_each(|r| self.keep(r));
+    }
+
+    /// Whether the row `row` is kept.
+    #[inline]
+    pub(crate) fn holds(&self, row: u64) -> bool {
+        self.words[(row / 64) as usize] >> (row % 64) & 1 == 1
+    }
+
+    /// Whether a row of `rows` is kept.
+    pub(crate) fn holds_any(&self, rows: Range<u64>) -> bool {
+        self.next(rows.start).is_some_and(|r| r < rows.end)
+    }
+
+    /// The first row kept from `row` on.
+    fn next(&self, row: u64) -> Option<u64> {
+        let first = (row / 64) as usize;
+        let word = self.words.get(first)? >> (row % 64);
+        if word != 0 {
+            return Some(row + u64::from(word.trailing_zeros()));
+        }
+        let later = self.words[first + 1..].iter().position(|w| *w != 0)?;
+        let at = first + 1 + later;
+        Some(at as u64 * 64 + u64::from(self.words[at].trailing_zeros()))
+    }
+
+    /// The number of rows kept.
+    pub(crate) fn count(&self) -> u64 {
+        self.count
+    }
+
+    /// The number of rows of the file, with those left out.
+    pub(crate) fn of_file(&self) -> u64 {
+        self.of_file
+    }
+
+    /// The rows kept, in order.
+    pub(crate) fn rows(&self) -> impl Iterator<Item = u64> {
+        std::iter::successors(self.next(0), |r| self.next(r + 1))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_rows_kept_are_given_in_order() {
+        let mut kept = RowsKept::none(200);
+        assert_eq!((kept.count(), kept.rows().count()), (0, 0));
+        assert!(!kept.holds_any(0..200));
+        kept.keep_range(62..66);
+        kept.keep(199);
+        kept.keep(63);
+        assert_eq!(kept.rows().collect::<Vec<_>>(), [62, 63, 64, 65, 199]);
+        assert_eq!((kept.count(), kept.of_file()), (5, 200));
+        assert!(kept.holds(64) && !kept.holds(66));
+        assert!(kept.holds_any(65..70) && !kept.holds_any(66..199) && kept.holds_any(199..200));
+        let some = RowsKept::at(Some(&kept), 200, &[1, 4]);
+        assert_eq!(some.rows().collect::<Vec<_>>(), [63, 199]);
+        let of_every = RowsKept::at(None, 200, &[1, 4]);
+        assert_eq!(of_every.rows().collect::<Vec<_>>(), [1, 4]);
+        // A file without a row.
+        assert_eq!(RowsKept::none(0).rows().count(), 0);
+    }
+}

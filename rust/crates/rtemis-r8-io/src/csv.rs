@@ -209,6 +209,15 @@ impl<'a> Csv<'a> {
         Ok(self)
     }
 
+    /// The text, of which a read takes the columns of `header`, a header of its columns.
+    pub(crate) fn with_header(&self, header: Header) -> Csv<'a> {
+        Csv {
+            header,
+            body: self.body.clone(),
+            bound: self.bound.clone(),
+        }
+    }
+
     /// The number of cells of a row.
     pub(crate) fn width(&self) -> usize {
         self.header.of_file().len()
