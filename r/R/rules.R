@@ -97,12 +97,13 @@
 #' `log2()`, `log1p()`, `exp()`, `floor()`, `ceiling()`, `trunc()`, `round()`,
 #' `as_integer()`, `as_double()`,
 #' `min()`, `max()`, `pmin()`, `pmax()`, `sum()`, `mean()`, `median()`,
-#' `quantile()`, `sd()`, `var()`, `cor()`, `rank()`, `n()`, `count()`, `na_count()`, `n_distinct()`,
+#' `quantile()`, `sd()`, `var()`, `cor()`, `rank()`, `row_number()`, `n()`, `count()`,
+#' `na_count()`, `n_distinct()`,
 #' `first()`, `last()`, `all()`, `any()`, `subset()`, `is_subsequence()`,
 #' `disjoint()`, `in_bounds()`, `non_decreasing()`, `non_increasing()`,
 #' `paste0()` or `concat()`, `c()` of constants, `NA`, and `val()`; in an
 #' expression of [calc()], [each()]. `na.rm = TRUE` in an aggregate other than `n()`,
-#' `na_count()`, and `rank()`
+#' `na_count()`, `rank()`, and `row_number()`
 #' leaves out the missing cells of a table's column.
 #'
 #' `contains(x, part)`, `starts_with(x, prefix)`, and `ends_with(x, suffix)` search the strings
@@ -964,7 +965,7 @@ each_call <- function(s) {
 #'   `abs()`, `floor()`, `ceiling()`, `trunc()`, `round()`, `pmin()`, `pmax()`,
 #'   `if`, and `coalesce()`.
 #' * No unit: `*`, `/`, `^`, `sqrt()`, the logarithms, `exp()`, `sign()`,
-#'   `var()`, `cor()`, `rank()`, and the counts.
+#'   `var()`, `cor()`, `rank()`, `row_number()`, and the counts.
 #'
 #' @section Aggregates:
 #' An aggregate reads whole columns: over all rows, or over the rows of each group
@@ -988,6 +989,9 @@ each_call <- function(s) {
 #'   value for each row: `calc(rank(crp))` in [r8set()], and `rule(rank(-crp) <= 3)` in
 #'   [r8filter()] for the three largest. Equal cells have the mean of their places. `x` holds
 #'   numbers, dates, or date-times, or is an ordered factor.
+#' * `row_number()`: the number of each row in the order of the table, from 1, as an integer,
+#'   one value for each row: `r8set(x, calcs(nth = row_number()), by = "id")` numbers the rows
+#'   of each `id`. It takes no argument, and numbers the rows with missing cells too.
 #' * `min()` and `max()`: the least and the greatest value of one column. `pmin()`
 #'   and `pmax()` compare the cells of each row, over several columns.
 #' * `first()` and `last()`: the cell of the first and the last row, of the

@@ -939,6 +939,10 @@ pub(crate) fn reads_many(op: Operator, at: SourceSpan) -> Refusal {
         .unwrap_or("mean");
     let (reads, call) = match op {
         Operator::N => ("the rows of a table", "labs |> summarize({n: n()})".into()),
+        Operator::RowNumber => (
+            "the rows of a table",
+            "labs |> set({nth: row_number()})".into(),
+        ),
         Operator::Cor => (
             "columns of a table",
             "labs |> summarize({r: cor(age, crp)})".into(),

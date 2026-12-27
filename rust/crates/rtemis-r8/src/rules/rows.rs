@@ -27,7 +27,7 @@ use super::calc::{self, Argument, CallValue, Data, Functions, Kind};
 use super::changed::{Change, ChangedLevels, Written, changed_cell};
 use super::compile::{
     ArgValue, CallArg, Cell, Expr, Op, RowScope, Rows, RuleError, compile_rows, declared_cell,
-    reads_cell_outside,
+    has_value_of_each_row,
 };
 use super::correlation::{Coefficient, Correlated, correlation};
 use super::diagnose::{Diagnosis, ValueRead, is_comparison, reads_any, shown_scalar};
@@ -62,6 +62,9 @@ use crate::table::keys::{
 
 /// The part of the memory that an expression keeps for each level of a factor.
 const LEVELS: &str = "the levels of the factor";
+
+/// The part of a call's memory that `row_number()` takes.
+const NUMBERS: &str = "the numbers of the rows";
 
 /// The part of a call's memory that holds the rows it keeps.
 pub(crate) const KEPT: &str = "the rows kept";
@@ -2561,6 +2564,9 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         if op == Op::Rank {
             return self.ranks(&operands[0]);
         }
+        if op == Op::RowNumber {
+            return self.row_numbers();
+        }
         // A column that the host holds as one array: a kernel over its rows.
         if matches!(op, Op::Sum | Op::Mean | Op::Min | Op::Max)
             && let [Expr::Cell(k)] = operands
@@ -2618,7 +2624,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         };
         let mut times: Option<(Vec<i64>, Instant)> = None;
         for e in read {
-            let once = !reads_cell_outside(e);
+            let once = !has_value_of_each_row(e);
             let (n_rows, at_group): (usize, bool) =
                 if once { (g, true) } else { (self.rows, false) };
             self.over_groups.set(at_group);
@@ -2950,7 +2956,9 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             Expr::Lit(s) => Ok(Block::One(s.clone())),
             Expr::Cell(k) => Ok(self.cells(*k, lo, hi)),
             Expr::Aggregate {
-                op: Op::Rank, at, ..
+                op: Op::Rank | Op::RowNumber,
+                at,
+                ..
             } => {
                 let of = &self.aggregates[*at];
                 let states = &of.states[lo..hi];
@@ -3277,6 +3285,26 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         Ok(Aggregated {
             values: Values::Numbers(values),
             states,
+        })
+    }
+
+    /// `row_number()`: the place of each row among the rows of its group, or of the table,
+    /// in their order, from 1.
+    fn row_numbers(&self) -> Result<Aggregated, RowsNotEvaluated> {
+        let numbers = match self.groups.as_deref() {
+            None => try_collect((0..self.rows).map(|r| (r + 1) as f64), NUMBERS)?,
+            Some(groups) => {
+                let mut counted: Vec<u32> = try_zeros(groups.count, NUMBERS)?;
+                let number = |&id: &u32| {
+                    counted[id as usize] += 1;
+                    f64::from(counted[id as usize])
+                };
+                try_collect(groups.ids.iter().map(number), NUMBERS)?
+            }
+        };
+        Ok(Aggregated {
+            values: Values::Numbers(numbers),
+            states: try_zeros(self.rows, STATES)?,
         })
     }
 

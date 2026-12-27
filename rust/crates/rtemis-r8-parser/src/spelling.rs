@@ -364,6 +364,7 @@ fn is_function(op: Operator) -> bool {
         | O::Map
         | O::Filter
         | O::Rank
+        | O::RowNumber
         | O::Range => true,
         O::StrictEq
         | O::StrictNe

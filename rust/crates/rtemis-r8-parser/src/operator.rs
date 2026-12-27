@@ -258,4 +258,7 @@ operators! {
     /// `range`: the smallest and the largest value of an array, an array of two; it stands
     /// in a calculation over an array.
     Range = "range",
+    /// `row_number`: the place of each row among the rows of a group, in their order, from
+    /// 1. It takes no operand.
+    RowNumber = "row_number",
 }

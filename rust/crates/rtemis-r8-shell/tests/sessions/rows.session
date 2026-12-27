@@ -288,3 +288,46 @@ r8> labs |> set({top: max(rank(crp)), place: rank(crp) + 1}) |> select([top, pla
 <raven table> 8 rows × 2 columns
   top    double  missing missing ...
   place  double  2 6 ...
+r8> labs |> set({nth: row_number()}, by = site) |> select([site, id, nth])
+<raven table> 8 rows × 3 columns
+┌───┬───────────┬───────────┬─────────┐
+│   │ site      │ id        │     nth │
+│   │ character │ character │ integer │
+├───┼───────────┼───────────┼─────────┤
+│ 1 │ north     │ p01       │       1 │
+│ 2 │ south     │ p02       │       1 │
+│ 3 │ north     │ p03       │       2 │
+│ 4 │ east      │ p04       │       1 │
+│ 5 │ south     │ p05       │       2 │
+│ 6 │ north     │ p06       │       3 │
+│ 7 │ east      │ p07       │       2 │
+│ 8 │ south     │ p08       │       3 │
+└───┴───────────┴───────────┴─────────┘
+r8> labs |> filter(row_number() <= 2) |> select([id, crp])
+<raven table> 2 rows × 2 columns
+┌───┬───────────┬────────┐
+│   │ id        │    crp │
+│   │ character │ double │
+├───┼───────────┼────────┤
+│ 1 │ p01       │    4.2 │
+│ 2 │ p02       │   18.5 │
+└───┴───────────┴────────┘
+r8> labs |> summarize({nth: row_number()}, by = site)
+`nth` cannot be computed: `row_number()` must be inside an aggregate. [expression_problems]
+    labs |> summarize({nth: row_number()}, by = site)
+                            ^^^^^^^^^^^^
+  Suggestion: `set()` computes a column with a value for every row, and `n()` gives the number of rows
+r8> labs |> set({nth: row_number(crp)})
+`nth` cannot be computed: `row_number()` must take 0 arguments, not 1. [expression_problems]
+    labs |> set({nth: row_number(crp)})
+                      ^^^^^^^^^^^^^^^
+  Suggestion: write `rank(crp)` for the places of the sorted values
+r8> labs |> set({nth: row_number(skip_missing = true)})
+`row_number()` must be written without `skip_missing`. [rule_na_rm]
+    labs |> set({nth: row_number(skip_missing = true)})
+                                 ^^^^^^^^^^^^^^^^^^^
+r8> row_number()
+`row_number()` must read the rows of a table. [statement_unsupported]
+    row_number()
+    ^^^^^^^^^^^^
+  Suggestion: write it in a function that takes a table, such as `labs |> set({nth: row_number()})`

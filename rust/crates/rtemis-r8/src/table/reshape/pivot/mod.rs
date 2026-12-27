@@ -877,6 +877,8 @@ fn state_bytes(exprs: &[&Logic], x_rows: u64, cells: u64, threads: usize) -> (u6
             // Of each row: its place among the rows of its group, its key, its rank, and
             // its state, beside the memory of the ranks of a group.
             Operator::Rank => (8, 4 + 8 + 8 + 1 + rank_bytes(1)),
+            // Of each group: the rows counted; of each row: its place, a double, and its state.
+            Operator::RowNumber => (8, 8 + 1),
             Operator::Cor => {
                 let is_ranked = |x: &Logic| x.as_str() == Some("spearman");
                 // `na_rm` holds the operands of a call that leaves out missing cells.

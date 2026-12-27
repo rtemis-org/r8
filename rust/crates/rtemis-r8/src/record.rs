@@ -566,7 +566,7 @@ operator_tags! {
     75 ColumnTypes, 76 IsNan, 77 Contains, 78 StartsWith, 79 EndsWith, 80 Matches,
     81 Trim, 82 ToLowercase, 83 ToUppercase, 84 Replace, 85 ReplaceMatches,
     86 ExtractMatch, 87 ExtractPart, 88 ParseDouble, 89 ParseDate,
-    90 Cor, 91 Rank, 92 Map, 93 Filter, 95 Range,
+    90 Cor, 91 Rank, 92 Map, 93 Filter, 94 RowNumber, 95 Range,
 }
 
 /// A literal of the IR ([`crate::ir::Literal`]), each arm at its own tag: 0

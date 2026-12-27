@@ -1934,3 +1934,25 @@ test_that("an ordered factor compares by the order of its levels, as in R", {
     expect_match(conditionMessage(e), case[[2L]], fixed = TRUE)
   }
 })
+
+test_that("row_number() numbers the rows of each group in their order", {
+  x <- r8to_raven(data.frame(
+    site = c("b", "a", "b", "a", "b"),
+    crp = c(3, NA, 1, 7, 2)
+  ))
+  made <- r8set(x, calcs(all = row_number()))
+  expect_identical(made$all, 1:5)
+  by_site <- r8set(x, calcs(nth = row_number()), by = "site")
+  expect_identical(by_site$nth, c(1L, 1L, 2L, 2L, 3L))
+  expect_identical(r8filter(x, rule(row_number() > 3), verbosity = 0L)$crp, c(7, 2))
+  expect_identical(
+    r8summarize(x, calcs(n = max(row_number())), by = "site")$n,
+    c(3L, 2L)
+  )
+  none <- r8filter(x, rule(crp > 100), verbosity = 0L)
+  expect_identical(r8set(none, calcs(nth = row_number()))$nth, integer())
+  e <- expect_error(r8summarize(x, calcs(n = row_number()), by = "site"))
+  expect_match(conditionMessage(e), "`n()` gives the number of rows", fixed = TRUE)
+  e <- expect_error(r8set(x, calcs(n = row_number(crp))))
+  expect_match(conditionMessage(e), "rank(crp)", fixed = TRUE)
+})

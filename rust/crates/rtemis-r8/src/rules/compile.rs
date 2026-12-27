@@ -233,6 +233,8 @@ pub enum Op {
     /// `rank(x)`: the place of each cell of a column in ascending order among the rows of
     /// a group, a value for each row.
     Rank,
+    /// `row_number()`: the place of each row among the rows of a group, in their order.
+    RowNumber,
 }
 
 impl Op {
@@ -255,7 +257,7 @@ impl Op {
             // Of an empty array, or of one without an order.
             Op::Min | Op::Max | Op::Sum | Op::Mean | Op::Median | Op::Sd | Op::Variance => true,
             Op::Quantile | Op::NDistinct | Op::NaCount | Op::First | Op::Last => true,
-            Op::N | Op::Count | Op::Cor | Op::Rank => true,
+            Op::N | Op::Count | Op::Cor | Op::Rank | Op::RowNumber => true,
             Op::NonIncreasing | Op::NonDecreasing => true,
             // Its columns can be of types that the core does not know.
             Op::ColumnTypes => true,
@@ -340,6 +342,7 @@ impl Op {
             Op::ParseDate => O::ParseDate,
             Op::Cor => O::Cor,
             Op::Rank => O::Rank,
+            Op::RowNumber => O::RowNumber,
         }
     }
 }
@@ -461,8 +464,8 @@ pub enum Expr {
     /// A cell of the row: the column's place among those that the rule reads.
     Cell(usize),
     /// `mean`, `sum`, `median`, `min`, `max`, `n`, or `count` over all rows of
-    /// every operand, or over the rows of each group, which is one value, or `rank`,
-    /// which is one value for each row; `at` is its place among the rule's. `skip` leaves out the missing cells (`na.rm = TRUE`).
+    /// every operand, or over the rows of each group, which is one value, or `rank` or
+    /// `row_number`, which is one value for each row; `at` is its place among the rule's. `skip` leaves out the missing cells (`na.rm = TRUE`).
     Aggregate {
         op: Op,
         operands: Vec<Expr>,
@@ -703,27 +706,38 @@ fn reads_cell(e: &Expr) -> bool {
     }
 }
 
-/// Whether an expression reads a cell outside an aggregate, so that it has a value for
-/// each row.
-pub(crate) fn reads_cell_outside(e: &Expr) -> bool {
-    cell_outside(e).is_some()
+/// What gives an expression a value for each row.
+#[derive(Clone, Copy)]
+enum EachRow {
+    /// A cell of the column at this place among the cells of the expression.
+    Cell(usize),
+    /// `row_number()`.
+    Number,
 }
 
-/// The first cell that an expression reads outside an aggregate, by the
-/// position of its column among the cells of the expression.
-fn cell_outside(e: &Expr) -> Option<usize> {
+/// Whether an expression has a value for each row: it reads a cell outside an aggregate,
+/// or gives the numbers of the rows.
+pub(crate) fn has_value_of_each_row(e: &Expr) -> bool {
+    each_row(e).is_some()
+}
+
+/// The first part of an expression that gives it a value for each row.
+fn each_row(e: &Expr) -> Option<EachRow> {
     match e {
-        Expr::Cell(k) => Some(*k),
+        Expr::Cell(k) => Some(EachRow::Cell(*k)),
+        Expr::Aggregate {
+            op: Op::RowNumber, ..
+        } => Some(EachRow::Number),
         Expr::If(xs) | Expr::And(xs) | Expr::Or(xs) | Expr::Op(_, xs) => {
-            xs.iter().find_map(cell_outside)
+            xs.iter().find_map(each_row)
         }
-        Expr::IsNa(x) | Expr::IsNan(x) | Expr::IsNull(x) => cell_outside(x),
+        Expr::IsNa(x) | Expr::IsNan(x) | Expr::IsNull(x) => each_row(x),
         // `rank()` reads the cells of the group and gives a value for each row.
         Expr::Aggregate {
             op: Op::Rank,
             operands,
             ..
-        } => operands.iter().find_map(cell_outside),
+        } => operands.iter().find_map(each_row),
         _ => None,
     }
 }
@@ -1130,6 +1144,7 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         | O::Filter
         | O::Rank
         | O::Range
+        | O::RowNumber
         | O::NaRm
         | O::Each
         | O::Call
@@ -1153,7 +1168,7 @@ pub fn operand_counts(op: Operator) -> Option<std::ops::RangeInclusive<usize>> {
         return Some(counts);
     }
     Some(match op {
-        O::N => 0..=0,
+        O::N | O::RowNumber => 0..=0,
         O::Count | O::Rank | O::IsNa | O::IsNan | O::IsFinite | O::IsNull | O::Levels => 1..=1,
         O::And | O::Or => 1..=usize::MAX,
         O::Coalesce => 2..=usize::MAX,
@@ -1325,6 +1340,14 @@ impl Compiler<'_> {
                 hint.0.extend(to.0);
                 hint
             }),
+            (Operator::RowNumber, [x]) => {
+                let rank = crate::ir::build::call(Operator::Rank, vec![(*x).clone()]);
+                Some(phrase![
+                    "write ",
+                    Part::Expr(Box::new(rank)),
+                    " for the places of the sorted values"
+                ])
+            }
             (Operator::Count, []) => {
                 let rows = Logic::Call {
                     op: Operator::N,
@@ -2152,11 +2175,11 @@ impl Compiler<'_> {
                     ..
                 },
             ] => {
-                if code == Op::N {
+                if matches!(code, Op::N | Op::RowNumber) {
                     return self.error(
                         "rule_na_rm",
                         path,
-                        Fault::wrong(Shape::Arity, Operator::N, "must take", "no argument")
+                        Fault::wrong(Shape::Arity, op, "must take", "no argument")
                             .found(Part::Token("na.rm")),
                     );
                 }
@@ -2208,6 +2231,15 @@ impl Compiler<'_> {
         if !self.errors.is_empty() {
             return (Expr::Lit(Scalar::Null), Ty::Any);
         }
+        if code == Op::RowNumber {
+            let ty = Ty::Number {
+                unit: None,
+                exact: true,
+                int: true,
+            };
+            // Every row has a number, so that the call keeps no missing cell.
+            return (self.aggregate_of(code, Vec::new(), written, true), ty);
+        }
         if code != Op::N && !parts.iter().any(|(e, _)| reads_cell(e)) {
             return self.error(
                 "rule_aggregate",
@@ -2222,7 +2254,7 @@ impl Compiler<'_> {
         if code == Op::Cor {
             return self.correlation(parts, &args, (written, skip), path);
         }
-        if !many && code != Op::N && !reads_cell_outside(&parts[0].0) {
+        if !many && code != Op::N && !has_value_of_each_row(&parts[0].0) {
             return self.error(
                 "rule_aggregate",
                 path,
@@ -2451,7 +2483,7 @@ impl Compiler<'_> {
         let before = self.errors.len();
         for (i, (x, t)) in parts.iter().take(2).enumerate() {
             let at = format!("{path}/{i}");
-            if reads_cell_outside(x) {
+            if has_value_of_each_row(x) {
                 self.expect_number(t, &at, || expr(args[i]));
                 continue;
             }
@@ -2747,7 +2779,7 @@ impl Compiler<'_> {
                 if self.errors.len() > before {
                     return (Expr::Lit(Scalar::Null), Ty::Any);
                 }
-                if !reads_cell_outside(&e) {
+                if !has_value_of_each_row(&e) {
                     return self.error(
                         "rule_call_argument",
                         &at,
@@ -3037,6 +3069,9 @@ impl Compiler<'_> {
                 O::Count => return self.aggregate(Op::Count, op, args, aggregates, path),
                 O::Cor => return self.aggregate(Op::Cor, op, args, aggregates, path),
                 O::Rank => return self.aggregate(Op::Rank, op, args, aggregates, path),
+                O::RowNumber => {
+                    return self.aggregate(Op::RowNumber, op, args, aggregates, path);
+                }
                 O::IsNull => {
                     return self.error(
                         "rule_type",
@@ -3074,7 +3109,7 @@ impl Compiler<'_> {
             }
         }
         match operator {
-            Operator::N | Operator::Count => {
+            Operator::N | Operator::Count | Operator::RowNumber => {
                 return self.error(
                     "rule_aggregate",
                     path,
@@ -3843,7 +3878,7 @@ impl Compiler<'_> {
                 }
                 Ty::Bool
             }
-            Op::N | Op::Count | Op::Cor | Op::Rank => num,
+            Op::N | Op::Count | Op::Cor | Op::Rank | Op::RowNumber => num,
             // Of a vector in a rule of a value: its elements, or a factor's
             // labels.
             Op::NDistinct | Op::NaCount | Op::First | Op::Last => {
@@ -5191,9 +5226,9 @@ pub fn compile_calc(
     c.calls = true;
     let (expr, ty) = c.whole(logic, "");
     if c.errors.is_empty() {
-        if summary && let Some(k) = cell_outside(&expr) {
-            // The calculation where it is `rank()`, which reads a column whole and gives a
-            // value for each row, and otherwise the column.
+        if summary && let Some(of) = each_row(&expr) {
+            // `row_number()`, the calculation where it is `rank()`, which reads a column
+            // whole and gives a value for each row, and otherwise the column.
             let ranks = matches!(
                 logic,
                 Logic::Call {
@@ -5201,13 +5236,31 @@ pub fn compile_calc(
                     ..
                 }
             );
-            let (subject, example) = if ranks {
-                let example = crate::ir::build::call(Operator::Max, vec![logic.clone()]);
-                (Part::Expr(Box::new(logic.clone())), Some(example))
-            } else {
-                let column = c.cells[k].name.to_string();
-                let example = aggregate_of(&c.cells[k], columns, lookup);
-                (Part::Name(column), example)
+            let every_row = phrase![
+                Part::Function("R8::set"),
+                " computes a column with a value for every row"
+            ];
+            let (subject, example, hint) = match of {
+                EachRow::Number => {
+                    let call = |op| Part::Expr(Box::new(crate::ir::build::call(op, Vec::new())));
+                    let mut hint = every_row;
+                    hint.0.extend([
+                        Part::Words(", and "),
+                        call(Operator::N),
+                        Part::Words(" gives the number of rows"),
+                    ]);
+                    (call(Operator::RowNumber), None, hint)
+                }
+                EachRow::Cell(_) if ranks => {
+                    let example = crate::ir::build::call(Operator::Max, vec![logic.clone()]);
+                    let subject = Part::Expr(Box::new(logic.clone()));
+                    (subject, Some(example), every_row)
+                }
+                EachRow::Cell(k) => {
+                    let column = c.cells[k].name.to_string();
+                    let example = aggregate_of(&c.cells[k], columns, lookup);
+                    (Part::Name(column), example, every_row)
+                }
             };
             let expected = match example {
                 Some(example) => phrase![
@@ -5219,10 +5272,7 @@ pub fn compile_calc(
             c.error(
                 "calc_summary",
                 "",
-                Fault::required(Shape::Place, subject, "must be", expected).hint(phrase![
-                    Part::Function("R8::set"),
-                    " computes a column with a value for every row"
-                ]),
+                Fault::required(Shape::Place, subject, "must be", expected).hint(hint),
             );
         }
         if !matches!(
