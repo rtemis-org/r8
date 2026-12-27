@@ -198,7 +198,7 @@ fn kind_of(l: &Logic) -> Option<String> {
 
 /// `value -> type`: the type of `x` in one line, in the notation of the core:
 /// `integer`, `list of character`, `table`, or the name of a table's declared type,
-/// `labkit::Visits`. A list of several kinds names each.
+/// `labkit::Visits`.
 pub(crate) fn type_of(x: &Value) -> String {
     match x {
         Value::Table(t) if t.table_type().is_raven() => "table".to_string(),
@@ -211,19 +211,11 @@ pub(crate) fn type_of(x: &Value) -> String {
         Value::Unknown => String::new(),
         Value::Constant(Logic::Null) => "missing".to_string(),
         Value::Constant(l) => match l {
-            // The kinds of the values, in the order in which the list has them.
+            Logic::Array(items) if items.is_empty() => "empty list".to_string(),
+            // Every item that is not missing has one kind.
             Logic::Array(items) => {
-                let mut kinds: Vec<String> = Vec::new();
-                for kind in items.iter().filter_map(kind_of) {
-                    if !kinds.contains(&kind) {
-                        kinds.push(kind);
-                    }
-                }
-                match (items.is_empty(), kinds.is_empty()) {
-                    (true, _) => "empty list".to_string(),
-                    (_, true) => list_notation(&["missing".to_string()]),
-                    _ => list_notation(&kinds),
-                }
+                let kind = items.iter().find_map(kind_of);
+                list_notation(&[kind.unwrap_or_else(|| "missing".to_string())])
             }
             l => kind_of(l).unwrap_or_else(|| "missing".to_string()),
         },

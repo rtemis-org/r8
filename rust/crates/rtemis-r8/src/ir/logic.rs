@@ -180,6 +180,21 @@ impl Logic {
         }
     }
 
+    /// `items -> array literal`: the array of `items`, in which a whole number among
+    /// doubles is a double, `[0, 0.5]`, since every integer of R8 is exact as one.
+    /// Each reader of a text and of a host's form makes its literals here, so that
+    /// `[1, 2.5]` and `[1.0, 2.5]` are one array with one hash.
+    pub fn array(mut items: Box<[Logic]>) -> Logic {
+        if items.iter().any(|x| matches!(x, Logic::Double(_))) {
+            for x in &mut items {
+                if let Logic::Integer(i) = *x {
+                    *x = Logic::Double(Double::value(f64::from(i)));
+                }
+            }
+        }
+        Logic::Array(items)
+    }
+
     /// The JSON Pointer of the subexpression at `positions` ([`Logic::at`]),
     /// each step the operator and the operand's position, `/<=/0`, with `~`
     /// and `/` of an operator escaped (`/~1/0` in `a / b`), as the diagnosis
