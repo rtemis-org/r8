@@ -389,6 +389,20 @@ def test_the_calls_that_a_refusal_suggests_run() -> None:
     assert "Suggestion" not in raised(r8.ValidationError, other.unpivot, ["a", "b"])
 
 
+def test_texts_for_an_open_factor_name_the_call_that_states_the_levels() -> None:
+    x = labs().set({"site": '"a"'})
+    for ordered in (False, True):
+        openly = {"site": r8.type_factor_open(ordered=ordered)}
+        text = raised(r8.ValidationError, x.set, types=openly)
+        assert "Received: a character vector" in text
+        code = text.split("Suggestion: ")[1].split(" makes")[0]
+        levels = eval(code.replace("...", '["a", "b"]'), {"r8": r8, "x": x})
+        assert "open" in repr(levels.set(types=openly))
+    # Numbers are no levels.
+    text = raised(r8.ValidationError, x.set, types={"age": r8.type_factor_open()})
+    assert "Suggestion" not in text
+
+
 class Amounts(r8.Table, namespace="verbs_two", open=True):
     n: r8.Vec[int] = r8.column(r8.type_integer())
     w: r8.Vec[float] = r8.column(r8.type_double())
