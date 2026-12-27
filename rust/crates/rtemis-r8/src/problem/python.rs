@@ -216,6 +216,13 @@ impl Syntax for PythonSyntax {
     fn function_example(&self) -> Option<&'static str> {
         None
     }
+    fn in_zone(&self, t: &str, zone: Option<&str>) -> Option<String> {
+        let zone = match zone {
+            Some(z) => format!("ZoneInfo({})", python_string(z)),
+            None => "timezone.utc".to_string(),
+        };
+        Some(format!("{t}.astimezone({zone})"))
+    }
     fn action(&self, a: &action::HostAction) -> Option<String> {
         use action::HostAction as A;
         match a {

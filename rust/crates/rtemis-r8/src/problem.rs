@@ -317,6 +317,8 @@ pub enum Problem {
     /// Date-times in one zone, which the vector of a map's values holds
     /// (`zones_differ`).
     OneZone,
+    /// Date-times in one zone, which a sequence holds (`zones_differ`).
+    OneZoneVector,
     /// An object of the host's class (`type_host()`), the class written as a
     /// literal of the host.
     HostClass {
@@ -1084,6 +1086,12 @@ pub trait Syntax: std::fmt::Debug {
     fn template(&self, _literals: &[String], _values: &[String]) -> Option<String> {
         None
     }
+    /// The code that gives the date-time `t` the zone `zone`, or none where it is unset,
+    /// at the same instant; `None` for a host whose suggestion the object given decides,
+    /// as R's, and for one without such code.
+    fn in_zone(&self, _t: &str, _zone: Option<&str>) -> Option<String> {
+        None
+    }
     /// The type of a vector of `items`, the notation of its elements' type.
     fn vector_of(&self, items: &str) -> String {
         format!("vector of {items}")
@@ -1182,6 +1190,7 @@ impl Syntax for ValuesHidden<'_> {
         base() -> u64;
         has(qualified: &str) -> bool;
         vector_of(items: &str) -> String;
+        in_zone(t: &str, zone: Option<&str>) -> Option<String>;
         missing_value() -> &'static str;
         missing_word() -> &'static str;
         logical_noun() -> &'static str;
@@ -1304,6 +1313,7 @@ impl Problem {
             Problem::WholeMicroseconds => "a whole number of microseconds".to_string(),
             Problem::AtLeastOneLevel => "a factor of at least one level".to_string(),
             Problem::OneZone => "date-times in one zone, which the map's vector holds".to_string(),
+            Problem::OneZoneVector => "date-times in one zone, which the vector holds".to_string(),
             Problem::HostClass { class, package } => {
                 let class = s.lit(&Lit::Str(class.clone()));
                 match package {
@@ -1402,6 +1412,7 @@ impl Problem {
             | Problem::WholeMicroseconds
             | Problem::AtLeastOneLevel
             | Problem::OneZone
+            | Problem::OneZoneVector
             | Problem::HostClass { .. } => format!("be {}", self.kind_words(s)?),
             Problem::SemiStructured { forms, .. } => format!("be {forms}"),
             Problem::OneValue(_) => "be one value".to_string(),
@@ -1542,6 +1553,7 @@ impl Problem {
             | Problem::WholeMicroseconds
             | Problem::AtLeastOneLevel
             | Problem::OneZone
+            | Problem::OneZoneVector
             | Problem::HostClass { .. } => match noun {
                 Some(n) => n.to_string(),
                 None => self.kind_words(s)?,

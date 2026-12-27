@@ -197,6 +197,9 @@ impl<'a> Access<'a> for Arg<'a> {
     fn datetime_zone(self) -> Option<HostZone<'a>> {
         read!(self, |v| v.datetime_zone())
     }
+    fn has_several_zones(self) -> bool {
+        read!(self, |v| v.has_several_zones())
+    }
     fn raw(self) -> Read<()> {
         read!(self, |v| v.raw())
     }

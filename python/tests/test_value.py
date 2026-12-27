@@ -376,3 +376,16 @@ def test_a_script_without_a_handler_prints_each_change_once(
 def test_an_instant_of_another_zone() -> None:
     given = datetime(2026, 7, 1, 12, tzinfo=timezone(timedelta(hours=2)))
     assert refused(lambda: scalars(**{**SCALARS, "zoned": given})).problems
+
+
+@pytest.mark.parametrize("zone", ["Asia/Tokyo", "UTC", None])
+def test_the_suggested_call_gives_a_date_time_the_zone(zone: str | None) -> None:
+    class Slot(r8.Struct, namespace="test"):
+        at: r8.Vec[datetime] = r8.type_vec(r8.type_posixct(zone=zone))
+
+    t = datetime(2026, 1, 1, tzinfo=ZoneInfo("Europe/Athens"))
+    text = str(refused(lambda: Slot(at=[t])))
+    code = text.split("Suggestion: `")[1].split("`")[0]
+    names = {"t": t, "ZoneInfo": ZoneInfo, "timezone": timezone}
+    given = eval(code, names)
+    assert given == t and list(Slot(at=[given]).at) == [given], text

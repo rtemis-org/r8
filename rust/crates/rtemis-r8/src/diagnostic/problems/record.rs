@@ -559,6 +559,7 @@ pub fn record(
         .chain(column_lines)
         .chain(admits.map(Suggestion::words))
         .chain(factor_hint(errors, context, lookup, s))
+        .chain(zone_hint(errors, context, lookup, s))
         .chain(declaration_hint(errors, s))
         .chain(context.closing.iter().map(|c| c.suggestion(s)))
     {
@@ -939,6 +940,38 @@ fn factor_hint(
             ),
         ))
     })
+}
+
+/// The code that gives a date-time of a list the zone that the first problem of a zone
+/// among `errors` requires, and the argument that converts the date-times of a table,
+/// where the value is one; `None` for a host without such code ([`Syntax::in_zone`]).
+fn zone_hint(
+    errors: &[ValueError],
+    context: &Context,
+    lookup: &dyn TypeLookup,
+    s: &dyn Syntax,
+) -> Option<Suggestion> {
+    let zone = errors.iter().find_map(|e| match (&e.problem, &e.found) {
+        (Some(Problem::Zone(zone)), _) => Some(zone),
+        (Some(Problem::OneZone | Problem::OneZoneVector), Some(Shown::Zones(found))) => {
+            Some(&found[0])
+        }
+        _ => None,
+    })?;
+    let code = s.in_zone("t", zone.as_deref())?;
+    let of = QualifiedName::parse(&context.label).ok();
+    let table = match of.and_then(|q| lookup.find(&q)) {
+        Some(TypeDef::Table(_)) => format!(
+            "; `{}` in `{}` and `{}` does so for the date-times of a table",
+            s.argument("convert_zones", &CallExpr::Logical(true)),
+            s.function("R8::set"),
+            s.function("R8::convert"),
+        ),
+        _ => String::new(),
+    };
+    Some(Suggestion::words(format!(
+        "`{code}` gives a date-time `t` that zone, at the same instant{table}"
+    )))
 }
 
 /// The type without a constraint of the values that `errors` refuse, all of one kind:

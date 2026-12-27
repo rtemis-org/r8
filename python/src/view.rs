@@ -192,6 +192,17 @@ impl<'a> JsonNode<'a> for Ref<'a> {
 #[derive(Debug, Clone, Copy)]
 pub struct PyView<'a>(JsonOf<Ref<'a>>);
 
+/// The zone of an aware `datetime`; `None` for another object.
+fn zone_of(n: &Node) -> Option<HostZone<'_>> {
+    match n {
+        Node::Instant(_, Zone::Utc) => Some(HostZone::Utc),
+        Node::Instant(_, Zone::Named(z) | Zone::Unnamed(z)) => {
+            Some(HostZone::Named(Cow::Borrowed(z.as_str())))
+        }
+        _ => None,
+    }
+}
+
 impl<'a> PyView<'a> {
     /// A handle to the value of the tree `n`.
     pub fn new(n: &'a Node) -> Self {
@@ -398,20 +409,22 @@ impl<'a> Access<'a> for PyView<'a> {
         })
     }
 
-    /// The zone of an aware `datetime`, and of a list of them the zone of the
-    /// first; `datetime.timezone.utc` states none, as a JSON date-time.
+    /// The zone of an aware `datetime`, and of a list the zone of its first.
     fn datetime_zone(self) -> Option<HostZone<'a>> {
-        let of = |n: &'a Node| match n {
-            Node::Instant(_, Zone::Named(z) | Zone::Unnamed(z)) => {
-                Some(HostZone::Named(Cow::Borrowed(z.as_str())))
-            }
-            _ => None,
-        };
         match self.at()? {
-            Ref::Node(Node::List(v)) => of(v.iter().find(|n| !matches!(n, Node::None))?),
-            Ref::Node(n) => of(n),
+            Ref::Node(Node::List(v)) => v.iter().find_map(zone_of),
+            Ref::Node(n) => zone_of(n),
             Ref::Cell(..) => None,
         }
+    }
+
+    fn has_several_zones(self) -> bool {
+        let Some(Ref::Node(Node::List(v))) = self.at() else {
+            return false;
+        };
+        let mut zones = v.iter().filter_map(zone_of);
+        let first = zones.next();
+        zones.any(|z| Some(z) != first)
     }
 
     fn raw(self) -> Read<()> {
