@@ -89,7 +89,7 @@ fn node(t: &Tree, path: &mut String, errors: &mut Vec<RuleError>) -> Logic {
         Tree::Bool(b) => Logic::Bool(*b),
         Tree::Num(n) => number(*n, path, errors),
         Tree::Str(s) => Logic::String(s.clone()),
-        Tree::Array(items) => Logic::Array(
+        Tree::Array(items) => Logic::array(
             (items.iter().enumerate())
                 .map(|(i, x)| at_index(path, i, |p| node(x, p, errors)))
                 .collect(),

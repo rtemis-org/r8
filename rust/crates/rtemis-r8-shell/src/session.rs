@@ -9,7 +9,7 @@ use rtemis_r8::ir::{Logic, RuleDef};
 use rtemis_r8::name::{is_identifier, is_one_edit};
 use rtemis_r8::problem::{R8Syntax, Syntax};
 use rtemis_r8::registry::Registry;
-use rtemis_r8::rules::{ExprPlace, SessionValue, SessionValues, from_parsed};
+use rtemis_r8::rules::{ExprPlace, SessionValue, SessionValues, from_parsed, mixed_items};
 use rtemis_r8_lang::{
     Correction, ParsedExpr, SourceSpan, Statement, StatementKind, SyntaxError, SyntaxErrorKind,
     ValueKind, corrected, parse,
@@ -430,8 +430,11 @@ impl Session {
                     Value::Constant(l) if is_scalar(&l) => Ok(l),
                     _ => Err(refuse::not_an_item(v.span())),
                 };
-                let items = items.iter().map(item).collect::<Result<_, _>>()?;
-                Ok(Value::Constant(Logic::Array(items)))
+                let made = items.iter().map(item).collect::<Result<Box<[_]>, _>>()?;
+                if let Some((at, fault)) = mixed_items(&made) {
+                    return Err(refuse::mixed_items(items[at].span(), fault));
+                }
+                Ok(Value::Constant(Logic::array(made)))
             }
             ValueKind::Call(c) => self.call(c, None, run),
             ValueKind::Pipeline { input, calls } => {

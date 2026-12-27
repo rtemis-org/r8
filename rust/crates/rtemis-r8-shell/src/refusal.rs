@@ -1025,6 +1025,15 @@ pub(crate) fn not_an_item(at: SourceSpan) -> Refusal {
     )
 }
 
+/// An item of an array that has another type than the first one.
+pub(crate) fn mixed_items(at: SourceSpan, fault: Fault) -> Refusal {
+    Refusal::Fault(Box::new(ParseFault {
+        code: "rule_type",
+        at,
+        fault: Box::new(fault),
+    }))
+}
+
 /// A record outside a call.
 pub(crate) fn record_alone(at: SourceSpan) -> Refusal {
     must(

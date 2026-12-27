@@ -279,9 +279,10 @@ pub(crate) fn file_column(cells: Cells<'_>, rows: usize) -> Result<OwnedColumn, 
 fn column(cells: Cells<'_>, rows: usize) -> Result<OwnedColumn, TableError> {
     let (ty, kind, buffer) = (cells.ty(), cells.form().kind, cells.buffer());
     if buffer == Buffer::Texts {
-        let mut codes = try_vec(rows, 0, READ)?;
-        let texts = cells.dictionary(&mut codes)?;
-        let made = TextColumn::from_dictionary(codes, &texts)?;
+        let codes = try_vec(rows, 0, READ)?;
+        let made = cells.dictionary_into(codes, |codes, texts| {
+            TextColumn::from_dictionary(codes, texts)
+        })?;
         return Ok(OwnedColumn::Character(made));
     }
     let mut out = ColumnBuilder::with_capacity(kind, rows, READ)?;
