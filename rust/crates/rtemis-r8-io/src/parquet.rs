@@ -32,6 +32,7 @@ use rtemis_r8::memory::{MemoryLimit, MemoryRefusal, Need, bytes, try_reserve};
 use rtemis_r8::problem::ArrowType;
 use rtemis_r8::progress;
 
+use crate::load::unread_text;
 use crate::memory::{self as need, MemoryRefused, ReadMemory, Source};
 use crate::read::{MISSING_DATETIME, MISSING_INTEGER, read_stored};
 use crate::{
@@ -80,7 +81,12 @@ impl std::error::Error for ParquetError {}
 
 impl From<parquet::errors::ParquetError> for ParquetError {
     fn from(e: parquet::errors::ParquetError) -> Self {
-        ParquetError::File(e.to_string())
+        use parquet::errors::ParquetError::External;
+        let of_file = match &e {
+            External(of) => of.downcast_ref::<std::io::Error>(),
+            _ => None,
+        };
+        ParquetError::File(of_file.map_or_else(|| e.to_string(), unread_text))
     }
 }
 
@@ -197,7 +203,7 @@ impl Parquet {
     /// the names of those that read ([`ParquetError::Columns`]). A choice is refused as
     /// [`ParquetError::Choice`] states.
     pub fn open_columns(path: &str, columns: Option<&[String]>) -> Result<Parquet, ParquetError> {
-        let file = File::open(path).map_err(|e| ParquetError::File(e.to_string()))?;
+        let file = File::open(path).map_err(|e| ParquetError::File(unread_text(&e)))?;
         let reader = SerializedFileReader::new(file)?;
         let schema = reader.metadata().file_metadata().schema_descr_ptr();
         let fields = schema.root_schema().get_fields();

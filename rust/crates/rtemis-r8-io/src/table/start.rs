@@ -5,7 +5,7 @@ use rtemis_r8::Error;
 use super::*;
 use crate::csv::whole_lines;
 use crate::decode::whole_characters;
-use crate::load::load_start;
+use crate::load::{load_start, unread_text};
 
 /// The table of a file without its rows.
 #[derive(Debug, Clone)]
@@ -80,8 +80,8 @@ impl Call<'_> {
                 ..
             } => {
                 let by = self.beside(format, self.choice())?;
-                let (bytes, is_whole) =
-                    load_start(self.path, size).map_err(|e| self.unreadable(e, false))?;
+                let (bytes, is_whole) = load_start(self.path, size)
+                    .map_err(|e| self.unreadable(unread_text(&e), false))?;
                 let bytes = match is_whole {
                     true => &bytes[..],
                     false => whole_characters(&bytes, encoding),

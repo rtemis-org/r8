@@ -1,10 +1,11 @@
 /** The worker that holds the module of r8, and answers one question after another. */
 
+import { type Files, place, readsInPlace } from "./place.ts";
 import type { Answer, Question, StoredFile } from "./protocol.ts";
 
 /** The module that Emscripten writes, as far as this worker uses it. */
 type Module = {
-  FS: {
+  FS: Files & {
     mkdir(path: string): void;
     chdir(path: string): void;
     readdir(path: string): string[];
@@ -35,8 +36,8 @@ let given = new Uint8Array();
 const tell = (answer: Answer) => postMessage(answer);
 
 async function start(flag: SharedArrayBuffer | null): Promise<void> {
-  const place = new URL("r8-web.mjs", import.meta.url).href;
-  const { default: create } = await import(place);
+  const script = new URL("r8-web.mjs", import.meta.url).href;
+  const { default: create } = await import(script);
   module = await create({
     stop: flag && new Int32Array(flag),
     send: (document: string) => {
@@ -78,8 +79,14 @@ async function answer(question: Question): Promise<Blob | StoredFile[] | null> {
       await start(question.flag);
       return null;
     case "write": {
-      const content = new Uint8Array(await question.content.arrayBuffer());
-      module.FS.writeFile(`${FOLDER}/${question.name}`, content, { canOwn: true });
+      const { name, content } = question;
+      if (readsInPlace) {
+        if (files().some((file) => file.name === name)) module.FS.unlink(`${FOLDER}/${name}`);
+        place(module.FS, FOLDER, name, content);
+      } else {
+        const bytes = new Uint8Array(await content.arrayBuffer());
+        module.FS.writeFile(`${FOLDER}/${name}`, bytes, { canOwn: true });
+      }
       return null;
     }
     case "read":
