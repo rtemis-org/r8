@@ -137,6 +137,7 @@ for (const name of names) {
       await ready();
       assert.equal((await shown(prompt())).trim(), "");
       await page.keyboard.type("a = 40 + 2");
+      await page.locator("#prompt .r8-code-number", { hasText: "40" }).waitFor();
       await page.keyboard.press("Enter");
       await page.locator("#results", { hasText: "a = 40 + 2" }).waitFor();
       await ready();

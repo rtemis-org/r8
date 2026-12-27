@@ -1,7 +1,8 @@
 /** What the editors of the page share: their place, their look, and the places of a text. */
 
-import type { EditorState } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
+import { type EditorState, StateEffect, StateField } from "@codemirror/state";
+import { Decoration, type DecorationSet, EditorView } from "@codemirror/view";
+import type { CodeKind } from "./code.ts";
 import type { Place } from "./documents.ts";
 
 /**
@@ -17,6 +18,30 @@ export function offset(state: EditorState, { line, character }: Place): number {
   const of = state.doc.line(Math.min(line + 1, state.doc.lines));
   return Math.min(of.from + character, of.to);
 }
+
+export const setMarks = StateEffect.define<DecorationSet>();
+
+/** The colors and the types of a text, which move with its text until the next ones. */
+export const marks = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(shown, change) {
+    const given = change.effects.find((e) => e.is(setMarks));
+    return given ? given.value : shown.map(change.changes);
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
+const code = (kind: CodeKind) => Decoration.mark({ class: `r8-code-${kind}` });
+
+/** The mark of each kind of code, whose color the look states. */
+export const colorOf: Record<CodeKind, Decoration> = {
+  comment: code("comment"),
+  function: code("function"),
+  keyword: code("keyword"),
+  number: code("number"),
+  string: code("string"),
+  name: code("name"),
+};
 
 const color = (name: string, light: string, dark: string) => ({
   color: `var(--r8-${name}, light-dark(${light}, ${dark}))`,
