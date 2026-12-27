@@ -6,10 +6,11 @@ header from the class's keywords, and each column from its annotation and the ca
 """
 
 import datetime
+import functools
 import inspect
-from collections.abc import Buffer, Mapping, Sequence
+from collections.abc import Buffer, Callable, Mapping, Sequence
 from string.templatelib import Template
-from typing import Any, Literal, Self, dataclass_transform
+from typing import Any, Literal, Self, cast, dataclass_transform
 
 from rtemis.r8 import _core, _struct, _types
 from rtemis.r8._core import Rule
@@ -17,6 +18,29 @@ from rtemis.r8._core import Rule
 type How = Literal["left", "inner", "right", "full", "semi", "anti"]
 type Relationship = Literal["many_to_one", "one_to_one", "one_to_many", "many_to_many"]
 type MustMatch = Literal["none", "x", "y", "both"]
+
+
+def refusing[F: Callable[..., Any]](function: F) -> F:
+    """`function`, whose refusal of an argument of a name that it does not take is the
+    core's, with the parameter to use. A call that `function` takes pays for one call
+    more, and an error of its body passes as it is. `rename()`, whose parameters take their
+    arguments by position alone, keeps the refusal of Python."""
+
+    @functools.wraps(function)
+    def call(*args: Any, **named: Any) -> Any:
+        try:
+            return function(*args, **named)
+        except TypeError:
+            taken = inspect.signature(function).parameters.values()
+            by_name = [p.name for p in taken if p.kind is p.KEYWORD_ONLY]
+            others = [p.name for p in taken if p.kind is p.POSITIONAL_OR_KEYWORD]
+            others = [name for name in others if name != "self"]
+            if named.keys() <= {*by_name, *others}:
+                raise
+        name = getattr(function, "__name__", "")
+        _core.refuse_arguments(name, others, by_name, list(named.items()))
+
+    return cast(F, call)
 
 
 @dataclass_transform(
@@ -138,6 +162,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
     # A table has columns and rows, and is no sequence of either.
     __iter__ = None
 
+    @refusing
     def filter(
         self, rule: str | Template, *, n_threads: int | None = None, verbosity: int = 1
     ) -> Self:
@@ -163,6 +188,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
             self, "filter", rule=rule, n_threads=n_threads, verbosity=verbosity
         )
 
+    @refusing
     def set(
         self,
         values: Mapping[str, str | Template | Sequence[Any] | Buffer] | None = None,
@@ -231,6 +257,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
             verbosity=verbosity,
         )
 
+    @refusing
     def summarize(
         self,
         aggregates: Mapping[str, str | Template],
@@ -260,6 +287,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
             verbosity=verbosity,
         )
 
+    @refusing
     def pivot(
         self,
         names_from: str,
@@ -305,6 +333,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
             verbosity=verbosity,
         )
 
+    @refusing
     def unpivot(
         self,
         columns: str | Sequence[str] | Mapping[str, str | Sequence[str]],
@@ -353,6 +382,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
             verbosity=verbosity,
         )
 
+    @refusing
     def join(
         self,
         y: Table,
@@ -403,6 +433,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
             verbosity=verbosity,
         )
 
+    @refusing
     def join_asof(
         self,
         y: Table,
@@ -456,6 +487,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
             verbosity=verbosity,
         )
 
+    @refusing
     def join_overlap(
         self,
         y: Table,
@@ -507,6 +539,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
             verbosity=verbosity,
         )
 
+    @refusing
     def select(self, columns: str | Sequence[str], *, verbosity: int = 1) -> Table:
         """The columns named, those that the class declares first::
 
@@ -518,6 +551,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
         """
         return _core.table_verb(self, "select", columns=columns, verbosity=verbosity)
 
+    @refusing
     def drop(self, columns: str | Sequence[str], *, verbosity: int = 1) -> Table:
         """The table without the columns named::
 
@@ -527,6 +561,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
         """
         return _core.table_verb(self, "drop", columns=columns, verbosity=verbosity)
 
+    @refusing
     def sort(
         self,
         by: str | Sequence[str],
@@ -553,6 +588,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
             verbosity=verbosity,
         )
 
+    @refusing
     def deduplicate(
         self,
         *,
@@ -578,6 +614,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
             verbosity=verbosity,
         )
 
+    @refusing
     def pairwise_cor(
         self,
         columns: str | Sequence[str],
@@ -660,6 +697,7 @@ def class_of(declaration: _core.TableDeclaration) -> TableMeta:
     return made
 
 
+@refusing
 def bind[T: Table](
     tables: Sequence[T], *, n_threads: int | None = None, verbosity: int = 1
 ) -> T:
@@ -675,6 +713,7 @@ def bind[T: Table](
     return _core.bind_tables(tables, n_threads=n_threads, verbosity=verbosity)
 
 
+@refusing
 def convert[T: Table](
     x: Table,
     type: type[T],

@@ -2081,7 +2081,7 @@ fn matched<'a>(
         given: (keyword.iter().filter(is_given))
             .map(|p| p.name().to_string())
             .collect(),
-        received: unmatched_received(&arguments),
+        received: unmatched_received(&arguments, SYNTAX),
         arguments,
     };
     let mut error = Diagnostic::refusal(&relation, SYNTAX);
