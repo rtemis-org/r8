@@ -68,6 +68,10 @@ export class Results {
   readonly #chartsOnly: boolean;
   /** The place of each document, with its statement around it. */
   readonly #places = new Map<OutputDocument, HTMLElement>();
+  /** The statement of each chart, in a pane of charts. */
+  readonly #sources = new Map<OutputDocument, string>();
+  /** The chart that took the place of an earlier one of the same statement. */
+  readonly #newer = new WeakMap<OutputDocument, OutputDocument>();
 
   constructor({ session, empty = "", showChart, showHelp, chartsOnly = false }: ResultsOptions) {
     this.#session = session;
@@ -80,13 +84,15 @@ export class Results {
 
   /**
    * Takes the documents of a run of `text`, in their order. The statements that wait stand
-   * under the one that runs, until the run ends.
+   * under the one that runs, until the run ends. In a pane of charts, the chart of a statement
+   * takes the place of the ones that an earlier run of the same text gave.
    */
   taking(text: string): (given: OutputDocument) => void {
     const lines = text.split("\n");
     let source = text;
     let statement: HTMLElement | undefined;
     let waiting: HTMLElement | undefined;
+    const earlier = this.#chartsOnly ? [...this.#sources] : [];
     const wait = (left: string) => {
       waiting?.remove();
       waiting = !this.#chartsOnly && hasCode(left) ? this.#add(element("pre", "r8-source r8-waiting", left)) : undefined;
@@ -106,6 +112,10 @@ export class Results {
         // A command, and a text with a mistake of syntax, start no statement.
         if (made && !statement) wait("");
         if (made) (statement ??= begin()).append(made);
+        if (made && this.#chartsOnly) {
+          this.#sources.set(given, source);
+          for (const [chart, of] of earlier) if (of === source) this.#replace(chart, given);
+        }
       }
       if (given.kind === "ended") {
         statement = undefined;
@@ -113,6 +123,13 @@ export class Results {
       }
       this.#toEnd();
     };
+  }
+
+  /** Takes out `chart`, in whose place `newer` stands. */
+  #replace(chart: OutputDocument, newer: OutputDocument): void {
+    if (!this.#places.has(chart)) return;
+    this.#newer.set(chart, newer);
+    this.remove(chart);
   }
 
   /** The element of `given`, which the pane keeps until `remove()`. */
@@ -143,8 +160,10 @@ export class Results {
     this.#toEnd();
   }
 
-  /** Brings the place of `given` into sight. */
+  /** Brings the place of `given` into sight, or that of the chart that took its place. */
   reveal(given: OutputDocument): void {
+    const newer = this.#newer.get(given);
+    if (newer) return this.reveal(newer);
     this.#places.get(given)?.parentElement?.scrollIntoView({ block: "start" });
   }
 
@@ -154,6 +173,7 @@ export class Results {
     const place = this.#places.get(given);
     if (!place) return;
     this.#places.delete(given);
+    this.#sources.delete(given);
     if (given.kind === "table") this.#session.release(given.output).catch(() => {});
     const chart = place.querySelector<HTMLElement>(".r8-chart");
     if (chart) void charts?.then((of) => of.remove(chart));

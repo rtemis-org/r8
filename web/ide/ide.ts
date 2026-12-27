@@ -1,6 +1,6 @@
 /** The page of the IDE: a script, what its statements give, the values, and the help. */
 
-import { type Part, Prompt, ScriptEditor } from "../src/editor.ts";
+import { type Part, Prompt, ScriptEditor, type Taken } from "../src/editor.ts";
 import type { OutputDocument } from "../src/documents.ts";
 import { Help, readingOf, Results, Values } from "../src/panes.ts";
 import { Session } from "../src/session.ts";
@@ -40,15 +40,20 @@ function focusPrompt({ target }: MouseEvent, prompt: Prompt): void {
 
 // The files.
 
-/** Takes the files of the user: a script into the editor, and any other for its statements. */
-async function takeFiles(session: Session, editor: ScriptEditor, files: Iterable<File>): Promise<void> {
+/** Takes the files of the user: a script into the editor, and any other with the statement that reads it, which runs. */
+async function takeFiles(
+  session: Session,
+  editor: ScriptEditor,
+  files: Iterable<File>,
+  run: (part: Taken) => Promise<unknown>,
+): Promise<void> {
   for (const file of files) {
     if (/\.r8$/i.test(file.name)) {
       editor.text = await file.text();
       continue;
     }
     await session.addFile(file.name, file);
-    editor.append(`${readingOf(file.name)}\n`);
+    await run(editor.append(`${readingOf(file.name)}\n`));
   }
 }
 
@@ -97,7 +102,7 @@ async function start(): Promise<void> {
     showHelp: (topic) => void openHelp(topic),
   });
   results = shown;
-  const values = new Values({ session, show: (name) => void runText(async () => name) });
+  const values = new Values({ session, show: (name) => void runText(name) });
   const help = new Help({ ask: (topic) => made.help(topic) });
   at("results").append(shown.element);
   at("charts").append(charts.element);
@@ -121,20 +126,19 @@ async function start(): Promise<void> {
     isBusy = false;
     buttons.run.disabled = buttons.cell.disabled = false;
   };
-  const runText = (given: () => Promise<string>) =>
-    busy("Running", async () => {
-      const text = await given();
-      if (text.trim() === "") return;
-      stop.disabled = false;
-      const takers = [shown.taking(text), charts.taking(text)];
-      const take = (given: OutputDocument) => {
-        if (given.kind === "chart") show("charts");
-        if (given.kind === "help") void openHelp(given.topic);
-        for (const taker of takers) taker(given);
-      };
-      await session.run(text, take).finally(() => (stop.disabled = true));
-    });
-  const run = (part: Part) => runText(async () => (await made.take(part)).text);
+  const runNow = async ({ text, ran }: { text: string; ran?: Taken["ran"] }) => {
+    if (text.trim() === "") return;
+    stop.disabled = false;
+    const takers = [shown.taking(text), charts.taking(text), ...(ran ? [ran] : [])];
+    const take = (given: OutputDocument) => {
+      if (given.kind === "chart") show("charts");
+      if (given.kind === "help") void openHelp(given.topic);
+      for (const taker of takers) taker(given);
+    };
+    await session.run(text, take).finally(() => (stop.disabled = true));
+  };
+  const runText = (text: string) => busy("Running", () => runNow({ text }));
+  const run = (part: Part) => busy("Running", async () => runNow(await made.take(part)));
   const made = new ScriptEditor({
     session,
     parent: at("script"),
@@ -149,7 +153,7 @@ async function start(): Promise<void> {
     parent: at("prompt"),
     run: (text) => {
       if (isBusy) return false;
-      void runText(async () => text);
+      void runText(text);
       return true;
     },
   });
@@ -167,7 +171,7 @@ async function start(): Promise<void> {
     show("help");
   };
   at("save").onclick = () => save("script.r8", new Blob([made.text], { type: "text/plain" }));
-  const take = (files: Iterable<File>) => busy("Opening", () => takeFiles(session, made, files));
+  const take = (files: Iterable<File>) => busy("Opening", () => takeFiles(session, made, files, runNow));
   const open = at<HTMLInputElement>("open");
   open.onchange = async () => {
     await take([...(open.files ?? [])]);

@@ -93,7 +93,7 @@ fn each_output_is_a_document() {
     let place = |line: u32, character: u32| json!({"line": line, "character": character});
     let end = json!({
         "kind": "ended", "state": "value", "name": null, "position": 1, "reads": [0],
-        "at": {"start": place(1, 0), "end": place(1, 1)}, "statement": 1,
+        "at": {"start": place(1, 0), "end": place(1, 1)}, "statement": 1, "table": null,
     });
     assert_eq!(sent[3], end);
     assert_eq!(sent[1]["name"], "a");
@@ -195,6 +195,7 @@ fn a_document_withholds_a_sensitive_column() {
         shown: &mut host.shown,
         text: "",
         statement: 0,
+        table: None,
         send: &mut |d| sent.push(d),
     };
     page.value(&Value::Table(table), SourceSpan { start: 0, end: 0 });
@@ -787,6 +788,39 @@ fn an_editor_on_the_page_has_the_language_server() {
     assert_eq!(help[0]["result"]["name"], "filter");
     let ended = tell("shutdown", Some(4), Json::Null);
     assert_eq!((ended.len(), &ended[0]["result"]), (1, &Json::Null));
+}
+
+/// A name that the script beside the session binds is refused with the line to run, and the end
+/// of a statement states the size of its table.
+#[test]
+fn a_name_that_the_script_binds_states_its_line() {
+    let labs = Labs::new("names", 5);
+    let mut host = Host::default();
+    let script = format!("# Read\n{}\nlab = 1\nlabs = 2\n", labs.read());
+    let message = |method: &str, params: Json| {
+        json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).to_string()
+    };
+    host.editor(
+        &message("initialize", json!({"capabilities": {}})),
+        &mut |_| {},
+    );
+    let document = json!({"uri": "file:///a.r8", "languageId": "r8", "version": 1, "text": script});
+    let open = json!({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": document}});
+    host.editor(&open.to_string(), &mut |_| {});
+    run(&mut host, "lab = 1");
+    let refused = text(&run(&mut host, "labs |> nrow()")[0]);
+    let hint = "run line 2 of the script, which gives the name its value";
+    assert!(refused.contains(hint), "{refused}");
+    let refused = text(&run(&mut host, "other")[0]);
+    assert!(refused.contains("on a line before this one"), "{refused}");
+    let sent = run(
+        &mut host,
+        &format!("{}\nlabs |> filter(arm == 1)\nlab", labs.read()),
+    );
+    let ended = sent.iter().filter(|d| d["kind"] == "ended");
+    let tables: Vec<_> = ended.map(|d| d["table"].as_str()).collect();
+    let sizes = ["table, 5 rows × 3 columns", "table, 2 rows × 3 columns"].map(Some);
+    assert_eq!(tables, [sizes[0], sizes[1], None]);
 }
 
 /// A text that is no message of the protocol gets a message in its place.

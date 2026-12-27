@@ -76,6 +76,8 @@ pub enum End<'a> {
         at: SourceSpan,
         /// The text that ran.
         text: &'a str,
+        /// A table that it gave or bound, in one line, `table, 344 rows × 8 columns`.
+        table: Option<&'a str>,
     },
     /// An error ended it, which has a document of its own.
     Failed,
@@ -439,10 +441,12 @@ fn ended(end: &End) -> Json {
             position,
             at,
             text,
+            table,
         } => {
             let mut of = ran(entry, *position);
             of["kind"] = json!("ended");
             of["at"] = range(text, *at);
+            of["table"] = json!(table);
             of
         }
         End::Failed => json!({"kind": "ended", "state": "failed"}),

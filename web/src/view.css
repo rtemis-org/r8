@@ -11,6 +11,9 @@
   margin: 0.3rem 0;
   white-space: pre-wrap;
 }
+.r8-line {
+  display: block;
+}
 .r8-scroll {
   overflow: auto;
   max-height: 24rem;

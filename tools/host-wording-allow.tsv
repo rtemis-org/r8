@@ -27,7 +27,7 @@
 18	host:r/src:wording
 19	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-26: a bare name is a saved value outside a calculation on a table
 1	host:rust/crates/rtemis-r8-shell/src:raises  # raised 2026-12-25: the language server
-1110	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-27: the line of a help that another pane shows
+1113	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-27: the line of the script to run, and a fix titled by its name
 0	host:rust/crates/rtemis-r8-web/src:codes
 0	host:rust/crates/rtemis-r8-web/src:descriptions
 0	host:rust/crates/rtemis-r8-web/src:raises
@@ -157,12 +157,12 @@
 20	rust/crates/rtemis-r8-shell/src/prompt.rs  # raised 2026-12-26: `:hash` and the question about a changed script
 2	rust/crates/rtemis-r8-shell/src/question.rs  # raised 2026-12-26: `:hash` and the question about a changed script
 34	rust/crates/rtemis-r8-shell/src/records.rs  # raised 2026-12-26: `:hash` and the question about a changed script
-174	rust/crates/rtemis-r8-shell/src/refusal.rs  # raised 2026-12-27: the refusal of a result that no name holds, and the examples of min() and cor()
+176	rust/crates/rtemis-r8-shell/src/refusal.rs  # raised 2026-12-27: the line of the script to run, and a fix titled by its name
 13	rust/crates/rtemis-r8-shell/src/remove.rs  # raised 2026-12-26: remove()
 62	rust/crates/rtemis-r8-shell/src/script.rs  # raised 2026-12-26: the commands :reset and :title
 14	rust/crates/rtemis-r8-shell/src/scripts.rs  # raised 2026-12-25: the command r8 lint and its warnings
 2	rust/crates/rtemis-r8-shell/src/select.rs  # raised 2026-12-25: each() in select() and drop(), its help and its completion
-1	rust/crates/rtemis-r8-shell/src/server/fixes.rs  # raised 2026-12-25: the title of a quick fix
+2	rust/crates/rtemis-r8-shell/src/server/fixes.rs  # raised 2026-12-27: the line of the script to run, and a fix titled by its name
 40	rust/crates/rtemis-r8-shell/src/server/help.rs  # raised 2026-12-27: the help topic "Syntax", one text for the shell, VS Code, and the browser
 3	rust/crates/rtemis-r8-shell/src/server/hints.rs  # raised 2026-12-25: the types beside the lines
 8	rust/crates/rtemis-r8-shell/src/server/mod.rs  # raised 2026-12-25: the language server

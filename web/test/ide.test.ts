@@ -50,7 +50,7 @@ for (const name of names) {
       await script().click();
       await page.keyboard.press("ControlOrMeta+a");
       await page.keyboard.press("Delete");
-      await page.keyboard.insertText(text);
+      if (text !== "") await page.keyboard.insertText(text);
     };
 
     test("the script has the colors and the types of the language server", async () => {
@@ -166,6 +166,40 @@ for (const name of names) {
       await isScrolled(false);
     });
 
+    test("a chart takes the place of the one before, and a table's rows stand beside its line", async () => {
+      await write('labs = read_table("labs.csv")\nlabs |> filter(crp > 1000)\nlabs |> draw_scatter(x = age, y = crp)');
+      await page.locator("#clear").click();
+      const charts = page.locator("#charts .r8-chart");
+      for (const _ of [1, 2]) {
+        await page.locator("#run").click();
+        await ready();
+        await charts.first().waitFor();
+        assert.equal(await charts.count(), 1);
+      }
+      // The line of the chart before leads to the one in its place.
+      await page.locator("#tab-values").click();
+      await page.locator("#results .r8-show").first().click();
+      await charts.waitFor();
+      const type = page.locator("#script .r8-type");
+      await type.filter({ hasText: /table, [\d,]+ rows × 5 columns/ }).first().waitFor();
+      await type.filter({ hasText: "table, 0 rows × 5 columns" }).waitFor();
+      // A change before a statement makes its rows unknown.
+      await page.keyboard.press("ControlOrMeta+Home");
+      await script().click({ position: { x: 5, y: 5 } });
+      await page.keyboard.press("ControlOrMeta+Home");
+      await page.keyboard.insertText("# Read\n");
+      await type.filter({ hasText: "?" }).first().waitFor();
+    });
+
+    test("a key opens the search in the script", async () => {
+      await write("one = 1\ntwo = 2\none + two");
+      await page.keyboard.press("ControlOrMeta+f");
+      await page.keyboard.type("two");
+      await page.locator("#script .cm-searchMatch").nth(1).waitFor();
+      await page.keyboard.press("Escape");
+      await page.locator("#script .cm-search").waitFor({ state: "detached" });
+    });
+
     test("a statement that ends the script leaves the cursor in a new line after it", async () => {
       await write("one = 1");
       await page.keyboard.press("ControlOrMeta+Enter");
@@ -274,14 +308,13 @@ for (const name of names) {
       assert.equal(await help.getByText("No function matches").count(), 0);
     });
 
-    test("a file that is opened gets the statement that reads it", async () => {
+    test("a file that is opened gets the statement that reads it, which runs", async () => {
       const buffer = Buffer.from("a,<img src=x onerror=alert(1)>\n1,2\n");
       await page.locator("#open").setInputFiles({ name: "My Data-1.csv", mimeType: "text/csv", buffer });
       await ready();
       const text = await shown(script());
       assert.match(text, /my_data_1 = read_table\("My Data-1\.csv"\)/);
-      await page.locator("#run").click();
-      await ready();
+      await page.locator("#script .r8-type", { hasText: "table, 1 row × 2 columns" }).waitFor();
       await page.locator("#tab-values").click();
       await page.locator("#values", { hasText: "my_data_1" }).waitFor();
       assert.equal(await page.locator("img[src]").count(), 0);
@@ -492,6 +525,7 @@ for (const name of names) {
       });
       await script({ hasText: 'long = read_table("long.csv")' }).waitFor();
       await ready();
+      await page.locator("#clear").click();
       await script().focus();
       await page.keyboard.press("ControlOrMeta+End");
       await page.keyboard.press("ArrowUp");

@@ -92,6 +92,8 @@ export type EndedDocument = {
   name?: string | null;
   position?: number;
   reads?: number[];
+  /** The table that the statement gave or bound, in one line: `table, 344 rows × 8 columns`. */
+  table?: string | null;
 };
 
 export type CompletionsDocument = {

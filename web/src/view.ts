@@ -106,7 +106,13 @@ const spans = (line: Span[]) =>
   line.map(([text, role]) => element("span", `r8-role-${role}`, text));
 
 function lines(of: Span[][], isError: boolean): HTMLElement {
-  const children = of.flatMap((line, i) => (i === 0 ? spans(line) : ["\n", ...spans(line)]));
+  const children = of.map((line, i) => {
+    const made = element("span", "r8-line", ...spans(line), i < of.length - 1 ? "\n" : "");
+    // What a narrow pane wraps stays under the first word of its line.
+    const { length } = /^ */.exec(line.map(([text]) => text).join(""))?.[0] ?? "";
+    if (length > 0) Object.assign(made.style, { paddingLeft: `${length}ch`, textIndent: `-${length}ch` });
+    return made;
+  });
   return element("pre", isError ? "r8-lines r8-error r8-role-error_code" : "r8-lines", ...children);
 }
 

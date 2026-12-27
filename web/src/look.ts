@@ -80,6 +80,20 @@ export const look = EditorView.theme({
   ".r8-prompt": { minWidth: "3ch", textAlign: "right" },
   ".r8-help-mark": color("name", "#9C5400", "#FDB808"),
   ".cm-activeLine": { background: "color-mix(in srgb, currentColor 4%, transparent)" },
+  ".cm-panels": {
+    background: "var(--r8-background, Canvas)",
+    color: "inherit",
+    borderBottom: "1px solid var(--r8-line, light-dark(#ddd, #444))",
+    font: "var(--r8-tip-font-size, 12px) / 1.5 var(--r8-tip-font, system-ui, sans-serif)",
+  },
+  ".cm-panel.cm-search :is(input, button)": {
+    border: "1px solid var(--r8-line, light-dark(#ddd, #444))",
+    borderRadius: "4px",
+    background: "transparent",
+    color: "inherit",
+    fontSize: "inherit",
+  },
+  ".cm-panel.cm-search label": { fontSize: "inherit" },
   ".cm-tooltip": {
     background: "var(--r8-background, Canvas)",
     color: "inherit",
