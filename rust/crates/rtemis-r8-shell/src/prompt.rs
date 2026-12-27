@@ -1092,10 +1092,11 @@ mod tests {
             found.into_iter().map(line).collect()
         };
         for text in ["?", "? ", "??", ":help", ":help ", "help(", "help(\""] {
-            assert_eq!(lines(text).len(), 24, "{text}");
+            assert_eq!(lines(text).len(), 25, "{text}");
         }
         for (text, expected) in [
             ("?fil", "?filter"),
+            ("?syn", "?syntax"),
             ("? fil", "? filter"),
             (":help fil", ":help filter"),
             ("help(fil", "help(filter)"),

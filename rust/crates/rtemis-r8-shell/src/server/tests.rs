@@ -1028,3 +1028,15 @@ fn a_mistake_that_runs_is_a_warning() {
     let new = fixed(text, "crp > crp").expect("a fix");
     assert!(new.ends_with("labs |> filter(crp > @crp)\n"), "{new}");
 }
+
+/// The forms of a statement stand above the functions, without a heading or a paragraph, which a
+/// page's search narrows.
+#[test]
+fn the_list_of_functions_begins_with_the_forms() {
+    let page = super::help::list(crate::Session::new().function_helps());
+    let (_, rest) = page.split_once("<section>").expect("a section");
+    let (forms, functions) = rest.split_once("</section>").expect("its end");
+    assert_eq!(forms.matches("<tr>").count(), 8);
+    assert!(!forms.contains("<h2>") && !forms.contains("<p>"), "{forms}");
+    assert!(functions.contains("<h2>Functions</h2>"));
+}

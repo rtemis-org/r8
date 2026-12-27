@@ -14,6 +14,7 @@ use crate::habits::{Habit, habit};
 use crate::highlight::{Highlight, highlight_tokens};
 use crate::remove::REMOVE;
 use crate::session::{SYNTAX, Session};
+use crate::syntax;
 use crate::words;
 
 /// The characters in a line of the help.
@@ -372,12 +373,15 @@ pub(crate) fn example(function: &str) -> Option<String> {
 
 impl Session {
     /// The help of the function `topic`, one of a calculation such as `mean` too, or that
-    /// of the prompt where `topic` is empty, laid out for a terminal; the error is the sentence of a topic without
-    /// help and its suggestion.
+    /// of the prompt where `topic` is empty, or how a statement is written for `syntax`, laid
+    /// out for a terminal; the error is the sentence of a topic without help and its suggestion.
     pub fn help(&self, topic: &str) -> Result<HelpText, String> {
         let topic = name_of(topic);
         if topic.is_empty() {
             return Ok(overview());
+        }
+        if topic.eq_ignore_ascii_case(syntax::TOPIC) {
+            return Ok(forms());
         }
         if let Some(help) = self.function_help(topic) {
             return Ok(help.text());
@@ -401,13 +405,14 @@ impl Session {
         ))
     }
 
-    /// `typed -> topics`: the functions with a help that `typed` completes to, each with
-    /// what it does. Those of a calculation, which are many, wait for the first letter.
+    /// `typed -> topics`: the functions with a help that `typed` completes to, and `syntax`, each
+    /// with what it does. Those of a calculation, which are many, wait for the first letter.
     pub fn help_topics(&self, typed: &str) -> Vec<(&'static str, String)> {
         let words = words::words().filter(|_| !typed.is_empty());
         let words = words.map(|w| (w.name, w.gives.replace('`', "")));
         let topics = FUNCTIONS.map(|f| (f, purpose(f).to_string()));
-        let mut found: Vec<_> = (topics.into_iter().chain(words))
+        let forms = [(syntax::TOPIC, syntax::PURPOSE.to_string())];
+        let mut found: Vec<_> = (topics.into_iter().chain(forms).chain(words))
             .filter_map(|topic| Some((fit(topic.0, typed)?, topic)))
             .collect();
         found.sort_by_key(|(fit, _)| *fit);
@@ -1007,7 +1012,7 @@ fn overview() -> HelpText {
     for text in [
         "On a table, `filter(crp > @limit)` reads the column `crp` and the value `limit`.",
         "A cell without a value is `missing`, and `is_missing(crp)` tests for it.",
-        "`:help mean` explains a function of a calculation, such as `mean(crp)`.",
+        "`:help mean` explains a calculation's function, and `:help syntax` how to write.",
     ] {
         out.line(vec![(HelpPart::Plain, text.into())]);
     }
@@ -1015,6 +1020,20 @@ fn overview() -> HelpText {
     out.heading("Commands, which Tab lists after `:`, and keys:");
     for (name, does) in COMMANDS {
         out.entry((HelpPart::Strong, name), 17, does);
+    }
+    out
+}
+
+/// The forms of a statement, each with its meaning and, under that, an example.
+fn forms() -> HelpText {
+    let mut out = HelpText::default();
+    out.heading("How to write a statement of r8:");
+    let widest = syntax::FORMS.iter().map(|f| f.form.len()).max();
+    let widest = widest.unwrap_or(0);
+    for f in &syntax::FORMS {
+        out.blank();
+        out.entry((HelpPart::Strong, f.form), widest, f.means);
+        out.code(vec![space(widest + 4)], &[f.example]);
     }
     out
 }
@@ -1089,14 +1108,14 @@ impl HelpText {
 /// a session.
 #[cfg(test)]
 pub(crate) fn examples() -> Vec<&'static str> {
-    (HELP.iter())
-        .flat_map(|a| {
-            a.examples
-                .iter()
-                .chain(a.more.map_or(&[][..], |(_, c)| c))
-                .copied()
-        })
-        .collect()
+    // `remove()`, whose example ends the session, is the last function.
+    let functions = HELP.iter().flat_map(|a| {
+        let more = a.more.map_or(&[][..], |(_, c)| c);
+        a.examples.iter().chain(more).copied()
+    });
+    let forms = syntax::FORMS.iter().map(|f| f.example);
+    let (first, others) = (functions.clone().take(1), functions.skip(1));
+    first.chain(forms).chain(others).collect()
 }
 
 #[cfg(test)]
@@ -1111,7 +1130,7 @@ mod tests {
         assert_eq!(names, FUNCTIONS);
         let session = Session::new();
         let words = words::words().map(|w| w.name);
-        for topic in FUNCTIONS.into_iter().chain([""]).chain(words) {
+        for topic in FUNCTIONS.into_iter().chain(["", "syntax"]).chain(words) {
             let text = session.help(topic).expect("a help").to_string();
             // `set()` and `join()` take ten arguments, `read_table()` fourteen,
             // `draw_histogram()` sixteen, `draw_bar()` seventeen, `draw_boxplot()` eighteen,
@@ -1269,6 +1288,16 @@ mod tests {
             assert_eq!(pipeline, piped);
         }
         assert_eq!(example("read_table"), None);
+    }
+
+    #[test]
+    fn the_topic_of_the_forms_is_found_by_its_name() {
+        let session = Session::new();
+        let text = session.help("Syntax").expect("a help").to_string();
+        for f in &syntax::FORMS {
+            assert!(text.contains(f.form) && text.contains(f.example), "{text}");
+        }
+        assert_eq!(session.help_topics("synt")[0].0, "syntax");
     }
 
     #[test]
