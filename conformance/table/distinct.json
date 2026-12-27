@@ -1,0 +1,1618 @@
+{
+  "$corpus": 1,
+  "description": "The first row of each combination of the cells of columns that `distinct` keeps, in the order of the input: numbers by value, `-0` as `0`, `NaN` and a missing cell each one value, factors by level, and texts by code point; the whole result table, and the refusals.",
+  "ir": [
+    {
+      "$ir": 1,
+      "namespace": "tab",
+      "types": [
+        {
+          "kind": "table",
+          "name": "Visit",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "n",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "integer"
+                }
+              },
+              "description": ""
+            },
+            {
+              "name": "sbp",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "double",
+                  "nan": true
+                }
+              },
+              "description": "systolic pressure",
+              "unit": "mmHg"
+            },
+            {
+              "name": "ward",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              },
+              "description": ""
+            },
+            {
+              "name": "grade",
+              "type": {
+                "kind": "factor",
+                "levels": [
+                  "low",
+                  "mid",
+                  "high"
+                ],
+                "missing": true
+              },
+              "description": ""
+            },
+            {
+              "name": "seen",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "logical"
+                }
+              },
+              "description": ""
+            },
+            {
+              "name": "day",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "date"
+                }
+              },
+              "description": ""
+            },
+            {
+              "name": "at",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "posixct",
+                  "zone": "UTC"
+                }
+              },
+              "description": ""
+            }
+          ],
+          "rules": [
+            {
+              "id": "ID",
+              "invariant": {
+                ">": [
+                  {
+                    "val": [
+                      "id"
+                    ]
+                  },
+                  0
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "by-an-integer",
+      "description": "The first row of each integer stays, and the missing cells are one value.",
+      "op": "distinct",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 8,
+        "id": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        "n": [
+          3,
+          null,
+          -1,
+          3,
+          null,
+          -1,
+          3,
+          3
+        ],
+        "sbp": [
+          0.0,
+          "NaN",
+          null,
+          -0.0,
+          "NaN",
+          null,
+          0.0,
+          120.5
+        ],
+        "ward": [
+          "é",
+          "a",
+          null,
+          "é",
+          "",
+          null,
+          "é",
+          "é"
+        ],
+        "grade": [
+          "mid",
+          "high",
+          null,
+          "mid",
+          "low",
+          null,
+          "mid",
+          "mid"
+        ],
+        "seen": [
+          true,
+          null,
+          false,
+          true,
+          null,
+          false,
+          true,
+          true
+        ],
+        "day": [
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          "2026-01-02"
+        ],
+        "at": [
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000000Z",
+          "2026-01-02T00:00:00.000001Z"
+        ]
+      },
+      "options": {
+        "columns": [
+          "n"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Visit",
+          "document": {
+            "$length": 3,
+            "id": [
+              1,
+              2,
+              3
+            ],
+            "n": [
+              3,
+              null,
+              -1
+            ],
+            "sbp": [
+              0.0,
+              "NaN",
+              null
+            ],
+            "ward": [
+              "é",
+              "a",
+              null
+            ],
+            "grade": [
+              "mid",
+              "high",
+              null
+            ],
+            "seen": [
+              true,
+              null,
+              false
+            ],
+            "day": [
+              "2026-01-02",
+              null,
+              "1969-12-31"
+            ],
+            "at": [
+              "2026-01-02T00:00:00.000001Z",
+              null,
+              "1969-12-31T23:59:59.999999Z"
+            ]
+          },
+          "hash": "sha256:61237899bbc3796c894ccf7286d5274bc4e34580ce180ec1714115d81150d12c"
+        }
+      }
+    },
+    {
+      "id": "by-a-double",
+      "description": "`-0` is `0`, `NaN` is one value, and a missing cell is another.",
+      "op": "distinct",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 8,
+        "id": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        "n": [
+          3,
+          null,
+          -1,
+          3,
+          null,
+          -1,
+          3,
+          3
+        ],
+        "sbp": [
+          0.0,
+          "NaN",
+          null,
+          -0.0,
+          "NaN",
+          null,
+          0.0,
+          120.5
+        ],
+        "ward": [
+          "é",
+          "a",
+          null,
+          "é",
+          "",
+          null,
+          "é",
+          "é"
+        ],
+        "grade": [
+          "mid",
+          "high",
+          null,
+          "mid",
+          "low",
+          null,
+          "mid",
+          "mid"
+        ],
+        "seen": [
+          true,
+          null,
+          false,
+          true,
+          null,
+          false,
+          true,
+          true
+        ],
+        "day": [
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          "2026-01-02"
+        ],
+        "at": [
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000000Z",
+          "2026-01-02T00:00:00.000001Z"
+        ]
+      },
+      "options": {
+        "columns": [
+          "sbp"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Visit",
+          "document": {
+            "$length": 4,
+            "id": [
+              1,
+              2,
+              3,
+              8
+            ],
+            "n": [
+              3,
+              null,
+              -1,
+              3
+            ],
+            "sbp": [
+              0.0,
+              "NaN",
+              null,
+              120.5
+            ],
+            "ward": [
+              "é",
+              "a",
+              null,
+              "é"
+            ],
+            "grade": [
+              "mid",
+              "high",
+              null,
+              "mid"
+            ],
+            "seen": [
+              true,
+              null,
+              false,
+              true
+            ],
+            "day": [
+              "2026-01-02",
+              null,
+              "1969-12-31",
+              "2026-01-02"
+            ],
+            "at": [
+              "2026-01-02T00:00:00.000001Z",
+              null,
+              "1969-12-31T23:59:59.999999Z",
+              "2026-01-02T00:00:00.000001Z"
+            ]
+          },
+          "hash": "sha256:e614438880d098b7faeca8a2f2ebebe2800f0a247c7e059aaf00d599ab379a41"
+        }
+      }
+    },
+    {
+      "id": "by-a-text",
+      "description": "An empty text is a value, apart from a missing cell.",
+      "op": "distinct",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 8,
+        "id": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        "n": [
+          3,
+          null,
+          -1,
+          3,
+          null,
+          -1,
+          3,
+          3
+        ],
+        "sbp": [
+          0.0,
+          "NaN",
+          null,
+          -0.0,
+          "NaN",
+          null,
+          0.0,
+          120.5
+        ],
+        "ward": [
+          "é",
+          "a",
+          null,
+          "é",
+          "",
+          null,
+          "é",
+          "é"
+        ],
+        "grade": [
+          "mid",
+          "high",
+          null,
+          "mid",
+          "low",
+          null,
+          "mid",
+          "mid"
+        ],
+        "seen": [
+          true,
+          null,
+          false,
+          true,
+          null,
+          false,
+          true,
+          true
+        ],
+        "day": [
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          "2026-01-02"
+        ],
+        "at": [
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000000Z",
+          "2026-01-02T00:00:00.000001Z"
+        ]
+      },
+      "options": {
+        "columns": [
+          "ward"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Visit",
+          "document": {
+            "$length": 4,
+            "id": [
+              1,
+              2,
+              3,
+              5
+            ],
+            "n": [
+              3,
+              null,
+              -1,
+              null
+            ],
+            "sbp": [
+              0.0,
+              "NaN",
+              null,
+              "NaN"
+            ],
+            "ward": [
+              "é",
+              "a",
+              null,
+              ""
+            ],
+            "grade": [
+              "mid",
+              "high",
+              null,
+              "low"
+            ],
+            "seen": [
+              true,
+              null,
+              false,
+              null
+            ],
+            "day": [
+              "2026-01-02",
+              null,
+              "1969-12-31",
+              null
+            ],
+            "at": [
+              "2026-01-02T00:00:00.000001Z",
+              null,
+              "1969-12-31T23:59:59.999999Z",
+              null
+            ]
+          },
+          "hash": "sha256:69de4c0cf651caa60bfb784169728849dd2df0f57892798469a682b921e241cc"
+        }
+      }
+    },
+    {
+      "id": "by-a-factor",
+      "description": "The levels are compared.",
+      "op": "distinct",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 8,
+        "id": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        "n": [
+          3,
+          null,
+          -1,
+          3,
+          null,
+          -1,
+          3,
+          3
+        ],
+        "sbp": [
+          0.0,
+          "NaN",
+          null,
+          -0.0,
+          "NaN",
+          null,
+          0.0,
+          120.5
+        ],
+        "ward": [
+          "é",
+          "a",
+          null,
+          "é",
+          "",
+          null,
+          "é",
+          "é"
+        ],
+        "grade": [
+          "mid",
+          "high",
+          null,
+          "mid",
+          "low",
+          null,
+          "mid",
+          "mid"
+        ],
+        "seen": [
+          true,
+          null,
+          false,
+          true,
+          null,
+          false,
+          true,
+          true
+        ],
+        "day": [
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          "2026-01-02"
+        ],
+        "at": [
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000000Z",
+          "2026-01-02T00:00:00.000001Z"
+        ]
+      },
+      "options": {
+        "columns": [
+          "grade"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Visit",
+          "document": {
+            "$length": 4,
+            "id": [
+              1,
+              2,
+              3,
+              5
+            ],
+            "n": [
+              3,
+              null,
+              -1,
+              null
+            ],
+            "sbp": [
+              0.0,
+              "NaN",
+              null,
+              "NaN"
+            ],
+            "ward": [
+              "é",
+              "a",
+              null,
+              ""
+            ],
+            "grade": [
+              "mid",
+              "high",
+              null,
+              "low"
+            ],
+            "seen": [
+              true,
+              null,
+              false,
+              null
+            ],
+            "day": [
+              "2026-01-02",
+              null,
+              "1969-12-31",
+              null
+            ],
+            "at": [
+              "2026-01-02T00:00:00.000001Z",
+              null,
+              "1969-12-31T23:59:59.999999Z",
+              null
+            ]
+          },
+          "hash": "sha256:69de4c0cf651caa60bfb784169728849dd2df0f57892798469a682b921e241cc"
+        }
+      }
+    },
+    {
+      "id": "by-a-logical",
+      "description": "`true`, `false`, and a missing cell are three values.",
+      "op": "distinct",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 8,
+        "id": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        "n": [
+          3,
+          null,
+          -1,
+          3,
+          null,
+          -1,
+          3,
+          3
+        ],
+        "sbp": [
+          0.0,
+          "NaN",
+          null,
+          -0.0,
+          "NaN",
+          null,
+          0.0,
+          120.5
+        ],
+        "ward": [
+          "é",
+          "a",
+          null,
+          "é",
+          "",
+          null,
+          "é",
+          "é"
+        ],
+        "grade": [
+          "mid",
+          "high",
+          null,
+          "mid",
+          "low",
+          null,
+          "mid",
+          "mid"
+        ],
+        "seen": [
+          true,
+          null,
+          false,
+          true,
+          null,
+          false,
+          true,
+          true
+        ],
+        "day": [
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          "2026-01-02"
+        ],
+        "at": [
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000000Z",
+          "2026-01-02T00:00:00.000001Z"
+        ]
+      },
+      "options": {
+        "columns": [
+          "seen"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Visit",
+          "document": {
+            "$length": 3,
+            "id": [
+              1,
+              2,
+              3
+            ],
+            "n": [
+              3,
+              null,
+              -1
+            ],
+            "sbp": [
+              0.0,
+              "NaN",
+              null
+            ],
+            "ward": [
+              "é",
+              "a",
+              null
+            ],
+            "grade": [
+              "mid",
+              "high",
+              null
+            ],
+            "seen": [
+              true,
+              null,
+              false
+            ],
+            "day": [
+              "2026-01-02",
+              null,
+              "1969-12-31"
+            ],
+            "at": [
+              "2026-01-02T00:00:00.000001Z",
+              null,
+              "1969-12-31T23:59:59.999999Z"
+            ]
+          },
+          "hash": "sha256:61237899bbc3796c894ccf7286d5274bc4e34580ce180ec1714115d81150d12c"
+        }
+      }
+    },
+    {
+      "id": "by-a-date-time",
+      "description": "Two instants a microsecond apart are two values.",
+      "op": "distinct",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 8,
+        "id": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        "n": [
+          3,
+          null,
+          -1,
+          3,
+          null,
+          -1,
+          3,
+          3
+        ],
+        "sbp": [
+          0.0,
+          "NaN",
+          null,
+          -0.0,
+          "NaN",
+          null,
+          0.0,
+          120.5
+        ],
+        "ward": [
+          "é",
+          "a",
+          null,
+          "é",
+          "",
+          null,
+          "é",
+          "é"
+        ],
+        "grade": [
+          "mid",
+          "high",
+          null,
+          "mid",
+          "low",
+          null,
+          "mid",
+          "mid"
+        ],
+        "seen": [
+          true,
+          null,
+          false,
+          true,
+          null,
+          false,
+          true,
+          true
+        ],
+        "day": [
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          "2026-01-02"
+        ],
+        "at": [
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000000Z",
+          "2026-01-02T00:00:00.000001Z"
+        ]
+      },
+      "options": {
+        "columns": [
+          "at"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Visit",
+          "document": {
+            "$length": 4,
+            "id": [
+              1,
+              2,
+              3,
+              7
+            ],
+            "n": [
+              3,
+              null,
+              -1,
+              3
+            ],
+            "sbp": [
+              0.0,
+              "NaN",
+              null,
+              0.0
+            ],
+            "ward": [
+              "é",
+              "a",
+              null,
+              "é"
+            ],
+            "grade": [
+              "mid",
+              "high",
+              null,
+              "mid"
+            ],
+            "seen": [
+              true,
+              null,
+              false,
+              true
+            ],
+            "day": [
+              "2026-01-02",
+              null,
+              "1969-12-31",
+              "2026-01-02"
+            ],
+            "at": [
+              "2026-01-02T00:00:00.000001Z",
+              null,
+              "1969-12-31T23:59:59.999999Z",
+              "2026-01-02T00:00:00.000000Z"
+            ]
+          },
+          "hash": "sha256:3a909d715659d78576778e8ed347062083359a3c8da05a1be54e67033ccf89d0"
+        }
+      }
+    },
+    {
+      "id": "by-several-columns",
+      "description": "Rows are alike where the cells of every column named are, in any order of the names.",
+      "op": "distinct",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 8,
+        "id": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        "n": [
+          3,
+          null,
+          -1,
+          3,
+          null,
+          -1,
+          3,
+          3
+        ],
+        "sbp": [
+          0.0,
+          "NaN",
+          null,
+          -0.0,
+          "NaN",
+          null,
+          0.0,
+          120.5
+        ],
+        "ward": [
+          "é",
+          "a",
+          null,
+          "é",
+          "",
+          null,
+          "é",
+          "é"
+        ],
+        "grade": [
+          "mid",
+          "high",
+          null,
+          "mid",
+          "low",
+          null,
+          "mid",
+          "mid"
+        ],
+        "seen": [
+          true,
+          null,
+          false,
+          true,
+          null,
+          false,
+          true,
+          true
+        ],
+        "day": [
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          "2026-01-02"
+        ],
+        "at": [
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000000Z",
+          "2026-01-02T00:00:00.000001Z"
+        ]
+      },
+      "options": {
+        "columns": [
+          "at",
+          "sbp",
+          "n",
+          "ward",
+          "day"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Visit",
+          "document": {
+            "$length": 6,
+            "id": [
+              1,
+              2,
+              3,
+              5,
+              7,
+              8
+            ],
+            "n": [
+              3,
+              null,
+              -1,
+              null,
+              3,
+              3
+            ],
+            "sbp": [
+              0.0,
+              "NaN",
+              null,
+              "NaN",
+              0.0,
+              120.5
+            ],
+            "ward": [
+              "é",
+              "a",
+              null,
+              "",
+              "é",
+              "é"
+            ],
+            "grade": [
+              "mid",
+              "high",
+              null,
+              "low",
+              "mid",
+              "mid"
+            ],
+            "seen": [
+              true,
+              null,
+              false,
+              null,
+              true,
+              true
+            ],
+            "day": [
+              "2026-01-02",
+              null,
+              "1969-12-31",
+              null,
+              "2026-01-02",
+              "2026-01-02"
+            ],
+            "at": [
+              "2026-01-02T00:00:00.000001Z",
+              null,
+              "1969-12-31T23:59:59.999999Z",
+              null,
+              "2026-01-02T00:00:00.000000Z",
+              "2026-01-02T00:00:00.000001Z"
+            ]
+          },
+          "hash": "sha256:5ffd4feaf03cf1b0981494581d9438e381608b885e67d0bacd68298a926145ab"
+        }
+      }
+    },
+    {
+      "id": "by-every-column",
+      "description": "Without `columns`, every column is compared, `id` among them, so every row stays.",
+      "op": "distinct",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 8,
+        "id": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        "n": [
+          3,
+          null,
+          -1,
+          3,
+          null,
+          -1,
+          3,
+          3
+        ],
+        "sbp": [
+          0.0,
+          "NaN",
+          null,
+          -0.0,
+          "NaN",
+          null,
+          0.0,
+          120.5
+        ],
+        "ward": [
+          "é",
+          "a",
+          null,
+          "é",
+          "",
+          null,
+          "é",
+          "é"
+        ],
+        "grade": [
+          "mid",
+          "high",
+          null,
+          "mid",
+          "low",
+          null,
+          "mid",
+          "mid"
+        ],
+        "seen": [
+          true,
+          null,
+          false,
+          true,
+          null,
+          false,
+          true,
+          true
+        ],
+        "day": [
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          "2026-01-02"
+        ],
+        "at": [
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000000Z",
+          "2026-01-02T00:00:00.000001Z"
+        ]
+      },
+      "options": {},
+      "expect": {
+        "value": {
+          "type": "tab::Visit",
+          "document": {
+            "$length": 8,
+            "id": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ],
+            "n": [
+              3,
+              null,
+              -1,
+              3,
+              null,
+              -1,
+              3,
+              3
+            ],
+            "sbp": [
+              0.0,
+              "NaN",
+              null,
+              -0.0,
+              "NaN",
+              null,
+              0.0,
+              120.5
+            ],
+            "ward": [
+              "é",
+              "a",
+              null,
+              "é",
+              "",
+              null,
+              "é",
+              "é"
+            ],
+            "grade": [
+              "mid",
+              "high",
+              null,
+              "mid",
+              "low",
+              null,
+              "mid",
+              "mid"
+            ],
+            "seen": [
+              true,
+              null,
+              false,
+              true,
+              null,
+              false,
+              true,
+              true
+            ],
+            "day": [
+              "2026-01-02",
+              null,
+              "1969-12-31",
+              "2026-01-02",
+              null,
+              "1969-12-31",
+              "2026-01-02",
+              "2026-01-02"
+            ],
+            "at": [
+              "2026-01-02T00:00:00.000001Z",
+              null,
+              "1969-12-31T23:59:59.999999Z",
+              "2026-01-02T00:00:00.000001Z",
+              null,
+              "1969-12-31T23:59:59.999999Z",
+              "2026-01-02T00:00:00.000000Z",
+              "2026-01-02T00:00:00.000001Z"
+            ]
+          },
+          "hash": "sha256:eb230a4288d679b8d38043e1d0c802268087619101a2af042738f2362b52fa42"
+        }
+      }
+    },
+    {
+      "id": "of-no-rows",
+      "description": "A table without rows stays as it is.",
+      "op": "distinct",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 0,
+        "id": [],
+        "n": [],
+        "sbp": [],
+        "ward": [],
+        "grade": [],
+        "seen": [],
+        "day": [],
+        "at": []
+      },
+      "options": {
+        "columns": [
+          "n"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Visit",
+          "document": {
+            "$length": 0,
+            "id": [],
+            "n": [],
+            "sbp": [],
+            "ward": [],
+            "grade": [],
+            "seen": [],
+            "day": [],
+            "at": []
+          },
+          "hash": "sha256:809b4f0fd7aea404084bce7e0440d186fdac2e6f1d36a2ff9b22e718f97c9818"
+        }
+      }
+    },
+    {
+      "id": "a-name-that-is-no-column",
+      "description": "A name of `columns` that is no column is refused.",
+      "op": "distinct",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 8,
+        "id": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        "n": [
+          3,
+          null,
+          -1,
+          3,
+          null,
+          -1,
+          3,
+          3
+        ],
+        "sbp": [
+          0.0,
+          "NaN",
+          null,
+          -0.0,
+          "NaN",
+          null,
+          0.0,
+          120.5
+        ],
+        "ward": [
+          "é",
+          "a",
+          null,
+          "é",
+          "",
+          null,
+          "é",
+          "é"
+        ],
+        "grade": [
+          "mid",
+          "high",
+          null,
+          "mid",
+          "low",
+          null,
+          "mid",
+          "mid"
+        ],
+        "seen": [
+          true,
+          null,
+          false,
+          true,
+          null,
+          false,
+          true,
+          true
+        ],
+        "day": [
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          "2026-01-02"
+        ],
+        "at": [
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000000Z",
+          "2026-01-02T00:00:00.000001Z"
+        ]
+      },
+      "options": {
+        "columns": [
+          "n",
+          "zz"
+        ],
+        "syntax": "R",
+        "function": "R8::distinct",
+        "arguments": {
+          "columns": "columns"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "unknown_column",
+          "headline": "`zz` is not a column of the table.",
+          "expected": "one of the columns `id`, `n`, `sbp`, `ward`, `grade`, or 3 others",
+          "received": "the text \"zz\", at element 2",
+          "suggestions": []
+        }
+      }
+    },
+    {
+      "id": "a-name-twice",
+      "description": "A column given twice in `columns` is refused.",
+      "op": "distinct",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 8,
+        "id": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        "n": [
+          3,
+          null,
+          -1,
+          3,
+          null,
+          -1,
+          3,
+          3
+        ],
+        "sbp": [
+          0.0,
+          "NaN",
+          null,
+          -0.0,
+          "NaN",
+          null,
+          0.0,
+          120.5
+        ],
+        "ward": [
+          "é",
+          "a",
+          null,
+          "é",
+          "",
+          null,
+          "é",
+          "é"
+        ],
+        "grade": [
+          "mid",
+          "high",
+          null,
+          "mid",
+          "low",
+          null,
+          "mid",
+          "mid"
+        ],
+        "seen": [
+          true,
+          null,
+          false,
+          true,
+          null,
+          false,
+          true,
+          true
+        ],
+        "day": [
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          null,
+          "1969-12-31",
+          "2026-01-02",
+          "2026-01-02"
+        ],
+        "at": [
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000001Z",
+          null,
+          "1969-12-31T23:59:59.999999Z",
+          "2026-01-02T00:00:00.000000Z",
+          "2026-01-02T00:00:00.000001Z"
+        ]
+      },
+      "options": {
+        "columns": [
+          "n",
+          "ward",
+          "n"
+        ],
+        "syntax": "R",
+        "function": "R8::distinct",
+        "arguments": {
+          "columns": "columns"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "index_repeated",
+          "headline": "`columns` asks for column `n` twice.",
+          "expected": "each column once",
+          "received": "the text \"n\", at element 3",
+          "suggestions": []
+        }
+      }
+    }
+  ]
+}

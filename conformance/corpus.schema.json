@@ -158,6 +158,7 @@
             "select",
             "drop",
             "sort",
+            "distinct",
             "declared_again"
           ]
         },
@@ -6095,6 +6096,60 @@
                 },
                 "descending": {
                   "description": "The key columns that sort from the largest key to the smallest; each is a column of `by`.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "syntax": {
+                  "description": "The syntax in which the texts of the case are written: `R`, or `neutral`, which counts positions from 0.",
+                  "enum": [
+                    "R",
+                    "neutral"
+                  ]
+                },
+                "function": {
+                  "description": "The function, by its qualified name, whose call the texts name.",
+                  "type": "string"
+                },
+                "arguments": {
+                  "description": "The names that the texts write for the operation's parameters, by parameter.",
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "expect": {
+              "$ref": "#/$defs/table_expect"
+            }
+          }
+        },
+        {
+          "required": [
+            "input",
+            "expect",
+            "type"
+          ],
+          "properties": {
+            "op": {
+              "enum": [
+                "distinct"
+              ]
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "$length"
+              ]
+            },
+            "options": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "columns": {
+                  "description": "The columns whose cells are compared, by name; absent: every column.",
                   "type": "array",
                   "items": {
                     "type": "string"

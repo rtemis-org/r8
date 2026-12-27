@@ -1,5 +1,5 @@
 //! The rows and the columns of a table of the core that a call keeps: a take, a
-//! filter, a selection, a drop, and a sort.
+//! filter, a selection, a drop, a sort, and the distinct rows.
 
 use std::borrow::Cow;
 
@@ -13,11 +13,12 @@ use crate::diagnostic::tables::{IndexRefusal, Part};
 use crate::diagnostic::{Object, Received};
 use crate::index::{IndexFault, positions_found};
 use crate::ir::Logic;
-use crate::memory::{Budget, MemoryLimit, MemoryRefusal};
+use crate::memory::{Budget, MemoryLimit, MemoryRefusal, MemoryShare};
 use crate::metadata::Distinct;
 use crate::name_index::NameIndex;
 use crate::rules::key_cells::key_columns;
 use crate::rules::{ChosenFor, NotChosen, choose_rows};
+use crate::table::distinct::first_rows;
 use crate::table::extract::{ExtractCall, Extracted, Rows, extract, kept_columns, unique_columns};
 use crate::table::facts::suggest_unmarking;
 use crate::table::gather::{GatherColumn, GatherPositions};
@@ -250,6 +251,91 @@ impl Table {
         let keys = key_columns(OwnedView::new(self), self.def(), by);
         let keys = keys.map_err(|why| not_computed(&[], &[], why.into(), false))?;
         Ok(order_rows(&keys, &down, settings.threads)?)
+    }
+
+    /// `(table, columns) -> (table, notes)`: the first row of each combination of the
+    /// cells of `columns`, of every column where they are `None`, in the order of the
+    /// table, with all its columns. A missing cell equals a missing one, `NaN` equals
+    /// `NaN` alone, and `-0` equals `0`; texts are equal by their characters. A result of
+    /// every row shares the columns.
+    ///
+    /// The refusals: a name that no column has or that `columns` repeats, and the
+    /// memory of the comparison and of the columns.
+    pub fn distinct(
+        &self,
+        columns: Option<&[&str]>,
+        settings: &Settings,
+    ) -> Result<(Table, Notes), Error> {
+        self.done(
+            ExtractCall::Distinct.function(),
+            self.distinct_of(columns, settings),
+        )
+    }
+
+    /// `(table, columns) -> count`: the rows that [`Table::distinct()`] keeps, with its
+    /// refusals. No cell is copied.
+    pub fn count_distinct(
+        &self,
+        columns: Option<&[&str]>,
+        settings: &Settings,
+    ) -> Result<u64, Error> {
+        Ok(self.rows_distinct(columns, settings)?.len() as u64)
+    }
+
+    /// `(table, columns) -> positions`: the positions, from 0 and in order, of the rows
+    /// that [`Table::distinct()`] keeps, with its refusals. No cell is copied.
+    pub fn rows_distinct(
+        &self,
+        columns: Option<&[&str]>,
+        settings: &Settings,
+    ) -> Result<Vec<u32>, Error> {
+        let rows = self.rows_first(columns, settings);
+        let rows = rows.map_err(|why| why.of_call(ExtractCall::Distinct.function(), self));
+        Ok(rows?.0)
+    }
+
+    /// The result of [`Table::distinct()`].
+    fn distinct_of(
+        &self,
+        columns: Option<&[&str]>,
+        settings: &Settings,
+    ) -> Result<(Table, Notes), TableError> {
+        let (rows, memory_share) = self.rows_first(columns, settings)?;
+        let rows = match rows.len() == self.rows() {
+            true => Rows::Every,
+            false => Rows::Once(&rows),
+        };
+        let (made, notes) = self.rows_of(rows, ExtractCall::Distinct, settings)?;
+        let notes = Notes {
+            memory_share,
+            ..notes
+        };
+        Ok((made, notes))
+    }
+
+    /// The positions of [`Table::rows_distinct()`], and the share of the memory limit
+    /// that finding them takes, where it is above half.
+    fn rows_first(
+        &self,
+        columns: Option<&[&str]>,
+        settings: &Settings,
+    ) -> Result<(Vec<u32>, Option<MemoryShare>), TableError> {
+        let every: Vec<&str>;
+        let columns = match columns {
+            Some(asked) => {
+                self.columns_at(asked, "columns")?;
+                asked
+            }
+            None => {
+                every = self.names().iter().collect();
+                &every
+            }
+        };
+        let keys = key_columns(OwnedView::new(self), self.def(), columns);
+        let keys = keys.map_err(|why| not_computed(&[], &[], why.into(), false))?;
+        let budget = Budget::new(ExtractCall::Distinct.function(), settings.memory_limit);
+        let rows = first_rows(&keys, &budget)?;
+        Ok((rows, budget.share()))
     }
 
     /// The refusal of the first of `rows` that the table lacks.

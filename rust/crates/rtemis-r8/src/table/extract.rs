@@ -36,6 +36,8 @@ pub enum ExtractCall {
     Filter,
     /// `r8sort()`.
     Sort,
+    /// The first row of each combination of cells.
+    Distinct,
     /// A semi and an anti join, `r8join()`.
     Join,
     /// A read of a file of R8, `r8read()`.
@@ -51,14 +53,14 @@ pub enum Rows<'a> {
     /// rows `x[i, ]` asks for them.
     At(&'a [u32]),
     /// The rows at these positions, each at most once: a rule's rows, a
-    /// sort's order, and the rows of a semi and an anti join.
+    /// sort's order, the distinct rows, and the rows of a semi and an anti join.
     Once(&'a [u32]),
 }
 
 impl ExtractCall {
     /// The qualified name of the call's function: `base::[` for an index, R's
     /// name of its operator, and `R8::select`, `R8::drop`, `R8::filter`,
-    /// `R8::sort`, `R8::join`, and `R8::read`.
+    /// `R8::sort`, `R8::distinct`, `R8::join`, and `R8::read`.
     pub fn function(self) -> &'static str {
         match self {
             ExtractCall::Index => "base::[",
@@ -66,6 +68,7 @@ impl ExtractCall {
             ExtractCall::Drop => "R8::drop",
             ExtractCall::Filter => "R8::filter",
             ExtractCall::Sort => "R8::sort",
+            ExtractCall::Distinct => "R8::distinct",
             ExtractCall::Join => "R8::join",
             ExtractCall::Read => "R8::read",
         }
@@ -912,6 +915,7 @@ mod tests {
             (ExtractCall::Drop, "R8::drop"),
             (ExtractCall::Filter, "R8::filter"),
             (ExtractCall::Sort, "R8::sort"),
+            (ExtractCall::Distinct, "R8::distinct"),
             (ExtractCall::Join, "R8::join"),
             (ExtractCall::Read, "R8::read"),
         ];
