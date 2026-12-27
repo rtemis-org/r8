@@ -404,7 +404,7 @@ test_that("a join, a summary, a map, and a pivot keep the unique columns whose r
     marks(r8summarize(x, calcs(n = n()), by = "arm")),
     character()
   )
-  mapped <- r8map(y, calc(n_unique(each())), by = "id")
+  mapped <- r8map(y, calc(n_distinct(each())), by = "id")
   expect_identical(marks(mapped), "id")
   wide <- r8pivot(
     x,
