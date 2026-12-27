@@ -187,10 +187,16 @@ def test_cor_gives_one_correlation_for_each_group() -> None:
         ),
         ('cor(age, bmi, use = "complete.obs")', "cor(age, bmi, skip_missing = true)"),
         ("corr(age, bmi)", "cor(age, bmi)"),
+        ("avg(bmi)", "mean(bmi)"),
+        ("std(bmi)", "sd(bmi)"),
+        ("var(bmi)", "variance(bmi)"),
     ]:
         assert f"write `{written}`" in raised(
             r8.ValidationError, x.summarize, {"r": text}
         )
+    # The covariance, near `cor` in its letters alone.
+    text = raised(r8.ValidationError, x.summarize, {"r": "cov(age, bmi)"})
+    assert "`cov` is not a function of r8." in text
 
 
 def test_an_unknown_argument_is_refused_with_the_parameter_to_use() -> None:
