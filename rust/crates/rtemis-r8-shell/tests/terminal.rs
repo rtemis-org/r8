@@ -402,6 +402,54 @@ fn a_saved_file_reads_from_the_directory_at_the_time() {
     std::fs::remove_dir_all(&directory).expect("the directory");
 }
 
+/// A changed script waits for `yes`, `draft`, or `no`, also at a terminal without the editor.
+#[test]
+fn a_changed_script_runs_after_an_answer() {
+    for (term, enter) in [("dumb", "\n"), ("xterm", "\r")] {
+        let name = format!("r8-asked-{term}-{}", std::process::id());
+        let directory = std::env::temp_dir().join(name);
+        std::fs::create_dir_all(&directory).expect("a directory");
+        let write = |text: &str| std::fs::write(directory.join("clean.r8"), text).expect("a file");
+        let data = format!(
+            "export R8_DATA_DIR='{}'; ",
+            directory.join("data").display()
+        );
+        let mut screen = Screen::after(&data, term, "-q", &directory, 100);
+        let mut told = |line: &str, waited: &[&str]| {
+            screen.press(&format!("{line}{enter}"));
+            for text in waited {
+                screen.wait_for(text);
+            }
+        };
+        write("a = 1\n");
+        told(":hash clean.r8", &["Recorded clean.r8, sha256 `", "r8> "]);
+        write("a = 2\n");
+        let asked = ["now:    a = 2", "runs nothing: "];
+        told(":run clean.r8", &asked);
+        told("y", &["The answer must be", "runs nothing: "]);
+        told("no", &["r8 ran no statement of clean.r8.", "r8> "]);
+        told(":run clean.r8", &asked);
+        // Ctrl-C and the end of the input are `no`.
+        let end = if term == "dumb" { "\u{4}" } else { "\u{3}" };
+        told(end, &["r8 ran no statement of clean.r8.", "r8> "]);
+        told(":run clean.r8", &asked);
+        told(
+            "yes",
+            &["Recorded clean.r8, sha256 `", "Ran 1 statement", "r8> "],
+        );
+        write("a = 3\n");
+        told(":run clean.r8", &["now:    a = 3", "runs nothing: "]);
+        told(
+            "draft",
+            &["Removed the record of clean.r8.", "Ran 1 statement", "r8> "],
+        );
+        write("a = 4\n");
+        told(":run clean.r8", &["Ran 1 statement", "r8> "]);
+        drop(screen);
+        std::fs::remove_dir_all(&directory).expect("the directory");
+    }
+}
+
 /// The tab of a terminal has the title of the session until r8 ends, and a dumb one gets
 /// no sequence.
 #[test]

@@ -18,6 +18,7 @@
 mod block;
 mod calculation;
 mod call;
+mod changes;
 mod columns;
 mod command;
 mod complete;
@@ -37,6 +38,7 @@ mod output;
 #[cfg(feature = "program")]
 mod page;
 mod possible;
+mod records;
 mod refusal;
 mod remove;
 mod script;
@@ -65,6 +67,7 @@ pub use output::{
 };
 #[cfg(feature = "program")]
 pub use page::{chart_element, chart_page};
+pub use records::{ChangedScript, changed_script};
 pub use script::write_whole;
 pub use session::{Failure, Session};
 pub use value::{Table, Value};

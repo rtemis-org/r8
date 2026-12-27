@@ -73,6 +73,24 @@ impl ParsedExpr {
         self.span
     }
 
+    /// Whether `other` is the same expression, wherever the two stand: `==` compares the
+    /// places too. A constant's kind counts, so that `10` and `10.0` are two expressions.
+    pub fn is_same(&self, other: &ParsedExpr) -> bool {
+        use ParsedExprKind as K;
+        let all = |a: &[ParsedExpr], b: &[ParsedExpr]| {
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.is_same(b))
+        };
+        match (&self.kind, &other.kind) {
+            (K::Array(a), K::Array(b)) => all(a, b),
+            (K::Path(a), K::Path(b)) | (K::SessionValue(a), K::SessionValue(b)) => {
+                a.iter().map(|(n, _)| n).eq(b.iter().map(|(n, _)| n))
+            }
+            (K::Call { op: f, args: a }, K::Call { op: g, args: b }) => f == g && all(a, b),
+            // The other variants hold no place.
+            (a, b) => a == b,
+        }
+    }
+
     /// The first node in the text that reads a session's value, `@name`; `None`
     /// where the text stands without a session.
     pub fn session_value(&self) -> Option<&ParsedExpr> {

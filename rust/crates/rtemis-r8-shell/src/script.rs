@@ -16,6 +16,7 @@ use rtemis_r8_parser::{Mode, Token, Tokens};
 use crate::block;
 use crate::files::{beside, expanded, nearest_file};
 use crate::log::{Entry, FileUse, Log, place_of};
+use crate::records::{ChangedScript, changed_script};
 use crate::refusal::unknown_name;
 use crate::session::SYNTAX;
 use crate::{Completion, Session, Sink, message_text};
@@ -334,23 +335,24 @@ impl Session {
     /// alone. Then binds its names here, and adds its statements to the log. The message
     /// states the names. The error is that of a file that is not read or of a statement
     /// that failed, after which this session is as it was.
-    pub fn run_file(&mut self, arguments: &str, sink: &mut dyn Sink) -> Result<String, String> {
-        const FORM: &str = "Suggestion: write `:run clean.r8`, or `:run \"my script.r8\"`";
-        let file = file_and_rest(arguments).filter(|(_, rest)| rest.is_empty());
-        let (file, _) = file.ok_or_else(|| {
-            format!(
-                "`:run` must be given one file, in quotes where its path has a space.\n  {FORM}"
-            )
-        })?;
-        let label = shown(&file);
-        let text = std::fs::read_to_string(&*expanded(&file)).map_err(|e| {
-            let near =
-                nearest_file(&file).map(|n| format!("\n  Suggestion: write `:run {}`", quoted(&n)));
-            format!(
-                "r8 could not read {label}: {e}.{}",
-                near.unwrap_or_default()
-            )
-        })?;
+    ///
+    /// A file that differs from its record, which `:hash` makes, runs where `allow` admits it;
+    /// the error of `allow` is that of the run.
+    pub fn run_file(
+        &mut self,
+        arguments: &str,
+        sink: &mut dyn Sink,
+        allow: &mut dyn FnMut(&ChangedScript) -> Result<(), String>,
+    ) -> Result<String, String> {
+        let ScriptFile {
+            file,
+            label,
+            place,
+            text,
+        } = ScriptFile::read(arguments, ":run")?;
+        if let Some(changed) = changed_script(&file, &place, &text)? {
+            allow(&changed)?;
+        }
         // Some editors write a byte-order mark before the text.
         let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
         let mut own = Session::of_file();
@@ -403,11 +405,13 @@ impl Session {
         Ok(message)
     }
 
-    /// What the text `before` the cursor, the command `:run` or `:save`, can go on with;
+    /// What the text `before` the cursor, the command `:run`, `:hash`, or `:save`, can go on with;
     /// `None` for another text.
     pub(crate) fn after_command(&self, before: &str) -> Option<Vec<Completion>> {
         let line = before.trim_start();
-        let (typed, texts) = if let Some(typed) = line.strip_prefix(":run ") {
+        let (typed, texts) = if let Some(typed) =
+            (line.strip_prefix(":run ")).or_else(|| line.strip_prefix(":hash "))
+        {
             let typed = typed.trim_start();
             let path = typed.strip_prefix('"').unwrap_or(typed);
             let files = beside(Path::new(""), path, ":run").filter(|f| f.starts_with(path));
@@ -508,8 +512,49 @@ fn has_comments(text: &str) -> bool {
     lines.any(|l| l.starts_with('#') && !l.starts_with("# %%"))
 }
 
+/// A script that a command reads.
+pub(crate) struct ScriptFile {
+    /// The path as the user wrote it.
+    pub file: String,
+    /// The path as a message shows it.
+    pub label: String,
+    pub place: PathBuf,
+    /// The text with the byte-order mark that some editors write before it.
+    pub text: String,
+}
+
+impl ScriptFile {
+    /// `("clean.r8", ":run") -> script`: the script that the user gives to `command`. The error
+    /// is that of the arguments or of a file that is not read.
+    pub fn read(arguments: &str, command: &str) -> Result<ScriptFile, String> {
+        let file = file_and_rest(arguments).filter(|(_, rest)| rest.is_empty());
+        let (file, _) = file.ok_or_else(|| {
+            format!(
+                "`{command}` must be given one file, in quotes where its path has a space.\n  \
+                 Suggestion: write `{command} clean.r8`, or `{command} \"my script.r8\"`"
+            )
+        })?;
+        let label = shown(&file);
+        let place = PathBuf::from(&*expanded(&file));
+        let text = std::fs::read_to_string(&place).map_err(|e| {
+            let near = nearest_file(&file)
+                .map(|n| format!("\n  Suggestion: write `{command} {}`", quoted(&n)));
+            format!(
+                "r8 could not read {label}: {e}.{}",
+                near.unwrap_or_default()
+            )
+        })?;
+        Ok(ScriptFile {
+            file,
+            label,
+            place,
+            text,
+        })
+    }
+}
+
 /// The path `file` as `:save` and `:run` read it.
-fn quoted(file: &str) -> String {
+pub(crate) fn quoted(file: &str) -> String {
     match file.contains(char::is_whitespace) || file.starts_with('"') {
         true => SYNTAX.string(file),
         false => file.to_string(),
@@ -527,7 +572,7 @@ pub fn write_whole(place: &Path, text: &str, overwrite: bool) -> Result<(), Writ
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::path::{Path, PathBuf};
 
     use super::{file_and_rest, seen_from};
@@ -540,16 +585,16 @@ mod tests {
     }
 
     /// An empty directory of the test `of`, which a drop removes.
-    struct Directory(PathBuf);
+    pub(crate) struct Directory(PathBuf);
 
     impl Directory {
-        fn new(of: &str) -> Directory {
+        pub(crate) fn new(of: &str) -> Directory {
             let place = std::env::temp_dir().join(format!("r8-{of}-{}", std::process::id()));
             std::fs::create_dir_all(&place).expect("a directory");
             Directory(place)
         }
 
-        fn file(&self, name: &str) -> String {
+        pub(crate) fn file(&self, name: &str) -> String {
             path_text(self.0.join(name))
         }
     }
@@ -646,7 +691,7 @@ mod tests {
             assert_eq!(rtemis_r8_lang::format(&text).as_deref(), Ok(&*text));
             let mut other = Session::new();
             other
-                .run_file(&file, &mut Transcript::default())
+                .run_file(&file, &mut Transcript::default(), &mut |_| Ok(()))
                 .expect("a run");
             assert_eq!(other.title(), None);
             let again = place.file(&format!("again-{name}"));
@@ -680,7 +725,7 @@ mod tests {
             let block = rtemis_r8_lang::format(&block).expect("a block");
             assert_eq!(text, format!("{block}\n# %% a\na = 1\n"));
         }
-        let ran = Session::new().run_file(&file, &mut Transcript::default());
+        let ran = Session::new().run_file(&file, &mut Transcript::default(), &mut |_| Ok(()));
         assert!(ran.is_ok(), "{ran:?}");
 
         // A title in its place, and the comments of a block.
@@ -714,7 +759,7 @@ mod tests {
         let mut session = Session::new();
         let mut run = |block: &str| {
             std::fs::write(&file, format!("metadata {{{block}}}\na = 1\n")).expect("a file");
-            session.run_file(&file, &mut Transcript::default())
+            session.run_file(&file, &mut Transcript::default(), &mut |_| Ok(()))
         };
         let told = run("tilte: \"Labs\"").expect_err("a refusal");
         assert!(told.contains("[unknown_field]"), "{told}");
@@ -851,7 +896,9 @@ mod tests {
         run(&mut session, "limit = 5\nhigh = 1");
         write("\u{feff}# %% cutoff\ncutoff = 10 # mg/L\n\nhigh = cutoff * 2\nhigh\n");
         let mut out = Transcript::default();
-        let message = session.run_file(&file, &mut out).expect("a run");
+        let message = session
+            .run_file(&file, &mut out, &mut |_| Ok(()))
+            .expect("a run");
         let names = "New: `cutoff`.\n  Replaced: `high`.";
         assert_eq!(message, format!("Ran 3 statements of {file}.\n  {names}"));
         assert!(out.text().ends_with("20\n"), "{}", out.text());
@@ -867,19 +914,23 @@ mod tests {
 
         // A failure leaves the session as it was.
         write("cutoff = 30\nlow = limit\n");
-        let refused = session.run_file(&file, &mut out).expect_err("a refusal");
+        let refused = session
+            .run_file(&file, &mut out, &mut |_| Ok(()))
+            .expect_err("a refusal");
         assert!(refused.contains("2 | low = limit"), "{refused}");
         assert!(refused.starts_with("`limit` has no value in "), "{refused}");
         assert_eq!(session.get("cutoff").map(|v| v.text()), Some("10".into()));
         assert_eq!(session.log().entries().len(), 5);
-        let refused = session.run_file(&place.file("claen.r8"), &mut out);
+        let refused = session.run_file(&place.file("claen.r8"), &mut out, &mut |_| Ok(()));
         let refused = path_text(refused.expect_err("a refusal"));
         assert!(
             refused.ends_with(&format!("write `:run {file}`")),
             "{refused}"
         );
         for wrong in ["", "a.r8 b.r8", "my script.r8"] {
-            let refused = session.run_file(wrong, &mut out).expect_err("a refusal");
+            let refused = session
+                .run_file(wrong, &mut out, &mut |_| Ok(()))
+                .expect_err("a refusal");
             assert!(
                 refused.starts_with("`:run` must be given one file"),
                 "{refused}"
@@ -900,7 +951,7 @@ mod tests {
             &format!("read_table(\"{labs}\") |> write_table(\"{copy}\")"),
         );
         std::fs::write(&file, format!("copy = read_table(\"{copy}\")\n")).expect("a file");
-        let ran = session.run_file(&file, &mut Transcript::default());
+        let ran = session.run_file(&file, &mut Transcript::default(), &mut |_| Ok(()));
         assert!(ran.is_ok(), "{ran:?}");
         assert_eq!(session.log().needed_by("copy"), Some(vec![0, 1]));
     }
@@ -925,6 +976,7 @@ mod tests {
         );
         assert_eq!(after(&format!(":run \"{}", place.file("my"))), [script]);
         assert!(after(&format!(":run {clean}")).is_empty());
+        assert_eq!(after(&format!(":hash {}", place.file("cl"))), [clean]);
         assert_eq!(after(":save clean.r8 "), ["high", "hits"]);
         assert_eq!(after(":save \"my script.r8\" hig"), ["high"]);
         for text in [

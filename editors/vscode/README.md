@@ -65,7 +65,7 @@ r8 starts in a trusted workspace alone. In any other one, its scripts have no co
 |---|---|---|
 | Run Statement or Selection | Cmd+Enter, Ctrl+Enter | runs the selection, or the statement at the cursor or after it |
 | Run Cell | Shift+Enter | runs the cell at the cursor, or the whole script where it has no marks |
-| Run File | the play button | runs the saved file, by `r8 <file>` |
+| Run File | the play button | runs the saved file, by `r8 <file>`, in a terminal that takes the keys |
 | Start REPL | | opens r8's terminal, or shows the one that is open |
 | Clear Results | | removes the results beside the lines |
 | Open Help | Shift+F1 | opens the help of the function at the cursor |
@@ -86,6 +86,16 @@ Statements run in a terminal named "r8", where their names stay for the statemen
 After a statement or a cell runs, the cursor goes to the next one. After the last one it goes to an empty line at the end of the script, which is added where there is none.
 
 A cell begins at a comment `# %%`, or `# %% Read the data`, and a section at `# Read the data ----`. Both end at the next mark. Over the line of a cell stand the buttons Run Cell, and Run Above, which runs everything before the cell; VS Code's setting `editor.codeLens` hides them.
+
+## A script that must not change unseen
+
+`:hash clean.r8`, typed in r8's terminal, records the file as it is and prints its SHA-256, the number that `shasum -a 256 clean.r8` gives. Run File, `:run clean.r8`, and `r8 clean.r8` then compare the file with its record. Where a statement or a field of `metadata` differs, r8 lists each one, as recorded and as it is, and asks:
+
+- `yes` runs the file and records it as it is.
+- `draft` runs the file and removes its record, so that later runs ask nothing.
+- `no` runs nothing.
+
+Comments and layout are no difference. Run Statement and Run Cell ask nothing. A notebook, which has no place for the answer, refuses `:run clean.r8` and lists the differences, and `:hash clean.r8` in a cell then records the file. The records are on this computer alone, in a folder that only its user reads.
 
 ## The layout of a script
 

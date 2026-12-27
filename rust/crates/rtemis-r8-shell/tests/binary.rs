@@ -4,8 +4,15 @@ use std::io::Write;
 use std::process::{Command, Output, Stdio};
 
 fn r8(arguments: &[&str], input: &str) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_r8"))
-        .args(arguments)
+    given(
+        Command::new(env!("CARGO_BIN_EXE_r8")).args(arguments),
+        input,
+    )
+}
+
+/// What `program` gives for `input`.
+fn given(program: &mut Command, input: &str) -> Output {
+    let mut child = program
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -18,6 +25,63 @@ fn r8(arguments: &[&str], input: &str) -> Output {
         .expect("a pipe")
         .write_all(input.as_bytes());
     child.wait_with_output().expect("an output")
+}
+
+/// A script that differs from its record runs from a pipe only under `--allow-changed`.
+#[test]
+fn a_changed_script_needs_an_answer_or_the_option() {
+    let directory = std::env::temp_dir().join(format!("r8-changed-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let run = |arguments: &[&str], input: &str| {
+        let mut r8 = Command::new(env!("CARGO_BIN_EXE_r8"));
+        r8.args(arguments).current_dir(&directory);
+        r8.env("R8_DATA_DIR", directory.join("data"));
+        given(&mut r8, input)
+    };
+    let script = directory.join("clean.r8");
+    let write = |text: &str| std::fs::write(&script, text).expect("a file");
+    write("1\n");
+    assert_eq!(
+        text(&run(&["clean.r8"], "").stdout),
+        "1\n",
+        "without a record"
+    );
+    let hash = |bytes: &[u8]| rtemis_r8::identity::hex(&rtemis_r8::canonical::sha256(bytes));
+    let path = std::fs::canonicalize(&script).expect("a path");
+    let records = directory.join("data/scripts");
+    std::fs::create_dir_all(&records).expect("a directory");
+    let record = format!("sha256 {}\npath \"clean.r8\"\n\n1\n", hash(b"1\n"));
+    let place = records.join(hash(path.as_os_str().as_encoded_bytes()));
+    std::fs::write(&place, &record).expect("a record");
+    write("# one\n1\n");
+    assert_eq!(text(&run(&["clean.r8"], "").stderr), "", "a comment");
+    write("2\n");
+    let changed = "clean.r8 has changed since `:hash` recorded it: 1 statement differs.";
+    let refused = run(&["clean.r8"], "yes\n");
+    assert_eq!(
+        (text(&refused.stdout), refused.status.code()),
+        ("", Some(2))
+    );
+    let told = text(&refused.stderr);
+    assert!(
+        told.starts_with(&format!(
+            "{changed} r8 ran no statement of it. [script_changed]\n"
+        )),
+        "{told}"
+    );
+    assert!(
+        told.ends_with("run `r8 --allow-changed clean.r8`\n"),
+        "{told}"
+    );
+    let ran = run(&["--allow-changed", "clean.r8"], "");
+    assert_eq!((text(&ran.stdout), ran.status.code()), ("2\n", Some(0)));
+    assert!(text(&ran.stderr).starts_with(&format!("{changed}\n")));
+    // The option records nothing.
+    assert_eq!(std::fs::read_to_string(&place).expect("a record"), record);
+    std::fs::remove_dir_all(&directory).expect("the directory");
+    for wrong in [&["--allow-changed"][..], &["--allow-changed", "lint"]] {
+        assert_eq!(r8(wrong, "").status.code(), Some(2), "{wrong:?}");
+    }
 }
 
 fn text(bytes: &[u8]) -> &str {

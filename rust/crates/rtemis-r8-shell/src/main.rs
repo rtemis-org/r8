@@ -10,6 +10,7 @@ mod interrupt;
 mod kernel;
 mod menu;
 mod prompt;
+mod question;
 mod scripts;
 mod server;
 mod system;
@@ -24,13 +25,14 @@ use rtemis_r8::text::{
     ColorDepth, Facts, HostKind, OutputType, Theme, determine, encode_ansi, encode_plain,
 };
 use rtemis_r8_lang::SourceSpan;
-use rtemis_r8_shell::{Failure, Session, Sink, Value, fault_text, message_text};
+use rtemis_r8_shell::{Failure, Session, Sink, Value, changed_script, fault_text, message_text};
 use signal_hook::consts::{SIGINT, SIGTERM};
 
 use crate::interrupt::{Ended, guarded, listen};
 
 const USAGE: &str = "\
 Usage: r8 [OPTION] [FILE]
+       r8 --allow-changed FILE
        r8 format [--check] FILE...
        r8 lint FILE...
        r8 lsp
@@ -56,6 +58,7 @@ At the prompt:
   :log       lists the statements that ran
   :save      writes them to a file, such as `:save clean.r8`
   :run       runs the statements of a file and takes the names that it binds
+  :hash      records a file, to tell when it changes, such as `:hash clean.r8`
   :title     gives the session a title, such as `:title Cleaning of the labs`
   :reset     removes every value and starts the session over
   :quit      ends r8, as Ctrl-D does
@@ -64,7 +67,11 @@ At the prompt:
   ;          goes to the system's shell, for a command such as `ls -l`;
              Backspace at an empty line, or Ctrl-C, goes back to r8
 
+r8 asks before it runs a FILE that differs from the record that `:hash` made of
+it. Where no terminal can answer, it runs nothing and the exit code is 2.
+
 Options:
+  --allow-changed  runs such a FILE without a question, and says what differs
   -q, --quiet  starts the prompt without the logo and the versions
   --help       prints this text
   --version    prints the version
@@ -195,6 +202,14 @@ fn main() -> ExitCode {
     if quiet {
         arguments.remove(0);
     }
+    let allows_changed = arguments.first().is_some_and(|a| a == "--allow-changed");
+    if allows_changed {
+        arguments.remove(0);
+        if !matches!(&arguments[..], [file] if !is_word(file)) {
+            print_message(usage());
+            return ExitCode::from(2);
+        }
+    }
     let text = match &arguments[..] {
         [] if io::stdin().is_terminal() => {
             prompt::prompt(quiet);
@@ -268,9 +283,7 @@ fn main() -> ExitCode {
         [a, files @ ..] if a == "lint" && scripts::are_files(files) => {
             return ExitCode::from(scripts::lint(files));
         }
-        [file]
-            if file != "format" && file != "lint" && !file.to_string_lossy().starts_with('-') =>
-        {
+        [file] if !is_word(file) => {
             std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.to_string_lossy()))
         }
         _ => {
@@ -285,6 +298,12 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    if let [file] = &arguments[..]
+        && let Err(e) = allowed(file.as_ref(), &text, allows_changed)
+    {
+        print_message(e);
+        return ExitCode::from(2);
+    }
     // Some editors write a byte-order mark before the text.
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
     // A signal ends the statement that runs, which removes its unfinished file.
@@ -301,6 +320,27 @@ fn main() -> ExitCode {
             print_message(fault_text(&place, false));
             ExitCode::from(101)
         }
+    }
+}
+
+/// Whether the argument `a` is an option or a command of r8, and names no file.
+fn is_word(a: &std::ffi::OsStr) -> bool {
+    a == "format" || a == "lint" || a == "lsp" || a.to_string_lossy().starts_with('-')
+}
+
+/// Whether the script `file` of the text `text` may run: one that differs from its record needs
+/// the option `--allow-changed` or an answer at the terminal.
+fn allowed(file: &std::path::Path, text: &str, allows_changed: bool) -> Result<(), String> {
+    let Some(changed) = changed_script(&file.to_string_lossy(), file, text)? else {
+        return Ok(());
+    };
+    if allows_changed {
+        print_message(changed.text());
+        return Ok(());
+    }
+    match io::stdin().is_terminal() && io::stderr().is_terminal() {
+        true => question::ask(&changed),
+        false => Err(changed.refusal_without_terminal()),
     }
 }
 

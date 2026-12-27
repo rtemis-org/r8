@@ -127,6 +127,17 @@ pub fn within_terminal<T>(run: impl FnOnce() -> T) -> T {
     value
 }
 
+/// `read -> value`: waits for a line of the user in a run of [`within_terminal()`]. The end of
+/// the terminal ends the program meanwhile, as no statement runs.
+pub fn while_waiting<T>(read: impl FnOnce() -> T) -> T {
+    #[cfg(unix)]
+    let earlier = ENDS.swap(true, SeqCst);
+    let value = read();
+    #[cfg(unix)]
+    ENDS.store(earlier, SeqCst);
+    value
+}
+
 /// `run -> how it ended`: what `run` gives, the signal that ended it, or the
 /// place of its panic, which prints nothing itself, on whichever thread it is.
 pub fn guarded<T>(run: impl FnOnce() -> T) -> Ended<T> {

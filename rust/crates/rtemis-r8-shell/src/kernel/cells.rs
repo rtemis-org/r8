@@ -125,7 +125,10 @@ fn cell(session: &mut Session, code: &str, outputs: &mut Outputs) -> Result<(), 
         Command::Save(arguments) => session.save(arguments, 0),
         Command::Distributions(argument) => session.set_plots(argument),
         Command::Title(title) => Ok(session.set_title(title)),
-        Command::Run(file) => session.run_file(file, outputs),
+        Command::Run(file) => session.run_file(file, outputs, &mut |changed| {
+            Err(changed.refusal_in_notebook())
+        }),
+        Command::Hash(file) => session.hash_file(file),
         other => Err(other.at_terminal_text("in a notebook")),
     };
     // Front ends paint the standard error as a failure.

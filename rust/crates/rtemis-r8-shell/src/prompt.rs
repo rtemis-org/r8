@@ -1,7 +1,7 @@
 //! The prompt: statements read from a terminal, each run where it is whole.
 
 use std::borrow::Cow;
-use std::io::{self, BufRead, IsTerminal, Write};
+use std::io::{self, IsTerminal, Write};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -27,6 +27,7 @@ use crate::channel::{Channel, Ran, Told};
 use crate::interrupt::end_with_terminal;
 use crate::interrupt::{Ended, guarded, listen, or_else, within_terminal};
 use crate::menu::Completions;
+use crate::question::ask;
 use crate::server::files::Reads as Files;
 use crate::system::System;
 use crate::{Terminal, fault_text, print_line, print_message, run};
@@ -40,13 +41,14 @@ const SHELL: &str = "shell> ";
 /// What stands before a question for help.
 const HELP: &str = "help> ";
 /// The commands of the prompt, each with what it does.
-const COMMANDS: [(&str, &str); 10] = [
+const COMMANDS: [(&str, &str); 11] = [
     (":help", "explains the functions"),
     (":values", "lists the names and their values"),
     (":view", "shows a table in a tab of VS Code"),
     (":log", "lists the statements that ran"),
     (":save", "writes the statements to a file"),
     (":run", "runs the statements of a file"),
+    (":hash", "records a file, to tell when it changes"),
     (":title", "gives the session a title"),
     (":reset", "removes every value and starts over"),
     (":distributions", "plots each column in a table's header"),
@@ -224,7 +226,7 @@ pub fn prompt(quiet: bool) {
         print_line(crate::banner::banner(crate::width(), crate::colors()));
     }
     if dumb || !io::stdout().is_terminal() || !io::stderr().is_terminal() {
-        read_plain(&mut io::stdin().lock(), &mut channel);
+        read_plain(&mut channel);
     } else if let Err(e) = read_edited(&mut channel) {
         print_message(format_args!("r8 could not read the terminal: {e}"));
     }
@@ -292,8 +294,8 @@ fn read_edited(channel: &mut Channel) -> io::Result<()> {
     }
 }
 
-/// Reads line by line from `lines`.
-fn read_plain(lines: &mut dyn BufRead, channel: &mut Channel) {
+/// Reads line by line from the standard input, which the question of [`ask()`] reads as well.
+fn read_plain(channel: &mut Channel) {
     let mut session = Session::new();
     let mut system = System::default();
     let mut text = String::new();
@@ -304,7 +306,7 @@ fn read_plain(lines: &mut dyn BufRead, channel: &mut Channel) {
         if text.is_empty() {
             channel.stands();
         }
-        let ended = !matches!(lines.read_line(&mut text), Ok(1..));
+        let ended = !matches!(io::stdin().read_line(&mut text), Ok(1..));
         if (is_whole(&text) || ended)
             && !enter(
                 &mut session,
@@ -435,11 +437,14 @@ fn answer(session: &mut Session, system: &mut System, channel: &mut Channel, tex
                 channel: &mut *channel,
             };
             let ran = session.log().entries().len();
-            match within_terminal(|| session.run_file(file, &mut sink)) {
+            match within_terminal(|| session.run_file(file, &mut sink, &mut ask)) {
                 Ok(message) | Err(message) => print_message(message),
             }
             channel.gained(session, ran);
         }
+        Some(Command::Hash(file)) => match session.hash_file(file) {
+            Ok(message) | Err(message) => print_message(message),
+        },
         Some(Command::Title(title)) => {
             print_message(session.set_title(title));
             show_title(channel, session.title());
@@ -1108,6 +1113,7 @@ mod tests {
                 ":log",
                 ":save",
                 ":run",
+                ":hash",
                 ":title",
                 ":reset",
                 ":distributions",
