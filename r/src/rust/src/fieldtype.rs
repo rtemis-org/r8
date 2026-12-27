@@ -1805,7 +1805,7 @@ fn expression(x: SEXP, within: &mut Closures) -> Built<Logic> {
                 }
                 let mut skip = false;
                 let mut na_rm_given = false;
-                let mut named = None;
+                let mut named: Vec<(usize, Logic)> = Vec::new();
                 for (v, n) in a.iter().zip(&names) {
                     match n.as_str() {
                         "" => operands.push(expression(*v, within)?),
@@ -1822,10 +1822,13 @@ fn expression(x: SEXP, within: &mut Closures) -> Built<Logic> {
                                 value.as_ref(),
                             )?;
                         }
-                        n if build::is_named_argument(op, n) && named.is_none() => {
-                            named = Some(expression(*v, within)?)
-                        }
                         other => {
+                            if let Some(at) = build::named_argument_place(op, other)
+                                && named.iter().all(|x| x.0 != at)
+                            {
+                                named.push((at, expression(*v, within)?));
+                                continue;
+                            }
                             return Err(BuildError::RuleArgument {
                                 rule_function: rule_function.clone(),
                                 argument: other.to_string(),
@@ -1836,7 +1839,7 @@ fn expression(x: SEXP, within: &mut Closures) -> Built<Logic> {
                 if let Some(e) = build::argument_without_name(&rule_function, op, operands.len()) {
                     return Err(e);
                 }
-                operands.extend(named);
+                operands.extend(build::named_operands(named, op));
                 if skip {
                     operands = vec![build::call(Operator::NaRm, operands)];
                 }

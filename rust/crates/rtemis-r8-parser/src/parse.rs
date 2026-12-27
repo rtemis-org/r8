@@ -18,7 +18,7 @@ use crate::lex::{Mode, Parse, SourceSpan, Token, lex};
 use crate::name::{check_name, is_column_name, is_foreign_missing, is_identifier};
 use crate::spelling::{
     ArgumentOrder, R8_COMPARISON, R8_INFIX, R8_PREFIX, foreign_function, foreign_replacement,
-    is_na_rm_allowed, is_variadic, named_argument, r8_function, renamed_function,
+    is_na_rm_allowed, is_variadic, named_arguments, r8_function, renamed_function,
 };
 use crate::{INTEGER_MIN, MAX_EXPRESSION_DEPTH, Operator};
 
@@ -545,8 +545,8 @@ impl Tokens {
         };
         let mut positional = Vec::new();
         let mut na_rm: Option<SourceSpan> = None;
-        if let Some(named) = named_argument(op) {
-            return self.function_with_name(op, named, args, whole);
+        if let Some(named) = named_arguments(op) {
+            return self.function_with_names(op, named, args, whole);
         }
         let mut args = args.into_iter();
         while let Some(a) = args.next() {
@@ -596,7 +596,7 @@ impl Tokens {
                     return Err(refuse(
                         K::ArgumentNameNotAllowed {
                             name,
-                            only: None,
+                            only: &[],
                             is_aggregate: false,
                         },
                         a.at,
@@ -634,46 +634,54 @@ impl Tokens {
         }
     }
 
-    /// A call of `op`, whose argument `name` is written by its name, after the `before`
-    /// others. An aggregate takes `skip_missing = true` after them too. A `coefficient`
-    /// that the call has without it is left out, so that both calls are one tree.
-    fn function_with_name(
+    /// A call of `op`, whose arguments `names` are written by their names, after the
+    /// `before` others. An aggregate takes `skip_missing = true` after them too. A
+    /// `coefficient` that the call has without it is left out, so that both calls are one
+    /// tree. Where a call gives some of `names`, a missing value stands for each other, which
+    /// the compiler of the expression refuses.
+    fn function_with_names(
         &mut self,
         op: Operator,
-        (name, before): (&'static str, usize),
+        (names, before): (&'static [&'static str], usize),
         args: Vec<Arg>,
         whole: SourceSpan,
     ) -> Parse<Built> {
         let mut out: Vec<Built> = Vec::with_capacity(args.len());
-        let mut named: Option<Built> = None;
+        let mut named: Vec<Option<Built>> = names.iter().map(|_| None).collect();
         let mut na_rm: Option<SourceSpan> = None;
-        let mut wrong = false;
+        // The first name that the call gives twice, or that an argument lacks.
+        let mut wrong: Option<&'static str> = None;
         // The name in another language of an argument given, and the one here.
         let mut renamed: Option<(&'static str, &'static str)> = None;
         for a in args {
             match a.name.as_deref() {
                 None => {
-                    wrong |= named.is_some();
+                    if named.iter().any(Option::is_some) {
+                        wrong.get_or_insert(names[0]);
+                    }
                     if let Some(at) = na_rm {
                         return Err(refuse(K::NaRmNotLast { op }, at));
                     }
                     out.push(a.value);
                 }
                 // The word of R, Python, and others for the coefficient.
-                Some("method") if op == Operator::Cor && named.is_none() => {
-                    renamed.get_or_insert(("method", name));
-                    named = Some(a.value);
+                Some("method") if op == Operator::Cor && named[0].is_none() => {
+                    renamed.get_or_insert(("method", names[0]));
+                    named[0] = Some(a.value);
                 }
                 // R's choice of the rows where a cell is missing.
                 Some("use") if op == Operator::Cor && na_rm.is_none() => {
                     renamed.get_or_insert(("use", NA_RM));
                     na_rm = leaves_missing_out(&a.value.0).then_some(a.at);
                 }
-                Some(n) if n == name => match named {
-                    Some(_) => wrong = true,
-                    None => named = Some(a.value),
-                },
                 Some(n) => {
+                    if let Some(at) = names.iter().position(|name| *name == n) {
+                        match named[at] {
+                            Some(_) => _ = wrong.get_or_insert(names[at]),
+                            None => named[at] = Some(a.value),
+                        }
+                        continue;
+                    }
                     let is_aggregate = is_na_rm_allowed(op);
                     match na_rm_word(n) {
                         Some(name) if !is_aggregate => {
@@ -688,7 +696,8 @@ impl Tokens {
                         }
                         Some(word) => {
                             let value = a.value.0;
-                            let operands = out.into_iter().chain(named).map(|x| x.0).collect();
+                            let operands = out.into_iter().chain(named.into_iter().flatten());
+                            let operands = operands.map(|x| x.0).collect();
                             let kind = match word {
                                 NA_RM => K::NaRmNotTrue {
                                     op,
@@ -707,7 +716,7 @@ impl Tokens {
                     }
                     let kind = K::ArgumentNameNotAllowed {
                         name: n.into(),
-                        only: Some(name),
+                        only: names,
                         is_aggregate,
                     };
                     return Err(refuse(kind, a.at));
@@ -717,19 +726,35 @@ impl Tokens {
         // A third column of `cor()` is no coefficient without its name.
         let is_meant =
             |x: &Built| op != Operator::Cor || matches!(x.0.kind(), ParsedExprKind::String(_));
-        wrong |= named.is_none() && out.len() == before + 1 && out.last().is_some_and(is_meant);
+        let is_given = named.iter().any(Option::is_some);
+        let is_beyond = (before + 1..=before + names.len()).contains(&out.len());
+        if !is_given && is_beyond && out.last().is_some_and(is_meant) {
+            wrong.get_or_insert(names[0]);
+        }
         let is_default = |x: &Built| {
             op == Operator::Cor
                 && matches!(x.0.kind(), ParsedExprKind::String(s) if **s == *DEFAULT_COEFFICIENT)
         };
-        let is_refused = wrong || renamed.is_some();
-        out.extend(named.filter(|x| is_refused || !is_default(x)));
+        let is_refused = wrong.is_some() || renamed.is_some();
+        if is_given {
+            let absent = || leaf(ParsedExprKind::Missing, whole);
+            for x in named {
+                let x = x.unwrap_or_else(absent);
+                if is_refused || !is_default(&x) {
+                    out.push(x);
+                }
+            }
+        }
         if is_refused {
             let args = out.into_iter().map(|a| a.0).collect();
             let args = skipping(args, na_rm);
             let kind = match renamed {
                 Some((name, to)) => K::ArgumentRenamed { op, name, to, args },
-                None => K::ArgumentNameRequired { op, name, args },
+                None => K::ArgumentNameRequired {
+                    op,
+                    name: wrong.unwrap_or(names[0]),
+                    args,
+                },
             };
             return Err(refuse(kind, whole));
         }

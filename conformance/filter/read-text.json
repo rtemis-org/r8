@@ -1101,6 +1101,246 @@
       }
     },
     {
+      "id": "parse-logical",
+      "description": "A logical is read as a file writes it, without the spaces around it, and a missing text gives a missing logical.",
+      "op": "filter",
+      "type": "read_text::Results",
+      "input": {
+        "$length": 7,
+        "text": [
+          "TRUE",
+          "True",
+          " true\t",
+          "FALSE",
+          "False",
+          "false",
+          null
+        ],
+        "dose": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0,
+          7.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "parse_logical": [
+            {
+              "val": [
+                "text"
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0,
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "id": "parse-logical-of-no-logical",
+      "description": "A text of another case, a letter, a digit, and `NA` are no logicals.",
+      "op": "filter",
+      "type": "read_text::Results",
+      "input": {
+        "$length": 6,
+        "text": [
+          "true",
+          "tRUE",
+          "T",
+          "1",
+          "yes",
+          "NA"
+        ],
+        "dose": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "parse_logical": [
+            {
+              "val": [
+                "text"
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "row_error": {
+          "row": 1,
+          "count": 5
+        }
+      }
+    },
+    {
+      "id": "parse-logical-of-an-empty-text",
+      "description": "An empty text is an error of its row.",
+      "op": "filter",
+      "type": "read_text::Results",
+      "input": {
+        "$length": 2,
+        "text": [
+          "true",
+          ""
+        ],
+        "dose": [
+          null,
+          null
+        ],
+        "n": [
+          1.0,
+          2.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "parse_logical": [
+            {
+              "val": [
+                "text"
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "row_error": {
+          "row": 1,
+          "count": 1
+        }
+      }
+    },
+    {
+      "id": "parse-logical-by-the-strings-of-the-call",
+      "description": "The strings of the call take the place of `true` and `false`, and an empty one stands for an empty text.",
+      "op": "filter",
+      "type": "read_text::Results",
+      "input": {
+        "$length": 4,
+        "text": [
+          "Yes",
+          " Y ",
+          "No",
+          ""
+        ],
+        "dose": [
+          null,
+          null,
+          null,
+          null
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "parse_logical": [
+            {
+              "val": [
+                "text"
+              ]
+            },
+            [
+              "Yes",
+              "Y"
+            ],
+            [
+              "No",
+              ""
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "id": "parse-logical-by-other-strings-than-the-text",
+      "description": "With strings of the call, `true` is no logical, and the case of a letter counts.",
+      "op": "filter",
+      "type": "read_text::Results",
+      "input": {
+        "$length": 4,
+        "text": [
+          "yes",
+          "no",
+          "true",
+          "Yes"
+        ],
+        "dose": [
+          null,
+          null,
+          null,
+          null
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "parse_logical": [
+            {
+              "val": [
+                "text"
+              ]
+            },
+            "yes",
+            "no"
+          ]
+        }
+      },
+      "expect": {
+        "row_error": {
+          "row": 2,
+          "count": 2
+        }
+      }
+    },
+    {
       "id": "lists-equal",
       "description": "Two lists of constants are compared whole.",
       "op": "filter",

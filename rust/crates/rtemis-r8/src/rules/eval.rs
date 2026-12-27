@@ -39,6 +39,7 @@ use super::diagnose::shown_scalar;
 use super::eval_error::{Condition, EvalError, Misplaced, Takes, Undefined};
 use super::exact::ExactSum;
 use super::guarantee::Kept;
+use super::read_text::LogicalStrings;
 use super::rewrite::Rewrite;
 use super::search::{Items, SCAN, Searches};
 use super::sought::Sought;
@@ -104,6 +105,8 @@ pub enum Scalar {
     Rewrite(Arc<Rewrite>),
     /// The compiled format of `parse_date()`, its second operand alone.
     DateFormat(Arc<DateFormat>),
+    /// The strings that `parse_logical()` reads, its second operand alone.
+    LogicalStrings(Arc<LogicalStrings>),
 }
 
 /// The type of a column, as `column_types()` gives it. Two are equal where the
@@ -141,9 +144,10 @@ impl Scalar {
             Scalar::Array(_) => "an array".to_string(),
             Scalar::Types(_) => Ty::ColumnTypes.describe(),
             Scalar::Other(t) => t.describe(),
-            Scalar::Sought(_) | Scalar::Rewrite(_) | Scalar::DateFormat(_) => {
-                "a string".to_string()
-            }
+            Scalar::Sought(_)
+            | Scalar::Rewrite(_)
+            | Scalar::DateFormat(_)
+            | Scalar::LogicalStrings(_) => "a string".to_string(),
         }
     }
 
@@ -2534,6 +2538,13 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, Failure> {
                 super::read_text::date(s, Some(format))?.into(),
             )),
             (Scalar::Str(s), _) => Ok(Scalar::Date(super::read_text::date(s, None)?.into())),
+            (other, _) => Err(operand_error(op.operator(), Takes::String, other)),
+        },
+        Op::ParseLogical => match (&a[0], a.get(1)) {
+            (Scalar::Str(s), Some(Scalar::LogicalStrings(words))) => {
+                bool_(super::read_text::logical(s, Some(words))?)
+            }
+            (Scalar::Str(s), _) => bool_(super::read_text::logical(s, None)?),
             (other, _) => Err(operand_error(op.operator(), Takes::String, other)),
         },
         Op::Trim | Op::ToLowercase | Op::ToUppercase => match &a[0] {

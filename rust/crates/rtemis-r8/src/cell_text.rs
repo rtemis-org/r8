@@ -104,6 +104,15 @@ pub fn double(t: &str, declared: bool) -> Option<f64> {
     Some(v)
 }
 
+/// `TRUE`, `True`, `true`, and their opposites.
+pub fn logical(t: &str) -> Option<bool> {
+    match t {
+        "TRUE" | "True" | "true" => Some(true),
+        "FALSE" | "False" | "false" => Some(false),
+        _ => None,
+    }
+}
+
 /// The days since 1970-01-01 of an ISO 8601 date, `2020-01-31`.
 pub fn date(t: &str) -> Option<i32> {
     let b: &[u8; 10] = t.as_bytes().try_into().ok()?;

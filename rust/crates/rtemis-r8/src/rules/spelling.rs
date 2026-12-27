@@ -77,6 +77,7 @@ pub const SPELLINGS: &[Spelling] = &[
     s(Operator::ExtractPart, "extract_part", Function),
     s(Operator::ParseDouble, "parse_double", Function),
     s(Operator::ParseDate, "parse_date", Function),
+    s(Operator::ParseLogical, "parse_logical", Function),
     s(Operator::Nrow, "nrow", Function),
     s(Operator::Ncol, "ncol", Function),
     s(Operator::Dim, "dim", Function),

@@ -197,6 +197,56 @@ test_that("parse_date() reads the dates of a text and of a factor column", {
   )
 })
 
+test_that("parse_logical() reads the logicals of a text and of a factor column", {
+  x <- Raven(
+    a = c("TRUE", NA, " false "),
+    b = factor(c("yes", NA, "no")),
+    c = c("yes", "no", "unknown")
+  )
+  z <- r8set(
+    x,
+    calcs(
+      p = parse_logical(a),
+      q = parse_logical(
+        b,
+        false_strings = c("no", "none"),
+        true_strings = "yes"
+      ),
+      r = if (c == "unknown") {
+        NA
+      } else {
+        parse_logical(c, true_strings = "yes", false_strings = "no")
+      }
+    ),
+    verbosity = 0L
+  )
+  expect_identical(z$p, c(TRUE, NA, FALSE))
+  expect_identical(z$q, c(TRUE, NA, FALSE))
+  expect_identical(z$r, c(TRUE, FALSE, NA))
+  y <- r8filter(x, rule(parse_logical(a)), verbosity = 0L)
+  expect_identical(y$c, "yes")
+  e <- expect_error(
+    r8set(x, calcs(v = parse_logical(c))),
+    class = "r8_error_expression_no_value"
+  )
+  expect_match(
+    conditionMessage(e),
+    'parse_logical(x, true_strings = "yes", false_strings = "no")',
+    fixed = TRUE
+  )
+  # One list without the other, a list without its name, and R's function.
+  refuses(
+    r8set(x, calcs(v = parse_logical(c, true_strings = "yes"))),
+    "expression_problems"
+  )
+  expect_error(
+    calc(parse_logical(c, "yes", "no")),
+    "must be given by its name",
+    fixed = TRUE
+  )
+  expect_error(calc(as.logical(a)), "write `parse_logical(a)`", fixed = TRUE)
+})
+
 test_that("r8filter() keeps the rows where a rule is true", {
   x <- visits()
   expect_identical(kept(x, rule(age >= 18)), c(2L, 5L))

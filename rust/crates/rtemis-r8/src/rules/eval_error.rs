@@ -35,6 +35,8 @@ pub enum Undefined {
     NotNumber,
     /// `parse_date` of a text that is not a date in the form that the call reads.
     NotDate,
+    /// `parse_logical` of a text that is none of the strings that the call reads.
+    NotLogical,
     /// A text to read that is empty or holds white space alone.
     EmptyText,
 }
@@ -51,6 +53,7 @@ impl Undefined {
             Undefined::NotWhole => "not_whole",
             Undefined::NotNumber => "not_number",
             Undefined::NotDate => "not_date",
+            Undefined::NotLogical => "not_logical",
             Undefined::EmptyText => "empty_text",
         }
     }
@@ -66,6 +69,7 @@ impl Undefined {
             Undefined::NotWhole,
             Undefined::NotNumber,
             Undefined::NotDate,
+            Undefined::NotLogical,
             Undefined::EmptyText,
         ]
         .into_iter()
@@ -86,6 +90,7 @@ impl Undefined {
             Undefined::NotWhole => "an integer made of a number that is not whole",
             Undefined::NotNumber => "a text that is not a number",
             Undefined::NotDate => "a text that does not read as a date",
+            Undefined::NotLogical => "a text that does not read as true or false",
             Undefined::EmptyText => "an empty text",
         }
     }
@@ -98,6 +103,9 @@ impl Undefined {
             Undefined::NotNumber => Some("a text that is a number, such as \"5.4\""),
             Undefined::NotDate => Some(
                 "a text that is a date as `date_format` states it, or as 2026-01-31 without it",
+            ),
+            Undefined::NotLogical => Some(
+                "a text that is one of `true_strings` or `false_strings`, or `true` or `false` without them",
             ),
             Undefined::EmptyText => Some("a text that is not empty"),
             _ => None,

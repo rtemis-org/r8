@@ -18,6 +18,7 @@ use super::fault::{
 };
 use super::guarantee::{KeptPart, reads_arguments_alone};
 use super::read::{ClosureFault, ReadFault};
+use super::read_text::LogicalStrings;
 use super::rewrite::{ReferenceFault, Replacement, Rewrite, group_of, matches_empty};
 use super::shapes::{ArrayShape, Reading, reading};
 use super::ty::{Members, Ty, TypeLookup, VariantFields, members};
@@ -227,6 +228,9 @@ pub enum Op {
     /// `parse_date(x, date_format = )`: the date that the string `x` writes, whose format
     /// is a compiled constant ([`Scalar::DateFormat`]).
     ParseDate,
+    /// `parse_logical(x, true_strings = , false_strings = )`: the logical that the string `x`
+    /// writes, whose strings are one compiled constant ([`Scalar::LogicalStrings`]).
+    ParseLogical,
     /// `cor(x, y, coefficient = )`: the correlation of two columns over the rows of a
     /// group. Its third operand is the constant `"spearman"`, or absent for Pearson's.
     Cor,
@@ -253,7 +257,7 @@ impl Op {
             Op::Replace | Op::ReplaceMatches | Op::ExtractMatch | Op::ExtractPart => false,
             Op::Div | Op::FloorMod | Op::FloorDiv | Op::AsInteger => true,
             Op::Sqrt | Op::Log | Op::Log10 | Op::Log2 | Op::Log1p | Op::Pow => true,
-            Op::ParseDouble | Op::ParseDate => true,
+            Op::ParseDouble | Op::ParseDate | Op::ParseLogical => true,
             // Of an empty array, or of one without an order.
             Op::Min | Op::Max | Op::Sum | Op::Mean | Op::Median | Op::Sd | Op::Variance => true,
             Op::Quantile | Op::NDistinct | Op::NaCount | Op::First | Op::Last => true,
@@ -340,6 +344,7 @@ impl Op {
             Op::ExtractPart => O::ExtractPart,
             Op::ParseDouble => O::ParseDouble,
             Op::ParseDate => O::ParseDate,
+            Op::ParseLogical => O::ParseLogical,
             Op::Cor => O::Cor,
             Op::Rank => O::Rank,
             Op::RowNumber => O::RowNumber,
@@ -797,7 +802,10 @@ fn type_of_constant(x: &Scalar) -> Ty {
         Scalar::Array(xs) => Ty::Array(Box::new(xs.first().map_or(Ty::Any, type_of_constant))),
         Scalar::Types(_) => Ty::ColumnTypes,
         Scalar::Other(t) => t.clone(),
-        Scalar::Sought(_) | Scalar::Rewrite(_) | Scalar::DateFormat(_) => Ty::String,
+        Scalar::Sought(_)
+        | Scalar::Rewrite(_)
+        | Scalar::DateFormat(_)
+        | Scalar::LogicalStrings(_) => Ty::String,
     }
 }
 
@@ -1126,6 +1134,7 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         O::ExtractPart => (Op::ExtractPart, 3..=3),
         O::ParseDouble => (Op::ParseDouble, 1..=1),
         O::ParseDate => (Op::ParseDate, 1..=2),
+        O::ParseLogical => (Op::ParseLogical, 1..=3),
         O::IsNa
         | O::IsNan
         | O::LooseEq
@@ -3374,7 +3383,9 @@ impl Compiler<'_> {
             | Operator::ExtractPart => {
                 return self.rewrite(op, args, path);
             }
-            Operator::ParseDouble | Operator::ParseDate => return self.parse_text(op, args, path),
+            Operator::ParseDouble | Operator::ParseDate | Operator::ParseLogical => {
+                return self.parse_text(op, args, path);
+            }
             Operator::InBounds => return self.in_bounds(args, path),
             Operator::Disjoint => return self.disjoint(args, path),
             Operator::If => {
@@ -3728,6 +3739,7 @@ impl Compiler<'_> {
             // `parse_text()` checks the operands.
             Op::ParseDouble => PARSED,
             Op::ParseDate => Ty::Date,
+            Op::ParseLogical => Ty::Bool,
             Op::Cat => {
                 for (i, x) in t.iter().enumerate() {
                     if !matches!(
@@ -4311,18 +4323,27 @@ impl Compiler<'_> {
             (Operator::ParseDate, Ty::Date) => {
                 Some(phrase![expr(written), " is a date; use it without ", op])
             }
+            (Operator::ParseLogical, Ty::Bool) => {
+                Some(phrase![expr(written), " is a logical; use it without ", op])
+            }
+            (Operator::ParseLogical, Ty::Number { .. }) => {
+                let one = vec![written.clone(), Logic::Integer(1)];
+                let test = crate::ir::build::call(Operator::StrictEq, one);
+                Some(phrase!["to read 1 as true, write ", expr(&test)])
+            }
             _ => None,
         };
         self.error("rule_type", &format!("{path}/0"), fault.hint_of(hint));
         false
     }
 
-    /// `parse_double()` and `parse_date()`, whose string is read at each row, and whose
-    /// format of a date is compiled.
+    /// `parse_double()`, `parse_date()`, and `parse_logical()`, whose string is read at each
+    /// row, and whose format of a date and strings of a logical are compiled.
     fn parse_text(&mut self, op: Operator, args: &[&Logic], path: &str) -> (Expr, Ty) {
         let (code, _) = eager_operator(op).expect("a function of a string");
         let ty = match op {
             Operator::ParseDate => Ty::Date,
+            Operator::ParseLogical => Ty::Bool,
             _ => PARSED,
         };
         let refused = (Expr::Lit(Scalar::Null), ty.clone());
@@ -4336,12 +4357,87 @@ impl Compiler<'_> {
         }
         let mut operands = vec![x];
         if args.len() > 1 {
-            let Some(format) = self.date_format(args, path) else {
+            let constant = match op {
+                Operator::ParseLogical => {
+                    let strings = self.logical_strings(args, path);
+                    strings.map(|x| Scalar::LogicalStrings(Arc::new(x)))
+                }
+                _ => {
+                    let format = self.date_format(args, path);
+                    format.map(|x| Scalar::DateFormat(Arc::new(x)))
+                }
+            };
+            let Some(constant) = constant else {
                 return refused;
             };
-            operands.push(Expr::Lit(Scalar::DateFormat(Arc::new(format))));
+            operands.push(Expr::Lit(constant));
         }
         (Expr::Op(code, operands), ty)
+    }
+
+    /// `true_strings` and `false_strings` of `parse_logical()`, the second and the third of
+    /// its arguments: each one string or a list of them, and none in both.
+    fn logical_strings(&mut self, args: &[&Logic], path: &str) -> Option<LogicalStrings> {
+        let op = Operator::ParseLogical;
+        let string = |text: &str| Logic::String(text.into());
+        let mut lists: Vec<Vec<String>> = Vec::with_capacity(2);
+        for (i, argument) in ["true_strings", "false_strings"].into_iter().enumerate() {
+            let at = format!("{path}/{}", i + 1);
+            let written = args.get(i + 1).copied().unwrap_or(&Logic::Null);
+            if *written == Logic::Null {
+                let given = |x: Option<&&Logic>, other: &str| match x {
+                    Some(x) if **x != Logic::Null => (**x).clone(),
+                    _ => Logic::Array([string(other)].into()),
+                };
+                let whole = vec![
+                    args[0].clone(),
+                    given(args.get(1), "yes"),
+                    given(args.get(2), "no"),
+                ];
+                let whole = expr(&crate::ir::build::call(op, whole));
+                let subject = phrase![name(argument), " of ", op];
+                let other = ["false_strings", "true_strings"][i];
+                let expected = phrase!["given together with ", name(other)];
+                let fault = Fault::wrong(Shape::Operand, subject, "must be", expected);
+                self.error("rule_type", &at, fault.hint(phrase!["write ", whole]));
+                return None;
+            }
+            let before = self.errors.len();
+            let (x, t) = self.compile(written, &at);
+            if self.errors.len() > before {
+                return None;
+            }
+            let texts: Option<Vec<String>> = match &x {
+                Expr::Lit(Scalar::Str(x)) => Some(vec![x.to_string()]),
+                Expr::Lit(Scalar::Array(xs)) if !xs.is_empty() => {
+                    let text = |x: &Scalar| match x {
+                        Scalar::Str(x) => Some(x.to_string()),
+                        _ => None,
+                    };
+                    xs.iter().map(text).collect()
+                }
+                _ => None,
+            };
+            let Some(texts) = texts else {
+                let found = match written {
+                    Logic::Array(_) => phrase![expr(written)],
+                    _ => phrase![&t],
+                };
+                let expected = "a string, or a list of one string or more";
+                self.argument((op, argument, &at), expected, found, None);
+                return None;
+            };
+            lists.push(texts);
+        }
+        match LogicalStrings::new(&lists[0], &lists[1]) {
+            Ok(x) => Some(x),
+            Err(both) => {
+                let of = (op, "false_strings", &*format!("{path}/2"));
+                let expected = phrase!["strings that ", name("true_strings"), " does not hold"];
+                self.argument(of, expected, expr(&string(&both)), None);
+                None
+            }
+        }
     }
 
     /// `date_format` of `parse_date()`, the second of its arguments.

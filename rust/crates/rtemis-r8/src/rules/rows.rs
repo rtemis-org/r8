@@ -90,7 +90,7 @@ const EXACT_STATES: usize = 1 << 16;
 pub(super) const MISSING: u8 = 1;
 /// The cause of each state of a cell without a value: none for a cell with a
 /// value and for a missing one, and the cause of each error.
-pub(super) const CAUSES: [Option<Undefined>; 11] = [
+pub(super) const CAUSES: [Option<Undefined>; 12] = [
     None,
     None,
     Some(Undefined::DivisionByZero),
@@ -102,6 +102,7 @@ pub(super) const CAUSES: [Option<Undefined>; 11] = [
     Some(Undefined::NotNumber),
     Some(Undefined::EmptyText),
     Some(Undefined::NotDate),
+    Some(Undefined::NotLogical),
 ];
 const ZERO_STATE: u8 = 2;
 const ROOT_STATE: u8 = 3;
@@ -3753,6 +3754,20 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 let (days, states) = self.number_of_text(e, &args[0], lo, hi, day)?;
                 let days = days.into_iter().map(|day| day as i64).collect();
                 Ok(Block::Time(days, states, Instant::Date))
+            }
+            Op::ParseLogical => {
+                let words = match args.get(1) {
+                    Some(Expr::Lit(Scalar::LogicalStrings(words))) => Some(&**words),
+                    _ => None,
+                };
+                let read = |t: &str| super::read_text::logical(t, words).map(f64::from);
+                let (read, states) = self.number_of_text(e, &args[0], lo, hi, read)?;
+                let state = |i: usize| states.as_ref().map_or(0, |s| s[i]);
+                let of = |(i, x): (usize, f64)| match state(i) {
+                    0 => u8::from(x == 1.0),
+                    s => logical_of_state(s),
+                };
+                Ok(Block::Bool(read.into_iter().enumerate().map(of).collect()))
             }
             Op::Trim | Op::ToLowercase | Op::ToUppercase => {
                 self.changed(e, Change::Of(op), one(0)?, None, n)
