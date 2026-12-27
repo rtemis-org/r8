@@ -3,6 +3,7 @@
 import datetime
 import inspect
 import logging
+import zoneinfo
 from collections.abc import Iterator
 from typing import Any, assert_type
 
@@ -387,6 +388,33 @@ def test_the_calls_that_a_refusal_suggests_run() -> None:
     # No call gives factors of other levels one order.
     other = x.set(types={"a": lo_hi, "b": r8.type_factor(["hi", "top"], ordered=True)})
     assert "Suggestion" not in raised(r8.ValidationError, other.unpivot, ["a", "b"])
+
+
+def test_the_calls_that_a_refused_bind_suggests_give_tables_that_bind() -> None:
+    def table(**columns: Any) -> r8.Table:
+        make: Any = Labs
+        return make(
+            id=["a", "b", "c"], age=[40.0, 71.5, 66.0], crp=[1.0] * 3, **columns
+        )
+
+    def at(zone: str) -> r8.Table:
+        when = datetime.datetime(2026, 1, 1, 12, tzinfo=zoneinfo.ZoneInfo(zone))
+        return table(w=[when] * 3)
+
+    whole, part = table(v=[1, 2, 3]), table(v=[1.5, 2.5, 3.5])
+    bounded = part.set(types={"v": r8.type_double(min=0.0)})
+    for pair in [
+        (whole, part),
+        (part, whole),
+        (bounded, part),
+        (whole, bounded),
+        (at("UTC"), at("Europe/Athens")),
+    ]:
+        text = raised(r8.ValidationError, r8.bind, pair)
+        assert r8.bind([suggested(text, x) for x in pair]).rows == 6, text
+    # No call makes one type of texts and numbers.
+    text = raised(r8.ValidationError, r8.bind, [whole, table(v=["a", "b", "c"])])
+    assert "Suggestion" not in text
 
 
 def test_texts_for_an_open_factor_name_the_call_that_states_the_levels() -> None:

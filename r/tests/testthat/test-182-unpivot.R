@@ -1191,14 +1191,6 @@ scenario(
   }
 )
 
-# The value of the call that the message of the condition `e` suggests, for the
-# table `x`.
-suggested <- function(e, x) {
-  text <- sub(".*Suggestion: ", "", conditionMessage(e))
-  code <- sub("\\) (gives|states) .*", ")", text)
-  eval(str2lang(code), list(x = x), asNamespace("R8"))
-}
-
 test_that("the conversion that unpivot_levels suggests gives factors that unpivot", {
   x <- Raven(
     a = factor(c("lo", "hi"), levels = c("lo", "hi"), ordered = TRUE),
