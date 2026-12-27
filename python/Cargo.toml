@@ -2,7 +2,7 @@
 name = "r8-py"
 description = "Python binding of rtemis-r8"
 publish = false
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 rust-version = "1.89"
 license = "BSD-3-Clause"

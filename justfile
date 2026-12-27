@@ -135,8 +135,8 @@ ci-wasm32:
 # layout, or the C ABI, or a breaking change of a crate's public API, opens the
 # next minor version; any other change of a crate opens the next patch version;
 # a change of the R package alone stays under X.Y.Z.9000. The workspace crates,
-# the binding crate, and R8 share the major and minor version (`just
-# check-versions`).
+# the binding crates, R8, and the Python package share the major and minor
+# version (`just check-versions`).
 
 # Each source file of the crates, the bindings, and the R package that
 # tools/json-allow.tsv does not list as a document uses JSON on at most its

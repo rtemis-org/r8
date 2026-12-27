@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "rtemis-r8"
-version = "0.7.0"
+version = "0.8.0"
 description = "Python binding of the R8 type system"
 requires-python = ">=3.14"
 license = "BSD-3-Clause"
