@@ -112,10 +112,12 @@ fn most_bins(n: usize) -> usize {
     (n.saturating_mul(4)).isqrt().clamp(5, MOST_BINS)
 }
 
-const SECOND: i64 = 1_000_000;
+const MILLISECOND: i64 = 1000;
+const SECOND: i64 = 1000 * MILLISECOND;
 const MINUTE: i64 = 60 * SECOND;
 const HOUR: i64 = 60 * MINUTE;
-const DAY: i64 = 24 * HOUR;
+/// The microseconds of a day.
+pub(crate) const DAY: i64 = 24 * HOUR;
 
 /// Why a column has no distribution.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -372,6 +374,29 @@ pub(crate) fn drawn_edges(values: &[f64], is_whole: bool, most: Option<usize>) -
     edges.into_iter().map(within).collect()
 }
 
+/// `(values, are they dates, most) -> edges`: the edges of the bins of a drawn histogram of
+/// times, as `values` in microseconds of their civil reading, by the calendar: the smallest
+/// width that gives at most `most` bins, at least 2, or as many as those of [`Distribution`];
+/// none where there are no values. Date-times that all equal one take the bin of its last unit
+/// that is not zero, 10:32 to 10:33 for 10:32:00.
+pub(crate) fn drawn_times(values: &[f64], is_days: bool, most: Option<usize>) -> Vec<f64> {
+    let Some((lo, hi)) = range(values) else {
+        return Vec::new();
+    };
+    let (lo, hi) = (lo as i64, hi as i64);
+    let edges = if lo == hi && !is_days {
+        let units = [DAY, HOUR, MINUTE, SECOND, MILLISECOND];
+        let width = units.into_iter().find(|unit| lo % unit == 0);
+        let width = width.unwrap_or(MILLISECOND);
+        let lower = lo.div_euclid(width) * width;
+        vec![lower, lower + width]
+    } else {
+        let most = most.unwrap_or_else(|| most_bins(values.len()));
+        calendar_edges(lo, hi, is_days, most).1
+    };
+    edges.into_iter().map(|e| e as f64).collect()
+}
+
 /// The bins of the edges `edges`, in ascending order, with the counts of `values`,
 /// which all lie between the first edge and the last.
 fn counted(edges: Vec<Edge>, labels: Vec<String>, values: &[f64]) -> Counted {
@@ -578,6 +603,17 @@ fn instant(micros: i64) -> String {
     format!("{} {}", day(micros), time_text(micros.rem_euclid(DAY)))
 }
 
+/// The smallest width of the calendar that gives the microseconds from `lo` to `hi` at most
+/// `most` bins, at least 2, with the edges of these bins. Those of dates are whole days.
+fn calendar_edges(lo: i64, hi: i64, is_days: bool, most: usize) -> (Step, Vec<i64>) {
+    let (step, first, last) = steps()
+        .filter(|step| !is_days || !matches!(step, Step::Micros(width) if *width < DAY))
+        .map(|step| (step, step.below(lo), step.below(hi)))
+        .find(|(_, first, last)| last - first < most as i64)
+        .expect("the widest step holds every year in 2 bins");
+    (step, (first..=last + 1).map(|k| step.edge(k)).collect())
+}
+
 /// The bins of dates, in days, or of date-times, in microseconds, by the smallest
 /// width of the calendar that gives at most [`most_bins()`] bins.
 fn calendar_bins(values: &[f64], is_days: bool) -> Counted {
@@ -586,13 +622,7 @@ fn calendar_bins(values: &[f64], is_days: bool) -> Counted {
     };
     let unit = if is_days { DAY } else { 1 };
     let (lo, hi) = (lo as i64 * unit, hi as i64 * unit);
-    let most = most_bins(values.len()) as i64;
-    let (step, first, last) = steps()
-        .filter(|step| !is_days || !matches!(step, Step::Micros(width) if *width < DAY))
-        .map(|step| (step, step.below(lo), step.below(hi)))
-        .find(|(_, first, last)| last - first < most)
-        .expect("the widest step holds every year in 2 bins");
-    let at: Vec<i64> = (first..=last + 1).map(|k| step.edge(k)).collect();
+    let (step, at) = calendar_edges(lo, hi, is_days, most_bins(values.len()));
     let labels = (at.iter().zip(&at[1..]))
         .map(|(a, b)| step.label(*a, *b))
         .collect();

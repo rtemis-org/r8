@@ -44,6 +44,19 @@ export const CHARTS = {
     },
     texts: ["north", "south", "Count"],
   },
+  "histogram of dates": {
+    document: {
+      type: "histogram",
+      data: {
+        // The first days of three quarters and of the next one.
+        edges: [Date.UTC(2026, 0), Date.UTC(2026, 3), Date.UTC(2026, 6), Date.UTC(2026, 9)],
+        samples: [{ n: 16, counts: [8, 5, 3] }],
+        types: { visit: "time" },
+      },
+      config: { x: "visit", xlab: "Visit", ylab: "Count" },
+    },
+    texts: ["2026", "Apr", "Jul", "Oct", "Visit", "Count"],
+  },
   bar: {
     document: {
       type: "bar",

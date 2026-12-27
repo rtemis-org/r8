@@ -136,11 +136,20 @@ The chart leaves out 1 of 8 rows, whose value of `crp` is missing.
 crp_by_site: histogram of crp by site, 7 values
 r8> crp_by_site
 histogram of crp by site, 7 values
+r8> labs |> draw_histogram(visit, bins = 12)
+histogram of visit, 8 values
+r8> labs |> draw_histogram(visit, normalization = "density")
+`normalization` must be "count", "probability", or "percent" where `x` holds dates or date-times, not "density". [chart_option]
+    labs |> draw_histogram(visit, normalization = "density")
+                                                  ^^^^^^^^^
+    Expected: "count", "probability", or "percent" where `x` holds dates or date-times
+    Received: "density"
+  Suggestion: write `"percent"`, since the bars of the calendar differ in width
 r8> labs |> draw_histogram(site)
-`x` must be a column of numbers, not `site`, a character column. [chart_column_type]
+`x` must be a column of numbers, dates, or date-times, not `site`, a character column. [chart_column_type]
     labs |> draw_histogram(site)
                            ^^^^
-    Expected: a column of numbers
+    Expected: a column of numbers, dates, or date-times
     Received: `site`, a character column
   Suggestion: count the values of `site` with `distribution()`
 r8> labs |> draw_histogram()

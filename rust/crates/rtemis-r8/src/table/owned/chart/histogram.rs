@@ -1,25 +1,34 @@
-//! The histogram of a column of numbers.
+//! The histogram of a column of numbers or times.
 
 use std::sync::Arc;
 
 use super::{Call, complete, text_of};
 use crate::ir::Literal;
-use crate::table::chart::{Chart, Data, Parts, Sample, grouped};
-use crate::table::distribution::{counts, drawn_edges};
+use crate::table::chart::refusal::Why;
+use crate::table::chart::{Chart, Data, Parts, Sample, grouped, is_time, milliseconds, reading};
+use crate::table::distribution::{DAY, counts, drawn_edges, drawn_times};
 use crate::table::owned::extract::taken;
 use crate::table::owned::{Notes, OwnedColumn, Table, TableError};
 
 impl Table {
     /// The histogram that `call` states: the counts of the finite values of `x` in the bins
-    /// that `distribution()` gives them, or in at most `bins` of them, for each group of rows. Every group has the edges
-    /// of the values of all of them.
+    /// that `distribution()` gives them, or in at most `bins` of them, for each group of rows.
+    /// Every group has the edges of the values of all of them. Dates and date-times, each read
+    /// in the zone of its column, have the bins of the calendar, whose widths differ, so that
+    /// `density` has no unit there and is refused.
     pub(super) fn histogram(&self, call: &Call) -> Result<(Chart, Notes), TableError> {
         let (x, group) = (call.bound("x")?, call.bound("group")?);
         let &[x] = &x[..] else {
             let why = format!("`{}()` needs a column for `x`", call.kind.function());
             return Err(TableError::Parts(why));
         };
-        call.numbers("x", &[x], false)?;
+        call.numbers("x", &[x], true)?;
+        let column = &self.columns()[x];
+        let is_time = is_time(column);
+        let is_density = |l: &Literal| *l == text_of("density");
+        if is_time && call.given("normalization").is_some_and(is_density) {
+            return Err(call.refused("normalization", Why::DensityOfTimes));
+        }
 
         let mut is_complete = vec![true; self.rows()];
         let mut is_infinite = false;
@@ -37,17 +46,29 @@ impl Table {
         }
         call.check_groups("group", &group, &is_complete)?;
 
-        let cells = |i: &u32| *i as usize;
-        let (values, is_whole): (Vec<f64>, bool) = match &self.columns()[x] {
-            OwnedColumn::Integer(x) => (rows.iter().map(|i| x[cells(i)].into()).collect(), true),
-            OwnedColumn::Double(x) => (rows.iter().map(|i| x[cells(i)]).collect(), false),
-            _ => unreachable!("a column of numbers"),
+        let rows_of = rows.iter().map(|&i| i as usize);
+        // Times as microseconds.
+        let values: Vec<f64> = match column {
+            OwnedColumn::Integer(x) => rows_of.map(|i| x[i].into()).collect(),
+            OwnedColumn::Double(x) => rows_of.map(|i| x[i]).collect(),
+            OwnedColumn::Date(x) => rows_of.map(|i| (i64::from(x[i]) * DAY) as f64).collect(),
+            OwnedColumn::DateTime(x) => {
+                let read = reading(x.zone());
+                rows_of.map(|i| read(x.cells()[i]) as f64).collect()
+            }
+            OwnedColumn::CivilDatetime(x) => rows_of.map(|i| x[i] as f64).collect(),
+            _ => unreachable!("a column of numbers or times"),
         };
         let most = match call.given("bins") {
             Some(Literal::Integer(n)) => usize::try_from(*n).ok(),
             _ => None,
         };
-        let edges = drawn_edges(&values, is_whole, most);
+        let mut edges = match column {
+            OwnedColumn::Integer(_) => drawn_edges(&values, true, most),
+            OwnedColumn::Double(_) => drawn_edges(&values, false, most),
+            OwnedColumn::Date(_) => drawn_times(&values, true, most),
+            _ => drawn_times(&values, false, most),
+        };
         let samples = match group.first() {
             Some(&i) => {
                 let kept = taken([&self.columns()[i]].into_iter(), &rows, 1)?;
@@ -68,6 +89,10 @@ impl Table {
             }],
         };
 
+        if is_time {
+            edges.iter_mut().for_each(|e| *e = milliseconds(*e as i64));
+        }
+
         let by: Vec<String> = group.iter().map(|&i| call.name(i)).collect();
         let mut config = vec![("x", text_of(call.name(x)))];
         config.extend(by.iter().map(|name| ("group", text_of(name.as_str()))));
@@ -84,7 +109,11 @@ impl Table {
             kind: call.kind,
             of: vec![call.name(x)],
             by,
-            data: Data::Bins { edges, samples },
+            data: Data::Bins {
+                edges,
+                samples,
+                time: is_time.then(|| call.name(x)),
+            },
             config,
             points,
         }));

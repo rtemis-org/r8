@@ -67,7 +67,10 @@ pub(super) static SCATTER: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
 pub(super) static HISTOGRAM: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
     let mut of = vec![
         parameter("data", None, "The table whose column the chart draws."),
-        column("x", "The column of numbers whose values the bars count."),
+        column(
+            "x",
+            "The column of numbers, dates, or date-times whose values the bars count.",
+        ),
         optional(column(
             "group",
             "A column whose values give the rows their groups, each with bars of its own color.",
@@ -76,12 +79,12 @@ pub(super) static HISTOGRAM: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
             "bins",
             // Values on both sides of 0 take two bins or more, since 0 is always an edge.
             Some(integer(Some(2.0), Some(1000.0), None, true).expect("the type of a count")),
-            "The most bars of a group, from 2 to 1000; 5 to 20 if left out, more for more values. Each bar is 1, 2, or 5 times a power of ten wide, so that a chart has at most so many, and often fewer.",
+            "The most bars of a group, from 2 to 1000; 5 to 20 if left out, more for more values. Each bar is 1, 2, or 5 times a power of ten wide, or a unit of the calendar for dates, so that a chart has at most so many, and often fewer.",
         ),
         option(
             "normalization",
             Some(choice(&["count", "probability", "percent", "density"])),
-            "What the height of a bar is: `\"count\"`, the choice if left out, how many values it holds; `\"probability\"` or `\"percent\"`, their part of the values of the group; or `\"density\"`, that part divided by the width of the bar.",
+            "What the height of a bar is: `\"count\"`, the choice if left out, how many values it holds; `\"probability\"` or `\"percent\"`, their part of the values of the group; or `\"density\"`, that part divided by the width of the bar, which dates and date-times do not take.",
         ),
         option(
             "bar_mode",
