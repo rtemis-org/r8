@@ -18,7 +18,6 @@ use rtemis_r8::memory::MemoryShare;
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::problem::{Syntax, hides_content};
 use rtemis_r8::r8d::{self, Descriptor, Differ, FileRefused, Found, R8dError, TypeRefused};
-use rtemis_r8::rules;
 use rtemis_r8::table::owned::{
     ColumnBuilder, ColumnNames, ConvertOptions, DescribedPart, Notes, OwnedColumn, Settings, Table,
     TableError, TableType, Worded,
@@ -50,7 +49,8 @@ mod filtered;
 mod start;
 mod write;
 
-use filtered::{Filtered, Text};
+use filtered::Text;
+pub use filtered::{Condition, KeptRows, NotKept};
 pub use start::{TableStart, read_table_start};
 pub use write::{WriteTableOptions, write_table};
 
@@ -339,13 +339,19 @@ pub fn read_table(
     if read.described.is_some() {
         return call.described(read, memory.share(), settings, start);
     }
+    let kept = read.filtered.clone();
     let (raven, notes) = call.raven(read, memory.share())?;
     let Some(ty) = ty else {
         return Ok((raven, notes));
     };
     // The raven is no table of the caller, so the notes state none of what the type
     // replaces in it.
-    let (made, mut converted) = raven.convert(ty, &ConvertOptions::default(), settings)?;
+    let (made, mut converted) = raven
+        .convert(ty, &ConvertOptions::default(), settings)
+        .map_err(|e| match &kept {
+            Some(kept) => e.map_rows(|k| kept.row(k)),
+            None => e,
+        })?;
     converted.replaced = None;
     converted.memory_share = notes.memory_share;
     converted.rows_missing = notes.rows_missing;
@@ -387,7 +393,7 @@ struct Cells {
     read: ColumnsRead,
     described: Option<By>,
     /// What the condition of the read left out, where it has one.
-    filtered: Option<Filtered>,
+    filtered: Option<KeptRows>,
 }
 
 /// The descriptor by which a file is read.
@@ -523,25 +529,12 @@ impl Call<'_> {
         self.read(&text, csv.columns(), by, &options, (memory, settings))
     }
 
-    /// The columns that the condition of the read reads.
-    fn columns_of_filter(&self) -> Vec<String> {
-        self.options
-            .filter
-            .as_ref()
-            .map_or_else(Vec::new, rules::reads)
-    }
-
     /// The text with the columns that the options name, and those of the condition.
     fn choose<'t>(&self, csv: Csv<'t>) -> Result<Csv<'t>, Worded> {
         match &self.options.columns {
-            Some(columns) => {
-                let csv = csv.choose(columns).map_err(not_chosen)?;
-                let mut header = csv.columns().clone();
-                header
-                    .also(&self.columns_of_filter(), "filter")
-                    .map_err(not_chosen)?;
-                Ok(csv.with_header(header))
-            }
+            Some(columns) => csv
+                .choose_for(columns, self.options.filter.as_ref())
+                .map_err(not_chosen),
             None => Ok(csv),
         }
     }
@@ -570,7 +563,11 @@ impl Call<'_> {
         let path = self.path.to_str();
         let path = path.ok_or_else(|| self.unreadable("its path is not UTF-8", false))?;
         let columns = self.options.columns.as_deref();
-        Ok(Parquet::open_for(path, columns, &self.columns_of_filter()))
+        Ok(Parquet::open_for(
+            path,
+            columns,
+            self.options.filter.as_ref(),
+        ))
     }
 
     /// The open Parquet file, with the columns that the options name.
@@ -804,35 +801,6 @@ impl Call<'_> {
         header.iter().map(spec).collect()
     }
 
-    /// The cells `read`, every one of the file.
-    fn whole(
-        &self,
-        header: Header,
-        specs: Vec<ColumnSpec>,
-        read: ColumnsRead,
-        described: Option<By>,
-    ) -> Result<Cells, Worded> {
-        if let Some(k) = read.factor_without_levels(&specs) {
-            return Err(Worded::refusal(IoRefusal::FactorNoLevels {
-                column: header.names()[k].clone(),
-                received: factor_without_levels(),
-            }));
-        }
-        if read.rows > i32::MAX as u64 {
-            return Err(Worded::condition(FileState::TooManyRows {
-                file: self.label.to_string(),
-                rows: read.rows,
-            }));
-        }
-        Ok(Cells {
-            header,
-            specs,
-            read,
-            described,
-            filtered: None,
-        })
-    }
-
     /// The message of the error `e` of a read of at most `rows` rows, by the
     /// descriptor `by`: a cell that does not read differs from those that it describes.
     fn failed(
@@ -888,7 +856,7 @@ impl Call<'_> {
         let part = DescribedPart {
             is_part: cells.header.is_chosen(),
             rows_of: (cells.filtered.as_ref())
-                .map(|f| f.of_file)
+                .map(KeptRows::of_file)
                 .filter(|of_file| *of_file != cells.read.rows),
         };
         let names: Vec<&str> = cells.header.names().iter().map(String::as_str).collect();
@@ -909,7 +877,7 @@ impl Call<'_> {
         })?;
         notes.memory_share = share.cloned();
         if let Some(filtered) = cells.filtered {
-            filtered.add_to(&mut notes, self.label, rows, true);
+            filtered.add_to(&mut notes, self.label, true);
         }
         let value = (!made.table_type().is_raven()).then(|| made.type_name().to_string());
         let shape = Some((rows, made.columns().len() as u64));
@@ -942,36 +910,11 @@ impl Call<'_> {
             ..
         } = cells;
         let header = header.names().to_vec();
-        let rows = read.rows as usize;
-        let placed = read.table_columns(&header);
-        let held = std::mem::take(&mut read.columns);
-        read.columns = held.iter().map(empty).collect();
-        let mut held = held.into_iter();
-        let mut texts = std::mem::take(&mut read.texts).into_iter();
-        let mut metadata = TableMetadata::builder(placed.len());
-        let mut columns = Vec::with_capacity(placed.len());
-        // Both lists are in the order of the header, as the columns placed are.
-        for (_, place) in &placed {
-            let mut facts = ColumnFacts::default();
-            let (Placed::Texts(k) | Placed::Column(k)) = place;
-            facts.sensitive = specs[*k].sensitive;
-            let column = match place {
-                Placed::Texts(k) => {
-                    facts.of = Some(header[*k].clone());
-                    texts.next().map(|(_, t)| OwnedColumn::Character(t))
-                }
-                Placed::Column(_) => held.next(),
-            };
-            let column = column.expect("the cells of a column placed");
-            metadata.push(column.stored_type(), facts);
-            columns.push(column);
-        }
-        let names = Arc::new(placed.iter().map(|(n, _)| &**n).collect::<ColumnNames>());
-        let raven = Table::new(rows, names, columns, Arc::new(metadata.finish()))?;
+        let raven = table_of(&header, &specs, &mut read)?;
         let mut notes = Notes::default();
         notes.memory_share = share.cloned();
         if let Some(filtered) = filtered {
-            filtered.add_to(&mut notes, self.label, read.rows, false);
+            filtered.add_to(&mut notes, self.label, false);
         }
         // The cells of texts and of factors that hold the default text, which a call
         // that names the text has asked for.
@@ -1003,6 +946,64 @@ impl Call<'_> {
         }
         Ok((raven, notes))
     }
+}
+
+/// Whether the cells `read` of the columns `header` of the file `label` make a table: each
+/// factor has a level, and the rows are at most those of a table.
+fn whole(
+    label: &str,
+    header: &[String],
+    specs: &[ColumnSpec],
+    read: &ColumnsRead,
+) -> Result<(), Worded> {
+    if let Some(k) = read.factor_without_levels(specs) {
+        return Err(Worded::refusal(IoRefusal::FactorNoLevels {
+            column: header[k].clone(),
+            received: factor_without_levels(),
+        }));
+    }
+    if read.rows > i32::MAX as u64 {
+        return Err(Worded::condition(FileState::TooManyRows {
+            file: label.to_string(),
+            rows: read.rows,
+        }));
+    }
+    Ok(())
+}
+
+/// The table of the cells `read` of the columns `header`, which leaves in `read` a column
+/// of each kind without a cell.
+fn table_of(
+    header: &[String],
+    specs: &[ColumnSpec],
+    read: &mut ColumnsRead,
+) -> Result<Table, Error> {
+    let rows = read.rows as usize;
+    let placed = read.table_columns(header);
+    let held = std::mem::take(&mut read.columns);
+    read.columns = held.iter().map(empty).collect();
+    let mut held = held.into_iter();
+    let mut texts = std::mem::take(&mut read.texts).into_iter();
+    let mut metadata = TableMetadata::builder(placed.len());
+    let mut columns = Vec::with_capacity(placed.len());
+    // Both lists are in the order of the header, as the columns placed are.
+    for (_, place) in &placed {
+        let mut facts = ColumnFacts::default();
+        let (Placed::Texts(k) | Placed::Column(k)) = place;
+        facts.sensitive = specs[*k].sensitive;
+        let column = match place {
+            Placed::Texts(k) => {
+                facts.of = Some(header[*k].clone());
+                texts.next().map(|(_, t)| OwnedColumn::Character(t))
+            }
+            Placed::Column(_) => held.next(),
+        };
+        let column = column.expect("the cells of a column placed");
+        metadata.push(column.stored_type(), facts);
+        columns.push(column);
+    }
+    let names = Arc::new(placed.iter().map(|(n, _)| &**n).collect::<ColumnNames>());
+    Table::new(rows, names, columns, Arc::new(metadata.finish()))
 }
 
 /// The refusal of the file or of the descriptor `file`, as a message names it, by

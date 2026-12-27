@@ -2403,6 +2403,8 @@ r8_descriptor_type <- function(descriptor, file, found, type_name) .Call(wrap__r
 #' @param of_file Optional Character: Every column of the file, in its order, where
 #'   `columns` holds some of them; the value is then what `r8select()` gives of the
 #'   whole one. `NULL` where `columns` holds every one.
+#' @param rows_of Optional Numeric: The rows of the file, where `columns` holds some of
+#'   them, whose cells the digests do not check.
 #' @param unread Character: The columns with cells that do not read as the
 #'   descriptor's types, whose cells differ from those that it describes.
 #' @param seconds Numeric [0, Inf): The time of the read of the cells.
@@ -2411,7 +2413,7 @@ r8_descriptor_type <- function(descriptor, file, found, type_name) .Call(wrap__r
 #'   `r8_refused` or `r8_problems`.
 #' @keywords internal
 #' @noRd
-r8_descriptor_value <- function(descriptor, columns, rows, file, found, of_file, unread, seconds, threads) .Call(wrap__r8_descriptor_value, descriptor, columns, rows, file, found, of_file, unread, seconds, threads)
+r8_descriptor_value <- function(descriptor, columns, rows, file, found, of_file, rows_of, unread, seconds, threads) .Call(wrap__r8_descriptor_value, descriptor, columns, rows, file, found, of_file, rows_of, unread, seconds, threads)
 
 #' The parts of a Rust-stored value that `r8size()` adds up: the bytes of
 #' its state and the cached fields that are not views of the state.

@@ -87,6 +87,22 @@ impl RowsKept {
         self.of_file
     }
 
+    /// The place in the file of the row `k` of those kept, or the number of rows of the file
+    /// where fewer are kept.
+    pub(crate) fn row(&self, k: u64) -> u64 {
+        let mut left = k;
+        for (word, bits) in self.words.iter().enumerate() {
+            let count = u64::from(bits.count_ones());
+            if left < count {
+                let rows = (0..64).filter(|bit| bits >> bit & 1 == 1);
+                let bit = rows.skip(left as usize).next().unwrap_or(0);
+                return word as u64 * 64 + bit;
+            }
+            left -= count;
+        }
+        self.of_file
+    }
+
     /// The rows kept, in order.
     pub(crate) fn rows(&self) -> impl Iterator<Item = u64> {
         std::iter::successors(self.next(0), |r| self.next(r + 1))
@@ -107,6 +123,8 @@ mod tests {
         kept.keep(63);
         assert_eq!(kept.rows().collect::<Vec<_>>(), [62, 63, 64, 65, 199]);
         assert_eq!((kept.count(), kept.of_file()), (5, 200));
+        let places: Vec<u64> = (0..6).map(|k| kept.row(k)).collect();
+        assert_eq!(places, [62, 63, 64, 65, 199, 200]);
         assert!(kept.holds(64) && !kept.holds(66));
         assert!(kept.holds_any(65..70) && !kept.holds_any(66..199) && kept.holds_any(199..200));
         let some = RowsKept::at(Some(&kept), 200, &[1, 4]);

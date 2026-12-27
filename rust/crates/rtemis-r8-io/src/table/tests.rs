@@ -48,11 +48,18 @@ fn read(path: &Path, ty: Option<&TableType>, o: ReadTableOptions) -> Result<(Tab
 /// The type `t::Labs`, open: the text `id`, the double `crp`, `sensitive` where
 /// `sensitive`, and the factor `site` of the levels `b` and `a`.
 fn labs(sensitive: bool) -> TableType {
+    labs_of(sensitive, false)
+}
+
+/// `labs()`, whose `id` states `unique`.
+fn labs_of(sensitive: bool, unique: bool) -> TableType {
     let column = |name: &str, ty: FieldType, sensitive: bool| {
         let ty = build::with_na(ty, true);
         let mut field = FieldDef::new(Name::new(name).unwrap(), ty);
         field.sensitive = sensitive;
-        ColumnDef::new(field)
+        let mut column = ColumnDef::new(field);
+        column.unique = unique && name == "id";
+        column
     };
     let site = ["b", "a"].map(Box::from).into();
     let def = TypeDef::from(TableDef {
@@ -1222,6 +1229,48 @@ fn a_cell_of_a_row_left_out_is_not_checked() {
     assert_eq!(of("crp > 3").unwrap_err().code(), "cells_unread");
 }
 
+/// A cell that the type refuses is named by its row of the file.
+#[test]
+fn a_refused_cell_is_named_by_its_row_of_the_file() {
+    let dir = Dir::new("condition-rows");
+    let path = dir.file("x.csv", "id,crp,site\n1,2,a\n2,3,b\n1,4,a\n1,5,b\n");
+    let o = options().filter(condition("crp > 3 || crp < 3"));
+    let refused = read(&path, Some(&labs_of(false, true)), o).unwrap_err();
+    // The rows of the host-neutral syntax are counted from 0.
+    assert!(
+        format!("{refused:#}").contains("at rows 2, 3"),
+        "{refused:#}"
+    );
+}
+
+/// A read with a condition over a `sensitive` or a `unique` column gives the rows of the
+/// typed table, also none, and a refusal withholds the texts of the first.
+#[test]
+fn a_condition_over_a_marked_column_reads_a_typed_table() {
+    let dir = Dir::new("condition-marks");
+    let path = dir.file("x.csv", "id,crp,site\n1,2,a\n2,731,b\n3,,a\n");
+    let ty = labs_of(true, true);
+    let (whole, _) = read(&path, Some(&ty), options()).unwrap();
+    for text in ["crp > 2", "id == \"1\"", "crp > 1000"] {
+        let (filtered, _) = whole
+            .filter(&condition(text), &Settings::default())
+            .unwrap();
+        let (x, notes) = read(&path, Some(&ty), options().filter(condition(text))).unwrap();
+        assert_eq!(
+            (&x, x.metadata()),
+            (&filtered, filtered.metadata()),
+            "{text}"
+        );
+        assert_eq!(x.type_name(), ty.name(), "{text}");
+        let said = rows_missing(&notes).unwrap_or_default();
+        assert!(!said.contains("731"), "{said}");
+    }
+    let path = dir.file("y.csv", "id,crp,site\n1,2,a\n2,low-731,b\n");
+    let refused = read(&path, Some(&ty), options().filter(condition("crp > 2"))).unwrap_err();
+    assert_eq!(refused.code(), "cells_unread");
+    assert!(!format!("{refused:#}").contains("731"), "{refused:#}");
+}
+
 /// A condition that does not fit the file is refused as a filter of its table refuses it.
 #[test]
 fn a_condition_that_does_not_fit_the_file_is_refused() {
@@ -1266,6 +1315,11 @@ fn a_group_that_the_statistics_exclude_is_not_read() {
     assert_eq!(rows_missing(&by_filter), Some(format!("2 of 4 {missing}")));
     let of_part = "1 of the 2 rows read was left out because `age` is missing in it.";
     assert_eq!(rows_missing(&notes).as_deref(), Some(of_part));
+    // A refusal of the condition names the row of the file.
+    let divides = condition("age > 65 && 1 / (id - 3) > 0");
+    let by_filter = whole.filter(&divides, &Settings::default()).unwrap_err();
+    let by_read = read(&path, None, options().filter(divides)).unwrap_err();
+    assert_eq!(format!("{by_read}"), format!("{by_filter}"));
     // The first group is damaged, which a whole read alone meets.
     let file = SerializedFileReader::new(std::fs::File::open(&path).unwrap()).unwrap();
     let mut bytes = std::fs::read(&path).unwrap();

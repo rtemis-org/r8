@@ -51,8 +51,8 @@ pub use rtemis_r8::civil::Zone;
 pub use smart::Places;
 pub use stored::{Stored, number_text};
 pub use table::{
-    ReadTableOptions, TableStart, WriteTableOptions, read_table, read_table_start, unread_columns,
-    write_table,
+    Condition, KeptRows, NotKept, ReadTableOptions, TableStart, WriteTableOptions, read_table,
+    read_table_start, unread_columns, write_table,
 };
 pub use write::{Cells, write};
 

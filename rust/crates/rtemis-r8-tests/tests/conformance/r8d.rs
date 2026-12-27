@@ -633,7 +633,7 @@ fn read_by(bytes: &[u8], cells: &Value) -> Result<Described, Refused> {
     let mut list = b.list(t.columns.len()).map_err(refused)?;
     let mut columns = Vec::with_capacity(t.columns.len());
     for (k, (_, x)) in t.columns.iter().enumerate() {
-        let mut buffer = d.buffer(k, *x).map_err(refused)?;
+        let mut buffer = d.buffer(k, *x, d.table().rows as usize).map_err(refused)?;
         columns.push(column(table, k, buffer.cells(&d)).map_err(refused)?);
         let v = b.vector(buffer.cells(&d)).map_err(refused)?;
         b.put(&mut list, k, v).map_err(refused)?;

@@ -102,12 +102,15 @@ impl Call<'_> {
                 let specs = self.specs(csv.columns(), by.as_ref())?;
                 if by.is_some() {
                     let read = ColumnsRead::default();
-                    return Ok((self.whole(csv.columns().clone(), specs, read, by)?, false));
+                    return Ok((
+                        self.without_filter(csv.columns().clone(), specs, read, by)?,
+                        false,
+                    ));
                 }
                 let header = csv.columns().clone();
                 let read = csv.read(&specs, &self.reading(Format::Csv, None, &options));
                 let read = read.map_err(|e| self.unreadable(e, false))?;
-                Ok((self.whole(header, specs, read, by)?, !is_whole))
+                Ok((self.without_filter(header, specs, read, by)?, !is_whole))
             }
             FileForm::Parquet => self.no_cells(&options),
         }
@@ -128,12 +131,30 @@ impl Call<'_> {
             .read_no_rows(&specs, options)
             .map_err(|e| self.unreadable(e, false))?;
         let is_guessed = by.is_none();
-        Ok((self.whole(header, specs, read, by)?, is_guessed))
+        Ok((self.without_filter(header, specs, read, by)?, is_guessed))
     }
 
     #[cfg(not(feature = "parquet"))]
     fn no_cells(&self, _: &ReadOptions) -> Result<(Cells, bool), Worded> {
         let file = self.label.to_string();
         Err(Worded::condition(FileState::ParquetLeftOut { file }))
+    }
+
+    /// The cells `read` of a read without a condition.
+    fn without_filter(
+        &self,
+        header: Header,
+        specs: Vec<ColumnSpec>,
+        read: ColumnsRead,
+        described: Option<By>,
+    ) -> Result<Cells, Worded> {
+        whole(self.label, header.names(), &specs, &read)?;
+        Ok(Cells {
+            header,
+            specs,
+            read,
+            described,
+            filtered: None,
+        })
     }
 }

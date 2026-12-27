@@ -3,6 +3,8 @@
 use rtemis_r8::diagnostic::tables::{IndexRefusal, Part};
 use rtemis_r8::diagnostic::{Object, Received};
 use rtemis_r8::index::by_name;
+use rtemis_r8::ir::Logic;
+use rtemis_r8::rules;
 
 /// The names of the columns of a file, in its order, and the columns that a read takes:
 /// every one, or those that `choose()` names.
@@ -52,11 +54,7 @@ impl Header {
     /// `columns` names, after the others, for the condition of the argument `argument`. A
     /// name that no column has is left out, for the refusal of the condition that reads it.
     /// The refusal is that of a name that two columns of the file have.
-    pub(crate) fn also(
-        &mut self,
-        columns: &[String],
-        argument: &str,
-    ) -> Result<(), Box<IndexRefusal>> {
+    fn also(&mut self, columns: &[String], argument: &str) -> Result<(), Box<IndexRefusal>> {
         let Some(chosen) = &mut self.chosen else {
             return Ok(());
         };
@@ -73,8 +71,17 @@ impl Header {
         Ok(())
     }
 
+    /// [`Header::also()`] for the columns that `condition` reads.
+    pub(crate) fn for_condition(
+        &mut self,
+        condition: Option<&Logic>,
+    ) -> Result<(), Box<IndexRefusal>> {
+        let columns = condition.map_or_else(Vec::new, rules::reads);
+        self.also(&columns, "filter")
+    }
+
     /// The header of a read of the columns at `columns` of [`Header::names()`] alone.
-    pub(crate) fn only(&self, columns: &[usize]) -> Header {
+    pub fn only(&self, columns: &[usize]) -> Header {
         Header {
             of_file: self.of_file.clone(),
             chosen: Some(Chosen {

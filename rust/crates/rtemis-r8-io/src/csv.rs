@@ -9,6 +9,7 @@ use std::borrow::Cow;
 use std::fmt;
 
 use rtemis_r8::diagnostic::tables::IndexRefusal;
+use rtemis_r8::ir::Logic;
 
 use crate::Header;
 
@@ -209,10 +210,22 @@ impl<'a> Csv<'a> {
         Ok(self)
     }
 
-    /// The text, of which a read takes the columns of `header`, a header of its columns.
-    pub(crate) fn with_header(&self, header: Header) -> Csv<'a> {
+    /// [`Csv::choose()`], with the columns of the file that `condition` reads after those of
+    /// `columns`, for [`Csv::rows_where()`].
+    pub fn choose_for(
+        self,
+        columns: &[String],
+        condition: Option<&Logic>,
+    ) -> Result<Csv<'a>, Box<IndexRefusal>> {
+        let mut csv = self.choose(columns)?;
+        csv.header.for_condition(condition)?;
+        Ok(csv)
+    }
+
+    /// The text, of which a read takes the columns at `columns` of those of this one.
+    pub fn only(&self, columns: &[usize]) -> Csv<'a> {
         Csv {
-            header,
+            header: self.header.only(columns),
             body: self.body.clone(),
             bound: self.bound.clone(),
         }

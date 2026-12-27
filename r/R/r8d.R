@@ -281,6 +281,8 @@ r8read <- function(file, ..., columns = NULL, verbosity = 1L) {
 #' @param of_file Optional character: Every column of the file, in its order, where
 #'   `columns` holds some of them. The value is then what [r8select()] gives of the
 #'   table that the descriptor describes.
+#' @param rows_of Optional numeric: The rows of the file, where `columns` holds some of
+#'   them. The digests, which are of every cell, are then not compared.
 #' @param unread Character: The columns with cells that do not read as the
 #'   descriptor's types, which differ from those that it describes.
 #' @param seconds Numeric \[0, Inf): The time of the read of the cells, which
@@ -309,6 +311,7 @@ r8read <- function(file, ..., columns = NULL, verbosity = 1L) {
   ...,
   found = NULL,
   of_file = NULL,
+  rows_of = NULL,
   unread = character(),
   seconds = 0
 ) {
@@ -322,6 +325,7 @@ r8read <- function(file, ..., columns = NULL, verbosity = 1L) {
     file,
     found,
     of_file,
+    rows_of,
     as.character(unread),
     as.double(seconds),
     threads_of(NULL)

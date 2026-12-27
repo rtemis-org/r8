@@ -30,6 +30,7 @@ use parquet::file::statistics::Statistics;
 use parquet::file::writer::SerializedFileWriter;
 use parquet::schema::types::{ColumnDescriptor, Type};
 use rtemis_r8::diagnostic::tables::IndexRefusal;
+use rtemis_r8::ir::Logic;
 use rtemis_r8::memory::{MemoryLimit, MemoryRefusal, Need, bytes, try_reserve};
 use rtemis_r8::message::group_digits;
 use rtemis_r8::problem::ArrowType;
@@ -219,15 +220,15 @@ impl Parquet {
     /// the names of those that read ([`ParquetError::Columns`]). A choice is refused as
     /// [`ParquetError::Choice`] states.
     pub fn open_columns(path: &str, columns: Option<&[String]>) -> Result<Parquet, ParquetError> {
-        Parquet::open_for(path, columns, &[])
+        Parquet::open_for(path, columns, None)
     }
 
-    /// [`Parquet::open_columns()`], with the columns that `filter` names after those of
-    /// `columns` ([`Header::also()`]).
-    pub(crate) fn open_for(
+    /// [`Parquet::open_columns()`], with the columns of the file that `condition` reads after
+    /// those of `columns`, for [`Parquet::rows_where()`].
+    pub fn open_for(
         path: &str,
         columns: Option<&[String]>,
-        filter: &[String],
+        condition: Option<&Logic>,
     ) -> Result<Parquet, ParquetError> {
         let file = File::open(path).map_err(|e| ParquetError::File(unread_text(&e)))?;
         let reader = SerializedFileReader::new(file)?;
@@ -246,7 +247,7 @@ impl Parquet {
         if let Some(columns) = columns {
             header.choose(columns).map_err(ParquetError::Choice)?;
             header
-                .also(filter, "filter")
+                .for_condition(condition)
                 .map_err(ParquetError::Choice)?;
         }
         let taken = header.names().len();
@@ -294,7 +295,7 @@ impl Parquet {
     }
 
     /// The file, of which a read takes the columns at `columns` of those of this one.
-    pub(crate) fn only(&self, columns: &[usize]) -> Parquet {
+    pub fn only(&self, columns: &[usize]) -> Parquet {
         Parquet {
             reader: self.reader.clone(),
             header: self.header.only(columns),

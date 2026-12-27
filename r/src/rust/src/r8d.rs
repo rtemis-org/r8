@@ -475,6 +475,7 @@ fn read_table(
         columns,
         start,
         None,
+        None,
         |k| Ok(unsafe { vector_of(reader.column(k)) }),
         |_, _, _| Ok(()),
         &|e| file_refusal(&e, label),
@@ -486,7 +487,8 @@ fn read_table(
 /// `column`, the value built under the registered declarations where they are
 /// those of `contents` and under those of `contents` otherwise, checked by
 /// `check` under them, and validated; with the message of the read, which
-/// names the descriptor that the read takes, `by`. A refusal of a column or
+/// names the descriptor that the read takes, `by`. The columns hold `rows` rows, or
+/// those of `contents` where it is `None`. A refusal of a column or
 /// of the check is worded by `refuse`; the error of a walk that a jump of R
 /// ended (`crate::interrupt::walk_ended()`) returns unchanged.
 #[allow(clippy::too_many_arguments)]
@@ -496,6 +498,7 @@ fn table_value(
     columns: SEXP,
     start: Instant,
     by: Option<&str>,
+    rows: Option<u64>,
     mut column: impl FnMut(usize) -> Result<std::result::Result<SEXP, R8dError>>,
     check: impl FnOnce(SEXP, &QualifiedName, &dyn TypeLookup) -> std::result::Result<(), R8dError>,
     refuse: &dyn Fn(R8dError) -> Robj,
@@ -549,7 +552,7 @@ fn table_value(
     // The declarations of the value: the registered ones where they declare
     // its type alike, and the file's otherwise.
     let registered = keeps_type && matches_registry(contents, &registry);
-    let rows = table.rows;
+    let rows = rows.unwrap_or(table.rows);
     unsafe {
         let list = Rf_protect(Rf_allocVector(SEXPTYPE::VECSXP, order.len() as R_xlen_t));
         let strings = Rf_protect(Rf_allocVector(SEXPTYPE::STRSXP, order.len() as R_xlen_t));
@@ -1276,6 +1279,8 @@ fn r8_descriptor_type(
 /// @param of_file Optional Character: Every column of the file, in its order, where
 ///   `columns` holds some of them; the value is then what `r8select()` gives of the
 ///   whole one. `NULL` where `columns` holds every one.
+/// @param rows_of Optional Numeric: The rows of the file, where `columns` holds some of
+///   them, whose cells the digests do not check.
 /// @param unread Character: The columns with cells that do not read as the
 ///   descriptor's types, whose cells differ from those that it describes.
 /// @param seconds Numeric [0, Inf): The time of the read of the cells.
@@ -1293,6 +1298,7 @@ fn r8_descriptor_value(
     file: &str,
     found: Nullable<String>,
     of_file: Nullable<Strings>,
+    rows_of: Nullable<f64>,
     unread: Strings,
     seconds: f64,
     threads: i32,
@@ -1331,7 +1337,8 @@ fn r8_descriptor_value(
         Some(every) => every.iter().map(String::as_str).collect(),
         None => names.clone(),
     };
-    if let Err(e) = d.check_shape(&every, rows.max(0.0) as u64) {
+    let (rows, rows_of) = (rows.max(0.0), rows_of.into_option());
+    if let Err(e) = d.check_shape(&every, rows_of.unwrap_or(rows) as u64) {
         return Ok(differ(e));
     }
     if !unread.is_empty() {
@@ -1367,13 +1374,17 @@ fn r8_descriptor_value(
             asked,
             start,
             Some(&by),
+            Some(rows as u64),
             |k| {
                 let x = unsafe { VECTOR_ELT(cols, given(k) as R_xlen_t) };
-                let b = crate::value::looking(|| d.buffer(k, RView::Whole(x)));
+                let b = crate::value::looking(|| d.buffer(k, RView::Whole(x), rows as usize));
                 let b = b.ok_or_else(crate::interrupt::walk_ended)?;
                 Ok(b.and_then(|mut b| unsafe { vector_of(b.cells(d)) }))
             },
-            |v, q, lookup| d.check_cells(RView::Whole(v), q, lookup, threads),
+            |v, q, lookup| match rows_of {
+                Some(_) => Ok(()),
+                None => d.check_cells(RView::Whole(v), q, lookup, threads),
+            },
             &differ,
         )
     })
