@@ -252,4 +252,7 @@ operators! {
     /// `filter`: the items of an array for which a condition of the item, the second
     /// operand, is true; it stands in a calculation over an array.
     Filter = "filter",
+    /// `range`: the smallest and the largest value of an array, an array of two; it stands
+    /// in a calculation over an array.
+    Range = "range",
 }

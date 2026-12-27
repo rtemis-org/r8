@@ -40,6 +40,34 @@
     }
   },
   "$defs": {
+    "array_columns": {
+      "description": "Columns of one length, by name.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/array_value"
+      }
+    },
+    "array_refusal": {
+      "description": "The code of a refusal, the path of the part that it refuses, and its sentence.",
+      "type": "object",
+      "required": [
+        "refused",
+        "path",
+        "message"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "refused": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
     "array_value": {
       "description": "The items of an array, or one value, of the base type `type`.",
       "type": "object",
@@ -204,7 +232,8 @@
             "rows_sampled",
             "distributions",
             "declared_again",
-            "array"
+            "array",
+            "map_columns"
           ]
         },
         "type": {
@@ -4346,24 +4375,65 @@
                   "$ref": "#/$defs/array_value"
                 },
                 {
+                  "$ref": "#/$defs/array_refusal"
+                }
+              ]
+            }
+          },
+          "not": {
+            "required": [
+              "type"
+            ]
+          }
+        },
+        {
+          "description": "A function of a column, for each column of a table.",
+          "required": [
+            "input",
+            "options"
+          ],
+          "properties": {
+            "op": {
+              "const": "map_columns"
+            },
+            "input": {
+              "description": "The columns, by name.",
+              "$ref": "#/$defs/array_columns"
+            },
+            "options": {
+              "type": "object",
+              "required": [
+                "function"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "function": {
+                  "description": "The function, in r8's text.",
+                  "type": "string"
+                }
+              }
+            },
+            "expect": {
+              "oneOf": [
+                {
                   "type": "object",
                   "required": [
-                    "refused",
-                    "path",
-                    "message"
+                    "columns"
                   ],
                   "additionalProperties": false,
                   "properties": {
-                    "refused": {
-                      "type": "string"
+                    "columns": {
+                      "$ref": "#/$defs/array_columns"
                     },
-                    "path": {
-                      "type": "string"
-                    },
-                    "message": {
-                      "type": "string"
+                    "left_out": {
+                      "description": "The number of cells that `filter()` leaves out because its condition is missing; absent for none.",
+                      "type": "integer",
+                      "minimum": 1
                     }
                   }
+                },
+                {
+                  "$ref": "#/$defs/array_refusal"
                 }
               ]
             }

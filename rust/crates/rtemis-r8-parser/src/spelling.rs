@@ -88,7 +88,7 @@ pub fn is_r8_parentheses_required(
 
 /// Whether the aggregate `op` takes `na_rm`, which leaves out the missing
 /// cells of its operands: `sum`, `mean`, `median`, `min`, `max`, `count`,
-/// `sd`, `variance`, `quantile`, `n_distinct`, `first`, `last`, and `cor`.
+/// `sd`, `variance`, `quantile`, `n_distinct`, `first`, `last`, `cor`, and `range`.
 pub fn is_na_rm_allowed(op: Operator) -> bool {
     matches!(
         op,
@@ -105,6 +105,7 @@ pub fn is_na_rm_allowed(op: Operator) -> bool {
             | Operator::First
             | Operator::Last
             | Operator::Cor
+            | Operator::Range
     )
 }
 
@@ -349,7 +350,8 @@ fn is_function(op: Operator) -> bool {
         | O::ParseDate
         | O::Cor
         | O::Map
-        | O::Filter => true,
+        | O::Filter
+        | O::Range => true,
         O::StrictEq
         | O::StrictNe
         | O::LooseEq

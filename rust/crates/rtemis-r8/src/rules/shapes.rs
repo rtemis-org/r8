@@ -40,7 +40,7 @@ pub(crate) enum Reading {
     /// Its operands as they are.
     Whole,
     /// Its first `n` operands as arrays, and each of them as it is where `n` is 0, of
-    /// which it gives one value.
+    /// which it gives one value, and `range()` two.
     Summary(usize),
     /// The first operand item by item, each given to the function that is the second.
     Each,
@@ -67,7 +67,7 @@ pub(crate) fn reading(op: Operator, operands: &[ArrayShape]) -> Reading {
         O::NonIncreasing | O::NonDecreasing => Reading::Whole,
         O::All | O::Any | O::Map | O::Filter => Reading::Each,
         O::Sum | O::Mean | O::Median | O::Sd | O::Variance | O::Quantile => Reading::Summary(1),
-        O::NDistinct | O::NaCount | O::First | O::Last => Reading::Summary(1),
+        O::NDistinct | O::NaCount | O::First | O::Last | O::Range => Reading::Summary(1),
         O::Min | O::Max if operands.len() == 1 => Reading::Summary(1),
         // `max(x, 2)` is the largest of every item and 2, as it is of the cells of a table.
         O::Min | O::Max if operands.iter().any(|x| x.is_array()) => Reading::Summary(0),
@@ -122,6 +122,15 @@ fn shape_at(e: &Logic, names: &[(&str, ArrayShape)], at: &str) -> Result<ArraySh
         let of = without_missing(&args[i]);
         Fault::wrong(Shape::Operand, expr(of), verb, expected).found(found)
     };
+    if op == Operator::Range && args.len() != 1 {
+        let given = pluralize(args.len() as u64, "argument", "arguments");
+        let fault = Fault::wrong(Shape::Arity, op, "must take", "one array");
+        return Err(RuleError::new(
+            "rule_arity",
+            at,
+            fault.found(Part::Cause(given)),
+        ));
+    }
     let array_among = |n: usize| shapes.iter().take(n).position(|x| x.is_array());
     match reading(op, &shapes) {
         Reading::Rows => {
@@ -149,7 +158,10 @@ fn shape_at(e: &Logic, names: &[(&str, ArrayShape)], at: &str) -> Result<ArraySh
                 let fault = refused(n + i, "must be", phrase!["one value for ", op], "an array");
                 return Err(RuleError::new("rule_type", below(n + i), fault));
             }
-            one_length(e, &shapes, at).map(|_| ArrayShape::Single)
+            one_length(e, &shapes, at).map(|_| match op {
+                Operator::Range => ArrayShape::Array(Some(2)),
+                _ => ArrayShape::Single,
+            })
         }
         Reading::Items => {
             // The conditions of an `if` stand before each value but the last.

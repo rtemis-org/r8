@@ -790,8 +790,8 @@ pub(crate) fn open_word(text: &str) -> Option<(FunctionHelp, Option<usize>)> {
 fn functions() -> Found {
     let names = Operator::ALL.iter();
     let names = names.filter_map(|op| r8_spelling(*op, Form::Function));
-    // `map()` and `filter()` read an array, and no column is one.
-    let names = names.filter(|f| is_expression_function(f));
+    // `map()`, `filter()`, and `range()` stand in no calculation over a table.
+    let names = names.filter(|f| is_expression_function(f) && *f != "range");
     let names = names.chain([EACH]);
     let about = |f| words::word_of(f).map_or(String::new(), |(_, w)| w.gives.replace('`', ""));
     let mut names: Vec<_> = names.map(|f| (format!("{f}("), about(f))).collect();

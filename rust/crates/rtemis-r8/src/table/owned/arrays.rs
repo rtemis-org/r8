@@ -43,6 +43,13 @@ impl ArrayValue {
         }
     }
 
+    /// [`ArrayValue::cells()`], taken out of the value.
+    pub(super) fn into_cells(self) -> OwnedColumn {
+        match self {
+            ArrayValue::Single(x) | ArrayValue::Array(x) => x,
+        }
+    }
+
     /// The shape of the value.
     pub fn shape(&self) -> ArrayShape {
         match self {
@@ -67,7 +74,8 @@ impl ArrayValue {
     ///
     /// An operation that gives a number, a text, or a date goes item by item; a summary
     /// gives one value, which for an empty array is missing, and 0 for `sum()`; `map()` gives
-    /// a value for each item, and `filter()` the items for which its condition is true;
+    /// a value for each item, `range()` the smallest and the largest item, which are missing
+    /// where an item is, unless `skip_missing` leaves it out, and `filter()` the items for which its condition is true;
     /// `any()` and `all()` test every item, and are missing where a missing one leaves them
     /// undecided.
     ///
@@ -90,6 +98,17 @@ impl ArrayValue {
         names: &[(&str, &ArrayValue)],
         settings: &Settings,
     ) -> Result<(ArrayValue, usize), Error> {
+        ArrayValue::calculated(e, names, false, settings)
+    }
+
+    /// [`ArrayValue::calculate()`], whose refusals show no value of `names` where
+    /// `withholds`: an operand is then read by its name, and never written as a constant.
+    pub(super) fn calculated(
+        e: &Logic,
+        names: &[(&str, &ArrayValue)],
+        withholds: bool,
+        settings: &Settings,
+    ) -> Result<(ArrayValue, usize), Error> {
         let shapes: Vec<_> = names.iter().map(|(n, x)| (*n, x.shape())).collect();
         shape_of(e, &shapes).map_err(|why| refused(e, why))?;
         let left_out = Cell::new(0);
@@ -97,6 +116,7 @@ impl ArrayValue {
             names,
             shapes,
             settings,
+            withholds,
             elements: Vec::new(),
             left_out: &left_out,
         };
@@ -127,6 +147,22 @@ fn below(e: Error, at: &str) -> Error {
     why.into()
 }
 
+/// The refusal `e` of an end of a `range()` at `at`, whose operand stands at `end`, with
+/// each path in the operand of `range()`.
+fn of_range(e: Error, end: &str, at: &str) -> Error {
+    let mut why = TableError::from(e);
+    if let TableError::NotComputed { why, .. } = &mut why
+        && let NotComputed::Rule { errors, .. } = &mut **why
+    {
+        for e in errors {
+            if let Some(rest) = e.path.strip_prefix(end) {
+                e.path = operand_path(at, Operator::Range, 0) + rest;
+            }
+        }
+    }
+    why.into()
+}
+
 /// The error `e` of one item, the item `i` of an array.
 fn at_item(e: Error, i: usize) -> Error {
     let mut why = TableError::from(e);
@@ -136,6 +172,24 @@ fn at_item(e: Error, i: usize) -> Error {
         error.row = i;
     }
     why.into()
+}
+
+/// The cells of `parts`, one after another.
+fn joined(
+    parts: impl IntoIterator<Item = OwnedColumn>,
+    settings: &Settings,
+) -> Result<OwnedColumn, Error> {
+    let table = |cells| {
+        let mut part = Operands::default();
+        part.read("item".to_string(), ArrayValue::Array(cells));
+        part.table()
+    };
+    let tables = parts
+        .into_iter()
+        .map(table)
+        .collect::<Result<Vec<_>, _>>()?;
+    let (made, _) = Table::bind(&tables.iter().collect::<Vec<_>>(), settings)?;
+    Ok(made.columns()[0].clone())
 }
 
 /// The constants `items`, of which a missing one takes the type of the others.
@@ -220,6 +274,8 @@ struct Calculation<'c> {
     names: &'c [(&'c str, &'c ArrayValue)],
     shapes: Vec<(&'c str, ArrayShape)>,
     settings: &'c Settings,
+    /// Whether no value of a name is written as a constant, which a refusal would show.
+    withholds: bool,
     /// The items of the functions around the expression, the nearest last: one item, or
     /// every item of an array where the body goes item by item.
     elements: Vec<ArrayValue>,
@@ -309,7 +365,8 @@ impl Calculation<'_> {
 
     /// The array `x`, which `e` reads, as an array literal, where constants hold it.
     fn constants(&self, e: &Logic, x: &OwnedColumn, operands: &mut Operands) -> Logic {
-        let items: Option<Vec<Logic>> = (0..x.len()).map(|i| constant(x, i)).collect();
+        let items = (0..x.len()).map(|i| constant(x, i).filter(|_| !self.withholds));
+        let items: Option<Vec<Logic>> = items.collect();
         match items {
             Some(items) => Logic::Array(items.into()),
             None => operands.read(text::text(e), ArrayValue::Array(x.clone())),
@@ -324,10 +381,10 @@ impl Calculation<'_> {
             e => text::text(e),
         };
         match &x {
-            ArrayValue::Single(of) => {
+            ArrayValue::Single(of) if !self.withholds => {
                 constant(of, 0).unwrap_or_else(|| operands.read(name, x.clone()))
             }
-            ArrayValue::Array(_) => operands.read(name, x),
+            _ => operands.read(name, x),
         }
     }
 
@@ -361,6 +418,15 @@ impl Calculation<'_> {
         let Logic::Call { op, args } = e else {
             return self.items(e, at);
         };
+        if *op == Operator::Range {
+            let ends = [Operator::Min, Operator::Max].map(|of| {
+                let end = crate::ir::build::call(of, args.to_vec());
+                let made = self.summary(&end, at).map(ArrayValue::into_cells);
+                made.map_err(|e| of_range(e, &operand_path(at, of, 0), at))
+            });
+            let [low, high] = ends;
+            return joined([low?, high?], self.settings).map(ArrayValue::Array);
+        }
         let mut made = Vec::with_capacity(args.len());
         for (i, x) in args.iter().enumerate() {
             made.push(self.part(x, &operand_path(at, *op, i), &mut operands)?);
@@ -556,16 +622,13 @@ impl Calculation<'_> {
                 refused(f, RuleError::new("rule_array_literal", at, fault))
             });
         }
-        let mut tables = Vec::with_capacity(n);
+        let mut cells = Vec::with_capacity(n);
         for i in 0..n as u32 {
             let item = ArrayValue::Single(of.take(&[i])?);
             let made = value(item).map_err(|e| at_item(e, i as usize))?;
-            let mut row = Operands::default();
-            row.read("item".to_string(), made);
-            tables.push(row.table()?);
+            cells.push(made.into_cells());
         }
-        let (made, _) = Table::bind(&tables.iter().collect::<Vec<_>>(), self.settings)?;
-        Ok(made.columns()[0].clone())
+        joined(cells, self.settings)
     }
 
     /// Whether `e`, a part of the body of a function, gives the value for each item over

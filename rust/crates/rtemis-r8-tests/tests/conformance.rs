@@ -875,6 +875,7 @@ fn conformance_corpus() {
                 "text" => run_text(case),
                 "clean_names" => run_clean_names(case),
                 "array" => array_cases::run(case),
+                "map_columns" => array_cases::run_map_columns(case),
                 "set_call" => run_set_call(case),
                 "plan" => run_plan(ir.as_ref(), case),
                 "refine" => run_refine(ir.as_ref(), &case["type"], &case["input"], &case["expect"]),

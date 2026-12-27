@@ -47,6 +47,7 @@ mod extremes;
 mod file;
 mod host;
 mod join;
+mod map;
 #[cfg(test)]
 mod memory_tests;
 mod names;
