@@ -1,16 +1,18 @@
-//! The boxes of columns of numbers, by category.
+//! The boxes and the violins of columns of numbers, by category.
 
 use std::sync::Arc;
 
 use super::placed::{BY_ROLE, Groups, Lacking};
 use super::{Call, as_text};
+use crate::ir::Literal;
 use crate::rules::Statistics;
+use crate::table::chart::density::density;
 use crate::table::chart::refusal::{Excluded, OutliersMissing, Why};
-use crate::table::chart::{BoxCell, Chart, Data, MOST_BOX_POINTS, Parts};
+use crate::table::chart::{BoxCell, Chart, ChartKind, Data, MOST_BOX_POINTS, Parts};
 use crate::table::owned::{Notes, OwnedColumn, Table, TableError, Worded};
 
 /// The options that stand in a document under another name, beside those of [`BY_ROLE`].
-const RENAMED: [(&str, &str); 2] = [("points", "boxpoints"), ("show_mean", "mean_marker")];
+const RENAMED: [&str; 3] = ["points", "show_mean", "show_box"];
 
 /// The most interquartile ranges between a box and the end of its whisker.
 const WHISKER: f64 = 1.5;
@@ -21,7 +23,9 @@ type Values = Vec<(u32, f64)>;
 impl Table {
     /// The boxes that `call` states, one for each category and group, or for each column of
     /// values: the quartiles are those of `distribution()`, by [`Statistics`], and a whisker
-    /// ends at the last value within [`WHISKER`] interquartile ranges of its box.
+    /// ends at the last value within [`WHISKER`] interquartile ranges of its box. A violin is the
+    /// density of the same values, from the least to the greatest, by the bandwidth of
+    /// `draw_density()`; it stands alone, or behind its box with `show_box`.
     pub(super) fn boxes(&self, call: &Call) -> Result<(Chart, Notes), TableError> {
         let (value, mut category) = (call.bound("value")?, call.bound("category")?);
         let mut group = call.bound("group")?;
@@ -35,6 +39,11 @@ impl Table {
             return Err(call.refused("category", Why::Excluded { by }));
         }
         let limits = call.value_limits()?;
+        let is_on = |name| matches!(call.given(name), Some(Literal::Logical(true)));
+        let geometry = (call.kind == ChartKind::Violins).then(|| match is_on("show_box") {
+            true => "both",
+            false => "violin",
+        });
         // The groups of one column of values stand along the axis, which names them.
         if category.is_empty() && value.len() == 1 {
             std::mem::swap(&mut category, &mut group);
@@ -80,7 +89,13 @@ impl Table {
             let of_name = &samples[name * several..][..several];
             of_name.iter().flatten().map(|x| x.1).collect()
         });
-        let shown = call.given("points").and_then(as_text).unwrap_or("outliers");
+        let shown = call
+            .given("points")
+            .and_then(as_text)
+            .unwrap_or(match geometry {
+                Some("violin") => "none",
+                _ => "outliers",
+            });
         if shown == "all" && points > MOST_BOX_POINTS {
             return Err(call.refused("points", Why::EveryValue { values: points }));
         }
@@ -88,7 +103,11 @@ impl Table {
         for (variable, &name) in order.iter().enumerate() {
             for level in 0..several {
                 let values = &samples[name * several + level];
-                cells.extend(cell((variable, level), values, shown));
+                let made = cell((variable, level), values, shown);
+                cells.extend(made.map(|c| BoxCell {
+                    profile: geometry.map(|_| profile(call, values)),
+                    ..c
+                }));
             }
         }
         let outliers = cells.iter().map(|c| c.points.len() as u64).sum();
@@ -108,9 +127,10 @@ impl Table {
         };
         let mut config: Vec<_> = call.labels_by_side(along, up).chain(limits).collect();
         let boxpoints = if is_over { "none" } else { shown };
+        config.extend(geometry.map(|g| ("geometry", super::text_of(g))));
         config.push(("boxpoints", super::text_of(boxpoints)));
         config.extend(call.given("show_mean").map(|l| ("mean_marker", l.clone())));
-        let others: Vec<&str> = BY_ROLE.into_iter().chain(RENAMED.map(|r| r.0)).collect();
+        let others: Vec<&str> = BY_ROLE.into_iter().chain(RENAMED).collect();
         call.add_options(&mut config, &[&others[..], &["group"]].concat());
         let chart = Chart(Arc::new(Parts {
             kind: call.kind,
@@ -129,11 +149,28 @@ impl Table {
         let of = self.rows() as u64 * value.len() as u64;
         let mut notes = call.left_out(of - points, of, lacking.columns, lacking.is_infinite);
         if is_over {
-            let missing = OutliersMissing { outliers };
+            let kind = call.kind;
+            let missing = OutliersMissing { kind, outliers };
             notes.worded.push(Worded::new(move |s| missing.record(s)));
         }
         Ok((chart, notes))
     }
+}
+
+/// The outline of the violin of `values`, one or more: their density in parts of its highest
+/// point. Values that are all equal have one place, which the page draws as a line across.
+fn profile(call: &Call, values: &Values) -> (Vec<f64>, Vec<f64>) {
+    let mut x: Vec<f64> = values.iter().map(|x| x.1).collect();
+    x.sort_unstable_by(f64::total_cmp);
+    let ends = (x[0], x[x.len() - 1]);
+    let width = call.bandwidth(&mut x.clone()).filter(|_| ends.0 < ends.1);
+    let Some(width) = width else {
+        return (vec![ends.0], vec![1.0]);
+    };
+    let (places, mut heights) = density(&x, width, ends);
+    let highest = heights.iter().copied().fold(0.0, f64::max);
+    heights.iter_mut().for_each(|h| *h /= highest);
+    (places, heights)
 }
 
 /// The box of `values` at a name and a level, with the points that `shown` states; `None`
@@ -162,6 +199,7 @@ fn cell((name, level): (usize, usize), values: &Values, shown: &str) -> Option<B
             .iter()
             .fold((q1, q3), |(lo, hi), &x| (lo.min(x), hi.max(x))),
         mean: of.mean,
+        profile: None,
         points: values.iter().copied().filter(|x| is_shown(x.1)).collect(),
     })
 }

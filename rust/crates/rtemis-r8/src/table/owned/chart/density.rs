@@ -51,18 +51,11 @@ impl Table {
             });
         }
 
-        let number = |name: &str| match call.given(name) {
-            Some(Literal::Double(x)) => Some(x.get()),
-            Some(Literal::Integer(i)) => Some(f64::from(*i)),
-            _ => None,
-        };
-        let (given, adjust) = (number("bandwidth"), number("adjust").unwrap_or(1.0));
         let mut curves = Vec::new();
         let mut without: Vec<&String> = Vec::new();
         for at in call.ordered(names.len(), |at| samples[at].clone()) {
             let values = &mut samples[at];
-            let own = || Statistics::of(values).as_ref().and_then(bandwidth);
-            let Some(width) = given.or_else(own).map(|h| h * adjust) else {
+            let Some(width) = call.bandwidth(values) else {
                 without.push(&names[at]);
                 continue;
             };
@@ -118,6 +111,21 @@ impl Table {
             points,
         }));
         Ok((chart, notes))
+    }
+}
+
+impl Call<'_> {
+    /// The bandwidth of `values`, which it may reorder: `bandwidth`, or their own, times
+    /// `adjust`; `None` where the call gives none and the values are all equal.
+    pub(super) fn bandwidth(&self, values: &mut [f64]) -> Option<f64> {
+        let number = |name: &str| match self.given(name) {
+            Some(Literal::Double(x)) => Some(x.get()),
+            Some(Literal::Integer(i)) => Some(f64::from(*i)),
+            _ => None,
+        };
+        let own = || Statistics::of(values).as_ref().and_then(bandwidth);
+        let width = number("bandwidth").or_else(own)?;
+        Some(width * number("adjust").unwrap_or(1.0))
     }
 }
 

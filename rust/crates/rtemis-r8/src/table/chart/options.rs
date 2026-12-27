@@ -159,23 +159,16 @@ pub(super) static DENSITY: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
             Some(choice(&["input", "mean", "median"])),
             "The order of the groups: `\"input\"`, the choice if left out, that of `summarize()`; or by falling `\"mean\"` or `\"median\"` of their values.",
         ),
-        option(
-            "bandwidth",
-            Some(number(None, Some(0.0), None)),
-            "How far each value spreads, in the unit of `x`: the standard deviation of the normal curve around it; if left out, Silverman's rule of thumb gives each group its own.",
-        ),
-        option(
-            "adjust",
-            Some(number(None, Some(0.0), None)),
-            "The factor that multiplies the bandwidth, such as 0.5 for more detail or 2 for a smoother curve; 1 if left out.",
-        ),
+    ];
+    of.extend(widths());
+    of.extend([
         palette(),
         option(
             "fill_alpha",
             Some(number(Some(0.0), None, Some(1.0))),
             "The opacity of the areas under the curves, from 0 to 1; 0.25 if left out.",
         ),
-    ];
+    ]);
     of.extend(labels("`Density`"));
     of.push(zoom());
     of.extend(legend());
@@ -241,8 +234,27 @@ pub(super) static BARS: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
     of
 });
 
-/// The parameters of `draw_boxplot()`, which name the data by role, as those of `draw_bar()`.
+/// The parameters of `draw_boxplot()`.
 pub(super) static BOXES: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
+    let points = "The values that have a point: `\"outliers\"`, the choice if left out, those past the ends of the whiskers; `\"all\"`; or `\"none\"`. A chart draws at most 10,000 of them.";
+    summaries(["box", "boxes"], points, Vec::new())
+});
+
+/// The parameters of `draw_violin()`.
+pub(super) static VIOLINS: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
+    let points = "The values that have a point: `\"none\"`, the choice if left out; `\"outliers\"`, the choice with `show_box`, those farther from the box than 1.5 times its height; or `\"all\"`. A chart draws at most 10,000 of them.";
+    let mut own = vec![flag(
+        "show_box",
+        "Whether each violin has a narrow box of its quartiles.",
+    )];
+    own.extend(widths());
+    summaries(["violin", "violins"], points, own)
+});
+
+/// The parameters of a chart that summarizes numbers by category in shapes named `one` and
+/// `several`, which name the data by role, as those of `draw_bar()`. `points` describes the
+/// option of that name, and the parameters `own` follow it.
+fn summaries([one, several]: [&str; 2], points: &str, own: Vec<ParamDef>) -> Vec<ParamDef> {
     let mut of = vec![
         parameter("data", None, "The table whose columns the chart draws."),
         ParamDef::Full(Param {
@@ -250,29 +262,34 @@ pub(super) static BOXES: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
             ..param(
                 "value",
                 Some(list(text(), 1)),
-                "The column of numbers that the boxes summarize, or a list of several, each with its box.",
+                &format!(
+                    "The column of numbers that the {several} summarize, or a list of several, each with its {one}."
+                ),
             )
         }),
         optional(column(
             "category",
-            "A column whose values name the boxes; one box of every row if left out.",
+            &format!(
+                "A column whose values name the {several}; one {one} of every row if left out."
+            ),
         )),
         optional(column(
             "group",
-            "A column whose values give each category several boxes, each group with its color.",
+            &format!(
+                "A column whose values give each category several {several}, each group with its color."
+            ),
         )),
         flag(
             "horizontal",
-            "Whether the boxes lie, with the categories from top to bottom.",
+            &format!("Whether the {several} lie, with the categories from top to bottom."),
         ),
-        option(
-            "points",
-            Some(choice(&["outliers", "all", "none"])),
-            "The values that have a point: `\"outliers\"`, the choice if left out, those past the ends of the whiskers; `\"all\"`; or `\"none\"`. A chart draws at most 10,000 of them.",
-        ),
+        option("points", Some(choice(&["outliers", "all", "none"])), points),
+    ];
+    of.extend(own);
+    of.extend([
         flag(
             "show_mean",
-            "Whether each box has a mark at the mean of its values.",
+            &format!("Whether each {one} has a mark at the mean of its values."),
         ),
         option(
             "order",
@@ -283,7 +300,7 @@ pub(super) static BOXES: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
         option(
             "fill_alpha",
             Some(number(Some(0.0), None, Some(1.0))),
-            "The opacity of the boxes, from 0 to 1; 0.25 if left out.",
+            &format!("The opacity of the {several}, from 0 to 1; 0.25 if left out."),
         ),
         option(
             "point_size",
@@ -312,10 +329,10 @@ pub(super) static BOXES: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
         ),
         option("title", Some(text()), "The title of the chart."),
         zoom(),
-    ];
+    ]);
     of.extend(legend());
     of
-});
+}
 
 /// The parameters of `draw_heatmap()`.
 pub(super) static HEATMAP: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
@@ -564,6 +581,22 @@ fn points() -> Vec<ParamDef> {
             "The color of that line; gray if left out.",
         ),
         zoom(),
+    ]
+}
+
+/// The options of the bandwidth of a density.
+fn widths() -> [ParamDef; 2] {
+    [
+        option(
+            "bandwidth",
+            Some(number(None, Some(0.0), None)),
+            "How far each value spreads, in its own unit: the standard deviation of the normal curve around it; if left out, Silverman's rule of thumb gives each group its own.",
+        ),
+        option(
+            "adjust",
+            Some(number(None, Some(0.0), None)),
+            "The factor that multiplies the bandwidth, such as 0.5 for more detail or 2 for a smoother curve; 1 if left out.",
+        ),
     ]
 }
 

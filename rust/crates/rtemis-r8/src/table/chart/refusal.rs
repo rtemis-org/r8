@@ -159,7 +159,7 @@ impl FitRefused {
             NoFit::Alike { in_groups } => match in_groups {
                 true => (
                     "a column whose groups have at least 2 distinct values".to_string(),
-                    format!("{y}, whose groups each hold one value"),
+                    format!("{y}, which has 1 in each group"),
                 ),
                 false => (
                     "a column of at least 2 distinct values".to_string(),
@@ -732,6 +732,7 @@ fn missing(is_infinite: bool) -> &'static str {
 /// The outliers that a box plot leaves out, since they are more than it draws.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct OutliersMissing {
+    pub kind: ChartKind,
     pub outliers: u64,
 }
 
@@ -739,11 +740,15 @@ impl OutliersMissing {
     /// The message, for information.
     pub fn record(&self, _: &dyn Syntax) -> Diagnostic {
         let headline = format!(
-            "The chart draws its boxes without their {} outliers, since it draws at most {} points.",
+            "The chart draws its {} without their {} outliers, since it draws at most {} points.",
+            match self.kind {
+                ChartKind::Violins => "violins",
+                _ => "boxes",
+            },
             group_digits(self.outliers),
             group_digits(MOST_BOX_POINTS)
         );
-        let function = ChartKind::Boxes.qualified().to_string();
+        let function = self.kind.qualified().to_string();
         Diagnostic {
             function: Some(function),
             ..Diagnostic::new("chart_outliers", MISSING_VALUES, Severity::Info, headline)

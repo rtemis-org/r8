@@ -85,4 +85,12 @@ for (sample in data[["samples"]]) {
   add("density", arm, "y", sample[["y"]][at])
 }
 
+# The outlines of the violins of the times of each arm, at every 20th of their 512 places.
+request <- rtemis.draw:::boxplot_option(aml["time"], group = aml[["x"]], geometry = "violin")
+for (cell in jsonlite::fromJSON(request@data, simplifyDataFrame = FALSE)[["cells"]]) {
+  profile <- cell[["profile"]]
+  add("violin", cell[["level"]], "position", unlist(profile[["position"]])[at])
+  add("violin", cell[["level"]], "width", unlist(profile[["width"]])[at])
+}
+
 writeLines(lines, out)

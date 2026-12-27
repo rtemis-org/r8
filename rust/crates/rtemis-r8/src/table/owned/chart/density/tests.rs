@@ -115,7 +115,7 @@ fn what_has_no_density_is_refused() {
     );
     assert_eq!(
         refused(&one, &[group()]),
-        "`x` must be a column whose groups have at least 2 distinct values, not `x`, whose groups each hold one value."
+        "`x` must be a column whose groups have at least 2 distinct values, not `x`, which has 1 in each group."
     );
     let days = of(OwnedColumn::Date(vec![1, 2].into()), integers(&[1, 2]));
     assert_eq!(
