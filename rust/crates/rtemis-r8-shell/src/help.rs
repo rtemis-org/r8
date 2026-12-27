@@ -493,15 +493,22 @@ fn see_also(function: &str) -> Vec<(&'static str, String)> {
 
 impl Session {
     /// The help of the function `topic`, one of a calculation such as `mean` too, or that
-    /// of the prompt where `topic` is empty, or how a statement is written for `syntax`, laid
-    /// out for a terminal; the error is the sentence of a topic without help and its suggestion.
+    /// of the prompt where `topic` is empty, how a statement is written for `syntax`, or what
+    /// differs from dplyr and polars for `differences`, laid out for a terminal; the error is the
+    /// sentence of a topic without help and its suggestion.
     pub fn help(&self, topic: &str) -> Result<HelpText, String> {
         let topic = name_of(topic);
         if topic.is_empty() {
             return Ok(overview().named("", "the functions of r8"));
         }
         if topic.eq_ignore_ascii_case(syntax::TOPIC) {
-            return Ok(forms().named(syntax::TOPIC, syntax::PURPOSE));
+            let forms = forms("How to write a statement of r8:", &syntax::FORMS);
+            return Ok(forms.named(syntax::TOPIC, syntax::PURPOSE));
+        }
+        if topic.eq_ignore_ascii_case(syntax::DIFFERENCES_TOPIC) {
+            let heading = "What dplyr and polars write, and what r8 has in its place:";
+            let differences = forms(heading, &syntax::DIFFERENCES);
+            return Ok(differences.named(syntax::DIFFERENCES_TOPIC, syntax::DIFFERENCES_PURPOSE));
         }
         if let Some(help) = self.function_help(topic) {
             return Ok(help.text().named(help.function, &help.about));
@@ -525,13 +532,18 @@ impl Session {
         ))
     }
 
-    /// `typed -> topics`: the functions with a help that `typed` completes to, and `syntax`, each
-    /// with what it does. Those of a calculation, which are many, wait for the first letter.
+    /// `typed -> topics`: the functions with a help that `typed` completes to, `syntax`, and
+    /// `differences`, each with what it does. Those of a calculation, which are many, wait for
+    /// the first letter.
     pub fn help_topics(&self, typed: &str) -> Vec<(&'static str, String)> {
         let words = words::words().filter(|_| !typed.is_empty());
         let words = words.map(|w| (w.name, w.gives.replace('`', "")));
         let topics = FUNCTIONS.map(|f| (f, purpose(f).to_string()));
-        let forms = [(syntax::TOPIC, syntax::PURPOSE.to_string())];
+        let forms = [
+            (syntax::TOPIC, syntax::PURPOSE),
+            (syntax::DIFFERENCES_TOPIC, syntax::DIFFERENCES_PURPOSE),
+        ];
+        let forms = forms.map(|(topic, purpose)| (topic, purpose.to_string()));
         let mut found: Vec<_> = (topics.into_iter().chain(forms).chain(words))
             .filter_map(|topic| Some((fit(topic.0, typed)?, topic)))
             .collect();
@@ -1148,6 +1160,7 @@ fn overview() -> HelpText {
         "On a table, `filter(crp > @limit)` reads the column `crp` and the value `limit`.",
         "A cell without a value is `missing`, and `is_missing(crp)` tests for it.",
         "`:help mean` explains a calculation's function, and `:help syntax` how to write.",
+        "`:help differences` gives r8's form of what dplyr and polars write.",
     ] {
         out.line(vec![(HelpPart::Plain, text.into())]);
     }
@@ -1159,13 +1172,13 @@ fn overview() -> HelpText {
     out
 }
 
-/// The forms of a statement, each with its meaning and, under that, an example.
-fn forms() -> HelpText {
+/// The `forms` under `heading`, each with its meaning and, under that, an example.
+fn forms(heading: &str, forms: &[syntax::Syntax]) -> HelpText {
     let mut out = HelpText::default();
-    out.heading("How to write a statement of r8:");
-    let widest = syntax::FORMS.iter().map(|f| f.form.len()).max();
+    out.heading(heading);
+    let widest = forms.iter().map(|f| f.form.len()).max();
     let widest = widest.unwrap_or(0);
-    for f in &syntax::FORMS {
+    for f in forms {
         out.blank();
         out.entry((HelpPart::Strong, f.form), widest, f.means);
         out.code(vec![space(widest + 4)], &[f.example]);
@@ -1278,7 +1291,8 @@ pub(crate) fn examples() -> Vec<&'static str> {
         let more = a.more.map_or(&[][..], |(_, c)| c);
         a.examples.iter().chain(more).copied()
     });
-    let forms = syntax::FORMS.iter().map(|f| f.example);
+    let forms = syntax::FORMS.iter().chain(&syntax::DIFFERENCES);
+    let forms = forms.map(|f| f.example);
     let (first, others) = (functions.clone().take(1), functions.skip(1));
     first.chain(forms).chain(others).collect()
 }
@@ -1295,14 +1309,19 @@ mod tests {
         assert_eq!(names, FUNCTIONS);
         let session = Session::new();
         let words = words::words().map(|w| w.name);
-        for topic in FUNCTIONS.into_iter().chain(["", "syntax"]).chain(words) {
+        for topic in FUNCTIONS
+            .into_iter()
+            .chain(["", "syntax", "differences"])
+            .chain(words)
+        {
             let text = session.help(topic).expect("a help").to_string();
             // `set()` and `join()` take ten arguments, `read_table()` fifteen,
             // `draw_histogram()` sixteen, `draw_bar()` seventeen, `draw_boxplot()` eighteen,
             // `draw_survival()` more, and `draw_scatter()` thirty-five; the overview lists
             // every function and command.
             let most = match topic {
-                "" => 53,
+                "" => 54,
+                "differences" => 72,
                 "read_table" => 69,
                 "join" => 46,
                 "set" => 51,
@@ -1496,6 +1515,11 @@ mod tests {
             assert!(text.contains(f.form) && text.contains(f.example), "{text}");
         }
         assert_eq!(session.help_topics("synt")[0].0, "syntax");
+        let text = session.help("differences").expect("a help").to_string();
+        for d in &syntax::DIFFERENCES {
+            assert!(text.contains(d.form), "{text}");
+        }
+        assert_eq!(session.help_topics("diff")[0].0, "differences");
     }
 
     #[test]

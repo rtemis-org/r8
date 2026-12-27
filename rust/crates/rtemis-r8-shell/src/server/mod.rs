@@ -7,6 +7,7 @@
 //! the editor's option `readColumns` is true, the start of each table file that a script
 //! names is read in a thread beside it ([`files`]).
 
+mod check;
 mod colors;
 mod document;
 pub mod files;
@@ -353,6 +354,10 @@ impl Server {
         // A request of r8's own: the names of the functions, or the page of the help of
         // the one that `function` names or that stands at `position` in `textDocument`.
         const HELP: &str = "r8/help";
+        // A request of r8's own: what the text of `textDocument` gives in the place of the open
+        // document, which stays as it is. It takes the parameters of the notification that opens
+        // a document.
+        const CHECK: &str = "r8/check";
         let id = r.id.clone();
         let open = |d: TextDocumentIdentifier| self.documents.get(&d.uri);
         let answer = match r.method.as_str() {
@@ -441,6 +446,18 @@ impl Server {
                 let help = help.map(|h| json!({"name": h.function, "html": help::page(&h)}));
                 return Response::new_ok(id, help);
             }
+            CHECK => r
+                .extract(CHECK)
+                .map(|(id, p): (_, DidOpenTextDocumentParams)| {
+                    let d = p.text_document;
+                    let session = || self.session_of(&d.uri);
+                    let mut document = Document::new(d.text, d.version, session());
+                    // The first pass has a browser read the files that the text names.
+                    if self.reads.is_some() {
+                        document.follow(session());
+                    }
+                    Response::new_ok(id, check::check(&document))
+                }),
             other => {
                 let told = format!("r8 answers no request `{other}`.");
                 return refused(id, ErrorCode::MethodNotFound, told);

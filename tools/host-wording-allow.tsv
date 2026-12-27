@@ -27,7 +27,7 @@
 18	host:r/src:wording
 19	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-26: a bare name is a saved value outside a calculation on a table
 1	host:rust/crates/rtemis-r8-shell/src:raises  # raised 2026-12-25: the language server
-1125	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-27: the help of row_number(), draw_density(), and draw_violin()
+1145	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-27: the help topic "differences"
 0	host:rust/crates/rtemis-r8-web/src:codes
 0	host:rust/crates/rtemis-r8-web/src:descriptions
 0	host:rust/crates/rtemis-r8-web/src:raises
@@ -138,7 +138,7 @@
 8	rust/crates/rtemis-r8-shell/src/files.rs  # raised 2026-12-25: the columns of files
 1	rust/crates/rtemis-r8-shell/src/follow.rs  # raised 2026-12-26: the rows of a table of unknown columns
 12	rust/crates/rtemis-r8-shell/src/habits.rs  # raised 2026-12-26: the help of deduplicate(), pairwise_cor(), and draw_survival()
-179	rust/crates/rtemis-r8-shell/src/help.rs  # raised 2026-12-27: the help of draw_heatmap(), draw_density(), and draw_violin()
+181	rust/crates/rtemis-r8-shell/src/help.rs  # raised 2026-12-27: the help topic "differences"
 1	rust/crates/rtemis-r8-shell/src/interrupt.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 1	rust/crates/rtemis-r8-shell/src/kernel/cells.rs  # raised 2026-12-26: the kernel for Jupyter that `r8 kernel` starts
 2	rust/crates/rtemis-r8-shell/src/kernel/charts.rs  # raised 2026-12-26: the text in the place of a chart that no script draws, and an element's ID
@@ -163,13 +163,13 @@
 14	rust/crates/rtemis-r8-shell/src/scripts.rs  # raised 2026-12-25: the command r8 lint and its warnings
 2	rust/crates/rtemis-r8-shell/src/select.rs  # raised 2026-12-25: each() in select() and drop(), its help and its completion
 2	rust/crates/rtemis-r8-shell/src/server/fixes.rs  # raised 2026-12-27: the line of the script to run, and a fix titled by its name
-41	rust/crates/rtemis-r8-shell/src/server/help.rs  # raised 2026-12-27: the section "See also" of a function's help
+42	rust/crates/rtemis-r8-shell/src/server/help.rs  # raised 2026-12-27: the heading of the rules for users of dplyr and polars
 3	rust/crates/rtemis-r8-shell/src/server/hints.rs  # raised 2026-12-25: the types beside the lines
 8	rust/crates/rtemis-r8-shell/src/server/mod.rs  # raised 2026-12-25: the language server
 2	rust/crates/rtemis-r8-shell/src/server/outline.rs  # raised 2026-12-25: the language server
 4	rust/crates/rtemis-r8-shell/src/server/writing.rs  # raised 2026-12-25: completion, hover, and the help of a call
 11	rust/crates/rtemis-r8-shell/src/session.rs  # raised 2026-12-26: the commands :reset and :title
-10	rust/crates/rtemis-r8-shell/src/syntax.rs  # raised 2026-12-27: the help topic "Syntax", one text for the shell, VS Code, and the browser
+27	rust/crates/rtemis-r8-shell/src/syntax.rs  # raised 2026-12-27: the help topics "Syntax" and "differences", one text for the shell, VS Code, and the browser
 6	rust/crates/rtemis-r8-shell/src/system.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 2	rust/crates/rtemis-r8-shell/src/table_server.rs  # raised 2026-12-26: the table of a file in a tab
 1	rust/crates/rtemis-r8-shell/src/tables.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
