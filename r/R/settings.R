@@ -42,7 +42,9 @@
 #'   the environment variable `R8_OUTPUT_TYPE`; then the session: `"plain"`
 #'   where `NO_COLOR` is set or knitr runs, `"ansi"` in Positron, in RStudio
 #'   with console color, and where standard output is a terminal, other than in
-#'   R.app and Rgui, and `"plain"` otherwise.
+#'   R.app and Rgui, and `"plain"` otherwise. A notebook and an interactive
+#'   window of VS Code that run R through Ark, Positron's R kernel, count as
+#'   Positron.
 #' - `string_writes`, the form in which R8 writes the strings of a new
 #'   character vector, `"api"`, each string through R's `SET_STRING_ELT()`, or
 #'   `"direct"`, stores of their pointers into the vector's array: the option

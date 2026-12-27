@@ -9,20 +9,17 @@ use rtemis_r8::problem::{RSyntax, Syntax};
 use super::refusal;
 use crate::diagnostic::received_of;
 
-/// The name of the column at the position `i` among the columns `names`, for
-/// `x[[i]]` of a table, or the refusal of the position.
+/// The position `i` of a column among the columns `names`, checked, for `x[[i]]` of a
+/// table, or the refusal of the position. The names are read for the refusal alone, so
+/// that the time of a read is the same for a table of any number of columns.
 ///
 /// @param names Character: The names of the table's columns.
 /// @param i A number of length 1, a double or an integer.
-/// @return Character: the column's name, or a refusal (class `r8_refused`).
+/// @return Integer: the position, from 1, or a refusal (class `r8_refused`).
 /// @keywords internal
 /// @noRd
 #[extendr]
 fn r8_column_at(names: Robj, i: Robj) -> Robj {
-    let names: Vec<String> = names
-        .as_str_iter()
-        .map(|it| it.map(str::to_string).collect())
-        .unwrap_or_default();
     let value = match (i.as_real_slice(), i.as_integer_slice()) {
         (Some(d), _) => d.first().copied().unwrap_or(f64::NAN),
         (_, Some(k)) => k
@@ -33,7 +30,7 @@ fn r8_column_at(names: Robj, i: Robj) -> Robj {
     };
     let s = RSyntax;
     match rtemis_r8::index::position(value, names.len(), s.base()) {
-        Ok(at) => Robj::from(names[at as usize].as_str()),
+        Ok(at) => Robj::from(at as i32 + 1),
         Err(fault) => refusal(
             &IndexRefusal {
                 argument: "i".to_string(),
@@ -41,7 +38,10 @@ fn r8_column_at(names: Robj, i: Robj) -> Robj {
                 count: names.len() as u64,
                 fault,
                 index: received_of(unsafe { i.get() }),
-                names,
+                names: names
+                    .as_str_iter()
+                    .map(|it| it.map(str::to_string).collect())
+                    .unwrap_or_default(),
                 one: true,
             }
             .record(&s),

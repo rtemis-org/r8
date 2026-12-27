@@ -316,7 +316,7 @@ pub enum ColorDepth {
 /// The kind of host that writes the text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HostKind {
-    /// The Positron console.
+    /// The Positron console, or another front end of its R kernel, Ark.
     Positron,
     /// The RStudio console, with `console_color` when `RSTUDIO_CONSOLE_COLOR`
     /// is set.
