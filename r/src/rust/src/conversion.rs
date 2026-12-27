@@ -67,7 +67,7 @@ use rtemis_r8::table::convert::Replaced;
 use rtemis_r8::table::facts_dropped::FactsDropped;
 use rtemis_r8::table::join::types::JoinTypes;
 use rtemis_r8::table::join::{DefaultKeys, JoinMessages, MissingEndpoints, SortMemory};
-use rtemis_r8::table::reshape::UnpivotTypes;
+use rtemis_r8::table::reshape::unpivot::{UniqueNotKept, UnpivotTypes};
 use rtemis_r8::table::reshape::pivot::{PivotByDefault, PivotTypes};
 use rtemis_r8::table::summaries;
 use rtemis_r8::table::text_marks::TextMarks;
@@ -193,13 +193,16 @@ impl RulesNote {
 /// the types that a join changes (`join_types`), that an unpivot's value
 /// columns widen (`unpivot_types`), that a pivot's new columns make optional
 /// (`pivot_types`), or that a conversion to a table type replaces
-/// (`convert_replaced`), the type that a selection leaves (`type_changed`), or
+/// (`convert_replaced`), the unique columns that an unpivot takes apart
+/// (`unique_not_kept`), the type that a selection leaves (`type_changed`), or
 /// the facts of columns that a write of whole columns drops (`facts_dropped`).
 enum TypesNote {
     /// The types that a join's result changes.
     Join(JoinTypes),
     /// The types that an unpivot's value columns widen.
     Unpivot(UnpivotTypes),
+    /// The unique columns of a table that an unpivot takes apart.
+    Unique(UniqueNotKept),
     /// The new columns of a pivot that store the optional form of their
     /// sources' types.
     Pivot(PivotTypes),
@@ -218,6 +221,7 @@ impl TypesNote {
         match self {
             TypesNote::Join(t) => t.record(s),
             TypesNote::Unpivot(t) => t.record(s),
+            TypesNote::Unique(u) => u.record(s),
             TypesNote::Pivot(t) => t.record(s),
             TypesNote::Converted(t) => t.record(s),
             TypesNote::Changed(t) => Some(t.record(s)),
@@ -279,7 +283,9 @@ struct Notes {
     /// `note_unpivot_types()`, `note_pivot_types()`, `note_replaced()`).
     types: Option<TypesNote>,
     /// The type that a sensitive key of `y` makes the result of a join leave
-    /// (`note_join()`), beside the column types that the join changes.
+    /// (`note_join()`), beside the column types that the join changes, and the unique
+    /// columns that an unpivot takes apart (`note_unique_not_kept()`), beside the types
+    /// that it widens.
     remarked: Option<TypesNote>,
     /// The columns of original texts whose marks the call decides without naming them
     /// (`note_text_marks()`).
@@ -537,6 +543,17 @@ pub(crate) fn note_unpivot_types(t: UnpivotTypes) {
         return;
     }
     OWN.with(|p| p.borrow_mut().notes.types = Some(TypesNote::Unpivot(t)));
+}
+
+/// Notes the unique columns of a table that an unpivot takes apart, for the call's
+/// message of the kind `types` (`unique_not_kept`), which the C routine that ends the
+/// call raises as it raises the changes; a table without one, and `verbosity = 0`, add
+/// none.
+pub(crate) fn note_unique_not_kept(u: UniqueNotKept) {
+    if u.is_empty() || MODE.with(Cell::get) == SILENT {
+        return;
+    }
+    OWN.with(|p| p.borrow_mut().notes.remarked = Some(TypesNote::Unique(u)));
 }
 
 /// Notes the facts of a cleaning of names by `r8clean_names()`, for the

@@ -47,6 +47,9 @@ pub struct SummaryColumn<'a> {
     /// where it names another key; a computed column's unit; and whether each is
     /// sensitive.
     pub facts: ColumnFacts,
+    /// Whether the column is unique: a key that is unique in the table, of which each
+    /// group holds other values.
+    pub unique: bool,
 }
 
 /// A computed column of a summary, as a run computes it or a dry run infers
@@ -120,10 +123,20 @@ impl<'a> Summary<'a> {
                 sensitive: c.sensitive,
                 ..ColumnFacts::default()
             },
+            unique: false,
         }));
         Summary {
             columns,
             keys: keys.len(),
+        }
+    }
+
+    /// `meta`, the metadata of the result's columns, with the mark `unique` of each key
+    /// that has it.
+    pub fn marked(&self, meta: TableMetadata) -> TableMetadata {
+        match self.columns.iter().any(|c| c.unique) {
+            true => meta.with_unique(|i| self.columns[i].unique),
+            false => meta,
         }
     }
 
@@ -153,14 +166,18 @@ fn key_columns<'t, 'a, A: Access<'t>, C: Column>(
     let is_key = |name: &str| in_keys.find(name, |i| keys[i]) != Found::Absent;
     let columns = keys.iter().zip(found).map(|(&k, at)| {
         let c = declared_at(&index, declared, at.unwrap_or(usize::MAX), k);
-        key_column(table, c.map(C::field), meta, at, &is_key, k)
+        let unique = c.map_or_else(|| at.is_some_and(|i| meta.is_unique(i)), C::unique);
+        SummaryColumn {
+            unique,
+            ..key_column(table, c.map(C::field), meta, at, &is_key, k)
+        }
     });
     columns.collect()
 }
 
 /// The key column `k` of a summary of the table `table`, declared as
 /// `declared`, at the position `at`, where `is_key` gives whether a name is a
-/// key of the summary.
+/// key of the summary; its mark `unique` is the caller's.
 fn key_column<'t, 'a, A: Access<'t>>(
     table: A,
     declared: Option<&FieldDef>,
@@ -183,6 +200,7 @@ fn key_column<'t, 'a, A: Access<'t>>(
                 sensitive: c.sensitive,
                 ..ColumnFacts::default()
             },
+            unique: false,
         };
     }
     let stored = at.and_then(|i| meta.stored_type(i));
@@ -210,6 +228,7 @@ fn key_column<'t, 'a, A: Access<'t>>(
             source_name: non_empty(f.source_name),
             sensitive: f.sensitive,
         },
+        unique: false,
     }
 }
 

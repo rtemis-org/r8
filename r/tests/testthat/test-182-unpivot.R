@@ -287,6 +287,15 @@ test_that("R unpivots the tables of the corpus as the crate unpivots them", {
           info = paste(id, "types")
         )
       }
+      # The message of the unique columns of `x`, apart from that of the types.
+      unique_said <- grepl("[unique_not_kept]", run$types, fixed = TRUE)
+      dropped <- strings(expect[["unique_not_kept"]])
+      expect_identical(sum(unique_said), as.integer(length(dropped) > 0L))
+      for (k in dropped) {
+        expect_match(run$types[unique_said], sprintf("`%s`", k), fixed = TRUE)
+      }
+      expect_false(any(r8columns(run$value)$unique), info = id)
+      run$types <- run$types[!unique_said]
       widened <- expect[["widened"]]
       if (!is.null(widened)) {
         expect_length(run$types, as.integer(length(widened) > 0L))

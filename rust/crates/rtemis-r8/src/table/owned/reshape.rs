@@ -142,7 +142,8 @@ impl Table {
     /// `(table, call) -> (table, notes)`: the long form of the table that `call`
     /// states, a raven.
     ///
-    /// The notes hold the rules left and the types that the value columns widen.
+    /// The notes hold the rules left, the types that the value columns widen, and the
+    /// unique columns of the table, whose mark the result leaves.
     ///
     /// The refusals: the call and the table; and the memory of the columns
     /// ([`Error::is_out_of_memory()`]), which the limit of the call covers beside
@@ -177,6 +178,7 @@ impl Table {
         let notes = Notes {
             rules_dropped: Some(long.rules).filter(|r| !r.is_empty()),
             unpivot_types: Some(long.types).filter(|t| !t.is_empty()),
+            unique_not_kept: Some(long.unique).filter(|u| !u.is_empty()),
             memory_share: whole.share().or(long.memory),
             ..Notes::default()
         };

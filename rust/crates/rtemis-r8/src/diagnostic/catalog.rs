@@ -743,6 +743,7 @@ pub static ENTRIES: &[Entry] = &[
     record("join_types", Types, Severity::Info),
     record("types_repeated", Types, Severity::Info),
     record("unpivot_types", Types, Severity::Info),
+    record("unique_not_kept", Types, Severity::Info),
     record("pivot_types", Types, Severity::Info),
     record("convert_replaced", Types, Severity::Info),
     record("type_changed", Types, Severity::Info),

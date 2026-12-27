@@ -61,7 +61,10 @@
 #' @section Result:
 #' The result is a [Raven] of the repeated columns, the names column, and the
 #' value columns, in this order. The repeated columns keep their types,
-#' units, and descriptions, without the mark `unique`. The result
+#' units, and descriptions. Each row of `x` gives a row for every
+#' stacked column, so no column of the result has the mark `unique`, and a
+#' message names the columns of `x` that have it (`unique_not_kept`, of the
+#' condition class `r8_types`). The result
 #' keeps the rules of `x` that read the repeated columns alone, and one
 #' message names the rules that it leaves (`rules_dropped`, of the condition
 #' class `r8_rules`). The rows of the result are the same for any number of
@@ -205,7 +208,7 @@ r8unpivot <- function(
 #' @section Result:
 #' The result is a [Raven] of the id columns, then, for each value column or
 #' entry in order, its new columns in the order of the names. The id columns
-#' keep their types, units, and descriptions. A new column takes the unit of
+#' keep their types, units, descriptions, and marks `unique`. A new column takes the unit of
 #' its value column or entry, and the description of its value column followed
 #' by the clause "where `<names_from>` is `<name>`". The result keeps the rules
 #' of `x` that read the id columns alone, and one message names the rules that

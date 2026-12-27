@@ -1101,7 +1101,8 @@ impl TableMetadata {
     }
 
     /// This structure with the mark `unique` on the columns that `unique` admits by
-    /// position, and on no other. The caller has checked their cells.
+    /// position, and on no other. The caller has checked their cells, or knows them to be
+    /// distinct from the rows that its result holds.
     pub fn with_unique(self, unique: impl Fn(usize) -> bool) -> TableMetadata {
         let each = (0..self.len).map(|i| mark(self.is_sensitive(i), unique(i)));
         TableMetadata {

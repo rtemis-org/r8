@@ -438,7 +438,9 @@ mod tests {
     use crate::diagnostic::rules_dropped::RulesDropped;
     use crate::metadata::TableMetadata;
     use crate::table::gather::tests::{Col, Plain};
-    use crate::table::reshape::unpivot::{Recode, RowOrder, UnpivotTypes, UnpivotedColumn, Values};
+    use crate::table::reshape::unpivot::{
+        Recode, RowOrder, UniqueNotKept, UnpivotTypes, UnpivotedColumn, Values,
+    };
 
     const WORDS: [&str; 7] = ["a", "b", "c", "d", "e", "f", "g"];
 
@@ -514,6 +516,10 @@ mod tests {
             rules: RulesDropped {
                 function: "R8::unpivot".into(),
                 rules: Vec::new(),
+            },
+            unique: UniqueNotKept {
+                function: "R8::unpivot".into(),
+                columns: Vec::new(),
             },
             types: UnpivotTypes {
                 function: "R8::unpivot".into(),

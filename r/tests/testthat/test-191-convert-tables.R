@@ -365,3 +365,65 @@ test_that("a raven of a table keeps the unique columns of its type, and a conver
   type <- type_table(columns = c(types, list(dose = type_double())))
   expect_identical(marks(r8read_table(file, type = type, verbosity = 0L)), "id")
 })
+
+test_that("a join, a summary, a map, and a pivot keep the unique columns whose rows they hold once, and an unpivot names them", {
+  marks <- function(x) {
+    about <- r8columns(x)
+    about$name[about$unique]
+  }
+  Patients <- declare_in("tbonce", {
+    new_table_type(
+      "Patients",
+      columns = list(
+        id = column(type_integer(), unique = TRUE),
+        arm = type_character(),
+        dose = type_double()
+      )
+    )
+  })
+  x <- Patients(id = c(3L, 1L, 2L), arm = c("a", "b", "a"), dose = c(1, 2, 3))
+  y <- r8set(
+    Raven(id = c(1L, 2L), code = c("p", "q")),
+    unique = c(id = TRUE, code = TRUE)
+  )
+  joined <- function(x, y, ...) r8join(x, y, by = "id", ..., verbosity = 0L)
+  expect_identical(marks(joined(x, y)), "id")
+  expect_identical(
+    marks(joined(x, y, relationship = "one_to_one")),
+    c("id", "code")
+  )
+  expect_identical(
+    marks(joined(x, y, relationship = "many_to_many")),
+    character()
+  )
+  expect_identical(marks(joined(y, x)), c("id", "code"))
+
+  # A key is unique in the result, and a computed column has no mark.
+  expect_identical(marks(r8summarize(x, calcs(n = n()), by = "id")), "id")
+  expect_identical(
+    marks(r8summarize(x, calcs(n = n()), by = "arm")),
+    character()
+  )
+  mapped <- r8map(y, calc(n_unique(each())), by = "id")
+  expect_identical(marks(mapped), "id")
+  wide <- r8pivot(
+    x,
+    names_from = "arm",
+    values_from = "dose",
+    by = "id",
+    verbosity = 0L
+  )
+  expect_identical(marks(wide), "id")
+  # The mark holds in the result, which refuses a repeated row.
+  expect_error(wide[c(1, 1), ], class = "r8_error_value_problems")
+
+  long <- NULL
+  m <- expect_message(
+    long <- r8unpivot(x, "dose"),
+    class = "r8_info_unique_not_kept"
+  )
+  expect_s3_class(m, "r8_types")
+  expect_match(conditionMessage(m), "`id`", fixed = TRUE)
+  expect_identical(marks(long), character())
+  expect_silent(r8unpivot(x, "dose", verbosity = 0L))
+})

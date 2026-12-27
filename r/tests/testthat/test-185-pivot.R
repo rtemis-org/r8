@@ -273,6 +273,14 @@ test_that("R pivots the tables of the corpus as the crate pivots them", {
           info = paste(id, k)
         )
       }
+      if (!is.null(expect[["unique"]])) {
+        cols <- r8columns(out$value)
+        expect_identical(
+          cols$name[cols$unique],
+          strings(expect[["unique"]]),
+          info = id
+        )
+      }
       # The new columns that store the optional form of their source's type,
       # which the message lists.
       optional <- vapply(expect[["optional"]], function(p) p[[1L]], "")

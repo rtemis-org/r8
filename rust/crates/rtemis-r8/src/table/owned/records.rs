@@ -81,6 +81,7 @@ impl Notes {
             self.join_rules.as_ref().and_then(|r| r.record(s)),
             self.join_types.as_ref().and_then(|t| t.record(s)),
             self.unpivot_types.as_ref().and_then(|t| t.record(s)),
+            self.unique_not_kept.as_ref().and_then(|u| u.record(s)),
             self.pivot_types.as_ref().and_then(|t| t.record(s)),
             self.replaced.as_ref().and_then(|r| r.record(s)),
             self.type_changed.as_ref().map(|t| t.record(s)),

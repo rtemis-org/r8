@@ -205,6 +205,37 @@
             "description": ""
           }
         ]
+      },
+      {
+        "kind": "table",
+        "name": "Keyed",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "integer"
+            },
+            "description": "",
+            "unique": true
+          },
+          {
+            "name": "arm",
+            "type": {
+              "kind": "character"
+            },
+            "description": ""
+          },
+          {
+            "name": "dose",
+            "type": {
+              "kind": "double"
+            },
+            "description": "",
+            "unique": true
+          }
+        ]
       }
     ]
   },
@@ -1211,21 +1242,25 @@
           {
             "name": "score_sum",
             "expr": {
-              "sum": [{
-                "val": [
-                  "score"
-                ]
-              }]
+              "sum": [
+                {
+                  "val": [
+                    "score"
+                  ]
+                }
+              ]
             }
           },
           {
             "name": "score_max",
             "expr": {
-              "max": [{
-                "val": [
-                  "score"
-                ]
-              }]
+              "max": [
+                {
+                  "val": [
+                    "score"
+                  ]
+                }
+              ]
             }
           }
         ]
@@ -1311,11 +1346,13 @@
             "expr": {
               "/": [
                 {
-                  "sum": [{
-                    "val": [
-                      "score"
-                    ]
-                  }]
+                  "sum": [
+                    {
+                      "val": [
+                        "score"
+                      ]
+                    }
+                  ]
                 },
                 {
                   "n": []
@@ -1382,11 +1419,13 @@
             "expr": {
               "/": [
                 {
-                  "sum": [{
-                    "val": [
-                      "score"
-                    ]
-                  }]
+                  "sum": [
+                    {
+                      "val": [
+                        "score"
+                      ]
+                    }
+                  ]
                 },
                 {
                   "n": []
@@ -2412,6 +2451,71 @@
           "by_default": false,
           "rules": []
         }
+      }
+    },
+    {
+      "id": "pivot-a-unique-id-column",
+      "description": "The result holds each group of the id columns once, so a unique id column keeps the mark; a new column has none.",
+      "op": "pivot",
+      "type": "pv::Keyed",
+      "input": {
+        "$length": 3,
+        "id": [
+          3,
+          1,
+          2
+        ],
+        "arm": [
+          "a",
+          "b",
+          "a"
+        ],
+        "dose": [
+          1.5,
+          2.5,
+          3.5
+        ]
+      },
+      "options": {
+        "names_from": "arm",
+        "values_from": [
+          "dose"
+        ],
+        "by": [
+          "id"
+        ]
+      },
+      "expect": {
+        "columns": {
+          "id": [
+            1,
+            2,
+            3
+          ],
+          "a": [
+            null,
+            3.5,
+            1.5
+          ],
+          "b": [
+            2.5,
+            null,
+            null
+          ]
+        },
+        "unique": [
+          "id"
+        ],
+        "optional": [
+          [
+            "a",
+            "dose"
+          ],
+          [
+            "b",
+            "dose"
+          ]
+        ]
       }
     }
   ]

@@ -66,7 +66,7 @@ pub(crate) const UNPIVOT: crate::exports::Own = crate::exports::Own {
 /// list into the value column of the entry's name, beside the names column
 /// `names_to`, with every other column repeated. The result is a raven. The
 /// rules that it leaves and the column types that its value columns widen are
-/// noted for the call's messages (`rules_dropped`, `unpivot_types`), which the
+/// noted for the call's messages (`rules_dropped`, `unpivot_types`, `unique_not_kept`), which the
 /// routine `native` raises at the call's `verbosity`. A refusal is the slot's
 /// (`crate::exports::refuse()`).
 ///
@@ -598,6 +598,7 @@ fn unpivot_value(h: &Held, u: Unpivoted) -> Result<std::result::Result<Robj, Rob
     let list = materialize_unpivoted(&u, &x, writes);
     crate::conversion::note_rules(u.rules);
     crate::conversion::note_unpivot_types(u.types);
+    crate::conversion::note_unique_not_kept(u.unique);
     let names: Vec<&str> = u.columns.iter().map(|c| c.name.as_str()).collect();
     unsafe {
         let names = Rf_protect(crate::value::strings(&names));

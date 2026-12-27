@@ -7,7 +7,8 @@ use std::borrow::Cow;
 use crate::access::ColumnFacts;
 use crate::ir::{ColumnDef, FieldType, TableDef};
 use crate::metadata::{TableMetadata, declared_facts};
-use crate::name_index::NameIndex;
+use crate::name_index::{NameIndex, find_at};
+use crate::table::extract::unique_columns;
 
 /// A table of an operation, as its result reads it.
 pub(crate) struct Input<'t> {
@@ -40,6 +41,20 @@ impl<'t> Input<'t> {
             .find(name, |j| self.def.columns[j].name.as_str())
             .first()?;
         Some(&self.def.columns[at])
+    }
+
+    /// The positions, in order, of the unique columns of the table
+    /// ([`unique_columns()`]).
+    pub fn unique(&self) -> Vec<usize> {
+        let index = NameIndex::new(self.names.len());
+        unique_columns(self.def, self.meta, |j, name| {
+            find_at(&index, j, name, |i| self.names.get(i).map_or("", |n| &**n))
+        })
+    }
+
+    /// Whether column `i`, of the name `name`, is unique, where `names` may be empty.
+    pub fn is_unique(&self, i: usize, name: &str) -> bool {
+        (self.declared(name)).map_or_else(|| self.meta.is_unique(i), |c| c.unique)
     }
 
     /// The type that column `i` stores in a raven, `None` for the default of

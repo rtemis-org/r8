@@ -720,7 +720,10 @@
           },
           "headline": "r8unpivot(): unpivot of 3 columns, 3 rows, 9 rows after, in Rust",
           "mermaid": "flowchart LR\n  subgraph s1[\"r8unpivot(): unpivot of 3 columns\"]\n    s2[\"check\"]:::r\n    s3[\"unify into value\"]:::rust\n    s4[\"gather row_major, 7 columns\"]:::rust\n    s5[\"assemble\"]:::r\n  end\n  s2 --> s3\n  s3 --> s4\n  s4 --> s5\n"
-        }
+        },
+        "unique_not_kept": [
+          "patient_id"
+        ]
       }
     },
     {
@@ -1075,7 +1078,10 @@
           },
           "headline": "r8unpivot(): unpivot of 3 columns, 3 rows, 9 rows after, in Rust",
           "mermaid": "flowchart LR\n  subgraph s1[\"r8unpivot(): unpivot of 3 columns\"]\n    s2[\"check\"]:::r\n    s3[\"unify into value\"]:::rust\n    s4[\"gather column_major, 7 columns\"]:::rust\n    s5[\"assemble\"]:::r\n  end\n  s2 --> s3\n  s3 --> s4\n  s4 --> s5\n"
-        }
+        },
+        "unique_not_kept": [
+          "patient_id"
+        ]
       }
     },
     {
@@ -1211,7 +1217,10 @@
             "v2"
           ]
         },
-        "widened": []
+        "widened": [],
+        "unique_not_kept": [
+          "patient_id"
+        ]
       }
     },
     {
@@ -1343,6 +1352,9 @@
             "sbp_v3",
             "value"
           ]
+        ],
+        "unique_not_kept": [
+          "patient_id"
         ]
       }
     },
@@ -1602,7 +1614,10 @@
               "kept": false
             }
           ]
-        }
+        },
+        "unique_not_kept": [
+          "patient_id"
+        ]
       }
     },
     {
@@ -1936,7 +1951,10 @@
           },
           "headline": "r8unpivot(): unpivot of 2 entries of 3 columns, 3 rows, 6 rows after, in Rust",
           "mermaid": "flowchart LR\n  subgraph s1[\"r8unpivot(): unpivot of 2 entries of 3 columns\"]\n    s2[\"check\"]:::r\n    s3[\"unify into sbp, dbp\"]:::rust\n    s4[\"keep drop_missing, 6 rows\"]:::rust\n    s5[\"gather row_major, 5 columns\"]:::rust\n    s6[\"assemble\"]:::r\n  end\n  s2 --> s3\n  s3 --> s4\n  s4 --> s5\n  s5 --> s6\n"
-        }
+        },
+        "unique_not_kept": [
+          "patient_id"
+        ]
       }
     },
     {
@@ -2163,7 +2181,10 @@
               "kept": false
             }
           ]
-        }
+        },
+        "unique_not_kept": [
+          "patient_id"
+        ]
       }
     },
     {

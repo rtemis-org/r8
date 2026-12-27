@@ -781,6 +781,7 @@ fn stored(
         named_list(&columns, &names),
         HashMap::new(),
         given,
+        &|meta| meta,
         &|errors| place(p, &names, no_rows, errors),
     )?;
     Ok(made.map(|v| {
