@@ -454,6 +454,11 @@ mod tests {
             at("read_table(\"labs.csv\") |> sort(n"),
             ["`n beds`", "n_threads = "]
         );
+        // The columns and the condition of a read name the columns of its file.
+        for argument in ["columns = [`n b", "filter = `n b"] {
+            let text = format!("read_table(\"labs.csv\", {argument}");
+            assert_eq!(at(&text), ["`n beds`"], "{argument}");
+        }
     }
 
     /// A type of the first cells stays marked through names and steps.

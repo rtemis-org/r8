@@ -77,6 +77,10 @@ const HELP: [About; 27] = [
             "read_table(\"labs.csv\", na_strings = [\"\", \"NA\", \"unknown\"])",
         ],
         "A table with the rows and the columns of the file. Each column has the type that all its cells fit, unless `infer_types` says otherwise.",
+    )
+    .more(
+        "Some of the columns, and the rows where a condition is true:",
+        &["read_table(\"labs.csv\", columns = [id, crp], filter = crp > 10)"],
     ),
     about(
         "write_table",
@@ -982,6 +986,7 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
         ("select", "columns") => "the columns to keep",
         ("drop", "columns") => "the columns to leave out",
         ("read" | "read_table", "columns") => "the columns to read",
+        ("read_table", "filter") => "the rows to read",
         (crate::call::DISTRIBUTION, "columns") => "the columns to count",
         ("rename", "from") => "the columns to rename",
         ("rename", "to") => "their new names, in the same order",
@@ -1297,13 +1302,13 @@ mod tests {
         let words = words::words().map(|w| w.name);
         for topic in FUNCTIONS.into_iter().chain(["", "syntax"]).chain(words) {
             let text = session.help(topic).expect("a help").to_string();
-            // `set()` and `join()` take ten arguments, `read_table()` fifteen,
-            // `draw_histogram()` sixteen, `draw_bar()` seventeen, `draw_boxplot()` eighteen,
+            // `set()` and `join()` take ten arguments, `read_table()` sixteen,
+            // `draw_histogram()` as many, `draw_bar()` seventeen, `draw_boxplot()` eighteen,
             // `draw_survival()` more, and `draw_scatter()` thirty-five; the overview lists
             // every function and command.
             let most = match topic {
                 "" => 53,
-                "read_table" => 69,
+                "read_table" => 76,
                 "join" => 46,
                 "set" => 51,
                 "draw_scatter" => 152,

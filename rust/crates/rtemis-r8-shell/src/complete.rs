@@ -343,7 +343,14 @@ impl Session {
     ) -> Found {
         let in_string = typed.starts_with('"');
         let columns = |of: &str| {
-            let table = call.given(params, of).and_then(|t| self.table_of(t));
+            let table = match call.given(params, of) {
+                Some(table) => self.table_of(table),
+                // A read has the columns of its file.
+                None => call
+                    .given(params, "file")
+                    .filter(|_| call.function.starts_with("read"))
+                    .and_then(|file| self.table_of(&format!("{}({file})", call.function))),
+            };
             table.map_or_else(Vec::new, |t| columns_of(&t).collect())
         };
         let calculation = || {

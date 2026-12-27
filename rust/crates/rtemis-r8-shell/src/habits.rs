@@ -260,8 +260,19 @@ impl Session {
             out.push(of(table.value(), text).to_string());
         }
         // The second parameter takes what the call gives by position, and what
-        // it gives under a name that `function` lacks.
-        let second = params.get(1);
+        // it gives under a name that `function` lacks; where the shell does not read it, the
+        // condition of a read.
+        let is_read = |p: &&ParamDef| !matches!(Takes::of(p), Takes::Unread);
+        let is_condition = |p: &&ParamDef| matches!(Takes::of(p), Takes::Condition);
+        let second = params.get(1).filter(is_read);
+        let second = second.or_else(|| {
+            let mut given = c.arguments().iter().skip(1);
+            let is_unnamed = given.all(|a| {
+                a.name()
+                    .is_none_or(|n| params.iter().any(|p| p.name() == n.name()))
+            });
+            params.iter().find(is_condition).filter(|_| is_unnamed)
+        });
         let (mut taken, mut named, mut down) = (Vec::new(), Vec::new(), Vec::new());
         for a in arguments {
             // A name in backticks keeps them.

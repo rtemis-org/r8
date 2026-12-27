@@ -92,7 +92,7 @@ pub(crate) fn positions(name: &str, a: &Arguments, found: &mut Vec<u32>) -> Opti
 }
 
 /// `notes` with the condition as the call wrote it.
-fn as_written(mut notes: Notes, written: Option<&str>) -> Notes {
+pub(crate) fn as_written(mut notes: Notes, written: Option<&str>) -> Notes {
     let missing = notes.rows_missing.take();
     notes.rows_missing = missing.map(|n| n.with_written(written.map(str::to_string)));
     notes

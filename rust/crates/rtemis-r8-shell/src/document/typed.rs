@@ -31,9 +31,9 @@ pub struct LevelsAsked {
     pub is_ordered: bool,
 }
 
-/// A file that a page asks for, the columns to read of it, and its descriptor or the levels
-/// of its factors.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A file that a page asks for, the columns and the rows to read of it, and its descriptor or
+/// the levels of its factors.
+#[derive(Debug, Clone, PartialEq)]
 pub struct FileAsked {
     /// The path of the file.
     pub file: String,
@@ -41,6 +41,8 @@ pub struct FileAsked {
     pub descriptor: Option<String>,
     /// The columns to read, by name, `None` for every column.
     pub columns: Option<Vec<String>>,
+    /// The condition of the rows to read, `None` for every row.
+    pub filter: Option<Logic>,
     /// The levels of the columns of texts that are factors.
     pub levels: Vec<LevelsAsked>,
 }
@@ -202,8 +204,9 @@ fn expression(of: &Json, name: Option<&str>) -> Result<Logic, Box<Diagnostic>> {
     })
 }
 
-/// `{"file", "columns", "descriptor", "levels": {column: {"levels", "is_ordered"}}} -> file`.
-pub fn file_asked(asked: &str) -> FileAsked {
+/// `{"file", "columns", "filter", "descriptor", "levels": {column: {"levels", "is_ordered"}}} ->
+/// file`, or the refusal of a filter that is no expression.
+pub fn file_asked(asked: &str) -> Result<FileAsked, Box<Diagnostic>> {
     let of = members(asked);
     let text = |name: &str| of[name].as_str().map(str::to_string);
     let levels = of["levels"].as_object().into_iter().flatten();
@@ -212,12 +215,14 @@ pub fn file_asked(asked: &str) -> FileAsked {
         levels: texts(&of["levels"]),
         is_ordered: of["is_ordered"] == true,
     });
-    FileAsked {
+    let filter = Some(&of["filter"]).filter(|f| !f.is_null());
+    Ok(FileAsked {
+        filter: filter.map(|f| expression(f, None)).transpose()?,
         levels: levels.collect(),
         file: text("file").unwrap_or_default(),
         descriptor: text("descriptor"),
         columns: of["columns"].is_array().then(|| texts(&of["columns"])),
-    }
+    })
 }
 
 /// `expression -> condition`, or the refusal of what is no expression.
