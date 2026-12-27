@@ -78,6 +78,21 @@ The name `in` must be another word, since r8 reserves this one. [name_not_identi
     in = 3
     ^^
   Suggestion: choose another name
+r8> trait = 5
+The name `trait` must be another word, since r8 reserves this one. [name_not_identifier]
+    trait = 5
+    ^^^^^
+  Suggestion: choose another name
+r8> high = read_table("labs.csv") |> set({trait: "height"}) |> filter(trait == "height")
+high: 8 rows × 6 columns
+r8> high |> summarize({n: n()}, by = "trait")
+<raven table> 1 row × 2 columns
+┌───┬───────────┬─────────┐
+│   │ trait     │       n │
+│   │ character │ integer │
+├───┼───────────┼─────────┤
+│ 1 │ height    │       8 │
+└───┴───────────┴─────────┘
 r8> _a = 1
 The name `_a` must be made of letters, digits, and underscores, and start with a letter. [name_not_identifier]
     _a = 1

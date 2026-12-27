@@ -98,6 +98,26 @@ fn a_statement_binds_a_name_or_gives_a_value() {
     assert_eq!(tree("a == 1"), "<a == 1>");
 }
 
+/// The words of the declarations name columns and no value.
+#[test]
+fn a_word_of_a_declaration_names_no_value() {
+    for word in ["const", "fn", "struct", "enum", "trait", "impl"] {
+        for text in [format!("{word} = 1"), format!("`{word}` = 1")] {
+            let error = parse(&text).expect_err("a refusal");
+            let name = word.into();
+            assert_eq!(*error.kind(), K::NameNotIdentifier { name });
+        }
+        for text in [
+            "labs |> filter(W == \"height\")",
+            "labs |> set({W: 1})",
+            "labs.W",
+            "W",
+        ] {
+            parse(&text.replace('W', word)).expect(word);
+        }
+    }
+}
+
 #[test]
 fn a_call_takes_values_by_position_and_then_by_name() {
     assert_eq!(

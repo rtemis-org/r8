@@ -464,10 +464,8 @@ mod tests {
             let line = error.correction(text).map(|c| c.line);
             assert_eq!(line.as_deref(), ours, "{text}");
         }
-        // These words are names as well.
-        for text in ["let = 1", "fn = 2\nfn + 1"] {
-            assert!(parse(text).is_ok(), "{text}");
-        }
+        // This word is a name as well.
+        assert!(parse("let = 1").is_ok());
     }
 
     /// A path of Windows is refused with its own text corrected, and a pattern is not taken
