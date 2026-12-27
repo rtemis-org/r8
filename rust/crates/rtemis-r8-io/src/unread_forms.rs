@@ -82,7 +82,8 @@ impl UnreadForm {
     /// What the read left as text, and the call that converts it, of the first column where
     /// there are several. The call states the type of the new values, with `na = TRUE` where
     /// the column has a missing cell, since a column keeps its type otherwise. A host without
-    /// `calc()` states no type, and its call adds a column under a free name.
+    /// `calc()` states no type, and its call adds a column under a free name. The other columns
+    /// take a call of the same form.
     ///
     /// ```text
     /// The column `crp` holds numbers with a decimal comma, and was read as text.
@@ -104,11 +105,7 @@ impl UnreadForm {
                         day_first: true,
                         month_first: true,
                         ..
-                    } => format!(
-                        "dates written as {} or {}",
-                        of("day", "month"),
-                        of("month", "day")
-                    ),
+                    } => "dates whose day and month could be in either order".to_string(),
                     Form::Date {
                         day_first: true, ..
                     } => {
@@ -149,17 +146,24 @@ impl UnreadForm {
             let x = CallExpr::Reference("x".to_string());
             s.call(&call("R8::set", &[("x", x), ("values", values)]))
         };
-        let of = match self.columns.len() {
-            1 => String::new(),
-            _ => format!(" of {}", s.name(column)),
+        let (of, others) = match &self.columns[..] {
+            [_] => (String::new(), None),
+            [_, other] => (format!(" of {}", s.name(column)), Some(s.name(other))),
+            _ => (
+                format!(" of {}", s.name(column)),
+                Some("the other columns".to_string()),
+            ),
         };
+        let and_others = (others.as_ref())
+            .map(|o| format!(", and a call of the same form those of {o}"))
+            .unwrap_or_default();
         Some(match self.form {
             Form::DecimalComma => {
                 let points = vec![path()?, string(",".into()), string(".".into())];
                 let points = build::call(Operator::Replace, points);
                 let value = build::call(Operator::ParseDouble, vec![points]);
                 format!(
-                    "`{}` gives the numbers{of}.",
+                    "`{}` gives the numbers{of}{and_others}.",
                     set(value, FieldType::Double(Default::default()))
                 )
             }
@@ -176,11 +180,14 @@ impl UnreadForm {
                 match day_first && month_first {
                     true => {
                         let month = s.call(&CallExpr::from(&month));
+                        let others = (others.as_ref())
+                            .map(|o| format!(" A call of the same form gives those of {o}."))
+                            .unwrap_or_default();
                         format!(
-                            "`{call}` gives the dates{of} with the day first, and `date_format = {month}` those with the month first."
+                            "`{call}` gives the dates{of} with the day first, and `date_format = {month}` those with the month first.{others}"
                         )
                     }
-                    false => format!("`{call}` gives the dates{of}."),
+                    false => format!("`{call}` gives the dates{of}{and_others}."),
                 }
             }
         })
@@ -286,7 +293,17 @@ mod tests {
             two[0].starts_with("The columns `crp` and `dose` hold numbers"),
             "{two:?}"
         );
-        assert!(two[0].ends_with("gives the numbers of `crp`."), "{two:?}");
+        assert!(
+            two[0].ends_with(
+                "gives the numbers of `crp`, and a call of the same form those of `dose`."
+            ),
+            "{two:?}"
+        );
+        let three = said("crp;dose;bmi\n0,3;1,5;21,4\n", Kind::Infer);
+        assert!(
+            three[0].ends_with("a call of the same form those of the other columns."),
+            "{three:?}"
+        );
         // One cell of another form, numbers of thousands, and a column that the call leaves as text.
         for text in ["crp\n0,3\n<0,1\n", "n\n1,234\n12,500\n", "crp\nNA\n"] {
             assert_eq!(said(text, Kind::Infer), [""; 0], "{text:?}");
@@ -302,11 +319,20 @@ mod tests {
         assert_eq!(
             both,
             [
-                "The column `visit` holds dates written as day/month/year or month/day/year, and was \
+                "The column `visit` holds dates whose day and month could be in either order, and was \
               read as text. `r8set(x, values = list(visit = calc(parse_date(visit, date_format = \
               \"%d/%m/%Y\"), type = type_date())))` gives the dates with the day first, and `date_format = \
               \"%m/%d/%Y\"` those with the month first."
             ]
+        );
+        let two = said("from;to\n01/02/2024;03/04/2024\n", Kind::Infer);
+        assert!(
+            two[0].starts_with("The columns `from` and `to` hold dates whose day and month"),
+            "{two:?}"
+        );
+        assert!(
+            two[0].ends_with("with the month first. A call of the same form gives those of `to`."),
+            "{two:?}"
         );
         let day = of("01.02.2024\n31.12.2024");
         assert!(day[0].contains("day.month.year, and"), "{day:?}");
