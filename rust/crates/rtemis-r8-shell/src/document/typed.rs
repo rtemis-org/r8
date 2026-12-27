@@ -17,13 +17,26 @@ use serde_json::{Value as Json, json};
 use super::{column_members, message, of_kind};
 use crate::{Table, column_summaries};
 
-/// A file that a page asks for, and its descriptor.
+/// The levels of a factor whose cells a file holds as texts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LevelsAsked {
+    /// The column.
+    pub column: String,
+    /// The levels, in order.
+    pub levels: Vec<String>,
+    /// Whether the factor is ordered.
+    pub is_ordered: bool,
+}
+
+/// A file that a page asks for, and its descriptor or the levels of its factors.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileAsked {
     /// The path of the file.
     pub file: String,
     /// The path of its descriptor, `None` for the one beside the file.
     pub descriptor: Option<String>,
+    /// The levels of the columns of texts that are factors.
+    pub levels: Vec<LevelsAsked>,
 }
 
 /// The columns that a summary gives: each its name and its expression, and the columns that
@@ -150,11 +163,18 @@ fn expression(of: &Json, name: Option<&str>) -> Result<Logic, Box<Diagnostic>> {
     })
 }
 
-/// `{"file", "descriptor"} -> file`.
+/// `{"file", "descriptor", "levels": {column: {"levels", "is_ordered"}}} -> file`.
 pub fn file_asked(asked: &str) -> FileAsked {
     let of = members(asked);
     let text = |name: &str| of[name].as_str().map(str::to_string);
+    let levels = of["levels"].as_object().into_iter().flatten();
+    let levels = levels.map(|(column, of)| LevelsAsked {
+        column: column.clone(),
+        levels: texts(&of["levels"]),
+        is_ordered: of["is_ordered"] == true,
+    });
     FileAsked {
+        levels: levels.collect(),
         file: text("file").unwrap_or_default(),
         descriptor: text("descriptor"),
     }

@@ -575,6 +575,47 @@ fn the_levels_of_a_page_make_a_file_of_texts_factors() {
     assert_eq!(read(&host.levels("nosuch"))["columns"], json!([]));
 }
 
+/// A call that opens a file with the levels of its factors makes them from its texts, writes
+/// no descriptor, and refuses a text that is none of the levels.
+#[test]
+fn a_file_of_texts_opens_with_the_levels_of_its_factors() {
+    let labs = Labs::new("open-levels", 3);
+    let file = labs.0.join("t.csv").display().to_string();
+    std::fs::write(&file, "site,n\nmid,1\nlow,2\n,3\n").expect("a file");
+    let beside = labs.0.join("t.csv.r8h");
+    let mut host = Host::default();
+    let mut open = |of: Json| {
+        let mut asked = json!({"file": file});
+        asked
+            .as_object_mut()
+            .unwrap()
+            .extend(of.as_object().unwrap().clone());
+        read(&host.open(&asked.to_string()))
+    };
+    let site = |levels: Json| json!({"levels": {"site": levels}});
+    let made = open(site(
+        json!({"levels": ["low", "mid", "high"], "is_ordered": true}),
+    ));
+    let refused = [
+        open(site(json!({"levels": ["mid"]}))),
+        open(site(json!({"levels": ["low", "mid", "a\0"]}))),
+    ]
+    .map(|d| text(&d));
+    assert!(refused[0].contains("holds \"low\", which is none of the levels"));
+    assert!(refused[1].contains("an invisible character (U+0000)"));
+    assert!(!beside.exists());
+    let number = made["table"].as_u64().expect("a table") as usize;
+    host.bind("t", number);
+    let expected = json!([
+        {"name": "site", "levels": ["low", "mid", "high"], "is_ordered": true},
+    ]);
+    assert_eq!(read(&host.levels("t"))["columns"], expected);
+    assert_eq!(
+        run(&mut host, "t")[0]["page"][0]["cells"],
+        json!(["mid", "low", null])
+    );
+}
+
 /// `levels()` gives no level of a sensitive factor.
 #[test]
 fn the_levels_of_a_sensitive_column_are_left_out() {

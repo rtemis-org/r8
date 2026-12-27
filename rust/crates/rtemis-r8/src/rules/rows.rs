@@ -16,9 +16,11 @@
 
 use std::borrow::Cow;
 use std::cell::{Cell as Flag, RefCell};
+use std::collections::HashMap;
 use std::collections::hash_map::Entry;
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+
+use hashbrown::HashSet;
 
 use super::aggregate_na::{AggregateNa, Chosen};
 use super::calc::{self, Argument, CallValue, Data, Functions, Kind};
@@ -1304,6 +1306,11 @@ fn compare_numbers(
 /// string that writes it; and a logical a logical. A null item matches
 /// nothing, since a missing needle makes the `in` missing first, and an item
 /// of another kind, such as an array, matches no needle of a column.
+///
+/// The sets are those of `hashbrown`, whose hasher reads a short text in a few
+/// nanoseconds: a condition hashes every cell of its column. A comparison with each
+/// item in turn takes longer from three items on, and from one on where the texts have
+/// one length.
 #[derive(Default)]
 struct Set<'e> {
     numbers: Vec<u64>,
@@ -1392,6 +1399,7 @@ impl<'e> Set<'e> {
     }
 
     /// Whether the string `t` is an item, or writes an instant of an item.
+    #[inline]
     fn text(&self, t: &str) -> bool {
         self.texts.contains(t)
             || (self.has_instants
@@ -2806,7 +2814,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         let mut values: Option<Values> = None;
         // The pairs of a group and a value's key that `n_distinct()` met, and
         // the key of each text.
-        let mut seen: hashbrown::HashSet<(u32, u64)> = hashbrown::HashSet::new();
+        let mut seen: HashSet<(u32, u64)> = HashSet::new();
         let mut texts: hashbrown::HashMap<String, u64> = hashbrown::HashMap::new();
         self.over_groups.set(false);
         for lo in (0..self.rows).step_by(BLOCK) {

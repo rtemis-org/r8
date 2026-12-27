@@ -1,6 +1,6 @@
 //! The levels of the factors of a Parquet file whose writer stores factors as texts, as a
 //! database does: a page gives them, and a descriptor beside the file states them, by
-//! which `read_table()` reads the factors.
+//! which `read_table()` reads the factors. A call that opens the file takes them without one.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -19,10 +19,10 @@ const INVISIBLE: &str = "A column's name or a level holds an invisible character
                          Suggestion: remove it from the names and the levels that were given";
 
 /// The levels of a factor, in order.
-struct Levels<'a> {
-    column: &'a str,
-    is_ordered: bool,
-    levels: Vec<&'a str>,
+pub(crate) struct Levels<'a> {
+    pub column: &'a str,
+    pub is_ordered: bool,
+    pub levels: Vec<&'a str>,
 }
 
 /// `fields -> levels`: the fields of each column, which U+0000 ends, a character that no
@@ -52,13 +52,28 @@ fn read_fields(fields: &str) -> Option<Vec<Levels<'_>>> {
 /// of `fields` as factors of these levels. A column that lacks, one that holds no text, and
 /// a cell that is none of the levels are refused, and no file is written.
 pub(crate) fn write_levels(path: &str, name: &str, fields: &str) -> Result<(), String> {
-    let file = R8Syntax.name(name);
     let given = read_fields(fields).ok_or(INVISIBLE)?;
     let options = ReadTableOptions::default().descriptor(false);
     let (table, _) = read_table(path, None, &options, &Settings::default())
         .map_err(|e| message_text(&e.diagnostic(&R8Syntax)).replace(path, name))?;
+    let table = with_levels(&table, name, &given)?;
+    let (view, ty) = (OwnedView::new(&table), table.table_type());
+    let described = describe(view, table.type_name(), ty, Settings::default().threads)
+        .map_err(|e| e.to_string())?;
+    std::fs::write(Path::new(&path_beside(path)), described.bytes).map_err(|e| e.to_string())
+}
+
+/// `(table, name, levels) -> table`: the table of the file `name` with the text columns of
+/// `given` as factors of their levels. A column that lacks, one that holds no text, and a
+/// cell that is none of the levels are refused.
+pub(crate) fn with_levels(table: &Table, name: &str, given: &[Levels]) -> Result<Table, String> {
+    let mut texts = (given.iter()).flat_map(|of| of.levels.iter().chain([&of.column]));
+    if texts.any(|text| text.contains('\0')) {
+        return Err(INVISIBLE.to_string());
+    }
+    let file = R8Syntax.name(name);
     let mut columns = table.columns().to_vec();
-    for of in &given {
+    for of in given {
         let column = R8Syntax.name(of.column);
         let Some(i) = table.names().iter().position(|n| n == of.column) else {
             return Err(format!(
@@ -79,12 +94,8 @@ pub(crate) fn write_levels(path: &str, name: &str, fields: &str) -> Result<(), S
         meta.push(c.stored_type(), facts);
     }
     let names = table.names().clone();
-    let table = Table::new(table.rows(), names, columns, meta.finish().into())
-        .map_err(|e| message_text(&e.diagnostic(&R8Syntax)))?;
-    let (view, ty) = (OwnedView::new(&table), table.table_type());
-    let described = describe(view, table.type_name(), ty, Settings::default().threads)
-        .map_err(|e| e.to_string())?;
-    std::fs::write(Path::new(&path_beside(path)), described.bytes).map_err(|e| e.to_string())
+    Table::new(table.rows(), names, columns, meta.finish().into())
+        .map_err(|e| message_text(&e.diagnostic(&R8Syntax)))
 }
 
 /// The factor of the cells `texts` by the levels `of`, or the message of a cell that is none

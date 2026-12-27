@@ -597,6 +597,32 @@ for (const name of names) {
         assert.deepEqual(await page.evaluate(() => r8.dropped), [[]]);
       });
 
+      test("a file of texts opens with the levels of its factors, which a restart keeps", async () => {
+        await open(page, served.address, "/lost.js");
+        const got = await page.evaluate(async () => {
+          const { session } = r8;
+          await session.addFile("t.csv", new Blob(["site,n\nmid,1\nlow,2\n,3\n"]));
+          const site = { levels: ["low", "mid", "high"], is_ordered: true };
+          const few = session.open("t.csv", { levels: { site: { levels: ["mid"] } } });
+          const refused = await few.then(() => "", (error: Error) => error.message);
+          const table = await session.open("t.csv", { levels: { site } });
+          const state = async () => {
+            const [made] = await table.arrays(["site"]);
+            if (made?.kind !== "factor") throw new Error("no factor");
+            return { levels: made.levels, codes: [...made.values] };
+          };
+          const before = await state();
+          await r8.run("x = 1 # lost");
+          const files = (await session.files()).map((f) => f.name);
+          return { refused, before, after: await state(), files };
+        });
+        assert.match(got.refused, /^The column `site` of `t\.csv` holds "low", which is none/);
+        assert.deepEqual(got.before.levels, ["low", "mid", "high"]);
+        assert.deepEqual(got.before.codes.slice(0, 2), [1, 0]);
+        assert.deepEqual(got.after, got.before);
+        assert.deepEqual(got.files, ["t.csv"]);
+      });
+
       test("a stop ends the statement, and the session goes on", async () => {
         await open(page, served.address, "/worker.js");
         const got = await page.evaluate(async () => {

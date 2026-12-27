@@ -360,9 +360,17 @@ export class Session {
   /**
    * The table of a file that the page added, read as `read_table()` reads it: by the descriptor
    * beside it, or by `descriptor`, the name of another.
+   *
+   * With `levels`, for a file whose factors are stored as texts, these text columns are factors
+   * with these levels in their order, and no descriptor is written. Where a column
+   * holds a text that is none of its levels, the promise rejects with a message that names
+   * both.
    */
-  open(file: string, { descriptor }: { descriptor?: string } = {}): Promise<Table> {
-    const asked = JSON.stringify({ file, descriptor });
+  open(
+    file: string,
+    options: { descriptor?: string; levels?: Record<string, FactorLevels> } = {},
+  ): Promise<Table> {
+    const asked = JSON.stringify({ file, ...options });
     return this.#queued(() => this.#made({ call: "open", asked }));
   }
 
