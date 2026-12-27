@@ -235,6 +235,11 @@ for (const name of names) {
       const kept = (await script().innerText()).replaceAll("\u00a0", " ");
       await write(`x = "${"long ".repeat(60)}"`);
       await page.keyboard.press("End");
+      // A browser scrolls to the cursor in a later frame.
+      await page.waitForFunction(() => {
+        const root = document.querySelector("#script")?.shadowRoot;
+        return (root?.querySelector(".cm-scroller")?.scrollLeft ?? 0) > 100;
+      }, undefined, { timeout: 5000 });
       const [scrolled, numbers, text] = await page.locator("#script .cm-scroller").evaluate((e) => [
         e.scrollLeft,
         e.querySelector(".cm-gutters")!.getBoundingClientRect().right,
