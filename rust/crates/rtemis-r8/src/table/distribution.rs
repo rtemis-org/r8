@@ -215,8 +215,9 @@ pub struct Group {
     pub(crate) statistics: Option<Statistics>,
 }
 
-/// A bin, which holds the cells from `lower` to below `upper`. The one bin of a
-/// column of doubles that all equal one number has that number as both edges.
+/// A bin, which holds the cells from `lower` to below `upper`, those of the drawn
+/// histogram. The one bin of a column of doubles, or of date-times, that all have one value
+/// is labeled with that value.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Bin {
@@ -237,7 +238,7 @@ pub struct Bin {
 pub struct Edge {
     /// The exact text of the edge.
     pub text: String,
-    /// The double nearest to the edge.
+    /// The double nearest to the edge, or the largest double where the edge is past it.
     pub value: f64,
 }
 
@@ -254,31 +255,47 @@ impl Distribution {
         if is_sensitive {
             return Err(NoDistribution::Sensitive);
         }
+        match among {
+            Some(marks) => Distribution::counted::<_, 2>(ty, cells, n, marks),
+            None => Distribution::counted::<_, 1>(ty, cells, n, &[]),
+        }
+    }
+
+    /// [`Distribution::of()`] of a column that is not sensitive, by `GROUPS` groups of rows:
+    /// every row, and with 2 those that `marks` marks. The loop over the cells is compiled
+    /// for each number, so that a call without marks tests none at a cell.
+    fn counted<'a, A: Access<'a>, const GROUPS: usize>(
+        ty: &FieldType,
+        cells: A,
+        n: usize,
+        marks: &[bool],
+    ) -> Result<Distribution, NoDistribution> {
         let ty = match ty {
             FieldType::Option { inner, .. } => inner.as_ref(),
             ty => ty,
         };
-        let mut tally = Tally {
-            marks: among,
-            ..Tally::default()
+        let mut tally = Tally::<GROUPS> {
+            marks,
+            groups: std::array::from_fn(|_| Counting::default()),
+            is_unread: false,
         };
         let whole = |x: Read<Option<i64>>| x.map(|x| x.map(|x| x as f64));
         let classes = match ty {
             FieldType::Double(_) => {
                 cells.each_double(n, |i, x| tally.double(i, x));
-                number_bins(&tally.every_row.values, false)
+                number_bins(&tally.groups[0].values, false)
             }
             FieldType::Integer(_) => {
                 cells.each_integer(n, |i, x| tally.add(i, whole(x)));
-                number_bins(&tally.every_row.values, true)
+                number_bins(&tally.groups[0].values, true)
             }
             FieldType::Date => {
                 cells.each_date(n, |i, x| tally.add(i, whole(x)));
-                calendar_bins(&tally.every_row.values, true)
+                calendar_bins(&tally.groups[0].values, true)
             }
             FieldType::CivilDatetime => {
                 cells.each_civil_datetime(n, |i, x| tally.add(i, whole(x)));
-                calendar_bins(&tally.every_row.values, false)
+                calendar_bins(&tally.groups[0].values, false)
             }
             FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
                 // An unset zone, and a name that the database lacks, read as UTC.
@@ -291,7 +308,7 @@ impl Distribution {
                 cells.each_datetime(n, |i, x| {
                     tally.add(i, x.map(|x| x.map(|x| civil(x) as f64)));
                 });
-                calendar_bins(&tally.every_row.values, false)
+                calendar_bins(&tally.groups[0].values, false)
             }
             FieldType::Logical => {
                 tally.set_levels(2);
@@ -303,17 +320,18 @@ impl Distribution {
                 Classes::Levels(["false", "true"].map(str::to_string).into())
             }
             FieldType::Character(_) => {
-                // The cells of each text, in every row and in the rows marked.
-                let mut count: HashMap<Cow<'a, str>, [u64; 2]> = HashMap::new();
+                // The cells of each text in each group.
+                let mut count: HashMap<Cow<'a, str>, [u64; GROUPS]> = HashMap::new();
                 cells.each_character(n, |i, x| {
                     if let Some(x) = tally.seen(i, x) {
-                        let [every_row, among] = count.entry(x).or_default();
-                        *every_row += 1;
-                        *among += u64::from(tally.is_marked(i));
+                        let counts = count.entry(x).or_insert([0; GROUPS]);
+                        for (group, count) in counts.iter_mut().enumerate() {
+                            *count += u64::from(tally.holds(group, i));
+                        }
                     }
                 });
                 let (texts, counts) = by_text(count);
-                for (group, k) in [(&mut tally.every_row, 0), (&mut tally.among, 1)] {
+                for (k, group) in tally.groups.iter_mut().enumerate() {
                     group.counted.counts = counts.iter().map(|c| c[k]).collect();
                 }
                 Classes::Levels(texts)
@@ -337,9 +355,13 @@ impl Distribution {
             return Err(NoDistribution::Unread);
         }
         let has_statistics = matches!(ty, FieldType::Double(_) | FieldType::Integer(_));
-        let marked = among.map(|marks| marks.iter().filter(|is| **is).count());
-        let among = marked.map(|rows| tally.among.group(&classes, rows, false));
-        let every_row = tally.every_row.group(&classes, n, has_statistics);
+        let mut groups = tally.groups.into_iter();
+        let mut group = |rows, has_statistics| {
+            let group = groups.next()?;
+            Some(group.group(&classes, rows, has_statistics))
+        };
+        let every_row = group(n, has_statistics).expect("the group of every row");
+        let among = group(marks.iter().filter(|is| **is).count(), false);
         Ok(Distribution {
             classes,
             merged: 0,
@@ -431,26 +453,26 @@ impl Counting {
     }
 }
 
-/// The cells of a column while they are read: those of every row, and those of the rows
-/// that `marks` marks, where the call names any.
-#[derive(Default)]
-struct Tally<'m> {
-    marks: Option<&'m [bool]>,
-    every_row: Counting,
-    among: Counting,
+/// The cells of a column while they are read: those of every row, and, where `GROUPS` is 2,
+/// those of the rows that `marks` marks.
+struct Tally<'m, const GROUPS: usize> {
+    marks: &'m [bool],
+    groups: [Counting; GROUPS],
     is_unread: bool,
 }
 
-impl Tally<'_> {
-    fn is_marked(&self, row: usize) -> bool {
-        self.marks.is_some_and(|marks| marks[row])
+impl<const GROUPS: usize> Tally<'_, GROUPS> {
+    /// Whether the group at `group` holds the row `row`.
+    fn holds(&self, group: usize, row: usize) -> bool {
+        group == 0 || self.marks[row]
     }
 
     /// Applies `f` to each group that holds the row `row`.
     fn each(&mut self, row: usize, f: impl Fn(&mut Counting)) {
-        f(&mut self.every_row);
-        if self.is_marked(row) {
-            f(&mut self.among);
+        for group in 0..GROUPS {
+            if self.holds(group, row) {
+                f(&mut self.groups[group]);
+            }
         }
     }
 
@@ -491,7 +513,7 @@ impl Tally<'_> {
 
     /// Counts the cells of a column of `n` levels.
     fn set_levels(&mut self, n: usize) {
-        for group in [&mut self.every_row, &mut self.among] {
+        for group in &mut self.groups {
             group.counted.counts = vec![0; n];
         }
     }
@@ -528,24 +550,9 @@ pub(crate) fn drawn_edges(values: &[f64], is_whole: bool, most: Option<usize>) -
     let Some((lo, hi)) = range(values) else {
         return Vec::new();
     };
-    let edges = if lo == hi && !is_whole {
-        let (digits, exponent) = decimal(lo);
-        let places = digits.unsigned_abs().to_string().len() as i32;
-        let exponent = match digits {
-            0 => 0,
-            // The text of 1e-324 reads as 0, which is no width.
-            _ => (exponent + places - 1).max(-323),
-        };
-        let width = Width { digit: 1, exponent };
-        let k = width.below(lo);
-        vec![width.edge(k), width.edge(k + 1)]
-    } else {
-        let most = most.unwrap_or_else(|| most_bins(values.len()));
-        number_edges(lo, hi, is_whole, most)
-    };
-    // An edge past the largest double stands at it.
-    let within = |e: Edge| e.value.clamp(f64::MIN, f64::MAX);
-    edges.into_iter().map(within).collect()
+    let most = most.unwrap_or_else(|| most_bins(values.len()));
+    let edges = number_edges(lo, hi, is_whole, most);
+    edges.into_iter().map(|e| e.value).collect()
 }
 
 /// `(values, are they dates, most) -> edges`: the edges of the bins of a drawn histogram of
@@ -558,16 +565,8 @@ pub(crate) fn drawn_times(values: &[f64], is_days: bool, most: Option<usize>) ->
         return Vec::new();
     };
     let (lo, hi) = (lo as i64, hi as i64);
-    let edges = if lo == hi && !is_days {
-        let units = [DAY, HOUR, MINUTE, SECOND, MILLISECOND];
-        let width = units.into_iter().find(|unit| lo % unit == 0);
-        let width = width.unwrap_or(MILLISECOND);
-        let lower = lo.div_euclid(width) * width;
-        vec![lower, lower + width]
-    } else {
-        let most = most.unwrap_or_else(|| most_bins(values.len()));
-        calendar_edges(lo, hi, is_days, most).1
-    };
+    let most = most.unwrap_or_else(|| most_bins(values.len()));
+    let (_, edges) = calendar_edges(lo, hi, is_days, most);
     edges.into_iter().map(|e| e as f64).collect()
 }
 
@@ -632,14 +631,11 @@ fn number_bins(values: &[f64], is_whole: bool) -> Classes {
     let Some((lo, hi)) = range(values) else {
         return Classes::Bins(Vec::new());
     };
+    let edges = number_edges(lo, hi, is_whole, most_bins(values.len()));
     if lo == hi && !is_whole {
         let (digits, exponent) = decimal(lo);
-        let text = decimal_text(digits, exponent);
-        let edge = Edge { text, value: lo };
-        let label = edge.text.clone();
-        return bins(&[edge.clone(), edge], vec![label]);
+        return bins(&edges, vec![decimal_text(digits, exponent)]);
     }
-    let edges = number_edges(lo, hi, is_whole, most_bins(values.len()));
     let labels = (edges.iter().zip(&edges[1..]))
         .map(|(a, b)| match is_whole {
             true if b.value - a.value == 1.0 => a.text.clone(),
@@ -651,16 +647,35 @@ fn number_bins(values: &[f64], is_whole: bool) -> Classes {
 }
 
 /// The edges of the bins of numbers from `lo` to `hi`, at most `most` bins, which is 2 or
-/// more: numbers on both sides of 0 have an edge between them at every width.
+/// more: numbers on both sides of 0 have an edge between them at every width. Doubles that
+/// all equal one number take the bin of its power of ten, 5 to 6 for 5.3, since a bar has
+/// a width. An edge past the largest double stands at it.
 fn number_edges(lo: f64, hi: f64, is_whole: bool, most: usize) -> Vec<Edge> {
-    let least = if is_whole { 0 } else { -324 };
-    // A power of ten below the width that divides the range into the most bins.
-    let start = (hi / most as f64 - lo / most as f64).log10().floor() - 1.0;
-    let start = (start as i32).max(least);
-    (start..)
-        .flat_map(|exponent| [1, 2, 5].map(|digit| Width { digit, exponent }))
-        .find_map(|width| width.edges(lo, hi, most))
-        .expect("a width as large as the range gives two bins at most")
+    let mut edges = if lo == hi && !is_whole {
+        let (digits, exponent) = decimal(lo);
+        let places = digits.unsigned_abs().to_string().len() as i32;
+        let exponent = match digits {
+            0 => 0,
+            // The text of 1e-324 reads as 0, which is no width.
+            _ => (exponent + places - 1).max(-323),
+        };
+        let width = Width { digit: 1, exponent };
+        let k = width.below(lo);
+        vec![width.edge(k), width.edge(k + 1)]
+    } else {
+        let least = if is_whole { 0 } else { -324 };
+        // A power of ten below the width that divides the range into the most bins.
+        let start = (hi / most as f64 - lo / most as f64).log10().floor() - 1.0;
+        let start = (start as i32).max(least);
+        (start..)
+            .flat_map(|exponent| [1, 2, 5].map(|digit| Width { digit, exponent }))
+            .find_map(|width| width.edges(lo, hi, most))
+            .expect("a width as large as the range gives two bins at most")
+    };
+    for edge in &mut edges {
+        edge.value = edge.value.clamp(f64::MIN, f64::MAX);
+    }
+    edges
 }
 
 /// The digits and the power of ten of the shortest decimal that reads back as `x`.
@@ -777,7 +792,16 @@ fn instant(micros: i64) -> String {
 
 /// The smallest width of the calendar that gives the microseconds from `lo` to `hi` at most
 /// `most` bins, at least 2, with the edges of these bins. Those of dates are whole days.
+/// Date-times that are all one instant take the bin of the largest unit that begins there,
+/// from a day to a millisecond, since a bar has a width.
 fn calendar_edges(lo: i64, hi: i64, is_days: bool, most: usize) -> (Step, Vec<i64>) {
+    if lo == hi && !is_days {
+        let units = [DAY, HOUR, MINUTE, SECOND, MILLISECOND];
+        let width = units.into_iter().find(|unit| lo % unit == 0);
+        let width = width.unwrap_or(MILLISECOND);
+        let lower = lo.div_euclid(width) * width;
+        return (Step::Micros(width), vec![lower, lower + width]);
+    }
     let (step, first, last) = steps()
         .filter(|step| !is_days || !matches!(step, Step::Micros(width) if *width < DAY))
         .map(|step| (step, step.below(lo), step.below(hi)))
@@ -795,9 +819,12 @@ fn calendar_bins(values: &[f64], is_days: bool) -> Classes {
     let unit = if is_days { DAY } else { 1 };
     let (lo, hi) = (lo as i64 * unit, hi as i64 * unit);
     let (step, at) = calendar_edges(lo, hi, is_days, most_bins(values.len()));
-    let labels = (at.iter().zip(&at[1..]))
-        .map(|(a, b)| step.label(*a, *b))
-        .collect();
+    let labels = match lo == hi && !is_days {
+        true => vec![instant(lo)],
+        false => (at.iter().zip(&at[1..]))
+            .map(|(a, b)| step.label(*a, *b))
+            .collect(),
+    };
     let edge = |at: &i64| Edge {
         text: if is_days { day(*at) } else { instant(*at) },
         value: (at / unit) as f64,
@@ -805,10 +832,12 @@ fn calendar_bins(values: &[f64], is_days: bool) -> Classes {
     bins(&at.iter().map(edge).collect::<Vec<_>>(), labels)
 }
 
-/// The distinct texts with the counts of each, by falling count in every row, the first of
-/// the two, and then in the order of their code points.
-fn by_text(count: HashMap<Cow<'_, str>, [u64; 2]>) -> (Vec<String>, Vec<[u64; 2]>) {
-    let mut texts: Vec<(Cow<'_, str>, [u64; 2])> = count.into_iter().collect();
+/// The distinct texts with the counts of each, by falling count in every row, the first
+/// group, and then in the order of their code points.
+fn by_text<const GROUPS: usize>(
+    count: HashMap<Cow<'_, str>, [u64; GROUPS]>,
+) -> (Vec<String>, Vec<[u64; GROUPS]>) {
+    let mut texts: Vec<(Cow<'_, str>, [u64; GROUPS])> = count.into_iter().collect();
     texts.sort_by(|a, b| b.1[0].cmp(&a.1[0]).then_with(|| a.0.cmp(&b.0)));
     (texts.into_iter())
         .map(|(text, count)| (text.into_owned(), count))

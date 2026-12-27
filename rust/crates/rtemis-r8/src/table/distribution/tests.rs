@@ -161,7 +161,8 @@ fn a_range_of_any_size_has_bins() {
             (counts[0], counts[counts.len() - 1]) == (1, 1),
             "{lo} to {hi}: {d:?}"
         );
-        assert!(all[0].lower.value <= lo && hi < all[all.len() - 1].upper.value);
+        let upper = all[all.len() - 1].upper.value;
+        assert!(all[0].lower.value <= lo && (hi < upper || upper == max));
         assert!(all.iter().all(|b| b.lower.value < b.upper.value));
     }
 }
@@ -263,6 +264,7 @@ fn civil_date_times_have_bins_down_to_a_microsecond() {
         labels(&d)[1],
         "2026-01-12 06:00:00.000001 to <06:00:00.000002"
     );
+    assert_eq!(labels(&civil(vec![start])), ["2026-01-12 06:00"]);
     let d = civil(vec![start, start + 90 * SECOND]);
     assert_eq!(labels(&d)[0], "2026-01-12 06:00 to <06:00:05");
     let far = crate::access::POSIXCT_MICROS;
