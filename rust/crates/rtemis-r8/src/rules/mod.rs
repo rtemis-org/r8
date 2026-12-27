@@ -100,6 +100,7 @@ pub use ty::{DocumentSet, ImplementorError, Ty, TypeLookup};
 
 use compile::{Expr, Step, compile, compile_computed};
 pub use eval::Scalar;
+pub(crate) use eval::Statistics;
 use eval::{Absent, Env, Val};
 
 use crate::ir::{FieldDef, Resolve, RuleDef, StructDef};

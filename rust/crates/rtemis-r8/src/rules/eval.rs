@@ -2118,21 +2118,57 @@ pub(super) fn median(xs: &mut [f64]) -> f64 {
 /// and rounded once, so that the result does not depend on the order of
 /// `xs`; `None` for fewer than two numbers.
 pub(super) fn variance(xs: &[f64]) -> Option<f64> {
+    (xs.len() > 1).then(|| mean_and_variance(xs).1).flatten()
+}
+
+/// The mean of `xs`, which is not empty, and its [`variance()`].
+fn mean_and_variance(xs: &[f64]) -> (f64, Option<f64>) {
     let n = xs.len();
-    if n < 2 {
-        return None;
-    }
     let mut sum = ExactSum::default();
     for &x in xs {
         sum.add(x);
     }
     let mean = sum.value() / n as f64;
+    if n < 2 {
+        return (mean, None);
+    }
     let mut squares = ExactSum::default();
     for &x in xs {
         let d = x - mean;
         squares.add(d * d);
     }
-    Some(squares.value() / (n - 1) as f64)
+    (mean, Some(squares.value() / (n - 1) as f64))
+}
+
+/// The statistics of finite numbers, each as the function of its name gives it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Statistics {
+    /// How many numbers they are of.
+    pub n: u64,
+    pub mean: f64,
+    /// `None` for one number, which has no standard deviation.
+    pub sd: Option<f64>,
+    pub lower_quartile: f64,
+    pub median: f64,
+    pub upper_quartile: f64,
+}
+
+impl Statistics {
+    /// The statistics of `xs`, which it may reorder; `None` where `xs` is empty.
+    pub fn of(xs: &mut [f64]) -> Option<Statistics> {
+        if xs.is_empty() {
+            return None;
+        }
+        let (mean, variance) = mean_and_variance(xs);
+        Some(Statistics {
+            n: xs.len() as u64,
+            mean,
+            sd: variance.map(f64::sqrt),
+            median: median(xs),
+            lower_quartile: quantile7(xs, 0.25),
+            upper_quartile: quantile7(xs, 0.75),
+        })
+    }
 }
 
 /// The quantile of `xs` at the probability `p`, R's type 7, computed as R

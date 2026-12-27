@@ -1,17 +1,20 @@
 //! The distributions of columns as lines: of a few, for each a heading, then for each bin
 //! or level its label, its bar, its count, and its percentage; of many, one line for each.
+//! A column of numbers has its statistics above the bars, or its mean and its standard
+//! deviation at the end of its line.
 
 use super::{
-    Bin, Classes, ColumnDistribution, Distribution, Distributions, Group, MOST_LINES,
+    Bin, Classes, ColumnDistribution, Distribution, Distributions, Group, MOST_CHARTS, MOST_LINES,
     NoDistribution,
 };
 use crate::diagnostic::call::{call, reference};
 use crate::ir::FieldType;
 use crate::layout::{
-    CUT_FLOOR, LayoutOptions, Words, column_label, cut, display_width, escaped_line, number,
-    type_role,
+    CUT_FLOOR, LayoutOptions, Words, column_label, cut, display_width, escaped_line, is_plain,
+    number, type_role,
 };
 use crate::message::group_digits;
+use crate::rules::Statistics;
 use crate::text::{Line, Role, Span, Text};
 
 /// The most levels that have a line of their own.
@@ -51,7 +54,8 @@ impl Distributions {
     /// in the width that `options` states. The last line of a list gives the call that
     /// draws one column of the table that the caller writes as `table`.
     pub fn layout(&self, table: &str, options: &LayoutOptions) -> Text {
-        let lines = match self.is_list {
+        let is_list = self.is_whole || self.asked > MOST_CHARTS;
+        let lines = match is_list {
             true => list(self, table, options),
             false => {
                 let charts = self.columns.iter().map(|c| chart(c, options));
@@ -79,6 +83,10 @@ fn chart(c: &ColumnDistribution, options: &LayoutOptions) -> Vec<Line> {
         lines.push(note(number, Role::Muted));
         return lines;
     }
+    if let Some(statistics) = &group.statistics {
+        let parts = statistic_parts(statistics, group, words);
+        lines.extend((wrapped(&parts, ", ", options.width)).map(|l| note(l, Role::Summary)));
+    }
     let rows = match &d.classes {
         Classes::Bins(bins) => {
             let labels = bins.iter().map(|b| b.label.clone());
@@ -98,6 +106,71 @@ fn chart(c: &ColumnDistribution, options: &LayoutOptions) -> Vec<Line> {
     lines
 }
 
+/// The statistics above the bars of a column of numbers, and how many numbers they are of
+/// where a cell is `NaN` or infinite.
+fn statistic_parts(x: &Statistics, group: &Group, words: Words) -> Vec<String> {
+    let text = |v: f64| statistic(v, x);
+    let sd = x.sd.map_or(words.missing.to_string(), text);
+    let mut parts = vec![
+        format!("mean {}", text(x.mean)),
+        format!("sd {sd}"),
+        format!("median {}", text(x.median)),
+        format!(
+            "quartiles {} and {}",
+            text(x.lower_quartile),
+            text(x.upper_quartile)
+        ),
+    ];
+    if group.not_finite().next().is_some() {
+        let of = crate::message::pluralize(x.n, "finite value", "finite values");
+        parts.push(format!("of {of}"));
+    }
+    parts
+}
+
+/// `43.92 (5.46)`: the mean and the standard deviation.
+fn mean_and_sd(x: &Statistics, words: Words) -> String {
+    let sd = (x.sd).map_or(words.missing.to_string(), |sd| statistic(sd, x));
+    format!("{} ({sd})", statistic(x.mean, x))
+}
+
+/// The text of `v`, one of the statistics `x`: with the decimals of three significant digits
+/// of the standard deviation, or of the mean where that is 0 or missing, and two at least;
+/// by its own digits where a table would write the deviation so.
+fn statistic(v: f64, x: &Statistics) -> String {
+    let scale = x.sd.filter(|sd| *sd > 0.0).unwrap_or(x.mean);
+    if !is_plain(scale) || v.abs() >= 1e9 {
+        return number(v);
+    }
+    let first = match scale {
+        0.0 => 0,
+        _ => scale.abs().log10().floor() as i32,
+    };
+    let decimals = (2 - first).max(2) as usize;
+    let text = format!("{v:.decimals$}");
+    match text.trim_start_matches(['-', '0', '.']) {
+        "" => text.trim_start_matches('-').to_string(),
+        _ => text,
+    }
+}
+
+/// `parts` joined by `between`, on as many lines as the width takes.
+fn wrapped(parts: &[String], between: &str, width: usize) -> impl Iterator<Item = String> {
+    let mut lines: Vec<String> = Vec::new();
+    for part in parts {
+        match lines.last_mut() {
+            Some(l) if display_width(l) + between.len() + display_width(part) < width => {
+                l.push_str(between);
+                l.push_str(part);
+            }
+            _ => lines.push(part.clone()),
+        }
+    }
+    let last = lines.len().saturating_sub(1);
+    let end = between.trim_end().to_string();
+    (lines.into_iter().enumerate()).map(move |(k, l)| if k < last { l + &end } else { l })
+}
+
 /// The counts of every row.
 fn only_group(d: &Distribution) -> &Group {
     // The layout of several groups is not decided, and no call names any.
@@ -111,7 +184,8 @@ fn only_group(d: &Distribution) -> &Group {
 fn not_counted(why: NoDistribution) -> &'static str {
     match why {
         NoDistribution::Sensitive => "<sensitive>",
-        NoDistribution::Type | NoDistribution::Unread => "a type without a distribution",
+        NoDistribution::Type => "a type without a distribution",
+        NoDistribution::Unread => "no distribution: a value does not match the column's type",
     }
 }
 
@@ -153,10 +227,8 @@ fn list(d: &Distributions, table: &str, options: &LayoutOptions) -> Vec<Line> {
     let width = options.width;
     let columns = crate::message::pluralize(d.asked as u64, "column", "columns");
     let rows = crate::message::pluralize(d.rows, "row", "rows");
-    let of = "; percent of the rows not missing in each column";
-    let of = if d.columns.is_empty() { "" } else { of };
     let muted = |text: String| Line::new(0, vec![Span::new(text, Role::Muted)]);
-    let mut lines = vec![muted(format!("{columns}, {rows}{of}"))];
+    let mut lines = vec![muted(format!("{columns}, {rows}"))];
     if d.columns.is_empty() {
         return lines;
     }
@@ -198,14 +270,16 @@ fn list(d: &Distributions, table: &str, options: &LayoutOptions) -> Vec<Line> {
         Role::Muted,
     )];
     lines.push(line(heads, [Role::Muted; 3], head));
+    let plots = Plots::of(&d.columns, room, words, options);
     for (c, [name, ty, missing]) in d.columns.iter().zip(&cells) {
         let roles = [Role::ColumnName, type_role(&c.ty), Role::Plain];
         lines.push(line(
             [name, ty, missing],
             roles,
-            in_one_line(c, room, words, options),
+            in_one_line(c, &plots, words, options),
         ));
     }
+    lines.extend(wrapped(&legend(&d.columns, &plots), "; ", width).map(muted));
     if let more @ 1.. = d.asked - d.columns.len() {
         let more = crate::message::pluralize(more as u64, "more column", "more columns");
         let columns = options.syntax.name("columns");
@@ -227,14 +301,163 @@ fn list(d: &Distributions, table: &str, options: &LayoutOptions) -> Vec<Line> {
     lines
 }
 
-/// The distribution of the column `c` in `width` characters: the ends of its bins with a
+/// What the line below the table names of the numbers in it.
+fn legend(columns: &[ColumnDistribution], plots: &Plots) -> Vec<String> {
+    let counted = |c: &ColumnDistribution, is_bins: bool| match &c.counts {
+        Ok(d) => {
+            let is_shown = only_group(d).denominator() > 0 && distinct(&c.ty, d).is_none();
+            is_shown && matches!(d.classes, Classes::Bins(_)) == is_bins
+        }
+        Err(_) => false,
+    };
+    let has_plot = plots.has_ends && columns.iter().any(|c| counted(c, true));
+    let bins = match (has_plot, plots.has_means) {
+        (true, true) => "first bin's start, plot, last bin's end, mean (sd)",
+        (true, false) => "first bin's start, plot, last bin's end",
+        (false, _) => "",
+    };
+    let levels = match columns.iter().any(|c| counted(c, false)) {
+        true => "% of the rows not missing",
+        false => "",
+    };
+    let parts = [bins, levels].into_iter().filter(|p| !p.is_empty());
+    parts.map(str::to_string).collect()
+}
+
+/// The plot of a column of bins: the ends of its bins around its bars, then the counts of its
+/// cells that are no finite number; and its mean and its standard deviation.
+struct Plot {
+    start: String,
+    bars: String,
+    end: String,
+    mean: Option<String>,
+}
+
+impl Plot {
+    /// `None` where no cell has a bin.
+    fn of(c: &ColumnDistribution, words: Words, options: &LayoutOptions) -> Option<Plot> {
+        let group = only_group(c.counts.as_ref().ok()?);
+        let Classes::Bins(bins) = &c.counts.as_ref().ok()?.classes else {
+            return None;
+        };
+        let (first, last) = (bins.first()?, bins.last()?);
+        let (start, mut end) = match bins.len() {
+            1 => (first.label.clone(), String::new()),
+            _ => (first.start().to_string(), last.end().to_string()),
+        };
+        end.push_str(&not_finite(group));
+        Some(Plot {
+            start,
+            bars: crate::layout::bar_line(&group.counts, options.unicode),
+            end: end.trim_start_matches(", ").to_string(),
+            mean: (group.statistics.as_ref()).map(|x| mean_and_sd(x, words)),
+        })
+    }
+
+    /// The width of the plot between the ends of its bins.
+    fn long(&self) -> usize {
+        let parts = [&self.start, &self.bars, &self.end];
+        parts.map(|p| display_width(p)).iter().sum::<usize>() + 2
+    }
+}
+
+/// The parts of the plots of a list, which stand in columns.
+struct Plots {
+    /// The width of the column.
+    width: usize,
+    /// The widths to which the parts [`Plot::start`], [`Plot::bars`], and [`Plot::end`] are
+    /// padded: 0 in a list so narrow that the plots do not align. A plot that fits then
+    /// stands between the ends of its bins, and another one is its bars alone.
+    widths: [usize; 3],
+    /// Whether a plot stands between the ends of its bins.
+    has_ends: bool,
+    /// Whether the means stand in the list, which leaves them out of every line where one
+    /// has no room.
+    has_means: bool,
+}
+
+impl Plots {
+    /// The plots start in one column. Where the means then have no room, the plots of numbers
+    /// alone do, since those of dates, whose ends are longer, have no mean; and where they
+    /// still have none, the list has no means.
+    fn of(
+        columns: &[ColumnDistribution],
+        width: usize,
+        words: Words,
+        options: &LayoutOptions,
+    ) -> Plots {
+        let plots = columns.iter().filter_map(|c| Plot::of(c, words, options));
+        let plots: Vec<Plot> = plots.collect();
+        let widest = |part: fn(&Plot) -> &str, with_mean: bool| {
+            let of = plots.iter().filter(|p| !with_mean || p.mean.is_some());
+            of.map(|p| display_width(part(p))).max().unwrap_or(0)
+        };
+        let bars = widest(|p| &p.bars, false);
+        let end = widest(|p| &p.end, true);
+        let mean = widest(|p| p.mean.as_deref().unwrap_or(""), true);
+        // The last character of each plot, and of the means where they stand.
+        let fits = |start: usize, has_means: bool| {
+            let at = |p: &Plot| start.max(display_width(&p.start)) + bars + 2;
+            let ends = plots.iter().map(|p| match (has_means, &p.mean) {
+                (true, Some(_)) => at(p) + end + GAP + mean,
+                _ => at(p) + display_width(&p.end),
+            });
+            ends.max().unwrap_or(0) <= width
+        };
+        let starts = [false, true].map(|with_mean| widest(|p| &p.start, with_mean));
+        let has_means = mean > 0;
+        let (start, has_means) = match starts.into_iter().find(|&s| has_means && fits(s, true)) {
+            Some(start) => (Some(start), true),
+            None => (Some(starts[0]).filter(|&s| fits(s, false)), false),
+        };
+        Plots {
+            width,
+            widths: start.map_or([0; 3], |start| [start, bars, end]),
+            has_ends: plots.iter().any(|p| p.long() <= width),
+            has_means,
+        }
+    }
+
+    /// The line of `plot`, whose bars have the role `role`.
+    fn line(&self, plot: Plot, role: Role, unicode: bool) -> Vec<Span> {
+        if plot.long() > self.width {
+            return vec![Span::new(cut(&plot.bars, self.width, unicode), role)];
+        }
+        let [start, bars, end] = self.widths;
+        let pad = |to: usize, text: &str| " ".repeat(to.saturating_sub(display_width(text)));
+        let before = format!("{}{} ", pad(start, &plot.start), plot.start);
+        let mut after = String::new();
+        let mean = plot.mean.filter(|_| self.has_means);
+        if !plot.end.is_empty() || mean.is_some() {
+            after = format!("{} {}", pad(bars, &plot.bars), plot.end);
+        }
+        if let Some(mean) = mean {
+            after.push_str(&format!("{}  {mean}", pad(end, &plot.end)));
+        }
+        vec![
+            Span::new(before, Role::Plain),
+            Span::new(plot.bars, role),
+            Span::new(after, Role::Plain),
+        ]
+    }
+}
+
+/// `, 2 NaN, 1 Inf`: the counts of the cells that are no finite number.
+fn not_finite(group: &Group) -> String {
+    (group.not_finite())
+        .map(|(x, n)| format!(", {} {}", group_digits(n), number(x)))
+        .collect()
+}
+
+/// The distribution of the column `c` in the column of `plots`: the ends of its bins with a
 /// bar for each between them, its most frequent levels, or the number of its values.
 fn in_one_line(
     c: &ColumnDistribution,
-    width: usize,
+    plots: &Plots,
     words: Words,
     options: &LayoutOptions,
 ) -> Vec<Span> {
+    let width = plots.width;
     let one = |text: &str, role| vec![Span::new(cut(text, width, options.unicode), role)];
     let d = match &c.counts {
         Ok(d) => d,
@@ -247,36 +470,11 @@ fn in_one_line(
     if group.denominator() == 0 {
         return one("no values", Role::Muted);
     }
-    let not_finite: String = (group.not_finite())
-        .map(|(x, n)| format!(", {} {}", group_digits(n), number(x)))
-        .collect();
     match &d.classes {
-        Classes::Bins(bins) => {
-            let (Some(first), Some(last)) = (bins.first(), bins.last()) else {
-                return one(not_finite.trim_start_matches(", "), Role::Plain);
-            };
-            let bars = crate::layout::bar_line(&group.counts, options.unicode);
-            let (start, end) = match bins.len() {
-                1 => (first.label.clone(), String::new()),
-                _ => (first.start().to_string(), format!(" {}", last.end())),
-            };
-            let end = format!("{end}{not_finite}");
-            let parts = [
-                (format!("{start} "), Role::Plain),
-                (bars, type_role(&c.ty)),
-                (end, Role::Plain),
-            ];
-            let spans = parts.map(|(text, role)| Span::new(text, role));
-            let long: usize = spans.iter().map(|s| display_width(&s.text)).sum();
-            match long <= width {
-                true => spans.into(),
-                // The bars without the ends of the bins.
-                false => vec![Span::new(
-                    cut(&spans[1].text, width, options.unicode),
-                    type_role(&c.ty),
-                )],
-            }
-        }
+        Classes::Bins(_) => match Plot::of(c, words, options) {
+            Some(plot) => plots.line(plot, type_role(&c.ty), options.unicode),
+            None => one(not_finite(group).trim_start_matches(", "), Role::Plain),
+        },
         Classes::Levels(levels) => {
             let mut at: Vec<usize> = (0..levels.len()).filter(|&i| group.counts[i] > 0).collect();
             at.sort_by_key(|&i| std::cmp::Reverse(group.counts[i]));

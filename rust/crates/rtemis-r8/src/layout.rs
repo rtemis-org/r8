@@ -1490,12 +1490,16 @@ fn own_decimals(v: f64) -> usize {
     }
 }
 
+/// Whether a table writes `v` with decimals, not by its own digits alone.
+pub(crate) fn is_plain(v: f64) -> bool {
+    v == 0.0 || (1e-4..1e9).contains(&v.abs())
+}
+
 /// The doubles of a column by the decimals `held`, and those decimals; without them, by
 /// one number of decimals: four significant digits of the smallest, and no more than a
 /// value has.
 fn doubles_text(x: &[Option<f64>], held: Option<Decimals>) -> (Vec<Option<String>>, Decimals) {
     let finite = || x.iter().flatten().copied().filter(|v| v.is_finite());
-    let is_plain = |v: f64| v == 0.0 || (1e-4..1e9).contains(&v.abs());
     let decimals = held.unwrap_or_else(|| match finite().all(is_plain) {
         true => Decimals::Same(finite().map(own_decimals).max().unwrap_or(0)),
         false => Decimals::Each,
