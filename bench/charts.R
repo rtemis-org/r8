@@ -68,4 +68,10 @@ drawn("glm", seq_len(nrow(aml)), "glm")
 drawn("gam", seq_len(nrow(aml)), "gam")
 drawn("logistic", as.integer(aml[["status"]]), "glm", list(family = "binomial"))
 
+# The correlations of the times, the events, and the arms, by row.
+arms <- cbind(time = aml[["time"]], status = aml[["status"]], arm = as.integer(aml[["x"]]))
+heatmap <- rtemis.draw::draw_heatmap(stats::cor(arms))
+data <- jsonlite::fromJSON(heatmap[["x"]][["build"]][["data"]], simplifyDataFrame = FALSE)
+add("heatmap", "all", "values", as.vector(t(data[["values"]])))
+
 writeLines(lines, out)

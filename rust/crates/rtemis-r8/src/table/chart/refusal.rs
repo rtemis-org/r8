@@ -6,6 +6,7 @@ use crate::diagnostic::call::{CallExpr, call, reference};
 use crate::diagnostic::{
     Diagnostic, MISSING_VALUES, Object, PairKind, Received, Refusal, Severity, Suggestion,
 };
+use crate::emit::number_text;
 use crate::message::{group_digits, pluralize};
 use crate::metadata::ColumnKind;
 use crate::problem::{Syntax, and_list, listed_names, or_list};
@@ -51,6 +52,8 @@ pub(crate) enum Why {
         /// The columns of the values.
         values: Vec<String>,
     },
+    /// Two orders of one pair have different values, of which a symmetric heatmap has one.
+    Asymmetric { pairs: [Pair; 2] },
     /// Another argument that the call gives excludes this one.
     Excluded { by: Excluded },
     /// The height of a bar is a density, and the bars of times differ in width.
@@ -81,6 +84,13 @@ pub(crate) enum Why {
     },
     /// No row has a value in each column.
     NoPoints { rows: u64, columns: Vec<String> },
+}
+
+/// The number of a pair of names.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Pair {
+    pub names: (String, String),
+    pub value: f64,
 }
 
 /// The cell that several rows have in one column.
@@ -234,6 +244,17 @@ impl Why {
                     ),
                 )
             }
+            Why::Asymmetric { pairs } => {
+                let of = |pair: &Pair| {
+                    let (x, y) = &pair.names;
+                    let value = number_text(pair.value);
+                    format!("{value} for {} and {}", s.string(x), s.string(y))
+                };
+                (
+                    "left out where the two orders of a pair have different values".to_string(),
+                    format!("{}, and {}", of(&pairs[0]), of(&pairs[1])),
+                )
+            }
             Why::Excluded { by } => (
                 match by {
                     Excluded::Group => "left out where `group` is given",
@@ -340,6 +361,7 @@ impl Why {
 fn each(kind: ChartKind) -> &'static str {
     match kind {
         ChartKind::Lines => "point of a line",
+        ChartKind::Heatmap => "cell",
         _ => "bar",
     }
 }
@@ -359,7 +381,7 @@ impl Refusal for ChartRefusal {
             | Why::DensityOfTimes => "chart_option",
             Why::Groups { .. } => "chart_groups",
             Why::Rows { .. } => "chart_rows",
-            Why::Excluded { .. } => "chart_arguments",
+            Why::Excluded { .. } | Why::Asymmetric { .. } => "chart_arguments",
             Why::Points { .. } => "chart_points",
             Why::Fit { .. } => "chart_fit",
             Why::NoPoints { .. } => "chart_no_points",
@@ -383,6 +405,7 @@ impl Refusal for ChartRefusal {
                         ..
                     },
             } => format!("{name} must be {expected}."),
+            Why::Asymmetric { .. } => format!("{name} must be {expected}, such as {given}."),
             Why::Points { points, of_rows } => format!(
                 "{name} must have at most {} {} to draw, not {}.",
                 group_digits(MOST_POINTS),
@@ -452,7 +475,7 @@ impl Refusal for ChartRefusal {
             } if self.argument == "category" => {
                 "write `draw_histogram()` for the counts of a column of many numbers"
             }
-            Why::Groups { .. } if ["category", "x"].contains(&self.argument) => {
+            Why::Groups { .. } if ["category", "x", "y"].contains(&self.argument) => {
                 "keep the rows of fewer categories with `filter()` before the chart"
             }
             // The mean of the values of each, as the most frequent chart draws it.
@@ -521,6 +544,7 @@ impl Refusal for ChartRefusal {
             }
             Why::Limits { .. } => "write the limits as in `[0, 100]`",
             Why::EveryValue { .. } => "leave out `points` to draw the outliers alone",
+            Why::Asymmetric { .. } => "leave out `symmetric`",
             Why::Landmarks { .. } => "write the times as in `[12, 24]`",
             Why::Fit { of } => match of.why {
                 NoFit::Places(_) => "write `fit = \"glm\"` for a straight line",
@@ -600,7 +624,7 @@ impl PointsMissing {
 pub(crate) struct GapsMissing {
     pub kind: ChartKind,
     pub gaps: u64,
-    /// The points of the lines with those that lack a value.
+    /// The points of the lines, or the cells that a row gives, with those that lack a value.
     pub of: u64,
     /// The columns in which a value is missing.
     pub columns: Vec<String>,
@@ -611,13 +635,20 @@ pub(crate) struct GapsMissing {
 impl GapsMissing {
     /// The message, for information.
     pub fn record(&self, s: &dyn Syntax) -> Diagnostic {
-        let headline = format!(
-            "The chart has a gap at {} of {}, since {} is {}.",
-            group_digits(self.gaps),
-            pluralize(self.of, "point", "points"),
-            or_list(&listed_names(&self.columns, s)),
-            missing(self.is_infinite)
-        );
+        let gaps = group_digits(self.gaps);
+        let what = match self.kind {
+            ChartKind::Heatmap => {
+                let cells = pluralize(self.of, "cell", "cells");
+                format!("The chart leaves {gaps} of {cells} empty")
+            }
+            _ => {
+                let points = pluralize(self.of, "point", "points");
+                format!("The chart has a gap at {gaps} of {points}")
+            }
+        };
+        let columns = or_list(&listed_names(&self.columns, s));
+        let missing = missing(self.is_infinite);
+        let headline = format!("{what}, since {columns} is {missing}.");
         Diagnostic {
             function: Some(self.kind.qualified().to_string()),
             ..Diagnostic::new("chart_gaps", MISSING_VALUES, Severity::Info, headline)
