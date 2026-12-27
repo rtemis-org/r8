@@ -20,7 +20,11 @@ pub(super) fn table(columns: Vec<(&str, OwnedColumn)>, facts: Vec<ColumnFacts>) 
     let mut metadata = TableMetadata::builder(count);
     for (i, (_, c)) in columns.iter().enumerate() {
         let ty = match c {
-            OwnedColumn::Factor(f) => Some(build::factor_of(f.levels()[..].into(), false, true)),
+            OwnedColumn::Factor(f) => Some(build::factor_of(
+                f.levels()[..].into(),
+                f.is_ordered(),
+                true,
+            )),
             OwnedColumn::DateTime(d) => {
                 Some(build::posixct(d.zone(), false).and_then(build::option))
             }

@@ -37,6 +37,7 @@ mod chart_tests;
 mod column;
 mod compact;
 mod convert;
+mod correlation;
 mod declared;
 mod distribution;
 mod error;

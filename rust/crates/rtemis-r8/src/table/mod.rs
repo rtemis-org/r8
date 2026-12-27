@@ -6,6 +6,8 @@
 //! - [`sets`]: the distinct values of a vector, by the equality of [`keys`];
 //! - [`sort`]: the order of a table's rows by key columns, the sort of
 //!   `r8sort()`;
+//! - [`correlation`]: the ranks of the cells of a column, and the correlation of
+//!   pairs of columns;
 //! - [`distinct`]: the first row of each combination of the cells of columns;
 //! - [`join`]: the rows of two tables whose keys are equal, paired, the join
 //!   of `r8join()`;
@@ -56,6 +58,7 @@ pub mod changes;
 pub mod chart;
 pub mod columns;
 pub mod convert;
+pub mod correlation;
 pub mod distinct;
 pub mod distribution;
 pub mod extract;

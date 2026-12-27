@@ -500,13 +500,16 @@ fn a_text_is_read_whole_before_it_runs() {
 fn each_code_of_the_shell_is_reached() {
     for e in SHELL_ENTRIES {
         let reached = REFUSED.iter().any(|(_, code, ..)| *code == e.code);
-        // The tests of the warnings, and those of what a chart refuses, are beside them.
-        let is_of_chart = e.code.starts_with("chart_");
+        // The tests of the warnings, and those of what a chart, a rank, and a correlation
+        // refuse, are beside them.
+        let is_of_columns = ["chart_", "correlation_", "rank_"]
+            .iter()
+            .any(|of| e.code.starts_with(of));
         let is_warning = e.severity == Severity::Warning;
         assert!(
             reached
                 || is_warning
-                || is_of_chart
+                || is_of_columns
                 || matches!(e.code, "value_bound" | "value_removed"),
             "{}",
             e.code
