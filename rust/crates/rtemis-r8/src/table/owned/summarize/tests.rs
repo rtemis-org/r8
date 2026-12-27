@@ -140,3 +140,76 @@ fn a_calculation_names_its_column() {
     let why = name(json!({"val": ["i"]})).unwrap_err();
     assert_eq!(why.code(), "expression_problems");
 }
+
+/// The correlation of each group is that of its rows alone, whatever the number of
+/// threads, and an operand without a value makes the call fail, whatever `na_rm` leaves out.
+#[test]
+fn a_correlation_of_each_group_is_that_of_its_rows() {
+    use crate::table::correlation::{Coefficient, Correlated, correlation};
+
+    let (rows, groups) = (70_000, 700);
+    let of = |i: usize, by: usize| match i % 101 {
+        0 => f64::from_bits(crate::abi::NA_DOUBLE_BITS),
+        k => (k * by + i / 7) as f64 % 89.0,
+    };
+    let columns = [3, 5].map(|by| (0..rows).map(|i| of(i + by, by)).collect::<Vec<f64>>());
+    let keys: Vec<i32> = (0..rows).map(|i| (i * 11 % groups) as i32).collect();
+    let mut owned: Vec<OwnedColumn> = (columns.iter())
+        .map(|x| OwnedColumn::Double(x.clone().into()))
+        .collect();
+    owned.push(OwnedColumn::Integer(keys.clone().into()));
+    let x = made(
+        "R8::Raven",
+        &snapshot([]),
+        rows,
+        Arc::new(ColumnNames::from_iter(["a", "b", "k"])),
+        owned,
+        Arc::new(TableMetadata::empty(3)),
+    )
+    .unwrap();
+    let summary = |e: Value, threads: usize| {
+        let expr = expr(e);
+        let entry = Aggregate {
+            name: "r",
+            expr: &expr,
+            ty: None,
+        };
+        let settings = Settings {
+            threads,
+            ..Settings::default()
+        };
+        x.summarize(&[entry], &["k"], &settings)
+    };
+    for (coefficient, third) in [
+        (Coefficient::Pearson, None),
+        (Coefficient::Spearman, Some("spearman")),
+    ] {
+        let mut operands = vec![json!({"val": ["a"]}), json!({"val": ["b"]})];
+        operands.extend(third.map(Value::from));
+        let cor = json!({"cor": [{"na_rm": operands}]});
+        let want: Vec<u64> = (0..groups as i32)
+            .map(|k| {
+                let own = [0, 1].map(|c: usize| -> Vec<f64> {
+                    let of_group = |i: &usize| keys[*i] == k;
+                    (0..rows).filter(of_group).map(|i| columns[c][i]).collect()
+                });
+                let of = |x: &Vec<f64>| Correlated::new(x.clone().into(), coefficient, 1).unwrap();
+                let made = correlation(&of(&own[0]), &of(&own[1]), coefficient, true, 1);
+                made.unwrap().value.expect("a correlation").to_bits()
+            })
+            .collect();
+        for threads in [1, 4] {
+            let (made, _) = summary(cor.clone(), threads).unwrap();
+            let [OwnedColumn::Integer(k), OwnedColumn::Double(r)] = made.columns() else {
+                panic!("a key and a double")
+            };
+            assert_eq!(k.len(), groups);
+            for (k, r) in k.iter().zip(r.iter()) {
+                assert_eq!(r.to_bits(), want[*k as usize], "group {k}");
+            }
+        }
+    }
+    let ratio = json!({"/": [{"val": ["a"]}, {"-": [{"val": ["b"]}, {"val": ["b"]}]}]});
+    let failed = summary(json!({"cor": [{"na_rm": [ratio, {"val": ["b"]}]}]}), 1);
+    assert_eq!(failed.unwrap_err().code(), "expression_no_value");
+}

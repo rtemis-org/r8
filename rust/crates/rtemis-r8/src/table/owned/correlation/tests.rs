@@ -77,10 +77,10 @@ fn each_pair_of_columns_has_a_row() {
             named("age", "one", None, 4),
         ]
     );
-    let one = labs().pairwise_cor(&["age"], Pearson, false, &Settings::default());
-    let (one, _) = one.unwrap();
-    assert_eq!((one.rows(), one.columns().len()), (0, 4));
-    let names: Vec<&str> = one.names().iter().collect();
+    let two = labs().pairwise_cor(&["age", "one"], Pearson, false, &Settings::default());
+    let (two, _) = two.unwrap();
+    assert_eq!((two.rows(), two.columns().len()), (1, 4));
+    let names: Vec<&str> = two.names().iter().collect();
     assert_eq!(names, ["column_x", "column_y", "correlation", "n_used"]);
 }
 
@@ -174,6 +174,9 @@ fn a_correlation_refuses_what_it_does_not_read() {
     assert_eq!(of(&["age", "agee"]).0, "unknown_column");
     let none = "`columns` must name at least two columns, not none.";
     assert_eq!(of(&[]).1, none);
+    // The number of the columns is refused before the type of the one given.
+    let one = "`columns` must name at least two columns, not one, `site`.";
+    assert_eq!(of(&["site"]).1, one);
     let count = MOST_COLUMNS + 1;
     let names: Vec<String> = (0..count).map(|i| format!("c{i}")).collect();
     let cells = integers(&[1, 2]);

@@ -2466,7 +2466,7 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, Failure> {
                 }))),
             }
         }
-        Op::N | Op::Count => Err(Box::new(EvalError::Misplaced(Misplaced::Aggregate(
+        Op::N | Op::Count | Op::Cor => Err(Box::new(EvalError::Misplaced(Misplaced::Aggregate(
             op.operator(),
         )))),
         Op::NDistinct | Op::NaCount | Op::First | Op::Last => {

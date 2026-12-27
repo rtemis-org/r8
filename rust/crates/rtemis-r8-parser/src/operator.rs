@@ -243,4 +243,7 @@ operators! {
     /// `parse_date`: the date that a string writes, as `2026-01-31` or by a format, the
     /// second operand.
     ParseDate = "parse_date",
+    /// `cor`: the correlation of two columns over the rows of a group. A third operand
+    /// names a coefficient other than Pearson's: `"spearman"`.
+    Cor = "cor",
 }

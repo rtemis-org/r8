@@ -289,6 +289,8 @@ pub enum ParseErrorKind {
         name: Box<str>,
         /// The argument of the function that has a name, `None` for `skip_missing`.
         only: Option<&'static str>,
+        /// Whether the function takes `skip_missing` beside the argument `only`.
+        is_aggregate: bool,
     },
     /// A variadic operator called as a function of two operands, which the
     /// text writes as infix: `and(a, b)`.
@@ -519,6 +521,14 @@ mod tests {
             ("sum(x, skip_missing = true, skip_missing = true)", |k| matches!(k, K::NaRmRepeated { op: Operator::Sum }), "sum(x, skip_missing = true)"),
             ("abs(x, skip_missing = true)", |k| matches!(k, K::NaRmNotAllowed { op: Operator::Abs, .. }), "abs(x)"),
             ("sum(x, skip_missing = false)", |k| matches!(k, K::NaRmNotTrue { op: Operator::Sum, operands, .. } if operands.len() == 1), "sum(x)"),
+            ("cor(x, y, \"spearman\")", |k| matches!(k, K::ArgumentNameRequired { op: Operator::Cor, name: "coefficient", args } if args.len() == 3), "cor(x, y, coefficient = \"spearman\")"),
+            ("cor(x, y, method = \"spearman\")", |k| matches!(k, K::ArgumentNameRequired { op: Operator::Cor, args, .. } if args.len() == 3), "cor(x, y, coefficient = \"spearman\")"),
+            ("cor(x, y, use = \"complete.obs\")", |k| matches!(k, K::ArgumentNameNotAllowed { is_aggregate: true, .. }), "cor(x, y, skip_missing = true)"),
+            ("cor(x, y, coefficient = \"spearman\", na_rm = true)", |k| matches!(k, K::NaRmRenamed { op: Operator::Cor, operands, .. } if operands.len() == 3), "cor(x, y, coefficient = \"spearman\", skip_missing = true)"),
+            ("cor(x, y, skip_missing = false)", |k| matches!(k, K::NaRmNotTrue { op: Operator::Cor, operands, .. } if operands.len() == 2), "cor(x, y)"),
+            ("cor(x, skip_missing = true, y)", |k| matches!(k, K::NaRmNotLast { op: Operator::Cor }), "cor(x, y, skip_missing = true)"),
+            ("cor(x, y, skip_missing = true, skip_missing = true)", |k| matches!(k, K::NaRmRepeated { op: Operator::Cor }), "cor(x, y, skip_missing = true)"),
+            ("corr(x, y, method = \"spearman\")", |k| matches!(k, K::FunctionRenamed { op: Operator::Cor, args, .. } if args.len() == 3), "cor(x, y, coefficient = \"spearman\")"),
             ("sum(x, y = 1)", |k| matches!(k, K::ArgumentNameNotAllowed { name, .. } if &**name == "y"), "sum(x)"),
             ("extract_match(x, \"(a)\", 1)", |k| matches!(k, K::ArgumentNameRequired { args, .. } if args.len() == 3), "extract_match(x, \"(a)\", group = 1)"),
             ("extract_match(x, group = 1, \"(a)\")", |k| matches!(k, K::ArgumentNameRequired { name: "group", .. }), "extract_match(x, \"(a)\", group = 1)"),

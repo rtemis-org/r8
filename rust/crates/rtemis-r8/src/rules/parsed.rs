@@ -79,7 +79,7 @@ fn convert(
                 (Operator::Each, Some(_)) => session::each_arguments(args, read)?,
                 _ => read,
             };
-            Logic::Call { op: *op, args }
+            crate::ir::build::call(*op, args.into_vec())
         }
     })
 }
@@ -177,6 +177,9 @@ mod tests {
         "floor_div(a, 2)",
         "n()",
         "sum(x, skip_missing = true)",
+        "cor(x, y)",
+        "cor(x, y, coefficient = \"pearson\", skip_missing = true)",
+        "cor(x, y, skip_missing = true, coefficient = \"spearman\")",
         "quantile(x, 0.9, skip_missing = true) > 1",
         "pkg::f(p = 1, q = a)",
         "each()",

@@ -33,6 +33,7 @@ mod aggregate_na;
 pub mod calc;
 mod changed;
 mod compile;
+pub mod correlation;
 mod date_format;
 mod declared;
 mod diagnose;

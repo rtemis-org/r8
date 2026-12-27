@@ -99,10 +99,12 @@ r8> labs |> pairwise_cor([age, crp], coefficient = "spearman", skip_missing = tr
 │ 1 │ age       │ crp       │      0.8857 │       6 │
 └───┴───────────┴───────────┴─────────────┴─────────┘
 r8> labs |> pairwise_cor(each(base_type = "double"))
-`columns` must be a name of a column or a list of names. [argument_form]
+`each(base_type = "double")` must match at least two columns, not one, `crp`. [correlation_columns]
     labs |> pairwise_cor(each(base_type = "double"))
                          ^^^^^^^^^^^^^^^^^^^^^^^^^^
-  Suggestion: write it as in `columns = crp`
+    Expected: at least two columns
+    Received: one, `crp`
+  Suggestion: name the columns of numbers to correlate
 r8> labs |> pairwise_cor([age, site])
 `columns` must name columns of numbers, not `site`, a character column. [correlation_column_type]
     labs |> pairwise_cor([age, site])
@@ -124,6 +126,36 @@ r8> labs |> pairwise_cor()
     Expected: a name of a column or a list of names
     Received: none
   Suggestion: write it as in `labs |> pairwise_cor([age, crp])`
+r8> labs |> pairwise_cor([age, each(base_type = "double")])
+<raven table> 1 row × 4 columns
+┌───┬───────────┬───────────┬─────────────┬─────────┐
+│   │ column_x  │ column_y  │ correlation │  n_used │
+│   │ character │ character │      double │ integer │
+│   │           │           │   1 missing │         │
+├───┼───────────┼───────────┼─────────────┼─────────┤
+│ 1 │ age       │ crp       │     missing │       8 │
+└───┴───────────┴───────────┴─────────────┴─────────┘
+r8> labs |> pairwise_cor([age, each(base_type = "dubble")])
+`each(base_type = "dubble")` does not fit the table's columns. [selection_problems]
+    labs |> pairwise_cor([age, each(base_type = "dubble")])
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  `each(base_type = "dubble")` [each_base_type]
+    Expected: one of "logical", "integer", "double", "character", "factor", "date", "posixct", or "civil_datetime"
+    Received: "dubble"
+r8> labs |> pairwise_cor(crp)
+`columns` must name at least two columns, not one, `crp`. [correlation_columns]
+    labs |> pairwise_cor(crp)
+                         ^^^
+    Expected: at least two columns
+    Received: one, `crp`
+  Suggestion: add another column of numbers to `columns`
+r8> labs |> pairwise_cor([each(base_type = "date")])
+`each(base_type = "date")` must match at least two columns, not one, `visit`. [correlation_columns]
+    labs |> pairwise_cor([each(base_type = "date")])
+                          ^^^^^^^^^^^^^^^^^^^^^^^^
+    Expected: at least two columns
+    Received: one, `visit`
+  Suggestion: name the columns of numbers to correlate
 r8> labs |> pairwise_cor([age, crp], coefficient = "kendall")
 `coefficient` must be one of "pearson" or "spearman", not "kendall". [value_problems_argument]
     labs |> pairwise_cor([age, crp], coefficient = "kendall")

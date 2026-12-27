@@ -3842,7 +3842,7 @@ r8deduplicate <- function(x, ..., by = NULL, verbosity = 1L) {
 #'
 #' @param x An R8 table.
 #' @param columns Character: Integer and double columns, each once, at
-#'   most 1,000.
+#'   least two and at most 1,000.
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.

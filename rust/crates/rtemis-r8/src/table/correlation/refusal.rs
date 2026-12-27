@@ -12,8 +12,12 @@ use crate::problem::Syntax;
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum ColumnsRefusal {
-    /// No column to correlate.
-    NoColumns,
+    /// Fewer than two columns to correlate: `column`, or none. `each` is the text of the
+    /// `each()` that alone selects them, where the call names no column itself.
+    Few {
+        column: Option<String>,
+        each: Option<String>,
+    },
     /// No column by which to compare the rows, given to the argument `argument` of
     /// `function`, which compares every column without it.
     NoneCompared {
@@ -39,7 +43,7 @@ impl Refusal for ColumnsRefusal {
     fn code(&self) -> String {
         match self {
             ColumnsRefusal::NotNumbers { .. } => "correlation_column_type",
-            ColumnsRefusal::NoColumns => "correlation_columns",
+            ColumnsRefusal::Few { .. } => "correlation_columns",
             ColumnsRefusal::NoneCompared { .. } => "compared_columns",
             ColumnsRefusal::NoOrder { .. } => "rank_column_type",
             ColumnsRefusal::NoExtreme { .. } => "extreme_column_type",
@@ -53,15 +57,21 @@ impl Refusal for ColumnsRefusal {
     }
 
     fn headline(&self, s: &dyn Syntax) -> String {
-        let name = s.name(self.argument().expect("an argument"));
         let given = self.received(s).text.expect("what was given");
+        if let ColumnsRefusal::Few {
+            each: Some(each), ..
+        } = self
+        {
+            return format!("`{each}` must match {}, not {given}.", self.expected(s));
+        }
+        let name = s.name(self.argument().expect("an argument"));
         format!("{name} must name {}, not {given}.", self.expected(s))
     }
 
     fn expected(&self, _: &dyn Syntax) -> String {
         match self {
             ColumnsRefusal::NotNumbers { .. } => "columns of numbers".to_string(),
-            ColumnsRefusal::NoColumns => "at least two columns".to_string(),
+            ColumnsRefusal::Few { .. } => "at least two columns".to_string(),
             ColumnsRefusal::NoneCompared { .. } => "at least one column".to_string(),
             ColumnsRefusal::NoOrder { .. } => {
                 "a column of numbers, dates, or date-times, or an ordered factor".to_string()
@@ -77,7 +87,13 @@ impl Refusal for ColumnsRefusal {
 
     fn received(&self, s: &dyn Syntax) -> Received {
         let text = match self {
-            ColumnsRefusal::NoColumns | ColumnsRefusal::NoneCompared { .. } => "none".to_string(),
+            ColumnsRefusal::Few {
+                column: Some(column),
+                ..
+            } => format!("one, {}", s.name(column)),
+            ColumnsRefusal::Few { column: None, .. } | ColumnsRefusal::NoneCompared { .. } => {
+                "none".to_string()
+            }
             ColumnsRefusal::NotNumbers { column, held }
             | ColumnsRefusal::NoOrder { column, held }
             | ColumnsRefusal::NoExtreme { column, held } => {
@@ -115,7 +131,11 @@ impl Refusal for ColumnsRefusal {
                     held.noun()
                 )
             }
-            ColumnsRefusal::NoColumns => "name the columns of numbers to correlate".to_string(),
+            ColumnsRefusal::Few {
+                column: Some(_),
+                each: None,
+            } => "add another column of numbers to `columns`".to_string(),
+            ColumnsRefusal::Few { .. } => "name the columns of numbers to correlate".to_string(),
             ColumnsRefusal::NoneCompared { argument, .. } => {
                 format!("leave {} out to compare every column", s.name(argument))
             }

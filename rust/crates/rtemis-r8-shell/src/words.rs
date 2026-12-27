@@ -203,7 +203,7 @@ pub(crate) fn word_of(name: &str) -> Option<(&'static Group, &'static Word)> {
     words.find(|(_, w)| w.name == name)
 }
 
-const OF_MANY_ROWS: [Word; 14] = [
+const OF_MANY_ROWS: [Word; 15] = [
     word(
         "n",
         "the number of rows",
@@ -268,6 +268,17 @@ const OF_MANY_ROWS: [Word; 14] = [
         "labs |> summarize({spread: variance(crp, skip_missing = true)}, by = site)",
     )
     .note("It divides by the count minus 1, so one number alone gives `missing`."),
+    word(
+        "cor",
+        "the correlation of two columns of numbers, one value from -1 to 1",
+        "labs |> summarize({r: cor(age, crp, skip_missing = true)})",
+    )
+    .note("If all numbers of a column are equal, it is `missing`. For a table of all pairs, `pairwise_cor()`.")
+    .arguments(&[
+        ("x", "the numbers of one column"),
+        ("y", "the numbers of the other"),
+        ("coefficient", "`\"pearson\"`, the default, or `\"spearman\"`, which correlates the ranks"),
+    ]),
     word(
         "min",
         "the smallest number, or the earliest date",
@@ -746,6 +757,7 @@ median 3 middle double 16.55 18.8 12.7
 quantile 1 q90 double 29.62
 sd 3 spread double 14.91995 20.64752 4.429823
 variance 3 spread double 222.605 426.32 19.62333
+cor 1 r double 0.912918
 min 3 first_visit date 2026-01-15 2026-01-12 2026-01-13
 max 3 last_visit date 2026-01-20 2026-01-19 2026-01-21
 first 3 crp double 27.1 4.2 18.5

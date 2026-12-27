@@ -448,15 +448,25 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
             )
             .hint(phrase!["write ", Part::Expr(Box::new(written))])
         }
-        K::ArgumentNameNotAllowed { only, .. } => must(
-            "an argument of this function",
-            "must be",
-            phrase![
-                "given without a name; only ",
-                Part::Token(only.unwrap_or("skip_missing = true")),
-                " has one, and it comes last"
-            ],
-        ),
+        K::ArgumentNameNotAllowed {
+            only, is_aggregate, ..
+        } => {
+            let skips = Part::Token("skip_missing = true");
+            let mut expected = phrase!["given without a name; only "];
+            expected.0.extend(match only {
+                Some(only) if *is_aggregate => vec![
+                    Part::Token(only),
+                    " and ".into(),
+                    skips,
+                    " have one, and they come last".into(),
+                ],
+                only => vec![
+                    only.map_or(skips, Part::Token),
+                    " has one, and it comes last".into(),
+                ],
+            });
+            must("an argument of this function", "must be", expected)
+        }
         K::InfixRequired { op, args } => {
             let infix = call(*op, logics(args, place)?);
             must(*op, "must be", "written between its two values")

@@ -521,6 +521,17 @@ impl Writer<'_> {
         t
     }
 
+    /// The arguments `args` of a call of `op`, the one that every call names after its name.
+    fn arguments(&self, op: Operator, args: &[Logic]) -> Vec<String> {
+        let mut parts: Vec<String> = args.iter().map(|x| self.write(x)).collect();
+        if let Some((name, before)) = named_argument(op)
+            && let Some(own) = parts.get_mut(before)
+        {
+            *own = format!("{name} = {own}");
+        }
+        parts
+    }
+
     fn write(&self, e: &Logic) -> String {
         if let Some((condition, text)) = self.written
             && e == condition
@@ -584,7 +595,7 @@ impl Writer<'_> {
                         let Logic::Call { args: inner, .. } = &args[0] else {
                             unreachable!()
                         };
-                        let operands: Vec<String> = inner.iter().map(|x| self.write(x)).collect();
+                        let operands = self.arguments(*op, inner);
                         let na_rm = match self.notation {
                             Notation::R8 => "skip_missing = true",
                             Notation::R => "na.rm = TRUE",
@@ -609,16 +620,11 @@ impl Writer<'_> {
                         Some(n) => format!("-({n})"),
                         None => format!("-{}", self.operand(&args[0], *op, Form::Prefix, false)),
                     },
-                    // `group` and `date_format` have their names in every notation.
-                    (op, n) if named_argument(*op).is_some_and(|(_, before)| n == before + 1) => {
-                        let mut parts: Vec<String> = args.iter().map(|x| self.write(x)).collect();
-                        if let (Some((own, _)), Some(last)) =
-                            (named_argument(*op), parts.last_mut())
-                        {
-                            *last = format!("{own} = {last}");
-                        }
+                    // `group`, `date_format`, and `coefficient` have their names in every
+                    // notation.
+                    (op, _) if named_argument(*op).is_some() => {
                         let name = self.s.spelling(*op, Form::Function).unwrap_or_default();
-                        format!("{name}({})", parts.join(", "))
+                        format!("{name}({})", self.arguments(*op, args).join(", "))
                     }
                     // A typed function: its qualified name, then its arguments by
                     // name.

@@ -720,6 +720,53 @@
       }
     },
     {
+      "id": "words-of-correlation",
+      "description": "`cor` writes a coefficient other than Pearson's by its name, before the argument of `na_rm`, and leaves out Pearson's.",
+      "op": "text",
+      "input": {
+        "<": [
+          {
+            "cor": [
+              {
+                "val": [
+                  "x"
+                ]
+              },
+              {
+                "val": [
+                  "y"
+                ]
+              },
+              "pearson"
+            ]
+          },
+          {
+            "cor": [
+              {
+                "na_rm": [
+                  {
+                    "val": [
+                      "x"
+                    ]
+                  },
+                  {
+                    "val": [
+                      "y"
+                    ]
+                  },
+                  "spearman"
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "text": "cor(x, y) < cor(x, y, coefficient = \"spearman\", skip_missing = true)",
+        "r": "cor(x, y) < cor(x, y, coefficient = \"spearman\", na.rm = TRUE)"
+      }
+    },
+    {
       "id": "a-selection-of-columns",
       "description": "`each()` writes the names given, then each other argument by its name, one string as itself and several as a list, in R `c(...)`.",
       "op": "text",

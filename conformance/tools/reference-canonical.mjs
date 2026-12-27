@@ -493,7 +493,8 @@ class Form extends Bytes {
   }
 
   // An expression: a plain number is a double held as a constant (`-0` as
-  // `+0`), and `{"$integer": n}` an integer.
+  // `+0`), and `{"$integer": n}` an integer. The operands of `cor` leave out
+  // `"pearson"`, the coefficient of a call that states none.
   logic(x) {
     if (x === null) return this.u8(0);
     if (typeof x === "boolean") { this.u8(1); return this.flag(x); }
@@ -503,8 +504,14 @@ class Form extends Bytes {
     if (Array.isArray(x)) { this.u8(5); return this.seq(x, (y) => this.logic(y)); }
     const [op] = Object.keys(x);
     if (op === "val") { this.u8(6); return this.strs(x.val); }
+    const stated = (xs) => (xs.length === 3 && xs[2] === "pearson" ? xs.slice(0, 2) : xs);
+    let operands = x[op];
+    if (op === "cor") {
+      const within = operands.length === 1 ? operands[0]?.na_rm : undefined;
+      operands = within === undefined ? stated(operands) : [{ na_rm: stated(within) }];
+    }
     this.u8(7); this.str(op);
-    this.seq(x[op], (y) => this.logic(y));
+    this.seq(operands, (y) => this.logic(y));
   }
 
   // The literal of `x`, read by its type `t`.
