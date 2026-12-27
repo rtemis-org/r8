@@ -1,6 +1,9 @@
 //! The Pearson correlation of two columns in three passes over their cells, without a
 //! copy of them: the rows read and the extremes, the means, and the products of the
 //! deviations.
+//!
+//! The passes over one pair of columns are one step, which no hook of the host interrupts:
+//! an interrupt of a call waits for the end of the pair at hand.
 
 use crate::rules::exact::LaneSums;
 
