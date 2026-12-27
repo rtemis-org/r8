@@ -5,7 +5,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use crate::access::{Access, MISSING_CODE, is_na_real};
+use crate::access::{Access, MISSING_CODE, Read, is_na_real};
 use crate::canonical::{civil_from_days, days_from_civil};
 use crate::civil::Zone;
 use crate::ir::FieldType;
@@ -15,7 +15,8 @@ use crate::rules::Statistics;
 pub(crate) mod text;
 
 /// The distributions of columns of a table, as [`Table::distributions()`] gives them: a
-/// value that prints itself, a chart of each column or a line for each.
+/// value that prints itself, a chart of each column or a line for each, and whose counts
+/// a host reads by [`Distributions::columns()`].
 ///
 /// [`Table::distributions()`]: crate::table::owned::Table::distributions
 #[derive(Debug, Clone, PartialEq)]
@@ -30,6 +31,13 @@ pub struct Distributions {
     pub(crate) columns: Vec<ColumnDistribution>,
 }
 
+impl Distributions {
+    /// The columns that are counted, in the order of the call: at most 128.
+    pub fn columns(&self) -> &[ColumnDistribution] {
+        &self.columns
+    }
+}
+
 /// The most columns that print as a chart each.
 pub(crate) const MOST_CHARTS: usize = 4;
 /// The most columns that print as a line each.
@@ -37,29 +45,46 @@ pub(crate) const MOST_LINES: usize = 128;
 
 /// A column with the counts of its cells.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct ColumnDistribution {
+#[non_exhaustive]
+pub struct ColumnDistribution {
+    /// The name of the column.
     pub name: String,
     /// The type of the cells, without its option.
-    pub ty: FieldType,
-    pub unit: Option<String>,
+    pub(crate) ty: FieldType,
+    pub(crate) unit: Option<String>,
     /// What the heading states after the type: the number of levels or the zone.
-    pub qualifier: Option<String>,
+    pub(crate) qualifier: Option<String>,
+    /// The rows of the table.
     pub rows: u64,
     /// The missing cells, the one count that a sensitive column has, as in the header of a
     /// table's print.
     pub missing: u64,
+    /// The missing cells of the rows `among`; `None` where the call names none.
+    pub missing_among: Option<MissingAmong>,
+    /// The counts by bin or level, or why the column has none.
     pub counts: Result<Distribution, NoDistribution>,
 }
 
+/// The number of missing cells in the rows `among` of a column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MissingAmong {
+    /// Of a column that is not sensitive.
+    Count(u64),
+    /// The column is sensitive, and the count of one row tells whether its cell is missing.
+    Withheld,
+}
+
 impl ColumnDistribution {
-    /// `(name, type, unit, cells, rows, is it sensitive) -> distribution`: the counts of
-    /// every row of a column, and of a sensitive one its missing cells alone.
+    /// `(name, type, unit, cells, rows, among, is it sensitive) -> distribution`: the counts
+    /// of every row of a column, and of a sensitive one its missing cells alone. `among`
+    /// holds a mark for each row, and the marked rows are counted a second time.
     pub fn of<'a, A: Access<'a>>(
         name: &str,
         ty: &FieldType,
         unit: Option<&str>,
         cells: A,
         n: usize,
+        among: Option<&[bool]>,
         is_sensitive: bool,
     ) -> ColumnDistribution {
         let ty = match ty {
@@ -82,15 +107,25 @@ impl ColumnDistribution {
             }
             ty => qualifier(None, ty),
         };
-        let counts = Distribution::of(ty, cells, n, is_sensitive);
+        let counts = Distribution::of(ty, cells, n, among, is_sensitive);
         let missing = match (&counts, ty.factor_parts()) {
-            (Ok(d), _) => d.groups.iter().map(|g| g.missing).sum(),
+            (Ok(d), _) => d.every_row.missing,
             (Err(_), Some((levels, ordered))) => match cells.factor(levels, ordered) {
                 Ok(f) => f.codes.count_missing() as u64,
                 Err(_) => 0,
             },
             (Err(_), None) => cells.count_absent(n) as u64,
         };
+        let missing_among = among.map(|marks| match &counts {
+            _ if is_sensitive => MissingAmong::Withheld,
+            Ok(Distribution {
+                among: Some(among), ..
+            }) => MissingAmong::Count(among.missing),
+            _ => {
+                let marked = (0..n).filter(|&i| marks[i]);
+                MissingAmong::Count(marked.filter(|&i| cells.item(i).is_absent()).count() as u64)
+            }
+        });
         ColumnDistribution {
             name: name.to_string(),
             ty: ty.clone(),
@@ -98,6 +133,7 @@ impl ColumnDistribution {
             qualifier,
             rows: n as u64,
             missing,
+            missing_among,
             counts,
         }
     }
@@ -122,7 +158,8 @@ pub(crate) const DAY: i64 = 24 * HOUR;
 
 /// Why a column has no distribution.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum NoDistribution {
+#[non_exhaustive]
+pub enum NoDistribution {
     /// The column is sensitive, and a bin of one row gives its cell away.
     Sensitive,
     /// The column's type has neither an order of numbers nor levels.
@@ -131,17 +168,26 @@ pub(crate) enum NoDistribution {
     Unread,
 }
 
-/// The counts of the cells of a column, by bin or level and by group of rows.
+/// The counts of the cells of a column by bin or level.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Distribution {
+#[non_exhaustive]
+pub struct Distribution {
+    /// The bins or the levels of every row, by which the rows `among` are counted too.
     pub classes: Classes,
-    /// The groups of the rows; one of every row where the call names none.
-    pub groups: Vec<Group>,
+    /// The levels that share the last count of each group, after those of the levels in
+    /// `classes`: 0 where every level has its own. The column has as many levels as the
+    /// two together.
+    pub merged: u64,
+    /// Every row of the table.
+    pub every_row: Group,
+    /// The rows that the call names; `None` where it names none.
+    pub among: Option<Group>,
 }
 
 /// What the cells that have a value are counted by.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Classes {
+pub enum Classes {
+    /// None where no cell of the column is a finite number or a date.
     Bins(Vec<Bin>),
     /// The levels of a factor in their order, `false` and `true`, or the distinct texts
     /// by falling count and then in the order of their code points.
@@ -150,25 +196,33 @@ pub(crate) enum Classes {
 
 /// The counts of the cells of a group of rows.
 #[derive(Debug, Clone, PartialEq, Default)]
-pub(crate) struct Group {
+#[non_exhaustive]
+pub struct Group {
+    /// The rows of the group.
     pub rows: u64,
+    /// The missing cells.
     pub missing: u64,
-    /// The cells of a column of doubles that are no finite number.
+    /// The cells of a column of doubles that are `NaN`.
     pub nan: u64,
+    /// The cells of a column of doubles that are negative infinity.
     pub negative_infinite: u64,
+    /// The cells of a column of doubles that are positive infinity.
     pub positive_infinite: u64,
     /// The cells of each bin or level, in the order of [`Distribution::classes`].
     pub counts: Vec<u64>,
     /// The statistics of the finite cells of a column of numbers, where it has any. A
-    /// column of dates, of levels, or of texts has none.
-    pub statistics: Option<Statistics>,
+    /// column of dates, of levels, or of texts has none, and neither have the rows `among`.
+    pub(crate) statistics: Option<Statistics>,
 }
 
 /// A bin, which holds the cells from `lower` to below `upper`. The one bin of a
 /// column of doubles that all equal one number has that number as both edges.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Bin {
+#[non_exhaustive]
+pub struct Bin {
+    /// The least number that the bin may hold.
     pub lower: Edge,
+    /// The lower edge of the next bin.
     pub upper: Edge,
     /// The cells that the bin holds, as a reader names them: `0 to <5`, `20 to 24`,
     /// `2026-01`.
@@ -179,21 +233,22 @@ pub(crate) struct Bin {
 /// of the column's cells: days since 1970-01-01 of a date, and microseconds of the
 /// civil reading of a date-time, in the zone of its column.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Edge {
+#[non_exhaustive]
+pub struct Edge {
+    /// The exact text of the edge.
     pub text: String,
+    /// The double nearest to the edge.
     pub value: f64,
 }
 
-/// Bins or levels, with the count of each.
-type Counted = (Classes, Vec<u64>);
-
 impl Distribution {
-    /// `(type, cells, rows, is it sensitive) -> distribution`: the counts of the
-    /// first `n` cells of a column of the type `ty`.
-    pub fn of<'a, A: Access<'a>>(
+    /// `(type, cells, rows, among, is it sensitive) -> distribution`: the counts of the
+    /// first `n` cells of a column of the type `ty`, and of those that `among` marks.
+    pub(crate) fn of<'a, A: Access<'a>>(
         ty: &FieldType,
         cells: A,
         n: usize,
+        among: Option<&[bool]>,
         is_sensitive: bool,
     ) -> Result<Distribution, NoDistribution> {
         if is_sensitive {
@@ -203,28 +258,27 @@ impl Distribution {
             FieldType::Option { inner, .. } => inner.as_ref(),
             ty => ty,
         };
-        let mut tally = Tally::default();
-        let mut statistics = None;
-        let (classes, counts) = match ty {
+        let mut tally = Tally {
+            marks: among,
+            ..Tally::default()
+        };
+        let whole = |x: Read<Option<i64>>| x.map(|x| x.map(|x| x as f64));
+        let classes = match ty {
             FieldType::Double(_) => {
-                cells.each_double(n, |_, x| tally.double(x));
-                let counted = number_bins(&tally.values, false);
-                statistics = Statistics::of(&mut tally.values);
-                counted
+                cells.each_double(n, |i, x| tally.double(i, x));
+                number_bins(&tally.every_row.values, false)
             }
             FieldType::Integer(_) => {
-                cells.each_integer(n, |_, x| tally.add(x.map(|x| x.map(|x| x as f64))));
-                let counted = number_bins(&tally.values, true);
-                statistics = Statistics::of(&mut tally.values);
-                counted
+                cells.each_integer(n, |i, x| tally.add(i, whole(x)));
+                number_bins(&tally.every_row.values, true)
             }
             FieldType::Date => {
-                cells.each_date(n, |_, x| tally.add(x.map(|x| x.map(|x| x as f64))));
-                calendar_bins(&tally.values, true)
+                cells.each_date(n, |i, x| tally.add(i, whole(x)));
+                calendar_bins(&tally.every_row.values, true)
             }
             FieldType::CivilDatetime => {
-                cells.each_civil_datetime(n, |_, x| tally.add(x.map(|x| x.map(|x| x as f64))));
-                calendar_bins(&tally.values, false)
+                cells.each_civil_datetime(n, |i, x| tally.add(i, whole(x)));
+                calendar_bins(&tally.every_row.values, false)
             }
             FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
                 // An unset zone, and a name that the database lacks, read as UTC.
@@ -234,55 +288,110 @@ impl Distribution {
                     Some(zone) => zone.civil(x).unwrap_or(x),
                     None => x,
                 };
-                cells.each_datetime(n, |_, x| tally.add(x.map(|x| x.map(|x| civil(x) as f64))));
-                calendar_bins(&tally.values, false)
+                cells.each_datetime(n, |i, x| {
+                    tally.add(i, x.map(|x| x.map(|x| civil(x) as f64)));
+                });
+                calendar_bins(&tally.every_row.values, false)
             }
             FieldType::Logical => {
-                let mut count = [0u64; 2];
-                cells.each_logical(n, |_, x| {
-                    if let Some(x) = tally.seen(x) {
-                        count[usize::from(x)] += 1;
+                tally.set_levels(2);
+                cells.each_logical(n, |i, x| {
+                    if let Some(x) = tally.seen(i, x) {
+                        tally.level(i, usize::from(x));
                     }
                 });
-                let levels = ["false", "true"].map(str::to_string);
-                (Classes::Levels(levels.into()), count.into())
+                Classes::Levels(["false", "true"].map(str::to_string).into())
             }
             FieldType::Character(_) => {
-                let mut count: HashMap<Cow<'a, str>, u64> = HashMap::new();
-                cells.each_character(n, |_, x| {
-                    if let Some(x) = tally.seen(x) {
-                        *count.entry(x).or_default() += 1;
+                // The cells of each text, in every row and in the rows marked.
+                let mut count: HashMap<Cow<'a, str>, [u64; 2]> = HashMap::new();
+                cells.each_character(n, |i, x| {
+                    if let Some(x) = tally.seen(i, x) {
+                        let [every_row, among] = count.entry(x).or_default();
+                        *every_row += 1;
+                        *among += u64::from(tally.is_marked(i));
                     }
                 });
-                by_text(count)
+                let (texts, counts) = by_text(count);
+                for (group, k) in [(&mut tally.every_row, 0), (&mut tally.among, 1)] {
+                    group.counted.counts = counts.iter().map(|c| c[k]).collect();
+                }
+                Classes::Levels(texts)
             }
             _ => {
                 let Some((declared, is_ordered)) = ty.factor_parts() else {
                     return Err(NoDistribution::Type);
                 };
                 let f = (cells.factor(declared, is_ordered)).map_err(|_| NoDistribution::Unread)?;
-                let mut count = vec![0u64; f.levels.len()];
-                f.codes.each_in(0, n, |_, c| match usize::try_from(c) {
-                    Ok(c) if (1..=count.len()).contains(&c) => count[c - 1] += 1,
-                    _ if c == MISSING_CODE => tally.others.missing += 1,
+                let levels = f.levels.len();
+                tally.set_levels(levels);
+                f.codes.each_in(0, n, |i, c| match usize::try_from(c) {
+                    Ok(c) if (1..=levels).contains(&c) => tally.level(i, c - 1),
+                    _ if c == MISSING_CODE => tally.each(i, |t| t.counted.missing += 1),
                     _ => tally.is_unread = true,
                 });
-                let levels = f.levels.into_iter().map(Cow::into_owned).collect();
-                (Classes::Levels(levels), count)
+                Classes::Levels(f.levels.into_iter().map(Cow::into_owned).collect())
             }
         };
         if tally.is_unread {
             return Err(NoDistribution::Unread);
         }
-        let every_row = Group {
-            rows: n as u64,
-            counts,
-            statistics,
-            ..tally.others
-        };
-        let groups = vec![every_row];
-        Ok(Distribution { classes, groups })
+        let has_statistics = matches!(ty, FieldType::Double(_) | FieldType::Integer(_));
+        let marked = among.map(|marks| marks.iter().filter(|is| **is).count());
+        let among = marked.map(|rows| tally.among.group(&classes, rows, false));
+        let every_row = tally.every_row.group(&classes, n, has_statistics);
+        Ok(Distribution {
+            classes,
+            merged: 0,
+            every_row,
+            among,
+        })
     }
+
+    /// `(distribution, most) -> distribution`: the counts by at most `most` bars, 1 at
+    /// least. Above that number of levels, the most frequent ones in every row stay, in
+    /// their order, the first of a tie before the later, and the last count of each group
+    /// is that of the [`merged`](Distribution::merged) others. Bins, and levels
+    /// that are merged already, stay as they are.
+    pub fn with_most_levels(&self, most: usize) -> Distribution {
+        let merged = most_frequent(&self.every_row.counts, most);
+        let (Classes::Levels(levels), 0, Some((kept, others))) =
+            (&self.classes, self.merged, merged)
+        else {
+            return self.clone();
+        };
+        let group = |g: &Group| {
+            let of = |at: &[usize]| at.iter().map(|&i| g.counts[i]).collect::<Vec<_>>();
+            let mut counts = of(&kept);
+            counts.push(of(&others).iter().sum());
+            Group {
+                counts,
+                statistics: g.statistics.clone(),
+                ..*g
+            }
+        };
+        Distribution {
+            classes: Classes::Levels(kept.iter().map(|&i| levels[i].clone()).collect()),
+            merged: others.len() as u64,
+            every_row: group(&self.every_row),
+            among: self.among.as_ref().map(group),
+        }
+    }
+}
+
+/// `(counts, most) -> (kept, others)`: the positions of the `most - 1` highest counts, in
+/// ascending order, the first of a tie before the later, and those of the others; `None`
+/// where there are at most `most` counts.
+fn most_frequent(counts: &[u64], most: usize) -> Option<(Vec<usize>, Vec<usize>)> {
+    let most = most.max(1);
+    if counts.len() <= most {
+        return None;
+    }
+    let mut at: Vec<usize> = (0..counts.len()).collect();
+    at.sort_by_key(|&i| std::cmp::Reverse(counts[i]));
+    let others = at.split_off(most - 1);
+    at.sort_unstable();
+    Some((at, others))
 }
 
 impl Group {
@@ -294,46 +403,101 @@ impl Group {
     }
 }
 
-/// The finite cells of a column of numbers, and the counts of the others.
+/// The cells of a group of rows of a column while they are read.
 #[derive(Default)]
-struct Tally {
+struct Counting {
+    /// The finite cells of a column of numbers or dates.
     values: Vec<f64>,
-    others: Group,
+    counted: Group,
+}
+
+impl Counting {
+    /// The counts of the group, of `rows` rows, by the bins or the levels `classes`.
+    fn group(mut self, classes: &Classes, rows: usize, has_statistics: bool) -> Group {
+        if let Classes::Bins(bins) = classes {
+            let edges = (bins.iter().take(1).map(|b| b.lower.value))
+                .chain(bins.iter().map(|b| b.upper.value));
+            self.counted.counts = match bins[..] {
+                [] => Vec::new(),
+                _ => counts(&edges.collect::<Vec<_>>(), &self.values),
+            };
+        }
+        let statistics = has_statistics.then(|| Statistics::of(&mut self.values));
+        Group {
+            rows: rows as u64,
+            statistics: statistics.flatten(),
+            ..self.counted
+        }
+    }
+}
+
+/// The cells of a column while they are read: those of every row, and those of the rows
+/// that `marks` marks, where the call names any.
+#[derive(Default)]
+struct Tally<'m> {
+    marks: Option<&'m [bool]>,
+    every_row: Counting,
+    among: Counting,
     is_unread: bool,
 }
 
-impl Tally {
-    /// The value of a cell; a missing one is counted.
-    fn seen<T, E>(&mut self, cell: Result<Option<T>, E>) -> Option<T> {
+impl Tally<'_> {
+    fn is_marked(&self, row: usize) -> bool {
+        self.marks.is_some_and(|marks| marks[row])
+    }
+
+    /// Applies `f` to each group that holds the row `row`.
+    fn each(&mut self, row: usize, f: impl Fn(&mut Counting)) {
+        f(&mut self.every_row);
+        if self.is_marked(row) {
+            f(&mut self.among);
+        }
+    }
+
+    /// The value of the cell of `row`; a missing one is counted.
+    fn seen<T, E>(&mut self, row: usize, cell: Result<Option<T>, E>) -> Option<T> {
         match cell {
             Ok(Some(x)) => return Some(x),
-            Ok(None) => self.others.missing += 1,
+            Ok(None) => self.each(row, |t| t.counted.missing += 1),
             Err(_) => self.is_unread = true,
         }
         None
     }
 
-    fn add<E>(&mut self, cell: Result<Option<f64>, E>) {
-        if let Some(x) = self.seen(cell) {
-            self.values.push(x);
+    fn add<E>(&mut self, row: usize, cell: Result<Option<f64>, E>) {
+        if let Some(x) = self.seen(row, cell) {
+            self.each(row, |t| t.values.push(x));
         }
     }
 
-    fn double<E>(&mut self, cell: Result<Option<f64>, E>) {
-        let Some(x) = self.seen(cell) else {
+    fn double<E>(&mut self, row: usize, cell: Result<Option<f64>, E>) {
+        let Some(x) = self.seen(row, cell) else {
             return;
         };
-        if x.is_finite() {
-            self.values.push(x);
-        } else if is_na_real(x) {
-            self.others.missing += 1;
-        } else if x.is_nan() {
-            self.others.nan += 1;
-        } else if x < 0.0 {
-            self.others.negative_infinite += 1;
-        } else {
-            self.others.positive_infinite += 1;
+        self.each(row, |t| {
+            if x.is_finite() {
+                t.values.push(x);
+            } else if is_na_real(x) {
+                t.counted.missing += 1;
+            } else if x.is_nan() {
+                t.counted.nan += 1;
+            } else if x < 0.0 {
+                t.counted.negative_infinite += 1;
+            } else {
+                t.counted.positive_infinite += 1;
+            }
+        });
+    }
+
+    /// Counts the cells of a column of `n` levels.
+    fn set_levels(&mut self, n: usize) {
+        for group in [&mut self.every_row, &mut self.among] {
+            group.counted.counts = vec![0; n];
         }
+    }
+
+    fn level(&mut self, row: usize, level: usize) {
+        self.each(row, |t| t.counted.counts[level] += 1);
     }
 }
 
@@ -407,17 +571,15 @@ pub(crate) fn drawn_times(values: &[f64], is_days: bool, most: Option<usize>) ->
     edges.into_iter().map(|e| e as f64).collect()
 }
 
-/// The bins of the edges `edges`, in ascending order, with the counts of `values`,
-/// which all lie between the first edge and the last.
-fn counted(edges: Vec<Edge>, labels: Vec<String>, values: &[f64]) -> Counted {
-    let count = counts(&edges.iter().map(|e| e.value).collect::<Vec<_>>(), values);
+/// The bins of the edges `edges`, in ascending order.
+fn bins(edges: &[Edge], labels: Vec<String>) -> Classes {
     let ends = edges.iter().zip(&edges[1..]);
     let bin = |((lower, upper), label): ((&Edge, &Edge), String)| Bin {
         lower: lower.clone(),
         upper: upper.clone(),
         label,
     };
-    (Classes::Bins(ends.zip(labels).map(bin).collect()), count)
+    Classes::Bins(ends.zip(labels).map(bin).collect())
 }
 
 /// A bin width of numbers, `digit` times ten to the power `exponent`.
@@ -466,16 +628,16 @@ impl Width {
 /// The bins of numbers: the smallest width of 1, 2, or 5 times a power of ten that
 /// gives at most [`most_bins()`] bins, with edges at its multiples. Bins of whole
 /// numbers are at least 1 wide.
-fn number_bins(values: &[f64], is_whole: bool) -> Counted {
+fn number_bins(values: &[f64], is_whole: bool) -> Classes {
     let Some((lo, hi)) = range(values) else {
-        return (Classes::Bins(Vec::new()), Vec::new());
+        return Classes::Bins(Vec::new());
     };
     if lo == hi && !is_whole {
         let (digits, exponent) = decimal(lo);
         let text = decimal_text(digits, exponent);
         let edge = Edge { text, value: lo };
         let label = edge.text.clone();
-        return counted(vec![edge.clone(), edge], vec![label], values);
+        return bins(&[edge.clone(), edge], vec![label]);
     }
     let edges = number_edges(lo, hi, is_whole, most_bins(values.len()));
     let labels = (edges.iter().zip(&edges[1..]))
@@ -485,7 +647,7 @@ fn number_bins(values: &[f64], is_whole: bool) -> Counted {
             false => format!("{} to <{}", a.text, b.text),
         })
         .collect();
-    counted(edges, labels, values)
+    bins(&edges, labels)
 }
 
 /// The edges of the bins of numbers from `lo` to `hi`, at most `most` bins, which is 2 or
@@ -626,9 +788,9 @@ fn calendar_edges(lo: i64, hi: i64, is_days: bool, most: usize) -> (Step, Vec<i6
 
 /// The bins of dates, in days, or of date-times, in microseconds, by the smallest
 /// width of the calendar that gives at most [`most_bins()`] bins.
-fn calendar_bins(values: &[f64], is_days: bool) -> Counted {
+fn calendar_bins(values: &[f64], is_days: bool) -> Classes {
     let Some((lo, hi)) = range(values) else {
-        return (Classes::Bins(Vec::new()), Vec::new());
+        return Classes::Bins(Vec::new());
     };
     let unit = if is_days { DAY } else { 1 };
     let (lo, hi) = (lo as i64 * unit, hi as i64 * unit);
@@ -640,17 +802,17 @@ fn calendar_bins(values: &[f64], is_days: bool) -> Counted {
         text: if is_days { day(*at) } else { instant(*at) },
         value: (at / unit) as f64,
     };
-    counted(at.iter().map(edge).collect(), labels, values)
+    bins(&at.iter().map(edge).collect::<Vec<_>>(), labels)
 }
 
-/// The distinct texts, by falling count and then in the order of their code points.
-fn by_text(count: HashMap<Cow<'_, str>, u64>) -> Counted {
-    let mut texts: Vec<(Cow<'_, str>, u64)> = count.into_iter().collect();
-    texts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    let (texts, counts) = (texts.into_iter())
+/// The distinct texts with the counts of each, by falling count in every row, the first of
+/// the two, and then in the order of their code points.
+fn by_text(count: HashMap<Cow<'_, str>, [u64; 2]>) -> (Vec<String>, Vec<[u64; 2]>) {
+    let mut texts: Vec<(Cow<'_, str>, [u64; 2])> = count.into_iter().collect();
+    texts.sort_by(|a, b| b.1[0].cmp(&a.1[0]).then_with(|| a.0.cmp(&b.0)));
+    (texts.into_iter())
         .map(|(text, count)| (text.into_owned(), count))
-        .unzip();
-    (Classes::Levels(texts), counts)
+        .unzip()
 }
 
 #[cfg(test)]

@@ -5,7 +5,7 @@
 
 use super::{
     Bin, Classes, ColumnDistribution, Distribution, Distributions, Group, MOST_CHARTS, MOST_LINES,
-    NoDistribution,
+    NoDistribution, most_frequent,
 };
 use crate::diagnostic::call::{call, reference};
 use crate::ir::FieldType;
@@ -78,7 +78,7 @@ fn chart(c: &ColumnDistribution, options: &LayoutOptions) -> Vec<Line> {
             return lines;
         }
     };
-    let group = only_group(d);
+    let group = &d.every_row;
     if let Some(number) = distinct(&c.ty, d) {
         lines.push(note(number, Role::Muted));
         return lines;
@@ -171,15 +171,6 @@ fn wrapped(parts: &[String], between: &str, width: usize) -> impl Iterator<Item 
     (lines.into_iter().enumerate()).map(move |(k, l)| if k < last { l + &end } else { l })
 }
 
-/// The counts of every row.
-fn only_group(d: &Distribution) -> &Group {
-    // The layout of several groups is not decided, and no call names any.
-    let [group] = &d.groups[..] else {
-        unreachable!("a distribution without groups of rows has one")
-    };
-    group
-}
-
 /// What a print shows in place of the counts of a column.
 fn not_counted(why: NoDistribution) -> &'static str {
     match why {
@@ -204,7 +195,7 @@ fn distinct(ty: &FieldType, d: &Distribution) -> Option<String> {
     };
     let count = levels.len() as u64;
     let text = || crate::message::pluralize(count, "distinct value", "distinct values");
-    is_number_alone(ty, only_group(d)).then(text)
+    is_number_alone(ty, &d.every_row).then(text)
 }
 
 /// The percentage of `count` cells in `of`: a whole number where `of` is 200 or fewer, and
@@ -305,7 +296,7 @@ fn list(d: &Distributions, table: &str, options: &LayoutOptions) -> Vec<Line> {
 fn legend(columns: &[ColumnDistribution], plots: &Plots) -> Vec<String> {
     let counted = |c: &ColumnDistribution, is_bins: bool| match &c.counts {
         Ok(d) => {
-            let is_shown = only_group(d).denominator() > 0 && distinct(&c.ty, d).is_none();
+            let is_shown = d.every_row.denominator() > 0 && distinct(&c.ty, d).is_none();
             is_shown && matches!(d.classes, Classes::Bins(_)) == is_bins
         }
         Err(_) => false,
@@ -336,7 +327,7 @@ struct Plot {
 impl Plot {
     /// `None` where no cell has a bin.
     fn of(c: &ColumnDistribution, words: Words, options: &LayoutOptions) -> Option<Plot> {
-        let group = only_group(c.counts.as_ref().ok()?);
+        let group = &c.counts.as_ref().ok()?.every_row;
         let Classes::Bins(bins) = &c.counts.as_ref().ok()?.classes else {
             return None;
         };
@@ -463,7 +454,7 @@ fn in_one_line(
         Ok(d) => d,
         Err(why) => return one(not_counted(*why), Role::Muted),
     };
-    let group = only_group(d);
+    let group = &d.every_row;
     if let Some(number) = distinct(&c.ty, d) {
         return one(&number, Role::Plain);
     }
@@ -545,18 +536,15 @@ fn is_number_alone(ty: &FieldType, group: &Group) -> bool {
 }
 
 /// The positions of the levels that have a line, in their order, and the number and
-/// the cells of the others: above [`MOST_LEVELS`], the most frequent ones have a
-/// line, the first of a tie before the later.
+/// the cells of the others: above [`MOST_LEVELS`], the most frequent ones have a line.
 fn kept(counts: &[u64]) -> (Vec<usize>, Option<(u64, u64)>) {
-    if counts.len() <= MOST_LEVELS {
-        return ((0..counts.len()).collect(), None);
+    match most_frequent(counts, MOST_LEVELS) {
+        Some((kept, others)) => {
+            let cells = others.iter().map(|&i| counts[i]).sum();
+            (kept, Some((others.len() as u64, cells)))
+        }
+        None => ((0..counts.len()).collect(), None),
     }
-    let mut at: Vec<usize> = (0..counts.len()).collect();
-    at.sort_by_key(|&i| std::cmp::Reverse(counts[i]));
-    let others = at.split_off(MOST_LEVELS - 1);
-    at.sort_unstable();
-    let cells = others.iter().map(|&i| counts[i]).sum();
-    (at, Some((others.len() as u64, cells)))
 }
 
 /// `crp [mg/L]  double, 1,240 rows, 57 missing (4.6% of all rows)`.

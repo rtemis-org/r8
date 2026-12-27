@@ -28,8 +28,8 @@ use rtemis_r8::rules::calc::{Naming, NotComputed, expand, selection, selection_o
 use rtemis_r8::rules::each::{Expanded as Column, SelectItem};
 use rtemis_r8::table::correlation::CorrelationMethod;
 use rtemis_r8::table::owned::{
-    Assignment, ColumnNames, ConvertOptions, Notes, OwnedColumn, OwnedView, SampleGroups, Settings,
-    Table, TableError, Values,
+    Assignment, Classes, ColumnDistribution, ColumnNames, ConvertOptions, Group, Notes,
+    OwnedColumn, OwnedView, SampleGroups, Settings, Table, TableError, Values,
 };
 use rtemis_r8::table::reshape::Aggregate;
 use rtemis_r8::validate::{
@@ -306,6 +306,59 @@ fn positions_differ(op: &str, x: &Table, case: &Value) -> Option<String> {
             .then(|| format!("the rows {rows:?}, expected {expect}")),
         Err(e) => refused_differs(refused(e, options), expect),
     }
+}
+
+/// What differs from the case's `expect` in the counts of the columns of `x`, of every
+/// row and of the rows `among`, or in the refusal.
+fn distributions_differ(x: &Table, case: &Value) -> Option<String> {
+    let (options, expect) = (&case["options"], &case["expect"]);
+    let columns: Option<Vec<String>> = serde_json::from_value(options["columns"].clone()).unwrap();
+    let columns: Option<Vec<&str>> = (columns.as_ref()).map(|c| c.iter().map(|n| &**n).collect());
+    let among: Option<Vec<u32>> = serde_json::from_value(options["among"].clone()).unwrap();
+    let made = x.distributions(columns.as_deref(), among.as_deref(), &Settings::default());
+    let made = match made {
+        Ok(made) => made,
+        Err(e) => return refused_differs(refused(e, options), expect),
+    };
+    let group = |g: &Group| {
+        let mut of = serde_json::json!({"rows": g.rows, "missing": g.missing, "counts": g.counts});
+        let others = [
+            ("nan", g.nan),
+            ("negative_infinite", g.negative_infinite),
+            ("positive_infinite", g.positive_infinite),
+        ];
+        for (name, count) in others.into_iter().filter(|(_, count)| *count > 0) {
+            of[name] = count.into();
+        }
+        of
+    };
+    let column = |c: &ColumnDistribution| {
+        let mut d = c.counts.clone().unwrap();
+        if let Some(most) = options["most_levels"].as_u64() {
+            d = d.with_most_levels(most as usize);
+        }
+        let mut of = serde_json::json!({"name": c.name, "every_row": group(&d.every_row)});
+        match &d.classes {
+            Classes::Bins(bins) => {
+                let edges =
+                    || (bins.iter().take(1).map(|b| &b.lower)).chain(bins.iter().map(|b| &b.upper));
+                of["edges"] = edges().map(|e| e.text.clone()).collect();
+                of["values"] = edges().map(|e| e.value as i64).collect();
+                of["labels"] = bins.iter().map(|b| b.label.clone()).collect();
+            }
+            Classes::Levels(levels) => of["levels"] = serde_json::json!(levels),
+        }
+        if d.merged > 0 {
+            of["merged"] = d.merged.into();
+        }
+        if let Some(among) = &d.among {
+            of["among"] = group(among);
+        }
+        of
+    };
+    let made: Vec<Value> = made.columns().iter().map(column).collect();
+    (expect["columns"] != serde_json::json!(made))
+        .then(|| format!("the columns {made:?}, expected {expect}"))
 }
 
 /// The positions that the index `index` of a case asks for among `n` parts
@@ -826,6 +879,7 @@ fn run(
             kept_differs(op, x, docs, case)
         }
         "rows_at_extremes" | "rows_sampled" => positions_differ(op, x, case),
+        "distributions" => distributions_differ(x, case),
         "canonical" => differs("json", canonical_access(v, ty, docs)),
         "hash" => differs("hash", hash()),
         "filter" => super::filter_of(v, def, docs, case).or_else(|| filtered(x, docs, case)),

@@ -96,6 +96,9 @@ pub use view::OwnedView;
 #[doc(hidden)]
 pub use worded::Worded;
 
-pub use crate::table::distribution::Distributions;
+pub use crate::table::distribution::{
+    Bin, Classes, ColumnDistribution, Distribution, Distributions, Edge, Group, MissingAmong,
+    NoDistribution,
+};
 pub use crate::table::reshape::Aggregate;
 pub use crate::table_type::{Redeclared, TableType};

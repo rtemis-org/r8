@@ -85,6 +85,7 @@
             "correlations",
             "rows_at_extremes",
             "rows_sampled",
+            "distributions",
             "rename",
             "bind",
             "convert",
