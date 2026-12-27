@@ -245,6 +245,18 @@ mod parquet {
             panic!("a refusal of memory for the texts")
         };
         let d = Diagnostic::refusal(&*r, &RSyntax);
+        // The refusal is worded as the one before the first column.
+        let Err(ReadError::Parquet(ParquetError::Memory(first))) = read(1) else {
+            panic!("a refusal of memory before the first column")
+        };
+        let first = Diagnostic::refusal(&*first, &RSyntax);
+        let words = |d: &Diagnostic| -> Vec<String> {
+            let words = d.headline.split_whitespace().map(str::to_string);
+            let is_word = |w: &String| !w.starts_with(|c: char| c.is_ascii_digit());
+            let is_unit = |w: &String| ["B", "KiB"].contains(&w.as_str());
+            words.filter(|w| is_word(w) && !is_unit(w)).collect()
+        };
+        assert_eq!((&d.code, words(&d)), (&first.code, words(&first)));
         let text = d.received.unwrap().text.unwrap();
         assert!(text.contains("for the texts of the cells"), "{text}");
     }

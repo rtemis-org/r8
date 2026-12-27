@@ -452,6 +452,44 @@ fn a_file_with_a_descriptor_gives_its_table() {
     assert!(changed.contains("holds other cells than"), "{changed}");
 }
 
+/// A read that fails after some of its columns are built binds nothing, and an earlier
+/// value of the name stays.
+#[test]
+fn a_read_that_fails_at_a_later_column_leaves_no_part() {
+    let file = std::env::temp_dir().join(format!("r8-part-{}.parquet", std::process::id()));
+    let path = file.to_str().expect("a path").replace('\\', "/");
+    let mut session = Session::new();
+    let text = format!(
+        "t = [{{id: 1, crp: 2.5}}, {{id: 2, crp: 8.25}}]\nt |> write_table(\"{path}\", verbosity = 0)"
+    );
+    run(&mut session, &text).1.expect("a file");
+    let mut bytes = std::fs::read(&file).expect("the file");
+    // The bytes of the last cell of `crp`, which the file stores after `id`.
+    let cell = 8.25f64.to_le_bytes();
+    let at = bytes.windows(8).position(|w| w == cell);
+    println!("{at:?} of {}", bytes.len());
+    let at = at.expect("the cell");
+    bytes[at - 40..at + 8].fill(0xFF);
+    std::fs::write(&file, bytes).expect("a file");
+    let ids = run(
+        &mut session,
+        &format!("read_table(\"{path}\", columns = [\"id\"])"),
+    );
+    let bound = run(&mut session, &format!("y = read_table(\"{path}\")"));
+    let again = run(&mut session, &format!("t = read_table(\"{path}\")"));
+    std::fs::remove_file(&file).expect("the file");
+    ids.1.expect("the first column reads");
+    let failure = bound.1.expect_err("a damaged column");
+    assert_eq!(failure.error.code, "file_unreadable");
+    assert!(again.1.is_err());
+    assert!(session.get("y").is_none());
+    assert_eq!(session.names().collect::<Vec<_>>(), ["t"]);
+    let Some(Value::Table(t)) = session.get("t") else {
+        panic!("a table")
+    };
+    assert_eq!(t.columns().len(), 2);
+}
+
 /// A text with a syntax error runs none of its statements.
 #[test]
 fn a_text_is_read_whole_before_it_runs() {
