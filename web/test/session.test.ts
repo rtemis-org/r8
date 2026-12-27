@@ -773,7 +773,7 @@ for (const name of names) {
         }, bytes);
         assert.deepEqual(got.old, [[1, 1, "98"], [1, 1, "98"]]);
         assert.deepEqual(got.unread.map((c) => c.name), ["s", "l", "ts"]);
-        assert.equal(got.unread[0]?.reason, "a nested group");
+        assert.equal(got.unread[0]?.reason, "lists or records");
         assert.match(got.refused, /holds 3 columns that R8 does not read/);
         assert.deepEqual([got.rows, got.names], [2, ["x", "id"]]);
       });

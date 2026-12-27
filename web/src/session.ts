@@ -432,7 +432,7 @@ export class Session {
 
   /**
    * The columns of a file that the page added and that r8 does not read, each with the reason,
-   * such as `a nested group`: those that `columns` of `open()` has to leave out. It is empty
+   * such as `lists or records`: those that `columns` of `open()` has to leave out. It is empty
    * where the file reads whole. No cell is read.
    */
   unreadColumns(file: string): Promise<{ name: string; reason: string }[]> {

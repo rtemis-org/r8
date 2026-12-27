@@ -1260,8 +1260,6 @@ pub enum Notation {
 pub enum ArrowType {
     /// A timestamp, of an INT96 column, which converts to a date-time.
     Timestamp,
-    /// A 16-bit float, of a FLOAT16 column, which converts to a double.
-    HalfFloat,
     /// A struct, a list, or a map: a nested group or a repeated field.
     Nested,
     /// A time of day, of a TIME column.
@@ -1269,17 +1267,15 @@ pub enum ArrowType {
     /// Bytes: a raw BYTE_ARRAY or FIXED_LEN_BYTE_ARRAY column, or one of
     /// another logical type of bytes.
     Binary,
-    /// Arrow's null type, of a column of the logical type UNKNOWN.
-    Null,
     /// A type outside these groups.
     Other,
 }
 
 impl ArrowType {
     /// Whether the Arrow type converts to an R8 kind: a timestamp to a
-    /// date-time, and a 16-bit float to a double.
+    /// date-time.
     pub fn has_kind(self) -> bool {
-        matches!(self, ArrowType::Timestamp | ArrowType::HalfFloat)
+        matches!(self, ArrowType::Timestamp)
     }
 }
 

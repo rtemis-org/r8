@@ -354,7 +354,7 @@ pub fn read_table(
 }
 
 /// `(path, options) -> columns`: the columns of a file that [`read_table()`] refuses to
-/// read, each with its form, such as `a nested group`, in the order of the file, or of
+/// read, each with its form, such as `lists or records`, in the order of the file, or of
 /// the columns that `options` names; none for a CSV or TSV file. A host lists them, and
 /// reads the others by [`ReadTableOptions::columns()`]. No cell is read. The refusals are
 /// those of [`read_table()`] for a file that does not open and for a name of `columns`.

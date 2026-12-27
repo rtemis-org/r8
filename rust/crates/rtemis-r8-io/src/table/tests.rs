@@ -1056,9 +1056,16 @@ fn the_columns_that_do_not_read_are_listed() {
     };
     assert_eq!(
         of(options()),
-        ["s: a nested group", "l: a nested group", "ts: INT96"]
+        [
+            "s: lists or records",
+            "l: lists or records",
+            "ts: date-times in the old INT96 form"
+        ]
     );
-    assert_eq!(of(options().columns(["ts", "x"])), ["ts: INT96"]);
+    assert_eq!(
+        of(options().columns(["ts", "x"])),
+        ["ts: date-times in the old INT96 form"]
+    );
     let (x, _) = read(Path::new(file), None, options().columns(["x", "id"])).unwrap();
     assert_eq!((names(&x), x.rows()), (vec!["x", "id"], 2));
     let dir = Dir::new("unread");

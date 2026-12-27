@@ -149,8 +149,13 @@ enum Of {
     Int64 {
         signed: bool,
     },
+    /// The two bytes of a FLOAT16, whose every value is a double.
+    Half,
     Float,
     Double,
+    /// A column of nulls alone, of the logical type UNKNOWN, whose physical type says
+    /// nothing.
+    Null,
     /// A text of UTF-8.
     Text,
     Uuid,
@@ -254,9 +259,9 @@ impl Parquet {
                 && field.get_basic_info().repetition() == Repetition::REPEATED;
             let nested = |form: &str| Err((form.to_string(), ArrowType::Nested));
             let found = match leaf {
-                _ if repeated => nested("a repeated field"),
+                _ if repeated => nested("lists"),
                 Some(leaf) => of(schema.column(leaf).as_ref()).map(|of| (leaf, of)),
-                None => nested("a nested group"),
+                None => nested("lists or records"),
             };
             match found {
                 Ok((leaf, of)) => {
@@ -402,7 +407,7 @@ impl Parquet {
         }
         match of {
             Of::Text | Of::Uuid => is_smart || spec.infer_texts,
-            Of::Logical | Of::Float | Of::Double | Of::Date => false,
+            Of::Logical | Of::Null | Of::Half | Of::Float | Of::Double | Of::Date => false,
             Of::Decimal { scale } => scale == 0,
             Of::Int32 { signed: false } | Of::Int64 { signed: false } => true,
             Of::Int32 { signed: true } | Of::Int64 { signed: true } => {
@@ -437,7 +442,7 @@ impl Parquet {
     /// - of texts, from bounds in the order of their bytes that the file marks as exact, and
     ///   none of a text that can be cut short.
     ///
-    /// Nothing is known of unsigned numbers, decimals, UUIDs, and timestamps of nanoseconds,
+    /// Nothing is known of unsigned numbers, FLOAT16, decimals, UUIDs, and timestamps of nanoseconds,
     /// nor of a column whose texts `recode` reads as other values.
     pub(crate) fn bounds(&self, group: usize, taken: usize, spec: &ColumnSpec) -> CellBounds {
         let (k, of) = (self.leaves[taken], self.of[taken]);
@@ -455,7 +460,7 @@ impl Parquet {
         // The codes of a missing cell that every read takes are nulls in a Parquet file.
         let mut codes = spec.missing.iter().chain(&spec.missing_here);
         let no_codes = codes.all(|c| c.is_empty() || c == "NA");
-        let can_be_nan = matches!(of, Of::Float | Of::Double);
+        let can_be_nan = matches!(of, Of::Half | Of::Float | Of::Double);
         let has_missing = match nulls {
             Some(n) if n > 0 => Some(true),
             Some(_) if no_codes && !can_be_nan => Some(false),
@@ -767,6 +772,14 @@ impl Parquet {
                 _ => unreachable!("the reader of a column is of its physical type"),
             }
         }
+        // A value of a type that r8 does not know would read as a missing cell.
+        if of == Of::Null && values.len() > 0 {
+            return Err(ParquetError::File(format!(
+                "the column `{}` is of the type Null, and holds a value",
+                self.header()[taken]
+            ))
+            .into());
+        }
         let max = self
             .reader
             .metadata()
@@ -879,10 +892,11 @@ impl Of {
     /// `sub_micros`.
     fn kind(self, sub_micros: bool) -> Kind {
         match self {
-            Of::Logical => Kind::Logical,
+            // A column without a value is logical, as an inferred column of text is.
+            Of::Logical | Of::Null => Kind::Logical,
             Of::Int32 { .. } | Of::Int64 { .. } => Kind::Integer,
             Of::Decimal { scale: 0 } => Kind::Integer,
-            Of::Float | Of::Double | Of::Decimal { .. } => Kind::Double,
+            Of::Half | Of::Float | Of::Double | Of::Decimal { .. } => Kind::Double,
             Of::Text | Of::Uuid => Kind::Text,
             Of::Date => Kind::Date,
             Of::Timestamp { .. } if sub_micros => Kind::Text,
@@ -892,38 +906,43 @@ impl Of {
     }
 }
 
-/// How a column of a file is read, or its form where R8 does not read it: `TIME`,
-/// `a raw BYTE_ARRAY` for a byte array without a logical type, or the physical
-/// type, such as `INT96`, with its logical type.
+/// How a column of a file is read, or its form where R8 does not read it, what its cells
+/// hold: `times of day`, `binary data`, or for a type without words of its own, Parquet's
+/// name of it in parentheses.
 fn of(c: &ColumnDescriptor) -> Result<Of, (String, ArrowType)> {
     let p = c.physical_type();
     // The form of a column that R8 does not read, as the refusal names it, and
-    // the Arrow type that arrow's reader gives it: INT96 a timestamp, FLOAT16
-    // a 16-bit float, UNKNOWN the null type, and another type of bytes binary.
+    // the Arrow type that arrow's reader gives it: INT96 a timestamp, and another type
+    // of bytes binary.
     let refused = || {
         let bytes = matches!(
             p,
             PhysicalType::BYTE_ARRAY | PhysicalType::FIXED_LEN_BYTE_ARRAY
         );
-        let arrow = match c.logical_type_ref() {
-            Some(LogicalType::Float16) => ArrowType::HalfFloat,
-            Some(LogicalType::Unknown) => ArrowType::Null,
-            _ if p == PhysicalType::INT96 => ArrowType::Timestamp,
+        let arrow = match p {
+            PhysicalType::INT96 => ArrowType::Timestamp,
             _ if bytes => ArrowType::Binary,
             _ => ArrowType::Other,
         };
-        Err(match (c.logical_type_ref(), c.converted_type()) {
+        let form = match (c.logical_type_ref(), c.converted_type()) {
             (Some(LogicalType::Time { .. }), _)
             | (None, ConvertedType::TIME_MILLIS | ConvertedType::TIME_MICROS) => {
-                ("TIME".to_string(), ArrowType::Time)
+                return Err(("times of day".to_string(), ArrowType::Time));
             }
-            (None, ConvertedType::NONE) if p == PhysicalType::BYTE_ARRAY => {
-                ("a raw BYTE_ARRAY".to_string(), arrow)
+            _ if p == PhysicalType::INT96 => "date-times in the old INT96 form".to_string(),
+            (None, ConvertedType::INTERVAL) => "lengths of time".to_string(),
+            (None, ConvertedType::NONE) if bytes => "binary data".to_string(),
+            (l, t) => {
+                let of = l.map_or_else(|| t.to_string(), |l| format!("{l:?}"));
+                let holds = if bytes {
+                    "binary data"
+                } else {
+                    "values of another kind"
+                };
+                format!("{holds} ({p}, {of})")
             }
-            (Some(l), _) => (format!("{p} ({l:?})"), arrow),
-            (None, t) if t != ConvertedType::NONE => (format!("{p} ({t})"), arrow),
-            (None, _) => (p.to_string(), arrow),
-        })
+        };
+        Err((form, arrow))
     };
     let decimal = || Of::Decimal {
         scale: c.type_scale(),
@@ -935,6 +954,8 @@ fn of(c: &ColumnDescriptor) -> Result<Of, (String, ArrowType)> {
                 PhysicalType::BYTE_ARRAY,
             ) => Ok(Of::Text),
             (LogicalType::Uuid, PhysicalType::FIXED_LEN_BYTE_ARRAY) => Ok(Of::Uuid),
+            (LogicalType::Float16, PhysicalType::FIXED_LEN_BYTE_ARRAY) => Ok(Of::Half),
+            (LogicalType::Unknown, p) if p != PhysicalType::INT96 => Ok(Of::Null),
             (LogicalType::Date, PhysicalType::INT32) => Ok(Of::Date),
             (LogicalType::Integer(i), PhysicalType::INT32) => Ok(Of::Int32 {
                 signed: i.is_signed,
@@ -1007,6 +1028,19 @@ fn of(c: &ColumnDescriptor) -> Result<Of, (String, ArrowType)> {
         ) => Ok(decimal()),
         _ => refused(),
     }
+}
+
+/// The double of the bits of an IEEE 754 binary16: a sign, 5 bits of the exponent, and 10 of
+/// the significand.
+fn half(bits: u16) -> f64 {
+    let (exponent, significand) = (i32::from(bits >> 10 & 0x1f), f64::from(bits & 0x3ff));
+    let size = match exponent {
+        0x1f if significand == 0.0 => f64::INFINITY,
+        0x1f => f64::NAN,
+        0 => significand * 2f64.powi(-24),
+        _ => (1024.0 + significand) * 2f64.powi(exponent - 25),
+    };
+    if bits >> 15 == 1 { -size } else { size }
 }
 
 /// A whole number of a decimal's big-endian two's complement bytes.
@@ -1119,6 +1153,10 @@ impl Stock {
             },
             (Values::Bytes(v), Of::Decimal { scale }) => bytes_decimal(v[i].data(), scale),
             (Values::Fixed(v), Of::Decimal { scale }) => bytes_decimal(v[i].data(), scale),
+            (Values::Fixed(v), Of::Half) => match v[i].data() {
+                [low, high] => Stored::Double(half(u16::from_le_bytes([*low, *high]))),
+                _ => unreachable!("the schema of a FLOAT16 states two bytes"),
+            },
             (Values::Fixed(v), Of::Uuid) => Stored::Text {
                 text: uuid(v[i].data()).into(),
                 quoted: true,

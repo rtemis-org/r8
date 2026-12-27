@@ -1,5 +1,6 @@
 # R8 0.8.0
 
+- `r8read_table()` reads two more types of a Parquet column: a 16-bit float as a double, and a column of the type Null, which holds no value, as a logical column whose cells are all missing. The refusal of a column that R8 does not read says what it holds: lists or records, binary data, times of day, or date-times in the old INT96 form.
 - `r8deduplicate(x, by = "id")` keeps the first row of each value of `id`, and `r8deduplicate(x)` that of each combination of values of all columns. Missing values are equal to each other.
 - `r8pairwise_cor(x, c("age", "crp", "wbc"))` gives a table with the correlation of each pair of columns, by Pearson or, with `coefficient = "spearman"`, by the ranks. `skip_missing = TRUE` leaves out of each pair the rows where one of its columns is missing.
 - `cor(x, y)` in `calc()` gives the correlation of two columns, one value for a table or for each group: `r8summarize(x, calcs(r = cor(age, crp, na.rm = TRUE)), by = "site")`. It is Pearson's, or Spearman's with `coefficient = "spearman"`. The arguments `method` and `use` of R's `cor()` are refused, with `coefficient` and `na.rm` as the correction.

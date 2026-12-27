@@ -687,9 +687,9 @@ fn a_file_opens_without_the_columns_that_do_not_read() {
     let file = format!("{fixtures}/arrow_unread.parquet");
     let mut host = Host::default();
     let expected = json!([
-        {"name": "s", "reason": "a nested group"},
-        {"name": "l", "reason": "a nested group"},
-        {"name": "ts", "reason": "INT96"},
+        {"name": "s", "reason": "lists or records"},
+        {"name": "l", "reason": "lists or records"},
+        {"name": "ts", "reason": "date-times in the old INT96 form"},
     ]);
     let listed = read(&host.unread_columns(&file));
     assert_eq!(

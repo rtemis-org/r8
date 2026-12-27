@@ -131,14 +131,16 @@
 #' @section Parquet:
 #' A column has the type that the file stores: BOOLEAN is logical; INT32, INT64, and
 #' the other integers are integer where every value is one of R8's integers, double
-#' where every value is within 2^53, and text otherwise; FLOAT and DOUBLE are double;
+#' where every value is within 2^53, and text otherwise; FLOAT16, FLOAT, and DOUBLE are
+#' double; a column of the type UNKNOWN, which holds nulls alone, is logical;
 #' STRING is text, as are ENUM, JSON, and UUID; DATE is a date; TIMESTAMP adjusted to
 #' UTC is a date-time, and one that is not is read as section "Time zones" states; DECIMAL
 #' is integer at scale 0, and double otherwise. With `infer_types = "strict"`, a
 #' STRING column is text; with `"smart"`, it has the type that its sampled texts
 #' decide, as a CSV column does, and one of fewer than 10 sampled cells the first
-#' type that every one of its texts has. A raw BYTE_ARRAY, INT96, TIME, and a nested
-#' or repeated column are an error that names the column, and `columns` reads the others.
+#' type that every one of its texts has. Binary data (a raw BYTE_ARRAY), times of day
+#' (TIME), date-times in the old INT96 form, lists, and records
+#' are an error that names the column, and `columns` reads the others.
 #'
 #' With a type, a stored value is read where it is of the declared type exactly: a
 #' whole double as an integer, an integer within 2^53 as a double, a date-time at
