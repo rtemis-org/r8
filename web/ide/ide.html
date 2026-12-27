@@ -28,16 +28,22 @@
     </header>
     <main>
       <section id="script" aria-label="Script"></section>
-      <section id="prompt" aria-label="Prompt"></section>
+      <section id="console" aria-label="Console">
+        <div class="bar">
+          <h2>Console</h2>
+          <span class="space"></span>
+          <button id="clear" title="Clear the console and the charts">Clear</button>
+        </div>
+        <div id="results" role="log" aria-label="Output" tabindex="0"></div>
+        <div id="prompt"></div>
+      </section>
       <section id="side">
         <div role="tablist" aria-label="Panes">
-          <button role="tab" id="tab-results" aria-controls="results" aria-selected="true">Results</button>
+          <button role="tab" id="tab-charts" aria-controls="charts" aria-selected="true">Charts</button>
           <button role="tab" id="tab-values" aria-controls="values" aria-selected="false">Values</button>
           <button role="tab" id="tab-help" aria-controls="help" aria-selected="false">Help</button>
-          <span class="space"></span>
-          <button id="clear">Clear Results</button>
         </div>
-        <div role="tabpanel" id="results" aria-labelledby="tab-results" tabindex="0"></div>
+        <div role="tabpanel" id="charts" aria-labelledby="tab-charts" tabindex="0"></div>
         <div role="tabpanel" id="values" aria-labelledby="tab-values" tabindex="0" hidden></div>
         <div role="tabpanel" id="help" aria-labelledby="tab-help" tabindex="0" hidden></div>
       </section>

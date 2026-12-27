@@ -34,6 +34,11 @@ pub trait Sink {
         let _ = (path, text);
     }
 
+    /// The statement at `at` begins to run, before its outputs.
+    fn started(&mut self, at: SourceSpan) {
+        let _ = at;
+    }
+
     /// The statement ran whole, after its outputs. Its entry is the last one in the log of
     /// `session`, which holds the value of its name.
     fn ended(&mut self, session: &Session, at: SourceSpan) {

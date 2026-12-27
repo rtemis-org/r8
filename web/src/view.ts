@@ -25,8 +25,8 @@ export type ViewOptions = {
 };
 
 /**
- * The element of a document, or `null` for one that shows nothing: the end of a statement
- * that gave a value, an answer to an editor, and a `kind` that this function does not know.
+ * The element of a document, or `null` for one that shows nothing: the start of a statement,
+ * the end of one that gave a value, an answer to an editor, and a `kind` that this function does not know.
  *
  * A turned page replaces the content of the element. The caller lets the table go by
  * `Session.release()` once the element leaves the page. Every text enters as a text node.

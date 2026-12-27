@@ -56,11 +56,13 @@ for (const name of names) {
 
     test("the example runs, with a table, a summary, and a chart", async () => {
       await page.locator("#run").click();
-      await page.locator("#results .r8-chart canvas").waitFor();
+      await page.locator("#charts .r8-chart canvas").waitFor();
       await ready();
       assert.equal(await page.locator("#results .r8-table").count(), 2);
       const sources = await page.locator("#results .r8-source").allTextContents();
-      assert.ok(sources.some((s) => s.includes("draw_scatter(")));
+      assert.ok(sources.some((s) => s.startsWith("labs |>\n  draw_scatter(")), sources.join("\n---\n"));
+      assert.equal(await page.locator("#results .r8-waiting, #results canvas").count(), 0);
+      assert.equal(await page.locator("#charts .r8-table").count(), 0);
       await page.locator("#tab-values").click();
       const table = page.locator("#values button").first();
       assert.match((await table.textContent()) ?? "", /^labs: table, 400 rows × 5 columns/);
@@ -69,7 +71,10 @@ for (const name of names) {
       await table.click();
       await page.locator("#results .r8-source", { hasText: /^labs$/ }).nth(1).waitFor();
       await ready();
-      assert.ok(await page.locator("#results").isVisible());
+      // The line of a chart shows it beside the console.
+      await page.locator("#results .r8-show-chart").click();
+      await page.locator("#charts canvas").first().waitFor();
+      assert.ok(!(await page.locator("#values").isVisible()));
       assert.equal(await page.locator("#results .r8-table").count(), 3);
     });
 
@@ -103,8 +108,6 @@ for (const name of names) {
       await page.locator("#help h1", { hasText: "filter" }).waitFor();
       await page.locator("#help a", { hasText: "All functions" }).click();
       await page.locator("#help h1", { hasText: "All functions" }).waitFor();
-      await script().focus();
-      await page.locator("#tab-results").click();
       await script().focus();
       await page.keyboard.press("ControlOrMeta+Enter");
       await page.locator("#results .r8-table tbody tr").first().waitFor();
@@ -172,7 +175,6 @@ for (const name of names) {
       await page.locator("#prompt .cm-line").nth(1).waitFor();
       await page.keyboard.type("{rows: n()})");
       await page.keyboard.press("Escape");
-      await page.locator("#tab-results").click();
       await page.locator("#clear").click();
       await prompt().focus();
       await page.keyboard.press("Enter");
@@ -193,6 +195,37 @@ for (const name of names) {
       await page.keyboard.press("ArrowDown");
       await page.keyboard.press("ArrowDown");
       assert.equal(await shown(prompt()), "new");
+    });
+
+    test("a click anywhere in the console writes in the prompt", async () => {
+      await prompt().click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.press("Delete");
+      const area = async (of: Locator) => (await of.boundingBox())!;
+      const [pane, mark] = [await area(page.locator("#console")), await area(page.locator("#prompt .r8-prompt", { hasText: "r8>" }).last())];
+      for (const [x, y] of [[mark.x + 4, mark.y + 8], [pane.x + 200, pane.y + pane.height - 5]] as const) {
+        await script().focus();
+        await page.mouse.click(x, y);
+        await page.keyboard.insertText("k");
+      }
+      assert.equal(await shown(prompt()), "kk");
+    });
+
+    test("each statement stands over what it gave, and the ones after a mistake leave", async () => {
+      const kept = (await shown(script())).replace(/\s+$/, "");
+      await write("# One\na = 1\n\nb = a + nosuch\nc = 3");
+      await page.locator("#clear").click();
+      await page.locator("#run").click();
+      await page.locator("#results .r8-error").waitFor();
+      await ready();
+      const parts = await page.locator("#results .r8-statement").evaluateAll((all) => all.map((e) => [...e.children].map((c) => c.textContent)));
+      assert.deepEqual(parts.map(([source]) => source), ["a = 1", "b = a + nosuch"]);
+      assert.equal(parts[0]?.[1], "a: 1");
+      assert.equal(await page.locator("#results .r8-waiting").count(), 0);
+      // The console stays at its end, over the prompt.
+      const [results, field] = [await page.locator("#results").boundingBox(), await page.locator("#prompt").boundingBox()];
+      assert.ok(Math.abs(results!.y + results!.height - field!.y) < 2);
+      await write(kept);
     });
 
     test("the last of several texts typed fast has its colors, and two codes asked at once have theirs", async () => {
@@ -290,7 +323,7 @@ for (const name of names) {
         const dataTransfer = new DataTransfer();
         dataTransfer.items.add(new File([`id,crp\n${rows.join("\n")}\n`], "long.csv"));
         const event = new DragEvent("drop", { dataTransfer, bubbles: true, cancelable: true });
-        document.querySelector("#results")?.dispatchEvent(event);
+        document.querySelector("#console")?.dispatchEvent(event);
       });
       await script({ hasText: 'long = read_table("long.csv")' }).waitFor();
       await ready();
@@ -304,7 +337,7 @@ for (const name of names) {
       assert.ok(!(await page.locator("#results").innerText()).includes("a = 1"));
     });
 
-    test("a narrow screen shows the results under the script, and nothing beside the screen", async () => {
+    test("a narrow screen shows the console and the charts under the script, and nothing beside the screen", async () => {
       await page.setViewportSize({ width: 390, height: 780 });
       const [script, side] = [await page.locator("#script").boundingBox(), await page.locator("#side").boundingBox()];
       assert.ok(script && side && side.y >= script.y + script.height - 1, JSON.stringify({ script, side }));

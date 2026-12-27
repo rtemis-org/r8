@@ -29,6 +29,13 @@ pub mod typed;
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum OutputDocument<'a> {
+    /// The start of a statement, the first document that it gives.
+    Started {
+        /// The statement in the text that runs.
+        at: SourceSpan,
+        /// The text that runs.
+        text: &'a str,
+    },
     /// A page of a table, which the host keeps under the number `output`.
     Table {
         /// The number by which the reader asks for another page.
@@ -91,6 +98,9 @@ impl OutputDocument<'_> {
     /// text that runs, from 0.
     pub fn json(&self, statement: usize) -> String {
         let mut of = match self {
+            OutputDocument::Started { at, text } => {
+                json!({"kind": "started", "at": range(text, *at)})
+            }
             OutputDocument::Table { output, page } => self::page(*output, page),
             OutputDocument::Value(text) => json!({"kind": "value", "lines": lines(&text.lines)}),
             OutputDocument::Chart(chart, text) => json!({

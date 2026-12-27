@@ -1,6 +1,7 @@
 /** The page of the IDE: a script, what its statements give, the values, and the help. */
 
 import { type Part, Prompt, ScriptEditor } from "../src/editor.ts";
+import type { OutputDocument } from "../src/documents.ts";
 import { Help, readingOf, Results, Values } from "../src/panes.ts";
 import { Session } from "../src/session.ts";
 import { styleRoles } from "../src/view.ts";
@@ -22,12 +23,19 @@ function tell(text: string, isError = false): void {
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Shows one of the panes beside the script. */
-function show(pane: "results" | "values" | "help"): void {
+function show(pane: "charts" | "values" | "help"): void {
   for (const tab of document.querySelectorAll<HTMLElement>('[role="tab"]')) {
     const own = tab.getAttribute("aria-controls") as string;
     tab.setAttribute("aria-selected", String(own === pane));
     at(own).hidden = own !== pane;
   }
+}
+
+/** Puts the cursor in `prompt` after a click beside its text, as in a terminal. A click that
+ * ends a selection of text leaves the selection. */
+function focusPrompt({ target }: MouseEvent, prompt: Prompt): void {
+  if (target instanceof Element && target.closest("a, button, input, summary")) return;
+  if (getSelection()?.isCollapsed !== false) prompt.view.focus();
 }
 
 // The files.
@@ -78,11 +86,20 @@ async function start(): Promise<void> {
   });
   styleRoles(await session.roleStyles());
   await session.addFile("labs.csv", new Blob([labs()]));
-  const shown = new Results({ session, empty: "The results of your script show here. Press Run to run it." });
+  const charts = new Results({ session, empty: "The charts of your statements show here.", chartsOnly: true });
+  const shown = new Results({
+    session,
+    empty: "Your statements and their results show here. Press Run to run the script, or write a statement below.",
+    showChart: (given) => {
+      show("charts");
+      charts.reveal(given);
+    },
+  });
   results = shown;
   const values = new Values({ session, show: (name) => void runText(async () => name) });
   const help = new Help({ ask: (topic) => made.help(topic) });
   at("results").append(shown.element);
+  at("charts").append(charts.element);
   at("values").append(values.element);
   at("help").append(help.element);
 
@@ -107,9 +124,13 @@ async function start(): Promise<void> {
     busy("Running", async () => {
       const text = await given();
       if (text.trim() === "") return;
-      show("results");
       stop.disabled = false;
-      await session.run(text, shown.taking(text)).finally(() => (stop.disabled = true));
+      const takers = [shown.taking(text), charts.taking(text)];
+      const take = (given: OutputDocument) => {
+        if (given.kind === "chart") show("charts");
+        for (const taker of takers) taker(given);
+      };
+      await session.run(text, take).finally(() => (stop.disabled = true));
     });
   const run = (part: Part) => runText(async () => (await made.take(part)).text);
   const made = new ScriptEditor({
@@ -120,7 +141,7 @@ async function start(): Promise<void> {
     changed: draft,
   });
   editor = made;
-  new Prompt({
+  const prompt = new Prompt({
     session,
     parent: at("prompt"),
     run: (text) => {
@@ -129,11 +150,15 @@ async function start(): Promise<void> {
       return true;
     },
   });
+  at("console").onclick = (event) => focusPrompt(event, prompt);
 
   buttons.run.onclick = () => run("script");
   buttons.cell.onclick = () => run("cell");
   stop.onclick = () => session.stop();
-  at("clear").onclick = () => shown.clear();
+  at("clear").onclick = () => {
+    shown.clear();
+    charts.clear();
+  };
   const openHelp = async (topic?: string) => {
     await help.open(topic);
     show("help");
@@ -166,7 +191,7 @@ async function start(): Promise<void> {
     void openHelp();
   };
   for (const tab of document.querySelectorAll<HTMLElement>('[role="tab"]')) {
-    const pane = tab.getAttribute("aria-controls") as "results" | "values" | "help";
+    const pane = tab.getAttribute("aria-controls") as "charts" | "values" | "help";
     tab.onclick = () => {
       if (pane === "help" && help.element.childElementCount === 0) void openHelp("");
       show(pane);

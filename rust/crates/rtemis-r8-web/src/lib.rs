@@ -282,6 +282,11 @@ impl Page<'_> {
 }
 
 impl Sink for Page<'_> {
+    fn started(&mut self, at: SourceSpan) {
+        let text = self.text;
+        self.send(&OutputDocument::Started { at, text });
+    }
+
     fn value(&mut self, value: &Value, _: SourceSpan) {
         let table = match value {
             Value::Table(table) => table,
