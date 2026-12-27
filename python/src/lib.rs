@@ -35,6 +35,7 @@ use rtemis_r8::table::owned::{self, OwnedView};
 use rtemis_r8::validate::{Change, Checked, Options, RuleCache, ValueError, check_access};
 
 mod capture;
+mod categorical;
 mod declare;
 mod documents;
 mod files;
@@ -594,16 +595,17 @@ fn messages_without_suggestion() -> Vec<String> {
 mod _core {
     #[pymodule_export]
     use super::{
-        Column, Declarations, R8Error, Table, check_declarations, declare::ColumnCall,
-        declare::Declaration, declare::Field, declare::Rule, declare::annotated_class,
-        declare::column, declare::declare_enum, declare::declare_struct, declare::declare_table,
-        declare::field, declare::refuse_enum_call, declare::refuse_extension,
-        declare::refuse_subclass, declare::refuse_variant, declare::rule, documents::read_document,
-        documents::type_schema, documents::write_document, files::content_hash,
-        files::declaration_hash, files::read, files::write, ir_same, math_library,
-        messages_without_suggestion, read_r8d, tables::ColumnKey, tables::TableDeclaration,
-        tables::TableValue, types::FieldType, types::field_type, value::Member, value::Value,
-        value::expose, value::hold_class, value::members, verbs::bind_tables,
-        verbs::refuse_arguments, verbs::table_verb,
+        Column, Declarations, R8Error, Table, categorical::Categorical, categorical::Labels,
+        categorical::Ordinal, categorical::refuse_level, categorical::refuse_levels,
+        check_declarations, declare::ColumnCall, declare::Declaration, declare::Field,
+        declare::Rule, declare::annotated_class, declare::column, declare::declare_enum,
+        declare::declare_struct, declare::declare_table, declare::field, declare::refuse_enum_call,
+        declare::refuse_extension, declare::refuse_subclass, declare::refuse_variant,
+        declare::rule, documents::read_document, documents::type_schema, documents::write_document,
+        files::content_hash, files::declaration_hash, files::read, files::write, ir_same,
+        math_library, messages_without_suggestion, read_r8d, tables::ColumnKey,
+        tables::TableDeclaration, tables::TableValue, types::FieldType, types::field_type,
+        value::Member, value::Value, value::expose, value::hold_class, value::members,
+        verbs::bind_tables, verbs::refuse_arguments, verbs::table_verb,
     };
 }

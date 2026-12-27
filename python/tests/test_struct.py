@@ -186,7 +186,7 @@ def test_every_problem_of_a_class_is_stated(module: types.ModuleType) -> None:
 
 
 def test_a_type_without_a_python_type_is_not_built(module: types.ModuleType) -> None:
-    code = 'class A(r8.Struct, namespace="demo"):\n    a: str = r8.type_factor(["b"])'
+    code = 'class A(r8.Struct, namespace="demo"):\n    a: dict = r8.type_btree_map(r8.type_double())'
     with pytest.raises(NotImplementedError, match="python_unbuilt"):
         run(module, code)
 

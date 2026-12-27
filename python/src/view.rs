@@ -241,12 +241,18 @@ impl<'a> PyView<'a> {
 
     /// The storage of an array, and of an `int` or a `float`, or a list of them, by
     /// the rule of a call that makes a value: doubles where one is a `float`, and
-    /// otherwise none.
+    /// otherwise none. The labels of a list, stored as levels where a factor takes them, are
+    /// texts.
     pub fn storage_of_objects(self) -> Option<Storage> {
         let is_float = |n: &Node| matches!(n, Node::Float(_));
         let any = match self.at()? {
             Ref::Node(Node::Array(_)) => return self.storage(),
-            Ref::Node(Node::List(v)) => v.iter().any(is_float),
+            Ref::Node(Node::List(v)) => {
+                if let Some(Node::Str(_)) = v.iter().find(|n| !matches!(n, Node::None)) {
+                    return Some(Storage::Atomic);
+                }
+                v.iter().any(is_float)
+            }
             Ref::Node(n) => is_float(n),
             Ref::Cell(..) => return None,
         };
@@ -272,8 +278,13 @@ impl<'a> PyView<'a> {
 
     /// `type_mismatch`: the object is not of the kind `want`, named in
     /// Python's words.
-    fn mismatch(self, want: ValueKind) -> Form {
+    pub fn mismatch(self, want: ValueKind) -> Form {
         Form::mismatch_shown(want, Some(ValueForm::Python), self.read(kind))
+    }
+
+    /// Whether the object is a list or a tuple.
+    pub fn is_list(self) -> bool {
+        self.read(|n| matches!(n, Node::List(_)))
     }
 
     /// `type_mismatch`: the object is no value of the class `name`.
@@ -606,6 +617,16 @@ impl<'a> Access<'a> for PyView<'a> {
 
     fn factor(self, declared: Option<&[Box<str>]>, ordered: bool) -> Read<Factor<'a, Self>> {
         let f = self.0.factor(declared, ordered)?;
+        // An item that is no label is named in Python's words.
+        let own = |e: Form| {
+            let at = e.suffix.strip_prefix('/').and_then(|i| i.parse().ok());
+            let is_text = |n: &Node| matches!(n, Node::Str(_) | Node::Surrogate | Node::None);
+            match at.map(|i| self.item(i)) {
+                Some(item) if !item.read(is_text) => item.mismatch(ValueKind::Level).at(e.suffix),
+                _ => e,
+            }
+        };
+        let problems = f.problems.into_iter().map(own).collect();
         Ok(Factor {
             levels: f.levels,
             codes: match f.codes {
@@ -614,7 +635,7 @@ impl<'a> Access<'a> for PyView<'a> {
                 }
                 rtemis_r8::access::Codes::Owned(v) => rtemis_r8::access::Codes::Owned(v),
             },
-            problems: f.problems,
+            problems,
             stated: f.stated,
         })
     }

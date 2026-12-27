@@ -232,49 +232,18 @@ impl Column {
         py: Python<'py>,
         index: &Bound<'py, PyAny>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let n = self.items.len();
-        if let Ok(s) = index.cast::<PySlice>() {
-            let s = s.indices(isize::try_from(n)?)?;
-            if s.step != 1 {
-                let at = (0..s.slicelength).map(|k| (s.start + k as isize * s.step) as u32);
-                let items = self.items.taken(&at.collect::<Vec<_>>());
-                let items = items.map_err(|e| refused(py, &e))?;
-                return self.part(items).into_bound_py_any(py);
+        let items = match position(index, self.items.len())? {
+            At::Range(at) => self.items.slice(at),
+            At::Steps(at) => self.items.taken(&at).map_err(|e| refused(py, &e))?,
+            At::Item(i) => {
+                return match self.item(py, i)? {
+                    Some(x) => Ok(x),
+                    None if self.none => Ok(py.None().into_bound(py)),
+                    None => Err(unbuilt_error(py, Unbuilt::MissingItem { index: i })),
+                };
             }
-            // The bounds of a slice of step 1 are not negative.
-            let start = s.start.unsigned_abs();
-            let items = self.items.slice(start..start + s.slicelength);
-            return self.part(items).into_bound_py_any(py);
-        }
-        let i: isize = index.extract()?;
-        let from_start = if i < 0 {
-            i.checked_add_unsigned(n)
-        } else {
-            Some(i)
         };
-        match from_start.and_then(|i| usize::try_from(i).ok()) {
-            Some(i) if i < n => match self.item(py, i)? {
-                Some(x) => Ok(x),
-                None if self.none => Ok(py.None().into_bound(py)),
-                None => Err(unbuilt_error(py, Unbuilt::MissingItem { index: i })),
-            },
-            _ => {
-                let fault = IndexFault::OutOfRange {
-                    value: i as f64,
-                    at: 0,
-                };
-                let refused = IndexRefusal {
-                    argument: "index".to_string(),
-                    part: Part::Item,
-                    count: n as u64,
-                    fault,
-                    index: Received::elements(Object::Number, 1),
-                    names: Vec::new(),
-                    one: false,
-                };
-                Err(index_refusal(&refused.record(&PythonSyntax)))
-            }
-        }
+        self.part(items).into_bound_py_any(py)
     }
 
     /// Whether another `Vec` holds equal items of the same type. A list, a tuple, an
@@ -330,8 +299,7 @@ impl Column {
         start: isize,
         stop: isize,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let items = PyTuple::type_object(slf.py()).call1((slf,))?;
-        items.call_method1("index", (value, start, stop))
+        in_tuple(slf.as_any(), "index", (value, start, stop))
     }
 
     /// The number of items equal to `value`.
@@ -339,8 +307,7 @@ impl Column {
         slf: &Bound<'py, Self>,
         value: &Bound<'py, PyAny>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        let items = PyTuple::type_object(slf.py()).call1((slf,))?;
-        items.call_method1("count", (value,))
+        in_tuple(slf.as_any(), "count", (value,))
     }
 
     /// The vector itself, which never changes.
@@ -526,6 +493,67 @@ impl Column {
             drop(Box::from_raw(sizes));
         }
     }
+}
+
+/// What an index of a sequence states.
+pub enum At {
+    /// One item, by its position from 0.
+    Item(usize),
+    /// A slice of step 1.
+    Range(Range<usize>),
+    /// The positions of a slice of another step.
+    Steps(Vec<u32>),
+}
+
+/// `(index, count) -> positions`: what `index` states of a sequence of `n` items: a
+/// position from 0, or from the end where it is negative, or a slice. A position beyond
+/// the items raises `IndexError`, and an index of another class is refused as a list
+/// refuses it.
+pub fn position(index: &Bound<'_, PyAny>, n: usize) -> PyResult<At> {
+    if let Ok(s) = index.cast::<PySlice>() {
+        let s = s.indices(isize::try_from(n)?)?;
+        if s.step != 1 {
+            let at = (0..s.slicelength).map(|k| (s.start + k as isize * s.step) as u32);
+            return Ok(At::Steps(at.collect()));
+        }
+        // The bounds of a slice of step 1 are not negative.
+        let start = s.start.unsigned_abs();
+        return Ok(At::Range(start..start + s.slicelength));
+    }
+    let i: isize = index.extract()?;
+    let from_start = if i < 0 {
+        i.checked_add_unsigned(n)
+    } else {
+        Some(i)
+    };
+    if let Some(i) = from_start.and_then(|i| usize::try_from(i).ok())
+        && i < n
+    {
+        return Ok(At::Item(i));
+    }
+    let refused = IndexRefusal {
+        argument: "index".to_string(),
+        part: Part::Item,
+        count: n as u64,
+        fault: IndexFault::OutOfRange {
+            value: i as f64,
+            at: 0,
+        },
+        index: Received::elements(Object::Number, 1),
+        names: Vec::new(),
+        one: false,
+    };
+    Err(index_refusal(&refused.record(&PythonSyntax)))
+}
+
+/// The method `name` of a tuple of the items of `x`, called with `arguments`.
+pub fn in_tuple<'py>(
+    x: &Bound<'py, PyAny>,
+    name: &str,
+    arguments: impl pyo3::call::PyCallArgs<'py>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let items = PyTuple::type_object(x.py()).call1((x,))?;
+    items.call_method1(name, arguments)
 }
 
 /// The Python object of the cell `i` of `column`, `None` for a missing one, in the
