@@ -171,9 +171,16 @@ fn colors() -> Option<ColorDepth> {
 
 /// The characters in a line of the terminal at the time of the call, and 80 where
 /// the terminal states none.
+///
+/// `size()` alone starts the program `tput` twice where there is no terminal.
 fn width() -> usize {
-    match crossterm::terminal::size() {
-        Ok((columns, _)) if columns > 0 => usize::from(columns),
+    use crossterm::terminal::{size, window_size};
+    let columns = match cfg!(windows) {
+        true => size().map(|(columns, _)| columns),
+        false => window_size().map(|w| w.columns),
+    };
+    match columns {
+        Ok(columns) if columns > 0 => usize::from(columns),
         _ => 80,
     }
 }

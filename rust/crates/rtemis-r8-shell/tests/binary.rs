@@ -27,6 +27,28 @@ fn given(program: &mut Command, input: &str) -> Output {
     child.wait_with_output().expect("an output")
 }
 
+/// A table that is printed where no terminal is takes 80 characters, and starts no program
+/// to learn it.
+#[cfg(unix)]
+#[test]
+fn a_table_without_a_terminal_starts_no_program() {
+    use std::os::unix::fs::PermissionsExt;
+    let directory = std::env::temp_dir().join(format!("r8-width-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let (program, started) = (directory.join("tput"), directory.join("started"));
+    let script = format!("#!/bin/sh\necho 40 >> '{}'\necho 40\n", started.display());
+    std::fs::write(&program, script).expect("a program");
+    let mode = std::fs::Permissions::from_mode(0o700);
+    std::fs::set_permissions(&program, mode).expect("a program");
+    std::fs::write(directory.join("labs.csv"), "id\n1\n").expect("a file");
+    let mut r8 = Command::new(env!("CARGO_BIN_EXE_r8"));
+    r8.current_dir(&directory).env("PATH", &directory);
+    let out = given(&mut r8, "read_table(\"labs.csv\")\n");
+    assert!(text(&out.stdout).contains("1 row"), "{}", text(&out.stderr));
+    assert!(!started.exists());
+    std::fs::remove_dir_all(&directory).expect("the directory");
+}
+
 /// A script that differs from its record runs from a pipe only under `--allow-changed`.
 #[test]
 fn a_changed_script_needs_an_answer_or_the_option() {
