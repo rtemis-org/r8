@@ -1,0 +1,193 @@
+/* The page of the IDE. Its parts read the variables that begin with `--r8-`, and the help the
+   names that the language server writes for an editor's theme. */
+:root {
+  color-scheme: light dark;
+  --r8-background: light-dark(#ffffff, #16181c);
+  --r8-line: light-dark(#e3e5e8, #2c3036);
+  --r8-muted: light-dark(#6b7280, #969ca6);
+  --r8-font: ui-monospace, Menlo, Consolas, monospace;
+  --r8-accent: light-dark(#006bb9, #69aaea);
+  --vscode-terminal-ansiBlue: light-dark(#006bb9, #69aaea);
+  --vscode-terminal-ansiYellow: light-dark(#9c5400, #fdb808);
+  --vscode-terminal-ansiGreen: light-dark(#00784a, #45bf82);
+  --vscode-terminal-ansiCyan: light-dark(#00757a, #00bdc5);
+  --vscode-descriptionForeground: var(--r8-muted);
+  background: var(--r8-background);
+  color: light-dark(#1c1f24, #e4e6ea);
+  font: 14px/1.5 system-ui, sans-serif;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100dvh;
+  margin: 0;
+}
+body.dropping {
+  outline: 2px solid var(--r8-accent);
+  outline-offset: -2px;
+}
+header,
+[role="tablist"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.8rem;
+  border-bottom: 1px solid var(--r8-line);
+}
+h1 {
+  margin: 0 0.6rem 0 0;
+  font-size: 1.15rem;
+}
+.space {
+  flex: 1;
+}
+button,
+.button {
+  padding: 0.2rem 0.7rem;
+  border: 1px solid var(--r8-line);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+:is(button:not(.main), .button):hover:not(:disabled) {
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+button.main:not(:disabled) {
+  border-color: var(--r8-accent);
+  background: var(--r8-accent);
+  color: var(--r8-background);
+}
+:is(button, [role="tabpanel"]):focus-visible,
+.button:focus-within {
+  outline: 2px solid var(--r8-accent);
+  outline-offset: 1px;
+}
+.button input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+#state {
+  margin-left: 0.4rem;
+  color: var(--r8-muted);
+}
+#state.r8-error {
+  color: light-dark(#b3261e, #ff8a80);
+}
+main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  min-height: 0;
+}
+#script {
+  min-height: 0;
+  border-right: 1px solid var(--r8-line);
+}
+#side {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+}
+[role="tab"] {
+  border-color: transparent;
+  color: var(--r8-muted);
+}
+[role="tab"][aria-selected="true"] {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  color: inherit;
+}
+[role="tabpanel"] {
+  overflow: auto;
+  padding: 0.6rem 0.9rem;
+}
+.source {
+  margin: 0.9rem 0 0.2rem;
+  padding-left: 0.6rem;
+  border-left: 2px solid var(--r8-line);
+  color: var(--r8-muted);
+  font: 12px/1.5 var(--r8-font);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  /* A long statement shows its first lines. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+}
+.empty {
+  color: var(--r8-muted);
+}
+#values {
+  font: 13px/1.6 var(--r8-font);
+}
+#values :is(p, summary) {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+#values dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0 1rem;
+  margin: 0.2rem 0 0.6rem 1.2rem;
+}
+#values dd {
+  margin: 0;
+  color: var(--r8-muted);
+}
+#help :is(header, footer) {
+  padding: 0;
+  border: 0;
+  color: var(--r8-muted);
+}
+#help h1 {
+  margin: 0.8rem 0;
+  font-weight: normal;
+}
+#help h2 {
+  margin: 1.2rem 0 0.4rem;
+  font-size: 1em;
+}
+#help a {
+  color: var(--r8-accent);
+  text-decoration: none;
+}
+#help pre {
+  padding: 0.5rem 0.8rem;
+  border: 1px solid var(--r8-line);
+  border-radius: 6px;
+  white-space: pre-wrap;
+}
+#help :is(pre, code) {
+  font: 13px/1.5 var(--r8-font);
+}
+#help td {
+  padding: 0 0.8rem 0.4rem 0;
+  vertical-align: top;
+}
+body > footer {
+  padding: 0.3rem 0.8rem;
+  border-top: 1px solid var(--r8-line);
+  color: var(--r8-muted);
+  font-size: 12px;
+}
+@media (max-width: 800px) {
+  main {
+    grid-template-columns: none;
+    grid-template-rows: 1fr 1fr;
+  }
+  #script {
+    border: 0;
+    border-bottom: 1px solid var(--r8-line);
+  }
+}

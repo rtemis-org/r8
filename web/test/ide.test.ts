@@ -1,0 +1,125 @@
+/** The page of the IDE in browsers without a window, as session.test.ts opens them. */
+
+import assert from "node:assert/strict";
+import { resolve } from "node:path";
+import { after, before, describe, test } from "node:test";
+import { type Browser, type Page, chromium, firefox, webkit } from "playwright-core";
+import { serve } from "../serve.ts";
+
+const BUILT = resolve(import.meta.dirname, "../../target/web");
+const BROWSERS = { chromium, firefox, webkit };
+const names = (process.env.R8_BROWSERS ?? "chromium").split(",") as (keyof typeof BROWSERS)[];
+
+for (const name of names) {
+  describe(`the IDE, ${name}`, () => {
+    let browser: Browser;
+    let page: Page;
+    let served: Awaited<ReturnType<typeof serve>>;
+    const asked: string[] = [];
+    const errors: string[] = [];
+
+    before(async () => {
+      served = await serve(BUILT, true);
+      browser = await BROWSERS[name].launch();
+      page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+      page.setDefaultTimeout(60_000);
+      page.on("request", (r) => asked.push(r.url()));
+      page.on("pageerror", (e) => errors.push(String(e)));
+      page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+      await page.goto(`${served.address}ide.html`);
+      await ready();
+    });
+    after(async () => {
+      await browser?.close();
+      served?.server.close();
+    });
+
+    const ready = () => page.locator("#state", { hasText: /^Ready$/ }).waitFor();
+    /** Writes `text` in place of the script. */
+    const write = async (text: string) => {
+      await page.locator(".cm-content").click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.press("Delete");
+      await page.keyboard.insertText(text);
+    };
+
+    test("the script has the colors and the types of the language server", async () => {
+      await page.locator(".r8-code-comment").first().waitFor();
+      assert.ok((await page.locator(".r8-code-function").count()) > 3);
+      const type = page.locator(".r8-type").first();
+      await type.waitFor();
+      assert.match((await type.textContent()) ?? "", /5 columns/);
+    });
+
+    test("the example runs, with a table, a summary, and a chart", async () => {
+      await page.locator("#run").click();
+      await page.locator("#results .r8-chart canvas").waitFor();
+      await ready();
+      assert.equal(await page.locator("#results .r8-table").count(), 2);
+      const sources = await page.locator("#results .source").allTextContents();
+      assert.ok(sources.some((s) => s.includes("draw_scatter(")));
+      await page.locator("#tab-values").click();
+      assert.match((await page.locator("#values summary").first().textContent()) ?? "", /^labs: /);
+      await page.locator("#values summary").first().click();
+      await page.locator("#values dt", { hasText: "crp" }).waitFor();
+    });
+
+    test("a fault is marked as it is typed, and its fix corrects it", async () => {
+      await write('labs = read_table("labs.csv")\nlabs |> filter(crpp > 5)');
+      const fault = page.locator(".cm-lintRange-error");
+      await fault.waitFor();
+      assert.equal(await fault.textContent(), "crpp");
+      await fault.hover();
+      await page.locator(".cm-diagnosticAction").click();
+      await fault.waitFor({ state: "detached" });
+      const text = (await page.locator(".cm-content").innerText()).replaceAll("\u00a0", " ");
+      assert.match(text, /filter\(crp > 5\)/);
+    });
+
+    test("a name is completed, and the keys run the statement and open its help", async () => {
+      await write('labs = read_table("labs.csv")\nlabs |> ');
+      await page.keyboard.type("fil", { delay: 30 });
+      await page.locator(".cm-tooltip-autocomplete").waitFor();
+      await page.waitForTimeout(150);
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("id == \"p007\"");
+      await page.locator("#clear").click();
+      await page.locator(".cm-content").focus();
+      await page.keyboard.press("F1");
+      await page.locator("#help h1", { hasText: "filter" }).waitFor();
+      await page.locator("#help a", { hasText: "All functions" }).click();
+      await page.locator("#help h1", { hasText: "All functions" }).waitFor();
+      await page.locator(".cm-content").focus();
+      await page.locator("#tab-results").click();
+      await page.locator(".cm-content").focus();
+      await page.keyboard.press("ControlOrMeta+Enter");
+      await page.locator("#results .r8-table tbody tr").first().waitFor();
+      await ready();
+      assert.equal(await page.locator("#results .r8-table tbody tr").count(), 1);
+    });
+
+    test("a file that is opened gets the statement that reads it", async () => {
+      const buffer = Buffer.from("a,<img src=x onerror=alert(1)>\n1,2\n");
+      await page.locator("#open").setInputFiles({ name: "My Data-1.csv", mimeType: "text/csv", buffer });
+      await ready();
+      const text = (await page.locator(".cm-content").innerText()).replaceAll("\u00a0", " ");
+      assert.match(text, /my_data_1 = read_table\("My Data-1\.csv"\)/);
+      await page.locator("#run").click();
+      await ready();
+      await page.locator("#tab-values").click();
+      await page.locator("#values", { hasText: "my_data_1" }).waitFor();
+      assert.equal(await page.locator("img[src]").count(), 0);
+    });
+
+    test("the script stays where the page loads again", async () => {
+      await page.reload();
+      await ready();
+      assert.match(await page.locator(".cm-content").innerText(), /my_data_1/);
+    });
+
+    test("the page asks no other server, and reports no error", () => {
+      assert.deepEqual(asked.filter((url) => !/^(data|blob):/.test(url) && !url.startsWith(served.address)), []);
+      assert.deepEqual(errors, []);
+    });
+  });
+}

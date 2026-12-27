@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <!-- The page contacts no other server, so that no data leaves the computer. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self'; img-src data: blob:; form-action 'none'; base-uri 'none'"
+    />
+    <title>r8</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="view.css" />
+    <link rel="stylesheet" href="ide.css" />
+    <script type="module" src="ide.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1>r8</h1>
+      <button id="run" class="main" title="Run the whole script" disabled>Run</button>
+      <button id="cell" title="Run the cell at the cursor: Shift Enter" disabled>Run Cell</button>
+      <button id="stop" disabled>Stop</button>
+      <span id="state" role="status">Loading r8</span>
+      <span class="space"></span>
+      <label class="button">Open <input id="open" type="file" multiple /></label>
+      <button id="save">Save Script</button>
+    </header>
+    <main>
+      <section id="script" aria-label="Script"></section>
+      <section id="side">
+        <div role="tablist" aria-label="Panes">
+          <button role="tab" id="tab-results" aria-controls="results" aria-selected="true">Results</button>
+          <button role="tab" id="tab-values" aria-controls="values" aria-selected="false">Values</button>
+          <button role="tab" id="tab-help" aria-controls="help" aria-selected="false">Help</button>
+          <span class="space"></span>
+          <button id="clear">Clear Results</button>
+        </div>
+        <div role="tabpanel" id="results" aria-labelledby="tab-results" tabindex="0"></div>
+        <div role="tabpanel" id="values" aria-labelledby="tab-values" tabindex="0" hidden></div>
+        <div role="tabpanel" id="help" aria-labelledby="tab-help" tabindex="0" hidden></div>
+      </section>
+    </main>
+    <footer>
+      Your files stay on this computer: r8 runs on this page. Drop a CSV, Parquet, or .r8d file to
+      read it.
+    </footer>
+  </body>
+</html>
