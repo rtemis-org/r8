@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use crate::ir::Literal;
-use crate::table::chart::{Chart, ChartKind};
+use crate::table::chart::{Chart, ChartKind, MOST_CATEGORIES};
 use crate::table::owned::chart_tests::{
     NONE, doubles, drawn_in_r, factor, first_line, integers, list, remissions, said, table, text,
     texts,
@@ -119,6 +119,22 @@ fn categories_stand_by_their_levels_or_their_first_rows() {
     // The group and the axis may be one column, whose texts the document holds twice.
     let (same, _) = document(&of, "phase", &["crp"], &[("group", text("phase"))]);
     assert!(same.contains(r#""group":"phase (label)""#), "{same}");
+}
+
+#[test]
+fn an_axis_has_at_most_a_thousand_categories() {
+    let of = |n: usize| {
+        let names: Vec<String> = (0..n).map(|i| format!("p{i}")).collect();
+        let names: Vec<Option<&str>> = names.iter().map(|t| Some(&**t)).collect();
+        let crp = doubles(&vec![1.0; n]);
+        table(vec![("patient", texts(&names)), ("crp", crp)], vec![])
+    };
+    document(&of(MOST_CATEGORIES), "patient", &["crp"], &[]);
+    let refused = refused(&of(MOST_CATEGORIES + 1), "patient", &["crp"], &[]);
+    assert_eq!(
+        refused,
+        "`x` must be a column of at most 1,000 distinct values, not `patient`, which has more."
+    );
 }
 
 #[test]
