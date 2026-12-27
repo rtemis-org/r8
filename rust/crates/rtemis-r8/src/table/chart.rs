@@ -451,11 +451,13 @@ pub(crate) fn is_number(column: &OwnedColumn) -> bool {
 
 /// `column -> function`: the reading of an instant in the zone of a column of
 /// date-times, in UTC where the column has none.
-pub(crate) fn reading(zone: Option<&str>) -> impl Fn(i64) -> i64 {
-    let zone = zone.and_then(|z| Zone::from_name(z).ok());
+pub(crate) fn reading(zone: Option<&str>) -> impl Fn(i64) -> i64 + use<> {
+    let read = (zone.and_then(|z| Zone::from_name(z).ok())).map(Zone::readings);
+    // A reading past the range of civil date-times stays at its limit.
     move |micros| {
-        let read = zone.as_ref().and_then(|z| z.civil(micros).ok());
-        read.unwrap_or(micros)
+        read.as_ref()
+            .and_then(|read| read(micros))
+            .unwrap_or(micros)
     }
 }
 
