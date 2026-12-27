@@ -64,6 +64,11 @@ class Study(r8.Struct, namespace="hosts_test"):
     parts: r8.Vec[Visits] = r8.type_vec(Visits)
 
 
+class Patients(r8.Table, namespace="hosts_test"):
+    arm: r8.Categorical = r8.column(r8.type_factor(["placebo", "drug"]))
+    stage: r8.Ordinal = r8.column(r8.type_factor(["I", "II", "III"], ordered=True))
+
+
 def problem(text: str) -> tuple[list[str], list[str]]:
     """The codes of the message `text`, and what each problem expected."""
     return re.findall(r"\[(\w+)\]", text), re.findall(r"Expected: (.*)", text)
@@ -80,6 +85,11 @@ def test_both_hosts_hold_one_declaration(tmp_path: Path) -> None:
     )
     fit = Fit(kernels=[Kernel.Linear(), Kernel.Rbf(gamma=0.5), gbm])
     study = Study(visits=visits, parts=[visits, visits])
+    patients = Patients(
+        arm=r8.Categorical(["drug", "placebo"], levels=["placebo", "drug"]),
+        stage=r8.Ordinal(["III", "I"], levels=["I", "II", "III"]),
+    )
+    r8.write(patients, tmp_path / "python_patients.r8d")
     r8.write(study, tmp_path / "python_study.r8d")
     r8.write(gbm, tmp_path / "python_gbm.r8d")
     r8.write(visits, tmp_path / "python_visits.r8d")
@@ -89,6 +99,7 @@ def test_both_hosts_hold_one_declaration(tmp_path: Path) -> None:
         "visits": (Visits, visits),
         "fit": (Fit, fit),
         "study": (Study, study),
+        "patients": (Patients, patients),
     }
     for name, (_, x) in kinds.items():
         text = r8.to_json(x, declarations=True)
@@ -107,10 +118,10 @@ def test_both_hosts_hold_one_declaration(tmp_path: Path) -> None:
     def lines(name: str) -> list[str]:
         return (tmp_path / name).read_text(encoding="utf-8").splitlines()
 
-    assert lines("equal.txt") == ["TRUE"] * 4
+    assert lines("equal.txt") == ["TRUE"] * 5
     said = "\n".join(lines("messages.txt"))
     assert "not registered" not in said and "another declaration" not in said
-    hashes = [_core.content_hash(x) for x in (gbm, visits, fit, study)]
+    hashes = [_core.content_hash(x) for x in (gbm, visits, fit, study, patients)]
     assert lines("hashes.txt") == hashes
 
     # A value is of a class of this module where R declared the type alike.
@@ -121,9 +132,13 @@ def test_both_hosts_hold_one_declaration(tmp_path: Path) -> None:
     assert type(z) is Fit and z == fit
     held = r8.read(tmp_path / "r_study.r8d")
     assert type(held) is Study and type(held.visits) is Visits and held == study
+    p = r8.read(tmp_path / "r_patients.r8d")
+    assert type(p) is Patients and p == patients
+    assert list(p[Patients.arm]) == ["drug", "placebo"]
+    assert max(p[Patients.stage]) == "III" and p[Patients.stage].levels[0] == "I"
 
     # Each host reads the documents of the other, and writes the same text.
-    assert lines("json_equal.txt") == ["TRUE"] * 4
+    assert lines("json_equal.txt") == ["TRUE"] * 5
     for name, (of, x) in kinds.items():
         (text,) = lines(f"r_{name}.json")
         assert text == r8.to_json(x) and r8.from_json(of, text) == x
