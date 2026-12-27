@@ -153,11 +153,11 @@ pub enum ArgumentOrder {
     Other,
 }
 
-/// The functions of R, its packages, Python, and SQL that search, trim, replace, extract, read,
-/// or join strings, count their characters, or change their case, those of Python that
-/// and SQL that count distinct values, summarize a column, or correlate two, and those of R that choose one of two
-/// values, in code-point order, each with
-/// r8's function of the same task and the order of its arguments.
+/// The functions of R, its packages, Python, and SQL that search, trim, replace, extract,
+/// read, or join strings, count their characters, or change their case, those that count
+/// distinct values, summarize a column, or correlate two, and those of R that choose one
+/// of two values, in code-point order, each with r8's function of the same task and the
+/// order of its arguments.
 const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
     use ArgumentOrder::{Other, Same, StringLast};
     use Operator as O;
