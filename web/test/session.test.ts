@@ -344,6 +344,8 @@ for (const name of names) {
           await last.release();
           const once = await bound.deduplicate({ by: ["id"] });
           const pairs = await wide.pairwiseCor(["crp", "twice"], { coefficient: "spearman" });
+          const sampled = await labs.sample(2);
+          const ends = await labs.rowsAtExtremes(["crp"]);
           await renamed.write("high.r8d");
           await renamed.write("high.r8d", { overwrite: true });
           const told = await renamed.writeTable("high.csv", { descriptor: true });
@@ -362,6 +364,12 @@ for (const name of names) {
             both: (await bound.page(all, all)).page.map((c) => c.cells),
             once: (await once.page(all, all)).page.map((c) => c.cells),
             every: (await bound.deduplicate()).rows,
+            sampled: (await sampled.page(all, all)).page.map((c) => c.cells),
+            again_sampled: (await (await labs.sample(2, { seed: sampled.seed })).page(all, all)).page.map(
+              (c) => c.cells,
+            ),
+            ends: (await ends.page(all, all)).page.map((c) => c.cells),
+            counted: await labs.distributions(["id", "crp"], { among: { ">": [{ val: ["crp"] }, 1.75] } }),
             pairs: (await pairs.page(all, all)).page.map((c) => c.cells),
           });
           const before = await state();
@@ -378,6 +386,14 @@ for (const name of names) {
         assert.deepEqual(before.head[0], ["b", "c"]);
         assert.equal(before.head.length, 3);
         assert.deepEqual(before.both[0], [...(before.head[0] ?? []), "b"]);
+        assert.equal(before.sampled[0]?.length, 2);
+        assert.deepEqual(before.again_sampled, before.sampled);
+        assert.deepEqual(before.ends[0], ["a", "c"]);
+        const [ids, crps] = before.counted.columns;
+        assert(ids && "levels" in ids && crps && "bins" in crps);
+        assert.deepEqual([before.counted.rows, before.counted.among, ids.levels], [3, 2, ["a", "b", "c"]]);
+        assert.deepEqual([ids.every_row.counts, ids.among?.counts], [[1, 1, 1], [0, 1, 1]]);
+        assert.equal(crps.among?.counts.length, crps.bins.length);
         // The first row of each id, and then of each row that is equal in every column.
         assert.deepEqual([before.once[0], before.every], [["b", "c"], 3]);
         assert.deepEqual(before.pairs.map((cells) => cells?.[0]), ["crp", "twice", "1", "2"]);

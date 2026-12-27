@@ -11,6 +11,9 @@ use rtemis_r8::problem::R8Syntax;
 use rtemis_r8::rules::read;
 use rtemis_r8::semi_structured::untyped;
 use rtemis_r8::table::correlation::Coefficient;
+use rtemis_r8::table::owned::{
+    Bin, Classes, ColumnDistribution, Edge, Group, MissingAmong, NoDistribution,
+};
 use rtemis_r8::tree::Tree;
 use serde_json::{Value as Json, json};
 
@@ -116,6 +119,39 @@ pub struct PairsAsked {
     pub skip_missing: bool,
 }
 
+/// The sample of rows that a page asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SampleAsked {
+    /// The most rows of the sample.
+    pub n: usize,
+    /// The number that decides which rows it has.
+    pub seed: u64,
+    /// The columns whose equal cells make a group.
+    pub by: Vec<String>,
+    /// The rows of each group that come before the others.
+    pub at_least: usize,
+}
+
+/// The columns whose lowest and highest cells a page asks for, and those that group the rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtremesAsked {
+    /// The columns that have an order.
+    pub columns: Vec<String>,
+    /// The columns whose equal cells make a group.
+    pub by: Vec<String>,
+}
+
+/// The columns whose cells a page counts by bin or level.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DistributionsAsked {
+    /// The columns.
+    pub columns: Vec<String>,
+    /// The condition of the rows that are counted a second time, `None` for no such rows.
+    pub among: Option<Logic>,
+    /// The most levels that have a count of their own.
+    pub most_levels: usize,
+}
+
 /// The cells of a column in the bytes that go to a page beside the document. Each range
 /// counts the bytes from the first one.
 #[derive(Debug, Clone, PartialEq)]
@@ -211,6 +247,41 @@ pub fn pairs_asked(asked: &str) -> PairsAsked {
         coefficient: coefficient.unwrap_or(Ok(Coefficient::default())),
         skip_missing: of["skip_missing"].as_bool().unwrap_or(false),
     }
+}
+
+/// `{"n", "seed", "by": [name, ...], "at_least"} -> sample`, whose numbers the script of the
+/// page has checked.
+pub fn sample_asked(asked: &str) -> SampleAsked {
+    let of = members(asked);
+    let number = |name: &str| of[name].as_u64().unwrap_or_default();
+    let count = |name: &str| usize::try_from(number(name)).unwrap_or(usize::MAX);
+    SampleAsked {
+        n: count("n"),
+        seed: number("seed"),
+        by: texts(&of["by"]),
+        at_least: count("at_least"),
+    }
+}
+
+/// `{"columns": [name, ...], "by": [name, ...]} -> extremes`.
+pub fn extremes_asked(asked: &str) -> ExtremesAsked {
+    let of = members(asked);
+    ExtremesAsked {
+        columns: texts(&of["columns"]),
+        by: texts(&of["by"]),
+    }
+}
+
+/// `{"columns": [name, ...], "among": condition, "most_levels"} -> columns`, or the refusal of
+/// what is no expression.
+pub fn distributions_asked(asked: &str) -> Result<DistributionsAsked, Box<Diagnostic>> {
+    let of = members(asked);
+    let among = Some(&of["among"]).filter(|among| !among.is_null());
+    Ok(DistributionsAsked {
+        columns: texts(&of["columns"]),
+        among: among.map(|among| expression(among, None)).transpose()?,
+        most_levels: of["most_levels"].as_u64().map_or(1, |n| n as usize),
+    })
 }
 
 /// `{"columns": [[name, expression], ...], "by": [name, ...]} -> columns`, or the refusal of
@@ -441,6 +512,64 @@ pub fn table_columns_json(table: &Table, from: usize, count: usize) -> String {
         .collect();
     let count = table.columns().len();
     of_kind("columns", json!({"count": count, "columns": columns}))
+}
+
+/// `(rows, among, columns, most levels) -> document`: the counts of the cells of each column by
+/// bin or level, over every row and over the `among` rows that the page chose. A column without
+/// counts states why as `without`, and a sensitive one the missing cells of every row alone.
+pub fn distributions_json(
+    rows: usize,
+    among: Option<usize>,
+    columns: &[ColumnDistribution],
+    most_levels: usize,
+) -> String {
+    let edge = |e: &Edge| json!({"text": e.text, "value": e.value});
+    let bin = |b: &Bin| json!({"lower": edge(&b.lower), "upper": edge(&b.upper), "label": b.label});
+    let group = |g: &Group| {
+        json!({
+            "rows": g.rows,
+            "missing": g.missing,
+            "nan": g.nan,
+            "negative_infinite": g.negative_infinite,
+            "positive_infinite": g.positive_infinite,
+            "counts": g.counts,
+        })
+    };
+    let column = |c: &ColumnDistribution| {
+        let mut of = json!({
+            "name": c.name,
+            "missing": c.missing,
+            "missing_among": match c.missing_among {
+                Some(MissingAmong::Count(n)) => Some(n),
+                Some(MissingAmong::Withheld) | None => None,
+            },
+        });
+        match &c.counts {
+            Ok(counts) => {
+                let counts = counts.with_most_levels(most_levels);
+                match &counts.classes {
+                    Classes::Bins(bins) => of["bins"] = bins.iter().map(bin).collect(),
+                    Classes::Levels(levels) => {
+                        of["levels"] = json!(levels);
+                        of["merged"] = json!(counts.merged);
+                    }
+                }
+                of["every_row"] = group(&counts.every_row);
+                of["among"] = json!(counts.among.as_ref().map(group));
+            }
+            Err(why) => {
+                of["without"] = json!(match why {
+                    NoDistribution::Sensitive => "sensitive",
+                    NoDistribution::Type => "type",
+                    _ => "unread",
+                });
+            }
+        }
+        of
+    };
+    let columns: Json = columns.iter().map(column).collect();
+    let members = json!({"rows": rows, "among": among, "columns": columns});
+    of_kind("distributions", members)
 }
 
 /// `(rows, columns) -> document`: where the cells of each column stand in the bytes beside
