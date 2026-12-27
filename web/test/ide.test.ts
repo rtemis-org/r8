@@ -59,12 +59,18 @@ for (const name of names) {
       await page.locator("#results .r8-chart canvas").waitFor();
       await ready();
       assert.equal(await page.locator("#results .r8-table").count(), 2);
-      const sources = await page.locator("#results .source").allTextContents();
+      const sources = await page.locator("#results .r8-source").allTextContents();
       assert.ok(sources.some((s) => s.includes("draw_scatter(")));
       await page.locator("#tab-values").click();
-      assert.match((await page.locator("#values summary").first().textContent()) ?? "", /^labs: /);
+      const table = page.locator("#values button").first();
+      assert.match((await table.textContent()) ?? "", /^labs: table, 400 rows × 5 columns/);
       await page.locator("#values summary").first().click();
       await page.locator("#values dt", { hasText: "crp" }).waitFor();
+      await table.click();
+      await page.locator("#results .r8-source", { hasText: /^labs$/ }).nth(1).waitFor();
+      await ready();
+      assert.ok(await page.locator("#results").isVisible());
+      assert.equal(await page.locator("#results .r8-table").count(), 3);
     });
 
     test("a fault is marked as it is typed, and its fix corrects it", async () => {
@@ -200,6 +206,45 @@ for (const name of names) {
       assert.deepEqual(got, [["mean(b)", 7], ["mean(b)", 5], ["", 0]]);
     });
 
+    test("the results leave the page and come back, and let go of what is taken out", async () => {
+      const got = await page.evaluate(async () => {
+        const [sessions, panes] = ["./session.js", "./panes.js"];
+        const { Session } = (await import(sessions)) as typeof import("../src/session.ts");
+        const { Results } = (await import(panes)) as typeof import("../src/panes.ts");
+        const session = await Session.start();
+        await session.addFile("t.csv", new Blob(["x,y\n1,2\n2,4\n3,9\n"]));
+        const of = new Results({ session, empty: "Nothing" });
+        const place = document.body.appendChild(document.createElement("div"));
+        const given: import("../src/documents.ts").OutputDocument[] = [];
+        const text = "t = read_table(\"t.csv\")\nt\nt |> draw_scatter(x, y)";
+        const take = of.taking(text);
+        await session.run(text, (one) => void (given.push(one), take(one)));
+        const canvas = async () => {
+          for (let i = 0; i < 100 && !place.querySelector("canvas"); i++) await new Promise((r) => setTimeout(r, 50));
+          return place.querySelectorAll("canvas").length > 0;
+        };
+        place.append(of.element);
+        const drawn = [await canvas()];
+        of.element.remove();
+        await new Promise((r) => setTimeout(r, 200));
+        place.append(of.element);
+        drawn.push(await canvas());
+        const table = given.find((one) => one.kind === "table")!;
+        of.remove(table);
+        const lines = [...of.element.querySelectorAll(".r8-source")].map((e) => e.textContent);
+        const page = await session.page(table.output, { first: 0, count: 1 }, { first: 0, count: 1 }).then((one) => one.kind, () => "refused");
+        for (const one of given) of.remove(one);
+        const left = of.element.textContent;
+        session.close();
+        place.remove();
+        return { drawn, lines, page, left };
+      });
+      assert.deepEqual(got.drawn, [true, true]);
+      assert.equal(got.lines.length, 2);
+      assert.notEqual(got.page, "table");
+      assert.equal(got.left, "Nothing");
+    });
+
     test("a file that is dropped is read by the cell that the keys run, and a stop ends the read", async () => {
       await write("# %% One\na = 1\n# %% Two\n");
       await page.locator("#clear").click();
@@ -235,7 +280,13 @@ for (const name of names) {
       const kept = (await script().innerText()).replaceAll("\u00a0", " ");
       await write(`x = "${"long ".repeat(60)}"`);
       await page.keyboard.press("End");
-      const [scrolled, numbers, text] = await page.locator("#script .cm-scroller").evaluate((e) => [
+      const scroller = page.locator("#script .cm-scroller");
+      // A browser scrolls to the cursor in a later frame.
+      await page.waitForFunction(() => {
+        const root = document.querySelector("#script")?.shadowRoot;
+        return (root?.querySelector(".cm-scroller")?.scrollLeft ?? 0) > 100;
+      }, undefined, { timeout: 5000 });
+      const [scrolled, numbers, text] = await scroller.evaluate((e) => [
         e.scrollLeft,
         e.querySelector(".cm-gutters")!.getBoundingClientRect().right,
         e.querySelector(".cm-content")!.getBoundingClientRect().left,
