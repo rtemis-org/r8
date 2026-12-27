@@ -334,7 +334,7 @@ pub(crate) fn habit(text: &str, at: usize) -> Option<Habit> {
             Part::Words("write "),
             code("filter(labs, crp > 10)"),
             Part::Words(" for some of its rows, or "),
-            code("select(labs, [\"crp\"])"),
+            code("select(labs, [crp])"),
             Part::Words(" for some of its columns"),
         ];
         return of(at..at + 1, fault.hint(phrase(hint)), None);

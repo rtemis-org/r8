@@ -160,7 +160,7 @@ mod tests {
             (
                 "|v| v > 0",
                 "a function of an item must be the condition of `all()` or `any()`",
-                Some("write the call around it: the values to test, then this function"),
+                Some("give the call the values to test first, and then this function"),
             ),
         ] {
             let e = parse(text, ExprPlace::Rule, &NoSession).expect_err(text);

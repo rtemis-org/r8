@@ -236,6 +236,18 @@ impl Tokens {
                 break;
             }
             self.next();
+            // R's `%/%`, whose first `%` is r8's operator.
+            if op == Operator::FloorMod && self.peek().0.is("/") && self.peek_second().is("%") {
+                self.next();
+                let (_, end) = self.next();
+                let right = self.expr(prec + 1)?;
+                let kind = K::FunctionRenamed {
+                    name: "%/%".into(),
+                    op: Operator::FloorDiv,
+                    args: vec![left.0, right.0],
+                };
+                return Err(refuse(kind, at.to(end)));
+            }
             let right = self.expr(if op == Operator::Pow { prec } else { prec + 1 })?;
             if negation && (R8_COMPARISON..R8_PREFIX).contains(&prec) {
                 let (negation, right) = (left.0, right.0);
@@ -937,6 +949,8 @@ fn translated(
         }
     }
     match order {
+        // A further argument of `if_else()` is the value where the condition is missing.
+        ArgumentOrder::Same if op == Operator::If && out.len() != 3 => out.clear(),
         ArgumentOrder::Same => {}
         ArgumentOrder::StringLast if out.is_empty() => {}
         ArgumentOrder::StringLast => out.rotate_right(1),

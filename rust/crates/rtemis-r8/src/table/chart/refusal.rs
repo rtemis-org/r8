@@ -279,16 +279,23 @@ impl Refusal for ChartRefusal {
             }
             // The mean of the values of each bar, as the most frequent chart draws it.
             Why::Rows { by, value, .. } => {
-                let names: Vec<String> = by.iter().map(|(column, _)| s.string(column)).collect();
+                let bare = |n: &str| match s.is_identifier(n) {
+                    true => n.to_string(),
+                    false => s.name(n),
+                };
+                let names: Vec<String> = by.iter().map(|(column, _)| bare(column)).collect();
+                let mut read = by.iter().map(|(column, _)| column).chain([value]);
+                let mark = if read.all(|n| s.is_identifier(n)) {
+                    "`"
+                } else {
+                    ""
+                };
                 let by = match &names[..] {
                     [one] => one.clone(),
                     some => format!("[{}]", some.join(", ")),
                 };
                 // Code that holds a name in backticks stands without a pair around it.
-                let (value, mark) = match s.is_identifier(value) {
-                    true => (value.clone(), "`"),
-                    false => (s.name(value), ""),
-                };
+                let value = bare(value);
                 return vec![Suggestion::words(format!(
                     "calculate one value for each bar first, such as {mark}summarize({{{value}: mean({value})}}, by = {by}){mark}"
                 ))];

@@ -460,12 +460,15 @@ impl Takes {
                 "names of columns, each with a string or a list of strings, in braces",
                 "na_strings_in = {country: \"NA\"}",
             ),
+            (Takes::Facts, "of") => (
+                "names of columns, each with the name of another column, in braces",
+                "of = {crp_text: crp}",
+            ),
             (Takes::Facts, name) => (
                 "names of columns, each with a string in double quotes, in braces",
                 match name {
                     "unit" => "unit = {crp: \"mg/L\"}",
-                    "description" => "description = {crp: \"C-reactive protein\"}",
-                    _ => "of = {crp_text: \"crp\"}",
+                    _ => "description = {crp: \"C-reactive protein\"}",
                 },
             ),
             (Takes::Marks, name) => (
@@ -1412,6 +1415,16 @@ impl Session {
                     let text = match e.value().kind() {
                         ValueKind::Expression(e) if matches!(e.kind(), ParsedExprKind::Missing) => {
                             Logic::Null
+                        }
+                        // The name of a column stands bare.
+                        ValueKind::Expression(e)
+                            if name == "of"
+                                && matches!(e.kind(), ParsedExprKind::Path(n) if n.len() == 1) =>
+                        {
+                            let ParsedExprKind::Path(n) = e.kind() else {
+                                return Err(form());
+                            };
+                            Logic::String(n[0].0.clone())
                         }
                         _ => match self.value(e.value(), run) {
                             Ok(Value::Constant(text @ Logic::String(_))) => text,

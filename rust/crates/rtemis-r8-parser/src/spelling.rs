@@ -154,8 +154,9 @@ pub enum ArgumentOrder {
 }
 
 /// The functions of R, its packages, Python, and SQL that search, trim, replace, extract, read,
-/// or join strings, count their characters, or change their case, and those of Python that
-/// count distinct values or correlate two columns, in code-point order, each with
+/// or join strings, count their characters, or change their case, those of Python that
+/// count distinct values or correlate two columns, and those of R that choose one of two
+/// values, in code-point order, each with
 /// r8's function of the same task and the order of its arguments.
 const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
     use ArgumentOrder::{Other, Same, StringLast};
@@ -171,9 +172,12 @@ const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
         ("dmy", O::ParseDate, Other),
         ("endsWith", O::EndsWith, Same),
         ("endswith", O::EndsWith, Same),
+        ("fifelse", O::If, Same),
         ("float", O::ParseDouble, Same),
         ("grepl", O::Matches, StringLast),
         ("gsub", O::ReplaceMatches, StringLast),
+        ("if_else", O::If, Same),
+        ("ifelse", O::If, Same),
         ("len_chars", O::Nchar, Same),
         ("lower", O::ToLowercase, Same),
         ("mdy", O::ParseDate, Other),
@@ -468,14 +472,16 @@ mod tests {
     }
 
     /// A name of another language is in order, is none of r8's, and gives a
-    /// function that r8's text writes.
+    /// function that r8's text writes, or `if`.
     #[test]
     fn each_foreign_function_has_its_counterpart() {
         assert!(FOREIGN.is_sorted_by(|a, b| a.0 < b.0));
         for (name, op, order) in FOREIGN {
             assert_eq!(foreign_function(name), Some((*op, *order)));
             assert_eq!((r8_function(name), renamed_function(name)), (None, None));
-            assert!(r8_spelling(*op, Form::Function).is_some(), "{name}");
+            // `if` is written with braces, as no function is.
+            let written = r8_spelling(*op, Form::Function).is_some() || *op == Operator::If;
+            assert!(written, "{name}");
         }
         assert_eq!(foreign_function("matches"), None);
     }

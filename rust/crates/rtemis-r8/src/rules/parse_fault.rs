@@ -115,7 +115,7 @@ fn expected(e: Expected) -> Phrase {
         }
         Expected::ClosureBar => phrase![
             Part::Token("|"),
-            ", which ends the name of an item, as in ",
+            " to close the name of the item, as in ",
             Part::Token("|v| v > 0")
         ],
         Expected::DottedName => phrase![Part::Token(".x"), " or ", Part::Token(".result")],
@@ -349,9 +349,13 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
                     Part::Expr(Box::new(call(op, logics(args, place)?)))
                 ]),
             };
+            let written = match name.starts_with(char::is_alphabetic) {
+                true => format!("{name}()"),
+                false => name.to_string(),
+            };
             Fault::required(
                 Shape::Form,
-                code(&format!("{name}()")),
+                code(&written),
                 "must be",
                 phrase!["written ", op],
             )

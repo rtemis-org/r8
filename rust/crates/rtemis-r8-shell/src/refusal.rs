@@ -8,6 +8,7 @@ use rtemis_r8::name::nearest;
 use rtemis_r8::rules::fault::{self, code, phrase_of as phrase};
 use rtemis_r8::rules::text::text as rules_text;
 use rtemis_r8::rules::{Fault, ParseFault, Part, Phrase, Shape, Undefined};
+use rtemis_r8::table::owned::OwnedColumn;
 use rtemis_r8_lang::{Correction, SourceSpan, corrected, marked, refusal};
 
 use crate::complete::bare;
@@ -821,8 +822,10 @@ pub(crate) fn not_a_list(
 }
 
 /// The suggestion of `write`, which reads the value of the session under `name`, where the
-/// call names a column.
+/// call names a column; a call of several lines is written as the name alone, with its mark.
 pub(crate) fn for_the_value(write: &str, name: &str) -> Suggestion {
+    let marked = format!("@{name}");
+    let write = if write.contains('\n') { &marked } else { write };
     Suggestion::words(format!(
         "write `{write}` for the value that you named `{name}`"
     ))
@@ -909,7 +912,12 @@ pub(crate) fn column_without_table(name: &str, at: SourceSpan, table: &str, call
 
 /// The value `name` of the session with the mark `@`, where no call reads columns by their
 /// names; `meant` is the expression without the marks.
-pub(crate) fn needless_mark(name: &str, at: SourceSpan, meant: &str) -> Refusal {
+pub(crate) fn needless_mark(
+    name: &str,
+    at: SourceSpan,
+    meant: &str,
+    corrected: Option<Correction>,
+) -> Refusal {
     let refusal = must(
         UNSUPPORTED,
         at,
@@ -921,7 +929,10 @@ pub(crate) fn needless_mark(name: &str, at: SourceSpan, meant: &str) -> Refusal 
             Part::Words(", which marks a saved value among the columns of a table"),
         ]),
     );
-    hinted(refusal, phrase([Part::Words("write "), code(meant)]))
+    // The whole statement, whose name a part of it would lose.
+    let line = corrected.as_ref().map(|c| c.line.clone());
+    let written = line.filter(|l| l.contains(meant));
+    hinted(refusal, write(written.as_deref().unwrap_or(meant))).corrected_by(corrected)
 }
 
 /// The function `op`, which reads a column of a table or a list whole, in a
@@ -938,11 +949,19 @@ pub(crate) fn reads_many(op: Operator, at: SourceSpan) -> Refusal {
         ];
         return hinted(refusal, phrase(hint));
     }
+    // The call reads one column by the function of the user.
+    let one_column = (rtemis_r8_parser::r8_spelling(op, rtemis_r8_parser::Form::Function))
+        .filter(|_| rtemis_r8::rules::operand_counts(op).is_none_or(|n| n.contains(&1)))
+        .unwrap_or("mean");
     let (reads, call) = match op {
-        Operator::N => ("the rows of a table", "labs |> summarize({n: n()})"),
+        Operator::N => ("the rows of a table", "labs |> summarize({n: n()})".into()),
+        Operator::Cor => (
+            "columns of a table",
+            "labs |> summarize({r: cor(age, crp)})".into(),
+        ),
         _ => (
             "a column of a table",
-            "labs |> summarize({mean_crp: mean(crp)})",
+            format!("labs |> summarize({{{one_column}_crp: {one_column}(crp)}})"),
         ),
     };
     let refusal = must(UNSUPPORTED, at, Part::Op(op), "must read", reads);
@@ -950,7 +969,7 @@ pub(crate) fn reads_many(op: Operator, at: SourceSpan) -> Refusal {
         refusal,
         phrase([
             Part::Words("write it in a function that takes a table, such as "),
-            code(call),
+            code(&call),
         ]),
     )
 }
@@ -985,8 +1004,13 @@ fn result(
 
 /// The calculation `written`, which has no value for the reason `cause`.
 pub(crate) fn no_value(written: &str, cause: Undefined, at: SourceSpan) -> Refusal {
-    let hint = "write a number with a point, such as `2.0`, to calculate in doubles";
-    let hint = (cause == Undefined::IntegerOverflow).then_some(hint);
+    let hint = match cause {
+        Undefined::IntegerOverflow => {
+            Some("write a number with a point, such as `2.0`, to calculate in doubles")
+        }
+        Undefined::NotWhole => Some("round the number first, as in `as_integer(round(3.5))`"),
+        _ => None,
+    };
     let (expected, found) = match cause.requirement() {
         Some(expected) => (expected, None),
         None => ("a value", Some(cause.text())),
@@ -1002,6 +1026,27 @@ pub(crate) fn not_finite(written: &str, nan: bool, at: SourceSpan) -> Refusal {
         false => ("a finite result", Some("an infinite one")),
     };
     result(written, found, None, None, at)
+}
+
+/// The calculation `written`, whose result, the one cell of `column`, is of a type that no
+/// name and no list holds.
+pub(crate) fn not_saved(written: &str, column: &OwnedColumn, at: SourceSpan) -> Refusal {
+    let found = match column {
+        OwnedColumn::Date(_) => "a date",
+        OwnedColumn::Factor(_) => "a category of a factor",
+        _ => "a date and time",
+    };
+    let hint = match column {
+        OwnedColumn::Date(_) => format!(
+            "write it in the call that reads it, such as `labs |> filter(visit > {written})`"
+        ),
+        _ => "write it in the call that reads it".to_string(),
+    };
+    let expected = (
+        "a number, a string, or a logical as its result",
+        Some(found),
+    );
+    result(written, expected, None, Some(&hint), at)
 }
 
 /// The calculation `written`, whose missing result, `kind`, a name, a list, or an

@@ -726,7 +726,7 @@ impl ClosureFault {
                 "must be",
                 quantifiers(),
             )
-            .hint("write the call around it: the values to test, then this function"),
+            .hint("give the call the values to test first, and then this function"),
             ClosureFault::Parameters => Fault::wrong(
                 Shape::Form,
                 phrase![

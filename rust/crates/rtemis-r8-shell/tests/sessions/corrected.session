@@ -341,7 +341,91 @@ r8> f = |v| v > 0
 A function of an item must be the condition of `all()` or `any()`. [rule_closure]
     f = |v| v > 0
         ^^^^^^^^^
-  Suggestion: write the call around it: the values to test, then this function
+  Suggestion: give the call the values to test first, and then this function
+r8> parse_date("2026-01-15")
+`parse_date("2026-01-15")` must have a number, a string, or a logical as its result, not a date. [expression_no_value]
+    parse_date("2026-01-15")
+    ^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write it in the call that reads it, such as `labs |> filter(visit > parse_date("2026-01-15"))`
+r8> 7 %/% 2
+`%/%` must be written `floor_div()`. [unknown_rule_function]
+    7 %/% 2
+      ^^^
+  Suggestion: write `floor_div(7, 2)`
+r8> labs |> set({a: 7 %/% 2})
+`%/%` must be written `floor_div()`. [unknown_rule_function]
+    labs |> set({a: 7 %/% 2})
+                      ^^^
+  Suggestion: write `floor_div(7, 2)`
+r8> ifelse(1 > 2, 3, 4)
+`ifelse()` must be written `if`. [unknown_rule_function]
+    ifelse(1 > 2, 3, 4)
+    ^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `if 1 > 2 { 3 } else { 4 }`
+r8> labs |> set({a: ifelse(crp > 3, 1, 2)})
+`ifelse()` must be written `if`. [unknown_rule_function]
+    labs |> set({a: ifelse(crp > 3, 1, 2)})
+                    ^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `if crp > 3 { 1 } else { 2 }`
+r8> min(1, 2)
+`min()` must read a column of a table. [statement_unsupported]
+    min(1, 2)
+    ^^^^^^^^^
+  Suggestion: write it in a function that takes a table, such as `labs |> summarize({min_crp: min(crp)})`
+r8> cor([1.0, 2.0], [2.0, 1.0])
+`cor()` must read columns of a table. [statement_unsupported]
+    cor([1.0, 2.0], [2.0, 1.0])
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write it in a function that takes a table, such as `labs |> summarize({r: cor(age, crp)})`
+r8> as_integer(3.5)
+`as_integer(3.5)` must have a value, not an integer made of a number that is not whole. [expression_no_value]
+    as_integer(3.5)
+    ^^^^^^^^^^^^^^^
+  Suggestion: round the number first, as in `as_integer(round(3.5))`
+r8> sqrt(-1)
+`sqrt(-1)` must have a value, not the square root of a negative number. [expression_no_value]
+    sqrt(-1)
+    ^^^^^^^^
+r8> labs |> summarize({n: n()}, by = [site, site])
+`by` has an invalid value. [value_problems_argument]
+    labs |> summarize({n: n()}, by = [site, site])
+                                     ^^^^^^^^^^^^
+  `by`: 1 value at position 2 [not_unique]
+    Expected: a value that no other element holds
+    Received: "site"
+r8> limit = 5
+limit: 5
+r8> limit = @limit + 5
+`@limit` must be written without `@`, which marks a saved value among the columns of a table. [statement_unsupported]
+    limit = @limit + 5
+            ^^^^^^
+  Suggestion: write `limit = limit + 5`
+r8> names_of = ["site"]
+names_of: 1 value
+r8> labs |> summarize({
+  >   n: n()
+  > }, by = names_of)
+`names_of` is not a column of the table. [unknown_column]
+    3 | }, by = names_of)
+      |         ^^^^^^^^
+    Expected: one of the columns `id`, `site`, `visit`, `crp`, or `age`
+    Received: the name `names_of`
+  Suggestion: write `@names_of` for the value that you named `names_of`
+r8> labs |> set({crp_text: "4.2"}) |> set(of = {crp_text: crp}) |> select([crp_text])
+<raven table> 8 rows × 1 column
+┌───┬───────────┐
+│   │ crp_text  │
+│   │ character │
+├───┼───────────┤
+│ 1 │ 4.2       │
+│ 2 │ 4.2       │
+│ 3 │ 4.2       │
+│ 4 │ 4.2       │
+│ 5 │ 4.2       │
+│ 6 │ 4.2       │
+│ 7 │ 4.2       │
+│ 8 │ 4.2       │
+└───┴───────────┘
 r8> 2147483647 + 1
 `2147483647 + 1` must have a value, not an integer outside the range from -2,147,483,647 to 2,147,483,647. [expression_no_value]
     2147483647 + 1

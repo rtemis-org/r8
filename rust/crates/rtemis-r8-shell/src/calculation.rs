@@ -110,6 +110,9 @@ pub(crate) fn calculate(
             Err(refuse::missing_result(written, kind, e.span()))
         }
         (Some(value), _) => Ok(value),
+        (None, _) if !matches!(column, OwnedColumn::Double(_)) => {
+            Err(refuse::not_saved(written, column, e.span()))
+        }
         (None, _) => {
             let nan = matches!(column, OwnedColumn::Double(x) if x[0].is_nan());
             Err(refuse::not_finite(written, nan, e.span()))
@@ -195,7 +198,8 @@ pub(crate) fn needless_mark(e: &ParsedExpr, session: &Session, text: &str) -> Op
     }
     let meant = with_names(e.span(), &names, text);
     let range = e.span().start as usize..e.span().end as usize;
-    Some(refuse::needless_mark(name, *at, &meant).corrected_by(corrected(text, range, &meant)))
+    let corrected = corrected(text, range, &meant);
+    Some(refuse::needless_mark(name, *at, &meant, corrected))
 }
 
 /// The refusal `why` of the calculation `written` at `at`, in the words of the
@@ -330,6 +334,7 @@ fn reads_many(e: &ParsedExpr) -> Option<(Operator, SourceSpan)> {
                     | O::Length
                     | O::All
                     | O::Any
+                    | O::Cor
             ) =>
         {
             Some((*op, e.span()))

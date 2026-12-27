@@ -223,7 +223,7 @@ r8> labs |> draw_bar(site, crp)
     ^^^^
     Expected: a table with one row for each bar
     Received: 3 rows where `site` is "north"
-  Suggestion: calculate one value for each bar first, such as `summarize({crp: mean(crp)}, by = "site")`
+  Suggestion: calculate one value for each bar first, such as `summarize({crp: mean(crp)}, by = site)`
 r8> labs = labs |> rename("crp", "crp level")
 labs: 8 rows × 5 columns, in place of its earlier value
 r8> labs |> draw_bar(site, `crp level`)
@@ -232,7 +232,7 @@ r8> labs |> draw_bar(site, `crp level`)
     ^^^^
     Expected: a table with one row for each bar
     Received: 3 rows where `site` is "north"
-  Suggestion: calculate one value for each bar first, such as summarize({`crp level`: mean(`crp level`)}, by = "site")
+  Suggestion: calculate one value for each bar first, such as summarize({`crp level`: mean(`crp level`)}, by = site)
 r8> labs |> summarize({`crp level`: mean(`crp level`)}, by = site) |> draw_bar(site, `crp level`)
 The chart leaves out 1 of 3 rows, whose value of `crp level` is missing.
 bar chart of `crp level` by site, 2 bars

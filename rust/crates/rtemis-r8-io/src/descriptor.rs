@@ -167,7 +167,7 @@ mod tests {
         assert_eq!(r.received(&Neutral), crate::records::text("limits"));
         assert!(
             r.headline(&Neutral)
-                .contains("the descriptor in its key `r8`")
+                .contains("the descriptor stored in the file")
         );
         let r = refused(&["encoding"], Found::File("x.r8h")).unwrap();
         assert!(r.headline(&Neutral).contains("its descriptor `x.r8h`"));

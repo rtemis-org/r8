@@ -125,7 +125,7 @@ const HELP: [About; 22] = [
     )
     .more(
         "`each()` selects columns by their type or their name:",
-        &["labs |> select([\"id\", each(base_type = \"double\")])"],
+        &["labs |> select([id, each(base_type = \"double\")])"],
     ),
     about(
         "drop",
@@ -251,14 +251,11 @@ const HELP: [About; 22] = [
         "A chart, which the prompt shows in VS Code beside the script, and elsewhere in your browser. Without `value`, a bar counts the rows of its category. A row without a category is left out, with a message.",
     )
     .more(
-        "The value of each category, which `summarize()` gives first:",
+        "The value of each category, which `summarize()` gives first, and horizontal bars, the longest first:",
         &[
             "labs |> summarize({mean_crp: mean(crp)}, by = site) |> draw_bar(site, mean_crp)",
+            "labs |> draw_bar(site, horizontal = true, order = \"decreasing\")",
         ],
-    )
-    .more(
-        "Horizontal bars, the longest first:",
-        &["labs |> draw_bar(site, horizontal = true, order = \"decreasing\")"],
     ),
     about(
         ChartKind::Histogram.function(),
@@ -727,6 +724,9 @@ pub(crate) fn argument_help(function: &str, p: &ParamDef, is_by_name_alone: bool
         _ if (function, p.name()) == ("read_table", "descriptor") => {
             "`true`, `false`, or the path of a file, in double quotes".to_string()
         }
+        (Takes::Table, _) if function == "write" => {
+            "a table or a chart, which `|>` can give".to_string()
+        }
         (Takes::Table, _) if matches!(p.name(), "x" | DATA) => "a table, which `|>` can give".to_string(),
         (Takes::Table, _) => "a table".to_string(),
         (Takes::Column { many: true }, None) => {
@@ -806,7 +806,7 @@ fn first_lower(text: &str) -> String {
 fn meaning(function: &str, name: &str) -> Option<&'static str> {
     Some(match (function, name) {
         ("inspect" | "type_of", "x") => "the value to look at",
-        ("write", "x") => "the table or the chart to write",
+        ("write", "x") => "what to write",
         (f, "x") if ChartKind::of_function(f).is_none() => "the table to work on",
         ("read" | "read_table", "file") => "the file to read",
         (_, "file") => "the file to write",
@@ -821,7 +821,7 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
         ("set" | "summarize", "by") => "the groups",
         ("set", "unit" | "description") => "a text for each column; `{crp: missing}` removes it",
         ("set", "of") => {
-            "the column whose original strings a column holds, as in `{crp_text: \"crp\"}`"
+            "the column whose original strings a column holds, as in `{crp_text: crp}`"
         }
         ("set", "sensitive") => {
             "which columns print as `<sensitive>`: `{crp: true}` marks `crp` and the column of its original texts, `{crp: false}` unmarks `crp` alone"

@@ -77,13 +77,13 @@ impl Undefined {
     pub fn text(self) -> &'static str {
         match self {
             Undefined::DivisionByZero => "division by zero",
-            Undefined::NegativeRoot => "`sqrt` of a negative number",
+            Undefined::NegativeRoot => "the square root of a negative number",
             Undefined::NonPositiveLog => "a logarithm of a number that is not positive",
             Undefined::NegativePower => "a negative number to a power that is not a whole number",
             Undefined::IntegerOverflow => {
                 "an integer outside the range from -2,147,483,647 to 2,147,483,647"
             }
-            Undefined::NotWhole => "`as_integer` of a number that is not whole",
+            Undefined::NotWhole => "an integer made of a number that is not whole",
             Undefined::NotNumber => "a text that is not a number",
             Undefined::NotDate => "a text that does not read as a date",
             Undefined::EmptyText => "an empty text",
