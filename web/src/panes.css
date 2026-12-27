@@ -74,6 +74,9 @@
   --vscode-descriptionForeground: var(--r8-muted);
 }
 .r8-help :is(header, footer) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
   color: var(--r8-muted);
 }
 .r8-help h1 {
