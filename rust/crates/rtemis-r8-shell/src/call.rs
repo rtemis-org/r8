@@ -33,7 +33,7 @@ use rtemis_r8_parser::{ParsedExpr, ParsedExprKind, is_expression_function};
 use crate::calculation::{bare_names, over_rows, with_names};
 use crate::complete::bare;
 use crate::files;
-use crate::habits::{Habit, all_left_out, habit, is_descending, leaving};
+use crate::habits::{Habit, all_left_out, habit, is_descending, leaving, makes_table};
 use crate::help::first_example;
 use crate::known::{FileRead, KnownFiles};
 use crate::log::{FileUse, place_of};
@@ -826,6 +826,9 @@ impl Session {
     /// then those that share a word with its name, and else every function.
     fn instead(&self, c: &Call, piped: bool, run: &Run<'_>) -> String {
         let name = c.name().name();
+        if makes_table(c, piped) {
+            return self.habitual(c, Habit::Table, piped, run);
+        }
         if let Some(habit) = habit(name) {
             return self.habitual(c, habit, piped, run);
         }
@@ -930,6 +933,10 @@ impl Session {
             }
             Habit::Remove => self.removal_of(c, None, run).unwrap_or_else(example),
             Habit::Quit => leaving(self.is_of_file),
+            Habit::Table => refuse::write_as_in(
+                "r8 makes no table from values yet; read one from a file, as in ",
+                "labs = read_table(\"labs.csv\")",
+            ),
             Habit::Loading => "leave this line out, since r8's functions need no loading".into(),
         };
         phrase.text(SYNTAX)
