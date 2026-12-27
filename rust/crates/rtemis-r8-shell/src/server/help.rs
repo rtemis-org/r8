@@ -275,7 +275,7 @@ fn highlighted(part: Highlight, text: &str) -> String {
         Highlight::Function => colored(FUNCTION, &html),
         Highlight::String => colored(STRING, &html),
         Highlight::Number | Highlight::Constant => colored(NUMBER, &html),
-        Highlight::SessionValue => colored(ARGUMENT, &html),
+        Highlight::SessionValue | Highlight::Parameter => colored(ARGUMENT, &html),
         _ => html,
     }
 }

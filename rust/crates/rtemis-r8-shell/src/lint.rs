@@ -20,6 +20,12 @@ impl Session {
         let mut found = Vec::new();
         if let StatementKind::Binding { value, .. } | StatementKind::Value(value) = s.kind() {
             expressions(value, &mut |e| self.warnings_of(e, text, &mut found));
+            // `mean(filter(x, .x > 3 && .x < 1))`, a calculation over an array.
+            if let ValueKind::Expression(e) = value.kind()
+                && holds_function(e)
+            {
+                self.warnings_of(e, text, &mut found);
+            }
             self.read_values(value, s.span(), text, &mut found);
         }
         found.sort_by_key(|w| w.at.start);
@@ -52,13 +58,14 @@ impl Session {
                 [a, b] if is_comparison(*op) && is_same_name(a, b) => {
                     let name = part(b);
                     // The value of the script may be meant on the right.
-                    let marks = self.get(name).is_some();
+                    let marks = !reads_item(b) && self.get(name).is_some();
                     let correction = marks
                         .then(|| corrected(text, range(b.span()), &format!("@{name}")))
                         .flatten();
                     let warning = Warning::OperandsEqual {
                         comparison: part(e),
                         name,
+                        is_item: reads_item(b),
                         corrected: correction.as_ref().map(|c| &*c.line),
                     };
                     let warning = warning.record(e.span(), text);
@@ -77,8 +84,9 @@ impl Session {
                     }
                 }
                 _ if *op == Operator::And && !is_possible(&[(e, true)]) => {
-                    let condition = part(e);
-                    found.push(Warning::Impossible { condition }.record(e.span(), text));
+                    let (condition, is_item) = (part(e), reads_item(e));
+                    let warning = Warning::Impossible { condition, is_item };
+                    found.push(warning.record(e.span(), text));
                     // A pair among several that is impossible is the same mistake.
                     return parts_of(e, &mut |x| self.warnings_of(x, text, found));
                 }
@@ -88,8 +96,9 @@ impl Session {
                     for [e, _] in branches.as_chunks().0 {
                         let reached = [&earlier[..], &[(e, true)]].concat();
                         if is_possible(&[(e, true)]) && !is_possible(&reached) {
-                            let condition = part(e);
-                            found.push(Warning::Unreached { condition }.record(e.span(), text));
+                            let (condition, is_item) = (part(e), reads_item(e));
+                            let warning = Warning::Unreached { condition, is_item };
+                            found.push(warning.record(e.span(), text));
                         }
                         earlier.push((e, false));
                     }
@@ -129,6 +138,41 @@ fn expressions(v: &Value, take: &mut impl FnMut(&ParsedExpr)) {
             calls.iter().for_each(|c| of_call(c, take));
         }
         _ => {}
+    }
+}
+
+/// The operands of `e`, and whether its second one is a function of an item: the condition
+/// of `any()`, `all()`, and `filter()`, and the function of `map()`.
+fn operands_of(e: &ParsedExpr) -> (&[ParsedExpr], bool) {
+    use Operator as O;
+    let takes_function = matches!(e.kind(), ParsedExprKind::Call { op, args }
+        if matches!(op, O::Any | O::All | O::Map | O::Filter) && args.len() > 1);
+    (e.operands(), takes_function)
+}
+
+/// Whether `e` holds a function of an item.
+fn holds_function(e: &ParsedExpr) -> bool {
+    let (operands, takes_function) = operands_of(e);
+    takes_function || operands.iter().any(holds_function)
+}
+
+/// Whether `e` reads the item of the function around it, those of the functions in it left
+/// out.
+fn reads_item(e: &ParsedExpr) -> bool {
+    let (operands, takes_function) = operands_of(e);
+    let read = if takes_function {
+        &operands[..1]
+    } else {
+        operands
+    };
+    matches!(e.kind(), ParsedExprKind::Element(_)) || read.iter().any(reads_item)
+}
+
+/// What a condition takes or leaves: the items of an array, or the rows of a table.
+fn taken(is_item: bool) -> &'static str {
+    match is_item {
+        true => "item",
+        false => "row",
     }
 }
 
@@ -188,12 +232,14 @@ enum Warning<'a> {
     OperandsEqual {
         comparison: &'a str,
         name: &'a str,
+        /// Whether the name is that of an item, in a function.
+        is_item: bool,
         corrected: Option<&'a str>,
     },
     /// `age > 65 && age < 18`.
-    Impossible { condition: &'a str },
+    Impossible { condition: &'a str, is_item: bool },
     /// `crp > 20` after the branch of `crp > 10`.
-    Unreached { condition: &'a str },
+    Unreached { condition: &'a str, is_item: bool },
     /// `site in ["A", "A"]`.
     ItemRepeated { item: &'a str },
     /// `high = crp > 10`, where `crp` is a value and a column of `table`, and what to write
@@ -236,11 +282,16 @@ impl Message for Warning<'_> {
             Warning::OperandsEqual {
                 comparison, name, ..
             } => format!("`{comparison}` compares `{name}` with itself."),
-            Warning::Impossible { condition } => format!("No row can match `{condition}`."),
-            Warning::Unreached { condition } => format!(
-                "No row reaches the branch of `{condition}`: an earlier branch takes each row that \
-                 matches it."
-            ),
+            Warning::Impossible { condition, is_item } => {
+                format!("No {} can match `{condition}`.", taken(*is_item))
+            }
+            Warning::Unreached { condition, is_item } => {
+                let taken = taken(*is_item);
+                format!(
+                    "No {taken} reaches the branch of `{condition}`: an earlier branch takes each \
+                     {taken} that matches it."
+                )
+            }
             Warning::ItemRepeated { item } => format!("The list holds `{item}` more than once."),
             Warning::ValueOverColumn {
                 name,
@@ -262,6 +313,14 @@ impl Message for Warning<'_> {
                 corrected: Some(line),
                 ..
             } => line.to_string(),
+            Warning::OperandsEqual {
+                name,
+                is_item: true,
+                ..
+            } => format!(
+                "compare `{name}` with another value; `is_missing({name})` is true for a missing \
+                 item"
+            ),
             Warning::OperandsEqual { name, .. } => format!(
                 "compare `{name}` with another column or with a value; `is_missing({name})` is \
                  true where a cell is missing"
@@ -363,6 +422,20 @@ mod tests {
                 "item_repeated: \"A\"; item_repeated: \"A\"",
             ),
             ("labs |> filter(age in [1, 2.5, 1.0])", "item_repeated: 1.0"),
+            (
+                "filter([1, 4], |crp| crp > crp)",
+                "operands_equal: crp > crp",
+            ),
+            (
+                "y = mean(filter([1, 4], .x > 3 && .x < 1))",
+                "condition_impossible: .x > 3 && .x < 1",
+            ),
+            (
+                "map([1, 4], if .x > 1 { 1 } else if .x > 2 { 2 } else { 3 })",
+                "branch_unreached: .x > 2",
+            ),
+            ("[1, 4] |> filter(|a| a > 1 && any([1, 2], |b| b < 0))", ""),
+            ("[1, 4] |> filter(|a| any([1, 2], |b| a > b))", ""),
         ] {
             assert_eq!(warnings(text), expected, "{text}");
         }

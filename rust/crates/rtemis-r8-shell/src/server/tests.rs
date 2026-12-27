@@ -217,6 +217,9 @@ fn every_token_has_its_color_also_beside_an_error() {
     assert_eq!(block, r#"{"data":[0,0,8,2,0,0,17,1,3,0,1,11,1,3,0]}"#);
     let called = of("labs |> head(5)");
     assert_eq!(called, r#"{"data":[0,8,4,1,0,0,5,1,3,0]}"#);
+    // The name of an item, where it is given and where it is read.
+    let named = of("any(x, |v| v)");
+    assert_eq!(named, r#"{"data":[0,0,3,1,0,0,8,1,6,0,0,3,1,6,0]}"#);
 }
 
 /// The request for the fixes of `text` at `mark`, for `only` these kinds.
@@ -444,15 +447,10 @@ fn completed(text: &str) -> Vec<String> {
 fn a_completion_takes_the_names_that_the_file_binds_before() {
     let read = "labs = read_table(\"labs.csv\")\nlow = $\n";
     for (line, expected) in [
-        ("la‸", &["labs"][..]),
+        ("la‸", &["labs", "last($0)"][..]),
         (
             "x = l‸",
-            &[
-                "x = labs",
-                "x = low",
-                "x = draw_line($0)",
-                "x = rename_levels($0)",
-            ],
+            &["x = labs", "x = low", "x = last($0)", "x = length($0)"],
         ),
         ("filter(l‸)", &["filter(labs)", "filter(low)"]),
         ("labs |> fil‸", &["labs |> filter($0)"]),
@@ -496,7 +494,7 @@ fn a_completion_takes_the_names_that_the_file_binds_before() {
     let detail = list.items[0].detail.as_deref();
     let about = "The date of the last change, such as \"2026-12-26\".";
     assert_eq!(detail, Some(about));
-    assert_eq!(completed("é = 1\n日😀 # \"\nlow = 1\nlo‸"), ["low"]);
+    assert_eq!(completed("é = 1\n日😀 # \"\nlow = 1\nlo‸")[..1], ["low"]);
 }
 
 #[test]

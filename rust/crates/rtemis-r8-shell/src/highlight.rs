@@ -12,6 +12,7 @@ use rtemis_r8_lang::{
 use rtemis_r8_parser::{Mode, ParseErrorKind, ParsedExprKind, Token, Tokens};
 
 use crate::call::FUNCTIONS;
+use crate::parameters::{Parameters, ends_value};
 use crate::remove::REMOVE;
 use crate::session::Session;
 
@@ -35,6 +36,9 @@ pub enum Highlight {
     Function,
     /// `@name`, a value of the session.
     SessionValue,
+    /// The item that a function reads, `.x`, or the name that the function gives it, `v` in
+    /// `|v| v > 1`.
+    Parameter,
     /// A name that the session lacks, or a function that the shell lacks.
     Unknown,
     /// The part that a syntax error marks.
@@ -198,6 +202,9 @@ fn tokens(text: &str, painted: &mut Painted) -> bool {
 fn paint_tokens(mut tokens: Tokens, text: &str, from: usize, painted: &mut Painted) {
     let mut end = 0;
     let mut before = Token::LineEnd;
+    let mut parameters = Parameters::default();
+    // Whether the last token is the dot of `.x`.
+    let mut is_item = false;
     loop {
         let (token, at) = tokens.next();
         let at = at.start as usize..at.end as usize;
@@ -213,8 +220,12 @@ fn paint_tokens(mut tokens: Tokens, text: &str, from: usize, painted: &mut Paint
             line += part.len();
         }
         let (next, next_at) = tokens.peek();
+        let is_parameter = parameters.read(&before, &token);
+        let begins_item = token.is(".") && next.is("x") && !ends_value(&before);
+        let is_item = std::mem::replace(&mut is_item, begins_item);
         let as_ = match &token {
             Token::End => return,
+            _ if is_parameter || is_item || begins_item => Highlight::Parameter,
             Token::Number(..) => Highlight::Number,
             Token::String(_) => Highlight::String,
             Token::Description(_) => Highlight::Comment,
@@ -391,6 +402,15 @@ mod tests {
                 "Word rule; Word if; Word else; Word in; Constant missing",
             ),
             ("rule = 1", "Number 1"),
+            (
+                "labs |> filter(|v| v > v.v && any(w, .x > v)) |> sort(v)",
+                "Function filter; Parameter v; Parameter v; Parameter v; Function any; \
+                 Parameter .x; Parameter v; Function sort",
+            ),
+            (
+                "map(x, |v| v + labs.x, v = v)\nv",
+                "Function map; Parameter v; Parameter v; Unknown v",
+            ),
             ("", ""),
         ] {
             assert_eq!(shown(text), expected, "{text}");
