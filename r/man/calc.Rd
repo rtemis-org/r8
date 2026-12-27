@@ -95,7 +95,7 @@ The unit of a result is the one the compiler infers:
 \code{abs()}, \code{floor()}, \code{ceiling()}, \code{trunc()}, \code{round()}, \code{pmin()}, \code{pmax()},
 \code{if}, and \code{coalesce()}.
 \item No unit: \code{*}, \code{/}, \code{^}, \code{sqrt()}, the logarithms, \code{exp()}, \code{sign()},
-\code{var()}, \code{cor()}, \code{rank()}, and the counts.
+\code{var()}, \code{cor()}, \code{rank()}, \code{row_number()}, and the counts.
 }
 }
 
@@ -122,6 +122,9 @@ and \code{use} are refused, with \code{coefficient} and \code{na.rm} in their pl
 value for each row: \code{calc(rank(crp))} in \code{\link[=r8set]{r8set()}}, and \code{rule(rank(-crp) <= 3)} in
 \code{\link[=r8filter]{r8filter()}} for the three largest. Equal cells have the mean of their places. \code{x} holds
 numbers, dates, or date-times, or is an ordered factor.
+\item \code{row_number()}: the number of each row in the order of the table, from 1, as an integer,
+one value for each row: \code{r8set(x, calcs(nth = row_number()), by = "id")} numbers the rows
+of each \code{id}. It takes no argument, and numbers the rows with missing cells too.
 \item \code{min()} and \code{max()}: the least and the greatest value of one column. \code{pmin()}
 and \code{pmax()} compare the cells of each row, over several columns.
 \item \code{first()} and \code{last()}: the cell of the first and the last row, of the

@@ -189,6 +189,17 @@ for (const name of names) {
         await charts.first().waitFor();
         assert.equal(await charts.count(), 1);
       }
+      // A chart that is higher than its pane shows from its top.
+      await page.locator("#charts .r8-results").evaluate((pane: HTMLElement) => {
+        pane.style.height = "9rem";
+      });
+      await page.locator("#run").click();
+      await ready();
+      await page.waitForFunction(() => {
+        const [pane, statement] = ["", " > *"].map((of) => document.querySelector(`#charts .r8-results${of}`));
+        if (!pane || !statement || pane.scrollHeight < 2 * pane.clientHeight) return false;
+        return Math.abs(statement.getBoundingClientRect().top - pane.getBoundingClientRect().top) < 2;
+      });
       // The line of the chart before leads to the one in its place.
       await page.locator("#tab-values").click();
       await page.locator("#results .r8-show").first().click();
