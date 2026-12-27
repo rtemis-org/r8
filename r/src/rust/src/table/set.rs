@@ -563,9 +563,7 @@ impl Call {
                 &m,
                 Some(self.h.rows),
             )))),
-            Err(NotAssigned::Problems(errors)) => {
-                Ok(Err(self.problems(&errors, names, vectors)?))
-            }
+            Err(NotAssigned::Problems(errors)) => Ok(Err(self.problems(&errors, names, vectors)?)),
         }
     }
 
@@ -637,8 +635,7 @@ impl Call {
                 Err(refused) => return Ok(Err(refused)),
             };
             if self.states_unique()
-                && let Err(errors) =
-                    check_set_columns(&self.h, &[], &[], &[], &[], &self.stated)?
+                && let Err(errors) = check_set_columns(&self.h, &[], &[], &[], &[], &self.stated)?
             {
                 return Ok(Err(self.problems(&errors, &[], &[])?));
             }

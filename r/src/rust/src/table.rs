@@ -41,7 +41,9 @@ use rtemis_r8::settings::StringWrites;
 use rtemis_r8::table::assign::{AssignCall, GivenColumn, NotAssigned, Source, assign, dry_run};
 use rtemis_r8::table::bind::CombinedLevels;
 use rtemis_r8::table::columns::{COLUMN_NAMES, ColumnRow, columns};
-use rtemis_r8::table::extract::{ExtractCall, KeptColumn, Rows, extract, kept_columns, unique_columns};
+use rtemis_r8::table::extract::{
+    ExtractCall, KeptColumn, Rows, extract, kept_columns, unique_columns,
+};
 use rtemis_r8::table::facts::{Fact, Facts};
 use rtemis_r8::table::part::{
     Numbers, Part as CheckedPart, number_rules, sensitive_refusal, units_refusal,
@@ -3295,10 +3297,11 @@ fn retyped_raven(
         &pick.iter().map(|&i| names[i]).collect::<Vec<_>>(),
     );
     set_rows(unsafe { draft.get() }, h.rows);
-    let draft_meta = meta
-        .gather(&pick)
-        .with_rules(kept.clone())
-        .keep_unique(&meta, |k| Some(pick[k]), Distinct::Checked);
+    let draft_meta = meta.gather(&pick).with_rules(kept.clone()).keep_unique(
+        &meta,
+        |k| Some(pick[k]),
+        Distinct::Checked,
+    );
     // The columns of `h` are stored forms, so only the constraints of the
     // types given are checked.
     let options = rtemis_r8::validate::Options {
