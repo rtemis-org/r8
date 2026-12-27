@@ -10,6 +10,7 @@ import {
   fitAspectBox,
   fitEndpointLabels,
   heatmapHints,
+  layoutSurvivalRisk,
   lightThemeTokens,
   registerRenderers,
   themeOption,
@@ -76,6 +77,8 @@ export function draw(
   // The theme paints the background.
   delete option["backgroundColor"];
   applyRepelLabels(option);
+  // The table under survival curves stands by the sizes of the theme's text.
+  layoutSurvivalRisk(option, tokens);
   if (isStill) {
     option["animation"] = false;
     option["series"] = [option["series"] ?? []].flat().map((s) => ({ ...s, progressive: 0 }));

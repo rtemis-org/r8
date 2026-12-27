@@ -46,11 +46,18 @@ pub enum ChartKind {
     Histogram,
     /// Bars of a number for each category, or of the count of its rows.
     Bars,
+    /// Curves of the part of the rows that an event has not reached, by time.
+    Survival,
 }
 
 impl ChartKind {
     /// Every kind.
-    pub const ALL: [ChartKind; 3] = [ChartKind::Scatter, ChartKind::Histogram, ChartKind::Bars];
+    pub const ALL: [ChartKind; 4] = [
+        ChartKind::Scatter,
+        ChartKind::Histogram,
+        ChartKind::Bars,
+        ChartKind::Survival,
+    ];
 
     /// The kind that the function `name` draws.
     pub fn of_function(name: &str) -> Option<ChartKind> {
@@ -63,6 +70,7 @@ impl ChartKind {
             ChartKind::Scatter => "draw_scatter",
             ChartKind::Histogram => "draw_histogram",
             ChartKind::Bars => "draw_bar",
+            ChartKind::Survival => "draw_survival",
         }
     }
 
@@ -72,6 +80,7 @@ impl ChartKind {
             ChartKind::Scatter => "R8::draw_scatter",
             ChartKind::Histogram => "R8::draw_histogram",
             ChartKind::Bars => "R8::draw_bar",
+            ChartKind::Survival => "R8::draw_survival",
         }
     }
 
@@ -81,6 +90,7 @@ impl ChartKind {
             ChartKind::Scatter => "scatter",
             ChartKind::Histogram => "histogram",
             ChartKind::Bars => "bar",
+            ChartKind::Survival => "survival",
         }
     }
 
@@ -90,6 +100,7 @@ impl ChartKind {
             ChartKind::Scatter => ("point", "points"),
             ChartKind::Histogram => ("value", "values"),
             ChartKind::Bars => ("bar", "bars"),
+            ChartKind::Survival => ("row", "rows"),
         }
     }
 
@@ -100,6 +111,7 @@ impl ChartKind {
             ChartKind::Scatter => &options::SCATTER,
             ChartKind::Histogram => &options::HISTOGRAM,
             ChartKind::Bars => &options::BARS,
+            ChartKind::Survival => &options::SURVIVAL,
         }
     }
 
@@ -109,6 +121,7 @@ impl ChartKind {
             ChartKind::Scatter => 3,
             ChartKind::Histogram => 2,
             ChartKind::Bars => 3,
+            ChartKind::Survival => 3,
         }
     }
 }
@@ -117,7 +130,8 @@ impl ChartKind {
 /// columns.
 ///
 /// `{}` writes one line, such as `scatter of crp by age, 1,204 points`,
-/// `histogram of crp by site, 1,204 values`, or `bar chart of rows by site and sex, 6 bars`.
+/// `histogram of crp by site, 1,204 values`, `bar chart of rows by site and sex, 6 bars`, or
+/// `survival of months by arm, 240 rows`.
 ///
 /// [`Table::draw()`]: crate::table::owned::Table::draw
 #[derive(Debug, Clone)]
@@ -130,12 +144,14 @@ pub(crate) struct Parts {
     /// The columns whose values the chart draws; none where bars count rows.
     pub of: Vec<String>,
     /// The columns that they are drawn by: that of the horizontal axis of a scatter, that
-    /// of the groups of a histogram, and those of the categories and the groups of bars.
+    /// of the groups of a histogram or of curves, and those of the categories and the groups
+    /// of bars.
     pub by: Vec<String>,
     pub data: Data,
     /// The options with a value, by their names in a document.
     pub config: Vec<(&'static str, Literal)>,
-    /// How many points or bars it draws, or how many values the bars of a histogram count.
+    /// How many points or bars it draws, how many values the bars of a histogram count, or
+    /// how many rows survival curves estimate.
     pub points: u64,
 }
 
@@ -152,6 +168,34 @@ pub(crate) enum Data {
         /// The column whose values are times, with the edges in milliseconds.
         time: Option<String>,
     },
+    /// The survival curve of each group of rows.
+    Curves {
+        curves: Vec<Curve>,
+        risk: Option<Risk>,
+    },
+}
+
+/// The survival curve of a group of rows, or of every row, which has no name. The vectors
+/// have an element for each time, which ascend.
+#[derive(Debug)]
+pub(crate) struct Curve {
+    pub name: Option<String>,
+    pub time: Vec<f64>,
+    pub survival: Vec<f64>,
+    /// The confidence interval of the survival, where it has one.
+    pub band: Vec<Option<(f64, f64)>>,
+    /// The rows whose time ends there without the event.
+    pub n_censor: Vec<u64>,
+    /// The rows that reach the time without the event.
+    pub n_risk: Vec<u64>,
+}
+
+/// The table under survival curves: how many rows of each curve reach each time.
+#[derive(Debug)]
+pub(crate) struct Risk {
+    pub times: Vec<f64>,
+    /// The counts at the times, for each curve.
+    pub counts: Vec<Vec<u64>>,
 }
 
 /// The counts of a group of rows, or of every row, which has no name.
@@ -181,8 +225,8 @@ pub(crate) enum Role {
 }
 
 impl Chart {
-    /// `chart -> number`: the points or the bars that it draws, or the values that the bars
-    /// of a histogram count.
+    /// `chart -> number`: the points or the bars that it draws, the values that the bars
+    /// of a histogram count, or the rows that survival curves estimate.
     pub fn points(&self) -> u64 {
         self.0.points
     }
@@ -191,6 +235,8 @@ impl Chart {
     /// `{"type", "data", "config"}`. The data of a scatter are
     /// `{"columns", "levels", "types"}`, and those of a histogram
     /// `{"edges", "samples": [{"name", "n", "counts"}]}`, with `types` where the edges are times.
+    /// Those of survival curves are `{"curves": [{"name", "time", "survival", "lower", "upper",
+    /// "n_censor", "n_risk"}]}`, with `"risk": {"time", "counts"}` for the table under them.
     ///
     /// A number is its shortest text that reads back the same, and `null` where it is
     /// missing, `NaN`, or infinite. A date and a date-time are the milliseconds from 1970 to
@@ -212,6 +258,7 @@ impl Chart {
                 samples,
                 time,
             } => bins(edges, samples, time.as_deref(), &mut w),
+            Data::Curves { curves, risk } => curves_of(curves, risk.as_ref(), &mut w),
         }
         w.key("config");
         w.begin_object();
@@ -309,6 +356,56 @@ fn bins(edges: &[f64], samples: &[Sample], time: Option<&str>, w: &mut Writer<St
         w.begin_object();
         w.key(name);
         w.string("time");
+        w.end_object();
+    }
+    w.end_object();
+}
+
+/// Writes `numbers` as a list.
+fn list(numbers: impl IntoIterator<Item = Option<f64>>, w: &mut Writer<String>) {
+    w.begin_array();
+    numbers.into_iter().for_each(|x| number(x, w));
+    w.end_array();
+}
+
+/// Writes survival curves and the table under them.
+fn curves_of(curves: &[Curve], risk: Option<&Risk>, w: &mut Writer<String>) {
+    let whole = |n: &u64| Some(*n as f64);
+    w.begin_object();
+    w.key("curves");
+    w.begin_array();
+    for c in curves {
+        w.begin_object();
+        if let Some(name) = &c.name {
+            w.key("name");
+            w.string(name);
+        }
+        w.key("time");
+        list(c.time.iter().copied().map(Some), w);
+        w.key("survival");
+        list(c.survival.iter().copied().map(Some), w);
+        w.key("lower");
+        list(c.band.iter().map(|b| b.map(|b| b.0)), w);
+        w.key("upper");
+        list(c.band.iter().map(|b| b.map(|b| b.1)), w);
+        w.key("n_censor");
+        list(c.n_censor.iter().map(whole), w);
+        w.key("n_risk");
+        list(c.n_risk.iter().map(whole), w);
+        w.end_object();
+    }
+    w.end_array();
+    if let Some(risk) = risk {
+        w.key("risk");
+        w.begin_object();
+        w.key("time");
+        list(risk.times.iter().copied().map(Some), w);
+        w.key("counts");
+        w.begin_array();
+        for of in &risk.counts {
+            list(of.iter().map(whole), w);
+        }
+        w.end_array();
         w.end_object();
     }
     w.end_object();
