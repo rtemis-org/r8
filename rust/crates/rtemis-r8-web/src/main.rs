@@ -143,6 +143,19 @@ mod exports {
         with(|h, send| send(h.help(&topic)));
     }
 
+    /// Takes a message of an editor on the page, one of the Language Server Protocol, and
+    /// sends each message that answers it.
+    ///
+    /// # Safety
+    ///
+    /// `message` points to `length` bytes.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn r8_editor(message: *const u8, length: usize) {
+        // SAFETY: the caller states it.
+        let message = unsafe { read(message, length) };
+        with(|h, send| h.editor(&message, send));
+    }
+
     /// Sends the completions of the text at a place, a line from 0 and the UTF-16 units
     /// before it there.
     ///

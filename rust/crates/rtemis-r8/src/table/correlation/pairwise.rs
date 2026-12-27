@@ -89,7 +89,7 @@ type Preparing<'a> = (Option<Cow<'a, [f64]>>, Option<Made<'a>>);
 /// each pair of `columns`, those of each column with the ones after it, as
 /// [`correlation()`] gives it.
 ///
-/// The refusals: no column, more than [`MOST_COLUMNS`], a column that holds no numbers,
+/// The refusals: fewer than two columns, more than [`MOST_COLUMNS`], a column that holds no numbers,
 /// and the memory of the numbers and of the result.
 pub fn pairwise<'a, A: Access<'a>>(
     columns: &KeyColumns<'a, A>,
@@ -99,8 +99,11 @@ pub fn pairwise<'a, A: Access<'a>>(
     threads: usize,
 ) -> Result<Vec<Pair>, NoPairs> {
     let (rows, count) = (columns.rows, columns.keys.len());
-    if count == 0 {
-        return Err(NoPairs::Columns(ColumnsRefusal::NoColumns));
+    if count < 2 {
+        return Err(NoPairs::Columns(ColumnsRefusal::Few {
+            column: columns.keys.first().map(|key| key.name.clone()),
+            each: None,
+        }));
     }
     if count > MOST_COLUMNS {
         let columns = count as u64;

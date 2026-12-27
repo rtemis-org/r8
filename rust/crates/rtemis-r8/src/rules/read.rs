@@ -89,7 +89,7 @@ fn node(t: &Tree, path: &mut String, errors: &mut Vec<RuleError>) -> Logic {
         Tree::Bool(b) => Logic::Bool(*b),
         Tree::Num(n) => number(*n, path, errors),
         Tree::Str(s) => Logic::String(s.clone()),
-        Tree::Array(items) => Logic::Array(
+        Tree::Array(items) => Logic::array(
             (items.iter().enumerate())
                 .map(|(i, x)| at_index(path, i, |p| node(x, p, errors)))
                 .collect(),
@@ -180,12 +180,12 @@ fn member(key: &str, operand: &Tree, at: &mut String, errors: &mut Vec<RuleError
         ),
         op => match Operator::parse(op) {
             Some(op) => match operand {
-                Tree::Array(items) => Logic::Call {
-                    op,
-                    args: (items.iter().enumerate())
+                Tree::Array(items) => {
+                    let args = (items.iter().enumerate())
                         .map(|(i, x)| at_index(at, i, |p| node(x, p, errors)))
-                        .collect(),
-                },
+                        .collect();
+                    crate::ir::build::call(op, args)
+                }
                 Tree::Doubles(_) => Logic::Call {
                     op,
                     args: match node(operand, at, errors) {

@@ -7,5 +7,5 @@
     "rootDir": "src"
   },
   "include": [],
-  "files": ["src/session.ts", "src/view.ts"]
+  "files": ["src/session.ts", "src/view.ts", "src/editor.ts", "src/panes.ts"]
 }

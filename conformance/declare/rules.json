@@ -7464,6 +7464,59 @@
       }
     },
     {
+      "id": "array-of-two-types",
+      "description": "The items of an array have one type, also where the value beside it is of a type known when it is read. An integer among doubles is a double.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "semi_structured"
+                }
+              }
+            ],
+            "rules": [
+              {
+                "id": "mixed",
+                "invariant": {"in": [{"val": ["x"]}, [null, "a", 1]]},
+                "description": "m"
+              },
+              {
+                "id": "other_operand",
+                "invariant": {"===": [{"val": ["x"]}, [true, "a"]]},
+                "description": "m"
+              },
+              {
+                "id": "numbers",
+                "invariant": {"in": [{"val": ["x"]}, [{"$integer": 1}, 2.5, null]]},
+                "description": "m"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/types/0/rules/0/invariant/in/1/2"
+          },
+          {
+            "code": "rule_type",
+            "path": "/types/0/rules/1/invariant/===/1/1"
+          }
+        ]
+      }
+    },
+    {
       "id": "nchar-of-number",
       "description": "nchar() takes a string.",
       "op": "declare",

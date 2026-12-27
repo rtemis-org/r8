@@ -7,6 +7,7 @@
 //! line, from 0, and the UTF-16 units before it there, as an editor counts. A reader
 //! skips a document whose `kind` it does not know.
 
+use rtemis_r8::chart::Chart;
 use rtemis_r8::diagnostic::{Diagnostic, Severity, styled};
 use rtemis_r8::layout::Decimals;
 use rtemis_r8::message::cut_text;
@@ -37,6 +38,8 @@ pub enum OutputDocument<'a> {
     },
     /// A value that is no table, as the prompt prints it.
     Value(&'a Text),
+    /// A chart, with the line that the prompt prints for it.
+    Chart(&'a Chart, &'a Text),
     /// The line of a name that takes a value.
     Binding(&'a Diagnostic),
     /// A message of a statement that goes on.
@@ -90,6 +93,11 @@ impl OutputDocument<'_> {
         let mut of = match self {
             OutputDocument::Table { output, page } => self::page(*output, page),
             OutputDocument::Value(text) => json!({"kind": "value", "lines": lines(&text.lines)}),
+            OutputDocument::Chart(chart, text) => json!({
+                "kind": "chart",
+                "lines": lines(&text.lines),
+                "chart": chart.document(),
+            }),
             OutputDocument::Binding(m) => message("binding", m),
             OutputDocument::Message(m) => message("message", m),
             OutputDocument::Error { failure, text } => {

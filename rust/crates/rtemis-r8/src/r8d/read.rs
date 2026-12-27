@@ -14,7 +14,7 @@ use super::{
 };
 use crate::access::MISSING_CODE;
 use crate::ir::FieldType;
-use crate::memory::{MemoryRefusal, try_with_capacity, try_zeros};
+use crate::memory::{MemoryRefusal, try_reserve_text, try_with_capacity, try_zeros};
 use crate::record::{Crc32c, FORMAT, R};
 
 /// A source of a file's bytes.
@@ -381,23 +381,21 @@ const TEXTS: &str = "the texts of the file";
 
 /// A copy of `s`, whose memory the allocator may refuse.
 fn try_text(s: &str) -> Result<String, MemoryRefusal> {
-    let mut bytes = try_with_capacity(s.len(), TEXTS)?;
-    bytes.extend_from_slice(s.as_bytes());
-    Ok(String::from_utf8(bytes).expect("the bytes of a text"))
+    let mut text = String::new();
+    try_reserve_text(&mut text, s.len(), TEXTS)?;
+    text.push_str(s);
+    Ok(text)
 }
 
-/// A dictionary, read from a buffer's prefix; `bad` gives the error of a form
-/// that is broken.
-fn read_dictionary(
-    bytes: &[u8],
-    bad: impl Fn(String) -> R8dError,
-) -> Result<Vec<String>, R8dError> {
+/// The texts of a dictionary, which stay in `bytes`, the prefix of a buffer;
+/// `bad` gives the error of a form that is broken.
+fn read_dictionary(bytes: &[u8], bad: impl Fn(String) -> R8dError) -> Result<Vec<&str>, R8dError> {
     let mut r = R { b: bytes, depth: 0 };
     let undecoded = |e| bad(format!("holds a dictionary that does not decode: {e}"));
     let n = r.len(1).map_err(undecoded)?;
     let mut entries = try_with_capacity(n, TEXTS)?;
     for _ in 0..n {
-        entries.push(try_text(r.str().map_err(undecoded)?)?);
+        entries.push(r.str().map_err(undecoded)?);
     }
     if !r.b.is_empty() {
         return Err(bad(
@@ -691,6 +689,24 @@ impl<'c> Cells<'c> {
     /// factor to hold at least one level, each once. No entry holds NUL. A
     /// scalar text is a dictionary of itself and the code 1.
     pub fn dictionary(self, codes: &mut [i32]) -> Result<Vec<String>, R8dError> {
+        self.dictionary_into(codes, |_, texts| {
+            let mut out = try_with_capacity(texts.len(), TEXTS)?;
+            for t in texts {
+                out.push(try_text(t)?);
+            }
+            Ok(out)
+        })
+    }
+
+    /// What `make` gives of the codes and the texts that [`Cells::dictionary()`]
+    /// reads, once both are checked. The texts stay in the bytes of the file, and
+    /// `make` alone copies them.
+    pub(crate) fn dictionary_into<C: AsMut<[i32]>, T, E: From<R8dError>>(
+        self,
+        mut into: C,
+        make: impl FnOnce(C, &[&str]) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let codes = into.as_mut();
         self.assert(&[Buffer::Texts, Buffer::Levels], codes.len());
         let texts = self.buffer == Buffer::Texts;
         let place = self.place;
@@ -698,20 +714,20 @@ impl<'c> Cells<'c> {
             Source::Buffer { src, stage, slot } => (src, stage, slot),
             Source::Text(s) => {
                 codes[0] = 1;
-                return Ok(vec![s.to_string()]);
+                return make(into, &[s]);
             }
-            Source::Cell { .. } | Source::None => return Err(not_read_error(place)),
+            Source::Cell { .. } | Source::None => return Err(not_read_error(place).into()),
         };
         let (mut pass, prefix, crc) = Self::pass(src, stage, slot, 4 * codes.len() as u64)?;
         let bad = |why: String| R8dError::Cells(place.text(), why);
         let entries = read_dictionary(&prefix, bad)?;
         let n = entries.len() as i64;
         if texts {
-            let mut seen = try_seen(entries.len())?;
+            let mut seen = try_seen(entries.len()).map_err(R8dError::from)?;
             for e in &entries {
                 no_nul(e, "a text").map_err(bad)?;
-                if !seen.insert(e.as_str()) {
-                    return Err(bad(format!("holds the text `{e}` twice in its dictionary")));
+                if !seen.insert(*e) {
+                    return Err(bad(format!("holds the text `{e}` twice in its dictionary")).into());
                 }
             }
         } else {
@@ -744,10 +760,11 @@ impl<'c> Cells<'c> {
             return Err(bad(format!(
                 "holds {n} texts in its dictionary, of which its cells use {}",
                 next - 1
-            )));
+            ))
+            .into());
         }
         pass.finish(crc, place)?;
-        Ok(entries)
+        make(into, &entries)
     }
 
     /// Reads the bytes of a raw vector, of [`Buffer::Bytes`], into `out`.

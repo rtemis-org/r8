@@ -32,9 +32,11 @@ default = ["program", "kernel"]
 # Ctrl-C while a statement runs, and the messages of its language server and
 # of its prompt to an editor.
 # The library builds without them, also for WebAssembly.
-program = ["rtemis-r8/resources", "dep:reedline", "dep:crossterm", "dep:signal-hook", "dep:lsp-server", "dep:gen-lsp-types", "documents"]
+program = ["rtemis-r8/resources", "dep:reedline", "dep:crossterm", "dep:signal-hook", "server", "documents"]
 # The kernel for Jupyter, which the program `r8` starts.
 kernel = ["program", "dep:hmac", "dep:sha2"]
+# The answers of the language server, for the program and for an editor on a page.
+server = ["dep:lsp-server", "dep:gen-lsp-types", "dep:serde_json"]
 # What a statement gives as JSON documents, for the script of a page.
 documents = ["dep:serde_json"]
 

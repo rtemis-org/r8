@@ -16,9 +16,11 @@
 
 use std::borrow::Cow;
 use std::cell::{Cell as Flag, RefCell};
+use std::collections::HashMap;
 use std::collections::hash_map::Entry;
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+
+use hashbrown::HashSet;
 
 use super::aggregate_na::{AggregateNa, Chosen};
 use super::calc::{self, Argument, CallValue, Data, Functions, Kind};
@@ -27,6 +29,7 @@ use super::compile::{
     ArgValue, CallArg, Cell, Expr, Op, RowScope, Rows, RuleError, compile_rows, declared_cell,
     reads_cell_outside,
 };
+use super::correlation::{Coefficient, Correlated, correlation};
 use super::diagnose::{Diagnosis, ValueRead, is_comparison, reads_any, shown_scalar};
 use super::eval::{
     INTEGER_MAX, Scalar, extreme, floor_div, floored_mod, median, one_or, power_of,
@@ -1304,6 +1307,11 @@ fn compare_numbers(
 /// string that writes it; and a logical a logical. A null item matches
 /// nothing, since a missing needle makes the `in` missing first, and an item
 /// of another kind, such as an array, matches no needle of a column.
+///
+/// The sets are those of `hashbrown`, whose hasher reads a short text in a few
+/// nanoseconds: a condition hashes every cell of its column. A comparison with each
+/// item in turn takes longer from three items on, and from one on where the texts have
+/// one length.
 #[derive(Default)]
 struct Set<'e> {
     numbers: Vec<u64>,
@@ -1392,6 +1400,7 @@ impl<'e> Set<'e> {
     }
 
     /// Whether the string `t` is an item, or writes an instant of an item.
+    #[inline]
     fn text(&self, t: &str) -> bool {
         self.texts.contains(t)
             || (self.has_instants
@@ -2518,6 +2527,9 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         if matches!(op, Op::First | Op::Last | Op::NDistinct | Op::NaCount) {
             return self.cell_aggregate(op, &operands[0], skip);
         }
+        if op == Op::Cor {
+            return self.correlation(operands, skip);
+        }
         // A column that the host holds as one array: a kernel over its rows.
         if matches!(op, Op::Sum | Op::Mean | Op::Min | Op::Max)
             && let [Expr::Cell(k)] = operands
@@ -2806,7 +2818,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         let mut values: Option<Values> = None;
         // The pairs of a group and a value's key that `n_distinct()` met, and
         // the key of each text.
-        let mut seen: hashbrown::HashSet<(u32, u64)> = hashbrown::HashSet::new();
+        let mut seen: HashSet<(u32, u64)> = HashSet::new();
         let mut texts: hashbrown::HashMap<String, u64> = hashbrown::HashMap::new();
         self.over_groups.set(false);
         for lo in (0..self.rows).step_by(BLOCK) {
@@ -3151,6 +3163,81 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         Ok(Aggregated {
             values: Values::Numbers(try_collect(parts.iter().map(|p| p.0), STATES)?),
             states: try_collect(parts.iter().map(|p| p.1), STATES)?,
+        })
+    }
+
+    /// `cor()` of the operands `x`, `y`, and the name of a coefficient other than
+    /// Pearson's, over the rows of each group or of the table ([`correlation()`]). A
+    /// correlation that does not exist, of fewer than two rows or of equal numbers, is
+    /// missing.
+    fn correlation(&self, operands: &[Expr], skip: bool) -> Result<Aggregated, RowsNotEvaluated> {
+        let g = self.group_count();
+        let mut states: Vec<u8> = try_zeros(g, STATES)?;
+        let mut read = |e: &Expr| -> Result<Vec<f64>, RowsNotEvaluated> {
+            let mut out = try_with_capacity(self.rows, STATES)?;
+            for lo in (0..self.rows).step_by(BLOCK) {
+                crate::progress::tick_block();
+                let hi = (lo + BLOCK).min(self.rows);
+                let b = self.block(e, lo, hi)?;
+                let (x, st) = b.numbers(hi - lo)?;
+                for i in 0..hi - lo {
+                    let s = st.as_ref().map_or(0, |s| s[i]);
+                    if s > MISSING {
+                        let k = self.groups.as_ref().map_or(0, |g| g.ids[lo + i] as usize);
+                        states[k] = states[k].max(s);
+                    }
+                    out.push(match x {
+                        _ if s != 0 => NA_NUMBER,
+                        Operand::Many(xs) => xs[i],
+                        Operand::One(v) => v,
+                    });
+                }
+            }
+            Ok(out)
+        };
+        self.over_groups.set(false);
+        let (x, y) = (read(&operands[0])?, read(&operands[1])?);
+        let coefficient = match operands.get(2) {
+            Some(Expr::Lit(Scalar::Str(name))) => Coefficient::parse(name).unwrap_or_default(),
+            _ => Coefficient::default(),
+        };
+        let of = |x: &[f64], y: &[f64], threads: usize| -> Result<f64, MemoryRefusal> {
+            let of = |x| Correlated::new(Cow::Borrowed(x), coefficient, threads);
+            let made = correlation(&of(x)?, &of(y)?, coefficient, skip, threads)?;
+            Ok(made.value.unwrap_or(NA_NUMBER))
+        };
+        let mut values = match self.groups.as_deref() {
+            None => vec![of(&x, &y, self.threads)?],
+            Some(groups) => {
+                let by_group = groups.rows()?;
+                let threads = parallel::threads_for(self.rows, self.threads).min(g);
+                let parts = parallel::over_ranges(g, threads, |lo, hi, _| {
+                    let mut cells = [Vec::new(), Vec::new()];
+                    let mut out = try_with_capacity(hi - lo, STATES)?;
+                    for k in lo..hi {
+                        let rows = by_group.of(k);
+                        for (cells, column) in cells.iter_mut().zip([&x, &y]) {
+                            cells.clear();
+                            try_grow(cells, rows.len(), STATES)?;
+                            cells.extend(rows.iter().map(|&r| column[r as usize]));
+                        }
+                        out.push(of(&cells[0], &cells[1], 1)?);
+                    }
+                    Ok(out)
+                });
+                parallel::joined(parts, g)?
+            }
+        };
+        for (value, state) in values.iter_mut().zip(&mut states) {
+            if *state != 0 {
+                *value = NA_NUMBER;
+            } else if is_na_real(*value) {
+                *state = MISSING;
+            }
+        }
+        Ok(Aggregated {
+            values: Values::Numbers(values),
+            states,
         })
     }
 

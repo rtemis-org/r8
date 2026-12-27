@@ -11,7 +11,7 @@ use super::{
     Item, arguments_headline, detail, group, headline, of_result, options_headline,
     replace_rules_suggestion, result_headline, suggestions,
 };
-use crate::diagnostic::call::{CallExpr, call, logical, reference, variable, whole_type};
+use crate::diagnostic::call::{CallExpr, call, hole, logical, reference, variable, whole_type};
 use crate::diagnostic::facts::{Takes, WrongKind, implementor_expected};
 use crate::diagnostic::given::{
     CONVERTERS, GivenContext, GivenFacts, flags_closing, is_time_nan, suggestions_of_given,
@@ -24,7 +24,7 @@ use crate::name::QualifiedName;
 use crate::name_index::NameIndex;
 use crate::problem::action::HostAction;
 use crate::problem::{
-    Lit, Neutral, Problem, Segment, Syntax, ValuesHidden, and_list, listed_names,
+    Lit, Neutral, Problem, Segment, Syntax, ValueKind, ValuesHidden, and_list, listed_names,
 };
 use crate::rules::{Shown, TypeLookup};
 use crate::validate::ValueError;
@@ -558,6 +558,7 @@ pub fn record(
         .map(Suggestion::words)
         .chain(column_lines)
         .chain(admits.map(Suggestion::words))
+        .chain(factor_hint(errors, context, lookup, s))
         .chain(declaration_hint(errors, s))
         .chain(context.closing.iter().map(|c| c.suggestion(s)))
     {
@@ -891,6 +892,53 @@ fn column_closing(
             "replaces the column and its type, in a raven",
         ),
     ]
+}
+
+/// The call that gives the texts of a column of a table the type of a factor whose
+/// levels the caller lists, in a host without ravens, whose table's type does not declare
+/// the column: an open factor takes a factor, since texts state no order of levels. In
+/// R, the facts of the object given decide the suggestion ([`suggestions_of_given()`]).
+fn factor_hint(
+    errors: &[ValueError],
+    context: &Context,
+    lookup: &dyn TypeLookup,
+    s: &dyn Syntax,
+) -> Option<Suggestion> {
+    if s.has("R8::to_raven") {
+        return None;
+    }
+    let of = QualifiedName::parse(&context.label).ok()?;
+    let Some(TypeDef::Table(of)) = lookup.find(&of) else {
+        return None;
+    };
+    errors.iter().find_map(|e| {
+        let (Some(Problem::Kind { kind, .. }), Some(Shown::Values(found))) = (&e.problem, &e.found)
+        else {
+            return None;
+        };
+        let (ValueKind::Factor { ordered }, ColumnKind::Character) = (kind, found.0) else {
+            return None;
+        };
+        let [Segment::Field(name) | Segment::Column(name)] = &e.segments[..] else {
+            return None;
+        };
+        if of.columns.iter().any(|c| c.name.as_str() == name) {
+            return None;
+        }
+        let order = (*ordered == Some(true)).then_some(("ordered", CallExpr::Logical(true)));
+        let mut arguments = vec![("levels", hole("the levels in their order"))];
+        arguments.extend(order.clone());
+        let ty = call("R8::type_factor", &arguments);
+        let open = call("R8::type_factor_open", &Vec::from_iter(order));
+        let types = CallExpr::record([(name.as_str(), ty)]);
+        Some(Suggestion::call(
+            call("R8::set", &[("x", reference("x")), ("types", types)]),
+            format!(
+                "makes the texts a factor of the levels that you list in their order; `{}` then opens its levels",
+                s.call(&open)
+            ),
+        ))
+    })
 }
 
 /// The type without a constraint of the values that `errors` refuse, all of one kind:

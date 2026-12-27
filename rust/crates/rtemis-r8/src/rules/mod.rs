@@ -33,6 +33,7 @@ mod aggregate_na;
 pub mod calc;
 mod changed;
 mod compile;
+pub mod correlation;
 mod date_format;
 mod declared;
 mod diagnose;
@@ -72,7 +73,7 @@ pub use aggregate_na::{
 pub use rows_missing::{ChosenFor, MissingRows, RowsMissing, repeated as rows_missing_repeated};
 
 pub(crate) use compile::declared_cell;
-pub use compile::{Cell, RowScope, RuleError, operand_counts};
+pub use compile::{Cell, RowScope, RuleError, mixed_items, operand_counts};
 pub(crate) use declared::without_origin;
 pub use declared::{Declared, id_in_list, rules_of};
 pub use diagnose::{Diagnosis, Difference, SHOWN_CHARS, Shown};

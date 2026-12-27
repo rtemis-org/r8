@@ -57,7 +57,11 @@ fn convert(
                 .map_err(|_| word_kind(&ParseErrorKind::DoubleNotFinite, e.span(), place))?,
         ),
         ParsedExprKind::String(s) => Logic::String(s.clone()),
-        ParsedExprKind::Array(items) => Logic::Array(all(items)?),
+        ParsedExprKind::Array(items) => match values {
+            // A message shows the items as they are written.
+            None => Logic::Array(all(items)?),
+            Some(_) => Logic::array(all(items)?),
+        },
         ParsedExprKind::Path(names) => {
             let names: Vec<&str> = names.iter().map(|(n, _)| &**n).collect();
             Logic::Path(FieldPath::new(&names).map_err(|_| {
@@ -79,7 +83,7 @@ fn convert(
                 (Operator::Each, Some(_)) => session::each_arguments(args, read)?,
                 _ => read,
             };
-            Logic::Call { op: *op, args }
+            crate::ir::build::call(*op, args.into_vec())
         }
     })
 }
@@ -177,6 +181,9 @@ mod tests {
         "floor_div(a, 2)",
         "n()",
         "sum(x, skip_missing = true)",
+        "cor(x, y)",
+        "cor(x, y, coefficient = \"pearson\", skip_missing = true)",
+        "cor(x, y, skip_missing = true, coefficient = \"spearman\")",
         "quantile(x, 0.9, skip_missing = true) > 1",
         "pkg::f(p = 1, q = a)",
         "each()",

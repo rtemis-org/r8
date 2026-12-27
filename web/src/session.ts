@@ -85,6 +85,15 @@ type Step = File | Statement | Call | Removal | FileRemoval | Reset;
 type Reply = Exclude<Answer, { document: string }>;
 type Take = (document: OutputDocument, bytes?: ArrayBuffer) => void;
 
+/** A request, an answer, or a notification of the Language Server Protocol. */
+export type ServerMessage = {
+  id?: number | string;
+  method?: string;
+  params?: unknown;
+  result?: unknown;
+  error?: { code: number; message: string };
+};
+
 export type Options = {
   /** The script of the worker, with the module beside it. */
   worker?: URL;
@@ -322,6 +331,25 @@ export class Session {
   }
 
   /**
+   * Gives r8's language server a message of an editor, one of the Language Server Protocol, and
+   * answers with the messages that the server sends for it. The server knows the texts that the
+   * editor opens, and the columns of the page's files, but no value of the session. It starts
+   * again with r8, as `Options.restarted` states, and the editor then opens its texts anew. The
+   * answer waits for the statements that run.
+   */
+  editor(message: ServerMessage): Promise<ServerMessage[]> {
+    return this.#queued(async () => {
+      const given: ServerMessage[] = [];
+      const text = JSON.stringify({ jsonrpc: "2.0", ...message });
+      const take = (document: unknown) => given.push(document as ServerMessage);
+      const reply = await this.#ask({ ask: "call", name: "editor", text }, take);
+      if (!("lost" in reply)) return given;
+      if (!this.#isClosed) await this.#restart();
+      throw new Error(reply.lost);
+    });
+  }
+
+  /**
    * Whether `text` runs as it stands: `false` where a further line continues it, as within an
    * open bracket. A command and a text with a mistake are complete. The answer waits for the
    * statements that run.
@@ -360,9 +388,17 @@ export class Session {
   /**
    * The table of a file that the page added, read as `read_table()` reads it: by the descriptor
    * beside it, or by `descriptor`, the name of another.
+   *
+   * With `levels`, for a file whose factors are stored as texts, these text columns are factors
+   * with these levels in their order, and no descriptor is written. Where a column
+   * holds a text that is none of its levels, the promise rejects with a message that names
+   * both.
    */
-  open(file: string, { descriptor }: { descriptor?: string } = {}): Promise<Table> {
-    const asked = JSON.stringify({ file, descriptor });
+  open(
+    file: string,
+    options: { descriptor?: string; levels?: Record<string, FactorLevels> } = {},
+  ): Promise<Table> {
+    const asked = JSON.stringify({ file, ...options });
     return this.#queued(() => this.#made({ call: "open", asked }));
   }
 

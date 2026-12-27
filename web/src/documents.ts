@@ -67,6 +67,14 @@ export type TextDocument = {
   is_reset?: true;
 };
 
+/** A chart: the line that r8 prints for it, and its document, the JSON that `@rtemis/draw` takes. */
+export type ChartDocument = {
+  kind: "chart";
+  statement?: number;
+  lines: Span[][];
+  chart: string;
+};
+
 /** The end of a statement, the last document that it gives. */
 export type EndedDocument = {
   kind: "ended";
@@ -167,6 +175,7 @@ export type LogDocument = {
 export type OutputDocument =
   | TableDocument
   | TextDocument
+  | ChartDocument
   | EndedDocument
   | CompletionsDocument
   | CallHelpDocument

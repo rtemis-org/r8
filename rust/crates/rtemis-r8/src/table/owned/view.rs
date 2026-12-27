@@ -752,7 +752,10 @@ impl<'a> Access<'a> for OwnedView<'a> {
             At::Cell(OwnedColumn::Character(x), i, _) => {
                 return Ok(OwnedView::factor_of(std::iter::once(x.get(i as usize))));
             }
-            _ => return Err(self.mismatch(ValueKind::Factor { ordered: None })),
+            _ => {
+                let ordered = ordered.then_some(true);
+                return Err(self.mismatch(ValueKind::Factor { ordered }));
+            }
         };
         if x.is_ordered() != ordered {
             let kind = |o| ValueKind::Factor { ordered: Some(o) };

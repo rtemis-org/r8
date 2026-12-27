@@ -1,0 +1,92 @@
+/** What the editors of the page share: their place, their look, and the places of a text. */
+
+import { type EditorState, StateEffect, StateField } from "@codemirror/state";
+import { Decoration, type DecorationSet, EditorView } from "@codemirror/view";
+import type { CodeKind } from "./code.ts";
+import type { Place } from "./documents.ts";
+
+/**
+ * The root of an editor within `parent`. In a shadow root the editor takes its style by a
+ * sheet, which a page's security policy allows without `unsafe-inline`, and no rule of the page
+ * reaches it.
+ *
+ * A key that types a character stays within the root. Outside of it the event names `parent`
+ * and no field of text, so a page with a shortcut on that character would take the key.
+ */
+export function rootOf(parent: Element): ShadowRoot {
+  if (parent.shadowRoot) return parent.shadowRoot;
+  const root = parent.attachShadow({ mode: "open" });
+  root.addEventListener("keydown", (event) => {
+    const { key, ctrlKey, metaKey } = event as KeyboardEvent;
+    if (key.length === 1 && !ctrlKey && !metaKey) event.stopPropagation();
+  });
+  return root;
+}
+
+export function offset(state: EditorState, { line, character }: Place): number {
+  const of = state.doc.line(Math.min(line + 1, state.doc.lines));
+  return Math.min(of.from + character, of.to);
+}
+
+export const setMarks = StateEffect.define<DecorationSet>();
+
+/** The colors and the types of a text, which move with its text until the next ones. */
+export const marks = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(shown, change) {
+    const given = change.effects.find((e) => e.is(setMarks));
+    return given ? given.value : shown.map(change.changes);
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
+const code = (kind: CodeKind) => Decoration.mark({ class: `r8-code-${kind}` });
+
+/** The mark of each kind of code, whose color the look states. */
+export const colorOf: Record<CodeKind, Decoration> = {
+  comment: code("comment"),
+  function: code("function"),
+  keyword: code("keyword"),
+  number: code("number"),
+  string: code("string"),
+  name: code("name"),
+};
+
+const color = (name: string, light: string, dark: string) => ({
+  color: `var(--r8-${name}, light-dark(${light}, ${dark}))`,
+});
+
+/** The look of the editor, in the colors of r8's prompt where the page states no other. */
+export const look = EditorView.theme({
+  "&": { height: "100%", background: "transparent", color: "inherit" },
+  "&.cm-focused": { outline: "none" },
+  ".cm-scroller": {
+    font: "var(--r8-font-size, 13px) / 1.6 var(--r8-font, ui-monospace, Menlo, Consolas, monospace)",
+  },
+  ".cm-content": { caretColor: "currentColor" },
+  ".cm-cursor": { borderLeftColor: "currentColor" },
+  ".cm-gutters": {
+    background: "transparent",
+    border: "none",
+    ...color("muted", "#8a8a8a", "#7a7a7a"),
+  },
+  ".r8-prompt": { minWidth: "3ch", textAlign: "right" },
+  ".cm-activeLine": { background: "color-mix(in srgb, currentColor 4%, transparent)" },
+  ".cm-tooltip": {
+    background: "var(--r8-background, Canvas)",
+    color: "inherit",
+    border: "1px solid var(--r8-line, light-dark(#ddd, #444))",
+    borderRadius: "6px",
+  },
+  ".cm-tooltip-autocomplete > ul > li[aria-selected]": {
+    background: "color-mix(in srgb, currentColor 12%, transparent)",
+    color: "inherit",
+  },
+  ".r8-type": { marginLeft: "1.5em", ...color("muted", "#8a8a8a", "#7a7a7a") },
+  ".r8-code-comment": color("muted", "#767676", "#8f8f8f"),
+  ".r8-code-function": color("function", "#006BB9", "#69AAEA"),
+  ".r8-code-keyword": color("keyword", "#7550D1", "#A696EB"),
+  ".r8-code-number": color("number", "#00757A", "#00BDC5"),
+  ".r8-code-string": color("string", "#00784A", "#45BF82"),
+  ".r8-code-name": color("name", "#9C5400", "#FDB808"),
+});

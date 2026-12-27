@@ -262,7 +262,7 @@ fn a_calculation_gives_a_value() {
     for (text, expected) in [
         ("1 + 1", "2\n"),
         ("cutoff = 10\nx = cutoff * 2\nx", "cutoff: 10\nx: 20\n20\n"),
-        ("a = 1\n[a + 1, 7 / 2, 4 / 2]", "a: 1\n[2, 3.5, 2.0]\n"),
+        ("a = 1\n[a + 1, 7 / 2, 4 / 2]", "a: 1\n[2.0, 3.5, 2.0]\n"),
         ("missing + 1", "missing\n"),
         ("x = 1 > 0 && missing", "x: missing\n"),
         ("(1 + 1) in [1, 2]", "true\n"),

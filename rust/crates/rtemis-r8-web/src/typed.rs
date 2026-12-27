@@ -25,11 +25,11 @@ use rtemis_r8::table::reshape::{Columns, RowOrder, Unpivot};
 use rtemis_r8::text::format_size;
 use rtemis_r8_io::{ReadTableOptions, WriteTableOptions, read_table, write_table};
 use rtemis_r8_shell::document::typed::{
-    ArrayPlace, CellsAsked, ColumnAsked, ColumnsAsked, FileAsked, NamesAsked, OrderAsked,
-    PairsAsked, SetAsked, UnpivotAsked, WriteAsked, arrays_json, binding_json, by_asked,
-    cells_asked, columns_asked, condition_asked, file_asked, hash_json, names_asked,
-    new_names_asked, order_asked, pairs_asked, refusal_json, set_asked, table_columns_json,
-    table_json, unpivot_asked, write_asked, written_json,
+    ArrayPlace, CellsAsked, ColumnAsked, ColumnsAsked, NamesAsked, OrderAsked, PairsAsked,
+    SetAsked, UnpivotAsked, WriteAsked, arrays_json, binding_json, by_asked, cells_asked,
+    columns_asked, condition_asked, file_asked, hash_json, names_asked, new_names_asked,
+    order_asked, pairs_asked, refusal_json, set_asked, table_columns_json, table_json,
+    unpivot_asked, write_asked, written_json,
 };
 use rtemis_r8_shell::document::{End, OutputDocument, message_json};
 use rtemis_r8_shell::{Table, Value, call_fault_text, column_summaries, read_file};
@@ -37,6 +37,7 @@ use rtemis_r8_shell::{Table, Value, call_fault_text, column_summaries, read_file
 use crate::Host;
 use crate::given::{GiveBytes, column_of, statements};
 use crate::guard::{Ended, guarded};
+use crate::levels::{Levels, with_levels};
 
 /// The answer for a number under which the host keeps no table.
 pub(crate) const RELEASED: &str = "r8 no longer holds this table: it was released, or r8 started again \
@@ -521,16 +522,27 @@ impl Host {
         })
     }
 
-    /// `{"file", "descriptor"} -> document`: the table of a file.
+    /// `{"file", "descriptor", "levels"} -> document`: the table of a file, whose text columns
+    /// that `levels` names are factors of these levels, from one read of the file.
     pub fn open(&mut self, asked: &str) -> String {
-        let FileAsked { file, descriptor } = file_asked(asked);
+        let asked = file_asked(asked);
         let options = ReadTableOptions::default();
-        let options = match descriptor {
+        let options = match &asked.descriptor {
             Some(path) => options.descriptor_file(path),
             None => options,
         };
         self.keep(|_| {
-            let (table, notes) = read_table(&file, None, &options, &Settings::default())?;
+            let (table, notes) = read_table(&asked.file, None, &options, &Settings::default())?;
+            if asked.levels.is_empty() {
+                return Ok((Held::whole(table), notes));
+            }
+            let given = asked.levels.iter().map(|l| Levels {
+                column: &l.column,
+                is_ordered: l.is_ordered,
+                levels: strs(&l.levels),
+            });
+            let given: Vec<Levels> = given.collect();
+            let table = with_levels(&table, &asked.file, &given).map_err(Refusal::Text)?;
             Ok((Held::whole(table), notes))
         })
     }

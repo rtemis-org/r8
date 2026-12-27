@@ -88,7 +88,7 @@ pub fn is_r8_parentheses_required(
 
 /// Whether the aggregate `op` takes `na_rm`, which leaves out the missing
 /// cells of its operands: `sum`, `mean`, `median`, `min`, `max`, `count`,
-/// `sd`, `variance`, `quantile`, `n_distinct`, `first`, and `last`.
+/// `sd`, `variance`, `quantile`, `n_distinct`, `first`, `last`, and `cor`.
 pub fn is_na_rm_allowed(op: Operator) -> bool {
     matches!(
         op,
@@ -104,6 +104,7 @@ pub fn is_na_rm_allowed(op: Operator) -> bool {
             | Operator::NDistinct
             | Operator::First
             | Operator::Last
+            | Operator::Cor
     )
 }
 
@@ -154,7 +155,7 @@ pub enum ArgumentOrder {
 
 /// The functions of R, its packages, Python, and SQL that search, trim, replace, extract, read,
 /// or join strings, count their characters, or change their case, and those of Python that
-/// count distinct values, in code-point order, each with
+/// count distinct values or correlate two columns, in code-point order, each with
 /// r8's function of the same task and the order of its arguments.
 const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
     use ArgumentOrder::{Other, Same, StringLast};
@@ -165,6 +166,8 @@ const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
         ("as.numeric", O::ParseDouble, Same),
         ("as_date", O::ParseDate, Same),
         ("concat_ws", O::Cat, Other),
+        ("corr", O::Cor, Same),
+        ("correlation", O::Cor, Same),
         ("dmy", O::ParseDate, Other),
         ("endsWith", O::EndsWith, Same),
         ("endswith", O::EndsWith, Same),
@@ -249,12 +252,13 @@ pub fn foreign_replacement(name: &str, to: &str) -> Option<String> {
 }
 
 /// The argument of `op` that every call writes by its name, and the count of the operands
-/// before it, which have none: `group` of `extract_match()`, after 2 operands, and
-/// `date_format` of `parse_date()`, after 1.
+/// before it, which have none: `group` of `extract_match()` and `coefficient` of `cor()`,
+/// after 2 operands, and `date_format` of `parse_date()`, after 1.
 pub fn named_argument(op: Operator) -> Option<(&'static str, usize)> {
     match op {
         Operator::ExtractMatch => Some(("group", 2)),
         Operator::ParseDate => Some(("date_format", 1)),
+        Operator::Cor => Some(("coefficient", 2)),
         _ => None,
     }
 }
@@ -338,7 +342,8 @@ fn is_function(op: Operator) -> bool {
         | O::ExtractMatch
         | O::ExtractPart
         | O::ParseDouble
-        | O::ParseDate => true,
+        | O::ParseDate
+        | O::Cor => true,
         O::StrictEq
         | O::StrictNe
         | O::LooseEq

@@ -669,7 +669,9 @@
           "headline": "The type of column `a` of value 2 differs from the first value's.",
           "expected": "the first value's type, type_integer()",
           "received": "the type type_double()",
-          "suggestions": []
+          "suggestions": [
+            "r8to_raven(x, types = list(a = type_double(infinite = TRUE, nan = TRUE, na = TRUE))) gives the column of each value one type"
+          ]
         }
       },
       "options": {
@@ -1080,7 +1082,9 @@
           "headline": "The zone of column `t` of value 2 differs from the first value's.",
           "expected": "the first value's zone, \"UTC\"",
           "received": "the zone \"Asia/Tokyo\"",
-          "suggestions": []
+          "suggestions": [
+            "r8to_raven(x, types = list(t = type_posixct(zone = \"UTC\", na = TRUE)), convert_zones = TRUE) gives each value's date-times the first value's zone, at the same instants"
+          ]
         }
       },
       "options": {
@@ -1131,7 +1135,9 @@
           "headline": "The type of column `a` of value 2 differs from the first value's.",
           "expected": "the first value's type, type_double(nan = TRUE)",
           "received": "the type type_double(infinite = TRUE)",
-          "suggestions": []
+          "suggestions": [
+            "r8to_raven(x, types = list(a = type_double(infinite = TRUE, nan = TRUE, na = TRUE))) gives the column of each value one type"
+          ]
         }
       },
       "options": {

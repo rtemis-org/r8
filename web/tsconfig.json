@@ -11,5 +11,6 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "page", "test", "serve.ts"]
+  "include": ["src", "page", "ide", "test", "serve.ts"],
+  "exclude": ["ide/charts.ts"]
 }

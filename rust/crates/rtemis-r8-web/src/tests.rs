@@ -575,6 +575,47 @@ fn the_levels_of_a_page_make_a_file_of_texts_factors() {
     assert_eq!(read(&host.levels("nosuch"))["columns"], json!([]));
 }
 
+/// A call that opens a file with the levels of its factors makes them from its texts, writes
+/// no descriptor, and refuses a text that is none of the levels.
+#[test]
+fn a_file_of_texts_opens_with_the_levels_of_its_factors() {
+    let labs = Labs::new("open-levels", 3);
+    let file = labs.0.join("t.csv").display().to_string();
+    std::fs::write(&file, "site,n\nmid,1\nlow,2\n,3\n").expect("a file");
+    let beside = labs.0.join("t.csv.r8h");
+    let mut host = Host::default();
+    let mut open = |of: Json| {
+        let mut asked = json!({"file": file});
+        asked
+            .as_object_mut()
+            .unwrap()
+            .extend(of.as_object().unwrap().clone());
+        read(&host.open(&asked.to_string()))
+    };
+    let site = |levels: Json| json!({"levels": {"site": levels}});
+    let made = open(site(
+        json!({"levels": ["low", "mid", "high"], "is_ordered": true}),
+    ));
+    let refused = [
+        open(site(json!({"levels": ["mid"]}))),
+        open(site(json!({"levels": ["low", "mid", "a\0"]}))),
+    ]
+    .map(|d| text(&d));
+    assert!(refused[0].contains("holds \"low\", which is none of the levels"));
+    assert!(refused[1].contains("an invisible character (U+0000)"));
+    assert!(!beside.exists());
+    let number = made["table"].as_u64().expect("a table") as usize;
+    host.bind("t", number);
+    let expected = json!([
+        {"name": "site", "levels": ["low", "mid", "high"], "is_ordered": true},
+    ]);
+    assert_eq!(read(&host.levels("t"))["columns"], expected);
+    assert_eq!(
+        run(&mut host, "t")[0]["page"][0]["cells"],
+        json!(["mid", "low", null])
+    );
+}
+
 /// `levels()` gives no level of a sensitive factor.
 #[test]
 fn the_levels_of_a_sensitive_column_are_left_out() {
@@ -636,4 +677,82 @@ fn a_removal_ends_as_a_statement_that_read_the_names() {
         (&json!(2), &json!([1]))
     );
     assert!(ended["at"].is_object() || ended["at"].is_array(), "{ended}");
+}
+
+/// An editor on the page gets what `r8 lsp` answers: the faults of its text, and a request's
+/// answer, with the columns of a file of the page.
+#[test]
+fn an_editor_on_the_page_has_the_language_server() {
+    let labs = Labs::new("editor", 5);
+    let folder = format!("file://{}", labs.0.display());
+    let uri = format!("{folder}/a.r8");
+    let mut host = Host::default();
+    let mut tell = |method: &str, id: Option<u32>, params: Json| {
+        let mut message = json!({"jsonrpc": "2.0", "method": method, "params": params});
+        if let Some(id) = id {
+            message["id"] = json!(id);
+        }
+        let mut sent = Vec::new();
+        host.editor(&message.to_string(), &mut |d| sent.push(read(&d)));
+        sent
+    };
+    let started = tell(
+        "initialize",
+        Some(1),
+        json!({
+            "capabilities": {},
+            "workspaceFolders": [{"uri": folder, "name": "files"}],
+            "initializationOptions": {"readColumns": true},
+        }),
+    );
+    assert_eq!(started[0]["result"]["serverInfo"]["name"], "r8");
+    let text = "labs = read_table(\"labs.csv\")\nlabs |> filter(crpp > 1)\n";
+    let document = json!({"uri": uri, "languageId": "r8", "version": 1, "text": text});
+    let mut told = tell(
+        "textDocument/didOpen",
+        None,
+        json!({"textDocument": document}),
+    );
+    for _ in 0..200 {
+        let errors = |d: &Json| d["params"]["diagnostics"].as_array().map_or(0, Vec::len);
+        if told.iter().any(|d| errors(d) > 0) {
+            break;
+        }
+        // A thread reads the file here, whose columns come with a later message.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        told = tell("r8/none", Some(2), json!({}));
+    }
+    let told = told.iter().map(Json::to_string).collect::<String>();
+    assert!(told.contains("The table has no column `crpp`."), "{told}");
+    let help = tell("r8/help", Some(3), json!({"function": "filter"}));
+    assert_eq!(help[0]["result"]["name"], "filter");
+    let ended = tell("shutdown", Some(4), Json::Null);
+    assert_eq!((ended.len(), &ended[0]["result"]), (1, &Json::Null));
+}
+
+/// A text that is no message of the protocol gets a message in its place.
+#[test]
+fn an_editor_that_sends_no_message_is_refused() {
+    let mut sent = Vec::new();
+    Host::default().editor("{", &mut |d| sent.push(read(&d)));
+    assert_eq!((sent.len(), &sent[0]["severity"]), (1, &json!("error")));
+}
+
+/// A chart gives its document, which the page draws, and the line that the prompt prints.
+#[test]
+fn a_chart_gives_its_document() {
+    let labs = Labs::new("chart", 5);
+    let mut host = Host::default();
+    let path = labs.0.join("labs.csv");
+    let sent = run(
+        &mut host,
+        &format!(
+            "read_table({:?}) |> draw_histogram(crp)",
+            path.display().to_string()
+        ),
+    );
+    let chart = sent.iter().find(|d| d["kind"] == "chart").expect("a chart");
+    assert!(text(chart).contains("crp"), "{chart}");
+    let drawn = read(chart["chart"].as_str().expect("a text"));
+    assert_eq!(drawn["type"], "histogram");
 }

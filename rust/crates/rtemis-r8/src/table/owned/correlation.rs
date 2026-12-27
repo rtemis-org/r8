@@ -61,8 +61,8 @@ impl Table {
     ///
     /// Where a column of `columns` is sensitive, so are `correlation` and `n_used`.
     ///
-    /// The refusals: a name that no column has or that `columns` repeats; no column, or
-    /// more than [`MOST_COLUMNS`]; a column that holds no numbers; and the memory of the
+    /// The refusals: a name that no column has or that `columns` repeats; fewer than
+    /// two columns, or more than [`MOST_COLUMNS`]; a column that holds no numbers; and the memory of the
     /// numbers and of the result.
     pub fn pairwise_cor(
         &self,

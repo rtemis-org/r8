@@ -1113,10 +1113,21 @@ test_that("r8pairwise_cor() gives R's correlation of each pair of columns", {
   )
   refuses(r8pairwise_cor(x, c("a", "s")), "correlation_column_type")
   refuses(r8pairwise_cor(x, character()), "correlation_columns")
+  refuses(r8pairwise_cor(x, "a"), "correlation_columns")
   refuses(r8pairwise_cor(x, c("a", "z")), "unknown_column")
   expect_error(
     r8pairwise_cor(x, names, method = "spearman"),
     'write `coefficient = "spearman"`',
+    fixed = TRUE
+  )
+  expect_error(
+    r8pairwise_cor(x, names, use = "complete.obs"),
+    "write `skip_missing = TRUE`",
+    fixed = TRUE
+  )
+  expect_error(
+    r8pairwise_cor(x, names, use = "everything"),
+    "leave `use` out",
     fixed = TRUE
   )
   refuses(

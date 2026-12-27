@@ -459,7 +459,7 @@ fn rows(own: &mut Own) {
         [
             table("x"),
             typed("columns", distinct())
-                .described("The columns of numbers to correlate, by name, each once.")
+                .described("The columns of numbers to correlate, two or more, by name, each once.")
                 .columns_of("x"),
         ],
         [

@@ -1,0 +1,136 @@
+/* The style of the panes of panes.ts, beside that of view.css. A page states, besides the names
+   of view.css, the color of secondary text by `--r8-muted` and that of a link by `--r8-accent`. */
+.r8-results,
+.r8-values,
+.r8-help {
+  height: 100%;
+  overflow: auto;
+  padding: 0.6rem 0.9rem;
+}
+.r8-empty {
+  margin: 0;
+  color: var(--r8-muted);
+}
+.r8-source {
+  margin: 0.9rem 0 0.2rem;
+  padding-left: 0.6rem;
+  border-left: 2px solid var(--r8-line);
+  color: var(--r8-muted);
+  font: var(--r8-font-size, 12px) / 1.5 var(--r8-font, ui-monospace, monospace);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  /* A long statement shows its first lines. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+}
+.r8-values {
+  font: var(--r8-font-size, 13px) / 1.6 var(--r8-font, ui-monospace, monospace);
+}
+.r8-values :is(p, button, summary) {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.r8-values button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--r8-accent);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.r8-values button:hover {
+  text-decoration: underline;
+}
+.r8-values :is(details, dd) {
+  color: var(--r8-muted);
+}
+.r8-values details {
+  margin-left: 1.2rem;
+}
+.r8-values summary {
+  cursor: pointer;
+}
+.r8-values dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0 1rem;
+  margin: 0.2rem 0 0.6rem 1.2rem;
+}
+.r8-values dt {
+  color: CanvasText;
+}
+.r8-values dd {
+  margin: 0;
+}
+/* The language server writes the names of an editor's theme into the help. */
+.r8-help {
+  --vscode-terminal-ansiBlue: light-dark(#006bb9, #69aaea);
+  --vscode-terminal-ansiYellow: light-dark(#9c5400, #fdb808);
+  --vscode-terminal-ansiGreen: light-dark(#00784a, #45bf82);
+  --vscode-terminal-ansiCyan: light-dark(#00757a, #00bdc5);
+  --vscode-descriptionForeground: var(--r8-muted);
+}
+.r8-help :is(header, footer) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  color: var(--r8-muted);
+}
+.r8-help header > :empty {
+  display: none;
+}
+.r8-back {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--r8-accent);
+  font: inherit;
+  cursor: pointer;
+}
+.r8-find input {
+  box-sizing: border-box;
+  width: min(100%, 24rem);
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--r8-line);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.r8-find p:empty {
+  display: none;
+}
+.r8-help h1 {
+  margin: 0.8rem 0;
+  font-size: 1.15rem;
+  font-weight: normal;
+}
+.r8-help h2 {
+  margin: 1.2rem 0 0.4rem;
+  font-size: 1em;
+  font-weight: bold;
+}
+.r8-help p {
+  margin: 0.6rem 0;
+}
+.r8-help a {
+  color: var(--r8-accent);
+  text-decoration: none;
+}
+.r8-help pre {
+  margin: 0.6rem 0;
+  padding: 0.5rem 0.8rem;
+  border: 1px solid var(--r8-line);
+  border-radius: 6px;
+  white-space: pre-wrap;
+}
+.r8-help :is(pre, code) {
+  font: 13px/1.5 var(--r8-font, ui-monospace, monospace);
+}
+.r8-help td {
+  padding: 0 0.8rem 0.4rem 0;
+  vertical-align: top;
+}

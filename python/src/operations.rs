@@ -6,6 +6,7 @@
 //! objects of its JSON. The names and the methods are those of the probe, without a
 //! public interface.
 
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDelta, PyDeltaAccess, PyDict, PyList};
 use pythonize::Depythonizer;
@@ -22,6 +23,7 @@ use rtemis_r8::metadata::ColumnKind;
 use rtemis_r8::problem::PythonSyntax;
 use rtemis_r8::rules::{NoLookup, read};
 use rtemis_r8::semi_structured::untyped;
+use rtemis_r8::table::correlation::Coefficient;
 use rtemis_r8::table::join::{
     AsOf, Bounds, How, Join, MaxDistance, MustMatch, Ordered, Overlap, Relationship,
     SearchDirection,
@@ -374,6 +376,34 @@ impl Table {
     ) -> PyResult<Made<'py>> {
         self.made(py, |x| {
             x.sort(&texts(&by), &texts(&descending), &Settings::default())
+        })
+    }
+
+    /// The first row of each combination of the cells of `by`, or of every column.
+    #[pyo3(signature = (by = None))]
+    fn deduplicate<'py>(&self, py: Python<'py>, by: Option<Vec<String>>) -> PyResult<Made<'py>> {
+        self.made(py, |x| {
+            x.deduplicate(by.as_deref().map(texts).as_deref(), &Settings::default())
+        })
+    }
+
+    /// The correlation of each pair of `columns`.
+    #[pyo3(signature = (columns, *, coefficient = "pearson", skip_missing = false))]
+    fn pairwise_cor<'py>(
+        &self,
+        py: Python<'py>,
+        columns: Vec<String>,
+        coefficient: &str,
+        skip_missing: bool,
+    ) -> PyResult<Made<'py>> {
+        let coefficient = Coefficient::parse(coefficient).map_err(PyValueError::new_err)?;
+        self.made(py, |x| {
+            x.pairwise_cor(
+                &texts(&columns),
+                coefficient,
+                skip_missing,
+                &Settings::default(),
+            )
         })
     }
 

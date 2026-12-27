@@ -264,12 +264,12 @@ r8> labs |> merge(sites, on = "site", how = "left")
 The shell has no function `merge`. [function_unknown]
     labs |> merge(sites, on = "site", how = "left")
             ^^^^^
-  Suggestion: write it as in `labs |> join(sites, by = site, how = "left")`
+  Suggestion: labs |> join(sites, by = site, how = "left")
 r8> labs |> merge(sites, on = "site")
 The shell has no function `merge`. [function_unknown]
     labs |> merge(sites, on = "site")
             ^^^^^
-  Suggestion: write it as in `labs |> join(sites, by = site, how = "inner")`
+  Suggestion: labs |> join(sites, by = site, how = "inner")
 r8> 1_000
 `1_000` must be written `1000`. [rule_syntax]
     1_000
@@ -379,7 +379,7 @@ r8> labs |> join(sites, on = "site")
                         ^^^^^^^^^^^
     Expected: arguments of `x` and `y` by position or by name, and of `by`, `by_y`, `how`, `relationship`, `must_match`, `suffix_y`, `n_threads`, and `verbosity` by their full names
     Received: the argument `on = "site"`
-  Suggestion: write it as in `labs |> join(sites, by = site)`; `:help join` at the prompt explains each argument
+  Suggestion: write `join(sites, by = site)`
 r8> labs |> rename(patient = id)
 `patient` is not a parameter of `rename()`. [call_arguments_unmatched]
     labs |> rename(patient = id)

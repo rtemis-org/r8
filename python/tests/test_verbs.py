@@ -1,7 +1,9 @@
 """The methods of a table that make a table of another."""
 
 import datetime
+import inspect
 import logging
+import zoneinfo
 from collections.abc import Iterator
 from typing import Any, assert_type
 
@@ -108,6 +110,130 @@ def test_sort_orders_the_rows() -> None:
     assert list(x.sort("age")["id"]) == ["a", "c", "b"]
     assert list(x.sort("age", descending="age")["id"]) == ["b", "c", "a"]
     assert list(x.sort(["bmi", "id"], n_threads=2)["id"]) == ["a", "c", "b"]
+
+
+def test_deduplicate_keeps_the_first_row_of_each_combination() -> None:
+    x = r8.bind([labs(), labs().set({"age": "age + 1"})])
+    first = x.deduplicate(by="id")
+    assert_type(labs().deduplicate(by="id"), Labs)
+    assert type(first) is Labs and list(first["age"]) == [40.0, 71.5, 66.0]
+    last = x.sort("age", descending="age").deduplicate(by=["id"])
+    assert list(last["age"]) == [72.5, 67.0, 41.0]
+    assert x.deduplicate().rows == 6 and r8.bind([x, x]).deduplicate().rows == 6
+    # A missing value equals a missing value.
+    assert x.deduplicate(by="bmi", memory_limit=1e6).rows == 3
+
+
+def test_deduplicate_refuses_columns_that_it_cannot_compare() -> None:
+    x = labs()
+    text = raised(r8.ColumnNotFoundError, x.deduplicate, by="idd")
+    assert "`idd` is not a column" in text
+    text = raised(r8.ValidationError, x.deduplicate, by=[])
+    assert text.startswith("`by` must name at least one column")
+    raised(r8.ValidationError, x.deduplicate, by=["id", "id"])
+    raised(TypeError, x.deduplicate, by=3)
+    raised(MemoryError, x.deduplicate, memory_limit=1)
+
+
+def test_pairwise_cor_gives_a_row_for_each_pair(messages: list[str]) -> None:
+    x = labs().set({"twice": "age * 2", "rank": [1, 3, 2]})
+    messages.clear()
+    made = x.pairwise_cor(["age", "twice", "rank"])
+    assert_type(made, r8.Table)
+    assert made.names == ["column_x", "column_y", "correlation", "n_used"]
+    assert list(made["column_x"]) == ["age", "age", "twice"]
+    assert list(made["column_y"]) == ["twice", "rank", "rank"]
+    assert made["correlation"][0] == 1.0 and 0.9 < made["correlation"][1] < 1.0
+    ranks = x.pairwise_cor(["age", "rank"], coefficient="spearman", n_threads=2)
+    assert list(ranks["correlation"]) == [1.0]
+    left = x.pairwise_cor(["age", "bmi"], skip_missing=True)
+    assert list(left["n_used"]) == [2] and messages == []
+
+
+def test_the_correlation_of_a_sensitive_column_is_sensitive() -> None:
+    made = labs().pairwise_cor(["age", "crp"])
+    assert repr(made).count("<sensitive>") == 2
+
+
+def test_pairwise_cor_refuses_other_columns_and_other_words() -> None:
+    x = labs()
+    text = raised(r8.ValidationError, x.pairwise_cor, ["age", "id"])
+    assert text.startswith("`columns` must name columns of numbers, not `id`")
+    assert "at least two columns" in raised(r8.ValidationError, x.pairwise_cor, [])
+    raised(r8.ColumnNotFoundError, x.pairwise_cor, ["age", "bim"])
+    text = raised(ValueError, x.pairwise_cor, ["age", "bmi"], coefficient="kendall")
+    assert "pearson" in text and "spearman" in text and "kendall" in text
+    raised(TypeError, x.pairwise_cor, ["age", "bmi"], skip_missing="yes")
+    # The arguments of `pandas.DataFrame.corr()`.
+    text = raised(TypeError, x.pairwise_cor, ["age", "bmi"], method="spearman")
+    assert 'write `coefficient="spearman"`' in text
+    text = raised(TypeError, x.pairwise_cor, ["age", "bmi"], use="complete.obs")
+    assert "write `skip_missing=True`" in text
+
+
+def test_cor_gives_one_correlation_for_each_group() -> None:
+    x = r8.bind([labs(), labs()])
+    made = x.summarize({"r": "cor(age, bmi, skip_missing = true)"})
+    left = x.pairwise_cor(["age", "bmi"], skip_missing=True)
+    assert made["r"][0] == left["correlation"][0]
+    kept = x.summarize({"r": "cor(age, bmi)"})
+    assert kept.filter("is_missing(r)").rows == 1
+    ranks = x.summarize({"r": 'cor(age, age, coefficient = "spearman")'})
+    assert list(ranks["r"]) == [1.0]
+    for text, written in [
+        (
+            'cor(age, bmi, method = "spearman")',
+            'cor(age, bmi, coefficient = "spearman")',
+        ),
+        ('cor(age, bmi, use = "complete.obs")', "cor(age, bmi, skip_missing = true)"),
+        ("corr(age, bmi)", "cor(age, bmi)"),
+    ]:
+        assert f"write `{written}`" in raised(
+            r8.ValidationError, x.summarize, {"r": text}
+        )
+
+
+def test_an_unknown_argument_is_refused_with_the_parameter_to_use() -> None:
+    x = labs()
+    text = raised(TypeError, x.pairwise_cor, ["age", "bmi"], method="spearman")
+    assert '`coefficient="spearman"`' in text
+    text = raised(TypeError, x.join, x, on=["id", "age"], unmatched="keep")
+    assert '`by=["id", "age"]`' in text
+    assert '`by="id"`' in raised(TypeError, x.deduplicate, subset="id")
+    assert "`skip_missing=True`" in raised(TypeError, x.pairwise_cor, [], skip_mis=True)
+    text = raised(TypeError, x.select, "id", verbosty=0)
+    assert "use the parameter `verbosity`" in text
+    text = raised(TypeError, x.filter, "age > 1", other=x)
+    assert "<Labs>" in text and "40" not in text and "`self`" not in text
+    assert "<Vec>" in raised(TypeError, x.sort, "id", other=x["id"])
+    for value, shown in {None: "None", 0.5: "0.5", 2: "2", "é": '"é"'}.items():
+        assert f"`other={shown}`" in raised(TypeError, x.sort, "id", other=value)
+    assert "<list>" in raised(TypeError, x.sort, "id", other=["a"] * 6)
+    raised(TypeError, r8.bind, [x], colums="id")
+    raised(TypeError, r8.convert, x, Labs, strict=True)
+
+
+def test_other_errors_of_a_call_pass_as_they_are() -> None:
+    x = labs()
+    call: Any = x.select
+    with pytest.raises(TypeError, match="missing 1 required positional argument"):
+        call(verbosity=0)
+    with pytest.raises(TypeError, match="positional argument"):
+        call("id", "age")
+    raised(TypeError, x.deduplicate, by=3)
+    assert list(inspect.signature(r8.Table.select).parameters) == [
+        "self",
+        "columns",
+        "verbosity",
+    ]
+    assert r8.Table.select.__doc__
+
+
+def test_n_distinct_counts_the_values_of_a_calculation() -> None:
+    x = r8.bind([labs(), labs()])
+    assert list(x.summarize({"n": "n_distinct(id)"})["n"]) == [3]
+    each = x.set({"ids": "n_distinct(id)"}, by="age")
+    assert list(each["ids"]) == [1] * 6
 
 
 def test_rename_takes_one_name_or_lists() -> None:
@@ -289,6 +415,74 @@ def test_the_calls_that_a_refusal_suggests_run() -> None:
     # No call gives factors of other levels one order.
     other = x.set(types={"a": lo_hi, "b": r8.type_factor(["hi", "top"], ordered=True)})
     assert "Suggestion" not in raised(r8.ValidationError, other.unpivot, ["a", "b"])
+
+
+def test_the_calls_that_a_refused_bind_suggests_give_tables_that_bind() -> None:
+    def table(**columns: Any) -> r8.Table:
+        make: Any = Labs
+        return make(
+            id=["a", "b", "c"], age=[40.0, 71.5, 66.0], crp=[1.0] * 3, **columns
+        )
+
+    def at(zone: str) -> r8.Table:
+        when = datetime.datetime(2026, 1, 1, 12, tzinfo=zoneinfo.ZoneInfo(zone))
+        return table(w=[when] * 3)
+
+    whole, part = table(v=[1, 2, 3]), table(v=[1.5, 2.5, 3.5])
+    bounded = part.set(types={"v": r8.type_double(min=0.0)})
+    for pair in [
+        (whole, part),
+        (part, whole),
+        (bounded, part),
+        (whole, bounded),
+        (at("UTC"), at("Europe/Athens")),
+    ]:
+        text = raised(r8.ValidationError, r8.bind, pair)
+        assert r8.bind([suggested(text, x) for x in pair]).rows == 6, text
+    # No call makes one type of texts and numbers.
+    text = raised(r8.ValidationError, r8.bind, [whole, table(v=["a", "b", "c"])])
+    assert "Suggestion" not in text
+
+
+def test_texts_for_an_open_factor_name_the_call_that_states_the_levels() -> None:
+    x = labs().set({"site": '"a"'})
+    for ordered in (False, True):
+        openly = {"site": r8.type_factor_open(ordered=ordered)}
+        text = raised(r8.ValidationError, x.set, types=openly)
+        assert "Received: a character vector" in text
+        code = text.split("Suggestion: ")[1].split(" makes")[0]
+        levels = eval(code.replace("...", '["a", "b"]'), {"r8": r8, "x": x})
+        assert "open" in repr(levels.set(types=openly))
+    # Numbers are no levels.
+    text = raised(r8.ValidationError, x.set, types={"age": r8.type_factor_open()})
+    assert "Suggestion" not in text
+
+
+def test_an_array_of_datetime64_is_refused_with_the_list_to_give() -> None:
+    make: Any = Labs
+    given = {"id": ["a", "b"], "age": [1.0, 2.0], "crp": [1.0, 2.0]}
+    x = make(**given)
+    for unit, of, last in [
+        ("D", "dates", datetime.date(2026, 1, 2)),
+        ("s", "date-times", datetime.datetime(2026, 1, 2)),
+        ("ns", "date-times, without the digits", datetime.datetime(2026, 1, 2)),
+    ]:
+        for texts in (["2026-01-01", "2026-01-02"], ["NaT", "2026-01-02"]):
+            w = np.array(texts, dtype=f"datetime64[{unit}]")
+            one = raised(r8.ValidationError, make, **given, w=w)
+            two = raised(r8.ValidationError, x.set, {"w": w})
+            for text in (one, two):
+                assert f"a `ndarray` of `datetime64[{unit}]`" in text
+                assert f"gives a list of its {of}" in text
+            code = one.split("Suggestion: `")[1].split("`")[0]
+            assert make(**given, w=eval(code, {"w": w}))["w"][1] == last
+
+
+def test_no_object_is_refused_in_the_words_of_the_json_form() -> None:
+    make: Any = Labs
+    for w in [np.ones(1, complex), 3.0, "a", {"a": 1}, object(), None, labs()]:
+        text = raised(r8.ValidationError, make, id=["a"], age=[1.0], crp=[1.0], w=w)
+        assert "$" not in text and "`w`" in text
 
 
 class Amounts(r8.Table, namespace="verbs_two", open=True):

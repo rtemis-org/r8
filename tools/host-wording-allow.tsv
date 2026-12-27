@@ -27,7 +27,7 @@
 18	host:r/src:wording
 19	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-26: a bare name is a saved value outside a calculation on a table
 1	host:rust/crates/rtemis-r8-shell/src:raises  # raised 2026-12-25: the language server
-1082	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-27: the help of draw_line()
+1087	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-27: the help of draw_line()
 0	host:rust/crates/rtemis-r8-web/src:codes
 0	host:rust/crates/rtemis-r8-web/src:descriptions
 0	host:rust/crates/rtemis-r8-web/src:raises
@@ -174,7 +174,7 @@
 1	rust/crates/rtemis-r8-shell/src/tables.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 14	rust/crates/rtemis-r8-shell/src/value.rs  # raised 2026-12-26: the function distribution(), and what a message calls its value and a chart
 34	rust/crates/rtemis-r8-shell/src/view.rs  # raised 2026-12-26: the table of a file in a tab
-147	rust/crates/rtemis-r8-shell/src/words.rs  # raised 2026-12-26: the help of the functions of text
+152	rust/crates/rtemis-r8-shell/src/words.rs  # raised 2026-12-26: the help of cor()
 2	rust/crates/rtemis-r8-web/src/guard.rs  # raised 2026-12-26: first count of the browser's crate
 12	rust/crates/rtemis-r8-web/src/levels.rs  # raised 2026-12-26: first count of the browser's crate
 5	rust/crates/rtemis-r8-web/src/lib.rs  # raised 2026-12-26: first count of the browser's crate

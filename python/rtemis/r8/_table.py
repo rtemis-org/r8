@@ -6,10 +6,11 @@ header from the class's keywords, and each column from its annotation and the ca
 """
 
 import datetime
+import functools
 import inspect
-from collections.abc import Buffer, Mapping, Sequence
+from collections.abc import Buffer, Callable, Mapping, Sequence
 from string.templatelib import Template
-from typing import Any, Literal, Self, dataclass_transform
+from typing import Any, Literal, Self, cast, dataclass_transform
 
 from rtemis.r8 import _core, _struct, _types
 from rtemis.r8._core import Rule
@@ -17,6 +18,29 @@ from rtemis.r8._core import Rule
 type How = Literal["left", "inner", "right", "full", "semi", "anti"]
 type Relationship = Literal["many_to_one", "one_to_one", "one_to_many", "many_to_many"]
 type MustMatch = Literal["none", "x", "y", "both"]
+
+
+def refusing[F: Callable[..., Any]](function: F) -> F:
+    """`function`, whose refusal of an argument of a name that it does not take is the
+    core's, with the parameter to use. A call that `function` takes pays for one call
+    more, and an error of its body passes as it is. `rename()`, whose parameters take their
+    arguments by position alone, keeps the refusal of Python."""
+
+    @functools.wraps(function)
+    def call(*args: Any, **named: Any) -> Any:
+        try:
+            return function(*args, **named)
+        except TypeError:
+            taken = inspect.signature(function).parameters.values()
+            by_name = [p.name for p in taken if p.kind is p.KEYWORD_ONLY]
+            others = [p.name for p in taken if p.kind is p.POSITIONAL_OR_KEYWORD]
+            others = [name for name in others if name != "self"]
+            if named.keys() <= {*by_name, *others}:
+                raise
+        name = getattr(function, "__name__", "")
+        _core.refuse_arguments(name, others, by_name, list(named.items()))
+
+    return cast(F, call)
 
 
 @dataclass_transform(
@@ -138,6 +162,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
     # A table has columns and rows, and is no sequence of either.
     __iter__ = None
 
+    @refusing
     def filter(
         self, rule: str | Template, *, n_threads: int | None = None, verbosity: int = 1
     ) -> Self:
@@ -163,6 +188,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
             self, "filter", rule=rule, n_threads=n_threads, verbosity=verbosity
         )
 
+    @refusing
     def set(
         self,
         values: Mapping[str, str | Template | Sequence[Any] | Buffer] | None = None,
@@ -231,6 +257,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
             verbosity=verbosity,
         )
 
+    @refusing
     def summarize(
         self,
         aggregates: Mapping[str, str | Template],
@@ -260,6 +287,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
             verbosity=verbosity,
         )
 
+    @refusing
     def pivot(
         self,
         names_from: str,
@@ -305,6 +333,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
             verbosity=verbosity,
         )
 
+    @refusing
     def unpivot(
         self,
         columns: str | Sequence[str] | Mapping[str, str | Sequence[str]],
@@ -353,6 +382,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
             verbosity=verbosity,
         )
 
+    @refusing
     def join(
         self,
         y: Table,
@@ -403,6 +433,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
             verbosity=verbosity,
         )
 
+    @refusing
     def join_asof(
         self,
         y: Table,
@@ -456,6 +487,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
             verbosity=verbosity,
         )
 
+    @refusing
     def join_overlap(
         self,
         y: Table,
@@ -507,6 +539,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
             verbosity=verbosity,
         )
 
+    @refusing
     def select(self, columns: str | Sequence[str], *, verbosity: int = 1) -> Table:
         """The columns named, those that the class declares first::
 
@@ -518,6 +551,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
         """
         return _core.table_verb(self, "select", columns=columns, verbosity=verbosity)
 
+    @refusing
     def drop(self, columns: str | Sequence[str], *, verbosity: int = 1) -> Table:
         """The table without the columns named::
 
@@ -527,6 +561,7 @@ class Table(_core.TableValue, metaclass=TableMeta):
         """
         return _core.table_verb(self, "drop", columns=columns, verbosity=verbosity)
 
+    @refusing
     def sort(
         self,
         by: str | Sequence[str],
@@ -550,6 +585,74 @@ class Table(_core.TableValue, metaclass=TableMeta):
             by=by,
             descending=descending,
             n_threads=n_threads,
+            verbosity=verbosity,
+        )
+
+    @refusing
+    def deduplicate(
+        self,
+        *,
+        by: str | Sequence[str] | None = None,
+        memory_limit: float | None = None,
+        verbosity: int = 1,
+    ) -> Self:
+        """The first row of each combination of values of the columns `by`, by default of
+        every column::
+
+            visits.deduplicate(by="patient")
+
+        The rows keep their order and every column, so that `sort()` before the call
+        decides which row is the first. A missing value equals a missing value, and `NaN`
+        equals `NaN` alone. `memory_limit` is the number of bytes that the call may take,
+        and `verbosity=0` silences the messages.
+        """
+        return _core.table_verb(
+            self,
+            "deduplicate",
+            by=by,
+            memory_limit=memory_limit,
+            verbosity=verbosity,
+        )
+
+    @refusing
+    def pairwise_cor(
+        self,
+        columns: str | Sequence[str],
+        *,
+        coefficient: Literal["pearson", "spearman"] = "pearson",
+        skip_missing: bool = False,
+        n_threads: int | None = None,
+        memory_limit: float | None = None,
+        verbosity: int = 1,
+    ) -> Table:
+        """The correlation of each pair of `columns`, which hold numbers, one row for each
+        pair::
+
+            labs.pairwise_cor(["age", "crp", "wbc"], coefficient="spearman")
+
+        The result is of the type `R8::Raven`, with the names `column_x` and `column_y`,
+        the `correlation`, from -1 to 1, and `n_used`, the number of rows that it reads.
+        `coefficient` is `"pearson"`, the linear correlation of the numbers, or
+        `"spearman"`, that of their ranks, where equal numbers have the mean of their
+        ranks.
+
+        A missing value in a pair makes its correlation missing, and otherwise a `NaN`
+        makes it `NaN`; `skip_missing=True` leaves out the rows where one of the two
+        columns has either. The correlation of fewer than two rows, or of a column whose
+        numbers are all equal, is missing. Where a column is sensitive, so are
+        `correlation` and `n_used`.
+
+        `n_threads` is the number of threads that the work may use, `memory_limit` the
+        bytes that the call may take, and `verbosity=0` silences the messages.
+        """
+        return _core.table_verb(
+            self,
+            "pairwise_cor",
+            columns=columns,
+            coefficient=coefficient,
+            skip_missing=skip_missing,
+            n_threads=n_threads,
+            memory_limit=memory_limit,
             verbosity=verbosity,
         )
 
@@ -594,6 +697,7 @@ def class_of(declaration: _core.TableDeclaration) -> TableMeta:
     return made
 
 
+@refusing
 def bind[T: Table](
     tables: Sequence[T], *, n_threads: int | None = None, verbosity: int = 1
 ) -> T:
@@ -609,6 +713,7 @@ def bind[T: Table](
     return _core.bind_tables(tables, n_threads=n_threads, verbosity=verbosity)
 
 
+@refusing
 def convert[T: Table](
     x: Table,
     type: type[T],

@@ -601,9 +601,26 @@ impl Message for BuildError {
                     .is_some_and(crate::rules::spelling::is_na_rm_allowed);
                 let is_named = crate::rules::spelling::r_operator(function)
                     .is_some_and(|op| is_named_argument(op, argument));
-                if is_named {
+                // The arguments of R's own `cor()` that a rule writes otherwise.
+                let of_r = match (function.as_str(), argument.as_str()) {
+                    ("cor", "method") => Some(
+                        "`method` of `cor()` must be written `coefficient`, as in `cor(x, y, coefficient = \"spearman\")`.",
+                    ),
+                    ("cor", "use") => Some(
+                        "`use` of `cor()` must be written `na.rm`: `cor(x, y, na.rm = TRUE)` leaves out the rows where `x` or `y` is missing.",
+                    ),
+                    _ => None,
+                };
+                if let Some(text) = of_r {
+                    text.to_string()
+                } else if function == "cor" && !is_named {
+                    format!(
+                        "`{argument}` must be left out of `cor()`, whose arguments by name are `coefficient` and `na.rm`."
+                    )
+                } else if is_named {
                     let arguments = match argument.as_str() {
                         "date_format" => "date_format = \"%d/%m/%Y\"",
+                        "coefficient" => "y, coefficient = \"spearman\"",
                         _ => "\"([0-9]+) mg\", group = 1",
                     };
                     format!(
@@ -1341,7 +1358,7 @@ pub fn array_literal(items: Vec<Logic>) -> Built<Logic> {
         return Err(BuildError::ArrayMissing);
     }
     if items.iter().all(is_constant) {
-        Ok(Logic::Array(items.into_boxed_slice()))
+        Ok(Logic::array(items.into_boxed_slice()))
     } else {
         Err(BuildError::ArrayLiteral)
     }
@@ -1461,6 +1478,12 @@ pub fn foreign_call(of: &str, args: Vec<(&str, Logic)>) -> Option<Logic> {
             ("fixed", Logic::Bool(true)) if op == O::ReplaceMatches => op = O::Replace,
             ("group", x) if op == O::ExtractMatch && operands.len() == 2 => operands.push(x),
             ("format", x) if op == O::ParseDate && operands.len() == 1 => operands.push(x),
+            ("method" | "coefficient", x) if op == O::Cor && operands.len() == 2 => {
+                operands.push(x);
+            }
+            ("use", Logic::String(rows)) if op == O::Cor => {
+                skips |= rtemis_r8_parser::is_of_complete_rows(&rows);
+            }
             _ => return None,
         }
     }
@@ -1523,7 +1546,8 @@ pub fn unknown_function(
 }
 
 /// Whether every call of `op` writes its argument `name` by that name, after the
-/// others: `group` of `extract_match()`, and `date_format` of `parse_date()`.
+/// others: `group` of `extract_match()`, `date_format` of `parse_date()`, and
+/// `coefficient` of `cor()`.
 pub fn is_named_argument(op: super::Operator, name: &str) -> bool {
     rtemis_r8_parser::named_argument(op).is_some_and(|(own, _)| own == name)
 }
@@ -1555,8 +1579,32 @@ pub fn function_call(op: super::Operator, operands: Vec<Logic>) -> Built<Logic> 
     }
 }
 
-/// An operation of the dialect with its operands as an array.
-pub fn call(op: super::Operator, args: Vec<Logic>) -> Logic {
+/// Leaves out the third of the operands of `cor()`, or of its `na_rm`, where it is the
+/// coefficient of a call that states none.
+fn without_default_coefficient(args: &mut Vec<Logic>) {
+    let is_default = |x: &Logic| x.as_str() == Some(rtemis_r8_parser::DEFAULT_COEFFICIENT);
+    match &mut args[..] {
+        [_, _, own] if is_default(own) => args.truncate(2),
+        [
+            Logic::Call {
+                op: super::Operator::NaRm,
+                args,
+            },
+        ] if matches!(&args[..], [_, _, own] if is_default(own)) => {
+            let mut kept = std::mem::take(args).into_vec();
+            kept.truncate(2);
+            *args = kept.into();
+        }
+        _ => {}
+    }
+}
+
+/// An operation of the dialect with its operands as an array. A `cor()` that states the
+/// coefficient of a call without one, Pearson's, is that call.
+pub fn call(op: super::Operator, mut args: Vec<Logic>) -> Logic {
+    if op == super::Operator::Cor {
+        without_default_coefficient(&mut args);
+    }
     Logic::Call {
         op,
         args: args.into_boxed_slice(),

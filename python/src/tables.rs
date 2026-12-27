@@ -235,9 +235,10 @@ fn length(n: &Node) -> Option<usize> {
 /// The cells `n` of the column `name`, which the open type `d` does not declare, stored
 /// as their own class: logicals where no cell states one.
 fn undeclared_column(py: Python<'_>, d: &TableType, name: &str, n: Node) -> PyResult<Node> {
-    let Some(rows) = length(&n).filter(|_| !matches!(n, Node::Held(_))) else {
+    if matches!(n, Node::Held(Cell::Column(_) | Cell::List(_))) {
         return Ok(n);
-    };
+    }
+    let rows = length(&n).unwrap_or(0);
     let own = own_type(&n).unwrap_or_else(|| with_na(FieldType::Logical, true));
     let (made, _) = column_of(py, d, name, &n, own, rows, Options::default())?;
     Ok(Cell::column(made).map_or(n, Node::Held))
