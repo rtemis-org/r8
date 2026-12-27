@@ -264,6 +264,8 @@ fn a_calculation_gives_a_value() {
         ("cutoff = 10\nx = cutoff * 2\nx", "cutoff: 10\nx: 20\n20\n"),
         ("a = 1\n[a + 1, 7 / 2, 4 / 2]", "a: 1\n[2.0, 3.5, 2.0]\n"),
         ("missing + 1", "missing\n"),
+        ("x = missing + 1\nx", "x: missing\nmissing\n"),
+        ("[1 + missing, 2.5]", "[missing, 2.5]\n"),
         ("x = 1 > 0 && missing", "x: missing\n"),
         ("(1 + 1) in [1, 2]", "true\n"),
     ] {
@@ -296,10 +298,9 @@ fn a_refused_calculation_says_what_to_write() {
             "2147483647 + 1",
             "write a number with a point, such as `2.0`",
         ),
-        ("x = cutoff + missing", "lose that it is a number"),
         (
-            "[cutoff + missing]",
-            "must have a value that can be saved, not a missing one.",
+            "x = []",
+            "`x` must be an array with at least one value that is not missing",
         ),
         (
             "mean([1, 2])",

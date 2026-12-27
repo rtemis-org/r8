@@ -791,7 +791,7 @@ impl Session {
             let holds = |p: &SourceSpan| p.start <= at.start && at.end <= p.end;
             places.iter().any(holds)
         };
-        let held = |n: &&str| matches!(self.get(n), Some(Value::Constant(_)));
+        let held = |n: &&str| self.get(n).is_some_and(Value::is_constant);
         let mut first = None;
         let mut sought = 0;
         let mut names = Vec::new();
@@ -1510,7 +1510,8 @@ impl Session {
             (Takes::Strings, Source::Written(v)) => self.strings(name, v, at, run)?,
             (Takes::Table | Takes::Value, Source::Written(v)) => self.any_value(v, run)?,
             (_, Source::Written(v)) => self.value(v, run)?,
-            (_, Source::Piped(v)) => v,
+            (Takes::Table | Takes::Value, Source::Piped(v)) => v,
+            (_, Source::Piped(v)) => v.into_constant(),
         };
         if let Takes::Table | Takes::Value = takes {
             return Ok(Given::Value(value));

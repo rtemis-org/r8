@@ -4,7 +4,7 @@
 use rtemis_r8::ir::Logic;
 use rtemis_r8::name::clean::{Style, clean_name};
 use rtemis_r8::name::is_identifier;
-use rtemis_r8::table::owned::{OwnedColumn, Settings, Table};
+use rtemis_r8::table::owned::{ArrayValue, OwnedColumn, Settings, Table};
 use rtemis_r8_lang::{Call, Statement, StatementKind, ValueKind, format, parse};
 
 use crate::call::FUNCTIONS;
@@ -34,7 +34,7 @@ impl Session {
         let value = match statement.kind() {
             StatementKind::Value(v) => {
                 let mut run = Run::new(text, statement.span(), sink);
-                let value = self.printed(v, &mut run);
+                let value = self.any_value(v, &mut run);
                 value.map_err(|r| message_text(&r.failure(text).error))?
             }
             StatementKind::Binding { name, .. } => {
@@ -48,7 +48,9 @@ impl Session {
         };
         let given = match &value {
             Value::Table(table) => return Ok(table.clone()),
-            Value::Constant(Logic::Array(_)) => "a list".to_string(),
+            Value::Constant(Logic::Array(_)) | Value::Typed(ArrayValue::Array(_)) => {
+                "a list".to_string()
+            }
             Value::Rule(_) => "a rule".to_string(),
             other => match other.printed_kind() {
                 Some(kind) => kind.to_string(),

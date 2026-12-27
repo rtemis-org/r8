@@ -202,9 +202,9 @@ impl Session {
                     removed.extend(removal.names.into_iter().map(|n| (n, None)));
                     Ok(Value::Unknown)
                 }
-                None => self.printed(v, &mut run),
+                None => self.any_value(v, &mut run),
             },
-            StatementKind::Binding { value, .. } => self.any_value(value, &mut run),
+            StatementKind::Binding { name, value } => self.bound(name.name(), value, &mut run),
             StatementKind::Metadata(_) => Ok(Value::Unknown),
             _ => Err(refuse::namespace(s.span())),
         }?;

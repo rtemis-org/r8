@@ -220,7 +220,8 @@ impl Session {
             end: at as u32 + 1,
         };
         match session.get(name)? {
-            Value::Constant(held) => {
+            value if value.is_constant() => {
+                let held = &*value.constant()?;
                 let start = before.len() - name.len();
                 let end = text[at..]
                     .find([']', '\n'])
@@ -316,12 +317,11 @@ mod tests {
             "{found}"
         );
         let mut session = Session::new();
-        let ran = session.run("x = [10, 20]\ny = 5\ngone = []", &mut Transcript::default());
+        let ran = session.run("x = [10, 20]\ny = 5", &mut Transcript::default());
         assert!(ran.is_ok());
         assert!(shown(&mut session, "x[1]").starts_with(list));
         let one = "`y` must be written without brackets, since it holds one value.";
         assert!(shown(&mut session, "y[1]").starts_with(one));
-        assert!(shown(&mut session, "gone[1]").starts_with("`gone[1]` was not read"));
         assert!(shown(&mut session, "labs[1]").starts_with("A part of a table must"));
     }
 

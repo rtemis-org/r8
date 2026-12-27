@@ -334,15 +334,13 @@ pub(crate) mod tests {
                 .fold(text.to_string(), |t, n| t.replace(n, &["@", n].concat()));
             let all = format!("{given}\nx = {text}\nmade = labs |> set({{x: {marked}}})");
             run(&mut session, &all).unwrap_or_else(|e| panic!("{}", message_text(&e.error)));
-            let (Some(Value::Constant(x)), Some(Value::Table(t))) =
-                (session.get("x"), session.get("made"))
-            else {
+            let (Some(x), Some(Value::Table(t))) = (session.get("x"), session.get("made")) else {
                 panic!("{text}")
             };
             let cells = t.columns().last().expect("the column `x`");
             assert_eq!(
-                crate::calculation::constant(cells).as_ref(),
-                Some(x),
+                crate::value::cell(cells, 0).as_ref(),
+                x.constant().as_deref(),
                 "{text}"
             );
         }
