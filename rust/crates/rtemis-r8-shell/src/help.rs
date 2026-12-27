@@ -67,7 +67,7 @@ impl About {
 }
 
 /// The functions, in the order in which a session uses them.
-const HELP: [About; 23] = [
+const HELP: [About; 24] = [
     about(
         "read_table",
         "reads a CSV, TSV, or Parquet file",
@@ -290,6 +290,18 @@ const HELP: [About; 23] = [
         &[
             "labs |> draw_histogram(crp, group = site, bins = 40)",
             "labs |> draw_histogram(visit)",
+        ],
+    ),
+    about(
+        ChartKind::Lines.function(),
+        "draws a line through the values of a column",
+        ["draw_line(visit, crp, group = site, data = labs)", "labs |> draw_line(visit, crp, group = site)"],
+        "A chart, which the prompt shows in VS Code beside the script, and elsewhere in your browser. A line joins its rows from the lowest `x` to the highest. A row without a value of `y` leaves a gap in the line, and a row without an `x` or a group is left out, each with a message. A line has one row for each `x`, so rows of several patients or sites need `group`, or a summary first.",
+    )
+    .more(
+        "One line of the means that `summarize()` gives first:",
+        &[
+            "labs |> summarize({crp: mean(crp)}, by = visit) |> draw_line(visit, crp)",
         ],
     ),
     about(
@@ -1091,13 +1103,14 @@ mod tests {
             // `draw_survival()` more, and `draw_scatter()` twenty-eight; the overview lists
             // every function and command.
             let most = match topic {
-                "" => 55,
+                "" => 56,
                 "read_table" => 65,
                 "join" => 46,
                 "set" => 51,
                 "draw_scatter" => 115,
                 "draw_bar" => 85,
                 "draw_boxplot" => 90,
+                "draw_line" => 85,
                 "draw_histogram" => 80,
                 "draw_survival" => 80,
                 _ => 44,

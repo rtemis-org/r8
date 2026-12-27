@@ -44,6 +44,8 @@ const DAY: f64 = 86_400_000.0;
 pub enum ChartKind {
     /// Points at the values of two columns.
     Scatter,
+    /// Lines through the values of columns, along the values of another.
+    Lines,
     /// Bars of the counts of a column of numbers or times, by ranges of its values.
     Histogram,
     /// Bars of a number for each category, or of the count of its rows.
@@ -56,8 +58,9 @@ pub enum ChartKind {
 
 impl ChartKind {
     /// Every kind.
-    pub const ALL: [ChartKind; 5] = [
+    pub const ALL: [ChartKind; 6] = [
         ChartKind::Scatter,
+        ChartKind::Lines,
         ChartKind::Histogram,
         ChartKind::Bars,
         ChartKind::Boxes,
@@ -73,6 +76,7 @@ impl ChartKind {
     pub const fn function(self) -> &'static str {
         match self {
             ChartKind::Scatter => "draw_scatter",
+            ChartKind::Lines => "draw_line",
             ChartKind::Histogram => "draw_histogram",
             ChartKind::Bars => "draw_bar",
             ChartKind::Boxes => "draw_boxplot",
@@ -84,6 +88,7 @@ impl ChartKind {
     pub(crate) fn qualified(self) -> &'static str {
         match self {
             ChartKind::Scatter => "R8::draw_scatter",
+            ChartKind::Lines => "R8::draw_line",
             ChartKind::Histogram => "R8::draw_histogram",
             ChartKind::Bars => "R8::draw_bar",
             ChartKind::Boxes => "R8::draw_boxplot",
@@ -95,6 +100,7 @@ impl ChartKind {
     fn name(self) -> &'static str {
         match self {
             ChartKind::Scatter => "scatter",
+            ChartKind::Lines => "line",
             ChartKind::Histogram => "histogram",
             ChartKind::Bars => "bar",
             ChartKind::Boxes => "boxplot",
@@ -105,7 +111,7 @@ impl ChartKind {
     /// What a chart draws, in the singular and in the plural.
     fn drawn(self) -> (&'static str, &'static str) {
         match self {
-            ChartKind::Scatter => ("point", "points"),
+            ChartKind::Scatter | ChartKind::Lines => ("point", "points"),
             ChartKind::Histogram => ("value", "values"),
             ChartKind::Bars => ("bar", "bars"),
             ChartKind::Boxes => ("value", "values"),
@@ -118,6 +124,7 @@ impl ChartKind {
     pub fn parameters(self) -> &'static [ParamDef] {
         match self {
             ChartKind::Scatter => &options::SCATTER,
+            ChartKind::Lines => &options::LINES,
             ChartKind::Histogram => &options::HISTOGRAM,
             ChartKind::Bars => &options::BARS,
             ChartKind::Boxes => &options::BOXES,
@@ -129,6 +136,7 @@ impl ChartKind {
     pub fn positional(self) -> usize {
         match self {
             ChartKind::Scatter => 3,
+            ChartKind::Lines => 3,
             ChartKind::Histogram => 2,
             ChartKind::Bars => 3,
             ChartKind::Boxes => 3,
@@ -141,6 +149,7 @@ impl ChartKind {
 /// columns.
 ///
 /// `{}` writes one line, such as `scatter of crp by age, 1,204 points`,
+/// `line chart of crp by day and patient, 1,204 points`,
 /// `histogram of crp by site, 1,204 values`, `bar chart of rows by site and sex, 6 bars`,
 /// `box plot of crp by site, 1,204 values`, or
 /// `survival of months by arm, 240 rows`.
@@ -155,9 +164,9 @@ pub(crate) struct Parts {
     pub kind: ChartKind,
     /// The columns whose values the chart draws; none where bars count rows.
     pub of: Vec<String>,
-    /// The columns that they are drawn by: that of the horizontal axis of a scatter, that
-    /// of the groups of a histogram or of curves, and those of the categories and the groups
-    /// of bars.
+    /// The columns that they are drawn by: that of the horizontal axis of a scatter, those
+    /// of the axis and the groups of lines, that of the groups of a histogram or of curves,
+    /// and those of the categories and the groups of bars.
     pub by: Vec<String>,
     pub data: Data,
     /// The options with a value, by their names in a document.
@@ -258,6 +267,24 @@ pub(crate) enum Role {
     Group,
 }
 
+impl ChartColumn {
+    /// Adds `cells` to `columns`, and gives their name there: `name`, marked as a label
+    /// where a column of the chart has it.
+    pub fn add(
+        columns: &mut Vec<ChartColumn>,
+        mut name: String,
+        cells: OwnedColumn,
+        role: Role,
+    ) -> String {
+        while columns.iter().any(|c| c.name == name) {
+            name.push_str(" (label)");
+        }
+        let given = name.clone();
+        columns.push(ChartColumn { name, cells, role });
+        given
+    }
+}
+
 impl Chart {
     /// `chart -> number`: the points or the bars that it draws, the values that the bars
     /// of a histogram count or a box plot draws, or the rows that survival curves estimate.
@@ -266,7 +293,7 @@ impl Chart {
     }
 
     /// `chart -> text`: the document that a page draws, as JSON:
-    /// `{"type", "data", "config"}`. The data of a scatter are
+    /// `{"type", "data", "config"}`. The data of a scatter, of lines, and of bars are
     /// `{"columns", "levels", "types"}`, and those of a histogram
     /// `{"edges", "samples": [{"name", "n", "counts"}]}`, with `types` where the edges are times.
     /// Those of a box plot are `{"variables", "levels", "cells": [{"variable", "level", "stats",
@@ -515,6 +542,7 @@ impl fmt::Display for Chart {
         };
         let names = |of: &[String]| and_list(&of.iter().map(name).collect::<Vec<_>>());
         let kind = match chart.kind {
+            ChartKind::Lines => "line chart",
             ChartKind::Bars => "bar chart",
             ChartKind::Boxes => "box plot",
             kind => kind.name(),
@@ -571,26 +599,34 @@ fn number(x: Option<f64>, w: &mut Writer<String>) {
 
 /// Writes the cells of `column` as an axis, a scale, or a group reads them.
 fn cells(column: &OwnedColumn, w: &mut Writer<String>) {
+    if !each_number(column, |x| number(x, w)) {
+        (0..column.len()).for_each(|i| match text(column, i) {
+            Some(t) => w.string(t),
+            None => w.null(),
+        });
+    }
+}
+
+/// Gives `take` each cell of a column of numbers, or of times as milliseconds, and `None`
+/// for a missing one; `false` for another column, whose cells it does not read.
+pub(crate) fn each_number(column: &OwnedColumn, mut take: impl FnMut(Option<f64>)) -> bool {
     let whole = |c: &i32| (*c != i32::MIN).then_some(f64::from(*c));
     match column {
-        OwnedColumn::Integer(x) => x.iter().for_each(|c| number(whole(c), w)),
-        OwnedColumn::Double(x) => x.iter().for_each(|&c| number(Some(c), w)),
-        OwnedColumn::Date(x) => x.iter().for_each(|c| number(whole(c).map(|d| d * DAY), w)),
+        OwnedColumn::Integer(x) => x.iter().for_each(|c| take(whole(c))),
+        OwnedColumn::Double(x) => x.iter().for_each(|&c| take(Some(c))),
+        OwnedColumn::Date(x) => x.iter().for_each(|c| take(whole(c).map(|d| d * DAY))),
         OwnedColumn::DateTime(x) => {
             let read = reading(x.zone());
             x.cells().iter().for_each(|&c| {
-                let at = (c != i64::MIN).then(|| milliseconds(read(c)));
-                number(at, w);
+                take((c != i64::MIN).then(|| milliseconds(read(c))));
             });
         }
         OwnedColumn::CivilDatetime(x) => x
             .iter()
-            .for_each(|&c| number((c != i64::MIN).then(|| milliseconds(c)), w)),
-        _ => (0..column.len()).for_each(|i| match text(column, i) {
-            Some(t) => w.string(t),
-            None => w.null(),
-        }),
+            .for_each(|&c| take((c != i64::MIN).then(|| milliseconds(c)))),
+        _ => return false,
     }
+    true
 }
 
 /// The text of the cell `i` of a column of texts, logical values, or a factor; `None` for a
@@ -620,6 +656,11 @@ pub(crate) fn grouped(column: &OwnedColumn) -> (Vec<String>, Vec<usize>) {
     let of_row = |i| at[&*label(i).expect("the text of a group")];
     let rows = (0..column.len()).map(of_row).collect();
     (texts.iter().map(|t| t.to_string()).collect(), rows)
+}
+
+/// The text of the cell `i` of `column` as a chart labels a group; `None` for a missing one.
+pub(crate) fn cell_text(column: &OwnedColumn, i: usize) -> Option<String> {
+    label(column)(i).map(Cow::into_owned)
 }
 
 /// `column -> function`: the text of a cell of the column, by its row; `None` for a missing

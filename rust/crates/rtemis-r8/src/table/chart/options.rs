@@ -63,6 +63,47 @@ pub(super) static SCATTER: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
     of
 });
 
+/// The parameters of `draw_line()`.
+pub(super) static LINES: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
+    let mut of = vec![
+        parameter("data", None, "The table whose columns the chart draws."),
+        column(
+            "x",
+            "The column along the horizontal axis, by which each line joins its rows: numbers, dates, date-times, or categories.",
+        ),
+        ParamDef::Full(Param {
+            columns_of: Some("data".into()),
+            ..param(
+                "y",
+                Some(list(text(), 1)),
+                "The column of numbers along the vertical axis, or a list of several, each a line.",
+            )
+        }),
+        optional(column(
+            "group",
+            "A column whose values give the rows their lines, each with its color.",
+        )),
+        flag(
+            "area",
+            "Whether the area between each line and 0 is filled.",
+        ),
+        flag(
+            "stack",
+            "Whether each line stands on the sum of those before it, which needs `area`.",
+        ),
+        flag(
+            "points",
+            "Whether each value has a marker. A value without a neighbor to join always has one.",
+        ),
+        palette(),
+    ];
+    of.extend(limits());
+    of.extend(labels("the column's description or name, with its unit,"));
+    of.push(zoom());
+    of.extend(legend());
+    of
+});
+
 /// The parameters of `draw_histogram()`.
 pub(super) static HISTOGRAM: LazyLock<Vec<ParamDef>> = LazyLock::new(|| {
     let mut of = vec![
@@ -339,6 +380,15 @@ fn axes() -> Vec<ParamDef> {
             "equal_axes",
             "Whether one unit has the same length on both axes.",
         ),
+    ];
+    of.extend(limits());
+    of.extend(labels("the column's description or name, with its unit,"));
+    of
+}
+
+/// The options of the ranges of two axes.
+fn limits() -> [ParamDef; 3] {
+    [
         // Two numbers, or two dates in quotes where `x` holds times.
         option(
             "xlim",
@@ -355,9 +405,7 @@ fn axes() -> Vec<ParamDef> {
             Some(number(Some(0.0), None, None)),
             "The part of the range of the data that each axis adds at both ends; 0.04 if left out.",
         ),
-    ];
-    of.extend(labels("the column's description or name, with its unit,"));
-    of
+    ]
 }
 
 /// The options of points.

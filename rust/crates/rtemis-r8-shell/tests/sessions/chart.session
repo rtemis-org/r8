@@ -416,3 +416,35 @@ The shell has no function `geom_boxplot`. [function_unknown]
     labs |> geom_boxplot()
             ^^^^^^^^^^^^
   Suggestion: write it as in `labs |> draw_boxplot(crp, category = site)`
+r8> labs |> draw_line(visit, crp)
+`data` must be a table with one row for each point of a line, not 2 rows where `visit` is "2026-01-13". [chart_rows]
+    labs |> draw_line(visit, crp)
+    ^^^^
+    Expected: a table with one row for each point of a line
+    Received: 2 rows where `visit` is "2026-01-13"
+  Suggestion: name the column that tells the lines apart, such as the patient, in `group`;
+              calculate one value for each point of a line first, such as `summarize({crp: mean(crp)}, by = "visit")`
+r8> means = labs |> summarize({crp: mean(crp), age: mean(age)}, by = [site, visit])
+means: 8 rows × 4 columns
+r8> means |> draw_line(visit, [crp, age], group = site, points = true)
+The chart has a gap at 2 of 16 points, since `crp` or `age` is missing.
+line chart of crp and age by visit and site, 14 points
+r8> labs |> draw_line(site, crp, group = visit, xlim = [0, 1])
+`xlim` must be left out where `x` names a column of categories. [chart_arguments]
+    labs |> draw_line(site, crp, group = visit, xlim = [0, 1])
+                                                       ^^^^^^
+    Expected: left out where `x` names a column of categories
+    Received: given
+  Suggestion: leave out `xlim`, and choose the categories with `filter()` before the chart
+r8> means |> draw_line(visit, crp, stack = true)
+`stack` must be left out where `area` is left out. [chart_arguments]
+    means |> draw_line(visit, crp, stack = true)
+                                           ^^^^
+    Expected: left out where `area` is left out
+    Received: given
+  Suggestion: write `area` too, whose fill shows the part of each line in the sum
+r8> labs |> geom_line()
+The shell has no function `geom_line`. [function_unknown]
+    labs |> geom_line()
+            ^^^^^^^^^
+  Suggestion: write it as in `labs |> draw_line(visit, crp, group = site)`

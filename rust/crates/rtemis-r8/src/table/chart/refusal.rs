@@ -39,14 +39,15 @@ pub(crate) enum Why {
         is_number: bool,
         most: usize,
     },
-    /// Several rows have the same category and group, so that one bar has several values.
+    /// Several rows have the same category and group, or the same place on a line, so that
+    /// one bar or one point has several values.
     Rows {
-        /// The rows of the first such bar.
+        /// The rows of the first such bar or point.
         rows: u64,
-        /// The columns of the categories and the groups, each with its text in those rows.
+        /// The columns that tell the bars or the points apart, each with its text in those rows.
         by: Vec<(String, String)>,
-        /// The column of the values.
-        value: String,
+        /// The columns of the values.
+        values: Vec<String>,
     },
     /// Another argument that the call gives excludes this one.
     Excluded { by: Excluded },
@@ -83,11 +84,15 @@ pub(crate) enum Excluded {
     SeveralValues,
     /// A horizontal axis of dates or date-times, whose unit is another than that of `y`.
     Times,
+    /// A horizontal axis of categories, which has no range.
+    Categories,
+    /// Lines without `area`, whose fill shows the part of each in a sum.
+    NoArea,
 }
 
 impl Why {
     /// What the argument must be, and what was given.
-    fn parts(&self, s: &dyn Syntax) -> (String, String) {
+    fn parts(&self, kind: ChartKind, s: &dyn Syntax) -> (String, String) {
         match self {
             Why::Sensitive { column } => (
                 "a column that is not sensitive".to_string(),
@@ -126,7 +131,7 @@ impl Why {
                 };
                 let of: Vec<String> = by.iter().map(of).collect();
                 (
-                    "a table with one row for each bar".to_string(),
+                    format!("a table with one row for each {}", each(kind)),
                     format!(
                         "{} where {}",
                         pluralize(*rows, "row", "rows"),
@@ -140,6 +145,8 @@ impl Why {
                     Excluded::SeveralY => "left out where `y` names several columns",
                     Excluded::SeveralValues => "left out where `value` names several columns",
                     Excluded::Times => "left out where `x` holds dates or date-times",
+                    Excluded::Categories => "left out where `x` names a column of categories",
+                    Excluded::NoArea => "left out where `area` is left out",
                 }
                 .to_string(),
                 "given".to_string(),
@@ -197,6 +204,14 @@ impl Why {
     }
 }
 
+/// What a chart of the kind `kind` draws of one row, in the singular.
+fn each(kind: ChartKind) -> &'static str {
+    match kind {
+        ChartKind::Lines => "point of a line",
+        _ => "bar",
+    }
+}
+
 impl Refusal for ChartRefusal {
     fn code(&self) -> String {
         match self.why {
@@ -221,7 +236,7 @@ impl Refusal for ChartRefusal {
     }
 
     fn headline(&self, s: &dyn Syntax) -> String {
-        let (expected, given) = self.why.parts(s);
+        let (expected, given) = self.why.parts(self.kind, s);
         let name = s.name(self.argument);
         match self.why {
             Why::Excluded { .. } => format!("{name} must be {expected}."),
@@ -243,12 +258,12 @@ impl Refusal for ChartRefusal {
     }
 
     fn expected(&self, s: &dyn Syntax) -> String {
-        self.why.parts(s).0
+        self.why.parts(self.kind, s).0
     }
 
     fn received(&self, s: &dyn Syntax) -> Received {
         Received {
-            text: Some(self.why.parts(s).1),
+            text: Some(self.why.parts(self.kind, s).1),
             ..Received::of(Object::Other)
         }
     }
@@ -288,29 +303,49 @@ impl Refusal for ChartRefusal {
             } if self.argument == "category" => {
                 "write `draw_histogram()` for the counts of a column of many numbers"
             }
-            Why::Groups { .. } if self.argument == "category" => {
+            Why::Groups { .. } if ["category", "x"].contains(&self.argument) => {
                 "keep the rows of fewer categories with `filter()` before the chart"
             }
-            // The mean of the values of each bar, as the most frequent chart draws it.
-            Why::Rows { by, value, .. } => {
+            // The mean of the values of each, as the most frequent chart draws it.
+            Why::Rows { by, values, .. } => {
                 let names: Vec<String> = by.iter().map(|(column, _)| s.string(column)).collect();
                 let by = match &names[..] {
                     [one] => one.clone(),
                     some => format!("[{}]", some.join(", ")),
                 };
                 // Code that holds a name in backticks stands without a pair around it.
-                let (value, mark) = match s.is_identifier(value) {
-                    true => (value.clone(), "`"),
-                    false => (s.name(value), ""),
+                let mark = match values.iter().all(|v| s.is_identifier(v)) {
+                    true => "`",
+                    false => "",
                 };
-                return vec![Suggestion::words(format!(
-                    "calculate one value for each bar first, such as {mark}summarize({{{value}: mean({value})}}, by = {by}){mark}"
-                ))];
+                let mean = |v: &String| {
+                    let name = match s.is_identifier(v) {
+                        true => v.clone(),
+                        false => s.name(v),
+                    };
+                    format!("{name}: mean({name})")
+                };
+                let means = values.iter().map(mean).collect::<Vec<_>>().join(", ");
+                let each = each(self.kind);
+                let mut of = Vec::new();
+                // The rows of several lines, of which the call names no column.
+                if self.kind == ChartKind::Lines && names.len() == 1 {
+                    of.push(Suggestion::words(
+                        "name the column that tells the lines apart, such as the patient, in `group`",
+                    ));
+                }
+                of.push(Suggestion::words(format!(
+                    "calculate one value for each {each} first, such as {mark}summarize({{{means}}}, by = {by}){mark}"
+                )));
+                return of;
             }
             Why::Groups {
                 is_number: true, ..
             } if self.kind == ChartKind::Scatter => {
                 "write `color` in place of `group` for a column of many numbers"
+            }
+            Why::Groups { .. } if self.kind == ChartKind::Lines => {
+                "keep the rows of fewer groups with `filter()` before the chart, or draw one line of the means that `summarize()` gives for each value of `x`"
             }
             Why::Groups { .. } => "keep the rows of fewer groups with `filter()` before the chart",
             Why::Excluded { by } => match by {
@@ -322,6 +357,12 @@ impl Refusal for ChartRefusal {
                     "write `group` in place of `category`, or name one column in `value`"
                 }
                 Excluded::Times => "leave out `equal_axes`",
+                Excluded::Categories => {
+                    "leave out `xlim`, and choose the categories with `filter()` before the chart"
+                }
+                Excluded::NoArea => {
+                    "write `area` too, whose fill shows the part of each line in the sum"
+                }
             },
             Why::DensityOfTimes => {
                 "write `\"percent\"`, since the bars of the calendar differ in width"
@@ -368,10 +409,7 @@ impl PointsMissing {
     pub fn record(&self, s: &dyn Syntax) -> Diagnostic {
         let left_out = group_digits(self.left_out);
         let columns = or_list(&listed_names(&self.columns, s));
-        let state = match self.is_infinite {
-            true => "missing or infinite",
-            false => "missing",
-        };
+        let state = missing(self.is_infinite);
         // "Of 8 values, whose value" would give one word two meanings.
         let headline = match (self.of_values, self.kind) {
             (true, _) => {
@@ -397,6 +435,44 @@ impl PointsMissing {
                 headline,
             )
         }
+    }
+}
+
+/// The breaks of lines at the rows without a value.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct GapsMissing {
+    pub kind: ChartKind,
+    pub gaps: u64,
+    /// The points of the lines with those that lack a value.
+    pub of: u64,
+    /// The columns in which a value is missing.
+    pub columns: Vec<String>,
+    /// Whether one of the values is infinite.
+    pub is_infinite: bool,
+}
+
+impl GapsMissing {
+    /// The message, for information.
+    pub fn record(&self, s: &dyn Syntax) -> Diagnostic {
+        let headline = format!(
+            "The chart has a gap at {} of {}, since {} is {}.",
+            group_digits(self.gaps),
+            pluralize(self.of, "point", "points"),
+            or_list(&listed_names(&self.columns, s)),
+            missing(self.is_infinite)
+        );
+        Diagnostic {
+            function: Some(self.kind.qualified().to_string()),
+            ..Diagnostic::new("chart_gaps", MISSING_VALUES, Severity::Info, headline)
+        }
+    }
+}
+
+/// What the values are that a chart does not draw.
+fn missing(is_infinite: bool) -> &'static str {
+    match is_infinite {
+        true => "missing or infinite",
+        false => "missing",
     }
 }
 

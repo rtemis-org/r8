@@ -20,6 +20,7 @@ use crate::validate::{Options, RuleCache, check_argument_access};
 mod bars;
 mod boxes;
 mod histogram;
+mod lines;
 mod placed;
 mod survival;
 
@@ -39,7 +40,7 @@ impl Table {
     /// column has; a sensitive column; a column of another kind than its parameter takes;
     /// two arguments that exclude each other; more points than [`MOST_POINTS`] or more
     /// groups than [`MOST_GROUPS`]; more categories than [`MOST_CATEGORIES`]; several rows
-    /// for one bar; every value beside its box, above [`MOST_BOX_POINTS`]; a column of events
+    /// for one bar, or for one point of a line; every value beside its box, above [`MOST_BOX_POINTS`]; a column of events
     /// that are not logical; and a table that gives no point.
     ///
     /// [`MOST_BOX_POINTS`]: crate::table::chart::MOST_BOX_POINTS
@@ -57,6 +58,7 @@ impl Table {
             .check_options(kind, arguments)
             .and_then(|()| match kind {
                 ChartKind::Scatter => self.scatter(&call),
+                ChartKind::Lines => self.lines(&call),
                 ChartKind::Histogram => self.histogram(&call),
                 ChartKind::Bars => self.bars(&call),
                 ChartKind::Boxes => self.boxes(&call),
@@ -98,18 +100,7 @@ impl Table {
                 return Err(refused(argument, Why::Excluded { by }));
             }
         }
-        let limits = [("xlim", is_time(cells(x))), ("ylim", false)];
-        let mut limited = Vec::new();
-        for (argument, is_time) in limits {
-            let Some(l) = given(argument) else { continue };
-            match limits_of(l, is_time) {
-                Some(l) => limited.push((argument, l)),
-                None => {
-                    let given = written(l);
-                    return Err(refused(argument, Why::Limits { given, is_time }));
-                }
-            }
-        }
+        let limited = call.axis_limits(is_time(cells(x)))?;
         if let [i] = size[..]
             && is_negative(cells(i))
         {
@@ -177,16 +168,8 @@ impl Table {
         for (argument, at, role) in texts {
             let [i] = at[..] else { continue };
             // The texts are a column of their own, beside one that places the points.
-            let mut label = name(i);
-            while columns.iter().any(|c| c.name == label) {
-                label.push_str(" (label)");
-            }
-            config.push((argument, text_of(label.clone())));
-            columns.push(ChartColumn {
-                name: label,
-                cells: cells(i).clone(),
-                role,
-            });
+            let label = ChartColumn::add(&mut columns, name(i), cells(i).clone(), role);
+            config.push((argument, text_of(label)));
         }
         let labeled = [
             ("xlab", Some(x)),
@@ -358,6 +341,25 @@ impl Call<'_> {
             }
             None => Ok(()),
         }
+    }
+
+    /// The limits of the two axes that the call gives, those of the horizontal one as
+    /// milliseconds where it holds times.
+    fn axis_limits(&self, is_time: bool) -> Result<Vec<(&'static str, Literal)>, TableError> {
+        let mut limited = Vec::new();
+        for (argument, is_time) in [("xlim", is_time), ("ylim", false)] {
+            let Some(l) = self.given(argument) else {
+                continue;
+            };
+            match limits_of(l, is_time) {
+                Some(l) => limited.push((argument, l)),
+                None => {
+                    let given = written(l);
+                    return Err(self.refused(argument, Why::Limits { given, is_time }));
+                }
+            }
+        }
+        Ok(limited)
     }
 
     /// The refusal of a table without a row that has a value in each column at `at`.

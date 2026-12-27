@@ -59,8 +59,8 @@ impl Table {
                     if let (Some(&i), Some(g)) = (group.first(), &groups) {
                         by.push((call.name(i), g.texts[at.1].clone()));
                     }
-                    let (rows, value) = (count[&at], call.name(i));
-                    return Err(call.refused("data", Why::Rows { rows, by, value }));
+                    let (rows, values) = (count[&at], vec![call.name(i)]);
+                    return Err(call.refused("data", Why::Rows { rows, by, values }));
                 }
                 let number = |row: usize| match &self.columns()[i] {
                     OwnedColumn::Integer(x) => f64::from(x[row]),
@@ -79,14 +79,7 @@ impl Table {
 
         let mut columns: Vec<ChartColumn> = Vec::new();
         let mut add = |name: String, cells: OwnedColumn, role: Role| {
-            let mut own = name;
-            while columns.iter().any(|c| c.name == own) {
-                own.push_str(" (label)");
-            }
-            let named = text_of(own.as_str());
-            let name = own;
-            columns.push(ChartColumn { name, cells, role });
-            named
+            text_of(ChartColumn::add(&mut columns, name, cells, role))
         };
         let points = bars.len() as u64;
         // The order of the rows is that of the categories, which a label states no other of.
