@@ -19,7 +19,7 @@ fn printed(
     let ty = (column.stored_type()).or_else(|| column.kind().default_type());
     let ty = ty.unwrap();
     let cells = OwnedView::of_column(column);
-    let c = ColumnDistribution::of(name, &ty, unit, cells, column.len(), false);
+    let c = ColumnDistribution::of(name, &ty, unit, cells, column.len(), None, false);
     let d = Distributions {
         rows: c.rows,
         asked: 1,
@@ -231,7 +231,9 @@ fn labs(rows: usize) -> Table {
 }
 
 fn list_of(x: &Table, columns: Option<&[&str]>, options: &LayoutOptions) -> Vec<String> {
-    let d = x.distributions(columns, &Settings::default()).unwrap();
+    let d = x
+        .distributions(columns, None, &Settings::default())
+        .unwrap();
     let lines = d.layout("labs", options).plain_lines();
     assert!(
         lines
@@ -303,7 +305,7 @@ fn a_narrow_list_leaves_out_the_means_first() {
     assert!(at(64)[3].contains("  2000 "), "{:#?}", at(64));
     assert!(!at(64)[3].contains("   2000 ") && at(64)[3].ends_with(')'));
     // The legend names no plot where the list has none.
-    let levels = x.distributions(None, &Settings::default()).unwrap();
+    let levels = x.distributions(None, None, &Settings::default()).unwrap();
     let levels = Distributions {
         columns: levels.columns.into_iter().take(2).collect(),
         asked: 2,
@@ -320,8 +322,8 @@ fn a_column_of_numbers_has_its_statistics() {
         let x = OwnedColumn::Double(x.into());
         let ty = x.kind().default_type().unwrap();
         let n = x.len();
-        let c = ColumnDistribution::of("x", &ty, None, OwnedView::of_column(&x), n, false);
-        only_group(&c.counts.unwrap()).statistics.clone()
+        let c = ColumnDistribution::of("x", &ty, None, OwnedView::of_column(&x), n, None, false);
+        c.counts.unwrap().every_row.statistics
     };
     let texts = |x: Vec<f64>| mean_and_sd(&of(x).unwrap(), Words::of(&R8Syntax));
     let x = of(vec![4.0, 1.0, f64::INFINITY, 2.0, f64::NAN, 3.0]).unwrap();
@@ -342,7 +344,9 @@ fn a_column_of_numbers_has_its_statistics() {
 fn a_sensitive_column_has_its_missing_cells_counted_alone() {
     let x = labs(300);
     for columns in [Some(&["dose"][..]), Some(&["crp", "dose"]), None] {
-        let d = x.distributions(columns, &Settings::default()).unwrap();
+        let d = x
+            .distributions(columns, None, &Settings::default())
+            .unwrap();
         let dose = d.columns.last().unwrap();
         assert_eq!((&*dose.name, dose.missing), ("dose", 3));
         assert_eq!(dose.counts, Err(NoDistribution::Sensitive));
@@ -366,7 +370,15 @@ fn a_sensitive_column_has_its_missing_cells_counted_alone() {
         .stored_type()
         .or_else(|| site.kind().default_type())
         .unwrap();
-    let c = ColumnDistribution::of("site", &ty, None, OwnedView::of_column(&site), 100, true);
+    let c = ColumnDistribution::of(
+        "site",
+        &ty,
+        None,
+        OwnedView::of_column(&site),
+        100,
+        None,
+        true,
+    );
     assert_eq!(c.missing, 1);
     assert!(
         c.qualifier.is_none() && !format!("{:?}", c.ty).contains("\"missing\""),

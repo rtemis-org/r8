@@ -196,6 +196,7 @@ test_that("R's functions give the tables and the refusals of the corpus", {
       "correlations.json",
       "declared-again.json",
       "distinct.json",
+      "distributions.json",
       "index.json",
       "rename.json",
       "rows-at-extremes.json",
@@ -208,12 +209,13 @@ test_that("R's functions give the tables and the refusals of the corpus", {
   )
   ran <- 0L
   # The rows of `R8::Columns` are the next test's, and the core alone has the
-  # operations `correlations`, `distinct`, `rows_at_extremes`, and
-  # `rows_sampled`.
+  # operations `correlations`, `distinct`, `distributions`,
+  # `rows_at_extremes`, and `rows_sampled`.
   others <- c(
     "columns.json",
     "correlations.json",
     "distinct.json",
+    "distributions.json",
     "rows-at-extremes.json",
     "rows-sampled.json",
     "schema.json"

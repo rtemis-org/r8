@@ -93,7 +93,7 @@ fn distribution(a: &Arguments, text: &str) -> tables::Made {
     let table = written.filter(is_name).unwrap_or("x");
     let columns = a.strings_given("columns");
     let settings = tables::settings(a);
-    let made = (a.table("x")).distributions(columns.as_deref(), &settings)?;
+    let made = (a.table("x")).distributions(columns.as_deref(), None, &settings)?;
     let value = Value::Distributions(Box::new(made), table.to_string());
     Ok((value, Default::default()))
 }

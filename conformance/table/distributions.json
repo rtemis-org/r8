@@ -1,0 +1,302 @@
+{
+  "$corpus": 1,
+  "description": "The counts of the cells of columns by bin or level, of every row and of the rows given, in the bins and by the levels of every row.",
+  "ir": [
+    {
+      "$ir": 1,
+      "namespace": "tab",
+      "types": [
+        {
+          "kind": "table",
+          "name": "Visit",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "crp",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "double",
+                  "nan": true,
+                  "infinite": true
+                }
+              },
+              "description": ""
+            },
+            {
+              "name": "seen",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "date"
+                }
+              },
+              "description": ""
+            },
+            {
+              "name": "site",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              },
+              "description": ""
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "rows-in-the-bins-of-every-row",
+      "description": "The rows given are counted in the bins of every row, each once; months have unequal widths.",
+      "op": "distributions",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 10,
+        "crp": [
+          0.5,
+          9.0,
+          3.0,
+          "NaN",
+          "Infinity",
+          null,
+          2.5,
+          7.0,
+          4.5,
+          0.0
+        ],
+        "seen": [
+          "2026-01-05",
+          "2026-05-02",
+          null,
+          "2026-02-28",
+          "2026-03-01",
+          "2026-03-31",
+          "2026-04-01",
+          "2026-01-31",
+          "2026-02-01",
+          "2026-04-30"
+        ],
+        "site": [
+          "b",
+          "a",
+          "a",
+          "c",
+          "a",
+          "b",
+          null,
+          "a",
+          "d",
+          "b"
+        ]
+      },
+      "options": {
+        "columns": [
+          "crp",
+          "seen"
+        ],
+        "among": [
+          9,
+          0,
+          3,
+          5,
+          6,
+          9
+        ]
+      },
+      "expect": {
+        "columns": [
+          {
+            "name": "crp",
+            "edges": [
+              "0",
+              "2",
+              "4",
+              "6",
+              "8",
+              "10"
+            ],
+            "values": [
+              0,
+              2,
+              4,
+              6,
+              8,
+              10
+            ],
+            "labels": [
+              "0 to <2",
+              "2 to <4",
+              "4 to <6",
+              "6 to <8",
+              "8 to <10"
+            ],
+            "every_row": {
+              "rows": 10,
+              "missing": 1,
+              "nan": 1,
+              "positive_infinite": 1,
+              "counts": [
+                2,
+                2,
+                1,
+                1,
+                1
+              ]
+            },
+            "among": {
+              "rows": 5,
+              "missing": 1,
+              "nan": 1,
+              "counts": [
+                2,
+                1,
+                0,
+                0,
+                0
+              ]
+            }
+          },
+          {
+            "name": "seen",
+            "edges": [
+              "2026-01-01",
+              "2026-02-01",
+              "2026-03-01",
+              "2026-04-01",
+              "2026-05-01",
+              "2026-06-01"
+            ],
+            "values": [
+              20454,
+              20485,
+              20513,
+              20544,
+              20574,
+              20605
+            ],
+            "labels": [
+              "2026-01",
+              "2026-02",
+              "2026-03",
+              "2026-04",
+              "2026-05"
+            ],
+            "every_row": {
+              "rows": 10,
+              "missing": 1,
+              "counts": [
+                2,
+                2,
+                2,
+                2,
+                1
+              ]
+            },
+            "among": {
+              "rows": 5,
+              "missing": 0,
+              "counts": [
+                1,
+                1,
+                1,
+                2,
+                0
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "the-least-frequent-levels-share-a-count",
+      "description": "The levels that every row holds most stay in their order, and the last count holds the others.",
+      "op": "distributions",
+      "type": "tab::Visit",
+      "input": {
+        "$length": 10,
+        "crp": [
+          0.5,
+          9.0,
+          3.0,
+          "NaN",
+          "Infinity",
+          null,
+          2.5,
+          7.0,
+          4.5,
+          0.0
+        ],
+        "seen": [
+          "2026-01-05",
+          "2026-05-02",
+          null,
+          "2026-02-28",
+          "2026-03-01",
+          "2026-03-31",
+          "2026-04-01",
+          "2026-01-31",
+          "2026-02-01",
+          "2026-04-30"
+        ],
+        "site": [
+          "b",
+          "a",
+          "a",
+          "c",
+          "a",
+          "b",
+          null,
+          "a",
+          "d",
+          "b"
+        ]
+      },
+      "options": {
+        "columns": [
+          "site"
+        ],
+        "among": [
+          3,
+          8,
+          9
+        ],
+        "most_levels": 3
+      },
+      "expect": {
+        "columns": [
+          {
+            "name": "site",
+            "levels": [
+              "a",
+              "b"
+            ],
+            "merged": 2,
+            "every_row": {
+              "rows": 10,
+              "missing": 1,
+              "counts": [
+                4,
+                3,
+                2
+              ]
+            },
+            "among": {
+              "rows": 3,
+              "missing": 0,
+              "counts": [
+                0,
+                1,
+                2
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

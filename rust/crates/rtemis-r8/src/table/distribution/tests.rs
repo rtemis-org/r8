@@ -14,7 +14,7 @@ fn optional(ty: FieldType) -> FieldType {
 
 fn of(ty: FieldType, column: &OwnedColumn) -> Distribution {
     let cells = OwnedView::of_column(column);
-    Distribution::of(&optional(ty), cells, column.len(), false).unwrap()
+    Distribution::of(&optional(ty), cells, column.len(), None, false).unwrap()
 }
 
 fn of_kind(column: &OwnedColumn) -> Distribution {
@@ -46,14 +46,6 @@ fn date_of(text: &str) -> i32 {
     crate::canonical::date_days(text) as i32
 }
 
-/// The one group of the rows.
-fn all(d: &Distribution) -> &Group {
-    let [group] = &d.groups[..] else {
-        panic!("{d:?}")
-    };
-    group
-}
-
 fn edges(d: &Distribution) -> &[Bin] {
     match &d.classes {
         Classes::Bins(bins) => bins,
@@ -63,7 +55,7 @@ fn edges(d: &Distribution) -> &[Bin] {
 
 fn bins(d: &Distribution) -> Vec<(&str, u64)> {
     let labels = edges(d).iter().map(|b| &*b.label);
-    labels.zip(all(d).counts.iter().copied()).collect()
+    labels.zip(d.every_row.counts.iter().copied()).collect()
 }
 
 fn labels(d: &Distribution) -> Vec<&str> {
@@ -74,7 +66,7 @@ fn levels(d: &Distribution) -> Vec<(&str, u64)> {
     match &d.classes {
         Classes::Levels(levels) => {
             let levels = levels.iter().map(|l| &**l);
-            levels.zip(all(d).counts.iter().copied()).collect()
+            levels.zip(d.every_row.counts.iter().copied()).collect()
         }
         other => panic!("{other:?}"),
     }
@@ -88,7 +80,7 @@ fn texts<'a>(x: impl IntoIterator<Item = Option<&'a str>>) -> Distribution {
 fn every_cell_is_counted_once() {
     let x = vec![1.0, na(), 2.5, f64::NAN, f64::INFINITY, -f64::INFINITY, 9.0];
     let d = doubles(x);
-    let g = all(&d);
+    let g = &d.every_row;
     assert_eq!((g.rows, g.missing, g.nan), (7, 1, 1));
     assert_eq!((g.negative_infinite, g.positive_infinite), (1, 1));
     assert_eq!(g.counts.iter().sum::<u64>(), 3);
@@ -162,7 +154,7 @@ fn a_range_of_any_size_has_bins() {
     ];
     for (lo, hi) in ranges {
         let d = doubles(vec![lo, hi]);
-        let (all, counts) = (edges(&d), &all(&d).counts);
+        let (all, counts) = (edges(&d), &d.every_row.counts);
         assert!((1..=20).contains(&all.len()), "{lo} to {hi}: {d:?}");
         assert_eq!(counts.iter().sum::<u64>(), 2);
         assert!(
@@ -181,7 +173,7 @@ fn one_value_has_one_bin() {
     assert_eq!(bins(&integers(vec![7, 7, 7])), [("7", 3)]);
     assert_eq!(bins(&doubles(vec![])), []);
     let missing = integers(vec![i32::MIN, i32::MIN]);
-    assert_eq!((bins(&missing).len(), all(&missing).missing), (0, 2));
+    assert_eq!((bins(&missing).len(), missing.every_row.missing), (0, 2));
 }
 
 #[test]
@@ -248,7 +240,7 @@ fn date_times_are_read_on_the_clock_of_their_zone() {
     };
     let d = of_kind(&column(Some("Asia/Tokyo")));
     assert_eq!(labels(&d)[0], "2026-01-12 08:00 to <10:00");
-    assert_eq!(all(&d).missing, 100);
+    assert_eq!(d.every_row.missing, 100);
     let ty = FieldType::Posixct {
         zone: None,
         round_to_microsecond: false,
@@ -300,7 +292,7 @@ fn levels_keep_their_order_and_texts_fall_by_count() {
     let factor = OwnedColumn::Factor(FactorColumn::new(codes, names.into(), true).unwrap());
     let d = of_kind(&factor);
     assert_eq!(levels(&d), [("low", 1), ("mid", 0), ("high", 2)]);
-    assert_eq!(all(&d).missing, 1);
+    assert_eq!(d.every_row.missing, 1);
     let d = texts([Some("b"), Some("a"), None, Some("c"), Some("c")]);
     assert_eq!(levels(&d), [("c", 2), ("a", 1), ("b", 1)]);
     let logical = crate::table::owned::LogicalColumn::new(ArcSlice::from(vec![1, 1, i32::MIN]));
@@ -319,13 +311,29 @@ fn every_distinct_text_is_kept() {
 fn a_column_without_a_distribution_says_why() {
     let x = OwnedColumn::Integer(ArcSlice::from(vec![1]));
     let cells = OwnedView::of_column(&x);
-    let why =
-        |ty: &FieldType, is_sensitive| Distribution::of(ty, cells, 1, is_sensitive).unwrap_err();
+    let why = |ty: &FieldType, is_sensitive| {
+        Distribution::of(ty, cells, 1, None, is_sensitive).unwrap_err()
+    };
     let ty = x.kind().default_type().unwrap();
     assert_eq!(why(&ty, true), NoDistribution::Sensitive);
     assert_eq!(why(&FieldType::Raw, false), NoDistribution::Type);
     assert_eq!(why(&FieldType::SemiStructured, false), NoDistribution::Type);
     assert_eq!(why(&FieldType::Date, false), NoDistribution::Unread);
+}
+
+/// The missing cells are counted in the rows marked also where the type has no bars.
+#[test]
+fn a_type_without_bars_has_its_missing_cells_counted_twice() {
+    let x = OwnedColumn::Character(TextColumn::from_iter([Some("a"), None, None, Some("b")]));
+    let cells = OwnedView::of_column(&x);
+    let marks = [true, true, false, false];
+    let ty = optional(FieldType::Raw);
+    let c = ColumnDistribution::of("x", &ty, None, cells, 4, Some(&marks), false);
+    assert_eq!(c.counts, Err(NoDistribution::Type));
+    assert_eq!(
+        (c.missing, c.missing_among),
+        (2, Some(MissingAmong::Count(1)))
+    );
 }
 
 /// Each case holds what exact fractions give, and every host that draws a histogram gives
