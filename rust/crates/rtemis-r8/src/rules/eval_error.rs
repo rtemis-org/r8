@@ -115,7 +115,7 @@ impl Undefined {
             Undefined::LacksOffset => "a date-time without an offset from UTC",
             Undefined::HasOffset => "a date-time with an offset from UTC",
             Undefined::SkippedReading => "a clock time that the time zone skips",
-            Undefined::RepeatedReading => "a clock time that the time zone has twice",
+            Undefined::RepeatedReading => "a clock time that occurs twice in the time zone",
             Undefined::EmptyText => "an empty text",
         }
     }
@@ -142,7 +142,7 @@ impl Undefined {
                 Some("a date-time without an offset, such as \"2026-01-31 10:00\"")
             }
             Undefined::SkippedReading | Undefined::RepeatedReading => {
-                Some("a clock time that the time zone has once")
+                Some("a clock time that occurs once in the time zone")
             }
             Undefined::EmptyText => Some("a text that is not empty"),
             _ => None,

@@ -597,7 +597,7 @@ impl Tokens {
                         K::ArgumentNameNotAllowed {
                             name,
                             only: &[],
-                            is_aggregate: false,
+                            is_aggregate: is_na_rm_allowed(op),
                         },
                         a.at,
                     ));

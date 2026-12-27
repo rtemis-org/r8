@@ -4485,7 +4485,7 @@ impl Compiler<'_> {
             Ok(x) => Some(x),
             Err(both) => {
                 let of = (op, "false_strings", &*format!("{path}/2"));
-                let expected = phrase!["strings that ", name("true_strings"), " does not hold"];
+                let expected = phrase!["strings that are not in ", name("true_strings")];
                 self.argument(of, expected, expr(&string(&both)), None);
                 None
             }

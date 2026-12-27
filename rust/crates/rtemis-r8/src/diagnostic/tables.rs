@@ -404,7 +404,8 @@ fn missing_for_unread(cause: Undefined, s: &dyn Syntax) -> Vec<Suggestion> {
                 "to read the instant that the offset gives, write `{instant}`"
             ))];
         }
-        Undefined::SkippedReading | Undefined::RepeatedReading => {
+        Undefined::SkippedReading => return vec![civil()],
+        Undefined::RepeatedReading => {
             return vec![
                 Suggestion::words("write the offset in the text, as in \"2026-10-25 02:30+02:00\""),
                 civil(),
@@ -3608,7 +3609,7 @@ mod tests {
             ),
             (
                 Undefined::RepeatedReading,
-                "a clock time that the time zone has twice",
+                "a clock time that occurs twice in the time zone",
                 "write the offset in the text, as in \"2026-10-25 02:30+02:00\";\n              \
                  to read clock times without a zone, write `parse_civil_datetime(x)`",
             ),
