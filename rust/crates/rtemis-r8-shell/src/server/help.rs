@@ -67,12 +67,22 @@ pub fn page(help: &FunctionHelp) -> String {
         ("Examples", calls(help)),
         ("Returns", format!("<p>{}</p>", text(&help.returns))),
         ("Arguments", arguments),
+        ("See also", listed(&help.see_also)),
     ] {
         if !html.is_empty() {
             body += &format!("<h2>{heading}</h2>\n{html}\n");
         }
     }
     framed(help.group, &body)
+}
+
+/// Each of `functions` on a line, as a link to its help, with what it does.
+fn listed(functions: &[(&str, String)]) -> String {
+    let line = |(name, about): &(&str, String)| {
+        let link = link(name, &html(name));
+        format!("\n<p>{}&nbsp; {}</p>", code(&link), text(about))
+    };
+    functions.iter().map(line).collect()
 }
 
 /// The page that lists every function of `helps` under its group, each with a link to its help,
@@ -96,8 +106,7 @@ pub fn list(helps: impl Iterator<Item = FunctionHelp>) -> String {
             group = help.group;
             body += &format!("\n<h2>{group}</h2>");
         }
-        let link = link(help.function, &html(help.function));
-        body += &format!("\n<p>{}&nbsp; {}</p>", code(&link), text(&help.about));
+        body += &listed(&[(help.function, help.about)]);
     }
     framed("", &body)
 }
@@ -422,6 +431,12 @@ mod tests {
                 "{page}"
             );
             assert!(page.contains(env!("CARGO_PKG_VERSION")), "{page}");
+            for (other, _) in &help.see_also {
+                let link = format!("command:r8.openHelp?%5B%22{other}%22%5D");
+                assert!(page.contains(&link), "{page}");
+            }
+            let has_section = page.contains("<h2>See also</h2>");
+            assert_eq!(has_section, !help.see_also.is_empty(), "{page}");
             assert!(page.contains("command:r8.openHelp?%5B%22%22%5D"), "{page}");
             // `each()` takes strings alone, for which the names of its usage stand.
             if help.function == "each" {

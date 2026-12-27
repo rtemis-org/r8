@@ -1,8 +1,9 @@
 /** A session of r8 in a worker of the page. */
 
 import type {
-  CallHelpDocument,
   ArraysDocument,
+  BannerDocument,
+  CallHelpDocument,
   ColumnsDocument,
   CompletionsDocument,
   EndedDocument,
@@ -316,6 +317,11 @@ export class Session {
       this.#outputs.delete(output);
       await this.#asked({ ask: "call", name: "release", numbers: [number] });
     });
+  }
+
+  /** The logo, the versions, and the first keys, as r8's prompt shows them where it starts. */
+  banner(): Promise<BannerDocument> {
+    return this.#queued(() => this.#document("banner"));
   }
 
   /** The help of a topic, or of r8 for an empty one. */

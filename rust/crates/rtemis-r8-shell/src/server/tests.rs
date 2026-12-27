@@ -294,7 +294,13 @@ fn a_fix_writes_the_corrected_line_in_its_place() {
         ),
     ] {
         let told = fixed(text, mark);
-        assert_eq!(told, Some(format!("Write `{title}`\n{after}")), "{text}");
+        // A name that takes the place of another stands in the title alone.
+        let title = match mark {
+            "my.table" => "Use `my_table`".to_string(),
+            "col" => "Use `crp`".to_string(),
+            _ => format!("Write `{title}`"),
+        };
+        assert_eq!(told, Some(format!("{title}\n{after}")), "{text}");
     }
 }
 

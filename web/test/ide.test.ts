@@ -22,7 +22,7 @@ for (const name of names) {
       served = await serve(BUILT, true);
       browser = await BROWSERS[name].launch();
       page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-      page.setDefaultTimeout(60_000);
+      page.setDefaultTimeout(30_000);
       page.on("request", (r) => asked.push(r.url()));
       page.on("pageerror", (e) => errors.push(String(e)));
       page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
@@ -52,6 +52,19 @@ for (const name of names) {
       await page.keyboard.press("Delete");
       if (text !== "") await page.keyboard.insertText(text);
     };
+
+    test("the console opens with r8's logo beside its versions, and a narrow one with the text", async () => {
+      const [logo, text] = [page.locator("#results .r8-logo"), page.locator("#results .r8-banner .r8-lines")];
+      const [first, second] = [await logo.boundingBox(), await text.boundingBox()];
+      assert.ok(first && second && second.x > first.x + first.width, JSON.stringify([first, second]));
+      assert.equal((await logo.innerText()).trimEnd().split("\n").length, 7);
+      assert.match(await text.innerText(), /^r8 [\d.]+  the r8 shell/);
+      await page.setViewportSize({ width: 390, height: 780 });
+      await logo.waitFor({ state: "hidden" });
+      assert.ok(await text.isVisible());
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await logo.waitFor();
+    });
 
     test("the script has the colors and the types of the language server", async () => {
       await page.locator(".r8-code-comment").first().waitFor();
@@ -166,6 +179,40 @@ for (const name of names) {
       await isScrolled(false);
     });
 
+    test("a chart takes the place of the one before, and a table's rows stand beside its line", async () => {
+      await write('labs = read_table("labs.csv")\nlabs |> filter(crp > 1000)\nlabs |> draw_scatter(x = age, y = crp)');
+      await page.locator("#clear").click();
+      const charts = page.locator("#charts .r8-chart");
+      for (const _ of [1, 2]) {
+        await page.locator("#run").click();
+        await ready();
+        await charts.first().waitFor();
+        assert.equal(await charts.count(), 1);
+      }
+      // The line of the chart before leads to the one in its place.
+      await page.locator("#tab-values").click();
+      await page.locator("#results .r8-show").first().click();
+      await charts.waitFor();
+      const type = page.locator("#script .r8-type");
+      await type.filter({ hasText: /table, [\d,]+ rows × 5 columns/ }).first().waitFor();
+      await type.filter({ hasText: "table, 0 rows × 5 columns" }).waitFor();
+      // A change before a statement makes its rows unknown.
+      await page.keyboard.press("ControlOrMeta+Home");
+      await script().click({ position: { x: 5, y: 5 } });
+      await page.keyboard.press("ControlOrMeta+Home");
+      await page.keyboard.insertText("# Read\n");
+      await type.filter({ hasText: "?" }).first().waitFor();
+    });
+
+    test("a key opens the search in the script", async () => {
+      await write("one = 1\ntwo = 2\none + two");
+      await page.keyboard.press("ControlOrMeta+f");
+      await page.keyboard.type("two");
+      await page.locator("#script .cm-searchMatch").nth(1).waitFor();
+      await page.keyboard.press("Escape");
+      await page.locator("#script .cm-search").waitFor({ state: "detached" });
+    });
+
     test("a statement that ends the script leaves the cursor in a new line after it", async () => {
       await write("one = 1");
       await page.keyboard.press("ControlOrMeta+Enter");
@@ -274,14 +321,13 @@ for (const name of names) {
       assert.equal(await help.getByText("No function matches").count(), 0);
     });
 
-    test("a file that is opened gets the statement that reads it", async () => {
+    test("a file that is opened gets the statement that reads it, which runs", async () => {
       const buffer = Buffer.from("a,<img src=x onerror=alert(1)>\n1,2\n");
       await page.locator("#open").setInputFiles({ name: "My Data-1.csv", mimeType: "text/csv", buffer });
       await ready();
       const text = await shown(script());
       assert.match(text, /my_data_1 = read_table\("My Data-1\.csv"\)/);
-      await page.locator("#run").click();
-      await ready();
+      await page.locator("#script .r8-type", { hasText: "table, 1 row × 2 columns" }).waitFor();
       await page.locator("#tab-values").click();
       await page.locator("#values", { hasText: "my_data_1" }).waitFor();
       assert.equal(await page.locator("img[src]").count(), 0);
@@ -492,14 +538,74 @@ for (const name of names) {
       });
       await script({ hasText: 'long = read_table("long.csv")' }).waitFor();
       await ready();
-      await script().focus();
-      await page.keyboard.press("ControlOrMeta+End");
-      await page.keyboard.press("ArrowUp");
-      await page.keyboard.press("Shift+Enter");
+      await page.locator("#clear").click();
+      assert.equal(await page.locator(".r8-banner").count(), 0);
+      const runCell = async () => {
+        await script().focus();
+        await page.keyboard.press("ControlOrMeta+End");
+        await page.keyboard.press("ArrowUp");
+        await page.keyboard.press("Shift+Enter");
+      };
+      await runCell();
       await page.locator("#stop:enabled").click();
-      await page.locator("#results", { hasText: "The statement was stopped." }).waitFor();
+      const stopped = page.locator("#results .r8-error", { hasText: "The statement was stopped." });
+      await stopped.waitFor();
       await ready();
       assert.ok(!(await page.locator("#results").innerText()).includes("a = 1"));
+      // The key stops it as well, from the script and from the prompt.
+      for (const place of [script(), prompt()]) {
+        await page.locator("#clear").click();
+        await runCell();
+        await place.focus();
+        await page.locator("#stop:enabled").waitFor();
+        await page.keyboard.press("Control+c");
+        await stopped.waitFor();
+        await ready();
+      }
+    });
+
+    test("a statement that runs long shows its time, until it ends", async () => {
+      const got = await page.evaluate(async (address) => {
+        const { Results } = (await import(address)) as typeof import("../src/panes.ts");
+        const results = new Results({ session: {} as import("../src/session.ts").Session });
+        document.body.append(results.element);
+        const place = { line: 0, character: 0 };
+        const at = { start: place, end: place };
+        const line = () => results.element.querySelector(".r8-progress")?.textContent;
+        const wait = (time: number) => new Promise((done) => setTimeout(done, time));
+        const take = results.taking("a = 1");
+        take({ kind: "started", statement: 0, at });
+        const first = line();
+        await wait(700);
+        const long = line();
+        take({ kind: "value", statement: 0, lines: [[["1", "plain"]]] });
+        const last = results.element.querySelector(".r8-statement")?.lastElementChild?.className;
+        await wait(500);
+        const later = line();
+        take({ kind: "ended", statement: 0, state: "value" });
+        const ended = line();
+        // A run that fails ends no statement.
+        results.taking("b = 1")({ kind: "started", statement: 0, at });
+        await wait(700);
+        results.clear();
+        const cleared = line();
+        results.taking("b = 1")({ kind: "started", statement: 0, at });
+        results.idle();
+        await wait(700);
+        const idle = line();
+        results.element.remove();
+        return { first, long, last, later, ended, cleared, idle };
+      }, `${served.address}panes.js`);
+      assert.match(got.long ?? "", /^0\.\d sRunning$/);
+      assert.equal(got.last, "r8-progress");
+      assert.match(got.later ?? "", /^1 sRunning$/);
+      for (const none of [got.first, got.ended, got.cleared, got.idle]) assert.equal(none, undefined);
+    });
+
+    test("a key empties the prompt while nothing runs", async () => {
+      await prompt().fill("mean(crp");
+      await page.keyboard.press("Control+c");
+      assert.equal((await shown(prompt())).trim(), "");
     });
 
     test("a narrow screen shows the console and the charts under the script, and nothing beside the screen", async () => {

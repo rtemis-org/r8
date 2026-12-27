@@ -109,6 +109,9 @@ pub struct Session {
     rows: Vec<(Box<str>, usize)>,
     /// Whether every value comes from the lines of one file, as messages then say.
     pub(crate) is_of_file: bool,
+    /// The names that the script beside the session binds, each with its first line there,
+    /// from 1 ([`Session::set_script_names()`]).
+    pub(crate) script_names: Vec<(Box<str>, usize)>,
     /// Whether the header of a table that the prompt prints holds a plot of each column
     /// ([`Session::plots()`]).
     plots: bool,
@@ -127,6 +130,12 @@ impl Default for Session {
 }
 
 impl Session {
+    /// Takes the names that the script beside the session binds, each with its first line,
+    /// from 1. The refusal of a name without a value then states the line to run.
+    pub fn set_script_names(&mut self, names: Vec<(Box<str>, usize)>) {
+        self.script_names = names;
+    }
+
     /// A session that holds no value.
     pub fn new() -> Session {
         Session {
@@ -141,6 +150,7 @@ impl Session {
             rows: Vec::new(),
             removed: Vec::new(),
             is_of_file: false,
+            script_names: Vec::new(),
             plots: false,
             title: None,
             block: None,

@@ -53,6 +53,19 @@ export type TableDocument = {
 /** The help of a topic, empty for the overview, and its line for a page that shows it elsewhere. */
 export type HelpDocument = { kind: "help"; topic: string; title: string; lines: Span[][] };
 
+/**
+ * What r8's prompt prints as it starts: the logo in lines of at most `width` characters, whose
+ * columns go from the first of `colors` to the second, and the lines that stand beside it from
+ * its second line on.
+ */
+export type BannerDocument = {
+  kind: "banner";
+  logo: string[];
+  width: number;
+  colors: [first: string, last: string];
+  lines: Span[][];
+};
+
 /** A value, a binding, a message, or an error, in its lines. */
 export type TextDocument = {
   kind: "value" | "binding" | "message" | "error";
@@ -92,6 +105,8 @@ export type EndedDocument = {
   name?: string | null;
   position?: number;
   reads?: number[];
+  /** The table that the statement gave or bound, in one line: `table, 344 rows × 8 columns`. */
+  table?: string | null;
 };
 
 export type CompletionsDocument = {
@@ -221,6 +236,7 @@ export type LogDocument = {
 export type OutputDocument =
   | TableDocument
   | TextDocument
+  | BannerDocument
   | HelpDocument
   | ChartDocument
   | StartedDocument

@@ -223,7 +223,7 @@ pub fn prompt(quiet: bool) {
     end_with_terminal();
     let dumb = std::env::var_os("TERM").is_some_and(|t| t == "dumb");
     if !quiet && !dumb && io::stdout().is_terminal() {
-        print_line(crate::banner::banner(crate::width(), crate::colors()));
+        print_line(rtemis_r8_shell::banner(crate::width(), crate::colors()));
     }
     if dumb || !io::stdout().is_terminal() || !io::stderr().is_terminal() {
         read_plain(&mut channel);

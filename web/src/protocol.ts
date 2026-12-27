@@ -1,6 +1,7 @@
 /** The functions of the module, whose names there begin with `r8_`. */
 export type FunctionName =
   | "arrays"
+  | "banner"
   | "bind"
   | "bind_rows"
   | "call_help"

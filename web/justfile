@@ -40,10 +40,11 @@ build: check
     npm run --silent declare -- --outDir "{{out}}"
     cp page/index.html page/page.css ide/ide.html ide/ide.css src/view.css src/panes.css "{{out}}/"
 
-# The browsers are those of the installed version of Playwright.
+# The browsers are those of the installed version of Playwright. A test that takes a minute
+# fails by its name, and the next one runs.
 # Test the built page in browsers without a window
 test browsers="chromium": build
-    R8_BROWSERS={{browsers}} node --test test/*.test.ts
+    R8_BROWSERS={{browsers}} node --test --test-timeout=60000 test/*.test.ts
 
 # Serve the built page on this computer, with shared memory
 serve port="8088":

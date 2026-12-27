@@ -126,6 +126,7 @@ pub(crate) fn help_of(name: &str) -> Option<FunctionHelp> {
         more: None,
         returns: returns.join(" "),
         arguments: word.argument_helps(),
+        see_also: Vec::new(),
     })
 }
 

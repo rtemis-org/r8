@@ -140,8 +140,9 @@ export class Prompt {
     this.view.destroy();
   }
 
-  /** Empties the prompt. */
+  /** Empties the prompt, and the arrows start again at the text that ran last. */
   clear(): void {
+    this.#shown = this.#ran.length;
     this.#show("");
   }
 

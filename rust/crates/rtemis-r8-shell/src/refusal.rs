@@ -173,7 +173,9 @@ pub(crate) fn unknown_value(
         return refused;
     }
     let name = written.trim_start_matches('@');
-    let near = nearest(name, session.names()).map(|n| match marked {
+    let line = session.script_names.iter().find(|(n, _)| **n == *name);
+    let near = nearest(name, session.names()).filter(|_| line.is_none());
+    let near = near.map(|n| match marked {
         true => ["@", n].concat(),
         false => n.to_string(),
     });
@@ -193,7 +195,14 @@ pub(crate) fn unknown_value(
     match near {
         Some(near) => hinted(refusal, write(&near)).renamed(Some(near)),
         None if ["exit", "quit"].contains(&written) => hinted(refusal, leaving(session.is_of_file)),
-        None => hinted(refusal, "give the name a value on a line before this one"),
+        None => match line {
+            Some((_, line)) => {
+                let line = Part::Integer(*line as i128);
+                let after = " of the script, which gives the name its value".into();
+                hinted(refusal, phrase(["run line ".into(), line, after]))
+            }
+            None => hinted(refusal, "give the name a value on a line before this one"),
+        },
     }
 }
 

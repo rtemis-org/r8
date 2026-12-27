@@ -3,6 +3,7 @@
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, isolateHistory, toggleComment } from "@codemirror/commands";
 import { bracketMatching, indentUnit } from "@codemirror/language";
+import { search, searchKeymap } from "@codemirror/search";
 import { type Diagnostic, setDiagnostics } from "@codemirror/lint";
 import {
   formatKeymap,
@@ -25,7 +26,7 @@ import {
   lineNumbers,
   WidgetType,
 } from "@codemirror/view";
-import type { Range } from "./documents.ts";
+import type { OutputDocument, Range } from "./documents.ts";
 import { tokensOf } from "./code.ts";
 import { insertKeys } from "./insert.ts";
 import { colorOf, look, marks, offset, rootOf, setMarks, steadyCursor } from "./look.ts";
@@ -34,6 +35,7 @@ import { tabInScript } from "./tab.ts";
 import { tips } from "./tip.ts";
 
 export { type CodeKind, codeParts } from "./code.ts";
+export { interruptByKey, type InterruptOptions } from "./interrupt.ts";
 export { Prompt, type PromptOptions } from "./prompt.ts";
 
 /** What a run takes: the statement at the cursor, its cell, or the whole script. */
@@ -57,8 +59,15 @@ export type ScriptOptions = {
 /** The help of a function as HTML, whose links name other functions. */
 export type HelpPage = { name?: string; html: string };
 
+/** A part of a script that a run takes, with its first line, from 0. `ran` takes the documents of
+ * the run, whose tables the script then shows with their rows beside its lines. */
+export type Taken = { text: string; line: number; ran: (given: OutputDocument) => void };
+
 /** The time that a question to the server waits for the statements that run. */
 const PATIENCE = 24 * 60 * 60 * 1000;
+
+/** The time without a further table after which the script shows the ones that a run gave. */
+const PAUSE = 100;
 
 type SelectionRange = { range: Range; parent?: SelectionRange };
 type Tokens = { data: { deltaLine: number }[] | number[] };
@@ -96,6 +105,10 @@ export class ScriptEditor {
   readonly #client: LSPClient;
   readonly #uri: string;
   #handlers: ((message: string) => void)[] = [];
+  /** The table that the last run of a statement gave, by the script up to the statement's end. */
+  readonly #tables = new Map<string, string>();
+  #faults: Fault[] = [];
+  #later: ReturnType<typeof setTimeout> | undefined;
   /** Whether the session has gone, whose server then answers nothing. */
   #isClosed = false;
 
@@ -150,8 +163,9 @@ export class ScriptEditor {
           marks,
           steadyCursor,
           this.#client.plugin(this.#uri, "r8"),
+          search({ top: true }),
           tips({ session, showHelp }),
-          keymap.of([...closeBracketsKeymap, ...formatKeymap, ...defaultKeymap, ...historyKeymap, tabInScript]),
+          keymap.of([...closeBracketsKeymap, ...searchKeymap, ...formatKeymap, ...defaultKeymap, ...historyKeymap, tabInScript]),
           EditorView.contentAttributes.of({ "aria-label": "Script", spellcheck: "false" }),
           EditorView.updateListener.of((u) => u.docChanged && changed?.(this.text)),
           look,
@@ -171,8 +185,9 @@ export class ScriptEditor {
     this.view.dispatch({ changes, annotations: isolateHistory.of("full") });
   }
 
-  /** Writes `text` after the script, on a line of its own, with the cursor after it. */
-  append(text: string): void {
+  /** Writes `text` after the script, on a line of its own, with the cursor after it. Gives it as
+   * the part that a run takes. */
+  append(text: string): Taken {
     const { doc } = this.view.state;
     const insert = doc.length > 0 && doc.line(doc.lines).length > 0 ? `\n${text}` : text;
     const end = doc.length + insert.length;
@@ -182,10 +197,12 @@ export class ScriptEditor {
       annotations: isolateHistory.of("full"),
       scrollIntoView: true,
     });
+    return this.#taken(end - text.length, end);
   }
 
   /** Opens the script again in the server of a session that started r8 again. */
   restarted(): void {
+    this.#tables.clear();
     this.#client.disconnect();
     this.#client.connect(this.#transport());
   }
@@ -195,12 +212,13 @@ export class ScriptEditor {
    * statement at the cursor, its cell, or the script. After a statement the cursor
    * goes to the next one, or to a new line where the statement ends the script.
    */
-  async take(part: Part): Promise<{ text: string; line: number }> {
+  async take(part: Part): Promise<Taken> {
     const { state } = this.view;
     const { from, to, empty, head } = state.selection.main;
-    if (part === "script") return { text: this.text, line: 0 };
+    if (part === "script") this.#tables.clear();
+    if (part === "script") return this.#taken(0, state.doc.length);
     if (part === "statement" && !empty) {
-      return { text: state.sliceDoc(from, to), line: state.doc.lineAt(from).number - 1 };
+      return this.#taken(from, to);
     }
     this.#client.sync();
     const line = state.doc.lineAt(head);
@@ -209,15 +227,33 @@ export class ScriptEditor {
       positions: [{ line: line.number - 1, character: head - line.from }],
     };
     const [around] = await this.#ask<SelectionRange[]>("textDocument/selectionRange", params);
-    if (!around) return { text: "", line: 0 };
+    if (!around) return this.#taken(0, 0);
     const { range } = part === "cell" && around.parent ? around.parent : around;
     const [start, end] = [offset(state, range.start), offset(state, range.end)];
+    const taken = this.#taken(start, end, state);
     if (part === "statement" && state.doc.eq(this.view.state.doc)) {
       const { to } = state.doc.lineAt(end);
       const changes = to === state.doc.length ? { from: to, insert: "\n" } : undefined;
       this.view.dispatch({ changes, selection: { anchor: to + 1 }, scrollIntoView: true });
     }
-    return { text: state.sliceDoc(start, end), line: range.start.line };
+    return taken;
+  }
+
+  /** The part of the script from `from` to `to`. */
+  #taken(from: number, to: number, { doc } = this.view.state): Taken {
+    const text = doc.sliceString(from, to);
+    let end = from;
+    const ran = (given: OutputDocument) => {
+      if (given.kind === "started") {
+        const lines = text.split("\n", given.at.end.line);
+        end = from + lines.reduce((sum, line) => sum + line.length + 1, given.at.end.character);
+      }
+      if (given.kind !== "ended" || !given.table) return;
+      this.#tables.set(doc.sliceString(0, end), given.table);
+      clearTimeout(this.#later);
+      this.#later = setTimeout(() => void this.#show(this.#faults).catch(() => {}), PAUSE);
+    };
+    return { text, line: doc.lineAt(from).number - 1, ran };
   }
 
   /**
@@ -261,6 +297,7 @@ export class ScriptEditor {
 
   /** Shows the faults of the script with their fixes, its colors, and its types. */
   async #show(faults: Fault[]): Promise<void> {
+    this.#faults = faults;
     const textDocument = { uri: this.#uri };
     const { doc } = LSPPlugin.get(this.view)?.client.workspace.getFile(this.#uri) ?? this.view.state;
     const last = doc.line(doc.lines);
@@ -280,9 +317,12 @@ export class ScriptEditor {
       if (this.#isClosed) return;
       const at = (place: Range["start"], side?: number) => mapping.mapPosition(this.#uri, place, side);
       const colors = colored((tokens?.data ?? []) as number[], at);
-      const types = (hints ?? []).map((hint) =>
-        Decoration.widget({ widget: new TypeWidget(hint), side: 1 }).range(at(hint.position, 1)),
-      );
+      const types = (hints ?? []).map((hint) => {
+        const { line, character } = hint.position;
+        const label = this.#tables.get(doc.sliceString(0, doc.line(line + 1).from + character));
+        const widget = new TypeWidget(label ? { ...hint, label } : hint);
+        return Decoration.widget({ widget, side: 1 }).range(at(hint.position, 1));
+      });
       const shown = faults.map((fault) => this.#fault(fault, fixes ?? [], mapping));
       this.view.dispatch(setDiagnostics(this.view.state, shown), {
         effects: setMarks.of(RangeSet.of([...colors, ...types], true)),

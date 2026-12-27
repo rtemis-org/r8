@@ -89,6 +89,17 @@ impl Local {
         Local { server, editor }
     }
 
+    /// The names that the open scripts bind, each with the line, from 1, that binds it first.
+    pub fn script_names(&self) -> Vec<(Box<str>, usize)> {
+        let mut names: Vec<(Box<str>, usize)> = Vec::new();
+        for (name, line) in self.server.documents.values().flat_map(Document::names) {
+            if !names.iter().any(|(n, _)| *n == name) {
+                names.push((name, line));
+            }
+        }
+        names
+    }
+
     /// Takes `message`, a message of the protocol as JSON, and gives `send` each message that
     /// answers it. A text that is no message is refused with the reason.
     pub fn take(&mut self, message: &str, send: &mut dyn FnMut(String)) -> Result<(), String> {

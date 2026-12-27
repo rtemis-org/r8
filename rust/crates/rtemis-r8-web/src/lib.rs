@@ -24,7 +24,7 @@ use rtemis_r8_shell::{Command, HelpText, Session, Sink, Value, call_fault_text, 
 
 pub use given::GiveBytes;
 use guard::{Ended, guarded};
-pub use rtemis_r8_shell::document::role_styles_json;
+pub use rtemis_r8_shell::document::{banner_json, role_styles_json};
 use typed::Held;
 pub use typed::TakeBytes;
 
@@ -93,6 +93,8 @@ impl Host {
         if let Some(command) = command {
             return send(self.command(command));
         }
+        let names = self.server.as_ref().map(Local::script_names);
+        self.session.set_script_names(names.unwrap_or_default());
         let options = options(&self.session);
         let mut page = Page {
             options,
@@ -100,6 +102,7 @@ impl Host {
             shown: &mut self.shown,
             text,
             statement: 0,
+            table: None,
             send,
         };
         let ran = guarded(|| self.session.run(text, &mut page));
@@ -272,6 +275,8 @@ struct Page<'a> {
     text: &'a str,
     /// The statement that runs, from 0.
     statement: usize,
+    /// The table that the statement printed, in one line.
+    table: Option<String>,
     send: &'a mut dyn FnMut(String),
 }
 
@@ -295,6 +300,7 @@ impl Sink for Page<'_> {
             }
             _ => return self.send(&OutputDocument::Value(&value.layout(WIDTH))),
         };
+        self.table = Some(value.line());
         *self.shown += 1;
         let output = *self.shown;
         let (rows, columns) = FIRST_PAGE;
@@ -316,7 +322,11 @@ impl Sink for Page<'_> {
         if let Some(entry) = entries.last() {
             let position = entries.len() - 1;
             let text = self.text;
+            let bound = entry.name().and_then(|n| session.get(n));
+            let bound = bound.filter(|v| matches!(v, Value::Table(_)));
+            let table = bound.map(Value::line).or(self.table.take());
             self.send(&OutputDocument::Ended(End::Whole {
+                table: table.as_deref(),
                 entry,
                 position,
                 at,
