@@ -41,6 +41,8 @@ enum Part {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DateFormat {
     parts: Vec<Part>,
+    /// Whether it is `%Y-%m-%d`, whose dates of ten characters [`cell_text::date()`] reads.
+    is_iso: bool,
 }
 
 /// Why a text is no format of a date.
@@ -113,12 +115,22 @@ impl DateFormat {
                 *two = beside;
             }
         }
-        Ok(DateFormat { parts })
+        let is_iso = matches!(
+            &parts[..],
+            [Part::Year, Part::Text(a), Part::Month { .. }, Part::Text(b), Part::Day { .. }]
+                if **a == *"-" && **b == *"-"
+        );
+        Ok(DateFormat { parts, is_iso })
     }
 
     /// The days since 1970-01-01 of the date that `text` writes in the format; `None` for
     /// another text, and for a day that the calendar does not have.
     pub(super) fn read(&self, text: &str) -> Option<i32> {
+        if self.is_iso
+            && let Some(day) = cell_text::date(text)
+        {
+            return Some(day);
+        }
         let mut rest = text;
         let (mut y, mut m, mut d) = (0, 0, 0);
         for part in &self.parts {
@@ -193,6 +205,53 @@ mod tests {
             read("%d %B %Y", "1 May 2026").as_deref(),
             Some("2026-05-01")
         );
+    }
+
+    /// The reader of ISO 8601 dates, which stands first for `%Y-%m-%d`, takes no text that
+    /// the format refuses, and gives the same day.
+    #[test]
+    fn an_iso_format_reads_as_its_parts_do() {
+        let iso = DateFormat::new("%Y-%m-%d").expect("a format");
+        assert!(iso.is_iso && !DateFormat::new("%Y/%m/%d").expect("a format").is_iso);
+        let parts = DateFormat {
+            is_iso: false,
+            ..iso.clone()
+        };
+        for (text, is_date) in [
+            ("2026-01-31", true),
+            ("2024-02-29", true),
+            ("0000-01-01", true),
+            ("2026-1-2", true),
+            ("2026-01-2", true),
+            ("2026-02-30", false),
+            ("2023-02-29", false),
+            ("2026-00-10", false),
+            ("2026-13-01", false),
+            ("2026-01-00", false),
+            ("2026-01-31 10:30", false),
+            ("2026-01-31T10:30", false),
+            (" 2026-01-31", false),
+            ("2026-01-31 ", false),
+            ("2026 -01-31", false),
+            ("+2026-01-31", false),
+            ("-2026-01-31", false),
+            ("+026-01-31", false),
+            ("2026-+1-31", false),
+            ("202-01-31", false),
+            ("202-001-31", false),
+            ("20260-01-31", false),
+            ("20260-1-31", false),
+            ("2026/01/31", false),
+            ("2026-01/31", false),
+            ("2026-011-1", false),
+            ("2026\u{2013}01-31", false),
+            ("202\u{663}-01-31", false),
+            ("", false),
+            ("-", false),
+        ] {
+            assert_eq!(iso.read(text), parts.read(text), "{text:?}");
+            assert_eq!(iso.read(text).is_some(), is_date, "{text:?}");
+        }
     }
 
     /// Two digits belong to a number that touches another digit, so that a text has one

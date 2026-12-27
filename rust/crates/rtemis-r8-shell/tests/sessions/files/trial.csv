@@ -1,0 +1,13 @@
+patient,arm,months,died,status
+t01,control,2,true,1
+t02,control,4.5,true,1
+t03,control,4.5,false,0
+t04,control,7,true,1
+t05,control,11,true,1
+t06,control,16,false,0
+t07,treated,3,true,1
+t08,treated,8,false,0
+t09,treated,12.5,true,1
+t10,treated,19,false,0
+t11,treated,24,false,0
+t12,treated,,true,1

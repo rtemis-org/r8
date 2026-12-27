@@ -272,6 +272,7 @@ fn refused_again(typed: &str, at: SourceSpan, hint: &str, session: &Session) -> 
                 false => typed.replace(condition, piece),
             },
             format!("labs |> {piece}"),
+            format!("{table} |> {piece}"),
             format!("labs |> filter({piece})"),
             format!("{table} |> filter({piece})"),
             format!("labs |> summarize({{x: {piece}}})"),
@@ -324,13 +325,17 @@ fn each_session_prints_what_its_file_holds() {
             found.lines().nth(line)
         );
     }
-    // The examples of the help, in a session with both tables, of which the first
+    // The examples of the help, in a session with its tables, of which the first
     // writes the file that a session wrote.
     std::fs::remove_file("labs.r8d").expect("the file of a session");
     let mut session = Session::new();
-    for line in ["sites = read_table(\"sites.csv\")", "high = 10"]
-        .into_iter()
-        .chain(examples())
+    for line in [
+        "sites = read_table(\"sites.csv\")",
+        "trial = read_table(\"trial.csv\")",
+        "high = 10",
+    ]
+    .into_iter()
+    .chain(examples())
     {
         let ran = session.run(line, &mut Transcript::default());
         ran.unwrap_or_else(|e| panic!("{line}: {}", message_text(&e.error)));

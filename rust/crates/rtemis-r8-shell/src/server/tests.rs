@@ -441,7 +441,7 @@ fn a_completion_takes_the_names_that_the_file_binds_before() {
                 "  draw_bar($0)",
                 "  draw_histogram($0)",
                 "  draw_scatter($0)",
-                "  drop($0)",
+                "  draw_survival($0)",
             ],
         ),
         (

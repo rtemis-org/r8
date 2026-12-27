@@ -1863,7 +1863,7 @@ pub(super) struct Eval<'a, A> {
     threads: usize,
     /// By the address of a comparison with literals, what it is for each level
     /// of the factor compared.
-    levels: RefCell<HashMap<usize, Vec<u8>>>,
+    levels: RefCell<HashMap<usize, LevelAnswers>>,
     /// By the address of a comparison with literals, what it is for strings
     /// that it met, at a place that their key gives.
     met: RefCell<HashMap<usize, Vec<(usize, u8)>>>,
@@ -1923,6 +1923,59 @@ impl Acc {
             }
         }
     }
+}
+
+/// The answer of a comparison with literals for each level of a factor: 1, or 0.
+struct LevelAnswers {
+    of: Vec<u8>,
+    /// The place from 0 of the one level that has another answer than every other.
+    apart: Option<u32>,
+}
+
+impl LevelAnswers {
+    fn new(of: Vec<u8>) -> LevelAnswers {
+        let trues = of.iter().filter(|&&x| x == 1).count();
+        let apart = match trues {
+            1 => Some(1),
+            _ if trues + 1 == of.len() => Some(0),
+            _ => None,
+        };
+        let apart = apart.and_then(|x| of.iter().position(|&y| y == x));
+        LevelAnswers {
+            of,
+            apart: apart.and_then(|k| u32::try_from(k).ok()),
+        }
+    }
+
+    /// The answer of each of `codes`, from 1, and [`NA`] for a code without a level. A
+    /// level apart is compared with the codes, which reads no answer by its place.
+    fn of_codes(&self, codes: &[i32]) -> Vec<u8> {
+        // The missing code is past every level once it is read without a sign.
+        let place = |c: i32| (c as u32).wrapping_sub(1);
+        let Some(apart) = self.apart else {
+            let of = |&c: &i32| self.of.get(place(c) as usize).copied().unwrap_or(NA);
+            return codes.iter().map(of).collect();
+        };
+        let (own, count) = (self.of[apart as usize], self.of.len() as u32);
+        let of = |&c: &i32| match place(c) {
+            k if k >= count => NA,
+            k => own ^ u8::from(k != apart),
+        };
+        codes.iter().map(of).collect()
+    }
+}
+
+/// `(answers) -> (trues, last)`: how many of the answers of a condition are true, and the
+/// largest of them, which is above 1 where a row has no answer.
+fn trues_and_last(answers: &[u8]) -> (u64, u8) {
+    // A part of at most 255 answers, whose count is within a byte, so that the sums
+    // compile to vectors of bytes.
+    answers.chunks(255).fold((0, 0), |(trues, last), part| {
+        let (n, most) = part.iter().fold((0u8, 0u8), |(n, most), &x| {
+            (n + u8::from(x == 1), most.max(x))
+        });
+        (trues + u64::from(n), last.max(most))
+    })
 }
 
 /// The strings that a comparison with literals keeps the result of.
@@ -2545,6 +2598,14 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 let key = |i: usize| if at_group { lo + i } else { group(lo + i) };
                 if op == Op::Count {
                     let x = b.logicals(n)?;
+                    if groups.is_none() && !at_group {
+                        let (trues, last) = trues_and_last(&x);
+                        acc.count[0] += trues;
+                        if last > 1 {
+                            acc.note(0, last - 1);
+                        }
+                        continue;
+                    }
                     for (i, &v) in x.iter().enumerate() {
                         match v {
                             1 => acc.push(key(i), 0.0, None),
@@ -3867,20 +3928,12 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         let mut held = self.levels.borrow_mut();
         let of = match held.entry(std::ptr::from_ref(e) as usize) {
             Entry::Occupied(of) => of.into_mut(),
-            Entry::Vacant(place) => place.insert(memory::try_collect(
-                levels.iter().map(|l| u8::from(f(l))),
-                LEVELS,
-            )?),
+            Entry::Vacant(place) => {
+                let answers = levels.iter().map(|l| u8::from(f(l)));
+                place.insert(LevelAnswers::new(memory::try_collect(answers, LEVELS)?))
+            }
         };
-        Ok(codes
-            .iter()
-            .map(|&c| {
-                usize::try_from(c)
-                    .ok()
-                    .and_then(|c| of.get(c.wrapping_sub(1)).copied())
-                    .unwrap_or(NA)
-            })
-            .collect())
+        Ok(of.of_codes(codes))
     }
 
     /// What the strings of the column `k` in the rows `lo..hi` are under `f`, and under
