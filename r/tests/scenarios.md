@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 115 files of 1594 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 115 files of 1601 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -45,9 +45,9 @@ What each feature does, in 115 files of 1594 tests. The runtime has its own test
 | `test-135-rds.R` | Files with a checksum: `r8write_rds()` and `r8read_rds()`. | 7 |
 | `test-136-sharing.R` | What a value shares with the code around it: a vector or a data frame given, and what a read gives, are not copied, and R's own functions and data.table's change no value. | 9 |
 | `test-137-table.R` | Tables: the declaration of a table, its values, the operations on their columns and rows, documents, and saved values. | 62 |
-| `test-138-filter.R` | Rules that choose the rows of tables: what is kept, what is refused, and rules as values. The conformance corpus has the semantics of each operator. | 25 |
+| `test-138-filter.R` | Rules that choose the rows of tables: what is kept, what is refused, and rules as values. The conformance corpus has the semantics of each operator. | 26 |
 | `test-138-rules-against-r.R` | Each operator and function that rules and calc() share with R gives what R gives, over a fixed set of values; a line of `differs()` states each difference with its reason. | 6 |
-| `test-139-columns.R` | The functions on tables that change columns and order rows: r8set(), r8drop(), r8rename(), and r8sort(); and those that name columns alone: r8deduplicate() and r8pairwise_cor(). | 34 |
+| `test-139-columns.R` | The functions on tables that change columns and order rows: r8set(), r8drop(), r8rename(), and r8sort(); and those that name columns alone: r8deduplicate() and r8pairwise_cor(). | 37 |
 | `test-140-check.R` | Checks: r8check() holds a table against a type, rules, or both and reports what it finds, and r8validate() requires. | 17 |
 | `test-141-generate.R` | The R declarations that R8 writes for types declared in Rust. | 16 |
 | `test-142-public.R` | The examples of the help pages and the test packages use R8's functions, and none of its internals. | 2 |
@@ -106,12 +106,12 @@ What each feature does, in 115 files of 1594 tests. The runtime has its own test
 | `test-192-rules-of.R` | `r8rules()` gives the rules of a declaration or of a value as a list of `rule()` values named by their IDs, which another declaration takes as its own. The rules of an enum belong to its variants. | 8 |
 | `test-193-paths.R` | A problem's path is the R expression that reads the element at fault: `[` for an element of an atomic vector, `[[` for an element of a list and for the value at a key of a map, which reads the element of a named vector and of a named list alike. | 3 |
 | `test-194-positions.R` | A field of `type_position()` holds positions from 1 in R and from 0 in R8's records, so one value has one JSON form, one file, and one hash in every language. The rules `in_bounds()` and `disjoint()` bound positions; a rule that compares a position with a number is refused at declaration. | 16 |
-| `test-195-table-corpus.R` | R's functions `x[i, j]`, `r8select()`, `r8drop()`, `r8sort()`, `r8rename()`, `rbind()`, and `r8convert()` give the result tables, the refusals, and the messages of the cases of `index`, `take`, `select`, `drop`, `sort`, `rename`, `bind`, `convert`, and `declared_again` of the conformance corpus. | 3 |
+| `test-195-table-corpus.R` | R's functions `x[i, j]`, `r8select()`, `r8drop()`, `r8sort()`, `r8rename()`, `r8set_levels()`, `r8rename_levels()`, `rbind()`, and `r8convert()` give the result tables, the refusals, and the messages of the cases of `index`, `take`, `select`, `drop`, `sort`, `rename`, `set_levels`, `rename_levels`, `bind`, `convert`, and `declared_again` of the conformance corpus. | 3 |
 | `test-196-progress-line.R` | The progress line that a long map draws in an interactive session: the stack of the open maps on one line, written over itself to standard error. Tests run in a session that is not interactive, so each test of the line sets the console of R8's tests (`r8_progress_force()`), in which the session draws in ASCII, and reads what the line writes to standard error. | 12 |
 | `test-197-grouping-memory.R` | The memory of a grouping of rows by key columns: r8summarize(), r8map(), and r8set() with `by`, and r8pivot(), admit the arrays that the rows bound before the grouping, then the index of the groups as the grouping allocates it, within the setting `memory_limit`. The index of one key of integers is a direct index of its range, admitted once the pass of its bounds gives the width; the keys of several columns refine a direct index of the groups so far times the places of each key; a key of texts is a hash, admitted before each growth. A need above the limit is the refusal of the call's function, and a need above half the limit runs with the message `memory_share`. | 5 |
 | `test-198-value-guards.R` | A value's attributes, and the base functions that take a value apart. | 10 |
 | `test-199-ordered-joins.R` | r8join_asof() and r8join_overlap(): the rows of two tables paired by their keys and an ordered match. The core decides the matches, the refusals, and the messages (`rtemis_r8::table::join`); the conformance corpus (`conformance/join/ordered.json`), which `test-181-join.R` runs, has the semantics of each match. These tests hold what R adds: dates, date-times, and `difftime` values as R gives them, the messages and their condition classes, the dry run, and the plan. | 12 |
-| `test-811-read.R` | r8read_table(): what is read, what is inferred, and what is refused. The tests of the crate rtemis-r8-io have the texts of each type. | 23 |
+| `test-811-read.R` | r8read_table(): what is read, what is inferred, and what is refused. The tests of the crate rtemis-r8-io have the texts of each type. | 26 |
 | `test-812-check.R` | r8check_file(): the report of a file. | 8 |
 | `test-813-write.R` | r8write_table(): what is written reads back. | 8 |
 | `test-814-parquet.R` | Parquet files: those of other writers, typed values under a declared type, and clock readings of a time zone. | 9 |

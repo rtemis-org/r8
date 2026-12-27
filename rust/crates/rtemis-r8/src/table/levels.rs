@@ -15,11 +15,13 @@ use hashbrown::{HashMap, HashSet};
 
 use crate::diagnostic::call::{CallExpr, call, reference};
 use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
+use crate::ir::FieldType;
 use crate::memory::{MemoryRefusal, try_collect, try_with_capacity};
 use crate::message::pluralize;
 use crate::metadata::ColumnKind;
 use crate::name::nearest;
 use crate::problem::{Syntax, and_list, hides_content};
+use crate::table::part::without_option;
 
 /// The part of a call's memory that holds the codes of the result.
 const CODES: &str = "the levels of the cells";
@@ -94,6 +96,30 @@ pub struct Releveled {
     pub codes: Option<Vec<i32>>,
     /// The levels that the result lacks and no cell held.
     pub removed: Option<LevelsRemoved>,
+}
+
+impl Releveled {
+    /// `(type, ordered) -> type`: the type that the column stores after the call, where the
+    /// table's type does not declare it. It admits missing cells, or any levels, as `held`
+    /// does, the type that the column stored before; `None` is the default of its kind,
+    /// which admits missing cells.
+    pub fn stored_type(&self, held: Option<&FieldType>, ordered: bool) -> FieldType {
+        match held {
+            Some(ty) if matches!(without_option(ty), FieldType::FactorOpen { .. }) => ty.clone(),
+            _ => FieldType::Factor {
+                levels: self.levels.clone().into(),
+                ordered,
+                missing: held
+                    .is_none_or(|ty| matches!(ty, FieldType::Option { .. }) || ty.admits_missing()),
+            },
+        }
+    }
+}
+
+/// Whether `ty`, which a type declares of a column, leaves no levels to the table: every
+/// type but that of a categorical column of any levels.
+pub fn states_levels(ty: &FieldType) -> bool {
+    !matches!(without_option(ty), FieldType::FactorOpen { .. })
 }
 
 /// The levels that a call removes from a column, for the message `levels_removed`.

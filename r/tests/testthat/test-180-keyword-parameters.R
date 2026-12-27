@@ -64,8 +64,9 @@ ENTRIES <- c(
 
 test_that("every export of R8 takes its optional parameters after an empty `...`", {
   # `values` of r8set(), the new values by position, is omitted from a call that
-  # states units and descriptions alone.
-  expect_identical(positional_options("R8"), "r8set")
+  # states units and descriptions alone. A call of r8set_levels() without
+  # `levels` is refused with the levels of the column, in the call to write.
+  expect_identical(positional_options("R8"), c("r8set", "r8set_levels"))
   expect_identical(names(formals(r8set))[1:3], c("x", "values", "..."))
   expect_true(all(ENTRIES %in% getNamespaceExports("R8")))
 })

@@ -1577,6 +1577,8 @@ OWN_FUNCTIONS <- c(
   set = "r8set",
   rename = "r8rename",
   clean_names = "r8clean_names",
+  set_levels = "r8set_levels",
+  rename_levels = "r8rename_levels",
   unpivot = "r8unpivot",
   pivot = "r8pivot",
   map_columns = "map_columns",
@@ -2389,6 +2391,11 @@ subset.r8_table <- function(x, ...) {
 #'   such as `calc(visits)` of an integer column `visits` (`stored_as_double`).
 #' - An integer column stores a whole constant, such as `calc(1)`, and an `if`
 #'   whose results are all whole constants (`stored_as_integer`).
+#'
+#' A factor column stores a computed text as the level that it names, with a message, and a
+#' text that names no level is refused with the levels. [r8set_levels()] adds a level first.
+#' A column of [type_factor_open()], which takes other levels from each value, takes a
+#' factor, and refuses a computed text.
 #'
 #' Any other expression of another kind is refused (`column_type_changed`), such
 #' as `age + 1` for an integer `age`: `age + 1L` keeps the integer, and
@@ -3615,6 +3622,116 @@ r8rename <- function(
   }
   rust()
 } # /R8::r8rename
+
+
+# %% r8set_levels ----
+#' State the levels of a categorical column
+#'
+#' `r8set_levels(x, column, levels)` gives a new table: `x` with the column `column`
+#' categorical, a factor of exactly the levels `levels`, in their order. `x` is unchanged.
+#'
+#' `column` is a column of texts or a factor. Each cell keeps its text, and a missing cell
+#' stays missing. The order of the levels is that of [r8sort()], of the groups of
+#' [r8summarize()], and of the categories of a chart; it makes no comparison possible, as an
+#' ordered factor does, and an ordered factor stays ordered.
+#'
+#' `levels` holds each text of the cells: a level that cells hold and `levels` lacks is
+#' refused with the number of its cells (`levels_held`), where [factor()] stores `NA`. A
+#' level that no cell holds is removed, with a message (`levels_removed`). [r8rename_levels()]
+#' merges a level into another. A call without `levels` is refused with the levels or the
+#' texts of the column and the call that states them, to copy and to edit.
+#'
+#' The column keeps its description and its marks, and the rules of `x` that read it are
+#' checked.
+#'
+#' @section Tables of a declared type:
+#' The levels that a type declares are part of the type, and a call that would change them is
+#' refused (`levels_declared`). A column of [type_factor_open()] takes other levels, and the
+#' result has the type of `x`.
+#'
+#' @param x An R8 table.
+#' @param column Character: The column, one name.
+#' @param levels Character: The levels, each once, in order.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
+#' @param verbosity Integer [0, Inf): 0 writes no message. 1 and above write the levels that
+#'   the call removes.
+#'
+#' @return A table of the type of `x`.
+#'
+#' @seealso [r8rename_levels()], and [r8set()], which stores a computed text in a factor
+#'   column as the level that it names.
+#'
+#' @examples
+#' visits <- Raven(patient = 1:3, arm = c("low", "high", "low"))
+#' visits <- r8set_levels(visits, "arm", c("placebo", "low", "high"))
+#' r8sort(visits, "arm")
+#'
+#' @export
+r8set_levels <- function(
+  x,
+  column,
+  levels = NULL,
+  ...,
+  verbosity = 1L
+) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
+  rust()
+} # /R8::r8set_levels
+
+
+# %% r8rename_levels ----
+#' Rename levels of a categorical column
+#'
+#' `r8rename_levels(x, column, from, to)` gives a new table: `x` with each level of the factor
+#' `column` that `from` names under the name at the same position of `to`. `x` is unchanged.
+#'
+#' All levels are renamed at once, so two levels can exchange their names. Levels of one new
+#' name become one level, at the place of the first of them:
+#' `r8rename_levels(x, "arm", c("P", "pbo"), c("placebo", "placebo"))`. A new name that a level
+#' outside `from` has is refused (`levels_taken`), with the call that merges the two.
+#'
+#' The column keeps its description and its marks. The rules of `x` that read the column are
+#' checked, and a rule that names a renamed level is refused.
+#'
+#' @section Tables of a declared type:
+#' As in [r8set_levels()].
+#'
+#' @param x An R8 table.
+#' @param column Character: The column, one name. [r8set_levels()] makes a column of texts
+#'   categorical.
+#' @param from Character: The levels to rename, each named once.
+#' @param to Character: The new names, one for each level of `from`, in the same order.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
+#' @param verbosity Integer [0, Inf): 0 writes no message.
+#'
+#' @return A table of the type of `x`.
+#'
+#' @seealso [r8set_levels()], which states the levels and their order.
+#'
+#' @examples
+#' visits <- Raven(patient = 1:3, arm = factor(c("P", "H", "pbo")))
+#' r8rename_levels(visits, "arm", c("P", "pbo", "H"), c("placebo", "placebo", "high"))
+#'
+#' @export
+r8rename_levels <- function(
+  x,
+  column,
+  from,
+  to,
+  ...,
+  verbosity = 1L
+) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
+  rust()
+} # /R8::r8rename_levels
 
 
 # %% r8clean_names ----

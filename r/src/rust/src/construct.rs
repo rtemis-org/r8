@@ -847,7 +847,7 @@ fn texts_to_factor(x: SEXP, declared: &[Box<str>], class: &[&str]) -> SEXP {
 /// The factor of `n` cells, of the levels `declared` and the class `class`,
 /// whose codes `fill` writes. The vector is unprotected, as [`factor()`]
 /// returns it.
-fn coded_factor(
+pub(crate) fn coded_factor(
     n: usize,
     declared: &[Box<str>],
     class: &[&str],
