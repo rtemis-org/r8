@@ -2,7 +2,7 @@
 //! editor's own colors where it takes HTML inside Markdown, and in Markdown alone
 //! elsewhere.
 
-use crate::syntax::{DIFFERENCES, FORMS, Syntax};
+use crate::syntax::{DIFFERENCES, FORMS, SCRIPT, SCRIPT_MEANS, Syntax};
 use crate::{ArgumentHelp, FunctionHelp, HelpPart, Highlight, code_parts, highlight_tokens};
 use rtemis_r8::ir::FieldDef;
 use rtemis_r8::script;
@@ -86,7 +86,7 @@ fn listed(functions: &[(&str, String)]) -> String {
 }
 
 /// The page that lists every function of `helps` under its group, each with a link to its help,
-/// after the forms of a statement and what differs from dplyr and polars. These stand in sections
+/// after the forms of a statement, a script, and what differs from dplyr and polars. These stand in sections
 /// without a heading or a paragraph, the elements that a page narrows by the words of a search.
 pub fn list(helps: impl Iterator<Item = FunctionHelp>) -> String {
     let table = |heading: &str, forms: &[Syntax]| {
@@ -103,6 +103,11 @@ pub fn list(helps: impl Iterator<Item = FunctionHelp>) -> String {
         )
     };
     let mut body = ["<h1>All functions</h1>", &table("Syntax", &FORMS)].concat();
+    body += &format!(
+        "\n<section><strong>A script</strong><div>{}</div>{}</section>",
+        text(SCRIPT_MEANS),
+        block(&SCRIPT)
+    );
     body += &table("For users of dplyr and polars", &DIFFERENCES);
     let mut group = "";
     for help in helps {

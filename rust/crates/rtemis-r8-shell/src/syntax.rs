@@ -68,6 +68,15 @@ pub(crate) const FORMS: [Syntax; 8] = [
     ),
 ];
 
+/// What the statements of a script have in common, before [`SCRIPT`].
+pub(crate) const SCRIPT_MEANS: &str = "A statement begins with its table, and each step gives the next one a new table. A script names a table that a later statement uses:";
+
+/// A script of two statements over the table `labs`.
+pub(crate) const SCRIPT: [&str; 2] = [
+    "adults = labs |> filter(age >= 18) |> set({log_crp: log(crp)})",
+    "adults |> summarize({mean_log: mean(log_crp, skip_missing = true)}, by = site) |> draw_bar(site, mean_log)",
+];
+
 /// The topic of the help that explains what differs from dplyr and polars.
 pub(crate) const DIFFERENCES_TOPIC: &str = "differences";
 
@@ -76,7 +85,7 @@ pub(crate) const DIFFERENCES_PURPOSE: &str = "what r8 writes in another way than
 
 /// What dplyr or polars writes, what r8 has in its place, and a statement of r8. An example can
 /// use a name that an earlier one binds.
-pub(crate) const DIFFERENCES: [Syntax; 15] = [
+pub(crate) const DIFFERENCES: [Syntax; 16] = [
     syntax("x <- 10", "a name takes its value with `=`", "limit = 10"),
     syntax(
         "'a', TRUE, NA",
@@ -102,6 +111,11 @@ pub(crate) const DIFFERENCES: [Syntax; 15] = [
         "group_by()",
         "is the argument `by =` of the function that uses the groups, and no step after it has them",
         "labs |> summarize({n: n(), mean_crp: mean(crp)}, by = [site, age])",
+    ),
+    syntax(
+        "labs$x <- ...",
+        "no function changes its table: it gives a new one, which a name keeps",
+        "labs = labs |> set({log_crp: log(crp)})",
     ),
     syntax(
         "if_else()",

@@ -502,7 +502,10 @@ impl Session {
             return Ok(overview().named("", "the functions of r8"));
         }
         if topic.eq_ignore_ascii_case(syntax::TOPIC) {
-            let forms = forms("How to write a statement of r8:", &syntax::FORMS);
+            let mut forms = forms("How to write a statement of r8:", &syntax::FORMS);
+            forms.blank();
+            forms.paragraph(vec![space(2)], syntax::SCRIPT_MEANS);
+            forms.code(vec![space(4)], &syntax::SCRIPT);
             return Ok(forms.named(syntax::TOPIC, syntax::PURPOSE));
         }
         if topic.eq_ignore_ascii_case(syntax::DIFFERENCES_TOPIC) {
@@ -1292,7 +1295,7 @@ pub(crate) fn examples() -> Vec<&'static str> {
         a.examples.iter().chain(more).copied()
     });
     let forms = syntax::FORMS.iter().chain(&syntax::DIFFERENCES);
-    let forms = forms.map(|f| f.example);
+    let forms = forms.map(|f| f.example).chain(syntax::SCRIPT);
     let (first, others) = (functions.clone().take(1), functions.skip(1));
     first.chain(forms).chain(others).collect()
 }
