@@ -10,6 +10,7 @@
 
 pub mod build;
 mod check;
+pub(crate) mod closure;
 mod decl;
 mod decl_error;
 pub(crate) use decl_error::{DeclErrorKind, DefaultsOf};
@@ -41,6 +42,7 @@ pub use check::{
 };
 pub(crate) use check::{Holder, field_table_problems, names_in, problem_line_in};
 pub use check::{ambiguity_error, check_nesting};
+pub use closure::{Closure, Element, Spelling};
 pub(crate) use decl::params_scope;
 pub use decl::{
     BaseElement, BaseShape, ClassSystem, Column, ColumnDef, CopySource, EnumDef, FieldDef,
@@ -59,6 +61,7 @@ pub use json::Mirrored;
 #[cfg(feature = "schema")]
 pub use json::schema;
 pub use literal::{Literal, LiteralError, LiteralRef, VariantValue};
+pub(crate) use logic::CLOSURE_BODY;
 pub use logic::{FieldPath, Logic, Operator};
 pub(crate) use lower::rules_over_defaults;
 pub use lower::{

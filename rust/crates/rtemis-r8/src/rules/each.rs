@@ -192,8 +192,10 @@ pub fn holds_each(e: &Logic) -> bool {
         Logic::Call {
             op: Operator::Each, ..
         } => true,
-        Logic::Call { args, .. } | Logic::Array(args) => args.iter().any(holds_each),
-        _ => false,
+        e => {
+            e.body().operands().iter().any(holds_each)
+                || matches!(e, Logic::Closure(c) if holds_each(c.body()))
+        }
     }
 }
 
@@ -968,6 +970,9 @@ fn each_calls<'l>(e: &'l Logic, path: String, out: &mut Vec<(&'l Logic, String)>
                 each_calls(a, format!("{path}/{i}"), out);
             }
         }
+        Logic::Closure(c) => {
+            each_calls(c.body(), format!("{path}{}", crate::ir::CLOSURE_BODY), out);
+        }
         _ => {}
     }
 }
@@ -979,14 +984,7 @@ fn replace_each(e: &Logic, column: &dyn Fn(&Logic) -> Option<Logic>) -> Logic {
         Logic::Call {
             op: Operator::Each, ..
         } => column(e).unwrap_or_else(|| e.clone()),
-        Logic::Call { op, args } => Logic::Call {
-            op: *op,
-            args: args.iter().map(|a| replace_each(a, column)).collect(),
-        },
-        Logic::Array(items) => {
-            Logic::Array(items.iter().map(|a| replace_each(a, column)).collect())
-        }
-        other => other.clone(),
+        e => e.map_operands(&mut |x| replace_each(x, column)),
     }
 }
 

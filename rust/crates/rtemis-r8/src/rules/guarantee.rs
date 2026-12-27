@@ -589,26 +589,21 @@ fn each_kept(e: &Expr, conjunct: bool, always: bool, f: &mut impl FnMut(usize, b
 }
 
 /// Whether `logic`, an expression of a guarantee, reads an argument and neither
-/// `.result` nor the element `.x` of a quantifier around it.
+/// `.result` nor the element of a closure around it.
 pub(super) fn reads_arguments_alone(logic: &Logic) -> bool {
-    fn walk(l: &Logic, in_condition: bool, argument: &mut bool) -> bool {
+    fn walk(l: &Logic, argument: &mut bool) -> bool {
         match l {
             Logic::Path(p) if p.starts_at_result() => false,
-            Logic::Path(p) if p.starts_at_element() => in_condition,
             Logic::Path(_) => {
                 *argument = true;
                 true
             }
-            Logic::Call { op, args } => args
-                .iter()
-                .enumerate()
-                .all(|(i, a)| walk(a, super::in_condition(*op, i, in_condition), argument)),
-            Logic::Array(items) => items.iter().all(|i| walk(i, in_condition, argument)),
-            _ => true,
+            Logic::Closure(c) => walk(c.body(), argument),
+            e => e.operands().iter().all(|x| walk(x, argument)),
         }
     }
     let mut argument = false;
-    walk(logic, false, &mut argument) && argument
+    walk(logic, &mut argument) && argument && !logic.is_open()
 }
 
 #[cfg(test)]
@@ -636,8 +631,8 @@ mod tests {
         let rule: RuleDef = from_value(json!({
             "invariant": {"and": [
                 {"===": [{"length": [of]}, {"length": [x]}]},
-                {"all": [of, {"and": [{"in": [{"val": [".x"]}, x]}, {">": [{"val": [".x"]}, {"$integer": 0}]}]}]},
-                {"all": [x, {">": [{"val": [".x"]}, {"$integer": 0}]}]}
+                {"all": [of, {"closure": [".x", {"and": [{"in": [{"element": [".x"]}, x]}, {">": [{"element": [".x"]}, {"$integer": 0}]}]}]}]},
+                {"all": [x, {"closure": [".x", {">": [{"element": [".x"]}, {"$integer": 0}]}]}]}
             ]},
             "when": {">": [{"length": [of]}, {"length": [x]}]}
         }))
@@ -651,7 +646,10 @@ mod tests {
             kept,
             [
                 ("length(x)".to_string(), "/invariant/and/0/===/1"),
-                ("x".to_string(), "/invariant/and/1/all/1/and/0/in/1"),
+                (
+                    "x".to_string(),
+                    "/invariant/and/1/all/1/closure/1/and/0/in/1"
+                ),
                 ("all(x, .x > 0)".to_string(), "/invariant/and/2"),
             ]
         );
@@ -724,7 +722,7 @@ mod tests {
         let ids = json!({"val": ["ids"]});
         let of = json!({"val": [".result"]});
         let ensures = json!([
-            {"id": "subset", "invariant": {"all": [of, {"in": [{"val": [".x"]}, ids]}]}},
+            {"id": "subset", "invariant": {"all": [of, {"closure": [".x", {"in": [{"element": [".x"]}, ids]}]}]}},
             {"invariant": {"<=": [{"length": [of]}, {"length": [ids]}]}},
             {"id": "below", "invariant": {"<=": [{"max": [of]}, {"val": ["limit"]}]}},
         ]);
@@ -759,7 +757,7 @@ mod tests {
         let params = |name: &str| json!({"name": name, "type": ids});
         let (x, y) = (json!({"val": ["x"]}), json!({"val": ["y"]}));
         let of = json!({"val": [".result"]});
-        let among = |of_y: &Value| json!({"all": [of, {"in": [{"val": [".x"]}, of_y]}]});
+        let among = |of_y: &Value| json!({"all": [of, {"closure": [".x", {"in": [{"element": [".x"]}, of_y]}]}]});
         let noted = |ensures: Value, limit: Option<u64>| {
             let doc = json!({"$ir": 1, "namespace": "p", "functions": [{"name": "f",
                 "params": [params("x"), params("y")], "return_type": ids, "ensures": ensures}]});
@@ -876,13 +874,13 @@ mod tests {
     #[test]
     fn an_element_without_an_answer_refuses_unless_another_decides() {
         let of = json!({"val": [".result"]});
-        let x = json!({"val": [".x"]});
+        let x = json!({"element": [".x"]});
         let limit = json!({"val": ["limit"]});
         let over = json!({">": [x, limit]});
         let args = json!({"ids": [2], "n": 1});
         let one = |x: &Value, result| call(json!([{"invariant": x}]), args.clone(), result);
         let at = "guarantee_error /ensures/0";
-        let all = json!({"all": [of, over]});
+        let all = json!({"all": [of, {"closure": [".x", over]}]});
         assert_eq!(one(&all, json!([])), ["exit 0"]);
         assert_eq!(
             one(&all, json!([1, 2])),
@@ -892,14 +890,14 @@ mod tests {
                 format!("{at}/.result/1 Absent limit"),
             ]
         );
-        let any = json!({"any": [of, over]});
+        let any = json!({"any": [of, {"closure": [".x", over]}]});
         let refused = ["exit 0".to_string(), format!("{at} Absent limit")];
         assert_eq!(one(&any, json!([1])), refused);
         assert_eq!(one(&json!({"!": [any]}), json!([1])), refused);
         // A missing element of the value, beside one that decides.
         let broken = "guarantee_violation /ensures/0";
         let positive = json!({">": [x, {"$integer": 0}]});
-        let all = json!({"all": [of, positive]});
+        let all = json!({"all": [of, {"closure": [".x", positive]}]});
         assert_eq!(
             one(&all, json!([1, null, -1])),
             [
@@ -919,21 +917,25 @@ mod tests {
             assert!(rest[0].starts_with("error_limit"), "{rest:?}");
         }
         // The list keeps a place for the guarantee after one that fills it.
-        let any = json!({"any": [of, positive]});
-        let two = json!([{"invariant": {"all": [of, over]}}, {"invariant": any}]);
+        let any = json!({"any": [of, {"closure": [".x", positive]}]});
+        let two =
+            json!([{"invariant": {"all": [of, {"closure": [".x", over]}]}}, {"invariant": any}]);
         let found = call(two, args.clone(), vec![json!(-1); listed + 1].into());
         assert_eq!(found.len(), listed + 2);
         assert!(found[1].starts_with(at) && found[listed - 1].starts_with(at));
         assert_eq!(found[listed], "guarantee_violation /ensures/1");
         assert!(found[listed + 1].starts_with("error_limit"));
         assert_eq!(
-            one(&json!({"any": [of, positive]}), json!([null, 1])),
+            one(
+                &json!({"any": [of, {"closure": [".x", positive]}]}),
+                json!([null, 1])
+            ),
             ["exit 0"]
         );
-        let admits = json!({"all": [of, {"or": [{"is_na": [x]}, positive]}]});
+        let admits = json!({"all": [of, {"closure": [".x", {"or": [{"is_na": [x]}, positive]}]}]});
         assert_eq!(one(&admits, json!([1, null])), ["exit 0"]);
         // A quantifier over an argument alone is a part that the entry keeps.
-        let kept = json!({"all": [{"val": ["ids"]}, over]});
+        let kept = json!({"all": [{"val": ["ids"]}, {"closure": [".x", over]}]});
         let both = json!({"or": [{"===": [{"length": [of]}, {"$integer": 0}]}, kept]});
         assert_eq!(one(&both, json!([])), ["exit 0"]);
         assert_eq!(
@@ -971,14 +973,14 @@ mod tests {
     fn a_quantifier_over_an_empty_value_reads_no_kept_part() {
         let of = json!({"val": [".result"]});
         let ratio = json!({"/": [{"$integer": 10}, {"val": ["n"]}]});
-        let below = json!({"<=": [{"val": [".x"]}, ratio]});
+        let below = json!({"<=": [{"element": [".x"]}, ratio]});
         let args = json!({"ids": [], "n": 0});
         let one = |x: Value, result| call(json!([{"invariant": x}]), args.clone(), result);
         let error = "guarantee_error /ensures/0";
-        let all = json!({"all": [of, below]});
+        let all = json!({"all": [of, {"closure": [".x", below]}]});
         assert_eq!(one(all.clone(), json!([])), ["exit 0"]);
         assert_eq!(one(all, json!([1])), ["exit 0", error]);
-        let any = json!({"any": [of, below]});
+        let any = json!({"any": [of, {"closure": [".x", below]}]});
         assert_eq!(
             one(any, json!([])),
             ["exit 0", "guarantee_violation /ensures/0"]
@@ -1025,7 +1027,7 @@ mod tests {
                 0 => json!({"$integer": self.below(4)}),
                 1 => json!({"val": ["n"]}),
                 2 => json!({"val": ["limit"]}),
-                3 if in_all => json!({"val": [".x"]}),
+                3 if in_all => json!({"element": [".x"]}),
                 // The value 0 of `n` fails its evaluation.
                 3 | 4 => json!({"/": [{"$integer": 10}, {"val": ["n"]}]}),
                 5 | 6 => {
@@ -1058,7 +1060,8 @@ mod tests {
                 }
                 4 => json!({"!": [self.test(less, in_all)]}),
                 5 if !in_all => {
-                    let args = vec![self.vector(), self.test(less, true)];
+                    let (of, test) = (self.vector(), self.test(less, true));
+                    let args = vec![of, json!({"closure": [".x", test]})];
                     self.op(&["all", "any"], args)
                 }
                 6 => json!({"in": [self.number(less, in_all), self.vector()]}),

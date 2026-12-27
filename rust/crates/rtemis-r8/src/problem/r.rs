@@ -306,12 +306,15 @@ pub(crate) fn unspellable(e: &Logic) -> Option<(String, &Logic, Unspellable)> {
                 )
             })
         }),
+        Logic::Closure(c) => unspellable(c.body())
+            .map(|(at, c, cause)| (format!("{}{at}", crate::ir::CLOSURE_BODY), c, cause)),
         Logic::Null
         | Logic::Bool(_)
         | Logic::Integer(_)
         | Logic::Double(_)
         | Logic::String(_)
-        | Logic::Path(_) => None,
+        | Logic::Path(_)
+        | Logic::Element(_) => None,
     }
 }
 

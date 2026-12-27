@@ -118,9 +118,14 @@ test_that("rules compile from R expressions to JSONLogic", {
       all = list(
         list(val = list("assays")),
         list(
-          "===" = list(
-            list(nrow = list(list(val = list(".x", "values")))),
-            list(val = list("n"))
+          closure = list(
+            ".x",
+            list(
+              "===" = list(
+                list(nrow = list(list(element = list(".x", "values")))),
+                list(val = list("n"))
+              )
+            )
           )
         )
       )

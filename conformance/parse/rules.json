@@ -201,6 +201,110 @@
       }
     },
     {
+      "id": "element-by-its-name",
+      "description": "`|dose|` names the element of `all()` or `any()`, as `.x` does without a name.",
+      "op": "parse",
+      "input": {
+        "text": "all(v, |dose| dose.w > 0)"
+      },
+      "expect": {
+        "ir": {"all": [{"val": ["v"]}, {"closure": ["dose", {">": [{"element": ["dose", "w"]}, {"$integer": 0}]}]}]}
+      }
+    },
+    {
+      "id": "elements-of-nested-conditions",
+      "description": "A condition within another reads both elements, of which one at most has no name.",
+      "op": "parse",
+      "input": {
+        "text": "all(v, |fold| any(fold, .x <= fold.n))"
+      },
+      "expect": {
+        "ir": {"all": [{"val": ["v"]}, {"closure": ["fold", {"any": [{"element": ["fold"]}, {"closure": [".x", {"<=": [{"element": [".x"]}, {"element": ["fold", "n"]}]}]}]}]}]}
+      }
+    },
+    {
+      "id": "a-column-named-x-in-a-condition",
+      "description": "A name in backticks is a column or a field, also `.x`.",
+      "op": "parse",
+      "input": {
+        "text": "any(v, .x > `.x`)"
+      },
+      "expect": {
+        "ir": {"any": [{"val": ["v"]}, {"closure": [".x", {">": [{"element": [".x"]}, {"val": [".x"]}]}]}]}
+      }
+    },
+    {
+      "id": "a-function-by-its-name-as-the-condition",
+      "description": "The name of a function stands for the function of the element.",
+      "op": "parse",
+      "input": {
+        "text": "any(v, is_missing)"
+      },
+      "expect": {
+        "ir": {"any": [{"val": ["v"]}, {"closure": [".x", {"is_na": [{"element": [".x"]}]}]}]}
+      }
+    },
+    {
+      "id": "two-elements-without-a-name",
+      "description": "Of nested conditions, one at most reads `.x`.",
+      "op": "parse",
+      "input": {
+        "text": "all(v, all(.x, .x > 0))"
+      },
+      "expect": {
+        "code": "rule_closure",
+        "at": [7, 22]
+      }
+    },
+    {
+      "id": "a-condition-that-reads-no-element",
+      "description": "A condition without a name reads `.x`.",
+      "op": "parse",
+      "input": {
+        "text": "all(v, v > 0)"
+      },
+      "expect": {
+        "code": "rule_closure",
+        "at": [7, 12]
+      }
+    },
+    {
+      "id": "a-function-outside-a-condition",
+      "description": "A function of an element is the condition of `all()` or `any()`.",
+      "op": "parse",
+      "input": {
+        "text": "abs(|v| v)"
+      },
+      "expect": {
+        "code": "rule_closure",
+        "at": [4, 9]
+      }
+    },
+    {
+      "id": "an-element-outside-a-condition",
+      "description": "A bare `.x` is an element, which no condition gives here.",
+      "op": "parse",
+      "input": {
+        "text": "abs(.x)"
+      },
+      "expect": {
+        "code": "rule_element",
+        "at": [4, 6]
+      }
+    },
+    {
+      "id": "one-bar-between-conditions",
+      "description": "One bar after a value is no operator.",
+      "op": "parse",
+      "input": {
+        "text": "a | b"
+      },
+      "expect": {
+        "code": "rule_syntax",
+        "at": [2, 3]
+      }
+    },
+    {
       "id": "result-of-a-function",
       "description": "`.result` is the function's value in a guarantee, bare as the first name of a path and in backticks after another.",
       "op": "parse",

@@ -328,6 +328,20 @@ r8> labs |> summarize({c: all(crp > 0)})
     labs |> summarize({c: all(crp > 0)})
                           ^^^^^^^^^^^^
   Suggestion: write `count(crp > 0) == n()` to ask whether it is true in every row
+r8> all([1, 2, 3], is_missing)
+`all()` must be left out, since r8 calculates with single values and with columns, not with a list. [statement_unsupported]
+    all([1, 2, 3], is_missing)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write its value, such as `2` for the length of a list of 2 values
+r8> all([1, 2, 3], |v| .x > 0)
+Each item must be read by the name that the function gives it, `v`, not `.x`. [rule_closure]
+    all([1, 2, 3], |v| .x > 0)
+                       ^^
+r8> f = |v| v > 0
+A function of an item must be the condition of `all()` or `any()`. [rule_closure]
+    f = |v| v > 0
+        ^^^^^^^^^
+  Suggestion: write the call around it: the values to test, then this function
 r8> 2147483647 + 1
 `2147483647 + 1` must have a value, not an integer outside the range from -2,147,483,647 to 2,147,483,647. [expression_no_value]
     2147483647 + 1

@@ -5,9 +5,13 @@
 //! and refused one level beyond it.
 
 use rtemis_r8::canonical::{document_with, read_document};
-use rtemis_r8::ir::{IrDocument, TypeDef, check_document};
-use rtemis_r8::name::QualifiedName;
-use rtemis_r8::rules::{MAX_EXPRESSION_DEPTH, NoLookup, RowRule};
+use rtemis_r8::ir::{
+    CharacterType, FieldDef, FieldType, IrDocument, RuleDef, TypeDef, check_document,
+};
+use rtemis_r8::name::{Name, QualifiedName};
+use rtemis_r8::rules::{
+    CompiledRule, ExprPlace, MAX_EXPRESSION_DEPTH, NoLookup, NoSession, RowRule, parse,
+};
 use serde_json::{Value, json};
 
 /// An expression of `levels` levels over the field `name`: `abs()` around
@@ -138,4 +142,39 @@ fn a_filter_compiles_at_the_bound_and_is_refused_beyond_it() {
             .collect::<Vec<_>>(),
         [("too_deep", "/invariant")]
     );
+}
+
+/// The text of a rule is read to the bound that its tree keeps, whichever way its
+/// condition is written: `any()`, the closure, the call, and the element are four levels.
+#[test]
+fn a_condition_is_read_at_the_bound_in_each_spelling() {
+    let array = FieldType::Vec {
+        element: Box::new(FieldType::Character(CharacterType::default())),
+        min_length: None,
+        max_length: None,
+        unique: false,
+    };
+    let fields = [FieldDef::new(Name::new("x").unwrap(), array)];
+    for condition in ["is_missing", "is_missing(.x)", "|v| is_missing(v)"] {
+        let read = |levels: u32| {
+            let around = (levels - 4) as usize;
+            let text = format!(
+                "{}any(x, {condition}){}",
+                "!(".repeat(around),
+                ")".repeat(around)
+            );
+            parse(&text, ExprPlace::Rule, &NoSession)
+        };
+        let rule = RuleDef {
+            id: None,
+            invariant: read(MAX_EXPRESSION_DEPTH).expect(condition),
+            when: None,
+            description: None,
+            inherited_from: None,
+        };
+        let compiled = CompiledRule::compile(&rule, &fields, &NoLookup);
+        assert!(compiled.is_ok(), "{condition}: {:?}", compiled.err());
+        let e = read(MAX_EXPRESSION_DEPTH + 1).expect_err(condition);
+        assert_eq!(e.code, "too_deep", "{condition}");
+    }
 }

@@ -5,7 +5,6 @@ use rtemis_r8::ir::Operator;
 use rtemis_r8_lang::ParsedExpr;
 use rtemis_r8_parser::ParsedExprKind;
 
-use crate::calculation::operands;
 use crate::lint::{is_comparison, is_same_name, number};
 
 /// `(condition, wanted) -> possible`: whether a row can give each of `conditions` the
@@ -56,7 +55,7 @@ fn cells<'a>(constants: &[&'a ParsedExpr]) -> Option<Vec<Cell<'a>>> {
 fn comparisons<'a>(e: &'a ParsedExpr, out: &mut Vec<(&'a ParsedExpr, &'a ParsedExpr)>) {
     match compared(e) {
         Some((column, _, constants)) => out.extend(constants.iter().map(|c| (column, c))),
-        None => operands(e).iter().for_each(|x| comparisons(x, out)),
+        None => e.operands().iter().for_each(|x| comparisons(x, out)),
     }
 }
 
@@ -74,7 +73,7 @@ fn compared(e: &ParsedExpr) -> Option<(&ParsedExpr, Operator, &[ParsedExpr])> {
     };
     let is_column = |e: &ParsedExpr| matches!(e.kind(), ParsedExprKind::Path(_));
     let (column, op, constants) = match op {
-        O::In if is_column(a) => (a, O::In, operands(b)),
+        O::In if is_column(a) => (a, O::In, b.operands()),
         op if is_comparison(*op) && is_column(a) => (a, *op, std::slice::from_ref(b)),
         op if is_comparison(*op) && is_column(b) => {
             let turned = match op {
@@ -101,7 +100,7 @@ fn can_be(e: &ParsedExpr, wanted: bool, column: &ParsedExpr, cell: Cell) -> bool
         let is_met = || constants.iter().any(|c| is_met(cell, op, c));
         return !is_same_name(of, column) || is_met() == wanted;
     }
-    let mut each = operands(e).iter().map(|x| can_be(x, wanted, column, cell));
+    let mut each = e.operands().iter().map(|x| can_be(x, wanted, column, cell));
     match e.kind() {
         ParsedExprKind::Bool(b) => *b == wanted,
         ParsedExprKind::Call { op: O::Not, args } => can_be(&args[0], !wanted, column, cell),

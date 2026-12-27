@@ -200,8 +200,8 @@ mod tests {
         reads("[]", json!([]));
         reads("[1.0, [missing], \"x\"]", json!([1.0, [null], "x"]));
         reads("a.b", json!({"val": ["a", "b"]}));
-        reads(".x.b", json!({"val": [".x", "b"]}));
-        // A name `.` or `.x` reads as written: `.x` after another name in
+        reads("`.x`.b", json!({"val": [".x", "b"]}));
+        // A name `.` or `.x` reads as written: `.x` in
         // backticks, and `.` in backticks wherever it stands.
         reads("a.`.x`", json!({"val": ["a", ".x"]}));
         reads(".result", json!({"val": [".result"]}));
@@ -395,7 +395,7 @@ mod tests {
             "[1,]",
             "f(1,)",
             "`a`",
-            "`.x`",
+            "`.result`",
             "TRUE",
             "_a",
             "a.",

@@ -63,6 +63,10 @@
 #' @section Vectors:
 #' `all(x, <condition>)` and `any(x, <condition>)` test a condition on each
 #' element of the vector `x`, with `.x` the element: `all(values, .x > 0)`.
+#' A function of one argument names the element, `all(values, \(v) v > 0)`, and a
+#' condition inside another one reads both elements by it: of nested conditions, one at
+#' most reads `.x`, as in `all(folds, \(fold) all(fold, .x <= length(fold)))`. The
+#' name of a function of the dialect stands for it: `any(values, is.na)`.
 #' A violation of an invariant that is an `all()` reports each failing
 #' element's path. `length()`, `sum()`, `mean()`, `median()`, `min()`, `max()`,
 #' `sd()`, `var()`, `quantile(x, p)`, `non_decreasing()`, and `non_increasing()`
@@ -176,7 +180,7 @@
 #' | Word | In a rule |
 #' |:--|:--|
 #' | `is_variant(x, "V")` | The variant of the enum field `x` is `V`; R tests a value with `r8is_variant()`. |
-#' | `all(x, cond)`, `any(x, cond)` | `cond` holds for every or some element `.x` of `x`. |
+#' | `all(x, cond)`, `any(x, cond)` | `cond` holds for every or some element of `x`, `.x` or the argument of a function: `all(x, \(v) v > 0)`. |
 #' | `subset(x, y)` | Every element of the vector `x` is an element of `y`. |
 #' | `is_subsequence(x, y)` | The vector `x` is `y` with elements left out and the order kept: `is_subsequence(colnames(x), colnames(y))`. |
 #' | `colnames(x)`, `rownames(x)` | The column names of a table or a matrix, and the row names of a matrix. A matrix without them has a missing value there, as an absent field is, so that a comparison of them holds; `!is.null(rownames(x))` requires them. |
@@ -386,6 +390,13 @@ rule_expr <- function(e, env, calls = NULL) {
   }
   if (own == "each") {
     return(each_call(each_value(e, env)))
+  }
+  # The body of `\(v) v > 0` is an expression of the rule; its arguments are not.
+  if (own == "function") {
+    if (is.call(e[[3L]])) {
+      e[[3L]] <- rule_expr(e[[3L]], env, calls)
+    }
+    return(e)
   }
   word <- if (is.name(head)) {
     !is.null(.r8_rule_words[[as.character(head)]])

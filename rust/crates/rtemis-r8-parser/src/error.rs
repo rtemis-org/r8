@@ -81,6 +81,10 @@ pub enum Expected {
     ClosingParenthesis,
     /// `x` or `result` after a path's first `.`.
     DottedName,
+    /// The name of the element of a closure, after its first bar: `|dose|`.
+    ClosureParameter,
+    /// The bar after the name of the element of a closure.
+    ClosureBar,
     /// A name after a `.` of a path.
     NameAfterDot,
     /// The name of a session's value after `@`.
@@ -480,6 +484,10 @@ mod tests {
             ("[1, 2", |k| matches!(k, K::Unexpected { expected: Expected::CommaOrClosingBracket, .. }), "[1, 2]"),
             ("[1,]", |k| matches!(k, K::Unexpected { expected: Expected::ItemAfterComma, found: TokenFound::Punctuation("]") }), "[1]"),
             ("if a b", |k| matches!(k, K::Unexpected { expected: Expected::OpeningBraceAfterCondition, .. }), "if a { b } else { c }"),
+            ("all(x, | > 0)", |k| matches!(k, K::Unexpected { expected: Expected::ClosureParameter, .. }), "all(x, |v| v > 0)"),
+            ("all(x, || v > 0)", |k| matches!(k, K::Unexpected { expected: Expected::ClosureParameter, .. }), "all(x, |v| v > 0)"),
+            ("all(x, |`.x`| .x > 0)", |k| matches!(k, K::Unexpected { expected: Expected::ClosureParameter, .. }), "all(x, .x > 0)"),
+            ("all(x, |v v > 0)", |k| matches!(k, K::Unexpected { expected: Expected::ClosureBar, .. }), "all(x, |v| v > 0)"),
             ("if a { b c", |k| matches!(k, K::Unexpected { expected: Expected::ClosingBrace, .. }), "if a { b } else { c }"),
             ("if a { b } else c", |k| matches!(k, K::Unexpected { expected: Expected::OpeningBraceOrIfAfterElse, .. }), "if a { b } else { c }"),
             ("p::1", |k| matches!(k, K::Unexpected { expected: Expected::TypedFunctionName, found: TokenFound::Number }), "p::f()"),
@@ -556,7 +564,6 @@ mod tests {
             ("-0.0", |k| *k == K::NegativeZero { is_double: true }, "0.0"),
             ("1e999", |k| *k == K::DoubleNotFinite, "1e300"),
             ("`a`", |k| matches!(k, K::NameBackticksUnnecessary { name } if &**name == "a"), "a"),
-            ("`.x`", |k| matches!(k, K::NameBackticksUnnecessary { name } if &**name == ".x"), ".x"),
             ("`.result`", |k| matches!(k, K::NameBackticksUnnecessary { name } if &**name == ".result"), ".result"),
             ("`.`x", |k| matches!(k, K::Unexpected { expected: Expected::OperatorOrEnd, .. }), "`.`"),
             ("else", |k| matches!(k, K::NameBackticksRequired { name } if &**name == "else"), "`else`"),

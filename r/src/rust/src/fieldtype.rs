@@ -14,13 +14,16 @@
 //! class `r8_refused` ([`build_refusal()`]).
 
 use extendr_api::prelude::*;
-use extendr_ffi::{CAR, CDR, INTEGER, LOGICAL, PRINTNAME, R_CHAR, REAL, SEXP, SEXPTYPE, TAG};
+use extendr_ffi::{
+    CAR, CDR, INTEGER, LOGICAL, PRINTNAME, R_CHAR, R_MissingArg, REAL, SEXP, SEXPTYPE, TAG,
+};
 use rtemis_r8::diagnostic::{Received, messages};
 use rtemis_r8::ir::build::{self, BuildError, DoubleSpec};
 use rtemis_r8::ir::{FieldType, Logic, Operator};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::spelling::{SPELLINGS, r_operator};
+use rtemis_r8::rules::{ClosureFault, Closures, ReadFault, of_function, operand_counts};
 
 use crate::rview::{attr_string, inherits, is_null, sexptype, string_elt, sym_r8_name, xlen};
 
@@ -1201,6 +1204,9 @@ pub(crate) fn in_dialect(e: SEXP) -> bool {
     };
     if let Some(own) = &own {
         let one = args().count() == 1;
+        if own == "function" {
+            return args().nth(1).is_some_and(in_dialect);
+        }
         if own == "val" || own == "each" || ((own == "all" || own == "any") && one) {
             return false;
         }
@@ -1576,8 +1582,36 @@ fn is_if_call(x: SEXP) -> bool {
     }
 }
 
+fn closure_refused(fault: ClosureFault) -> BuildError {
+    BuildError::Rule(ReadFault::Closure(fault))
+}
+
+/// The name of the argument and the body of `\(v) body` or `function(v) body`, or the
+/// refusal of its arguments; `None` for another expression.
+fn closure_parts(x: SEXP) -> Option<Result<(String, SEXP), ClosureFault>> {
+    if sexptype(x) != SEXPTYPE::LANGSXP {
+        return None;
+    }
+    let head = unsafe { CAR(x) };
+    if sexptype(head) != SEXPTYPE::SYMSXP || symbol_name(head) != "function" {
+        return None;
+    }
+    let (formals, body) = unsafe { (CAR(CDR(x)), CAR(CDR(CDR(x)))) };
+    let one = !is_null(formals) && is_null(unsafe { CDR(formals) });
+    let is_plain = one && unsafe { CAR(formals) == R_MissingArg };
+    let name = is_plain.then(|| symbol_name(unsafe { TAG(formals) }));
+    let parts = name.filter(|n| n != "...").map(|n| (n, body));
+    Some(parts.ok_or(ClosureFault::Parameters))
+}
+
 /// The dialect expression of an R expression of a rule.
 pub(crate) fn logic(x: SEXP) -> Built<Logic> {
+    expression(x, &mut Closures::default())
+}
+
+/// The dialect expression of `x` within the closures `within`, whose elements its
+/// names read.
+fn expression(x: SEXP, within: &mut Closures) -> Built<Logic> {
     if is_null(x) {
         return Ok(Logic::Null);
     }
@@ -1585,7 +1619,15 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
         return c;
     }
     if let Some(p) = path(x) {
-        return build::path(&p);
+        let names: Vec<&str> = p.iter().map(String::as_str).collect();
+        let element = match names.as_slice() {
+            [".x", members @ ..] => within.unnamed(members),
+            names => within.named(names),
+        };
+        return match element.map_err(BuildError::Rule)? {
+            Some(element) => Ok(element),
+            None => build::path(&p),
+        };
     }
     if sexptype(x) != SEXPTYPE::LANGSXP {
         return Err(BuildError::RuleOperand { expr: deparse(x) });
@@ -1617,7 +1659,7 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
     match rule_function.as_str() {
         // `(` and `{` of one expression are that expression, as R evaluates them.
         "(" | "{" => match a.as_slice() {
-            [e] => logic(*e),
+            [e] => expression(*e, within),
             _ if rule_function == "(" => Err(BuildError::RuleOperand { expr: deparse(x) }),
             _ => Err(BuildError::Braces { count: a.len() }),
         },
@@ -1639,18 +1681,18 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
             while let [condition, value, otherwise] = rest.as_slice()
                 && is_if_call(*otherwise)
             {
-                operands.push(logic(*condition)?);
-                operands.push(logic(*value)?);
+                operands.push(expression(*condition, within)?);
+                operands.push(expression(*value, within)?);
                 rest = args(*otherwise);
             }
             for &v in &rest {
-                operands.push(logic(v)?);
+                operands.push(expression(v, within)?);
             }
             Ok(build::call(Operator::If, operands))
         }
         "is_variant" => match a.as_slice() {
             [v, name] => build::is_variant(
-                logic(*v)?,
+                expression(*v, within)?,
                 if is_atomic(*name) {
                     constant(*name).map_err(|_| BuildError::VariantName)?
                 } else {
@@ -1660,6 +1702,7 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
             _ => Err(BuildError::VariantName),
         },
         "[[" | "[" => Err(BuildError::RuleIndex { expr: deparse(x) }),
+        "function" => Err(closure_refused(ClosureFault::Misplaced)),
         // A typed function that `calc()` found, and the arguments that it
         // matched, by parameter: `.r8_call("ns::f", x = expr, trim = 0.2)`.
         ".r8_call" => {
@@ -1670,7 +1713,7 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
             let mut operands = vec![constant(*first)?];
             for (v, n) in rest.iter().zip(&names[1..]) {
                 operands.push(Logic::String(n.as_str().into()));
-                operands.push(logic(*v)?);
+                operands.push(expression(*v, within)?);
             }
             Ok(build::call(Operator::Call, operands))
         }
@@ -1737,14 +1780,37 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
             Some(op) => {
                 let names = arg_names(x);
                 let mut operands = Vec::with_capacity(a.len());
+                if let (Operator::All | Operator::Any, [of, condition]) = (op, a.as_slice())
+                    && names.iter().all(String::is_empty)
+                {
+                    let of = expression(*of, within)?;
+                    // The bare name of a function is the function.
+                    if sexptype(*condition) == SEXPTYPE::SYMSXP
+                        && let Some(function) = r_operator(&symbol_name(*condition))
+                        && operand_counts(function).is_none_or(|n| n.contains(&1))
+                    {
+                        return Ok(build::call(op, vec![of, of_function(function)]));
+                    }
+                    let (parameter, body) = match closure_parts(*condition) {
+                        Some(parts) => {
+                            let (parameter, body) = parts.map_err(closure_refused)?;
+                            (Some(parameter), body)
+                        }
+                        None => (None, *condition),
+                    };
+                    within.enter(parameter.as_deref());
+                    let body = expression(body, within)?;
+                    let condition = within.leave(op, &of, body).map_err(closure_refused)?;
+                    return Ok(build::call(op, vec![of, condition]));
+                }
                 let mut skip = false;
                 let mut na_rm_given = false;
                 let mut named = None;
                 for (v, n) in a.iter().zip(&names) {
                     match n.as_str() {
-                        "" => operands.push(logic(*v)?),
+                        "" => operands.push(expression(*v, within)?),
                         "probs" if op == Operator::Quantile && operands.len() == 1 => {
-                            operands.push(logic(*v)?)
+                            operands.push(expression(*v, within)?)
                         }
                         "na.rm" => {
                             let value = literal(*v).and_then(Result::ok);
@@ -1757,7 +1823,7 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
                             )?;
                         }
                         n if build::is_named_argument(op, n) && named.is_none() => {
-                            named = Some(logic(*v)?)
+                            named = Some(expression(*v, within)?)
                         }
                         other => {
                             return Err(BuildError::RuleArgument {
@@ -1804,7 +1870,9 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
             }
             None => {
                 let names = arg_names(x);
-                let read = |(v, n): (&SEXP, &'_ String)| logic(*v).ok().map(|x| (n.clone(), x));
+                let read = |(v, n): (&SEXP, &'_ String)| {
+                    expression(*v, within).ok().map(|x| (n.clone(), x))
+                };
                 let args: Option<Vec<_>> = a.iter().zip(&names).map(read).collect();
                 let written = args.and_then(|args| {
                     let args = args.iter().map(|(n, x)| (n.as_str(), x.clone()));

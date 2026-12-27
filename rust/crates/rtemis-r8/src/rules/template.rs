@@ -320,10 +320,7 @@ fn session_values(e: &ParsedExpr, out: &mut Vec<(SourceSpan, Vec<String>)>) {
         ParsedExprKind::SessionValue(names) => {
             out.push((e.span(), names.iter().map(|(n, _)| n.to_string()).collect()));
         }
-        ParsedExprKind::Array(items) | ParsedExprKind::Call { args: items, .. } => {
-            items.iter().for_each(|x| session_values(x, out));
-        }
-        _ => {}
+        _ => (e.operands().iter()).for_each(|x| session_values(x, out)),
     }
 }
 

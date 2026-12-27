@@ -15,9 +15,9 @@ use super::date_format::{DateFormat, FormatFault};
 use super::eval::{Scalar, unwrap_option};
 use super::fault::{
     Among, Doc, Example, ExprPlace, Fault, Part, Phrase, Shape, count, expr, name, phrase, typed,
-    var,
 };
 use super::guarantee::{KeptPart, reads_arguments_alone};
+use super::read::{ClosureFault, ReadFault};
 use super::rewrite::{ReferenceFault, Replacement, Rewrite, group_of, matches_empty};
 use super::ty::{Members, Ty, TypeLookup, VariantFields, members};
 use super::zones::{Decides, Supply, Zone, zone_of};
@@ -25,7 +25,9 @@ use crate::access::{valid_date, valid_posixct};
 use crate::canonical::{date_days, datetime_micros};
 use crate::emit::number_text;
 use crate::ir::logic::RESULT;
-use crate::ir::{FieldDef, FieldPath, FieldType, Logic, Operator, ReturnType, TypeDef};
+use crate::ir::{
+    Element, FieldDef, FieldPath, FieldType, Logic, Operator, ReturnType, Spelling, TypeDef,
+};
 use crate::name::QualifiedName;
 use rtemis_r8_parser::{Form, r8_spelling};
 
@@ -815,6 +817,17 @@ fn units(x: &str, y: &str) -> Phrase {
     ]
 }
 
+/// The refusal of `.x` outside a closure.
+pub(crate) fn element_misplaced() -> Fault {
+    let expected = phrase![
+        "the element of an enclosing ",
+        Operator::All,
+        " or ",
+        Operator::Any,
+    ];
+    Fault::wrong(Shape::Place, Part::Token(".x"), "must be", expected)
+}
+
 /// The role of a rule's condition `when` in a message.
 pub(crate) fn when_condition() -> Phrase {
     phrase!["a rule's ", name("when"), " condition"]
@@ -1122,6 +1135,12 @@ impl Compiler<'_> {
                 let names: Vec<&str> = p.names().iter().map(|n| &**n).collect();
                 self.bind_path(&names, &format!("{path}/val"))
             }
+            Logic::Element(x) => self.element(x, &format!("{path}/element")),
+            // `quantifier()` compiles the body of its closure.
+            Logic::Closure(_) => {
+                let fault = ReadFault::Closure(ClosureFault::Misplaced);
+                self.error(fault.code(), path, fault.fault())
+            }
             Logic::Call { op, args, .. } => {
                 let args: Vec<&Logic> = args.iter().collect();
                 let path = format!("{path}/{}", crate::problem::pointer_token(op.as_str()));
@@ -1409,9 +1428,9 @@ impl Compiler<'_> {
             let hint = match xt {
                 Ty::Array(_) => {
                     let each = |op| {
-                        let test = vec![var(".x"), args[1].clone()];
+                        let test = vec![Logic::element(), args[1].clone().into_closure()];
                         let test = crate::ir::build::call(Operator::In, test);
-                        call(op, vec![args[0].clone(), test])
+                        expr(&Logic::quantifier(op, args[0].clone(), test))
                     };
                     phrase![
                         "to test each element of ",
@@ -1421,7 +1440,7 @@ impl Compiler<'_> {
                         " or ",
                         each(Operator::Any),
                         ", where ",
-                        expr(&var(".x")),
+                        expr(&Logic::element()),
                         " is one element",
                     ]
                 }
@@ -1500,10 +1519,43 @@ impl Compiler<'_> {
         }
     }
 
-    /// Binds the names of a path to a field and its static type. The first name
-    /// `.x` is the element of an enclosing `all()` or `any()`, and outside one
-    /// it is `rule_element` in the scope of fields and a column named `.x` in
-    /// the scope of a table's columns, which a quantifier's element shadows. The
+    /// Binds the element of an enclosing closure, or a member of it, to its static
+    /// type; `rule_element` outside its closure.
+    fn element(&mut self, x: &Element, path: &str) -> (Expr, Ty) {
+        let ty = self.elements.iter().rev().nth(usize::from(x.depth()));
+        let Some(ty) = ty.cloned() else {
+            return self.element_misplaced(path);
+        };
+        // An element of an atomic type is missing, never absent.
+        self.no_value = if is_atomic(&ty) {
+            NoValue::Missing
+        } else {
+            NoValue::Unstated
+        };
+        let members: Vec<&str> = x.members().iter().map(|n| &**n).collect();
+        // The element, or its member of the first `n` names.
+        let read = |n: usize| {
+            let read = Element::new(x.depth(), &members[..n], Spelling::of(x.name()));
+            read.map_or(Logic::Null, |x| Logic::Element(Box::new(x)))
+        };
+        self.steps(
+            Root::Element(x.depth()),
+            Vec::new(),
+            ty,
+            &members,
+            path,
+            &read,
+        )
+    }
+
+    /// The refusal of `.x` outside a closure.
+    fn element_misplaced(&mut self, path: &str) -> (Expr, Ty) {
+        self.error("rule_element", path, element_misplaced())
+    }
+
+    /// Binds the names of a path to a field and its static type. The first name `.x`
+    /// is `rule_element` in the scope of fields, which has none of that name, and a
+    /// column of that name in the scope of a table's columns. The
     /// first name `.result` is the function's value in a guarantee, a column of
     /// that name in the scope of columns, and `rule_result` elsewhere.
     fn bind_path(&mut self, names: &[&str], path: &str) -> (Expr, Ty) {
@@ -1511,37 +1563,8 @@ impl Compiler<'_> {
         let mut steps = Vec::new();
         let first = segments.remove(0);
         let mut cell = None;
-        let (root, mut ty) = if first == ".x"
-            && (!self.elements.is_empty() || matches!(self.names, Names::Fields(_)))
-        {
-            match self.elements.last() {
-                Some(t) => {
-                    // An element of an atomic type is missing, never absent.
-                    self.no_value = if is_atomic(t) {
-                        NoValue::Missing
-                    } else {
-                        NoValue::Unstated
-                    };
-                    (Root::Element(0), t.clone())
-                }
-                None => {
-                    return self.error(
-                        "rule_element",
-                        path,
-                        Fault::wrong(
-                            Shape::Place,
-                            Part::Token(".x"),
-                            "must be",
-                            phrase![
-                                "the element of an enclosing ",
-                                Operator::All,
-                                " or ",
-                                Operator::Any,
-                            ],
-                        ),
-                    );
-                }
-            }
+        let (root, ty) = if first == ".x" && matches!(self.names, Names::Fields(_)) {
+            return self.element_misplaced(path);
         } else if first == RESULT && matches!(self.names, Names::Fields(_)) {
             let Some(t) = self.result else {
                 return self.error(
@@ -1628,10 +1651,32 @@ impl Compiler<'_> {
                 },
             }
         };
+        // The path of the first name and `n` names after it.
+        let read = |n: usize| {
+            let read = FieldPath::new(&[&[first][..], &segments[..n]].concat());
+            read.map_or(Logic::Null, Logic::Path)
+        };
+        let (e, ty) = self.steps(root, steps, ty, &segments, path, &read);
+        match (cell, e) {
+            (Some(at), Expr::Var { .. }) => (Expr::Cell(at), ty),
+            (_, e) => (e, ty),
+        }
+    }
+
+    /// Binds the names `segments` after the value of type `ty` at `steps` below
+    /// `root`; `read(n)` is the expression of the first `n` of them, for a message.
+    fn steps(
+        &mut self,
+        root: Root,
+        mut steps: Vec<Step>,
+        mut ty: Ty,
+        segments: &[&str],
+        path: &str,
+        read: &dyn Fn(usize) -> Logic,
+    ) -> (Expr, Ty) {
         for (i, seg) in segments.iter().enumerate() {
             // The path read so far, which a refusal of the step names.
-            let of = || FieldPath::new(&[&[first][..], &segments[..i]].concat()).ok();
-            match self.step(&ty, seg, path, &of) {
+            match self.step(&ty, seg, path, &|| read(i)) {
                 Some((s, t)) => {
                     steps.push(s);
                     ty = t;
@@ -1645,17 +1690,14 @@ impl Compiler<'_> {
                 path,
                 Fault::wrong(
                     Shape::Operand,
-                    expr(&FieldPath::new(names).map_or(Logic::Null, Logic::Path)),
+                    expr(&read(segments.len())),
                     "must be",
                     "a field that rules read",
                 )
                 .found(phrase!["a value that only ", Part::Host, " holds"]),
             );
         }
-        match cell {
-            Some(at) => (Expr::Cell(at), ty),
-            None => (Expr::Var { root, steps }, ty),
-        }
+        (Expr::Var { root, steps }, ty)
     }
 
     /// Reads the string literals among the operands at the places that
@@ -2505,7 +2547,7 @@ impl Compiler<'_> {
         ty: &Ty,
         seg: &str,
         path: &str,
-        of: &dyn Fn() -> Option<FieldPath>,
+        of: &dyn Fn() -> Logic,
     ) -> Option<(Step, Ty)> {
         let member = |t: Ty| Some((Step::Field(seg.to_string(), None), t));
         let column = |t: Ty| Some((Step::Column(seg.to_string()), t));
@@ -2649,10 +2691,8 @@ impl Compiler<'_> {
                 }
             },
             other => {
-                // The names read so far are those of a path that is built.
-                let read = of().expect("the start of a path is a path");
                 let fault = Fault::NoFields {
-                    of: phrase![expr(&Logic::Path(read))],
+                    of: phrase![expr(&of())],
                     held: phrase![other],
                     name: seg.to_string(),
                 };
@@ -3616,8 +3656,9 @@ impl Compiler<'_> {
                 false => fault.found(&x_type),
             };
             let hint = matches!(x_type, Ty::Array(_)).then(|| {
-                let test = crate::ir::build::call(op, vec![var(".x"), args[1].clone()]);
-                let test = crate::ir::build::call(Operator::All, vec![args[0].clone(), test]);
+                let test = vec![Logic::element(), args[1].clone().into_closure()];
+                let test = crate::ir::build::call(op, test);
+                let test = Logic::quantifier(Operator::All, args[0].clone(), test);
                 phrase!["to test each element, write ", expr(&test)]
             });
             self.error("rule_type", &format!("{path}/0"), fault.hint_of(hint));
@@ -4363,10 +4404,15 @@ impl Compiler<'_> {
                 );
             }
         };
+        let Logic::Closure(closure) = args[1] else {
+            let fault = ReadFault::Closure(ClosureFault::Expected { op });
+            return self.error(fault.code(), &format!("{path}/1"), fault.fault());
+        };
+        let at = format!("{path}/1{}", crate::ir::CLOSURE_BODY);
         self.elements.push(elem);
-        let (cond, ct) = self.compile(args[1], &format!("{path}/1"));
+        let (cond, ct) = self.compile(closure.body(), &at);
         self.elements.pop();
-        self.expect_bool(&ct, &format!("{path}/1"), phrase!["the condition of ", op]);
+        self.expect_bool(&ct, &at, phrase!["the condition of ", op]);
         (
             Expr::Quantifier {
                 all,

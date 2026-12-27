@@ -30,7 +30,7 @@ use rtemis_r8::validate::{Options, RuleCache, check_argument_access};
 use rtemis_r8_lang::{Call, SourceSpan, Statement, Value as Written, ValueKind, corrected};
 use rtemis_r8_parser::{ParsedExpr, ParsedExprKind, is_expression_function};
 
-use crate::calculation::{bare_names, operands, over_rows, with_names};
+use crate::calculation::{bare_names, over_rows, with_names};
 use crate::complete::bare;
 use crate::files;
 use crate::habits::{Habit, all_left_out, habit, is_descending, leaving};
@@ -1754,7 +1754,7 @@ fn names_of_value(v: &Written, out: &mut Vec<(String, SourceSpan)>) {
 fn count_of_rows(c: &Call) -> Option<SourceSpan> {
     fn of(e: &ParsedExpr) -> Option<SourceSpan> {
         let is_empty = matches!(e.kind(), ParsedExprKind::Call { op: Operator::Count, args } if args.is_empty());
-        let inside = || operands(e).iter().find_map(of);
+        let inside = || e.operands().iter().find_map(of);
         is_empty.then(|| e.span()).or_else(inside)
     }
     fn of_value(v: &Written) -> Option<SourceSpan> {

@@ -671,6 +671,16 @@ impl Form {
                 self.str(op.as_str());
                 self.seq(args, Self::logic);
             }
+            // The name that the user gave the element is no part of the identity.
+            Logic::Closure(c) => {
+                self.u8(8);
+                self.logic(c.body());
+            }
+            Logic::Element(x) => {
+                self.u8(9);
+                self.u8(x.depth());
+                self.strs(x.members());
+            }
         }
     }
 

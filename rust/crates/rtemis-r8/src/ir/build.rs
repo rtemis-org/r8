@@ -681,7 +681,7 @@ impl fmt::Display for BuildError {
 impl BuildError {
     /// The codes that [`BuildError::code`] gives, each an entry of the
     /// catalog (`crate::diagnostic::catalog`).
-    pub const CODES: [&'static str; 48] = [
+    pub const CODES: [&'static str; 49] = [
         "number_invalid",
         "integer_invalid",
         "count_invalid",
@@ -730,6 +730,7 @@ impl BuildError {
         "rule_operands_form",
         "rule_path",
         "rule_number",
+        "rule_closure",
     ];
 
     /// The code of the condition, an entry of the catalog: a host raises the
@@ -1349,8 +1350,8 @@ pub fn array_literal(items: Vec<Logic>) -> Built<Logic> {
 }
 
 /// A field or a column, or a path into one, of its names in order,
-/// `{"val": ["a", "b"]}`; the first name `.x` is the element of an enclosing
-/// `all()` or `any()`, and `.result` the function's value in `ensures`. The reader's `rule_path` ([`BuildError::Rule`]) where
+/// `{"val": ["a", "b"]}`; the first name `.result` is the function's value in
+/// `ensures`. The reader's `rule_path` ([`BuildError::Rule`]) where
 /// `names` is empty or holds a name that is not a column name.
 pub fn path<S: AsRef<str>>(names: &[S]) -> Built<Logic> {
     Ok(Logic::Path(super::FieldPath::new(names)?))
@@ -1366,8 +1367,7 @@ pub fn is_variant(x: Logic, variant: Logic) -> Built<Logic> {
 
 /// The refusal of `op`, `all` or `any`, of the one operand `operand`: its
 /// suggestion writes `op` of the field that `operand` reads and of `operand`
-/// with each read of that field written `.x`, where `operand` reads one field
-/// other than `.x`.
+/// with each read of that field written `.x`, where `operand` reads one field.
 fn elementwise_condition_missing(op: super::Operator, operand: &Logic) -> BuildError {
     fn paths<'a>(e: &'a Logic, out: &mut Vec<&'a super::FieldPath>) {
         match e {
@@ -1376,34 +1376,17 @@ fn elementwise_condition_missing(op: super::Operator, operand: &Logic) -> BuildE
                     out.push(p);
                 }
             }
-            Logic::Array(items) => items.iter().for_each(|x| paths(x, out)),
-            Logic::Call { args, .. } => args.iter().for_each(|x| paths(x, out)),
-            _ => {}
+            e => e.body().operands().iter().for_each(|x| paths(x, out)),
         }
     }
-    fn element(e: &Logic, field: &super::FieldPath, x: &Logic) -> Logic {
-        match e {
-            Logic::Path(p) if p == field => x.clone(),
-            Logic::Array(items) => {
-                Logic::Array(items.iter().map(|i| element(i, field, x)).collect())
-            }
-            Logic::Call { op, args } => {
-                call(*op, args.iter().map(|a| element(a, field, x)).collect())
-            }
-            other => other.clone(),
-        }
-    }
-    let Ok(x) = path(&[".x"]) else {
-        return BuildError::ElementwiseConditionMissing { op, form: None };
-    };
     let mut read = Vec::new();
     paths(operand, &mut read);
-    read.retain(|p| !matches!(&x, Logic::Path(e) if e == *p));
     let form = match read.as_slice() {
-        [field] => Some(call(
-            op,
-            vec![Logic::Path((*field).clone()), element(operand, field, &x)],
-        )),
+        [field] => {
+            let field = Logic::Path((*field).clone());
+            let test = operand.replaced(&field, &Logic::element());
+            Some(Logic::quantifier(op, field, test))
+        }
         _ => None,
     };
     BuildError::ElementwiseConditionMissing { op, form }
@@ -1642,7 +1625,7 @@ mod tests {
             assert_eq!(check_option(&t), Ok(()));
         }
     }
-    use crate::rules::read::{Kind, PathFound};
+    use crate::rules::read::{ClosureFault, Kind, PathFound};
 
     /// A one-operand `all()` or `any()` suggests the call of two operands
     /// over the one field that its operand reads, with each read of it
@@ -1785,6 +1768,7 @@ mod tests {
             }),
             BuildError::Rule(ReadFault::Path(PathFound::Empty)),
             BuildError::Rule(ReadFault::Whole(1 << 40)),
+            BuildError::Rule(ReadFault::Closure(ClosureFault::Misplaced)),
         ];
         let codes: std::collections::HashSet<&str> = errors.iter().map(BuildError::code).collect();
         assert_eq!(codes.len(), errors.len(), "two conditions share a code");

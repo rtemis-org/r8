@@ -371,7 +371,7 @@ fn is_function(op: Operator) -> bool {
 
 /// The operator that r8's text calls by the function `name`
 /// ([`r8_spelling`] of [`Form::Function`]).
-pub(crate) fn r8_function(name: &str) -> Option<Operator> {
+pub fn r8_function(name: &str) -> Option<Operator> {
     if let Some(v) = VARIADIC.iter().find(|v| v.1 == name) {
         return Some(v.0);
     }

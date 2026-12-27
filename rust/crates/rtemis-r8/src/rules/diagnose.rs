@@ -347,6 +347,22 @@ impl Diagnosis {
     }
 }
 
+impl Diagnosis {
+    /// `(self, syntax) -> line`: the failing element by its name in the rule,
+    /// `.x = -1`; `None` where the syntax hides it, and where no quantifier fails.
+    pub fn element_text(&self, s: &dyn Syntax) -> Option<String> {
+        let names = self
+            .invariant
+            .as_ref()
+            .map(|x| super::text::element_names(x, s));
+        let name = names
+            .as_ref()
+            .and_then(|n| n.first())
+            .map_or(".x", String::as_str);
+        crate::report::field_text(name, self.element.as_ref()?, s)
+    }
+}
+
 /// The place of an element of a vector that a rule reads.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Place {
@@ -385,14 +401,21 @@ impl Inner {
     /// `.x$test` ``, `` 3 at `.x$rows[2]`, where `.x$size` is 2 ``, or the value and
     /// its place alone; `None` where the syntax hides the values.
     pub fn text(&self, invariant: Option<&Logic>, s: &dyn Syntax) -> Option<String> {
-        let shown = |p: &Place| {
+        // The element of the condition that each vector's test stands in, or of one
+        // around it, by the name that the rule gives it.
+        let names = invariant
+            .map(|x| super::text::element_names(x, s))
+            .unwrap_or_default();
+        let shown = |(i, p): (usize, &Place)| {
             let mut path = p.path.clone();
-            if p.element.is_some() {
-                path.insert(0, crate::problem::Segment::Field(".x".to_string()));
+            if let Some(depth) = p.element {
+                let name = i.checked_sub(usize::from(depth)).and_then(|i| names.get(i));
+                let name = name.map_or(".x", String::as_str).to_string();
+                path.insert(0, crate::problem::Segment::Field(name));
             }
             format!("`{}`", s.path(&path).trim_matches('`'))
         };
-        let places: Vec<String> = self.places.iter().rev().map(shown).collect();
+        let places: Vec<String> = self.places.iter().enumerate().rev().map(shown).collect();
         self.described(&format!(" at {}", places.join(" of ")), invariant, s)
     }
 
@@ -1011,17 +1034,17 @@ fn missing_at_element<'a, 'l, A: Access<'a>>(
         let env = env.at(el);
         if has_no_value(&env, condition) {
             found = Some(match (op, &**condition) {
-                (Operator::All | Operator::Any, x) => missing(&env, x, test),
+                (Operator::All | Operator::Any, x) => missing(&env, x, test.body()),
                 (_, x) => {
                     let x = match x {
                         Expr::Op(Op::Not, xs) => &xs[0],
                         x => x,
                     };
-                    // `.x` of `p` is the first operand, and `test` the second.
-                    let element = Logic::Path(crate::ir::FieldPath::element());
+                    // An element of `p` is the first operand, and `test` the second.
+                    let element = Logic::element();
                     let of = Logic::Call {
                         op: Operator::In,
-                        args: Box::new([element, test.clone()]),
+                        args: Box::new([element, test.clone().into_closure()]),
                     };
                     missing(&env, x, &of)
                 }

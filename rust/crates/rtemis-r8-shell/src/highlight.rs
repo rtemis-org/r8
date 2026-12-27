@@ -76,7 +76,10 @@ impl Session {
                     );
                     let rest = text[at.end as usize..].trim();
                     let open = cursor.is_some() && without_else && "else".starts_with(rest);
-                    if !e.is_incomplete() && !open {
+                    // `|` may still become `|>` or `||`.
+                    let before = cursor.map(|c| text[..c].trim_end());
+                    let half = before.is_some_and(|t| t.ends_with('|') && !t.ends_with("||"));
+                    if !e.is_incomplete() && !open && !half {
                         painted.error(at.start as usize..at.end as usize, Highlight::Plain);
                     }
                 }
@@ -332,10 +335,7 @@ impl<'a> Names<'a> {
         match e.kind() {
             ParsedExprKind::SessionValue(names) => self.name(&names[0].0, e.span()),
             ParsedExprKind::Path(names) if of_session => self.name(&names[0].0, e.span()),
-            ParsedExprKind::Array(items) | ParsedExprKind::Call { args: items, .. } => {
-                items.iter().for_each(|e| self.expression(e, of_session));
-            }
-            _ => {}
+            _ => (e.operands().iter()).for_each(|e| self.expression(e, of_session)),
         }
     }
 
@@ -408,6 +408,7 @@ mod tests {
             "adult = rule { if age >= 1.5e3 { crp in [1, missing] } else { true } }",
             "labs |> set({a: -crp / 2, `b c`: \"\\u{e9}\\n\"}, by = [\"site\"])",
             "a = 1\na |> join(labs, by = [\"k\"])",
+            "high = labs |> filter(crp > 1 || all(doses, |dose| dose > @cutoff))",
         ] {
             for (n, _) in line.char_indices().chain([(line.len(), ' ')]) {
                 let parts = shown_at(&line[..n], Some(n));

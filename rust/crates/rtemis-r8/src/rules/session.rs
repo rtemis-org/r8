@@ -137,13 +137,13 @@ fn is_constant(l: &Logic) -> bool {
         Logic::Integer(i) => *i >= INTEGER_MIN,
         Logic::Double(x) => x.get().is_finite(),
         Logic::Null | Logic::Bool(_) | Logic::String(_) => true,
-        Logic::Path(_) | Logic::Call { .. } => false,
+        Logic::Path(_) | Logic::Call { .. } | Logic::Closure(_) | Logic::Element(_) => false,
     }
 }
 
 /// Whether `l` is an expression or an array, and no single constant.
 fn is_nested(l: &Logic) -> bool {
-    matches!(l, Logic::Array(_) | Logic::Path(_) | Logic::Call { .. })
+    matches!(l, Logic::Array(_)) || !is_constant(l)
 }
 
 /// The fault of a name, or of a member of a value, that the session lacks.

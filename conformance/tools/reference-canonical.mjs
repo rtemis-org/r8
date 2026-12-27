@@ -367,7 +367,7 @@ function hashWriter(find) {
 // "declaration" or "value"; `find` gives the declarations, for the literals of
 // a named type.
 class Form extends Bytes {
-  constructor(magic, strip, find) { super(); this.ascii(magic); this.strip = strip; this.find = find; }
+  constructor(magic, strip, find) { super(); this.ascii(magic); this.strip = strip; this.find = find; this.elements = []; }
   keeps() { return this.strip === "declaration"; }
   flag(b) { this.u8(b ? 1 : 0); }
   count(k) { this.u64(k); }
@@ -504,6 +504,19 @@ class Form extends Bytes {
     if (Array.isArray(x)) { this.u8(5); return this.seq(x, (y) => this.logic(y)); }
     const [op] = Object.keys(x);
     if (op === "val") { this.u8(6); return this.strs(x.val); }
+    // A function of an element, whose name is no part of the identity: the element is
+    // the count of the functions between it and its own, and the names of a member.
+    if (op === "closure") {
+      const [name, body] = x.closure;
+      this.u8(8);
+      this.elements.push(name); this.logic(body); this.elements.pop();
+      return;
+    }
+    if (op === "element") {
+      const [name, ...members] = x.element;
+      this.u8(9); this.u8(this.elements.length - 1 - this.elements.lastIndexOf(name));
+      return this.strs(members);
+    }
     const stated = (xs) => (xs.length === 3 && xs[2] === "pearson" ? xs.slice(0, 2) : xs);
     let operands = x[op];
     if (op === "cor") {

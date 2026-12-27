@@ -4,7 +4,9 @@
 //!
 //! An operation is an object of one member whose key names the operator and
 //! whose value is the array of its operands; a path is `val` of an array of
-//! one or more column names. A number keeps its kind in the tree: an integer
+//! one or more column names. The condition of `all` and `any` is a closure, `closure`
+//! of the name of its element and its body, which reads the element as `element` of
+//! that name and of the names of a member. A number keeps its kind in the tree: an integer
 //! ([`Number::I64`], [`Number::U64`]) is an integer of R8, from -2147483647
 //! to 2147483647, and a double ([`Number::F64`]) a double. R8's JSON form
 //! reaches the reader through [`crate::semi_structured::read_json_numbers`],
@@ -19,21 +21,23 @@
 //! integers and `{"$integer": n}` whose `n` is no integer of R8
 //! (`rule_number`).
 
-use crate::ir::{Double, FieldPath, Logic, Number, Operator};
+use crate::ir::closure::takes_closure;
+use crate::ir::{Closure, Double, Element, FieldPath, Logic, Number, Operator, Spelling};
 use crate::rules::RuleError;
 use crate::rules::fault::{
-    Among, Doc, DocOperand, Example, Fault, Part, Phrase, Shape, count, name, phrase,
+    Among, Doc, DocOperand, Example, Fault, Part, Phrase, Shape, count, expr, name, phrase,
 };
 use crate::tree::Tree;
 
 /// The codes of the reader's refusals.
-pub const READ_CODES: [&str; 6] = [
+pub const READ_CODES: [&str; 7] = [
     "rule_operation",
     "rule_operator",
     "rule_truncated_remainder",
     "rule_operands_form",
     "rule_path",
     "rule_number",
+    "rule_closure",
 ];
 
 pub use rtemis_r8_parser::INTEGER_MIN;
@@ -42,13 +46,21 @@ pub use rtemis_r8_parser::INTEGER_MIN;
 /// or every refusal of a form outside the dialect, each at its JSON Pointer
 /// under `path`.
 pub fn read(tree: &Tree, path: &str) -> Result<Logic, Vec<RuleError>> {
-    let mut errors = Vec::new();
-    let logic = node(tree, &mut String::from(path), &mut errors);
-    if errors.is_empty() {
+    let mut r = Reading::default();
+    let logic = node(tree, &mut String::from(path), &mut r);
+    if r.errors.is_empty() {
         Ok(logic)
     } else {
-        Err(errors)
+        Err(r.errors)
     }
+}
+
+/// What the reader holds beside the tree: its refusals, and the name of the element of
+/// each closure around the node, the nearest last.
+#[derive(Default)]
+struct Reading {
+    errors: Vec<RuleError>,
+    elements: Vec<String>,
 }
 
 /// `f` at the element `i` under the JSON Pointer `path`, one buffer that
@@ -81,17 +93,17 @@ fn at_key<T>(path: &mut String, key: &str, f: impl FnOnce(&mut String) -> T) -> 
     out
 }
 
-/// The expression of `t` at `path`; a refusal goes to `errors`, and its node
+/// The expression of `t` at `path`; a refusal goes to `r`, and its node
 /// reads as `null`.
-fn node(t: &Tree, path: &mut String, errors: &mut Vec<RuleError>) -> Logic {
+fn node(t: &Tree, path: &mut String, r: &mut Reading) -> Logic {
     match t {
         Tree::Null => Logic::Null,
         Tree::Bool(b) => Logic::Bool(*b),
-        Tree::Num(n) => number(*n, path, errors),
+        Tree::Num(n) => number(*n, path, r),
         Tree::Str(s) => Logic::String(s.clone()),
         Tree::Array(items) => Logic::array(
             (items.iter().enumerate())
-                .map(|(i, x)| at_index(path, i, |p| node(x, p, errors)))
+                .map(|(i, x)| at_index(path, i, |p| node(x, p, r)))
                 .collect(),
         ),
         Tree::Doubles(xs) => Logic::Array(
@@ -100,23 +112,23 @@ fn node(t: &Tree, path: &mut String, errors: &mut Vec<RuleError>) -> Logic {
                     if x.to_bits() == crate::abi::NA_DOUBLE_BITS {
                         Logic::Null
                     } else {
-                        at_index(path, i, |p| number(Number::F64(*x), p, errors))
+                        at_index(path, i, |p| number(Number::F64(*x), p, r))
                     }
                 })
                 .collect(),
         ),
-        Tree::Object(m) => object(m, path, errors),
+        Tree::Object(m) => object(m, path, r),
     }
 }
 
 /// The constant of the number `n`: an integer of R8 for an integer of the
 /// tree, and a double for a double.
-fn number(n: Number, path: &str, errors: &mut Vec<RuleError>) -> Logic {
+fn number(n: Number, path: &str, r: &mut Reading) -> Logic {
     let whole = match n {
         Number::F64(x) => {
             return match Double::constant(x) {
                 Ok(d) => Logic::Double(d),
-                Err(_) => refuse(errors, path, ReadFault::NotFinite(x)),
+                Err(_) => refuse(r, path, ReadFault::NotFinite(x)),
             };
         }
         Number::I64(i) => i128::from(i),
@@ -124,54 +136,38 @@ fn number(n: Number, path: &str, errors: &mut Vec<RuleError>) -> Logic {
     };
     match i32::try_from(whole) {
         Ok(i) if i >= INTEGER_MIN => Logic::Integer(i),
-        _ => refuse(errors, path, ReadFault::Whole(whole)),
+        _ => refuse(r, path, ReadFault::Whole(whole)),
     }
 }
 
 /// The expression of the object `m` at `path`: an operation, or a path.
-fn object(m: &[(Box<str>, Tree)], path: &mut String, errors: &mut Vec<RuleError>) -> Logic {
+fn object(m: &[(Box<str>, Tree)], path: &mut String, r: &mut Reading) -> Logic {
     let [(key, operand)] = m else {
-        return refuse(errors, path, ReadFault::Members(m.len()));
+        return refuse(r, path, ReadFault::Members(m.len()));
     };
-    at_key(path, key, |at| member(key, operand, at, errors))
+    at_key(path, key, |at| member(key, operand, at, r))
 }
 
 /// The expression of the member `key` of an operation, whose value
 /// `operand` is at `at`.
-fn member(key: &str, operand: &Tree, at: &mut String, errors: &mut Vec<RuleError>) -> Logic {
+fn member(key: &str, operand: &Tree, at: &mut String, r: &mut Reading) -> Logic {
     match key {
-        "val" => match operand {
-            Tree::Array(items) => {
-                let names: Option<Vec<&str>> = (items.iter())
-                    .map(|x| match x {
-                        Tree::Str(s) => Some(&**s),
-                        _ => None,
-                    })
-                    .collect();
-                match names {
-                    Some(n) => match FieldPath::new(&n) {
-                        Ok(p) => Logic::Path(p),
-                        Err(fault) => refuse(errors, at, fault),
-                    },
-                    None => {
-                        let i = items.iter().position(|x| !matches!(x, Tree::Str(_)));
-                        let found = PathFound::NotName {
-                            kind: Kind::of(&items[i.unwrap_or(0)]),
-                            position: i.unwrap_or(0),
-                        };
-                        refuse(errors, at, ReadFault::Path(found))
-                    }
-                }
-            }
-            _ => refuse(errors, at, operands_form("val", operand)),
+        "val" => match names(key, operand).and_then(|n| FieldPath::new(&n)) {
+            Ok(p) => Logic::Path(p),
+            Err(fault) => refuse(r, at, fault),
         },
+        "element" => match element(operand, &r.elements) {
+            Ok(x) => Logic::Element(Box::new(x)),
+            Err(fault) => refuse(r, at, fault),
+        },
+        "closure" => refuse(r, at, ReadFault::Closure(ClosureFault::Misplaced)),
         crate::semi_structured::INTEGER_TAG => match crate::semi_structured::tag_member(operand) {
             Some(i) => Logic::Integer(i),
-            None => refuse(errors, at, ReadFault::IntegerTag(TagFound::of(operand))),
+            None => refuse(r, at, ReadFault::IntegerTag(TagFound::of(operand))),
         },
-        "%" => refuse(errors, at, ReadFault::TruncatedRemainder),
+        "%" => refuse(r, at, ReadFault::TruncatedRemainder),
         "var" => refuse(
-            errors,
+            r,
             at,
             ReadFault::Var(match operand {
                 Tree::Str(s) => Some(String::from(&**s)),
@@ -182,27 +178,92 @@ fn member(key: &str, operand: &Tree, at: &mut String, errors: &mut Vec<RuleError
             Some(op) => match operand {
                 Tree::Array(items) => {
                     let args = (items.iter().enumerate())
-                        .map(|(i, x)| at_index(at, i, |p| node(x, p, errors)))
+                        .map(|(i, x)| match takes_closure(op, i) && items.len() == 2 {
+                            true => at_index(at, i, |p| closure(op, x, p, r)),
+                            false => at_index(at, i, |p| node(x, p, r)),
+                        })
                         .collect();
                     crate::ir::build::call(op, args)
                 }
                 Tree::Doubles(_) => Logic::Call {
                     op,
-                    args: match node(operand, at, errors) {
+                    args: match node(operand, at, r) {
                         Logic::Array(args) => args,
                         _ => Box::new([]),
                     },
                 },
-                _ => refuse(errors, at, operands_form(op.as_str(), operand)),
+                _ => refuse(r, at, operands_form(op.as_str(), operand)),
             },
-            None => refuse(errors, at, ReadFault::operator(op)),
+            None => refuse(r, at, ReadFault::operator(op)),
         },
     }
 }
 
+/// The names of a path, the operand of `key`.
+fn names<'t>(key: &str, operand: &'t Tree) -> Result<Vec<&'t str>, ReadFault> {
+    let Tree::Array(items) = operand else {
+        return Err(operands_form(key, operand));
+    };
+    let name = |(position, x): (usize, &'t Tree)| match x {
+        Tree::Str(s) => Ok(&**s),
+        x => Err(ReadFault::Path(PathFound::NotName {
+            kind: Kind::of(x),
+            position,
+        })),
+    };
+    items.iter().enumerate().map(name).collect()
+}
+
+/// The element that `operand` names, by the name of its closure among `elements` and
+/// the names of a member.
+fn element(operand: &Tree, elements: &[String]) -> Result<Element, ReadFault> {
+    let names = names("element", operand)?;
+    let Some((first, members)) = names.split_first() else {
+        return Err(ReadFault::Path(PathFound::Empty));
+    };
+    let depth = elements.iter().rev().position(|e| e == first);
+    let Some(depth) = depth.and_then(|d| u8::try_from(d).ok()) else {
+        let name = first.to_string();
+        return Err(ReadFault::Closure(ClosureFault::Unbound { name }));
+    };
+    Element::new(depth, members, Spelling::of(first))
+}
+
+/// The closure `t`, the condition of `op`: `{"closure": [name, body]}`.
+fn closure(op: Operator, t: &Tree, path: &mut String, r: &mut Reading) -> Logic {
+    let operand = match t {
+        Tree::Object(m) => match &**m {
+            [(key, operand)] if &**key == "closure" => operand,
+            _ => return refuse(r, path, ReadFault::Closure(ClosureFault::Expected { op })),
+        },
+        _ => return refuse(r, path, ReadFault::Closure(ClosureFault::Expected { op })),
+    };
+    at_key(path, "closure", |at| {
+        let Tree::Array(items) = operand else {
+            return refuse(r, at, operands_form("closure", operand));
+        };
+        let [Tree::Str(name), body] = &**items else {
+            return refuse(r, at, ReadFault::Closure(ClosureFault::Expected { op }));
+        };
+        let name = name.to_string();
+        if r.elements.contains(&name) {
+            return refuse(r, at, ReadFault::Closure(ClosureFault::Repeated { name }));
+        }
+        if let Err(fault) = FieldPath::new(&[&name]) {
+            return at_index(at, 0, |p| refuse(r, p, fault));
+        }
+        let written = Spelling::of(&name);
+        r.elements.push(name);
+        let body = at_index(at, 1, |p| node(body, p, r));
+        r.elements.pop();
+        Logic::Closure(Box::new(Closure::new(written, body)))
+    })
+}
+
 /// `null`, after the refusal `fault` at `path`.
-fn refuse(errors: &mut Vec<RuleError>, path: &str, fault: ReadFault) -> Logic {
-    errors.push(RuleError::new(fault.code(), path, Fault::Read(fault)));
+fn refuse(r: &mut Reading, path: &str, fault: ReadFault) -> Logic {
+    r.errors
+        .push(RuleError::new(fault.code(), path, Fault::Read(fault)));
     Logic::Null
 }
 
@@ -328,6 +389,53 @@ impl TagFound {
     }
 }
 
+/// What is wrong with a function inside a call, a closure (`rule_closure`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum ClosureFault {
+    /// The condition of `op` is no `closure` of a name and a body, in a document.
+    Expected {
+        /// `all` or `any`.
+        op: Operator,
+    },
+    /// The element of a closure within another has the name of the other's, in a
+    /// document.
+    Repeated {
+        /// The name.
+        name: String,
+    },
+    /// An `element` of a name that no closure around it gives, in a document.
+    Unbound {
+        /// The name.
+        name: String,
+    },
+    /// A closure outside the condition of `all()` and `any()`.
+    Misplaced,
+    /// A function of a host that takes another count of arguments than one, or a
+    /// default, in place of a closure.
+    Parameters,
+    /// Two nested closures without a name for their elements, with the call that names
+    /// one.
+    Nested {
+        /// The call.
+        named: Box<Logic>,
+    },
+    /// `.x` where each closure around it names its element.
+    Named {
+        /// The name of the nearest.
+        name: String,
+    },
+    /// A closure without a name whose body does not read its element, with a call that
+    /// reads it, or that names it where the body is meant.
+    Unread {
+        /// `all` or `any`.
+        op: Operator,
+        /// The call; `None` where the body is a value that is no condition.
+        named: Option<Box<Logic>>,
+        /// Whether `named` reads the element.
+        reads: bool,
+    },
+}
+
 /// A form of a document of a rule that the reader refuses. The variant gives
 /// the code, and its members are the facts of the message.
 #[derive(Debug, Clone, PartialEq)]
@@ -367,6 +475,8 @@ pub enum ReadFault {
     },
     /// A path that is not one or more column names (`rule_path`).
     Path(PathFound),
+    /// A function inside a call (`rule_closure`).
+    Closure(ClosureFault),
     /// A number that is not finite (`rule_number`).
     NotFinite(f64),
     /// A whole number outside R8's integers, from -2147483647 to 2147483647
@@ -396,6 +506,7 @@ impl ReadFault {
             ReadFault::TruncatedRemainder => "rule_truncated_remainder",
             ReadFault::OperandsForm { .. } => "rule_operands_form",
             ReadFault::Path(_) => "rule_path",
+            ReadFault::Closure(_) => "rule_closure",
             ReadFault::NotFinite(_) | ReadFault::Whole(_) | ReadFault::IntegerTag(_) => {
                 "rule_number"
             }
@@ -532,6 +643,7 @@ impl ReadFault {
                 )
                 .found(found)
             }
+            ReadFault::Closure(found) => found.fault(),
             ReadFault::NotFinite(x) => {
                 Fault::wrong(Shape::Form, "a number of a rule", "must be", "finite")
                     .found(Part::Double(*x))
@@ -574,6 +686,92 @@ impl ReadFault {
                         .found(found)
                         .hint(phrase!["write ", key(&t), ", a double"]),
                     None => fault.found(found),
+                }
+            }
+        }
+    }
+}
+
+impl ClosureFault {
+    /// The fault that words the refusal.
+    fn fault(&self) -> Fault {
+        let key = |k: &str| Part::Doc(Doc::Key(k.to_string()));
+        let condition = |op: &Operator| phrase!["the condition of ", *op];
+        let quantifiers = || phrase!["the condition of ", Operator::All, " or ", Operator::Any];
+        let written = |named: &Logic| phrase!["write ", expr(named)];
+        match self {
+            ClosureFault::Expected { op } => Fault::wrong(
+                Shape::Form,
+                phrase!["the second operand of ", key(op.as_str())],
+                "must be",
+                phrase![key("closure"), " of the name of an element and a condition"],
+            ),
+            ClosureFault::Repeated { name } => Fault::wrong(
+                Shape::Form,
+                phrase!["the name of an element in ", key("closure")],
+                "must be",
+                "another than that of a closure around it",
+            )
+            .found(Part::Str(name.clone())),
+            ClosureFault::Unbound { name } => Fault::wrong(
+                Shape::Form,
+                key("element"),
+                "must start with",
+                phrase!["the name that a ", key("closure"), " around it gives"],
+            )
+            .found(Part::Str(name.clone())),
+            ClosureFault::Misplaced => Fault::wrong(
+                Shape::Place,
+                "a function of an item",
+                "must be",
+                quantifiers(),
+            )
+            .hint("write the call around it: the values to test, then this function"),
+            ClosureFault::Parameters => Fault::wrong(
+                Shape::Form,
+                phrase![
+                    "the function in the condition of ",
+                    Operator::All,
+                    " or ",
+                    Operator::Any
+                ],
+                "must have",
+                "one argument, without a default",
+            ),
+            ClosureFault::Named { name } => Fault::wrong(
+                Shape::Form,
+                "each item",
+                "must be read by",
+                phrase![
+                    "the name that the function gives it, ",
+                    Part::Name(name.clone())
+                ],
+            )
+            .found(Part::Token(".x")),
+            ClosureFault::Nested { named } => Fault::wrong(
+                Shape::Form,
+                "the item of the outer condition",
+                "must have",
+                phrase![
+                    "a name of its own, since the inner condition also reads ",
+                    Part::Token(".x")
+                ],
+            )
+            .hint(written(named)),
+            ClosureFault::Unread { op, named, reads } => {
+                let fault = Fault::wrong(
+                    Shape::Form,
+                    condition(op),
+                    "must read",
+                    phrase![Part::Token(".x"), ", which stands for each item"],
+                );
+                match named {
+                    None => fault,
+                    Some(named) if *reads => fault.hint(written(named)),
+                    Some(named) => fault.hint(phrase![
+                        "to test the same for every item, write ",
+                        expr(named)
+                    ]),
                 }
             }
         }

@@ -84,6 +84,8 @@ pub struct Tokens {
     toks: Vec<(Token, SourceSpan)>,
     pos: usize,
     recursion: u32,
+    /// The parameters of the closures around the position, the nearest last.
+    parameters: Vec<String>,
 }
 
 impl Tokens {
@@ -94,6 +96,7 @@ impl Tokens {
             toks: lex(text, mode)?,
             pos: 0,
             recursion: 0,
+            parameters: Vec::new(),
         })
     }
 
@@ -103,6 +106,7 @@ impl Tokens {
     /// its right operand from the next one; an empty line does not.
     pub fn expression(&mut self) -> Result<ParsedExpr, ParseError> {
         self.recursion = 0;
+        self.parameters.clear();
         self.full().map(|built| built.0)
     }
 
@@ -221,6 +225,10 @@ impl Tokens {
         let mut left = self.operand()?;
         loop {
             let (tok, at) = self.peek();
+            if tok.is("|") {
+                let op = Operator::Or;
+                return Err(refuse(K::LogicalOperatorIncomplete { op }, at));
+            }
             let Some(&(_, op, prec)) = R8_INFIX.iter().find(|(s, ..)| tok.is(s)) else {
                 break;
             };
@@ -304,11 +312,17 @@ impl Tokens {
                 self.node_array(items.into_iter().map(|a| a.value).collect(), span, at)
             }
             Token::Punctuation(".") => match self.next() {
+                (Token::Name(n), s) if n == "x" => {
+                    let (names, at) = self.names(ELEMENT.into(), at.to(s))?;
+                    Ok(leaf(ParsedExprKind::Element(names), at))
+                }
                 (Token::Name(n), s) if is_dotted_name(&format!(".{n}")) => {
                     self.path(format!(".{n}"), at.to(s))
                 }
                 (t, s) => Err(unexpected(s, Expected::DottedName, &t)),
             },
+            Token::Punctuation("|") => self.closure(at),
+            Token::Punctuation("||") => Err(unexpected(at, Expected::ClosureParameter, &tok)),
             Token::Punctuation("@") => match self.next() {
                 (Token::Name(n) | Token::QuotedName(n), s) => {
                     bare_or_ticked(&n, self.is_ticked(), false, s)?;
@@ -340,6 +354,35 @@ impl Tokens {
         }
     }
 
+    /// The closure whose first bar is at `at`: the name of its element, and its body, a
+    /// whole expression.
+    fn closure(&mut self, at: SourceSpan) -> Parse<Built> {
+        let (tok, name_at) = self.next();
+        let name = match &tok {
+            Token::Name(n) => n.clone(),
+            Token::QuotedName(n) if n != ELEMENT && !is_dotted_name(n) => n.clone(),
+            _ => return Err(unexpected(name_at, Expected::ClosureParameter, &tok)),
+        };
+        bare_or_ticked(&name, self.is_ticked(), true, name_at)?;
+        if !is_column_name(&name) {
+            let name = name.into();
+            return Err(refuse(K::PathNameInvalid { name }, name_at));
+        }
+        self.expect("|", Expected::ClosureBar)?;
+        self.parameters.push(name.clone());
+        let (body, depth) = self.full()?;
+        self.parameters.pop();
+        if depth >= MAX_EXPRESSION_DEPTH {
+            return Err(refuse(K::TooDeep, at));
+        }
+        let kind = ParsedExprKind::Closure {
+            parameter: (name.into(), name_at),
+            body: Box::new(body),
+        };
+        let span = at.to(self.previous_end());
+        Ok((ParsedExpr::new(kind, span), depth + 1))
+    }
+
     /// The array of `items` at `span`, refused at `at` where it nests deeper
     /// than [`MAX_EXPRESSION_DEPTH`].
     fn node_array(&self, items: Vec<Built>, span: SourceSpan, at: SourceSpan) -> Parse<Built> {
@@ -351,12 +394,17 @@ impl Tokens {
         Ok((ParsedExpr::new(ParsedExprKind::Array(items), span), depth))
     }
 
-    /// A path whose first name is `first` at `at`: `.x`, which the caller
-    /// reads from a `.` and an `x`, or a name that the caller reads bare or
-    /// in backticks (`` `.` ``).
+    /// A path whose first name is `first` at `at`: `.result`, which the caller
+    /// reads from a `.` and a name, or a name that the caller reads bare or
+    /// in backticks (`` `.` ``). The parameter of a closure around it is its element.
     fn path(&mut self, first: String, at: SourceSpan) -> Parse<Built> {
+        let of_closure = self.parameters.contains(&first);
         let (names, at) = self.names(first, at)?;
-        Ok(leaf(ParsedExprKind::Path(names), at))
+        let kind = match of_closure {
+            true => ParsedExprKind::Element(names),
+            false => ParsedExprKind::Path(names),
+        };
+        Ok(leaf(kind, at))
     }
 
     /// Whether the last token read is a name in backticks.
@@ -545,7 +593,7 @@ impl Tokens {
             }
         }
         // `and(a, b)` and the like: a second spelling of the infix form.
-        let positional = match <[Built; 2]>::try_from(positional) {
+        let mut positional = match <[Built; 2]>::try_from(positional) {
             Ok([a, b]) if na_rm.is_none() && is_variadic(op) => {
                 let args = [a.0, b.0];
                 return Err(refuse(K::InfixRequired { op, args }, whole));
@@ -553,6 +601,15 @@ impl Tokens {
             Ok(two) => Vec::from(two),
             Err(positional) => positional,
         };
+        // The condition is a function of an element, a level of its own; the bare name of
+        // a function stands for its call with the element, two levels.
+        if let (Operator::All | Operator::Any, [_, condition]) = (op, positional.as_mut_slice())
+            && !matches!(condition.0.kind(), ParsedExprKind::Closure { .. })
+        {
+            let function = matches!(condition.0.kind(), ParsedExprKind::Path(names)
+                if matches!(&**names, [(name, _)] if r8_function(name).is_some()));
+            condition.1 += if function { 2 } else { 1 };
+        }
         if let Some(at) = na_rm {
             let inner = self.node(Operator::NaRm, positional, at, at)?;
             self.node(op, vec![inner], whole, whole)
@@ -787,7 +844,7 @@ fn column_name(e: ParsedExpr) -> ParsedExpr {
     let span = e.span();
     let kind = match e.kind() {
         ParsedExprKind::Path(names) => match &**names {
-            [(name, _)] if !is_dotted_name(name) => ParsedExprKind::String(name.clone()),
+            [(name, _)] if &**name != ".result" => ParsedExprKind::String(name.clone()),
             _ => return e,
         },
         ParsedExprKind::Array(items) => {
@@ -798,9 +855,10 @@ fn column_name(e: ParsedExpr) -> ParsedExpr {
     ParsedExpr::new(kind, span)
 }
 
-/// Whether the token is an operator between two operands: `&&`, `<`, `in`.
+/// Whether the token is an operator between two operands: `&&`, `<`, `in`. The bar `|`
+/// after a value is one, which the expression that takes it refuses with `||`.
 pub fn is_infix(token: &Token) -> bool {
-    infix_precedence(token).is_some()
+    infix_precedence(token).is_some() || token.is("|")
 }
 
 /// `token -> precedence`: how tightly an operator between two operands binds them, a
@@ -914,14 +972,17 @@ fn translated(
     (op, out)
 }
 
+/// The element of the nearest closure without a parameter.
+const ELEMENT: &str = ".x";
+
 /// Whether `name`, the first name of a path, is one that r8's text writes bare
-/// with its dot: `.x`, the element of an enclosing `all()` or `any()`, and
-/// `.result`, the function's value in a guarantee (`ensures`). The IR holds
-/// each as the first name of the path. The spelling belongs to r8's text and
-/// to R's: a host whose names take no leading dot, such as Python, writes
-/// names of its own for the two in its notation.
+/// with its dot: `.result`, the function's value in a guarantee (`ensures`), which
+/// the IR holds as the first name of the path. A bare `.x` is the element of a
+/// closure ([`ParsedExprKind::Element`]), and a column of that name is written in
+/// backticks. The spelling belongs to r8's text and to R's: a host whose names take
+/// no leading dot, such as Python, writes a name of its own.
 pub fn is_dotted_name(name: &str) -> bool {
-    matches!(name, ".x" | ".result")
+    name == ".result"
 }
 
 /// Refuses a bare name that r8's text writes in backticks, and a name in

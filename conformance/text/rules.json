@@ -476,6 +476,36 @@
       }
     },
     {
+      "id": "element-by-its-name",
+      "description": "The name of an element stands between bars in the host-neutral text and is the argument of a function in R's.",
+      "op": "text",
+      "input": {"all": [{"val": ["v"]}, {"closure": ["dose", {">": [{"element": ["dose"]}, {"$integer": 0}]}]}]},
+      "expect": {
+        "text": "all(v, |dose| dose > 0)",
+        "r": "all(v, \\(dose) dose > 0L)"
+      }
+    },
+    {
+      "id": "elements-of-nested-conditions",
+      "description": "Of nested conditions, the text names the element of all but one.",
+      "op": "text",
+      "input": {"all": [{"val": ["v"]}, {"closure": ["fold", {"any": [{"element": ["fold"]}, {"closure": [".x", {"<=": [{"element": [".x"]}, {"element": ["fold", "n"]}]}]}]}]}]},
+      "expect": {
+        "text": "all(v, |fold| any(fold, .x <= fold.n))",
+        "r": "all(v, \\(fold) any(fold, .x <= fold$n))"
+      }
+    },
+    {
+      "id": "a-condition-that-reads-no-element",
+      "description": "A condition that reads no element is written with the element's name, since one without a name reads `.x`.",
+      "op": "text",
+      "input": {"all": [{"val": ["v"]}, {"closure": ["v", {"val": ["a"]}]}]},
+      "expect": {
+        "text": "all(v, |v| a)",
+        "r": "all(v, \\(v) a)"
+      }
+    },
+    {
       "id": "result-of-a-function",
       "description": "`.result`, the function's value in a guarantee, is bare as the first name of a path.",
       "op": "text",
