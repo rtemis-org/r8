@@ -10,8 +10,8 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
+use crate::{FileColumns, FileRead, KnownFiles, Table, files_beside};
 use gen_lsp_types::Uri;
-use rtemis_r8_shell::{FileColumns, FileRead, KnownFiles, Table, files_beside};
 
 /// The bytes of a CSV or TSV file that are read.
 pub const START: usize = 64 * 1024;
@@ -31,6 +31,16 @@ const FRESH: Duration = Duration::from_secs(2);
 
 /// The time that a completion waits for the names in a folder.
 const PATIENCE: Duration = Duration::from_millis(100);
+
+/// `read -> whether it started`: runs `read` in a thread, or at once in a browser, where the
+/// module has one thread and the files are in its memory.
+fn beside(read: impl FnOnce() + Send + 'static) -> bool {
+    if cfg!(target_os = "emscripten") {
+        read();
+        return true;
+    }
+    std::thread::Builder::new().spawn(read).is_ok()
+}
 
 /// What the server has read, which its threads share.
 #[derive(Debug, Clone, Default)]
@@ -144,7 +154,7 @@ impl Reads {
         let (before, columns) = (known.stamp.clone(), known.columns.clone());
         drop(state);
         let (reads, of) = (self.clone(), read.clone());
-        let started = std::thread::Builder::new().spawn(move || {
+        let started = beside(move || {
             // A file that r8 fails on by a fault of its own has no columns.
             let found = std::panic::catch_unwind(|| {
                 let now = stamp(&of);
@@ -154,7 +164,7 @@ impl Reads {
             let (found, now) = found.unwrap_or((Some(None), None));
             reads.state().end(number, &of, found, now);
         });
-        if started.is_err() {
+        if !started {
             self.state().end(number, read, None, None);
         }
         columns
@@ -233,13 +243,13 @@ impl KnownFiles for Files {
     fn beside(&self, typed: &str, function: &str) -> Vec<String> {
         let (folder, typed) = (self.folder.clone(), typed.to_string());
         let (function, (sender, receiver)) = (function.to_string(), mpsc::channel());
-        let started = std::thread::Builder::new().spawn(move || {
+        let started = beside(move || {
             // The completion may have stopped waiting.
             let _ = sender.send(files_beside(&folder, &typed, &function));
         });
         match started {
-            Ok(_) => receiver.recv_timeout(PATIENCE).unwrap_or_default(),
-            Err(_) => Vec::new(),
+            true => receiver.recv_timeout(PATIENCE).unwrap_or_default(),
+            false => Vec::new(),
         }
     }
 }

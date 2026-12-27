@@ -3,12 +3,12 @@
 
 use std::ops::Range;
 
+use crate::{CallHelp, Completion, FunctionHelp, Highlight, Session, highlight_tokens};
 use gen_lsp_types::{
     CompletionItem, CompletionItemKind, CompletionList, Hover, InsertTextFormat, MarkupContent,
     MarkupKind, ParameterInformation, Position, SignatureHelp, SignatureInformation, TextEdit,
 };
 use rtemis_r8_lang::SourceSpan;
-use rtemis_r8_shell::{CallHelp, Completion, FunctionHelp, Highlight, Session, highlight_tokens};
 
 use super::document::Document;
 use super::help;

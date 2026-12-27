@@ -12,6 +12,12 @@ use gen_lsp_types::{
 
 use super::*;
 
+/// Runs `run`, whose panic ends the test.
+fn unguarded(run: &mut dyn FnMut()) -> Option<String> {
+    run();
+    None
+}
+
 /// An editor of the document `a.r8`.
 struct Editor {
     connection: Connection,
@@ -26,7 +32,7 @@ impl Editor {
     /// An editor whose server has sent nothing.
     fn silent() -> Editor {
         let (connection, other) = Connection::memory();
-        let server = std::thread::spawn(|| Server::new(other).run());
+        let server = std::thread::spawn(|| Server::new(other, unguarded).run());
         Editor { connection, server }
     }
 

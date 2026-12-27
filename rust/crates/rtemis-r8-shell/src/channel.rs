@@ -27,12 +27,11 @@ use rtemis_r8::table::owned::{PageOptions, Settings};
 use rtemis_r8_lang::{SourceSpan, parse};
 use rtemis_r8_shell::{
     Arrangement, Entry, Failure, FunctionHelp, Session, Sink, Table, Transcript, Value,
-    call_fault_text, document, message_text,
+    call_fault_text, document, message_text, server::help,
 };
 use serde_json::{Value as Json, json};
 
 use crate::browser::Pages;
-use crate::server::help;
 use crate::{Terminal, print_message};
 
 /// The variables of the editor's address, and of the secret that it gave this terminal.

@@ -8,6 +8,7 @@ export type FunctionName =
   | "complete"
   | "describe"
   | "drop"
+  | "editor"
   | "filter"
   | "hash"
   | "help"

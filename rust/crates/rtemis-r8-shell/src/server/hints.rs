@@ -1,7 +1,7 @@
 //! The type of what each statement gives, beside its line before it runs.
 
+use crate::Followed;
 use gen_lsp_types::{InlayHint, InlayHintKind, Label, Position, Range};
-use rtemis_r8_shell::Followed;
 
 use super::document::Document;
 use super::files::START;

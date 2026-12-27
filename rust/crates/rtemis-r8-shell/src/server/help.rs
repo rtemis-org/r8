@@ -2,11 +2,9 @@
 //! editor's own colors where it takes HTML inside Markdown, and in Markdown alone
 //! elsewhere.
 
+use crate::{ArgumentHelp, FunctionHelp, HelpPart, Highlight, code_parts, highlight_tokens};
 use rtemis_r8::ir::FieldDef;
 use rtemis_r8::script;
-use rtemis_r8_shell::{
-    ArgumentHelp, FunctionHelp, HelpPart, Highlight, code_parts, highlight_tokens,
-};
 
 /// The variables of VS Code's themes that color the parts of a help: the colors of the
 /// terminal, where the help of r8's prompt has the same ones. The colors of the script
@@ -333,7 +331,7 @@ fn escaped(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtemis_r8_shell::Session;
+    use crate::Session;
 
     /// The most arguments that the help at the pointer shows.
     const MOST: usize = 6;

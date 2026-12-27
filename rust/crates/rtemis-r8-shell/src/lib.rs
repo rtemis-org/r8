@@ -43,6 +43,8 @@ mod refusal;
 mod remove;
 mod script;
 mod select;
+#[cfg(feature = "server")]
+pub mod server;
 mod session;
 mod suggest;
 mod tables;

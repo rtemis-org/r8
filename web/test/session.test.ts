@@ -166,6 +166,35 @@ for (const name of names) {
         assert.deepEqual([got.whole, got.open], [true, false]);
       });
 
+      test("an editor on the page has the language server, and a chart gives its document", async () => {
+        const given = await page.evaluate(async () => {
+          const { session } = r8;
+          await session.addFile("editor.csv", new Blob(["id,crp\na,1.5\nb,2.5\n"]));
+          await session.editor({
+            id: 1,
+            method: "initialize",
+            params: {
+              capabilities: {},
+              workspaceFolders: [{ uri: "file:///files", name: "files" }],
+              initializationOptions: { readColumns: true },
+            },
+          });
+          const text = 'labs = read_table("editor.csv")\nlabs |> filter(crpp > 1)\n';
+          const uri = "file:///files/a.r8";
+          const textDocument = { uri, languageId: "r8", version: 1, text };
+          const opened = await session.editor({ method: "textDocument/didOpen", params: { textDocument } });
+          const help = await session.editor({ id: 2, method: "r8/help", params: { function: "filter" } });
+          const charts: OutputDocument[] = [];
+          await session.run('read_table("editor.csv") |> draw_histogram(crp)', (d) => charts.push(d));
+          await session.removeFile("editor.csv");
+          return { opened: JSON.stringify(opened), help, chart: charts.find((d) => d.kind === "chart") };
+        });
+        assert.match(given.opened, /The table has no column `crpp`/);
+        assert.equal((given.help[0]?.result as { name: string }).name, "filter");
+        assert.ok(given.chart?.kind === "chart");
+        assert.equal(JSON.parse(given.chart.chart).type, "histogram");
+      });
+
       test("a table is opened, filtered, and summarized by values, and its cells are arrays", async () => {
         await open(page, served.address, "/worker.js");
         const got = await page.evaluate(async () => {

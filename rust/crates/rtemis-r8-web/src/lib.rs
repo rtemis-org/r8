@@ -19,6 +19,7 @@ use rtemis_r8_shell::document::{
     is_complete_json, levels_json, log_json, message_json, offset, page_json, reset_json,
     values_json,
 };
+use rtemis_r8_shell::server::Local;
 use rtemis_r8_shell::{Command, HelpText, Session, Sink, Value, call_fault_text, stopped_text};
 
 pub use given::GiveBytes;
@@ -70,6 +71,8 @@ fn answered(call: impl FnOnce() -> String) -> String {
 #[derive(Default)]
 pub struct Host {
     session: Session,
+    /// The server of the editor on the page, from its first message.
+    server: Option<Local>,
     /// Each table under its number, that of its output for one that an output shows. A table
     /// shares its columns with the session's.
     tables: BTreeMap<usize, Held>,
@@ -155,6 +158,23 @@ impl Host {
     /// `topic -> document`: the help of `topic`, or of r8 for an empty one.
     pub fn help(&self, topic: &str) -> String {
         answered(|| help_or_message(self.session.help(topic)))
+    }
+
+    /// Takes `message` of an editor on the page, one of the Language Server Protocol as JSON,
+    /// and gives `send` the messages that answer it, as `r8 lsp` does. The server follows the
+    /// texts of the editor, and reads the columns of the page's files, but no value of the
+    /// session.
+    pub fn editor(&mut self, message: &str, send: &mut dyn FnMut(String)) {
+        let server = self.server.get_or_insert_with(|| {
+            Local::new(|run| match guarded(run) {
+                Ended::Whole(()) => None,
+                Ended::Stopped => Some(String::new()),
+                Ended::Fault(place) => Some(place),
+            })
+        });
+        if let Err(reason) = server.take(message, send) {
+            send(message_json(&reason, Severity::Error));
+        }
     }
 
     /// `(text, line, character) -> document`: the completions of `text` at a place, a line
@@ -263,8 +283,12 @@ impl Page<'_> {
 
 impl Sink for Page<'_> {
     fn value(&mut self, value: &Value, _: SourceSpan) {
-        let Value::Table(table) = value else {
-            return self.send(&OutputDocument::Value(&value.layout(WIDTH)));
+        let table = match value {
+            Value::Table(table) => table,
+            Value::Chart(chart) => {
+                return self.send(&OutputDocument::Chart(chart, &value.layout(WIDTH)));
+            }
+            _ => return self.send(&OutputDocument::Value(&value.layout(WIDTH))),
         };
         *self.shown += 1;
         let output = *self.shown;

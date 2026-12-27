@@ -18,7 +18,8 @@ use reedline::{
 };
 use rtemis_r8::text::escape_controls;
 use rtemis_r8_shell::{
-    Command, HelpPart, HelpText, Highlight, Session, editing, no_editor_text, stopped_text,
+    Command, HelpPart, HelpText, Highlight, Session, editing, no_editor_text,
+    server::files::Reads as Files, stopped_text,
 };
 use signal_hook::consts::SIGINT;
 
@@ -28,7 +29,6 @@ use crate::interrupt::end_with_terminal;
 use crate::interrupt::{Ended, guarded, listen, or_else, within_terminal};
 use crate::menu::Completions;
 use crate::question::ask;
-use crate::server::files::Reads as Files;
 use crate::system::System;
 use crate::{Terminal, fault_text, print_line, print_message, run};
 
