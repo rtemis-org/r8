@@ -16,6 +16,7 @@ The type of each statement stands in light letters beside it before anything run
 - **One layout** for every script, by the command Format Document.
 - **Statements, cells, and files** that run in r8's terminal.
 - **The values of the session**, and the columns of its tables, in a tab of their own.
+- **Colors in Markdown**, for a block of code after ` ```r8 `, or ` ```{r8} ` as Quarto writes it.
 - **CSV, TSV, Parquet, and `.r8d` files as tables**, with a filter and a sort, and a new script that reads them.
 
 ## An example
