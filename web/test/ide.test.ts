@@ -347,7 +347,7 @@ for (const name of names) {
       assert.equal(await page.locator("#results .r8-statement").last().locator(".r8-lines").count(), 1);
       await page.locator("#tab-values").click();
       await page.locator("#results .r8-show", { hasText: "filter: keeps the rows" }).click();
-      assert.ok(await page.locator("#help").isVisible());
+      await page.locator("#help").waitFor();
       await prompt().click();
       // The question is a text of r8, which the arrows give.
       await mark("r8>");
