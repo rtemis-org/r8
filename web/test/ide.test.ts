@@ -296,6 +296,27 @@ for (const name of names) {
       await write(kept);
     });
 
+    test("an undo takes back an opened script or file, and keeps the text typed just before", async () => {
+      const before = await shown(script());
+      const open = (name: string, text: string) =>
+        page.locator("#open").setInputFiles({ name, mimeType: "text/plain", buffer: Buffer.from(text) });
+      const holds = (text: string) => script({ hasText: text }).waitFor();
+      const undo = async () => {
+        await script().click();
+        await page.keyboard.press("ControlOrMeta+z");
+      };
+      await write("k = 1");
+      await open("own.r8", "m = 2");
+      await holds("m = 2");
+      await undo();
+      await holds("k = 1");
+      await open("labs.csv", "crp\n1\n");
+      await holds("read_table");
+      await undo();
+      assert.match(await shown(script()), /^k = 1\s*(double|integer)?\s*$/);
+      await write(before);
+    });
+
     test("the script stays where the page loads again", async () => {
       await page.reload();
       await ready();
