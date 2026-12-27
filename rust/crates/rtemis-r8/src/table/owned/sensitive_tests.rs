@@ -195,6 +195,43 @@ fn a_mark_is_kept_by_a_write_a_summary_and_a_reshape() {
     assert_sensitive(&wide, &["dose", "crp"]);
 }
 
+/// A map marks each column that it computes from a sensitive one, and its refusals show no
+/// value of one.
+#[test]
+fn a_map_keeps_the_marks_and_withholds_the_values() {
+    let docs = labs(true);
+    let map = |text: &str| {
+        let Logic::Call { args, .. } = expr(&format!("map(x, {text})")) else {
+            unreachable!("a call")
+        };
+        let Logic::Closure(f) = &args[1] else {
+            unreachable!("a function")
+        };
+        let made = [table(&docs), raven(&docs)].map(|x| x.map_columns(f, &Settings::default()));
+        made.map(|x| x.map(|(x, _)| x))
+    };
+    for (f, columns) in [
+        ("range", &["crp"][..]),
+        ("|v| v - mean(v)", &["crp"]),
+        ("|v| any(v, |x| x > 1)", &["crp"]),
+        ("|v| v * crp", &["id", "crp", "dose"]),
+    ] {
+        for made in map(f) {
+            assert_sensitive(&made.unwrap(), columns);
+        }
+    }
+    for f in [
+        "|v| quantile(v, first(crp))",
+        "|v| any(v, |x| quantile(v, first(crp)) > x)",
+        "|v| any(v, |x| starts_with(x, crp))",
+    ] {
+        for made in map(f) {
+            let text = made.unwrap_err().to_string();
+            assert!(!text.contains("700"), "{text}");
+        }
+    }
+}
+
 /// The file of a raven keeps its marks, and the mark changes neither the equality of two
 /// tables nor the hash that includes the cells. Without the mode, a marked table has none.
 #[test]

@@ -635,3 +635,13 @@ r8> labs |> summarize({z: mean(filter(crp, .x > 2))})
     labs |> summarize({z: mean(filter(crp, .x > 2))})
                           ^^^^^^^^^^^^^^^^^^^^^^^^^
   Suggestion: to calculate over some of the rows, first filter the table by `crp > 2`
+r8> labs |> summarize({r: range(crp)})
+`r` cannot be computed: `range()` is not available in a column of a table. [expression_problems]
+    labs |> summarize({r: range(crp)})
+                          ^^^^^^^^^^
+  Suggestion: `min(crp)` and `max(crp)` give the smallest and the largest value
+r8> labs |> filter(range(crp) > 2)
+`range()` is not available in the condition of a filter. [expression_problems]
+    labs |> filter(range(crp) > 2)
+                   ^^^^^^^^^^^^^^
+  Suggestion: `min(crp)` and `max(crp)` give the smallest and the largest value

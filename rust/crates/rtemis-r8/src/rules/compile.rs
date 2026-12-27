@@ -1129,6 +1129,7 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         | O::Map
         | O::Filter
         | O::Rank
+        | O::Range
         | O::NaRm
         | O::Each
         | O::Call
@@ -1159,6 +1160,7 @@ pub fn operand_counts(op: Operator) -> Option<std::ops::RangeInclusive<usize>> {
         O::Cor => 2..=3,
         O::IsVariant | O::InBounds | O::Disjoint | O::All | O::Any => 2..=2,
         O::Map | O::Filter => 2..=2,
+        O::Range => 1..=1,
         _ => return None,
     })
 }
@@ -3013,6 +3015,9 @@ impl Compiler<'_> {
         if matches!(operator, Operator::Map | Operator::Filter) {
             return self.array_refused(op, args, path);
         }
+        if operator == Operator::Range {
+            return self.range_refused(args, path);
+        }
         if let Names::Columns { aggregates, .. } = self.names {
             use Operator as O;
             match operator {
@@ -4181,6 +4186,24 @@ impl Compiler<'_> {
         self.unavailable(op, path, hint)
     }
 
+    /// The refusal of `range()`, whose hint is the smallest and the largest value, each a
+    /// value of its own.
+    fn range_refused(&mut self, args: &[&Logic], path: &str) -> (Expr, Ty) {
+        let ends = [Operator::Min, Operator::Max].map(|op| {
+            let end = crate::ir::build::call(op, args.iter().map(|x| (*x).clone()).collect());
+            let compiles = args.len() == 1 && self.type_of(&end, path).is_some();
+            if compiles { expr(&end) } else { Part::Op(op) }
+        });
+        let [low, high] = ends;
+        let hint = phrase![
+            low,
+            " and ",
+            high,
+            " give the smallest and the largest value"
+        ];
+        self.unavailable(Operator::Range, path, hint)
+    }
+
     /// The type of `e`, where it compiles without an error, which is not kept.
     fn type_of(&mut self, e: &Logic, path: &str) -> Option<Ty> {
         let before = self.errors.len();
@@ -4192,13 +4215,15 @@ impl Compiler<'_> {
 
     /// The refusal of `op`, a function over an array, in the place of the expression.
     fn unavailable(&mut self, op: Operator, path: &str, hint: Phrase) -> (Expr, Ty) {
-        let (what, place) = match self.place {
-            ExprPlace::Rule => (phrase![op], "in a rule"),
-            ExprPlace::Filter => (
-                phrase![op, " over an array"],
-                "in the condition of a filter",
-            ),
-            ExprPlace::Calculation => (phrase![op, " over an array"], "in a column of a table"),
+        let place = match self.place {
+            ExprPlace::Rule => "in a rule",
+            ExprPlace::Filter => "in the condition of a filter",
+            ExprPlace::Calculation => "in a column of a table",
+        };
+        // A statement calls `map()` and `filter()` over a table too.
+        let what = match (self.place, op) {
+            (ExprPlace::Rule, _) | (_, Operator::Range) => phrase![op],
+            _ => phrase![op, " over an array"],
         };
         self.error(
             "rule_operator",

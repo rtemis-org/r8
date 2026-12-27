@@ -255,4 +255,7 @@ operators! {
     /// `rank`: the place of each cell of a column in ascending order among the rows of a
     /// group, from 1. Equal cells have the mean of their places.
     Rank = "rank",
+    /// `range`: the smallest and the largest value of an array, an array of two; it stands
+    /// in a calculation over an array.
+    Range = "range",
 }

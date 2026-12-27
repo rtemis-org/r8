@@ -1,0 +1,16 @@
+[package]
+name = "r8-bench-map-columns"
+version = "0.0.1"
+edition = "2024"
+publish = false
+
+# Its own workspace root, inside the R8 checkout.
+[workspace]
+
+[dependencies]
+rtemis-r8 = { path = "../../rust/crates/rtemis-r8" }
+
+# The release profile of R's and Python's bindings.
+[profile.release]
+lto = true
+codegen-units = 1

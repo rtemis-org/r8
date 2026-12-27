@@ -613,7 +613,7 @@ mod tests {
 
     /// The words that no calculation over a table reads, since they read a list, a table,
     /// or a field of a value, as a rule of a type does; then the operators as functions.
-    const OTHER: [&str; 24] = [
+    const OTHER: [&str; 25] = [
         "all",
         "any",
         "colnames",
@@ -632,6 +632,7 @@ mod tests {
         "non_decreasing",
         "non_increasing",
         "nrow",
+        "range",
         "rownames",
         "subset",
         "add",
