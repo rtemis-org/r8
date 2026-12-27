@@ -9,6 +9,12 @@
 //! and `choose()` over `rows` rows; `rule_compile`, the compile of the rule of
 //! the same invariant; and `rule_call`, its compile and `failing()` over
 //! `rows` rows.
+//!
+//! `quantifiers <items> <passes> <runs>` prints the check of a rule over a value
+//! whose field `x` holds `items` doubles, `held` 100 others, and `folds` a hundredth
+//! as many arrays of 100: `items_literal`, a comparison of each item with a constant;
+//! `items_field`, one with the field `most`; `items_nested`, an `all()` over the items of
+//! each array; and `items_disjoint`, `disjoint()` of each array and `held`.
 
 use std::borrow::Cow;
 use std::hint::black_box;
@@ -20,7 +26,9 @@ use rtemis_r8::ir::{
 };
 use rtemis_r8::metadata::ColumnKind;
 use rtemis_r8::name::{Name, QualifiedName};
-use rtemis_r8::rules::{NoLookup, RowRule, TypeLookup};
+use rtemis_r8::rules::{
+    CompiledRule, ExprPlace, NoLookup, NoSession, Outcome, RowRule, TypeLookup, parse,
+};
 
 /// A table of double columns as the row evaluator reads it: the table, one
 /// of its columns, or a member it does not hold. A column gives its cells as
@@ -29,6 +37,9 @@ use rtemis_r8::rules::{NoLookup, RowRule, TypeLookup};
 enum Columns<'a> {
     Table(&'a [(&'a str, Vec<f64>)]),
     Column(&'a [f64]),
+    Lists(&'a [Vec<f64>]),
+    Number(f64),
+    Value(&'a [(&'a str, Columns<'a>)]),
     Absent,
 }
 
@@ -56,7 +67,10 @@ impl<'a> Access<'a> for Columns<'a> {
         refused()
     }
     fn double(self) -> Read<f64> {
-        refused()
+        match self {
+            Columns::Number(x) => Ok(x),
+            _ => refused(),
+        }
     }
     fn character(self) -> Read<Cow<'a, str>> {
         refused()
@@ -85,11 +99,16 @@ impl<'a> Access<'a> for Columns<'a> {
     fn vec(self, _element: &FieldType) -> Read<usize> {
         match self {
             Columns::Column(x) => Ok(x.len()),
+            Columns::Lists(x) => Ok(x.len()),
             _ => refused(),
         }
     }
-    fn item(self, _i: usize) -> Self {
-        Columns::Absent
+    fn item(self, i: usize) -> Self {
+        match self {
+            Columns::Column(x) => Columns::Number(x[i]),
+            Columns::Lists(x) => Columns::Column(&x[i]),
+            _ => Columns::Absent,
+        }
     }
     fn f64_slice(self) -> Option<&'a [f64]> {
         match self {
@@ -128,6 +147,10 @@ impl<'a> Access<'a> for Columns<'a> {
                 .iter()
                 .find(|(n, _)| *n == name)
                 .map_or(Columns::Absent, |(_, x)| Columns::Column(x)),
+            Columns::Value(t) => t
+                .iter()
+                .find(|(n, _)| *n == name)
+                .map_or(Columns::Absent, |(_, x)| *x),
             _ => Columns::Absent,
         }
     }
@@ -191,16 +214,82 @@ fn compare(op: Operator, name: &str) -> Logic {
     }
 }
 
+/// The cases of `quantifiers`. Each rule stands in the form of a condition that names
+/// the outer item, and in one that a crate without such names reads.
+fn quantifiers(items: usize, passes: usize, runs: usize) {
+    let double = || FieldType::Double(DoubleType::default());
+    let array = |element| FieldType::Vec {
+        element: Box::new(element),
+        min_length: None,
+        max_length: None,
+        unique: false,
+    };
+    let field = |n: &str, t| FieldDef::new(Name::new(n).expect("a name"), t);
+    let fields = [
+        field("x", array(double())),
+        field("most", double()),
+        field("held", array(double())),
+        field("folds", array(array(double()))),
+    ];
+    let x = cells(items, 0x2545_f491_4f6c_dd1d);
+    let held: Vec<f64> = (0..100).map(|i| 2.0 + f64::from(i)).collect();
+    let folds: Vec<Vec<f64>> = x.chunks(100).map(<[f64]>::to_vec).collect();
+    let members = [
+        ("x", Columns::Column(&x)),
+        ("most", Columns::Number(1.0)),
+        ("held", Columns::Column(&held)),
+        ("folds", Columns::Lists(&folds)),
+    ];
+    let value = Columns::Value(&members);
+    println!("case\tleast_ms\tmedian_ms");
+    for (name, texts) in [
+        ("items_literal", ["all(x, .x >= 0.0)"; 2]),
+        ("items_field", ["all(x, .x <= most)"; 2]),
+        (
+            "items_nested",
+            [
+                "all(folds, |fold| all(fold, .x >= 0.0))",
+                "all(folds, all(.x, .x >= 0.0))",
+            ],
+        ),
+        ("items_disjoint", ["all(folds, disjoint(.x, held))"; 2]),
+    ] {
+        let invariant = (texts.iter())
+            .find_map(|t| parse(t, ExprPlace::Rule, &NoSession).ok())
+            .expect("a rule");
+        let rule = RuleDef {
+            id: Some(Name::new("R").expect("a name")),
+            invariant,
+            when: None,
+            description: None,
+            inherited_from: None,
+        };
+        let rule = CompiledRule::compile(&rule, &fields, &NoLookup).expect("the rule compiles");
+        let check = || {
+            rule.check_access(value, &fields, &NoLookup)
+                .expect("an answer")
+        };
+        assert!(matches!(check(), Outcome::Holds), "{name}");
+        let (least, median) = time(passes, runs, &|| {
+            black_box(check());
+        });
+        println!("{name}\t{least:.5}\t{median:.5}");
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    assert_eq!(
-        args.get(1).map(String::as_str),
-        Some("time"),
-        "usage: time <rows> <passes> <runs>"
+    let command = args.get(1).map(String::as_str);
+    assert!(
+        matches!(command, Some("time" | "quantifiers")) && args.len() == 5,
+        "usage: time <rows> <passes> <runs>, or quantifiers <items> <passes> <runs>"
     );
     let rows: usize = args[2].parse().expect("rows");
     let passes: usize = args[3].parse().expect("passes");
     let runs: usize = args[4].parse().expect("runs");
+    if command == Some("quantifiers") {
+        return quantifiers(rows, passes, runs);
+    }
     let field = |n: &str| {
         FieldDef::new(
             Name::new(n).expect("a name"),

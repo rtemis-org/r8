@@ -4,11 +4,12 @@
 # 2026- EDG rtemis.org
 
 # Times the compile and the call of a filter and of a rule over the rows of a
-# table (bench/row-filter/src/main.rs) at each tree given: a commit, or a
-# commit and a patch applied to it, written `<commit>+<patch>` (HEAD by
-# default). Builds bench/row-filter against the crate of each tree, in
-# release, under target/bench-row-filter, and runs the builds in turn,
-# `rounds` times. Run from the repository root:
+# table, and the check of `all()` over the items of a value
+# (bench/row-filter/src/main.rs), at each tree given: a commit, or a commit
+# and a patch applied to it, written `<commit>+<patch>` (HEAD by default).
+# Builds bench/row-filter against the crate of each tree, in release, under
+# target/bench-row-filter, and runs the builds in turn, `rounds` times. Run
+# from the repository root:
 #   sh bench/row-filter.sh [commit | commit+patch ...]
 # with ROWS (5000), PASSES (200), RUNS (9), and ROUNDS (3) in the environment.
 
@@ -60,6 +61,7 @@ while [ $r -le "$rounds" ]; do
   for label in $labels; do
     echo "== $label, round $r of $rounds, $runs runs of $passes calls, $rows rows"
     "$work/bin-$label" time "$rows" "$passes" "$runs"
+    "$work/bin-$label" quantifiers "$rows" "$passes" "$runs"
   done
   r=$((r + 1))
 done
