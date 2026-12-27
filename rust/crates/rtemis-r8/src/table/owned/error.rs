@@ -144,6 +144,7 @@ impl Error {
     /// `error -> two arguments`: the arguments of a chart that give it where each takes the
     /// column of the other, for a call that is refused for the kind of a column. The message
     /// suggests the exchange.
+    #[doc(hidden)]
     pub fn swapped_arguments(&self) -> Option<[&str; 2]> {
         let swap = self.0.swap.as_ref()?;
         Some([&swap.arguments[0], &swap.arguments[1]])
