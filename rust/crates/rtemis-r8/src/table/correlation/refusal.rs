@@ -1,0 +1,109 @@
+//! What the ranks and the correlations of a table's columns refuse.
+
+use super::MOST_COLUMNS;
+use crate::diagnostic::{Object, PairKind, Received, Refusal, Suggestion};
+use crate::message::group_digits;
+use crate::metadata::ColumnKind;
+use crate::problem::Syntax;
+
+/// The refusal of the columns that a call names.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum ColumnsRefusal {
+    /// A column to correlate holds no numbers.
+    NotNumbers { column: String, held: ColumnKind },
+    /// A column to rank has cells without an order.
+    NoOrder { column: String, held: ColumnKind },
+    /// More columns than one call correlates.
+    Count { columns: u64 },
+}
+
+/// The pairs of `columns` columns, each pair once.
+pub(crate) fn pairs(columns: u64) -> u64 {
+    columns * columns.saturating_sub(1) / 2
+}
+
+impl Refusal for ColumnsRefusal {
+    fn code(&self) -> String {
+        match self {
+            ColumnsRefusal::NotNumbers { .. } => "correlation_column_type",
+            ColumnsRefusal::NoOrder { .. } => "rank_column_type",
+            ColumnsRefusal::Count { .. } => "correlation_columns",
+        }
+        .to_string()
+    }
+
+    fn kind(&self) -> PairKind {
+        PairKind::Argument
+    }
+
+    fn headline(&self, s: &dyn Syntax) -> String {
+        let name = s.name(self.argument().expect("an argument"));
+        let given = self.received(s).text.expect("what was given");
+        format!("{name} must name {}, not {given}.", self.expected(s))
+    }
+
+    fn expected(&self, _: &dyn Syntax) -> String {
+        match self {
+            ColumnsRefusal::NotNumbers { .. } => "columns of numbers".to_string(),
+            ColumnsRefusal::NoOrder { .. } => {
+                "a column of numbers, dates, or date-times, or an ordered factor".to_string()
+            }
+            ColumnsRefusal::Count { .. } => {
+                format!("at most {} columns", group_digits(MOST_COLUMNS as u64))
+            }
+        }
+    }
+
+    fn received(&self, s: &dyn Syntax) -> Received {
+        let text = match self {
+            ColumnsRefusal::NotNumbers { column, held }
+            | ColumnsRefusal::NoOrder { column, held } => {
+                format!("{}, {} column", s.name(column), held.noun())
+            }
+            ColumnsRefusal::Count { columns } => format!(
+                "{}, which make {} pairs",
+                group_digits(*columns),
+                group_digits(pairs(*columns))
+            ),
+        };
+        Received {
+            text: Some(text),
+            ..Received::of(Object::Other)
+        }
+    }
+
+    fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
+        let words = match self {
+            ColumnsRefusal::NotNumbers { column, .. } => {
+                format!("leave {} out of `columns`", s.name(column))
+            }
+            ColumnsRefusal::NoOrder {
+                held: ColumnKind::Factor { .. },
+                ..
+            } => "declare the factor as ordered, if its levels have an order".to_string(),
+            ColumnsRefusal::NoOrder { held, .. } => {
+                format!(
+                    "name another column, since {} column has no ranks",
+                    held.noun()
+                )
+            }
+            ColumnsRefusal::Count { .. } => "name fewer columns in `columns`".to_string(),
+        };
+        vec![Suggestion::words(words)]
+    }
+
+    fn function(&self) -> Option<String> {
+        let name = match self {
+            ColumnsRefusal::NoOrder { .. } => "R8::rank",
+            _ => "R8::correlations",
+        };
+        Some(name.to_string())
+    }
+
+    fn argument(&self) -> Option<&str> {
+        Some(match self {
+            ColumnsRefusal::NoOrder { .. } => "column",
+            _ => "columns",
+        })
+    }
+}

@@ -82,6 +82,7 @@
             "drop",
             "sort",
             "distinct",
+            "correlations",
             "rename",
             "bind",
             "convert",

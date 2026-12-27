@@ -26,6 +26,7 @@ use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::rules::calc::{Naming, NotComputed, expand, selection, selection_of_items};
 use rtemis_r8::rules::each::{Expanded as Column, SelectItem};
+use rtemis_r8::table::correlation::CorrelationMethod;
 use rtemis_r8::table::owned::{
     Assignment, ColumnNames, ConvertOptions, Notes, OwnedColumn, OwnedView, Settings, Table,
     TableError, Values,
@@ -375,7 +376,7 @@ fn kept(op: &str, x: &Table, options: &Value) -> Result<(Table, Notes), Refused>
             None => None,
         },
         ("sort", _, _) => None,
-        ("distinct", _, _) => given.as_array().map(|_| strings(given)),
+        ("distinct" | "correlations", _, _) => given.as_array().map(|_| strings(given)),
         (_, Some(each), _) => {
             let each = logic(each);
             let (at, _) = selection(OwnedView::new(x), x.table_type().def(), &each).unwrap();
@@ -425,6 +426,16 @@ fn kept(op: &str, x: &Table, options: &Value) -> Result<(Table, Notes), Refused>
             let down: Vec<&str> = down.iter().map(|n| &**n).collect();
             return x.sort(&by, &down, &settings).map_err(code);
         }
+        "correlations" => {
+            let method = match options["method"].as_str() {
+                Some("spearman") => CorrelationMethod::Spearman,
+                _ => CorrelationMethod::Pearson,
+            };
+            let skip_missing = options["skip_missing"] == true;
+            return x
+                .correlations(&columns.unwrap(), method, skip_missing, &settings)
+                .map_err(code);
+        }
         "distinct" => return x.distinct(columns.as_deref(), &settings).map_err(code),
         "take" => serde_json::from_value(options["rows"].clone()).unwrap(),
         _ => {
@@ -443,7 +454,8 @@ fn kept(op: &str, x: &Table, options: &Value) -> Result<(Table, Notes), Refused>
 }
 
 /// What differs from the case's `expect` in the table that the core makes for
-/// `op`, an index, a take, a select, a drop, a sort, or the distinct rows of `x`: the code of a
+/// `op`, an index, a take, a select, a drop, a sort, the distinct rows, or the
+/// correlations of `x`: the code of a
 /// refusal, or the codes of the messages, and the type and the hash of the
 /// value, which every cell, type, fact, and rule enters.
 fn kept_differs(op: &str, x: &Table, docs: &Snapshot, case: &Value) -> Option<String> {
@@ -783,7 +795,7 @@ fn run(
         }
     }
     match op {
-        "index" | "take" | "select" | "drop" | "sort" | "distinct" => {
+        "index" | "take" | "select" | "drop" | "sort" | "distinct" | "correlations" => {
             kept_differs(op, x, docs, case)
         }
         "canonical" => differs("json", canonical_access(v, ty, docs)),

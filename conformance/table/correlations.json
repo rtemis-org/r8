@@ -1,0 +1,1333 @@
+{
+  "$corpus": 1,
+  "description": "The correlations of the pairs of columns of numbers, by Pearson and by Spearman: missing cells and `NaN`, which `skip_missing` leaves out of each pair, infinite numbers, equal numbers, and a column whose numbers are all equal; the whole result table, and the refusals.",
+  "ir": [
+    {
+      "$ir": 1,
+      "namespace": "tab",
+      "types": [
+        {
+          "kind": "table",
+          "name": "Lab",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "age",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "integer"
+                }
+              },
+              "description": ""
+            },
+            {
+              "name": "crp",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "double",
+                  "nan": true,
+                  "infinite": true
+                }
+              },
+              "description": ""
+            },
+            {
+              "name": "wbc",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "double",
+                  "nan": true
+                }
+              },
+              "description": ""
+            },
+            {
+              "name": "one",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "site",
+              "type": {
+                "kind": "factor",
+                "levels": [
+                  "a",
+                  "b"
+                ]
+              },
+              "description": ""
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "$ir": 1,
+      "namespace": "R8",
+      "types": [
+        {
+          "kind": "table",
+          "name": "Raven",
+          "description": "A table of any columns.",
+          "version": 1,
+          "columns": [],
+          "open": true
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "each-pair",
+      "description": "Each pair of the columns has a row, in the order of the names given.",
+      "op": "correlations",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 4,
+        "age": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "crp": [
+          2.0,
+          4.0,
+          6.0,
+          8.0
+        ],
+        "wbc": [
+          1.0,
+          3.0,
+          2.0,
+          null
+        ],
+        "one": [
+          7,
+          7,
+          7,
+          7
+        ],
+        "site": [
+          "a",
+          "b",
+          "a",
+          "b"
+        ]
+      },
+      "options": {
+        "columns": [
+          "crp",
+          "age",
+          "one"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 3,
+            "x": [
+              "crp",
+              "crp",
+              "age"
+            ],
+            "y": [
+              "age",
+              "one",
+              "one"
+            ],
+            "correlation": [
+              1.0,
+              null,
+              null
+            ],
+            "rows": [
+              4,
+              4,
+              4
+            ],
+            "$columns": {
+              "x": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              },
+              "y": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              },
+              "correlation": {
+                "kind": "option",
+                "inner": {
+                  "kind": "double",
+                  "nan": true,
+                  "infinite": true
+                }
+              },
+              "rows": {
+                "kind": "option",
+                "inner": {
+                  "kind": "integer"
+                }
+              }
+            },
+            "$order": [
+              "x",
+              "y",
+              "correlation",
+              "rows"
+            ]
+          },
+          "hash": "sha256:e41a19020177a3b466c9b84dbd57c974bdd06965adc3ae2d141c99fcfa11dcf0"
+        }
+      }
+    },
+    {
+      "id": "a-missing-cell",
+      "description": "A missing cell makes the correlation missing.",
+      "op": "correlations",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 4,
+        "age": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "crp": [
+          2.0,
+          4.0,
+          6.0,
+          8.0
+        ],
+        "wbc": [
+          1.0,
+          3.0,
+          2.0,
+          null
+        ],
+        "one": [
+          7,
+          7,
+          7,
+          7
+        ],
+        "site": [
+          "a",
+          "b",
+          "a",
+          "b"
+        ]
+      },
+      "options": {
+        "columns": [
+          "age",
+          "wbc"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 1,
+            "x": [
+              "age"
+            ],
+            "y": [
+              "wbc"
+            ],
+            "correlation": [
+              null
+            ],
+            "rows": [
+              4
+            ],
+            "$columns": {
+              "x": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              },
+              "y": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              },
+              "correlation": {
+                "kind": "option",
+                "inner": {
+                  "kind": "double",
+                  "nan": true,
+                  "infinite": true
+                }
+              },
+              "rows": {
+                "kind": "option",
+                "inner": {
+                  "kind": "integer"
+                }
+              }
+            },
+            "$order": [
+              "x",
+              "y",
+              "correlation",
+              "rows"
+            ]
+          },
+          "hash": "sha256:b7afad3deb1b9abbf89d3070d3d24e6fc863d77fd0aa2915949e0e834c459634"
+        }
+      }
+    },
+    {
+      "id": "a-missing-cell-left-out",
+      "description": "The row of the missing cell is left out of its pairs alone.",
+      "op": "correlations",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 4,
+        "age": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "crp": [
+          2.0,
+          4.0,
+          6.0,
+          8.0
+        ],
+        "wbc": [
+          1.0,
+          3.0,
+          2.0,
+          null
+        ],
+        "one": [
+          7,
+          7,
+          7,
+          7
+        ],
+        "site": [
+          "a",
+          "b",
+          "a",
+          "b"
+        ]
+      },
+      "options": {
+        "columns": [
+          "age",
+          "wbc",
+          "crp"
+        ],
+        "skip_missing": true
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 3,
+            "x": [
+              "age",
+              "age",
+              "wbc"
+            ],
+            "y": [
+              "wbc",
+              "crp",
+              "crp"
+            ],
+            "correlation": [
+              0.5,
+              1.0,
+              0.5
+            ],
+            "rows": [
+              3,
+              4,
+              3
+            ],
+            "$columns": {
+              "x": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              },
+              "y": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              },
+              "correlation": {
+                "kind": "option",
+                "inner": {
+                  "kind": "double",
+                  "nan": true,
+                  "infinite": true
+                }
+              },
+              "rows": {
+                "kind": "option",
+                "inner": {
+                  "kind": "integer"
+                }
+              }
+            },
+            "$order": [
+              "x",
+              "y",
+              "correlation",
+              "rows"
+            ]
+          },
+          "hash": "sha256:1b54369a9a3c41322c42279e58433ec9b67db8e88f3f262959dc523de8318337"
+        }
+      }
+    },
+    {
+      "id": "a-nan",
+      "description": "A `NaN` makes the correlation `NaN`, and a missing cell beside it makes it missing.",
+      "op": "correlations",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 4,
+        "age": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "crp": [
+          "NaN",
+          4.0,
+          6.0,
+          8.0
+        ],
+        "wbc": [
+          1.0,
+          3.0,
+          2.0,
+          null
+        ],
+        "one": [
+          7,
+          7,
+          7,
+          7
+        ],
+        "site": [
+          "a",
+          "b",
+          "a",
+          "b"
+        ]
+      },
+      "options": {
+        "columns": [
+          "age",
+          "crp",
+          "wbc"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 3,
+            "x": [
+              "age",
+              "age",
+              "crp"
+            ],
+            "y": [
+              "crp",
+              "wbc",
+              "wbc"
+            ],
+            "correlation": [
+              "NaN",
+              null,
+              null
+            ],
+            "rows": [
+              4,
+              4,
+              4
+            ],
+            "$columns": {
+              "x": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              },
+              "y": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              },
+              "correlation": {
+                "kind": "option",
+                "inner": {
+                  "kind": "double",
+                  "nan": true,
+                  "infinite": true
+                }
+              },
+              "rows": {
+                "kind": "option",
+                "inner": {
+                  "kind": "integer"
+                }
+              }
+            },
+            "$order": [
+              "x",
+              "y",
+              "correlation",
+              "rows"
+            ]
+          },
+          "hash": "sha256:bc4454b01f837ff38e44051ada59cf9d72e8e1462fce809811f18985aaa1593a"
+        }
+      }
+    },
+    {
+      "id": "a-nan-left-out",
+      "description": "`skip_missing` leaves out a `NaN` too.",
+      "op": "correlations",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 4,
+        "age": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "crp": [
+          "NaN",
+          4.0,
+          6.0,
+          8.0
+        ],
+        "wbc": [
+          1.0,
+          3.0,
+          2.0,
+          null
+        ],
+        "one": [
+          7,
+          7,
+          7,
+          7
+        ],
+        "site": [
+          "a",
+          "b",
+          "a",
+          "b"
+        ]
+      },
+      "options": {
+        "columns": [
+          "age",
+          "crp"
+        ],
+        "skip_missing": true
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 1,
+            "x": [
+              "age"
+            ],
+            "y": [
+              "crp"
+            ],
+            "correlation": [
+              1.0
+            ],
+            "rows": [
+              3
+            ],
+            "$columns": {
+              "x": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              },
+              "y": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              },
+              "correlation": {
+                "kind": "option",
+                "inner": {
+                  "kind": "double",
+                  "nan": true,
+                  "infinite": true
+                }
+              },
+              "rows": {
+                "kind": "option",
+                "inner": {
+                  "kind": "integer"
+                }
+              }
+            },
+            "$order": [
+              "x",
+              "y",
+              "correlation",
+              "rows"
+            ]
+          },
+          "hash": "sha256:920e793b735c68b12c4ba25dba8ada65e2f59e6098d437bbc32d7dcf6e5c6115"
+        }
+      }
+    },
+    {
+      "id": "one-row-left",
+      "description": "One row has no correlation.",
+      "op": "correlations",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 4,
+        "age": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "crp": [
+          2.0,
+          4.0,
+          6.0,
+          8.0
+        ],
+        "wbc": [
+          1.0,
+          null,
+          null,
+          null
+        ],
+        "one": [
+          7,
+          7,
+          7,
+          7
+        ],
+        "site": [
+          "a",
+          "b",
+          "a",
+          "b"
+        ]
+      },
+      "options": {
+        "columns": [
+          "age",
+          "wbc"
+        ],
+        "skip_missing": true
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 1,
+            "x": [
+              "age"
+            ],
+            "y": [
+              "wbc"
+            ],
+            "correlation": [
+              null
+            ],
+            "rows": [
+              1
+            ],
+            "$columns": {
+              "x": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              },
+              "y": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              },
+              "correlation": {
+                "kind": "option",
+                "inner": {
+                  "kind": "double",
+                  "nan": true,
+                  "infinite": true
+                }
+              },
+              "rows": {
+                "kind": "option",
+                "inner": {
+                  "kind": "integer"
+                }
+              }
+            },
+            "$order": [
+              "x",
+              "y",
+              "correlation",
+              "rows"
+            ]
+          },
+          "hash": "sha256:c443ff23896d991a578d477e5ccb8626619c82e619fa3abbe2df81415af9e2d0"
+        }
+      }
+    },
+    {
+      "id": "by-ranks",
+      "description": "The ranks rise with the numbers, whatever their distances.",
+      "op": "correlations",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 4,
+        "age": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "crp": [
+          1.0,
+          10.0,
+          1000.0,
+          "Infinity"
+        ],
+        "wbc": [
+          1.0,
+          3.0,
+          2.0,
+          null
+        ],
+        "one": [
+          7,
+          7,
+          7,
+          7
+        ],
+        "site": [
+          "a",
+          "b",
+          "a",
+          "b"
+        ]
+      },
+      "options": {
+        "columns": [
+          "age",
+          "crp"
+        ],
+        "method": "spearman"
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 1,
+            "x": [
+              "age"
+            ],
+            "y": [
+              "crp"
+            ],
+            "correlation": [
+              1.0
+            ],
+            "rows": [
+              4
+            ],
+            "$columns": {
+              "x": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              },
+              "y": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              },
+              "correlation": {
+                "kind": "option",
+                "inner": {
+                  "kind": "double",
+                  "nan": true,
+                  "infinite": true
+                }
+              },
+              "rows": {
+                "kind": "option",
+                "inner": {
+                  "kind": "integer"
+                }
+              }
+            },
+            "$order": [
+              "x",
+              "y",
+              "correlation",
+              "rows"
+            ]
+          },
+          "hash": "sha256:a02447b9007e4c79b681ed61f333ecc5de46baf52ad695c1b8707c567d98a808"
+        }
+      }
+    },
+    {
+      "id": "an-infinite-number",
+      "description": "An infinite number has no mean, so the correlation of the numbers is `NaN`.",
+      "op": "correlations",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 4,
+        "age": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "crp": [
+          1.0,
+          10.0,
+          1000.0,
+          "Infinity"
+        ],
+        "wbc": [
+          1.0,
+          3.0,
+          2.0,
+          null
+        ],
+        "one": [
+          7,
+          7,
+          7,
+          7
+        ],
+        "site": [
+          "a",
+          "b",
+          "a",
+          "b"
+        ]
+      },
+      "options": {
+        "columns": [
+          "age",
+          "crp"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 1,
+            "x": [
+              "age"
+            ],
+            "y": [
+              "crp"
+            ],
+            "correlation": [
+              "NaN"
+            ],
+            "rows": [
+              4
+            ],
+            "$columns": {
+              "x": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              },
+              "y": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              },
+              "correlation": {
+                "kind": "option",
+                "inner": {
+                  "kind": "double",
+                  "nan": true,
+                  "infinite": true
+                }
+              },
+              "rows": {
+                "kind": "option",
+                "inner": {
+                  "kind": "integer"
+                }
+              }
+            },
+            "$order": [
+              "x",
+              "y",
+              "correlation",
+              "rows"
+            ]
+          },
+          "hash": "sha256:37311f52dece96db6fe775a1b8585e457daad6423a96af34277fc61f488ebcd6"
+        }
+      }
+    },
+    {
+      "id": "equal-numbers-by-ranks",
+      "description": "Equal numbers have the mean of their ranks: 1.5, 1.5, 3.5, and 3.5 for both columns.",
+      "op": "correlations",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 4,
+        "age": [
+          5,
+          5,
+          9,
+          9
+        ],
+        "crp": [
+          3.0,
+          3.0,
+          -1.0,
+          -1.0
+        ],
+        "wbc": [
+          1.0,
+          3.0,
+          2.0,
+          null
+        ],
+        "one": [
+          7,
+          7,
+          7,
+          7
+        ],
+        "site": [
+          "a",
+          "b",
+          "a",
+          "b"
+        ]
+      },
+      "options": {
+        "columns": [
+          "age",
+          "crp"
+        ],
+        "method": "spearman"
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 1,
+            "x": [
+              "age"
+            ],
+            "y": [
+              "crp"
+            ],
+            "correlation": [
+              -1.0
+            ],
+            "rows": [
+              4
+            ],
+            "$columns": {
+              "x": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              },
+              "y": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              },
+              "correlation": {
+                "kind": "option",
+                "inner": {
+                  "kind": "double",
+                  "nan": true,
+                  "infinite": true
+                }
+              },
+              "rows": {
+                "kind": "option",
+                "inner": {
+                  "kind": "integer"
+                }
+              }
+            },
+            "$order": [
+              "x",
+              "y",
+              "correlation",
+              "rows"
+            ]
+          },
+          "hash": "sha256:6bf030ee9399343dd22a6d7c45c14dd5ef369f712b58aefa5c01969325d0cce2"
+        }
+      }
+    },
+    {
+      "id": "ranks-of-the-rows-left",
+      "description": "The ranks are those of the rows that a pair reads.",
+      "op": "correlations",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 4,
+        "age": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "crp": [
+          2.0,
+          4.0,
+          6.0,
+          8.0
+        ],
+        "wbc": [
+          1.0,
+          3.0,
+          2.0,
+          null
+        ],
+        "one": [
+          7,
+          7,
+          7,
+          7
+        ],
+        "site": [
+          "a",
+          "b",
+          "a",
+          "b"
+        ]
+      },
+      "options": {
+        "columns": [
+          "age",
+          "wbc"
+        ],
+        "method": "spearman",
+        "skip_missing": true
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 1,
+            "x": [
+              "age"
+            ],
+            "y": [
+              "wbc"
+            ],
+            "correlation": [
+              0.5
+            ],
+            "rows": [
+              3
+            ],
+            "$columns": {
+              "x": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              },
+              "y": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              },
+              "correlation": {
+                "kind": "option",
+                "inner": {
+                  "kind": "double",
+                  "nan": true,
+                  "infinite": true
+                }
+              },
+              "rows": {
+                "kind": "option",
+                "inner": {
+                  "kind": "integer"
+                }
+              }
+            },
+            "$order": [
+              "x",
+              "y",
+              "correlation",
+              "rows"
+            ]
+          },
+          "hash": "sha256:9deff4ec509f02a839629baac13a817ee9ed2b5d8ecee87b920d2639b53cd82f"
+        }
+      }
+    },
+    {
+      "id": "one-column",
+      "description": "One column has no pair.",
+      "op": "correlations",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 4,
+        "age": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "crp": [
+          2.0,
+          4.0,
+          6.0,
+          8.0
+        ],
+        "wbc": [
+          1.0,
+          3.0,
+          2.0,
+          null
+        ],
+        "one": [
+          7,
+          7,
+          7,
+          7
+        ],
+        "site": [
+          "a",
+          "b",
+          "a",
+          "b"
+        ]
+      },
+      "options": {
+        "columns": [
+          "age"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 0,
+            "x": [],
+            "y": [],
+            "correlation": [],
+            "rows": [],
+            "$columns": {
+              "x": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              },
+              "y": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              },
+              "correlation": {
+                "kind": "option",
+                "inner": {
+                  "kind": "double",
+                  "nan": true,
+                  "infinite": true
+                }
+              },
+              "rows": {
+                "kind": "option",
+                "inner": {
+                  "kind": "integer"
+                }
+              }
+            },
+            "$order": [
+              "x",
+              "y",
+              "correlation",
+              "rows"
+            ]
+          },
+          "hash": "sha256:8d925dfd006835f6f6b1d0a484d0125601184cbfb5c85f73c7626bfc8b8e6af1"
+        }
+      }
+    },
+    {
+      "id": "a-factor",
+      "description": "A column that holds no numbers is refused.",
+      "op": "correlations",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 4,
+        "age": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "crp": [
+          2.0,
+          4.0,
+          6.0,
+          8.0
+        ],
+        "wbc": [
+          1.0,
+          3.0,
+          2.0,
+          null
+        ],
+        "one": [
+          7,
+          7,
+          7,
+          7
+        ],
+        "site": [
+          "a",
+          "b",
+          "a",
+          "b"
+        ]
+      },
+      "options": {
+        "columns": [
+          "age",
+          "site"
+        ],
+        "syntax": "R",
+        "function": "R8::correlations",
+        "arguments": {
+          "columns": "columns"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "correlation_column_type",
+          "headline": "`columns` must name columns of numbers, not `site`, a factor column.",
+          "expected": "columns of numbers",
+          "received": "`site`, a factor column",
+          "suggestions": [
+            "leave `site` out of `columns`"
+          ]
+        }
+      }
+    },
+    {
+      "id": "a-name-twice",
+      "description": "A column given twice in `columns` is refused.",
+      "op": "correlations",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 4,
+        "age": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "crp": [
+          2.0,
+          4.0,
+          6.0,
+          8.0
+        ],
+        "wbc": [
+          1.0,
+          3.0,
+          2.0,
+          null
+        ],
+        "one": [
+          7,
+          7,
+          7,
+          7
+        ],
+        "site": [
+          "a",
+          "b",
+          "a",
+          "b"
+        ]
+      },
+      "options": {
+        "columns": [
+          "age",
+          "crp",
+          "age"
+        ],
+        "syntax": "R",
+        "function": "R8::correlations",
+        "arguments": {
+          "columns": "columns"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "index_repeated",
+          "headline": "`columns` asks for column `age` twice.",
+          "expected": "each column once",
+          "received": "the text \"age\", at element 3",
+          "suggestions": []
+        }
+      }
+    }
+  ]
+}

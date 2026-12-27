@@ -159,6 +159,7 @@
             "drop",
             "sort",
             "distinct",
+            "correlations",
             "declared_again"
           ]
         },
@@ -6114,6 +6115,74 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "syntax": {
+                  "description": "The syntax in which the texts of the case are written: `R`, or `neutral`, which counts positions from 0.",
+                  "enum": [
+                    "R",
+                    "neutral"
+                  ]
+                },
+                "function": {
+                  "description": "The function, by its qualified name, whose call the texts name.",
+                  "type": "string"
+                },
+                "arguments": {
+                  "description": "The names that the texts write for the operation's parameters, by parameter.",
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "expect": {
+              "$ref": "#/$defs/table_expect"
+            }
+          }
+        },
+        {
+          "required": [
+            "input",
+            "expect",
+            "type"
+          ],
+          "properties": {
+            "op": {
+              "enum": [
+                "correlations"
+              ]
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "$length"
+              ]
+            },
+            "options": {
+              "type": "object",
+              "required": [
+                "columns"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "columns": {
+                  "description": "The columns whose pairs are correlated, by name.",
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "method": {
+                  "description": "The correlation of the numbers, or of their ranks; absent: `pearson`.",
+                  "enum": [
+                    "pearson",
+                    "spearman"
+                  ]
+                },
+                "skip_missing": {
+                  "description": "Whether each pair leaves out the rows where one of its columns is missing or `NaN`; absent: false.",
+                  "type": "boolean"
                 },
                 "syntax": {
                   "description": "The syntax in which the texts of the case are written: `R`, or `neutral`, which counts positions from 0.",

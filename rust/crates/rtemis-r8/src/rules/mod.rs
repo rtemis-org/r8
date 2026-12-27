@@ -39,7 +39,7 @@ mod diagnose;
 pub mod each;
 mod eval;
 mod eval_error;
-mod exact;
+pub(crate) mod exact;
 mod extremes;
 pub mod fault;
 mod guarantee;
