@@ -19,6 +19,7 @@ use super::fault::{
 use super::guarantee::{KeptPart, reads_arguments_alone};
 use super::read::{ClosureFault, ReadFault};
 use super::rewrite::{ReferenceFault, Replacement, Rewrite, group_of, matches_empty};
+use super::shapes::{ArrayShape, Reading, reading};
 use super::ty::{Members, Ty, TypeLookup, VariantFields, members};
 use super::zones::{Decides, Supply, Zone, zone_of};
 use crate::access::{valid_date, valid_posixct};
@@ -232,6 +233,31 @@ pub enum Op {
 }
 
 impl Op {
+    /// Whether the operation can be an error for operands of the types that it takes
+    /// ([`can_fail`]). The sum, the difference, and the product of integers stand in
+    /// [`Op::AsInteger`], which can.
+    fn can_fail(self) -> bool {
+        match self {
+            Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge | Op::Not | Op::In => false,
+            Op::Add | Op::Sub | Op::Mul | Op::Abs | Op::Sign | Op::Exp | Op::AsDouble => false,
+            Op::Floor | Op::Ceiling | Op::Round | Op::Trunc => false,
+            Op::Length | Op::Subset | Op::IsSubsequence | Op::InBounds => false,
+            Op::Nrow | Op::Ncol | Op::Dim | Op::Colnames | Op::Rownames => false,
+            Op::Cat | Op::Nchar | Op::Trim | Op::ToLowercase | Op::ToUppercase => false,
+            Op::Contains | Op::StartsWith | Op::EndsWith | Op::Matches => false,
+            Op::Replace | Op::ReplaceMatches | Op::ExtractMatch | Op::ExtractPart => false,
+            Op::Div | Op::FloorMod | Op::FloorDiv | Op::AsInteger => true,
+            Op::Sqrt | Op::Log | Op::Log10 | Op::Log2 | Op::Log1p | Op::Pow => true,
+            Op::ParseDouble | Op::ParseDate => true,
+            // Of an empty array, or of one without an order.
+            Op::Min | Op::Max | Op::Sum | Op::Mean | Op::Median | Op::Sd | Op::Variance => true,
+            Op::Quantile | Op::NDistinct | Op::NaCount | Op::First | Op::Last => true,
+            Op::N | Op::Count | Op::Cor | Op::NonIncreasing | Op::NonDecreasing => true,
+            // Its columns can be of types that the core does not know.
+            Op::ColumnTypes => true,
+        }
+    }
+
     /// The operator of the dialect that the operation evaluates, by which an
     /// error names it ([`super::text::operator_in`]): `min()` and `max()` for
     /// the extremes of an array and of operands alike.
@@ -460,11 +486,16 @@ pub enum Expr {
         value: Box<Expr>,
         declared: Option<Box<[Box<str>]>>,
     },
+    /// `all()`, or `any()`, of `condition` over the elements of `collection`.
     Quantifier {
         all: bool,
         collection: Box<Expr>,
         kind: Collection,
         condition: Box<Expr>,
+        /// The condition can be an error for an element ([`can_fail`]), so that every
+        /// element is read after the one that decides: the error then stands whatever the
+        /// order of the elements.
+        reads_every: bool,
     },
     /// A part of a guarantee that reads arguments alone, at its place among the
     /// kept parts of the function's guarantees: at the exit of a call, the value
@@ -473,6 +504,33 @@ pub enum Expr {
         at: usize,
         part: Arc<Expr>,
     },
+}
+
+/// Whether `e`, over operands of known types, can be an error for some values, as the
+/// condition of a quantifier: a division by zero, an integer outside the range, a root, a
+/// logarithm, or a power that is undefined, a summary of an empty array, and a value whose
+/// type its host states, such as a column that no type declares. A comparison, a test, and
+/// an operation on strings always give a value or a missing one. Every variant is listed,
+/// so that a new one answers.
+fn can_fail(e: &Expr) -> bool {
+    match e {
+        Expr::Lit(_) => false,
+        Expr::Var { steps, .. } => steps.iter().any(|s| match s {
+            Step::Field(_, _) | Step::Key(_) | Step::OrderedKey(_) => false,
+            Step::Column(_) => true,
+        }),
+        Expr::If(xs) | Expr::And(xs) | Expr::Or(xs) => xs.iter().any(can_fail),
+        Expr::Op(op, xs) => op.can_fail() || xs.iter().any(can_fail),
+        Expr::IsNull(x) | Expr::IsNa(x) | Expr::IsNan(x) => can_fail(x),
+        Expr::Quantifier {
+            collection,
+            condition,
+            ..
+        } => can_fail(collection) || can_fail(condition),
+        Expr::Kept { part, .. } => can_fail(part),
+        Expr::IsVariant { .. } | Expr::Levels { .. } => true,
+        Expr::Cell(_) | Expr::Aggregate { .. } | Expr::Call { .. } => true,
+    }
 }
 
 /// Whether arithmetic computed the number `x`, so that a double among its
@@ -595,6 +653,9 @@ struct Compiler<'a> {
     /// The types of the elements of the quantifiers around the expression, the
     /// nearest last.
     elements: Vec<Ty>,
+    /// The expression reads a value whose type its host states, for which an operation
+    /// can be an error.
+    reads_open: bool,
     /// The type of the function's value, which `.result` names in a
     /// guarantee; `None` in every other expression.
     result: Option<&'a FieldType>,
@@ -791,6 +852,43 @@ fn elementwise_hint(a: &Ty, b: &Ty) -> Option<Phrase> {
             " over the array",
         ]),
         _ => None,
+    }
+}
+
+/// The test `op`, `any()` or `all()`, of `test` over the items that `map()` and `filter()`
+/// give in `of`, with their calculations in its condition: `any(x, .x ^ 2 > 4)` of
+/// `any(map(x, .x ^ 2), .x > 4)`. `None` where `of` is no such call, or a function reads a
+/// member of an item.
+fn test_of_calculated(op: Operator, of: &Logic, test: &Logic) -> Option<Logic> {
+    use Operator as O;
+    let call = crate::ir::build::call;
+    let (mut of, mut test, mut found) = (of, test.body().clone(), false);
+    while let Logic::Call { op: by, args } = of
+        && let (O::Map | O::Filter, [items, Logic::Closure(f)]) = (by, &**args)
+    {
+        test = match (by, op) {
+            (O::Map, _) => test.with_element(f.body())?,
+            (_, O::All) => call(O::Or, vec![call(O::Not, vec![f.body().clone()]), test]),
+            _ => call(O::And, vec![f.body().clone(), test]),
+        };
+        (of, found) = (items, true);
+    }
+    found.then(|| Logic::quantifier(op, of.clone(), test))
+}
+
+/// Whether `e`, the body of a function of an item, goes row by row over a column in the
+/// place of the item: no summary of the column stands in it.
+fn goes_by_row(e: &Logic) -> bool {
+    let Logic::Call { op, args } = e else {
+        return true;
+    };
+    let mut shapes = vec![ArrayShape::Single; args.len()];
+    if let Some(first) = shapes.first_mut() {
+        *first = ArrayShape::Array(None);
+    }
+    match reading(*op, &shapes) {
+        Reading::Items | Reading::Test(_) => args.iter().all(goes_by_row),
+        _ => !e.reads_element(0),
     }
 }
 
@@ -1003,6 +1101,8 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         | O::N
         | O::Count
         | O::Cor
+        | O::Map
+        | O::Filter
         | O::NaRm
         | O::Each
         | O::Call
@@ -1032,6 +1132,7 @@ pub fn operand_counts(op: Operator) -> Option<std::ops::RangeInclusive<usize>> {
         O::Coalesce => 2..=usize::MAX,
         O::Cor => 2..=3,
         O::IsVariant | O::InBounds | O::Disjoint | O::All | O::Any => 2..=2,
+        O::Map | O::Filter => 2..=2,
         _ => return None,
     })
 }
@@ -1133,9 +1234,15 @@ impl Compiler<'_> {
             }
             Logic::Path(p) => {
                 let names: Vec<&str> = p.names().iter().map(|n| &**n).collect();
-                self.bind_path(&names, &format!("{path}/val"))
+                let made = self.bind_path(&names, &format!("{path}/val"));
+                self.reads_open |= is_open(&made.1);
+                made
             }
-            Logic::Element(x) => self.element(x, &format!("{path}/element")),
+            Logic::Element(x) => {
+                let made = self.element(x, &format!("{path}/element"));
+                self.reads_open |= is_open(&made.1);
+                made
+            }
             // `quantifier()` compiles the body of its closure.
             Logic::Closure(_) => {
                 let fault = ReadFault::Closure(ClosureFault::Misplaced);
@@ -2707,6 +2814,9 @@ impl Compiler<'_> {
         if operator == Operator::Call {
             return self.call(args, path);
         }
+        if matches!(operator, Operator::Map | Operator::Filter) {
+            return self.array_refused(op, args, path);
+        }
         if let Names::Columns { aggregates, .. } = self.names {
             use Operator as O;
             match operator {
@@ -3792,6 +3902,101 @@ impl Compiler<'_> {
         }
     }
 
+    /// The refusal of `op`, `map()` or `filter()` over an array, in a rule, a filter, or a
+    /// calculation over a table. Its hint is the calculation or the condition that the
+    /// function states, over the column that it reads, where that compiles; else one of
+    /// the name that the function reads, with an example where its values are numbers.
+    fn array_refused(&mut self, op: Operator, args: &[&Logic], path: &str) -> (Expr, Ty) {
+        let of_columns = matches!(self.names, Names::Columns { .. });
+        let calculates = self.place == ExprPlace::Calculation;
+        if let [of @ Logic::Path(_), Logic::Closure(f)] = args
+            && of_columns
+            && goes_by_row(f.body())
+            && let Some(e) = f.body().with_element(of)
+            && let Some(t) = self.type_of(&e, path)
+            && ((calculates && op == Operator::Map) || t == Ty::Bool)
+        {
+            let hint = match (calculates, op) {
+                (false, _) => phrase!["to test each row, write ", expr(&e)],
+                (true, Operator::Map) => phrase!["to calculate for each row, write ", expr(&e)],
+                _ => phrase![
+                    "to calculate over some of the rows, first filter the table by ",
+                    expr(&e)
+                ],
+            };
+            return self.unavailable(op, path, hint);
+        }
+        let mut of = args.first().copied();
+        while let Some(Logic::Call {
+            op: Operator::Map | Operator::Filter,
+            args,
+        }) = of
+        {
+            of = args.first();
+        }
+        let of = of.filter(|of| matches!(of, Logic::Path(_)));
+        let ty = of.and_then(|of| self.type_of(of, path));
+        let number = |t: &Ty, n| matches!(t, Ty::Number { .. }).then_some(Logic::Integer(n));
+        let example = |op, x: &Logic, n| crate::ir::build::call(op, vec![x.clone(), n]);
+        let mut hint = if of_columns && calculates {
+            phrase!["write a calculation on the column itself"]
+        } else if of_columns {
+            phrase!["write a condition on the column itself"]
+        } else {
+            let items = match (of, &ty) {
+                (Some(of), Some(Ty::Array(_))) => expr(of),
+                _ => Part::Words("an array"),
+            };
+            let (any, all) = (Operator::Any, Operator::All);
+            phrase!["test the items of ", items, " with ", any, " or ", all]
+        };
+        let such = match (of, &ty) {
+            (Some(of), Some(Ty::Array(t))) if !of_columns => number(t, 1).map(|n| {
+                let test = example(Operator::Lt, &Logic::element(), n);
+                Logic::quantifier(Operator::All, of.clone(), test)
+            }),
+            (Some(of), Some(t)) if of_columns => number(t, 2).map(|n| {
+                let by = if calculates {
+                    Operator::Mul
+                } else {
+                    Operator::Gt
+                };
+                example(by, of, n)
+            }),
+            _ => None,
+        };
+        if let Some(e) = such {
+            hint.0.extend([Part::Words(", such as "), expr(&e)]);
+        }
+        self.unavailable(op, path, hint)
+    }
+
+    /// The type of `e`, where it compiles without an error, which is not kept.
+    fn type_of(&mut self, e: &Logic, path: &str) -> Option<Ty> {
+        let before = self.errors.len();
+        let (_, t) = self.compile(e, path);
+        let compiles = self.errors.len() == before;
+        self.errors.truncate(before);
+        compiles.then_some(t)
+    }
+
+    /// The refusal of `op`, a function over an array, in the place of the expression.
+    fn unavailable(&mut self, op: Operator, path: &str, hint: Phrase) -> (Expr, Ty) {
+        let (what, place) = match self.place {
+            ExprPlace::Rule => (phrase![op], "in a rule"),
+            ExprPlace::Filter => (
+                phrase![op, " over an array"],
+                "in the condition of a filter",
+            ),
+            ExprPlace::Calculation => (phrase![op, " over an array"], "in a column of a table"),
+        };
+        self.error(
+            "rule_operator",
+            path,
+            Fault::Unavailable { what, place, hint },
+        )
+    }
+
     /// Whether the expression is a rule of a type, which refuses `op`, a function that
     /// changes a string or reads a value from it: a missing result would satisfy the
     /// rule, and a changed one would hide what the value holds.
@@ -4377,6 +4582,13 @@ impl Compiler<'_> {
         if !self.arity(op, args, path) {
             return (Expr::Lit(Scalar::Null), Ty::Bool);
         }
+        if let Some(test) = test_of_calculated(op, args[0], args[1]) {
+            let Logic::Call { op: of, .. } = args[0] else {
+                unreachable!("a call of `map()` or `filter()`")
+            };
+            let hint = phrase!["to test the items, write ", expr(&test)];
+            return self.unavailable(*of, &format!("{path}/0/{}", of.as_str()), hint);
+        }
         let (coll, t) = self.compile(args[0], &format!("{path}/0"));
         let (kind, elem) = match &t {
             Ty::Array(e) => (Collection::Array, (**e).clone()),
@@ -4410,8 +4622,11 @@ impl Compiler<'_> {
         };
         let at = format!("{path}/1{}", crate::ir::CLOSURE_BODY);
         self.elements.push(elem);
+        let around = std::mem::take(&mut self.reads_open);
         let (cond, ct) = self.compile(closure.body(), &at);
         self.elements.pop();
+        let reads_every = self.reads_open || can_fail(&cond);
+        self.reads_open |= around;
         self.expect_bool(&ct, &at, phrase!["the condition of ", op]);
         (
             Expr::Quantifier {
@@ -4419,6 +4634,7 @@ impl Compiler<'_> {
                 collection: Box::new(coll),
                 kind,
                 condition: Box::new(cond),
+                reads_every,
             },
             Ty::Bool,
         )
@@ -4439,11 +4655,23 @@ fn each_element(
         steps: Vec::new(),
     };
     into_quantifier(&mut with, 0);
+    let condition = test(element, with);
     Expr::Quantifier {
         all: true,
         collection: Box::new(of),
         kind,
-        condition: Box::new(test(element, with)),
+        reads_every: can_fail(&condition),
+        condition: Box::new(condition),
+    }
+}
+
+/// Whether the host states the type of a value of `t`, or of an item in it.
+fn is_open(t: &Ty) -> bool {
+    match t {
+        Ty::Any | Ty::SemiStructured => true,
+        Ty::Array(item) => is_open(item),
+        Ty::Map { value, .. } => is_open(value),
+        _ => false,
     }
 }
 
@@ -4492,6 +4720,7 @@ fn compiler<'a>(names: Names<'a>, lookup: &'a dyn TypeLookup, place: ExprPlace) 
         names,
         no_value: NoValue::Unstated,
         elements: Vec::new(),
+        reads_open: false,
         result: None,
         kept: Vec::new(),
         in_kept: false,

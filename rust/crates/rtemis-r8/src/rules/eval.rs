@@ -1087,6 +1087,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 collection,
                 kind,
                 condition,
+                reads_every,
             } => {
                 let c = val!(self.eval(collection));
                 if *all
@@ -1117,7 +1118,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                     unanswered |= holds.is_none();
                     if holds == Some(!*all) {
                         result = Some(!*all);
-                        return Ok(false);
+                        return Ok(*reads_every);
                     }
                     Ok(true)
                 })?;

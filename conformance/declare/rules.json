@@ -838,7 +838,7 @@
               {
                 "id": "R",
                 "invariant": {
-                  "filter": [
+                  "reduce": [
                     {
                       "val": [
                         "tags"
@@ -857,7 +857,7 @@
         "errors": [
           {
             "code": "rule_operator",
-            "path": "/types/1/rules/0/invariant/filter"
+            "path": "/types/1/rules/0/invariant/reduce"
           }
         ]
       }

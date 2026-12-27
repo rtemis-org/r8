@@ -615,7 +615,11 @@ impl Tokens {
         };
         // The condition is a function of an element, a level of its own; the bare name of
         // a function stands for its call with the element, two levels.
-        if let (Operator::All | Operator::Any, [_, condition]) = (op, positional.as_mut_slice())
+        let takes_closure = matches!(
+            op,
+            Operator::All | Operator::Any | Operator::Map | Operator::Filter
+        );
+        if let (true, [_, condition]) = (takes_closure, positional.as_mut_slice())
             && !matches!(condition.0.kind(), ParsedExprKind::Closure { .. })
         {
             let function = matches!(condition.0.kind(), ParsedExprKind::Path(names)
@@ -935,8 +939,12 @@ fn na_rm_word(name: &str) -> Option<&'static str> {
 
 /// Whether an expression reads `name(...)` as a call of its own: a function of
 /// the dialect, `each`, or a word that the parser refuses with r8's own, such
-/// as `is_na` and `val`.
+/// as `is_na` and `val`. `filter(...)` and `map(...)` are none, since a statement calls
+/// them over a table; within an expression they read an array.
 pub fn is_expression_function(name: &str) -> bool {
+    if matches!(name, "filter" | "map") {
+        return false;
+    }
     matches!(name, "each" | "val")
         || na_rm_word(name).is_some()
         || r8_function(name).is_some()

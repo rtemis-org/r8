@@ -12,7 +12,7 @@ use crate::rules::parsed::logic;
 use crate::rules::read::{PathFound, ReadFault};
 use rtemis_r8_parser::{
     Expected, Form, ParseError, ParseErrorKind, ParsedExpr, ParsedExprKind, SourceSpan, TokenFound,
-    r8_spelling,
+    is_expression_function, r8_spelling,
 };
 
 /// The escapes of a string.
@@ -617,6 +617,8 @@ fn unknown_function(name: &str, place: ExprPlace) -> Fault {
     let known: Vec<&str> = Operator::ALL
         .iter()
         .filter_map(|op| r8_spelling(*op, Form::Function))
+        // `map()` and `filter()` read an array, and most places hold none.
+        .filter(|f| is_expression_function(f))
         .collect();
     // A name near one that r8 writes otherwise, as `isna` is near `is_na`.
     let renamed = || {

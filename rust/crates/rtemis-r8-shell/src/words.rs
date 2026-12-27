@@ -605,19 +605,21 @@ mod tests {
 
     /// The words that no calculation over a table reads, since they read a list, a table,
     /// or a field of a value, as a rule of a type does; then the operators as functions.
-    const OTHER: [&str; 22] = [
+    const OTHER: [&str; 24] = [
         "all",
         "any",
         "colnames",
         "column_types",
         "dim",
         "disjoint",
+        "filter",
         "in_bounds",
         "is_nothing",
         "is_subsequence",
         "is_variant",
         "length",
         "levels",
+        "map",
         "ncol",
         "non_decreasing",
         "non_increasing",
