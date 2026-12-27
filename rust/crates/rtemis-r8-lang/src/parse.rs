@@ -17,6 +17,10 @@ use crate::tree::{
     Argument, Call, Entry, Identifier, Script, Statement, StatementKind, Value, ValueKind,
 };
 
+/// The words that begin a declaration. A value takes none of them as its name, and a column
+/// can: `filter(trait == "height")`.
+const DECLARING: [&str; 6] = ["const", "fn", "struct", "enum", "trait", "impl"];
+
 type Parse<T> = Result<T, SyntaxError>;
 
 /// The statements of `text`, or its first refusal. Calls, lists, and
@@ -199,10 +203,12 @@ impl Parser {
     /// The name of a binding or a namespace.
     fn bound_name(&mut self) -> Parse<Identifier> {
         match self.tokens.next() {
-            (Token::Name(n), span) if is_identifier(&n) => Ok(Identifier {
-                name: n.into(),
-                span,
-            }),
+            (Token::Name(n), span) if is_identifier(&n) && !DECLARING.contains(&&*n) => {
+                Ok(Identifier {
+                    name: n.into(),
+                    span,
+                })
+            }
             (Token::Name(n) | Token::QuotedName(n), span) => {
                 Err(refuse(K::NameNotIdentifier { name: n.into() }, span))
             }

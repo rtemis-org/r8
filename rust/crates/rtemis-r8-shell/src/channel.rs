@@ -481,6 +481,10 @@ impl Editor {
 /// Writes each of `messages` to `editor`. An editor that has closed the connection, as at a
 /// reload of its window, is asked again at each message. Another thread answers beside it,
 /// so that no answer waits for a message.
+///
+/// The system can take a message after the editor has closed the connection, and it is then
+/// lost without an error. The first message of a new connection is therefore the start of the
+/// input that runs, which also gives its text to a window that opens during a long statement.
 fn write_to(editor: Editor, messages: &Receiver<Notification>, held: &Held) {
     let mut answers: Option<JoinHandle<()>> = None;
     let mut connected = || {
@@ -492,6 +496,7 @@ fn write_to(editor: Editor, messages: &Receiver<Notification>, held: &Held) {
         Some(stream)
     };
     let mut stream = connected();
+    let mut started = None;
     for message in messages {
         let is_written = |stream: &mut Option<_>| {
             let message = Message::Notification(message.clone());
@@ -500,9 +505,19 @@ fn write_to(editor: Editor, messages: &Receiver<Notification>, held: &Held) {
         };
         if !is_written(&mut stream) {
             stream = connected();
-            if !is_written(&mut stream) {
+            let input = started.clone().filter(|_| message.method != "r8/input");
+            let is_whole = input.is_none_or(|input| {
+                let input = Message::Notification(input);
+                stream.as_mut().is_some_and(|s| write(s, input).is_ok())
+            });
+            if !is_whole || !is_written(&mut stream) {
                 stream = None;
             }
+        }
+        match &*message.method {
+            "r8/input" => started = Some(message),
+            "r8/ready" => started = None,
+            _ => {}
         }
     }
 }
@@ -982,6 +997,7 @@ mod tests {
 
     #[test]
     fn an_editor_learns_what_each_statement_gave() {
+        let _starts = crate::prompt::STARTS.lock();
         let mut editor = Editor::new("channel");
         let mut stream = editor.connection();
         let file = editor.folder.join("clean.r8");
@@ -1564,6 +1580,27 @@ mod tests {
         let mut stream = editor.connected(true);
         let values = ask(&mut stream, "r8/values", json!({}));
         assert_eq!(values["values"][0]["name"], "a");
+    }
+
+    /// A window that opens while a statement runs learns the input, and none that has ended.
+    #[test]
+    fn a_new_connection_begins_with_the_input_that_runs() {
+        let _starts = crate::prompt::STARTS.lock();
+        let mut editor = Editor::new("channel-start");
+        let mut stream = editor.connection();
+        editor.channel.begin("a = 1");
+        let input = next(&mut stream);
+        assert_eq!(input.0, "r8/input");
+        close(stream);
+        editor.channel.reset();
+        let mut stream = editor.connection();
+        assert_eq!(next(&mut stream), input);
+        assert_eq!(next(&mut stream).0, "r8/reset");
+        editor.channel.end(&editor.session);
+        assert_eq!(next(&mut stream).0, "r8/ready");
+        close(stream);
+        editor.channel.stands();
+        assert_eq!(next(&mut editor.connection()).0, "r8/prompt");
     }
 
     /// A folder that another user can enter, or a link to one, holds no editor of the user.
