@@ -164,9 +164,13 @@ const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
     use Operator as O;
     &[
         ("as.Date", O::ParseDate, Same),
+        ("as.POSIXct", O::ParseInstant, Same),
         ("as.double", O::ParseDouble, Same),
+        ("as.logical", O::ParseLogical, Same),
         ("as.numeric", O::ParseDouble, Same),
         ("as_date", O::ParseDate, Same),
+        ("as_datetime", O::ParseInstant, Same),
+        ("as_logical", O::ParseLogical, Same),
         ("average", O::Mean, Same),
         ("avg", O::Mean, Same),
         ("concat_ws", O::Cat, Other),
@@ -215,6 +219,7 @@ const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
         ("substr", O::ExtractMatch, Other),
         ("substring", O::ExtractMatch, Other),
         ("to_date", O::ParseDate, Same),
+        ("to_datetime", O::ParseCivilDatetime, Same),
         ("to_lower", O::ToLowercase, Same),
         ("to_numeric", O::ParseDouble, Same),
         ("to_upper", O::ToUppercase, Same),
@@ -224,6 +229,8 @@ const FOREIGN: &[(&str, Operator, ArgumentOrder)] = {
         ("upper", O::ToUppercase, Same),
         ("var", O::Variance, Same),
         ("ymd", O::ParseDate, Other),
+        ("ymd_hm", O::ParseInstant, Same),
+        ("ymd_hms", O::ParseInstant, Same),
     ]
 };
 
@@ -268,14 +275,18 @@ pub fn foreign_replacement(name: &str, to: &str) -> Option<String> {
     Some(out)
 }
 
-/// The argument of `op` that every call writes by its name, and the count of the operands
-/// before it, which have none: `group` of `extract_match()` and `coefficient` of `cor()`,
-/// after 2 operands, and `date_format` of `parse_date()`, after 1.
-pub fn named_argument(op: Operator) -> Option<(&'static str, usize)> {
+/// The arguments of `op` that every call writes by their names, in the order of their
+/// operands, and the count of the operands before them, which have none: `group` of
+/// `extract_match()` and `coefficient` of `cor()`, after 2 operands, and `date_format` of
+/// `parse_date()`, `true_strings` and `false_strings` of `parse_logical()`, and `time_zone`
+/// of `parse_instant()`, after 1.
+pub fn named_arguments(op: Operator) -> Option<(&'static [&'static str], usize)> {
     match op {
-        Operator::ExtractMatch => Some(("group", 2)),
-        Operator::ParseDate => Some(("date_format", 1)),
-        Operator::Cor => Some(("coefficient", 2)),
+        Operator::ExtractMatch => Some((&["group"], 2)),
+        Operator::ParseDate => Some((&["date_format"], 1)),
+        Operator::ParseLogical => Some((&["true_strings", "false_strings"], 1)),
+        Operator::ParseInstant => Some((&["time_zone"], 1)),
+        Operator::Cor => Some((&["coefficient"], 2)),
         _ => None,
     }
 }
@@ -360,6 +371,9 @@ fn is_function(op: Operator) -> bool {
         | O::ExtractPart
         | O::ParseDouble
         | O::ParseDate
+        | O::ParseLogical
+        | O::ParseInstant
+        | O::ParseCivilDatetime
         | O::Cor
         | O::Map
         | O::Filter

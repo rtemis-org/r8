@@ -154,6 +154,132 @@ r8> labs |> set({z: parse_date(site)})
   Suggestion: to read dates of another form than 2026-01-31, state the form, as in `parse_date(x, date_format = "%d/%m/%Y")`;
               to give a missing value for texts that you name, write `if x in ["NA", "unknown"] { missing } else { parse_date(x) }`;
               to give a missing value for every text of another form than 2026-01-31, write `if matches(x, "^[0-9]{4}-[0-9]{2}-[0-9]{2}$") { parse_date(x) } else { missing }`
+r8> labs |> set({z: parse_instant(site)})
+`z` has no value in 8 rows. [expression_no_value]
+    labs |> set({z: parse_instant(site)})
+                    ^^^^^^^^^^^^^^^^^^^
+    Expected: a value in every row
+    Received: a text that does not read as a date and a time in row 1, and in 7 other rows
+  Suggestion: to read dates without a time, write `parse_date(x)`;
+              to give a missing value for texts that you name, write `if x in ["NA", "unknown"] { missing } else { x }` in place of `x`
+r8> labs |> set({z: parse_instant(visit)})
+`z` cannot be computed: `parse_instant()` must take a string, not a date. [expression_problems]
+    labs |> set({z: parse_instant(visit)})
+                    ^^^^^^^^^^^^^^^^^^^^
+r8> labs |> set({z: parse_instant(concat(visit, " 10:00"))})
+`z` has no value in 8 rows. [expression_no_value]
+    labs |> set({z: parse_instant(concat(visit, " 10:00"))})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    Expected: a value in every row
+    Received: a date-time without an offset from UTC in row 1, and in 7 other rows
+  Suggestion: state the time zone of the clock times, as in `parse_instant(x, time_zone = "Europe/Oslo")`;
+              to read clock times without a zone, write `parse_civil_datetime(x)`
+r8> labs |> set({z: parse_instant("2026-03-29 02:30", time_zone = "Europe/Oslo")})
+`z` has no value in 8 rows. [expression_no_value]
+    labs |> set({z: parse_instant("2026-03-29 02:30", time_zone = "Europe/Oslo")})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    Expected: a value in every row
+    Received: a clock time that the time zone skips in row 1, and in 7 other rows
+  Suggestion: to read clock times without a zone, write `parse_civil_datetime(x)`
+r8> labs |> set({z: parse_instant("2026-10-25 02:30", time_zone = "Europe/Oslo")})
+`z` has no value in 8 rows. [expression_no_value]
+    labs |> set({z: parse_instant("2026-10-25 02:30", time_zone = "Europe/Oslo")})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    Expected: a value in every row
+    Received: a clock time that occurs twice in the time zone in row 1, and in 7 other rows
+  Suggestion: write the offset in the text, as in "2026-10-25 02:30+02:00";
+              to read clock times without a zone, write `parse_civil_datetime(x)`
+r8> labs |> set({z: parse_instant(parse_instant("2026-01-31 10:00Z"))})
+`z` cannot be computed: `parse_instant()` must take a string, not a date-time. [expression_problems]
+    labs |> set({z: parse_instant(parse_instant("2026-01-31 10:00Z"))})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: `parse_instant("2026-01-31 10:00Z")` is a date-time; use it without `parse_instant()`
+r8> labs |> set({z: parse_instant(site, "Europe/Oslo")})
+`time_zone` must be given by its name, once, after the other arguments. [rule_syntax]
+    labs |> set({z: parse_instant(site, "Europe/Oslo")})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `parse_instant(site, time_zone = "Europe/Oslo")`
+r8> labs |> set({z: parse_instant(site, time_zone = "europe/oslo")})
+`z` cannot be computed: `time_zone` of `parse_instant()` must be the name of a time zone, such as "Europe/Oslo" or "UTC", not `"europe/oslo"`. [expression_problems]
+    labs |> set({z: parse_instant(site, time_zone = "europe/oslo")})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `"Europe/Oslo"`
+r8> labs |> set({z: parse_instant(site, time_zone = "+02:00")})
+`z` cannot be computed: `time_zone` of `parse_instant()` must be the name of a time zone, such as "Europe/Oslo" or "UTC", not `"+02:00"`. [expression_problems]
+    labs |> set({z: parse_instant(site, time_zone = "+02:00")})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+r8> labs |> set({z: parse_instant(site, time_zone = site)})
+`z` cannot be computed: `time_zone` of `parse_instant()` must be the same string for every row, not `site`. [expression_problems]
+    labs |> set({z: parse_instant(site, time_zone = site)})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+r8> labs |> set({z: as.POSIXct(site)})
+The shell has no function `as.POSIXct`. [function_unknown]
+    labs |> set({z: as.POSIXct(site)})
+                    ^^^^^^^^^^
+r8> labs |> set({z: parse_civil_datetime(concat(visit, "T10:00Z"))})
+`z` has no value in 8 rows. [expression_no_value]
+    labs |> set({z: parse_civil_datetime(concat(visit, "T10:00Z"))})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    Expected: a value in every row
+    Received: a date-time with an offset from UTC in row 1, and in 7 other rows
+  Suggestion: to read the instant that the offset gives, write `parse_instant(x)`
+r8> labs |> set({z: parse_civil_datetime(crp)})
+`z` cannot be computed: `parse_civil_datetime()` must take a string, not a number. [expression_problems]
+    labs |> set({z: parse_civil_datetime(crp)})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^
+r8> labs |> set({z: parse_civil_datetime(site, time_zone = "UTC")})
+The arguments of this function must be given without a name. [rule_syntax]
+    labs |> set({z: parse_civil_datetime(site, time_zone = "UTC")})
+                                               ^^^^^^^^^^^^^^^^^
+r8> labs |> set({z: parse_logical(site)})
+`z` has no value in 8 rows. [expression_no_value]
+    labs |> set({z: parse_logical(site)})
+                    ^^^^^^^^^^^^^^^^^^^
+    Expected: a value in every row
+    Received: a text that does not read as true or false in row 1, and in 7 other rows
+  Suggestion: to read other texts than `true` and `false`, state them, as in `parse_logical(x, true_strings = "yes", false_strings = "no")`;
+              to give a missing value for texts that you name, write `if x in ["NA", "unknown"] { missing } else { parse_logical(x) }`
+r8> labs |> set({z: parse_logical(crp)})
+`z` cannot be computed: `parse_logical()` must take a string, not a number. [expression_problems]
+    labs |> set({z: parse_logical(crp)})
+                    ^^^^^^^^^^^^^^^^^^
+  Suggestion: to read 1 as true, write `crp == 1`
+r8> labs |> set({z: parse_logical(crp > 10)})
+`z` cannot be computed: `parse_logical()` must take a string, not a logical. [expression_problems]
+    labs |> set({z: parse_logical(crp > 10)})
+                    ^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: `crp > 10` is a logical; use it without `parse_logical()`
+r8> labs |> set({z: parse_logical(site, true_strings = "north")})
+`z` cannot be computed: `false_strings` of `parse_logical()` must be given together with `true_strings`. [expression_problems]
+    labs |> set({z: parse_logical(site, true_strings = "north")})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `parse_logical(site, true_strings = "north", false_strings = ["no"])`
+r8> labs |> set({z: parse_logical(site, ["north"], ["south"])})
+`true_strings` must be given by its name, once, after the other arguments. [rule_syntax]
+    labs |> set({z: parse_logical(site, ["north"], ["south"])})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `parse_logical(site, true_strings = ["north"], false_strings = ["south"])`
+r8> labs |> set({z: parse_logical(site, true_strings = 1, false_strings = 0)})
+`z` cannot be computed: `true_strings` of `parse_logical()` must be a string, or a list of one string or more, not a number. [expression_problems]
+    labs |> set({z: parse_logical(site, true_strings = 1, false_strings = 0)})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+r8> labs |> set({z: parse_logical(site, true_strings = "yes", false_strings = ["no", "yes "])})
+`z` cannot be computed: `false_strings` of `parse_logical()` must be strings that are not in `true_strings`, not `"yes"`. [expression_problems]
+    labs |> set({z: parse_logical(site, true_strings = "yes", false_strings = ["no", "yes "])})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+r8> labs |> set({z: parse_logical(site, yes = "north")})
+An argument of this function must be given without a name; only `true_strings` and `false_strings` have one, and they come last. [rule_syntax]
+    labs |> set({z: parse_logical(site, yes = "north")})
+                                        ^^^^^^^^^^^^^
+r8> labs |> set({z: as.logical(site)})
+The shell has no function `as.logical`. [function_unknown]
+    labs |> set({z: as.logical(site)})
+                    ^^^^^^^^^^
+r8> labs |> set({z: as_logical(site)})
+`as_logical()` must be written `parse_logical()`. [unknown_rule_function]
+    labs |> set({z: as_logical(site)})
+                    ^^^^^^^^^^^^^^^^
+  Suggestion: write `parse_logical(site)`
 r8> labs |> set({z: parse_date(site, date_format = "%d/%m/%y")})
 `z` cannot be computed: `date_format` of `parse_date()` must be a format with a year of four digits, `%Y`, not `"%d/%m/%y"`. [expression_problems]
     labs |> set({z: parse_date(site, date_format = "%d/%m/%y")})

@@ -640,7 +640,8 @@ impl Calculation<'_> {
             return !matches!(e, Logic::Array(_)) || !e.reads_element(0);
         };
         let by_item = match (self.reading_of_one(e), op) {
-            (Reading::Items, O::Replace | O::ReplaceMatches | O::ParseDate) => 1,
+            (Reading::Items, O::Replace | O::ReplaceMatches) => 1,
+            (Reading::Items, O::ParseDate | O::ParseLogical | O::ParseInstant) => 1,
             (Reading::Items, O::ExtractMatch | O::ExtractPart) => 1,
             (Reading::Items, _) => args.len(),
             (Reading::Test(n), _) => n,

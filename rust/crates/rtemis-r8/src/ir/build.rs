@@ -600,7 +600,7 @@ impl Message for BuildError {
                 let na_rm_allowed = crate::rules::spelling::r_operator(function)
                     .is_some_and(crate::rules::spelling::is_na_rm_allowed);
                 let is_named = crate::rules::spelling::r_operator(function)
-                    .is_some_and(|op| is_named_argument(op, argument));
+                    .is_some_and(|op| named_argument_place(op, argument).is_some());
                 // The arguments of R's own `cor()` that a rule writes otherwise.
                 let of_r = match (function.as_str(), argument.as_str()) {
                     ("cor", "method") => Some(
@@ -621,6 +621,10 @@ impl Message for BuildError {
                     let arguments = match argument.as_str() {
                         "date_format" => "date_format = \"%d/%m/%Y\"",
                         "coefficient" => "y, coefficient = \"spearman\"",
+                        "time_zone" => "time_zone = \"Europe/Oslo\"",
+                        "true_strings" | "false_strings" => {
+                            "true_strings = \"yes\", false_strings = \"no\""
+                        }
                         _ => "\"([0-9]+) mg\", group = 1",
                     };
                     format!(
@@ -1461,6 +1465,7 @@ pub fn foreign_call(of: &str, args: Vec<(&str, Logic)>) -> Option<Logic> {
             ("fixed", Logic::Bool(true)) if op == O::ReplaceMatches => op = O::Replace,
             ("group", x) if op == O::ExtractMatch && operands.len() == 2 => operands.push(x),
             ("format", x) if op == O::ParseDate && operands.len() == 1 => operands.push(x),
+            ("tz", x) if op == O::ParseInstant && operands.len() == 1 => operands.push(x),
             ("method" | "coefficient", x) if op == O::Cor && operands.len() == 2 => {
                 operands.push(x);
             }
@@ -1530,22 +1535,41 @@ pub fn unknown_function(
     }
 }
 
-/// Whether every call of `op` writes its argument `name` by that name, after the
-/// others: `group` of `extract_match()`, `date_format` of `parse_date()`, and
-/// `coefficient` of `cor()`.
-pub fn is_named_argument(op: super::Operator, name: &str) -> bool {
-    rtemis_r8_parser::named_argument(op).is_some_and(|(own, _)| own == name)
+/// The place of the argument `name` among those that every call of `op` writes by their
+/// names, after the others: `group` of `extract_match()`, `date_format` of `parse_date()`,
+/// `true_strings` and `false_strings` of `parse_logical()`, `time_zone` of
+/// `parse_instant()`, and `coefficient` of `cor()`.
+/// `None` for another argument.
+pub fn named_argument_place(op: super::Operator, name: &str) -> Option<usize> {
+    let (names, _) = rtemis_r8_parser::named_arguments(op)?;
+    names.iter().position(|own| *own == name)
+}
+
+/// The operands of the arguments that a call writes by their names, each at its place
+/// ([`named_argument_place()`]): none where the call gives none of them, and otherwise a
+/// missing value for each that it leaves out, which the compiler of the expression refuses.
+pub fn named_operands(given: Vec<(usize, Logic)>, op: super::Operator) -> Vec<Logic> {
+    let count = match given.is_empty() {
+        true => 0,
+        false => rtemis_r8_parser::named_arguments(op).map_or(0, |(names, _)| names.len()),
+    };
+    let mut out = vec![Logic::Null; count];
+    for (at, x) in given {
+        out[at] = x;
+    }
+    out
 }
 
 /// The refusal of an argument of the call `function` of `op`, given without the name
-/// that every call writes ([`is_named_argument()`]), or twice; `None` for another
+/// that every call writes ([`named_argument_place()`]), or twice; `None` for another
 /// operator, and for a call whose first `unnamed` arguments need none.
 pub fn argument_without_name(
     function: &str,
     op: super::Operator,
     unnamed: usize,
 ) -> Option<BuildError> {
-    let (argument, _) = rtemis_r8_parser::named_argument(op).filter(|of| unnamed > of.1)?;
+    let (names, _) = rtemis_r8_parser::named_arguments(op).filter(|of| unnamed > of.1)?;
+    let argument = names.first()?;
     Some(BuildError::RuleArgument {
         rule_function: function.to_string(),
         argument: argument.to_string(),

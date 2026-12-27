@@ -90,7 +90,7 @@
 #' `is.finite()`, `coalesce()`, `length()`, `nchar()` or `n_chars()`,
 #' `contains()`, `starts_with()`, `ends_with()`, `matches()`,
 #' `trim()`, `to_lowercase()`, `to_uppercase()`, `replace()`, `replace_matches()`,
-#' `extract_match()`, `extract_part()`, `parse_double()`, `parse_date()`,
+#' `extract_match()`, `extract_part()`, `parse_double()`, `parse_date()`, `parse_logical()`,
 #' `nrow()`, `ncol()`,
 #' `dim()`, `colnames()`, `rownames()`, `column_types()`, `levels()`,
 #' `abs()`, `sign()`, `sqrt()`, `log()`, `log10()`,
@@ -136,7 +136,12 @@
 #' `%B` its whole one, `%d` the day in one or two digits, and `%%` a percent sign. A format gives
 #' the year, the month, and the day once each. In `"%Y%m%d"`, without a text between them, the
 #' month and the day take two digits. A string that is not such a date is an error of its row.
-#' These six stand in a filter and in [calc()], and a rule of a type refuses them.
+#' `parse_logical(x)` reads `"TRUE"`, `"True"`, `"true"`, `"FALSE"`, `"False"`, and `"false"`,
+#' also with spaces around them.
+#' `parse_logical(x, true_strings = "yes", false_strings = c("no", "none"))` reads the strings of
+#' the call in their place, exactly in their case, and a call gives both lists or none. Every other
+#' string is an error of its row, where `x == "yes"` gives `FALSE`.
+#' These seven stand in a filter and in [calc()], and a rule of a type refuses them.
 #' `paste0()`, or `concat()`, joins strings, numbers, and dates, without anything between them.
 #'
 #' Rules follow the strict semantics of R8's rule language, which is the

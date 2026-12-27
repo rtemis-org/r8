@@ -243,6 +243,14 @@ operators! {
     /// `parse_date`: the date that a string writes, as `2026-01-31` or by a format, the
     /// second operand.
     ParseDate = "parse_date",
+    /// `parse_logical`: the logical that a string writes, `true` or `false`, or one of the
+    /// strings that the second operand holds for true and the third for false.
+    ParseLogical = "parse_logical",
+    /// `parse_instant`: the date-time that a string writes, an instant, by its offset or in
+    /// the zone that the second operand names.
+    ParseInstant = "parse_instant",
+    /// `parse_civil_datetime`: the civil date-time that a string writes, without an offset.
+    ParseCivilDatetime = "parse_civil_datetime",
     /// `cor`: the correlation of two columns over the rows of a group. A third operand
     /// names a coefficient other than Pearson's: `"spearman"`.
     Cor = "cor",

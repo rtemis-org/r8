@@ -276,7 +276,7 @@ r8> labs |> set({place: rank(mean(crp))})
     labs |> set({place: rank(mean(crp))})
                         ^^^^^^^^^^^^^^^
 r8> labs |> set({place: rank(crp, descending = true)})
-An argument of this function must be given without a name; only `skip_missing = true` has one, and it comes last. [rule_syntax]
+The arguments of this function must be given without a name. [rule_syntax]
     labs |> set({place: rank(crp, descending = true)})
                                   ^^^^^^^^^^^^^^^^^
 r8> rank([3, 1, 2])

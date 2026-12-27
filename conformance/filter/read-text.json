@@ -1101,6 +1101,570 @@
       }
     },
     {
+      "id": "parse-logical",
+      "description": "A logical is read as a file writes it, without the spaces around it, and a missing text gives a missing logical.",
+      "op": "filter",
+      "type": "read_text::Results",
+      "input": {
+        "$length": 7,
+        "text": [
+          "TRUE",
+          "True",
+          " true\t",
+          "FALSE",
+          "False",
+          "false",
+          null
+        ],
+        "dose": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0,
+          7.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "parse_logical": [
+            {
+              "val": [
+                "text"
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0,
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "id": "parse-logical-of-no-logical",
+      "description": "A text of another case, a letter, a digit, and `NA` are no logicals.",
+      "op": "filter",
+      "type": "read_text::Results",
+      "input": {
+        "$length": 6,
+        "text": [
+          "true",
+          "tRUE",
+          "T",
+          "1",
+          "yes",
+          "NA"
+        ],
+        "dose": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "parse_logical": [
+            {
+              "val": [
+                "text"
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "row_error": {
+          "row": 1,
+          "count": 5
+        }
+      }
+    },
+    {
+      "id": "parse-logical-of-an-empty-text",
+      "description": "An empty text is an error of its row.",
+      "op": "filter",
+      "type": "read_text::Results",
+      "input": {
+        "$length": 2,
+        "text": [
+          "true",
+          ""
+        ],
+        "dose": [
+          null,
+          null
+        ],
+        "n": [
+          1.0,
+          2.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "parse_logical": [
+            {
+              "val": [
+                "text"
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "row_error": {
+          "row": 1,
+          "count": 1
+        }
+      }
+    },
+    {
+      "id": "parse-logical-by-the-strings-of-the-call",
+      "description": "The strings of the call take the place of `true` and `false`, and an empty one stands for an empty text.",
+      "op": "filter",
+      "type": "read_text::Results",
+      "input": {
+        "$length": 4,
+        "text": [
+          "Yes",
+          " Y ",
+          "No",
+          ""
+        ],
+        "dose": [
+          null,
+          null,
+          null,
+          null
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "parse_logical": [
+            {
+              "val": [
+                "text"
+              ]
+            },
+            [
+              "Yes",
+              "Y"
+            ],
+            [
+              "No",
+              ""
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "id": "parse-logical-by-other-strings-than-the-text",
+      "description": "With strings of the call, `true` is no logical, and the case of a letter counts.",
+      "op": "filter",
+      "type": "read_text::Results",
+      "input": {
+        "$length": 4,
+        "text": [
+          "yes",
+          "no",
+          "true",
+          "Yes"
+        ],
+        "dose": [
+          null,
+          null,
+          null,
+          null
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "parse_logical": [
+            {
+              "val": [
+                "text"
+              ]
+            },
+            "yes",
+            "no"
+          ]
+        }
+      },
+      "expect": {
+        "row_error": {
+          "row": 2,
+          "count": 2
+        }
+      }
+    },
+    {
+      "id": "parse-instant-by-its-offset",
+      "description": "An instant is read by its offset, with `T` or a space, without the spaces around it, and a missing text gives a missing instant.",
+      "op": "filter",
+      "type": "read_text::Results",
+      "input": {
+        "$length": 5,
+        "text": [
+          "2026-01-31T10:00:00Z",
+          " 2026-01-31 12:00+02:00",
+          "2026-01-31T05:30:00.0-0430",
+          "2026-01-31 10:00:00.000001Z",
+          null
+        ],
+        "dose": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "===": [
+            {
+              "parse_instant": [
+                {
+                  "val": [
+                    "text"
+                  ]
+                }
+              ]
+            },
+            {
+              "parse_instant": [
+                "2026-01-31 10:00Z"
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0,
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "id": "parse-instant-without-an-offset",
+      "description": "Without a zone of the call, a date-time without an offset is an error of its row, as a date alone, an empty text, and a leap second are.",
+      "op": "filter",
+      "type": "read_text::Results",
+      "input": {
+        "$length": 5,
+        "text": [
+          "2026-01-31T10:00Z",
+          "2026-01-31T10:00",
+          "2026-01-31",
+          "",
+          "2016-12-31T23:59:60Z"
+        ],
+        "dose": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "===": [
+            {
+              "parse_instant": [
+                {
+                  "val": [
+                    "text"
+                  ]
+                }
+              ]
+            },
+            {
+              "parse_instant": [
+                "2026-01-31 10:00Z"
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "row_error": {
+          "row": 1,
+          "count": 4
+        }
+      }
+    },
+    {
+      "id": "parse-instant-in-the-zone-of-the-call",
+      "description": "The zone of the call reads the texts without an offset, in summer and in winter, and an offset keeps its instant.",
+      "op": "filter",
+      "type": "read_text::Results",
+      "input": {
+        "$length": 3,
+        "text": [
+          "2026-01-31 11:00",
+          "2026-01-31 10:00Z",
+          "2026-01-31 10:00"
+        ],
+        "dose": [
+          null,
+          null,
+          null
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "===": [
+            {
+              "parse_instant": [
+                {
+                  "val": [
+                    "text"
+                  ]
+                },
+                "Europe/Oslo"
+              ]
+            },
+            {
+              "parse_instant": [
+                "2026-01-31 10:00Z"
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "id": "parse-instant-of-a-skipped-and-a-repeated-clock-time",
+      "description": "A clock time that the zone skips or has twice is an error of its row.",
+      "op": "filter",
+      "type": "read_text::Results",
+      "input": {
+        "$length": 4,
+        "text": [
+          "2026-03-29 01:59",
+          "2026-03-29 02:30",
+          "2026-10-25 02:30",
+          "2026-10-25 02:30+02:00"
+        ],
+        "dose": [
+          null,
+          null,
+          null,
+          null
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "===": [
+            {
+              "parse_instant": [
+                {
+                  "val": [
+                    "text"
+                  ]
+                },
+                "Europe/Oslo"
+              ]
+            },
+            {
+              "parse_instant": [
+                "2026-10-25 00:30Z"
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "row_error": {
+          "row": 1,
+          "count": 2
+        }
+      }
+    },
+    {
+      "id": "parse-civil-datetime",
+      "description": "A civil date-time is read without an offset, with `T` or a space, and without the spaces around it.",
+      "op": "filter",
+      "type": "read_text::Results",
+      "input": {
+        "$length": 4,
+        "text": [
+          "2026-01-31T10:00:00",
+          " 2026-01-31 10:00 ",
+          "2026-01-31 10:00:01",
+          null
+        ],
+        "dose": [
+          null,
+          null,
+          null,
+          null
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "===": [
+            {
+              "parse_civil_datetime": [
+                {
+                  "val": [
+                    "text"
+                  ]
+                }
+              ]
+            },
+            {
+              "parse_civil_datetime": [
+                "2026-01-31 10:00"
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "id": "parse-civil-datetime-of-an-offset",
+      "description": "A text with an offset, a date alone, and a time of 24 hours are no civil date-times.",
+      "op": "filter",
+      "type": "read_text::Results",
+      "input": {
+        "$length": 4,
+        "text": [
+          "2026-01-31T10:00",
+          "2026-01-31T10:00Z",
+          "2026-01-31",
+          "2026-01-31 24:00"
+        ],
+        "dose": [
+          null,
+          null,
+          null,
+          null
+        ],
+        "n": [
+          1.0,
+          2.0,
+          3.0,
+          4.0
+        ]
+      },
+      "options": {
+        "rule": {
+          "===": [
+            {
+              "parse_civil_datetime": [
+                {
+                  "val": [
+                    "text"
+                  ]
+                }
+              ]
+            },
+            {
+              "parse_civil_datetime": [
+                "2026-01-31 10:00"
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "row_error": {
+          "row": 1,
+          "count": 3
+        }
+      }
+    },
+    {
       "id": "lists-equal",
       "description": "Two lists of constants are compared whole.",
       "op": "filter",
