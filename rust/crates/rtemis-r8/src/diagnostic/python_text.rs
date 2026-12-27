@@ -26,11 +26,32 @@ pub fn items_shown(n: usize) -> usize {
 /// [`items_shown()`] of `n` items. A longer one ends with the count of the others, in a
 /// text that is no code: `Vec([1.0, ... 994 more])`.
 pub fn vec_text(items: &[String], n: usize) -> String {
+    format!("Vec({})", list_text(items, n))
+}
+
+/// `(ordered, items, count, levels, count) -> text`:
+/// `Categorical(['drug'], levels=['placebo', 'drug'])`, of the texts of the first
+/// [`items_shown()`] of `n` labels and of `n_levels` levels, `Ordinal` where `ordered`.
+/// Longer lists end as in [`vec_text()`].
+pub fn labels_text(
+    ordered: bool,
+    items: &[String],
+    n: usize,
+    levels: &[String],
+    n_levels: usize,
+) -> String {
+    let class = if ordered { "Ordinal" } else { "Categorical" };
+    let (items, levels) = (list_text(items, n), list_text(levels, n_levels));
+    format!("{class}({items}, levels={levels})")
+}
+
+/// The first of `n` items in brackets, with the count of the others.
+fn list_text(items: &[String], n: usize) -> String {
     let mut items = items.join(", ");
     if n > items_shown(n) {
         items += &format!(", ... {}", more_items((n - items_shown(n)) as u64));
     }
-    format!("Vec([{items}])")
+    format!("[{items}]")
 }
 
 /// `(class, fields) -> text`: `GBM(n_trees=500, learning_rate=0.1)`, the call that makes

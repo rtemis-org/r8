@@ -8,7 +8,7 @@ declaration, each value, and each table. The module `rtemis.r8._core` holds the
 operations of the core over Python's objects.
 """
 
-from rtemis.r8._core import FieldType, Rule, Vec
+from rtemis.r8._core import Categorical, FieldType, Ordinal, Rule, Vec
 from rtemis.r8._enum import Enum, Variant
 from rtemis.r8._errors import (
     ColumnNotFoundError,
@@ -19,6 +19,7 @@ from rtemis.r8._errors import (
 )
 from rtemis.r8._files import read, write
 from rtemis.r8._json import from_json, to_json, to_json_schema
+from rtemis.r8._level import Level
 from rtemis.r8._sensitive import expose
 from rtemis.r8._struct import Struct, rule
 from rtemis.r8._table import Table, bind, convert
@@ -48,12 +49,15 @@ from rtemis.r8._types import (
 )
 
 __all__ = [
+    "Categorical",
     "ColumnNotFoundError",
     "DeclarationError",
     "DocumentError",
     "Enum",
     "Error",
     "FieldType",
+    "Level",
+    "Ordinal",
     "Rule",
     "Struct",
     "Table",

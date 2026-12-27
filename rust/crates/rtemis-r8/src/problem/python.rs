@@ -321,9 +321,10 @@ pub fn class_name(name: &dyn std::fmt::Display, variant: Option<&str>) -> String
 /// `type -> annotation`: the Python type as which a value of the field type `ty`
 /// reads, as the annotation of its field states it: `int`, `r8.Vec[float]`,
 /// `demo::Interval | None`, or `demo::Kernel.Value` for an enum of `lookup`, the union of
-/// the classes of its variants. `None` for a type whose values have no Python type yet: a
-/// factor, a map, a matrix, an array, a table without a type name, and a semi-structured
-/// value.
+/// the classes of its variants. A factor reads as one object, `r8.Categorical`, or
+/// `r8.Ordinal` where its levels have an order. `None` for a type whose values have no
+/// Python type yet: a map, a matrix, an array, a table without a type name, a
+/// semi-structured value, and a vector of factors.
 pub fn annotation(ty: &FieldType, lookup: &dyn TypeLookup) -> Option<Annotation> {
     let name = match ty {
         FieldType::Logical => "bool",
@@ -335,6 +336,10 @@ pub fn annotation(ty: &FieldType, lookup: &dyn TypeLookup) -> Option<Annotation>
         FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } | FieldType::CivilDatetime => {
             "datetime.datetime"
         }
+        FieldType::Factor { ordered, .. } | FieldType::FactorOpen { ordered, .. } => {
+            labels_class(*ordered)
+        }
+        FieldType::Vec { element, .. } if is_labels(element) => return None,
         FieldType::Vec { element, .. } => {
             return Some(Annotation::Vec(vec![annotation(element, lookup)?]));
         }
@@ -352,6 +357,34 @@ pub fn annotation(ty: &FieldType, lookup: &dyn TypeLookup) -> Option<Annotation>
         _ => return None,
     };
     Some(Annotation::Class(name.to_string()))
+}
+
+/// `type -> annotation`: the annotation of a column whose cells are of the type `ty`: that
+/// of the one object of a factor, and otherwise a `Vec` of the reading of a cell
+/// ([`annotation()`]).
+pub fn column_annotation(ty: &FieldType, lookup: &dyn TypeLookup) -> Option<Annotation> {
+    let cell = annotation(ty, lookup)?;
+    Some(match is_labels(ty) {
+        true => cell,
+        false => Annotation::Vec(vec![cell]),
+    })
+}
+
+/// `ordered -> class`: the class of the values of a factor, as an annotation names it.
+fn labels_class(ordered: bool) -> &'static str {
+    if ordered {
+        "r8.Ordinal"
+    } else {
+        "r8.Categorical"
+    }
+}
+
+/// Whether `ty` is a factor, or an option of one.
+fn is_labels(ty: &FieldType) -> bool {
+    match ty {
+        FieldType::Option { inner } => is_labels(inner),
+        ty => ty.factor_parts().is_some(),
+    }
 }
 
 /// `e` with each function that holds an expression in R's code in Python's form:
@@ -559,6 +592,13 @@ pub(super) fn form_noun(kind: ValueKind) -> Option<Cow<'static, str>> {
         ValueKind::CivilDatetime { .. } => "a date-time without a zone",
         ValueKind::Raw => "bytes",
         ValueKind::Vec => "a sequence",
+        ValueKind::Factor { ordered: None } => "a sequence of labels",
+        ValueKind::Factor {
+            ordered: Some(false),
+        } => "an `r8.Categorical`, as `r8.Categorical(labels, levels=[...])` makes it",
+        ValueKind::Factor {
+            ordered: Some(true),
+        } => "an `r8.Ordinal`, as `r8.Ordinal(labels, levels=[...])` makes it",
         ValueKind::Map { .. } => "a dictionary",
         ValueKind::DenseItems => "an array of the type's items",
         ValueKind::Cells => "a sequence of `bool`, `int`, `float`, `str`, `date`, or `datetime`",
@@ -570,7 +610,6 @@ pub(super) fn form_noun(kind: ValueKind) -> Option<Cow<'static, str>> {
         | ValueKind::UnnamedList
         | ValueKind::NamedList
         | ValueKind::MapKey
-        | ValueKind::Factor { .. }
         | ValueKind::Level
         | ValueKind::Dense
         | ValueKind::Sparse
@@ -592,6 +631,43 @@ mod tests {
     fn mean_crp() -> Logic {
         use crate::rules::{ExprPlace, NoSession, parse};
         parse("mean(crp)", ExprPlace::Rule, &NoSession).expect("a calculation")
+    }
+
+    #[test]
+    fn a_factor_reads_as_one_object() {
+        let docs = crate::rules::DocumentSet::default();
+        let factor = |ordered| FieldType::FactorOpen {
+            ordered,
+            missing: false,
+        };
+        let option = |inner| FieldType::Option {
+            inner: Box::new(inner),
+        };
+        let text = |a: Option<Annotation>| a.map(|a| a.to_string());
+        let nominal = "r8.Categorical".to_string();
+        assert_eq!(
+            text(annotation(&factor(true), &docs)).as_deref(),
+            Some("r8.Ordinal")
+        );
+        assert_eq!(
+            text(annotation(&option(factor(false)), &docs)),
+            Some(format!("{nominal} | None"))
+        );
+        assert_eq!(
+            text(column_annotation(&factor(false), &docs)),
+            Some(nominal)
+        );
+        assert_eq!(
+            text(column_annotation(&FieldType::Date, &docs)).as_deref(),
+            Some("r8.Vec[datetime.date]")
+        );
+        let vector = FieldType::Vec {
+            element: Box::new(factor(false)),
+            min_length: None,
+            max_length: None,
+            unique: false,
+        };
+        assert_eq!(annotation(&vector, &docs), None);
     }
 
     #[test]

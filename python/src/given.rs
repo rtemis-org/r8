@@ -15,6 +15,7 @@ use rtemis_r8::access::{
 use rtemis_r8::ir::{Column, EnumDef, FieldDef, FieldType};
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::name::QualifiedName;
+use rtemis_r8::problem::ValueKind;
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::table::owned::OwnedView;
 use rtemis_r8::value::Cell;
@@ -268,7 +269,15 @@ impl<'a> Access<'a> for Arg<'a> {
             .each_entry(|i, e| f(i, e.map(|(k, x)| (k, of(x))))))
     }
 
+    /// A factor of declared levels takes a list of labels, and one whose values state their
+    /// levels a `Categorical` or an `Ordinal` alone.
     fn factor(self, declared: Option<&[Box<str>]>, ordered: bool) -> Read<Factor<'a, Self>> {
+        if let Object(v) = self
+            && (declared.is_none() || !v.is_list())
+        {
+            let ordered = declared.is_none().then_some(ordered);
+            return Err(v.mismatch(ValueKind::Factor { ordered }));
+        }
         read_parts!(self, |v, of| {
             let f = v.factor(declared, ordered)?;
             Ok(Factor {

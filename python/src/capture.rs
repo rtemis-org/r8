@@ -34,6 +34,7 @@ use rtemis_r8::table::owned::{OwnedView, Table, TableError};
 use rtemis_r8::validate::MAX_NESTING;
 use rtemis_r8::value::{Cell, OwnedList, OwnedValue, Within};
 
+use crate::categorical::Labels;
 use crate::declare::{redeclared, registry};
 use crate::table::Column;
 use crate::tables::TableValue;
@@ -84,7 +85,7 @@ pub enum Node {
     Array(Array),
     /// A `str` that holds a lone surrogate, which has no UTF-8 text.
     Surrogate,
-    /// A value of a struct or a vector that the core holds, shared
+    /// A value of a struct, a vector, or a factor that the core holds, shared
     /// ([`capture_held()`]).
     Held(Cell),
     /// Another object, by the name of its class, and, for an array, that of the type of
@@ -234,7 +235,7 @@ pub fn capture(x: &Bound<'_, PyAny>) -> Result<Node, Refused> {
     node(x, 0, false)
 }
 
-/// [`capture()`], where a value of a struct and a `Vec` are nodes of their own
+/// [`capture()`], where a value of a struct, a `Vec`, and labels are nodes of their own
 /// ([`Node::Held`]), which [`crate::given::Arg`] reads.
 pub fn capture_held(x: &Bound<'_, PyAny>) -> Result<Node, Refused> {
     node(x, 0, true)
@@ -387,6 +388,9 @@ pub(crate) fn held_cell(x: &Bound<'_, PyAny>) -> Option<Cell> {
     }
     if let Ok(t) = x.cast::<TableValue>() {
         return Some(Cell::Table(Arc::new(t.get().0.clone())));
+    }
+    if let Ok(x) = x.cast::<Labels>() {
+        return x.get().cell();
     }
     x.cast::<Column>().ok()?.get().items.cell()
 }

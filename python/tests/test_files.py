@@ -162,7 +162,7 @@ def struct(name: str, *fields: dict[str, Any]) -> dict[str, Any]:
 
 
 OPTION = {"kind": "option", "inner": {"kind": "double"}}
-FACTOR = {"kind": "factor", "levels": ["a", "b"]}
+MAP = {"kind": "btree_map", "value": {"kind": "double"}}
 KERNEL = {
     "kind": "enum",
     "name": "Kernel",
@@ -190,8 +190,8 @@ DECLARED = [
         "Kinds",
         field("n", "integer"),
         field("arm", {"kind": "vec", "element": {"kind": "double"}}),
-        field("group", FACTOR),
-        field("groups", {"kind": "option", "inner": FACTOR}),
+        field("group", MAP),
+        field("groups", {"kind": "option", "inner": MAP}),
     ),
 ]
 
@@ -253,7 +253,7 @@ def test_a_file_of_another_declaration(tmp_path: Path, messages: list[str]) -> N
 
 
 def test_a_field_that_python_does_not_build(tmp_path: Path) -> None:
-    value = {"n": 1, "arm": [1.0, 2.0], "group": ["a", "b"], "groups": None}
+    value = {"n": 1, "arm": [1.0, 2.0], "group": {"a": 1.0}, "groups": None}
     x = r8.read(far_file(tmp_path / "kinds.r8d", "far::Kinds", value))
     assert x.n == 1 and list(x.arm) == [1.0, 2.0] and x.groups is None
     text = raised(NotImplementedError, "python_unbuilt", lambda: x.group)
@@ -263,7 +263,9 @@ def test_a_field_that_python_does_not_build(tmp_path: Path) -> None:
     # A changed copy keeps the field, which a call does not give.
     y = x.__replace__(n=2)
     assert y.n == 2 and y != x
-    raised(NotImplementedError, "python_unbuilt", lambda: x.__replace__(group=["a"]))
+    raised(
+        NotImplementedError, "python_unbuilt", lambda: x.__replace__(group={"a": 1.0})
+    )
     r8.write(y, tmp_path / "y.r8d")
     assert r8.read(tmp_path / "y.r8d") == y
 

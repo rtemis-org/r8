@@ -377,14 +377,15 @@ def test_the_bare_type_declares_a_column(script: dict[str, Any]) -> None:
 
 
 def test_what_is_not_built_says_so(script: dict[str, Any]) -> None:
-    for code, text in [
-        (('class A(r8.Table, namespace="demo"):\n    a: r8.Vec[str] = r8.column('
-         'r8.type_factor(["b"]))'), "The column `A.a`"),
-        ("class B(Visits): ...", "write `class B(r8.Table)`"),
-    ]:  # fmt: skip
-        with pytest.raises(NotImplementedError) as e:
-            exec(code, script | {"Visits": Visits})  # noqa: S102
-        assert text in str(e.value)
+    with pytest.raises(NotImplementedError) as e:
+        exec("class B(Visits): ...", script | {"Visits": Visits})  # noqa: S102
+    assert "write `class B(r8.Table)`" in str(e.value)
+    # A type that no column holds is refused in every host.
+    code = """class A(r8.Table, namespace="demo"):
+    a: dict = r8.column(r8.type_btree_map(r8.type_double()))"""
+    with pytest.raises(r8.DeclarationError) as e:
+        exec(code, script)  # noqa: S102
+    assert "in R" not in str(e.value) and "`a`" in str(e.value)
     with pytest.raises(r8.DeclarationError, match=r"class A\(r8.Table, namespace="):
         exec("class A(r8.Table):\n    a: r8.Vec[int] = r8.type_integer()", script)  # noqa: S102
 
