@@ -13,7 +13,7 @@ use super::eval::Scalar;
 use super::rows::{Block, Eval, NA_NUMBER, Numbers, TableNotRead, typed_column};
 use crate::access::Access;
 use crate::ir::{FieldType, TableDef};
-use crate::metadata::TableMetadata;
+use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name_index::{Found, NameIndex};
 
 /// A key column of a table: its name, its place among the table's columns,
@@ -312,6 +312,17 @@ impl<'a, A: Access<'a>> KeyColumns<'a, A> {
     /// The levels of the key `k`, a column of a factor, in order.
     pub fn levels(&self, k: usize) -> Option<&[Cow<'a, str>]> {
         self.eval.levels(k)
+    }
+
+    /// Whether the key `k` is a column of texts.
+    pub fn is_text(&self, k: usize) -> bool {
+        ColumnKind::of(&self.keys[k].ty) == Some(ColumnKind::Character)
+    }
+
+    /// The text of the row `r` of the key `k`, `None` where it is missing or the
+    /// column holds no texts.
+    pub fn text_at(&self, k: usize, r: usize) -> Option<Cow<'a, str>> {
+        self.eval.text_at(k, r)
     }
 
     /// Writes the host's keys of the texts of the key `k` from the row `lo`

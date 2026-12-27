@@ -270,3 +270,56 @@ fn the_positions_are_those_of_the_filter_and_the_sort() {
     let of_sort = x.sort(&["zz"], &[], &s).unwrap_err();
     assert_eq!(refused.to_string(), of_sort.to_string());
 }
+
+#[test]
+fn distinct_rows_are_the_first_of_each_combination_with_every_column() {
+    let docs = visits();
+    let x = table_of(&docs);
+    let settings = Settings::default();
+    let distinct = |columns: Option<&[&str]>| x.distinct(columns, &settings).unwrap().0;
+    for (columns, notes) in [
+        (Some(&["w"][..]), &["a", "b", "d"][..]),
+        // Two missing cells are one value.
+        (Some(&["id"]), &["a", "b", "c"]),
+        (Some(&["id", "w"]), &["a", "b", "c", "d"]),
+        (None, &["a", "b", "c", "d"]),
+    ] {
+        let made = distinct(columns);
+        assert_eq!(notes_of(&made), notes);
+        assert_eq!(made.type_name(), x.type_name());
+        assert_eq!(
+            x.count_distinct(columns, &settings).unwrap(),
+            notes.len() as u64
+        );
+    }
+    // Every row is distinct, and the result shares the columns.
+    let every = distinct(None);
+    let (OwnedColumn::Double(a), OwnedColumn::Double(b)) = (&every.columns()[1], &x.columns()[1])
+    else {
+        panic!("two columns of doubles")
+    };
+    assert_eq!(a.as_ptr(), b.as_ptr());
+}
+
+#[test]
+fn distinct_rows_refuse_a_name_of_no_column_and_memory_above_the_limit() {
+    let docs = visits();
+    let x = table_of(&docs);
+    let refused = |columns: &[&str], settings: &Settings| {
+        let made = code(x.distinct(Some(columns), settings));
+        let counted = x.count_distinct(Some(columns), settings).unwrap_err();
+        assert_eq!(counted.code(), made);
+        made
+    };
+    let settings = Settings::default();
+    assert_eq!(
+        refused(&["wt"], &settings),
+        code(x.select(&["wt"], &settings))
+    );
+    assert_eq!(
+        refused(&["w", "w"], &settings),
+        code(x.select(&["w", "w"], &settings))
+    );
+    let small = settings.with_memory_limit(MemoryLimit::Bytes(8));
+    assert_eq!(refused(&["w"], &small), "table_memory");
+}
